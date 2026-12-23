@@ -19,8 +19,11 @@
 //! answers a known-only key is refused and never held. The wiki page of a class is a page of
 //! the full view alone.
 //!
-//! The client asks only while one of those places shows, and the reading turns from the class
-//! values when the place or the view changes. The graph of the observation the reading turned
+//! The client asks while one of those places shows, and while the organizing home of an organizer
+//! campaign shows in the known-only view: the first read of a session admits the campaign's
+//! founding, so it runs while the player reads the period's news, and the hypergraph stands
+//! ready when it opens. The reading turns from the class values when the place or the view
+//! changes. The graph of the observation the reading turned
 //! from stays in memory, so the same committed observation is not read from the database
 //! twice: the page a class tooltip opens, and the way back to the workspace, show it at once.
 //! Nothing of it stays when its view ends.
@@ -411,6 +414,14 @@ fn asks_for_classes(session: &ObserverSession, position: &Navigation) -> bool {
             && session.phase == SessionPhase::Complete)
 }
 
+/// Whether the organizing home shows in an organizer campaign's own view: the class hypergraph is
+/// one press away, and its first read is long.
+fn reads_ahead(session: &ObserverSession, position: &Navigation) -> bool {
+    session.organizer_enabled
+        && position.perspective() == Perspective::PlayerKnowledge
+        && position.workspace() == Some(Workspace::Organizer)
+}
+
 /// The county whose class values the client shows: Wayne in the Classes workspace and in the
 /// closing report, else, in the full view, the county of the class page the wiki shows. The
 /// wiki page is a panel of the map's dossier rail, so no two of them show together.
@@ -419,7 +430,7 @@ fn county_shown(
     position: &Navigation,
     wiki: Option<&WikiNavigation>,
 ) -> Option<CountyGeoid> {
-    if asks_for_classes(session, position) {
+    if asks_for_classes(session, position) || reads_ahead(session, position) {
         return Some(wayne());
     }
     if position.perspective() != Perspective::FullObserver || !position.shows_dossier() {
@@ -832,6 +843,33 @@ mod tests {
         reading::observe(&mut app, 1);
         support::show(&mut app, Place::CLASSES);
         app
+    }
+
+    #[test]
+    fn the_organizing_home_reads_the_hypergraph_ahead_in_the_player_s_view() {
+        let mut app = app_at(At::in_game_at(Place::MAP), answers);
+        support::view(&mut app, Perspective::PlayerKnowledge);
+        reading::observe(&mut app, 1);
+        let home = Place::Organizer(OrganizerInspector::Closed);
+        support::show(&mut app, home);
+        app.update();
+        assert_eq!(reading(&app).key(), None, "an observer campaign reads none");
+        app.world_mut()
+            .resource_mut::<ObserverSession>()
+            .organizer_enabled = true;
+        reading::settle(&mut app);
+        assert_eq!(
+            reading(&app).graph_at(1),
+            Some(&ClassGraph::Public(public(1)))
+        );
+        support::show(&mut app, Place::CLASSES);
+        app.update();
+        assert_eq!(
+            reading(&app).words(),
+            None,
+            "the workspace opens on the graph"
+        );
+        assert!(!in_flight(&app));
     }
 
     #[test]

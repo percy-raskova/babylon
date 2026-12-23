@@ -211,20 +211,28 @@ def test_a_periphery_that_collapses_fails_criterion_six(tmp_path: Path) -> None:
     assert "low 40%" in row["measured"]
 
 
-def test_the_periphery_is_read_from_abroad_toml(tmp_path: Path) -> None:
-    abroad = tmp_path / "abroad.toml"
-    abroad.write_text(
-        "[abroad.periphery_technique]\nperiphery_below_bps = 3000\n"
-        "[abroad.periphery_technique.output_per_worker_bps]\n"
-        "canada = 6385\njapan = 3922\nchina = 1543\nindia = 301\n"
+def test_the_periphery_is_read_from_the_wages_abroad(tmp_path: Path) -> None:
+    defines = tmp_path / "defines.toml"
+    defines.write_text(
+        "[counterpart.canada]\nwage_fraction_bps = 8333\n"
+        "[counterpart.remaining_europe]\nwage_fraction_bps = 5000\n"
+        "[counterpart.china]\nwage_fraction_bps = 4166\n"
+        "[counterpart.india]\nwage_fraction_bps = 2083\n"
     )
-    assert check.periphery_regions(abroad) == {"china", "india"}
+    assert check.periphery_regions(defines) == {"china", "india"}
 
 
-def test_the_game_abroad_table_names_a_periphery() -> None:
-    regions = check.periphery_regions(check.DEFAULT_ABROAD)
-    assert {"india", "sub_saharan_africa", "china"} <= regions
-    assert "canada" not in regions
+def test_the_game_s_wages_name_the_periphery() -> None:
+    assert check.periphery_regions(check.DEFAULT_DEFINES) == {
+        "russia",
+        "mexico",
+        "china",
+        "west_asia_north_africa",
+        "latin_america_caribbean",
+        "remaining_asia_pacific",
+        "india",
+        "sub_saharan_africa",
+    }
 
 
 def test_a_stoppage_that_moves_and_fades_passes_criterion_four() -> None:

@@ -169,6 +169,8 @@ see how much.
 
 | ADR | Date | Status | Ruling | Later ADRs that supersede it in whole or part |
 | --- | --- | --- | --- | --- |
+| [ADR387](ADR387_a_saved_game_loads_in_time_that_does_not_grow_with_it.yaml) | 2026-12-23 | accepted | Opening a saved game proves the last period whole and, of the periods before it, only what the organizer's record is rebuilt from |  |
+| [ADR386](ADR386_hours_abroad_are_the_countrys_own_again.yaml) | 2026-12-23 | accepted | In the adjusted economy a workplace abroad works the same hours a batch as at home, at its region's lower wage; the periphery technique, its hours cap, its tribute and its smaller basket leave the game |  |
 | [ADR385](ADR385_a_merchant_hires_no_more_hours_than_its_room_uses.yaml) | 2026-12-22 | accepted | In the adjusted economy a merchant plans hours only for the goods its room can handle, so crews no longer stand idle in the shops while farms and factories find no workers |  |
 | [ADR384](ADR384_a_public_workplace_holds_the_money_of_its_next_crew.yaml) | 2026-12-22 | accepted | In the adjusted economy a public workplace whose grants cover its need also holds the wages and services of its next crew as it plans, because it plans at the close and is paid at the open, so schools, hospitals and offices work at full st… |  |
 | [ADR383](ADR383_owners_are_paid_after_the_money_a_workplace_opens_on.yaml) | 2026-12-22 | accepted | In the adjusted economy a workplace pays its owners only after the money it opens the next period on, at the wages of the day, so rising wages no longer shrink every crew |  |

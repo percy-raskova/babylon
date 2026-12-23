@@ -159,8 +159,9 @@ pub use transition::{
     close_material_period_with_support, ClosedMaterialPeriod, PeriodCloseInputs,
 };
 pub use wire::{
-    decode_material_circuit_state, decode_material_circuit_state_for_encoding,
-    encode_material_circuit_state, material_circuit_state_digest, DecodedMaterialCircuitState,
+    admit_material_circuit_state, decode_material_circuit_state,
+    decode_material_circuit_state_for_encoding, encode_material_circuit_state,
+    material_circuit_state_digest, DecodedMaterialCircuitState,
     MATERIAL_CIRCUIT_BILLS_STATE_SCHEMA_VERSION,
     MATERIAL_CIRCUIT_BILLS_TECHNIQUES_STATE_SCHEMA_VERSION,
     MATERIAL_CIRCUIT_FIRST_DEBT_STATE_SCHEMA_VERSION,

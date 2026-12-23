@@ -608,7 +608,8 @@ impl MaterialWorldRegister {
             .period
             .checked_sub(1)
             .ok_or(MaterialWorldError::PeriodMismatch)?;
-        let state_bytes = babylon_material_circuit::encode_material_circuit_state(catalog, &state)?;
+        let (state, state_bytes) =
+            babylon_material_circuit::admit_material_circuit_state(catalog, state)?;
         Self::assemble(
             catalog,
             completed_tick,
@@ -635,9 +636,8 @@ impl MaterialWorldRegister {
         {
             return Err(MaterialWorldError::PeriodMismatch);
         }
-        let state_bytes = babylon_material_circuit::encode_material_circuit_state(catalog, &state)?;
-        drop(state);
-        let state = babylon_material_circuit::decode_material_circuit_state(catalog, &state_bytes)?;
+        let (state, state_bytes) =
+            babylon_material_circuit::admit_material_circuit_state(catalog, state)?;
         Self::assemble(
             catalog,
             completed_tick,

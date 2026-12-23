@@ -1,0 +1,109 @@
+ADR386_hours_abroad_are_the_countrys_own_again:
+  status: accepted
+  date: '2026-12-23'
+  title: In the adjusted economy a workplace abroad works the same hours a batch as at home, at its region's lower wage; the periphery technique, its hours cap, its tribute and its smaller basket leave the game
+  issue: PER-378
+  evidence_class: Designed (ADR334 V4); the capital abroad and the claims on it are Derived from data
+  authority:
+    - >-
+      ADR334 V4 (Director, 2026-11-28): "Same hours, lower wage", whose text
+      was: "No new figures. Every hour abroad counts as an hour at home on
+      the ledger, and the bribe is the gap in pay." Not picked: "More hours
+      abroad as well".
+    - >-
+      The Director was told on 2026-12-18 that hours abroad go back to this
+      ruling, which a change of 2026-12-06 broke, and let it stand.
+  context: |
+    Since 2026-12-07 a periphery region's workplaces in the game needed more
+    hours for each batch than the country's, by the inverse of their output a
+    worker at world prices and at most eight times as many. Three more
+    settings went with those hours. The cap was needed because the poorest
+    region stopped without it. The owners' share of a periphery workplace was
+    multiplied by its region's hours, so that profit still came home. And
+    each head's basket shrank with the hours, by weights the Director
+    approved on 2026-12-05 for that use, because people who need eight
+    times the hours for their food cannot buy the country's basket.
+
+    That is the option the Director did not pick on November 28: under it
+    the bribe is a gap in hours and in pay, and the hours are figures
+    worked out from GDP a person, which ADR334 V4 says the game does not
+    bring in.
+  decision: |
+    R1. `content/scenarios/national-rebuilt/abroad.toml` holds the ownership
+    claims across a border and nothing else. A workplace abroad uses its
+    trade's own hours a batch, the country's, and pays its region's own wage.
+
+    R2. What came in for the longer hours goes with them: the cap at eight
+    times, the multiplied owners' share and the smaller basket. An owner's
+    share of a workplace abroad is BEA's position over the workplace's
+    value, and a head abroad needs what a head at home needs.
+
+    R3. ADR341 P6 (2026-12-03) rules that each industry has a core and a
+    periphery technique, which a workplace adopts out of its surplus as an
+    investment. That tree is not built, and it is not this: the hours that
+    leave the game were fixed by region and never adopted. P6 stands for when
+    the capital tree is built.
+
+    R4. The opening's money and goods are recorded again on these hours
+    (`opening-game.toml`). Under them the recorder's households abroad swing
+    by about one part in a hundred from one round to the next and never
+    rest. From its 25th round the recorder takes a mean weighted to what
+    it had, a smaller part of the new reading each time, so that it settles in
+    the middle of the swing.
+
+    R5. The nightly check of ADR343's criterion 6 read which regions are
+    periphery from the table that leaves. It reads them from the wages now: a
+    region whose hour is paid below half the country's. These are the same
+    eight regions as before.
+  measured: |
+    52 periods on the real tick with nobody acting, session
+    `adjusted/tick-third`, against the same session with the longer hours.
+
+    ADR343 holds. The counties' households at work, in millions: 165.5 at
+    period 13, 164.6 at 26, 162.1 at 39 and 158.3 at 52, against 166.7,
+    164.4, 162.5 and 155.4. The worst turn is -1.8 per cent, the worst year
+    -3.6 (-4.4 before), and the first two years never fall below the opening
+    by more than a fiftieth of a per cent. No period is refused. The session
+    `adjusted/tick-read` ends on 158.3 as well; its worst turn is -2.2 per
+    cent and its worst year -3.7.
+
+    Criterion 6. Everywhere together 3.46 thousand million people work at
+    period 52, against 3.41 at the opening (3.37 with the longer hours). The
+    regions abroad were read one by one at period 12, and all had people at
+    work; the nightly check reads them over the 52 periods. An hour in the
+    periphery is paid a sixth to 46 per cent of the country's, so a dollar of
+    wages there buys more than twice the hours, up to six times.
+
+    Owners in the counties take home 59 thousand million dollars from
+    workplaces abroad at period 13, 55 at 26, 57 at 39 and 47 at 52, against
+    41, 38, 40 and 35.
+
+    These runs opened on a record of eight rounds. The file in the game is
+    the rested record, of 29. A run of 26 periods on it (`adjusted/tick-third`)
+    has 167.3 million at work in the counties at period 13 and 165.7 at 26;
+    its worst turn is -1.2 per cent and its worst year -1.0.
+  alternatives_rejected:
+    - >-
+      Keep the longer hours and call them measured: they are worked out from
+      GDP a person at market rates and one published distortion factor, and
+      the Director had picked against them.
+    - >-
+      Keep the smaller basket with equal hours: it was approved to go with
+      the longer hours. Without them it would be hunger by assumption.
+    - >-
+      Leave the opening as it was recorded: its households abroad hold money
+      for a cheaper basket and the first periods would be a shock of the
+      file and not of the economy.
+  consequences: |
+    The gap between a core and a periphery hour is now the wage alone, and
+    imperial rent in the game is what that gap leaves the owners. The
+    switch `[abroad.periphery_technique]` stays readable for experiments and
+    is off in the game; the code behind it goes in a later change.
+  verification:
+    - economic_catalog/capture.rs the_game_s_input_is_the_adjusted_country_on_twelve_trades
+    - national_household_units.rs a_demand_that_swings_comes_to_rest_on_the_mean_of_its_swing
+    - national_adjusted_tick.rs the_adjusted_country_runs_its_periods_on_the_tick
+  related:
+    - ADR334_the_world_outside_design_approved_holders_franchise_cast
+    - ADR341_a_playable_country_for_v1
+    - ADR343_the_economy_is_good_enough_for_a_game

@@ -85,8 +85,8 @@ pub(crate) use runtime::CommitFault;
 use runtime::{
     admit_archive_lookup, capture_marker, capture_material_lookup,
     read_authenticated_material_tick, read_tail_tick, reconstruct_material_foundation,
-    CapturedMaterialTick, MaterialEnvelopeRead, MaterialReadAuthority, StoredMaterialFoundation,
-    FOUNDATION_DOMAIN,
+    CapturedMaterialTick, CapturedVenuePeriod, MaterialEnvelopeRead, MaterialReadAuthority,
+    StoredMaterialFoundation, FOUNDATION_DOMAIN,
 };
 pub(crate) use runtime::{
     bounded_material_writer_config, capture_archive_organizer_register,

@@ -449,7 +449,23 @@ pub(crate) fn canonical_state(
 ) -> Result<MaterialCircuitState, MaterialCircuitError> {
     catalog.validate()?;
     check_row_limits(catalog, state)?;
-    let mut canonical = state.clone();
+    canonical_rows(catalog, state.clone())
+}
+
+/// As [`canonical_state`], for a state no one else holds.
+pub(crate) fn canonical_owned(
+    catalog: &MaterialCatalog,
+    state: MaterialCircuitState,
+) -> Result<MaterialCircuitState, MaterialCircuitError> {
+    catalog.validate()?;
+    check_row_limits(catalog, &state)?;
+    canonical_rows(catalog, state)
+}
+
+fn canonical_rows(
+    catalog: &MaterialCatalog,
+    mut canonical: MaterialCircuitState,
+) -> Result<MaterialCircuitState, MaterialCircuitError> {
     canonicalize_rows(&mut canonical);
     validate_unique_rows(&canonical)?;
     crate::household_time::validate(catalog, &canonical)?;

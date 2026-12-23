@@ -19,8 +19,8 @@ pub use state::{
     close_material_period_with_support, ClosedMaterialPeriod, PeriodCloseInputs,
 };
 pub(crate) use state::{
-    canonical_state, check_order_principal_limits, has_duplicate, validate_route_stages,
-    MaterialContext,
+    canonical_owned, canonical_state, check_order_principal_limits, has_duplicate,
+    validate_route_stages, MaterialContext,
 };
 use state::{
     freight_lot_id, grams_per_unit, route_stages, site_node, stage_capacities, supplier_routes,

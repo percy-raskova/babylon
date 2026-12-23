@@ -1,0 +1,101 @@
+ADR398_a_maker_sells_on_a_bill_and_takes_the_loss:
+  status: accepted
+  date: '2026-12-23'
+  title: Businesses that are short of cash buy on bills in the shipped game, pay their makers before their owners, and leave the maker with the loss of a bill a period late
+  issue: PER-393
+  evidence_class: Designed (when a bill is due and when it is a loss are design numbers)
+  authority:
+    - >-
+      Director, 2026-12-05, approving all four recommendations of the credit
+      design (PER-393): bills between businesses first, then public debt, then
+      bank credit; a bill unpaid a period after it was due is written off, as
+      its maker's loss and a mark on its buyer.
+    - >-
+      Director, 2026-12-18: Babylon must be able to do "financial panics".
+    - >-
+      Director, 2026-12-23, asking for what was "built but not in the game" to
+      be put in it.
+    - ADR343 for the measure of an economy good enough for a game.
+  context: |
+    A maker could already sell on a bill to a business short of cash (PR
+    #1163), and the shipped game kept it off because nobody had measured it.
+    Measuring it found that the rest of the economy did not know about the
+    bills. A business that had just bought on credit read the money it had not
+    yet paid as its own. It paid that money to its owners, saved it for
+    machines and planned hiring with it, and then could not pay its maker. A
+    maker kept back the wages of the first period of the game, in the dollars
+    of that period, and not of the crew it had now. A bill that was never paid
+    stayed owed for the rest of the game, and nobody took its loss.
+  decision: |
+    R1. ON. `[credit] bills = true` in the national game.
+
+    R2. WHEN. A maker sells on a bill to a business that is short at
+    restocking. The bill is due as the next period opens, before wages. Bills
+    that two businesses owe each other are set against one another first.
+
+    R3. MONEY THAT IS OWED IS NOT SPARE. What a business owes on bills comes
+    out of its cash before its owners are paid, before it puts money aside for
+    machines, and before it reads what it can hire, reopen or lend with.
+
+    R4. WHAT A MAKER KEEPS. A maker lends out of what it holds above a
+    period's wages for the crew it has now (ADR383), and never keeps less than
+    the floor the opening captured. A maker that owes bills itself lends only
+    what is left after them.
+
+    R5. THE LOSS. A bill that is not paid when it is due is late for one
+    period. If it is not paid at the next opening either, the maker writes off
+    what is left. Its books carry the loss and the buyer's books the gain, in
+    the lines for value given and received with nothing in return, so both
+    sheets still add up. A debt written off is no surplus of the buyer's: it
+    raises no profit that machines or owners are paid from. The buyer buys for
+    cash only in the period of a write-off.
+
+    R6. NO INTEREST ON A BILL. The design puts every rate in the bank's step.
+
+    R7. THE PLAYER SEES IT. Each workplace's page lists whom its business owes
+    and who owes it. Each county's page gives the country's bills in the
+    period: new debt, what was paid, what is late, what was written off, and
+    the businesses that failed to pay.
+  alternatives_rejected:
+    - >-
+      Turn it on as it was: owners were paid out of their makers' money.
+    - >-
+      Two new lines in the income statement for the loss and the gain: a new
+      table shape for every saved game, for a sum the two lines for value
+      without return already state exactly.
+    - >-
+      Make bills break more often so that they cause crises: bills this short
+      cannot carry a boom. A business borrows for one period what its own sales
+      repay. Panics belong to bank credit, which the design has approved as a
+      later step.
+  measured: |
+    52 periods on the real tick with nobody acting, under the session name
+    adjusted/national-tick, without and with bills. People at work in the
+    counties, millions, from an opening of 161.3.
+
+      period        10     18     24     40     52
+      without    164.1  156.4  154.1  154.7  151.4
+      with       164.1  161.7  159.5  157.6  155.5
+
+    ADR343's limits, without and with: the worst period -2.7% and -2.0% (limit
+    -6%), the worst 13 periods -6.3% and -3.3% (limit -15%), the lowest of the
+    first 26 periods 4.8% and 2.2% below the opening (limit 15%). People at
+    work abroad end 1% to 2% above the opening both ways.
+
+    Businesses draw 1.8 thousand million dollars of bills in a period on
+    average and 12 in the largest, against 195 of goods made. About 32
+    businesses owe at a close. Write-offs came in seven periods, at most six
+    bills each, all of them small.
+
+    The opening and first close reconcile for all 8,691 workplaces and 121
+    companies with the bills on their sheets.
+
+    No crisis came from bills. They let a business that sells buy its
+    materials before its buyers have paid it, which is why fewer stop.
+  consequences: |
+    A new game's captured rules change, so the digest of the national game's
+    defines moves. A saved game keeps the rules that it was founded with.
+
+    The other four parts that join the game with this one (rent that breaks
+    away, mechanization, pay cuts and the older rules) change what businesses
+    invest and owe, so the comparison above is measured again with them in.

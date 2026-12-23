@@ -536,6 +536,12 @@ Stage 3 built `Workspace`, its three rails and `Perspective`. These points say h
   not known and draw nothing (UI-07). The band colours are `READINESS_BANDS` in
   `observer_theme.rs`. A cell's boundary comes from `H3CellId::boundary_degrees` in the
   kernel, projected to the atlas's EPSG:5070.
+- **The soil lens** (ADR440) is the value `MapLens::Soil` of the World map's lens, in
+  `map_soil.rs`. The key `9` and the lens picker's "Soil [9]" control choose it. It answers
+  "Where has farming used up the soil?": every county wears its state's reading, how many of
+  every 10,000 parts of the soil its farms opened with are gone, from the committed page of
+  the land. A state without surveyed farmland is not modeled, and a period the page is not
+  of is not known (UI-07). The places abroad are on the land board.
 - **The classes** (ADR342) are the workspace `Workspace::Classes`, for the class hypergraph
   of Wayne County. The command `ClassesCommand::Open` in `src/classes.rs` enters it with
   `Navigate::Show`, and the G key sends that command while the world takes input. The

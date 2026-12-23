@@ -19,6 +19,7 @@ pub mod kit_surface;
 pub mod logging;
 pub mod map;
 pub mod map_economy_lens;
+pub(crate) mod map_soil;
 pub mod navigation;
 pub mod observer;
 pub(crate) mod observer_controls;

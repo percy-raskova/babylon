@@ -1324,6 +1324,7 @@ fn plain_lens(command: ObserverCommand) -> MapLens {
     match command {
         ObserverCommand::Money => MapLens::Money,
         ObserverCommand::Readiness => MapLens::Readiness,
+        ObserverCommand::Soil => MapLens::Soil,
         _ => MapLens::Relationships,
     }
 }
@@ -1343,7 +1344,10 @@ pub(crate) fn apply_presentation_command(
         ..
     } = context;
     match command {
-        ObserverCommand::Money | ObserverCommand::Relationships | ObserverCommand::Readiness => {
+        ObserverCommand::Money
+        | ObserverCommand::Relationships
+        | ObserverCommand::Readiness
+        | ObserverCommand::Soil => {
             ui.lens = plain_lens(command);
             close_popover(navigate, position);
         }
@@ -1368,13 +1372,10 @@ pub(crate) fn apply_presentation_command(
         }
         ObserverCommand::MaterialLens(kind) => {
             ui.economic_details_open = true;
-            let good = match &ui.lens {
-                MapLens::Material { good, .. } => good.clone(),
-                MapLens::Money
-                | MapLens::Relationships
-                | MapLens::Readiness
-                | MapLens::Qcew(_)
-                | MapLens::Workforce(_) => None,
+            let good = if let MapLens::Material { good, .. } = &ui.lens {
+                good.clone()
+            } else {
+                None
             };
             ui.lens = MapLens::Material { kind, good };
             ui.lens

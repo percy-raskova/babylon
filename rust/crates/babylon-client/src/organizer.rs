@@ -21,7 +21,7 @@ pub(crate) mod event_page;
 mod events;
 mod evidence;
 mod hearing;
-mod land;
+pub(crate) mod land;
 mod meeting;
 mod membership;
 pub(crate) mod navigation;

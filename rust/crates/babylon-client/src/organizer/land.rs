@@ -28,7 +28,7 @@ const MICHIGAN: u64 = 26;
 const ONE: u64 = 1_000_000_000;
 
 /// The page the client holds, where it is `period`'s.
-pub(super) fn page_at(client: &OrganizerClient, period: u64) -> Option<&LandPage> {
+pub(crate) fn page_at(client: &OrganizerClient, period: u64) -> Option<&LandPage> {
     client.land.as_ref().filter(|page| page.period == period)
 }
 

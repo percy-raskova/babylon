@@ -1011,7 +1011,7 @@ fn menu_campaign(panel: &mut ChildSpawnerCommands) {
             ),
         ],
     );
-    panel.spawn(block_label("Lead the Wayne Organizing Collective. A county relief hearing gives you a choice over who gets the floor. The observer campaign opens the national accounts.", 12.0, theme::GRAY));
+    panel.spawn(block_label("Lead the Wayne Organizing Collective: organize workplaces, call strikes and stand in county elections. The observer campaign opens the national accounts.", 12.0, theme::GRAY));
     panel.spawn(block_label("Statewide Michigan", 14.0, theme::YELLOW));
     preset_grid(
         panel,

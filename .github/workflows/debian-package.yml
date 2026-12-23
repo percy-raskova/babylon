@@ -1,0 +1,172 @@
+name: Debian Package
+
+# The Debian package's steps of Main Qualification, on the pull request that
+# touches them, so a fault in the package shows here and not in the release run.
+# It keeps the package it played for three days, to try. That one is built from
+# the branch: the package that players get comes from Main Qualification alone.
+# A test holds these steps to the ones in main.yml.
+
+on:
+  pull_request:
+    branches: [dev]
+    paths:
+      - .github/workflows/debian-package.yml
+      - .github/workflows/main.yml
+      - docker-compose.yml
+      - docker/postgres/**
+      - tools/decision_model.py
+      - tools/install_ci_apt_packages.sh
+      - tools/release/**
+
+permissions:
+  contents: read
+
+concurrency:
+  group: debian-package-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  package:
+    name: Play the Debian Package
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Check out the exact PR head
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/bootstrap-python
+      - name: Resolve exact package identity
+        id: identity
+        env:
+          SOURCE_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          [[ "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          echo "sha=$SOURCE_SHA" >> "$GITHUB_OUTPUT"
+          version="$(python3 tools/release_version.py --release-version)"
+          printf '%s\n' "version=$version" "artifact-name=native-linux-x86_64" >> "$GITHUB_OUTPUT"
+      - name: Install native build and clean-unpack runtime dependencies
+        run: >-
+          tools/install_ci_apt_packages.sh
+          libasound2-dev libudev-dev libwayland-dev libxkbcommon-dev libpq5
+          xvfb
+      - name: Install the pinned Rust toolchain
+        run: |
+          CHANNEL="$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust/rust-toolchain.toml)"
+          rustup toolchain install "$CHANNEL" --profile minimal --no-self-update
+      - name: Build native executables with locked dependencies
+        working-directory: rust
+        run: |
+          cargo fetch --locked --target x86_64-unknown-linux-gnu
+          cargo build --locked --release \
+            -p babylon-client --bin babylon-client \
+            -p babylon-persistence --bin babylon-runtime --bin babylon-economic-projections
+      - name: Assemble the versioned download
+        env:
+          RELEASE_VERSION: ${{ steps.identity.outputs.version }}
+          SOURCE_SHA: ${{ steps.identity.outputs.sha }}
+        run: >-
+          python3 tools/release/package_linux.py
+          --version "$RELEASE_VERSION" --source-sha "$SOURCE_SHA"
+          --binaries-dir rust/target/release --output-dir dist/release
+      - name: Verify and exercise the unpacked download
+        env:
+          RELEASE_VERSION: ${{ steps.identity.outputs.version }}
+        run: |
+          cd dist/release
+          sha256sum --check "babylon-${RELEASE_VERSION}-linux-x86_64.tar.gz.sha256"
+          mkdir unpacked
+          tar --extract --gzip --file="babylon-${RELEASE_VERSION}-linux-x86_64.tar.gz" --directory=unpacked
+          cd "unpacked/babylon-${RELEASE_VERSION}-linux-x86_64"
+          ./babylon --smoke
+      # The same download on Debian 13: its own C library, Python and desktop libraries, with the
+      # runner's Docker. Every library the three programs name must resolve before the smoke runs.
+      - name: Exercise the unpacked download on Debian 13
+        timeout-minutes: 20
+        env:
+          RELEASE_VERSION: ${{ steps.identity.outputs.version }}
+          DEBIAN_IMAGE: debian@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979
+        run: |
+          DOWNLOAD="$PWD/dist/release/unpacked/babylon-${RELEASE_VERSION}-linux-x86_64"
+          docker run --rm --network host \
+            -v /var/run/docker.sock:/var/run/docker.sock \
+            -v "$PWD/tools/install_ci_apt_packages.sh:/install-packages:ro" \
+            -v "$DOWNLOAD:$DOWNLOAD" -w "$DOWNLOAD" "$DEBIAN_IMAGE" bash -euc '
+              # The image runs as root and has no sudo; the bounded helper asks for it.
+              printf "#!/bin/sh\nshift\nexec \"\$@\"\n" > /usr/local/bin/sudo
+              chmod +x /usr/local/bin/sudo
+              /install-packages docker.io docker-cli docker-compose python3 \
+                ca-certificates libstdc++6 libgcc-s1 \
+                libpq5 libasound2t64 libudev1 libwayland-client0 libxkbcommon0 libxkbcommon-x11-0 \
+                libx11-6 libxi6 libxrandr2 libxcursor1 libgomp1 libssl3t64 libvulkan1 \
+                mesa-vulkan-drivers
+              if ldd bin/* | grep "not found"; then exit 1; fi
+              ./babylon --smoke
+              ./babylon --stop-database'
+      - name: Build the Debian package from the verified download
+        env:
+          RELEASE_VERSION: ${{ steps.identity.outputs.version }}
+        run: |
+          python3 tools/release/package_deb.py --output-dir dist/release \
+            "dist/release/babylon-${RELEASE_VERSION}-linux-x86_64.tar.gz"
+          cd dist/release
+          sha256sum --check "babylon_${RELEASE_VERSION}_amd64.deb.sha256"
+      # A clean Debian 13 installs the package as a person would, plays a new Wayne game from it as an
+      # ordinary user and removes it. The containers run on the runner's Docker, so the package's folder is
+      # shared with the runner at the same path.
+      - name: Install, play and remove the Debian package on Debian 13
+        timeout-minutes: 30
+        env:
+          RELEASE_VERSION: ${{ steps.identity.outputs.version }}
+          DEBIAN_IMAGE: debian@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979
+        run: |
+          sudo mkdir -p /usr/lib/babylon
+          docker run --rm --network host \
+            -v /var/run/docker.sock:/var/run/docker.sock \
+            -v "$PWD/tools/install_ci_apt_packages.sh:/install-packages:ro" \
+            -v "$PWD/tools/release/exercise_deb.sh:/exercise-deb:ro" \
+            -v "$PWD/dist/release/babylon_${RELEASE_VERSION}_amd64.deb:/babylon.deb:ro" \
+            -v /usr/lib/babylon:/usr/lib/babylon \
+            "$DEBIAN_IMAGE" /exercise-deb /babylon.deb
+      - name: Keep the package that was played, to try
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: native-linux-x86_64-pr-test
+          path: |
+            dist/release/*.deb
+            dist/release/*.deb.sha256
+          if-no-files-found: error
+          retention-days: 3
+          compression-level: 0
+
+  image:
+    name: Scan the Database Image
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
+      # A first launch builds this image with nothing cached and takes the packages Alpine serves that
+      # day. A cached layer would scan the packages of the day it was made, so the scan uses none.
+      - name: Build babylon-pg as a first launch does
+        uses: docker/bake-action@59cb1203cd42bcefd40a1b6d73b589e48c86040e # v7
+        with:
+          source: .
+          files: docker-compose.yml
+          targets: babylon-pg
+          load: true
+          set: |
+            babylon-pg.tags=babylon-pg:ci
+            babylon-pg.no-cache=true
+      - name: Scan the built image
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: image
+          image-ref: babylon-pg:ci
+          severity: HIGH,CRITICAL
+          exit-code: "1"
+          cache: "true"

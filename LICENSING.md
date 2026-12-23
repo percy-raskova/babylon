@@ -36,6 +36,8 @@ This section covers source, configuration, and docs-as-code:
   the asset manifest, and the authoritative provenance record.
 - `assets/visual/**` — the Bevy interface PNG files and
   generated illustration WebP files listed in `design/bevy-assets/manifest.toml`.
+- `assets/cards/**` — the card sheets, glyphs, pictures and sounds listed in
+  `design/bevy-assets/cards/cards.toml`.
 - `tests/`, `tools/`, `scripts/`, `docs/` (the reStructuredText/Markdown
   sources, not any rendered build output), `data-artifacts.yaml`,
   `data-catalog.yaml`, and project TOML/YAML configuration.

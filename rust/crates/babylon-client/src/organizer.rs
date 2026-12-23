@@ -35,6 +35,8 @@ mod board;
 mod campaign;
 mod closing_report;
 mod contact;
+mod contact_table;
+mod contact_tips;
 mod county_debt_ledger;
 mod county_debt_panel;
 mod county_government_panel;

@@ -32,7 +32,11 @@ fn row(prison: u16, standing: PrisonStanding, since: u64) -> PrisonRow {
         since,
         rose_with: 640,
         outside_hours: 1_300,
-        force_hours: 1_280,
+        force_hours: if standing == PrisonStanding::Quiet {
+            0
+        } else {
+            1_280
+        },
         dead: 14,
         study_hours: 0,
         family_hours: 0,
@@ -47,7 +51,7 @@ fn row(prison: u16, standing: PrisonStanding, since: u64) -> PrisonRow {
 
 fn notice(work: Option<OrganizerPrisonWork>) -> OrganizerPrisonNotice {
     OrganizerPrisonNotice {
-        names: vec!["Wayne County Jail".into(), "The prison up north".into()],
+        names: vec!["Wayne County Jail".into(), "North Prison".into()],
         work,
         has_members_to_send: true,
     }
@@ -69,26 +73,20 @@ fn quiet_prisons_are_no_news() {
 }
 
 #[test]
-fn the_news_says_where_people_rose_and_what_decides_it() {
+fn the_news_says_where_people_rose_and_whether_they_can_hold_it() {
     assert_eq!(
         news(7, row(2, PrisonStanding::Risen, 7)).expect("news"),
-        "THE PEOPLE HELD AT THE PRISON UP NORTH HAVE RISEN. 640 of 1,200 are organized. Half or more are organized, \
-         enough to hold it. What people outside do decides whether they win."
+        "The people held at North Prison have risen, and enough of them are organized to hold it."
     );
     let mut few = row(2, PrisonStanding::Risen, 7);
-    few.rose_with = 400;
     few.organizing.members = 400;
-    let words = news(7, few).expect("news");
-    assert!(
-        words.contains(
-            "It takes 600 to hold it, half of them, so the State can take it back next period."
-        ),
-        "{words}"
+    assert_eq!(
+        news(7, few).expect("news"),
+        "The people held at North Prison have risen, and too few of them are organized to hold it."
     );
     assert_eq!(
         news(8, row(2, PrisonStanding::Risen, 7)).expect("news"),
-        "THE PEOPLE HELD AT THE PRISON UP NORTH STILL HOLD IT, since period 7. People outside gave 1,300 hours, \
-         against the 1,280 hours of force it would take to end it."
+        "The people held at North Prison still hold it, and it takes more hours from people outside to win."
     );
 }
 
@@ -96,16 +94,11 @@ fn the_news_says_where_people_rose_and_what_decides_it() {
 fn the_news_says_how_an_uprising_ended() {
     assert_eq!(
         news(8, row(2, PrisonStanding::Settled, 8)).expect("news"),
-        "THE STATE HAS SETTLED AT THE PRISON UP NORTH. People outside gave 1,300 hours, against the 1,280 hours of \
-         force it would take to end it. 300 people went home, and the searches stop while the settlement holds."
+        "The State has settled with the people held at North Prison, and 300 people went home."
     );
-    let mut retaken = row(2, PrisonStanding::Retaken, 8);
-    retaken.outside_hours = 40;
     assert_eq!(
-        news(8, retaken).expect("news"),
-        "THE STATE HAS TAKEN THE PRISON UP NORTH BACK BY FORCE. It killed 14 people. People outside gave 40 hours, \
-         against the 1,280 hours of force it would take to end it. 640 people had risen; those who lived are on \
-         their way to other prisons."
+        news(8, row(2, PrisonStanding::Retaken, 8)).expect("news"),
+        "The State has taken North Prison back by force and killed 14 people."
     );
 }
 
@@ -133,12 +126,12 @@ fn the_news_tells_three_uprisings_and_counts_the_rest() {
     let news = prisons::news(&page, Some(&notice(Some(ours)))).expect("news");
     let lines: Vec<_> = news.lines().collect();
     assert_eq!(lines.len(), 4, "{news}");
-    assert!(lines[0].starts_with("THE PEOPLE HELD AT THE PRISON UP NORTH HAVE RISEN. 10 of"));
-    assert!(lines[1].contains("WAYNE COUNTY JAIL"));
-    assert!(lines[2].contains("PRISON 4 STILL HOLD IT"));
+    assert!(lines[0].starts_with("The people held at North Prison have risen"));
+    assert!(lines[1].contains("Wayne County Jail"));
+    assert!(lines[2].contains("Prison 4 still hold it"));
     assert_eq!(
         lines[3],
-        "ELSEWHERE, 1 settled, 1 taken back by force with 14 people killed."
+        "Elsewhere, 1 settled, 1 taken back by force with 14 people killed."
     );
 }
 
@@ -201,8 +194,9 @@ fn the_board_opens_the_reading_where_the_world_holds_a_prison() {
     for line in [
         "HELD IN PERIOD 3\n2,681 people in 2 places · 870 officers at work for 1,105 posts",
         "They go to their workplaces or to doors, not to a prison.",
-        "The prison up north · 1,200 held, 10.0 for each officer at work · 120 officers for 180 posts · 40 came, 30 \
-         went home\n   Held by its people since period 3\nWayne County Jail · 1,481 held",
+        "North Prison · 1,200 held, 10.0 for each officer at work · 120 officers for 180 posts · 40 came, 30 \
+         went home\n   Held by its people since period 3; 640 rose\n   Hours given by people outside · 1,300, \
+         against 1,280 of force to end it\nWayne County Jail · 1,481 held",
         "153 taken in",
         "How many are organized inside is known only where our own members work.",
     ] {

@@ -32,7 +32,7 @@ use babylon_practice_contract::DetentionAnswer;
 use bevy::ecs::system::SystemParam;
 use bevy::input::keyboard::{Key, KeyboardInput};
 use bevy::input::ButtonState;
-use board::{ComparisonCard, Overlay, PaperAction};
+use board::{ComparisonCard, Overlay, PracticeTicket};
 use copy::{DatedLink, Destination};
 
 use bevy::input_focus::tab_navigation::TabGroup;
@@ -58,7 +58,8 @@ use super::{presentation, OrganizerClient, OrganizerInspector, RequestKind};
 use crate::observer::SessionPhase;
 use crate::observer_controls::ControlAvailability;
 use crate::ui;
-use crate::ui::Interaction;
+use crate::ui::{Block, BlockLabel, Interaction, Stand};
+use babylon_interface::theme::ColorToken;
 use bevy::input_focus::FocusCause;
 use bevy::text::LineBreak;
 use bevy::ui::UiSystems;
@@ -185,13 +186,11 @@ struct InspectorShield;
 #[derive(Component, Clone, Copy, PartialEq, Eq)]
 pub(super) struct ActionButton(pub(super) OrganizerAction);
 #[derive(Component)]
-struct ButtonStateMarker;
-#[derive(Component)]
 struct NotesField;
 #[derive(Component)]
 pub(super) struct DetailControls(pub(super) OrganizerInspector);
 #[derive(Component)]
-struct ScrollHint(Entity);
+pub(super) struct ScrollHint(pub(super) Entity);
 
 #[derive(Component, Clone, Copy)]
 pub(super) enum TextPart {
@@ -205,7 +204,6 @@ pub(super) enum TextPart {
     ReviewAvailability,
     Approach(OrganizerChoice),
     ChoiceMarker(OrganizerChoice),
-    SceneModeMarker(OrganizerSceneMode),
     Review,
     Message,
     Notes,
@@ -262,35 +260,27 @@ pub(crate) fn button(
 ) -> Entity {
     parent
         .spawn((
-            ui::pressable(),
+            ui::block(super::action_style::accent(action)),
             ActionButton(action),
             NavigationFocus::Organizer(OrganizerFocus::from_action(action)),
             ObserverFocusTarget::action(None),
             Node {
-                padding: UiRect::axes(px(8), px(5)),
-                border: UiRect::bottom(px(2)),
+                align_items: AlignItems::Center,
+                padding: UiRect::axes(px(12), px(7)),
                 min_width: px(0),
                 flex_shrink: 0.0,
                 ..default()
             },
-            BackgroundColor(theme::PANEL),
-            BorderColor::all(theme::GRAY),
             DeclaredSurface::new(SurfaceId::OrganizerWorkspace),
         ))
         .with_children(|children| {
-            children
-                .spawn(text(label, 14.0, theme::PAPER))
-                .insert(Node {
+            children.spawn(text(label, 14.0, theme::PAPER)).insert((
+                BlockLabel,
+                Node {
                     flex_shrink: 0.0,
                     ..default()
-                });
-            children.spawn((text("", 15.0, theme::PAPER), ButtonStateMarker));
-            if let OrganizerAction::SetSceneMode(mode) = action {
-                children.spawn((
-                    text("", 15.0, theme::PAPER),
-                    TextPart::SceneModeMarker(mode),
-                ));
-            }
+                },
+            ));
         })
         .id()
 }
@@ -298,19 +288,17 @@ pub(crate) fn button(
 fn relation_subject(parent: &mut ChildSpawnerCommands, node: &SceneNode) {
     parent
         .spawn((
-            ui::pressable(),
+            ui::block(ColorToken::Chrome3),
             ActionButton(OrganizerAction::SelectSubject(node.subject)),
             RelationSubject(node.subject),
             ObserverFocusTarget::action(None),
             Node {
-                padding: UiRect::axes(px(10), px(8)),
-                border: UiRect::bottom(px(2)),
+                align_items: AlignItems::Center,
+                padding: UiRect::axes(px(10), px(9)),
                 min_width: px(0),
                 flex_shrink: 0.0,
                 ..default()
             },
-            BackgroundColor(theme::PANEL),
-            BorderColor::all(theme::GRAY),
             DeclaredSurface::new(SurfaceId::OrganizerWorkspace),
         ))
         .with_children(|children| {
@@ -324,7 +312,6 @@ fn relation_subject(parent: &mut ChildSpawnerCommands, node: &SceneNode) {
                     flex_shrink: 1.0,
                     ..default()
                 });
-            children.spawn((text("", 15.0, theme::PAPER), ButtonStateMarker));
         });
 }
 
@@ -1063,31 +1050,39 @@ fn paint_scroll_hints(regions: Query<&ComputedNode>, mut hints: Query<(&ScrollHi
     }
 }
 
+/// A practice as a ticket: what it is called, what it costs and whether it can be taken up now.
 pub(super) fn spawn_approach(cards: &mut ChildSpawnerCommands, choice: OrganizerChoice) {
     cards
         .spawn((
             ui::pressable(),
+            PracticeTicket::default(),
             ActionButton(OrganizerAction::Choose(choice)),
             ObserverFocusTarget::action(None),
             Node {
+                width: px(430),
+                flex_grow: 1.0,
                 flex_shrink: 0.0,
-                padding: UiRect::all(px(14)),
-                border: UiRect::left(px(3)),
-                row_gap: px(6),
+                padding: UiRect::axes(px(26), px(20)),
+                row_gap: px(5),
                 ..column()
             },
-            BackgroundColor(theme::PANEL),
-            BorderColor::all(theme::GRAY),
             DeclaredSurface::new(SurfaceId::OrganizerWorkspace),
         ))
         .with_children(|card| {
-            card.spawn((text("", 11.0, theme::PAPER), ButtonStateMarker));
+            let mut head = row();
+            head.align_items = AlignItems::Center;
+            head.flex_wrap = FlexWrap::NoWrap;
+            card.spawn(head).with_children(|head| {
+                head.spawn(board::glyph(super::action_style::glyph(choice), 34.0));
+                head.spawn(text(presentation::heading(choice), 22.0, theme::PRINT))
+                    .insert(ObserverFontRole::Display);
+            });
             card.spawn((
-                text("SELECT", 11.0, theme::YELLOW),
+                text("SELECT", 13.0, theme::PRINT),
                 TextPart::ChoiceMarker(choice),
-            ));
-            card.spawn(text(presentation::heading(choice), 18.0, theme::PAPER));
-            card.spawn((text("", 14.0, theme::GRAY), TextPart::Approach(choice)));
+            ))
+            .insert(ObserverFontRole::Display);
+            card.spawn((text("", 14.0, theme::PRINT), TextPart::Approach(choice)));
         });
 }
 
@@ -2124,11 +2119,9 @@ type PaintedButtons<'w, 's> = Query<
     's,
     (
         &'static ActionButton,
-        Option<&'static PaperAction>,
-        &'static Interaction,
         &'static mut Node,
-        &'static mut BackgroundColor,
-        &'static mut BorderColor,
+        Option<&'static mut Block>,
+        Option<&'static mut PracticeTicket>,
     ),
     (
         Without<ComparisonCard>,
@@ -2350,7 +2343,6 @@ fn paint_text(
                         )
                 }
             }
-            TextPart::SceneModeMarker(mode) => if *mode == scope.client.scene_mode { " · SELECTED".into() } else { String::new() },
             TextPart::Review => presentation::review(&scope.client, historical, complete, scope.session.phase == SessionPhase::Advancing),
             TextPart::ReferenceSummary => format!("{} report reference(s) in this personal draft. References help you review evidence; they never execute a practice.", scope.client.draft.as_ref().map_or(0, |draft| draft.references.len())),
             TextPart::DraftStatus => if !scope.client.draft_writable { "Draft saving unavailable · original file retained".into() } else if scope.client.draft_dirty { "Draft changes awaiting save".into() } else { "Personal draft saved".into() },
@@ -2390,34 +2382,8 @@ fn button_selected(action: OrganizerAction, client: &OrganizerClient) -> bool {
     }
 }
 
-fn button_background(
-    paper: Option<&PaperAction>,
-    interaction: Interaction,
-    available: bool,
-    highlighted: bool,
-    accent: Color,
-) -> Color {
-    if paper.is_some() {
-        if !available || interaction == Interaction::Pressed {
-            theme::INK
-        } else {
-            theme::PANEL
-        }
-    } else if !available {
-        theme::INK
-    } else if interaction == Interaction::Pressed {
-        accent.with_alpha(0.10)
-    } else if interaction == Interaction::Hovered {
-        accent.with_alpha(0.08)
-    } else if highlighted {
-        accent.with_alpha(0.04)
-    } else {
-        theme::PANEL
-    }
-}
-
 fn paint_buttons(scope: &Scope, buttons: &mut PaintedButtons) {
-    for (button, paper, interaction, mut node, mut background, mut border) in &mut *buttons {
+    for (button, mut node, block, ticket) in &mut *buttons {
         if super::reading_entry::has_own_control(button.0)
             || matches!(
                 button.0,
@@ -2428,6 +2394,7 @@ fn paint_buttons(scope: &Scope, buttons: &mut PaintedButtons) {
                     | OrganizerAction::Choose(OrganizerChoice::InviteToHearing(_))
                     | OrganizerAction::RosterPage(_)
                     | OrganizerAction::ChooseRosterSlot(_)
+                    | OrganizerAction::Contact(_)
             )
         {
             node.display = if visible(
@@ -2465,62 +2432,25 @@ fn paint_buttons(scope: &Scope, buttons: &mut PaintedButtons) {
                 OrganizerAction::Review => scope.client.preview.is_none(),
                 OrganizerAction::Confirm => scope.client.preview.is_some(),
                 OrganizerAction::Advance => scope.client.commitment.is_some(),
-                OrganizerAction::KeepPlaying => true,
+                OrganizerAction::KeepPlaying
+                | OrganizerAction::Contact(ContactControl::Seal | ContactControl::Draft) => true,
                 _ => false,
             };
-        let accent = super::action_style::accent(button.0);
-        let color = button_background(
-            paper,
-            *interaction,
-            available,
-            selected || next_action,
-            accent,
-        );
-        background.set_if_neq(BackgroundColor(color));
-        border.set_if_neq(BorderColor::all(if !available {
-            theme::GRAY.with_alpha(0.3)
-        } else if selected
-            || next_action
-            || (paper.is_some() && available && *interaction == Interaction::Hovered)
-        {
-            accent
-        } else if available {
-            accent.with_alpha(0.7)
+        let stand = if !available {
+            Stand::Shut
+        } else if next_action {
+            Stand::Next
+        } else if selected {
+            Stand::Chosen
         } else {
-            theme::GRAY.with_alpha(0.3)
-        }));
-    }
-}
-
-fn paint_button_markers(
-    scope: Scope,
-    buttons: Query<(&ActionButton, &Interaction, &Children)>,
-    mut markers: Query<&mut Text, With<ButtonStateMarker>>,
-) {
-    for (button, interaction, children) in &buttons {
-        let available = visible(
-            button.0,
-            &scope.client,
-            &scope.session,
-            scope.position.snapshot(),
-            scope.view.workspace(),
-        ) && enabled(button.0, &scope.client, &scope.session);
-        let marker = match (available, *interaction == Interaction::Hovered) {
-            (true, true) => " · HOVER",
-            (false, true) => " · HOVER · UNAVAILABLE",
-            (false, false) => " · UNAVAILABLE",
-            (true, false) => "",
+            Stand::Ready
         };
-        for (at, child) in children.iter().enumerate() {
-            if let Ok(mut text) = markers.get_mut(child) {
-                // A marker that heads its card has a line of its own, with no label before it to part from.
-                let marker = if at == 0 {
-                    marker.trim_start_matches(" · ")
-                } else {
-                    marker
-                };
-                text.set_if_neq(Text::new(marker));
-            }
+        if let Some(mut block) = block {
+            let next = Block::new(super::action_style::accent(button.0)).standing(stand);
+            block.set_if_neq(next);
+        }
+        if let Some(mut ticket) = ticket {
+            ticket.set_if_neq(PracticeTicket(stand));
         }
     }
 }
@@ -2594,10 +2524,7 @@ pub(super) fn install(app: &mut App) {
                 .chain()
                 .in_set(ObserverSet::Input),
         )
-        .add_systems(
-            Update,
-            (paint, render_scene, paint_button_markers).in_set(ObserverSet::Paint),
-        )
+        .add_systems(Update, (paint, render_scene).in_set(ObserverSet::Paint))
         .add_systems(
             PostUpdate,
             (paint_scroll_hints, position_relations).after(UiSystems::Layout),

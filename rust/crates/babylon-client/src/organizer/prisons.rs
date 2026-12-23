@@ -97,10 +97,6 @@ fn count(value: u64) -> String {
     human_numbers::grouped(value.into())
 }
 
-fn hours(value: u64) -> String {
-    format!("{} hours", count(value))
-}
-
 fn people(value: u64) -> String {
     format!(
         "{} {}",
@@ -137,43 +133,31 @@ fn ordered(page: &PrisonsPage) -> Vec<&PrisonRow> {
     rows
 }
 
-/// What an uprising came to in the page's period: that it began, stands or ended. None where nothing did.
-fn uprising(period: u64, row: &PrisonRow, name: &str) -> Option<String> {
-    let place = name.to_uppercase();
-    let sides = format!(
-        "People outside gave {}, against the {} of force it would take to end it.",
-        hours(row.outside_hours),
-        hours(row.force_hours)
-    );
+/// What an uprising came to in the page's period, in a sentence: that it began, stands or ended. None where nothing
+/// did. The reading holds its figures.
+fn uprising(period: u64, row: &PrisonRow, place: &str) -> Option<String> {
     let began = row.since == period;
     match row.standing {
         PrisonStanding::Risen if began => {
             let holds = if row.organizing.members >= row.organizing.holds_from {
-                "Half or more are organized, enough to hold it.".to_owned()
+                "enough of them are organized to hold it"
             } else {
-                format!(
-                    "It takes {} to hold it, half of them, so the State can take it back next period.",
-                    count(row.organizing.holds_from)
-                )
+                "too few of them are organized to hold it"
             };
             Some(format!(
-                "THE PEOPLE HELD AT {place} HAVE RISEN. {} of {} are organized. {holds} What people outside do decides whether they win.",
-                count(row.rose_with),
-                count(row.held)
+                "The people held at {place} have risen, and {holds}."
             ))
         }
         PrisonStanding::Risen => Some(format!(
-            "THE PEOPLE HELD AT {place} STILL HOLD IT, since period {}. {sides}",
-            row.since
+            "The people held at {place} still hold it, and it takes more hours from people outside to win."
         )),
         PrisonStanding::Settled if began => Some(format!(
-            "THE STATE HAS SETTLED AT {place}. {sides} {} went home, and the searches stop while the settlement holds.",
+            "The State has settled with the people held at {place}, and {} went home.",
             people(row.freed)
         )),
         PrisonStanding::Retaken if began => Some(format!(
-            "THE STATE HAS TAKEN {place} BACK BY FORCE. It killed {}. {sides} {} had risen; those who lived are on their way to other prisons.",
-            people(row.dead),
-            people(row.rose_with)
+            "The State has taken {place} back by force and killed {}.",
+            people(row.dead)
         )),
         _ => None,
     }
@@ -226,7 +210,7 @@ pub(super) fn news(page: &PrisonsPage, notice: Option<&OrganizerPrisonNotice>) -
         .filter(|(count, _)| *count > 0)
         .map(|(count, words)| format!("{count} {words}"))
         .collect();
-        lines.push(format!("ELSEWHERE, {}.", groups.join(", ")));
+        lines.push(format!("Elsewhere, {}.", groups.join(", ")));
     }
     (!lines.is_empty()).then(|| lines.join("\n"))
 }
@@ -249,19 +233,36 @@ fn place_lines(text: &mut String, row: &PrisonRow, name: &str, inside: bool) {
     match row.standing {
         PrisonStanding::Quiet => {}
         PrisonStanding::Risen => {
-            let _ = write!(text, "\n   Held by its people since period {}", row.since);
+            let _ = write!(
+                text,
+                "\n   Held by its people since period {}; {} rose",
+                row.since,
+                count(row.rose_with)
+            );
         }
         PrisonStanding::Settled => {
-            let _ = write!(text, "\n   Settled in period {}", row.since);
+            let _ = write!(
+                text,
+                "\n   Settled in period {}, and the searches stop while it holds",
+                row.since
+            );
         }
         PrisonStanding::Retaken => {
             let _ = write!(
                 text,
-                "\n   Taken back by the State in period {}, {} killed",
+                "\n   Taken back by the State in period {}, {} killed; those who lived went to other prisons",
                 row.since,
                 count(row.dead)
             );
         }
+    }
+    if row.force_hours > 0 {
+        let _ = write!(
+            text,
+            "\n   Hours given by people outside · {}, against {} of force to end it",
+            count(row.outside_hours),
+            count(row.force_hours)
+        );
     }
     if inside {
         let organizing = row.organizing;

@@ -45,7 +45,8 @@ use crate::observer_ui::ObserverFontRole;
 use crate::organizer::OrganizerClient;
 use crate::production::navigation;
 use crate::ui;
-use crate::ui::Interaction;
+use crate::ui::{Block, Interaction, Stand};
+use babylon_interface::theme::ColorToken;
 use bevy::tasks;
 use std::time::Instant;
 
@@ -126,11 +127,9 @@ pub(crate) fn setup(mut commands: Commands) {
             row_gap: px(8),
             flex_direction: FlexDirection::Column,
             overflow: Overflow::scroll_y(),
-            border: UiRect::top(px(2)),
             ..default()
         },
-        BackgroundColor(theme::INK),
-        BorderColor::all(theme::YELLOW),
+        ui::plate(),
         ZIndex(9),
         Visibility::Hidden,
         HistoryPanel,
@@ -145,11 +144,9 @@ pub(crate) fn setup(mut commands: Commands) {
             row_gap: px(12),
             flex_direction: FlexDirection::Column,
             overflow: Overflow::scroll_y(),
-            border: UiRect::left(px(2)),
             ..default()
         },
-        BackgroundColor(theme::INK),
-        BorderColor::all(theme::PAPER.with_alpha(0.6)),
+        ui::plate(),
         ZIndex(6),
         LogPanel,
         TabGroup::new(20),
@@ -578,8 +575,7 @@ pub(crate) fn bar_height(value: Option<u64>, maximum: u64) -> f32 {
 pub(crate) struct HistoryButtonAppearance {
     interaction: &'static Interaction,
     button: &'static HistoryButton,
-    background: &'static mut BackgroundColor,
-    border: &'static mut BorderColor,
+    block: &'static mut Block,
 }
 
 pub(crate) type ChangedHistoryButtons = (
@@ -640,23 +636,20 @@ pub(crate) fn paint_buttons(
             }
         }
         let enabled = available == ControlAvailability::Enabled;
-        let color = match item.interaction {
-            _ if !enabled => theme::INK,
-            Interaction::Pressed => theme::RED.with_alpha(0.5),
-            Interaction::Hovered => theme::YELLOW.with_alpha(0.25),
-            Interaction::None => theme::PANEL,
-        };
-        item.background.set_if_neq(BackgroundColor(color));
-        let border = if !enabled {
-            theme::GRAY.with_alpha(0.3)
-        } else if *item.interaction != Interaction::None {
-            theme::YELLOW
-        } else if matches!(item.button, HistoryButton::Event { .. }) {
-            theme::BLUE
+        let accent = if matches!(item.button, HistoryButton::Event { .. }) {
+            ColorToken::EvDerived
         } else {
-            theme::GRAY
+            ColorToken::Chrome3
         };
-        item.border.set_if_neq(BorderColor::all(border));
+        let viewed = matches!(item.button, HistoryButton::Period { period, .. } if *period == session.viewed_tick);
+        let stand = if !enabled {
+            Stand::Shut
+        } else if viewed {
+            Stand::Chosen
+        } else {
+            Stand::Ready
+        };
+        item.block.set_if_neq(Block::new(accent).standing(stand));
     }
     for mut text in &mut hints {
         text.set_if_neq(Text::new(hint));
@@ -714,9 +707,9 @@ pub(crate) fn paint(
                 let observations: Vec<_> = view.observations.iter().filter(|item| item.acquired_period <= session.viewed_tick).collect();
                 if observations.is_empty() { panel.spawn(label("No report had been acquired at this period. Return Live to inspect later knowledge.", 13.0, theme::GRAY)); }
                 for item in observations.into_iter().rev() {
-                    panel.spawn((ui::pressable(), ObserverFocusTarget::action(Some(context.clone())), HistoryButton::Period { context: context.clone(), period: item.acquired_period },
-                        Node { padding: UiRect::all(px(6)), flex_shrink: 0.0, border: UiRect::bottom(px(1)), ..default() },
-                        BackgroundColor(theme::PANEL), BorderColor::all(theme::GRAY), DeclaredSurface::new(SurfaceId::OrganizerWorkspace)))
+                    panel.spawn((ui::block(ColorToken::Chrome3), ObserverFocusTarget::action(Some(context.clone())), HistoryButton::Period { context: context.clone(), period: item.acquired_period },
+                        Node { padding: UiRect::all(px(10)), flex_shrink: 0.0, ..default() },
+                        DeclaredSurface::new(SurfaceId::OrganizerWorkspace)))
                         .with_child(label(crate::organizer::report_reading(view, item, session.viewed_tick), 13.0, theme::PAPER));
                 }
             } else { panel.spawn(label("Reading the organization's committed knowledge…", 13.0, theme::GRAY)); }
@@ -740,11 +733,8 @@ pub(crate) fn paint(
                 let maximum=history.points.iter().flat_map(|point|[point.planned,point.produced]).flatten().max().unwrap_or(1);
                 panel.spawn(Node{column_gap:px(5),align_items:AlignItems::End,flex_shrink:0.0,overflow:Overflow::scroll_x(),..default()}).with_children(|chart| {
                     for point in &history.points {
-                        chart.spawn((ui::pressable(), ObserverFocusTarget::action(Some(context.clone())), HistoryButton::Period{context:context.clone(),period:point.period},
-                            Node{min_width:px(48),padding:UiRect::all(px(3)),row_gap:px(3),flex_direction:FlexDirection::Column,
-                                border:UiRect::bottom(px(2)),..default()},
-                            BorderColor::all(if point.period==session.viewed_tick {theme::YELLOW}else{theme::GRAY}),
-                            BackgroundColor(theme::PANEL),
+                        chart.spawn((ui::block(ColorToken::Chrome3), ObserverFocusTarget::action(Some(context.clone())), HistoryButton::Period{context:context.clone(),period:point.period},
+                            Node{min_width:px(48),padding:UiRect::all(px(8)),row_gap:px(3),flex_direction:FlexDirection::Column,..default()},
                             DeclaredSurface::new(SurfaceId::ObserverProduction)))
                         .with_children(|column| {
                             column.spawn(Node{height:px(56),column_gap:px(4),align_items:AlignItems::End,..default()}).with_children(|bars| {
@@ -892,23 +882,20 @@ pub(crate) fn spawn_event_entry(
 ) {
     panel
         .spawn((
-            ui::pressable(),
+            ui::block(ColorToken::EvDerived),
             ObserverFocusTarget::action(Some(context.clone())),
             HistoryButton::Event {
                 context: context.clone(),
                 event: event.clone(),
             },
             Node {
-                padding: UiRect::axes(px(10), px(9)),
-                border: UiRect::left(px(2)),
+                padding: UiRect::axes(px(12), px(10)),
                 flex_direction: FlexDirection::Column,
                 row_gap: px(5),
                 flex_shrink: 0.0,
                 min_width: px(0),
                 ..default()
             },
-            BorderColor::all(theme::BLUE),
-            BackgroundColor(theme::PANEL),
             DeclaredSurface::new(SurfaceId::ObserverProduction),
         ))
         .with_children(|entry| {
@@ -955,21 +942,18 @@ pub(crate) fn spawn_delivery_entry(
             ));
             entry
                 .spawn((
-                    ui::pressable(),
+                    ui::block(ColorToken::Chrome3),
                     ObserverFocusTarget::action(Some(context.clone())),
                     HistoryButton::DeliveryEvidence {
                         context: context.clone(),
                         group: group.key.clone(),
                     },
                     Node {
-                        padding: UiRect::axes(px(7), px(5)),
-                        border: UiRect::bottom(px(1)),
+                        padding: UiRect::axes(px(10), px(7)),
                         flex_shrink: 0.0,
                         min_width: px(0),
                         ..default()
                     },
-                    BorderColor::all(theme::GRAY),
-                    BackgroundColor(theme::PANEL),
                     DeclaredSurface::new(SurfaceId::ObserverProduction),
                 ))
                 .with_children(|button| {
@@ -1115,13 +1099,15 @@ mod tests {
 
     fn spawn_button(app: &mut App, button: HistoryButton, interaction: Interaction) -> Entity {
         app.world_mut()
-            .spawn((
-                button,
-                interaction,
-                BackgroundColor(theme::PANEL),
-                BorderColor::all(theme::BLUE),
-            ))
+            .spawn((button, interaction, Block::new(ColorToken::Chrome3)))
             .id()
+    }
+
+    fn stand(app: &App, button: Entity) -> Stand {
+        app.world()
+            .get::<Block>(button)
+            .expect("the control is a block")
+            .stand
     }
 
     #[test]
@@ -1343,20 +1329,15 @@ mod tests {
             );
             app.update();
             support::put_at_keeping_place(&mut app, position);
-            app.world_mut()
-                .entity_mut(button)
-                .insert(Interaction::Hovered);
+            app.world_mut().entity_mut(button).insert((
+                Interaction::Hovered,
+                Block::new(ColorToken::Chrome3).standing(Stand::Next),
+            ));
             app.update();
-            let painted = app
-                .world()
-                .get::<BackgroundColor>(button)
-                .expect("the control carries a background")
-                .0
-                == theme::YELLOW.with_alpha(0.25);
             assert_eq!(
-                painted,
+                stand(&app, button) != Stand::Next,
                 position.world_live(),
-                "the hover paint at {position:?}"
+                "the paint at {position:?}"
             );
         }
     }
@@ -1860,8 +1841,7 @@ mod tests {
     #[derive(Resource, Default, Debug, PartialEq, Eq)]
     struct HistoryPaintChanges {
         visibility: usize,
-        backgrounds: usize,
-        borders: usize,
+        blocks: usize,
         text: usize,
     }
 
@@ -1877,15 +1857,13 @@ mod tests {
 
     fn record_paint_changes(
         panels: ChangedHistoryVisibility,
-        backgrounds: Query<(), (With<HistoryButton>, Changed<BackgroundColor>)>,
-        borders: Query<(), (With<HistoryButton>, Changed<BorderColor>)>,
+        blocks: Query<(), (With<HistoryButton>, Changed<Block>)>,
         text: Query<(), Changed<Text>>,
         mut changes: ResMut<HistoryPaintChanges>,
     ) {
         *changes = HistoryPaintChanges {
             visibility: panels.iter().count(),
-            backgrounds: backgrounds.iter().count(),
-            borders: borders.iter().count(),
+            blocks: blocks.iter().count(),
             text: text.iter().count(),
         };
     }
@@ -2081,13 +2059,7 @@ mod tests {
             Interaction::None,
         );
         app.update();
-        assert_eq!(
-            app.world()
-                .get::<BackgroundColor>(entity)
-                .expect("the fixture world holds the addressed component")
-                .0,
-            theme::PANEL
-        );
+        assert_eq!(stand(&app, entity), Stand::Ready);
         app.world_mut()
             .resource_mut::<ObserverFrame>()
             .0
@@ -2099,13 +2071,7 @@ mod tests {
             .events[0]
             .receipt_digest = "b".repeat(64);
         app.update();
-        assert_eq!(
-            app.world()
-                .get::<BackgroundColor>(entity)
-                .expect("the fixture world holds the addressed component")
-                .0,
-            theme::INK
-        );
+        assert_eq!(stand(&app, entity), Stand::Shut);
         app.world_mut()
             .resource_mut::<ObserverFrame>()
             .0
@@ -2116,24 +2082,12 @@ mod tests {
             .expect("the fixture set the optional field before this borrow")
             .events[0] = event;
         app.update();
-        assert_eq!(
-            app.world()
-                .get::<BackgroundColor>(entity)
-                .expect("the fixture world holds the addressed component")
-                .0,
-            theme::PANEL
-        );
+        assert_eq!(stand(&app, entity), Stand::Ready);
         app.world_mut()
             .resource_mut::<ObserverSession>()
             .set_perspective(Perspective::PlayerKnowledge);
         app.update();
-        assert_eq!(
-            app.world()
-                .get::<BackgroundColor>(entity)
-                .expect("the fixture world holds the addressed component")
-                .0,
-            theme::INK
-        );
+        assert_eq!(stand(&app, entity), Stand::Shut);
         *app.world_mut()
             .get_mut::<Interaction>(entity)
             .expect("the fixture world holds the addressed component") = Interaction::Pressed;
@@ -2182,13 +2136,7 @@ mod tests {
                 app.world().resource::<ObserverFeedback>().message,
                 Some("Wait for the current period to finish committing")
             );
-            assert_eq!(
-                app.world()
-                    .get::<BackgroundColor>(entity)
-                    .expect("the fixture world holds the addressed component")
-                    .0,
-                theme::INK
-            );
+            assert_eq!(stand(&app, entity), Stand::Shut);
         }
     }
 

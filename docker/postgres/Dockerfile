@@ -101,6 +101,7 @@ RUN --mount=type=bind,source=patch-entrypoint.awk,target=/tmp/patch-entrypoint.a
         "libxrender>=0.9.13-r0" \
         "libxslt>=1.1.43-r4" \
         "musl>=1.2.6-r3" \
+        "musl-utils>=1.2.6-r3" \
         "pcre2>=10.49-r0" \
         "sqlite-libs>=3.54.1-r1" \
         "ssl_client>=1.37.0-r35" \

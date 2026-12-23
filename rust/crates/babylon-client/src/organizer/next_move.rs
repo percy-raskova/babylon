@@ -1,0 +1,303 @@
+//! What is at stake, and the most useful thing to do next (ADR410 L11).
+//!
+//! The home screen opens on both, so a first turn has somewhere to go. The next move is worked out from
+//! what the committed view says of our own organization: the line it holds, who is ready to act, a call that
+//! stands and a plan already set. It names what a thing opens and never what it will bring: it forecasts
+//! nothing, and it chooses no line for the player.
+use super::doctrine;
+use super::scene::OrganizerSubject;
+use super::ui::{self, OrganizerAction, Scope};
+use super::workspace::{self, AGITATE_AT_WORKPLACE};
+use super::{presentation, OrganizerClient, OrganizerInspector};
+use crate::observer::{ObserverSession, SessionPhase};
+use crate::observer_io::ObserverSet;
+use crate::observer_theme as theme;
+use crate::observer_ui::ObserverFontRole;
+use babylon_interface::kit::card_table as lay_out;
+use babylon_kernel::clock::CampaignDuration;
+use babylon_persistence::runtime_session::{OrganizerChoice, OrganizerView};
+use babylon_practice_contract::{
+    OrganizerDoctrineNotice, PracticeId, PracticeTargetTag, TreeCatalog, TreeNode, TreeNodeId,
+    ORGANIZER_MAX_ASKED_STEPS,
+};
+use bevy::prelude::*;
+use std::collections::BTreeSet;
+
+/// Where the next move is made.
+#[derive(Clone, Copy, Component, Debug, PartialEq, Eq)]
+pub(super) enum Step {
+    /// Take up a line, on the doctrine table.
+    Line,
+    /// Agitate at our workplace.
+    Agitate,
+    /// Read where a call would win.
+    Call,
+}
+
+impl Step {
+    const ALL: [Self; 3] = [Self::Line, Self::Agitate, Self::Call];
+
+    const fn caption(self) -> &'static str {
+        match self {
+            Self::Line => "Choose a line",
+            Self::Agitate => "Plan to agitate",
+            Self::Call => "See where a strike would win",
+        }
+    }
+
+    const fn action(self) -> OrganizerAction {
+        match self {
+            Self::Line => OrganizerAction::Inspect(OrganizerInspector::Doctrine),
+            Self::Agitate => OrganizerAction::Choose(AGITATE_AT_WORKPLACE),
+            Self::Call => OrganizerAction::Inspect(OrganizerInspector::StrikeSites),
+        }
+    }
+}
+
+/// The next move, and the place it is made where there is one to go to.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct NextMove {
+    pub(super) words: String,
+    pub(super) step: Option<Step>,
+}
+
+/// The act a strike needs in two parts: one line opens agitation, another the call itself.
+const AGITATION: (PracticeId, PracticeTargetTag) =
+    (PracticeId::Agitate, PracticeTargetTag::SocialClass);
+const CALL: (PracticeId, PracticeTargetTag) = (PracticeId::Strike, PracticeTargetTag::LaborProcess);
+
+/// What is at stake, for as long as the campaign has periods to run.
+pub(super) fn stakes(session: &ObserverSession) -> String {
+    const STAKES: &str = "People side with whoever they think will keep them alive.";
+    session
+        .duration
+        .and_then(CampaignDuration::final_period)
+        .and_then(|last| last.checked_sub(session.viewed_tick))
+        .filter(|left| *left > 0)
+        .map_or_else(
+            || STAKES.to_owned(),
+            |left| {
+                let periods = if left == 1 { "period" } else { "periods" };
+                format!(
+                    "{STAKES} In {left} {periods} Wayne County settles that question, with us or without us."
+                )
+            },
+        )
+}
+
+/// The nodes still to take up, in order, before `node` is held: none where a held line shuts it out.
+fn way_to<'a>(
+    catalog: &'a TreeCatalog,
+    held: &BTreeSet<&TreeNodeId>,
+    node: &'a TreeNode,
+) -> Option<Vec<&'a TreeNode>> {
+    let mut way = Vec::new();
+    let mut next = Some(node);
+    while let Some(node) = next {
+        if held.contains(&node.id) {
+            break;
+        }
+        let shut = node.excludes.iter().any(|other| held.contains(other))
+            || catalog
+                .nodes()
+                .any(|other| held.contains(&other.id) && other.excludes.contains(&node.id));
+        if shut {
+            return None;
+        }
+        way.push(node);
+        next = node.parent.as_ref().and_then(|parent| catalog.get(parent));
+    }
+    way.reverse();
+    Some(way)
+}
+
+/// The next node on each way to `act` that is still open to us, with the node that opens it.
+fn ways(notice: &OrganizerDoctrineNotice, act: PracticeId) -> Vec<(String, String)> {
+    let catalog = babylon_practice_contract::doctrine_tree_catalog();
+    let held: BTreeSet<&TreeNodeId> = notice.held.iter().map(|row| &row.node).collect();
+    catalog
+        .nodes()
+        .filter(|node| doctrine::opens(node, act))
+        .filter_map(|node| {
+            let way = way_to(&catalog, &held, node)?;
+            Some((
+                doctrine::node_name(&way.first()?.id),
+                doctrine::node_name(&node.id),
+            ))
+        })
+        .collect()
+}
+
+/// "Social investigation, toward From the masses to the masses, or Workplace committees".
+fn ways_in_words(ways: &[(String, String)]) -> String {
+    ways.iter()
+        .map(|(next, opener)| {
+            if next == opener {
+                next.clone()
+            } else {
+                format!("{next} (it leads to {opener})")
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(", or ")
+}
+
+fn line_move(why: &str, notice: &OrganizerDoctrineNotice, act: PracticeId) -> NextMove {
+    let ways = ways(notice, act);
+    NextMove {
+        words: format!("{why} The next to take up: {}.", ways_in_words(&ways)),
+        step: Some(Step::Line),
+    }
+}
+
+/// The next move of the live period: none where the campaign plays no doctrine, whose board offers all it
+/// has without a line.
+pub(super) fn of(client: &OrganizerClient, session: &ObserverSession) -> Option<NextMove> {
+    let view = doctrine::live_view(client, session)?;
+    if session.phase == SessionPhase::Advancing {
+        return Some(NextMove {
+            words: format!(
+                "Period {} is playing out.",
+                session.durable_tick.saturating_add(1)
+            ),
+            step: None,
+        });
+    }
+    if let Some(set) = &client.commitment {
+        return Some(NextMove {
+            words: format!(
+                "The plan is set. Advance, and period {} plays out.",
+                set.resolves_period
+            ),
+            step: None,
+        });
+    }
+    if matches!(
+        client.choice(),
+        OrganizerChoice::DeclareDoctrine { .. }
+            | OrganizerChoice::Agitate { .. }
+            | OrganizerChoice::CallStrike { .. }
+    ) && workspace::reviewable(client, session, client.choice())
+    {
+        return Some(NextMove {
+            words: "The plan is picked. Look it over and confirm it, then advance.".into(),
+            step: None,
+        });
+    }
+    from_view(view)
+}
+
+/// Whether the home screen offers `choice` as the next move.
+pub(super) fn offers(
+    choice: OrganizerChoice,
+    client: &OrganizerClient,
+    session: &ObserverSession,
+) -> bool {
+    choice == AGITATE_AT_WORKPLACE
+        && of(client, session).is_some_and(|next| next.step == Some(Step::Agitate))
+}
+
+fn from_view(view: &OrganizerView) -> Option<NextMove> {
+    let notice = view.doctrine.as_ref()?;
+    let agitation = view.agitation?;
+    view.strike.as_ref()?;
+    let agitates = notice.opens(AGITATION.0, AGITATION.1);
+    let calls = notice.opens(CALL.0, CALL.1);
+    if view
+        .strike
+        .as_ref()
+        .is_some_and(|strike| strike.call.is_some())
+    {
+        return Some(NextMove {
+            words: "Our strike call stands. Each household decides whether to stop, and we learn it when the period closes.".into(),
+            step: Some(Step::Call),
+        });
+    }
+    Some(if !agitates {
+        line_move(
+            "A strike needs two things: people made ready by agitation, and a line that can call it. We cannot agitate yet.",
+            notice,
+            AGITATION.0,
+        )
+    } else if agitation.workplace_readiness_after_fade == 0 {
+        NextMove {
+            words: "We can agitate now. It makes people at the workplace ready, and a strike call needs them ready.".into(),
+            step: Some(Step::Agitate),
+        }
+    } else if !calls {
+        line_move(
+            "People at the workplace are ready to act. To call a strike we still need a line that opens one.",
+            notice,
+            CALL.0,
+        )
+    } else {
+        let asked = u16::try_from(agitation.workplace_readiness_after_fade)
+            .unwrap_or(ORGANIZER_MAX_ASKED_STEPS)
+            .min(ORGANIZER_MAX_ASKED_STEPS);
+        NextMove {
+            words: format!(
+                "We can call a strike. People are ready enough for us to ask for up to {} more pay.",
+                presentation::asked_percent(asked)
+            ),
+            step: Some(Step::Call),
+        }
+    })
+}
+
+/// A line of the home panel.
+#[derive(Clone, Copy, Component, Debug, PartialEq, Eq)]
+enum Told {
+    Stakes,
+    Next,
+}
+
+/// Lays the two lines and the control under them. The control shown is the one the next move is made with.
+pub(super) fn spawn(panel: &mut ChildSpawnerCommands) {
+    panel
+        .spawn((ui::text("", 18.0, theme::PAPER), Told::Stakes))
+        .insert(ObserverFontRole::Display);
+    panel.spawn((ui::text("", 14.0, theme::PAPER), Told::Next));
+    for step in Step::ALL {
+        panel
+            .spawn((lay_out::rank(0.0), step))
+            .with_children(|place| {
+                ui::button(place, step.caption(), step.action());
+            });
+    }
+}
+
+/// Says both while our own organization is what the panel is about, at the live period.
+fn paint(scope: Scope, mut lines: Query<(&Told, &mut Text)>, mut steps: Query<(&Step, &mut Node)>) {
+    let ours = scope.client.view.as_ref().is_some_and(|view| {
+        scope
+            .client
+            .selected_subject
+            .is_none_or(|subject| subject == OrganizerSubject::Collective(view.actor_id))
+    }) && scope.session.viewed_tick == scope.session.durable_tick;
+    let next = ours.then(|| of(&scope.client, &scope.session)).flatten();
+    for (told, mut text) in &mut lines {
+        let words = match told {
+            Told::Stakes if ours => stakes(&scope.session),
+            Told::Next => next
+                .as_ref()
+                .map_or_else(String::new, |next| next.words.clone()),
+            Told::Stakes => String::new(),
+        };
+        text.set_if_neq(Text::new(words));
+    }
+    let step = next.and_then(|next| next.step);
+    for (own, mut node) in &mut steps {
+        let display = if step == Some(*own) {
+            Display::Flex
+        } else {
+            Display::None
+        };
+        if node.display != display {
+            node.display = display;
+        }
+    }
+}
+
+pub(super) fn install(app: &mut App) {
+    app.add_systems(Update, paint.in_set(ObserverSet::Paint));
+}

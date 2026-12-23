@@ -160,7 +160,7 @@ fn all_practices_expands_only_selected_details_and_keeps_unavailable_choices_ine
     for (part, text) in world.query::<(&TextPart, &Text)>().iter(world) {
         if let TextPart::Approach(choice) = part {
             if *choice == inquiry {
-                expanded += usize::from(text.0.contains("Details · selected draft"));
+                expanded += usize::from(text.0.contains("More on our plan"));
                 assert!(
                     text.0.contains("Fixture workplace contacts"),
                     "selected details retain the captured partner"
@@ -168,7 +168,7 @@ fn all_practices_expands_only_selected_details_and_keeps_unavailable_choices_ine
             } else {
                 compact += 1;
                 assert!(
-                    !text.0.contains("Details ·"),
+                    !text.0.contains("More on our plan"),
                     "unselected practices do not produce walls of explanation"
                 );
                 assert!(
@@ -250,7 +250,7 @@ fn selected_hover_and_disabled_states_keep_selection_and_explain_pending_authori
         })
         .expect("selection and availability marker");
     assert!(
-        marker.contains("SELECTED DRAFT") && marker.contains("Awaiting committed state"),
+        marker.contains("OUR PLAN") && marker.contains("The period is playing out"),
         "the pending reason stays visible beside selection: {marker}"
     );
 }

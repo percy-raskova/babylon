@@ -49,7 +49,7 @@ pub(super) enum CountyUnavailable {
     PastPeriod,
     /// The county holds no session before this period.
     BeforeFirstSession { first_session_period: u64 },
-    /// A ruling is already accepted for this period.
+    /// The plan for this period is set.
     AlreadyChosen,
 }
 
@@ -62,7 +62,7 @@ pub(super) fn unavailable(reason: CountyUnavailable) -> String {
             "The county holds its first session in period {first_session_period}. A contact can be made from period {}.",
             first_session_period.saturating_sub(1)
         ),
-        CountyUnavailable::AlreadyChosen => "A ruling is already accepted for this period.".into(),
+        CountyUnavailable::AlreadyChosen => "The plan for this period is set.".into(),
     }
 }
 

@@ -588,7 +588,7 @@ fn a_row_drafts_a_call_at_the_workplace_picked_and_the_card_names_it() {
     let terms = presentation::approach(view, call(4, Some(ELSEWHERE)));
     assert!(
         terms.contains(
-            "Target: Another workplace of our members (site 15151515) · everyone who works there"
+            "At Another workplace of our members (site 15151515) · everyone who works there"
         ),
         "{terms}"
     );

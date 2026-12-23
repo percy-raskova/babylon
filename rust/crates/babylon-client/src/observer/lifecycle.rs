@@ -64,6 +64,22 @@ impl ObserverSession {
         Ok(session)
     }
 
+    /// The session of one window: `first_launch` says that the player has no saved game, so the
+    /// target only stands behind the title.
+    ///
+    /// # Errors
+    /// Refuses the target that [`Self::with_initial_target`] refuses.
+    pub(crate) fn for_launch(
+        target: RuntimeSessionTarget,
+        first_launch: bool,
+    ) -> Result<Self, String> {
+        let mut session = Self::with_initial_target(target)?;
+        if first_launch {
+            session.mark_placeholder();
+        }
+        Ok(session)
+    }
+
     pub(crate) fn queue_campaign(&mut self, target: RuntimeSessionTarget) -> Result<(), String> {
         target_campaign(&target)?;
         if self.quit_requested || self.lifecycle.disconnected {

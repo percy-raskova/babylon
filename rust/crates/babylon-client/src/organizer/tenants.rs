@@ -237,6 +237,73 @@ fn append_landlord(
     }
 }
 
+/// The period's news of homes: our rent strikes, and whom the county's landlords put out.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub(super) struct HomesNews {
+    /// How each rent strike stands or ended, a line each, for the head of the period's news.
+    pub(super) strikes: Vec<String>,
+    /// The county's evictions, or none in a period without any step of one.
+    pub(super) evictions: Option<String>,
+}
+
+fn households(count: u64) -> String {
+    format!(
+        "{} {}",
+        human_numbers::grouped(u128::from(count)),
+        if count == 1 {
+            "household"
+        } else {
+            "households"
+        }
+    )
+}
+
+/// What the period's close says of a rent strike there, or none where no strike stood.
+fn strike_news(name: &str, row: &OrganizerLandlord) -> Option<String> {
+    if let Some(end) = row.strike_end {
+        return Some(match end {
+            OrganizerRentStrikeEnd::Won => format!(
+                "THE TENANTS WON at {name}: the landlord gave way, and the rent is now {} a period.",
+                human_numbers::currency_to_dollar(row.sitting_rent_micros)
+            ),
+            OrganizerRentStrikeEnd::Lost => format!(
+                "The rent strike at {name} was lost: the court gave the landlord the rent put aside."
+            ),
+            OrganizerRentStrikeEnd::Ended => format!(
+                "The rent strike at {name} was ended, and the landlord has the rent put aside."
+            ),
+        });
+    }
+    (row.striking > 0).then(|| {
+        format!(
+            "RENT STRIKE at {name}: {} are withholding their rent, {} so far.",
+            homes(row.striking),
+            human_numbers::currency_to_dollar(row.withheld_micros)
+        )
+    })
+}
+
+/// The news of homes as `view`'s period closed.
+pub(super) fn news(view: &OrganizerView) -> HomesNews {
+    let sum =
+        |field: fn(&OrganizerLandlord) -> u64| -> u64 { view.landlords.iter().map(field).sum() };
+    let (evicted, filed) = (sum(|row| row.evicted), sum(|row| row.filed));
+    HomesNews {
+        strikes: view
+            .landlords
+            .iter()
+            .filter_map(|row| strike_news(&landlord_name(view, row.landlord), row))
+            .collect(),
+        evictions: (evicted > 0 || filed > 0).then(|| {
+            format!(
+                "EVICTIONS in the county: the court's officers put {} out, and landlords filed to evict from {}.",
+                households(evicted),
+                homes(filed)
+            )
+        }),
+    }
+}
+
 /// The body of the reading.
 pub(super) fn reading(client: &OrganizerClient, session: &ObserverSession) -> String {
     let Some(view) = super::strike_fund::live_view(client, session) else {
@@ -258,10 +325,7 @@ pub(super) fn reading(client: &OrganizerClient, session: &ObserverSession) -> St
             homes(sum(|row| row.let_homes)),
             homes(sum(|row| row.behind)),
             homes(sum(|row| row.filed)),
-            match sum(|row| row.evicted) {
-                1 => "1 household".to_owned(),
-                count => format!("{} households", human_numbers::grouped(u128::from(count))),
-            }
+            households(sum(|row| row.evicted))
         );
     }
     for landlord in view.county_landlords.iter().filter(|row| row.many) {

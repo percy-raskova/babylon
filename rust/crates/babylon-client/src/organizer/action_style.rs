@@ -64,8 +64,8 @@ pub(super) const fn glyph(choice: OrganizerChoice) -> Glyph {
 }
 
 /// What the card of a practice is printed on: what we find out is written on an index card, what goes
-/// before a body of the State is drawn up as a bill, what goes to the street is a handbill, and the
-/// rest of the work is a ticket.
+/// before a body of the State is drawn up as a bill, what goes to the street is a handbill, a line we
+/// study is a pamphlet, and the rest of the work is a ticket.
 pub(super) const fn stock(choice: OrganizerChoice) -> CardStock {
     match choice {
         OrganizerChoice::Inquiry(_) | OrganizerChoice::ReviewContact(_) => CardStock::Index,
@@ -73,6 +73,7 @@ pub(super) const fn stock(choice: OrganizerChoice) -> CardStock {
         | OrganizerChoice::FileCandidacy { .. }
         | OrganizerChoice::MoveBill { .. } => CardStock::Bill,
         OrganizerChoice::Agitate { .. } | OrganizerChoice::Engage(_) => CardStock::Handbill,
+        OrganizerChoice::DeclareDoctrine { .. } => CardStock::Pamphlet,
         _ => CardStock::Ticket,
     }
 }

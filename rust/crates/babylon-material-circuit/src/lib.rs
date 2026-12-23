@@ -47,11 +47,12 @@ pub use pay_fight::{
     employer_gives_way, forecast as forecast_strike, household_stops, national_pay_step,
     organizable_workplace, organizable_workplaces, sold_from_stock, struck_period_cost,
     wage_paying_workplaces, waged_part_of_cost, waged_workplaces, weigh as weigh_pay_fight,
-    year_of_ask, Ask, AskForecast, DeciderForecast, Employer, ForecastReading, GaveWay,
+    year_of_ask, Ask, AskForecast, DeciderForecast, Employer, Employers, ForecastReading, GaveWay,
     GoesWithout, HouseholdDecision, HouseholdWeighing, MemberDues, MemberShare, PayFightAsked,
-    PayFightBook, PayFightError, PayFightReading, PayFightWeighings, PeriodForecast, SiteForecast,
-    StockCover, Stoppage, StrikeCall, StrikeFund, Weighed, WorkplaceRow, MEMBER_DUES_BPS,
-    NATIONAL_PAY_STEP_BPS, PAY_FIGHT_BOOK_DOMAIN, STOPPAGE_SHARE_BPS, YEAR_PERIODS,
+    PayFightBook, PayFightError, PayFightReading, PayFightWeighings, PeriodForecast, Refused,
+    SiteForecast, StockCover, Stoppage, StrikeCall, StrikeFund, Weighed, WorkplaceRow,
+    MEMBER_DUES_BPS, NATIONAL_PAY_STEP_BPS, PAY_FIGHT_BOOK_DOMAIN, STOPPAGE_SHARE_BPS,
+    YEAR_PERIODS,
 };
 mod payments;
 mod production;

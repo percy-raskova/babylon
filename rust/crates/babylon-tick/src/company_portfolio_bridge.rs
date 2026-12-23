@@ -49,7 +49,7 @@ fn node(
     company: CompanyId,
 ) -> Result<NodeId, CompanyGraphError> {
     let key = company_graph::company_key(context.resolver.scenario_scope(), company);
-    material_staffing::resolve_node(graph, context, &key, "COMPANY")
+    material_staffing::resolve_node(graph, context, &key, "ORGANIZATION")
         .map_err(|cause| CompanyGraphError::Carrier { company, cause })
 }
 

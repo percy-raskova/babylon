@@ -1,16 +1,17 @@
 //! Stable company carrier and the integer fields shared by national graph seeding and the native bridge.
 use babylon_graph::stable_element::StableElementKey;
 use babylon_kernel::content_digest;
-use babylon_material_circuit::CompanyId;
+use babylon_material_circuit::{CompanyId, Employer};
+use babylon_practice_contract::EventActor;
 
 pub const EVIDENCE_RULE: &str = "company/portfolio-evidence";
-pub const DEFER_WEIGHT: &str = "company/defer-weight";
-pub const REPLACEMENT_WEIGHT: &str = "company/replacement-weight";
-pub const MODEST_WEIGHT: &str = "company/modest-weight";
-pub const LARGER_WEIGHT: &str = "company/larger-weight";
-pub const EVIDENCE_PERIOD: &str = "company/evidence-period";
-pub const SELECTED_PORTFOLIO: &str = "company/selected-portfolio";
-pub const SELECTION_PERIOD: &str = "company/selection-period";
+pub const DEFER_WEIGHT: &str = "organization/defer-weight";
+pub const REPLACEMENT_WEIGHT: &str = "organization/replacement-weight";
+pub const MODEST_WEIGHT: &str = "organization/modest-weight";
+pub const LARGER_WEIGHT: &str = "organization/larger-weight";
+pub const EVIDENCE_PERIOD: &str = "organization/evidence-period";
+pub const SELECTED_PORTFOLIO: &str = "organization/selected-portfolio";
+pub const SELECTION_PERIOD: &str = "organization/selection-period";
 pub const FIELDS: [&str; 7] = [
     DEFER_WEIGHT,
     REPLACEMENT_WEIGHT,
@@ -26,6 +27,20 @@ pub fn company_key(scope: &str, company: CompanyId) -> StableElementKey {
     StableElementKey::Node {
         scenario: scope.to_owned(),
         local_name: format!("company-{}", content_digest::base32(&company.as_bytes())),
+    }
+}
+
+/// The actor that answers for a workplace (ADR420 R1), in the scenario `scope`: the company that owns it, an
+/// organization like any other, or the workplace's own owners where no company does.
+///
+/// None where the company's key gives no id.
+#[must_use]
+pub fn employer_actor(scope: &str, employer: Employer) -> Option<EventActor> {
+    match employer {
+        Employer::Company(company) => company_key(scope, company)
+            .actor_id()
+            .map(EventActor::Organization),
+        Employer::Owners(site) => Some(EventActor::Business(site.as_bytes())),
     }
 }
 

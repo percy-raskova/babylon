@@ -1786,14 +1786,19 @@ fn company_portfolio_uses_one_replay_keyed_draw_and_only_current_company_evidenc
         .expect("scenario closes")
         .to_owned();
     for node in 0..5 {
-        write!(scenario, "\n(node c{node} NodeType/COMPANY").expect("String write");
+        write!(scenario, "\n(node c{node} NodeType/ORGANIZATION (organization/kind OrgKind/BUSINESS) (organization/county-fips 0)").expect("String write");
         for (branch, field) in fields.iter().enumerate() {
             let weight = u8::from(branch == node || node == 4);
-            write!(scenario, " (company/{field}-weight {weight})").expect("String write");
+            write!(scenario, " (organization/{field}-weight {weight})").expect("String write");
         }
         let period = u8::from(node != 4);
-        write!(scenario, " (company/evidence-period {period}) (company/selected-portfolio 0) (company/selection-period 0))").expect("String write");
+        write!(scenario, " (organization/evidence-period {period}) (organization/selected-portfolio 0) (organization/selection-period 0))").expect("String write");
     }
+    // An organization of another kind holds no company evidence, so it draws nothing.
+    scenario.push_str(
+        "\n(node movement NodeType/ORGANIZATION (organization/kind OrgKind/CIVIL_SOCIETY) \
+         (organization/county-fips 26163))",
+    );
     scenario.push(')');
     let id = ReplaySessionId::try_from("company/branch-contract").expect("session id");
     let mut session = ReplayTickSession::new(
@@ -1845,14 +1850,14 @@ fn company_portfolio_uses_one_replay_keyed_draw_and_only_current_company_evidenc
         assert_eq!(
             session
                 .graph()
-                .node_attribute(node, "company/selected-portfolio")
+                .node_attribute(node, "organization/selected-portfolio")
                 .expect("selected portfolio"),
             f64::from(index)
         );
         assert_eq!(
             session
                 .graph()
-                .node_attribute(node, "company/selection-period")
+                .node_attribute(node, "organization/selection-period")
                 .expect("selected period"),
             1.0
         );
@@ -1860,7 +1865,7 @@ fn company_portfolio_uses_one_replay_keyed_draw_and_only_current_company_evidenc
     assert_eq!(
         session
             .graph()
-            .node_attribute(NodeId(4), "company/selection-period")
+            .node_attribute(NodeId(4), "organization/selection-period")
             .expect("unselected period"),
         0.0
     );

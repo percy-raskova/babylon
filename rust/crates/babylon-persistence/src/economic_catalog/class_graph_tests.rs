@@ -119,8 +119,8 @@ fn the_class_declarations_are_the_company_declarations_and_the_class_block() {
     let class = std::str::from_utf8(preset::CLASS_STRUCTURE).expect("text");
     let widened = company
         .replace(
-            "PARTICIPANT_BODY COMPANY))",
-            "PARTICIPANT_BODY COMPANY CLASS_BODY REGION COUNTRY))",
+            "PARTICIPANT_BODY))",
+            "PARTICIPANT_BODY CLASS_BODY REGION COUNTRY))",
         )
         .replace(
             "(defvocabulary HyperedgeType (ORGANIZATION_BODY))",
@@ -263,7 +263,7 @@ fn the_setting_on_seeds_workforces_owners_and_six_classes_per_place() {
         let members = graph.members_of(edge).expect("members");
         let companies = members
             .iter()
-            .filter(|m| graph.node_type_of(**m).expect("exists") == "COMPANY")
+            .filter(|m| graph.node_type_of(**m).expect("exists") == "ORGANIZATION")
             .count();
         assert_eq!(companies, 1, "an OWNERS hyperedge holds one company");
         assert!(members.len() > 1, "an OWNERS hyperedge holds its owners");

@@ -355,7 +355,7 @@ fn check_graph(restored: CapturedEconomicCatalog, plan: &CompanyCapture) {
     for row in &plan.companies {
         let key = company_graph::company_key("economy/national-world", row.key.id());
         assert!(resolver
-            .sealed_node_has_type(&key, "COMPANY")
+            .sealed_node_has_type(&key, "ORGANIZATION")
             .expect("registered company principal"));
         let StableElementKey::Node { local_name, .. } = &key else {
             panic!("company is a node")

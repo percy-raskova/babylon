@@ -49,14 +49,29 @@ fn node(
         attributes,
     })
 }
+/// The kind of an organization node, by its `OrgKind` member.
+fn organization_kind(member: &str) -> SeedAttribute {
+    SeedAttribute {
+        field: "organization/kind".into(),
+        value: SeedValue::Enum {
+            enum_type: "OrgKind".into(),
+            member: member.to_owned(),
+        },
+    }
+}
+
+/// One organization of kind business for each company (ADR420 R1).
 fn company_nodes(scope: &str, companies: Option<&CompanyCapture>) -> Result<Vec<NodeSeed>> {
     let Some(companies) = companies else {
         return Ok(Vec::new());
     };
-    let fields = company_graph::FIELDS
-        .iter()
-        .map(|field| attribute(field, 0))
-        .collect::<Result<Vec<_>>>()?;
+    let mut fields = vec![
+        organization_kind("BUSINESS"),
+        attribute("organization/county-fips", 0)?,
+    ];
+    for field in company_graph::FIELDS {
+        fields.push(attribute(field, 0)?);
+    }
     companies
         .companies
         .iter()
@@ -64,7 +79,7 @@ fn company_nodes(scope: &str, companies: Option<&CompanyCapture>) -> Result<Vec<
             node(
                 scope,
                 &company_graph::company_key(scope, company.key.id()),
-                "COMPANY",
+                "ORGANIZATION",
                 fields.clone(),
             )
         })
@@ -260,13 +275,7 @@ pub(super) fn national_seed(
             &crate::national_economy::city_pd::actor_key(),
             "ORGANIZATION",
             vec![
-                SeedAttribute {
-                    field: "organization/kind".into(),
-                    value: SeedValue::Enum {
-                        enum_type: "OrgKind".into(),
-                        member: "STATE_APPARATUS".into(),
-                    },
-                },
+                organization_kind("STATE_APPARATUS"),
                 attribute("organization/county-fips", 26163)?,
             ],
         )?);
@@ -440,13 +449,7 @@ fn organization_nodes(actors: &[OrganizerActor]) -> Result<Vec<NodeSeed>> {
             local_name: (*name).into(),
             node_type: "ORGANIZATION".into(),
             attributes: vec![
-                SeedAttribute {
-                    field: "organization/kind".into(),
-                    value: SeedValue::Enum {
-                        enum_type: "OrgKind".into(),
-                        member: "CIVIL_SOCIETY".into(),
-                    },
-                },
+                organization_kind("CIVIL_SOCIETY"),
                 attribute("organization/county-fips", *county)?,
             ],
         });

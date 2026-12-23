@@ -24,10 +24,12 @@ use crate::replay_session::{
     IdentifiedTickReport, PreparedReplayCommitError, PreparedReplayTick, ReplayCommitDisposition,
     ReplayTickError, ReplayTickSession,
 };
+use crate::workplace_events::WorkplaceChanges;
 use babylon_bsl::causal_contract::AuditReceipt;
 use babylon_graph::stable_element::StableElementResolver;
 use babylon_kernel::currency::Currency;
 use babylon_practice_contract::CountyGovernmentTerms;
+use babylon_practice_contract::EventError;
 use babylon_practice_contract::PublicVenueHistory;
 use babylon_practice_contract::StateForces;
 use babylon_practice_contract::{EngagementInformant, EngagementSanctuary};
@@ -76,6 +78,8 @@ pub enum MaterialBaseError {
     /// The class orientation of ledger 1.2 refused the period's receipts or its hypergraph.
     ClassOrientation(ClassOrientationError),
     Company(CompanyGraphError),
+    /// The close's staffing could not be read for the workplaces it closed (ADR420).
+    Workplaces(EventError),
     /// The regions abroad and their lanes (ADR392).
     LabourAccess(LabourAccessError),
     /// What a household needs, or the food stamps it is owed, did not cross the period boundary (ADR404).
@@ -555,6 +559,8 @@ impl MaterialBaseInputs<'_> {
             )?;
             let lives = RegionLife::read(&access, self.opening.state(), &transition, &wage_hours)
                 .map_err(MaterialBaseError::LabourAccess)?;
+            let workplaces =
+                WorkplaceChanges::read(&transition).map_err(MaterialBaseError::Workplaces)?;
             let world = self.opening.prepare_transition(
                 self.catalog,
                 transition,
@@ -564,7 +570,9 @@ impl MaterialBaseInputs<'_> {
                 self.orders,
                 class_hours,
             )?;
-            let world = world.with_pay_steps(pay_steps);
+            let world = world
+                .with_pay_steps(pay_steps)
+                .with_workplace_changes(workplaces);
             let company_writes = publish_companies(graph, context, &world)?;
             let region_writes = labour_access::publish(
                 graph,
@@ -1275,6 +1283,8 @@ impl<G: GraphSubstrate + CanonicalState + AllocatorState + DetachedCopy> Materia
             ClosedPay {
                 fight: pay_fight.as_ref(),
                 steps: material.pay_steps(),
+                workplaces: Some(material.workplace_changes()),
+                scope: self.graph.stable_resolver().scenario_scope(),
             },
             self.catalog
                 .market_clearing

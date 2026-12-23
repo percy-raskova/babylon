@@ -36,6 +36,9 @@ use babylon_tick::material_world::{
 
 use crate::organizer_aid_fixture::{Candidate, Session, MATERIAL, PRACTICE, PRODUCTS};
 
+/// The scenario that names the companies. The fixture's workplaces have none.
+const SCOPE: &str = "economy/national-world";
+
 fn rules() -> String {
     format!("{MATERIAL}\n{PRODUCTS}\n{PRACTICE}")
 }
@@ -302,7 +305,12 @@ fn a_step_of_pay_is_an_event_in_the_organizations_county_alone() {
             candidate.material().register(),
             &StateForces::default(),
             None,
-            ClosedPay { fight: None, steps },
+            ClosedPay {
+                fight: None,
+                steps,
+                scope: SCOPE,
+                workplaces: None,
+            },
         )
         .expect("the period keeps its events")
     };
@@ -681,6 +689,8 @@ fn a_strike_won_over_two_periods() -> (PeriodEvents, PeriodEvents) {
         ClosedPay {
             fight: Some(&stops),
             steps: &[],
+            scope: SCOPE,
+            workplaces: None,
         },
     )
     .expect("the period of the call keeps its events");
@@ -692,6 +702,7 @@ fn a_strike_won_over_two_periods() -> (PeriodEvents, PeriodEvents) {
         decisions: vec![],
         called_period: Some(1),
         ended: Some(the_call()),
+        ..PayFightOutcomes::default()
     };
     let second = causal_events::material_period_events(
         session.material(),
@@ -701,6 +712,8 @@ fn a_strike_won_over_two_periods() -> (PeriodEvents, PeriodEvents) {
         ClosedPay {
             fight: Some(&won),
             steps: &[],
+            scope: SCOPE,
+            workplaces: None,
         },
     )
     .expect("the struck period keeps its events, citing the call of the period before");
@@ -735,7 +748,7 @@ fn a_called_strike_that_wins_is_one_causal_chain_across_its_periods() {
     assert_eq!(
         pay_fight_writes(&second),
         vec![
-            format!("pay-fight/GaveWay/{}/Owners", place()),
+            format!("pay-fight/GaveWay/{}", place()),
             format!("pay-fight/RateOrder/{}/2", place()),
             format!("pay-fight/CallEnded/{}", place()),
         ],
@@ -763,7 +776,7 @@ fn a_called_strike_that_wins_is_one_causal_chain_across_its_periods() {
         vec![
             (1, EventKind::Act),
             (1, EventKind::Outcome),
-            (2, EventKind::Outcome),
+            (2, EventKind::Act),
             (2, EventKind::Outcome)
         ],
         "the call, the household stopping, the employer giving way, the call ended"
@@ -771,7 +784,7 @@ fn a_called_strike_that_wins_is_one_causal_chain_across_its_periods() {
     for outcome in &chain[1..] {
         assert!(
             outcome.causes.contains(&EventCause::Event(act.event_id())),
-            "each outcome of the pay fight is caused by the call"
+            "each answer and outcome of the pay fight is caused by the call"
         );
     }
     assert_eq!(
@@ -816,6 +829,8 @@ fn a_call_withdrawn_in_the_period_still_causes_what_its_stoppage_won() {
         ClosedPay {
             fight: Some(&won),
             steps: &[],
+            scope: SCOPE,
+            workplaces: None,
         },
     )
     .expect("the call that stood at the opening is the cause");
@@ -839,6 +854,8 @@ fn an_outcome_of_the_pay_fight_with_no_call_to_cite_is_refused() {
             ClosedPay {
                 fight: Some(&stray),
                 steps: &[],
+                scope: SCOPE,
+                workplaces: None,
             },
         )
         .map(|events| events.events().len()),

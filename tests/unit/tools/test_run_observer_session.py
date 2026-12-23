@@ -66,6 +66,7 @@ def test_packaged_database_owns_its_loopback_port_project_and_state(
         return launcher.subprocess.CompletedProcess(args, 0, stdout="127.0.0.1:49177\n")
 
     monkeypatch.setattr(launcher.subprocess, "run", run)
+    monkeypatch.setattr(launcher, "require_docker", lambda *_args: None)
     monkeypatch.setattr(launcher.os, "getuid", lambda: 4242)
     environment = launcher.distribution_environment(
         tmp_path,
@@ -83,6 +84,9 @@ def test_packaged_database_owns_its_loopback_port_project_and_state(
     assert launcher._target_parameters(environment["BABYLON_RUNTIME_DSN"])["port"] == "49177"
     assert environment["XDG_STATE_HOME"] == str(tmp_path / "state/babylon-preview/0.4.0")
     assert environment["XDG_DATA_HOME"] == str(tmp_path / "data/babylon-preview/0.4.0")
+    assert environment["BABYLON_D1_WEIGHTS"] == str(
+        tmp_path / "data/babylon/models/d1-2B-Q8_0.gguf"
+    )
     assert len(calls) == 2
     assert calls[0][0][:5] == [
         "docker",
@@ -130,6 +134,57 @@ def test_selected_remote_context_cannot_hide_behind_a_local_docker_host(
                 "DOCKER_CONTEXT": "remote",
             },
         )
+
+
+def test_a_first_launch_makes_the_player_a_mods_folder_and_keeps_what_they_put_there(
+    tmp_path: Path,
+) -> None:
+    root = tmp_path / "installed"
+    (root / "content/mods").mkdir(parents=True)
+    (root / "content/mods/README.md").write_text("the shipped guide")
+    environment = {"XDG_DATA_HOME": str(tmp_path / "data")}
+
+    folder = launcher.distribution_mods(root, environment)
+
+    assert folder == tmp_path / "data/babylon/mods"
+    assert (folder / "README.md").read_text() == "the shipped guide"
+    (folder / "README.md").write_text("my notes")
+    (folder / "mine.bsl").write_text("(rule mine)")
+    assert launcher.distribution_mods(root, environment) == folder
+    assert (folder / "README.md").read_text() == "my notes"
+    assert (folder / "mine.bsl").read_text() == "(rule mine)"
+    with pytest.raises(launcher.ObserverLaunchError, match="must be absolute"):
+        launcher.distribution_mods(root, {"XDG_DATA_HOME": "relative"})
+
+
+@pytest.mark.parametrize(
+    ("failing", "stderr", "advice"),
+    [
+        ("version", "permission denied while trying to connect", 'sudo usermod -aG docker "$USER"'),
+        ("version", "Cannot connect to the Docker daemon", "sudo systemctl enable --now docker"),
+        (
+            "compose",
+            "docker: 'compose' is not a docker command.",
+            "Compose plugin is not installed",
+        ),
+    ],
+)
+def test_a_launch_without_docker_says_what_to_run(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, failing: str, stderr: str, advice: str
+) -> None:
+    def answer(command: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
+        refused = command[1] == failing
+        return subprocess.CompletedProcess(command, int(refused), "", stderr if refused else "")
+
+    monkeypatch.setattr(launcher.subprocess, "run", answer)
+    with pytest.raises(launcher.ObserverLaunchError) as refusal:
+        launcher.require_docker(tmp_path, {})
+    assert advice in str(refusal.value)
+
+
+def test_a_launch_without_the_docker_program_says_so(tmp_path: Path) -> None:
+    with pytest.raises(launcher.ObserverLaunchError, match="Docker is not installed"):
+        launcher.distribution_docker_environment(tmp_path, {"PATH": str(tmp_path)})
 
 
 def test_installation_check_refuses_a_different_reopened_tail(
@@ -1125,7 +1180,8 @@ def test_smoke_request_preserves_selected_preset_through_new_restart_and_readbac
     assert requests[1][0]["target"] == {"type": "open", "campaign_id": str(CAMPAIGN)}
     assert [request["type"] for request in requests[0]] == ["switch", "advance", "stop"]
     assert [request["type"] for request in requests[1]] == ["switch", "stop"]
-    assert calls[0][-2:] == ["--defines", str(defines)]
+    # The check founds its campaign as New Game does: with the mods folder. Open never names one.
+    assert calls[0][-4:] == ["--defines", str(defines), "--mods", str(launcher.DEFAULT_MODS)]
     assert calls[1][-2:] == ["--defines", "/dev/null"]
     report = json.loads(capsys.readouterr().out)
     assert report["preset"] == selected
@@ -1198,7 +1254,7 @@ def _national_snapshot_report(preset: str = "national-world") -> dict[str, objec
         "nominal_world_hash": "c" * 64,
         "envelope_digest": "d" * 64,
         "visibility": "full_observer",
-        "duration": {"kind": "continuous"},
+        "duration": dict(launcher.CAMPAIGN_DURATIONS[preset]),
         "county_count": 3144,
         "exact_national_roster": True,
         "domestic_household_locations": locations,
@@ -1685,7 +1741,7 @@ def test_a_mismatched_economy_status_names_the_field(
         "foundation_digest": "d" * 64,
         "tick_content_hash": "a" * 64,
         "visibility": "full_observer",
-        "duration": {"kind": "continuous"},
+        "duration": {"kind": "finite", "final_period": 260},
         "county_count": 3144,
         "exact_national_roster": True,
         "domestic_household_locations": 3144,

@@ -127,6 +127,6 @@ jobs:
           gh release create "$RELEASE_TAG" --verify-tag --draft \
             --title "Babylon $RELEASE_VERSION — native observer preview" \
             --notes-file release-notes.md "${options[@]}"
-          gh release upload "$RELEASE_TAG" release-download/*.tar.gz \
+          gh release upload "$RELEASE_TAG" release-download/*.deb release-download/*.tar.gz \
             release-download/*.sha256 release-download/release-provenance.json
           gh release edit "$RELEASE_TAG" --draft=false

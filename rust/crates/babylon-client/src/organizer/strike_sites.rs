@@ -450,7 +450,7 @@ fn contract_words(view: &OrganizerView, contract: &OrganizationContract) -> Stri
         .map_or(&view.workplace_label, |row| &row.label);
     format!(
         "{place}: {} more an hour, from period {} through {}",
-        human_numbers::currency(contract.rise_micros_per_hour),
+        human_numbers::currency_to_cent(contract.rise_micros_per_hour),
         contract.from_period,
         contract.last_period
     )

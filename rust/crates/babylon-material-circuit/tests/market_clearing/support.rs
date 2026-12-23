@@ -186,6 +186,8 @@ pub(crate) struct Fixture {
     pub wage_taxes: Vec<u16>,
     /// A household's bid for a need spends at most the posted cost of what it asks (PER-378).
     pub need_budget: bool,
+    /// A household's bid for a want does too (ADR389).
+    pub want_budget: bool,
     /// The retailer plans its handling with room (PER-370).
     pub plan_room: bool,
     /// The retailer plans the hours its offer holds back (PER-370).
@@ -223,6 +225,7 @@ impl Fixture {
             wage: None,
             wage_taxes: vec![],
             need_budget: false,
+            want_budget: false,
             plan_room: false,
             plan_held_back: false,
         }
@@ -360,6 +363,7 @@ impl Fixture {
                     public_grants_cover_shortfalls: false,
                     payouts_without_period_cap: false,
                     equipment_fund_counts_savings: false,
+                    households_budget_each_want: self.want_budget,
                     public_debt: None,
                     household_shares: Vec::new(),
                     seller_reaches: Vec::new(),

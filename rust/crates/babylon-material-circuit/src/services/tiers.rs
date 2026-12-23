@@ -79,12 +79,13 @@ struct Seat {
 }
 
 /// A household's seat. `budget_at` is the provider's posted price where the policy gives each need a budget
-/// (PER-378): the need's rung then spends at most the posted cost of what it asks.
+/// (PER-378): the need's rung then spends at most the posted cost of what it asks. `wants_at` is that price where
+/// the policy gives each want one (ADR389).
 fn household_seat(
     books: (&HouseholdLists, &mut SharedCustom),
     buyer: &Buyer<'_>,
     cash: i128,
-    budget_at: Option<Currency>,
+    (budget_at, wants_at): (Option<Currency>, Option<Currency>),
 ) -> Result<Option<Seat>> {
     let (lists, custom) = books;
     let AccountId::Household(principal) = buyer.account else {
@@ -109,7 +110,7 @@ fn household_seat(
         purse = custom.purse(&key, buyer.first.provider, purse)?;
     }
     let need_budget = match (budget_at, rungs.first()) {
-        (Some(posted), Some(need)) => Some(clearing::budget::of_need(need.rung.wanted, posted)?),
+        (Some(posted), Some(need)) => Some(clearing::budget::of_ask(need.rung.wanted, posted)?),
         _ => None,
     };
     Ok(Some(Seat {
@@ -118,6 +119,7 @@ fn household_seat(
             purse,
             limit: None,
             need_budget,
+            wants_posted: wants_at,
         },
         orders: rungs.iter().map(|r| r.order_id).collect(),
     }))
@@ -135,6 +137,7 @@ fn business_seat(request: &Request, cash: i128, limit: Option<Currency>) -> Seat
             ),
             limit,
             need_budget: None,
+            wants_posted: None,
         },
         orders: vec![request.order_id],
     }
@@ -186,8 +189,11 @@ fn seat_of(
         return Err(MaterialCircuitError::MonetaryInvariant);
     };
     let cash = e.book.cash(buyer.account)?.micro_units();
-    let budget_at = clearing::budget::asked_for(catalog).then_some(posted);
-    if let Some(seat) = household_seat(tables, buyer, cash, budget_at)? {
+    let budgets = (
+        clearing::budget::asked_for(catalog).then_some(posted),
+        clearing::budget::asked_for_wants(catalog).then_some(posted),
+    );
+    if let Some(seat) = household_seat(tables, buyer, cash, budgets)? {
         return Ok(seat);
     }
     let AccountId::Site(site) = buyer.account else {
@@ -444,8 +450,10 @@ pub(super) fn fund_market(
             Some(&cash) => cash,
             None => e.book.cash(buyer.account)?.micro_units(),
         };
-        // At the posted price a need's budget is its cost, so it bounds nothing here.
-        let seat = if let Some(seat) = household_seat((&*lists, &mut *custom), buyer, cash, None)? {
+        // At the posted price a budget is the cost of what is asked, so it bounds nothing here.
+        let seat = if let Some(seat) =
+            household_seat((&*lists, &mut *custom), buyer, cash, (None, None))?
+        {
             seat
         } else {
             business_seat(

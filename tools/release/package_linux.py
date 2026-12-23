@@ -204,6 +204,7 @@ def assemble(
         "content/scenarios/michigan/statewide-qualification.json.gz",
         "content/scenarios/michigan/statewide-physical.json.gz",
         "content/scenarios/michigan/NOTICE",
+        "content/mods/README.md",
         "docker/postgres/Dockerfile",
         "docker/postgres/patch-entrypoint.awk",
         "docker/postgres/initdb/01-babylon-init.sql",

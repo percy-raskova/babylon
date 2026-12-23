@@ -248,12 +248,13 @@ def verify_download(download: Path, selected: Selection, staging: Path) -> None:
         "download does not match the GitHub artifact digest",
     )
     archive_name = f"babylon-{selected.version}-linux-x86_64.tar.gz"
-    expected = {archive_name, archive_name + ".sha256"}
+    names = (archive_name, f"babylon_{selected.version}_amd64.deb")
+    expected = {file for name in names for file in (name, name + ".sha256")}
     with zipfile.ZipFile(download) as archive:
         entries = archive.infolist()
         require(
-            len(entries) == 2 and {entry.filename for entry in entries} == expected,
-            "qualified ZIP must contain only the expected native archive and checksum",
+            len(entries) == len(expected) and {entry.filename for entry in entries} == expected,
+            "qualified ZIP must contain only the native archive, the Debian package and their checksums",
         )
         for entry in entries:
             require(
@@ -262,13 +263,11 @@ def verify_download(download: Path, selected: Selection, staging: Path) -> None:
             )
             with archive.open(entry) as source, (staging / entry.filename).open("xb") as target:
                 shutil.copyfileobj(source, target)
-    checksum_path = staging / (archive_name + ".sha256")
-    require(checksum_path.stat().st_size <= 1024, "package checksum file is oversized")
-    checksum = checksum_path.read_text(encoding="ascii").split()
-    require(
-        checksum == [sha256(staging / archive_name), archive_name],
-        "native package checksum mismatch",
-    )
+    for name in names:
+        checksum_path = staging / (name + ".sha256")
+        require(checksum_path.stat().st_size <= 1024, "package checksum file is oversized")
+        checksum = checksum_path.read_text(encoding="ascii").split()
+        require(checksum == [sha256(staging / name), name], "native package checksum mismatch")
     with tarfile.open(staging / archive_name, "r:gz") as package:
         name = f"babylon-{selected.version}-linux-x86_64/release.json"
         manifests = [item for item in package.getmembers() if item.name == name]

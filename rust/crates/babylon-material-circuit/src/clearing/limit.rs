@@ -730,6 +730,7 @@ pub(crate) mod tests {
             public_grants_cover_shortfalls: false,
             payouts_without_period_cap: false,
             equipment_fund_counts_savings: false,
+            households_budget_each_want: false,
             public_debt: None,
             household_shares: Vec::new(),
             seller_reaches: Vec::new(),

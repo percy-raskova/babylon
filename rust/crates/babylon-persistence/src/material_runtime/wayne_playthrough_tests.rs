@@ -34,9 +34,9 @@ use babylon_kernel::currency::Currency;
 use babylon_kernel::economic_location::EconomicLocation;
 use babylon_kernel::replay::{ReplaySeed, ReplaySessionId};
 use babylon_material_circuit::{
-    AccountId, CashTransferPurpose, CircuitAccounting, FinalDemandPrincipalId,
-    MarketClearingReceipt, MoneyLocation, MoneyTransferPurpose, OrganizationAccountId, SiteId,
-    UnitId,
+    AccountId, CashTransferPurpose, CircuitAccounting, FinalDemandPrincipalId, GoodId,
+    MarketClearingReceipt, MarketMoment, MoneyLocation, MoneyTransferPurpose,
+    OrganizationAccountId, SiteId, UnitId,
 };
 use babylon_practice_contract::{
     OrderedPracticeActionBatch, OrganizerAidKind, OrganizerAllocation, OrganizerChoice,
@@ -509,45 +509,60 @@ fn world_record(economies: &Economies, receipts: &MaterialTickReceipts) -> Value
 }
 
 /// How far the period's short markets cleared over their posted prices: for 2, 10 and 100 times the quote, the
-/// markets that cleared at least that far over it and the money they took, against all the short markets; and the
-/// twenty that took the most money at 10 times or more, each with its buyers' kinds and what each kind paid for
-/// services there.
+/// markets that cleared at least that far over it and the money they took at that price, against all the short
+/// markets; and the twenty that took the most at 10 times or more, each with what its buyers' kinds paid.
+/// A service's money is what its orders at the clearing price paid: a workplace served at the posted price
+/// before anyone bids is in the market's `sold` and not in its money.
 fn shortage_prices(receipts: &MaterialTickReceipts) -> Value {
-    let took = |row: &MarketClearingReceipt| {
-        row.clearing_price.micro_units() * i128::from(row.sold_quantity)
-    };
-    let over = |times: i128| {
-        let rows = receipts.market_clearings.iter().filter(|row| {
-            row.clearing_price.micro_units() >= row.quote_price.micro_units() * times
-        });
-        let (markets, money) = rows.fold((0_u64, 0_i128), |(markets, money), row| {
-            (markets + 1, money + took(row))
-        });
-        json!([markets, money.to_string()])
-    };
-    let mut highest: Vec<&MarketClearingReceipt> = receipts
+    let mut paid: BTreeMap<(SiteId, GoodId, UnitId, i128), BTreeMap<&str, i128>> = BTreeMap::new();
+    for sale in &receipts.service_performance {
+        let kind = match sale.buyer {
+            AccountId::Site(_) => "workplace",
+            AccountId::Household(_) => "household",
+            _ => "other",
+        };
+        let price = sale.unit_price.micro_units();
+        let key = (sale.provider_site_id, sale.good_id, sale.unit_id, price);
+        *paid.entry(key).or_default().entry(kind).or_default() +=
+            price * i128::from(sale.performed_quantity);
+    }
+    let markets: Vec<(&MarketClearingReceipt, BTreeMap<&str, i128>)> = receipts
         .market_clearings
         .iter()
-        .filter(|row| row.clearing_price.micro_units() >= row.quote_price.micro_units() * 10)
+        .map(|row| {
+            let price = row.clearing_price.micro_units();
+            let kinds = match row.moment {
+                MarketMoment::HouseholdGoods => {
+                    BTreeMap::from([("household", price * i128::from(row.sold_quantity))])
+                }
+                MarketMoment::Restocking => {
+                    BTreeMap::from([("workplace", price * i128::from(row.sold_quantity))])
+                }
+                MarketMoment::Utility | MarketMoment::LocalService => paid
+                    .get(&(row.site_id, row.good_id, row.unit_id, price))
+                    .cloned()
+                    .unwrap_or_default(),
+            };
+            (row, kinds)
+        })
         .collect();
-    highest.sort_by_key(|row| std::cmp::Reverse(took(row)));
+    let took = |kinds: &BTreeMap<&str, i128>| kinds.values().sum::<i128>();
+    let is_over = |row: &MarketClearingReceipt, times: i128| {
+        row.clearing_price.micro_units() >= row.quote_price.micro_units() * times
+    };
+    let over = |times: i128| {
+        let reached = markets.iter().filter(|(row, _)| is_over(row, times));
+        let (count, money) = reached.fold((0_u64, 0_i128), |(count, money), (_, kinds)| {
+            (count + 1, money + took(kinds))
+        });
+        json!([count, money.to_string()])
+    };
+    let mut highest: Vec<_> = markets.iter().filter(|(row, _)| is_over(row, 10)).collect();
+    highest.sort_by_key(|(_, kinds)| std::cmp::Reverse(took(kinds)));
     let rows: Vec<Value> = highest
         .into_iter()
         .take(20)
-        .map(|row| {
-            let mut paid: BTreeMap<&str, i128> = BTreeMap::new();
-            for sale in receipts.service_performance.iter().filter(|sale| {
-                (sale.provider_site_id, sale.good_id, sale.unit_id)
-                    == (row.site_id, row.good_id, row.unit_id)
-            }) {
-                let kind = match sale.buyer {
-                    AccountId::Site(_) => "workplace",
-                    AccountId::Household(_) => "household",
-                    _ => "other",
-                };
-                *paid.entry(kind).or_default() +=
-                    sale.unit_price.micro_units() * i128::from(sale.performed_quantity);
-            }
+        .map(|(row, kinds)| {
             json!({
                 "moment": format!("{:?}", row.moment),
                 "site": hex8(&row.site_id.as_bytes()),
@@ -559,8 +574,8 @@ fn shortage_prices(receipts: &MaterialTickReceipts) -> Value {
                 "sold": row.sold_quantity,
                 "bidders": row.bidders,
                 "served": row.served_bidders,
-                "took_micros": took(row).to_string(),
-                "paid_micros": paid.iter().map(|(kind, paid)| ((*kind).to_owned(), json!(paid.to_string()))).collect::<serde_json::Map<_, _>>(),
+                "took_micros": took(kinds).to_string(),
+                "paid_micros": kinds.iter().map(|(kind, paid)| ((*kind).to_owned(), json!(paid.to_string()))).collect::<serde_json::Map<_, _>>(),
             })
         })
         .collect();

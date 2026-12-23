@@ -1,3 +1,33 @@
+## v0.5.0 (2026-12-23)
+
+### A game to play
+
+- Lead an organization in Wayne County inside a working national economy of every
+  county and the regions abroad. The verdict comes at period 260, and play can go on.
+- Organize at a workplace from nothing, agitate, build a strike fund, and call a
+  strike that can be won. The strike board says what a call wins.
+- Declare a line, stand candidates, promise relief, and win or lose a county
+  election. Meet the police in a card game when they come.
+- Read each period's news, then the books of any workplace, county or place in it.
+- Add rules of your own: a new game reads the `.bsl` files in your mods folder.
+
+### Install and save
+
+- Install a Debian package. `apt` brings in Docker and the desktop libraries, and
+  removing the package keeps your saves.
+- Open a long save in time that no longer grows with every period.
+- A workplace, a county and a place have names in words, and money shows to the cent.
+
+### Economy
+
+- Work in the counties no longer slides one way when nobody acts: grants, credit,
+  equipment and orders abroad now cover what they are for.
+- A household pays at most twice the posted cost for a comfort or a luxury, so a
+  small shortage no longer takes all of its savings. Sellers can still gouge a need.
+
+Saves of `v0.4.0` do not open in this version.
+See `tools/release/DOWNLOAD.md` to install and for a guide to the first turns.
+
 ## v0.4.0 (2026-09-06)
 
 ### Native preview

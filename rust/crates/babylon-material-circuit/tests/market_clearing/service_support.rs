@@ -142,6 +142,8 @@ pub(crate) struct ServiceFixture {
     pub inputs_follow_labour: bool,
     /// Whether the policy serves workplaces' standing orders first (PER-395).
     pub workplaces_first: bool,
+    /// A household's bid for a want spends at most the posted cost of what it asks (ADR389).
+    pub want_budget: bool,
 }
 
 impl ServiceFixture {
@@ -159,6 +161,7 @@ impl ServiceFixture {
             utility_hours: None,
             keep_fixed: false,
             household_wants: vec![],
+            want_budget: false,
             public_in_utility_stage: false,
             business_batches: 100,
             second_utility: None,
@@ -477,6 +480,7 @@ impl ServiceFixture {
                     public_grants_cover_shortfalls: false,
                     payouts_without_period_cap: false,
                     equipment_fund_counts_savings: false,
+                    households_budget_each_want: self.want_budget,
                     public_debt: None,
                     household_shares: Vec::new(),
                     seller_reaches: Vec::new(),

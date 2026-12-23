@@ -566,17 +566,15 @@ market_clearing:
   PER380_payouts_without_period_cap: >-
     one asking and no stored field (ADR381). Where it is set, a workplace pays its owners its captured fraction of
     what it earned in the period after its fund for equipment, as far as its cash above its floor pays; the period cap
-    of its payout policy holds nothing back. It then holds back the money it opens the next period on, its captured
-    floors at least (ADR383): before it restocks, the wages of the hours it planned for the period and the price of
-    the services its standing plan takes, or that sum's part of its cash in parts per million where the cash does not
-    pay it and the goods the workplace lacks of its targets; before it pays its owners, that sum or, where that is
-    more, the wages and services of a maker's standing plan as far as its machines run it, or a merchant's wages for
-    the hours that handling everything asked of it takes; a workplace with a public operating grant that covers its
-    need follows public_grants_cover_shortfalls. A merchant then plans the hours of the goods asked of it as far as
-    its room handles their mass in the next period, in the proportion of those hours to that mass (ADR385). A catalog
-    that sets the flag writes u16 46 after version 45 where that is written, else after every version before it, and
-    before every other version, then the bytes the same catalog writes without it. A catalog that does not set the
-    flag keeps the cap
+    of its payout policy holds nothing back. Before it pays them it holds back the money it opens the next period on,
+    its captured floor at least (ADR383): the wages of the hours it planned for the period and the price of the
+    services its standing plan takes, or where that is more, the wages and services of a maker's standing plan as far
+    as its machines run it, or a merchant's wages for the hours that handling everything asked of it takes; a
+    workplace with a public operating grant that covers its need follows public_grants_cover_shortfalls. A merchant
+    then plans the hours of the goods asked of it as far as its room handles their mass in the next period, in the
+    proportion of those hours to that mass (ADR385). A catalog that sets the flag writes u16 46 after version 45 where
+    that is written, else after every version before it, and before every other version, then the bytes the same
+    catalog writes without it. A catalog that does not set the flag keeps the cap
   PER370_equipment_fund_counts_savings: >-
     one asking and no stored field, read only where the equipment fund is asked (ADR382). Where it is set, a
     workplace's fund counts against the price of every machine its plan runs and it does not hold (on hand or on

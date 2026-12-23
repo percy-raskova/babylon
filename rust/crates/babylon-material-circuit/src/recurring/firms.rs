@@ -305,34 +305,6 @@ fn share_orders(
     Ok(shared)
 }
 
-/// What the goods each buyer lacks of its targets cost at the posted prices, as far as its rows may buy them now.
-fn goods_wanted(
-    state: &MaterialCircuitState,
-    policies: &[ReplenishmentPolicy],
-    on_hand: &StockLedger,
-    pending: &StockLedger,
-    shares: &BTreeMap<StockKey, Shared>,
-) -> Result<BTreeMap<SiteId, i128>, MaterialCircuitError> {
-    let mut wanted: BTreeMap<SiteId, i128> = BTreeMap::new();
-    for (index, policy) in policies.iter().enumerate() {
-        let key = (policy.buyer_site_id, policy.good_id, policy.unit_id);
-        let lacks = match shares.get(&key) {
-            Some(group) => group.parts.get(&index).copied().unwrap_or(0),
-            None => position(policy, on_hand, pending)?.desired,
-        };
-        if lacks == 0 {
-            continue;
-        }
-        let price = posted_price(state, policy)?.micro_units();
-        let row = wanted.entry(policy.buyer_site_id).or_insert(0);
-        *row = i128::from(lacks)
-            .checked_mul(price)
-            .and_then(|cost| row.checked_add(cost))
-            .ok_or(MaterialCircuitError::Arithmetic)?;
-    }
-    Ok(wanted)
-}
-
 /// Fund and record one accepted order of a policy.
 pub(super) fn accept(
     state: &mut MaterialCircuitState,
@@ -698,10 +670,6 @@ pub(crate) fn replenish(
     } else {
         BTreeMap::new()
     };
-    if super::crews::asked_for(catalog) {
-        let goods = goods_wanted(state, &policies, &on_hand, &pending, &shares)?;
-        super::crews::hold_back(catalog, state, &goods, &mut policies)?;
-    }
     let mut accepted = Accepted {
         ids: BTreeSet::new(),
         receipts: Vec::new(),

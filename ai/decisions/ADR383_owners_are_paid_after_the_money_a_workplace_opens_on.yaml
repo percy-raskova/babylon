@@ -1,7 +1,7 @@
 ADR383_owners_are_paid_after_the_money_a_workplace_opens_on:
   status: accepted
   date: '2026-12-22'
-  title: In the adjusted economy a workplace restocks and pays its owners only after the money it opens the next period on, at the wages of the day, so rising wages no longer shrink every crew
+  title: In the adjusted economy a workplace pays its owners only after the money it opens the next period on, at the wages of the day, so rising wages no longer shrink every crew
   issue: PER-380
   evidence_class: Derived (ADR266, whose cash floor is the opening's money of a period; Capital II ch. 15 and 17)
   authority:
@@ -20,12 +20,10 @@ ADR383_owners_are_paid_after_the_money_a_workplace_opens_on:
       production needs a larger sum of it.
   context: |
     A workplace pays its people and its services as a period opens, and it
-    buys its goods at the close. It holds money back for the open under two
-    floors, one before it restocks and one before it pays its owners. Both
-    are written at the opening as that day's payroll, and neither changes.
-    Wages do. While a period cap held earnings back (ADR266), a workplace
-    kept some of the difference by the cap's accident. ADR381 took the cap
-    away.
+    pays its owners at the close, from what it has above a floor. The floor
+    is written at the opening as that day's payroll and never changes. Wages
+    do. While a period cap held earnings back (ADR266), a workplace kept some
+    of the difference by the cap's accident. ADR381 took the cap away.
 
     From then on the floor bought fewer hours each time wages rose, and a
     crew that had grown was never covered by it. Under `adjusted/tick-third`
@@ -40,42 +38,38 @@ ADR383_owners_are_paid_after_the_money_a_workplace_opens_on:
   decision: |
     R1. Where the market policy takes the period cap away
     (`payouts_without_period_cap`), a workplace holds back the money it opens
-    its next period on, its captured floors at least.
+    its next period on before it pays its owners, its captured floor at least.
 
-    R2. Before it restocks that is the money of the crew it has: the wages of
-    the hours it planned for the period, at the period's wages, and the price
-    of the services its standing plan takes.
-    Where its cash does not pay that and the goods it lacks of its targets,
-    each gets its part of the cash, for a crew without goods stands as idle
-    as goods without a crew.
-
-    R3. Before it pays its owners that is the larger of the same sum and the
+    R2. That is the larger of two sums. One is the money of the crew it has:
+    the wages of the hours it planned for the period, at the period's wages,
+    and the price of the services its standing plan takes. The other is the
     money of the crew asked of it. For a maker this is the wages and services
     of its standing plan, as far as its machines run it. For a merchant it is
     the wages of the hours that handling everything asked of it would take,
-    as far as its room takes it (ADR385). A
-    crew cut for want of money is hired back out of what comes in, before the
-    owners.
+    as far as its room takes it (ADR385). A crew cut for want of money is
+    hired back out of what comes in, before the owners.
 
-    R4. Goods it uses up or sells are not counted. They are bought at the
-    close, out of the period's sales.
+    R3. Goods it uses up or sells are not counted. They are bought at the
+    close, out of the period's sales, down to the captured floor as before.
 
-    R5. A workplace whose need a public grant covers (ADR381) follows
-    ADR384 in both places.
+    R4. A workplace whose need a public grant covers (ADR381) follows
+    ADR384.
   measured: |
     MEASURED383
   alternatives_rejected:
     - >-
-      Hold back before owners what it paid its people and no more, and let
-      it restock down to the captured floor. It was run first. A workplace
+      Hold back what it paid its people and no more. It was run first. A workplace
       whose crew was cut for want of money kept the small crew's wages and
       paid the rest out, so it could not hire back. The counties' makers of
       machines had 100,000 unsent orders at period 18, and 202 of the 1,100
       million hours asked of them were cut for money while their owners were
       paid.
     - >-
-      Hold all of the crew's money before any goods. A buyer short of cash
-      would hire a whole crew and have nothing for it to work with.
+      Hold the crew's money back before goods are bought too, all of it, or
+      its part of a cash that does not pay both. Both were run. When stocks
+      ran out abroad, farms short of cash bought too little seed and fodder.
+      Where they made 39 million batches of food a period without that rule,
+      they made 24, every other period next to nothing, and it did not mend.
     - >-
       Hold back the whole cost of a period, goods with it. In the small test
       world, which stands still, a workplace then held the money of its goods
@@ -96,7 +90,6 @@ ADR383_owners_are_paid_after_the_money_a_workplace_opens_on:
   verification:
     - tests/equipment_orders/fund.rs an_owner_is_paid_after_the_wages_of_the_standing_plan
     - tests/small_world/running_money.rs a_workplace_short_of_the_money_it_opens_on_makes_it_good_before_its_owner_is_paid and a_balanced_world_stands_still_where_the_money_of_a_period_is_kept_first
-    - recurring/crews.rs a_buyer_that_can_pay_both_holds_all_its_crew_costs and a_short_buyer_shares_its_cash_between_its_crew_and_its_goods
     - national_adjusted_tick.rs the_adjusted_country_runs_its_periods_on_the_tick
   related:
     - ADR266

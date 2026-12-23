@@ -771,11 +771,10 @@ effect = "The county's debt payments, skips and unpaid force (ADR362)."
 [[subsystem]]
 id = "event/pay_step_events"
 kind = "event"
-status = "test-only"
+status = "live"
 producer = "rust/crates/babylon-tick/src/pay_step_events.rs::pay_step_events"
-effect = "A business's pay cut or raise as an act: the capital strike the player should see."
-reason = "Pay cuts happen every period but causal_events never calls this adapter, so no pay-step event reaches the event page."
-tracking = "PER-385"
+consumer = "rust/crates/babylon-tick/src/causal_events.rs::pay_step_events"
+effect = "Each pay cut or raise at a workplace of the organization's county, as the business's act on the event page (ADR400)."
 
 [[subsystem]]
 id = "event/organizer_receipt_events"
@@ -976,6 +975,14 @@ status = "live"
 producer = "rust/crates/babylon-tick/src/material_world/pay_fight.rs::contract_dates"
 consumer = "rust/crates/babylon-tick/src/material_replay.rs::contract_dates"
 effect = "A won contract runs 58 periods (PF11): until its last period a call at its workplace is refused ('Our contract covers that workplace') and the employer does not cut pay there; unasked, it renews as it stands."
+
+[[subsystem]]
+id = "feature/pay-cut-news"
+kind = "feature"
+status = "live"
+producer = "rust/crates/babylon-tick/src/material_world/pay_cuts.rs::pay_cuts"
+consumer = "rust/crates/babylon-client/src/organizer/pay_cuts.rs::news"
+effect = "The period's news tells who cut pay in the county, whose pay it is and how far it has fallen since the campaign opened, and leads to the board that answers it (ADR400)."
 
 [[subsystem]]
 id = "feature/strike-line-orientation"

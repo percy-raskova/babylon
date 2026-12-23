@@ -1,0 +1,70 @@
+name: Nightly — Release Run
+
+# The release run without a release: every night it starts Main Qualification on
+# dev, which builds the database image with the day's fixes, scans it, packs
+# the game, installs the package on a clean Debian 13, plays it and removes it.
+# A fault that comes from outside the repository (a new vulnerability, a
+# package or a model that its publisher moved) then shows here and not on the
+# day of a release. When a release run on dev ends, however it was started, the
+# report job keeps one pinned `nightly-red` issue in step with the result.
+# The package it leaves (artifact `native-linux-x86_64`) is a test build. It
+# publishes nothing.
+
+on:
+  schedule:
+    - cron: "0 7 * * *"  # daily 07:00 UTC, after the full suite and the playthrough start
+  workflow_dispatch:
+  workflow_run:
+    workflows: [Main Qualification]
+    types: [completed]
+
+permissions: {}
+
+concurrency:
+  group: nightly-release-run-${{ github.event_name }}
+  cancel-in-progress: false
+
+jobs:
+  start:
+    name: Start the release run on dev
+    if: github.event_name != 'workflow_run' && github.ref == 'refs/heads/dev'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write  # start main.yml, the one event a workflow token may raise
+    steps:
+      - name: Start Main Qualification
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          gh api -X POST
+          "repos/$GITHUB_REPOSITORY/actions/workflows/main.yml/dispatches"
+          -f ref=dev
+
+  report:
+    name: Report to the release-run issue
+    if: >-
+      github.event_name == 'workflow_run' &&
+      github.event.workflow_run.event == 'workflow_dispatch' &&
+      github.event.workflow_run.head_branch == 'dev' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: read  # the finished run's failed jobs
+      contents: read  # the reporter script
+      issues: write  # open, label, pin, comment on, unpin or close the issue
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: dev
+          persist-credentials: false
+      - name: Update the release-run issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SUITE_NAME: release run
+          SUITE_RESULT: ${{ github.event.workflow_run.conclusion }}
+          SUITE_RUN_ID: ${{ github.event.workflow_run.id }}
+          SUITE_RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+          SUITE_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: python3 tools/nightly_suite_issue.py

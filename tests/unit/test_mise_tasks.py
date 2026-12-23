@@ -24,6 +24,7 @@ DEVTOOLS_TASKS_TOML = REPOSITORY_ROOT / ".mise" / "tasks" / "devtools.toml"
 HOSTED_STATIC_TASKS = [
     "check:hygiene",
     "check:decisions-ledger",
+    "check:pins",
     "check:dynamic-linking-fence",
     "check:client-interface",
     "check:interface-theme",

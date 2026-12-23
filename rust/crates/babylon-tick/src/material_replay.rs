@@ -5,6 +5,7 @@
 
 #[path = "company_portfolio_bridge.rs"]
 pub(crate) mod portfolios;
+use crate::causal_events::ClosedPay;
 use crate::class_orientation::{self, ClassOrientationError, Movement, OrientationReceipts};
 use crate::class_reading::{self, ClassReadingError, ClassReceipts};
 use crate::class_wage_hours::{self, HouseholdWageHours};
@@ -50,8 +51,8 @@ use babylon_kernel::content_digest;
 use babylon_material_circuit::{
     AgencyAttendanceInput, AidResolveInput, AidTransport, CircuitAccounting, ClosedMaterialPeriod,
     CollectionResolveInput, FinalDemandPrincipalId, MaterialCatalog, MaterialCircuitError,
-    MaterialCircuitTransition, OrderReceipt, OrganizationAccountId, PeriodCloseInputs,
-    PeriodOrderError, PeriodOrders, UnitId, WithheldReceipt,
+    MaterialCircuitTransition, OrderReceipt, OrganizationAccountId, PayStepReceipt,
+    PeriodCloseInputs, PeriodOrderError, PeriodOrders, UnitId, WithheldReceipt,
 };
 use babylon_practice_contract::{
     CityPdRecordedOdds, OrderedPracticeActionBatch, OrganizerCommitment, PeriodEvents,
@@ -381,14 +382,21 @@ impl MaterialBaseInputs<'_> {
         }
     }
 
-    /// The staffing and the finish of a closed period: by place for a catalog that seeks in place, else
-    /// pool by pool.
+    /// The staffing and the finish of a closed period, and the steps of pay its employers took: by place for a
+    /// catalog that seeks in place, else pool by pool, where no employer moves its pay.
     fn staff(
         &self,
         graph: &mut impl GraphSubstrate,
         context: StaffingEffectContext<'_>,
         closed: ClosedMaterialPeriod,
-    ) -> Result<(StaffingEffects, MaterialCircuitTransition), MaterialBaseError> {
+    ) -> Result<
+        (
+            StaffingEffects,
+            MaterialCircuitTransition,
+            Vec<PayStepReceipt>,
+        ),
+        MaterialBaseError,
+    > {
         if self.catalog.seeks_in_place() {
             // The workplaces a contract of the organization covers at this close: their employers do not cut (PF11).
             let contracted = self.opening.contract_dates(self.commitment).no_cut;
@@ -401,7 +409,7 @@ impl MaterialBaseInputs<'_> {
                 &contracted,
             )?;
             let transition = closed.finish_with_place_staffing(self.catalog, &placed)?;
-            return Ok((effects, transition));
+            return Ok((effects, transition, placed.pay_steps().to_vec()));
         }
         let bindings = self
             .labor
@@ -423,7 +431,7 @@ impl MaterialBaseInputs<'_> {
             effects.next_labor().to_vec(),
             effects.next_member_labor().to_vec(),
         )?;
-        Ok((effects, transition))
+        Ok((effects, transition, Vec::new()))
     }
 
     /// The voluntary collection that the organizer committed to, if any.
@@ -500,7 +508,7 @@ impl MaterialBaseInputs<'_> {
             )?;
             let shipped = labour_access::shipped(&access, self.opening.state(), &closed)
                 .map_err(MaterialBaseError::LabourAccess)?;
-            let (effects, mut transition) = self.staff(graph, context, closed)?;
+            let (effects, mut transition, pay_steps) = self.staff(graph, context, closed)?;
             transition.staffing_members = effects.member_receipts().to_vec();
             transition
                 .resident_workforce_attrition
@@ -529,6 +537,7 @@ impl MaterialBaseInputs<'_> {
                 self.orders,
                 class_hours,
             )?;
+            let world = world.with_pay_steps(pay_steps);
             let company_writes = world
                 .register()
                 .company_portfolios()
@@ -1214,7 +1223,10 @@ impl<G: GraphSubstrate + CanonicalState + AllocatorState + DetachedCopy> Materia
             material.register(),
             &self.forces,
             commitment,
-            pay_fight.as_ref(),
+            ClosedPay {
+                fight: pay_fight.as_ref(),
+                steps: material.pay_steps(),
+            },
             self.catalog
                 .market_clearing
                 .as_ref()

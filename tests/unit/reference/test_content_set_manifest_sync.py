@@ -75,22 +75,8 @@ MANIFEST = CONTENT_ROOT / "content-sets.toml"
 INCLUDE_STR_RE = re.compile(r'include_str!\("\.\./content/([^"]+)"\)')
 
 ORGANIZATION_PRACTICE_PRELUDE = "declarations/organization-practice.bscn"
-WORLDVIEW_PRELUDE = "declarations/worldview.bscn"
 ORGANIZATION_PRACTICE_CONTRACT_CONSUMER = (
     "rust/crates/babylon-tick/tests/organization_practice_contract.rs"
-)
-PROMOTED_PRACTICE_SET_IDS = (
-    "organization/foundation",
-    "community/carrier-collision",
-    "community/conformance",
-    "community/cost-modifier",
-    "community/decay-arc",
-    "community/degenerate",
-    "community/empty",
-    "community/floor",
-    "community/solidarity-seam",
-    "community/tie",
-    "consciousness/ternary-conformance",
 )
 
 
@@ -335,24 +321,8 @@ class TestTheManifestHasRowsAtAll:
         ]
 
 
-class TestOrganizationPracticePreludePromotion:
-    """The eleven promoted sets must each declare the shared practice prelude."""
-
-    def test_each_promoted_set_declares_the_practice_prelude(self) -> None:
-        rows = {str(row["id"]): row for row in _rows()}
-        for set_id in PROMOTED_PRACTICE_SET_IDS:
-            assert set_id in rows, f"missing promoted content set: {set_id}"
-            prelude = rows[set_id]["prelude"]
-            assert isinstance(prelude, list)
-            assert ORGANIZATION_PRACTICE_PRELUDE in prelude, (
-                f"{set_id} must declare {ORGANIZATION_PRACTICE_PRELUDE}"
-            )
-
-    def test_dual_prelude_sets_preserve_exact_dependency_order(self) -> None:
-        rows = {str(row["id"]): row for row in _rows()}
-        expected = [ORGANIZATION_PRACTICE_PRELUDE, WORLDVIEW_PRELUDE]
-        for set_id in ("community/tie", "consciousness/ternary-conformance"):
-            assert rows[set_id]["prelude"] == expected, set_id
+class TestOrganizationPracticeContractRow:
+    """The practice prelude has one set: its own contract, with no rule."""
 
     def test_practice_contract_row_is_the_exact_no_rule_witness(self) -> None:
         rows = {str(row["id"]): row for row in _rows()}

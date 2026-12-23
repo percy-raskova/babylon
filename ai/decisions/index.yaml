@@ -68,7 +68,19 @@ meta:
   # ADR386 = hours abroad are the country's own again (mainline).
   # ADR387 and ADR388 = opening a saved game; ADR389 = the budget of a want; ADR390 = the
   # Debian package (all mainline).
+  # ADR400 = pay cuts in the news (mainline; ADR392 to ADR399 are left to lanes open beside it).
+  # ADR420-424 = the game ontology (PER-425), claimed 2026-12-23.
 decisions:
+  ADR400_pay_cuts_are_the_countys_news:
+    title: The period's news tells each cut of pay in the organization's county, whole where our members work and grouped elsewhere, and the causal record files the county's steps of pay
+    status: accepted
+    date: '2026-12-23'
+    file: ADR400_pay_cuts_are_the_countys_news.yaml
+  ADR420_one_ontology_for_actors_acts_and_contradictions:
+    title: Two kinds of actor, organizations and groups, act through one record that memory, the database and the cards share; a business acts through its owner, and contradictions are measured inside organizations too
+    status: accepted
+    date: '2026-12-23'
+    file: ADR420_one_ontology_for_actors_acts_and_contradictions.yaml
   ADR402_babylon_keeps_a_copy_of_city_pds_model:
     title: Babylon keeps its own public copy of City PD's model, and the game takes it only when the publisher's file is gone
     status: accepted

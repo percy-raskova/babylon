@@ -12,7 +12,7 @@ mod standing;
 pub(crate) use bound::{batches_within, bound_hiring, HiringBound};
 
 pub(crate) use pay::{apply_steps as apply_pay_steps, employers_decide};
-pub use pay::{PayStepCause, PayStepReceipt, PAY_STEP_BPS};
+pub use pay::{workplace_rates, PayStepCause, PayStepReceipt, PAY_STEP_BPS};
 #[cfg(test)]
 pub(crate) use policy::refuse_combinations;
 pub use policy::AdjustmentRule;

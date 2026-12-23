@@ -559,6 +559,21 @@ fn arrival_warning(client: &OrganizerClient, period: u64) -> Option<String> {
     ))
 }
 
+/// The region that broke away this period, with the way to what its loss does at home.
+fn tell_abroad(scope: &Scope, period: u64, bulletin: &mut Bulletin) {
+    let page = super::abroad::page_at(&scope.client, period);
+    let Some(news) = page.and_then(super::abroad::news) else {
+        return;
+    };
+    let _ = writeln!(bulletin.copy, "{news}");
+    bulletin.link(
+        &scope.session,
+        period,
+        "Read what the loss does here".into(),
+        Destination::Detail(DispatchDestination::Inspector(OrganizerInspector::Abroad)),
+    );
+}
+
 pub(super) fn bulletin(scope: &Scope) -> Bulletin {
     let Some(dispatch) = workspace::dispatch(&scope.client, scope.session.viewed_tick) else {
         return Bulletin {
@@ -582,16 +597,11 @@ pub(super) fn bulletin(scope: &Scope) -> Bulletin {
     for news in live.map(super::strike_sites::won_news).unwrap_or_default() {
         let _ = writeln!(bulletin.copy, "{news}");
     }
-    let abroad = super::abroad::page_at(&scope.client, dispatch.period);
-    if let Some(news) = abroad.and_then(super::abroad::news) {
+    let pay_cuts = live.map(super::pay_cuts::news).unwrap_or_default();
+    for news in &pay_cuts.ours {
         let _ = writeln!(bulletin.copy, "{news}");
-        bulletin.link(
-            &scope.session,
-            dispatch.period,
-            "Read what the loss does here".into(),
-            Destination::Detail(DispatchDestination::Inspector(OrganizerInspector::Abroad)),
-        );
     }
+    tell_abroad(scope, dispatch.period, &mut bulletin);
     let _ = writeln!(
         bulletin.copy,
         "{}",
@@ -599,6 +609,17 @@ pub(super) fn bulletin(scope: &Scope) -> Bulletin {
     );
     if let Some(news) = live.and_then(super::strike_sites::standing_news) {
         let _ = writeln!(bulletin.copy, "{news}");
+    }
+    for news in &pay_cuts.others {
+        let _ = writeln!(bulletin.copy, "{news}");
+    }
+    for (caption, board) in pay_cuts.boards {
+        bulletin.link(
+            &scope.session,
+            dispatch.period,
+            caption.into(),
+            Destination::Detail(board),
+        );
     }
     let unlinked = scope.client.aid_resolutions.iter().filter(|resolution| {
         !dispatch

@@ -47,6 +47,7 @@ mod government_read;
 mod government_words;
 mod organize_sites;
 mod organizing_demand;
+mod pay_cuts;
 pub(crate) mod processing_feedback;
 mod reading_entry;
 pub(crate) mod resource_hud;
@@ -190,6 +191,7 @@ pub(crate) mod tests {
             organizing_demands: Vec::new(),
             county_forecast: Vec::new(),
             won_contracts: Vec::new(),
+            pay_cuts: None,
         };
         (
             OrganizerClient {

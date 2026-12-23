@@ -15,8 +15,8 @@ use babylon_practice_contract::{
     OrganizerStrikeFundClosed, OrganizerStrikeFundFlows, OrganizerStrikeNotice, OrganizerView,
 };
 use babylon_tick::material_world::{
-    self, MaterialTickReceipts, MaterialWorldError, MaterialWorldRegister, PayFightRegister,
-    PreparedMaterialWorld, StrikeForecastReceipts,
+    self, MaterialTickReceipts, MaterialWorldError, MaterialWorldRegister, OpeningPay,
+    PayCutReceipts, PayFightRegister, PreparedMaterialWorld, StrikeForecastReceipts,
 };
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -115,24 +115,26 @@ fn called_workplace(config: &OrganizerConfig, organizer: Option<&OrganizerState>
 }
 
 /// The receipts of one committed period that name a fund (PF3): the shares of wages taken as dues and the
-/// payments made from a fund, as the period's receipt family holds them; and what the forecast of a call reads
-/// of the period (ADR349 R7).
+/// payments made from a fund, as the period's receipt family holds them; what the forecast of a call reads
+/// of the period (ADR349 R7); and the rates it was paid at, which the news of pay cuts reads (ADR323, PF4).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct ClosedFundReceipts {
     period: u64,
     wage_shares: Vec<WageShareReceipt>,
     fund_payments: Vec<FundPaymentReceipt>,
     forecast: StrikeForecastReceipts,
+    pay: PayCutReceipts,
 }
 
 impl ClosedFundReceipts {
-    /// The two families of an admitted period's receipts, and what the forecast reads of it.
+    /// The two families of an admitted period's receipts, and what the forecast and the news of pay read of it.
     pub(crate) fn of(receipts: &MaterialTickReceipts) -> Self {
         Self {
             period: receipts.resolve_tick,
             wage_shares: receipts.wage_shares.clone(),
             fund_payments: receipts.fund_payments.clone(),
             forecast: StrikeForecastReceipts::of(receipts),
+            pay: PayCutReceipts::of(receipts),
         }
     }
 
@@ -288,6 +290,43 @@ pub(super) fn disclose_forecast(
     if let Ok(rows) = material_world::county_forecasts(register, &receipts.forecast) {
         view.county_forecast = rows;
     }
+}
+
+/// Put on the view the cuts of pay at the close (ADR323, PF4), read from `register` and `receipts`, where they are of the period the view is of, beside the rates the campaign
+/// opened with. Receipts of another period, or none, disclose nothing.
+pub(super) fn disclose_pay_cuts(
+    view: &mut OrganizerView,
+    register: &MaterialWorldRegister,
+    receipts: Option<&ClosedFundReceipts>,
+    opening: &OpeningPay,
+) {
+    let Some(receipts) = receipts.filter(|receipts| receipts.period == view.period) else {
+        return;
+    };
+    if let Ok(rows) = material_world::pay_cuts(register, &receipts.pay, opening) {
+        view.pay_cuts = rows;
+    }
+}
+
+/// Carry onto a view made from a register alone the pay cuts a disclosed view holds, as [`carry_forecast`] does:
+/// [`pay_cuts_answer`] answers for them.
+pub(super) fn carry_pay_cuts(expected: &mut OrganizerView, disclosed: &OrganizerView) {
+    if expected.pay_cuts.is_none() {
+        expected.pay_cuts.clone_from(&disclosed.pay_cuts);
+    }
+}
+
+/// Whether the pay cuts on a disclosed view are the ones `register` and `receipts` give. A view that carries none
+/// claims nothing.
+pub(super) fn pay_cuts_answer(
+    register: &MaterialWorldRegister,
+    receipts: &ClosedFundReceipts,
+    disclosed: &OrganizerView,
+) -> bool {
+    disclosed
+        .pay_cuts
+        .as_ref()
+        .is_none_or(|cuts| material_world::pay_cuts_answer(register, &receipts.pay, cuts))
 }
 
 /// Carry onto a view made from a register alone the forecasts a disclosed view holds: the register keeps no

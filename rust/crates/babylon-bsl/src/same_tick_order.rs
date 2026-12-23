@@ -24,8 +24,8 @@
 //! *writer set*: every OTHER rule `W` in the content set with an
 //! `(update-node … f (<op> …))` effect, **excluding `W` where
 //! `W.rule_id == R.rule_id`** (adjudication §(c), verbatim, keyed on rule
-//! IDENTITY, never on write TARGET — `solidarity/p0-transmit` reads `self`
-//! and writes `it`, same rule, and must still self-exclude). If any
+//! IDENTITY, never on write TARGET — a rule that reads `self` and writes
+//! `it` must still self-exclude). If any
 //! remaining writer's `(execution rank, rule-id bytes)` key does not sort
 //! strictly before `R`'s (§4.2/D116), `R` can observe `d` on a tick where
 //! that writer already ran and left a real value from an EARLIER tick —
@@ -41,11 +41,13 @@
 //! with no rule-identifiable reset.
 //!
 //! **ADR224 governed dispositions.** Exact rows below record the landed
-//! intentional E058/E059 findings. A disposition is default-deny: an unknown
-//! reader, binding, field, writer, execution-earliest writer, or reset shape
-//! still refuses. The earlier `ai/_inbox/amendment-prior-tick-draft.md`
-//! remains historical evidence only; it is not active authority and no future
-//! `:prior-tick` vocabulary is required for this enforcement.
+//! intentional E059 findings. A disposition is default-deny: an unknown
+//! field, writer, execution-earliest writer, or reset shape still refuses.
+//! Every E058 finding refuses: its 13 rows all belonged to the retired pack
+//! `consciousness.bsl` (ADR366) and left with it. The earlier
+//! `ai/_inbox/amendment-prior-tick-draft.md` remains historical evidence
+//! only; it is not active authority and no future `:prior-tick` vocabulary is
+//! required for this enforcement.
 
 use crate::bindings::BindSource;
 use crate::bindings::BindingDecl;
@@ -137,27 +139,6 @@ pub struct GovernedEarliestWriter {
     pub semantics: EarliestWriterSemantics,
 }
 
-/// One exact ADR224 disposition for an intentional E058 finding.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct GovernedE058Disposition {
-    /// Exact reader rule identity.
-    pub reader_rule: &'static str,
-    /// Exact binding identity within the reader.
-    pub binding_name: &'static str,
-    /// Exact field read by the binding.
-    pub field: &'static str,
-    /// Complete allowed set of non-earlier writer rule identities.
-    pub allowed_writers: &'static [&'static str],
-    /// Why the sequential read is intentional.
-    pub reason: &'static str,
-    /// Approving authority.
-    pub owner: &'static str,
-    /// Approval date.
-    pub date: &'static str,
-    /// Recording architecture decision.
-    pub adr: &'static str,
-}
-
 /// One field-keyed ADR224 disposition for an intentional E059 finding.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct GovernedE059Disposition {
@@ -180,8 +161,7 @@ pub struct GovernedE059Disposition {
 const DISPOSITION_OWNER: &str = "Director";
 const DISPOSITION_DATE: &str = "2026-08-23";
 const DISPOSITION_ADR: &str = "ADR224";
-const GOVERNED_E058_CARDINALITY: usize = 13;
-const GOVERNED_E059_CARDINALITY: usize = 10;
+const GOVERNED_E059_CARDINALITY: usize = 3;
 const CONDITIONAL_SET: EarliestWriterSemantics = EarliestWriterSemantics {
     unconditional: false,
     has_set: true,
@@ -192,140 +172,6 @@ const CONDITIONAL_NON_SET: EarliestWriterSemantics = EarliestWriterSemantics {
     has_set: false,
     d127_recompute: false,
 };
-
-/// The complete exact E058 disposition table ratified by ADR224.
-pub const GOVERNED_E058_DISPOSITIONS: &[GovernedE058Disposition] = &[
-    GovernedE058Disposition {
-        reader_rule: "consciousness/p0-position",
-        binding_name: "f",
-        field: "social-class/fascist",
-        allowed_writers: &["consciousness/p6-route"],
-        reason: "positioning reads the prior ternary before the later routing phase",
-        owner: DISPOSITION_OWNER,
-        date: DISPOSITION_DATE,
-        adr: DISPOSITION_ADR,
-    },
-    GovernedE058Disposition {
-        reader_rule: "consciousness/p0-position",
-        binding_name: "l",
-        field: "social-class/liberal",
-        allowed_writers: &["consciousness/p6-route"],
-        reason: "positioning reads the prior ternary before the later routing phase",
-        owner: DISPOSITION_OWNER,
-        date: DISPOSITION_DATE,
-        adr: DISPOSITION_ADR,
-    },
-    GovernedE058Disposition {
-        reader_rule: "consciousness/p0-position",
-        binding_name: "r",
-        field: "social-class/revolutionary",
-        allowed_writers: &["consciousness/p6-route"],
-        reason: "positioning reads the prior ternary before the later routing phase",
-        owner: DISPOSITION_OWNER,
-        date: DISPOSITION_DATE,
-        adr: DISPOSITION_ADR,
-    },
-    GovernedE058Disposition {
-        reader_rule: "consciousness/p1-inbox-reset",
-        binding_name: "f",
-        field: "social-class/fascist",
-        allowed_writers: &["consciousness/p6-route"],
-        reason: "the retained ternary binding is inert under the unconditional inbox reset",
-        owner: DISPOSITION_OWNER,
-        date: DISPOSITION_DATE,
-        adr: DISPOSITION_ADR,
-    },
-    GovernedE058Disposition {
-        reader_rule: "consciousness/p1-inbox-reset",
-        binding_name: "l",
-        field: "social-class/liberal",
-        allowed_writers: &["consciousness/p6-route"],
-        reason: "the retained ternary binding is inert under the unconditional inbox reset",
-        owner: DISPOSITION_OWNER,
-        date: DISPOSITION_DATE,
-        adr: DISPOSITION_ADR,
-    },
-    GovernedE058Disposition {
-        reader_rule: "consciousness/p1-inbox-reset",
-        binding_name: "r",
-        field: "social-class/revolutionary",
-        allowed_writers: &["consciousness/p6-route"],
-        reason: "the retained ternary binding is inert under the unconditional inbox reset",
-        owner: DISPOSITION_OWNER,
-        date: DISPOSITION_DATE,
-        adr: DISPOSITION_ADR,
-    },
-    GovernedE058Disposition {
-        reader_rule: "consciousness/p3-class-solidarity-push",
-        binding_name: "r",
-        field: "social-class/revolutionary",
-        allowed_writers: &["consciousness/p6-route"],
-        reason: "solidarity transmission intentionally observes the pre-routing class share",
-        owner: DISPOSITION_OWNER,
-        date: DISPOSITION_DATE,
-        adr: DISPOSITION_ADR,
-    },
-    GovernedE058Disposition {
-        reader_rule: "consciousness/p5-agitation",
-        binding_name: "agitation",
-        field: "social-class/agitation",
-        allowed_writers: &["consciousness/p6-route"],
-        reason: "agitation accumulation precedes the route-and-decay write in the same tick",
-        owner: DISPOSITION_OWNER,
-        date: DISPOSITION_DATE,
-        adr: DISPOSITION_ADR,
-    },
-    GovernedE058Disposition {
-        reader_rule: "consciousness/p5-agitation",
-        binding_name: "f",
-        field: "social-class/fascist",
-        allowed_writers: &["consciousness/p6-route"],
-        reason: "agitation eligibility intentionally observes the pre-routing ternary",
-        owner: DISPOSITION_OWNER,
-        date: DISPOSITION_DATE,
-        adr: DISPOSITION_ADR,
-    },
-    GovernedE058Disposition {
-        reader_rule: "consciousness/p5-agitation",
-        binding_name: "l",
-        field: "social-class/liberal",
-        allowed_writers: &["consciousness/p6-route"],
-        reason: "agitation eligibility intentionally observes the pre-routing ternary",
-        owner: DISPOSITION_OWNER,
-        date: DISPOSITION_DATE,
-        adr: DISPOSITION_ADR,
-    },
-    GovernedE058Disposition {
-        reader_rule: "consciousness/p5-agitation",
-        binding_name: "prev-wages",
-        field: "social-class/previous-wages",
-        allowed_writers: &["consciousness/p7-persist-baselines"],
-        reason: "the persisted wage baseline is deliberately one tick behind",
-        owner: DISPOSITION_OWNER,
-        date: DISPOSITION_DATE,
-        adr: DISPOSITION_ADR,
-    },
-    GovernedE058Disposition {
-        reader_rule: "consciousness/p5-agitation",
-        binding_name: "prev-wealth",
-        field: "social-class/previous-wealth",
-        allowed_writers: &["consciousness/p7-persist-baselines"],
-        reason: "the persisted wealth baseline is deliberately one tick behind",
-        owner: DISPOSITION_OWNER,
-        date: DISPOSITION_DATE,
-        adr: DISPOSITION_ADR,
-    },
-    GovernedE058Disposition {
-        reader_rule: "consciousness/p5-agitation",
-        binding_name: "r",
-        field: "social-class/revolutionary",
-        allowed_writers: &["consciousness/p6-route"],
-        reason: "agitation eligibility intentionally observes the pre-routing ternary",
-        owner: DISPOSITION_OWNER,
-        date: DISPOSITION_DATE,
-        adr: DISPOSITION_ADR,
-    },
-];
 
 /// The complete field-keyed E059 disposition table ratified by ADR224.
 pub const GOVERNED_E059_DISPOSITIONS: &[GovernedE059Disposition] = &[
@@ -346,61 +192,6 @@ pub const GOVERNED_E059_DISPOSITIONS: &[GovernedE059Disposition] = &[
         adr: DISPOSITION_ADR,
     },
     GovernedE059Disposition {
-        field: "social-class/agitation",
-        allowed_writers: &[
-            "consciousness/p0-position",
-            "consciousness/p5-agitation",
-            "consciousness/p6-route",
-        ],
-        allowed_earliest_writers: &[GovernedEarliestWriter {
-            rule_id: "consciousness/p0-position",
-            semantics: CONDITIONAL_SET,
-        }],
-        reason: "position, accumulate, then route-and-decay is one sequential pipeline",
-        owner: DISPOSITION_OWNER,
-        date: DISPOSITION_DATE,
-        adr: DISPOSITION_ADR,
-    },
-    GovernedE059Disposition {
-        field: "social-class/community-cost-modifier",
-        allowed_writers: &[
-            "community/c09-cost-modifier-reset",
-            "community/c10-cost-modifier-accumulate",
-        ],
-        allowed_earliest_writers: &[GovernedEarliestWriter {
-            rule_id: "community/c09-cost-modifier-reset",
-            semantics: CONDITIONAL_SET,
-        }],
-        reason: "active classes reset to one before membership factors multiply in",
-        owner: DISPOSITION_OWNER,
-        date: DISPOSITION_DATE,
-        adr: DISPOSITION_ADR,
-    },
-    GovernedE059Disposition {
-        field: "social-class/fascist",
-        allowed_writers: &["consciousness/p0-position", "consciousness/p6-route"],
-        allowed_earliest_writers: &[GovernedEarliestWriter {
-            rule_id: "consciousness/p0-position",
-            semantics: CONDITIONAL_SET,
-        }],
-        reason: "initial positioning and later routing have mutually exclusive guards",
-        owner: DISPOSITION_OWNER,
-        date: DISPOSITION_DATE,
-        adr: DISPOSITION_ADR,
-    },
-    GovernedE059Disposition {
-        field: "social-class/liberal",
-        allowed_writers: &["consciousness/p0-position", "consciousness/p6-route"],
-        allowed_earliest_writers: &[GovernedEarliestWriter {
-            rule_id: "consciousness/p0-position",
-            semantics: CONDITIONAL_SET,
-        }],
-        reason: "initial positioning and later routing have mutually exclusive guards",
-        owner: DISPOSITION_OWNER,
-        date: DISPOSITION_DATE,
-        adr: DISPOSITION_ADR,
-    },
-    GovernedE059Disposition {
         field: "social-class/population",
         allowed_writers: &[
             "decomposition/p04-enforcer-intake",
@@ -416,65 +207,16 @@ pub const GOVERNED_E059_DISPOSITIONS: &[GovernedE059Disposition] = &[
         adr: DISPOSITION_ADR,
     },
     GovernedE059Disposition {
-        field: "social-class/production-value",
-        allowed_writers: &[
-            "production/p1-direct-production",
-            "production/p2-employed-routing",
-            "production/p3-employed-fallback",
-        ],
-        allowed_earliest_writers: &[GovernedEarliestWriter {
-            rule_id: "production/p1-direct-production",
-            semantics: CONDITIONAL_SET,
-        }],
-        reason: "role and employer topology select exactly one production branch per class",
-        owner: DISPOSITION_OWNER,
-        date: DISPOSITION_DATE,
-        adr: DISPOSITION_ADR,
-    },
-    GovernedE059Disposition {
-        field: "social-class/revolutionary",
-        allowed_writers: &["consciousness/p0-position", "consciousness/p6-route"],
-        allowed_earliest_writers: &[GovernedEarliestWriter {
-            rule_id: "consciousness/p0-position",
-            semantics: CONDITIONAL_SET,
-        }],
-        reason: "initial positioning and later routing have mutually exclusive guards",
-        owner: DISPOSITION_OWNER,
-        date: DISPOSITION_DATE,
-        adr: DISPOSITION_ADR,
-    },
-    GovernedE059Disposition {
         field: "social-class/wealth",
         allowed_writers: &[
             "decomposition/p04-enforcer-intake",
             "decomposition/p05-ip-intake",
-            "production/p1-direct-production",
-            "production/p2-employed-routing",
-            "production/p3-employed-fallback",
         ],
-        allowed_earliest_writers: &[
-            GovernedEarliestWriter {
-                rule_id: "decomposition/p04-enforcer-intake",
-                semantics: CONDITIONAL_NON_SET,
-            },
-            GovernedEarliestWriter {
-                rule_id: "production/p1-direct-production",
-                semantics: CONDITIONAL_NON_SET,
-            },
-        ],
-        reason: "wealth is a durable stock changed by production, transfers, and decomposition",
-        owner: DISPOSITION_OWNER,
-        date: DISPOSITION_DATE,
-        adr: DISPOSITION_ADR,
-    },
-    GovernedE059Disposition {
-        field: "territory/population",
-        allowed_writers: &["territory/p2-eviction-pipeline", "territory/p4-camp-decay"],
         allowed_earliest_writers: &[GovernedEarliestWriter {
-            rule_id: "territory/p2-eviction-pipeline",
+            rule_id: "decomposition/p04-enforcer-intake",
             semantics: CONDITIONAL_NON_SET,
         }],
-        reason: "durable population receives eviction flow before same-tick camp decay",
+        reason: "wealth is a durable stock changed by transfers and decomposition",
         owner: DISPOSITION_OWNER,
         date: DISPOSITION_DATE,
         adr: DISPOSITION_ADR,
@@ -513,16 +255,6 @@ pub struct UnresetFanIn {
     pub writers: Vec<String>,
     /// The execution-earliest writer's reset-relevant facts.
     pub earliest_writer_semantics: EarliestWriterSemantics,
-}
-
-/// Complete E058 offender evidence retained without changing the stable
-/// single-writer display shape of [`StaleDefaultRead`].
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct StaleDefaultWriterSet {
-    reader_rule: String,
-    binding_name: String,
-    field: String,
-    writer_rules: Vec<String>,
 }
 
 /// Typed rejections from same-tick analysis. `code`/`Display` follow the
@@ -583,8 +315,7 @@ impl std::fmt::Display for SameTickOrderError {
                  D16's same-rank byte tie-break (§4.2/D116) — {reader} can observe the declared \
                  default on a tick where {writer} already ran and left a value from an EARLIER \
                  tick, never this one's write. Refused at load (S-11), content-set-wide, like \
-                 E-LOAD-001. An exact ADR224 governed disposition is required for an \
-                 intentional sequential dependency.",
+                 E-LOAD-001.",
                 reader = v.reader_rule,
                 binding = v.binding_name,
                 field = v.field,
@@ -625,8 +356,6 @@ pub struct Diagnosis {
     /// Every refusal-2 finding, one per triggering field (deterministic
     /// order: ascending `field`).
     pub unreset_fan_ins: Vec<UnresetFanIn>,
-    /// Complete refusal-1 offender sets used by governed enforcement.
-    stale_default_writer_sets: Vec<StaleDefaultWriterSet>,
 }
 
 impl Diagnosis {
@@ -667,19 +396,19 @@ impl Diagnosis {
     /// Enforce ADR224's default-deny disposition policy.
     ///
     /// Raw findings remain available on [`Diagnosis`] for audit. This method
-    /// filters only exact governed findings, then returns the first remaining
-    /// E058 by `(reader, binding, field)` bytes or, if none remains, the first
-    /// E059 by field bytes. E058 retains category precedence over E059.
+    /// returns the first E058 by `(reader, binding, field)` bytes or, if there
+    /// is none, the first E059 by field bytes that no exact governed
+    /// disposition covers. E058 retains category precedence over E059.
     ///
     /// # Errors
-    /// The byte-first finding not covered by an exact governed disposition.
+    /// The byte-first E058, or the byte-first E059 with no exact governed
+    /// disposition.
     pub fn into_enforced_result(self) -> Result<(), SameTickOrderError> {
         let Diagnosis {
             ranked_rule_input_error,
             ast_walk_error,
             mut stale_default_reads,
             mut unreset_fan_ins,
-            stale_default_writer_sets,
         } = self;
         if let Some(error) = ranked_rule_input_error {
             return Err(SameTickOrderError::RankedRuleInput(error));
@@ -690,14 +419,8 @@ impl Diagnosis {
         stale_default_reads.sort_by(compare_stale_default_reads);
         unreset_fan_ins.sort_by(|left, right| left.field.as_bytes().cmp(right.field.as_bytes()));
 
-        for finding in stale_default_reads {
-            let writers = stale_default_writer_sets
-                .iter()
-                .find(|evidence| stale_evidence_matches(evidence, &finding))
-                .map(|evidence| evidence.writer_rules.as_slice());
-            if !writers.is_some_and(|actual| e058_is_disposed(&finding, actual)) {
-                return Err(SameTickOrderError::StaleDefaultRead(finding));
-            }
+        if let Some(finding) = stale_default_reads.into_iter().next() {
+            return Err(SameTickOrderError::StaleDefaultRead(finding));
         }
         for finding in unreset_fan_ins {
             if !e059_is_disposed(&finding) {
@@ -721,36 +444,6 @@ fn compare_stale_default_reads(left: &StaleDefaultRead, right: &StaleDefaultRead
         ))
 }
 
-fn stale_evidence_matches(evidence: &StaleDefaultWriterSet, finding: &StaleDefaultRead) -> bool {
-    evidence.reader_rule == finding.reader_rule
-        && evidence.binding_name == finding.binding_name
-        && evidence.field == finding.field
-}
-
-fn e058_is_disposed(finding: &StaleDefaultRead, actual_writers: &[String]) -> bool {
-    e058_is_disposed_with(GOVERNED_E058_DISPOSITIONS, finding, actual_writers)
-}
-
-fn e058_is_disposed_with(
-    rows: &[GovernedE058Disposition],
-    finding: &StaleDefaultRead,
-    actual_writers: &[String],
-) -> bool {
-    let Some(row) = exact_e058_disposition(rows, finding) else {
-        return false;
-    };
-    !actual_writers.is_empty()
-        && actual_writers.first() == Some(&finding.writer_rule)
-        && writer_sets_equal(actual_writers, row.allowed_writers)
-}
-
-fn writer_sets_equal(actual: &[String], governed: &[&str]) -> bool {
-    actual.len() == governed.len()
-        && actual
-            .iter()
-            .all(|writer| governed.contains(&writer.as_str()))
-}
-
 fn e059_is_disposed(finding: &UnresetFanIn) -> bool {
     e059_is_disposed_with(GOVERNED_E059_DISPOSITIONS, finding)
 }
@@ -772,20 +465,6 @@ fn e059_is_disposed_with(rows: &[GovernedE059Disposition], finding: &UnresetFanI
     finding.writers.len() >= 2 && writers_allowed && earliest_allowed
 }
 
-fn exact_e058_disposition<'a>(
-    rows: &'a [GovernedE058Disposition],
-    finding: &StaleDefaultRead,
-) -> Option<&'a GovernedE058Disposition> {
-    if !e058_table_is_valid(rows) {
-        return None;
-    }
-    let mut matches = rows.iter().filter(|row| e058_row_matches(row, finding));
-    match (matches.next(), matches.next()) {
-        (Some(row), None) => Some(row),
-        _ => None,
-    }
-}
-
 fn exact_e059_disposition<'a>(
     rows: &'a [GovernedE059Disposition],
     finding: &UnresetFanIn,
@@ -800,12 +479,6 @@ fn exact_e059_disposition<'a>(
     }
 }
 
-fn e058_row_matches(row: &GovernedE058Disposition, finding: &StaleDefaultRead) -> bool {
-    row.reader_rule == finding.reader_rule
-        && row.binding_name == finding.binding_name
-        && row.field == finding.field
-}
-
 fn disposition_metadata_is_valid(reason: &str, owner: &str, date: &str, adr: &str) -> bool {
     !reason.trim().is_empty()
         && owner == DISPOSITION_OWNER
@@ -818,20 +491,6 @@ fn string_rows_are_unique(values: &[&str]) -> bool {
         .iter()
         .enumerate()
         .all(|(index, value)| !values[..index].contains(value))
-}
-
-fn e058_table_is_valid(rows: &[GovernedE058Disposition]) -> bool {
-    rows.len() == GOVERNED_E058_CARDINALITY
-        && rows.iter().enumerate().all(|(index, row)| {
-            disposition_metadata_is_valid(row.reason, row.owner, row.date, row.adr)
-                && !row.allowed_writers.is_empty()
-                && string_rows_are_unique(row.allowed_writers)
-                && !rows[..index].iter().any(|prior| {
-                    prior.reader_rule == row.reader_rule
-                        && prior.binding_name == row.binding_name
-                        && prior.field == row.field
-                })
-        })
 }
 
 fn e059_table_is_valid(rows: &[GovernedE059Disposition]) -> bool {
@@ -903,7 +562,7 @@ impl WriteOp {
 /// verb). Every other head — including `guard`, `for-each`, and any
 /// arithmetic form — falls through to the generic per-child recursion,
 /// which is what reaches an `update-node` buried under `for-each` > `guard`
-/// > `guard` the way `solidarity/p0-transmit` nests one.
+/// > `guard`.
 fn walk_error(limit: AstWalkLimit, maximum: usize) -> AstWalkError {
     AstWalkError::new(SAME_TICK_WALKER, limit, maximum)
 }
@@ -1239,28 +898,11 @@ impl<'a> WriterIndex<'a> {
     }
 }
 
-fn compare_stale_writer_sets(
-    left: &StaleDefaultWriterSet,
-    right: &StaleDefaultWriterSet,
-) -> Ordering {
-    (
-        left.reader_rule.as_bytes(),
-        left.binding_name.as_bytes(),
-        left.field.as_bytes(),
-    )
-        .cmp(&(
-            right.reader_rule.as_bytes(),
-            right.binding_name.as_bytes(),
-            right.field.as_bytes(),
-        ))
-}
-
 fn diagnose_stale_defaults(
     facts: &[RuleFacts<'_>],
     writers: &WriterIndex<'_>,
-) -> (Vec<StaleDefaultRead>, Vec<StaleDefaultWriterSet>) {
+) -> Vec<StaleDefaultRead> {
     let mut findings = Vec::new();
-    let mut evidence = Vec::new();
     for rule in facts {
         for binding in &rule.bindings {
             if !binding.optional || binding.default.is_none() {
@@ -1272,45 +914,30 @@ fn diagnose_stale_defaults(
             let Some(field_writers) = writers.ids_by_field.get(field) else {
                 continue;
             };
-            let mut offenders: Vec<&String> = field_writers
+            let earliest_offender = field_writers
                 .iter()
-                .filter(|writer| {
-                    if writer.as_str() == rule.id {
-                        return false;
-                    }
-                    let writer_rank = writers
+                .filter(|writer| writer.as_str() != rule.id)
+                .map(|writer| {
+                    let rank = writers
                         .execution_ranks
                         .get(writer.as_str())
                         .expect("every writer rule has one resolved execution rank");
-                    *writer_rank > rule.execution_rank
-                        || (*writer_rank == rule.execution_rank
-                            && writer.as_bytes() >= rule.id.as_bytes())
+                    (*rank, writer.as_str())
                 })
-                .collect();
-            offenders.sort_by(|left, right| {
-                writers.execution_ranks[left.as_str()]
-                    .cmp(&writers.execution_ranks[right.as_str()])
-                    .then_with(|| left.as_bytes().cmp(right.as_bytes()))
-            });
-            if let Some(writer) = offenders.first() {
+                .filter(|writer| *writer >= (rule.execution_rank, rule.id))
+                .min();
+            if let Some((_, writer)) = earliest_offender {
                 findings.push(StaleDefaultRead {
                     reader_rule: rule.id.to_owned(),
                     binding_name: binding.name.clone(),
                     field: field.clone(),
-                    writer_rule: (*writer).clone(),
-                });
-                evidence.push(StaleDefaultWriterSet {
-                    reader_rule: rule.id.to_owned(),
-                    binding_name: binding.name.clone(),
-                    field: field.clone(),
-                    writer_rules: offenders.into_iter().cloned().collect(),
+                    writer_rule: writer.to_owned(),
                 });
             }
         }
     }
     findings.sort_by(compare_stale_default_reads);
-    evidence.sort_by(compare_stale_writer_sets);
-    (findings, evidence)
+    findings
 }
 
 fn diagnose_unreset_fan_ins(facts: &[RuleFacts<'_>], index: &WriterIndex<'_>) -> Vec<UnresetFanIn> {
@@ -1412,8 +1039,7 @@ pub fn diagnose_ranked(rules: &[RankedRule<'_>]) -> Diagnosis {
         }
     };
     let writer_index = WriterIndex::from_facts(&facts);
-    let (stale_default_reads, stale_default_writer_sets) =
-        diagnose_stale_defaults(&facts, &writer_index);
+    let stale_default_reads = diagnose_stale_defaults(&facts, &writer_index);
     let unreset_fan_ins = diagnose_unreset_fan_ins(&facts, &writer_index);
 
     Diagnosis {
@@ -1421,7 +1047,6 @@ pub fn diagnose_ranked(rules: &[RankedRule<'_>]) -> Diagnosis {
         ast_walk_error: None,
         stale_default_reads,
         unreset_fan_ins,
-        stale_default_writer_sets,
     }
 }
 
@@ -1440,7 +1065,7 @@ mod tests {
     /// W2 fix round 1 (review finding, discovered while building the
     /// corpus-wide inventory): an earlier version of this helper called
     /// `canonical_ast::rule_id` directly over every top-level form, which
-    /// panicked on `decomposition.bsl`/`territory.bsl` — both declare a
+    /// panicked on `decomposition.bsl`, which declares a
     /// top-level `(intrinsic floor …)` form (§2.2), which is legal
     /// content the real splitter already knows to segregate.
     ///
@@ -1959,8 +1584,7 @@ mod tests {
     /// and also writes that SAME field to `self` would trip refusal 1 on
     /// almost every read-modify-write rule in the corpus. This fixture
     /// proves the positive control — a rule whose only "writer" of `f` is
-    /// itself must load clean, matching `consciousness/p6-route`'s own
-    /// shape (reads `r/l/f`, writes `r/l/f`, no OTHER writer).
+    /// itself must load clean.
     #[test]
     fn a_rule_that_only_writes_its_own_read_field_to_self_loads_clean() {
         let source = r#"
@@ -1989,52 +1613,23 @@ mod tests {
 
     // ---- W2.4: the audit, against the real landed corpus -----------------
 
-    const CONSCIOUSNESS_BSL: &str =
-        include_str!("../../babylon-tick/content/rules/consciousness.bsl");
-    const SOLIDARITY_BSL: &str = include_str!("../../babylon-tick/content/rules/solidarity.bsl");
     const DECOMPOSITION_BSL: &str =
         include_str!("../../babylon-tick/content/rules/decomposition.bsl");
     const CONTROL_RATIO_BSL: &str =
         include_str!("../../babylon-tick/content/rules/control-ratio.bsl");
-    const PRODUCTION_BSL: &str = include_str!("../../babylon-tick/content/rules/production.bsl");
-    const TERRITORY_BSL: &str = include_str!("../../babylon-tick/content/rules/territory.bsl");
-    const VITALITY_BSL: &str = include_str!("../../babylon-tick/content/rules/vitality.bsl");
-    const LIFECYCLE_BSL: &str = include_str!("../../babylon-tick/content/rules/lifecycle.bsl");
     const DISPOSSESSION_BSL: &str =
         include_str!("../../babylon-tick/content/rules/dispossession.bsl");
     const METABOLISM_BSL: &str = include_str!("../../babylon-tick/content/rules/metabolism.bsl");
-    const ORGANIZATION_BSL: &str =
-        include_str!("../../babylon-tick/content/rules/organization.bsl");
-    const WORLDVIEW_BSL: &str = include_str!("../../babylon-tick/content/rules/worldview.bsl");
-    const FUNDAMENTAL_THEOREM_BSL: &str =
-        include_str!("../../babylon-tick/content/rules/fundamental-theorem.bsl");
-    const COMMUNITY_BSL: &str = include_str!("../../babylon-tick/content/rules/community.bsl");
     const VITALITY_ATTRITION_BSL: &str =
         include_str!("../../babylon-tick/content/rules/vitality-attrition.bsl");
     const AUDITED_SOLO_PACKS: &[(&str, &str)] = &[
-        ("consciousness", CONSCIOUSNESS_BSL),
-        ("solidarity", SOLIDARITY_BSL),
         ("decomposition", DECOMPOSITION_BSL),
         ("control-ratio", CONTROL_RATIO_BSL),
-        ("production", PRODUCTION_BSL),
-        ("territory", TERRITORY_BSL),
-        ("vitality", VITALITY_BSL),
-        ("lifecycle", LIFECYCLE_BSL),
         ("dispossession", DISPOSSESSION_BSL),
         ("metabolism", METABOLISM_BSL),
-        ("organization", ORGANIZATION_BSL),
-        ("worldview", WORLDVIEW_BSL),
-        ("fundamental-theorem", FUNDAMENTAL_THEOREM_BSL),
         ("vitality-attrition", VITALITY_ATTRITION_BSL),
-        ("community", COMMUNITY_BSL),
     ];
-    const GOVERNED_DISPOSITION_PACKS: &[&str] = &[
-        CONSCIOUSNESS_BSL,
-        DECOMPOSITION_BSL,
-        PRODUCTION_BSL,
-        TERRITORY_BSL,
-        COMMUNITY_BSL,
-    ];
+    const GOVERNED_DISPOSITION_PACKS: &[&str] = &[DECOMPOSITION_BSL];
 
     fn append_fan_ins(
         findings: &mut Vec<(&'static str, String)>,
@@ -2051,40 +1646,16 @@ mod tests {
 
     fn expected_corpus_fan_ins() -> Vec<(&'static str, String)> {
         vec![
-            ("consciousness", "social-class/agitation"),
-            ("consciousness", "social-class/fascist"),
-            ("consciousness", "social-class/liberal"),
-            ("consciousness", "social-class/revolutionary"),
             ("decomposition", "social-class/active"),
             ("decomposition", "social-class/population"),
             ("decomposition", "social-class/wealth"),
             ("decomposition+control-ratio", "social-class/active"),
             ("decomposition+control-ratio", "social-class/population"),
             ("decomposition+control-ratio", "social-class/wealth"),
-            ("production", "social-class/production-value"),
-            ("production", "social-class/wealth"),
-            ("territory", "territory/population"),
-            ("community", "social-class/community-cost-modifier"),
-            (
-                "community+control-ratio",
-                "social-class/community-cost-modifier",
-            ),
-            (
-                "community+solidarity",
-                "social-class/community-cost-modifier",
-            ),
         ]
         .into_iter()
         .map(|(pack, field)| (pack, field.to_owned()))
         .collect()
-    }
-
-    #[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
-    struct E058InventoryRow {
-        reader_rule: String,
-        binding_name: String,
-        field: String,
-        writers: Vec<String>,
     }
 
     #[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -2096,48 +1667,6 @@ mod tests {
 
     type E059EarliestInventory = (String, bool, bool, bool);
     type E059Accumulator = (HashSet<String>, HashSet<E059EarliestInventory>);
-
-    fn observed_e058_inventory() -> Vec<E058InventoryRow> {
-        let mut inventory = Vec::new();
-        for source in GOVERNED_DISPOSITION_PACKS {
-            let diagnosis = diagnose_same_rank(source);
-            inventory.extend(diagnosis.stale_default_writer_sets.into_iter().map(
-                |mut evidence| {
-                    evidence.writer_rules.sort();
-                    E058InventoryRow {
-                        reader_rule: evidence.reader_rule,
-                        binding_name: evidence.binding_name,
-                        field: evidence.field,
-                        writers: evidence.writer_rules,
-                    }
-                },
-            ));
-        }
-        inventory.sort();
-        inventory
-    }
-
-    fn governed_e058_inventory(rows: &[GovernedE058Disposition]) -> Vec<E058InventoryRow> {
-        let mut inventory: Vec<E058InventoryRow> = rows
-            .iter()
-            .map(|row| {
-                let mut writers: Vec<String> = row
-                    .allowed_writers
-                    .iter()
-                    .map(ToString::to_string)
-                    .collect();
-                writers.sort();
-                E058InventoryRow {
-                    reader_rule: row.reader_rule.to_owned(),
-                    binding_name: row.binding_name.to_owned(),
-                    field: row.field.to_owned(),
-                    writers,
-                }
-            })
-            .collect();
-        inventory.sort();
-        inventory
-    }
 
     fn observed_e059_inventory() -> Vec<E059InventoryRow> {
         let mut by_field: HashMap<String, E059Accumulator> = HashMap::new();
@@ -2217,110 +1746,27 @@ mod tests {
         inventory
     }
 
-    /// Refusal 1, gate forced ON, against `consciousness.bsl` loaded SOLO
-    /// (its own content set — the W2 pre-audit's own finding: every
-    /// committed load path loads this pack alone). Must name EXACTLY the
-    /// 13 EXPOSED rows of the pre-audit table (rows 3-9, 14-16, 18, 20,
-    /// 22) — not 23, not 24: this simultaneously proves the self-exclusion
-    /// (which would otherwise flip rows 23-26 too, per adjudication §(c))
-    /// and pins the audit's own headline number.
+    /// Refusal 1 finds nothing in any landed pack. A new finding has no
+    /// disposition to hide behind: the content set refuses to load.
     #[test]
-    fn refusal_1_fires_on_exactly_the_13_exposed_bindings_of_consciousness_bsl() {
-        let diagnosis = diagnose_same_rank(CONSCIOUSNESS_BSL);
-        let mut got: Vec<(String, String)> = diagnosis
-            .stale_default_reads
-            .iter()
-            .map(|f| (f.reader_rule.clone(), f.binding_name.clone()))
-            .collect();
-        got.sort();
-        let mut want: Vec<(String, String)> = vec![
-            ("consciousness/p0-position", "r"),
-            ("consciousness/p0-position", "l"),
-            ("consciousness/p0-position", "f"),
-            ("consciousness/p1-inbox-reset", "r"),
-            ("consciousness/p1-inbox-reset", "l"),
-            ("consciousness/p1-inbox-reset", "f"),
-            ("consciousness/p3-class-solidarity-push", "r"),
-            ("consciousness/p5-agitation", "r"),
-            ("consciousness/p5-agitation", "l"),
-            ("consciousness/p5-agitation", "f"),
-            ("consciousness/p5-agitation", "prev-wages"),
-            ("consciousness/p5-agitation", "prev-wealth"),
-            ("consciousness/p5-agitation", "agitation"),
-        ]
-        .into_iter()
-        .map(|(r, b)| (r.to_owned(), b.to_owned()))
-        .collect();
-        want.sort();
-        assert_eq!(got.len(), 13, "{got:#?}");
-        assert_eq!(got, want);
-    }
-
-    /// `solidarity.bsl` loaded SOLO: refusal 1 must find ZERO violations —
-    /// its two bindings are both NO-WRITER (one true, one self-excluded,
-    /// row 37).
-    #[test]
-    fn refusal_1_is_silent_on_solidarity_bsl_loaded_solo() {
-        let diagnosis = diagnose_same_rank(SOLIDARITY_BSL);
-        assert!(diagnosis.stale_default_reads.is_empty(), "{diagnosis:?}");
-    }
-
-    /// Refusal 2 against `consciousness.bsl` (this crate's own checkout,
-    /// POST the W2.5 repair — `p1-inbox-reset`'s guard is `(when #t)`):
-    /// exactly the r/l/f/agitation complementary-guard class — four
-    /// fields, per the W2.4 adjudicated expectation — and NOTHING on
-    /// either inbox field. Before W2.5's repair this assertion FAILS (six
-    /// fields fire, including `wages-inbox` — the real latent defect
-    /// adjudication §(d) found — and `solidarity-inbox`, a false
-    /// positive); this is the RED signal W2.5's content repair turns
-    /// GREEN, not a check this module's own logic satisfies unassisted.
-    #[test]
-    fn refusal_2_fires_on_exactly_the_r_l_f_agitation_complementary_guard_class() {
-        let diagnosis = diagnose_same_rank(CONSCIOUSNESS_BSL);
-        let mut got: Vec<String> = diagnosis
-            .unreset_fan_ins
-            .iter()
-            .map(|f| f.field.clone())
-            .collect();
-        got.sort();
-        assert_eq!(
-            got,
-            vec![
-                "social-class/agitation",
-                "social-class/fascist",
-                "social-class/liberal",
-                "social-class/revolutionary",
-            ],
-            "{got:#?} — expected exactly the complementary-guard class; a \
-             solidarity-inbox/wages-inbox appearance here means W2.5's \
-             (when #t) repair on p1-inbox-reset has not landed (or regressed)"
-        );
-    }
-
-    /// `solidarity.bsl` loaded SOLO: refusal 2 must find zero violations —
-    /// its one multi-writer-eligible field (`revolutionary`) has only ONE
-    /// writer rule within this solo content set (`solidarity/p0-transmit`
-    /// itself), so it never reaches the 2-distinct-writers threshold.
-    #[test]
-    fn refusal_2_is_silent_on_solidarity_bsl_loaded_solo() {
-        let diagnosis = diagnose_same_rank(SOLIDARITY_BSL);
-        assert!(diagnosis.unreset_fan_ins.is_empty(), "{diagnosis:?}");
+    fn refusal_1_is_silent_over_the_whole_landed_corpus() {
+        for (name, source) in AUDITED_SOLO_PACKS {
+            let findings = diagnose_same_rank(source).stale_default_reads;
+            assert!(findings.is_empty(), "{name}: {findings:#?}");
+        }
     }
 
     /// Refusal 2 can fire on any multi-writer field in any pack. This audit
-    /// started with W2's 13 solo packs and two co-loads, then grew with the
-    /// Vitality Attrition and Community packs plus Community's
-    /// two committed co-loads. The header-only `class-dynamics.bsl` is not a
-    /// legal content set until it gains a rule. The current findings are the
-    /// exact input to ADR224's governed E059 table: complementary or
-    /// role-exclusive branches, conditional reset-then-accumulate, and durable
-    /// economic or spatial stocks. Any inventory drift requires re-triage.
+    /// covers every landed pack as a solo content set, plus the one co-load
+    /// that the conformance tests commit. The current findings are the exact
+    /// input to ADR224's governed E059 table: role-exclusive branches and
+    /// durable economic stocks. Any inventory drift requires re-triage.
     #[test]
     fn refusal_2_inventory_over_the_whole_landed_corpus() {
         assert_eq!(
             AUDITED_SOLO_PACKS.len(),
-            15,
-            "fifteen landed rule-bearing packs are auditable as solo content sets"
+            5,
+            "five landed rule-bearing packs are auditable as solo content sets"
         );
 
         let mut got: Vec<(&str, String)> = Vec::new();
@@ -2329,12 +1775,6 @@ mod tests {
         }
         let deco_cr = format!("{DECOMPOSITION_BSL}\n{CONTROL_RATIO_BSL}");
         append_fan_ins(&mut got, "decomposition+control-ratio", &deco_cr);
-        let vit_life = format!("{VITALITY_BSL}\n{LIFECYCLE_BSL}");
-        append_fan_ins(&mut got, "vitality+lifecycle", &vit_life);
-        let community_solidarity = format!("{COMMUNITY_BSL}\n{SOLIDARITY_BSL}");
-        append_fan_ins(&mut got, "community+solidarity", &community_solidarity);
-        let community_control = format!("{COMMUNITY_BSL}\n{CONTROL_RATIO_BSL}");
-        append_fan_ins(&mut got, "community+control-ratio", &community_control);
         got.sort();
 
         let mut want = expected_corpus_fan_ins();
@@ -2357,30 +1797,16 @@ mod tests {
     }
 
     #[test]
-    fn governed_tables_have_exact_cardinality_unique_keys_and_provenance() {
-        assert_eq!(GOVERNED_E058_DISPOSITIONS.len(), 13);
-        assert_eq!(GOVERNED_E059_DISPOSITIONS.len(), 10);
-        assert!(e058_table_is_valid(GOVERNED_E058_DISPOSITIONS));
+    fn the_governed_table_has_exact_cardinality_unique_keys_and_provenance() {
+        assert_eq!(GOVERNED_E059_DISPOSITIONS.len(), 3);
         assert!(e059_table_is_valid(GOVERNED_E059_DISPOSITIONS));
 
-        let e058_keys: HashSet<(&str, &str, &str)> = GOVERNED_E058_DISPOSITIONS
-            .iter()
-            .map(|row| (row.reader_rule, row.binding_name, row.field))
-            .collect();
         let e059_keys: HashSet<&str> = GOVERNED_E059_DISPOSITIONS
             .iter()
             .map(|row| row.field)
             .collect();
-        assert_eq!(e058_keys.len(), GOVERNED_E058_CARDINALITY);
         assert_eq!(e059_keys.len(), GOVERNED_E059_CARDINALITY);
 
-        for row in GOVERNED_E058_DISPOSITIONS {
-            assert_ne!(row.reason.trim().len(), 0);
-            assert_eq!(
-                (row.owner, row.date, row.adr),
-                ("Director", "2026-08-23", "ADR224")
-            );
-        }
         for row in GOVERNED_E059_DISPOSITIONS {
             assert_ne!(row.reason.trim().len(), 0);
             assert_eq!(
@@ -2391,15 +1817,7 @@ mod tests {
     }
 
     #[test]
-    fn governed_tables_are_bidirectionally_complete_for_landed_findings() {
-        let observed_e058 = observed_e058_inventory();
-        let governed_e058 = governed_e058_inventory(GOVERNED_E058_DISPOSITIONS);
-        assert_eq!(observed_e058.len(), GOVERNED_E058_CARDINALITY);
-        assert_eq!(
-            observed_e058, governed_e058,
-            "E058 keys and complete offender sets drifted"
-        );
-
+    fn the_governed_table_is_bidirectionally_complete_for_landed_findings() {
         let observed_e059 = observed_e059_inventory();
         let governed_e059 = governed_e059_inventory(GOVERNED_E059_DISPOSITIONS);
         assert_eq!(observed_e059.len(), GOVERNED_E059_CARDINALITY);
@@ -2418,162 +1836,77 @@ mod tests {
         }
     }
 
+    /// The finding that the first governed row disposes of.
+    fn first_governed_finding() -> UnresetFanIn {
+        GOVERNED_DISPOSITION_PACKS
+            .iter()
+            .flat_map(|source| diagnose_same_rank(source).unreset_fan_ins)
+            .find(|finding| finding.field == GOVERNED_E059_DISPOSITIONS[0].field)
+            .expect("the first governed finding must remain present")
+    }
+
     #[test]
     fn duplicate_governed_keys_make_exact_lookup_default_deny() {
-        let e058_row = GOVERNED_E058_DISPOSITIONS[0];
-        let e058_finding = StaleDefaultRead {
-            reader_rule: e058_row.reader_rule.to_owned(),
-            binding_name: e058_row.binding_name.to_owned(),
-            field: e058_row.field.to_owned(),
-            writer_rule: e058_row.allowed_writers[0].to_owned(),
-        };
-        let e058_writers: Vec<String> = e058_row
-            .allowed_writers
-            .iter()
-            .map(ToString::to_string)
-            .collect();
-        let mut duplicate_e058 = GOVERNED_E058_DISPOSITIONS.to_vec();
-        duplicate_e058[GOVERNED_E058_CARDINALITY - 1] = e058_row;
-        assert!(!e058_table_is_valid(&duplicate_e058));
-        assert!(!e058_is_disposed_with(
-            &duplicate_e058,
-            &e058_finding,
-            &e058_writers
-        ));
+        let finding = first_governed_finding();
+        assert!(e059_is_disposed(&finding));
 
-        let active = diagnose_same_rank(DECOMPOSITION_BSL)
-            .unreset_fan_ins
-            .into_iter()
-            .find(|finding| finding.field == GOVERNED_E059_DISPOSITIONS[0].field)
-            .expect("the first governed finding must remain present");
-        let mut duplicate_e059 = GOVERNED_E059_DISPOSITIONS.to_vec();
-        duplicate_e059[GOVERNED_E059_CARDINALITY - 1] = GOVERNED_E059_DISPOSITIONS[0];
-        assert!(!e059_table_is_valid(&duplicate_e059));
-        assert!(!e059_is_disposed_with(&duplicate_e059, &active));
+        let mut duplicate = GOVERNED_E059_DISPOSITIONS.to_vec();
+        duplicate[GOVERNED_E059_CARDINALITY - 1] = GOVERNED_E059_DISPOSITIONS[0];
+        assert!(!e059_table_is_valid(&duplicate));
+        assert!(!e059_is_disposed_with(&duplicate, &finding));
     }
 
     #[test]
     fn stale_governed_rows_fail_reverse_completeness_and_exact_lookup() {
-        let original_e058 = GOVERNED_E058_DISPOSITIONS[0];
-        let e058_finding = StaleDefaultRead {
-            reader_rule: original_e058.reader_rule.to_owned(),
-            binding_name: original_e058.binding_name.to_owned(),
-            field: original_e058.field.to_owned(),
-            writer_rule: original_e058.allowed_writers[0].to_owned(),
-        };
-        let e058_writers: Vec<String> = original_e058
-            .allowed_writers
-            .iter()
-            .map(ToString::to_string)
-            .collect();
-        let mut stale_e058 = GOVERNED_E058_DISPOSITIONS.to_vec();
-        stale_e058[0] = GovernedE058Disposition {
-            reader_rule: "retired/reader",
-            ..original_e058
-        };
-        assert!(e058_table_is_valid(&stale_e058));
-        assert_ne!(
-            observed_e058_inventory(),
-            governed_e058_inventory(&stale_e058)
-        );
-        assert!(!e058_is_disposed_with(
-            &stale_e058,
-            &e058_finding,
-            &e058_writers
-        ));
-
-        let original_e059 = GOVERNED_E059_DISPOSITIONS[0];
-        let active = diagnose_same_rank(DECOMPOSITION_BSL)
-            .unreset_fan_ins
-            .into_iter()
-            .find(|finding| finding.field == original_e059.field)
-            .expect("the first governed finding must remain present");
-        let mut stale_e059 = GOVERNED_E059_DISPOSITIONS.to_vec();
-        stale_e059[0] = GovernedE059Disposition {
-            field: "retired/field",
-            ..original_e059
-        };
-        assert!(e059_table_is_valid(&stale_e059));
-        assert_ne!(
-            observed_e059_inventory(),
-            governed_e059_inventory(&stale_e059)
-        );
-        assert!(!e059_is_disposed_with(&stale_e059, &active));
+        let finding = first_governed_finding();
+        let mut stale = GOVERNED_E059_DISPOSITIONS.to_vec();
+        stale[0].field = "retired/field";
+        assert!(e059_table_is_valid(&stale));
+        assert_ne!(observed_e059_inventory(), governed_e059_inventory(&stale));
+        assert!(!e059_is_disposed_with(&stale, &finding));
     }
 
     #[test]
     fn stale_governance_provenance_invalidates_the_whole_table() {
-        let mut stale_e058 = GOVERNED_E058_DISPOSITIONS.to_vec();
-        let original_e058 = stale_e058[0];
-        stale_e058[0] = GovernedE058Disposition {
-            reason: "",
-            ..original_e058
-        };
-        assert!(!e058_table_is_valid(&stale_e058));
+        let mut no_reason = GOVERNED_E059_DISPOSITIONS.to_vec();
+        no_reason[0].reason = "";
+        assert!(!e059_table_is_valid(&no_reason));
 
-        let mut stale_e059 = GOVERNED_E059_DISPOSITIONS.to_vec();
-        let original_e059 = stale_e059[0];
-        stale_e059[0] = GovernedE059Disposition {
-            adr: "ADR223",
-            ..original_e059
-        };
-        assert!(!e059_table_is_valid(&stale_e059));
+        let mut wrong_adr = GOVERNED_E059_DISPOSITIONS.to_vec();
+        wrong_adr[0].adr = "ADR223";
+        assert!(!e059_table_is_valid(&wrong_adr));
     }
 
     #[test]
-    fn an_allowed_writer_subset_keeps_the_shared_wealth_disposition_stable() {
-        for source in [DECOMPOSITION_BSL, PRODUCTION_BSL] {
-            let diagnosis = diagnose_same_rank(source);
-            let wealth = diagnosis
-                .unreset_fan_ins
-                .iter()
-                .find(|finding| finding.field == "social-class/wealth")
-                .expect("each pack must exercise its governed wealth writer subset");
-            assert!(wealth.writers.len() < 5, "the row is a strict superset");
-            assert!(diagnosis.into_enforced_result().is_ok());
-        }
-    }
-
-    #[test]
-    fn a_new_e058_writer_cannot_hide_behind_the_governed_display_writer() {
-        let new_writer = r#"
-(rule consciousness/p9-new-route :material-basis "synthetic mutation" :fuel 10
+    fn an_allowed_writer_subset_keeps_the_disposition_stable() {
+        let source = r#"
+(rule decomposition/p04-enforcer-intake :material-basis "synthetic subset" :fuel 10
   (bindings)
-  (when #t)
-  (effects (update-node self social-class/revolutionary (set 0.0p))))
+  (when (> 1 0))
+  (effects (update-node self social-class/active (set 1))))
+(rule decomposition/p06-la-deactivate :material-basis "synthetic subset" :fuel 10
+  (bindings)
+  (when (> 1 0))
+  (effects (update-node self social-class/active (set 0))))
 "#;
-        let source = format!("{CONSCIOUSNESS_BSL}\n{new_writer}");
-        let diagnosis = diagnose_same_rank(&source);
-
+        let diagnosis = diagnose_same_rank(source);
         assert_eq!(
-            diagnosis.stale_default_reads[0].writer_rule, "consciousness/p6-route",
-            "the existing display writer remains byte-first"
+            diagnosis.unreset_fan_ins[0].writers.len(),
+            2,
+            "two of the row's three allowed writers"
         );
-        let error = diagnosis
-            .into_enforced_result()
-            .expect_err("the diagnosis reports the expected violation");
-        assert_eq!(error.spec_code(), Some("E-LOAD-058"));
-    }
-
-    #[test]
-    fn e058_writer_sets_cannot_drop_one_governed_writer() {
-        let one = vec!["writer/a".to_owned()];
-        let both = vec!["writer/a".to_owned(), "writer/b".to_owned()];
-        let governed = ["writer/a", "writer/b"];
-
-        assert!(!writer_sets_equal(&one, &governed));
-        assert!(writer_sets_equal(&both, &governed));
+        assert!(diagnosis.into_enforced_result().is_ok());
     }
 
     #[test]
     fn a_new_e059_writer_is_not_absorbed_by_an_allowed_writer_superset() {
         let new_writer = r#"
-(rule production/p9-new-wealth-flow :material-basis "synthetic mutation" :fuel 10
+(rule decomposition/p9-new-wealth-flow :material-basis "synthetic mutation" :fuel 10
   (bindings)
   (when (> 1 0))
   (effects (update-node self social-class/wealth (add 1))))
 "#;
-        let source = format!("{PRODUCTION_BSL}\n{new_writer}");
+        let source = format!("{DECOMPOSITION_BSL}\n{new_writer}");
         let error = diagnose_same_rank(&source)
             .into_enforced_result()
             .expect_err("the diagnosis reports the expected violation");
@@ -2588,14 +1921,14 @@ mod tests {
     #[test]
     fn a_governed_e059_row_refuses_changed_earliest_writer_semantics() {
         let source = r#"
-(rule community/c09-cost-modifier-reset :material-basis "synthetic mutation" :fuel 10
+(rule decomposition/p04-enforcer-intake :material-basis "synthetic mutation" :fuel 10
   (bindings)
   (when (> 1 0))
-  (effects (update-node self social-class/community-cost-modifier (add 1))))
-(rule community/c10-cost-modifier-accumulate :material-basis "synthetic mutation" :fuel 10
+  (effects (update-node self social-class/active (add 1))))
+(rule decomposition/p06-la-deactivate :material-basis "synthetic mutation" :fuel 10
   (bindings)
   (when (> 1 0))
-  (effects (update-node self social-class/community-cost-modifier (scale 1))))
+  (effects (update-node self social-class/active (set 0))))
 "#;
         let error = diagnose_same_rank(source)
             .into_enforced_result()
@@ -2607,17 +1940,17 @@ mod tests {
     #[test]
     fn a_governed_e059_row_refuses_a_different_execution_earliest_writer() {
         let source = r#"
-(rule consciousness/p0-position :material-basis "synthetic mutation" :fuel 10
+(rule decomposition/p04-enforcer-intake :material-basis "synthetic mutation" :fuel 10
   (bindings)
   (when (> 1 0))
-  (effects (update-node self social-class/agitation (set 0))))
-(rule consciousness/p6-route :material-basis "synthetic mutation" :fuel 10
+  (effects (update-node self social-class/population (add 1))))
+(rule decomposition/p05-ip-intake :material-basis "synthetic mutation" :fuel 10
   (bindings)
   (when (> 1 0))
-  (effects (update-node self social-class/agitation (set 1))))
+  (effects (update-node self social-class/population (add 1))))
 "#;
         let diagnosis = diagnose_source_with(source, |id| {
-            if id == "consciousness/p6-route" {
+            if id == "decomposition/p05-ip-intake" {
                 0
             } else {
                 10
@@ -2631,31 +1964,8 @@ mod tests {
         let SameTickOrderError::UnresetFanIn(finding) = error else {
             panic!("the fixture has no optional-default reads")
         };
-        assert_eq!(finding.field, "social-class/agitation");
-        assert_eq!(finding.writers[0], "consciousness/p6-route");
-    }
-
-    #[test]
-    fn an_e058_binding_near_miss_remains_default_deny() {
-        let source = r#"
-(rule consciousness/p5-agitation :material-basis "synthetic mutation" :fuel 10
-  (bindings (binding renamed-r :field social-class/revolutionary :optional :default 0.0p))
-  (when #t)
-  (effects (update-node self social-class/other (set 1))))
-(rule consciousness/p6-route :material-basis "synthetic mutation" :fuel 10
-  (bindings)
-  (when #t)
-  (effects (update-node self social-class/revolutionary (set 0.0p))))
-"#;
-        let error = diagnose_same_rank(source)
-            .into_enforced_result()
-            .expect_err("the diagnosis reports the expected violation");
-
-        assert_eq!(error.spec_code(), Some("E-LOAD-058"));
-        let SameTickOrderError::StaleDefaultRead(finding) = error else {
-            panic!("the binding near-miss must remain E058")
-        };
-        assert_eq!(finding.binding_name, "renamed-r");
+        assert_eq!(finding.field, "social-class/population");
+        assert_eq!(finding.writers[0], "decomposition/p05-ip-intake");
     }
 
     #[test]
@@ -2668,8 +1978,8 @@ mod tests {
   (bindings)
   (when #t)
   (effects (update-node self zz/f (set 1))))"#;
-        let forward = format!("{CONSCIOUSNESS_BSL}\n{reader}\n{writer}");
-        let reverse = format!("{writer}\n{reader}\n{CONSCIOUSNESS_BSL}");
+        let forward = format!("{DECOMPOSITION_BSL}\n{reader}\n{writer}");
+        let reverse = format!("{writer}\n{reader}\n{DECOMPOSITION_BSL}");
 
         let first = diagnose_same_rank(&forward)
             .into_enforced_result()

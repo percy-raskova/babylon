@@ -52,9 +52,7 @@ and scenario all participate in campaign identity and restart.
 The runtime embeds the Michigan BSL and BSCN declaration fragment at build
 time. New campaigns capture those shipped sources; reopening a campaign uses
 its saved sources.
-The built-in ``production.bsl`` annual labor calibration remains a conformance
-reference; it does not parameterize this campaign. Observed annual QCEW facts
-and source weekly wages keep their original units.
+Observed annual QCEW facts and source weekly wages keep their original units.
 
 Standard and Delayed keep independent freight capacities. The two shared
 freight presets route sheet metal and milled meal through one Designed regional

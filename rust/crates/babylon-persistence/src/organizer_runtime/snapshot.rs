@@ -256,6 +256,7 @@ pub(crate) fn aid_snapshot_matches(
     // and for the forecast read from them.
     super::strike_fund::carry_closed(&mut expected_view.strike, snapshot.view.strike.as_ref());
     super::strike_fund::carry_forecast(&mut expected_view, &snapshot.view);
+    super::strike_fund::carry_pay_cuts(&mut expected_view, &snapshot.view);
     let encounters_match = encounter_snapshot_matches(register, snapshot)?;
     Ok(encounters_match
         && expected_view == snapshot.view
@@ -272,8 +273,8 @@ pub(crate) fn aid_snapshot_matches(
 }
 
 /// Whether what the snapshot says the strike fund took and paid in the period that closed is what that
-/// period's committed receipts hold (PER-403), and its forecast of a call the one they give (ADR349 R7). A
-/// snapshot that carries no such figure claims nothing.
+/// period's committed receipts hold (PER-403), its forecast of a call the one they give (ADR349 R7), and its cuts of
+/// pay theirs. A snapshot that carries no such figure claims nothing.
 pub(crate) fn closed_fund_answers(
     register: &babylon_tick::material_world::MaterialWorldRegister,
     receipts: &MaterialTickReceipts,
@@ -291,7 +292,8 @@ pub(crate) fn closed_fund_answers(
             &closed,
             snapshot.view.strike.as_ref(),
         )
-        && super::strike_fund::forecast_answers(register, &closed, &snapshot.view))
+        && super::strike_fund::forecast_answers(register, &closed, &snapshot.view)
+        && super::strike_fund::pay_cuts_answer(register, &closed, &snapshot.view))
 }
 
 /// Put on a disclosure made from `register` what the strike fund took and paid in the period that closed,
@@ -321,6 +323,7 @@ pub(crate) fn disclose_closed_fund(
 pub(crate) fn carry_closed_fund(snapshot: &mut OrganizerSnapshot, shown: &OrganizerSnapshot) {
     super::strike_fund::carry_closed(&mut snapshot.view.strike, shown.view.strike.as_ref());
     super::strike_fund::carry_forecast(&mut snapshot.view, &shown.view);
+    super::strike_fund::carry_pay_cuts(&mut snapshot.view, &shown.view);
 }
 
 /// Audit a response against an already authenticated register. Live admission
@@ -710,8 +713,8 @@ impl DurableMaterialRuntime {
     pub fn has_organizer(&self) -> bool {
         self.session().material().organizer_config().is_some()
     }
-    /// Disclose to `snapshot` the strike fund as the period closed and as it is forecast, and the
-    /// county's government as the organization knows it.
+    /// Disclose to `snapshot` the strike fund as the period closed and as it is forecast, the cuts of pay
+    /// in the county at that close, and the county's government as the organization knows it.
     fn disclose_fund_and_government(
         &self,
         snapshot: &mut OrganizerSnapshot,
@@ -731,6 +734,12 @@ impl DurableMaterialRuntime {
             &mut snapshot.view,
             register,
             self.closed_fund.as_ref(),
+        );
+        super::strike_fund::disclose_pay_cuts(
+            &mut snapshot.view,
+            register,
+            self.closed_fund.as_ref(),
+            self.lookup.pay(),
         );
         super::disclose_government(
             snapshot,

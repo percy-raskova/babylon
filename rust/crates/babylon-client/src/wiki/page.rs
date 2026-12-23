@@ -1093,7 +1093,6 @@ fn paint_wiki_places(
             Node {
                 padding: UiRect::horizontal(px(8)),
                 border: UiRect::all(px(1)),
-                border_radius: BorderRadius::all(px(4)),
                 ..default()
             },
             BorderColor::all(palette::GOLD.with_alpha(0.5)),
@@ -1131,13 +1130,12 @@ fn paint_wiki_controls(
                 ..default()
             },
             Node {
-                padding: UiRect::horizontal(px(10)),
-                border: UiRect::all(px(1)),
-                border_radius: BorderRadius::all(px(4)),
+                padding: UiRect::axes(px(14), px(5)),
+                border: UiRect::all(px(2)),
                 ..default()
             },
             BorderColor::all(palette::GOLD.with_alpha(0.5)),
-            ObserverFontRole::Body,
+            ObserverFontRole::Display,
             DeclaredSurface::new(WIKI_SURFACE),
             WikiControlNode { control },
             ObserverFocusTarget::action(focus_context.clone()),
@@ -1391,17 +1389,13 @@ fn spawn_wiki_page(mut commands: Commands) {
                 bottom: px(24),
                 flex_direction: FlexDirection::Column,
                 row_gap: px(12),
-                padding: UiRect::all(px(16)),
-                border: UiRect::all(px(1)),
-                border_radius: BorderRadius::all(px(6)),
+                padding: UiRect::all(px(24)),
                 overflow: Overflow::scroll_y(),
                 ..default()
             },
             // Opaque: the page covers the map and the dossier, and their text
             // must not show through its own.
-            BackgroundColor(palette::FIELD),
-            BorderColor::all(palette::GOLD.with_alpha(0.35)),
-            BoxShadow::new(Color::BLACK.with_alpha(0.5), px(0), px(4), px(0), px(8)),
+            crate::ui::plate(),
             ZIndex(25),
             Visibility::Hidden,
             DeclaredSurface::new(WIKI_SURFACE),
@@ -2376,16 +2370,19 @@ mod tests {
         );
     }
 
+    use babylon_interface::theme::ThemedCutFrame;
+
     #[test]
     fn the_page_panel_is_opaque() {
         let mut app = painted_panel();
         let mut roots = app
             .world_mut()
-            .query_filtered::<&BackgroundColor, With<WikiPageRoot>>();
-        let background = roots.single(app.world()).expect("one page panel");
-        assert!(
-            (background.0.alpha() - 1.0).abs() < f32::EPSILON,
-            "text behind the page must not show through it: {background:?}"
+            .query_filtered::<&ThemedCutFrame, With<WikiPageRoot>>();
+        let frame = roots.single(app.world()).expect("one page panel");
+        assert_eq!(
+            frame.0,
+            crate::ui::solid_plate(),
+            "text behind the page must not show through it"
         );
     }
 

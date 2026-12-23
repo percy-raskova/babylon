@@ -28,7 +28,7 @@
 //! an intensive quantity (density = mass ÷ volume), the same unit-algebra
 //! standing D90 already took for the symmetric weighted-mean gap.
 //! Extensive × intensive is ALSO legal (result extensive) — found reading
-//! `lifecycle.bsl`'s real, committed `new-wealth-d-prime = wealth-d-prime
+//! the retired `lifecycle.bsl`'s `new-wealth-d-prime = wealth-d-prime
 //! × surviving-fraction` while gating this repair (not in the plan): a
 //! stock scaled by a fraction is the ordinary case, not an area-of-an-area,
 //! and a first draft that refused it broke committed content. `if` absorbs
@@ -37,7 +37,7 @@
 //! are Intensive and Neutral respectively. **Intensive × intensive is ALSO
 //! legal (result intensive)** — controller adjudication, 2026-08-18,
 //! delegated Director provenance, the third instance of this defect class
-//! found reading `consciousness.bsl`'s real, committed `p6-route`:
+//! found reading the retired `consciousness.bsl`'s `p6-route`:
 //! `delta-r = (* (* consumed eff-sol) routing-scale)` where `consumed`
 //! (`agitation × consumption-rate`) and `eff-sol` (a solidarity/chauvinist
 //! ratio) are both intensive, and the product feeds `r1 = r + delta-r`
@@ -499,8 +499,8 @@ fn add_sub_kind(op: &str, left: ExprKind, right: ExprKind) -> Result<ExprKind, T
 /// gap.
 ///
 /// **Extensive × intensive is legal, result extensive** (found reading
-/// real content while gating this repair, not in the plan): `lifecycle.bsl`
-/// computes `(binding new-wealth-d-prime :expr (* wealth-d-prime
+/// real content while gating this repair, not in the plan): the retired
+/// `lifecycle.bsl` computed `(binding new-wealth-d-prime :expr (* wealth-d-prime
 /// surviving-fraction))` — a Currency stock times a computed fraction, the
 /// same "total = rate × count" shape as `E-TYPE-030`'s own worked example
 /// (`base_subsistence × population`, §8/T4). Refusing it conservatively,
@@ -516,8 +516,8 @@ fn add_sub_kind(op: &str, left: ExprKind, right: ExprKind) -> Result<ExprKind, T
 /// adjudication, 2026-08-18, delegated Director provenance — morning-
 /// reviewable — the third instance of this defect class, and the one the
 /// Director had already ruled repair-now on: this instance's own correct
-/// repair sits in the ARM, not the content). `consciousness.bsl`'s
-/// `p6-route` computes `delta-r = (* (* consumed eff-sol) routing-scale)`:
+/// repair sits in the ARM, not the content). The retired
+/// `consciousness.bsl`'s `p6-route` computed `delta-r = (* (* consumed eff-sol) routing-scale)`:
 /// `consumed` (`agitation × consumption-rate`) and `eff-sol` (a
 /// solidarity/chauvinist-derived ratio) are both intensive, and the
 /// product feeds `r1 = (+ r delta-r)`, where `r` — `social-class/
@@ -643,8 +643,8 @@ fn if_kind(
         // `+`, `-` and `*` — the "a literal is kind-neutral" propagation
         // rule is a cross-cutting principle (§3.4's own preamble states it
         // before ANY operator-specific bullet), not a `+`/`-`-only carve
-        // out. Real content needs this: `lifecycle.bsl`'s
-        // `surviving-fraction` binding is `(if (and …) (- 1 (/ deaths
+        // out. Real content needed this: the retired `lifecycle.bsl`'s
+        // `surviving-fraction` binding was `(if (and …) (- 1 (/ deaths
         // pop-d-prime)) (- 1 0c))` — the then-branch resolves Intensive
         // (`1 - (extensive ÷ extensive)`, D90/D181), the else-branch is a
         // canonical-zero identity fallback, `(- 1 0c)`, both operands
@@ -1556,8 +1556,8 @@ mod tests {
 
     #[test]
     fn if_with_one_kind_neutral_branch_absorbs_matching_real_content() {
-        // Regression, found reading `lifecycle.bsl:303-306`'s real,
-        // committed `surviving-fraction` binding while gating this repair:
+        // Regression, found reading the retired `lifecycle.bsl:303-306`'s
+        // `surviving-fraction` binding while gating this repair:
         // `(if (and …) (- 1 (/ deaths pop-d-prime)) (- 1 0c))`. The
         // then-branch resolves Intensive (extensive ÷ extensive, D90/D181,
         // then `1 -` absorbs neutral); the else-branch, `(- 1 0c)`, is a
@@ -1578,7 +1578,7 @@ mod tests {
 
     #[test]
     fn extensive_times_intensive_is_legal_result_extensive_matching_real_content() {
-        // Regression, found reading `lifecycle.bsl:307`'s real, committed
+        // Regression, found reading the retired `lifecycle.bsl:307`'s
         // `new-wealth-d-prime = wealth-d-prime × surviving-fraction`: a
         // Currency stock (extensive) times a computed fraction (intensive)
         // — the ordinary "scale a stock by a rate/fraction" shape, not an
@@ -1594,7 +1594,7 @@ mod tests {
     #[test]
     fn intensive_times_intensive_is_legal_result_intensive_matching_real_content() {
         // Controller adjudication, 2026-08-18 (delegated Director provenance):
-        // regression, found reading `consciousness.bsl`'s real, committed
+        // regression, found reading the retired `consciousness.bsl`'s
         // `p6-route`: `delta-r = (* (* consumed eff-sol) routing-scale)`,
         // where `consumed` (`agitation × consumption-rate`) and `eff-sol`
         // (a solidarity/chauvinist-derived ratio) are both intensive. The
@@ -1612,8 +1612,8 @@ mod tests {
     fn intensive_divided_by_intensive_is_legal_result_intensive_matching_real_content() {
         // Controller adjudication, 2026-08-18 (delegated Director provenance,
         // same sitting, same narrow style as the product ruling above): the
-        // fourth straddle site, found reading `consciousness.bsl`'s real,
-        // committed `p6-route` simplex renormalization — `r2 = (/ r1
+        // fourth straddle site, found reading the retired
+        // `consciousness.bsl`'s `p6-route` simplex renormalization — `r2 = (/ r1
         // total)` and its `l2`/`f2` siblings, where `r1`/`l1`/`f1`/`total`
         // are all intensive (each of `r`/`l`/`f` plus the now-licensed
         // `delta-r`/`delta-l`/`delta-f`, summed). A ratio of two intensive

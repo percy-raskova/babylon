@@ -34,23 +34,29 @@ mod board;
 mod campaign;
 mod closing_report;
 mod contact;
+mod contact_table;
+mod contact_tips;
 mod county_debt_ledger;
 mod county_debt_panel;
 mod county_government_panel;
 mod decision_panel;
 mod detention;
 mod doctrine;
+mod doctrine_table;
+mod doctrine_tips;
 mod election_notice;
 mod government;
 mod government_read;
 mod government_words;
 mod organize_sites;
 mod organizing_demand;
+mod pay_cuts;
 pub(crate) mod processing_feedback;
 mod reading_entry;
 pub(crate) mod resource_hud;
 mod strike_fund;
 mod strike_sites;
+mod table_room;
 pub(crate) mod wiki_facts;
 mod withdraw;
 mod workspace;
@@ -189,6 +195,7 @@ pub(crate) mod tests {
             organizing_demands: Vec::new(),
             county_forecast: Vec::new(),
             won_contracts: Vec::new(),
+            pay_cuts: None,
         };
         (
             OrganizerClient {

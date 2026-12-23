@@ -1,7 +1,10 @@
 //! The 3D scene of the class hypergraph: its camera, its lights and its drawn parts.
 //!
+//! The scene is an anatomy plate: the economy of the county printed on aged paper (ADR410), each
+//! body with a contour of ink, so the red of the hours is the strongest thing on the sheet.
+//!
 //! The scene draws the [`ClassScene`] of the last reading that held a graph. A class is a
-//! translucent hull around a solid core, in the colour of the class. A workforce group and
+//! hull washed in its colour around a solid core, open to the eye. A workforce group and
 //! an owner are smaller solid spheres. A hyperedge is a small hub with one rod to each of
 //! its members, and a rod is thicker where the member shares more households. Each part
 //! follows [`LayoutPositions`] in every frame, so the layout settles on screen.
@@ -32,8 +35,10 @@ use bevy::core_pipeline::tonemapping::Tonemapping;
 use bevy::ecs::system::SystemParam;
 use bevy::input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll};
 use bevy::prelude::*;
+use bevy::render::render_resource::Face;
 use bevy::window::PrimaryWindow;
 
+use babylon_interface::theme::CardPrints;
 use babylon_persistence::identity::CampaignId;
 use babylon_persistence::observer_reader::{ClassNode, ClassRelation};
 
@@ -63,7 +68,7 @@ const WON_LANE: f32 = -2.0;
 /// The vertical field of view of the camera, in radians.
 const FIELD_OF_VIEW: f32 = std::f32::consts::FRAC_PI_4;
 /// The room the fitted camera leaves around the layout, as a share of its extent.
-const FIT_MARGIN: f32 = 1.15;
+const FIT_MARGIN: f32 = 1.04;
 /// The extent the camera is fitted to while no layout exists.
 const EMPTY_EXTENT: f32 = 10.0;
 /// The width over the height of the scene while no viewport is measured.
@@ -76,7 +81,14 @@ const HOME_YAW: f32 = 0.6;
 const HOME_PITCH: f32 = 0.5;
 
 /// How much of a class hull the eye sees through. The labels and the rods inside stay legible.
-const HULL_ALPHA: f32 = 0.22;
+const HULL_ALPHA: f32 = 0.16;
+/// How much of the paper shows through the wash behind a class, from 0 to 1.
+const WASH_PAPER: f32 = 0.62;
+/// The radius of the contour of an organ and of an owner's coin, as a multiple of its own.
+const ORGAN_CONTOUR: f32 = 1.035;
+const COIN_CONTOUR: f32 = 1.10;
+/// How far behind the graph the sheet it is printed on hangs from the camera.
+const SHEET_DISTANCE: f32 = 1500.0;
 /// The radius of the solid core of a class, as a share of the radius of its hull.
 const CORE_SHARE: f32 = 0.22;
 /// The radius of the hub of the lightest and of the heaviest hyperedge.
@@ -193,6 +205,10 @@ pub(crate) struct FlowArrow {
     /// The radius of the shaft.
     pub(crate) radius: f32,
 }
+
+/// The sheet the graph is printed on. It hangs behind the graph and fills the view of the camera.
+#[derive(Component)]
+pub(crate) struct PlateSheet;
 
 /// The cone at the head of a flow.
 #[derive(Component, Debug)]
@@ -343,19 +359,19 @@ struct SceneAssets {
     /// The arrows of money, income and distributions alike.
     money: Handle<StandardMaterial>,
     production: Handle<StandardMaterial>,
-    /// The hull and the core of each class, in declaration order.
-    classes: [(Handle<StandardMaterial>, Handle<StandardMaterial>); 6],
-    group: Handle<StandardMaterial>,
+    /// The hull, the wash behind it and the core of each class, in declaration order.
+    classes: [[Handle<StandardMaterial>; 3]; 6],
+    /// The ink of every contour.
+    contour: Handle<StandardMaterial>,
+    /// The hull, the wash and the core of a workforce group.
+    group: [Handle<StandardMaterial>; 3],
     owner: Handle<StandardMaterial>,
     workforce_edge: Handle<StandardMaterial>,
     ownership_edge: Handle<StandardMaterial>,
 }
 
 impl SceneAssets {
-    fn class(
-        &self,
-        relation: ClassRelation,
-    ) -> &(Handle<StandardMaterial>, Handle<StandardMaterial>) {
+    fn class(&self, relation: ClassRelation) -> &[Handle<StandardMaterial>; 3] {
         let index = ClassRelation::ALL
             .iter()
             .position(|other| *other == relation)
@@ -395,11 +411,22 @@ pub(crate) const fn class_colour(relation: ClassRelation) -> Color {
 pub(crate) fn hull(colour: Color) -> StandardMaterial {
     StandardMaterial {
         base_color: colour.with_alpha(HULL_ALPHA),
-        emissive: colour.to_linear() * 0.35,
+        unlit: true,
         alpha_mode: AlphaMode::Blend,
         perceptual_roughness: 0.35,
         cull_mode: None,
         double_sided: true,
+        ..default()
+    }
+}
+
+/// The far side of a sphere alone, unlit: what stands before it and inside the sphere still shows. A
+/// shell a little wider than a body draws the contour of the body.
+fn shell(colour: Color) -> StandardMaterial {
+    StandardMaterial {
+        base_color: colour,
+        unlit: true,
+        cull_mode: Some(Face::Front),
         ..default()
     }
 }
@@ -412,6 +439,15 @@ fn solid(colour: Color) -> StandardMaterial {
         perceptual_roughness: 0.6,
         ..default()
     }
+}
+
+/// The three inks of an organ of the plate: its hull, its wash and its core.
+fn organ(materials: &mut Assets<StandardMaterial>, colour: Color) -> [Handle<StandardMaterial>; 3] {
+    [
+        materials.add(hull(colour)),
+        materials.add(shell(colour.mix(&theme::SHEET, WASH_PAPER))),
+        materials.add(solid(colour)),
+    ]
 }
 
 /// A relation: lighter than a body, so the eye reads the bodies first.
@@ -456,14 +492,12 @@ fn setup(
             COMMANDED_ALPHA,
         )),
         money: materials.add(flow(visuals::medium_colour(FlowMedium::Money), 1.0)),
-        production: materials.add(solid(theme::PAPER)),
-        classes: ClassRelation::ALL.map(|relation| {
-            let colour = class_colour(relation);
-            (materials.add(hull(colour)), materials.add(solid(colour)))
-        }),
-        group: materials.add(solid(theme::CLASS_WORKFORCE_GROUP)),
+        production: materials.add(solid(theme::PRINT)),
+        classes: ClassRelation::ALL.map(|relation| organ(&mut materials, class_colour(relation))),
+        group: organ(&mut materials, theme::CLASS_WORKFORCE_GROUP),
         owner: materials.add(solid(theme::CLASS_OWNER)),
-        workforce_edge: materials.add(relation(theme::GRAY)),
+        contour: materials.add(shell(theme::PRINT)),
+        workforce_edge: materials.add(relation(theme::PRINT_MUTED)),
         ownership_edge: materials.add(relation(theme::CLASS_OWNER)),
     };
     commands.insert_resource(assets);
@@ -502,27 +536,77 @@ fn setup(
             ));
         });
     let orbit = ClassesOrbit::default();
-    commands.spawn((
-        Camera3d::default(),
-        // The client ships no tone-mapping tables, so the camera takes the curve that
-        // needs none, as the map's camera does.
-        Tonemapping::AcesFitted,
-        Camera {
-            is_active: false,
-            clear_color: ClearColorConfig::Custom(theme::INK),
-            ..default()
-        },
-        Projection::Perspective(PerspectiveProjection {
-            fov: FIELD_OF_VIEW,
-            near: 0.1,
-            far: 2000.0,
-            ..default()
-        }),
-        orbit.rig.transform(),
-        layer,
-        Msaa::Sample4,
-        ClassesCamera,
-    ));
+    let sheet = materials.add(StandardMaterial {
+        base_color: theme::SHEET,
+        unlit: true,
+        ..default()
+    });
+    let sheet_mesh = meshes.add(Rectangle::new(1.0, 1.0));
+    commands
+        .spawn((
+            Camera3d::default(),
+            // The plate is printed in the theme's own inks, so no curve bends them.
+            Tonemapping::None,
+            Camera {
+                is_active: false,
+                clear_color: ClearColorConfig::Custom(theme::INK),
+                ..default()
+            },
+            Projection::Perspective(PerspectiveProjection {
+                fov: FIELD_OF_VIEW,
+                near: 0.1,
+                far: 2000.0,
+                ..default()
+            }),
+            orbit.rig.transform(),
+            layer.clone(),
+            Msaa::Sample4,
+            ClassesCamera,
+        ))
+        .with_child((
+            PlateSheet,
+            DeclaredSurface::new(SurfaceId::ClassHypergraph),
+            Mesh3d(sheet_mesh),
+            MeshMaterial3d(sheet),
+            sheet_place(UNMEASURED_ASPECT),
+            layer,
+        ));
+}
+
+/// Where the sheet hangs so that it fills a view of this shape.
+fn sheet_place(aspect: f32) -> Transform {
+    let height = 2.0 * SHEET_DISTANCE * (FIELD_OF_VIEW * 0.5).tan();
+    Transform::from_xyz(0.0, 0.0, -SHEET_DISTANCE).with_scale(Vec3::new(
+        height * aspect,
+        height,
+        1.0,
+    ))
+}
+
+/// Keeps the sheet the size of the view, and prints it once the sheets are loaded.
+fn hang_sheet(
+    prints: Option<Res<CardPrints>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+    cameras: Query<&Camera, With<ClassesCamera>>,
+    mut sheets: Query<(&mut Transform, &MeshMaterial3d<StandardMaterial>), With<PlateSheet>>,
+) {
+    let aspect = cameras
+        .single()
+        .ok()
+        .and_then(|camera| camera.viewport.as_ref())
+        .map_or(UNMEASURED_ASPECT, |viewport| {
+            viewport.physical_size.as_vec2().x / viewport.physical_size.as_vec2().y.max(1.0)
+        });
+    for (mut place, material) in &mut sheets {
+        place.set_if_neq(sheet_place(aspect));
+        let Some(prints) = prints.as_ref().filter(|prints| prints.is_changed()) else {
+            continue;
+        };
+        if let Some(mut material) = materials.get_mut(&material.0) {
+            material.base_color = StandardMaterial::default().base_color;
+            material.base_color_texture = Some(prints.plate().clone());
+        }
+    }
 }
 
 /// Takes the scene of a new reading, and gives the layout its graph when the scene differs.
@@ -766,20 +850,24 @@ fn spawn_node(commands: &mut Commands, root: Entity, node: &SceneNode, assets: &
         kind: node.kind,
         class: node.class,
     };
-    let Some(relation) = node.class else {
-        let material = match node.kind {
-            NodeKind::Owner | NodeKind::OtherOwners => assets.owner.clone(),
-            NodeKind::Class | NodeKind::WorkforceGroup => assets.group.clone(),
-        };
-        commands.spawn((
-            part(root),
-            ball,
-            Mesh3d(assets.ball.clone()),
-            MeshMaterial3d(material),
-        ));
-        return;
+    // An owner is a solid coin. A class and a workforce group are organs: the eye sees into them,
+    // so what runs behind and through them is never hidden.
+    let organ = match (node.class, node.kind) {
+        (Some(relation), _) => assets.class(relation),
+        (None, NodeKind::Class | NodeKind::WorkforceGroup) => &assets.group,
+        (None, NodeKind::Owner | NodeKind::OtherOwners) => {
+            commands
+                .spawn((
+                    part(root),
+                    ball,
+                    Mesh3d(assets.ball.clone()),
+                    MeshMaterial3d(assets.owner.clone()),
+                ))
+                .with_child(inner(assets, &assets.contour, COIN_CONTOUR));
+            return;
+        }
     };
-    let (hull, core) = assets.class(relation);
+    let [hull, wash, core] = organ;
     commands
         .spawn((
             part(root),
@@ -787,13 +875,22 @@ fn spawn_node(commands: &mut Commands, root: Entity, node: &SceneNode, assets: &
             Mesh3d(assets.ball.clone()),
             MeshMaterial3d(hull.clone()),
         ))
-        .with_child((
-            DeclaredSurface::new(SurfaceId::ClassHypergraph),
-            Mesh3d(assets.ball.clone()),
-            MeshMaterial3d(core.clone()),
-            Transform::from_scale(Vec3::splat(CORE_SHARE)),
-            RenderLayers::layer(CLASSES_LAYER),
-        ));
+        .with_children(|class| {
+            class.spawn(inner(assets, &assets.contour, ORGAN_CONTOUR));
+            class.spawn(inner(assets, wash, 1.0));
+            class.spawn(inner(assets, core, CORE_SHARE));
+        });
+}
+
+/// A sphere about the centre of a body, `share` times as wide as the body.
+fn inner(assets: &SceneAssets, material: &Handle<StandardMaterial>, share: f32) -> impl Bundle {
+    (
+        DeclaredSurface::new(SurfaceId::ClassHypergraph),
+        Mesh3d(assets.ball.clone()),
+        MeshMaterial3d(material.clone()),
+        Transform::from_scale(Vec3::splat(share)),
+        RenderLayers::layer(CLASSES_LAYER),
+    )
 }
 
 fn spawn_edge(
@@ -1128,16 +1225,25 @@ fn physical_viewport(rect: Rect, window: &Window) -> Viewport {
 const NOTE_GAP: f32 = 8.0;
 
 /// The part of the scene's rectangle the camera draws in: all of it, or the part above the
-/// note of the scene, so the note never lies over a node. The rectangle keeps its top left
-/// corner, where the overlay's labels are measured from. A note that would leave the camera
-/// less than half the scene is not made room for.
-pub(crate) fn above_note(rect: Rect, note_top: Option<f32>) -> Rect {
-    match note_top {
-        Some(top) if top - NOTE_GAP < rect.max.y && top - NOTE_GAP >= rect.center().y => {
-            Rect::from_corners(rect.min, Vec2::new(rect.max.x, top - NOTE_GAP))
-        }
-        _ => rect,
+/// note of the scene where the note would lie over the graph. The graph is fitted to a circle about
+/// the centre of the rectangle, so a note in the corner outside that circle lies on bare paper. The
+/// rectangle keeps its top left corner, where the overlay's labels are measured from. A note that
+/// would leave the camera less than half the scene is not made room for.
+pub(crate) fn above_note(rect: Rect, note: Option<Rect>) -> Rect {
+    let Some(note) = note else {
+        return rect;
+    };
+    let radius = rect.size().min_element() * 0.5;
+    let below = note.min.y - rect.center().y;
+    let half_chord = (radius * radius - below * below).max(0.0).sqrt();
+    let foot = note.min.y - NOTE_GAP;
+    if note.max.x + NOTE_GAP <= rect.center().x - half_chord
+        || foot >= rect.max.y
+        || foot < rect.center().y
+    {
+        return rect;
     }
+    Rect::from_corners(rect.min, Vec2::new(rect.max.x, foot))
 }
 
 /// Keeps the camera on its pose and its viewport, and active only in the workspace.
@@ -1157,14 +1263,16 @@ fn sync_camera(
     if camera.is_active != active {
         camera.is_active = active;
     }
-    let note_top = windows.single().ok().and_then(|window| {
+    let note = windows.single().ok().and_then(|window| {
         let (node, place) = notes.single().ok()?;
-        (node.size().y > 0.0)
-            .then(|| (place.affine().translation.y - node.size().y / 2.0) / window.scale_factor())
+        let scale = window.scale_factor();
+        (node.size().y > 0.0).then(|| {
+            Rect::from_center_size(place.affine().translation / scale, node.size() / scale)
+        })
     });
     let rect = viewport
         .0
-        .map(|rect| above_note(rect, note_top))
+        .map(|rect| above_note(rect, note))
         .filter(|rect| rect.width() >= 1.0 && rect.height() >= 1.0);
     if let (Some(rect), Ok(window)) = (rect, windows.single()) {
         let next = physical_viewport(rect, window);
@@ -1231,7 +1339,8 @@ pub(crate) fn install(app: &mut App) {
         )
         .add_systems(
             Update,
-            sync_camera
+            (sync_camera, hang_sheet)
+                .chain()
                 .in_set(ScenePose)
                 .after(ObserverSet::Paint)
                 .after(LayoutFrame),

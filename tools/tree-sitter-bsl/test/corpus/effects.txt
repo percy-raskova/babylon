@@ -272,7 +272,7 @@ A graph-domain rule with an explicit anchor (§2.3, D43)
             (int_lit)))))))
 
 ==================================================
-Amendment AJ finite kernel and projection (struggle-spark.bsl — ABRIDGED)
+Amendment AJ finite kernel and projection (engine_choice_recognizer.bsl — ABRIDGED)
 ==================================================
 
 (rule struggle/spark-mechanic

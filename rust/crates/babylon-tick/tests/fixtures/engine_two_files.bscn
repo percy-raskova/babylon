@@ -1,0 +1,44 @@
+; ENGINE FIXTURE, not game content: the world the two files
+; engine_two_files_vitality.bsl and engine_two_files_lifecycle.bsl share.
+;
+; Each file reads and writes its own subject type, so the world shows whether
+; two independent rule files run in one set. Every value is a dyadic rational
+; and exact. `bare` has no stock and no hands: a rule that divides by the
+; hands must guard the division.
+(scenario ft/two-files
+  (defvocabulary NodeType (TERRITORY SOCIAL_CLASS))
+  (defvocabulary EdgeType (TENANCY))
+  (defenum PlaceKind (TOWN FIELD))
+
+  (deffield territory/kind enum PlaceKind)
+  (deffield territory/stock real extensive)
+  (deffield territory/hands int extensive)
+  (deffield territory/whole-stock int extensive)
+  (deffield territory/stock-per-hand real intensive)
+  (deffield social-class/active int intensive)
+  (deffield social-class/wealth real extensive)
+
+  (defconst lifecycle/growth-rate 0.25c)
+  (defconst vitality/need 0.5c)
+
+  (node town NodeType/TERRITORY
+    (territory/kind PlaceKind/TOWN)
+    (territory/stock 8)
+    (territory/hands 4)
+    (territory/whole-stock 0)
+    (territory/stock-per-hand 0))
+  (node bare NodeType/TERRITORY
+    (territory/kind PlaceKind/FIELD)
+    (territory/stock 0)
+    (territory/hands 0)
+    (territory/whole-stock 0)
+    (territory/stock-per-hand 0))
+
+  (node workers NodeType/SOCIAL_CLASS
+    (social-class/active 1)
+    (social-class/wealth 16))
+  (node dispersed NodeType/SOCIAL_CLASS
+    (social-class/active 0)
+    (social-class/wealth 2))
+
+  (edge EdgeType/TENANCY workers town 1.0c))

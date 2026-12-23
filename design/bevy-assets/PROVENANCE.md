@@ -109,3 +109,11 @@ Each prompt record retains the exact prompt, generated-master identifier and ori
 `cwebp -resize 512 512 -q 82 -m 6` encoded each final square composition without a crop.
 The three opaque WebP files use linear sampling and the same AGPL-3.0-or-later disposition.
 They are presentation only and make no mechanical claims.
+
+## Card sheets
+
+`cards/make_cards.py` draws every file in `assets/cards`. The paper, the frames, the backs and the
+glyphs are drawn by program and use no outside art or font. The pictures on the Contact cards are
+two-ink prints cut from Babylon's own illustrations. `cards/cards.toml` names the illustration each
+one is cut from and pins every file. `cards/card_sounds.py` makes the four card sounds from computed
+noise and tones. They use no recording and no sampled instrument. The project distributes them under `AGPL-3.0-or-later`.

@@ -217,6 +217,66 @@ pub(super) fn headline(facts: &OrganizerPartnerFacts) -> String {
     }
 }
 
+/// What a partner's report comes to, in one plain sentence. Its figures are in [`detail`].
+pub(super) fn plain(facts: &OrganizerPartnerFacts) -> String {
+    use OrganizerPartnerFacts::{
+        EssentialServices, FoodProvision, OpeningAssessment, ParticipationTime,
+    };
+    match facts {
+        OpeningAssessment {
+            commodity,
+            required,
+            opening_stock,
+        } => format!(
+            "they have {} {} of food and need {}.",
+            observer_ui::grouped(*opening_stock),
+            commodity.unit_label,
+            observer_ui::grouped(*required)
+        ),
+        FoodProvision {
+            commodity,
+            required,
+            unmet,
+            ..
+        } => {
+            if *unmet == 0 {
+                "they had all the food they needed.".to_owned()
+            } else {
+                format!(
+                    "they went short of {} {} of the {} they needed.",
+                    observer_ui::grouped(*unmet),
+                    commodity.unit_label,
+                    observer_ui::grouped(*required)
+                )
+            }
+        }
+        EssentialServices { services } => {
+            let short: Vec<String> = services
+                .iter()
+                .filter(|service| service.unmet > 0)
+                .map(|service| {
+                    format!(
+                        "{} {}",
+                        observer_ui::grouped(service.unmet),
+                        service.commodity.unit_label
+                    )
+                })
+                .collect();
+            if services.is_empty() {
+                "they shared what services they need.".to_owned()
+            } else if short.is_empty() {
+                "every service they needed came through.".to_owned()
+            } else {
+                format!("they went without {}.", short.join(" and "))
+            }
+        }
+        ParticipationTime { remaining, .. } => format!(
+            "their households had {} hours left at the close.",
+            observer_ui::grouped(*remaining)
+        ),
+    }
+}
+
 pub(super) fn detail(facts: &OrganizerPartnerFacts) -> String {
     use OrganizerPartnerFacts::{
         EssentialServices, FoodProvision, OpeningAssessment, ParticipationTime,

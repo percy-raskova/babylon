@@ -6,7 +6,7 @@
 //! shows exactly one dialog: a dismissed menu dialog becomes the statement, an
 //! answered statement becomes the menu, and the key `D` makes the same swap.
 
-use bevy::prelude::{App, Commands, Component, Entity, On, Plugin, Query, Res, Text, With};
+use bevy::prelude::{App, Commands, Component, Entity, On, Plugin, Query, Res, Text, Update, With};
 use bevy::ui_widgets::{Activate, RequestClose};
 
 use super::page::PageRoot;
@@ -229,7 +229,9 @@ pub struct GalleryPlugin;
 
 impl Plugin for GalleryPlugin {
     fn build(&self, app: &mut App) {
-        app.add_observer(swap_on_close).add_observer(swap_on_answer);
+        app.add_observer(swap_on_close)
+            .add_observer(swap_on_answer)
+            .add_systems(Update, super::cards::lay);
     }
 }
 

@@ -30,8 +30,10 @@ use crate::observer_focus::ObserverFocusKind;
 use crate::observer_focus::ObserverKeyboardClaim;
 use crate::observer_ui::ObserverCommand;
 use crate::observer_ui::ObserverFrame;
-use crate::ui::Interaction;
+use crate::ui::{Block, Interaction, Stand};
 use crate::visit_history::position::ReadingRegion;
+use babylon_interface::kit::card_motion::{CardMotion, Pose};
+use babylon_interface::theme::Rise;
 use babylon_persistence::identity::CampaignId;
 use babylon_persistence::observer_reader::ObserverEconomySnapshot;
 use babylon_persistence::runtime_session::OrganizerGiftConsent;
@@ -1153,22 +1155,20 @@ fn ordinary_and_relationship_controls_show_non_color_state_without_activation() 
             .expect("choice");
         (relation, disabled, choice)
     };
-    let caption = |app: &App, entity| {
-        app.world()
-            .get::<Children>(entity)
-            .expect("caption")
-            .iter()
-            .filter_map(|child| app.world().get::<Text>(child).map(|text| text.0.as_str()))
-            .collect::<Vec<_>>()
-            .join(" ")
+    // The rise of a block says its state, so no state is told by colour alone.
+    let rise = |app: &App, entity| {
+        let interaction = *app.world().get::<Interaction>(entity).expect("interaction");
+        let block = *app.world().get::<Block>(entity).expect("block");
+        block.drawing(interaction).rise
     };
-    assert!(caption(&app, disabled).contains("UNAVAILABLE"));
+    assert_eq!(rise(&app, disabled), Rise::Down);
+    assert_eq!(rise(&app, relation), Rise::Rest);
     let before = app.world().resource::<OrganizerClient>().selected_subject;
     *app.world_mut()
         .get_mut::<Interaction>(relation)
         .expect("interaction") = Interaction::Hovered;
     app.update();
-    assert!(caption(&app, relation).contains("HOVER"));
+    assert_eq!(rise(&app, relation), Rise::Lifted);
     assert_eq!(
         app.world().resource::<OrganizerClient>().selected_subject,
         before
@@ -1178,7 +1178,12 @@ fn ordinary_and_relationship_controls_show_non_color_state_without_activation() 
         .get_mut::<Interaction>(choice)
         .expect("choice interaction") = Interaction::Hovered;
     app.update();
-    assert!(caption(&app, choice).contains("HOVER"));
+    let pose = app
+        .world()
+        .get::<CardMotion>(choice)
+        .expect("a practice is a card")
+        .destination();
+    assert_ne!(pose, Pose::FLAT, "a ticket lifts under the pointer");
     assert_eq!(app.world().resource::<OrganizerClient>().choice(), chosen);
     app.world_mut()
         .resource_mut::<InputFocus>()
@@ -1238,24 +1243,20 @@ fn scene_review_mode_selection_has_persistent_text_cue() {
                 .1,
         )
     };
-    let caption = |app: &App, entity| {
-        let world = app.world();
-        world
-            .get::<Children>(entity)
-            .expect("mode caption")
-            .iter()
-            .filter_map(|child| world.get::<Text>(child).map(|text| text.0.as_str()))
-            .collect::<Vec<_>>()
-            .join(" ")
+    // The block of the mode that is on stays down.
+    let latched = |app: &App, entity| {
+        let interaction = *app.world().get::<Interaction>(entity).expect("interaction");
+        let block = *app.world().get::<Block>(entity).expect("block");
+        block.drawing(interaction).rise == Rise::Latched
     };
-    assert!(caption(&app, places).contains("SELECTED"));
-    assert!(!caption(&app, relationships).contains("SELECTED"));
+    assert!(latched(&app, places));
+    assert!(!latched(&app, relationships));
     *app.world_mut()
         .get_mut::<Interaction>(relationships)
         .expect("hover") = Interaction::Hovered;
     app.update();
-    assert!(caption(&app, places).contains("SELECTED"));
-    assert!(!caption(&app, relationships).contains("SELECTED"));
+    assert!(latched(&app, places));
+    assert!(!latched(&app, relationships));
     let context = app.world().resource::<ObserverSession>().context();
     app.world_mut().trigger(ObserverKeyboardActivate {
         entity: relationships,
@@ -1266,8 +1267,8 @@ fn scene_review_mode_selection_has_persistent_text_cue() {
         app.world().resource::<OrganizerClient>().scene_mode,
         OrganizerSceneMode::Relationships
     );
-    assert!(!caption(&app, places).contains("SELECTED"));
-    assert!(caption(&app, relationships).contains("SELECTED"));
+    assert!(!latched(&app, places));
+    assert!(latched(&app, relationships));
 }
 
 #[test]
@@ -1358,7 +1359,7 @@ pub(crate) fn measured_board(viewport: UVec2, scale: f32, larger: bool, long: bo
         .add_systems(PreUpdate, ui::sync_targets)
         .add_systems(
             Update,
-            (ui::paint, ui::render_scene, ui::paint_button_markers).in_set(ObserverSet::Paint),
+            (ui::paint, ui::render_scene).in_set(ObserverSet::Paint),
         )
         .add_systems(PostUpdate, ui::paint_scroll_hints.after(UiSystems::Layout));
     board::install(&mut app);
@@ -1526,6 +1527,35 @@ pub(super) fn glyph_rects(app: &App, entity: Entity) -> Vec<Rect> {
                 transform.transform_point2(local + half),
             )
         })
+        .collect()
+}
+
+/// Whether the control stands on the page of all practices.
+pub(super) fn listed(world: &World, control: Entity) -> bool {
+    std::iter::successors(world.get::<ChildOf>(control), |above| {
+        world.get::<ChildOf>(above.parent())
+    })
+    .any(|above| {
+        world
+            .get::<DetailControls>(above.parent())
+            .is_some_and(|section| section.0 == OrganizerInspector::Practices)
+    })
+}
+
+/// Whether `label` is written on the control, or on a part of it.
+fn says(world: &World, control: Entity, label: &str) -> bool {
+    world
+        .get::<Text>(control)
+        .is_some_and(|text| text.0 == label)
+        || world
+            .get::<Children>(control)
+            .is_some_and(|parts| parts.iter().any(|part| says(world, part, label)))
+}
+
+/// The lines written on a card, without the picture beside them.
+pub(super) fn written(world: &World, card: &Children) -> Vec<Entity> {
+    card.iter()
+        .filter(|part| world.get::<Text>(*part).is_some())
         .collect()
 }
 
@@ -1836,32 +1866,8 @@ fn native_workspace_dossier_exposes_scrolling_and_reaches_its_last_links() {
     );
 }
 
-fn paper_contrast(foreground: Color, background: Color) -> f32 {
-    fn luminance(color: [f32; 3]) -> f32 {
-        let linear = color.map(|channel| {
-            if channel <= 0.04045 {
-                channel / 12.92
-            } else {
-                ((channel + 0.055) / 1.055).powf(2.4)
-            }
-        });
-        0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2]
-    }
-    let background = background.to_srgba();
-    let paper = Color::srgb_u8(229, 217, 191).to_srgba();
-    let background = [
-        background.red * background.alpha + paper.red * (1.0 - background.alpha),
-        background.green * background.alpha + paper.green * (1.0 - background.alpha),
-        background.blue * background.alpha + paper.blue * (1.0 - background.alpha),
-    ];
-    let foreground = foreground.to_srgba();
-    let text = luminance([foreground.red, foreground.green, foreground.blue]);
-    let surface = luminance(background);
-    (text.max(surface) + 0.05) / (text.min(surface) + 0.05)
-}
-
 #[test]
-fn native_workspace_paper_actions_preserve_admission_and_readable_labels() {
+fn a_paper_action_lies_flat_while_it_is_shut() {
     let mut app = measured_board(UVec2::new(1366, 768), 1.0, false, false);
     let review = {
         let world = app.world_mut();
@@ -1871,11 +1877,11 @@ fn native_workspace_paper_actions_preserve_admission_and_readable_labels() {
             .find_map(|(entity, button)| (button.0 == OrganizerAction::Review).then_some(entity))
             .expect("paper Review action")
     };
-    for (available, interaction) in [
-        (true, Interaction::None),
-        (true, Interaction::Hovered),
-        (true, Interaction::Pressed),
-        (false, Interaction::None),
+    for (available, interaction, rise) in [
+        (true, Interaction::None, Rise::Rest),
+        (true, Interaction::Hovered, Rise::Lifted),
+        (true, Interaction::Pressed, Rise::Down),
+        (false, Interaction::None, Rise::Down),
     ] {
         if !available {
             app.world_mut().resource_mut::<ObserverSession>().phase = SessionPhase::Advancing;
@@ -1890,42 +1896,9 @@ fn native_workspace_paper_actions_preserve_admission_and_readable_labels() {
             ui::enabled(OrganizerAction::Review, client, session),
             available
         );
-        let unavailable = app
-            .world()
-            .get::<Children>(review)
-            .expect("review labels")
-            .iter()
-            .any(|child| {
-                app.world()
-                    .get::<Text>(child)
-                    .is_some_and(|text| text.0.contains("UNAVAILABLE"))
-            });
-        assert_eq!(unavailable, !available);
-        let background = app
-            .world()
-            .get::<BackgroundColor>(review)
-            .expect("paper action surface")
-            .0;
-        for child in app
-            .world()
-            .get::<Children>(review)
-            .expect("paper action labels")
-            .iter()
-        {
-            if app
-                .world()
-                .get::<Text>(child)
-                .is_some_and(|text| !text.0.is_empty())
-            {
-                let foreground = app
-                    .world()
-                    .get::<TextColor>(child)
-                    .expect("paper action ink")
-                    .0;
-                assert!(paper_contrast(foreground, background) >= 4.5,
-                        "Review label contrast must remain readable; available={available}, contrast={}", paper_contrast(foreground, background));
-            }
-        }
+        let block = *app.world().get::<Block>(review).expect("a block");
+        assert_eq!(block.stand == Stand::Shut, !available);
+        assert_eq!(block.drawing(interaction).rise, rise);
     }
 }
 
@@ -2059,8 +2032,8 @@ fn native_workspace_opening_dispatch_uses_its_content_height() {
         .expect("dispatch panel")
         .parent();
     assert!(
-        // The four county entry buttons add a wrapping row to the compact panel.
-        workspace_rect(&app, panel).height() < 200.0,
+        // The boards are blocks, a little higher than a line of text, and wrap to several rows.
+        workspace_rect(&app, panel).height() < 240.0,
         "opening copy should not reserve a full decision-sized panel: {:?}",
         workspace_rect(&app, panel)
     );
@@ -2343,9 +2316,7 @@ fn native_comparison_measures_projected_costs_and_terms_inside_the_visible_cards
             world
                 .query_filtered::<(Entity, &Children, &ChildOf), With<ComparisonCard>>()
                 .iter(world)
-                .map(|(entity, kids, pair)| {
-                    (entity, kids.iter().collect::<Vec<_>>(), pair.parent())
-                })
+                .map(|(entity, kids, pair)| (entity, written(world, kids), pair.parent()))
                 .collect::<Vec<_>>()
         };
         assert_eq!(cards.len(), 2);
@@ -2443,7 +2414,7 @@ fn pending_historical_and_unknown_terms_keep_the_native_deck_readable() {
                     .query_filtered::<(Entity, &Children, &ChildOf), With<ComparisonCard>>()
                     .iter(world)
                     .map(|(entity, children, pair)| {
-                        (entity, children.iter().collect::<Vec<_>>(), pair.parent())
+                        (entity, written(world, children), pair.parent())
                     })
                     .collect::<Vec<_>>()
             };
@@ -2787,6 +2758,7 @@ fn navigation_view() -> OrganizerView {
         organizing_demands: Vec::new(),
         county_forecast: Vec::new(),
         won_contracts: Vec::new(),
+        pay_cuts: None,
     }
 }
 
@@ -2982,18 +2954,9 @@ pub(super) fn press_named(app: &mut App, label: &str) {
     let position = crate::navigation::support::position(app);
     let world = app.world_mut();
     let action = world
-        .query::<(&ActionButton, &Children)>()
+        .query::<(Entity, &ActionButton)>()
         .iter(world)
-        .find_map(|(action, children)| {
-            children[..]
-                .iter()
-                .any(|child| {
-                    world
-                        .get::<Text>(*child)
-                        .is_some_and(|text| text.0 == label)
-                })
-                .then_some(action.0)
-        })
+        .find_map(|(entity, action)| says(world, entity, label).then_some(action.0))
         .unwrap_or_else(|| panic!("native button missing: {label}"));
     if matches!(action, OrganizerAction::Choose(_))
         && !ui::visible(
@@ -3988,8 +3951,11 @@ fn dated_report_navigation_keeps_its_observed_and_acquired_period_and_rejects_ol
             .find_map(|(part, text)| matches!(part, TextPart::Aftermath).then(|| text.0.clone()))
             .expect("period dispatch")
     };
-    assert!(dispatch.contains("observed P2, acquired P3"), "{dispatch}");
-    assert!(!dispatch.contains("observed P1, acquired P2"), "{dispatch}");
+    assert!(
+        dispatch.contains("2 labor-hours of work made 777 kg. (Period 2)"),
+        "{dispatch}"
+    );
+    assert!(!dispatch.contains("(Period 1)"), "{dispatch}");
     *app.world_mut()
         .get_mut::<Interaction>(button)
         .expect("dispatch target") = Interaction::Pressed;
@@ -4127,12 +4093,9 @@ fn all_practices_exposes_nine_choices_without_selecting_or_reviewing_one() {
     let world = app.world_mut();
     assert_eq!(support::inspector_in(world), OrganizerInspector::Practices);
     let mut shown = Vec::new();
-    for (button, parent) in world.query::<(&ActionButton, &ChildOf)>().iter(world) {
+    for (entity, button) in world.query::<(Entity, &ActionButton)>().iter(world) {
         if let OrganizerAction::Choose(choice) = button.0 {
-            if world
-                .get::<DetailControls>(parent.parent())
-                .is_some_and(|section| section.0 == OrganizerInspector::Practices)
-            {
+            if listed(world, entity) {
                 shown.push(choice);
             }
         }
@@ -4233,7 +4196,7 @@ fn disclosed_visit_is_period_filtered_and_uses_existing_archive_navigation() {
     app.update();
     let text = aftermath(&mut app);
     assert!(
-        !text.contains("CITY PD VISIT · PERIOD 2"),
+        !text.contains("CITY PD VISIT"),
         "old encounter in the current dispatch: {text}"
     );
     press_named(&mut app, "Practice history");

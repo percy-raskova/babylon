@@ -151,8 +151,9 @@ pub(crate) fn decide(
     Ok(Some((PayStepCause::Cut, Currency::from_micro_units(cut))))
 }
 
-/// The highest wage of each workplace's rows: its one rate (PF1), as staffing reads it.
-fn rates_of(economy: &MonetaryCircuit) -> BTreeMap<(SiteId, UnitId), Currency> {
+/// The rate of an hour at each workplace that pays a wage (PF1), as staffing reads it: the highest wage of its rows.
+#[must_use]
+pub fn workplace_rates(economy: &MonetaryCircuit) -> BTreeMap<(SiteId, UnitId), Currency> {
     let mut rates = BTreeMap::new();
     for term in &economy.employment {
         if let LaborCompensation::Wage(rate) = term.compensation {
@@ -311,7 +312,7 @@ pub(crate) fn employers_decide(
     places: &[StaffingPlace],
 ) -> Result<Vec<PayStepReceipt>, MaterialCircuitError> {
     let reading = Reading::new(economy, staffed);
-    let rates = rates_of(economy);
+    let rates = workplace_rates(economy);
     let incomes: BTreeMap<AccountId, Currency> = income
         .iter()
         .map(|row| (row.account, row.net_income))
@@ -365,7 +366,7 @@ pub(crate) fn apply_steps(
     economy: &mut MonetaryCircuit,
     steps: &[PayStepReceipt],
 ) -> Result<(), MaterialCircuitError> {
-    let rates = rates_of(economy);
+    let rates = workplace_rates(economy);
     for step in steps {
         if rates.get(&(step.site_id, step.unit_id)) != Some(&step.old_rate)
             || step.new_rate.micro_units() <= 0

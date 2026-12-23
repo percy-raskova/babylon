@@ -573,14 +573,15 @@ that historical producer.
      - ``float``
      - Probability recorded by the frozen Python producer
 
-Live AJ BSL ``EXCESSIVE_FORCE`` payload
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+AJ BSL ``EXCESSIVE_FORCE`` payload
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-The live Rust path does not construct ``SparkEvent`` and does not author event
-probability. Under Amendment AJ, the adjacent ``struggle/spark-recognizer``
-emits the following payload from
-``rust/crates/babylon-tick/content/rules/struggle-spark.bsl``. The canonical
-schema row is in ``docs/reference/event-schema-registry.toml``.
+The Rust path does not construct ``SparkEvent`` and does not author event
+probability. No rule of the game emits this event. Under Amendment AJ, the
+adjacent ``struggle/spark-recognizer`` emits the following payload from the
+engine fixture
+``rust/crates/babylon-tick/tests/fixtures/engine_choice_recognizer.bsl``. The
+canonical schema row is in ``docs/reference/event-schema-registry.toml``.
 
 .. list-table::
    :header-rows: 1

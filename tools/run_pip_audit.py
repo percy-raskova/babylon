@@ -21,6 +21,10 @@ Only once every entry is valid and unexpired does the wrapper build
 plain ``pip-audit`` with ``--no-uv``), streaming its output and
 propagating its exit code.
 
+By default it audits every package in ``uv.lock``, whatever is installed:
+CI installs no documentation tools, so an audit of its environment never
+saw them. ``--no-uv`` audits the current environment.
+
 Usage:
     uv run python tools/run_pip_audit.py                # full run
     uv run python tools/run_pip_audit.py --check-only    # policy lint only
@@ -32,6 +36,7 @@ from __future__ import annotations
 import argparse
 import subprocess
 import sys
+import tempfile
 import tomllib
 from datetime import date
 from pathlib import Path
@@ -152,17 +157,51 @@ def build_ignore_vuln_args(entries: list[dict[str, Any]]) -> list[str]:
     return args
 
 
-def build_pip_audit_command(entries: list[dict[str, Any]], no_uv: bool) -> list[str]:
+#: Writes every locked package, of every group and extra, with its hashes.
+EXPORT_COMMAND: tuple[str, ...] = (
+    "uv",
+    "export",
+    "--quiet",
+    "--frozen",
+    "--all-groups",
+    "--all-extras",
+    "--no-emit-project",
+    "--output-file",
+)
+
+
+def build_pip_audit_command(entries: list[dict[str, Any]], requirements: Path | None) -> list[str]:
     """Build the full pip-audit invocation.
 
     :param entries: Parsed (and validated) ``[[ignore]]`` entries.
-    :param no_uv: If ``True``, invoke plain ``pip-audit``; else
-        ``uv run --frozen pip-audit`` (ADR095: uv is the
-        dependency toolchain).
+    :param requirements: The exported lock to audit through
+        ``uv run --frozen pip-audit`` (ADR095: uv is the dependency
+        toolchain); ``None`` audits the environment with plain ``pip-audit``.
     :returns: The full argv to hand to :func:`subprocess.run`.
     """
-    base = ["pip-audit"] if no_uv else ["uv", "run", "--frozen", "pip-audit"]
+    base = ["pip-audit"]
+    if requirements is not None:
+        base = ["uv", "run", "--frozen", "pip-audit", "--disable-pip", "--require-hashes"]
+        base += ["--requirement", str(requirements)]
     return base + build_ignore_vuln_args(entries)
+
+
+def run_audit(entries: list[dict[str, Any]], no_uv: bool) -> int:
+    """Audit the whole lock, or the environment with ``no_uv``.
+
+    :returns: The exit code of the first command that fails, else 0.
+    """
+    if no_uv:
+        return subprocess.run(build_pip_audit_command(entries, None), check=False).returncode
+    with tempfile.TemporaryDirectory() as work:
+        requirements = Path(work) / "locked.txt"
+        export = subprocess.run(
+            [*EXPORT_COMMAND, str(requirements)], check=False, stdout=subprocess.DEVNULL
+        )
+        if export.returncode != 0:
+            return export.returncode
+        command = build_pip_audit_command(entries, requirements)
+        return subprocess.run(command, check=False).returncode
 
 
 def _format_expired(entry: dict[str, Any]) -> str:
@@ -252,13 +291,11 @@ def main(argv: list[str] | None = None) -> int:
         print(f"pip-audit policy OK: {count} ignore entr{plural} valid.")
         return 0
 
-    command = build_pip_audit_command(entries, args.no_uv)
     try:
-        result = subprocess.run(command, check=False)
+        return run_audit(entries, args.no_uv)
     except FileNotFoundError as exc:
-        print(f"pip-audit wrapper: could not execute {command[0]!r}: {exc}", file=sys.stderr)
+        print(f"pip-audit wrapper: could not execute {exc.filename!r}: {exc}", file=sys.stderr)
         return 2
-    return result.returncode
 
 
 if __name__ == "__main__":

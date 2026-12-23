@@ -1,5 +1,7 @@
 //! The design tokens as Rust constants.
 
+mod card_prints;
+mod cut_block;
 mod cut_frame;
 pub mod cut_images;
 mod fonts;
@@ -9,11 +11,15 @@ mod plugin;
 pub mod text;
 pub mod themed;
 
+pub use card_prints::{
+    CardBack, CardPrints, CardStock, Glyph, PrintedGlyph, PrintedStock, SheetLight,
+};
+pub use cut_block::{draw_block, CutBlockSpec, Rise};
 pub use cut_frame::{
     draw_frame, draw_shadow, draw_tab, CutFace, CutFrameSpec, CutImage, CutImageError,
     CutShadowSpec, CutSlice, CutTabSpec,
 };
-pub use cut_images::{CutImages, ThemedCutFrame, ThemedCutShadow, ThemedCutTab};
+pub use cut_images::{CutImages, ThemedCutBlock, ThemedCutFrame, ThemedCutShadow, ThemedCutTab};
 pub use fonts::InterfaceFonts;
 pub use generated::*;
 pub use palette::Theme;
@@ -36,8 +42,8 @@ mod tests {
     }
 
     #[test]
-    fn field_in_play_is_the_dark_red_ground() {
-        assert_eq!(ColorToken::Field.rgba(ThemeId::Play), [26, 0, 0, 255]);
+    fn field_in_play_is_the_charcoal_table() {
+        assert_eq!(ColorToken::Field.rgba(ThemeId::Play), [20, 16, 14, 255]);
     }
 
     #[test]

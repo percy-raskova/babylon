@@ -163,6 +163,14 @@ ADR392_a_rule_cuts_a_region_off:
     now. "Wire what exists before building new systems" (2026-12-17) puts
     that after the current build.
 
+    The Director asked on 2026-04-07 (claude.ai) for "two competing aspects
+    of a contradiction per continent", there "as background abastraction for
+    trade at this point". Today's ruling is newer and gives the regions
+    weight; the shape is the same, and B1 already measures it from both
+    sides in hours. When the oppositions of ADR361 are built, each region
+    can register there: pole A the hours of the order (its police), pole B
+    the hours of the movement.
+
   alternatives_rejected:
     - >-
       Port the old pack's extraction and tribute: it moves wealth between

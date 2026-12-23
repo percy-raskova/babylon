@@ -19,6 +19,8 @@
 //! `WORLD_OWNERSHIP_SCALE_BY` scale the BEA table's shares (probes; see `ownership_scaled`).
 //!
 //! `cargo test --release -p babylon-persistence --test national_world_reading -- --ignored --nocapture`
+#[path = "support/region_politics.rs"]
+mod region_politics;
 #[path = "support/world_reading.rs"]
 mod world_reading;
 
@@ -342,40 +344,8 @@ fn print_rent(live: &MaterialReplaySession<HypergraphStore>) {
             .collect::<Vec<_>>()
             .join(", ")
     );
-    print_politics(live);
-}
-
-/// Each region's politics as the period closed: the movement's hours over the police's, the part of its hours that
-/// wages bring back, its members, the hours sent to it, and what broke it (ADR392).
-fn print_politics(live: &MaterialReplaySession<HypergraphStore>) {
-    let graph = live.graph_session().graph();
-    for node in graph.nodes("REGION") {
-        let read = |field: &str| graph.node_attribute(node, field).expect("a region's field");
-        if read("region/holder") < 2.0 {
-            continue;
-        }
-        let region = ForeignCounterpart::ALL
-            .into_iter()
-            .find(|region| {
-                f64::from(*region as u32)
-                    .total_cmp(&read("region/code"))
-                    .is_eq()
-            })
-            .expect("a region's code");
-        eprintln!(
-            "POLITICS {} {}: movement/police {:.4}, back/given {:.3}, members {:.3}m of {:.1}m, police {:.1}m h, \
-             aid {:.1}m h, cause {}, since {}",
-            live.completed_tick(),
-            region.as_str(),
-            read("region/movement-hours") / read("region/police-hours").max(1.0),
-            read("region/hours-back") / read("region/hours-given").max(1.0),
-            read("region/members") / 1e6,
-            read("region/persons") / 1e6,
-            read("region/police-hours") / 1e6,
-            read("region/aid-hours") / 1e6,
-            read("region/cause"),
-            read("region/limited-since"),
-        );
+    for line in region_politics::lines(live) {
+        eprintln!("{line}");
     }
 }
 

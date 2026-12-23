@@ -446,6 +446,17 @@ impl MaterialBaseInputs<'_> {
         }
     }
 
+    /// What the movement fielded in the closed period, where the campaign has one.
+    fn movement(&self, transition: &MaterialCircuitTransition) -> Option<Movement> {
+        Movement::read(
+            self.opening.organizer_state()?,
+            self.opening.organizer_journal(),
+            self.opening.city_pd(),
+            self.forces,
+            &withheld_of(transition),
+        )
+    }
+
     pub(crate) fn prepare(
         self,
         graph: &mut impl GraphSubstrate,
@@ -505,18 +516,7 @@ impl MaterialBaseInputs<'_> {
                 self.catalog,
                 self.opening,
                 &transition,
-                self.opening
-                    .organizer_state()
-                    .and_then(|state| {
-                        Movement::read(
-                            state,
-                            self.opening.organizer_journal(),
-                            self.opening.city_pd(),
-                            self.forces,
-                            &withheld_of(&transition),
-                        )
-                    })
-                    .as_ref(),
+                self.movement(&transition).as_ref(),
             )?;
             let lives = RegionLife::read(&access, self.opening.state(), &transition, &wage_hours)
                 .map_err(MaterialBaseError::LabourAccess)?;

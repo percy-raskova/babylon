@@ -329,17 +329,6 @@ pub const GOVERNED_RULE_ATTRIBUTIONS: &[GovernedRuleAttribution] = &[
         date: "2026-11-14",
         adr: "ADR297",
     },
-    governed_attribution("consciousness/p0-position", RuleRole::Mechanic),
-    governed_attribution("consciousness/p1-inbox-reset", RuleRole::Mechanic),
-    governed_attribution("consciousness/p2-org-solidarity-push", RuleRole::Mechanic),
-    governed_attribution("consciousness/p2-wages-push", RuleRole::Mechanic),
-    governed_attribution("consciousness/p3-class-solidarity-push", RuleRole::Mechanic),
-    governed_attribution("consciousness/p4-wage-balance", RuleRole::Mechanic),
-    governed_attribution("consciousness/p5-agitation", RuleRole::Mechanic),
-    governed_attribution("consciousness/p6-route", RuleRole::Mechanic),
-    governed_attribution("consciousness/p7-persist-baselines", RuleRole::Mechanic),
-    governed_attribution("consciousness/p8-dominant-worldview", RuleRole::Mechanic),
-    governed_attribution("consciousness/worldview-mint-probe", RuleRole::Mechanic),
     governed_attribution("control-ratio/c01-prisoner-census", RuleRole::Mechanic),
     governed_attribution("control-ratio/c02-publish-census", RuleRole::Mechanic),
     governed_attribution("control-ratio/c03-crisis", RuleRole::Recognizer),
@@ -376,11 +365,6 @@ pub const GOVERNED_RULE_ATTRIBUTIONS: &[GovernedRuleAttribution] = &[
         date: "2026-12-17",
         adr: "ADR392",
     },
-    governed_attribution("imperial-rent/r00-tick-reset", RuleRole::Mechanic),
-    governed_attribution("imperial-rent/r01-extraction", RuleRole::Mechanic),
-    governed_attribution("imperial-rent/r02-extraction-credit", RuleRole::Mechanic),
-    governed_attribution("imperial-rent/r03-tribute", RuleRole::Mechanic),
-    governed_attribution("imperial-rent/r04-tribute-credit", RuleRole::Mechanic),
     GovernedRuleAttribution {
         rule_id: "imperial-rent/shipped",
         role: RuleRole::Mechanic,
@@ -399,12 +383,6 @@ pub const GOVERNED_RULE_ATTRIBUTIONS: &[GovernedRuleAttribution] = &[
         adr: "ADR261",
     },
     governed_attribution("metabolism/biocapacity-update", RuleRole::Mechanic),
-    governed_attribution("organization/p0-territory-inbox-reset", RuleRole::Mechanic),
-    governed_attribution("organization/p1-presence-attribution", RuleRole::Mechanic),
-    governed_attribution("organization/p1-rooted-work", RuleRole::Mechanic),
-    governed_attribution("organization/p2-territorial-relay", RuleRole::Mechanic),
-    governed_attribution("organization/p3-rooted-capacity-apply", RuleRole::Mechanic),
-    governed_attribution("organization/p5-command-response", RuleRole::Mechanic),
     GovernedRuleAttribution {
         rule_id: "organizer/organizer-practice",
         role: RuleRole::Intent,
@@ -421,12 +399,6 @@ pub const GOVERNED_RULE_ATTRIBUTIONS: &[GovernedRuleAttribution] = &[
         date: "2026-09-13",
         adr: "ADR262",
     },
-    governed_attribution("production/p0-production-total-reset", RuleRole::Mechanic),
-    governed_attribution("production/p1-direct-production", RuleRole::Mechanic),
-    governed_attribution("production/p2-employed-routing", RuleRole::Mechanic),
-    governed_attribution("production/p3-employed-fallback", RuleRole::Mechanic),
-    governed_attribution("production/p4-extraction-intensity", RuleRole::Mechanic),
-    governed_attribution("solidarity/p0-transmit", RuleRole::Mechanic),
     GovernedRuleAttribution {
         rule_id: "state-opponent/observe-public-activity",
         role: RuleRole::Intent,
@@ -1863,13 +1835,13 @@ mod tests {
 
     #[test]
     fn governed_attribution_rows_carry_the_required_provenance() {
-        assert_eq!(GOVERNED_RULE_ATTRIBUTIONS.len(), 80);
+        assert_eq!(GOVERNED_RULE_ATTRIBUTIONS.len(), 52);
         assert_eq!(
             GOVERNED_RULE_ATTRIBUTIONS
                 .iter()
                 .filter(|row| row.role == RuleRole::Mechanic)
                 .count(),
-            74
+            46
         );
         assert_eq!(
             GOVERNED_RULE_ATTRIBUTIONS

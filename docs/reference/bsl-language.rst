@@ -4331,20 +4331,20 @@ the set of ids must be unique. A non-rule form, mismatched id, or duplicate id
 returns a deterministic typed load refusal and no E-LOAD-058 or E-LOAD-059
 finding.
 
-Intentional findings use exact governed dispositions, not a reusable content
-escape hatch. An E-LOAD-058 row keys the reader rule, binding, field, and
-complete allowed non-earlier writer set. An E-LOAD-059 row keys the field,
-complete allowed writer superset, each allowed execution-earliest writer, and
-that writer's reset-relevant shape. A new or near-match reader, binding, field,
-writer, earliest writer, or changed reset shape refuses. Every row carries its
-reason, Director owner, date, and ADR224 authority. The initial tables contain
-13 E-LOAD-058 rows and 11 E-LOAD-059 field rows.
+Intentional E-LOAD-059 findings use exact governed dispositions, not a reusable
+content escape hatch. A row keys the field, complete allowed writer superset,
+each allowed execution-earliest writer, and that writer's reset-relevant shape.
+A new or near-match field, writer, earliest writer, or changed reset shape
+refuses. Every row carries its reason, Director owner, date, and ADR224
+authority. The table contains 5 field rows. Every E-LOAD-058 finding refuses:
+all 13 of its rows belonged to the pack ``consciousness.bsl``, which ADR366
+replaced, and they left with that pack.
 
 The historical Amendment AI draft is not ratified and grants no vocabulary.
 ``:prior-tick``, ``:complementary-writers``, and
 ``:sequential-accumulator`` are not active declarations. ADR224 preserves the
 draft as design evidence but replaces its proposed implementation path with the
-exact disposition tables above.
+exact dispositions above.
 
 4.3 Arithmetic
 ~~~~~~~~~~~~~~~~

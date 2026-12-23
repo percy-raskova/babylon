@@ -33,8 +33,7 @@ const PROMOTED_FIELDS: [&str; 6] = [
     "organization/action-budget",
 ];
 
-const PROMOTED_SCENARIOS: [(&str, &str); 11] = [
-    ("organization/foundation", "organization-foundation.bscn"),
+const PROMOTED_SCENARIOS: [(&str, &str); 8] = [
     (
         "community/carrier-collision",
         "community-carrier-collision-conformance.bscn",
@@ -54,15 +53,7 @@ const PROMOTED_SCENARIOS: [(&str, &str); 11] = [
     ),
     ("community/empty", "community-empty-conformance.bscn"),
     ("community/floor", "community-floor-conformance.bscn"),
-    (
-        "community/solidarity-seam",
-        "community-solidarity-seam-conformance.bscn",
-    ),
     ("community/tie", "community-tie-conformance.bscn"),
-    (
-        "consciousness/ternary-conformance",
-        "consciousness-ternary-conformance.bscn",
-    ),
 ];
 
 fn load_contract(prelude: &str, scenario: &str) -> LoadedScenario {

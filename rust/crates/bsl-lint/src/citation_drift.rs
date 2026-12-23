@@ -22,8 +22,9 @@
 //!   the nearest earlier full RANGE citation's path — a single-line full
 //!   citation (no `-M`) is read as a parenthetical aside and does NOT
 //!   change that anchor (verified against every citation in the corpus:
-//!   `solidarity.bsl:171`'s `formulas/solidarity.py:36` aside sits between
-//!   two anchor spans and must not steal the bare citations after it).
+//!   the retired `solidarity.bsl` had a `formulas/solidarity.py:36` aside
+//!   between two anchor spans, which must not steal the bare citations
+//!   after it).
 //!
 //! Known gap, not attempted: a comma-continuation with no repeated colon
 //! (`decomposition.py:150-208, 296-299` — the `296-299` half) is silently

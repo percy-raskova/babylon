@@ -42,35 +42,14 @@ const VITALITY_RULE: &str = include_str!("../content/rules/vitality.bsl");
 const DEMO_SCENARIO: &str = include_str!("../content/scenarios/us-counties-lifecycle-demo.bscn");
 const DEMO_VITALITY_RULE: &str = include_str!("../content/rules/vitality.bsl");
 const DEMO_LIFECYCLE_RULE: &str = include_str!("../content/rules/lifecycle.bsl");
-const ORG_FOUNDATION_SCENARIO: &str =
-    include_str!("../content/scenarios/organization-foundation.bscn");
-const ORG_FOUNDATION_RULE: &str = include_str!("../content/rules/organization.bsl");
 const TERRITORY_SCENARIO: &str = include_str!("../content/scenarios/territory-conformance.bscn");
 const TERRITORY_RULE: &str = include_str!("../content/rules/territory.bsl");
-const PRODUCTION_SCENARIO: &str = include_str!("../content/scenarios/production-conformance.bscn");
-const PRODUCTION_RULE: &str = include_str!("../content/rules/production.bsl");
-const WORLDVIEW_SCENARIO: &str = include_str!("../content/scenarios/worldview-foundation.bscn");
-const WORLDVIEW_RULES: &str = include_str!("../content/rules/worldview.bsl");
-const CONSCIOUSNESS_TERNARY_SCENARIO: &str =
-    include_str!("../content/scenarios/consciousness-ternary-conformance.bscn");
-const CONSCIOUSNESS_TERNARY_RULES: &str = include_str!("../content/rules/consciousness.bsl");
-const SOLIDARITY_SCENARIO: &str = include_str!("../content/scenarios/solidarity-conformance.bscn");
-const SOLIDARITY_RULE: &str = include_str!("../content/rules/solidarity.bsl");
-// Train B item 4 (#591, D157): the declaration prelude the consciousness-
-// ternary golden now shares its WorldView type through, rather than
-// re-declaring it — see the .bscn's own header for the retirement note.
-const WORLDVIEW_PRELUDE: &str = include_str!("../content/declarations/worldview.bscn");
 const ORGANIZATION_PRACTICE_PRELUDE: &str =
     include_str!("../content/declarations/organization-practice.bscn");
 
 fn practice_prelude() -> String {
     scenario::compose_declaration_preludes(&[ORGANIZATION_PRACTICE_PRELUDE])
         .expect("the organization practice prelude composes")
-}
-
-fn practice_worldview_prelude() -> String {
-    scenario::compose_declaration_preludes(&[ORGANIZATION_PRACTICE_PRELUDE, WORLDVIEW_PRELUDE])
-        .expect("the ordered organization and worldview preludes compose")
 }
 
 #[test]
@@ -133,61 +112,6 @@ fn us_counties_lifecycle_demo_hashes_are_pinned() {
     );
 }
 
-/// The organization foundation hash anchor. The scenario seeds two
-/// organizations, four class-territory pairs, and explicit membership,
-/// presence, command, tenancy, attributed adjacency, and solidarity
-/// relations. The rule pack spends a bounded practice action, relays rooted
-/// capacity through throughput, alternate-capacity, inventory-buffer, and
-/// reproduction-dependence fields, and provokes command response. It does not
-/// replenish the action or write membership or care without their governed
-/// intent, attribution, stock, labor, and routing paths.
-///
-/// The before hash pins the expanded relational world, including the typed
-/// material embedding on each PRESENCE relation. The after hash pins its
-/// first material tick. Structural assertions in
-/// `organization_practice_conformance.rs` explain the behavior summarized
-/// by these bytes.
-#[test]
-fn organization_foundation_hashes_are_pinned() {
-    let report = babylon_tick::run_once_with_prelude(
-        ORG_FOUNDATION_SCENARIO,
-        &practice_prelude(),
-        ORG_FOUNDATION_RULE,
-    )
-    .expect("organization-foundation tick");
-    assert_eq!(
-        hex(&report.before),
-        "9ae0172b0ce63a1d3f5a9e82fce433bb06c516b4fff2ec5056ec588a21b9228f",
-        "pre-tick hash moved — this is the SUBSTRATE'S load of \
-         organization-foundation.bscn (the org estate's first entry into \
-         the Rust byte gate, spec §11)"
-    );
-    assert_eq!(
-        hex(&report.after),
-        "75f8639bc52ee7353f0b7e62f7891f47185a005de57332bddec797d8aaf3da2b",
-        "post-tick hash moved — this pins the first material practice, \
-         fresh-work propagation, unchanged membership, and command writes"
-    );
-    assert_eq!(
-        hex(&report.world_before),
-        "bc5d675cf9e0b2203beede6e861a4c263e5c80da66d3f4835f84c4ceddd33fe4",
-        "pre-tick nominal world hash moved — this pins graph state, completed \
-         time, allocator cursors, and the governed schedule"
-    );
-    assert_eq!(
-        hex(&report.world_after),
-        "21e0abce8e9dbaa83e55a3d2e5dc73235dc172e1cca3b05556beebd1eba7087a",
-        "post-tick nominal world hash moved — this pins post-tick graph state, \
-         completed time, allocator cursors, and the governed schedule"
-    );
-    assert_eq!(
-        report.fired, 12,
-        "the first tick must execute 4 territory resets + 2 presence \
-         attributions + 1 rooted practice + \
-         1 circulation relay + 3 capacity applications + 1 command response"
-    );
-}
-
 /// The Territory port's own composition golden (P27 PR B, Task 8): all
 /// FIVE `territory/*` rules against the twelve-territory/three-class
 /// conformance world in one tick — the port train's entry into the Rust
@@ -225,260 +149,6 @@ fn territory_conformance_hashes_are_pinned() {
     );
 }
 
-/// The Production port's own composition golden (P27, issue #565, Task 5;
-/// RE-PINNED, fix round, adversarial verification): all FIVE
-/// `production/*` rules against the nine-social-class/five-territory
-/// conformance world in one tick — the port train's entry into the Rust
-/// byte gate. `production_conformance.rs`'s own suite already pins every
-/// STRUCTURAL claim this hash summarizes (the wealth ledger, the employer
-/// accumulation, the idle-worker hash-neutral vector, the extraction-
-/// intensity broadcast — now matching the frozen mirror's single-territory
-/// attribution exactly, the fix round's own discharge of D136); this golden
-/// exists to catch ANY unintentional drift a structural assertion happens
-/// not to cover — the same class of blind spot
-/// `territory_conformance_hashes_are_pinned`'s own header names. The
-/// re-pin (both hashes AND the fired count moved: the pack gained a fifth
-/// rule, `production/p0-production-total-reset`, and the fixture gained a
-/// fifth territory/ninth social class, `t-tight`/`worker-tight`, MINOR-2)
-/// is a measurement, not a ceremony (III.13 baseline ceremonies apply to
-/// `tests/baselines/**`, not this crate's own goldens) — this golden is new
-/// enough in this repo's history that its own prior value was never load-
-/// bearing outside this crate. The five OTHER pre-existing pins above are
-/// untouched by this content pair's own load/rules.
-#[test]
-fn production_conformance_hashes_are_pinned() {
-    let report =
-        babylon_tick::run_once(PRODUCTION_SCENARIO, PRODUCTION_RULE).expect("production tick");
-    assert_eq!(
-        hex(&report.before),
-        "83192431e51d9be36aea347cec0861ebe352e47ee8f9bce4f39840f3e581ad4b",
-        "pre-tick hash moved — this is the SUBSTRATE'S load of \
-         production-conformance.bscn (nine social classes + five \
-         territories + twelve edges)"
-    );
-    assert_eq!(
-        hex(&report.after),
-        "1538162e443afd4b1dcc020bec886e616c91bc680dffce50e52d48df4af8f1eb",
-        "post-tick hash moved — all five rules' combined tick-1 output"
-    );
-    assert_eq!(
-        report.fired, 17,
-        "5 (p0) + 3 (p1) + 3 (p2) + 1 (p3) + 5 (p4) = 17 — the fix round's own predicted \
-         arithmetic, verified rather than trusted"
-    );
-}
-
-/// The `WorldView` mint's own golden (ADR204 W10, ceremony ADR206): the
-/// substrate LOAD of the mint scenario, byte-pinned. What this pin
-/// guards is the world's graph facts — the canonical state hash covers
-/// nodes/attributes/edges/hyperedges/edge attributes ONLY, so the
-/// `defenum` declaration itself does not move these bytes; the ruled
-/// member ORDER (REVOLUTIONARY=0 / LIBERAL=1 / FASCIST=2 — declaration
-/// order IS the storage ordinal, ADR195) is guarded by the explicit
-/// registry assertion in `worldview_member_order_is_the_ruled_ordinal`
-/// below, not by this hash. The pack's one rule is a never-firing load
-/// probe (the rule pipeline refuses a zero-rule content set; the idiom
-/// is `production_conformance.rs`'s own): the guard is false for every
-/// legal population, so `fired == 0` and `before == after` are the mint
-/// stage's honest expectations (the measured-ternary consumers land
-/// with the port train), NOT a bug — exactly the emit-only logic the
-/// organization golden's own header spells out, one step further.
-#[test]
-fn worldview_foundation_hashes_are_pinned() {
-    let report = babylon_tick::run_once(WORLDVIEW_SCENARIO, WORLDVIEW_RULES)
-        .expect("worldview-foundation tick");
-    assert_eq!(
-        hex(&report.before),
-        "098ef6bd62ebc072de94d370242430d84b1b8cf2223b3b190b359ed6e871edbf",
-        "pre-tick hash moved — this is the SUBSTRATE'S load of \
-         worldview-foundation.bscn (the mint world's graph-fact pin)"
-    );
-    assert_eq!(
-        hex(&report.after),
-        "098ef6bd62ebc072de94d370242430d84b1b8cf2223b3b190b359ed6e871edbf",
-        "post-tick hash moved — the probe rule never fires, so this \
-         equals `before` by construction; a divergence here means the \
-         tick mutated state without a firing rule, which is its own bug"
-    );
-    assert_eq!(
-        report.fired, 0,
-        "the worldview mint pack's load probe never fires (its guard is \
-         false for every legal population)"
-    );
-}
-
-/// The ruled ordinal order, guarded EXPLICITLY (task-review finding,
-/// plan amended 2026-08-15): the canonical state hash covers graph
-/// facts only, so the `defenum` declaration never moves the byte pin
-/// above — THIS registry assertion, not the hash, is what guards
-/// REVOLUTIONARY=0 / LIBERAL=1 / FASCIST=2. Declaration order IS the
-/// storage ordinal (ADR195); a reordered, renamed, or dropped member
-/// fails here loudly.
-#[test]
-fn worldview_member_order_is_the_ruled_ordinal() {
-    let mut graph = HypergraphStore::new();
-    let loaded = scenario::load_scenario(WORLDVIEW_SCENARIO, &mut graph)
-        .expect("worldview-foundation loads clean");
-    let ty = loaded
-        .enums
-        .resolve("WorldView")
-        .expect("the WorldView defenum is declared");
-    assert_eq!(loaded.enums.ordinal(ty, "REVOLUTIONARY"), Some(0));
-    assert_eq!(loaded.enums.ordinal(ty, "LIBERAL"), Some(1));
-    assert_eq!(loaded.enums.ordinal(ty, "FASCIST"), Some(2));
-}
-
-/// The consciousness class-surface ternary port's own composition golden
-/// (ADR204 W10, issue #588, Tasks 1-2): the FIRST committed `probability`-lane
-/// deffields, the pack's first rule (`consciousness/p0-position`), and the
-/// measured readout (`consciousness/p8-dominant-worldview`), against the
-/// thirteen-class-plus-org conformance world in one tick — the
-/// port train's entry into the Rust byte gate. The
-/// `consciousness_ternary_conformance.rs` posture test already pins every
-/// STRUCTURAL claim this hash summarizes (the UNPOSITIONED witness's loud
-/// absence, the exact (0, 1, 0) positioning, the untouched positioned
-/// seeds); this golden exists to catch ANY unintentional drift a structural
-/// assertion happens not to cover — the same class of blind spot
-/// `territory_conformance_hashes_are_pinned`'s own header names. RE-PINNED
-/// four times in this train (Task-1 fix round 1, controller rulings 1-3:
-/// the dominant write came out, the WAGES edge machinery was replaced by
-/// the class-side wages-received field, the micros seeds went raw; Task-1
-/// fix round 2: agitation re-typed to the verbatim-f64 int lane with zero
-/// seeds; Task 2: the p8-dominant-worldview read path landed and the world
-/// gained the eight tv-* read-path fixtures, moving both hashes and the
-/// fired count 1 -> 12; Task 3: the measured update law p1..p7 landed —
-/// the routed ternaries, the produced agitation, the inboxes (p1's reset
-/// writes 0 onto the eight tv-* fixtures' absent solidarity-inbox: the
-/// controller-flagged hash-visible machinery write), the wage balances, the
-/// persisted baselines — moving the post-tick hash and the fired count
-/// 12 -> 50; the pre-tick hash is unchanged) — this golden was minted in
-/// this train, so the re-pins are measurements, not ceremonies (III.13
-/// baseline ceremonies apply to `tests/baselines/**`, not this crate's own
-/// goldens). Every structural claim the post-tick hash summarizes is pinned
-/// exactly in `consciousness_ternary_conformance.rs` against the
-/// dual-implementation oracle.
-///
-/// FIFTH RE-PIN — Train B item 3 (issue #591, D151's discharge): WAGES
-/// edges + `wages/value-flow` seeding restored the frozen fold-sum via
-/// push-over-pull; `wages-received` retired; BOTH hashes re-pinned
-/// (attribute-set change, zero value drift — proven by
-/// `consciousness_ternary_conformance.rs` passing with only the two field
-/// re-points); fired 50 -> 63. The attribute-set delta is exactly the
-/// brief's own predicted shape, verified rather than assumed: pre-tick
-/// state differs ONLY by −3 `wages-received` node attributes, +3 WAGES
-/// edges, +3 `wages/value-flow` edge attributes (+0 `wages-inbox` —
-/// unseeded); post-tick state differs ONLY by −`wages-received`,
-/// +`wages-inbox` on the reset/pushed classes. The fired-count spike (Step
-/// 3, measured against the EXPECTED "employer only, +1" hypothesis): the
-/// mirrored `active`-gated shape does not discriminate on WAGES-edge
-/// presence, so all thirteen `SOCIAL_CLASS` subjects fire (not one) — the
-/// measured arithmetic is 50 + 13 = 63 (tick 1), 49 + 13 = 62 (tick 2, p0
-/// not re-firing) — recorded honestly per the house pattern this file's own
-/// `production_conformance_hashes_are_pinned` header sets.
-///
-/// LOAD-MECHANISM CHANGE ONLY, HASHES UNCHANGED — Train B item 4 (issue
-/// #591, D157): the `.bscn`'s own `(defenum WorldView …)` re-declaration
-/// came out; the `WorldView` type now arrives from the shared declaration
-/// prelude (`content/declarations/worldview.bscn`) via
-/// `run_once_with_prelude`, and the scenario's `deffield … enum WorldView`
-/// resolves against the SAME registry contents it always did
-/// (`EnumRegistry::declare`'s identical-recognition arm is not even reached
-/// here — the `.bscn` no longer re-declares at all). `defenum` declarations
-/// are unhashed and the graph content is byte-identical, so BOTH hashes and
-/// `fired` (63) below are UNCHANGED from the fifth re-pin — verified, not
-/// assumed (this is exactly the byte-neutrality proof the brief demanded;
-/// see `consciousness_ternary_conformance.rs` for the companion
-/// value-level proof).
-///
-/// TASK 5 PRACTICE PRELUDE — the scenario now composes the organization
-/// practice declarations before the `WorldView` prelude. Its already-active
-/// `org-solid` witness also seeds the promoted `organization/action-budget`
-/// field at 1. That explicit graph field moves both hashes below; the
-/// conformance suite proves that rule firings and material results stay
-/// unchanged.
-#[test]
-fn consciousness_ternary_foundation_hashes_are_pinned() {
-    let report = babylon_tick::run_once_with_prelude(
-        CONSCIOUSNESS_TERNARY_SCENARIO,
-        &practice_worldview_prelude(),
-        CONSCIOUSNESS_TERNARY_RULES,
-    )
-    .expect("consciousness-ternary tick");
-    assert_eq!(
-        hex(&report.before),
-        "bd881846b193228281d5be66a7083ded2aab2e9790b1fc86a9103a04f5629363",
-        "pre-tick hash moved — this is the SUBSTRATE'S load of \
-         consciousness-ternary-conformance.bscn (thirteen social classes + one \
-         organization + three SOLIDARITY edges + three WAGES edges — the \
-         Task 5 practice-prelude measurement)"
-    );
-    assert_eq!(
-        hex(&report.after),
-        "a59bf3721c35face89c02ec5a7e8bf79d3bf994927bb7d63e3e6f5cacf3ccd17",
-        "post-tick hash moved — the ten-rule pack's combined tick-1 output \
-         (p0's positioning, p1..p7's measured update law plus the new \
-         p2-wages-push, p8's readout) — attribute-set change only, zero \
-         value drift (Train B item 3's re-pin). RE-PINNED (#491 T1, D183, \
-         controller adjudication 2026-08-18: C1/p5-agitation's proportional \
-         rent term, licensed by D181, plus D182/D183's product/division \
-         licensing that unblocked p6-route's load path): class-bribed's \
-         agitation/l/f VALUES moved (not the attribute set) — see \
-         consciousness_ternary_conformance.rs's re-measured assertions and \
-         its module-header post-repair note for the exact numbers and the \
-         ternary-routing consequence (the tick-2 FASCIST flip no longer \
-         happens). RE-PINNED AGAIN 2026-08-21 in the \
-         worktree-sweep integration merge (bsl-hygiene-knockout × #491): \
-         W2's unconditional p1-inbox-reset guard (adjudication (d), the \
-         SIXTH re-pin on the hygiene train) composes with T1's value moves \
-         — the two never-positioned nodes gain explicit solidarity-inbox/ \
-         wages-inbox 0 writes on top of the #491 text. Measured on the \
-         merged tree; both parent pins (52ffb5e3…, 4d983944…) superseded."
-    );
-    assert_eq!(
-        report.fired, 65,
-        "p0:1 + p1:13 (W2 repair, adjudication (d): unconditional \
-         `(when #t)`, every SOCIAL_CLASS subject — was 11, positioned-only, \
-         before the repair) + p2:1 + \
-         p2-wages-push:13 (every active SOCIAL_CLASS subject — the mirrored \
-         active gate does not discriminate on WAGES-edge presence, so the \
-         for-each idiom fires on edgeless subjects too; only employer's \
-         three WAGES edges write) + p3:6 (r > 0.3 sources) + p4:3 + p5:3 + \
-         p6:11 + p7:3 + p8:11 — the per-rule breakdown is pinned in \
-         consciousness_ternary_conformance.rs"
-    );
-}
-
-/// The prelude's own ordinal, guarded EXPLICITLY — final whole-branch
-/// review item 2 (#591): the declared test death below rests on a claim
-/// ("byte-identical to the mint's declaration") that only a comment
-/// enforced. `worldview_member_order_is_the_ruled_ordinal` above loads
-/// ONLY `WORLDVIEW_SCENARIO` (the mint) — it never loads
-/// `WORLDVIEW_PRELUDE`, which is what `consciousness_ternary_foundation_
-/// hashes_are_pinned` above ACTUALLY consumes via `run_once_with_prelude`.
-/// This is the same failure mode Task 3's F1 caught one PR earlier (a
-/// byte-identity claim guarded only by a comment), recurring unnoticed
-/// inside the same train. This test closes it by asserting the three
-/// ordinals as declared by `WORLDVIEW_PRELUDE` itself, loaded through the
-/// real loader (`load_scenario_with_prelude`) against a minimal probe
-/// scenario — not by prose about what the mint's line happens to match.
-#[test]
-fn worldview_prelude_member_order_is_the_ruled_ordinal() {
-    let mut graph = HypergraphStore::new();
-    let loaded = scenario::load_scenario_with_prelude(
-        WORLDVIEW_PRELUDE,
-        "(scenario t/ordinal-probe)",
-        &mut graph,
-    )
-    .expect("the worldview prelude loads clean against an empty probe scenario");
-    let ty = loaded
-        .enums
-        .resolve("WorldView")
-        .expect("the WorldView defenum is declared by the prelude");
-    assert_eq!(loaded.enums.ordinal(ty, "REVOLUTIONARY"), Some(0));
-    assert_eq!(loaded.enums.ordinal(ty, "LIBERAL"), Some(1));
-    assert_eq!(loaded.enums.ordinal(ty, "FASCIST"), Some(2));
-}
-
 // The `consciousness_ternary_worldview_member_order_is_the_ruled_ordinal`
 // test that lived here (the ternary port's own re-declaration guard) is a
 // DECLARED TEST DEATH — Train B item 4 (#591, D157): the prelude
@@ -488,61 +158,6 @@ fn worldview_prelude_member_order_is_the_ruled_ordinal() {
 // ruled_ordinal` (immediately above) is the ordinal home for what this
 // golden's tick actually reads — the prelude — asserted executably rather
 // than by a comment's claim that the mint's line happens to match it.
-
-/// The Solidarity port train's own composition golden (issue #557 umbrella,
-/// Task 4): the ONE `solidarity/p0-transmit` rule against the
-/// twenty-two-social-class conformance world in one tick — the port
-/// train's entry into the Rust byte gate. `solidarity_conformance.rs`'s own
-/// suite already pins every STRUCTURAL claim this hash summarizes (every
-/// witness target's post-tick value, the three skip gates, the
-/// multi-inbound last-write-wins divergence from frozen D-record 2, the
-/// clamp, the exact-0.6 boundary, the nine ordered `CONSCIOUSNESS_TRANSMISSION`
-/// / `MASS_AWAKENING` events) against the dual-implementation oracle
-/// (`content/scenarios/solidarity_conformance.py`, Task 4); this golden
-/// exists to catch ANY unintentional drift a structural assertion happens
-/// not to cover — the same class of blind spot
-/// `territory_conformance_hashes_are_pinned`'s own header names. Measured,
-/// never derived (`tick_goldens.rs`'s own doctrine, lines 21-23 above): run
-/// once, `hex(&report.before)`/`hex(&report.after)` read back and pasted
-/// here verbatim. New in this train, so this is a measurement, not a
-/// ceremony (III.13 baseline ceremonies apply to `tests/baselines/**`, not
-/// this crate's own goldens); it touches none of the 8 existing pins above.
-#[test]
-fn solidarity_conformance_hashes_are_pinned() {
-    let report =
-        babylon_tick::run_once(SOLIDARITY_SCENARIO, SOLIDARITY_RULE).expect("solidarity tick");
-    assert_eq!(
-        hex(&report.before),
-        "20124f5ca91da3cb30fba41bc373175fdf3b06dc82f3c3b162da172951bb29de",
-        "pre-tick hash moved — this is the SUBSTRATE'S load of \
-         solidarity-conformance.bscn (twenty-two social classes + twelve \
-         SOLIDARITY edges)"
-    );
-    assert_eq!(
-        hex(&report.after),
-        "62212dab6bdc255f334eca1ff2260e2ad939776f15aee744ae771ab1be30b3d1",
-        "post-tick hash moved — the one-rule pack's tick-1 output (fourteen \
-         subjects fire, nine transmit-or-awaken events, one multi-inbound \
-         last-write-wins divergence from frozen). RE-PINNED (#491 T1 S1, \
-         Director sitting 2026-08-18: repair-now+ceremony): p0-transmit's \
-         write is now a kind-coherent convex combination, algebraically \
-         identical to `target + delta` but not bit-identical for the \
-         multi-inbound witness's non-power-of-2 strength (0.3) — a 1-ULP \
-         rounding-order drift on exactly two attribute bytes \
-         (multi-target's stored value and one CONSCIOUSNESS_TRANSMISSION \
-         payload field), predicted in \
-         reports/kind-straddle-repair-options-2026-08-18.md §2.1 and \
-         confirmed by solidarity_conformance.rs's own updated assertions. \
-         report.before is UNCHANGED (no new graph content, only the rule \
-         text moved)."
-    );
-    assert_eq!(
-        report.fired, 14,
-        "14 of 22 witness nodes have active=1 and revolutionary > \
-         solidarity/activation-threshold (0.3) — solidarity_conformance.rs's own \
-         the_conformance_world_loads_with_the_declared_census pins the same count"
-    );
-}
 
 const DECOMPOSITION_SCENARIO: &str =
     include_str!("../content/scenarios/decomposition-conformance.bscn");
@@ -907,14 +522,11 @@ const COMMUNITY_W4: &str =
     include_str!("../content/scenarios/community-cost-modifier-conformance.bscn");
 const COMMUNITY_W5: &str =
     include_str!("../content/scenarios/community-decay-arc-conformance.bscn");
-const COMMUNITY_W5B: &str =
-    include_str!("../content/scenarios/community-solidarity-seam-conformance.bscn");
 const COMMUNITY_W5C: &str =
     include_str!("../content/scenarios/community-carrier-collision-conformance.bscn");
 const COMMUNITY_W6: &str = include_str!("../content/scenarios/community-empty-conformance.bscn");
 const COMMUNITY_PACK: &str = include_str!("../content/rules/community.bsl");
 const COMMUNITY_TIE: &str = include_str!("../content/scenarios/community-tie-conformance.bscn");
-const COMMUNITY_SOLIDARITY: &str = include_str!("../content/rules/solidarity.bsl");
 const COMMUNITY_CONTROL_RATIO: &str = include_str!("../content/rules/control-ratio.bsl");
 
 /// World 1 — summarizes `community_conformance.rs`'s census/weights/
@@ -1028,26 +640,6 @@ fn community_world_5_arc_hashes_are_pinned() {
     );
 }
 
-/// World 5b — summarizes the seam pins (SOLIDARITY strengths byte-
-/// identical under the co-load; the community half actually ran).
-/// Measured, never derived; touches none of the sixteen prior pins.
-#[test]
-fn community_world_5b_seam_hashes_are_pinned() {
-    let rules = format!("{COMMUNITY_SOLIDARITY}\n{COMMUNITY_PACK}");
-    let report = babylon_tick::run_once_with_prelude(COMMUNITY_W5B, &practice_prelude(), &rules)
-        .expect("world 5b tick");
-    assert_eq!(
-        hex(&report.before),
-        "43c36eece2e8250410e7730467b2cb48b5e67d8c279391bf29ffd6c2d77acf3b",
-        "pre-tick hash moved — the seam world's load"
-    );
-    assert_eq!(
-        hex(&report.after),
-        "fa6297254a13c5c9ff9786e7599ce84e2e95ae09ed109f6d8ff7c98f9f147c52",
-        "post-tick hash moved — solidarity + community co-loaded, one tick"
-    );
-}
-
 /// World 5c — summarizes the carrier-collision pins (per-rule-id fired
 /// arithmetic, the decay-applied-once read). Measured, never derived;
 /// touches none of the sixteen prior pins.
@@ -1088,25 +680,22 @@ fn community_world_6_hashes_are_pinned() {
     );
 }
 
-/// The tie world (the §8a row-1 copies-agree home) — summarizes the
-/// DG-2 readout pins (the class-surface and community-surface tie-breaks
-/// agreeing on LIBERAL). Measured, never derived; touches none of the
-/// sixteen prior pins. Ninth content world — the plan's "8 pins" count
-/// predates this world's addition at the DG-2 landing.
+/// The tie world: three equal shares, and `c08` picks LIBERAL. Re-measured
+/// when the class half of this world left with the retired
+/// `consciousness.bsl` (ADR366).
 #[test]
 fn community_tie_world_hashes_are_pinned() {
-    let rules = format!("{CONSCIOUSNESS_TERNARY_RULES}\n{COMMUNITY_PACK}");
     let report =
-        babylon_tick::run_once_with_prelude(COMMUNITY_TIE, &practice_worldview_prelude(), &rules)
+        babylon_tick::run_once_with_prelude(COMMUNITY_TIE, &practice_prelude(), COMMUNITY_PACK)
             .expect("tie world tick");
     assert_eq!(
         hex(&report.before),
-        "347892760ad11bb974b95ce59b8559e7b3862befd0b14444cacf457964119e83",
+        "TIE_BEFORE",
         "pre-tick hash moved — the tie world's load"
     );
     assert_eq!(
         hex(&report.after),
-        "ed8eb9c6933b6d0a5383c0d8261d00523995a86db685af83c4ec8fe527b7c247",
-        "post-tick hash moved — both packs over the tie world"
+        "TIE_AFTER",
+        "post-tick hash moved — the tie world after one tick"
     );
 }

@@ -63,11 +63,8 @@ use std::process::ExitCode;
 
 const ORGANIZATION_PRACTICE_PRELUDE: &str =
     include_str!("../../content/declarations/organization-practice.bscn");
-const WORLDVIEW_PRELUDE: &str = include_str!("../../content/declarations/worldview.bscn");
 const NO_PRELUDES: &[&str] = &[];
 const ORGANIZATION_PRELUDES: &[&str] = &[ORGANIZATION_PRACTICE_PRELUDE];
-const ORGANIZATION_WORLDVIEW_PRELUDES: &[&str] =
-    &[ORGANIZATION_PRACTICE_PRELUDE, WORLDVIEW_PRELUDE];
 
 /// (pack name, scenario source, ordered declaration preludes, rule source)
 /// — the SAME scenario each pack's own dedicated conformance test loads it
@@ -95,40 +92,10 @@ const SOLO_PACKS: &[(&str, &str, &[&str], &str)] = &[
         include_str!("../../content/rules/lifecycle.bsl"),
     ),
     (
-        "organization",
-        include_str!("../../content/scenarios/organization-foundation.bscn"),
-        ORGANIZATION_PRELUDES,
-        include_str!("../../content/rules/organization.bsl"),
-    ),
-    (
         "territory",
         include_str!("../../content/scenarios/territory-conformance.bscn"),
         NO_PRELUDES,
         include_str!("../../content/rules/territory.bsl"),
-    ),
-    (
-        "production",
-        include_str!("../../content/scenarios/production-conformance.bscn"),
-        NO_PRELUDES,
-        include_str!("../../content/rules/production.bsl"),
-    ),
-    (
-        "worldview",
-        include_str!("../../content/scenarios/worldview-foundation.bscn"),
-        NO_PRELUDES,
-        include_str!("../../content/rules/worldview.bsl"),
-    ),
-    (
-        "consciousness",
-        include_str!("../../content/scenarios/consciousness-ternary-conformance.bscn"),
-        ORGANIZATION_WORLDVIEW_PRELUDES,
-        include_str!("../../content/rules/consciousness.bsl"),
-    ),
-    (
-        "solidarity",
-        include_str!("../../content/scenarios/solidarity-conformance.bscn"),
-        NO_PRELUDES,
-        include_str!("../../content/rules/solidarity.bsl"),
     ),
     (
         "struggle-spark",
@@ -161,16 +128,6 @@ const SOLO_PACKS: &[(&str, &str, &[&str], &str)] = &[
         include_str!("../../content/rules/metabolism.bsl"),
     ),
     (
-        // ImperialRent BSL port train (Task 1, plan
-        // `docs/superpowers/plans/2026-08-18-imperialrent-port.md`) — the
-        // pack's own conformance test loads it solo against this scenario
-        // (`imperial_rent_conformance.rs`'s SCENARIO/RULE pair).
-        "imperial-rent",
-        include_str!("../../content/scenarios/imperial-rent-conformance.bscn"),
-        NO_PRELUDES,
-        include_str!("../../content/rules/imperial-rent.bsl"),
-    ),
-    (
         // #491 T5+T6 (the rung-ladder train): the pack's conformance test
         // loads it solo, no prelude (`vitality_attrition_conformance.rs`'s
         // `run_once(SCENARIO, RULE)`).
@@ -189,16 +146,6 @@ const SOLO_PACKS: &[(&str, &str, &[&str], &str)] = &[
         include_str!("../../content/scenarios/community-conformance.bscn"),
         ORGANIZATION_PRELUDES,
         include_str!("../../content/rules/community.bsl"),
-    ),
-    (
-        // TickDynamics class-dynamics port train (issue #669, Feature-016
-        // @4.0). Task 2 lands the header-only pack; later tasks populate
-        // it with rules. The fuel report row is added now so the
-        // enumeration sentinel stays green as the file lands.
-        "class-dynamics",
-        include_str!("../../content/scenarios/class-dynamics-conformance.bscn"),
-        NO_PRELUDES,
-        include_str!("../../content/rules/class-dynamics.bsl"),
     ),
 ];
 

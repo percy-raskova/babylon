@@ -254,29 +254,11 @@ consumer = "rust/crates/babylon-persistence/src/michigan_material/load.rs::michi
 effect = "Legacy title row 'Michigan · organizer control': the organizer loop on Michigan."
 
 [[subsystem]]
-id = "rule/theory/class-dynamics"
-kind = "rule-file"
-status = "test-only"
-producer = "rust/crates/babylon-tick/content/rules/class-dynamics.bsl"
-effect = "Class dynamics engine declarations (Feature-016); the file holds no rule yet."
-reason = "Only #[cfg(test)] code, integration tests and the bsl-fuel-report dev binary include it; not in the national roster (preset.rs). Its rules bind Python-era node types the national graph does not declare: port to the national vocabulary, add governed attribution, append to the roster."
-tracking = "wiring workstream (no PER issue yet)"
-
-[[subsystem]]
 id = "rule/theory/community"
 kind = "rule-file"
 status = "test-only"
 producer = "rust/crates/babylon-tick/content/rules/community.bsl"
 effect = "Community formation and ties between households."
-reason = "Only #[cfg(test)] code, integration tests and the bsl-fuel-report dev binary include it; not in the national roster (preset.rs). Its rules bind Python-era node types the national graph does not declare: port to the national vocabulary, add governed attribution, append to the roster."
-tracking = "wiring workstream (no PER issue yet)"
-
-[[subsystem]]
-id = "rule/theory/consciousness"
-kind = "rule-file"
-status = "test-only"
-producer = "rust/crates/babylon-tick/content/rules/consciousness.bsl"
-effect = "Class consciousness moves with conditions and struggle."
 reason = "Only #[cfg(test)] code, integration tests and the bsl-fuel-report dev binary include it; not in the national roster (preset.rs). Its rules bind Python-era node types the national graph does not declare: port to the national vocabulary, add governed attribution, append to the roster."
 tracking = "wiring workstream (no PER issue yet)"
 
@@ -317,15 +299,6 @@ reason = "Only #[cfg(test)] code, integration tests and the bsl-fuel-report dev 
 tracking = "wiring workstream (no PER issue yet)"
 
 [[subsystem]]
-id = "rule/theory/imperial-rent"
-kind = "rule-file"
-status = "test-only"
-producer = "rust/crates/babylon-tick/content/rules/imperial-rent.bsl"
-effect = "Imperial rent extracted from the periphery and its wage share."
-reason = "Only #[cfg(test)] code, integration tests and the bsl-fuel-report dev binary include it; not in the national roster (preset.rs). Its rules bind Python-era node types the national graph does not declare: port to the national vocabulary, add governed attribution, append to the roster."
-tracking = "wiring workstream (no PER issue yet)"
-
-[[subsystem]]
 id = "rule/theory/lifecycle"
 kind = "rule-file"
 status = "test-only"
@@ -340,33 +313,6 @@ kind = "rule-file"
 status = "test-only"
 producer = "rust/crates/babylon-tick/content/rules/metabolism.bsl"
 effect = "Metabolic rift: the economy's draw on nature."
-reason = "Only #[cfg(test)] code, integration tests and the bsl-fuel-report dev binary include it; not in the national roster (preset.rs). Its rules bind Python-era node types the national graph does not declare: port to the national vocabulary, add governed attribution, append to the roster."
-tracking = "wiring workstream (no PER issue yet)"
-
-[[subsystem]]
-id = "rule/theory/organization"
-kind = "rule-file"
-status = "test-only"
-producer = "rust/crates/babylon-tick/content/rules/organization.bsl"
-effect = "Organization growth (Python-era organization namespace)."
-reason = "Only #[cfg(test)] code, integration tests and the bsl-fuel-report dev binary include it; not in the national roster (preset.rs). Its rules bind Python-era node types the national graph does not declare: port to the national vocabulary, add governed attribution, append to the roster."
-tracking = "wiring workstream (no PER issue yet)"
-
-[[subsystem]]
-id = "rule/theory/production"
-kind = "rule-file"
-status = "test-only"
-producer = "rust/crates/babylon-tick/content/rules/production.bsl"
-effect = "Production in the Python-era vocabulary."
-reason = "Only #[cfg(test)] code, integration tests and the bsl-fuel-report dev binary include it; not in the national roster (preset.rs). Its rules bind Python-era node types the national graph does not declare: port to the national vocabulary, add governed attribution, append to the roster."
-tracking = "wiring workstream (no PER issue yet)"
-
-[[subsystem]]
-id = "rule/theory/solidarity"
-kind = "rule-file"
-status = "test-only"
-producer = "rust/crates/babylon-tick/content/rules/solidarity.bsl"
-effect = "Solidarity ties between classes."
 reason = "Only #[cfg(test)] code, integration tests and the bsl-fuel-report dev binary include it; not in the national roster (preset.rs). Its rules bind Python-era node types the national graph does not declare: port to the national vocabulary, add governed attribution, append to the roster."
 tracking = "wiring workstream (no PER issue yet)"
 
@@ -407,15 +353,6 @@ reason = "Only #[cfg(test)] code, integration tests and the bsl-fuel-report dev 
 tracking = "wiring workstream (no PER issue yet)"
 
 [[subsystem]]
-id = "rule/theory/worldview"
-kind = "rule-file"
-status = "test-only"
-producer = "rust/crates/babylon-tick/content/rules/worldview.bsl"
-effect = "Worldview drift of households."
-reason = "Only #[cfg(test)] code, integration tests and the bsl-fuel-report dev binary include it; not in the national roster (preset.rs). Its rules bind Python-era node types the national graph does not declare: port to the national vocabulary, add governed attribution, append to the roster."
-tracking = "wiring workstream (no PER issue yet)"
-
-[[subsystem]]
 id = "phase/vitality"
 kind = "phase"
 status = "test-only"
@@ -445,19 +382,19 @@ tracking = "wiring workstream (no PER issue yet)"
 [[subsystem]]
 id = "phase/production"
 kind = "phase"
-status = "test-only"
+status = "not-built"
 producer = "rust/crates/babylon-tick/src/phase_order.rs::production"
 effect = "The production slot of the causal spine."
-reason = "No rule of the national roster homes here; only the test-only pack production.bsl does."
+reason = "The slot exists in the schedule, but no rule anywhere homes here."
 tracking = "wiring workstream (no PER issue yet)"
 
 [[subsystem]]
 id = "phase/tick-dynamics"
 kind = "phase"
-status = "test-only"
+status = "not-built"
 producer = "rust/crates/babylon-tick/src/phase_order.rs::tick-dynamics"
 effect = "The tick-dynamics slot of the causal spine."
-reason = "No rule of the national roster homes here; only the test-only pack class-dynamics.bsl does."
+reason = "The slot exists in the schedule, but no rule anywhere homes here."
 tracking = "wiring workstream (no PER issue yet)"
 
 [[subsystem]]
@@ -490,10 +427,10 @@ tracking = "wiring workstream (no PER issue yet)"
 [[subsystem]]
 id = "phase/solidarity"
 kind = "phase"
-status = "test-only"
+status = "not-built"
 producer = "rust/crates/babylon-tick/src/phase_order.rs::solidarity"
 effect = "The solidarity slot of the causal spine."
-reason = "No rule of the national roster homes here; only the test-only pack solidarity.bsl does."
+reason = "The slot exists in the schedule, but no rule anywhere homes here."
 tracking = "wiring workstream (no PER issue yet)"
 
 [[subsystem]]
@@ -595,10 +532,10 @@ tracking = "wiring workstream (no PER issue yet)"
 [[subsystem]]
 id = "phase/consciousness"
 kind = "phase"
-status = "test-only"
+status = "not-built"
 producer = "rust/crates/babylon-tick/src/phase_order.rs::consciousness"
 effect = "The consciousness slot of the causal spine."
-reason = "No rule of the national roster homes here; only the test-only pack consciousness.bsl, worldview.bsl does."
+reason = "The slot exists in the schedule, but no rule anywhere homes here."
 tracking = "wiring workstream (no PER issue yet)"
 
 [[subsystem]]

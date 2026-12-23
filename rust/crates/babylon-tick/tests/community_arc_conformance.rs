@@ -166,94 +166,6 @@ fn the_ternary_is_idempotent_across_the_arc() {
     );
 }
 
-// ---- World 5b: the solidarity seam (§2.1) ----
-
-/// World 5b: the landed solidarity world PLUS the community half's
-/// additions (carrier, load-law org, one community).
-const SEAM_SCENARIO: &str =
-    include_str!("../content/scenarios/community-solidarity-seam-conformance.bscn");
-const SOLIDARITY_PACK: &str = include_str!("../content/rules/solidarity.bsl");
-
-/// Step 1, first half (§2.1): co-loading the community pack moves NO
-/// SOLIDARITY edge's strength — byte-identical against the
-/// solidarity-only run of the SAME world. (The amplification half that
-/// WOULD move them is #653-blocked and not in this pack.)
-#[test]
-fn community_tick_leaves_solidarity_strength_byte_identical() {
-    let mut solo = HypergraphStore::new();
-    let mut sink = CollectingSink::default();
-    babylon_tick::run_once_into_with_prelude(
-        SEAM_SCENARIO,
-        &practice_prelude(),
-        SOLIDARITY_PACK,
-        &mut solo,
-        &mut sink,
-    )
-    .expect("the solidarity-only run ticks");
-
-    let co_loaded = format!("{SOLIDARITY_PACK}\n{PACK}");
-    let mut both = HypergraphStore::new();
-    let mut sink = CollectingSink::default();
-    babylon_tick::run_once_into_with_prelude(
-        SEAM_SCENARIO,
-        &practice_prelude(),
-        &co_loaded,
-        &mut both,
-        &mut sink,
-    )
-    .expect("the co-loaded run ticks");
-
-    for (from, to) in solo.edges("SOLIDARITY") {
-        let solo_strength = solo
-            .edge_attribute("SOLIDARITY", from, to, "solidarity/strength")
-            .expect("the strength slot");
-        let both_strength = both
-            .edge_attribute("SOLIDARITY", from, to, "solidarity/strength")
-            .expect("the strength slot");
-        assert_eq!(
-            solo_strength.to_bits(),
-            both_strength.to_bits(),
-            "SOLIDARITY {from:?}->{to:?} moved under the co-load"
-        );
-    }
-    // and the worlds' edge censuses agree (the co-load mints no edges).
-    assert_eq!(
-        solo.edges("SOLIDARITY").len(),
-        both.edges("SOLIDARITY").len()
-    );
-}
-
-/// Step 1, second half: the seam proof cannot pass VACUOUSLY — the
-/// co-loaded run's community half actually RAN (the seam community's heat
-/// decayed 0.5 -> 0.475 through c11) AND its carrier rules fired. The
-/// mutation vector (remove world 5b's carrier) reds this AND §8c guard 4.
-#[test]
-fn seam_world_community_half_actually_ran() {
-    let co_loaded = format!("{SOLIDARITY_PACK}\n{PACK}");
-    let mut graph = HypergraphStore::new();
-    let mut sink = CollectingSink::default();
-    let report = babylon_tick::run_once_into_with_prelude(
-        SEAM_SCENARIO,
-        &practice_prelude(),
-        &co_loaded,
-        &mut graph,
-        &mut sink,
-    )
-    .expect("the co-loaded run ticks");
-    assert!(
-        report.fired > 0,
-        "the carrier rules fired (the fired arithmetic is the per-rule-id ledger)"
-    );
-    let heat = graph
-        .hyperedge_attribute(HyperedgeId(0), "community/heat")
-        .expect("the seam community's heat");
-    assert_eq!(
-        heat.to_bits(),
-        (0.475_f64).to_bits(),
-        "0.5 x (1 - 0.05) — the community half RAN (c11's decay moved it)"
-    );
-}
-
 // ---- World 5c: the carrier collision (§3.7a) ----
 
 /// World 5c: the landed carceral world with its ONE institution node
@@ -435,11 +347,11 @@ fn a_world_with_no_community_hyperedge_refuses_at_load() {
 // file's own instances — the guards are never deleted and they cover
 // every world this pack loads into) ----
 
-/// §8c row 1 over the arc/seam/collision/empty worlds: no node whose type
+/// §8c row 1 over the arc/collision/empty worlds: no node whose type
 /// name contains `COMMUNITY`.
 #[test]
 fn no_community_typed_node_exists_in_the_arc_worlds() {
-    for scenario in [SCENARIO, SEAM_SCENARIO, COLLISION_SCENARIO, EMPTY_SCENARIO] {
+    for scenario in [SCENARIO, COLLISION_SCENARIO, EMPTY_SCENARIO] {
         let mut graph = HypergraphStore::new();
         let loaded =
             scenario::load_scenario_with_prelude(&practice_prelude(), scenario, &mut graph)
@@ -453,12 +365,12 @@ fn no_community_typed_node_exists_in_the_arc_worlds() {
     }
 }
 
-/// §8c row 4 over the arc/seam/collision/empty worlds: exactly ONE
+/// §8c row 4 over the arc/collision/empty worlds: exactly ONE
 /// INSTITUTION carrier each. The 5c collision world is the row's
 /// load-bearing case — its one carrier carries BOTH packs' anchors.
 #[test]
 fn exactly_one_institution_carrier_in_the_arc_worlds() {
-    for scenario in [SCENARIO, SEAM_SCENARIO, COLLISION_SCENARIO, EMPTY_SCENARIO] {
+    for scenario in [SCENARIO, COLLISION_SCENARIO, EMPTY_SCENARIO] {
         let mut graph = HypergraphStore::new();
         let loaded =
             scenario::load_scenario_with_prelude(&practice_prelude(), scenario, &mut graph)

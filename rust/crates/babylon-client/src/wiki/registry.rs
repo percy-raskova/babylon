@@ -9,6 +9,7 @@ use super::card::CardSpec;
 pub const WIKI_CARDS: &[CardSpec] = &[
     super::cards::business_identity::SPEC,
     super::cards::business_balance_sheet::SPEC,
+    super::cards::business_bills::SPEC,
     super::cards::business_income::SPEC,
     super::cards::business_cash_flow::SPEC,
     super::cards::business_accounts::SPEC,
@@ -21,6 +22,7 @@ pub const WIKI_CARDS: &[CardSpec] = &[
     super::cards::business_work_change::SPEC,
     super::cards::organization_report::SPEC,
     super::cards::country_work_change::SPEC,
+    super::cards::country_bills::SPEC,
     super::cards::county_work_change::SPEC,
     super::cards::agency_record::SPEC,
     super::cards::agency_acts::SPEC,

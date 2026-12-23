@@ -11,6 +11,7 @@ mod rule;
 mod supply;
 mod table;
 
+pub(crate) use budget::OneHousehold;
 pub(crate) use ladder::one_rung;
 pub use ladder::{clear_ladder_market, BidRung, LadderBid, LadderOutcome};
 #[cfg(test)]

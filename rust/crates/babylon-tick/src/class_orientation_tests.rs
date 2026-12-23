@@ -1,9 +1,13 @@
 //! The class orientation's own rules: where a household lands from what it shows.
 
-use super::{Corner, Movement, PoolCount, Share, Standing};
+use super::{Corner, Movement, OrientationReceipts, PoolCount, Share, Standing};
 use crate::class_orientation;
 use crate::class_reading::HouseholdStake;
-use babylon_material_circuit::{FinalDemandPrincipal, FinalDemandPrincipalId};
+use babylon_kernel::currency::Currency;
+use babylon_material_circuit::{
+    FinalDemandPrincipal, FinalDemandPrincipalId, GoodId, HouseholdConsumptionReceipt,
+    HouseholdDemandReceipt, MarketClearingReceipt, MarketMoment, OrderId, SiteId, UnitId,
+};
 use babylon_practice_contract::{EngagementInformant, EngagementSanctuary};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -436,4 +440,89 @@ fn a_pools_cards_carry_the_county_it_lives_in_and_a_pool_in_no_county_deals_none
         ],
         "the pool abroad is at no fight's table"
     );
+}
+
+/// A household that needs 28 units of food and got 8 at a shop that asks 4 a unit, where the shortage bid the
+/// price up to `paid`: where it lands with a movement that brought it `provision`.
+fn after_a_shortage(paid: i128, provision: u128) -> Corner {
+    let (shop, food, unit) = (
+        SiteId::from_bytes([3; 32]),
+        GoodId::from_bytes([4; 32]),
+        UnitId::from_bytes([5; 32]),
+    );
+    let movement = movement(4, provision);
+    let stakes = BTreeMap::new();
+    let consumption = [HouseholdConsumptionReceipt {
+        period: 6,
+        principal_id: principal(1),
+        good_id: food,
+        unit_id: unit,
+        required_quantity: 28,
+        available_quantity: 8,
+        consumed_quantity: 8,
+        unmet_quantity: 20,
+        closing_quantity: 0,
+    }];
+    let demand = [HouseholdDemandReceipt {
+        period: 6,
+        principal_id: principal(1),
+        retailer_site_id: shop,
+        good_id: food,
+        unit_id: unit,
+        order_id: OrderId::from_bytes([6; 32]),
+        opening_stock: 0,
+        required_quantity: 28,
+        desired_quantity: 28,
+        requested_quantity: 28,
+        admitted_quantity: 8,
+        fulfilled_quantity: 8,
+        expired_quantity: 0,
+        unit_price: Currency::from_micro_units(paid),
+    }];
+    let short = MarketClearingReceipt {
+        period: 6,
+        moment: MarketMoment::HouseholdGoods,
+        site_id: shop,
+        good_id: food,
+        unit_id: unit,
+        quote_price: Currency::from_micro_units(4),
+        clearing_price: Currency::from_micro_units(paid),
+        supply: 8,
+        demand_at_quote: 28,
+        sold_quantity: 8,
+        bidders: 1,
+        served_bidders: 1,
+    };
+    let markets = if paid > 4 { vec![short] } else { vec![] };
+    let standings = class_orientation::standings(&OrientationReceipts {
+        stakes: &stakes,
+        consumption: &consumption,
+        services: &[],
+        demand: &demand,
+        markets: &markets,
+        tiers: &[],
+        programs: &[],
+        labor_use: &[],
+        movement: Some(&movement),
+        residents: &[],
+    })
+    .expect("the arithmetic stays in range");
+    class_orientation::orient(
+        &standings[&principal(1)],
+        principal(1),
+        Some(&movement),
+        Corner::Stranded,
+        0,
+    )
+    .expect("the arithmetic stays in range")
+}
+
+#[test]
+fn aid_that_covers_the_need_wins_a_household_over_in_a_shortage() {
+    // It went without 20 units, which cost 80 to bring it. The aid covers them, whatever the few that the shop
+    // had left were bid up to.
+    for paid in [4, 14, 5_000_000] {
+        assert_eq!(after_a_shortage(paid, 80), Corner::Revolutionary, "{paid}");
+        assert_eq!(after_a_shortage(paid, 79), Corner::Stranded, "{paid}");
+    }
 }

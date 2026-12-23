@@ -1,0 +1,51 @@
+ADR408_aid_is_weighed_at_what_the_goods_cost_to_supply:
+  status: accepted
+  date: '2026-12-23'
+  title: What a household went without counts at the price its shops post, not at what a shortage bid it up to, so aid that keeps people fed wins them over in a shortage too
+  issue: PER-395
+  evidence_class: Derived (it corrects one reading of ADR366 R3 to the ruling that record applies)
+  authority:
+    - >-
+      Director, 2026-12-17, the class-orientation ruling (LEDGER section 1.2):
+      a class orients by whether it "rates its probability of survival with a
+      revolutionary movement as being higher than the probability of survival
+      of acquiescence to fascism".
+    - >-
+      The coordinator's note, 2026-12-23: aid that keeps someone fed has to
+      count as that.
+  context: |
+    ADR366 R3 weighs the movement's provision against what a household would
+    lose and what it went without, "each at the least unit price it faced for
+    that good this period". In a short market the price a household faced is
+    what the buyers could pay for the little there was (ADR312). It can be many
+    times what the goods cost to bring. So the more a shortage bit, the more
+    aid it took to count as cover, and in a bad one no aid could: the
+    movement lost its claim just when feeding people should win them.
+  decision: |
+    R1. The goods a household went without count at the least price that a
+    seller it faced POSTED for the good in the period: what the good costs
+    before the shortage bids it up. The rest of ADR366 R3 stands: the rent
+    share, the social wage, the share of the movement that survives
+    repression, and that a service it went without cannot be covered by money
+    yet (R6.6).
+
+    R2. The movement's provision is counted in money, as before.
+  alternatives_rejected:
+    - >-
+      Count the shortage's price: it makes the need look larger than it is,
+      and the aid that met it smaller.
+    - >-
+      Count goods for goods: the organization's fund pays money and brings no
+      goods of its own yet.
+  consequences: |
+    In a shortage a household whose need the movement covers at posted prices
+    can go over to it. Where no market is short nothing changes, since the price
+    paid is the posted one.
+  verification:
+    - >-
+      babylon-tick: class_orientation_tests.rs
+      (aid_that_covers_the_need_wins_a_household_over_in_a_shortage).
+  related:
+    - ADR366_class_orientation_from_what_each_household_survives_on
+    - ADR312_the_price_of_a_short_market
+    - ADR407_a_unit_costs_no_more_than_one_household_has_for_the_good

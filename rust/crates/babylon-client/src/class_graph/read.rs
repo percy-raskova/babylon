@@ -31,7 +31,8 @@
 use babylon_kernel::geography::CountyGeoid;
 use babylon_persistence::identity::CampaignId;
 use babylon_persistence::observer_reader::{
-    ClassNode, CountyClassGraph, ObserverEconomyError, ObserverEconomyReader, PublicClassGraph,
+    CapitalReading, ClassNode, CountyClassGraph, ObserverEconomyError, ObserverEconomyReader,
+    PublicClassGraph,
 };
 use bevy::prelude::*;
 use bevy::tasks::{self, IoTaskPool, Task, TaskPool};
@@ -116,6 +117,15 @@ impl ClassGraph {
         match self {
             Self::Full(graph) => &graph.classes,
             Self::Public(graph) => &graph.classes,
+        }
+    }
+
+    /// The rate of profit of the period, the same in both views; `None` for a period kept before the
+    /// capital bodies were seeded.
+    pub(crate) const fn capital(&self) -> Option<&CapitalReading> {
+        match self {
+            Self::Full(graph) => graph.capital.as_ref(),
+            Self::Public(graph) => graph.capital.as_ref(),
         }
     }
 
@@ -658,6 +668,7 @@ mod tests {
             owners: Vec::new(),
             other_owners: None,
             links: Vec::new(),
+            capital: None,
         }
     }
 
@@ -674,6 +685,7 @@ mod tests {
             owners: None,
             withheld_owners: 0,
             links: Vec::new(),
+            capital: None,
         }
     }
 

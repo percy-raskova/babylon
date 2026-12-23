@@ -21,6 +21,7 @@ use babylon_bsl::reader;
 use babylon_graph::hypergraph_store::HypergraphStore;
 use babylon_graph::state_hash::CanonicalState;
 use babylon_graph::substrate::{GraphSubstrate, NodeId};
+use babylon_tick::capital_reading;
 use babylon_tick::class_orientation;
 use babylon_tick::class_reading;
 use babylon_tick::company_graph;
@@ -543,6 +544,10 @@ fn every_production_rule_identity_is_governed_independently_of_its_content() {
     assert!(
         production_ids.insert(class_orientation::CLASS_ORIENTATION_ID.to_owned()),
         "the native class orientation duplicates a production BSL rule ID"
+    );
+    assert!(
+        production_ids.insert(capital_reading::CAPITAL_READING_ID.to_owned()),
+        "the native capital reading duplicates a production BSL rule ID"
     );
     assert_eq!(production_ids, governed_ids);
     let mut governed_effect_sets = governed_restricted_effects();

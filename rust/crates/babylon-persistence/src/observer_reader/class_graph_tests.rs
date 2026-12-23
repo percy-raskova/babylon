@@ -235,6 +235,7 @@ fn stored() -> StoredClassGraph {
         owners: owner_edges,
         rents: BTreeMap::new(),
         bodies: BTreeMap::new(),
+        capital: BTreeMap::new(),
     }
 }
 

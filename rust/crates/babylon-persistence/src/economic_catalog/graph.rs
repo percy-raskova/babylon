@@ -8,6 +8,7 @@ use babylon_bsl::scenario_seed::{
     EdgeSeed, GraphSeed, HyperedgeSeed, MemberSeed, NodeSeed, SeedAttribute, SeedValue,
 };
 use babylon_graph::stable_element::StableElementKey;
+use babylon_kernel::economic_location::EconomicLocation;
 use babylon_practice_contract::CityPdConfig;
 use babylon_practice_contract::OrganizerConfig;
 use babylon_tick::company_graph;
@@ -108,6 +109,18 @@ pub(super) fn national_seed(
             "business/previous-unretained-labor-hours",
             pool.previous_unretained_hours,
         )?];
+        if sources.class_hypergraph {
+            // Where the capital reading counts the workplace (ADR396).
+            let fips = match site.location {
+                EconomicLocation::County(county) => county
+                    .geoid()
+                    .as_str()
+                    .parse()
+                    .map_err(|_| EconomicCatalogError::Identity)?,
+                EconomicLocation::Foreign(_) | EconomicLocation::Dependency(_) => 0,
+            };
+            fields.push(attribute("business/county-fips", fips)?);
+        }
         if seeks_in_place {
             // What the stop rule remembers of a workplace (PER-371): free, with nothing counted.
             for field in STANDING_FIELDS {
@@ -157,6 +170,7 @@ pub(super) fn national_seed(
             scope, opening, sources,
         )?);
         nodes.extend(super::class_graph::class_bodies(scope, opening)?);
+        nodes.extend(super::class_graph::capital_bodies()?);
     }
     if city_pd.is_some() {
         nodes.push(node(

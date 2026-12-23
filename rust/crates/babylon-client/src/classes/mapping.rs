@@ -848,6 +848,7 @@ pub(crate) mod fixture {
     };
 
     use crate::class_graph::read;
+    use crate::classes::profit;
 
     pub(crate) const MAKING: WorkforceGroupKey = WorkforceGroupKey {
         function: Some(EconomicFunction::Manufacturing),
@@ -964,6 +965,7 @@ pub(crate) mod fixture {
                 link(Ownership, Owner("forge-motor".into()), 3_500),
                 link(Ownership, Rest, 9_000),
             ],
+            capital: Some(profit::fixture::capital()),
         }
     }
 
@@ -1006,6 +1008,7 @@ pub(crate) mod fixture {
                 link(LabourAristocracy, PublicLinkTarget::Owners, 500),
                 link(Ownership, PublicLinkTarget::Owners, 12_500),
             ],
+            capital: full.capital,
         }
     }
 }

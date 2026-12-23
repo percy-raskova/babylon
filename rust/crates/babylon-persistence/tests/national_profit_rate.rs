@@ -4,15 +4,16 @@
 //! without mechanization on reinvestment (PER-388) asserts that the reading is exact in hours and that mechanizing
 //! raises the composition.
 //!
-//! `PROFIT_DEFINES` chooses the defines: `mended` (the default: the rebuilt country with its opening side file
-//! and `[economy_adjustment]` on, as `national_adjusted_tick.rs` builds it), `rebuilt` (the defines alone) or
-//! `shipped` (the schema 7 country). `PROFIT_PERIODS` sets how many
-//! closes (52 unless set). `PROFIT_OUT` names a file for the print; without it the
+//! The country is the one a new game plays (`national_game_catalog_input`), under the campaign and session of
+//! `national_adjusted_tick.rs`. `PROFIT_MECHANIZE=1` turns mechanization on; `PROFIT_PERIODS` sets how many
+//! closes (52 unless set); `PROFIT_SESSION` names another session; `PROFIT_OUT` names a file for the print; without it the
 //! print goes to standard output.
 //!
 //! `cargo test --release -p babylon-persistence --test national_profit_rate -- --ignored --nocapture`
 use babylon_bsl::structural_verbs::CollectingSink;
 use babylon_graph::hypergraph_store::HypergraphStore;
+use babylon_graph::stable_element::StableElementKey;
+use babylon_graph::substrate::GraphSubstrate;
 use babylon_kernel::economic_location::EconomicLocation;
 use babylon_kernel::replay::{ReplaySeed, ReplaySessionId};
 use babylon_material_circuit::{MaterialCatalog, SiteId};
@@ -21,6 +22,7 @@ use babylon_persistence::identity::CampaignId;
 use babylon_practice_contract::OrderedPracticeActionBatch;
 use babylon_recorded_labor::{AgencyHours, PeriodView, ReceiptView};
 use babylon_tick::material_replay::MaterialReplaySession;
+use babylon_tick::material_staffing::EMPLOYED_POPULATION;
 use babylon_tick::material_world;
 use babylon_tick::profit_rate::{
     HoursComposition, PeriodRecords, ProfitRatePeriod, ProfitRateReading, SiteKind,
@@ -30,43 +32,29 @@ use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use uuid::Uuid;
 
-const SHIPPED: &[u8] = include_bytes!("../../../../content/scenarios/national/defines.toml");
-const REBUILT: &[u8] =
-    include_bytes!("../../../../content/scenarios/national-rebuilt/defines.toml");
-const OPENING_CUSTOM: &[u8] =
-    include_bytes!("../../../../content/scenarios/national-rebuilt/opening-custom.toml");
-const MECHANIZATION: &[u8] =
-    include_bytes!("../../../../content/scenarios/national-rebuilt/mechanization.toml");
-
 const HOUR: u128 = 1_000_000;
 
-fn capture(which: &str, mechanize: bool) -> CapturedEconomicCatalog {
-    if which == "mended" {
-        let mut text = REBUILT.to_vec();
-        text.push(b'\n');
-        text.extend_from_slice(OPENING_CUSTOM);
-        text.extend_from_slice(b"\n[economy_adjustment]\nenabled = true\n");
-        if mechanize {
-            text.extend_from_slice(b"mechanize_on_reinvest = true\n\n");
-            text.extend_from_slice(MECHANIZATION);
-        }
-        let input = economic_catalog::national_catalog_input_for(&text)
-            .expect("the defines, the side file and the setting parse");
-        let campaign = CampaignId::from_uuid(Uuid::from_u128(0x0026_1205_0394));
-        return CapturedEconomicCatalog::capture_national_campaign(input, campaign)
-            .expect("the national campaign");
-    }
-    let defines = if which == "rebuilt" { REBUILT } else { SHIPPED };
-    let input = economic_catalog::national_catalog_input_for(defines).expect("the defines parse");
-    CapturedEconomicCatalog::capture(input, None).expect("the national world captures")
+/// The country a new game plays, with or without mechanization on reinvestment.
+fn capture(mechanize: bool) -> CapturedEconomicCatalog {
+    let input = if mechanize {
+        economic_catalog::national_mechanized_game_catalog_input()
+            .expect("the game's defines with the side file parse")
+    } else {
+        economic_catalog::national_game_catalog_input()
+    };
+    // The campaign and session of the country's own tick (`national_adjusted_tick.rs`), so the pair reads the
+    // same country the ADR343 count plays.
+    let campaign = CampaignId::from_uuid(Uuid::from_u128(0x0026_1631_7036));
+    CapturedEconomicCatalog::capture_national_campaign(input, campaign)
+        .expect("the national campaign")
 }
 
 fn session(capture: &CapturedEconomicCatalog) -> MaterialReplaySession<HypergraphStore> {
     CapturedEconomicCatalog::decode(capture.canonical_bytes(), capture.digest())
         .expect("reopen the captured inputs")
         .create_foundation(
-            ReplaySessionId::try_from("profit/reading").expect("stable campaign"),
-            ReplaySeed::new(37),
+            ReplaySessionId::try_from(session_name().as_str()).expect("stable campaign"),
+            ReplaySeed::new(319),
         )
         .expect("the national foundation")
         .into_session()
@@ -309,15 +297,12 @@ struct Run {
     periods: Vec<(ProfitRatePeriod, Summed)>,
 }
 
-fn defines_from_env() -> String {
-    match std::env::var("PROFIT_DEFINES").as_deref() {
-        Ok("rebuilt") => "rebuilt".into(),
-        Ok("shipped") => "shipped".into(),
-        _ => "mended".into(),
-    }
+/// The session's name: the country's own count's unless `PROFIT_SESSION` names another.
+fn session_name() -> String {
+    std::env::var("PROFIT_SESSION").unwrap_or_else(|_| "adjusted/national-tick".into())
 }
 
-/// `PROFIT_MECHANIZE=1` turns on mechanization on reinvestment (PER-388) in the mended country.
+/// `PROFIT_MECHANIZE=1` turns on mechanization on reinvestment (PER-388) in the game's country.
 fn mechanize_from_env() -> bool {
     std::env::var("PROFIT_MECHANIZE").as_deref() == Ok("1")
 }
@@ -337,6 +322,43 @@ fn steps(live: &MaterialReplaySession<HypergraphStore>) -> (usize, u64, usize) {
     )
 }
 
+/// The people employed at the sites of one economy, read from the member nodes of the graph.
+fn at_work(live: &MaterialReplaySession<HypergraphStore>, labels: &Labels, scope: Scope) -> String {
+    let graph = live.graph_session().graph();
+    let resolver = live.graph_session().stable_resolver();
+    let mut employed = 0.0_f64;
+    for binding in live.labor().bindings() {
+        if labels.scope(binding.pool().site_id()) != scope {
+            continue;
+        }
+        for member in binding.members() {
+            let StableElementKey::Node { local_name, .. } = member.subject() else {
+                panic!("a member's subject is a node");
+            };
+            let node = resolver
+                .node_handle_by_local_name(local_name)
+                .expect("the member's node");
+            employed +=
+                GraphSubstrate::node_attribute(graph, node, EMPLOYED_POPULATION).expect("employed");
+        }
+    }
+    format!("{employed:.0}")
+}
+
+/// The steps each industry has opened, in the order of its definitions.
+fn frontiers(live: &MaterialReplaySession<HypergraphStore>) -> String {
+    let rows: Vec<String> = live
+        .material()
+        .state()
+        .capacity_reservations
+        .equipment
+        .frontiers
+        .iter()
+        .map(|row| row.open_steps.to_string())
+        .collect();
+    rows.join(",")
+}
+
 fn periods_from_env(default: u64) -> u64 {
     std::env::var("PROFIT_PERIODS")
         .ok()
@@ -345,11 +367,11 @@ fn periods_from_env(default: u64) -> u64 {
 }
 
 fn run(periods: u64) -> Run {
-    run_as(&defines_from_env(), mechanize_from_env(), periods)
+    run_as(mechanize_from_env(), periods)
 }
 
-fn run_as(which: &str, mechanize: bool, periods: u64) -> Run {
-    let capture = capture(which, mechanize);
+fn run_as(mechanize: bool, periods: u64) -> Run {
+    let capture = capture(mechanize);
     let mut live = session(&capture);
     let labels = Labels::read(capture.opening(), live.catalog());
     let mut reading = ProfitRateReading::open(live.catalog(), live.material().state())
@@ -358,7 +380,7 @@ fn run_as(which: &str, mechanize: bool, periods: u64) -> Run {
     let mut head = String::new();
     writeln!(
         head,
-        "# profit rate in hours, tick-{which}: lambda solved in {} rounds; opening estimate {} h; unvalued opening \
+        "# profit rate in hours, tick-game: lambda solved in {} rounds; opening estimate {} h; unvalued opening \
          positions {} ({} units of {} goods no process makes)",
         reading.recipes().rounds(),
         hours(reading.opening_estimate()),
@@ -381,18 +403,34 @@ fn run_as(which: &str, mechanize: bool, periods: u64) -> Run {
         let period = advance(&mut live, &mut reading);
         let summed = sum(&labels, &period);
         let (stepped, steps_taken, pending) = steps(&live);
+        let counties = summed
+            .producing
+            .get(&Scope::Counties)
+            .copied()
+            .unwrap_or_default();
         eprintln!(
-            "profit rate: closed period {} r_capital(world) {} stepped {stepped} steps {steps_taken} pending {pending}",
+            "profit rate: closed period {} r world {} counties {} c/v world {} counties {} s/v world {} counties {} \
+             K/L world {} | at work counties {} abroad {} | stepped {stepped} steps {steps_taken} pending {pending} \
+             open {}",
             period.period,
-            rate(summed.world.profit_rate_on_capital())
+            rate(summed.world.profit_rate_on_capital()),
+            rate(counties.profit_rate_on_capital()),
+            rate(summed.world.organic_composition()),
+            rate(counties.organic_composition()),
+            rate(summed.world.rate_of_surplus_value()),
+            rate(counties.rate_of_surplus_value()),
+            rate(summed.world.capital_to_living()),
+            at_work(&live, &labels, Scope::Counties),
+            at_work(&live, &labels, Scope::Abroad),
+            frontiers(&live),
         );
         read.push((period, summed));
     }
     Run {
         tag: if mechanize {
-            format!("tick-{which}-mechanized")
+            "tick-game-mechanized".into()
         } else {
-            format!("tick-{which}")
+            "tick-game".into()
         },
         head,
         periods: read,
@@ -511,7 +549,7 @@ fn late_composition(run: &Run) -> i128 {
 #[ignore = "a pair of long national runs; run by name in release"]
 fn the_reading_is_exact_and_mechanizing_raises_the_composition() {
     let periods = periods_from_env(52);
-    let runs = [false, true].map(|mechanize| run_as("mended", mechanize, periods));
+    let runs = [false, true].map(|mechanize| run_as(mechanize, periods));
     for run in &runs {
         for (period, _) in &run.periods {
             let shared: u128 = period.sites.values().map(|row| row.hours.variable).sum();

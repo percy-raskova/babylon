@@ -20,16 +20,18 @@
 //! the household attended are counted apart as `visited`, so the reader can set them beside the hours
 //! its wages brought back.
 
+use crate::capital_reading::{self, SiteCapital};
 use crate::material_world::{self, ClassHoursError, ClassHoursRegister, WageSlice};
+use crate::profit_rate::ProfitRateError;
 use babylon_material_circuit::{
     AccountId, AgencyObservationFundingReceipt, FinalDemandPrincipalId,
     LocalRetailFulfillmentReceipt, MaterialCatalog, MaterialCircuitState,
     MaterialCircuitTransition, MoneyTransferReceipt, OutboundOrderId, ServicePerformanceReceipt,
-    WageAccrualReceipt,
+    SiteId, WageAccrualReceipt,
 };
 use babylon_recorded_labor::{
-    self as labor, Book, Carry, ClaimError, ClaimHours, Handed, LaborNode, LaborReceiptFamily,
-    Paid, PeriodView, Purses, ReceiptView, RecordedLaborError, MICROS_PER_HOUR,
+    self as labor, Book, Carry, ClaimError, ClaimHours, Handed, LaborEdge, LaborNode,
+    LaborReceiptFamily, Paid, PeriodView, Purses, ReceiptView, RecordedLaborError, MICROS_PER_HOUR,
 };
 use std::collections::BTreeMap;
 
@@ -67,6 +69,8 @@ pub enum WageHoursError {
     NegativeWage,
     /// A household's window left its range.
     Window(ClassHoursError),
+    /// The workplaces' hours of capital could not be read from the ledger's fold.
+    Capital(ProfitRateError),
 }
 
 /// Each household's window totals this period: the hours back through wages and the wages of its last
@@ -80,6 +84,8 @@ pub struct ClassHoursReading {
     pub households: HouseholdWageHours,
     /// Every household's window totals after this period.
     pub windows: HouseholdWindows,
+    /// Every producing workplace's hours of the period, from the same fold.
+    pub capital: BTreeMap<SiteId, SiteCapital>,
 }
 
 /// Read the period `before` closed into `transition` from the class layer's `ledger` as the period opened:
@@ -96,13 +102,25 @@ pub fn read_carried(
 ) -> Result<(ClassHoursReading, ClassHoursRegister), WageHoursError> {
     let view = view_of(before, transition);
     let mut purses = ledger.purses().clone();
-    let (mut households, closing) = read_wage_hours_from(
+    let Folded {
+        mut households,
+        closing,
+        edges,
+    } = fold_wage_hours(
         catalog,
         &view,
         &transition.money_transfers,
         ledger.book(),
         &mut purses,
     )?;
+    // Before the visits are added, so what the workplaces' workers got back is what the goods held.
+    let commanded = households
+        .values()
+        .try_fold(0_u128, |total, row| total.checked_add(row.commanded))
+        .ok_or(WageHoursError::Claim(ClaimError::Arithmetic))?;
+    let capital =
+        capital_reading::read_sites(catalog, &view, transition, &edges, &closing, commanded)
+            .map_err(WageHoursError::Capital)?;
     add_visits(&mut households, &transition.agency_attendance)?;
     let slices = period_slices(&households, &transition.wage_accruals)?;
     let next =
@@ -115,6 +133,7 @@ pub fn read_carried(
         ClassHoursReading {
             households,
             windows,
+            capital,
         },
         ClassHoursRegister::from_parts(closing, purses, next),
     ))
@@ -158,6 +177,26 @@ pub fn read_wage_hours_from(
     book: &Book,
     purses: &mut Purses,
 ) -> Result<(HouseholdWageHours, Book), WageHoursError> {
+    let folded = fold_wage_hours(catalog, view, money_transfers, book, purses)?;
+    Ok((folded.households, folded.closing))
+}
+
+/// One period's fold: the households' hours back through wages, the closing book, and every move of
+/// hours between workplaces' stocks, machines and processes.
+struct Folded {
+    households: HouseholdWageHours,
+    closing: Book,
+    edges: Vec<LaborEdge>,
+}
+
+/// As `read_wage_hours_from`, with the fold's moves.
+fn fold_wage_hours(
+    catalog: &MaterialCatalog,
+    view: &PeriodView<'_>,
+    money_transfers: &[MoneyTransferReceipt],
+    book: &Book,
+    purses: &mut Purses,
+) -> Result<Folded, WageHoursError> {
     let hours =
         labor::fold_period(book, catalog, view, Carry::Hours).map_err(WageHoursError::Ledger)?;
     let units_book = labor::opening_book(catalog, view.before, Carry::OpeningUnits)
@@ -173,7 +212,11 @@ pub fn read_wage_hours_from(
         services: view.receipts.service_performance,
     };
     let result = by_household(orders, &paid, &hours.handed, &units.handed)?;
-    Ok((result, hours.closing))
+    Ok(Folded {
+        households: result,
+        closing: hours.closing,
+        edges: hours.edges,
+    })
 }
 
 /// The period's receipts that name the order behind a hand-over to a household.

@@ -617,6 +617,7 @@ mod tests {
             owners: None,
             withheld_owners: 0,
             links: Vec::new(),
+            capital: None,
         })
     }
 

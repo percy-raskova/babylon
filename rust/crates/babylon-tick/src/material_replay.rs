@@ -5,6 +5,7 @@
 
 #[path = "company_portfolio_bridge.rs"]
 pub(crate) mod portfolios;
+use crate::capital_reading::{self, CapitalReadingError, CapitalReceipts};
 use crate::class_orientation::{self, ClassOrientationError, Movement, OrientationReceipts};
 use crate::class_reading::{self, ClassReadingError, ClassReceipts};
 use crate::class_wage_hours;
@@ -72,6 +73,8 @@ pub enum MaterialBaseError {
     ClassReading(ClassReadingError),
     /// The class orientation of ledger 1.2 refused the period's receipts or its hypergraph.
     ClassOrientation(ClassOrientationError),
+    /// The capital reading of ADR396 refused the period's hours or its bodies.
+    CapitalReading(CapitalReadingError),
     Company(CompanyGraphError),
     CompanyFieldOwner {
         rule_id: String,
@@ -609,10 +612,23 @@ fn read_classes(
         },
     )
     .map_err(MaterialBaseError::ClassOrientation)?;
+    // The same fold read by workplace: the hours the rate of profit is worked out from (ADR396).
+    let capital = capital_reading::apply_capital_reading(
+        graph,
+        context,
+        composition,
+        CapitalReceipts {
+            sites: &reading.capital,
+            staffing_members: &transition.staffing_members,
+            adjustments: &transition.adjustments,
+        },
+    )
+    .map_err(MaterialBaseError::CapitalReading)?;
     let sanctuary = oriented.sanctuary().to_vec();
     let informants = oriented.informants().to_vec();
     let mut receipts = read.into_audit_receipts();
     receipts.extend(oriented.into_audit_receipts());
+    receipts.extend(capital.into_audit_receipts());
     Ok((receipts, Some(next), sanctuary, informants))
 }
 

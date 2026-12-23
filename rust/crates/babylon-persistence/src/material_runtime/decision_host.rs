@@ -3,7 +3,9 @@
 //! its odds go to the next advance as a recorded input. The tick rolls on them and the
 //! committed City PD decision keeps the masses, the draw and the record's digest, so a replay
 //! reads the committed history and never asks again. Without the model (setting off, files
-//! missing, server down) nothing is recorded and City PD keeps its rotation.
+//! missing, server down, an answer that takes too long) nothing is recorded and City PD keeps its
+//! rotation. A model that was too slow once is not asked again in this session, so a slow computer
+//! waits for it one turn and no more.
 
 use std::collections::BTreeMap;
 use std::env;
@@ -31,8 +33,8 @@ use sha2::{Digest, Sha256};
 const RUNTIME_PIN: &str = "llama.cpp b13171 88405c1a vulkan";
 /// The loopback port of the model lane.
 const LANE_PORT: u16 = 8095;
-/// How long one answer may take before City PD keeps its rotation for the period.
-const ANSWER_TIMEOUT: Duration = Duration::from_secs(120);
+/// How long one answer may take before City PD keeps its rotation.
+const ANSWER_TIMEOUT: Duration = Duration::from_secs(60);
 /// Wayne County's geoid, named in City PD's sheet.
 const WAYNE_GEOID: [u8; 5] = *b"26163";
 
@@ -74,6 +76,9 @@ fn sha256_file(path: &Path) -> IoResult<String> {
 pub struct DecisionHost {
     lane: Lane,
     weights_sha256: String,
+    /// The settings under which the model was too slow, if it was.
+    too_slow: Option<DecisionSettings>,
+    answer_timeout: Duration,
 }
 
 impl DecisionHost {
@@ -96,8 +101,11 @@ impl DecisionHost {
                 weights,
                 port: LANE_PORT,
                 cpu_threads,
+                status_file: babylon_decision::status_path(),
             }),
             weights_sha256,
+            too_slow: None,
+            answer_timeout: ANSWER_TIMEOUT,
         })
     }
 
@@ -111,7 +119,7 @@ impl DecisionHost {
                 let settings = DecisionSettings::load();
                 let status = LaneStatus::now(
                     settings.device,
-                    LaneRunning::Off,
+                    LaneRunning::NotInstalled,
                     format!("the decision model is not installed: {why}"),
                 );
                 if let Some(path) = babylon_decision::status_path() {
@@ -123,10 +131,33 @@ impl DecisionHost {
         }
     }
 
+    /// A host over a stand-in server, for a test that measures no model.
+    #[cfg(test)]
+    pub(super) fn over(config: LaneConfig, answer_timeout: Duration) -> Self {
+        Self {
+            lane: Lane::new(config),
+            weights_sha256: "stand-in".to_owned(),
+            too_slow: None,
+            answer_timeout,
+        }
+    }
+
     /// City PD's odds for the period after `register`'s close, when the player's settings turn
     /// the model on and it answers; `None` keeps the rotation.
     pub fn city_pd_odds(&mut self, register: &MaterialWorldRegister) -> Option<CityPdRecordedOdds> {
-        let settings = DecisionSettings::load();
+        self.city_pd_odds_under(DecisionSettings::load(), register)
+    }
+
+    /// As [`Self::city_pd_odds`], under `settings`.
+    pub(super) fn city_pd_odds_under(
+        &mut self,
+        settings: DecisionSettings,
+        register: &MaterialWorldRegister,
+    ) -> Option<CityPdRecordedOdds> {
+        if self.too_slow.as_ref() == Some(&settings) {
+            return None;
+        }
+        self.too_slow = None;
         let status = self.lane.ensure(&settings);
         if status.running == LaneRunning::Off {
             return None;
@@ -158,7 +189,7 @@ impl DecisionHost {
         };
         let server = SystemOneServer {
             port: self.lane.port(),
-            timeout: ANSWER_TIMEOUT,
+            timeout: self.answer_timeout,
             pin: ModelPin {
                 weights_sha256: self.weights_sha256.clone(),
                 runtime: RUNTIME_PIN.to_owned(),
@@ -180,8 +211,18 @@ impl DecisionHost {
                 }));
                 recorded(pd, period, &record).ok()
             }
+            Err(_) if asked.elapsed() >= self.answer_timeout => {
+                self.lane.stop();
+                self.lane.report(&LaneStatus::now(
+                    settings.device,
+                    LaneRunning::TooSlow,
+                    format!("no answer in {} s", self.answer_timeout.as_secs()),
+                ));
+                self.too_slow = Some(settings);
+                None
+            }
             Err(error) => {
-                report(&status, &error);
+                self.lane.report(&failed(&status, &error));
                 None
             }
         }
@@ -202,17 +243,13 @@ fn log(line: &Value) {
     }
 }
 
-/// Note a failed ask in the lane status the settings row reads.
-fn report(status: &LaneStatus, error: &DecisionError) {
-    let failed = LaneStatus::now(
+/// The lane status that tells the settings row of a failed ask.
+fn failed(status: &LaneStatus, error: &DecisionError) -> LaneStatus {
+    LaneStatus::now(
         status.requested,
         status.running,
         format!("the last question failed, City PD kept its rotation: {error}"),
-    );
-    if let Some(path) = babylon_decision::status_path() {
-        // The status is a report for the menu; failing to write it never stops play.
-        let _ = failed.write_to(&path);
-    }
+    )
 }
 
 fn recorded(

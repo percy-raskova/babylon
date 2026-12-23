@@ -8,6 +8,8 @@
   strike that can be won. The strike board says what a call wins.
 - Declare a line, stand candidates, promise relief, and win or lose a county
   election. Meet the police in a card game when they come.
+- City PD weighs its visits with a decision model that runs on your computer. The
+  first launch fetches it.
 - Read each period's news, then the books of any workplace, county or place in it.
 - Add rules of your own: a new game reads the `.bsl` files in your mods folder.
 

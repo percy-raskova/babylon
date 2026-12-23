@@ -1,0 +1,70 @@
+ADR391_the_first_launch_fetches_city_pds_model:
+  status: accepted
+  date: '2026-12-23'
+  title: The first launch fetches City PD's decision model, and a computer that cannot run it keeps the rotation
+  issue: PER-366
+  evidence_class: Engineering (no rule of the game changes)
+  authority:
+    - >-
+      Director, 2026-12-23, on City PD's decision model, which the build had
+      left out of the demo: "i order you to add it to the game".
+    - ADR329 (Amendment AN) for the recorded odds, ADR390 for the package.
+  context: |
+    The game could already ask a local model which open case City PD visits
+    (PER-398). A player had to find the model and the program that runs it,
+    and put both in the right folder. No download did it, so in a packaged
+    game City PD always kept its rotation. The model file is 1.85 GB, ten
+    times the whole game.
+  decision: |
+    M1. The first launch fetches both files into the player's
+    `~/.local/share/babylon/models`: d1-2B-Q8_0 by Liquid AI from its
+    publisher's repository, and llama.cpp b13171 from its own release. The
+    player places nothing by hand. Later versions of the game use the same
+    files.
+
+    M2. Both files are pinned: an exact address, a size and a SHA-256. These
+    are the files that the odds were measured with on 14 December. A file
+    that differs is deleted and never run. A change to either file is a new
+    pin, and the live checks measure the odds again before it ships.
+
+    M3. The model never stands between a player and the game. The fetch says
+    how much has arrived, goes on from where it stopped, and can be skipped.
+    A lost line, a full disk or a skip opens the game with the rotation, and
+    the next launch tries again. A player who turned the model off in the
+    settings is not made to fetch it.
+
+    M4. A computer that cannot start the model, or takes more than 60 seconds
+    for an answer, plays with the rotation. A model that was too slow is not
+    asked again until the next launch or a change of its settings, so it
+    costs a slow computer one wait. The settings row says which of these it
+    is.
+
+    M5. A saved game does not need the model. City PD's decision keeps the
+    odds and the draw that made it. Opening a save proves the decision from
+    that record, on any computer.
+
+    M6. The package holds both licences. The guide names the model's limit: a
+    company that takes in $10 million a year or more may not use it
+    commercially.
+
+    M7. A check runs the real model where a change touches it, and the
+    package's check on a clean Debian 13 plays its first period on the
+    model's answer.
+  alternatives_rejected:
+    - >-
+      Put the model in the package: 2 GB, close to the most that GitHub takes
+      as one release file, and fetched again for every version of the game.
+    - >-
+      A second package for the model: another file for the player to find and
+      install, for something that one launch can fetch.
+    - >-
+      The smaller Q4 files: their publisher says that they move some answers
+      away from the full model, and the odds were never measured on them.
+    - >-
+      The newest llama.cpp: the publisher now names b13377 and later as
+      supported. The odds were measured on b13171, which answers the same
+      question, so the program moves only with a new measurement.
+  consequences: |
+    The first launch needs about 3 GB of free disk and one long download. The
+    model takes about 2 GB of memory while a game is open, on the graphics
+    card when it has room.

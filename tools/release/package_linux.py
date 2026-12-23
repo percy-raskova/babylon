@@ -199,6 +199,7 @@ def assemble(
         binary_hashes[name] = digest(source)
     for path in (
         "tools/run_observer_session.py",
+        "tools/decision_model.py",
         "content/scenarios/michigan/defines.toml",
         "content/scenarios/michigan/statewide-sources.json",
         "content/scenarios/michigan/statewide-qualification.json.gz",
@@ -230,6 +231,8 @@ def assemble(
         "assets/fonts/manifest.toml",
         "assets/licenses/FluidR3-GM.txt",
         "assets/audio-renders.json",
+        "assets/licenses/d1-2B-LFM-Open-License-1.0.txt",
+        "assets/licenses/llama.cpp-MIT.txt",
     ):
         copy_file(root / path, destination / "notices" / path)
     wheels = launcher_wheels(root)

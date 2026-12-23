@@ -23,6 +23,10 @@ import psycopg
 from psycopg import sql
 from psycopg.conninfo import conninfo_to_dict, make_conninfo
 
+# The launcher runs as a script, so its own folder is on the path in a checkout and in the package.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import decision_model  # noqa: E402
+
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_DEFINES = ROOT / "content" / "scenarios" / "michigan" / "defines.toml"
 DEFAULT_MODS = ROOT / "content" / "mods"
@@ -106,6 +110,15 @@ def distribution_mods(root: Path, environment: Mapping[str, str]) -> Path:
     return folder
 
 
+def prepare_decision_model(environment: Mapping[str, str], *, required: bool) -> None:
+    """Bring City PD's model before the game opens, unless the player named their own files."""
+    if environment.get("BABYLON_LLAMA_SERVER") or environment.get("BABYLON_D1_WEIGHTS"):
+        return
+    ready = decision_model.prepare(player_data(environment) / "models", environment, sys.stderr)
+    if required and not ready:
+        raise ObserverLaunchError("City PD's decision model is not ready; the lines above say why")
+
+
 DOCKER_ACCESS_HELP = """your account cannot use Docker yet.
 Babylon keeps its saves in a local Docker database. To allow it, run:
 
@@ -186,10 +199,10 @@ def distribution_environment(root: Path, environment: Mapping[str, str]) -> dict
     version, _ = distribution_identity(root)
     common = distribution_docker_environment(root, environment)
     require_docker(root, common)
-    # City PD's optional model is one download for every version, so it stays out of the version's folder.
-    models = player_data(environment) / "models"
-    common.setdefault("BABYLON_LLAMA_SERVER", str(models / "llama-server"))
-    common.setdefault("BABYLON_D1_WEIGHTS", str(models / "d1-2B-Q8_0.gguf"))
+    # City PD's model is one download for every version, so it stays out of the version's folder.
+    model = decision_model.DecisionModel.under(player_data(environment) / "models")
+    common.setdefault("BABYLON_LLAMA_SERVER", str(model.server))
+    common.setdefault("BABYLON_D1_WEIGHTS", str(model.weights))
     for variable, default in (
         ("XDG_STATE_HOME", ".local/state"),
         ("XDG_DATA_HOME", ".local/share"),
@@ -661,8 +674,14 @@ def run_lifecycle(
     *,
     operation_timeout: float = RUNTIME_SHUTDOWN_GRACE_SECONDS,
     mods: Path | None = None,
+    last_period: int = 1,
+    advance: bool | None = None,
 ) -> tuple[str, dict[str, object]]:
-    """Exercise the installed lifecycle protocol with one bounded native process."""
+    """Exercise the installed lifecycle protocol with one bounded native process.
+
+    A new game plays its first period and an opened one plays none, unless `advance` says otherwise. The
+    process must leave the game at `last_period`.
+    """
     if (
         type(operation_timeout) not in {int, float}
         or not math.isfinite(operation_timeout)
@@ -816,11 +835,11 @@ def run_lifecycle(
                 raise ObserverLaunchError(
                     "installation check New did not return an empty durable tail"
                 )
-        advanced = new
+        advanced = new if advance is None else advance
         if advanced:
             advance_started = time.monotonic_ns()
             send("advance", 2, scope, expected_tail=tail)
-            committed = receive("committed", 2, advance_scope=scope, advance_tick=1)
+            committed = receive("committed", 2, advance_scope=scope, advance_tick=last_period)
             if timings_us is not None:
                 timings_us["advance_commit_ack"] = (time.monotonic_ns() - advance_started) // 1000
             if not scope_matches(committed.get("scope"), scope):
@@ -830,7 +849,7 @@ def run_lifecycle(
             raise ObserverLaunchError("installation check durable tail is not an object")
         if (
             type(tail.get("resolve_tick")) is not int
-            or tail.get("resolve_tick") != 1
+            or tail.get("resolve_tick") != last_period
             or type(tail.get("tick_content_hash")) is not str
             or re.fullmatch(r"[0-9a-f]{64}", tail["tick_content_hash"]) is None
             or type(tail.get("world_hash")) is not str
@@ -944,6 +963,42 @@ def _national_economy_status(
     return status
 
 
+def city_pd_answer(environment: Mapping[str, str]) -> dict[str, object]:
+    """The last thing the game wrote down about asking City PD's model, which must be an answer."""
+    log = preference_path(environment).with_name("decision-log.jsonl")
+    try:
+        entry = json.loads(log.read_text(encoding="utf-8").splitlines()[-1])
+    except (OSError, IndexError, ValueError) as error:
+        raise ObserverLaunchError(f"City PD's model was never asked: no answer in {log}") from error
+    if entry.get("asked") is not True or not entry.get("odds"):
+        raise ObserverLaunchError(f"City PD's model gave no odds: {entry.get('reason')}")
+    return {key: entry[key] for key in ("source_period", "running", "millis", "odds")}
+
+
+def play_on_the_decision_model(
+    runtime: Path, root: Path, writer: Mapping[str, str], campaign: UUID
+) -> dict[str, object]:
+    """Play the second period, the first that City PD can pay for, on the model's answer.
+
+    The save must then open to the same period with no model installed: it stands on its own record.
+    """
+    target = OpenCampaignTarget(campaign)
+    played = run_lifecycle(
+        runtime, root, writer, Path("/dev/null"), target, last_period=2, advance=True
+    )
+    answer = city_pd_answer(writer)
+    if answer["source_period"] != 1:
+        raise ObserverLaunchError("City PD's model answered another period")
+    without = {
+        **writer,
+        "BABYLON_LLAMA_SERVER": "/dev/null/none",
+        "BABYLON_D1_WEIGHTS": "/dev/null",
+    }
+    if run_lifecycle(runtime, root, without, Path("/dev/null"), target, last_period=2) != played:
+        raise ObserverLaunchError("a period played on the model opened differently without it")
+    return answer
+
+
 def check_installation(
     runtime: Path,
     client: Path,
@@ -953,6 +1008,8 @@ def check_installation(
     defines: Path,
     preset: str | None,
     mods: Path | None = None,
+    *,
+    decision_model_required: bool = False,
 ) -> int:
     """Prove New, one period, process restart, Open, and the real native reader."""
     campaign = uuid4()
@@ -999,18 +1056,24 @@ def check_installation(
         if target.preset in HOUSEHOLD_LOCATIONS
         else None
     )
+    city_pd = (
+        play_on_the_decision_model(runtime, root, writer, campaign)
+        if decision_model_required
+        else None
+    )
     print(
         json.dumps(
             {
                 "check": "passed",
                 "campaign_id": str(campaign),
                 "preset": target.preset,
-                "periods": 1,
+                "periods": 2 if city_pd is not None else 1,
                 "foundation_digest": first[0],
                 "tail": first[1],
                 "reopened_without_defines": True,
                 "lifecycle_timings_us": timings_us,
                 **({"economy_snapshot": economy_snapshot} if economy_snapshot is not None else {}),
+                **({"city_pd_model": city_pd} if city_pd is not None else {}),
             }
         )
     )
@@ -1162,6 +1225,11 @@ def main(argv: list[str] | None = None) -> int:
         help="verify New, one period, restart, and native reads without a window",
     )
     parser.add_argument(
+        "--decision-model",
+        action="store_true",
+        help="with --smoke, fetch City PD's decision model first and require its answer",
+    )
+    parser.add_argument(
         "--defines",
         type=Path,
         default=DEFAULT_DEFINES,
@@ -1212,6 +1280,8 @@ def main(argv: list[str] | None = None) -> int:
         if args.mods is None:
             args.mods = distribution_mods(ROOT, environment) if args.distribution else DEFAULT_MODS
         if args.distribution:
+            if args.decision_model or not args.smoke:
+                prepare_decision_model(environment, required=args.decision_model)
             environment = distribution_environment(ROOT, environment)
         initial_target = None
         if args.smoke and args.campaign is not None:
@@ -1238,6 +1308,7 @@ def main(argv: list[str] | None = None) -> int:
                 args.defines.expanduser().resolve(),
                 args.preset,
                 args.mods.expanduser().resolve(),
+                decision_model_required=args.decision_model,
             )
         assert initial_target is not None
         # Never echo the ambient filter: field selectors may contain private values.

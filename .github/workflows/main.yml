@@ -208,7 +208,8 @@ jobs:
               chmod +x /usr/local/bin/sudo
               /install-packages docker.io docker-compose python3 \
                 libpq5 libasound2t64 libudev1 libwayland-client0 libxkbcommon0 libxkbcommon-x11-0 \
-                libx11-6 libxi6 libxrandr2 libxcursor1 libvulkan1 mesa-vulkan-drivers
+                libx11-6 libxi6 libxrandr2 libxcursor1 libgomp1 libssl3t64 libvulkan1 \
+                mesa-vulkan-drivers
               if ldd bin/* | grep "not found"; then exit 1; fi
               ./babylon --smoke
               ./babylon --stop-database'

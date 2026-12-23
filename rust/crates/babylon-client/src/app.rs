@@ -34,6 +34,8 @@ pub enum AppMode {
     Windowed {
         /// Explicit New or existing-only Open, submitted after runtime Hello.
         initial_target: RuntimeSessionTarget,
+        /// The player has no saved game: the target is a placeholder behind the title.
+        first_launch: bool,
         /// An explicitly requested private harness channel; ordinary play uses None.
         qualification_control: Option<PathBuf>,
         /// The global debug setting from the launch flag or environment; presentation only.
@@ -67,10 +69,11 @@ pub fn build_app(mode: AppMode) -> Result<App, String> {
     match mode {
         AppMode::Windowed {
             initial_target,
+            first_launch,
             qualification_control,
             god_mode,
         } => {
-            let session = ObserverSession::with_initial_target(initial_target)?;
+            let session = ObserverSession::for_launch(initial_target, first_launch)?;
             let qualification = qualification_control
                 .as_deref()
                 .map(|path| Transport::connect(path, &session.campaign.as_uuid().to_string()))
@@ -343,6 +346,7 @@ mod tests {
         let result = build_app(AppMode::Windowed {
             qualification_control: None,
             god_mode: None,
+            first_launch: false,
             initial_target: RuntimeSessionTarget::Open {
                 campaign_id: "not-a-campaign".into(),
             },

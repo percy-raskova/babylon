@@ -64,6 +64,12 @@ ADR396_businesses_mechanize_in_play_and_the_rate_of_profit_is_read_each_turn:
     this country bring back more hours than its workers give, so the profits
     of its businesses are made of hours worked elsewhere. This is the
     fundamental theorem (ADR365) read from the side of capital.
+
+    R7. A business keeps up the work its machines did, not their count. The
+    fleet a policy replaces was captured at the opening's technique. Past a
+    step a machine runs fewer batches, so keeping up the opening's count let
+    a mechanized business shrink as its machines wore out. The count is now
+    read at the step the business stands at or is taking.
   measured: |
     A pair of runs on the real tick with nobody acting, session
     `adjusted/national-tick`, 52 periods, with mechanization and without. At

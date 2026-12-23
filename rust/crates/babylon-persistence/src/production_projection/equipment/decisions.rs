@@ -65,9 +65,10 @@ pub(super) fn validate(
                     return Err(ProductionProjectionError::State);
                 }
                 technique::aim(catalog, position, r.process_id, definition)
-                    .and_then(|rate| rate.units_for(batches))
+                    .and_then(|rate| {
+                        Ok(rate.units_for(batches)?.max(rate.fleet(replacement_units)?))
+                    })
                     .map_err(ProductionProjectionError::of_technique)?
-                    .max(replacement_units)
             }
         };
         let live = installed.get(&r.process_id).copied().unwrap_or(0);

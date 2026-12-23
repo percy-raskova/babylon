@@ -223,6 +223,7 @@ impl TickReaders {
         .map_err(|error| format!("at the commit: {error:?}"))?;
         say(&self.cause_lines(period, &receipts));
         say(&[people_line(period, &receipts)]);
+        say(&self.machine_lines(period, &receipts, live));
         let stepped = stepped(period, receipts, started.elapsed());
         self.tables(period, &opens, &stepped, live);
         Ok(())
@@ -308,6 +309,79 @@ impl TickReaders {
             )
             .unwrap_or_else(|error| vec![format!("TICK-READER {period}: plan terms: {error}")])
         });
+    }
+
+    /// What every kind of workplace asked of machines at the close and what bound it: units asked to replace and to
+    /// expand by and units admitted, worth at the price each decision met; the worth asked and not admitted by
+    /// what held it (the buyer's free cash, else its owners' budget); the free cash above the floor of the
+    /// workplaces that asked for nothing; and the steps its processes stand at (ADR396).
+    fn machine_lines(
+        &self,
+        period: u64,
+        receipts: &MaterialTickReceipts,
+        live: &Session,
+    ) -> Vec<String> {
+        #[derive(Default)]
+        struct Machines {
+            asked: [u64; 2],
+            admitted: u64,
+            asked_worth: i128,
+            admitted_worth: i128,
+            short_of_cash: i128,
+            short_of_budget: i128,
+            idle_cash: BTreeMap<babylon_material_circuit::SiteId, i128>,
+            steps: u64,
+            stepped: u64,
+        }
+        let techniques = &live
+            .material()
+            .state()
+            .capacity_reservations
+            .equipment
+            .techniques;
+        let mut kinds: BTreeMap<&'static str, Machines> = BTreeMap::new();
+        for row in &receipts.investment {
+            let kind = kinds.entry(self.circuit.kind(row.site_id)).or_default();
+            let price = row.unit_price.micro_units();
+            let asked = row.replacement_requested_units + row.expansion_requested_units;
+            let missing = i128::from(asked.saturating_sub(row.admitted_units)) * price;
+            kind.asked[0] += row.replacement_requested_units;
+            kind.asked[1] += row.expansion_requested_units;
+            kind.admitted += row.admitted_units;
+            kind.asked_worth += i128::from(asked) * price;
+            kind.admitted_worth += i128::from(row.admitted_units) * price;
+            let cash = row.free_cash.micro_units();
+            if asked == 0 {
+                kind.idle_cash.insert(row.site_id, cash);
+            } else if cash < i128::from(row.admitted_units + 1) * price {
+                kind.short_of_cash += missing;
+            } else {
+                kind.short_of_budget += missing;
+            }
+            if let Ok(at) = techniques.binary_search_by_key(&row.process_id, |step| step.process_id)
+            {
+                kind.steps += u64::from(techniques[at].step);
+                kind.stepped += u64::from(techniques[at].step > 0);
+            }
+        }
+        kinds
+            .iter()
+            .map(|(name, kind)| {
+                format!(
+                    "TICK-MACHINES {period} {name}: asked to replace {} and to expand by {} units worth {}, admitted {} worth {}; not admitted for want of the buyer's cash {}, of its owners' budget {}; free cash of workplaces that asked for none {}; processes past step 0 {} at {} steps",
+                    kind.asked[0],
+                    kind.asked[1],
+                    money_circuit::bn(kind.asked_worth),
+                    kind.admitted,
+                    money_circuit::bn(kind.admitted_worth),
+                    money_circuit::bn(kind.short_of_cash),
+                    money_circuit::bn(kind.short_of_budget),
+                    money_circuit::bn(kind.idle_cash.values().sum()),
+                    kind.stepped,
+                    kind.steps,
+                )
+            })
+            .collect()
     }
 
     /// This reader's own table: every kind of workplace's people, bound on hiring, stops and restarts.

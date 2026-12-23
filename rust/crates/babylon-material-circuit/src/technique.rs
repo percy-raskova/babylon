@@ -811,6 +811,24 @@ impl MachineRate {
         u64::try_from(wanted.div_ceil(per_unit)).map_err(|_| MaterialCircuitError::Arithmetic)
     }
 
+    /// The machines that run at this rate what `units` run at the catalog's technique: `ceil(units × 10^9 / mf_k)`;
+    /// at step 0, `units`. The fleet a policy keeps up is captured at step 0, so a business past it keeps up the
+    /// machines that do the same work, not the same count (ADR396).
+    ///
+    /// # Errors
+    /// Refuses a factor of 0, or an overflow.
+    pub fn fleet(&self, units: u64) -> Result<u64> {
+        if self.factor_ppb == FACTOR_ONE_PPB {
+            return Ok(units);
+        }
+        if self.factor_ppb == 0 {
+            return Err(MaterialCircuitError::EquipmentInvariant);
+        }
+        let wanted = u128::from(units) * u128::from(FACTOR_ONE_PPB);
+        u64::try_from(wanted.div_ceil(u128::from(self.factor_ppb)))
+            .map_err(|_| MaterialCircuitError::Arithmetic)
+    }
+
     /// The service of a new machine: `S_k = max(1, floor(S0 × mf_k / 10^9))`; at step 0, `S0`. A machine's life in
     /// periods is unchanged, so its wear per batch rises with a step.
     ///
@@ -903,6 +921,21 @@ mod tests {
         assert_eq!(
             MachineRate::new(&machine(7, 300), 0),
             Err(MaterialCircuitError::EquipmentInvariant)
+        );
+    }
+
+    #[test]
+    fn a_fleet_past_step_zero_is_the_machines_that_do_the_same_work() {
+        assert_eq!(rate(10, 300, FACTOR_ONE_PPB).fleet(10), Ok(10));
+        let heavy = rate(10, 300, 800_000_000);
+        assert_eq!(heavy.fleet(10), Ok(13), "ceil(12.5)");
+        assert_eq!(heavy.fleet(10), heavy.units_for(100));
+        assert_eq!(heavy.fleet(0), Ok(0));
+        // A mild step lets a machine run more, so fewer do the same work.
+        assert_eq!(rate(10, 300, 1_250_000_000).fleet(10), Ok(8));
+        assert_eq!(
+            rate(10, 300, 1).fleet(u64::MAX),
+            Err(MaterialCircuitError::Arithmetic)
         );
     }
 

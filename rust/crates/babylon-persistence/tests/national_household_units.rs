@@ -3365,6 +3365,7 @@ fn captured_with_ways(makers: u8) -> (CapturedEconomicCatalog, Census) {
 
 /// The adjusted country on the real tick for `BABYLON_TICK_PERIODS` periods (thirteen unless set), with the
 /// bench's tables printed of each close (PER-370). Nothing is asserted but that no period is refused.
+/// `BABYLON_TICK_MECHANIZE=0` plays the country without mechanization.
 #[test]
 #[ignore = "PER-370: the adjusted country on the tick with the bench's readers, about a minute a period"]
 fn the_adjusted_country_is_read_on_the_tick() {
@@ -3372,12 +3373,12 @@ fn the_adjusted_country_is_read_on_the_tick() {
         text.parse()
             .expect("BABYLON_TICK_PERIODS is a count of periods")
     });
-    let opening = captured_game();
+    let opening = played_game();
     // The session's name seeds what the tick draws, and the run's course follows it from the third period:
     // the default is the name of the plain run of `national_adjusted_tick`, whose course this then repeats.
     let name = std::env::var("BABYLON_TICK_SESSION")
         .unwrap_or_else(|_| "adjusted/national-tick".to_owned());
-    let mut live = opened_session(captured_game(), &name);
+    let mut live = opened_session(played_game(), &name);
     let mut readers = TickReaders::read(opening.opening(), live.catalog());
     drop(opening);
     readers.open(&live);
@@ -3444,6 +3445,18 @@ fn a_strike_moves_its_suppliers_and_buyers_on_the_tick() {
 /// between businesses (PER-393) for a measuring run.
 fn captured_game() -> CapturedEconomicCatalog {
     captured_from(&game_defines())
+}
+
+/// The game's country, or with `BABYLON_TICK_MECHANIZE=0` the same country in which no business mechanizes (ADR396),
+/// so that a pair of readings shows what machines do.
+fn played_game() -> CapturedEconomicCatalog {
+    if std::env::var("BABYLON_TICK_MECHANIZE").as_deref() != Ok("0") {
+        return captured_game();
+    }
+    let input = economic_catalog::national_unmechanized_game_catalog_input()
+        .expect("the game's defines with the switch off parse");
+    CapturedEconomicCatalog::capture_national_campaign(input, campaign())
+        .expect("the national campaign")
 }
 
 /// The same country with the pay fight's weighings off, so that a run gives a period its orders.

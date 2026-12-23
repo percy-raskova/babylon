@@ -1984,6 +1984,37 @@ fn every_board_of_the_dispatch_panel_scrolls_into_reach() {
 }
 
 #[test]
+fn the_news_of_another_period_opens_at_its_first_line() {
+    let mut app = measured_board(UVec2::new(1366, 768), 1.0, false, false);
+    app.update();
+    let world = app.world_mut();
+    let reading = world
+        .query::<(Entity, &ReadingRegion)>()
+        .iter(world)
+        .find_map(|(entity, region)| {
+            (*region == ReadingRegion::OrganizerDispatch).then_some(entity)
+        })
+        .expect("the dispatch reading");
+    let left_at = ScrollPosition(Vec2::new(0.0, 40.0));
+    let offset = |app: &App| app.world().get::<ScrollPosition>(reading).map(|at| at.0.y);
+    *app.world_mut()
+        .get_mut::<ScrollPosition>(reading)
+        .expect("a scroll position") = left_at;
+    app.world_mut()
+        .resource_mut::<OrganizerClient>()
+        .set_changed();
+    app.update();
+    assert_eq!(offset(&app), Some(40.0), "the same period keeps its place");
+    {
+        let mut session = app.world_mut().resource_mut::<ObserverSession>();
+        session.viewed_tick += 1;
+        session.durable_tick = session.viewed_tick;
+    }
+    app.update();
+    assert_eq!(offset(&app), Some(0.0));
+}
+
+#[test]
 fn native_workspace_opening_dispatch_uses_its_content_height() {
     let mut app = measured_board(UVec2::new(1366, 768), 1.0, false, false);
     {

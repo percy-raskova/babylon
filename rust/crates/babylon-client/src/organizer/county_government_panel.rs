@@ -19,7 +19,6 @@ use std::fmt::Write as _;
 /// A page of the event record names organizations by their numbers only.
 const NAMES: Names<'static> = Names {
     ours: None,
-    holds_body: None,
     county: None,
 };
 

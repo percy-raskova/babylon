@@ -800,6 +800,7 @@ fn paint_bulletin(
     mut cached: Local<Option<Bulletin>>,
     links: Query<Entity, With<BulletinLinks>>,
     mut panels: Query<&mut Node, With<DispatchPanel>>,
+    mut readings: Query<(&ReadingRegion, &mut ScrollPosition)>,
     mut text: Query<(&mut Text, Option<&PeriodTitle>, Option<&TextPart>)>,
 ) {
     if scope.view.scene(scope.session.organizer_enabled) != Workspace::Organizer
@@ -819,6 +820,17 @@ fn paint_bulletin(
         };
         if panel.height != height {
             panel.height = height;
+        }
+    }
+    if cached
+        .as_ref()
+        .is_some_and(|old| old.heading != next.heading)
+    {
+        // Another period's news opens at its first line, wherever the last one was left.
+        for (region, mut position) in &mut readings {
+            if *region == ReadingRegion::OrganizerDispatch {
+                position.0 = Vec2::ZERO;
+            }
         }
     }
     for (mut text, heading, part) in &mut text {

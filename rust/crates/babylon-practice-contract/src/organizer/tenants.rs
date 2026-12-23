@@ -78,11 +78,15 @@ pub struct OrganizerLandlord {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub strike_end: Option<OrganizerRentStrikeEnd>,
     /// The rent of a sitting tenant and the rent asked for an empty home, a period.
+    #[serde(with = "crate::state_opponent_decimal")]
     pub sitting_rent_micros: i128,
+    #[serde(with = "crate::state_opponent_decimal")]
     pub asking_rent_micros: i128,
     /// What the landlord owes its lender a period; mortgages are on the county's public register.
+    #[serde(with = "crate::state_opponent_decimal")]
     pub mortgage_due_micros: i128,
     /// The rent strikers have put aside.
+    #[serde(with = "crate::state_opponent_decimal")]
     pub withheld_micros: i128,
     /// Whether the lender has taken the rents.
     pub receiver: bool,

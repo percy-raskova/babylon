@@ -10,7 +10,7 @@ struct SourceSchema {
     marker: &'static str,
     footprints: [&'static str; 4],
 }
-const SOURCES: [SourceSchema; 14] = [
+const SOURCES: [SourceSchema; 15] = [
     // 2824cf38eb5c26fd721f1bf28c50989091448491, 155 catalog objects.
     SourceSchema {
         marker: "f984e7ee59fa650fc470f884b4663a6fc773c44ed4494254727273e50093d071",
@@ -161,6 +161,17 @@ const SOURCES: [SourceSchema; 14] = [
             "2433eb0523e8922a62387fa01fd04d01c56eb55065bea6f367baacb0c0cdc1e8",
         ],
     },
+    // 9e554cf56 (dev before PER-426), 254 catalog objects: the last layout whose money journal
+    // refused rent and what a landlord does with it.
+    SourceSchema {
+        marker: "937df9e3e62da55de0713e7a550ec21569d60b728d0fb3a97b92ab9ceacfb792",
+        footprints: [
+            "e8e9e9088fb55bc0b1ad7e179cd640eaf98cdfcc7c3722e57146ecd73f47defb",
+            "9aed551b3de9fd649fe755c5633060bc6b01185ea49c3500b6c5df541ad64fdd",
+            "4915e032ce379d327841963784da1dc17042dc8c047a53160940db9b80fdfcdb",
+            "9bd2201e1f280043f015dff87aa19754a6fe6615bb4e34641cc35a4fe7a34878",
+        ],
+    },
 ];
 /// The marker and the four ACL footprints of the layout this build installs (owner, reader,
 /// observer, reader and observer: the order of the fixtures `current_schema` embeds).
@@ -173,13 +184,13 @@ const SOURCES: [SourceSchema; 14] = [
 /// constants to the new layout's values. No live test restores a predecessor any longer: only a
 /// campaign at its founding crosses. Run the live focus `money_journal` for any such change.
 #[cfg(test)]
-const CURRENT_MARKER: &str = "937df9e3e62da55de0713e7a550ec21569d60b728d0fb3a97b92ab9ceacfb792";
+const CURRENT_MARKER: &str = "358fb4b2764a00feca1baee92200f7561a9b1677f0dac9d94ba1b3a8534fa699";
 #[cfg(test)]
 const CURRENT_FOOTPRINTS: [&str; 4] = [
-    "e8e9e9088fb55bc0b1ad7e179cd640eaf98cdfcc7c3722e57146ecd73f47defb",
-    "9aed551b3de9fd649fe755c5633060bc6b01185ea49c3500b6c5df541ad64fdd",
-    "4915e032ce379d327841963784da1dc17042dc8c047a53160940db9b80fdfcdb",
-    "9bd2201e1f280043f015dff87aa19754a6fe6615bb4e34641cc35a4fe7a34878",
+    "9307a06dfc0be09d94b6e222672fbe4fbeaa457f0045089645c830d995776a56",
+    "89d862dc34bd8a5d1671c258eecdb96c16a791ac608f0b0de6920ff717684901",
+    "51cbfa40f92a329cbf8cbf284a6e90fd9a5af37338eae0101dc2024cf23fc994",
+    "7314de5cc20ba8aad26eee370d6c5db788eda48d83a934e0861e3a74313cc403",
 ];
 const INTEL: &str = "c3eac28a2cc8dcc019a4d1158d1e22c79737113927816086ca7d268f7ad77184";
 
@@ -237,21 +248,26 @@ const BEFORE_CLASS_HOURS_KEYFRAME: &str =
 const BEFORE_CONTINUATION: &str =
     "68726bba6a5cbda22c5ab3ea94cedd238dcb33c3339f237e7a00576628fa5f47";
 
-/// The table the layout of the player's continuation past the verdict period added (ADR370);
-/// no admitted predecessor has it.
+/// The layout of the player's continuation, the last before the money journal admitted rent
+/// (ADR430). It holds every table the current layout holds: the two differ in the purposes the
+/// journal's checks name.
+const BEFORE_RENT: &str = "937df9e3e62da55de0713e7a550ec21569d60b728d0fb3a97b92ab9ceacfb792";
+
+/// The table the layout of the player's continuation past the verdict period added (ADR370).
 const CONTINUATION: &str = "babylon_state.material_campaign_continuation_v1";
 
 /// Whether the layout an admitted marker names holds the table. Decided by the marker alone.
 pub(super) fn carries(marker: &str, table: &str) -> bool {
     let predecessor = SOURCES.iter().any(|source| source.marker == marker);
     if table == CONTINUATION {
-        return !predecessor;
+        return marker == BEFORE_RENT || !predecessor;
     }
     if table == HISTORY_CHECKPOINT {
         return marker == BEFORE_MONEY_PURPOSES
             || marker == BEFORE_STATEMENT_CLAIM_LINES
             || marker == BEFORE_CLASS_HOURS_KEYFRAME
             || marker == BEFORE_CONTINUATION
+            || marker == BEFORE_RENT
             || !predecessor;
     }
     if table == MEMBER_MONEY {
@@ -266,7 +282,8 @@ pub(super) fn carries(marker: &str, table: &str) -> bool {
         && marker != BEFORE_MONEY_PURPOSES
         && marker != BEFORE_STATEMENT_CLAIM_LINES
         && marker != BEFORE_CLASS_HOURS_KEYFRAME
-        && marker != BEFORE_CONTINUATION;
+        && marker != BEFORE_CONTINUATION
+        && marker != BEFORE_RENT;
     !(lacks_member_values || lacks_causal_events)
 }
 
@@ -365,7 +382,7 @@ mod tests {
                 "babylon_state.graph_hyperedge_member_v1"
             ));
         }
-        assert_eq!(WITHOUT_MEMBER_VALUES.len(), SOURCES.len() - 9);
+        assert_eq!(WITHOUT_MEMBER_VALUES.len(), SOURCES.len() - 10);
         for marker in WITHOUT_MEMBER_VALUES {
             assert!(SOURCES.iter().any(|s| s.marker == marker));
         }
@@ -382,8 +399,9 @@ mod tests {
                 source.marker == BEFORE_MONEY_PURPOSES
                     || source.marker == BEFORE_STATEMENT_CLAIM_LINES
                     || source.marker == BEFORE_CLASS_HOURS_KEYFRAME
-                    || source.marker == BEFORE_CONTINUATION,
-                "only the last four admitted predecessors stored history checkpoints"
+                    || source.marker == BEFORE_CONTINUATION
+                    || source.marker == BEFORE_RENT,
+                "only the last five admitted predecessors stored history checkpoints"
             );
         }
         assert!(!carries(BEFORE_HISTORY_CHECKPOINT, HISTORY_CHECKPOINT));
@@ -393,6 +411,7 @@ mod tests {
             BEFORE_STATEMENT_CLAIM_LINES,
             BEFORE_CLASS_HOURS_KEYFRAME,
             BEFORE_CONTINUATION,
+            BEFORE_RENT,
         ] {
             assert!(
                 !carries(marker, MEMBER_MONEY),
@@ -429,7 +448,7 @@ mod tests {
     }
 
     #[test]
-    fn no_predecessor_but_the_last_seven_carries_the_causal_event_tables() {
+    fn no_predecessor_but_the_last_eight_carries_the_causal_event_tables() {
         for table in CAUSAL_EVENT_TABLES {
             for source in &SOURCES {
                 assert_eq!(
@@ -440,8 +459,9 @@ mod tests {
                         || source.marker == BEFORE_MONEY_PURPOSES
                         || source.marker == BEFORE_STATEMENT_CLAIM_LINES
                         || source.marker == BEFORE_CLASS_HOURS_KEYFRAME
-                        || source.marker == BEFORE_CONTINUATION,
-                    "{table} came with the causal event layout, the last seven predecessors"
+                        || source.marker == BEFORE_CONTINUATION
+                        || source.marker == BEFORE_RENT,
+                    "{table} came with the causal event layout, the last eight predecessors"
                 );
             }
             assert!(
@@ -452,9 +472,12 @@ mod tests {
     }
 
     #[test]
-    fn no_predecessor_carries_the_continuation_table() {
+    fn only_the_last_predecessor_carries_the_continuation_table() {
         for source in &SOURCES {
-            assert!(!carries(source.marker, CONTINUATION));
+            assert_eq!(
+                carries(source.marker, CONTINUATION),
+                source.marker == BEFORE_RENT
+            );
         }
         assert!(carries(CURRENT_MARKER, CONTINUATION));
         assert!(super::super::rows::copies(CONTINUATION));

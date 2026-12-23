@@ -47,8 +47,8 @@ pub struct HouseholdPeriodReport {
 }
 
 impl HouseholdPeriodReport {
-    /// Version 3 adds the opening role and settled ownership payments and cash support.
-    pub const VERSION: u8 = 3;
+    /// Version 3 adds the opening role and settled ownership payments and cash support; version 4 its rent.
+    pub const VERSION: u8 = 4;
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -100,6 +100,9 @@ pub struct HouseholdCash {
     pub goods_purchases_settled: String,
     #[serde(rename = "service_purchases_settled_micros")]
     pub service_purchases_settled: String,
+    /// The rent of its homes, to a landlord or put aside in a rent strike (ADR430).
+    #[serde(rename = "rent_paid_micros")]
+    pub rent_paid: String,
     /// Absent when the period has no monetary accounting.
     pub other_income_received: Option<HouseholdOtherIncomeReceived>,
 }
@@ -110,6 +113,9 @@ pub struct HouseholdOtherIncomeReceived {
     pub site_ownership: String,
     #[serde(rename = "company_ownership_micros")]
     pub company_ownership: String,
+    /// What a landlord hands its owners out of the rents (ADR430).
+    #[serde(rename = "rental_homes_micros")]
+    pub rental_homes: String,
     #[serde(rename = "public_support_micros")]
     pub public_support: String,
     #[serde(rename = "mutual_aid_micros")]
@@ -376,6 +382,8 @@ fn cash(
     let mut services = 0_i128;
     let mut site_ownership = 0_i128;
     let mut company_ownership = 0_i128;
+    let mut rent = 0_i128;
+    let mut rental_homes = 0_i128;
     let mut public_support = 0_i128;
     let mut mutual_aid = 0_i128;
     for settlement in settlements {
@@ -404,7 +412,19 @@ fn cash(
             (MoneyTransferPurpose::Cash(CashTransferPurpose::PublicTransfer), true) => {
                 &mut public_support
             }
-            (MoneyTransferPurpose::Cash(CashTransferPurpose::MutualAid), true) => &mut mutual_aid,
+            (
+                MoneyTransferPurpose::Cash(
+                    CashTransferPurpose::MutualAid | CashTransferPurpose::RentReturned,
+                ),
+                true,
+            ) => &mut mutual_aid,
+            (MoneyTransferPurpose::Cash(CashTransferPurpose::RentTake), true) => &mut rental_homes,
+            (
+                MoneyTransferPurpose::Cash(
+                    CashTransferPurpose::Rent | CashTransferPurpose::RentWithheld,
+                ),
+                false,
+            ) => &mut rent,
             _ => continue,
         };
         *total = total
@@ -416,10 +436,12 @@ fn cash(
         wages_paid: paid.to_string(),
         goods_purchases_settled: goods.to_string(),
         service_purchases_settled: services.to_string(),
+        rent_paid: rent.to_string(),
         other_income_received: match accounting {
             CatalogAccounting::Monetary => Some(HouseholdOtherIncomeReceived {
                 site_ownership: site_ownership.to_string(),
                 company_ownership: company_ownership.to_string(),
+                rental_homes: rental_homes.to_string(),
                 public_support: public_support.to_string(),
                 mutual_aid: mutual_aid.to_string(),
             }),
@@ -541,10 +563,12 @@ mod tests {
     use super::*;
     use babylon_kernel::currency::Currency;
     use babylon_material_circuit::CashTransferPurpose::{
-        CapitalContribution, MutualAid, OwnershipDistribution, PublicTransfer,
+        CapitalContribution, MutualAid, OwnershipDistribution, PublicTransfer, Rent, RentReturned,
+        RentTake, RentWithheld,
     };
     use babylon_material_circuit::{
-        CompanyId, MoneyPosting, MoneyTransferReceipt, PublicAccountId, SiteId,
+        CompanyId, MoneyPosting, MoneyTransferReceipt, OrganizationAccountId, PublicAccountId,
+        SiteId,
     };
 
     #[test]
@@ -556,6 +580,7 @@ mod tests {
         let parent_company = AccountId::Company(CompanyId::from_bytes([6; 32]));
         let another = AccountId::Household(FinalDemandPrincipalId::from_bytes([4; 32]));
         let public = AccountId::Public(PublicAccountId::from_bytes([5; 32]));
+        let landlord = AccountId::Organization(OrganizationAccountId::from_bytes([7; 32]));
         let mut receipts = crate::test_support::material_receipts(1);
         let mut settlements = Vec::new();
         for (payer, recipient, purpose, amount) in [
@@ -568,9 +593,13 @@ mod tests {
             (public, household, PublicTransfer, 89),
             (another, household, MutualAid, 5),
             (household, another, MutualAid, 7),
+            (household, landlord, Rent, 11),
+            (household, landlord, RentWithheld, 13),
+            (landlord, household, RentReturned, 2),
+            (landlord, household, RentTake, 19),
         ] {
-            let ordinal =
-                u64::try_from(receipts.money_transfers.len()).expect("fixture has nine transfers");
+            let ordinal = u64::try_from(receipts.money_transfers.len())
+                .expect("the fixture has few transfers");
             receipts.money_transfers.push(MoneyTransferReceipt {
                 purpose: MoneyTransferPurpose::Cash(purpose),
                 debit: MoneyPosting {
@@ -596,7 +625,9 @@ mod tests {
         assert_eq!(income["site_ownership_micros"], "17");
         assert_eq!(income["company_ownership_micros"], "31");
         assert_eq!(income["public_support_micros"], "89");
-        assert_eq!(income["mutual_aid_micros"], "5");
+        assert_eq!(income["mutual_aid_micros"], "7");
+        assert_eq!(income["rental_homes_micros"], "19");
+        assert_eq!(result["rent_paid_micros"], "24");
         assert!(cash(&receipts, &[], id, CatalogAccounting::PhysicalControl)
             .expect("physical control has no monetary settlements")
             .other_income_received

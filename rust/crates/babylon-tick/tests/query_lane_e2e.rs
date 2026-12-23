@@ -220,15 +220,32 @@ fn shape_a_heat_spillover_reads_pre_tick_neighbour_state() {
 // ============================================ Shape A in a binding
 
 /// Shape A with its query forms inside an `:expr` binding (register row
-/// D130) instead of an effect operand. The binding reads the live graph, so
-/// all four subjects reach the same pre-tick numbers as shape A. The branch
-/// for an empty neighbourhood gives a `real` zero, the type of the fold.
+/// D130) instead of an effect operand. A binding resolves for every subject
+/// before the guard runs, so this world gives heat to every place, and all
+/// its numbers are dyadic: the chain `t0 - t1 - t2 - t3`, and `alone`, which
+/// has no neighbour and takes the branch without a fold.
+const BINDING_SCENARIO: &str = r"
+(scenario territory/spillover-in-a-binding
+  (defvocabulary NodeType (TERRITORY))
+  (defvocabulary EdgeType (ADJACENCY))
+  (deffield territory/heat coefficient extensive)
+  (defconst territory/heat-spillover-rate 0.5c)
+  (node t0 NodeType/TERRITORY (territory/heat 0.25c))
+  (node t1 NodeType/TERRITORY (territory/heat 0.5c))
+  (node t2 NodeType/TERRITORY (territory/heat 0.125c))
+  (node t3 NodeType/TERRITORY (territory/heat 0.375c))
+  (node alone NodeType/TERRITORY (territory/heat 0.5c))
+  (edge EdgeType/ADJACENCY t0 t1 1.0c)
+  (edge EdgeType/ADJACENCY t1 t2 1.0c)
+  (edge EdgeType/ADJACENCY t2 t3 1.0c))
+";
+
 const RULE_SPILLOVER_IN_A_BINDING: &str = r#"
 (rule territory/spillover-in-a-binding-e2e
   :role mechanic :evidence derived :material-basis "exists, fold and field-of inside an :expr binding read the live graph (D130)"
   :fuel 512
   (bindings
-    (binding shape :field territory/shape)
+    (binding heat :field territory/heat)
     (binding rate :const territory/heat-spillover-rate)
     (binding inflow :expr
       (if (exists (neighbors self EdgeType/ADJACENCY :any NodeType/TERRITORY) #t)
@@ -236,29 +253,32 @@ const RULE_SPILLOVER_IN_A_BINDING: &str = r#"
                    (field-of it territory/heat))
              rate)
           (- 0 0c))))
-  (when (= shape 0))
-  (effects (update-node self territory/heat (add inflow))))
+  (when #t)
+  (effects (update-node self territory/heat (set (+ heat inflow)))))
 "#;
 
 #[test]
-fn shape_a_in_an_expr_binding_reads_the_same_pre_tick_state() {
-    let (mut inline, mut bound) = (HypergraphStore::new(), HypergraphStore::new());
-    for (rule, graph) in [
-        (RULE_SPILLOVER, &mut inline),
-        (RULE_SPILLOVER_IN_A_BINDING, &mut bound),
+fn shape_a_in_an_expr_binding_reads_pre_tick_neighbour_state() {
+    let mut graph = HypergraphStore::new();
+    let mut sink = CollectingSink::default();
+    babylon_tick::run_once_into(
+        BINDING_SCENARIO,
+        RULE_SPILLOVER_IN_A_BINDING,
+        &mut graph,
+        &mut sink,
+    )
+    .expect("the query forms must load and run inside a binding");
+    for (id, heat) in [
+        (0, 0.5_f64),
+        (1, 0.6875),
+        (2, 0.5625),
+        (3, 0.4375),
+        (4, 0.5),
     ] {
-        let mut sink = CollectingSink::default();
-        let report = babylon_tick::run_once_into(SCENARIO, rule, graph, &mut sink)
-            .expect("the spillover rule must load and run");
-        assert_eq!(report.fired, 4);
-    }
-    for (id, heat) in [(T0, 0.275_f64), (T1, 0.51875), (T2, 0.16875), (T3, 0.38125)] {
-        for graph in [&inline, &bound] {
-            let read = graph
-                .node_attribute(id, "territory/heat")
-                .expect("the fixture node carries the authored attribute");
-            assert_eq!(read.to_bits(), heat.to_bits(), "{id:?}");
-        }
+        let read = graph
+            .node_attribute(NodeId(id), "territory/heat")
+            .expect("every place has heat");
+        assert_eq!(read.to_bits(), heat.to_bits(), "t{id}");
     }
 }
 

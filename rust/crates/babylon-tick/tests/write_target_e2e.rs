@@ -234,3 +234,55 @@ fn a_named_outer_element_is_read_inside_a_nested_exists() {
     assert_eq!(read(&graph, 2, "territory/shared"), 1.0, "a member's home");
     assert_eq!(read(&graph, 3, "territory/shared"), 0.0, "no member there");
 }
+
+/// A later rule reads the edge field that an earlier rule wrote in the same
+/// tick, in a fold inside a binding and again in a guard: two of the three
+/// places are open, so each of the two gets half.
+#[test]
+fn an_edge_write_is_read_by_a_later_rule_in_the_same_tick() {
+    let (graph, _) = tick(
+        r"
+(scenario organization/edge-relay-e2e
+  (defvocabulary NodeType (ORGANIZATION TERRITORY))
+  (defvocabulary EdgeType (PRESENCE))
+  (deffield organization/active int intensive)
+  (deffield territory/open int intensive)
+  (deffield territory/share real extensive)
+  (deffield presence/branch int extensive)
+  (node committee NodeType/ORGANIZATION (organization/active 1))
+  (node north NodeType/TERRITORY (territory/open 1) (territory/share 0))
+  (node south NodeType/TERRITORY (territory/open 1) (territory/share 0))
+  (node shut NodeType/TERRITORY (territory/open 0) (territory/share 0))
+  (edge EdgeType/PRESENCE committee north 1.0c)
+  (edge EdgeType/PRESENCE committee south 1.0c)
+  (edge EdgeType/PRESENCE committee shut 1.0c))
+",
+        r#"
+(rule organization/a-mark-branches
+  :role mechanic :evidence derived :material-basis "an edge field written for a later rule"
+  :fuel 256
+  (bindings (binding active :field organization/active))
+  (when (= active 1))
+  (effects
+    (for-each (neighbors self EdgeType/PRESENCE :out NodeType/TERRITORY)
+      (update-edge (edge-between EdgeType/PRESENCE self it) presence/branch
+        (set (if (= (field-of it territory/open) 1) 1 0))))))
+(rule organization/b-share-between-branches
+  :role mechanic :evidence derived :material-basis "the edge field read back in the same tick"
+  :fuel 256
+  (bindings
+    (binding active :field organization/active)
+    (binding branches :expr
+      (fold sum (neighbors self EdgeType/PRESENCE :out NodeType/TERRITORY) :as place
+        (field-of (edge-between EdgeType/PRESENCE self place) presence/branch))))
+  (when (and (= active 1) (> branches 0)))
+  (effects
+    (for-each (neighbors self EdgeType/PRESENCE :out NodeType/TERRITORY)
+      (guard (= (field-of (edge-between EdgeType/PRESENCE self it) presence/branch) 1)
+        (update-node it territory/share (add (/ 1 branches)))))))
+"#,
+    );
+    for (place, share) in [(1, 0.5), (2, 0.5), (3, 0.0)] {
+        assert_eq!(read(&graph, place, "territory/share"), share, "{place}");
+    }
+}

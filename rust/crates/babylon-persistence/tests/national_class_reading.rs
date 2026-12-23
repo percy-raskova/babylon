@@ -777,6 +777,7 @@ fn assert_food_stamps(
     let graph = live.graph_session().graph();
     let mut next = BTreeMap::new();
     let mut counties = 0;
+    let mut covered_persons = 0;
     for household in live.labor().households() {
         let resident = live
             .material()
@@ -816,12 +817,14 @@ fn assert_food_stamps(
             let dollars = (as_real(lacked) * (as_real(covered) / as_real(persons))).floor();
             if dollars >= 1.0 {
                 next.insert(household.principal(), integer(dollars));
+                covered_persons += covered;
             }
         }
     }
     println!(
-        "food stamps: {} households of {counties} are owed next",
-        next.len()
+        "food stamps: {} households of {counties}, {covered_persons} persons covered, are owed {} dollars next",
+        next.len(),
+        next.values().sum::<u128>()
     );
     assert!(counties > 1_000);
     next

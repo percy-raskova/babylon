@@ -13,7 +13,7 @@ use babylon_material_circuit::CompanyId;
 use babylon_persistence::money_journal::PublishedSitePeriod;
 use babylon_persistence::observer_reader::{
     CountyClassGraph, ObserverEconomyError, ObserverEconomyReader, ObserverEconomySnapshot,
-    ObserverVisibility,
+    ObserverMaterialCursor, ObserverVisibility,
 };
 #[cfg(test)]
 use babylon_persistence::production_observation::ProductionSnapshot;
@@ -52,6 +52,43 @@ pub(crate) fn economy_reader(
         ObserverVisibility::FullObserver => ObserverEconomyReader::from_observer_env(),
         ObserverVisibility::KnownPreview => ObserverEconomyReader::from_known_env(),
     }
+}
+
+/// One segment of a card's row.
+pub(crate) fn segment(text: String, tone: DossierTone) -> DossierSegment {
+    DossierSegment { text, tone }
+}
+
+/// The honest line at the foundation, where no period has closed.
+const NO_CLOSED_PERIOD: &str = "This reading begins with the first committed period.";
+
+/// The honest line when the authenticated read carries no material frame this view may read.
+const NO_MATERIAL_FRAME: &str = "This view holds no material frame for the committed period.";
+
+/// Read the page's committed frame through the material cursor that authenticates it.
+pub(crate) fn with_material_cursor(
+    request: &CardRequest,
+    read: impl FnOnce(&ObserverMaterialCursor, [u8; 32]) -> Result<CardOutcome, ObserverEconomyError>,
+) -> CardOutcome {
+    let Some(tick_hash) = request.tick_hash else {
+        return CardOutcome::Missing(NO_CLOSED_PERIOD.to_owned());
+    };
+    let reader = match economy_reader(request.visibility) {
+        Ok(reader) => reader,
+        Err(error) => return CardOutcome::Refused(error.to_string()),
+    };
+    // The snapshot authenticates campaign, period, foundation and tick identity and returns the cursor those
+    // checks admitted; it is not content.
+    let mut cursor = None;
+    if let Err(error) = reader.snapshot_with_cursor(request.campaign, request.tick, &mut cursor) {
+        return CardOutcome::Refused(error.to_string());
+    }
+    cursor.as_ref().map_or_else(
+        || CardOutcome::Missing(NO_MATERIAL_FRAME.to_owned()),
+        |cursor| {
+            read(cursor, tick_hash).unwrap_or_else(|error| CardOutcome::Refused(error.to_string()))
+        },
+    )
 }
 
 /// The published period must be the exact committed observation the page

@@ -57,16 +57,43 @@ fn ask(lane: &Lane) -> (Vec<(String, u64)>, Duration) {
     (odds.masses, start.elapsed())
 }
 
+/// A lane over the installed files on `port`.
+fn installed(port: u16, cpu_threads: u32) -> Lane {
+    Lane::new(LaneConfig {
+        server_binary: PathBuf::from(std::env::var("BABYLON_LLAMA_SERVER").expect("server path")),
+        weights: PathBuf::from(std::env::var("BABYLON_D1_WEIGHTS").expect("weights path")),
+        port,
+        cpu_threads,
+        status_file: None,
+    })
+}
+
+#[test]
+#[ignore = "needs the llama-server build and the d1-2B weights"]
+fn the_processor_leans_to_the_active_case_and_repeats_exactly() {
+    let mut lane = installed(8094, 4);
+    let settings = DecisionSettings {
+        device: DecisionDevice::Cpu,
+        ..DecisionSettings::default()
+    };
+    let started = Instant::now();
+    assert_eq!(lane.ensure(&settings).running, LaneRunning::Cpu);
+    eprintln!("started in {:?}", started.elapsed());
+    let (first, time) = ask(&lane);
+    let (again, _) = ask(&lane);
+    eprintln!("cpu {first:?} in {time:?}");
+    assert_eq!(first, again, "the same sheet and pin give the same masses");
+    let mass = |id: &str| first.iter().find(|(act, _)| act == id).expect("act").1;
+    assert!(
+        mass("visit_8") > mass("visit_3"),
+        "the active, never-visited case leads the quiet, visited one"
+    );
+}
+
 #[test]
 #[ignore = "needs the llama-server build and the d1-2B weights"]
 fn gpu_and_cpu_lanes_agree_and_the_gpu_is_fast() {
-    let config = LaneConfig {
-        server_binary: PathBuf::from(std::env::var("BABYLON_LLAMA_SERVER").expect("server path")),
-        weights: PathBuf::from(std::env::var("BABYLON_D1_WEIGHTS").expect("weights path")),
-        port: 8093,
-        cpu_threads: 8,
-    };
-    let mut lane = Lane::new(config);
+    let mut lane = installed(8093, 8);
     let gpu = DecisionSettings {
         enabled: true,
         device: DecisionDevice::Gpu,

@@ -978,7 +978,7 @@ fn out_of_god_mode_an_organizer_campaign_keeps_earned_knowledge() {
     assert_eq!(game.view, Perspective::PlayerKnowledge);
     assert_eq!(
         game.refusal,
-        Some("This campaign uses the organization's earned knowledge")
+        Some("This game shows what your organization knows. Turn on God mode in Settings for the full view")
     );
 }
 

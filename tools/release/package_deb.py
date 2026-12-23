@@ -42,6 +42,8 @@ DEPENDS = (
     "docker-compose (>= 2) | docker-compose-v2 | docker-compose-plugin",
     "libasound2t64 | libasound2",
     "libudev1",
+    "libgomp1",
+    "libssl3t64 | libssl3",
     "libwayland-client0",
     "libxkbcommon0",
     "libxkbcommon-x11-0",

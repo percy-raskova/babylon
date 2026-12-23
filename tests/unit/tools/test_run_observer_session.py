@@ -380,7 +380,8 @@ def test_smoke_ignores_damaged_saved_campaign_preferences(
         ),
     )
 
-    def installation(*args: Any) -> int:
+    def installation(*args: Any, decision_model_required: bool) -> int:
+        assert not decision_model_required
         calls.append(args)
         return 0
 
@@ -389,6 +390,71 @@ def test_smoke_ignores_damaged_saved_campaign_preferences(
     assert len(calls) == 1
     assert calls[0][:2] == (runtime, client)
     assert state.read_bytes() == saved_pointer
+
+
+def test_a_check_with_the_decision_model_needs_its_answer(tmp_path: Path) -> None:
+    environment = {"XDG_STATE_HOME": str(tmp_path)}
+    with pytest.raises(launcher.ObserverLaunchError, match="was never asked"):
+        launcher.city_pd_answer(environment)
+    log = tmp_path / "babylon/decision-log.jsonl"
+    log.parent.mkdir()
+    log.write_text('{"actor": "city_pd", "asked": false, "reason": "no open case"}\n')
+    with pytest.raises(launcher.ObserverLaunchError, match="gave no odds: no open case"):
+        launcher.city_pd_answer(environment)
+    answer = {"source_period": 0, "running": "cpu", "millis": 900, "odds": [["wait", 10**9]]}
+    with log.open("a") as file:
+        file.write(json.dumps({"actor": "city_pd", "asked": True, "sheet": {}, **answer}) + "\n")
+    assert launcher.city_pd_answer(environment) == answer
+
+
+@pytest.mark.parametrize("same", [True, False])
+def test_a_period_on_the_model_must_open_the_same_without_it(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, same: bool
+) -> None:
+    plays: list[tuple[str, bool | None]] = []
+
+    def lifecycle(
+        _runtime: Path, _root: Path, environment: dict[str, str], *_: object, **how: Any
+    ) -> tuple[str, dict[str, object]]:
+        assert how["last_period"] == 2
+        plays.append((environment["BABYLON_LLAMA_SERVER"], how.get("advance")))
+        return "f", {"world_hash": "a" if same or len(plays) == 1 else "b"}
+
+    answer = {"source_period": 1, "running": "cpu", "millis": 9, "odds": [["wait", 10**9]]}
+    monkeypatch.setattr(launcher, "run_lifecycle", lifecycle)
+    monkeypatch.setattr(launcher, "city_pd_answer", lambda _: answer)
+    writer = {"BABYLON_LLAMA_SERVER": "/models/llama-server"}
+
+    def play() -> dict[str, object]:
+        return launcher.play_on_the_decision_model(tmp_path, tmp_path, writer, CAMPAIGN)
+
+    if same:
+        assert play() == answer
+    else:
+        with pytest.raises(launcher.ObserverLaunchError, match="differently without it"):
+            play()
+    assert plays == [("/models/llama-server", True), ("/dev/null/none", None)]
+
+
+@pytest.mark.parametrize("named", [False, True])
+def test_the_first_launch_prepares_the_model_unless_the_player_named_a_file(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, named: bool
+) -> None:
+    folders: list[Path] = []
+
+    def prepare(folder: Path, *_: object) -> bool:
+        folders.append(folder)
+        return False
+
+    monkeypatch.setattr(launcher.decision_model, "prepare", prepare)
+    environment = {"XDG_DATA_HOME": str(tmp_path)}
+    if named:
+        environment["BABYLON_D1_WEIGHTS"] = "/models/mine.gguf"
+    launcher.prepare_decision_model(environment, required=False)
+    assert folders == ([] if named else [tmp_path / "babylon/models"])
+    if not named:
+        with pytest.raises(launcher.ObserverLaunchError, match="decision model is not ready"):
+            launcher.prepare_decision_model(environment, required=True)
 
 
 @pytest.mark.parametrize(

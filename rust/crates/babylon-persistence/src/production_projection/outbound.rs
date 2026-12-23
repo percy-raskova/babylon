@@ -44,12 +44,42 @@ pub(super) fn mass(catalog: &MaterialCatalog, good: GoodId, unit: UnitId) -> Res
         .map_err(|_| ProductionProjectionError::State)
 }
 
-pub(super) fn completed_facts(
+/// One completed period's orders and what moved on them. The accounts of a period read the same join: a played
+/// country holds some two hundred thousand orders, and joining them again for each account took half of a read.
+pub(super) struct CompletedPeriod {
+    pub orders: PeriodOrders,
+    pub facts: Vec<OutboundFact>,
+}
+
+/// The join `given` for this pair of states, or the pair's own, kept in `own`.
+///
+/// # Errors
+/// As [`complete`].
+pub(super) fn completed<'a>(
+    given: Option<&'a CompletedPeriod>,
+    own: &'a mut Option<CompletedPeriod>,
     catalog: &MaterialCatalog,
     prior: &MaterialCircuitState,
     current: &MaterialCircuitState,
     receipt: &MaterialTickReceipts,
-) -> Result<Vec<OutboundFact>> {
+) -> Result<&'a CompletedPeriod> {
+    match given {
+        Some(period) => Ok(period),
+        None => Ok(own.insert(complete(catalog, prior, current, receipt)?)),
+    }
+}
+
+/// Join a completed period's orders, and read what moved on each.
+///
+/// # Errors
+/// `History` for states that are not the period's opening and close; `State` or `Arithmetic` for receipts that do
+/// not carry one to the other.
+pub(super) fn complete(
+    catalog: &MaterialCatalog,
+    prior: &MaterialCircuitState,
+    current: &MaterialCircuitState,
+    receipt: &MaterialTickReceipts,
+) -> Result<CompletedPeriod> {
     if prior.period.checked_add(1) != Some(current.period) || receipt.resolve_tick != prior.period {
         return Err(ProductionProjectionError::History);
     }
@@ -62,7 +92,7 @@ pub(super) fn completed_facts(
     let orders = super::lifecycle::join(catalog, prior, current, receipt)?;
     let mut facts = delivery_facts(catalog, &orders, receipt)?;
     facts.extend(final_facts(catalog, &orders, receipt)?);
-    Ok(facts)
+    Ok(CompletedPeriod { orders, facts })
 }
 
 pub(super) fn same_rows<T: Clone + Ord>(before: &[T], after: &[T]) -> bool {

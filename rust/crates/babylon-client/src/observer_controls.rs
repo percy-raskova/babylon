@@ -156,7 +156,7 @@ pub(crate) fn availability(
     match command {
         ObserverCommand::KeepPlaying => keep_playing_availability(state),
         Perspective if state.organizer_enabled && !god_mode.opens_full_view_to_organizer() => {
-            Disabled("This campaign uses the organization's earned knowledge")
+            Disabled("This game shows what your organization knows. Turn on God mode in Settings for the full view")
         }
         TogglePlay if state.playing => Enabled,
         Step | TogglePlay if state.organizer_control_pending() => {
@@ -202,7 +202,7 @@ pub(crate) fn availability(
         ObserverCommand::Money
             if state.organizer_enabled && !god_mode.opens_full_view_to_organizer() =>
         {
-            Disabled("Money flows require an Observer campaign")
+            Disabled("Money flows show in the full view. Turn on God mode in Settings to open it")
         }
         ObserverCommand::Money
         | ObserverCommand::RoadLayer(_)
@@ -218,13 +218,16 @@ pub(crate) fn availability(
                     inspection_availability(state)
                 }
             } else {
-                Disabled("Economic networks are unavailable in player knowledge")
+                Disabled("The economy network shows in the full view: press K")
             }
         }
         // Presentation controls and deliberate campaign choices remain usable.
         _ => Enabled,
     }
 }
+
+/// How an organizer sees the whole economy: the known-only view shows no network of trades.
+pub(crate) const FULL_VIEW_ROUTE: &str = "Your organization does not know the whole economy. Press K for the full view of this game, with every workplace, trade and money flow, and K again for what your organization knows.";
 
 /// The availability of a command that god mode cannot change: every command but the switch of
 /// view and the money map, such as a step, a period or a campaign's lifecycle.
@@ -845,7 +848,7 @@ mod tests {
         );
         assert_eq!(
             availability(ObserverCommand::Perspective, &state, GodMode::Off),
-            ControlAvailability::Disabled("This campaign uses the organization's earned knowledge")
+            ControlAvailability::Disabled("This game shows what your organization knows. Turn on God mode in Settings for the full view")
         );
     }
 
@@ -856,7 +859,7 @@ mod tests {
             assert_eq!(
                 availability(command, &state, GodMode::On),
                 ControlAvailability::Disabled(
-                    "Economic networks are unavailable in player knowledge"
+                    "The economy network shows in the full view: press K"
                 ),
                 "{command:?} in the known-only view"
             );
@@ -876,7 +879,9 @@ mod tests {
         let state = organizer(3);
         assert_eq!(
             availability(ObserverCommand::Money, &state, GodMode::Off),
-            ControlAvailability::Disabled("Money flows require an Observer campaign")
+            ControlAvailability::Disabled(
+                "Money flows show in the full view. Turn on God mode in Settings to open it"
+            )
         );
         for command in [
             ObserverCommand::RoadLayer(RoadLayer::EconomyNetwork),
@@ -885,7 +890,7 @@ mod tests {
             assert_eq!(
                 availability(command, &state, GodMode::Off),
                 ControlAvailability::Disabled(
-                    "Economic networks are unavailable in player knowledge"
+                    "The economy network shows in the full view: press K"
                 )
             );
         }

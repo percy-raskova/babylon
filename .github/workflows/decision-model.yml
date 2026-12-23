@@ -1,0 +1,68 @@
+name: Decision Model
+
+# City PD's decision model for real (Amendment AN, ADR391): fetch the two
+# pinned files the way a player's first launch does, ask the model City PD's
+# question on the processor, and roll a national period on its answer. It runs
+# only where a change touches the model, its question or its fetch: the files
+# are 1.9 GB, and every other test uses a stand-in.
+
+on:
+  pull_request:
+    branches: [main, dev]
+    paths:
+      - .github/workflows/decision-model.yml
+      - rust/crates/babylon-decision/**
+      - rust/crates/babylon-persistence/src/material_runtime/city_pd_odds_tests.rs
+      - rust/crates/babylon-persistence/src/material_runtime/decision_host.rs
+      - tools/decision_model.py
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: decision-model-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: never
+
+jobs:
+  live:
+    name: Ask the Installed Model
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      # What the publisher has served, revision by revision: the pin must be one of these.
+      - name: Show the publisher's revisions and digests
+        shell: bash
+        run: |
+          repository=https://huggingface.co/LiquidAI/d1-2B-GGUF
+          api=https://huggingface.co/api/models/LiquidAI/d1-2B-GGUF/commits/main
+          curl --silent --show-error --fail "$api" \
+            | jq --raw-output '.[] | "\(.id) \(.date) \(.title)"' \
+            | while read -r revision date title; do
+                digest="$(curl --silent --head "$repository/resolve/$revision/d1-2B-Q8_0.gguf" \
+                  | tr --delete '\r"' | sed --quiet 's/^x-linked-etag: //Ip')"
+                echo "$revision $date ${digest:-no-file} $title"
+              done
+      - name: Fetch the pinned files as a first launch does
+        shell: bash
+        run: python3 tools/decision_model.py "$RUNNER_TEMP/models" | tee --append "$GITHUB_ENV"
+      - name: Install the pinned Rust toolchain
+        run: |
+          CHANNEL="$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust/rust-toolchain.toml)"
+          rustup toolchain install "$CHANNEL" --profile minimal --no-self-update
+      - name: Ask City PD's question on the processor
+        working-directory: rust
+        run: >-
+          cargo test --locked -p babylon-decision --test live_lane --
+          --ignored --exact --nocapture the_processor_leans_to_the_active_case_and_repeats_exactly
+      - name: Roll a national period on the model's answer
+        working-directory: rust
+        run: >-
+          cargo test --locked -p babylon-persistence --lib --
+          --ignored --nocapture the_installed_model_answers_city_pds_sheet_and_the_period_rolls_on_it

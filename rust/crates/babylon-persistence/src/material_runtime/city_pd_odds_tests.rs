@@ -3,8 +3,17 @@
 //! recorded odds, the committed decision keeps the roll, and the same odds roll the same way.
 
 use std::collections::BTreeSet;
+use std::fs::{self, Permissions};
+use std::io::{Read, Write};
+use std::net::{Ipv4Addr, TcpListener, TcpStream};
+use std::os::unix::fs::PermissionsExt;
+use std::path::PathBuf;
+use std::sync::mpsc::{self, Receiver};
+use std::thread;
+use std::time::Duration;
 
 use babylon_bsl::structural_verbs::CollectingSink;
+use babylon_decision::{DecisionDevice, DecisionSettings, LaneConfig, LaneRunning, LaneStatus};
 use babylon_practice_contract::{
     CityPdActMass, CityPdCaseStatus, CityPdDecision, CityPdDecisionReceipt, CityPdRecordedOdds,
     OrganizerChoice, CITY_PD_WAIT_ACT,
@@ -153,6 +162,149 @@ fn the_same_odds_roll_the_same_way_in_two_sessions() {
         left, right,
         "the same seed, state and odds commit the same period"
     );
+}
+
+/// A folder with a stand-in for `llama-server`: a program that says it sees no GPU and stays up,
+/// while a listener here answers its port.
+struct StandIn {
+    folder: PathBuf,
+    config: LaneConfig,
+    asked: Receiver<()>,
+}
+
+impl StandIn {
+    /// A server whose answer to every question is `reply`, or that never answers.
+    fn answering(name: &str, reply: Option<String>) -> Self {
+        let folder = std::env::temp_dir().join(format!("babylon-{name}-{}", std::process::id()));
+        fs::create_dir_all(&folder).expect("the test's folder");
+        let server_binary = folder.join("llama-server");
+        fs::write(
+            &server_binary,
+            "#!/bin/sh\n[ \"$1\" = --list-devices ] && exit 0\nexec sleep 60\n",
+        )
+        .expect("the stand-in program");
+        fs::set_permissions(&server_binary, Permissions::from_mode(0o755))
+            .expect("a program that runs");
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).expect("a free port");
+        let port = listener.local_addr().expect("the port").port();
+        let (question, asked) = mpsc::channel();
+        thread::spawn(move || {
+            let mut silent = Vec::new();
+            for stream in listener.incoming().flatten() {
+                let mut stream = stream;
+                let request = read_request(&mut stream);
+                if request.starts_with("GET /health") {
+                    let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n");
+                    continue;
+                }
+                let _ = question.send(());
+                match &reply {
+                    Some(body) => {
+                        let head =
+                            format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n", body.len());
+                        let _ = stream.write_all((head + body).as_bytes());
+                    }
+                    // An open line without an answer.
+                    None => silent.push(stream),
+                }
+            }
+        });
+        Self {
+            config: LaneConfig {
+                server_binary,
+                weights: folder.join("weights.gguf"),
+                port,
+                cpu_threads: 1,
+                status_file: Some(folder.join("status.json")),
+            },
+            folder,
+            asked,
+        }
+    }
+
+    fn status(&self) -> LaneStatus {
+        let path = self.config.status_file.as_ref().expect("a status file");
+        LaneStatus::read_from(path).expect("the lane reported")
+    }
+}
+
+impl Drop for StandIn {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.folder);
+    }
+}
+
+fn read_request(stream: &mut TcpStream) -> String {
+    let mut request = Vec::new();
+    let mut buffer = [0_u8; 4096];
+    loop {
+        let read = stream.read(&mut buffer).unwrap_or(0);
+        request.extend_from_slice(&buffer[..read]);
+        let text = String::from_utf8_lossy(&request).into_owned();
+        let whole = text.split_once("\r\n\r\n").is_some_and(|(head, body)| {
+            head.lines()
+                .find_map(|line| line.strip_prefix("Content-Length: "))
+                .and_then(|length| length.parse::<usize>().ok())
+                .is_none_or(|length| body.len() >= length)
+        });
+        if read == 0 || whole {
+            return text;
+        }
+    }
+}
+
+#[test]
+fn a_model_that_is_too_slow_is_asked_once_and_the_settings_row_says_so() {
+    let slow = StandIn::answering("slow-model", None);
+    let mut host = DecisionHost::over(slow.config.clone(), Duration::from_millis(200));
+    let mut session = session("national-city-pd-slow-model");
+    period(&mut session, None);
+    for _ in 0..2 {
+        let odds = host.city_pd_odds_under(DecisionSettings::default(), session.material());
+        assert_eq!(odds, None, "City PD keeps its rotation");
+        assert_eq!(slow.status().running, LaneRunning::TooSlow);
+    }
+    assert_eq!(slow.asked.try_iter().count(), 1, "one turn waited, no more");
+    let changed = DecisionSettings {
+        device: DecisionDevice::Cpu,
+        ..DecisionSettings::default()
+    };
+    assert_eq!(host.city_pd_odds_under(changed, session.material()), None);
+    assert_eq!(
+        slow.asked.try_iter().count(),
+        1,
+        "a change of the settings asks again"
+    );
+}
+
+#[test]
+fn the_models_answer_is_recorded_and_the_same_period_never_asks_again() {
+    let name = "national-city-pd-answered";
+    let (mut played, mut replayed) = (session(name), session(name));
+    period(&mut played, None);
+    period(&mut replayed, None);
+    let visit = first_visit(&played);
+    let answer = StandIn::answering(
+        "answering-model",
+        Some(format!(
+            r#"{{"answers":{{"act":{{"type":"choice","choice":"{visit}","probabilities":{{"{visit}":0.75,"{CITY_PD_WAIT_ACT}":0.25}}}}}}}}"#
+        )),
+    );
+    let mut host = DecisionHost::over(answer.config.clone(), Duration::from_secs(10));
+    let odds = host
+        .city_pd_odds_under(DecisionSettings::default(), played.material())
+        .expect("the server answers");
+    assert_eq!(answer.status().running, LaneRunning::Cpu, "no GPU here");
+    let first = committed(&mut played, Some(&odds));
+    drop(host);
+    let again = committed(&mut replayed, Some(&odds));
+    assert_eq!(first, again, "the record alone gives the same period");
+    let roll = first.0.roll.expect("the period rolled on the answer");
+    assert_eq!(
+        roll.acts, odds.acts,
+        "the save keeps the masses it rolled on"
+    );
+    assert_eq!(answer.asked.try_iter().count(), 1, "one question in all");
 }
 
 /// The whole host path on the real model: City PD's sheet from the national campaign, asked of

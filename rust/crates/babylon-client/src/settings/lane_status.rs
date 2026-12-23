@@ -2,7 +2,8 @@
 //!
 //! The engine writes `$XDG_STATE_HOME/babylon/decision-lane-status.json`, else
 //! `$HOME/.local/state/babylon/decision-lane-status.json`, as JSON:
-//! `{ "requested": "cpu"|"gpu", "running": "cpu"|"gpu"|"off", "detail": "<text>",
+//! `{ "requested": "cpu"|"gpu", "running":
+//! "cpu"|"gpu"|"off"|"not_installed"|"too_slow", "detail": "<text>",
 //! "updated_unix": n }`. The client only reads it.
 
 use std::ffi::OsString;
@@ -48,6 +49,10 @@ pub(crate) enum Running {
     Gpu,
     /// Not at all.
     Off,
+    /// Not at all: its files are not on this computer.
+    NotInstalled,
+    /// Not at all: it took too long to answer on this computer.
+    TooSlow,
 }
 
 /// What the status file says. Keys the client does not show, such as `updated_unix`, are
@@ -100,6 +105,12 @@ pub(crate) fn status_line(model: DecisionModelSettings, reading: &LaneReading) -
         LaneReading::Unread | LaneReading::Missing => "Not started yet".into(),
         LaneReading::Unreadable(reason) => format!("Model status unknown: {reason}"),
         LaneReading::Status(status) => match (status.requested, status.running) {
+            (_, Running::NotInstalled) => {
+                "Not installed; the next launch fetches it. City PD uses its rotation rule".into()
+            }
+            (_, Running::TooSlow) => {
+                "Too slow on this computer; City PD uses its rotation rule".into()
+            }
             (_, Running::Off) => "Model not running; City PD uses its rotation rule".into(),
             (ModelDevice::Gpu, Running::Cpu) => format!(
                 "GPU unavailable, using CPU: {}",
@@ -162,6 +173,20 @@ mod tests {
                 ON,
                 status(ModelDevice::Gpu, Running::Cpu, "no CUDA device"),
                 "GPU unavailable, using CPU: no CUDA device",
+            ),
+            (
+                ON,
+                status(
+                    ModelDevice::Gpu,
+                    Running::NotInstalled,
+                    "no llama-server at /home/a/b",
+                ),
+                "Not installed; the next launch fetches it. City PD uses its rotation rule",
+            ),
+            (
+                ON,
+                status(ModelDevice::Gpu, Running::TooSlow, "no answer in 60 s"),
+                "Too slow on this computer; City PD uses its rotation rule",
             ),
             (
                 ON,

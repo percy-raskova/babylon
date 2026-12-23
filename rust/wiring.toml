@@ -1180,18 +1180,18 @@ tracking = "PER-370"
 [[subsystem]]
 id = "feature/mod-loading"
 kind = "feature"
-status = "not-built"
-effect = "A player loads a mod's rule files at New Game."
-reason = "Every rule is compiled in with include_bytes!; nothing reads a content or mod directory at runtime. The catalog already captures arbitrary rule bytes."
-tracking = "wiring workstream (no PER issue yet)"
+status = "live"
+producer = "rust/crates/babylon-persistence/src/economic_catalog/mods.rs::read_folder"
+consumer = "rust/crates/babylon-persistence/src/runtime_session/backend.rs::ModRules"
+effect = "A new national game adds the rules of every .bsl file in the player's mods folder, and the save keeps them."
 
 [[subsystem]]
 id = "feature/decision-model"
 kind = "feature"
-status = "not-built"
-effect = "A pinned decision model gives the odds of non-player actors' choices (Amendment AJ)."
-reason = "Crate babylon-decision is on unmerged draft PR #1237; nothing on dev consults a model."
-tracking = "PER-398"
+status = "live"
+producer = "rust/crates/babylon-persistence/src/material_runtime/decision_host.rs::city_pd_odds"
+consumer = "rust/crates/babylon-persistence/src/runtime_session/backend.rs::DecisionHost"
+effect = "City PD's visit is a roll on the odds of a pinned decision model, which the first launch fetches (Amendment AN; ADR391). Settings says where it runs, or why City PD keeps its rotation."
 
 [[subsystem]]
 id = "feature/opposition-registry"
@@ -1237,10 +1237,10 @@ effect = "Elections and government, the reform route: the organizer's Campaign a
 [[subsystem]]
 id = "feature/live-wiki-tooltips"
 kind = "feature"
-status = "not-built"
-effect = "Live wiki pages from nested hover tooltips."
-reason = "Unmerged PR #1236; its CI times out."
-tracking = "PER-413"
+status = "live"
+producer = "rust/crates/babylon-client/src/tooltip.rs::spawn_body"
+consumer = "rust/crates/babylon-client/src/organizer/tooltip.rs::spawn_body"
+effect = "Hovering a term opens a box with its live figures, a term inside the box opens the next, and the wiki page of each reads the current game (ADR353, ADR354)."
 
 [[subsystem]]
 id = "feature/doctrine-tag-effects"

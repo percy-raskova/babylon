@@ -8,6 +8,7 @@ pub(crate) mod portfolios;
 use crate::class_orientation::{self, ClassOrientationError, Movement, OrientationReceipts};
 use crate::class_reading::{self, ClassReadingError, ClassReceipts};
 use crate::class_wage_hours;
+use crate::homes::{Homes, HomesError};
 use crate::material_staffing::{
     MaterialStaffingError, StaffingComposition, StaffingEffectContext, StaffingEffects,
 };
@@ -29,7 +30,7 @@ use babylon_practice_contract::PublicVenueHistory;
 use babylon_practice_contract::StateForces;
 use babylon_practice_contract::{EngagementInformant, EngagementSanctuary};
 pub use portfolios::CompanyGraphError;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use babylon_bsl::structural_verbs::CollectingSink;
 use babylon_graph::allocator_state::AllocatorState;
@@ -72,6 +73,8 @@ pub enum MaterialBaseError {
     ClassReading(ClassReadingError),
     /// The class orientation of ledger 1.2 refused the period's receipts or its hypergraph.
     ClassOrientation(ClassOrientationError),
+    /// The homes of the period (ADR430) do not add up, or the graph does not hold them whole.
+    Homes(HomesError),
     Company(CompanyGraphError),
     CompanyFieldOwner {
         rule_id: String,
@@ -122,11 +125,17 @@ impl From<MaterialStaffingError> for MaterialBaseError {
     }
 }
 
+impl From<HomesError> for MaterialBaseError {
+    fn from(error: HomesError) -> Self {
+        Self::Homes(error)
+    }
+}
+
 pub(crate) struct MaterialBaseClose {
     pub(crate) world: PreparedMaterialWorld,
     pub(crate) staffing: StaffingEffects,
     pub(crate) company_writes: Vec<AuditReceipt>,
-    /// The class reading's audit receipts; empty unless the graph carries the class layer.
+    /// The class reading's audit receipts and the homes'; empty unless the graph carries either layer.
     pub(crate) class_writes: Vec<AuditReceipt>,
     /// The household pools with persons at the revolutionary corner this period (ADR368); empty
     /// unless the graph carries the class layer.
@@ -463,6 +472,17 @@ impl MaterialBaseInputs<'_> {
                 .transpose()
                 .map_err(MaterialBaseError::Company)?
                 .unwrap_or_default();
+            // The homes with the landlords' decisions of last period; the close collects this one's rent (ADR430).
+            let mut homes = Homes::read(graph, context, composition, self.opening.state())?;
+            // What the organization did at a landlord's homes in the period before stands as this rent falls due.
+            if let (Some(homes), Some(act)) = (
+                &mut homes,
+                self.opening
+                    .organizer_state()
+                    .and_then(|state| state.tenant_act),
+            ) {
+                homes.tenants_act(act);
+            }
             let closed = self.close(
                 &*graph,
                 context,
@@ -472,17 +492,27 @@ impl MaterialBaseInputs<'_> {
                     agency: &agency_inputs,
                     previous,
                     selections: &selections,
+                    homes: homes.as_ref().map(|homes| &homes.book),
                     standing: None,
                 },
             )?;
+            if let (Some(homes), Some(after)) = (&mut homes, closed.homes()) {
+                homes.book.clone_from(after);
+            }
             let (effects, mut transition) = self.staff(graph, context, closed)?;
             transition.staffing_members = effects.member_receipts().to_vec();
             transition
                 .resident_workforce_attrition
                 .clone_from(&effects.attrition);
+            // The law's steps move before the classes are read: a household put out of its home goes without.
+            let home_writes = match &mut homes {
+                Some(homes) => homes.close(graph, context, &transition.household_lifecycle)?,
+                None => Vec::new(),
+            };
             // After payments and staffing close, the period's relations are read into the
             // class hypergraph (ADR342). Without the class layer this reads and writes nothing.
-            let (class_writes, class_hours, sanctuary, informants) = read_classes(
+            let unhoused = homes.as_ref().map(Homes::unhoused).unwrap_or_default();
+            let (mut class_writes, class_hours, sanctuary, informants) = read_classes(
                 graph,
                 context,
                 composition,
@@ -501,8 +531,10 @@ impl MaterialBaseInputs<'_> {
                         )
                     })
                     .as_ref(),
+                &unhoused,
             )?;
-            let world = self.opening.prepare_transition(
+            class_writes.extend(home_writes);
+            let mut world = self.opening.prepare_transition(
                 self.catalog,
                 transition,
                 self.commitment,
@@ -511,6 +543,9 @@ impl MaterialBaseInputs<'_> {
                 self.orders,
                 class_hours,
             )?;
+            if let (Some(homes), Some(config)) = (&homes, self.opening.organizer_config()) {
+                world.read_landlords(homes.landlords(config));
+            }
             let company_writes = world
                 .register()
                 .company_portfolios()
@@ -562,6 +597,7 @@ fn read_classes(
     opening: &MaterialWorldRegister,
     transition: &MaterialCircuitTransition,
     movement: Option<&Movement>,
+    unhoused: &BTreeMap<FinalDemandPrincipalId, (u64, u64)>,
 ) -> Result<ClassReadingClose, MaterialBaseError> {
     let refused = |error| MaterialBaseError::ClassReading(error);
     // The ledger stands in the register exactly where the graph carries the class layer; without
@@ -606,6 +642,7 @@ fn read_classes(
             labor_use: &transition.member_labor_use,
             movement,
             residents: &opening.state().final_demand_principals,
+            unhoused,
         },
     )
     .map_err(MaterialBaseError::ClassOrientation)?;

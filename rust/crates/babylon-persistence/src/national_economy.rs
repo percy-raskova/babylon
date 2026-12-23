@@ -7,6 +7,7 @@ pub(crate) mod county_review;
 pub(crate) mod forces;
 pub mod government;
 pub mod grain;
+pub mod homes;
 mod identity;
 pub mod laws;
 mod opening;
@@ -33,12 +34,13 @@ pub use policy::{
     CashRow, DemandRow, GameAidPolicy, GameCityPdPolicy, GameCommodity, GameCountyGovernmentPolicy,
     GameCountyReviewPolicy, GameCreditPolicy, GameDependencyProfile, GameDetentionPolicy,
     GameEquipmentPolicy, GameFinancialPolicy, GameForcePolicy, GameForces, GameFundPolicy,
-    GameHandling, GameHouseholdLifecyclePolicy, GameHouseholdPolicy, GameHouseholdSupportClaimant,
-    GameHouseholdTimePolicy, GameJourneyTiming, GameLuxuryScale, GameMachines, GameMapBasis,
-    GameMarketPolicy, GameMechanization, GameNeed, GameOwnershipClaim, GamePeripheryTechnique,
-    GamePlaceGrant, GamePrice, GameProcurement, GameProfile, GameProfileWage, GameProgram,
-    GameProgramRecipients, GameProgramTerms, GamePublicDebt, GameRecipe, GameServiceReach,
-    GameWages, GameWant, InitialAgeDistribution, NationalGamePolicy, NationalGamePolicyError,
-    OpeningCustom, OwnershipIssuer, ResidentOpeningCounts, VenueLogReader, DEMAND_PRODUCTS,
+    GameHandling, GameHomesPolicy, GameHouseholdLifecyclePolicy, GameHouseholdPolicy,
+    GameHouseholdSupportClaimant, GameHouseholdTimePolicy, GameJourneyTiming, GameLandlord,
+    GameLandlordPool, GameLuxuryScale, GameMachines, GameMapBasis, GameMarketPolicy,
+    GameMechanization, GameNeed, GameOwnershipClaim, GamePeripheryTechnique, GamePlaceGrant,
+    GamePrice, GameProcurement, GameProfile, GameProfileWage, GameProgram, GameProgramRecipients,
+    GameProgramTerms, GamePublicDebt, GameRecipe, GameServiceReach, GameWages, GameWant,
+    InitialAgeDistribution, NationalGamePolicy, NationalGamePolicyError, OpeningCustom,
+    OwnershipIssuer, ResidentOpeningCounts, VenueLogReader, DEMAND_PRODUCTS,
     MAX_GAME_PROGRAM_SHARE_BPS, MAX_POLICY_BYTES, MAX_POLICY_BYTES_SCHEMA_8,
 };

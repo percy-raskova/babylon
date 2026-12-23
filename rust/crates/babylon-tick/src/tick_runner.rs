@@ -2215,6 +2215,10 @@ impl PublicAct {
             | OrganizerChoice::InviteToHearing(_)
             | OrganizerChoice::ReviewContact(_)
             | OrganizerChoice::WithdrawStrike
+            // Acts at a landlord's homes leave no record at the workplace's venue (ADR430).
+            | OrganizerChoice::MeetTenants { .. }
+            | OrganizerChoice::CallRentStrike { .. }
+            | OrganizerChoice::EndRentStrike { .. }
             | OrganizerChoice::DeclareDoctrine { .. }
             | OrganizerChoice::DeclareCampaign { .. }
             | OrganizerChoice::SendMembers { .. }

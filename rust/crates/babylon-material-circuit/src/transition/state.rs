@@ -59,6 +59,7 @@ use crate::CollectionReceipt;
 use crate::CollectionResolveInput;
 use crate::EquipmentWearReceipt;
 use crate::FinalDemandPrincipalId;
+use crate::HomesBook;
 use crate::HouseholdConsumptionReceipt;
 use crate::HouseholdContributionUse;
 use crate::HouseholdDemandReceipt;
@@ -651,9 +652,17 @@ pub struct ClosedMaterialPeriod {
     standing: Option<WorkplaceStanding>,
     /// The orders of the period; `Some` only when the close was given orders that are not empty.
     orders: Option<PeriodOrders>,
+    /// The homes after their rent was paid (ADR430).
+    homes: Option<HomesBook>,
 }
 
 impl ClosedMaterialPeriod {
+    /// The homes after their rent was paid, for the law's steps that follow the close (ADR430).
+    #[must_use]
+    pub const fn homes(&self) -> Option<&HomesBook> {
+        self.homes.as_ref()
+    }
+
     /// The orders this period closed under, when it was given orders that are not empty.
     #[must_use]
     pub const fn orders(&self) -> Option<&PeriodOrders> {
@@ -1751,6 +1760,8 @@ pub(crate) struct FundedProductionReceipts {
     orders: Vec<OrderReceipt>,
     /// What the open did to bills between businesses (PER-393).
     bills: Vec<BillReceipt>,
+    /// The homes after their rent was paid (ADR430).
+    homes: Option<HomesBook>,
 }
 
 #[allow(
@@ -1766,6 +1777,7 @@ pub(crate) fn close_funded_production(
     agency_inputs: &[AgencyAttendanceInput],
     collection_donor: Option<FinalDemandPrincipalId>,
     orders: Option<&PeriodOrders>,
+    homes: Option<&HomesBook>,
 ) -> Result<FundedProductionReceipts, MaterialCircuitError> {
     let MaterialContext { catalog, state } = context;
     // Rates (PF1) hold from the first hour of the period: set before anything of the period reads one.
@@ -1819,6 +1831,10 @@ pub(crate) fn close_funded_production(
         )?);
     }
     let agency = crate::agency_attendance::reserve(opening, state, agency_inputs, money_transfers)?;
+    // Rent is paid out of the period's wages and support, before a tenant buys anything (ADR430).
+    let homes = homes
+        .map(|opened| crate::housing::settle(opened, state, costs, money_transfers))
+        .transpose()?;
     let mut markets = MarketTable::default();
     let mut lists = HouseholdLists::open(catalog, state, wage_accruals, &custom)?;
     let (household_demand, household_sale) = if catalog.market_clearing.is_some() {
@@ -1872,6 +1888,7 @@ pub(crate) fn close_funded_production(
         markets,
         orders: ordered,
         bills,
+        homes,
     })
 }
 
@@ -1947,12 +1964,11 @@ struct SupportClose {
 fn close_support_parts(
     catalog: &MaterialCatalog,
     opening: &MaterialCircuitState,
-    aid_inputs: &[AidResolveInput],
-    collection_inputs: &[CollectionResolveInput],
-    agency_inputs: &[AgencyAttendanceInput],
+    support: SupportInputs<'_>,
     portfolios: &mut CompanyInvestment,
     orders: Option<&PeriodOrders>,
 ) -> Result<SupportClose, MaterialCircuitError> {
+    let (aid_inputs, collection_inputs, agency_inputs, homes) = support;
     crate::agency_attendance::validate_input(catalog, opening, agency_inputs)?;
     let close = begin_close(catalog, opening)?;
     let (mut state, mut costs) = (close.state, close.costs);
@@ -1971,6 +1987,7 @@ fn close_support_parts(
         agency_inputs,
         collection_inputs.first().map(|row| row.donor),
         orders,
+        homes,
     )?;
     let (mut outbound, procurement) = dispatch_and_replenish(
         catalog,
@@ -2086,7 +2103,7 @@ pub fn close_material_period_with_portfolios(
     close_with_rules(
         catalog,
         opening,
-        (aid_inputs, collection_inputs, agency_inputs),
+        (aid_inputs, collection_inputs, agency_inputs, None),
         (previous, selections),
         None,
         None,
@@ -2107,7 +2124,7 @@ pub fn close_material_period_with_standing(
     close_with_rules(
         catalog,
         opening,
-        (&[], &[], &[]),
+        (&[], &[], &[], None),
         (None, &[]),
         Some(standing),
         None,
@@ -2132,7 +2149,7 @@ pub fn close_material_period_with_orders(
     let mut closed = close_with_rules(
         catalog,
         opening,
-        (&[], &[], &[]),
+        (&[], &[], &[], None),
         (None, &[]),
         standing,
         Some(orders),
@@ -2155,6 +2172,8 @@ pub struct PeriodCloseInputs<'a> {
     pub previous: Option<&'a CompanyPortfolioRegister>,
     /// Each company's choice among its portfolios.
     pub selections: &'a [CompanyPortfolioSelection],
+    /// The homes of a place and their landlords as the period opens (ADR430); the close collects the rent.
+    pub homes: Option<&'a HomesBook>,
     /// What the stop rule remembered before this close: `Some` exactly when the catalog asks for the rule.
     pub standing: Option<&'a WorkplaceStanding>,
 }
@@ -2169,6 +2188,7 @@ impl PeriodCloseInputs<'_> {
             agency: &[],
             previous: None,
             selections: &[],
+            homes: None,
             standing: None,
         }
     }
@@ -2196,7 +2216,7 @@ pub fn close_material_period_with_inputs(
     close_with_rules(
         catalog,
         opening,
-        (inputs.aid, inputs.collections, inputs.agency),
+        (inputs.aid, inputs.collections, inputs.agency, inputs.homes),
         (inputs.previous, inputs.selections),
         inputs.standing,
         None,
@@ -2221,7 +2241,7 @@ pub fn close_material_period_with_ordered_inputs(
     let mut closed = close_with_rules(
         catalog,
         opening,
-        (inputs.aid, inputs.collections, inputs.agency),
+        (inputs.aid, inputs.collections, inputs.agency, inputs.homes),
         (inputs.previous, inputs.selections),
         inputs.standing,
         Some(orders),
@@ -2230,11 +2250,12 @@ pub fn close_material_period_with_ordered_inputs(
     Ok(closed)
 }
 
-/// The inputs of the support closes: aid, collections and agency attendance.
+/// The inputs of the support closes: aid, collections, agency attendance and the homes.
 type SupportInputs<'a> = (
     &'a [AidResolveInput],
     &'a [CollectionResolveInput],
     &'a [AgencyAttendanceInput],
+    Option<&'a HomesBook>,
 );
 
 /// The close, whatever the entry: the rules' memory, when the entry has one, rides on the closed period.
@@ -2253,18 +2274,9 @@ fn close_with_rules(
     standing: Option<&WorkplaceStanding>,
     orders: Option<&PeriodOrders>,
 ) -> Result<ClosedMaterialPeriod, MaterialCircuitError> {
-    let (aid_inputs, collection_inputs, agency_inputs) = support;
     let (previous, selections) = company;
     let mut portfolios = CompanyInvestment::prepare(catalog, opening, previous, selections)?;
-    let mut close = close_support_parts(
-        catalog,
-        opening,
-        aid_inputs,
-        collection_inputs,
-        agency_inputs,
-        &mut portfolios,
-        orders,
-    )?;
+    let mut close = close_support_parts(catalog, opening, support, &mut portfolios, orders)?;
     let next_period = following_period(&close.state)?;
     let investment = crate::equipment::invest(
         catalog,
@@ -2452,6 +2464,7 @@ fn close_with_rules(
         hiring_bound: bound,
         standing: kept,
         orders: None,
+        homes: close.funded.homes,
         transition,
     })
 }

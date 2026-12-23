@@ -24,3 +24,6 @@ mod shares;
 
 #[path = "period_orders/forecast.rs"]
 mod forecast;
+
+#[path = "period_orders/housing.rs"]
+mod housing;

@@ -1,0 +1,105 @@
+ADR430_wayne_has_landlords_tenants_and_evictions:
+  status: accepted
+  date: '2026-12-23'
+  title: Wayne County has landlords, tenants and rent on the game's graph, a home is lost by the law's own steps, and tenants can organize and strike
+  issue: PER-371
+  evidence_class: Designed (the figures of the [homes] table, each with its source or its three grounds; the shape is ADR315's)
+  authority:
+    - >-
+      Director, 2026-12-23, on evictions, soil and prison revolt coming out
+      until they are rewritten: "Then we need to build out those systems. I
+      agree. We should start parallel agents for each of those 3 systems to get
+      working on them. And then we can integrate them."
+    - >-
+      ADR315, approved 2026-11-21: homes, rent and nation. This record builds
+      its first part (H4 to H7, H10 to H12, H19 and H21) in Wayne.
+    - >-
+      ADR420, "Babylon's game ontology", approved 2026-12-23: every act says
+      who did what to whom, and a landlord is an organization.
+  context: |
+    The game had housing only as a service a household buys. Nobody owned a
+    rented home, so nobody could be evicted, and the one rule of dispossession
+    ran in tests alone, on a class without homes.
+
+    A probe of the running game showed what rent has to live with. Wayne's
+    people are nine household accounts, and its tenants hold no money when a
+    period opens: they spend a period's wage in that period. Rent asked at the
+    opening would find every purse empty.
+  decision: |
+    R1. THE SHAPE. A landlord is a LANDLORD node with an account of its own. A
+    TENANCY hyperedge joins it to the household groups that rent from it; each
+    membership holds their homes, how many are late, filed on or ordered out,
+    what they owe, and the tenants' committee and strike. HOLDERS joins it to
+    the households that own it, by their shares, and MORTGAGE joins a lender's
+    company to the landlords that owe it. One HOUSING_COURT node holds the
+    court's figures. A household group carries the homes it owns and its
+    households without a home.
+
+    R2. WHEN RENT IS PAID. Inside the close, after wages and public payments
+    and before the household buys anything. A tenant hands over at most half its
+    money. What it cannot pay it owes.
+
+    R3. WHAT A LANDLORD DECIDES IS IN BSL. `homes.bsl` holds four rules: what
+    it asks for an empty home, what a sitting tenant pays, whether it files, and
+    whether it gives way to a strike. A mod can change each. The engine counts
+    homes and moves money and decides nothing.
+
+    R4. LOSING A HOME. Late, filed on, ordered out, removed: a step a period at
+    the fastest, which is never faster than Michigan's clock of a demand, a
+    hearing, a judgment and ten days. The court's officers remove as many as
+    they have hours for. Half of those behind find the money again in a period.
+    A household put out looks for the cheapest empty home it has the money for;
+    until it finds one it goes without, and its class reads it so.
+
+    R5. THE LANDLORD'S MONEY. Rent pays the lender first and then the owners,
+    beyond what the landlord keeps in hand. Three payments missed and the
+    lender takes the rents.
+
+    R6. TENANTS FIGHT. The organization meets a landlord's tenants, and homes
+    join their committee; it calls a rent strike, and the committee puts its
+    rent aside; it can end one. The strike is a race between two sets of
+    accounts: a landlord that cannot meet its lender from what it holds gives
+    way, cuts the rent and leaves part of the withheld rent with the tenants.
+    One that owes nobody waits for the court, which orders the rent paid over
+    after three periods.
+
+    R7. WHAT IS SHOWN. "Tenants and landlords" names ten landlords and the four
+    kinds that stand for the rest, with their rents, who is behind, who was put
+    out, and how many homes must pay for each to meet its lender. Every filing,
+    removal and strike's end is the landlord's act in the period's record.
+
+    R8. WHO OWNS. Every landlord belongs to the county's two owner groups, by
+    their households. What a landlord opens with is taken from their opening
+    money, so the country opens with no more money than it had.
+  changes_to_ADR315:
+    - >-
+      H6: a landlord lowers what it asks only for the empty homes beyond one in
+      twenty. People moving always leave some empty, and without this the rent
+      would fall every period.
+    - >-
+      A named landlord stands for one holding, and the rest of the county for
+      four: companies and owners, with and without a mortgage. One pool gives
+      way to nobody, since no organization can meet the tenants of thousands of
+      small landlords at once.
+  left_for_later: |
+    Homes outside Wayne; the mortgages, values and equity of owners; nation; the
+    upkeep a landlord skips and the certificate and complaint that answer it;
+    property tax and foreclosure for it; a tenant's answer in court and people
+    at the door; the court's fees paid to the county.
+  alternatives_rejected:
+    - >-
+      Collect rent as the period opens. The probe found every tenant's purse
+      empty then.
+    - >-
+      Read who cannot pay from what a group goes without. That share is 13 to 28
+      per cent and moves with the shops. The rule reads who is out of work and
+      what is in the purse.
+    - >-
+      A landlord as an account without a node. Then no rule and no mod could
+      reach what it decides.
+  related:
+    - ADR315_homes_rent_and_nation
+    - ADR306_household_units_in_wayne
+    - ADR342_class_as_a_hypergraph
+    - ADR343_the_economy_is_good_enough_for_a_game
+    - ADR420_one_ontology_for_actors_acts_and_contradictions

@@ -80,6 +80,7 @@ pub(super) fn spawn(commands: &mut Commands) {
                 crate::organizer::contact::spawn_controls(body);
                 crate::organizer::strike_sites::spawn_rows(body);
                 crate::organizer::organize_sites::spawn_rows(body);
+                crate::organizer::tenants::spawn_rows(body);
                 crate::organizer::campaign::spawn_rows(body);
                 crate::organizer::government::spawn_rows(body);
                 body.spawn((ui::column(), DetailControls(OrganizerInspector::Evidence)))

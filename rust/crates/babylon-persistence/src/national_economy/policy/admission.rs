@@ -40,6 +40,9 @@ use babylon_practice_contract::{
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
 
+use super::homes::RawHomes;
+use super::GameHomesPolicy;
+
 type Error = NationalGamePolicyError;
 
 #[derive(Deserialize)]
@@ -71,6 +74,7 @@ struct RawPolicy {
     federal_force: Option<RawForce>,
     county_review: Option<RawCountyReview>,
     county_government: Option<RawCountyGovernment>,
+    homes: Option<RawHomes>,
     organizer: GameOrganizerPolicy,
     markets: RawMarkets,
     equipment: RawEquipment,
@@ -960,6 +964,7 @@ pub(super) fn parse(source: &str) -> Result<NationalGamePolicy, Error> {
     let wages = wages(&raw, trades)?;
     let grain = grain(&raw.grain)?;
     let (county_review, county_government) = county_and_aid(&mut raw)?;
+    let homes = homes(&mut raw)?;
     let households = households(&raw.households, trades)?;
     let mut commodities = commodities(raw.commodity, trades)?;
     let crossing_services = crossing_services(&mut raw.markets, trades, &commodities)?;
@@ -1018,6 +1023,7 @@ pub(super) fn parse(source: &str) -> Result<NationalGamePolicy, Error> {
         forces: RawForce::admit_both(raw.state_police, raw.federal_force)?,
         county_review,
         county_government,
+        homes,
         organizer: raw.organizer,
         financial,
         households,
@@ -1051,6 +1057,24 @@ pub(super) fn parse(source: &str) -> Result<NationalGamePolicy, Error> {
         counterparts,
         dependency,
     })
+}
+
+/// The county's homes (ADR430), read by the class layer's graph and paid in the adjusted economy, so refused
+/// without either.
+fn homes(raw: &mut RawPolicy) -> Result<Option<GameHomesPolicy>, Error> {
+    let homes = admit_optional(raw.homes.take(), RawHomes::admit)?;
+    let classes = raw
+        .class_hypergraph
+        .as_ref()
+        .is_some_and(|table| table.enabled);
+    let adjusted = raw
+        .economy_adjustment
+        .as_ref()
+        .is_some_and(|table| table.enabled);
+    if homes.is_some() && !(classes && adjusted) {
+        return Err(Error::Profile("homes".into()));
+    }
+    Ok(homes)
 }
 
 /// Admits an optional table: absent stays absent, present must admit.

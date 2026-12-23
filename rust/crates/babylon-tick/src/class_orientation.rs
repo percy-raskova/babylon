@@ -387,6 +387,9 @@ pub struct OrientationReceipts<'a> {
     /// Where each final-demand principal lives: a household pool's county, which its Contact
     /// cards are dealt in (ADR368 and ADR369 as amended 2026-12-18).
     pub residents: &'a [FinalDemandPrincipal],
+    /// Each group's households with no home, out of all its households, where the graph holds a place's homes
+    /// (ADR430).
+    pub unhoused: &'a BTreeMap<FinalDemandPrincipalId, (u64, u64)>,
 }
 
 /// Closed refusals of the class orientation.
@@ -1058,6 +1061,19 @@ pub fn apply_class_orientation(
             clears: true,
             ..Standing::default()
         });
+        // A household put out of its home, with none it can pay for, goes without (ADR430).
+        // No provision of money houses it, so it stands as one short of a service.
+        let unhoused = receipts
+            .unhoused
+            .get(&principal)
+            .map_or_else(Share::default, |(homeless, households)| {
+                unmet_share(*homeless, (*households).max(1))
+            });
+        if standing.without.max(unhoused)? != standing.without {
+            standing.without = unhoused;
+            standing.clears = false;
+            standing.short_of_service = true;
+        }
         let stake = receipts.stakes.get(household).copied().unwrap_or_default();
         standing.rent_share = rent_share(&stake)?;
         let won_raise = standing.won_order;

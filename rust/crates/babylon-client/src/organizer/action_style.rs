@@ -11,6 +11,8 @@ pub(super) fn choice(choice: OrganizerChoice) -> Color {
         OrganizerChoice::Inquiry(_) => resource_hud::CYAN,
         OrganizerChoice::Reinforce
         | OrganizerChoice::OrganizeAt { .. }
+        | OrganizerChoice::MeetTenants { .. }
+        | OrganizerChoice::CallRentStrike { .. }
         | OrganizerChoice::Agitate { .. }
         | OrganizerChoice::Engage(_)
         | OrganizerChoice::DeclareDoctrine { .. }
@@ -28,6 +30,7 @@ pub(super) fn choice(choice: OrganizerChoice) -> Color {
         | OrganizerChoice::PauseStanding
         | OrganizerChoice::ResumeStanding
         | OrganizerChoice::WithdrawStrike
+        | OrganizerChoice::EndRentStrike { .. }
         | OrganizerChoice::SendMembers { .. } => theme::GRAY,
     }
 }

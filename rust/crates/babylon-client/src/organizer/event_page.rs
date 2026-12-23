@@ -176,6 +176,7 @@ const fn kind_words(kind: DecisionKind) -> &'static str {
         DecisionKind::ForceDecision => {
             "the state or federal force's decision on whom to watch or detain"
         }
+        DecisionKind::LandlordDecision => "the landlord, on its tenants and its own books",
         DecisionKind::CountyDebtDecision => "the county's decision on its order when short",
         DecisionKind::CountyElection => {
             "the households' votes in the county's election, seat by seat"
@@ -279,7 +280,10 @@ fn summary(event: &CausalEvent) -> String {
         EventKind::Act => format!(
             "Act · {} · {}",
             event.actor.map_or_else(|| "no actor".into(), actor_words),
-            county_debt_words(event).map_or_else(|| practice_words(event.practice), Into::into)
+            county_debt_words(event)
+                .map(Into::into)
+                .or_else(|| super::tenants::landlord_words(event))
+                .unwrap_or_else(|| practice_words(event.practice))
         ),
         EventKind::Outcome if event.writes.is_empty() => "Outcome · wrote nothing named".into(),
         EventKind::Outcome if county_debt_words(event).is_some() => {

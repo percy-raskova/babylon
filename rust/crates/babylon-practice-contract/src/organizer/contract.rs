@@ -206,6 +206,7 @@ pub fn validate_organizer_config(config: &OrganizerConfig) -> Result<(), Organiz
     validate_participants(config, &actors)?;
     validate_time_binding(config)?;
     super::strike_workplace::validate_county_workplaces(config)?;
+    super::tenants::validate_landlords(config)?;
     super::organization::validate_terms(config)?;
     super::agitation::validate_terms(config)?;
     super::campaign::validate_terms(config)?;
@@ -640,6 +641,7 @@ pub fn validate_organizer_pair(
     super::agitation::validate_book_pair(config, state)?;
     super::doctrine::validate_book_pair(config, state)?;
     super::campaign::validate_book_pair(config, state)?;
+    super::tenants::validate_pair(config, state)?;
     if state.period == 0
         && state.learned_authority_index != learned_authority_index(&config.initial_observations)
     {
@@ -913,6 +915,12 @@ fn outcome_without_its_act(receipt: &OrganizerReceipt) -> bool {
         || super::engagement::outcome_without_engagement(receipt)
         || super::doctrine::outcome_without_declaration(receipt)
         || super::campaign::outcome_without_act(receipt)
+        || (receipt.outcome == OrganizerOutcome::TenantsMet
+            && !matches!(receipt.choice, OrganizerChoice::MeetTenants { .. }))
+        || (receipt.outcome == OrganizerOutcome::RentStrikeCalled
+            && !matches!(receipt.choice, OrganizerChoice::CallRentStrike { .. }))
+        || (receipt.outcome == OrganizerOutcome::RentStrikeEnded
+            && !matches!(receipt.choice, OrganizerChoice::EndRentStrike { .. }))
 }
 
 /// Encode a validated receipt in its canonical domain-framed form.
@@ -997,6 +1005,8 @@ pub fn initial_organizer_state(config: &OrganizerConfig) -> Result<OrganizerStat
         doctrine: super::doctrine::opening_book(config),
         election: super::campaign::opening_book(config),
         engagement: None,
+        tenant_act: None,
+        landlords: vec![],
     })
 }
 
@@ -1326,6 +1336,8 @@ pub fn organizer_view(
         other_strike_workplaces: super::strike_workplace::other_strike_workplaces(config, state),
         strike_forecast: Vec::new(),
         county_workplaces: config.county_workplaces.clone(),
+        county_landlords: config.county_landlords.clone(),
+        landlords: state.landlords.clone(),
         investigated_workplaces: state
             .organization
             .as_ref()
@@ -1392,6 +1404,8 @@ pub(super) fn required_hours(
         | OrganizerChoice::ResumeStanding
         | OrganizerChoice::ReviewContact(_)
         | OrganizerChoice::CallStrike { .. }
+        | OrganizerChoice::MeetTenants { .. }
+        | OrganizerChoice::CallRentStrike { .. }
         | OrganizerChoice::OrganizeAt { .. } => config.contact_hours,
         OrganizerChoice::Hold if state.standing.authorized => config.contact_hours,
         OrganizerChoice::InviteToHearing(_) => config
@@ -1416,6 +1430,7 @@ pub(super) fn required_hours(
         }
         OrganizerChoice::Hold
         | OrganizerChoice::PauseStanding
+        | OrganizerChoice::EndRentStrike { .. }
         | OrganizerChoice::WithdrawStrike => 0,
     }
 }
@@ -1442,6 +1457,7 @@ fn choice_refusal(
         .or_else(|| super::agitation::refusal(config, command.choice))
         .or_else(|| super::campaign::refusal(config, state, command.choice, resolves_period))
         .or_else(|| super::engagement::refusal(config, state, command.choice))
+        .or_else(|| super::tenants::refusal(config, state, command.choice))
 }
 
 /// The refusal of a call or a withdrawal (PF10): none where the campaign does not weigh the pay fight, one demand
@@ -1545,6 +1561,8 @@ const fn replaces_standing_work(choice: OrganizerChoice) -> bool {
             | OrganizerChoice::Inquiry(_)
             | OrganizerChoice::Reinforce
             | OrganizerChoice::OrganizeAt { .. }
+            | OrganizerChoice::MeetTenants { .. }
+            | OrganizerChoice::CallRentStrike { .. }
             | OrganizerChoice::LocalAid
             | OrganizerChoice::RemoteAid
     )

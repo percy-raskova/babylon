@@ -332,6 +332,13 @@ impl<'a> Builder<'a> {
             })
             .transpose()
             .map_err(NationalOpeningError::Treasury)?;
+        // The landlords' money comes out of their owners' (ADR430), before the detail counts the households' cash.
+        let homes = crate::national_economy::homes::wire(
+            &mut builder.opening,
+            &builder.household_keys,
+            companies.as_ref(),
+            policy.homes.as_ref(),
+        )?;
         // The background workplace rows report each site's cash after its opening transfer.
         let detail = super::detail::partition(&builder, &builder.aid)?;
         if policy.economy_adjustment {
@@ -342,6 +349,7 @@ impl<'a> Builder<'a> {
         Ok(NationalOpening {
             finances,
             companies,
+            homes,
             opening: builder.opening,
             household_keys: builder.household_keys,
             workplace_wages: builder.workplace_wages,
@@ -609,6 +617,8 @@ pub(in crate::national_economy) fn sum_amount(left: Currency, right: Currency) -
 /// One current complete national capture; aid metadata must be installed by admission.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NationalOpening {
+    /// The county's homes and their landlords, where the policy writes `[homes]` (ADR430).
+    pub homes: Option<crate::national_economy::homes::HomesOpening>,
     pub companies: Option<CompanyCapture>,
     pub finances: Option<CompanyFinances>,
     pub representation: NationalGenerationWitness,

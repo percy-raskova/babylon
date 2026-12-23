@@ -50,6 +50,9 @@ pub(super) fn choice(value: OrganizerChoice) -> &'static str {
         OrganizerChoice::CallStrike { asked_steps: 8, .. } => "Call a stoppage · ask 20%",
         OrganizerChoice::CallStrike { .. } => "Call a stoppage",
         OrganizerChoice::WithdrawStrike => "Withdraw the call",
+        OrganizerChoice::MeetTenants { .. } => "Meet a landlord's tenants",
+        OrganizerChoice::CallRentStrike { .. } => "Call a rent strike",
+        OrganizerChoice::EndRentStrike { .. } => "End the rent strike",
         OrganizerChoice::DeclareDoctrine { .. } => super::doctrine::label(value),
         OrganizerChoice::DeclareCampaign { .. } => "Declare a campaign",
         OrganizerChoice::FileCandidacy { .. } => "File for a seat",
@@ -143,6 +146,15 @@ pub(super) fn flavor(view: &OrganizerView, choice: OrganizerChoice) -> &'static 
             "Put a stoppage to everyone who works there; each household decides whether to stop."
         }
         OrganizerChoice::WithdrawStrike => "Take the call back; whoever stopped goes back to work.",
+        OrganizerChoice::MeetTenants { .. } => {
+            "Sit down with the tenants of one landlord; twelve homes or so join their committee."
+        }
+        OrganizerChoice::CallRentStrike { .. } => {
+            "The committee stops paying rent together until the landlord gives way or the court rules."
+        }
+        OrganizerChoice::EndRentStrike { .. } => {
+            "The committee pays again, and the rent it put aside goes to the landlord."
+        }
     }
 }
 
@@ -196,6 +208,17 @@ pub(super) fn refusal(value: OrganizerRefusal) -> &'static str {
             "No member works there: a call goes only where we have members."
         }
         OrganizerRefusal::NoStrikeCalled => "No call stands to withdraw.",
+        OrganizerRefusal::TenantsUnavailable => {
+            "This campaign keeps no landlords of the county, so there are no tenants to meet."
+        }
+        OrganizerRefusal::NotACountyLandlord => {
+            "That is not one landlord of the county we can organize against."
+        }
+        OrganizerRefusal::NoOrganizedTenants => {
+            "No home there is in the tenants' committee yet. Meet the tenants first."
+        }
+        OrganizerRefusal::RentStrikeStands => "A rent strike already stands there.",
+        OrganizerRefusal::NoRentStrike => "No rent strike stands there to end.",
         OrganizerRefusal::StrikeUnderContract => {
             "Our contract covers that workplace: no call there until its last period has passed."
         }
@@ -465,6 +488,8 @@ fn practice_hours(view: &OrganizerView, choice: OrganizerChoice) -> u64 {
         OrganizerChoice::Inquiry(_) => view.inquiry_hours,
         OrganizerChoice::Reinforce
         | OrganizerChoice::OrganizeAt { .. }
+        | OrganizerChoice::MeetTenants { .. }
+        | OrganizerChoice::CallRentStrike { .. }
         | OrganizerChoice::ResumeStanding
         | OrganizerChoice::ReviewContact(_)
         | OrganizerChoice::CallStrike { .. }
@@ -495,6 +520,7 @@ fn practice_hours(view: &OrganizerView, choice: OrganizerChoice) -> u64 {
         | OrganizerChoice::Hold
         | OrganizerChoice::PauseStanding
         | OrganizerChoice::WithdrawStrike
+        | OrganizerChoice::EndRentStrike { .. }
         | OrganizerChoice::SendMembers { .. } => 0,
         OrganizerChoice::InviteToHearing(_) => {
             super::hearing::invitation(view).map_or(0, |hearing| hearing.attendance_hours)
@@ -988,6 +1014,9 @@ pub(super) fn approach(view: &OrganizerView, choice: OrganizerChoice) -> String 
             let disclosure = if view.public_workplace_contact { "\nA completed contact is publicly recorded at the workplace desk" } else { "" };
             format!("{hours} organizer-hours\nTarget: {} · the households paid there\nThose ready to act with us, as readiness stands at our workplace, are invited to join; once members work there, a call may be put there{disclosure}\n{displacement}\nResolves period {resolves}", super::organize_sites::workplace_name(view, workplace))
         }
+        OrganizerChoice::MeetTenants { landlord } => format!("{hours} organizer-hours\nTarget: the tenants of {} · the organizer alone\nHomes join the tenants' committee; with some in it, a rent strike may be called there\n{displacement}\nResolves period {resolves}", super::tenants::landlord_name(view, landlord)),
+        OrganizerChoice::CallRentStrike { landlord } => format!("{hours} organizer-hours\nTarget: {}\n{}\nThe rent is put aside, not lost; the strike stands until the landlord gives way, the court rules or we end it\n{displacement}\nResolves period {resolves}", super::tenants::landlord_name(view, landlord), super::tenants::strike_terms(view, landlord)),
+        OrganizerChoice::EndRentStrike { landlord } => format!("{hours} organizer-hours\nEnd the rent strike at {}\nThe rent put aside goes to the landlord\nResolves period {resolves}", super::tenants::landlord_name(view, landlord)),
         OrganizerChoice::Agitate { site } => format!("{}\nReadiness rises there and next door, and fades each period\n{displacement}\nResolves period {resolves}", agitation(view, site, &hours)),
         OrganizerChoice::Engage(engagement) => format!("{hours} organizer-hours\n{} · against City PD\n{}\n{displacement}\nResolves period {resolves}", super::contact::site_name(view, engagement.site), super::contact::hand_line(&engagement)),
         OrganizerChoice::DeclareDoctrine { .. } => format!("{}{}\n{displacement}\nResolves period {resolves}", super::doctrine::declaration_terms(choice), super::doctrine::study_terms(view, choice).map(|terms| format!("\n{terms}")).unwrap_or_default()),
@@ -1086,6 +1115,9 @@ fn aid_stage_order(outcome: OrganizerOutcome) -> u8 {
         | OrganizerOutcome::WorkplaceInvestigated
         | OrganizerOutcome::StrikeCalled
         | OrganizerOutcome::StrikeWithdrawn
+        | OrganizerOutcome::TenantsMet
+        | OrganizerOutcome::RentStrikeCalled
+        | OrganizerOutcome::RentStrikeEnded
         | OrganizerOutcome::AgitationHeld
         | OrganizerOutcome::Engaged
         | OrganizerOutcome::DoctrineDeclared
@@ -1135,6 +1167,9 @@ fn aid_commitment_summary(rows: &[&DispatchPractice]) -> String {
             | OrganizerOutcome::WorkplaceInvestigated
             | OrganizerOutcome::StrikeCalled
             | OrganizerOutcome::StrikeWithdrawn
+            | OrganizerOutcome::TenantsMet
+            | OrganizerOutcome::RentStrikeCalled
+            | OrganizerOutcome::RentStrikeEnded
             | OrganizerOutcome::AgitationHeld
             | OrganizerOutcome::Engaged
             | OrganizerOutcome::DoctrineDeclared
@@ -1603,6 +1638,8 @@ fn preview_routine(preview: &OrganizerPreview) -> &'static str {
         | OrganizerChoice::FileCandidacy { .. }
         | OrganizerChoice::Canvass { .. }
         | OrganizerChoice::MoveBill { .. }
+        | OrganizerChoice::MeetTenants { .. }
+        | OrganizerChoice::CallRentStrike { .. }
         | OrganizerChoice::CallStrike { .. }
             if preview.replaces_standing_work =>
         {
@@ -1623,10 +1660,12 @@ fn preview_routine(preview: &OrganizerPreview) -> &'static str {
         | OrganizerChoice::FileCandidacy { .. }
         | OrganizerChoice::Canvass { .. }
         | OrganizerChoice::MoveBill { .. }
+        | OrganizerChoice::MeetTenants { .. }
+        | OrganizerChoice::CallRentStrike { .. }
         | OrganizerChoice::CallStrike { .. } => "The neighborhood routine remains paused.",
-        OrganizerChoice::WithdrawStrike | OrganizerChoice::SendMembers { .. } => {
-            "Keeps the saved routine as it stands."
-        }
+        OrganizerChoice::WithdrawStrike
+        | OrganizerChoice::EndRentStrike { .. }
+        | OrganizerChoice::SendMembers { .. } => "Keeps the saved routine as it stands.",
         OrganizerChoice::PauseStanding => {
             "Pauses the saved routine until you explicitly resume it."
         }
@@ -1663,6 +1702,9 @@ fn append_preview_result(text: &mut String, client: &OrganizerClient, preview: &
                 | OrganizerChoice::Agitate { .. }
                 | OrganizerChoice::DeclareDoctrine { .. }
                 | OrganizerChoice::CallStrike { .. }
+                | OrganizerChoice::MeetTenants { .. }
+                | OrganizerChoice::CallRentStrike { .. }
+                | OrganizerChoice::EndRentStrike { .. }
                 | OrganizerChoice::WithdrawStrike
         ) {
             text.push_str("\nPartner participation is independent.");
@@ -1771,6 +1813,13 @@ pub(super) fn outcome(value: OrganizerOutcome) -> &'static str {
             "Call put to everyone who works there; each household decides whether to stop"
         }
         OrganizerOutcome::StrikeWithdrawn => "Call withdrawn",
+        OrganizerOutcome::TenantsMet => "The tenants met: homes join their committee",
+        OrganizerOutcome::RentStrikeCalled => {
+            "Rent strike called: the committee withholds its rent from the next collection"
+        }
+        OrganizerOutcome::RentStrikeEnded => {
+            "Rent strike ended: the rent put aside goes to the landlord"
+        }
         OrganizerOutcome::WorkplaceContactMade => {
             "Contact made at the workplace; the households ready to act with us there are invited to join"
         }
@@ -1897,6 +1946,7 @@ const fn plain_title(open: OrganizerInspector) -> &'static str {
         OrganizerInspector::StrikeFund => super::strike_fund::TITLE,
         OrganizerInspector::StrikeSites => super::strike_sites::TITLE,
         OrganizerInspector::OrganizeSites => super::organize_sites::TITLE,
+        OrganizerInspector::Tenants => super::tenants::TITLE,
         OrganizerInspector::Detention => super::detention::TITLE,
         OrganizerInspector::Doctrine => super::doctrine::TITLE,
         OrganizerInspector::Campaign => super::campaign::TITLE,
@@ -2111,6 +2161,9 @@ pub(super) fn inspector_text(
     }
     if open == OrganizerInspector::StrikeSites {
         inspector_body = super::strike_sites::reading(client, session, view_shown, god_mode);
+    }
+    if open == OrganizerInspector::Tenants {
+        inspector_body = super::tenants::reading(client, session);
     }
     if open == OrganizerInspector::OrganizeSites {
         inspector_body = super::organize_sites::reading(client, session, view_shown, god_mode);
@@ -3497,6 +3550,8 @@ mod tests {
             other_strike_workplaces: Vec::new(),
             strike_forecast: Vec::new(),
             county_workplaces: Vec::new(),
+            county_landlords: Vec::new(),
+            landlords: Vec::new(),
             investigated_workplaces: Vec::new(),
             organizing_demands: Vec::new(),
             county_forecast: Vec::new(),

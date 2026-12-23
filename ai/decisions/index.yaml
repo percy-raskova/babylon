@@ -68,7 +68,13 @@ meta:
   # ADR386 = hours abroad are the country's own again (mainline).
   # ADR387 and ADR388 = opening a saved game; ADR389 = the budget of a want; ADR390 = the
   # Debian package (all mainline).
+  # ADR430 = homes, rent and evictions in Wayne (mainline; ADR430 to ADR439 are this work's).
 decisions:
+  ADR430_wayne_has_landlords_tenants_and_evictions:
+    title: Wayne County has landlords, tenants and rent on the game's graph, a home is lost by the law's own steps, and tenants can organize and strike
+    status: accepted
+    date: '2026-12-23'
+    file: ADR430_wayne_has_landlords_tenants_and_evictions.yaml
   ADR387_a_saved_game_loads_in_time_that_does_not_grow_with_it:
     title: Opening a saved game proves the last period whole and, of the periods before it, only what the organizer's record is rebuilt from
     status: accepted

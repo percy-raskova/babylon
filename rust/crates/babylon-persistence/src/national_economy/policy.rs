@@ -6,6 +6,10 @@ mod builder_keys;
 #[path = "policy/game.rs"]
 mod game;
 
+mod homes;
+
+pub use homes::{GameHomesPolicy, GameLandlord, GameLandlordPool};
+
 pub use game::{
     CashRow, DemandRow, GameAidPolicy, GameCityPdPolicy, GameCommodity, GameCountyGovernmentPolicy,
     GameCountyReviewPolicy, GameCreditPolicy, GameDependencyProfile, GameDetentionPolicy,

@@ -1,0 +1,230 @@
+//! Homes and rent inside the close (ADR430). The caller gives the close a place's homes as the period opens,
+//! with the landlords' decisions already taken; the close collects the rent out of the period's wages and
+//! support, before a tenant buys anything, and answers with the homes after it. Every payment is one of the
+//! period's money transfers, which name payer, payee and purpose.
+//!
+//! In the cost book a tenant's rent is spending on a final use, and the landlord's is income from property: no
+//! hour of labour is entered for it. What a landlord pays its lender or its owner is paid out of that income.
+
+mod book;
+
+use crate::valuation::CostClose;
+use crate::{
+    AccountId, CashTransferPurpose, CircuitAccounting, MaterialCircuitError, MaterialCircuitState,
+    MoneyLocation, MoneyTransferPurpose, MoneyTransferReceipt,
+};
+use babylon_kernel::currency::Currency;
+use std::collections::BTreeMap;
+
+pub use book::{
+    apportion as apportion_homes, Book as HomesBook, Group as HomesGroup,
+    Landlord as HomesLandlord, StrikeEnd, Tenancy as HomesTenancy, Terms as HomesTerms,
+};
+
+/// What a housing payment is for, in the order the payments of a period are made.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum HousingPaymentKind {
+    /// A tenant household to its landlord: this period's rent and arrears of earlier ones.
+    Rent,
+    /// A tenant household on rent strike to the strike's account.
+    RentWithheld,
+    /// The strike's account to the landlord.
+    RentReleased,
+    /// The strike's account back to a tenant household.
+    RentReturned,
+    /// A landlord to its lender.
+    MortgagePayment,
+    /// A landlord to the household of its owner.
+    RentTake,
+}
+
+impl HousingPaymentKind {
+    /// The purpose its money transfer carries.
+    #[must_use]
+    pub const fn purpose(self) -> CashTransferPurpose {
+        match self {
+            Self::Rent => CashTransferPurpose::Rent,
+            Self::RentWithheld => CashTransferPurpose::RentWithheld,
+            Self::RentReleased => CashTransferPurpose::RentReleased,
+            Self::RentReturned => CashTransferPurpose::RentReturned,
+            Self::MortgagePayment => CashTransferPurpose::MortgagePayment,
+            Self::RentTake => CashTransferPurpose::RentTake,
+        }
+    }
+
+    /// Whether the kind runs between accounts of these two owners.
+    const fn joins(self, payer: AccountId, payee: AccountId) -> bool {
+        matches!(
+            (self, payer, payee),
+            (
+                Self::Rent | Self::RentWithheld,
+                AccountId::Household(_),
+                AccountId::Organization(_)
+            ) | (
+                Self::RentReleased,
+                AccountId::Organization(_),
+                AccountId::Organization(_)
+            ) | (
+                Self::RentReturned | Self::RentTake,
+                AccountId::Organization(_),
+                AccountId::Household(_)
+            ) | (
+                Self::MortgagePayment,
+                AccountId::Organization(_),
+                AccountId::Company(_)
+            )
+        )
+    }
+}
+
+/// One payment of the homes. A list of them is canonical when it strictly increases by `(kind, payer, payee)`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct HousingPayment {
+    /// What it is for.
+    pub kind: HousingPaymentKind,
+    /// The account that pays.
+    pub payer: AccountId,
+    /// The account paid.
+    pub payee: AccountId,
+    /// A positive amount.
+    pub amount: Currency,
+}
+
+impl HousingPayment {
+    /// The key a list is sorted by.
+    #[must_use]
+    pub const fn key(&self) -> (HousingPaymentKind, AccountId, AccountId) {
+        (self.kind, self.payer, self.payee)
+    }
+}
+
+/// The period's rent: what the homes owe and can pay, checked and paid.
+///
+/// # Errors
+/// `HousingInvariant` for homes that do not add up or an account the book does not hold; as `pay`.
+pub(crate) fn settle(
+    opened: &HomesBook,
+    state: &mut MaterialCircuitState,
+    costs: &mut CostClose,
+    money_transfers: &mut Vec<MoneyTransferReceipt>,
+) -> Result<HomesBook, MaterialCircuitError> {
+    let mut homes = opened.clone();
+    for group in &mut homes.groups {
+        let purse = MoneyLocation::Cash(AccountId::Household(group.principal));
+        group.wages = money_transfers
+            .iter()
+            .filter(|row| {
+                matches!(row.purpose, MoneyTransferPurpose::WagePayment(_))
+                    && row.credit.location == purse
+            })
+            .try_fold(0_i128, |sum, row| {
+                sum.checked_add(row.credit.delta.micro_units().abs())
+            })
+            .ok_or(MaterialCircuitError::Arithmetic)?;
+    }
+    let payments = {
+        let CircuitAccounting::Monetary(economy) = &state.accounting else {
+            return Err(MaterialCircuitError::HousingInvariant);
+        };
+        homes.open(|account| {
+            economy
+                .book
+                .cash(account)
+                .ok()
+                .map(|cash| cash.micro_units())
+        })?
+    };
+    validate(state, &payments)?;
+    pay(state, costs, &payments, money_transfers)?;
+    Ok(homes)
+}
+
+/// Check the whole list against the state it is paid from: canonical, each kind between the accounts it runs between, each
+/// amount positive, and no account asked at any point for more than it then holds.
+///
+/// # Errors
+/// `HousingInvariant` for a list that breaks one of these; `Arithmetic` on overflow.
+fn validate(
+    opening: &MaterialCircuitState,
+    payments: &[HousingPayment],
+) -> Result<(), MaterialCircuitError> {
+    if payments.is_empty() {
+        return Ok(());
+    }
+    let CircuitAccounting::Monetary(economy) = &opening.accounting else {
+        return Err(MaterialCircuitError::HousingInvariant);
+    };
+    if payments.windows(2).any(|two| two[0].key() >= two[1].key()) {
+        return Err(MaterialCircuitError::HousingInvariant);
+    }
+    let mut held: BTreeMap<AccountId, i128> = BTreeMap::new();
+    for payment in payments {
+        let amount = payment.amount.micro_units();
+        if amount <= 0
+            || payment.payer == payment.payee
+            || !payment.kind.joins(payment.payer, payment.payee)
+        {
+            return Err(MaterialCircuitError::HousingInvariant);
+        }
+        for account in [payment.payer, payment.payee] {
+            if let std::collections::btree_map::Entry::Vacant(slot) = held.entry(account) {
+                let cash = economy
+                    .book
+                    .cash(account)
+                    .map_err(|_| MaterialCircuitError::HousingInvariant)?;
+                slot.insert(cash.micro_units());
+            }
+        }
+        for (account, delta) in [(payment.payer, -amount), (payment.payee, amount)] {
+            let cash = held
+                .get_mut(&account)
+                .ok_or(MaterialCircuitError::HousingInvariant)?;
+            *cash = cash
+                .checked_add(delta)
+                .ok_or(MaterialCircuitError::Arithmetic)?;
+            if *cash < 0 {
+                return Err(MaterialCircuitError::HousingInvariant);
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Make the payments in the list's order.
+///
+/// # Errors
+/// The monetary book's refusal, `RowLimit`, or `HousingInvariant` when the state holds no money.
+fn pay(
+    state: &mut MaterialCircuitState,
+    costs: &mut CostClose,
+    payments: &[HousingPayment],
+    money_transfers: &mut Vec<MoneyTransferReceipt>,
+) -> Result<(), MaterialCircuitError> {
+    for payment in payments {
+        let CircuitAccounting::Monetary(economy) = &mut state.accounting else {
+            return Err(MaterialCircuitError::HousingInvariant);
+        };
+        if u32::try_from(money_transfers.len()).map_or(true, |rows| rows == u32::MAX) {
+            return Err(MaterialCircuitError::RowLimit);
+        }
+        money_transfers.push(economy.book.transfer_cash(
+            payment.payer,
+            payment.payee,
+            payment.amount,
+            payment.kind.purpose(),
+        )?);
+        match payment.kind {
+            HousingPaymentKind::Rent | HousingPaymentKind::RentReleased => {
+                costs.rent(payment.payer, payment.payee, payment.amount)?;
+            }
+            // Tenants on strike put their money together and take it back: a gift, as other mutual aid is.
+            HousingPaymentKind::RentWithheld | HousingPaymentKind::RentReturned => {
+                costs.cash_gift(payment.payer, payment.payee, payment.amount)?;
+            }
+            HousingPaymentKind::MortgagePayment | HousingPaymentKind::RentTake => {
+                costs.distribution(payment.payer, payment.payee, payment.amount)?;
+            }
+        }
+    }
+    Ok(())
+}

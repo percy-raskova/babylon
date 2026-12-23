@@ -167,6 +167,14 @@ pub fn material_period_events_with_debt(
             push(&mut events, &mut ordinal, event)?;
         }
     }
+    // The landlords' acts (ADR430): whom they filed on and put out, and how the tenants' strikes ended.
+    let homes = crate::homes_period_events::homes_period_events(opening, next, ordinal)?;
+    for decision in homes.decisions {
+        decisions.insert(decision.digest, decision);
+    }
+    for event in homes.events {
+        push(&mut events, &mut ordinal, event)?;
+    }
     if let Some(outcomes) = pay_fight.filter(|outcomes| !outcomes.is_empty()) {
         // A call withdrawn in the period still stood when its people were out.
         let called = outcomes

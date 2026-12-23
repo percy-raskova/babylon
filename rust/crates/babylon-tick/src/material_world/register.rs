@@ -148,7 +148,7 @@ use babylon_practice_contract::OrganizerCommitment;
 use babylon_practice_contract::OrganizerPeriodJournal;
 use babylon_practice_contract::OrganizerPeriodTimeResources;
 use babylon_practice_contract::{
-    OrganizerConfig, OrganizerError, OrganizerState, OrganizerWorkplaceFacts,
+    OrganizerConfig, OrganizerError, OrganizerLandlord, OrganizerState, OrganizerWorkplaceFacts,
 };
 use std::borrow::Cow;
 use std::fmt::Formatter;
@@ -1503,6 +1503,7 @@ impl MaterialWorldRegister {
             venue_sources: venue_sources.to_vec(),
             organization_household_pay,
             forces: *forces,
+            landlords: Vec::new(),
         })
     }
 
@@ -1710,9 +1711,15 @@ pub struct PreparedMaterialWorld {
     /// The state and federal forces the campaign carries, recomputed at admission and never
     /// stored (ADR347 E.2).
     forces: StateForces,
+    /// What the public sees of the county's landlords at this close (ADR430), for the organizer's record.
+    landlords: Vec<OrganizerLandlord>,
 }
 
 impl PreparedMaterialWorld {
+    /// Hold the close's reading of the county's landlords until the organizer's period is resolved.
+    pub(crate) fn read_landlords(&mut self, landlords: Vec<OrganizerLandlord>) {
+        self.landlords = landlords;
+    }
     /// The state and federal forces the State's tree reads this close (ADR347 C.2).
     #[must_use]
     pub const fn forces(&self) -> &StateForces {
@@ -1891,6 +1898,7 @@ impl PreparedMaterialWorld {
         mut journal: OrganizerPeriodJournal,
         resolver: &StableElementResolver,
     ) -> Result<(), MaterialWorldError> {
+        organizer.landlords.clone_from(&self.landlords);
         let entries = journal.latest().ok_or(MaterialWorldError::Wire)?;
         let uses = organizer_time::uses(
             &config,
@@ -2070,10 +2078,11 @@ impl PreparedMaterialWorld {
         &mut self,
         catalog: &MaterialCatalog,
         config: OrganizerConfig,
-        state: OrganizerState,
+        mut state: OrganizerState,
         journal: OrganizerPeriodJournal,
         resolver: &StableElementResolver,
     ) -> Result<(), MaterialWorldError> {
+        state.landlords.clone_from(&self.landlords);
         self.register = self.register.with_sections(
             catalog,
             RegisterSections {

@@ -303,6 +303,15 @@ fn benefit_text(view: &OrganizerView, choice: &PracticeChoice) -> String {
         PossibleBenefit::CountyContact => {
             "The households there ready to act with us are invited; those that join make it a place to call.".into()
         }
+        PossibleBenefit::TenantCommittee => {
+            "More homes in the tenants' committee; a strike there withholds more rent.".into()
+        }
+        PossibleBenefit::RentStrike => {
+            "A landlord that cannot pay its lender without this rent gives way and cuts it.".into()
+        }
+        PossibleBenefit::RentStrikeEnd => {
+            "The strike ends; the rent put aside goes to the landlord.".into()
+        }
         PossibleBenefit::Doctrine => {
             "We hold the node from next period; it opens what it grants and takes its upkeep."
                 .into()

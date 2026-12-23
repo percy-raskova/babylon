@@ -62,6 +62,9 @@ pub struct NationalGamePolicy {
     /// The county's government (`[county_government]`, ADR364): the Wayne County Commission's Observed terms and
     /// its election calendar. Admitted under schema 8 only; `None` when absent, and the feature is off.
     pub county_government: Option<GameCountyGovernmentPolicy>,
+    /// The county's homes, renters and landlords (`[homes]`, ADR430); `None` when absent, and the country has
+    /// neither. Admitted only beside the class hypergraph and the adjusted economy.
+    pub homes: Option<super::GameHomesPolicy>,
     pub organizer: GameOrganizerPolicy,
     pub financial: GameFinancialPolicy,
     pub households: GameHouseholdPolicy,

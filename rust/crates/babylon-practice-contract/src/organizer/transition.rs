@@ -277,6 +277,27 @@ pub(super) fn intent_for_authorized_commitment(
             super::agitation::target(config).ok_or(OrganizerError::InvalidCommitment)?,
             vec![],
         ),
+        // The organization organizes the tenants of the landlord the act names (ADR430). The closed list keeps
+        // the strike for a labor process, so a rent strike is Organize too: its tenants act together. Its end is
+        // the organization stopping what it keeps standing (control 3, as a pause), aimed at the landlord.
+        OrganizerChoice::MeetTenants { landlord } => (
+            PracticeId::Organize,
+            PracticeTargetTag::SocialClass,
+            super::tenants::target(b"babylon.organizer-tenants.v1", landlord),
+            vec![],
+        ),
+        OrganizerChoice::CallRentStrike { landlord } => (
+            PracticeId::Organize,
+            PracticeTargetTag::SocialClass,
+            super::tenants::target(b"babylon.organizer-rent-strike.v1", landlord),
+            vec![],
+        ),
+        OrganizerChoice::EndRentStrike { landlord } => (
+            PracticeId::Organize,
+            PracticeTargetTag::Organization,
+            super::tenants::target(b"babylon.organizer-landlord.v1", landlord),
+            control_parameter(3),
+        ),
         // An engagement aims force at the State's forces: a facility of the State the organization
         // contests, named by the organization itself. The hand and the plays stay in the order.
         OrganizerChoice::Engage(_) => (
@@ -632,6 +653,8 @@ fn single_actor_outcome(choice: OrganizerChoice) -> Option<OrganizerOutcome> {
         OrganizerChoice::Agitate { .. } => Some(OrganizerOutcome::AgitationHeld),
         OrganizerChoice::Engage(_) => Some(OrganizerOutcome::Engaged),
         OrganizerChoice::OrganizeAt { .. } => Some(OrganizerOutcome::WorkplaceContactMade),
+        OrganizerChoice::MeetTenants { .. } => Some(OrganizerOutcome::TenantsMet),
+        OrganizerChoice::CallRentStrike { .. } => Some(OrganizerOutcome::RentStrikeCalled),
         OrganizerChoice::Inquiry(OrganizerInquiry::Workplace(_)) => {
             Some(OrganizerOutcome::WorkplaceInvestigated)
         }
@@ -655,6 +678,9 @@ fn partner_for_choice(
         | OrganizerChoice::Agitate { .. }
         | OrganizerChoice::Engage(_)
         | OrganizerChoice::OrganizeAt { .. }
+        | OrganizerChoice::MeetTenants { .. }
+        | OrganizerChoice::CallRentStrike { .. }
+        | OrganizerChoice::EndRentStrike { .. }
         | OrganizerChoice::DeclareDoctrine { .. }
         | OrganizerChoice::DeclareCampaign { .. }
         | OrganizerChoice::FileCandidacy { .. }
@@ -1014,6 +1040,8 @@ pub fn resolve_organizer_practice_with_time(
     let mut next = reduced.clone();
     // Readiness fades once a resolved period, before the period's own act reads or raises it.
     super::agitation::fade(&mut next);
+    // The rent of this period was collected with the last act done; this period's act is the next one's.
+    next.tenant_act = None;
     let mut entries = OrganizerPeriodJournalEntries::new(facts.period);
     // The held line's upkeep comes off the organizer body's hours first, as the State pays its own
     // tree's upkeep before it acts; the period's acts draw on what is left.
@@ -1101,9 +1129,13 @@ pub fn resolve_organizer_practice_with_time(
                 }
                 _ => {}
             }
+            next.tenant_act = super::tenants::tenant_act(choice);
         } else {
             receipt.outcome = OrganizerOutcome::InsufficientTime;
         }
+    } else if matches!(choice, OrganizerChoice::EndRentStrike { .. }) {
+        next.tenant_act = super::tenants::tenant_act(choice);
+        receipt.outcome = OrganizerOutcome::RentStrikeEnded;
     } else if choice == OrganizerChoice::PauseStanding {
         next.standing.authorized = false;
         next.standing.paused_reason = Some(OrganizerPauseReason::Explicit);
@@ -1323,6 +1355,9 @@ fn execute_practice(
         | OrganizerChoice::Agitate { .. }
         | OrganizerChoice::Engage(_)
         | OrganizerChoice::OrganizeAt { .. }
+        | OrganizerChoice::MeetTenants { .. }
+        | OrganizerChoice::CallRentStrike { .. }
+        | OrganizerChoice::EndRentStrike { .. }
         | OrganizerChoice::DeclareDoctrine { .. }
         | OrganizerChoice::DeclareCampaign { .. }
         | OrganizerChoice::FileCandidacy { .. }

@@ -38,6 +38,11 @@ pub use household_lifecycle::{
     reconcile_resident_workforce, HouseholdLifecycleBook, HouseholdLifecyclePosition,
     HouseholdLifecycleRates, HouseholdLifecycleReceipt, ResidentAges, ResidentWorkforceAttrition,
 };
+mod housing;
+pub use housing::{
+    apportion_homes, HomesBook, HomesGroup, HomesLandlord, HomesTenancy, HomesTerms,
+    HousingPayment, HousingPaymentKind, StrikeEnd,
+};
 mod inventory;
 mod maintenance;
 mod model;

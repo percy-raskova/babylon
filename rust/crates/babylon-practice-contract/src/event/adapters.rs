@@ -37,6 +37,7 @@ pub const fn organizer_choice_practice(choice: OrganizerChoice) -> Option<(Pract
         // so every doctrine line may run a campaign (elections and government design C.1, C.4).
         OrganizerChoice::Reinforce
         | OrganizerChoice::OrganizeAt { .. }
+        | OrganizerChoice::MeetTenants { .. }
         | OrganizerChoice::Canvass { .. }
         | OrganizerChoice::ReviewContact(_)
         | OrganizerChoice::InviteToHearing(_) => Some((
@@ -73,6 +74,14 @@ pub const fn organizer_choice_practice(choice: OrganizerChoice) -> Option<(Pract
                 },
             ))
         }
+        // The tenants' strike aims power at the landlord and is Organize, as its intent files it (ADR430).
+        OrganizerChoice::CallRentStrike { .. } => Some((
+            PracticeId::Organize,
+            GridCell {
+                row: GridCell::ROW_PROJECT_POWER,
+                column: GridCell::COLUMN_OTHER_ACTORS,
+            },
+        )),
         // A strike aims power at the employer, another actor; no ruling places it more exactly (ADR340 D2).
         OrganizerChoice::CallStrike { .. } => Some((
             PracticeId::Strike,
@@ -89,6 +98,7 @@ pub const fn organizer_choice_practice(choice: OrganizerChoice) -> Option<(Pract
         | OrganizerChoice::PauseStanding
         | OrganizerChoice::ResumeStanding
         | OrganizerChoice::WithdrawStrike
+        | OrganizerChoice::EndRentStrike { .. }
         | OrganizerChoice::DeclareDoctrine { .. }
         | OrganizerChoice::DeclareCampaign { .. }
         | OrganizerChoice::FileCandidacy { .. }
@@ -151,6 +161,9 @@ pub const fn organizer_choice_site(choice: OrganizerChoice) -> Option<u64> {
         | OrganizerChoice::CallStrike { .. }
         | OrganizerChoice::WithdrawStrike
         | OrganizerChoice::OrganizeAt { .. }
+        | OrganizerChoice::MeetTenants { .. }
+        | OrganizerChoice::CallRentStrike { .. }
+        | OrganizerChoice::EndRentStrike { .. }
         | OrganizerChoice::DeclareDoctrine { .. }
         | OrganizerChoice::DeclareCampaign { .. }
         | OrganizerChoice::FileCandidacy { .. }

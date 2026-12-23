@@ -343,6 +343,11 @@ pub(crate) fn assemble(
         aid_bindings,
         collection: Some(collection),
         county_workplaces: county_workplaces(opening, site, strike),
+        county_landlords: policy
+            .homes
+            .as_ref()
+            .map(super::homes::county_landlords)
+            .unwrap_or_default(),
         inquiry_hours: d.inquiry_hours,
         contact_hours: d.contact_hours,
         partner_response_hours: d.partner_response_hours,

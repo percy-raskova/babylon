@@ -44,7 +44,13 @@ fn next_cash_purpose(purpose: CashTransferPurpose) -> Option<CashTransferPurpose
         C::OrganizationPayment => C::PublicDebtSale,
         C::PublicDebtSale => C::PublicDebtInterest,
         C::PublicDebtInterest => C::PublicDebtRepayment,
-        C::PublicDebtRepayment => return None,
+        C::PublicDebtRepayment => C::Rent,
+        C::Rent => C::RentWithheld,
+        C::RentWithheld => C::RentReleased,
+        C::RentReleased => C::RentReturned,
+        C::RentReturned => C::MortgagePayment,
+        C::MortgagePayment => C::RentTake,
+        C::RentTake => return None,
     })
 }
 fn every_cash_purpose() -> Vec<CashTransferPurpose> {

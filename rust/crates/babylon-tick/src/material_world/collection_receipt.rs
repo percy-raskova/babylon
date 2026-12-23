@@ -124,10 +124,19 @@ pub(super) fn validate(
     }
     // Full gift statement joins, including independent actual aid grants.
     let mut expected = BTreeMap::<AccountId, (i128, i128)>::new();
-    for movement in money
-        .iter()
-        .filter(|row| row.purpose == MoneyTransferPurpose::Cash(CashTransferPurpose::MutualAid))
-    {
+    // Every purpose the cost book posts as a gift: mutual aid, an organization's payment (PER-385) and the rent
+    // a strike's tenants pool and take back (ADR430).
+    for movement in money.iter().filter(|row| {
+        matches!(
+            row.purpose,
+            MoneyTransferPurpose::Cash(
+                CashTransferPurpose::MutualAid
+                    | CashTransferPurpose::OrganizationPayment
+                    | CashTransferPurpose::RentWithheld
+                    | CashTransferPurpose::RentReturned
+            )
+        )
+    }) {
         let (MoneyLocation::Cash(sender), MoneyLocation::Cash(recipient)) =
             (movement.debit.location, movement.credit.location)
         else {

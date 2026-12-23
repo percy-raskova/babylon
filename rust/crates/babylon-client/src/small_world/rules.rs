@@ -2,13 +2,14 @@
 //! rows, the press of a row and the refusals' words. The runner decides what a switch does; this
 //! module only shows where each stands and asks it to turn on.
 
-use super::controls;
-use super::panel;
 use super::scene::{SceneCommand, SceneRunner};
+use super::{controls, panel};
+use crate::decision_surface::{DeclaredSurface, SurfaceId};
 use crate::observer_theme as theme;
 use crate::observer_ui::ObserverFontRole;
-use crate::ui;
+use crate::ui::{self, Block, Stand};
 use babylon_circuit_worlds::{RuleError, Runner, Switch, World};
+use babylon_interface::theme::ColorToken;
 use babylon_material_circuit::AdjustmentRule;
 use bevy::picking::pointer::PointerButton;
 use bevy::prelude::*;
@@ -244,24 +245,25 @@ fn spawn_row(list: &mut ChildSpawnerCommands, row: &SwitchRow) {
                 ..default()
             })
             .with_children(|line| {
-                let mut node = Node {
+                let node = Node {
                     height: px(ROW_HEIGHT),
                     flex_grow: 1.0,
                     flex_shrink: 0.0,
-                    border: UiRect::all(px(1)),
                     padding: UiRect::horizontal(px(8)),
                     align_items: AlignItems::Center,
                     ..default()
                 };
-                let mut border = BorderColor::all(theme::PAPER);
-                panel::mark(&mut node, &mut border, on);
                 line.spawn((
-                    ui::pressable(),
+                    ui::block(ColorToken::Chrome3),
                     RuleButton(row.rule),
+                    DeclaredSurface::new(SurfaceId::SmallWorld),
                     node,
-                    border,
-                    BackgroundColor(Color::NONE),
                 ))
+                .insert(Block::new(ColorToken::Chrome3).standing(if on {
+                    Stand::Chosen
+                } else {
+                    Stand::Ready
+                }))
                 .with_child(controls::text(
                     row.name,
                     13.0,

@@ -2,10 +2,11 @@
 
 use bevy::asset::Assets;
 use bevy::image::Image;
-use bevy::prelude::{App, IntoScheduleConfigs, Plugin, SystemSet, Update};
+use bevy::prelude::{App, IntoScheduleConfigs, Plugin, PostUpdate, SystemSet, Update};
+use bevy::ui::UiSystems;
 
 use super::cut_images::{self, CutImages};
-use super::{fonts, themed, Theme};
+use super::{card_prints, fonts, themed, CardPrints, Theme};
 
 /// Where the plugin gets its fonts.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -61,8 +62,14 @@ impl Plugin for InterfaceThemePlugin {
             app.insert_resource(Theme::play());
         }
         match self.fonts {
-            FontMode::Embedded => fonts::install_embedded(app),
-            FontMode::Headless => fonts::install_headless(app),
+            FontMode::Embedded => {
+                fonts::install_embedded(app);
+                card_prints::install_embedded(app);
+            }
+            FontMode::Headless => {
+                fonts::install_headless(app);
+                app.init_resource::<CardPrints>();
+            }
         }
         app.configure_sets(
             Update,
@@ -83,7 +90,8 @@ impl Plugin for InterfaceThemePlugin {
         }
         app.add_observer(cut_images::paint_frame_on_insert)
             .add_observer(cut_images::paint_shadow_on_insert)
-            .add_observer(cut_images::paint_tab_on_insert);
+            .add_observer(cut_images::paint_tab_on_insert)
+            .add_observer(cut_images::paint_block_on_insert);
         app.add_systems(
             Update,
             (
@@ -92,6 +100,14 @@ impl Plugin for InterfaceThemePlugin {
                 cut_images::apply_cut_images,
             )
                 .in_set(InterfaceSystems::Paint),
+        );
+        // A block follows the control it stands for, whose painter may run anywhere in `Update`, so it is
+        // painted last, before the layout.
+        app.add_systems(
+            PostUpdate,
+            (cut_images::apply_cut_blocks, card_prints::print_sheets)
+                .in_set(InterfaceSystems::Paint)
+                .before(UiSystems::Prepare),
         );
     }
 }

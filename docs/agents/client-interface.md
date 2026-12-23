@@ -179,10 +179,45 @@ tab order and shows the focus ring, and it does not activate. `FirstFocus` marks
 of a page or a dialog that holds keyboard focus when it opens.
 
 **Cut parts.** The plate, the card, the key and the chip have cut corners. The kit draws each
-frame, tab and shadow from the tokens at run time as a nine-sliced image. The crate ships no
-image file for them. `PartState` on the root of a plate or a card sets its frame and tab:
+frame, tab, block and shadow from the tokens at run time as a nine-sliced image. The crate ships
+no image file for them. `PartState` on the root of a plate or a card sets its frame and tab:
 neutral, selected or critical. A plate takes a body padding, `Padded` or `Flush`, and can have
 a footer. A flush body needs a title, and the kit panics without one.
+
+**Blocks.** A block is a control that stands proud of its plate. `CutBlockSpec` names its edge, its
+face, a wash and a rise, and the kit draws it as it draws a frame. The rise says the state: lifted
+under the pointer, down when it is pressed, latched while it is the choice made, flat while it is
+shut. A client screen does not write the spec. It gives the control `ui::block(accent)` and sets
+`Block` to say how the control stands, and `ui/block.rs` draws it. Do not write a state as a word
+after a control's name, and do not write a control's `BackgroundColor` or `BorderColor`.
+
+**Plates of the client.** `ui::plate()` holds a screen's part, `ui::glass()` lies over the map and
+`ui::sheet()` is printed paper. A screen that is still laid out by hand takes one of the three.
+
+**Cards.** `CardStock` is what a card is made of: handbill, form, ticket, clipping, bill or index.
+ADR410 gives each kind of card its stock. `print_face`, `print_strip` and `print_back` in
+`kit/card_face.rs` print a card on the node that keeps its place. `CardMotion` moves the drawing
+and never the place, so the pointer and the layout do not feel it. It triggers `CardCue` when a card
+lands, and the client plays the sound. `kit/card_table.rs` lays cards out. `PrintedStock` stretches
+a sheet over a panel of any size, and `CardStock::panel_margins` keeps the words clear of what is
+printed at its edges. The sheets, the glyphs
+and the sounds are made by `design/bevy-assets/cards/make_cards.py`, and `cards.toml` beside it
+pins them.
+
+**Adding to a screen that already wears the look.** Use these pieces and bring no colour, border or
+painter of your own.
+
+- A line of news goes in `workspace_copy::bulletin`. Write one plain sentence on what happened, and
+  leave the figures to the board that holds them.
+- A new practice takes an arm in `action_style::choice`, `glyph` and `stock`. Its card, its glyph and
+  its accent follow on every page.
+- Words on a board are `ui::text` in `theme::PAPER`, with `ObserverFontRole::Display` for a heading. A
+  control is `ui::button`. Words on a printed sheet are `theme::PRINT`.
+- A reading that takes a sheet of its own takes an arm in `report_view.rs`, where the paper is chosen.
+- A flow, a class or an owner in the class hypergraph takes its colour from `visuals::medium_colour`
+  or `scene::class_colour`. A new medium takes a named colour in `observer_theme.rs`.
+- A colour that means something new is a token in `tokens.json`, and
+  `tools/generate_interface_theme.py` writes it into the kit.
 
 **Menu list.** `MenuListSelection` on the list root is the one selection. `RowUnavailable` on a
 row is the one switch for its availability. Do not write `InteractionDisabled` on a row: the
@@ -205,12 +240,12 @@ has a status line under its list: the entity `MenuDialogSlots.status`, marked `D
 caller writes its `Text`, and its wrapper takes no room while the text is empty.
 
 **Gallery.** From `rust/`, `cargo run -p babylon-interface --example gallery` shows the kit in
-one window and needs no database. It has three pages: `parts`, `menus` and `dialogs`.
-`--page <name>` opens a page, and the keys `1`, `2` and `3` change the page. On `dialogs` the
+one window and needs no database. It has four pages: `parts`, `menus`, `dialogs` and `cards`.
+`--page <name>` opens a page, and the keys `1` to `4` change the page. On `dialogs` the
 `D` key changes between the menu dialog and the statement dialog. `--theme observer` opens the
 observer palette, and the `T` key changes the palette.
 
-`--tour` runs the tour of the opened page. The tour writes pointer and keyboard input inside
+`--tour` runs the tour of the opened page. The `cards` page holds no control and has no tour. The tour writes pointer and keyboard input inside
 the program and does not move the pointer of the desktop. It first prints the size of the
 page's content and the size of the window, and it fails when the content does not fit. At each
 step it prints the state that the real components report, and it exits with code 1 when a step

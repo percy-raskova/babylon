@@ -19,13 +19,13 @@
 
 [measure.colour_literals]
 rule = "UI-05"
-ceiling = 26
+ceiling = 17
 enforced = true
 exempt = ["palette.rs", "observer_theme.rs"]
 
 [measure.rounded_corners]
 rule = "UI-05"
-ceiling = 6
+ceiling = 1
 enforced = true
 
 [measure.mode_flags]
@@ -35,7 +35,7 @@ enforced = true
 
 [measure.deprecated_interaction]
 rule = "UI-06"
-ceiling = 90
+ceiling = 77
 enforced = true
 
 [measure.state_types_outside_navigation]
@@ -58,7 +58,7 @@ exempt = ["organizer/qualification_wire.rs"]
 
 [measure.hand_built_nodes]
 rule = "UI-06"
-ceiling = 274
+ceiling = 270
 enforced = true
 
 [[allowance]]

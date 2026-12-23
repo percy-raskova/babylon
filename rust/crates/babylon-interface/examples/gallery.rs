@@ -1,8 +1,8 @@
 //! Opens the interface gallery in a window, with no database.
 //!
-//! `--page parts|menus|dialogs` opens a page (the default is `parts`), `--theme
+//! `--page parts|menus|dialogs|cards` opens a page (the default is `parts`), `--theme
 //! observer` starts in the observer theme and `--exit-after <seconds>` quits by
-//! itself. `T` switches the theme, `1`, `2` and `3` change the page, and on the
+//! itself. `T` switches the theme, `1` to `4` change the page, and on the
 //! `dialogs` page `D` swaps the dialog. `Escape` quits, except while a dialog is
 //! on screen, where it belongs to the dialog.
 //!

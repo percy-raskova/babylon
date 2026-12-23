@@ -7,6 +7,7 @@ use crate::observer_focus::{ObserverFocusTarget, ObserverKeyboardActivate};
 use crate::observer_theme as theme;
 use crate::observer_ui::{ObserverFontRole, ObserverUiState, ObserverViewport};
 use crate::production::ProductionCommand;
+use babylon_interface::theme::ColorToken;
 use bevy::a11y::AccessibilityNode;
 use bevy::input_focus::tab_navigation::TabGroup;
 use bevy::picking::pointer::PointerButton;
@@ -84,7 +85,7 @@ pub(super) fn spawn_peers(
             padding: UiRect::all(px(4)),
             ..default()
         },
-        BackgroundColor(theme::INK),
+        crate::ui::glass(),
         ZIndex(6),
         Visibility::Hidden,
         EconomyEntity,
@@ -102,7 +103,7 @@ pub(super) fn spawn_peers(
         focus.available = true;
         panel
             .spawn((
-                crate::ui::pressable(),
+                crate::ui::block(ColorToken::Gold),
                 focus,
                 Toggle {
                     panel: panel_id,
@@ -115,7 +116,6 @@ pub(super) fn spawn_peers(
                     padding: UiRect::horizontal(px(8)),
                     ..default()
                 },
-                BackgroundColor(theme::PANEL),
             ))
             .observe(click)
             .observe(key)

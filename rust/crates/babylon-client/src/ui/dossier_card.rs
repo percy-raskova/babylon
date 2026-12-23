@@ -372,13 +372,9 @@ fn spawn_dossier_card(mut commands: Commands) {
                 flex_direction: FlexDirection::Column,
                 row_gap: px(12),
                 padding: UiRect::all(px(16)),
-                border: UiRect::all(px(1)),
-                border_radius: BorderRadius::all(px(6)),
                 ..default()
             },
-            BackgroundColor(palette::FIELD.with_alpha(0.93)),
-            BorderColor::all(palette::GOLD.with_alpha(0.35)),
-            BoxShadow::new(Color::BLACK.with_alpha(0.5), px(0), px(4), px(0), px(8)),
+            super::plate(),
             ZIndex(5),
             Visibility::Hidden,
             DeclaredSurface::new(CARD_SURFACE),
@@ -493,7 +489,6 @@ fn spawn_sealed_actions(card: &mut ChildSpawnerCommands) {
             row_gap: px(8),
             padding: UiRect::axes(px(8), px(4)),
             border: UiRect::all(px(1)),
-            border_radius: BorderRadius::all(px(4)),
             ..default()
         },
         BorderColor::all(palette::DIM),
@@ -1635,19 +1630,8 @@ fn apply_page_requests(
     }
 }
 
-type DossierRoots<'w, 's> = Query<
-    'w,
-    's,
-    (
-        Entity,
-        &'static mut Visibility,
-        &'static mut Node,
-        &'static mut BackgroundColor,
-        &'static mut BorderColor,
-        &'static mut BoxShadow,
-    ),
-    With<DossierCardRoot>,
->;
+type DossierRoots<'w, 's> =
+    Query<'w, 's, (Entity, &'static mut Visibility, &'static mut Node), With<DossierCardRoot>>;
 
 fn repaint_dossier_card(
     mut commands: Commands,
@@ -1658,9 +1642,7 @@ fn repaint_dossier_card(
     mut roots: DossierRoots,
     mut sections: Query<(&DossierSection, &mut Node), Without<DossierCardRoot>>,
 ) {
-    let Ok((root, mut visibility, mut node, mut background, mut border, mut shadow)) =
-        roots.single_mut()
-    else {
+    let Ok((root, mut visibility, mut node)) = roots.single_mut() else {
         return;
     };
     if context.ui.as_ref().is_some_and(DetectChanges::is_added) {
@@ -1670,11 +1652,6 @@ fn repaint_dossier_card(
         node.min_width = Val::Auto;
         node.max_width = Val::Auto;
         node.overflow = Overflow::scroll_y();
-        node.border = UiRect::left(px(2));
-        node.border_radius = BorderRadius::ZERO;
-        *background = BackgroundColor(crate::observer_theme::PANEL);
-        *border = BorderColor::all(crate::observer_theme::PAPER);
-        *shadow = BoxShadow::default();
     }
     if !context.visible() {
         visibility.set_if_neq(Visibility::Hidden);

@@ -13,6 +13,7 @@ use crate::observer_theme as theme;
 use crate::observer_ui::ObserverFontRole;
 use crate::observer_ui::ObserverViewport;
 use crate::tessellate::Tessellation;
+use babylon_interface::theme::{CardPrints, ColorToken};
 use bevy::camera::visibility::RenderLayers;
 use bevy::core_pipeline::tonemapping::Tonemapping;
 use bevy::ecs::system::SystemParam;
@@ -20,6 +21,12 @@ use bevy::light::CascadeShadowConfigBuilder;
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 use relationships::CountyAnchors;
+
+/// How far the sheet runs past the land, and its edge past the sheet.
+const SHEET_MARGIN: f32 = 60.0;
+const SHEET_EDGE: f32 = 6.0;
+/// The side of the table, in lengths of the land.
+const TABLE_SIDE: f32 = 3.4;
 
 #[derive(Component)]
 pub(super) struct MapScene;
@@ -34,6 +41,7 @@ struct GeographicLabel {
 pub(super) struct SceneAssets<'w> {
     meshes: ResMut<'w, Assets<Mesh>>,
     materials: ResMut<'w, Assets<StandardMaterial>>,
+    prints: Option<Res<'w, CardPrints>>,
 }
 
 pub(super) fn setup_map(
@@ -65,13 +73,7 @@ pub(super) fn setup_map(
     for &index in counties {
         spawn_county(&mut commands, &mut assets, &atlas, triangles, index, origin);
     }
-    spawn_map_scene(
-        &mut commands,
-        extent,
-        origin,
-        &mut assets.meshes,
-        &mut assets.materials,
-    );
+    spawn_map_scene(&mut commands, extent, origin, &mut assets);
     spawn_insets(&mut commands, &atlas, counties, origin);
     let Some(wayne_index) = atlas
         .index_of_fips("26163")
@@ -174,27 +176,57 @@ fn spawn_county(
         .observe(super::select_county);
 }
 
-fn spawn_map_scene(
-    commands: &mut Commands,
-    extent: Vec2,
-    origin: Vec2,
-    meshes: &mut Assets<Mesh>,
-    materials: &mut Assets<StandardMaterial>,
-) {
-    let plinth = materials.add(StandardMaterial {
-        base_color: theme::INK,
-        perceptual_roughness: 0.94,
-        ..default()
-    });
-    commands.spawn((
-        Mesh3d(meshes.add(Cuboid::new(extent.x + 60.0, 10.0, extent.y + 60.0))),
-        MeshMaterial3d(plinth),
-        Transform::from_xyz(0.0, -5.1, 0.0),
-        RenderLayers::layer(MAP_LAYER),
-        Pickable::IGNORE,
-        MapScene,
-        DeclaredSurface::new(SurfaceId::ObserverShell),
-    ));
+/// The table the map lies on, and the sheet the land is laid out on.
+///
+/// The table is drawn as it is lit, so it takes no light of its own; the sheet takes the shadows of the land.
+fn spawn_table(commands: &mut Commands, extent: Vec2, assets: &mut SceneAssets) {
+    let sheet = extent + Vec2::splat(SHEET_MARGIN);
+    let mut lay = |size: Vec3, top: f32, material: StandardMaterial| {
+        commands.spawn((
+            Mesh3d(assets.meshes.add(Cuboid::from_size(size))),
+            MeshMaterial3d(assets.materials.add(material)),
+            Transform::from_xyz(0.0, top - size.y * 0.5, 0.0),
+            RenderLayers::layer(MAP_LAYER),
+            Pickable::IGNORE,
+            MapScene,
+            DeclaredSurface::new(SurfaceId::ObserverShell),
+        ));
+    };
+    lay(
+        Vec3::new(sheet.x, 10.0, sheet.y),
+        -0.1,
+        StandardMaterial {
+            base_color: theme::INK,
+            perceptual_roughness: 0.94,
+            ..default()
+        },
+    );
+    // The edge of the sheet, a little below it.
+    lay(
+        Vec3::new(sheet.x + SHEET_EDGE, 8.0, sheet.y + SHEET_EDGE),
+        -1.1,
+        StandardMaterial {
+            base_color: theme::play(ColorToken::Chrome3),
+            unlit: true,
+            ..default()
+        },
+    );
+    if let Some(prints) = &assets.prints {
+        let side = extent.max_element() * TABLE_SIDE;
+        lay(
+            Vec3::new(side, 2.0, side),
+            -10.1,
+            StandardMaterial {
+                base_color_texture: Some(prints.table().clone()),
+                unlit: true,
+                ..default()
+            },
+        );
+    }
+}
+
+fn spawn_map_scene(commands: &mut Commands, extent: Vec2, origin: Vec2, assets: &mut SceneAssets) {
+    spawn_table(commands, extent, assets);
     commands.spawn((
         DirectionalLight {
             color: theme::PAPER,

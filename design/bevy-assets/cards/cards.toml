@@ -1,0 +1,169 @@
+# Written by make_cards.py. Run that to change it.
+license = "AGPL-3.0-or-later"
+
+[[sheet]]
+runtime = "assets/cards/back-ours.png"
+source = "design/bevy-assets/cards/card_sheets.py"
+width = 304
+height = 440
+sha256 = "a94f1b0aa956b694acc4d301027a245dba0d136ff7f3dd00ad059112e65d2583"
+
+[[sheet]]
+runtime = "assets/cards/back-state.png"
+source = "design/bevy-assets/cards/card_sheets.py"
+width = 304
+height = 440
+sha256 = "33c1851256fa2a1260510168691cc327abd0c9d8a4fd92668c47c9a98d3ca45e"
+
+[[sheet]]
+runtime = "assets/cards/bill.png"
+source = "design/bevy-assets/cards/card_sheets.py"
+width = 304
+height = 440
+sha256 = "36d030941202368b60bf5921e221ea66381351d0a736292b7615f533e7807a16"
+
+[[sheet]]
+runtime = "assets/cards/clipping.png"
+source = "design/bevy-assets/cards/card_sheets.py"
+width = 304
+height = 440
+sha256 = "e2c9877c9f4f10b1b1a72b84ffea88f0d9415e71e879825670944d9f79a06a0e"
+
+[[sheet]]
+runtime = "assets/cards/form.png"
+source = "design/bevy-assets/cards/card_sheets.py"
+width = 304
+height = 440
+sha256 = "23112d6968e5100b9b616578e4f2c1186f9ce5b9359c5a1b84145ea8a9a3e9e0"
+
+[[sheet]]
+runtime = "assets/cards/glyphs.png"
+source = "design/bevy-assets/cards/card_glyphs.py"
+width = 576
+height = 480
+sha256 = "64891aaa259c86119ba3d5e674c5d269575e3aa9553ce925fcc0d1a1a6252db0"
+
+[[sheet]]
+runtime = "assets/cards/handbill.png"
+source = "design/bevy-assets/cards/card_sheets.py"
+width = 304
+height = 440
+sha256 = "06ff41522cb032d37c52f4bf81d65dcd70d077f8c886f268a9ba5891f55ac913"
+
+[[sheet]]
+runtime = "assets/cards/index.png"
+source = "design/bevy-assets/cards/card_sheets.py"
+width = 440
+height = 288
+sha256 = "91b572a789c452c0315a74490e638b06599035395d2278d34dea91b30d8ad649"
+
+[[sheet]]
+runtime = "assets/cards/prints.png"
+source = "design/bevy-assets/cards/card_prints.py"
+width = 1280
+height = 528
+sha256 = "06a17cbe502c8ba9ed5e4bdb4640dc514eb50688eee1df7b3a3d7a2106bacb8f"
+
+[[sheet]]
+runtime = "assets/cards/table.png"
+source = "design/bevy-assets/cards/card_sheets.py"
+width = 1024
+height = 1024
+sha256 = "8b10e4fa9eb100812d5e27b25207c5a4c1214178201fe6d52b346dd3abbc1fc1"
+
+[[sheet]]
+runtime = "assets/cards/ticket.png"
+source = "design/bevy-assets/cards/card_sheets.py"
+width = 304
+height = 440
+sha256 = "eac9923cc569a50a53963226082d77ebfde83be31bd54cd6b30748d58645813e"
+
+[[sound]]
+runtime = "assets/cards/fed.ogg"
+source = "design/bevy-assets/cards/card_sounds.py"
+sha256 = "c5f77ae51fb883ff53b2131d87b7e91782330100203c13d10b6193916be45db5"
+
+[[sound]]
+runtime = "assets/cards/landed.ogg"
+source = "design/bevy-assets/cards/card_sounds.py"
+sha256 = "4a8c15f0fcf888897f17e9bb2a3ae37dd48472be9e6022bda867b02a756d9d27"
+
+[[sound]]
+runtime = "assets/cards/lifted.ogg"
+source = "design/bevy-assets/cards/card_sounds.py"
+sha256 = "d7c3541c2130b7aee9e4c27b5ce04c41c3d9b8e3cb3e0a26d28104df4003cbc1"
+
+[[sound]]
+runtime = "assets/cards/stamped.ogg"
+source = "design/bevy-assets/cards/card_sounds.py"
+sha256 = "18b65c94dccd762185e6e034383fb97b4fb37c5505b750d0973d4cc259696d30"
+
+[[print]]
+card = "organizer"
+place = 0
+cut_from = "assets/visual/group-wayne-collective.webp"
+
+[[print]]
+card = "cadre"
+place = 1
+cut_from = "assets/visual/group-wayne-collective.webp"
+
+[[print]]
+card = "supporter"
+place = 2
+cut_from = "assets/visual/group-neighborhood-contact.webp"
+
+[[print]]
+card = "workplace"
+place = 3
+cut_from = "assets/visual/group-workplace-committee.webp"
+
+[[print]]
+card = "investigation"
+place = 4
+cut_from = "assets/visual/group-wayne-collective.webp"
+
+[[print]]
+card = "readiness"
+place = 5
+cut_from = "assets/visual/group-workplace-committee.webp"
+
+[[print]]
+card = "captured"
+place = 6
+cut_from = "assets/visual/concept-carceral-circuit.webp"
+
+[[print]]
+card = "sanctuary"
+place = 7
+cut_from = "assets/visual/group-neighborhood-contact.webp"
+
+[[print]]
+card = "patrol"
+place = 8
+cut_from = "assets/visual/banner-carceral.webp"
+
+[[print]]
+card = "investigator"
+place = 9
+cut_from = "assets/visual/concept-bunker-oracle.webp"
+
+[[print]]
+card = "dossier"
+place = 10
+cut_from = "assets/visual/concept-bunker-oracle.webp"
+
+[[print]]
+card = "narrative"
+place = 11
+cut_from = "assets/visual/hero-empire-anatomized.webp"
+
+[[print]]
+card = "qrf"
+place = 12
+cut_from = "assets/visual/banner-carceral.webp"
+
+[[print]]
+card = "informant"
+place = 13
+cut_from = "assets/visual/group-neighborhood-contact.webp"

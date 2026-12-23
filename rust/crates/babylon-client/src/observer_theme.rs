@@ -1,27 +1,47 @@
-//! Deliberate surface, selection, and relationship colors for the observer.
+//! The client's named colours. The surfaces, inks and accents are the interface theme's own tokens
+//! (`babylon_interface::theme`, from `tokens.json`), so a hand-built screen and a kit screen draw
+//! from one palette. Only the colours that name something on the map or in the class hypergraph are
+//! authored here.
+use babylon_interface::theme::{ColorToken, ThemeId};
 use bevy::prelude::Color;
 
-pub const INK: Color = Color::srgb_u8(17, 21, 27);
-pub const PANEL: Color = Color::srgb_u8(32, 41, 50);
-pub const PAPER: Color = Color::srgb_u8(241, 234, 217);
-pub const YELLOW: Color = Color::srgb_u8(216, 189, 99);
-pub const RED: Color = Color::srgb_u8(241, 91, 76);
-pub const GRAY: Color = Color::srgb_u8(186, 194, 200);
-pub const BLUE: Color = Color::srgb_u8(84, 188, 212);
+/// The colour of `token` in the player's theme, as a constant.
+#[must_use]
+pub const fn play(token: ColorToken) -> Color {
+    let [red, green, blue, alpha] = token.rgba(ThemeId::Play);
+    Color::srgba_u8(red, green, blue, alpha)
+}
+
+pub const INK: Color = play(ColorToken::Field);
+pub const PANEL: Color = play(ColorToken::Plate);
+pub const RAISED: Color = play(ColorToken::PlateRaised);
+pub const PAPER: Color = play(ColorToken::Ink);
+pub const YELLOW: Color = play(ColorToken::Gold);
+pub const RED: Color = play(ColorToken::CrimsonInk);
+pub const GRAY: Color = play(ColorToken::InkMuted);
+pub const FAINT: Color = play(ColorToken::InkFaint);
+pub const BLUE: Color = play(ColorToken::EvDerived);
+/// The printed sheets on the table, and what is printed on them.
+pub const SHEET: Color = play(ColorToken::Paper);
+pub const SHEET_SHADE: Color = play(ColorToken::PaperShade);
+pub const PRINT: Color = play(ColorToken::Print);
+pub const PRINT_RED: Color = play(ColorToken::PrintRed);
+pub const PRINT_MUTED: Color = play(ColorToken::PrintMuted);
 /// Geographic surface only: this color encodes no economic measurement.
-pub const LAND: Color = Color::srgb_u8(56, 66, 74);
+pub const LAND: Color = Color::srgb_u8(58, 50, 43);
 /// Outgoing supply, paired with a directional arrow and an explicit label.
-pub const COPPER: Color = Color::srgb_u8(234, 161, 108);
+pub const COPPER: Color = play(ColorToken::EvCalibrated);
 /// Household time and invitations, always paired with a text label.
-pub const VIOLET: Color = Color::srgb_u8(191, 159, 247);
+pub const VIOLET: Color = play(ColorToken::Violet);
 /// Confirmation and organizer hours, always paired with a text label.
-pub const GREEN: Color = Color::srgb_u8(132, 216, 158);
-/// Designed geographic blue, sage, ochre and mauve: neighbors differ, no measurement is encoded.
+pub const GREEN: Color = play(ColorToken::EvObserved);
+/// Designed: bone, slate, umber and ash, the cut tiles of the map on the table. Neighbors differ, no
+/// measurement is encoded, and no fill is red or gold, which mean something.
 pub const COUNTY_FILLS: [Color; 4] = [
-    Color::srgb_u8(76, 111, 137),
-    Color::srgb_u8(112, 135, 107),
-    Color::srgb_u8(168, 137, 82),
-    Color::srgb_u8(145, 108, 137),
+    Color::srgb_u8(171, 157, 131),
+    Color::srgb_u8(86, 98, 104),
+    Color::srgb_u8(122, 92, 68),
+    Color::srgb_u8(134, 126, 112),
 ];
 /// Designed: the five hard bands of agitation readiness, from the least to the most, each
 /// always paired with its range in the legend.
@@ -33,7 +53,7 @@ pub const READINESS_BANDS: [Color; 5] = [
     Color::srgb_u8(255, 215, 0),
 ];
 /// Outline of the county the organizer works in.
-pub const COUNTY_FOCUS_OUTLINE: Color = Color::srgb_u8(239, 191, 91);
+pub const COUNTY_FOCUS_OUTLINE: Color = YELLOW;
 /// Shade laid over the interface behind a guided step.
 pub const SHADE: Color = Color::srgba(0.0, 0.0, 0.0, 0.30);
 /// The six classes of the class hypergraph, each always paired with its name in a label.

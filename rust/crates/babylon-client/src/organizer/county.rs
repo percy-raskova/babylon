@@ -158,8 +158,8 @@ fn earned_wage(text: &mut String, earned: &PositionEarned) {
     let _ = write!(
         text,
         " · {} a household, wage tax {}",
-        human_numbers::currency(earned.wage_micros_per_household),
-        human_numbers::currency(earned.wage_tax_micros_per_household)
+        human_numbers::currency_to_cent(earned.wage_micros_per_household),
+        human_numbers::currency_to_cent(earned.wage_tax_micros_per_household)
     );
 }
 
@@ -178,7 +178,7 @@ fn income_lines(text: &mut String, position: &PositionView) {
             let _ = write!(
                 text,
                 " · {}",
-                human_numbers::currency(earned.group_ownership_income_micros)
+                human_numbers::currency_to_cent(earned.group_ownership_income_micros)
             );
         }
         let _ = write!(text, " · Designed: {OWNERSHIP_READING}");
@@ -192,7 +192,7 @@ fn income_lines(text: &mut String, position: &PositionView) {
             let _ = write!(
                 text,
                 " · {}",
-                human_numbers::currency(earned.group_support_income_micros)
+                human_numbers::currency_to_cent(earned.group_support_income_micros)
             );
         }
     }
@@ -202,7 +202,7 @@ fn income_lines(text: &mut String, position: &PositionView) {
             let _ = write!(
                 text,
                 " · {}",
-                human_numbers::currency(earned.group_aid_income_micros)
+                human_numbers::currency_to_cent(earned.group_aid_income_micros)
             );
         }
     }
@@ -240,7 +240,7 @@ fn position_line(view: &CountyReviewProjection, position: &PositionView) -> Stri
                 "\n  {}, {} reached · a unit is worth {} to each",
                 counted(earned.households, "household", "households"),
                 human_numbers::grouped(u128::from(earned.reached)),
-                human_numbers::currency(earned.stake_micros)
+                human_numbers::currency_to_cent(earned.stake_micros)
             );
         }
         None => text.push_str("\n  Amounts are earned by contact. Reach a household here."),
@@ -437,7 +437,7 @@ fn ledger_lines(text: &mut String, view: &CountyReviewProjection) {
             "\n {}. {} · {} · {class}",
             index.saturating_add(1),
             line.label,
-            human_numbers::currency(line.amount_micros)
+            human_numbers::currency_to_cent(line.amount_micros)
         );
     }
 }
@@ -448,8 +448,8 @@ pub(super) fn ledger(view: &CountyReviewProjection) -> String {
         "COUNTY LEDGER · period {}\n{}\nCash: {} · spending limit: {} · one unit of relief: {}\n\nLines in pay order",
         view.roster_period,
         view.administration_label,
-        human_numbers::currency(view.cash_micros),
-        human_numbers::currency(view.spending_limit_micros),
+        human_numbers::currency_to_cent(view.cash_micros),
+        human_numbers::currency_to_cent(view.spending_limit_micros),
         human_numbers::currency(view.unit_price_micros),
     );
     ledger_lines(&mut text, view);
@@ -459,14 +459,14 @@ pub(super) fn ledger(view: &CountyReviewProjection) -> String {
     let _ = write!(
         text,
         "\nPaid before relief: {}",
-        human_numbers::currency(view.first_class_micros)
+        human_numbers::currency_to_cent(view.first_class_micros)
     );
     match view.relief_micros {
         Some(relief) => {
             let _ = write!(
                 text,
                 "\nMoney for relief at the last session: {}",
-                human_numbers::currency(relief)
+                human_numbers::currency_to_cent(relief)
             );
         }
         None => {

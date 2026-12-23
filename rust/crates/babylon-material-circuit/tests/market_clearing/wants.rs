@@ -503,3 +503,30 @@ fn a_large_world_of_wants_closes() {
     };
     assert_eq!(total(&opening), total(&closed.state), "money is conserved");
 }
+
+/// One household with 40,000 dollars wants 100 units of a shelf of leisure that holds 99, at 10 dollars.
+fn a_little_leisure_missing(want_budget: bool) -> i128 {
+    let mut fixture = with_leisure(1_000, 99);
+    fixture.household_wants = vec![(2, WantTier::Comfort, 3, 100)];
+    fixture.want_budget = want_budget;
+    let (_, closed) = close(&fixture);
+    let short = closed
+        .market_clearings
+        .iter()
+        .find(|row| row.good_id == support::good(3))
+        .expect("the leisure market was short");
+    assert_eq!((short.demand_at_quote, short.sold_quantity), (100, 99));
+    assert_eq!(
+        want_row(&closed, 2, WantTier::Comfort, 3).bought_quantity,
+        99
+    );
+    short.clearing_price.micro_units()
+}
+
+#[test]
+fn a_want_a_little_short_is_a_little_dear() {
+    // At the posted price the 100 cost 1,000 dollars; a hair above it that budget buys no more than 99.
+    assert_eq!(a_little_leisure_missing(true), 10_000_001);
+    // Without it the one unit missing takes all the money the household's needs leave.
+    assert!(a_little_leisure_missing(false) > m(300));
+}

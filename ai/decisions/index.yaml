@@ -66,12 +66,18 @@ meta:
   # what was saved; ADR383 = owners are paid after the money a workplace opens on; ADR384 = a public
   # workplace holds the money of its next crew; ADR385 = a merchant hires for its room (all mainline).
   # ADR386 = hours abroad are the country's own again (mainline).
+  # ADR387 and ADR388 = opening a saved game; ADR389 = the budget of a want (all mainline).
 decisions:
   ADR387_a_saved_game_loads_in_time_that_does_not_grow_with_it:
     title: Opening a saved game proves the last period whole and, of the periods before it, only what the organizer's record is rebuilt from
     status: accepted
     date: '2026-12-23'
     file: ADR387_a_saved_game_loads_in_time_that_does_not_grow_with_it.yaml
+  ADR389_a_want_pays_at_most_twice_its_posted_cost:
+    title: In the adjusted economy what a household spends on a comfort or a luxury grows as it gets dear, to twice its posted cost at most, so a market a little short is a little dear and does not take its buyers' spare money
+    status: accepted
+    date: '2026-12-23'
+    file: ADR389_a_want_pays_at_most_twice_its_posted_cost.yaml
   ADR388_opening_a_saved_game_reads_its_last_periods_alone:
     title: Opening a saved game reads the last period and the one before it, and stands on the last period's register for everything older
     status: accepted

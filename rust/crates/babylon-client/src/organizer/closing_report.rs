@@ -316,7 +316,7 @@ fn append_pay_fight(text: &mut String, client: &OrganizerClient, view: &Organize
             let _ = writeln!(
                 text,
                 "Strike fund · {}",
-                human_numbers::currency(terms.organization_cash_micros)
+                human_numbers::currency_to_cent(terms.organization_cash_micros)
             );
         }
         None => text.push_str(
@@ -409,7 +409,7 @@ fn append_county(text: &mut String, county: Option<&CountyReviewProjection>) {
         "{} · roster of period {}\nCounty cash · {}",
         county.administration_label,
         county.roster_period,
-        human_numbers::currency(county.cash_micros)
+        human_numbers::currency_to_cent(county.cash_micros)
     );
     match county.session_period {
         Some(held) => {
@@ -428,7 +428,7 @@ fn append_county(text: &mut String, county: Option<&CountyReviewProjection>) {
             let _ = writeln!(
                 text,
                 "Money for relief at the last session · {}",
-                human_numbers::currency(relief)
+                human_numbers::currency_to_cent(relief)
             );
         }
         None => text

@@ -8,6 +8,7 @@ pub(crate) mod portfolios;
 use crate::class_orientation::{self, ClassOrientationError, Movement, OrientationReceipts};
 use crate::class_reading::{self, ClassReadingError, ClassReceipts};
 use crate::class_wage_hours;
+use crate::labour_access::{self, LabourAccessError};
 use crate::material_staffing::{
     MaterialStaffingError, StaffingComposition, StaffingEffectContext, StaffingEffects,
 };
@@ -48,9 +49,9 @@ use babylon_kernel::clock::CampaignDuration;
 use babylon_kernel::content_digest;
 use babylon_material_circuit::{
     AgencyAttendanceInput, AidResolveInput, AidTransport, CircuitAccounting, ClosedMaterialPeriod,
-    FinalDemandPrincipalId, MaterialCatalog, MaterialCircuitError, MaterialCircuitTransition,
-    OrderReceipt, OrganizationAccountId, PeriodCloseInputs, PeriodOrderError, PeriodOrders, UnitId,
-    WithheldReceipt,
+    CollectionResolveInput, FinalDemandPrincipalId, MaterialCatalog, MaterialCircuitError,
+    MaterialCircuitTransition, OrderReceipt, OrganizationAccountId, PeriodCloseInputs,
+    PeriodOrderError, PeriodOrders, UnitId, WithheldReceipt,
 };
 use babylon_practice_contract::{
     CityPdRecordedOdds, OrderedPracticeActionBatch, OrganizerCommitment, PeriodEvents,
@@ -73,6 +74,8 @@ pub enum MaterialBaseError {
     /// The class orientation of ledger 1.2 refused the period's receipts or its hypergraph.
     ClassOrientation(ClassOrientationError),
     Company(CompanyGraphError),
+    /// The regions abroad and their lanes (ADR392).
+    LabourAccess(LabourAccessError),
     CompanyFieldOwner {
         rule_id: String,
         field: String,
@@ -126,6 +129,7 @@ pub(crate) struct MaterialBaseClose {
     pub(crate) world: PreparedMaterialWorld,
     pub(crate) staffing: StaffingEffects,
     pub(crate) company_writes: Vec<AuditReceipt>,
+    pub(crate) region_writes: Vec<AuditReceipt>,
     /// The class reading's audit receipts; empty unless the graph carries the class layer.
     pub(crate) class_writes: Vec<AuditReceipt>,
     /// The household pools with persons at the revolutionary corner this period (ADR368); empty
@@ -422,6 +426,26 @@ impl MaterialBaseInputs<'_> {
         Ok((effects, transition))
     }
 
+    /// The voluntary collection that the organizer committed to, if any.
+    fn collection_inputs(&self) -> Result<Vec<CollectionResolveInput>, MaterialBaseError> {
+        match (
+            self.opening.organizer_config(),
+            self.opening.organizer_state(),
+        ) {
+            (Some(config), Some(organizer)) => {
+                Ok(crate::material_world::organizer_collection::input(
+                    self.catalog,
+                    config,
+                    organizer,
+                    self.commitment,
+                    self.opening.state(),
+                )?)
+            }
+            (None, None) if self.commitment.is_none() => Ok(vec![]),
+            _ => Err(MaterialWorldError::Wire.into()),
+        }
+    }
+
     pub(crate) fn prepare(
         self,
         graph: &mut impl GraphSubstrate,
@@ -441,28 +465,15 @@ impl MaterialBaseInputs<'_> {
             )?;
             let aid_inputs = self.aid_inputs()?;
             let agency_inputs = self.agency_inputs(context.resolver)?;
-            let collection_inputs = match (
-                self.opening.organizer_config(),
-                self.opening.organizer_state(),
-            ) {
-                (Some(config), Some(organizer)) => {
-                    crate::material_world::organizer_collection::input(
-                        self.catalog,
-                        config,
-                        organizer,
-                        self.commitment,
-                        self.opening.state(),
-                    )?
-                }
-                (None, None) if self.commitment.is_none() => vec![],
-                _ => return Err(MaterialWorldError::Wire.into()),
-            };
+            let collection_inputs = self.collection_inputs()?;
             let previous = self.opening.company_portfolios();
             let selections = previous
                 .map(|register| portfolios::selections(graph, context, register))
                 .transpose()
                 .map_err(MaterialBaseError::Company)?
                 .unwrap_or_default();
+            let access = labour_access::read(graph, context, self.catalog)
+                .map_err(MaterialBaseError::LabourAccess)?;
             let closed = self.close(
                 &*graph,
                 context,
@@ -473,8 +484,11 @@ impl MaterialBaseInputs<'_> {
                     previous,
                     selections: &selections,
                     standing: None,
+                    limits: access.limits(),
                 },
             )?;
+            let shipped = labour_access::shipped(&access, self.opening.state(), &closed)
+                .map_err(MaterialBaseError::LabourAccess)?;
             let (effects, mut transition) = self.staff(graph, context, closed)?;
             transition.staffing_members = effects.member_receipts().to_vec();
             transition
@@ -518,10 +532,13 @@ impl MaterialBaseInputs<'_> {
                 .transpose()
                 .map_err(MaterialBaseError::Company)?
                 .unwrap_or_default();
+            let region_writes = labour_access::publish(graph, context, &access, &shipped)
+                .map_err(MaterialBaseError::LabourAccess)?;
             Ok(MaterialBaseClose {
                 world,
                 staffing: effects,
                 company_writes,
+                region_writes,
                 class_writes,
                 sanctuary,
                 informants,

@@ -11,6 +11,9 @@
 //! (`[[abroad.ownership]]`), `WORLD_OWNERSHIP=bea` the table from BEA's positions (the claims of the game's
 //! `abroad.toml`). `WORLD_BASKET=engel` adds the designed basket `PERIPHERY_NEEDS`
 //! to the periphery switch; without it every need per head falls with the region's whole factor.
+//! `WORLD_LABOUR_LOSS=china:4:0,india:4:5000` takes the labour of regions abroad away (ADR392): the region, the period
+//! and the basis points of its goods that still arrive. Under `game`, each close also prints the imperial rent of
+//! the class bodies and the persons who sell labour power by corner.
 //! `WORLD_FACTOR_CAP=<bps>` bounds the periphery's factor (`factor_cap_bps`);
 //! `WORLD_TRIBUTE=on` turns on `tribute_follows_factor`. `WORLD_OWNERSHIP_SCALE`, `WORLD_OWNERSHIP_SCALE_OUT` and
 //! `WORLD_OWNERSHIP_SCALE_BY` scale the BEA table's shares (probes; see `ownership_scaled`).
@@ -21,6 +24,7 @@ mod world_reading;
 
 use babylon_bsl::structural_verbs::CollectingSink;
 use babylon_graph::hypergraph_store::HypergraphStore;
+use babylon_graph::substrate::GraphSubstrate;
 use babylon_kernel::economic_identity::EconomicFunction;
 use babylon_kernel::economic_location::{EconomicLocation, ForeignCounterpart};
 use babylon_kernel::replay::{ReplaySeed, ReplaySessionId};
@@ -245,6 +249,84 @@ fn advance(live: &mut MaterialReplaySession<HypergraphStore>, world: &mut World)
     }
 }
 
+/// The rows of `[[abroad.labour_loss]]` that `WORLD_LABOUR_LOSS` names.
+fn labour_loss() -> String {
+    let rows = std::env::var("WORLD_LABOUR_LOSS").unwrap_or_default();
+    let mut text = String::new();
+    for row in rows.split(',').filter(|row| !row.is_empty()) {
+        let [region, period, kept]: [&str; 3] = row
+            .split(':')
+            .collect::<Vec<_>>()
+            .try_into()
+            .expect("region:period:kept");
+        let _ = write!(
+            text,
+            "\n[[abroad.labour_loss]]\nregion = \"{region}\"\nperiod = {period}\nkept_bps = {kept}\n"
+        );
+    }
+    text
+}
+
+/// The hours of imperial rent on the class bodies, in millions, and the persons who sell labour power (the
+/// proletariat and the labour aristocracy) by corner.
+fn print_rent(live: &MaterialReplaySession<HypergraphStore>) {
+    const CORNERS: [(f64, &str); 5] = [
+        (0.0, "unread"),
+        (1.0, "liberal"),
+        (2.0, "revolutionary"),
+        (3.0, "fascist"),
+        (4.0, "stranded"),
+    ];
+    let graph = live.graph_session().graph();
+    let rent: f64 = graph
+        .nodes("CLASS_BODY")
+        .into_iter()
+        .map(|body| {
+            graph
+                .node_attribute(body, "class-body/imperial-rent")
+                .expect("a class body's rent")
+        })
+        .sum();
+    let mut persons = [0.0; CORNERS.len()];
+    for class in graph.hyperedges("CLASS") {
+        let relation = graph
+            .hyperedge_attribute(class, "class/relation")
+            .expect("a class's relation");
+        if relation > 1.0 {
+            continue;
+        }
+        for member in graph.members_of(class).expect("the class's members") {
+            let read = |field| graph.membership_attribute(class, member, field);
+            let amount = |field| read(field).expect("the orientation's field");
+            if read("class/corner").is_err() {
+                continue;
+            }
+            let without = amount("class/without");
+            for (corner, count) in [
+                ("class/corner", amount("class/persons") - without),
+                ("class/corner-without", without),
+            ] {
+                let at = CORNERS
+                    .iter()
+                    .position(|(code, _)| code.total_cmp(&amount(corner)).is_eq())
+                    .expect("a corner's code");
+                persons[at] += count;
+            }
+        }
+    }
+    eprintln!(
+        "RENT {} {:.1}m hours; {}",
+        live.completed_tick(),
+        rent / 1e12,
+        CORNERS
+            .iter()
+            .zip(persons)
+            .map(|((_, name), persons)| format!("{name} {:.1}m", persons / 1e6))
+            .collect::<Vec<_>>()
+            .join(", ")
+    );
+}
+
 #[test]
 #[ignore = "a long national run; read, never asserted"]
 fn read_the_world_economy_by_economy_on_the_tick() {
@@ -277,6 +359,7 @@ fn read_the_world_economy_by_economy_on_the_tick() {
             defines.extend_from_slice(PERIPHERY_NEEDS);
         }
     }
+    defines.extend_from_slice(labour_loss().as_bytes());
     let ownership = std::env::var("WORLD_OWNERSHIP").unwrap_or_default();
     match ownership.as_str() {
         "on" => defines.extend_from_slice(OWNERSHIP),
@@ -306,6 +389,9 @@ fn read_the_world_economy_by_economy_on_the_tick() {
     let mut world = World::read(capture.opening(), live.catalog(), live.material().state());
     for _ in 0..periods {
         advance(&mut live, &mut world);
+        if which.starts_with("game") {
+            print_rent(&live);
+        }
         eprintln!(
             "world reading: closed period {} counties at work {}",
             live.completed_tick(),

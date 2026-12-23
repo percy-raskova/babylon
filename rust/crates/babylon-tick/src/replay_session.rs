@@ -960,6 +960,7 @@ impl<G: GraphSubstrate + CanonicalState + AllocatorState + DetachedCopy> ReplayT
                     }
                     if STAFFING_FIELDS.contains(&field.as_str())
                         || STANDING_FIELDS.contains(&field.as_str())
+                        || field == crate::labour_access::SHIPPED_GRAMS
                     {
                         return Err(ReplayTickError::MaterialBase(
                             MaterialBaseError::StaffingFieldOwner {

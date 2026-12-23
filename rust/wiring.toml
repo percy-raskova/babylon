@@ -230,6 +230,14 @@ reason = "In the roster with [class_hypergraph] on, which the shipped Wayne game
 tracking = "PER-405"
 
 [[subsystem]]
+id = "rule/national/labour-access"
+kind = "rule-file"
+status = "live"
+producer = "content/scenarios/national/labour-access.bsl"
+consumer = "rust/crates/babylon-persistence/src/economic_catalog/preset.rs::national/labour-access.bsl"
+effect = "From the period the scenario names, a region abroad sends the country only the named part of its goods (ADR392); the class screen's imperial rent falls with it."
+
+[[subsystem]]
 id = "rule/michigan/material-cycle"
 kind = "rule-file"
 status = "live"
@@ -491,11 +499,10 @@ tracking = "wiring workstream (no PER issue yet)"
 [[subsystem]]
 id = "phase/imperial-rent"
 kind = "phase"
-status = "test-only"
+status = "live"
 producer = "rust/crates/babylon-tick/src/phase_order.rs::imperial-rent"
-effect = "The imperial-rent slot of the causal spine."
-reason = "No rule of the national roster homes here; only the test-only pack imperial-rent.bsl does."
-tracking = "wiring workstream (no PER issue yet)"
+consumer = "content/scenarios/national/labour-access.bsl::imperial-rent"
+effect = "Before the material period: what each region abroad may still send the country (ADR392)."
 
 [[subsystem]]
 id = "phase/transport"

@@ -5,11 +5,11 @@ use super::builder_keys::{
 use super::{
     GameCommodity, GameCreditPolicy, GameDependencyProfile, GameEquipmentPolicy,
     GameFinancialPolicy, GameHouseholdLifecyclePolicy, GameHouseholdPolicy,
-    GameHouseholdTimePolicy, GameJourneyTiming, GameMachines, GameMarketPolicy, GameMechanization,
-    GameNeed, GameOwnershipClaim, GamePeripheryTechnique, GamePrice, GameProcurement, GameProfile,
-    GameProfileWage, GamePublicDebt, GameRecipe, GameServiceReach, GameWages,
-    InitialAgeDistribution, NationalGamePolicy, NationalGamePolicyError, OwnershipIssuer,
-    MAX_POLICY_BYTES, MAX_POLICY_BYTES_SCHEMA_8,
+    GameHouseholdTimePolicy, GameJourneyTiming, GameLabourLoss, GameMachines, GameMarketPolicy,
+    GameMechanization, GameNeed, GameOwnershipClaim, GamePeripheryTechnique, GamePrice,
+    GameProcurement, GameProfile, GameProfileWage, GamePublicDebt, GameRecipe, GameServiceReach,
+    GameWages, InitialAgeDistribution, NationalGamePolicy, NationalGamePolicyError,
+    OwnershipIssuer, MAX_POLICY_BYTES, MAX_POLICY_BYTES_SCHEMA_8,
 };
 use crate::national_economy::grain::NationalGrainError;
 use crate::national_economy::grain::NationalGrainGeneration;
@@ -583,6 +583,40 @@ struct RawAbroad {
     owning_class: bool,
     periphery_technique: Option<RawPeripheryTechnique>,
     ownership: Option<Vec<RawOwnershipClaim>>,
+    #[serde(default)]
+    labour_loss: Vec<RawLabourLoss>,
+}
+
+/// A row of `[[abroad.labour_loss]]` as written (ADR392).
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawLabourLoss {
+    region: String,
+    period: u32,
+    kept_bps: u16,
+}
+
+/// The labour the country loses: one row a region, from the second period on (the first has no shipment to keep a
+/// part of), each keeping less than all of it.
+fn labour_loss(abroad: Option<&mut RawAbroad>) -> Result<Vec<GameLabourLoss>, Error> {
+    let rows = abroad.map_or_else(Vec::new, |table| std::mem::take(&mut table.labour_loss));
+    let bad = || Error::Profile("abroad.labour_loss".to_owned());
+    let mut losses: Vec<GameLabourLoss> = Vec::with_capacity(rows.len());
+    for row in rows {
+        let region = ForeignCounterpart::from_key(&row.region).ok_or_else(bad)?;
+        if row.period < 2
+            || row.kept_bps >= 10_000
+            || losses.iter().any(|loss| loss.region == region)
+        {
+            return Err(bad());
+        }
+        losses.push(GameLabourLoss {
+            region,
+            period: row.period,
+            kept_bps: row.kept_bps,
+        });
+    }
+    Ok(losses)
 }
 
 /// A row of `[[abroad.ownership]]` as written (PER-378).
@@ -1042,6 +1076,7 @@ pub(super) fn parse(source: &str) -> Result<NationalGamePolicy, Error> {
         abroad_owning_class: raw.abroad.as_ref().is_some_and(|table| table.owning_class),
         periphery_technique,
         abroad_ownership: abroad_ownership(raw.abroad.as_mut(), trades)?,
+        labour_loss: labour_loss(raw.abroad.as_mut())?,
         credit: admit_credit(raw.credit)?,
         economy_adjustment: economy_adjustment(raw.economy_adjustment.as_ref(), trades)?,
         mechanization: mechanization(raw.mechanization.take(), raw.economy_adjustment.as_ref())?,

@@ -8,9 +8,11 @@ use babylon_bsl::scenario_seed::{
     EdgeSeed, GraphSeed, HyperedgeSeed, MemberSeed, NodeSeed, SeedAttribute, SeedValue,
 };
 use babylon_graph::stable_element::StableElementKey;
+use babylon_kernel::economic_location::ForeignCounterpart;
 use babylon_practice_contract::CityPdConfig;
 use babylon_practice_contract::OrganizerConfig;
 use babylon_tick::company_graph;
+use babylon_tick::labour_access;
 use babylon_tick::material_staffing::STANDING_FIELDS;
 use std::collections::{BTreeMap, BTreeSet};
 use std::result::Result as StdResult;
@@ -64,6 +66,50 @@ fn company_nodes(scope: &str, companies: Option<&CompanyCapture>) -> Result<Vec<
                 &company_graph::company_key(scope, company.key.id()),
                 "COMPANY",
                 fields.clone(),
+            )
+        })
+        .collect()
+}
+
+/// The regions abroad whose goods pass a lane of their own (ADR392), each with the period in which the scenario
+/// takes its labour away, 0 for never.
+fn region_nodes(
+    scope: &str,
+    opening: &EconomicOpening,
+    sources: &NationalSources,
+) -> Result<Vec<NodeSeed>> {
+    let lanes: BTreeSet<_> = opening
+        .logistics
+        .shared_capacity
+        .iter()
+        .map(|row| row.corridor_id)
+        .collect();
+    ForeignCounterpart::ALL
+        .into_iter()
+        .filter(|region| lanes.contains(&labour_access::region_lane(*region)))
+        .map(|region| {
+            let loss = sources
+                .labour_loss
+                .iter()
+                .find(|loss| loss.region == region);
+            node(
+                scope,
+                &labour_access::region_key(scope, region),
+                labour_access::REGION,
+                vec![
+                    attribute(labour_access::CODE, region as u64)?,
+                    attribute(labour_access::SHIPPED_GRAMS, 0)?,
+                    attribute(labour_access::LIMITED, 0)?,
+                    attribute(labour_access::LIMIT_GRAMS, 0)?,
+                    attribute(
+                        labour_access::LOSS_PERIOD,
+                        loss.map_or(0, |loss| u64::from(loss.period)),
+                    )?,
+                    attribute(
+                        labour_access::KEPT_BPS,
+                        loss.map_or(0, |loss| u64::from(loss.kept_bps)),
+                    )?,
+                ],
             )
         })
         .collect()
@@ -157,6 +203,7 @@ pub(super) fn national_seed(
             scope, opening, sources,
         )?);
         nodes.extend(super::class_graph::class_bodies(scope, opening)?);
+        nodes.extend(region_nodes(scope, opening, sources)?);
     }
     if city_pd.is_some() {
         nodes.push(node(

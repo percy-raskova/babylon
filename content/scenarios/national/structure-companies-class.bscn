@@ -1,5 +1,5 @@
 (scenario economy/national-world
-  (defvocabulary NodeType (TERRITORY BUSINESS HOUSEHOLD SOCIAL_CLASS ORGANIZATION PARTICIPANT_BODY COMPANY CLASS_BODY))
+  (defvocabulary NodeType (TERRITORY BUSINESS HOUSEHOLD SOCIAL_CLASS ORGANIZATION PARTICIPANT_BODY COMPANY CLASS_BODY REGION))
   (defvocabulary HyperedgeType (ORGANIZATION_BODY WORKFORCE OWNERS CLASS))
   (defvocabulary EdgeType (CONTACT))
   (defenum OrgKind (STATE_APPARATUS BUSINESS POLITICAL_FACTION CIVIL_SOCIETY))
@@ -87,4 +87,17 @@
   (deffield class-body/comforts-before currency extensive)
   (deffield class-body/strike-pay-before currency extensive)
   (deffield class-body/movement-hours-before real extensive)
-  (deffield class-body/repression-hours-before real extensive))
+  (deffield class-body/repression-hours-before real extensive)
+  ; A region abroad and the goods its labour sends the country (ADR392). Its code is its place in the order
+  ; Canada, Mexico, China, Russia, India, Japan, the European Union, the rest of Europe, Latin America and the
+  ; Caribbean, West Asia and North Africa, Africa south of the Sahara, the rest of Asia and the Pacific, from 1.
+  ; The engine writes the grams that
+  ; passed in the last closed period; a rule before the material period may limit what passes. The scenario
+  ; may name the period in which the region's labour is lost, 0 for never, and what still passes, in basis
+  ; points of the last period's grams.
+  (deffield region/code int intensive)
+  (deffield region/shipped-grams int extensive)
+  (deffield region/limited int intensive)
+  (deffield region/limit-grams int extensive)
+  (deffield region/loss-period int intensive)
+  (deffield region/kept-bps int intensive))

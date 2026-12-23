@@ -1,0 +1,76 @@
+ADR392_a_rule_cuts_a_region_off:
+  status: accepted
+  date: '2026-12-23'
+  title: A rule cuts the goods that a region abroad sends the country, and imperial rent falls with them
+  issue: PER-405
+  evidence_class: Designed
+  authority:
+    - >-
+      Director, 2026-12-17: "the first world can have a revolution due to a
+      combination of losing access to peripheral labor + an organized
+      domestic resistance. they create the conditions as a cascading effect."
+      The ledger adds that the peripheral side is an exogenous rent input for
+      now.
+    - >-
+      Director, 2026-12-17: everything built is wired into the live game.
+      Director, 2026-12-18: only BSL changes the state, and cards are thin
+      wrappers with an effect written in BSL.
+  context: |
+    Households at home already weigh the order against the movement on the
+    rent they still get (ADR366), and each class shows its imperial rent in
+    hours (ADR365). Nothing in the game could take that rent away: goods from
+    abroad always came. The old pack `content/rules/imperial-rent.bsl` moves
+    wealth along edges of a graph that the national game does not have.
+
+    A trial shut every freight lane from the eight regions of the periphery
+    in period 4 of the game as it ships. Imperial rent at home fell from 1.13
+    billion hours to 0.38 by period 8 and 0.04 by period 16, against 0.78 in
+    the same game with the lanes open. People at work at home fell from 167
+    million to 93 million, against 161 million.
+  decision: |
+    A1. Every shipment of goods from a region abroad to a county passes one
+    lane of that region's own, beside the ports and roads that it already
+    passed. The lane holds more than they do, so on its own it changes no
+    shipment. It stands where the class game's graph stands.
+
+    A2. Each region has a `REGION` node. After each close the engine writes
+    the grams that passed the lane, `region/shipped-grams`. No rule may write
+    that field.
+
+    A3. A rule limits a region: `region/limited` 1 and `region/limit-grams`.
+    The limit holds until a rule changes it, and `region/limited` 0 opens the
+    region again. The rule runs in the imperial-rent slot, before the
+    material period, so that period's dispatch already obeys it. The engine
+    decides nothing: it measures and it enforces.
+
+    A4. `imperial-rent/labour-access` is the first such rule. The scenario
+    names a region, a period and the part that still arrives, in basis points
+    of what the region sent in the period before (`[[abroad.labour_loss]]`).
+    A mod or an event card can limit a region through the same two fields.
+
+    A5. Nothing after the limit is written by hand. The shortage, the prices,
+    the lost work, the rent and where households turn all follow from the
+    economy and from ADR366. Without a movement that has proven itself they
+    turn to fascism, or are stranded. That is the ruling's second half.
+
+    A6. The shipped game names no region yet. When the periphery breaks away
+    in it, and how much, is the Director's to choose.
+  alternatives_rejected:
+    - >-
+      Port the old pack's extraction and tribute: it moves wealth between
+      four kinds of class node. Hours through wages (ADR322, ADR365) replaced
+      that measure.
+    - >-
+      Subtract rent from households directly: a number with no cause. The
+      goods are the cause.
+    - >-
+      Limit the ports: other regions' goods pass them too.
+  consequences: |
+    Services from abroad and the payouts of workplaces owned abroad are not
+    limited: they pass no freight lane. When the regions become traders
+    (ADR333), the limit moves to what a trader ships.
+  verification: |
+    persistence tests/national_labour_access.rs: a region sends only what the
+    rule leaves from the period it acts, by the scenario's rule and by a
+    mod's, and no other region is limited; a row that cannot be played is
+    refused at capture.

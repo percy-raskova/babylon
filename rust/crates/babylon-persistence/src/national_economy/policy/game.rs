@@ -111,6 +111,9 @@ pub struct NationalGamePolicy {
     /// owns what share of which workplaces across a border. Present, it replaces the designed pair of claims
     /// between Wayne and Japan and Canada and Wayne (`cross_border_ownership_bps`).
     pub abroad_ownership: Option<Vec<GameOwnershipClaim>>,
+    /// The regions abroad whose labour the country loses (`[[abroad.labour_loss]]`, ADR392): when, and what still
+    /// arrives. Empty when the table is absent.
+    pub labour_loss: Vec<GameLabourLoss>,
     /// Credit between accounts (`[credit]`, PER-393); every instrument off when absent.
     pub credit: GameCreditPolicy,
     /// Whether the opening asks for the adjusted economy (`[economy_adjustment]`, PER-371): the seven
@@ -238,6 +241,15 @@ pub struct GameOwnershipClaim {
     pub trade: Option<EconomicFunction>,
     pub owner: EconomicLocation,
     pub share_bps: u16,
+}
+
+/// A row of `[[abroad.labour_loss]]` (ADR392): from `period` on, the region sends the country `kept_bps` of the
+/// goods it sent in the period before.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct GameLabourLoss {
+    pub region: ForeignCounterpart,
+    pub period: u32,
+    pub kept_bps: u16,
 }
 
 /// The periphery technique of PER-378: two techniques a trade, the core's and the periphery's.

@@ -1,5 +1,5 @@
 //! The decoding of the capital bodies: exact amounts, rates in parts per million, and refusals.
-use super::{read, CapitalRates, StoredCapital};
+use super::{CapitalRates, StoredCapital};
 use crate::observer_reader::ObserverEconomyError;
 use std::collections::BTreeMap;
 
@@ -43,7 +43,7 @@ fn stored(periods: f64) -> StoredCapital {
 
 #[test]
 fn each_body_reads_its_hours_exactly_and_its_rates_in_parts_per_million() {
-    let reading = read(&stored(3.0))
+    let reading = super::read(&stored(3.0))
         .expect("the stored bodies decode")
         .expect("the period holds the bodies");
     let world = reading.world;
@@ -65,7 +65,7 @@ fn each_body_reads_its_hours_exactly_and_its_rates_in_parts_per_million() {
 
 #[test]
 fn the_first_period_has_none_before_it() {
-    let reading = read(&stored(1.0))
+    let reading = super::read(&stored(1.0))
         .expect("the stored bodies decode")
         .expect("the period holds the bodies");
     assert_eq!(reading.country.before, None);
@@ -73,14 +73,17 @@ fn the_first_period_has_none_before_it() {
 
 #[test]
 fn a_period_kept_before_the_bodies_has_no_reading() {
-    assert_eq!(read(&StoredCapital::new()), Ok(None));
+    assert_eq!(super::read(&StoredCapital::new()), Ok(None));
 }
 
 #[test]
 fn a_missing_body_a_missing_field_and_a_value_of_another_shape_refuse() {
     let mut missing = stored(2.0);
     missing.remove("abroad");
-    assert_eq!(read(&missing), Err(ObserverEconomyError::InvalidProjection));
+    assert_eq!(
+        super::read(&missing),
+        Err(ObserverEconomyError::InvalidProjection)
+    );
     for (field, value) in [
         ("hours-worked", Some(0.5)),
         ("hours-paid", Some(-1.0)),
@@ -98,7 +101,7 @@ fn a_missing_body_a_missing_field_and_a_value_of_another_shape_refuse() {
             None => world.remove(field),
         };
         assert_eq!(
-            read(&stored),
+            super::read(&stored),
             Err(ObserverEconomyError::InvalidProjection),
             "{field}"
         );

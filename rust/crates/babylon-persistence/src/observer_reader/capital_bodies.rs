@@ -5,7 +5,7 @@
 //! Hours, people and workplaces are the exact integers stored; a rate is given in parts per million,
 //! rounded to the nearest. An amount or a rate that is not of that shape refuses the reading.
 
-use super::class_graph::{exact_integer, Reading, REFUSED};
+use super::class_graph::{self, Reading, REFUSED};
 use std::collections::BTreeMap;
 
 /// What every capital body's local name starts with.
@@ -89,7 +89,10 @@ fn rounded(bits: u64, scale: f64) -> Reading<(u64, bool)> {
         return Err(REFUSED);
     }
     let magnitude = (value.abs() * scale).round();
-    Ok((exact_integer(magnitude.to_bits())?, value < 0.0))
+    Ok((
+        class_graph::exact_integer(magnitude.to_bits())?,
+        value < 0.0,
+    ))
 }
 
 fn parts_per_million(body: &BTreeMap<String, u64>, field: &str) -> Reading<i64> {
@@ -116,7 +119,7 @@ fn rates(body: &BTreeMap<String, u64>, suffix: &str) -> Reading<CapitalRates> {
 }
 
 fn read_body(body: &BTreeMap<String, u64>) -> Reading<CapitalBody> {
-    let whole = |field: &str| exact_integer(stored(body, field)?);
+    let whole = |field: &str| class_graph::exact_integer(stored(body, field)?);
     Ok(CapitalBody {
         hours_worked: whole("hours-worked")?,
         hours_used: whole("hours-used")?,

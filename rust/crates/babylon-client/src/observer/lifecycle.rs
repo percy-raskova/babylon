@@ -6,7 +6,7 @@ use babylon_persistence::runtime_session::{
     RuntimeSessionTail, RuntimeSessionTarget, RUNTIME_SESSION_PROTOCOL_VERSION,
 };
 
-use super::{ObserverSession, Perspective, SessionPhase};
+use super::{FirstLaunch, ObserverSession, Perspective, SessionPhase};
 use uuid::Uuid;
 
 #[derive(Debug)]
@@ -71,11 +71,11 @@ impl ObserverSession {
     /// Refuses the target that [`Self::with_initial_target`] refuses.
     pub(crate) fn for_launch(
         target: RuntimeSessionTarget,
-        first_launch: bool,
+        first_launch: Option<FirstLaunch>,
     ) -> Result<Self, String> {
         let mut session = Self::with_initial_target(target)?;
-        if first_launch {
-            session.mark_placeholder();
+        if let Some(launch) = first_launch {
+            session.mark_placeholder(launch);
         }
         Ok(session)
     }

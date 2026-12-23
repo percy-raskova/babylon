@@ -228,7 +228,10 @@ def distribution_environment(root: Path, environment: Mapping[str, str]) -> dict
         if match is None or int(match[1]) > 65_535:
             raise ValueError("Docker did not return one loopback port")
     except (OSError, subprocess.SubprocessError, ValueError) as error:
-        raise ObserverLaunchError("cannot prepare this preview's local Docker database") from error
+        raise ObserverLaunchError(
+            "cannot prepare this preview's local Docker database. The first launch of a version"
+            " needs the internet; the lines above say what stopped it."
+        ) from error
     parameters = _target_parameters(DEFAULT_RUNTIME_DSN)
     parameters["port"] = match[1]
     common["BABYLON_RUNTIME_DSN"] = make_conninfo(**parameters)

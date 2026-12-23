@@ -33,7 +33,8 @@ usermod -aG docker player
 play --smoke --preset national-world
 test -f /home/player/.local/share/babylon/mods/README.md
 # Playing wrote nothing under the installed files.
-dpkg --verify babylon
+# (The slim image drops documentation folders, so dpkg reports those files as missing.)
+if dpkg --verify babylon | grep -v " /usr/share/doc/"; then exit 1; fi
 test -z "$(find /usr/lib/babylon -newer /tmp/refused)"
 
 project="babylon-preview-$(id -u player)-${VERSION//./-}"

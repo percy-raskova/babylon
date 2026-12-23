@@ -133,9 +133,9 @@ Your mods, settings and logs stay in `~/.local/share/babylon`,
 `~/.local/share/babylon-preview` and `~/.local/state/babylon-preview` until you
 delete those folders.
 
-The installed files are in `/usr/lib/babylon`. There `release.json` records the version, exact source commit/link, binary hashes, and
-launcher dependency hashes. `sha256sum --check SHA256SUMS` verifies all extracted
-files. Project, font, audio-rendering and Rust dependency notices are under
+The installed files are in `/usr/lib/babylon`. There `release.json` records the
+version, exact source commit/link, binary hashes, and launcher dependency hashes.
+In that folder, `sha256sum --check SHA256SUMS` verifies all files. Project, font, audio-rendering and Rust dependency notices are under
 `notices/`; Python dependency notices are in their bundled `.dist-info` directories.
 The original theme music is included with its author's distribution permission.
 Road source attribution is in `content/scenarios/michigan/NOTICE`.

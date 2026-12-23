@@ -66,6 +66,7 @@ the run's `native-linux-x86_64` artifact.
 
 Dependabot cannot see these. Do them in one pull request, or say in it why one waits.
 
+- **`override-dependencies` in `pyproject.toml`:** each row names the day it can go. Remove it then.
 - **Python, uv, Node.js:** `.mise.toml`, then `mise lock`. Python also sets `.python-version`, and its
   SQLite must match `tools/build_reference_db.py`.
 - **mise itself:** `min_version` in `.mise.toml`, and `version:` beside each `jdx/mise-action`.

@@ -3,11 +3,10 @@
 
 use super::support::{self, Fund, Push, Snapshot, World, LAID_OFF, NO_EARNER, UTILITY};
 use babylon_material_circuit::{
-    close_material_period_with_inputs, AccountId, CircuitAccounting, FoodAidClaim,
-    LaborCapacityRow, LayoffRecord, MaterialCatalog, MaterialCircuitError, MaterialCircuitState,
-    MaterialCircuitTransition, MonetaryCircuit, PeriodCloseInputs, PublicProgram, PublicProgramKey,
-    PublicProgramTerms, PublicSpendingRule, PublicTransferTreatment, StaffingMemberBinding,
-    TaxReceipt,
+    self as engine, AccountId, CircuitAccounting, FoodAidClaim, LaborCapacityRow, LayoffRecord,
+    MaterialCatalog, MaterialCircuitError, MaterialCircuitState, MaterialCircuitTransition,
+    MonetaryCircuit, PeriodCloseInputs, PublicProgram, PublicProgramKey, PublicProgramTerms,
+    PublicSpendingRule, PublicTransferTreatment, StaffingMemberBinding, TaxReceipt,
 };
 
 /// The benefits world with the fund's per-person benefit alone: no after-layoff program, which the
@@ -290,7 +289,8 @@ fn a_program_and_a_standing_row_of_one_rank_are_cut_together() {
 /// program to pay it is refused.
 #[test]
 fn a_claim_of_food_aid_is_paid_from_the_fund() {
-    let (catalog, mut state) = per_person_fund().build();
+    let world = per_person_fund();
+    let (catalog, mut state) = world.build();
     let household = support::supported();
     let claims = [FoodAidClaim {
         recipient: household,
@@ -302,24 +302,17 @@ fn a_claim_of_food_aid_is_paid_from_the_fund() {
         ..PeriodCloseInputs::none()
     };
     assert_eq!(
-        close_material_period_with_inputs(&catalog, &state, &inputs).err(),
+        engine::close_material_period_with_inputs(&catalog, &state, &inputs).err(),
         Some(MaterialCircuitError::PublicProgramInvariant)
     );
     first_program(&mut state).terms = PublicProgramTerms::FoodAid { jobless_periods: 3 };
     first_program(&mut state).recipients.clear();
     let paid = |inputs: &PeriodCloseInputs<'_>| {
-        let next = state
-            .labor
-            .iter()
-            .filter(|row| row.period == state.period)
-            .map(|row| LaborCapacityRow {
-                period: state.period + 1,
-                ..row.clone()
-            })
-            .collect();
-        let closed = close_material_period_with_inputs(&catalog, &state, inputs)
+        let staffed = support::staff_by_hand(&world, 1, world.workers, world.workers);
+        let members = staffed.member_labor();
+        let closed = engine::close_material_period_with_inputs(&catalog, &state, inputs)
             .expect("the period closes")
-            .finish_with_labor(&catalog, next)
+            .finish_with_workforce(&catalog, staffed.labor, members)
             .expect("the same people work on");
         closed
             .public_programs

@@ -23,11 +23,11 @@ ADR400_pay_cuts_are_the_countys_news:
       ADR340, D2: capital acts through the same act schema as the player; a
       cut is the capital strike practice, outside the player's grid.
   context: |
-    The adjusted economy has moved pay since PER-371. A close cut pay at about
-    2,650 workplaces of the counties in a new game's first period, five of them
-    in Wayne County, and raised it at five. The engine decided each step, wrote
-    the new rate and dropped its receipt, so no event and no line of the game
-    said that anybody's pay had been cut.
+    The adjusted economy has moved pay since PER-371. The first
+    close of a new game cut pay at 2,598 workplaces of the counties, five of
+    them in Wayne County. The engine decided each step, wrote the new rate and
+    dropped its receipt, so no event and no line of the game said that
+    anybody's pay had been cut.
 
     Filing every step would add about 5,300 events and two megabytes to each
     period's record, and a page of events nobody could read.

@@ -568,6 +568,39 @@ fn the_ratchet_reads_a_git_base_and_fails_closed_on_a_missing_one() {
 }
 
 #[test]
+fn a_floating_row_cannot_wait_for_a_merged_pull_request() {
+    let scratch = Scratch::new("landed");
+    scratch.write("content/scenarios/added.bsl", "(rule fixture/added)\n");
+    let registry = scratch.read(REGISTRY);
+    scratch.write(
+        REGISTRY,
+        &format!(
+            "{registry}{}",
+            added_floating_rule("tracking = \"PR #12\"\n")
+        ),
+    );
+    scratch.git(&["init", "-q", "-b", "dev"]);
+    scratch.git(&["add", "-A"]);
+    // Neither another request nor a mention of this one is its merge.
+    scratch.git(&["commit", "-q", "-m", "Merge pull request #123 from a/b"]);
+    scratch.git(&["commit", "-q", "--allow-empty", "-m", "prepare #12"]);
+    let (code, report) = scratch.run();
+    assert_eq!(code, 0, "PR 12 is still open; report was:\n{report}");
+
+    scratch.git(&[
+        "commit",
+        "-q",
+        "--allow-empty",
+        "-m",
+        "Merge pull request #12 from a/b",
+    ]);
+    assert_fails_with(
+        &scratch,
+        &["subsystem `rule/scenarios/added` waits for PR #12, which has merged"],
+    );
+}
+
+#[test]
 fn an_unreadable_base_file_is_an_infrastructure_error() {
     let scratch = Scratch::new("ratchet-no-file");
     let missing = scratch.0.join("absent.toml");

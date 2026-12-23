@@ -1798,9 +1798,7 @@ pub fn run_once_into<G: GraphSubstrate + CanonicalState + AllocatorState + Detac
 /// `run_once_into`, with the scenario load routed through a **declaration
 /// prelude** first — the caller-supplied-graph/sink sibling of
 /// [`run_once_with_prelude`], exactly as `run_once_into` is `run_once`'s
-/// (Train B item 4, issue #591, D157). The community pack's conformance
-/// suites use it: their scenarios take the organization fields from the
-/// shared practice prelude and read the graph and the events after the tick.
+/// (Train B item 4, issue #591, D157).
 ///
 /// # Errors
 ///

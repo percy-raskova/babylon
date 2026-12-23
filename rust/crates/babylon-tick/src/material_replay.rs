@@ -1175,8 +1175,10 @@ impl<G: GraphSubstrate + CanonicalState + AllocatorState + DetachedCopy> Materia
             material.register(),
             &self.forces,
             commitment,
-            pay_fight.as_ref(),
-            material.pay_steps(),
+            crate::causal_events::ClosedPay {
+                fight: pay_fight.as_ref(),
+                steps: material.pay_steps(),
+            },
             self.catalog
                 .market_clearing
                 .as_ref()

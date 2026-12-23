@@ -30,15 +30,22 @@ use babylon_practice_contract::{
 use crate::material_world::{MaterialWorldRegister, PayFightOutcomes};
 use crate::pay_step_events::pay_step_events;
 
+/// What a close decided about pay.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct ClosedPay<'a> {
+    /// What the pay fight's weighings of the close decided, where the world weighs it.
+    pub fight: Option<&'a PayFightOutcomes>,
+    /// Each employer's step of pay at the close.
+    pub steps: &'a [PayStepReceipt],
+}
+
 /// The events of the period `next` closed, in append order, and the bodies of
 /// the decisions they name.
 ///
 /// `opening` is the register the period opened from, `forces` the state and
 /// federal forces whose paid time the State's tree reads (ADR347 C.2),
-/// `commitment` the organizer order accepted for the period, if any,
-/// `pay_fight` what the
-/// pay fight's weighings of the close decided, where the world weighs it, and
-/// `pay_steps` each employer's step of pay at the close.
+/// `commitment` the organizer order accepted for the period, if any, and
+/// `pay` what the close decided about pay.
 /// The organizer's events come first, then its organization's meeting, whose
 /// receipt stores the ordinals that follow them, then the support that meeting
 /// paid for detained members, then City PD's, then the county's debt and its
@@ -68,12 +75,9 @@ pub fn material_period_events(
     next: &MaterialWorldRegister,
     forces: &StateForces,
     commitment: Option<&OrganizerCommitment>,
-    pay_fight: Option<&PayFightOutcomes>,
-    pay_steps: &[PayStepReceipt],
+    pay: ClosedPay<'_>,
 ) -> Result<PeriodEvents, PeriodEventsError> {
-    material_period_events_with_debt(
-        opening, next, forces, commitment, pay_fight, pay_steps, None, None,
-    )
+    material_period_events_with_debt(opening, next, forces, commitment, pay, None, None)
 }
 
 /// [`material_period_events`] in a world whose catalog carries public debt `terms` (ADR362): the county's
@@ -89,8 +93,7 @@ pub fn material_period_events_with_debt(
     next: &MaterialWorldRegister,
     forces: &StateForces,
     commitment: Option<&OrganizerCommitment>,
-    pay_fight: Option<&PayFightOutcomes>,
-    pay_steps: &[PayStepReceipt],
+    pay: ClosedPay<'_>,
     terms: Option<&PublicDebtTerms>,
     government: Option<&CountyGovernmentTerms>,
 ) -> Result<PeriodEvents, PeriodEventsError> {
@@ -179,7 +182,29 @@ pub fn material_period_events_with_debt(
             push(&mut events, &mut ordinal, event)?;
         }
     }
-    if let Some(outcomes) = pay_fight.filter(|outcomes| !outcomes.is_empty()) {
+    earlier.extend(push_pay_events(
+        opening,
+        next,
+        pay,
+        &mut events,
+        &mut ordinal,
+    )?);
+    PeriodEvents::try_new_citing(period, earlier, events, decisions.into_values().collect())
+}
+
+/// Appends what the close decided about pay: the pay fight's outcomes, then the steps of pay at the
+/// workplaces of the organization's county. Returns the call an outcome cites, where it was put in an
+/// earlier period.
+fn push_pay_events(
+    opening: &MaterialWorldRegister,
+    next: &MaterialWorldRegister,
+    pay: ClosedPay<'_>,
+    events: &mut Vec<CausalEvent>,
+    ordinal: &mut u32,
+) -> Result<Option<EarlierEvent>, PeriodEventsError> {
+    let period = next.completed_tick();
+    let mut earlier = None;
+    if let Some(outcomes) = pay.fight.filter(|outcomes| !outcomes.is_empty()) {
         // A call withdrawn in the period still stood when its people were out.
         let called = outcomes
             .called_period
@@ -191,13 +216,13 @@ pub fn material_period_events_with_debt(
         let call = strike_called_act(next.organizer_journal(), called)?
             .ok_or(EventError::OutcomeWithoutEventCause)?;
         if called != period {
-            earlier.push(EarlierEvent {
+            earlier = Some(EarlierEvent {
                 id: call,
                 period: called,
             });
         }
-        for event in pay_fight_events(outcomes, call, period, ordinal)? {
-            push(&mut events, &mut ordinal, event)?;
+        for event in pay_fight_events(outcomes, call, period, *ordinal)? {
+            push(events, ordinal, event)?;
         }
     }
     let county: BTreeSet<_> = next
@@ -205,17 +230,18 @@ pub fn material_period_events_with_debt(
         .into_iter()
         .flat_map(crate::material_world::county_places)
         .collect();
-    for step in pay_steps
+    for step in pay
+        .steps
         .iter()
         .filter(|step| county.contains(&(step.site_id, step.unit_id)))
     {
-        let ActEvents { act, outcome } = pay_step_events(step, ordinal)?;
-        push(&mut events, &mut ordinal, act)?;
+        let ActEvents { act, outcome } = pay_step_events(step, *ordinal)?;
+        push(events, ordinal, act)?;
         if let Some(outcome) = outcome {
-            push(&mut events, &mut ordinal, outcome)?;
+            push(events, ordinal, outcome)?;
         }
     }
-    PeriodEvents::try_new_citing(period, earlier, events, decisions.into_values().collect())
+    Ok(earlier)
 }
 
 /// The pay fight's outcomes of the close of `period` (ADR323), each caused by

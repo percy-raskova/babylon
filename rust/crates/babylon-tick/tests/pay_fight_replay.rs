@@ -28,7 +28,7 @@ use babylon_practice_contract::{
     OrganizerPayCuts, OrganizerStrikeCall, OrganizerStrikeTerms, PeriodEvents, PeriodEventsError,
     PracticeId, StateForces,
 };
-use babylon_tick::causal_events;
+use babylon_tick::causal_events::{self, ClosedPay};
 use babylon_tick::material_world::{
     self, MaterialTickReceipts, MaterialWorldRegister, PayCutReceipts, PayFightOutcomes,
     PayFightRegister, StrikeForecastReceipts,
@@ -303,8 +303,7 @@ fn a_step_of_pay_is_an_event_in_the_organizations_county_alone() {
             candidate.material().register(),
             &StateForces::default(),
             None,
-            None,
-            steps,
+            ClosedPay { fight: None, steps },
         )
         .expect("the period keeps its events")
     };
@@ -680,8 +679,10 @@ fn a_strike_won_over_two_periods() -> (PeriodEvents, PeriodEvents) {
         called.material().register(),
         &StateForces::default(),
         Some(&accepted),
-        Some(&stops),
-        &[],
+        ClosedPay {
+            fight: Some(&stops),
+            steps: &[],
+        },
     )
     .expect("the period of the call keeps its events");
     let mut sink = CollectingSink::default();
@@ -698,8 +699,10 @@ fn a_strike_won_over_two_periods() -> (PeriodEvents, PeriodEvents) {
         struck.material().register(),
         &StateForces::default(),
         None,
-        Some(&won),
-        &[],
+        ClosedPay {
+            fight: Some(&won),
+            steps: &[],
+        },
     )
     .expect("the struck period keeps its events, citing the call of the period before");
     (first, second)
@@ -811,8 +814,10 @@ fn a_call_withdrawn_in_the_period_still_causes_what_its_stoppage_won() {
         withdrawn.material().register(),
         &StateForces::default(),
         Some(&accepted),
-        Some(&won),
-        &[],
+        ClosedPay {
+            fight: Some(&won),
+            steps: &[],
+        },
     )
     .expect("the call that stood at the opening is the cause");
     assert_eq!(events.earlier_causes(), [act]);
@@ -832,8 +837,10 @@ fn an_outcome_of_the_pay_fight_with_no_call_to_cite_is_refused() {
             candidate.material().register(),
             &StateForces::default(),
             None,
-            Some(&stray),
-            &[],
+            ClosedPay {
+                fight: Some(&stray),
+                steps: &[],
+            },
         )
         .map(|events| events.events().len()),
         Err(PeriodEventsError::Event(

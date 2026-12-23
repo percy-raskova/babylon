@@ -788,8 +788,7 @@ fn the_county_holds_its_floor_through_its_own_period_and_the_weighings_write_the
         prepared.register(),
         &StateForces::default(),
         None,
-        None,
-        &[],
+        crate::causal_events::ClosedPay::default(),
     )
     .expect("the period's events are well formed");
     let roll_call = events
@@ -899,8 +898,7 @@ fn the_countys_period_closes_when_the_mover_holds_no_seat_at_the_roll_call() {
         prepared.register(),
         &StateForces::default(),
         None,
-        None,
-        &[],
+        crate::causal_events::ClosedPay::default(),
     )
     .expect("the period's events are well formed");
     let lapse = events

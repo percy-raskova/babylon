@@ -201,7 +201,7 @@ fn home_lines(page: &LandPage) -> String {
 
 /// Once a year, what a year of farming has done to the land.
 pub(super) fn news(page: &LandPage) -> Option<String> {
-    if page.period == 0 || page.period % YEAR != 0 {
+    if page.period == 0 || !page.period.is_multiple_of(YEAR) {
         return None;
     }
     let worst = page

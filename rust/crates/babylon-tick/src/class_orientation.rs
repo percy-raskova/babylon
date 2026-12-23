@@ -59,7 +59,8 @@ use babylon_kernel::economic_location::EconomicLocation;
 use babylon_material_circuit::{
     FinalDemandPrincipal, FinalDemandPrincipalId, HouseholdConsumptionReceipt,
     HouseholdDemandReceipt, HouseholdServiceReceipt, HouseholdTierReceipt, LaborCompensation,
-    MemberLaborUseReceipt, PublicProgramReceipt, SiteId, UnitId, WithheldReceipt,
+    MarketClearingReceipt, MarketMoment, MemberLaborUseReceipt, PublicProgramReceipt, SiteId,
+    UnitId, WithheldReceipt,
 };
 use babylon_practice_contract::{
     CityPdOutcome, EngagementInformant, EngagementSanctuary, ForceKind, OrganizationBook,
@@ -378,6 +379,8 @@ pub struct OrientationReceipts<'a> {
     pub consumption: &'a [HouseholdConsumptionReceipt],
     pub services: &'a [HouseholdServiceReceipt],
     pub demand: &'a [HouseholdDemandReceipt],
+    /// The period's short markets: what each seller asked for a good before the shortage bid it up.
+    pub markets: &'a [MarketClearingReceipt],
     pub tiers: &'a [HouseholdTierReceipt],
     pub programs: &'a [PublicProgramReceipt],
     /// Each member's waged hours at each workplace, which a won raise is paid on.
@@ -440,8 +443,9 @@ pub struct Standing {
     pub short_of_service: bool,
     /// What it bought beyond its needs: comforts and luxuries.
     pub margin: u128,
-    /// The least its shortfall of goods could have cost at a price it faced; none where a good it
-    /// went without has no price it faced.
+    /// What its shortfall of goods costs to supply: each good at the least price a seller it faced
+    /// posts, not at what a shortage bid it up to (ADR408); none where a good it went without has no
+    /// price it faced.
     pub shortfall: Option<u128>,
     /// What the order pays it beyond its own labour.
     pub rent_share: u128,
@@ -1246,10 +1250,22 @@ fn standings(
     for row in receipts.programs {
         entry(row.recipient);
     }
-    // The least price each household faced for each good and unit.
+    // The least price a seller each household faced posts for each good and unit. A short market's price
+    // is what its buyers could pay, not what the good costs to bring them.
+    let posted: BTreeMap<_, _> = receipts
+        .markets
+        .iter()
+        .filter(|row| row.moment == MarketMoment::HouseholdGoods)
+        .map(|row| ((row.site_id, row.good_id, row.unit_id), row.quote_price))
+        .collect();
     let mut prices: BTreeMap<_, u128> = BTreeMap::new();
     for row in receipts.demand {
-        let price = micros(row.unit_price)?;
+        let price = micros(
+            posted
+                .get(&(row.retailer_site_id, row.good_id, row.unit_id))
+                .copied()
+                .unwrap_or(row.unit_price),
+        )?;
         prices
             .entry((row.principal_id, row.good_id, row.unit_id))
             .and_modify(|least| *least = (*least).min(price))

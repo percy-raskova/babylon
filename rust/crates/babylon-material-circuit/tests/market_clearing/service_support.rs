@@ -144,6 +144,8 @@ pub(crate) struct ServiceFixture {
     pub workplaces_first: bool,
     /// A household's bid for a want spends at most the posted cost of what it asks (ADR389).
     pub want_budget: bool,
+    /// No unit costs an account more than one of its households spends on it (ADR407).
+    pub unit_limit: bool,
 }
 
 impl ServiceFixture {
@@ -162,6 +164,7 @@ impl ServiceFixture {
             keep_fixed: false,
             household_wants: vec![],
             want_budget: false,
+            unit_limit: false,
             public_in_utility_stage: false,
             business_batches: 100,
             second_utility: None,
@@ -481,6 +484,7 @@ impl ServiceFixture {
                     payouts_without_period_cap: false,
                     equipment_fund_counts_savings: false,
                     households_budget_each_want: self.want_budget,
+                    households_limit_each_unit: self.unit_limit,
                     public_debt: None,
                     household_shares: Vec::new(),
                     seller_reaches: Vec::new(),

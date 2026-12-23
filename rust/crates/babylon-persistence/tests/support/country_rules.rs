@@ -93,6 +93,7 @@ pub fn market_policy(
         payouts_without_period_cap: false,
         equipment_fund_counts_savings: false,
         households_budget_each_want: false,
+        households_limit_each_unit: false,
         public_debt: None,
         household_shares: Vec::new(),
         seller_reaches: Vec::new(),
@@ -144,6 +145,7 @@ fn ask_parts(policy: &mut MarketClearingPolicy, set: RuleSet) {
     policy.payouts_without_period_cap = parts.has(Parts::NO_PAYOUT_CAP);
     policy.equipment_fund_counts_savings = parts.has(Parts::FUND_COUNTS_SAVINGS);
     policy.households_budget_each_want = parts.has(Parts::WANT_BUDGET);
+    policy.households_limit_each_unit = parts.has(Parts::UNIT_LIMIT);
 }
 
 /// The adjustment rules of a set, in the order of `AdjustmentRule`. The stop rule needs the seekers, so

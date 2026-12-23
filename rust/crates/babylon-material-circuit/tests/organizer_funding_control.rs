@@ -1256,6 +1256,7 @@ fn market_policy_opening(
         payouts_without_period_cap: false,
         equipment_fund_counts_savings: false,
         households_budget_each_want: false,
+        households_limit_each_unit: false,
         public_debt: None,
         household_shares: Vec::new(),
         seller_reaches: Vec::new(),

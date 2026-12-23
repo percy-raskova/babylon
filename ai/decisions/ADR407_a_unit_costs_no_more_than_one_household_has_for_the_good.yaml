@@ -1,0 +1,124 @@
+ADR407_a_unit_costs_no_more_than_one_household_has_for_the_good:
+  status: accepted
+  date: '2026-12-23'
+  title: In the adjusted economy an account that stands for many households bids as they do, so a shop's last few units cost what one household has for the good and not what a whole region has
+  issue: PER-370
+  evidence_class: Derived (it applies the approved budgets of ADR389 and PER-378 to one household instead of to an account of many)
+  authority:
+    - >-
+      Director, 2026-11-20, on a short market: "i want the full price form
+      where prices rise within the period until what buyers can pay for equals
+      is what there is" (ADR312). What the buyers can pay for is read from the
+      buyers there are.
+    - >-
+      Director, 2026-12-04, that households can be gouged in a shortage:
+      "thats part of the interesting gameplay mechanics"; and on a budget for
+      each need: "the only thing i'd add to this is supply and demand too
+      possibly?" (PER-378).
+    - >-
+      Capital, Volume III, chapter 10, as ADR312 quotes it: "one buyer outbids
+      another, within certain limits".
+  context: |
+    A household account of the national world stands for many households: a
+    region abroad is one account of up to 486 million of them. Its budget for a
+    good is all of theirs together (PER-378, ADR389). Where a shop has three
+    units left, the account put that whole budget on the three. No household can
+    pay that: each has its own part of the budget and no more.
+
+    ADR389 named this and left it: "two units left for a whole region abroad
+    take that region's budget for the good". It is not rare. In a 52-period game
+    a region's shops ran out of hands or room for the last good on their list in
+    most periods, and the few units left cleared at up to ten thousand million
+    times their posted price. In the second period they took 366 thousand
+    million dollars, a twentieth of the world's wages, for goods posted at 1.2.
+  decision: |
+    R1. Where the policy asks, each part of a household account's bid has a
+    dearest price. For a need it is what one household of the account has for the
+    product: the account's need of the period at the seller's posted price,
+    over its households. For a want it is twice that, as a want's budget is
+    twice a need's (ADR389). It is never under the posted price. A collective
+    residence, which holds no household, counts its persons.
+
+    R2. Over that price the part buys nothing and holds its money, as a part
+    its budget does not fill does, so no demand rises with the price. The money
+    stays the account's: the next things on its list see it, and so does the
+    next period.
+
+    R3. WHAT STAYS. The price of a short market still rises to where what the
+    buyers can pay for equals what there is. A household that needs 28 days of
+    food a period can be asked 28 times the posted price for a day's food, and
+    a comfort goes to twice that. A market short by less than that is as before.
+
+    R4. The policy's `households_limit_each_unit` asks for it. The adjusted
+    economy, which the game plays, sets it. Every other world keeps its bytes.
+  alternatives_rejected:
+    - >-
+      One highest price for every market: a number chosen by hand, and the
+      Director ruled that households can be gouged. This limit is the buyer's
+      own money.
+    - >-
+      Split each account into its households: the national world would hold
+      hundreds of millions of bids for the same prices.
+    - >-
+      Let the limit be one person's part: people keep house together, and a
+      household's budget is what its need and its wants are counted in.
+    - >-
+      Record day one again (ADR373) with the public support that people get in
+      the second period, so that shops abroad open
+      with more hands and room and run out of neither. Tried on 2026-12-23. The
+      counties were near rest after six rounds, with households opening on 554
+      thousand million dollars where the table has 301. Abroad nothing stops it. A place
+      there has its own pace (ADR327): an hour's work makes as much as its
+      people must make to serve what is asked. So when people can pay for more,
+      the next round's hour makes more, each thing costs less, and the same money
+      buys more again. In six rounds the regions asked for twice the food, over
+      three times the care and five times the leisure, until every region bought
+      nearly the whole list of comforts and luxuries. India would have lived as
+      the counties do, with the same wages and no more work, and the game would
+      have lost what it is about: that they live apart because their hours are
+      paid apart. A record made with more money abroad needs a pace that does not
+      follow the asking.
+    - >-
+      Use the second period's support as what a going period brings. It is not:
+      the public accounts of the regions abroad open with 6.5 million million
+      dollars and pay out a thirteenth of what is idle each period (PER-380). The
+      counties' support falls from 167 thousand million in the second period to
+      52 by the fifth.
+  measured: |
+    The game on the real tick with nobody acting, read with ADR408. In the
+    second period the good most buyers were left short of took 45 thousand
+    million dollars, where it took 366 without the limit, and nearly nothing
+    after it. Money is exact at every close.
+
+    52 periods under `adjusted/national-tick`: people at work in the counties
+    were 162.6 million in the first period, 163.4 in the 13th, 162.2 in the
+    26th and 156.5 in the 52nd. The worst period lost 1.5 in 100, the worst
+    thirteen 3.3, and the first 26 never fell more than 0.2 under the first.
+    All are well inside the limits of ADR343 (6, 15 and 15). At work in the
+    whole world were 3.37 thousand million at the start and 3.38 at the end.
+  consequences: |
+    A region's shops still open sized to the needs of day one, and food, which
+    is sold first, takes their room. What is left of the other needs is dear
+    and most of it goes unsold there. This limit does not mend that.
+    A region that finds a shop nearly empty keeps the money it could not spend.
+    The workplaces' money pages no longer show a shop that took thousands of
+    millions for a handful of goods. Catalogs that do not ask for the flag keep
+    every byte.
+  verification:
+    - >-
+      babylon-material-circuit: clearing/ladder.rs
+      (a_shops_last_units_cost_no_more_than_one_household_has_for_the_good,
+      a_limit_does_not_touch_a_shortage_that_the_budgets_settle_below_it,
+      a_want_buys_on_where_a_need_has_stopped,
+      a_bid_with_limits_asks_for_no_more_as_the_price_rises),
+      clearing/budget.rs
+      (a_unit_costs_no_more_than_one_household_has_for_the_good), catalog.rs
+      (a_limit_on_a_unit_writes_version_forty_nine),
+      tests/market_clearing/need_budget.rs
+      (a_shops_last_units_cost_what_one_household_has_for_the_good).
+    - >-
+      The nightly playthrough's record, `world_close.shortage_prices`.
+  related:
+    - ADR312_the_price_of_a_short_market
+    - ADR389_a_want_pays_at_most_twice_its_posted_cost
+    - ADR373_the_game_opens_fitted_to_its_own_world

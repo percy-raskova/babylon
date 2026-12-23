@@ -66,8 +66,10 @@
 
 ; Custody. Everyone who leaves one place is counted at the next or goes home, in whole persons, so nobody is lost and
 ; nobody is counted twice. The prisons share out the people sent to them by one running sum, which leaves no remainder.
-; The organized leave and arrive with everyone else, so moving organizers carries what they know with them. A jail or a
-; prison that its people hold takes nobody in: those bound for it wait on the way, and are shared out again.
+; The organized leave and arrive with everyone else, so moving organizers carries what they know with them, and a few
+; of those who come in from the street and the courts were organized there, so organizing that was broken up can start
+; again. A jail or a prison that its people hold takes nobody in: those bound for it wait on the way, and are shared
+; out again.
 (rule control-ratio/prison-p2-custody
   :role mechanic
   :evidence designed
@@ -87,7 +89,10 @@
     (binding sent-on :expr (fold sum (nodes NodeType/PRISON) (field-of it prison/sent)))
     (binding from-elsewhere :expr (fold sum (nodes NodeType/PRISON) (field-of it prison/elsewhere)))
     (binding moved-on :expr (fold sum (nodes NodeType/PRISON) (field-of it prison/in-transit)))
-    (binding members-on :expr (fold sum (nodes NodeType/PRISON) (field-of it prison/in-transit-members)))
+    (binding members-moved :expr (fold sum (nodes NodeType/PRISON) (field-of it prison/in-transit-members)))
+    (binding organized-bps :field prison/organized-bps)
+    (binding members-on :expr
+      (+ members-moved (floor (/ (* (+ sent-on from-elsewhere) organized-bps) 10000))))
     (binding arriving :expr (+ (+ sent-on from-elsewhere) moved-on))
     (binding bound :expr
       (if (= kind 2)
@@ -107,7 +112,8 @@
     (update-node self prison/arrived (set arrived))
     (update-node self prison/released (set (- leaving sent)))
     (update-node self prison/held (set (+ (- held leaving) (+ taken arrived))))
-    (update-node self prison/members (set (+ (floor (* members staying)) arrived-members)))
+    (update-node self prison/members
+      (set (+ (floor (* members staying)) (+ arrived-members (floor (/ (* taken organized-bps) 10000))))))
     (update-node self prison/families (set (floor (* families staying))))))
 
 ; Organizing. A member's hours and the hours of study sent from outside win people over, recruit-hours each, among

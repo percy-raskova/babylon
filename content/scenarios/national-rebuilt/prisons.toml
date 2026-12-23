@@ -31,8 +31,9 @@
 #   search_bps: one hour in five of the officers' goes to searches, transfers and isolation. With it, at the opening's
 #     staffing, organizing dies out or stays small in most prisons and creeps up in the few most crowded, so the player
 #     and the public purse decide. The Department publishes no count of those hours.
-#   opening_members_bps: one person in fifty is organized. It gives organizing a start that can still fail. Nobody
-#     counts organized people in prison.
+#   organized_bps: one person in fifty is organized, of those held at the opening and of those who come in later from
+#     the street and the courts. It gives organizing a start that can still fail, and one it can make again after it was
+#     broken up. Nobody counts organized people in prison.
 #   rising_hours: while they hold a prison, the organized give each other a day, not a visit's length.
 #   hold_periods: half can hold with too few outside for two periods past the first, so the player can answer a rising
 #     with an act. The hunger strikes in California's prisons in 2011 and 2013 ran three weeks and two months.
@@ -50,7 +51,7 @@ control_capacity = 4
 hold_bps = 5000
 hold_periods = 2
 terms_periods = 13
-opening_members_bps = 200
+organized_bps = 200
 visited_bps = 3100
 death_bps = 226
 

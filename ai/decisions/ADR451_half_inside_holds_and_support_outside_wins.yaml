@@ -81,9 +81,12 @@ ADR451_half_inside_holds_and_support_outside_wins:
       opening's staffing: it stays small in most prisons and creeps up in the
       few most crowded. One in five is what searches and escorts can take from a
       post without closing it. The Department publishes no count of those hours.
-    - `opening_members_bps` 200: one person in fifty. It gives organizing a
-      start that can still fail; it claims no real group's size; nobody counts
-      organized people in prison.
+    - `organized_bps` 200: one person in fifty, of those held at the opening and
+      of those who come in later. It gives organizing a start that can still
+      fail, and can be made again after it was broken up: in a year of play
+      without the second part, organizing died out in every prison that the
+      organization did not work at, and no later cause could have raised them.
+      It claims no real group's size; nobody counts organized people in prison.
     - `rising_hours` 8: a day given to each other, not a visit's length. It lets
       a rising that starts with one in five organized reach one half. A day is
       what people have when nobody locks the doors. No record gives the hours.

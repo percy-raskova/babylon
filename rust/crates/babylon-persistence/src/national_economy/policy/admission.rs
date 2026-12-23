@@ -653,7 +653,7 @@ fn prisons(raw: RawPrisons) -> Result<GamePrisons, Error> {
         || [
             prices.search_bps,
             prices.hold_bps,
-            prices.opening_members_bps,
+            prices.organized_bps,
             prices.visited_bps,
             prices.death_bps,
         ]

@@ -158,6 +158,7 @@
   (deffield prison/search-bps int intensive)
   (deffield prison/shift-hours int intensive)
   (deffield prison/control-capacity int intensive)
+  (deffield prison/organized-bps int intensive)
   (deffield prison/hold-bps int intensive)
   (deffield prison/hold-periods int intensive)
   (deffield prison/terms-periods int intensive))

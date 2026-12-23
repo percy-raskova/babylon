@@ -43,6 +43,8 @@ struct Prison {
     leave_bps: u64,
     intake: u64,
     share: (u64, u64),
+    /// Of those who come in from outside, the organized, in 10,000.
+    organized_bps: u64,
 }
 
 const QUIET: Prison = Prison {
@@ -59,6 +61,7 @@ const QUIET: Prison = Prison {
     leave_bps: 0,
     intake: 0,
     share: (0, 0),
+    organized_bps: 0,
 };
 
 struct World(ReplayTickSession<HypergraphStore>, ReplaySessionId);
@@ -120,6 +123,7 @@ impl World {
                 ("elsewhere-bps", if row.kind == JAIL { 70_000 } else { 0 }),
                 ("share-from", row.share.0),
                 ("share-to", row.share.1),
+                ("organized-bps", row.organized_bps),
                 ("visited-bps", 3_100),
                 ("death-bps", 226),
                 ("post-hours", 160),
@@ -235,6 +239,33 @@ fn everyone_held_is_counted_once_as_they_move() {
     // The jail lets go 153 of 1,481 a period: half go on to prison, and the other courts send seven for each of them.
     assert!((70..=80).contains(&world.read("sent")[0]));
     assert!(world.read("held")[1..].iter().all(|held| *held > 1_200));
+}
+
+/// A few of those who come in from outside are organized, so organizing that was broken up starts again.
+#[test]
+fn organizing_starts_again_with_those_who_come_in() {
+    let organized_bps = 200;
+    let jail = Prison {
+        kind: JAIL,
+        held: 1_481,
+        leave_bps: 1_033,
+        intake: 153,
+        organized_bps,
+        ..QUIET
+    };
+    let prison = Prison {
+        share: (0, 10_000),
+        organized_bps,
+        ..QUIET
+    };
+    let mut world = World::open("prison/embers", &[jail, prison]);
+    world.close(1);
+    let came = world.sum("sent") + world.sum("elsewhere");
+    assert_eq!(world.read("arrived"), [0, came]);
+    // One in fifty of the 153 taken in, and of those the courts sent on, before the period's organizing.
+    let members = world.read("members");
+    assert!((1..=9).contains(&members[0]), "{members:?}");
+    assert!(members[1] >= came / 100, "{members:?} of {came}");
 }
 
 /// Fewer hours of public work paid for leave fewer officers and fewer arrests.

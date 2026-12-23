@@ -277,8 +277,8 @@ pub struct GamePrisonPrices {
     pub hold_periods: u16,
     /// The periods that a settlement holds for.
     pub terms_periods: u16,
-    /// The part of the people held who are organized at the opening.
-    pub opening_members_bps: u16,
+    /// The part of the people held who are organized at the opening, and of those who come in from outside.
+    pub organized_bps: u16,
     /// The part of the people held whose family still visits.
     pub visited_bps: u16,
     /// The part of those who rose who die when the State retakes a prison.

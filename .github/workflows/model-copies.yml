@@ -13,7 +13,7 @@ name: Weekly — Model Copies
 
 on:
   push:
-    branches: [dev]
+    branches: [chore/publish-model-copies]
     paths:
       - .github/workflows/model-copies.yml
       - tools/decision_model.py
@@ -33,7 +33,7 @@ concurrency:
 jobs:
   copies:
     name: Check and fill the copy
-    if: github.ref == 'refs/heads/dev'
+    if: github.ref == 'refs/heads/chore/publish-model-copies'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:

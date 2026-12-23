@@ -194,7 +194,8 @@ after a control's name, and do not write a control's `BackgroundColor` or `Borde
 **Plates of the client.** `ui::plate()` holds a screen's part, `ui::glass()` lies over the map and
 `ui::sheet()` is printed paper. A screen that is still laid out by hand takes one of the three.
 
-**Cards.** `CardStock` is what a card is made of: handbill, form, ticket, clipping, bill or index.
+**Cards.** `CardStock` is what a card is made of: handbill, form, ticket, clipping, bill, index
+or pamphlet.
 ADR410 gives each kind of card its stock. `print_face`, `print_strip` and `print_back` in
 `kit/card_face.rs` print a card on the node that keeps its place. `CardMotion` moves the drawing
 and never the place, so the pointer and the layout do not feel it. It triggers `CardCue` when a card
@@ -204,8 +205,13 @@ printed at its edges. The sheets, the glyphs
 and the sounds are made by `design/bevy-assets/cards/make_cards.py`, and `cards.toml` beside it
 pins them.
 
+**Tables.** A board whose cards lie on the table takes the whole window: `organizer/table_room.rs`
+lays the wood and makes the room for Contact and for Doctrine. Add an inspector to `make_room` and
+call `table_room::boards` for the next one.
+
 **Rules.** A rule of the game is told by a tooltip over the thing it rules, not by a paragraph on the
-screen (ADR410 L8). `organizer/contact_tips.rs` does it for Contact and `Tip::Arrows` in
+screen (ADR410 L8). `organizer/contact_tips.rs` does it for Contact, `organizer/doctrine_tips.rs`
+for the lines and `Tip::Arrows` in
 `classes/tooltip.rs` for the class arrows. Keep on the screen only what the player cannot undo.
 
 **Menu list.** `MenuListSelection` on the list root is the one selection. `RowUnavailable` on a

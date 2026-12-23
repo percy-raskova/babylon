@@ -32,13 +32,14 @@ macro_rules! sheet {
     };
 }
 
-const EMBEDDED_SHEETS: [(&str, &[u8]); 10] = [
+const EMBEDDED_SHEETS: [(&str, &[u8]); 11] = [
     sheet!("handbill.png"),
     sheet!("form.png"),
     sheet!("ticket.png"),
     sheet!("clipping.png"),
     sheet!("bill.png"),
     sheet!("index.png"),
+    sheet!("pamphlet.png"),
     sheet!("back-ours.png"),
     sheet!("back-state.png"),
     sheet!("glyphs.png"),
@@ -60,6 +61,8 @@ pub enum CardStock {
     Bill,
     /// A ruled and tabbed index card, wider than it is high.
     Index,
+    /// A stapled booklet with a red spine, wider than it is high.
+    Pamphlet,
 }
 
 /// Which back a card turned face down shows.
@@ -73,13 +76,14 @@ pub enum CardBack {
 
 impl CardStock {
     /// Every stock, in the order of its declaration.
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
         Self::Handbill,
         Self::Form,
         Self::Ticket,
         Self::Clipping,
         Self::Bill,
         Self::Index,
+        Self::Pamphlet,
     ];
 
     const fn file(self) -> &'static str {
@@ -90,6 +94,7 @@ impl CardStock {
             Self::Clipping => "clipping.png",
             Self::Bill => "bill.png",
             Self::Index => "index.png",
+            Self::Pamphlet => "pamphlet.png",
         }
     }
 }
@@ -184,7 +189,7 @@ impl Glyph {
 /// The handles of the sheets.
 #[derive(Clone, Debug, Default, Resource)]
 pub struct CardPrints {
-    stocks: [Handle<Image>; 6],
+    stocks: [Handle<Image>; 7],
     red: Handle<Image>,
     steel: Handle<Image>,
     glyphs: Handle<Image>,
@@ -226,17 +231,19 @@ impl CardStock {
     /// The room a panel printed on this stock keeps clear of the printing at its edges.
     #[must_use]
     pub const fn panel_margins(self) -> UiRect {
-        let (side, top, bottom) = match self {
-            Self::Ticket => (26.0, 20.0, 20.0),
-            Self::Handbill => (24.0, 44.0, 24.0),
-            Self::Bill => (26.0, 46.0, 34.0),
-            Self::Clipping => (34.0, 42.0, 28.0),
-            Self::Index => (24.0, 38.0, 16.0),
-            Self::Form => (32.0, 42.0, 24.0),
+        let (left, right, top, bottom) = match self {
+            Self::Ticket => (26.0, 26.0, 20.0, 20.0),
+            Self::Handbill => (24.0, 24.0, 44.0, 24.0),
+            Self::Bill => (26.0, 26.0, 46.0, 34.0),
+            Self::Clipping => (34.0, 34.0, 42.0, 28.0),
+            Self::Index => (24.0, 24.0, 38.0, 16.0),
+            Self::Form => (32.0, 32.0, 42.0, 24.0),
+            // The spine takes the left side.
+            Self::Pamphlet => (32.0, 16.0, 7.0, 13.0),
         };
         UiRect {
-            left: Val::Px(side),
-            right: Val::Px(side),
+            left: Val::Px(left),
+            right: Val::Px(right),
             top: Val::Px(top),
             bottom: Val::Px(bottom),
         }

@@ -306,7 +306,7 @@ fn each_board_opens_at_its_first_line() {
         .y = 40.0;
     settle(&mut app);
     assert_eq!(offset(&app), Some(40.0), "an open board keeps its place");
-    support::show(&mut app, Place::Organizer(OrganizerInspector::Doctrine));
+    support::show(&mut app, Place::Organizer(OrganizerInspector::CountyLedger));
     settle(&mut app);
     assert_eq!(offset(&app), Some(0.0));
 }
@@ -734,7 +734,11 @@ fn a_reading_comes_on_the_paper_of_whoever_wrote_it() {
     support::show(&mut app, Place::Organizer(OrganizerInspector::CountyLedger));
     settle(&mut app);
     assert_eq!(paper(&app), Some(CardStock::Form), "the county keeps forms");
-    support::show(&mut app, Place::Organizer(OrganizerInspector::Doctrine));
+    support::show(&mut app, Place::Organizer(OrganizerInspector::Meeting));
     settle(&mut app);
-    assert_eq!(paper(&app), None, "our own line is written on the plate");
+    assert_eq!(
+        paper(&app),
+        None,
+        "our own business is written on the plate"
+    );
 }

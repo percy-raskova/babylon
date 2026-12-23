@@ -56,6 +56,7 @@ pub(super) fn spawn(commands: &mut Commands) {
                     ui::button(controls, "Confirm ruling", OrganizerAction::Confirm);
                 });
             crate::organizer::contact_table::spawn(panel);
+            crate::organizer::doctrine_table::spawn(panel);
             ui::spawn_scrolling_reading(panel, ReadingRegion::OrganizerInspector, |body| {
                 board::all_practices(body);
                 body.spawn((ui::column(), DetailControls(OrganizerInspector::Review)))
@@ -85,7 +86,6 @@ pub(super) fn spawn(commands: &mut Commands) {
                 crate::organizer::hearing::spawn_choices(body);
                 crate::organizer::meeting::spawn_rows(body);
                 crate::organizer::county::spawn_roster(body);
-                crate::organizer::doctrine::spawn_choices(body);
                 crate::organizer::strike_sites::spawn_rows(body);
                 crate::organizer::organize_sites::spawn_rows(body);
                 crate::organizer::campaign::spawn_rows(body);

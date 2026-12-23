@@ -5,7 +5,9 @@
 use super::super::super::{self as ui, tests, ActionButton, OrganizerAction, TextPart};
 use crate::navigation::{support, GodMode, Perspective};
 use crate::observer::ObserverSession;
-use crate::organizer::{doctrine, OrganizerClient, OrganizerInspector};
+use crate::organizer::doctrine_table::{Pamphlet, StateSide};
+use crate::organizer::{doctrine, doctrine_table, table_room, OrganizerClient, OrganizerInspector};
+use babylon_interface::theme::{InterfaceThemePlugin, PrintedStock, SheetLight};
 use babylon_persistence::runtime_session::{
     OrganizerAllocation, OrganizerChoice, OrganizerRefusal, RuntimeSessionRequest,
 };
@@ -446,7 +448,7 @@ fn a_declaration_is_drafted_on_the_reading_then_reviewed_and_confirmed() {
     app.world_mut().write_message(DOCTRINE);
     app.update();
     app.update();
-    tests::press_named(&mut app, "Declare wage demands");
+    tests::press_named(&mut app, "Wage demands");
     assert_eq!(
         app.world().resource::<OrganizerClient>().choice(),
         declare(WAGE_DEMANDS)
@@ -495,4 +497,96 @@ fn a_declaration_is_drafted_on_the_reading_then_reviewed_and_confirmed() {
         ),
         "confirming submits the declaration as the period's ruling"
     );
+}
+
+/// `app` with the table laid, open at the doctrine page.
+fn laid(mut app: App) -> App {
+    app.add_plugins(InterfaceThemePlugin::headless());
+    table_room::install(&mut app);
+    doctrine_table::install(&mut app);
+    app.world_mut().write_message(DOCTRINE);
+    for _ in 0..3 {
+        app.update();
+    }
+    app
+}
+
+/// Every word under the table's entities of `Of`.
+fn words_under<Of: Component>(app: &mut App) -> Vec<String> {
+    let world = app.world_mut();
+    let found: Vec<Entity> = world
+        .query_filtered::<Entity, With<Of>>()
+        .iter(world)
+        .collect();
+    let mut children = world.query::<&Children>();
+    let children = children.query(world);
+    found
+        .into_iter()
+        .flat_map(|entity| {
+            children
+                .iter_descendants_depth_first(entity)
+                .collect::<Vec<_>>()
+        })
+        .filter_map(|part| world.get::<Text>(part).map(|text| text.0.clone()))
+        .collect()
+}
+
+#[test]
+fn the_table_lays_every_node_as_it_stands_and_shades_what_we_cannot_take_up() {
+    let mut app = laid(playing(&[(WORKPLACE_COMMITTEES, 2)], 1));
+    let words = words_under::<Pamphlet>(&mut app).join("\n");
+    assert_in_order(
+        &words,
+        &[
+            "Social investigation",
+            "Can declare",
+            "4 hours to adopt · 1 hour a period",
+            "Labour aristocracy thesis",
+            "Blocked · Workplace committees excludes it",
+            "Workplace committees",
+            "Held since period 2",
+            "HELD",
+        ],
+    );
+    assert_eq!(words.matches("HELD").count(), 1, "{words}");
+    let world = app.world_mut();
+    let light = |world: &mut World, slug: &str| {
+        world
+            .query::<(&ActionButton, &PrintedStock)>()
+            .iter(world)
+            .find_map(|(button, printed)| {
+                (button.0 == OrganizerAction::Choose(declare(slug))).then_some(printed.light)
+            })
+    };
+    assert_eq!(light(world, WAGE_DEMANDS), Some(SheetLight::Lit));
+    assert_eq!(light(world, WORKPLACE_COMMITTEES), Some(SheetLight::Lit));
+    assert_eq!(
+        light(world, LABOUR_ARISTOCRACY_THESIS),
+        Some(SheetLight::Shaded)
+    );
+}
+
+#[test]
+fn the_states_files_lie_face_down_until_they_are_used_on_us() {
+    let mut app = laid(fixture(vec![used(OBSERVE_PUBLIC_ACTIVITY, 2)]));
+    let words = words_under::<StateSide>(&mut app).join("\n");
+    assert_in_order(
+        &words,
+        &[
+            "THE STATE · CITY PD",
+            "1 · Observe public activity\nUsed on us since period 2",
+            "2 · Not known to us",
+            "6 · Not known to us",
+        ],
+    );
+    assert_eq!(words.matches("Not known to us").count(), 5, "{words}");
+    for hidden in [
+        "Detain",
+        "Watch the workplace",
+        "Informant",
+        "Fusion",
+        "Federal",
+    ] {
+        assert!(!words.contains(hidden), "{hidden:?} leaks: {words}");
+    }
 }

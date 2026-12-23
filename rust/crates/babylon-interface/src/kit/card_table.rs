@@ -7,7 +7,9 @@ use bevy::prelude::{
 use bevy::ui::Overflow;
 
 use super::card_face::{CARD_HEIGHT, CARD_STRIP, CARD_WIDTH};
-use crate::theme::{ColorToken, Theme, ThemedBackground, ThemedBorder, STROKE_FRAME, STROKE_HAIR};
+use crate::theme::{
+    CardStock, ColorToken, Theme, ThemedBackground, ThemedBorder, STROKE_FRAME, STROKE_HAIR,
+};
 
 /// Things side by side, `gap` pixels apart. A negative gap lays each over the one before it.
 #[must_use]
@@ -94,6 +96,27 @@ pub fn centred(node: Node) -> Node {
 pub fn footed(node: Node) -> Node {
     Node {
         align_content: AlignContent::FlexEnd,
+        ..node
+    }
+}
+
+/// `node`, printed on `stock`: its words keep clear of the printing at the sheet's edges.
+#[must_use]
+pub fn printed(node: Node, stock: CardStock) -> Node {
+    Node {
+        padding: stock.panel_margins(),
+        flex_shrink: 0.0,
+        ..node
+    }
+}
+
+/// `node`, in the upper right corner of what it stands on, `inset` pixels in from its edges.
+#[must_use]
+pub fn pinned(node: Node, inset: f32) -> Node {
+    Node {
+        position_type: PositionType::Absolute,
+        right: Val::Px(inset),
+        top: Val::Px(inset),
         ..node
     }
 }

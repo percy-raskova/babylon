@@ -58,6 +58,13 @@ height = 288
 sha256 = "91b572a789c452c0315a74490e638b06599035395d2278d34dea91b30d8ad649"
 
 [[sheet]]
+runtime = "assets/cards/pamphlet.png"
+source = "design/bevy-assets/cards/card_sheets.py"
+width = 440
+height = 288
+sha256 = "341ea76678a0b2f60e001e6e6a187939c9e833c95072790b818aea73a8db3609"
+
+[[sheet]]
 runtime = "assets/cards/prints.png"
 source = "design/bevy-assets/cards/card_prints.py"
 width = 1280

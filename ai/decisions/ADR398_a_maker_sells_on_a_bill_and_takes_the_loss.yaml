@@ -69,29 +69,44 @@ ADR398_a_maker_sells_on_a_bill_and_takes_the_loss:
       repay. Panics belong to bank credit, which the design has approved as a
       later step.
   measured: |
-    52 periods on the real tick with nobody acting, under the session name
-    adjusted/national-tick, without and with bills. People at work in the
-    counties, millions, from an opening of 161.3.
+    52 periods on the real tick with nobody acting, under ADR343's three
+    session names, without and with bills. People at work in the counties at
+    the end, millions, from an opening of 161.3.
 
-      period        10     18     24     40     52
-      without    164.1  156.4  154.1  154.7  151.4
-      with       164.1  161.7  159.5  157.6  155.5
+      session          without   with
+      national-tick      151.4  155.5
+      tick-read          154.9  155.9
+      tick-third         155.2  154.4
 
-    ADR343's limits, without and with: the worst period -2.7% and -2.0% (limit
-    -6%), the worst 13 periods -6.3% and -3.3% (limit -15%), the lowest of the
-    first 26 periods 4.8% and 2.2% below the opening (limit 15%). People at
-    work abroad end 1% to 2% above the opening both ways.
+    Credit leaves the country about where it was, 1.4 million better on
+    average. ADR343's limits, the three sessions in that order:
 
-    Businesses draw 1.8 thousand million dollars of bills in a period on
-    average and 12 in the largest, against 195 of goods made. About 32
-    businesses owe at a close. Write-offs came in seven periods, at most six
-    bills each, all of them small.
+                              without              with            limit
+      worst period      -2.7  -1.9  -1.6   -2.0  -2.4  -2.5      -6%
+      worst 13 periods  -6.3  -2.7  -3.2   -3.3  -3.4  -3.3     -15%
+      first 26, lowest  -4.8  -0.8  -2.1   -2.2  -2.9  -2.7     -15%
+
+    People at work abroad end 1% to 3% above the opening both ways. In the
+    first session businesses drew 1.8 thousand million dollars of bills in a
+    period on average and 12 in the largest, against about 195 of goods made.
+    About 32 businesses owed at a close. Write-offs came in seven periods, at
+    most six bills each, all of them small.
+
+    One dip belongs to the games with bills. In the second and third session
+    services fall by an eighth in period 12 and come back over the next
+    periods. About ten extraction processes of the counties have one supplier
+    of power. In period 11 its market is short, they are outbid, and they get
+    none, so raw materials run short and hospitality, which holds almost no
+    stock of them, stands still. The second session without bills has the
+    same shortage at half the size. No unpaid bill is behind it. That bills
+    leave the other buyers more cash to bid with is inferred, not measured.
 
     The opening and first close reconcile for all 8,691 workplaces and 121
     companies with the bills on their sheets.
 
-    No crisis came from bills. They let a business that sells buy its
-    materials before its buyers have paid it, which is why fewer stop.
+    No crisis came from bills, and none came from a fault. A bill lasts one
+    period and is repaid by the debtor's next sales, so it cannot carry a
+    boom. Panics wait for bank credit.
   consequences: |
     A new game's captured rules change, so the digest of the national game's
     defines moves. A saved game keeps the rules that it was founded with.

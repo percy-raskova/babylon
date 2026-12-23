@@ -34,8 +34,9 @@ use babylon_kernel::currency::Currency;
 use babylon_kernel::economic_location::EconomicLocation;
 use babylon_kernel::replay::{ReplaySeed, ReplaySessionId};
 use babylon_material_circuit::{
-    AccountId, CashTransferPurpose, CircuitAccounting, FinalDemandPrincipalId, MoneyLocation,
-    MoneyTransferPurpose, OrganizationAccountId, SiteId, UnitId,
+    AccountId, CashTransferPurpose, CircuitAccounting, FinalDemandPrincipalId,
+    MarketClearingReceipt, MoneyLocation, MoneyTransferPurpose, OrganizationAccountId, SiteId,
+    UnitId,
 };
 use babylon_practice_contract::{
     OrderedPracticeActionBatch, OrganizerAidKind, OrganizerAllocation, OrganizerChoice,
@@ -470,6 +471,8 @@ impl Economies {
 /// One close's receipts economy by economy (ADR343 criterion 6): the hours worked at each economy's workplaces,
 /// the wages its employers accrued, and the owners' payouts that crossed a border, from economy to economy.
 /// Whole numbers, written as strings.
+///
+/// `shortage_prices` holds what [`shortage_prices`] reads.
 fn world_record(economies: &Economies, receipts: &MaterialTickReceipts) -> Value {
     let mut hours: BTreeMap<&str, u128> = BTreeMap::new();
     for row in &receipts.labor_use {
@@ -501,11 +504,77 @@ fn world_record(economies: &Economies, receipts: &MaterialTickReceipts) -> Value
         "hours": hours.iter().map(|(economy, hours)| ((*economy).to_owned(), json!(hours.to_string()))).collect::<serde_json::Map<_, _>>(),
         "wages_micros": wages.iter().map(|(economy, wages)| ((*economy).to_owned(), json!(wages.to_string()))).collect::<serde_json::Map<_, _>>(),
         "owner_payouts_across": payouts.iter().map(|((from, to), paid)| json!([from, to, paid.to_string()])).collect::<Vec<_>>(),
+        "shortage_prices": shortage_prices(receipts),
+    })
+}
+
+/// How far the period's short markets cleared over their posted prices: for 2, 10 and 100 times the quote, the
+/// markets that cleared at least that far over it and the money they took, against all the short markets; and the
+/// twenty that took the most money at 10 times or more, each with its buyers' kinds and what each kind paid for
+/// services there.
+fn shortage_prices(receipts: &MaterialTickReceipts) -> Value {
+    let took = |row: &MarketClearingReceipt| {
+        row.clearing_price.micro_units() * i128::from(row.sold_quantity)
+    };
+    let over = |times: i128| {
+        let rows = receipts.market_clearings.iter().filter(|row| {
+            row.clearing_price.micro_units() >= row.quote_price.micro_units() * times
+        });
+        let (markets, money) = rows.fold((0_u64, 0_i128), |(markets, money), row| {
+            (markets + 1, money + took(row))
+        });
+        json!([markets, money.to_string()])
+    };
+    let mut highest: Vec<&MarketClearingReceipt> = receipts
+        .market_clearings
+        .iter()
+        .filter(|row| row.clearing_price.micro_units() >= row.quote_price.micro_units() * 10)
+        .collect();
+    highest.sort_by_key(|row| std::cmp::Reverse(took(row)));
+    let rows: Vec<Value> = highest
+        .into_iter()
+        .take(20)
+        .map(|row| {
+            let mut paid: BTreeMap<&str, i128> = BTreeMap::new();
+            for sale in receipts.service_performance.iter().filter(|sale| {
+                (sale.provider_site_id, sale.good_id, sale.unit_id)
+                    == (row.site_id, row.good_id, row.unit_id)
+            }) {
+                let kind = match sale.buyer {
+                    AccountId::Site(_) => "workplace",
+                    AccountId::Household(_) => "household",
+                    _ => "other",
+                };
+                *paid.entry(kind).or_default() +=
+                    sale.unit_price.micro_units() * i128::from(sale.performed_quantity);
+            }
+            json!({
+                "moment": format!("{:?}", row.moment),
+                "site": hex8(&row.site_id.as_bytes()),
+                "good": hex8(&row.good_id.as_bytes()),
+                "quote_micros": row.quote_price.micro_units().to_string(),
+                "cleared_micros": row.clearing_price.micro_units().to_string(),
+                "supply": row.supply,
+                "demand_at_quote": row.demand_at_quote,
+                "sold": row.sold_quantity,
+                "bidders": row.bidders,
+                "served": row.served_bidders,
+                "took_micros": took(row).to_string(),
+                "paid_micros": paid.iter().map(|(kind, paid)| ((*kind).to_owned(), json!(paid.to_string()))).collect::<serde_json::Map<_, _>>(),
+            })
+        })
+        .collect();
+    json!({
+        "short_markets": over(1),
+        "at_2_times": over(2),
+        "at_10_times": over(10),
+        "at_100_times": over(100),
+        "highest": rows,
     })
 }
 
 /// Prepare the next period as the runtime will (its pending command and the same actions) and read its receipts,
-/// with the digest of those receipts, so the record can prove they are the ones the runtime then commits.
+/// which must carry every workplace's books, with the digest of those receipts, so the record can prove they are the ones the runtime then commits.
 fn prepared_receipts(
     runtime: &DurableMaterialRuntime,
     actions: &OrderedPracticeActionBatch,
@@ -522,6 +591,14 @@ fn prepared_receipts(
         .map_err(|error| format!("{error:?}"))?;
     let receipts = material_world::decode_material_receipts(candidate.material().receipt_bytes())
         .map_err(|error| format!("{error:?}"))?;
+    // The money pages draw every workplace's statements from these books: a close whose receipts do not carry
+    // them from the opening to the closing would stop those pages at the period before.
+    crate::site_financial_statements::project_period(
+        runtime.session().material().state(),
+        candidate.material().register().state(),
+        &receipts,
+    )
+    .map_err(|error| format!("the workplaces' statements: {error:?}"))?;
     Ok((receipts, candidate.identity().receipt_digest()))
 }
 

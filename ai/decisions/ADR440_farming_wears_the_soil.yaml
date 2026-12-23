@@ -86,7 +86,16 @@ ADR440_farming_wears_the_soil:
     that, so twenty years of play stand for about two hundred. It is one
     number for every place, so a mod sets the true pace by dividing by ten.
 
-    L6. THE PLAYER. @@PLAYER@@
+    L6. THE PLAYER. Once a year, every thirteenth period, the news says what
+    the country's fields lost and what can come back, how much more work the
+    same food takes, how much of other people's soil the food bought abroad
+    cost, and which place here is worn most. The board The land lists the
+    most worn places, Michigan, and the twelve regions abroad, each with the
+    soil it has left, the most it could come back to and what it lost. These
+    are published figures, so every view shows them. The act that heals land
+    follows as its own change, in the form ADR190 ruled: mutual aid that
+    happens to raise soil, as large as the hours the members have to give,
+    with no threshold. The map shows the soil in that change too.
 
     L7. LEFT OUT, with where each goes. Rent on farmland: about two acres in
     five are rented, and the form of L1 takes it as a field when homes bring
@@ -95,7 +104,12 @@ ADR440_farming_wears_the_soil:
     county: the survey publishes states. Alaska, the District of Columbia and
     the Pacific dependencies have no figures, so no soil wears there.
   consequences: |
-    @@RUNS@@
+    MEASURED, 2026-12-23, the game's own country with every region abroad held
+    (`police_bps` 10000) so that nothing else moves, with the soil's pace and
+    with none, after 12 periods: people at work at home are the same to within
+    0.02%, food takes 0.4% more work at home and 0.5% abroad. The first
+    harvest cost the country's fields 133 million tons, which is the survey's
+    1.7 billion tons a year. The 52 periods are recorded here when they end.
 
     Saves from before this record do not open: the state holds one more table.
   verification: |

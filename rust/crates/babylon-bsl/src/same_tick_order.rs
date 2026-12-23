@@ -161,7 +161,7 @@ pub struct GovernedE059Disposition {
 const DISPOSITION_OWNER: &str = "Director";
 const DISPOSITION_DATE: &str = "2026-08-23";
 const DISPOSITION_ADR: &str = "ADR224";
-const GOVERNED_E059_CARDINALITY: usize = 5;
+const GOVERNED_E059_CARDINALITY: usize = 4;
 const CONDITIONAL_SET: EarliestWriterSemantics = EarliestWriterSemantics {
     unconditional: false,
     has_set: true,
@@ -176,6 +176,21 @@ const CONDITIONAL_NON_SET: EarliestWriterSemantics = EarliestWriterSemantics {
 /// The complete field-keyed E059 disposition table ratified by ADR224.
 pub const GOVERNED_E059_DISPOSITIONS: &[GovernedE059Disposition] = &[
     GovernedE059Disposition {
+        field: "institution/rent-pool",
+        allowed_writers: &[
+            "imperial-rent/r02-extraction-credit",
+            "imperial-rent/r04-tribute-credit",
+        ],
+        allowed_earliest_writers: &[GovernedEarliestWriter {
+            rule_id: "imperial-rent/r02-extraction-credit",
+            semantics: CONDITIONAL_NON_SET,
+        }],
+        reason: "the durable rent pool receives separate extraction and tribute credits",
+        owner: DISPOSITION_OWNER,
+        date: DISPOSITION_DATE,
+        adr: DISPOSITION_ADR,
+    },
+    GovernedE059Disposition {
         field: "social-class/active",
         allowed_writers: &[
             "decomposition/p04-enforcer-intake",
@@ -187,21 +202,6 @@ pub const GOVERNED_E059_DISPOSITIONS: &[GovernedE059Disposition] = &[
             semantics: CONDITIONAL_SET,
         }],
         reason: "role-exclusive decomposition branches activate sinks and deactivate the source",
-        owner: DISPOSITION_OWNER,
-        date: DISPOSITION_DATE,
-        adr: DISPOSITION_ADR,
-    },
-    GovernedE059Disposition {
-        field: "social-class/community-cost-modifier",
-        allowed_writers: &[
-            "community/c09-cost-modifier-reset",
-            "community/c10-cost-modifier-accumulate",
-        ],
-        allowed_earliest_writers: &[GovernedEarliestWriter {
-            rule_id: "community/c09-cost-modifier-reset",
-            semantics: CONDITIONAL_SET,
-        }],
-        reason: "active classes reset to one before membership factors multiply in",
         owner: DISPOSITION_OWNER,
         date: DISPOSITION_DATE,
         adr: DISPOSITION_ADR,
@@ -226,24 +226,20 @@ pub const GOVERNED_E059_DISPOSITIONS: &[GovernedE059Disposition] = &[
         allowed_writers: &[
             "decomposition/p04-enforcer-intake",
             "decomposition/p05-ip-intake",
+            "imperial-rent/r01-extraction",
+            "imperial-rent/r03-tribute",
         ],
-        allowed_earliest_writers: &[GovernedEarliestWriter {
-            rule_id: "decomposition/p04-enforcer-intake",
-            semantics: CONDITIONAL_NON_SET,
-        }],
-        reason: "wealth is a durable stock that decomposition moves between classes",
-        owner: DISPOSITION_OWNER,
-        date: DISPOSITION_DATE,
-        adr: DISPOSITION_ADR,
-    },
-    GovernedE059Disposition {
-        field: "territory/population",
-        allowed_writers: &["territory/p2-eviction-pipeline", "territory/p4-camp-decay"],
-        allowed_earliest_writers: &[GovernedEarliestWriter {
-            rule_id: "territory/p2-eviction-pipeline",
-            semantics: CONDITIONAL_NON_SET,
-        }],
-        reason: "durable population receives eviction flow before same-tick camp decay",
+        allowed_earliest_writers: &[
+            GovernedEarliestWriter {
+                rule_id: "decomposition/p04-enforcer-intake",
+                semantics: CONDITIONAL_NON_SET,
+            },
+            GovernedEarliestWriter {
+                rule_id: "imperial-rent/r01-extraction",
+                semantics: CONDITIONAL_NON_SET,
+            },
+        ],
+        reason: "wealth is a durable stock changed by transfers and decomposition",
         owner: DISPOSITION_OWNER,
         date: DISPOSITION_DATE,
         adr: DISPOSITION_ADR,
@@ -1092,7 +1088,7 @@ mod tests {
     /// W2 fix round 1 (review finding, discovered while building the
     /// corpus-wide inventory): an earlier version of this helper called
     /// `canonical_ast::rule_id` directly over every top-level form, which
-    /// panicked on `decomposition.bsl`/`territory.bsl` — both declare a
+    /// panicked on `decomposition.bsl`, which declares a
     /// top-level `(intrinsic floor …)` form (§2.2), which is legal
     /// content the real splitter already knows to segregate.
     ///
@@ -1644,30 +1640,22 @@ mod tests {
         include_str!("../../babylon-tick/content/rules/decomposition.bsl");
     const CONTROL_RATIO_BSL: &str =
         include_str!("../../babylon-tick/content/rules/control-ratio.bsl");
-    const TERRITORY_BSL: &str = include_str!("../../babylon-tick/content/rules/territory.bsl");
-    const VITALITY_BSL: &str = include_str!("../../babylon-tick/content/rules/vitality.bsl");
-    const LIFECYCLE_BSL: &str = include_str!("../../babylon-tick/content/rules/lifecycle.bsl");
     const DISPOSSESSION_BSL: &str =
         include_str!("../../babylon-tick/content/rules/dispossession.bsl");
     const METABOLISM_BSL: &str = include_str!("../../babylon-tick/content/rules/metabolism.bsl");
-    const FUNDAMENTAL_THEOREM_BSL: &str =
-        include_str!("../../babylon-tick/content/rules/fundamental-theorem.bsl");
-    const COMMUNITY_BSL: &str = include_str!("../../babylon-tick/content/rules/community.bsl");
+    const IMPERIAL_RENT_BSL: &str =
+        include_str!("../../babylon-tick/content/rules/imperial-rent.bsl");
     const VITALITY_ATTRITION_BSL: &str =
         include_str!("../../babylon-tick/content/rules/vitality-attrition.bsl");
     const AUDITED_SOLO_PACKS: &[(&str, &str)] = &[
         ("decomposition", DECOMPOSITION_BSL),
         ("control-ratio", CONTROL_RATIO_BSL),
-        ("territory", TERRITORY_BSL),
-        ("vitality", VITALITY_BSL),
-        ("lifecycle", LIFECYCLE_BSL),
         ("dispossession", DISPOSSESSION_BSL),
         ("metabolism", METABOLISM_BSL),
-        ("fundamental-theorem", FUNDAMENTAL_THEOREM_BSL),
+        ("imperial-rent", IMPERIAL_RENT_BSL),
         ("vitality-attrition", VITALITY_ATTRITION_BSL),
-        ("community", COMMUNITY_BSL),
     ];
-    const GOVERNED_DISPOSITION_PACKS: &[&str] = &[DECOMPOSITION_BSL, TERRITORY_BSL, COMMUNITY_BSL];
+    const GOVERNED_DISPOSITION_PACKS: &[&str] = &[DECOMPOSITION_BSL, IMPERIAL_RENT_BSL];
 
     fn append_fan_ins(
         findings: &mut Vec<(&'static str, String)>,
@@ -1690,12 +1678,8 @@ mod tests {
             ("decomposition+control-ratio", "social-class/active"),
             ("decomposition+control-ratio", "social-class/population"),
             ("decomposition+control-ratio", "social-class/wealth"),
-            ("territory", "territory/population"),
-            ("community", "social-class/community-cost-modifier"),
-            (
-                "community+control-ratio",
-                "social-class/community-cost-modifier",
-            ),
+            ("imperial-rent", "institution/rent-pool"),
+            ("imperial-rent", "social-class/wealth"),
         ]
         .into_iter()
         .map(|(pack, field)| (pack, field.to_owned()))
@@ -1801,16 +1785,16 @@ mod tests {
     }
 
     /// Refusal 2 can fire on any multi-writer field in any pack. This audit
-    /// covers every landed pack as a solo content set, plus the three co-loads
-    /// that the conformance tests commit. The current findings are the exact input to ADR224's governed E059 table: complementary or
-    /// role-exclusive branches, conditional reset-then-accumulate, and durable
-    /// economic or spatial stocks. Any inventory drift requires re-triage.
+    /// covers every landed pack as a solo content set, plus the one co-load
+    /// that the conformance tests commit. The current findings are the exact
+    /// input to ADR224's governed E059 table: role-exclusive branches and
+    /// durable economic stocks. Any inventory drift requires re-triage.
     #[test]
     fn refusal_2_inventory_over_the_whole_landed_corpus() {
         assert_eq!(
             AUDITED_SOLO_PACKS.len(),
-            10,
-            "ten landed rule-bearing packs are auditable as solo content sets"
+            6,
+            "six landed rule-bearing packs are auditable as solo content sets"
         );
 
         let mut got: Vec<(&str, String)> = Vec::new();
@@ -1819,10 +1803,6 @@ mod tests {
         }
         let deco_cr = format!("{DECOMPOSITION_BSL}\n{CONTROL_RATIO_BSL}");
         append_fan_ins(&mut got, "decomposition+control-ratio", &deco_cr);
-        let vit_life = format!("{VITALITY_BSL}\n{LIFECYCLE_BSL}");
-        append_fan_ins(&mut got, "vitality+lifecycle", &vit_life);
-        let community_control = format!("{COMMUNITY_BSL}\n{CONTROL_RATIO_BSL}");
-        append_fan_ins(&mut got, "community+control-ratio", &community_control);
         got.sort();
 
         let mut want = expected_corpus_fan_ins();
@@ -1846,7 +1826,7 @@ mod tests {
 
     #[test]
     fn the_governed_table_has_exact_cardinality_unique_keys_and_provenance() {
-        assert_eq!(GOVERNED_E059_DISPOSITIONS.len(), 5);
+        assert_eq!(GOVERNED_E059_DISPOSITIONS.len(), 4);
         assert!(e059_table_is_valid(GOVERNED_E059_DISPOSITIONS));
 
         let e059_keys: HashSet<&str> = GOVERNED_E059_DISPOSITIONS
@@ -1886,9 +1866,9 @@ mod tests {
 
     /// The finding that the first governed row disposes of.
     fn first_governed_finding() -> UnresetFanIn {
-        diagnose_same_rank(DECOMPOSITION_BSL)
-            .unreset_fan_ins
-            .into_iter()
+        GOVERNED_DISPOSITION_PACKS
+            .iter()
+            .flat_map(|source| diagnose_same_rank(source).unreset_fan_ins)
             .find(|finding| finding.field == GOVERNED_E059_DISPOSITIONS[0].field)
             .expect("the first governed finding must remain present")
     }
@@ -1969,14 +1949,14 @@ mod tests {
     #[test]
     fn a_governed_e059_row_refuses_changed_earliest_writer_semantics() {
         let source = r#"
-(rule community/c09-cost-modifier-reset :material-basis "synthetic mutation" :fuel 10
+(rule decomposition/p04-enforcer-intake :material-basis "synthetic mutation" :fuel 10
   (bindings)
   (when (> 1 0))
-  (effects (update-node self social-class/community-cost-modifier (add 1))))
-(rule community/c10-cost-modifier-accumulate :material-basis "synthetic mutation" :fuel 10
+  (effects (update-node self social-class/active (add 1))))
+(rule decomposition/p06-la-deactivate :material-basis "synthetic mutation" :fuel 10
   (bindings)
   (when (> 1 0))
-  (effects (update-node self social-class/community-cost-modifier (scale 1))))
+  (effects (update-node self social-class/active (set 0))))
 "#;
         let error = diagnose_same_rank(source)
             .into_enforced_result()

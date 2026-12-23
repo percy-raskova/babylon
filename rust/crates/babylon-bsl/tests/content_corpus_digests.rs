@@ -115,10 +115,6 @@ fn corpus_files() -> Vec<PathBuf> {
 /// `read_all`'s parsed-tree shape moved. Either is a STOP.
 const PINNED_DIGESTS: &[(&str, &str)] = &[
     (
-        "community.bsl",
-        "2a6ae05861045b8505b356e71e92fb99bc0a0b9a80dce67c8e25ca6e4433b088",
-    ),
-    (
         "control-ratio.bsl",
         "3ba50198b2f4e855a9fc50d3f5a9ec6fc0bae21db2d1585f785d77ab144815b3",
     ),
@@ -131,32 +127,16 @@ const PINNED_DIGESTS: &[(&str, &str)] = &[
         "ccc325e7e91b8bbe0a0b904025b214c6138c6b2954263669c51b8581c93650a9",
     ),
     (
-        "fundamental-theorem.bsl",
-        "bf458f074a2ff0ef76cf96da7d1f31937165fd0a7b4e4021f809125e0c2766c9",
-    ),
-    (
-        "lifecycle.bsl",
-        "70aab772dab4c4122cfdb65d61839f0bb871d9af3e3f067ca49e473cf67ea9ef",
+        "imperial-rent.bsl",
+        "2af8fa094edee81d04314b0ad9cc8ca6f3c41bb60e7bbf13a5b38cacc4b74099",
     ),
     (
         "metabolism.bsl",
         "02e0ba2e2e3212cfbe99031689aa483ebd39fee881027a5a7594f73a03c45409",
     ),
     (
-        "struggle-spark.bsl",
-        "402a06d3c603537512c046c69a62e4a7aa1679c9f7ea6099bba6aa60d140ade0",
-    ),
-    (
-        "territory.bsl",
-        "0ae835ab2433ae529a620482e1d5ec72ef410a006c2178ca46603bbf97198197",
-    ),
-    (
         "vitality-attrition.bsl",
         "50621cfd0d628791bd5ade93daa81a23f029445bc356978b2b70869b24f1958e",
-    ),
-    (
-        "vitality.bsl",
-        "417d87f835f9bfaaa601dd09890580544d6e040ae69e0bafd9af3a7968210538",
     ),
     (
         "doctrine_adventurism.bsl",
@@ -209,38 +189,6 @@ const PINNED_DIGESTS: &[(&str, &str)] = &[
     (
         "carceral-arc-conformance.bscn",
         "d1b4577f98813cfd17b5e8bd394918a56c5e822c051790bc045254cf6b2a13ad",
-    ),
-    (
-        "community-carrier-collision-conformance.bscn",
-        "fbc3bdb51d979dbcb24b46ce4d40c6d2dfdb830cb6b36e4ba30bbd4642961424",
-    ),
-    (
-        "community-conformance.bscn",
-        "5c23e7783683d6c8b3fdb4d57bf2427c219405dfacbd35bdf44d51fc1adbb610",
-    ),
-    (
-        "community-cost-modifier-conformance.bscn",
-        "113927d5c2bd4f3b767ba5836bf21dbe217d0cece25c2542b68a68bbf957ec28",
-    ),
-    (
-        "community-decay-arc-conformance.bscn",
-        "466fdb9e06026b6e92c011e977af7fd2d82491af1d3258d6d59331ce7ff915f1",
-    ),
-    (
-        "community-degenerate-conformance.bscn",
-        "7d41b8c88b92b7c7a38d28810ccc58c4588a7c2ac1b5c935c951c28f91a0d4d8",
-    ),
-    (
-        "community-empty-conformance.bscn",
-        "818d6347f95820f750c72eb2b986da6d2c34f3a1dba4dbd302fd80d0890f83fd",
-    ),
-    (
-        "community-floor-conformance.bscn",
-        "affd8f131a56d76a8d467c86096892bc35c2e732aa5f5e21e8a38c040485bf55",
-    ),
-    (
-        "community-tie-conformance.bscn",
-        "78c31a62d6208c93cefe9edabf770ed26aafb6308b1b214aaa2e12a475cdd9e7",
     ),
     (
         "control-ratio-conformance.bscn",
@@ -303,16 +251,12 @@ const PINNED_DIGESTS: &[(&str, &str)] = &[
         "81fd0c95579c372ff02a32b4c8bc15e46579b488ee8093b6248e14d974ff36d8",
     ),
     (
-        "lifecycle-conformance.bscn",
-        "d194d575355b6f30e446c892dd74b470fbcc3d3aaf9610d078fee6f93636b7a7",
+        "imperial-rent-conformance.bscn",
+        "5480badcd818c2b629420ae33562f9c2b590b8eff8d197b279544dd152768355",
     ),
     (
-        "lifecycle-crisis-conformance.bscn",
-        "68ec8e723d514bd1c103cff4581858b4e28ea9e40b862e04c46fe9772b48d78f",
-    ),
-    (
-        "lifecycle-zero-pop-p-conformance.bscn",
-        "58bb3e5aa1ba9147a53c54ed2bc0a81a649fdaaf9dfc4e92d7e7b3f3a7e861af",
+        "imperial-rent-multi-tribute-conformance.bscn",
+        "55af1c7bcb4c9332c2b5845c7d622da955321edaea8d962c37f28d20c0f2210b",
     ),
     (
         "metabolism-ceiling-conformance.bscn",
@@ -355,32 +299,8 @@ const PINNED_DIGESTS: &[(&str, &str)] = &[
         "d6cd61b2fedb9d80ca24ba4366f0f96c7bb57969007170c7d740fe5a1069d407",
     ),
     (
-        "struggle-spark-conformance.bscn",
-        "25876a9eb6c5c83288022535100035c9c9a993cb8fa9b64675283bc9957ce825",
-    ),
-    (
-        "territory-conformance.bscn",
-        "2c0bf3c8a7a6d67ac4dacc7d24b5c1e8801075b725198cd207f0486035e2fc40",
-    ),
-    (
-        "two-classes.bscn",
-        "278918747d41b041853c13a1c31dfb13e34ff8315a2db6441a3a35834624c76e",
-    ),
-    (
-        "us-counties-lifecycle-demo.bscn",
-        "b0e656f0bcf433baaeb12c7ca4fa5d3428639d5a906bfe0d3739c7f8b987de64",
-    ),
-    (
         "vitality-attrition-conformance.bscn",
         "5d54b8aa59ad350af6764541549e5e51bd719e3ecc28b43f7eeb5719baff48f8",
-    ),
-    (
-        "vitality-conformance.bscn",
-        "b61ffb7e5d64a6d88eeee1808200b7c0d724c364dc61e34fabf49e4ee4a11620",
-    ),
-    (
-        "vitality-lifecycle-combined-conformance.bscn",
-        "d075611631b65695ea1547729038ad6d615fe3fbe46c829c9837c183659a9a87",
     ),
     (
         "organization-practice.bscn",

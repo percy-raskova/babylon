@@ -216,14 +216,22 @@ fn card_words(card: &EngagementCard) -> String {
     )
 }
 
+/// A count and its noun, "1 file" or "2 files".
+fn counted<N: std::fmt::Display + PartialEq + From<u8>>(count: N, noun: &str) -> String {
+    let plural = if count == N::from(1) { "" } else { "s" };
+    format!("{count} {noun}{plural}")
+}
+
 fn state_words(offer: &OrganizerEngagementOffer) -> String {
     let state = &offer.state;
     let open_files = state.cases.iter().filter(|case| case.open).count();
     let closed = state.cases.len() - open_files;
     let reserves: u64 = state.reserves.iter().map(|(_, people)| *people).sum();
     let mut text = format!(
-        "The State: 3 patrols, {} investigators, {open_files} open files on us, {closed} closed cases it tells stories with",
-        state.investigators.max(1)
+        "The State: 3 patrols, {}, {} on us, {} it tells stories with",
+        counted(state.investigators.max(1), "investigator"),
+        counted(open_files, "open file"),
+        counted(closed, "closed case")
     );
     if reserves > 0 {
         let _ = write!(text, ", a reserve of {reserves} it can call");

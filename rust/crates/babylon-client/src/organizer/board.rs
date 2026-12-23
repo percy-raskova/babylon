@@ -246,7 +246,6 @@ fn dossier(root: &mut ChildSpawnerCommands) {
                     ("Relationships", OrganizerInspector::Relationships),
                     ("Practice history", OrganizerInspector::Receipts),
                     (super::events::TITLE, OrganizerInspector::Events),
-                    (super::doctrine::TITLE, OrganizerInspector::Doctrine),
                     ("Personal notes", OrganizerInspector::Notes),
                 ] {
                     ui::button(links, label, OrganizerAction::Inspect(dest));
@@ -536,6 +535,7 @@ fn dispatch_panel(root: &mut ChildSpawnerCommands) {
             reading.spawn((ui::row(), BulletinLinks));
             reading.spawn(ui::row()).with_children(|boards| {
                 for (label, board) in [
+                    (super::doctrine::TITLE, OrganizerInspector::Doctrine),
                     ("Wayne hearing", OrganizerInspector::Hearing),
                     (super::meeting::TITLE, OrganizerInspector::Meeting),
                     (super::strike_fund::TITLE, OrganizerInspector::StrikeFund),

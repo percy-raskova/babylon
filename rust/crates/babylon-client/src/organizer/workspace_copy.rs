@@ -201,6 +201,13 @@ pub(super) fn terms(view: &OrganizerView, choice: &PracticeChoice) -> String {
         {
             "No named party; the act addresses a hex".into()
         }
+        _ if matches!(
+            choice.benefit,
+            PossibleBenefit::Doctrine | PossibleBenefit::DoctrineStudy
+        ) =>
+        {
+            "Our own organization alone".into()
+        }
         (_, _, Some(contact)) => format!("Reach a household at {contact}"),
         (Some(target), Some(partner), None) if partner.subject != Some(target.subject) => {
             format!("At {} · with {}", target.label, partner.label)

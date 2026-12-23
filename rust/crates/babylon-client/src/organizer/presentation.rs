@@ -226,7 +226,7 @@ pub(super) fn refusal(value: OrganizerRefusal) -> &'static str {
             "This node costs money, and we have no account of our own to pay it from."
         }
         OrganizerRefusal::DoctrineLineMissing => {
-            "Our declared line does not open this act. Declare a node that opens it first."
+            "Our declared line does not open this act. Declare a node that opens it first, in Doctrine and the State."
         }
         OrganizerRefusal::CampaignUnavailable => {
             "No election is left to run in: the county holds none in this campaign."

@@ -1935,6 +1935,7 @@ fn every_board_of_the_dispatch_panel_scrolls_into_reach() {
     let mut app = measured_board(UVec2::new(1366, 768), 1.0, false, false);
     app.update();
     let boards = [
+        OrganizerInspector::Doctrine,
         OrganizerInspector::Hearing,
         OrganizerInspector::Meeting,
         OrganizerInspector::StrikeFund,

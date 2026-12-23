@@ -40,5 +40,14 @@
       "south_america": "3.53"
     },
     "reading": "The paper gives cropland's rate for the world and all land's rate for each continent. A continent's cropland is taken to erode as much faster than the world's cropland as its land does than the world's land."
+  },
+  "hand_yield": {
+    "title": "McDougall, Kristiansen and Rader, Small-scale urban agriculture results in high yields but requires judicious management of inputs to achieve sustainability, PNAS 116(1), 129-134 (2019)",
+    "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC6320530/",
+    "retrieved": "2026-12-23",
+    "license": "CC BY-NC-ND 4.0; one published figure is used and nothing of the text",
+    "kilograms_per_hour": "1.29",
+    "range_kilograms_per_hour": "0.21 to 2.28",
+    "reading": "The mean of thirteen community gardens in Sydney and Wollongong whose gardeners kept log books for a year. The game's farms, with their machines and inputs, make 14 kilograms in an hour of the whole trade's work."
   }
 }

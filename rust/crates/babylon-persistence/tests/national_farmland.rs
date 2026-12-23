@@ -3,6 +3,7 @@
 use babylon_bsl::structural_verbs::CollectingSink;
 use babylon_graph::hypergraph_store::HypergraphStore;
 use babylon_graph::substrate::{GraphSubstrate, NodeId};
+use babylon_kernel::economic_location::EconomicLocation;
 use babylon_kernel::replay::{ReplaySeed, ReplaySessionId};
 use babylon_persistence::economic_catalog::{
     self, CapturedEconomicCatalog, EconomicCatalogError, ModRules, SourceArtifactKind,
@@ -11,6 +12,7 @@ use babylon_persistence::identity::CampaignId;
 use babylon_persistence::national_economy;
 use babylon_tick::farmland;
 use babylon_tick::material_replay::MaterialReplaySession;
+use babylon_tick::material_world::{self, MaterialTickReceipts};
 use babylon_tick::replay_session::ReplayCommitDisposition;
 use std::collections::{BTreeMap, BTreeSet};
 use uuid::Uuid;
@@ -56,7 +58,7 @@ fn session(change: (&str, &str), mods: &ModRules) -> Live {
         .expect("a typed session")
 }
 
-fn advance(live: &mut Live) {
+fn advance(live: &mut Live) -> MaterialTickReceipts {
     let actions = babylon_practice_contract::organizer_action_batch(
         live.material()
             .organizer_config()
@@ -69,10 +71,13 @@ fn advance(live: &mut Live) {
     )
     .expect("an ordinary organizer period");
     let tick = live.prepare_advance(&actions).expect("a closed period");
+    let receipts = material_world::decode_material_receipts(tick.material().receipt_bytes())
+        .expect("the period's receipts read back");
     live.commit_prepared_and_publish(&mut CollectingSink::default(), tick, |_, _| {
         Ok::<_, &str>(ReplayCommitDisposition::Committed)
     })
     .expect("the period publishes");
+    receipts
 }
 
 /// The graph holds a whole number as a binary64; printing it to no decimals gives its exact digits.
@@ -242,6 +247,69 @@ fn a_mod_can_wear_a_place_out() {
         (1_355_000_000..1_370_000_000).contains(&factor[&MICHIGAN]),
         "{factor:?}"
     );
+}
+
+/// A mod that grows food on Michigan's common land in one period, as members tending it would.
+const TENDED: &str = r#"(rule mod-test/tended
+  :role mechanic
+  :evidence designed
+  :material-basis "A test mod: in period 1 common land in Michigan grows 500 units of food."
+  :fuel 128
+  (anchor :after metabolism)
+  (bindings
+    (binding period :tick)
+    (binding code :field land/code))
+  (when (and (= period 1) (= code 26)))
+  (effects
+    (update-node self land/common-food (set 500))))
+"#;
+
+/// Food grown on common land is on the tables of the organization's county the period it is ripe (ADR441): first where
+/// people would have gone without, and it is what they ate there that changes.
+#[test]
+fn food_from_common_land_feeds_the_organizations_county() {
+    let mods = ModRules::from_files(vec![("tended.bsl".into(), TENDED.into())])
+        .expect("the mod file reads as rules");
+    let mut plain = session(AS_SHIPPED, &ModRules::default());
+    let mut tended = session(AS_SHIPPED, &mods);
+    advance(&mut plain);
+    advance(&mut tended);
+    let without = advance(&mut plain);
+    let with = advance(&mut tended);
+    assert!(without.common_harvests.is_empty());
+    let grown: u64 = with.common_harvests.iter().map(|row| row.quantity).sum();
+    assert_eq!(grown, 500, "all of it is taken");
+    let wayne: BTreeSet<_> = tended
+        .material()
+        .state()
+        .final_demand_principals
+        .iter()
+        .filter(|row| {
+            matches!(row.location, EconomicLocation::County(county)
+                if county.geoid().as_bytes() == *b"26163")
+        })
+        .map(|row| row.id)
+        .collect();
+    let food = national_economy::commodity_good_id("food");
+    let short = |receipts: &MaterialTickReceipts, ours: bool| {
+        receipts
+            .household_consumption
+            .iter()
+            .filter(|row| row.good_id == food && wayne.contains(&row.principal_id) == ours)
+            .map(|row| row.unmet_quantity)
+            .sum::<u64>()
+    };
+    assert!(with
+        .common_harvests
+        .iter()
+        .all(|row| row.good_id == food && wayne.contains(&row.household)));
+    println!("short in Wayne {} then {}", short(&without, true), short(&with, true));
+    assert_eq!(
+        short(&with, true),
+        short(&without, true).saturating_sub(500),
+        "it goes first to those who go without"
+    );
+    assert_eq!(short(&with, false), short(&without, false));
 }
 
 /// A table that no soil could follow is refused when the game is captured.

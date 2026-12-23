@@ -525,6 +525,12 @@ Stage 3 built `Workspace`, its three rails and `Perspective`. These points say h
   `ObserverEconomyReader::county_government` (`organizer/government_read.rs`). A value the page
   does not hold is stated as not held, by name (UI-07). Its word in the control protocol is
   `"Campaign"`.
+- **The land** (ADR440, ADR441) is the reading `OrganizerInspector::Land`. The board's "The land"
+  button opens it at the live period of a game whose farms stand on land. It answers "How much
+  soil does farming leave us, and whose soil does this country eat from?" from the committed page
+  of the land. Its one control drafts the members' standing order: to tend common land, or back to
+  their workplaces. The hours they gave come from the organizer view, and the soil they put back
+  and the food they grew from the page.
 - **The government** (ADR364, design G.3) is the reading `OrganizerInspector::Government`. The
   board's "Government" button opens it. It answers "Who holds the county, what law is in force
   over us, and what can our seats do this period?": each seat, each row of law by government

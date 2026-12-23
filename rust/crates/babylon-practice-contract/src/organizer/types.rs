@@ -985,6 +985,9 @@ pub struct OrganizerState {
     /// reserves the State spent against it (Contact). Absent until the first engagement.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub engagement: Option<EngagementBook>,
+    /// Whether the members' contact hours go to common land, by the standing order that sent them (ADR441).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub members_on_common_land: bool,
 }
 
 /// Exact evidence produced by one resolved organizer period.
@@ -1266,6 +1269,21 @@ pub struct OrganizerView {
     /// period that closed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pay_cuts: Option<OrganizerPayCuts>,
+    /// The members' work on common land, present exactly where the campaign's members can tend some (ADR441).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub common_land: Option<OrganizerCommonLand>,
+}
+
+/// The organization's own knowledge of its members' work on common land (ADR441).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OrganizerCommonLand {
+    /// Whether the order that sends the members there stands.
+    pub ordered: bool,
+    /// The hours they gave it in the period that closed.
+    pub hours: u64,
+    /// Whether the roster holds a member who can go.
+    pub members: bool,
 }
 
 impl OrganizerView {

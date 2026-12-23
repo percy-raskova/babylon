@@ -26,6 +26,8 @@ fn place(code: u64, soil_ppm: u64) -> LandPlace {
         tons_lost: 0,
         tons_lost_for_others: 0,
         made: 5_000,
+        common_food: 0,
+        tons_kept: 0,
     }
 }
 

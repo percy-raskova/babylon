@@ -176,6 +176,7 @@ see how much.
 
 | ADR | Date | Status | Ruling | Later ADRs that supersede it in whole or part |
 | --- | --- | --- | --- | --- |
+| [ADR441](ADR441_members_tend_common_land.yaml) | 2026-12-23 | accepted | Members can tend common land, where an hour of theirs undoes the wear of an hour of farm work and grows food for neighbors who go without |  |
 | [ADR440](ADR440_farming_wears_the_soil.yaml) | 2026-12-23 | accepted | Farms stand on land that somebody holds, working it harder than it can bear wears it out, part of that for good, and worn soil makes the same food take more hours |  |
 | [ADR420](ADR420_one_ontology_for_actors_acts_and_contradictions.yaml) | 2026-12-23 | accepted | Two kinds of actor, organizations and groups, act through one record that memory, the database and the cards share; a business acts through its owner, and contradictions are measured inside organizations too |  |
 | [ADR410](ADR410_the_game_is_played_on_the_organizers_table.yaml) | 2026-12-23 | accepted | Every screen is one table under one lamp, and each kind of card is made of its own material |  |

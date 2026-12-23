@@ -32,6 +32,10 @@ pub struct LandPlace {
     pub tons_lost_for_others: u64,
     /// The food its farms made in the period, in units.
     pub made: u64,
+    /// The units of food that the organization's members grew by hand on common land there, and the tons of soil their
+    /// work put back (ADR441).
+    pub common_food: u64,
+    pub tons_kept: u64,
 }
 
 /// The farmland as a period closed, by code: the country's places first, then the regions abroad.
@@ -74,6 +78,8 @@ pub(crate) fn read(graph: &impl GraphSubstrate, period: u64) -> Result<Option<La
                 tons_lost: read(farmland::TONS_LOST)?,
                 tons_lost_for_others: read(farmland::TONS_LOST_FOR_OTHERS)?,
                 made: read(farmland::MADE)?,
+                common_food: read(farmland::COMMON_FOOD)?,
+                tons_kept: read(farmland::TONS_KEPT)?,
             })
         })
         .collect::<Result<Vec<_>>>()?;

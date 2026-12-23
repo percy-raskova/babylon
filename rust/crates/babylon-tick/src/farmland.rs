@@ -6,6 +6,10 @@
 //! says what that did to the soil, and sets `land/hours-factor`: the hours a batch takes on this soil against the
 //! opening's. The period's own work stands on the ground it was planned on; every plan after it reads the new one.
 //!
+//! Members of the player's organization can tend common land there (ADR441). The engine writes the hours they gave in
+//! the last period; the same rule says what soil those hours put back and what food they grew; and the close hands
+//! that food to the households of the organization's county.
+//!
 //! The engine decides nothing here. It measures, and it holds each farm to the hours that a rule set
 //! (`content/scenarios/national/soil.bsl`).
 use crate::material_staffing::{
@@ -21,7 +25,8 @@ use babylon_graph::substrate::{GraphSubstrate, HyperedgeId, NodeId};
 use babylon_kernel::economic_location::{EconomicLocation, UsDependency};
 use babylon_material_circuit::technique::FACTOR_ONE_PPB;
 use babylon_material_circuit::{
-    MaterialCatalog, MaterialCircuitTransition, ProcessGround, SiteId, MAX_HOURS_FACTOR_PPB,
+    CommonHarvestOrder, MaterialCatalog, MaterialCircuitTransition, ProcessGround, SiteId,
+    MAX_HOURS_FACTOR_PPB,
 };
 use std::collections::BTreeMap;
 
@@ -65,8 +70,18 @@ pub const BATCHES: &str = "land/batches";
 pub const MADE: &str = "land/made";
 /// The units they sent across the country's border in it.
 pub const SENT_ABROAD: &str = "land/sent-abroad";
+/// The hours of work the land's farms were planned to take a period as the game opened.
+pub const OPEN_HOURS: &str = "land/open-hours";
+/// The food an hour of work by hand grows on the opening's soil, in millionths of a unit.
+pub const HAND_YIELD: &str = "land/hand-yield";
+/// The hours the organization's members gave to common land there in the last closed period.
+pub const COMMON_HOURS: &str = "land/common-hours";
+/// The units of food those hours grew.
+pub const COMMON_FOOD: &str = "land/common-food";
+/// The tons of soil they put back.
+pub const TONS_KEPT: &str = "land/tons-kept";
 /// The fields that only the engine writes.
-pub const ENGINE_FIELDS: [&str; 3] = [BATCHES, MADE, SENT_ABROAD];
+pub const ENGINE_FIELDS: [&str; 4] = [BATCHES, MADE, SENT_ABROAD, COMMON_HOURS];
 
 /// The code of the land of Puerto Rico and the Virgin Islands, which the soil survey counts as one: Puerto Rico's.
 pub const CARIBBEAN: u64 = 72;
@@ -126,12 +141,45 @@ pub(crate) struct Farmland {
     /// The land each farm stands on, by its place in `lands`.
     farms: BTreeMap<SiteId, usize>,
     grounds: Vec<ProcessGround>,
+    /// Each land's code, in the order of `lands`.
+    codes: Vec<u64>,
+    /// What common land there grew and the hours that grew it, in the same order.
+    common: Vec<(u64, u64)>,
 }
 
 impl Farmland {
     /// The ground each farm works from the next plan on; `None` where the world has no land.
     pub(crate) fn grounds(&self) -> Option<&[ProcessGround]> {
         (!self.lands.is_empty()).then_some(&self.grounds)
+    }
+
+    /// The place of a county's land in `lands`.
+    fn land_of(&self, county: EconomicLocation) -> Option<usize> {
+        let code = land_code(county)?;
+        self.codes.iter().position(|land| *land == code)
+    }
+
+    /// The food common land grew this period, for the households of the organization's `county`; none where its land
+    /// grew none.
+    pub(crate) fn common_harvest(
+        &self,
+        catalog: &MaterialCatalog,
+        county: EconomicLocation,
+    ) -> Option<CommonHarvestOrder> {
+        let land = self.land_of(county)?;
+        let (quantity, hours) = self.common[land];
+        let farms = &self.farms;
+        let food = catalog
+            .process_outputs
+            .iter()
+            .find(|row| farms.get(&row.site_id) == Some(&land))?;
+        (quantity > 0).then_some(CommonHarvestOrder {
+            location: county,
+            good_id: food.good_id,
+            unit_id: food.unit_id,
+            quantity,
+            hours,
+        })
     }
 }
 
@@ -184,6 +232,11 @@ pub(crate) fn read(
         if !(1..=MAX_HOURS_FACTOR_PPB).contains(&factor) {
             return Err(FarmlandError::HoursFactor(land));
         }
+        let stock =
+            |field| material_staffing::read_stock(graph, land, field, &context).map_err(fail);
+        read.codes.push(stock(CODE)?);
+        read.common
+            .push((stock(COMMON_FOOD)?, stock(COMMON_HOURS)?));
         read.lands.push(land);
         factors.push(factor);
     }
@@ -210,20 +263,28 @@ pub(crate) struct Harvest {
     batches: u64,
     made: u64,
     sent_abroad: u64,
+    common_hours: u64,
 }
 
 impl Harvest {
-    /// Read each land's harvest from a closed period's receipts, in the order of `farmland`.
+    /// Read each land's harvest from a closed period's receipts, in the order of `farmland`. `tended` is the hours the
+    /// organization's members gave to common land in its county, where they gave any.
     pub(crate) fn read(
         farmland: &Farmland,
         composition: &StaffingComposition,
         catalog: &MaterialCatalog,
         transition: &MaterialCircuitTransition,
         period: u64,
+        tended: Option<(EconomicLocation, u64)>,
     ) -> Result<Vec<Self>, FarmlandError> {
         let mut harvests = vec![Self::default(); farmland.lands.len()];
         if harvests.is_empty() {
             return Ok(harvests);
+        }
+        if let Some((county, hours)) = tended {
+            if let Some(land) = farmland.land_of(county) {
+                harvests[land].common_hours = hours;
+            }
         }
         let add = |total: &mut u64, amount: Option<u64>| {
             *total = amount
@@ -291,6 +352,7 @@ pub(crate) fn publish(
                 (BATCHES, harvest.batches),
                 (MADE, harvest.made),
                 (SENT_ABROAD, harvest.sent_abroad),
+                (COMMON_HOURS, harvest.common_hours),
             ] {
                 let write = material_staffing::typed_write(*land, field, value)
                     .map_err(FarmlandError::Land)?;

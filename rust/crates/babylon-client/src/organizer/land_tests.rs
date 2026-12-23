@@ -4,6 +4,9 @@ use crate::navigation::support;
 use crate::observer::ObserverSession;
 use crate::organizer::{land, OrganizerClient, OrganizerInspector};
 use babylon_persistence::runtime_session::{LandPage, LandPlace};
+use babylon_practice_contract::{
+    OrganizerChoice, OrganizerCommonLand, OrganizerMemberHours, OrganizerRefusal,
+};
 use bevy::prelude::*;
 
 const LAND: OrganizerAction = OrganizerAction::Inspect(OrganizerInspector::Land);
@@ -20,6 +23,8 @@ fn place(code: u64, soil: u64, lost: u64, others: u64) -> LandPlace {
         tons_lost: lost,
         tons_lost_for_others: others,
         made: 5_000,
+        common_food: 0,
+        tons_kept: 0,
     }
 }
 
@@ -103,4 +108,107 @@ fn the_board_opens_the_reading_where_farms_stand_on_land() {
     ] {
         assert!(text.contains(line), "{line} is in:\n{text}");
     }
+}
+
+/// The fixture on its land board, with what the organization knows of its common land.
+fn tended(common_land: OrganizerCommonLand, page: LandPage) -> App {
+    let mut app = fixture(Some(page));
+    app.world_mut()
+        .resource_mut::<OrganizerClient>()
+        .view
+        .as_mut()
+        .expect("the live view")
+        .common_land = Some(common_land);
+    app.world_mut().write_message(LAND);
+    app.update();
+    app.update();
+    app
+}
+
+fn read(app: &App) -> String {
+    land::reading(
+        app.world().resource::<OrganizerClient>(),
+        app.world().resource::<ObserverSession>(),
+    )
+}
+
+/// The labels and acts that the board shows, in order.
+fn shown(app: &App) -> Vec<(String, Option<OrganizerChoice>)> {
+    land::controls(
+        app.world().resource::<OrganizerClient>(),
+        app.world().resource::<ObserverSession>(),
+    )
+    .into_iter()
+    .map(|control| (control.label, control.choice))
+    .collect()
+}
+
+const fn send(to: OrganizerMemberHours) -> OrganizerChoice {
+    OrganizerChoice::SendMembers { to }
+}
+
+#[test]
+fn the_board_sends_members_to_common_land_and_brings_them_back() {
+    let ready = OrganizerCommonLand {
+        ordered: false,
+        hours: 0,
+        members: true,
+    };
+    let app = tended(ready, page(3));
+    assert_eq!(
+        shown(&app),
+        [(
+            "Send the members to tend common land · a standing order, no hours".to_owned(),
+            Some(send(OrganizerMemberHours::CommonLand))
+        )]
+    );
+    assert!(read(&app).contains("COMMON LAND\nOur members could tend common land."));
+
+    let ordered = OrganizerCommonLand {
+        ordered: true,
+        hours: 1_240,
+        ..ready
+    };
+    let mut harvest = page(3);
+    harvest.places[0].common_food = 114;
+    harvest.places[0].tons_kept = 75;
+    let app = tended(ordered, harvest);
+    assert_eq!(
+        shown(&app),
+        [(
+            "Bring the members back to their workplaces · a standing order, no hours".to_owned(),
+            Some(send(OrganizerMemberHours::Workplaces))
+        )]
+    );
+    let text = read(&app);
+    for line in [
+        "COMMON LAND\nOur members tend common land. That order stands until we bring them back.\nThey gave it 1,240 hours in the period.",
+        "In the period their work put 75 tons back, of the 270,000 tons that the fields of Michigan lost, and grew 114 units of food. It went first to neighbors who would have gone without.",
+    ] {
+        assert!(text.contains(line), "{line} is in:\n{text}");
+    }
+}
+
+#[test]
+fn an_organization_with_nobody_to_send_is_told_so_and_a_country_without_land_offers_nothing() {
+    let app = tended(
+        OrganizerCommonLand {
+            ordered: false,
+            hours: 0,
+            members: false,
+        },
+        page(3),
+    );
+    let [(label, _)] = &shown(&app)[..] else {
+        panic!("one control");
+    };
+    assert!(label.ends_with(&format!(
+        "REFUSED: {}",
+        super::super::presentation::refusal(OrganizerRefusal::NoMemberToName)
+    )));
+    assert!(read(&app).contains("We have nobody to send yet."));
+
+    let bare = fixture(Some(page(3)));
+    assert_eq!(shown(&bare), []);
+    assert!(!read(&bare).contains("COMMON LAND"));
 }

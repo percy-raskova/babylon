@@ -522,6 +522,14 @@ pub(in crate::production_projection) fn received_stock(
                 .ok_or(ProductionProjectionError::Arithmetic)?;
         }
     }
+    // Food grown on common land joins the stock at the same point, before the household uses any (ADR441).
+    for row in &receipt.common_harvests {
+        let key = (row.household, row.good_id, row.unit_id);
+        let sum = received.entry(key).or_default();
+        *sum = sum
+            .checked_add(row.quantity)
+            .ok_or(ProductionProjectionError::Arithmetic)?;
+    }
     Ok(received)
 }
 

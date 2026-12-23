@@ -1075,6 +1075,138 @@ fn members_hours_go_to_doors_or_to_workplaces_and_never_both() {
     );
 }
 
+/// ADR441: the members' hours go to common land by a standing order that needs no campaign, and come back by another.
+/// They invite nobody meanwhile, and a campaign's order to its doors takes them off the land.
+#[test]
+fn members_tend_common_land_by_a_standing_order_until_they_are_brought_back() {
+    let mut config = growth::config(1);
+    let send = |to| OrganizerChoice::SendMembers { to };
+    let (five, mut journal) = growth::joined(&config);
+    assert_eq!(
+        agitation::refusal(&config, &five.state, send(OrganizerMemberHours::CommonLand)),
+        Some(OrganizerRefusal::InvalidCommand),
+        "a country without land has none to tend"
+    );
+    config.organization.as_mut().expect("the terms").common_land = true;
+    practice_contract::validate_organizer_config(&config).expect("a campaign with land");
+    let (five, fresh) = growth::joined(&config);
+    journal.clone_from(&fresh);
+    let facts = growth::both(40);
+    let workplace = OrganizationWorkplace {
+        pools: &growth::POOLS,
+        slices: &facts,
+        strike_pay: &[],
+    };
+    let next = |state: &OrganizerState, journal: &mut OrganizerPeriodJournal, choice| {
+        slices::period_at(
+            &config,
+            state,
+            journal,
+            Some(&slices::choose(&config, state, choice)),
+            &workplace,
+        )
+    };
+    let known = |state: &OrganizerState, journal: &OrganizerPeriodJournal| {
+        practice_contract::organizer_view(&config, state, journal, config.controlled_actor_id)
+            .expect("the view")
+            .common_land
+            .expect("the campaign has common land")
+    };
+    let before = known(&five.state, &journal);
+    assert_eq!(
+        (before.ordered, before.hours, before.members),
+        (false, 0, true)
+    );
+
+    // Period 6: the order. The hours they would have given at work go to the land and invite nobody.
+    let six = next(
+        &five.state,
+        &mut journal,
+        send(OrganizerMemberHours::CommonLand),
+    );
+    assert_eq!(
+        six.journal.receipts[0].outcome,
+        OrganizerOutcome::MembersSent
+    );
+    assert_eq!(six.journal.receipts[0].hours_spent, 0, "a standing order");
+    let met = six.journal.meeting.as_ref().expect("met");
+    let made = &met.member_contacts[0];
+    assert!(made.on_common_land && !made.at_doors);
+    assert!(met.invitations.iter().all(|row| row.slice.is_none()));
+    let after = known(&six.state, &journal);
+    assert!(after.ordered);
+    assert_eq!(Some(after.hours), made.hours_given());
+    assert!(after.hours > 0);
+
+    // Period 7: the order stands. Without a campaign there are no doors to send them to.
+    let seven = next(&six.state, &mut journal, OrganizerChoice::PauseStanding);
+    let met = seven.journal.meeting.as_ref().expect("met");
+    assert!(met.member_contacts[0].on_common_land);
+    assert_eq!(
+        agitation::refusal(&config, &seven.state, send(OrganizerMemberHours::Doors)),
+        Some(OrganizerRefusal::CampaignUnavailable)
+    );
+
+    // Period 8: back at work, where they invite again.
+    let eight = next(
+        &seven.state,
+        &mut journal,
+        send(OrganizerMemberHours::Workplaces),
+    );
+    let met = eight.journal.meeting.as_ref().expect("met");
+    assert!(!met.member_contacts[0].on_common_land);
+    assert!(met.invitations.iter().any(|row| row.slice.is_some()));
+    assert!(!known(&eight.state, &journal).ordered);
+    practice_contract::validate_organizer_journal(&config, &eight.state, &journal)
+        .expect("the state and its evidence validate together");
+}
+
+/// Where a campaign stands, its members' hours go to one place at a time: the land, then doors.
+#[test]
+fn a_campaigns_order_to_its_doors_takes_the_members_off_the_land() {
+    let mut config = growth::config(1);
+    config.election = Some(election_terms());
+    config.organization.as_mut().expect("the terms").common_land = true;
+    practice_contract::validate_organizer_config(&config).expect("a campaign with land");
+    let (five, mut journal) = growth::joined(&config);
+    let facts = growth::both(40);
+    let workplace = OrganizationWorkplace {
+        pools: &growth::POOLS,
+        slices: &facts,
+        strike_pay: &[],
+    };
+    let mut state = five.state;
+    let mut went = Vec::new();
+    for choice in [
+        declare(programme()),
+        OrganizerChoice::SendMembers {
+            to: OrganizerMemberHours::CommonLand,
+        },
+        OrganizerChoice::SendMembers {
+            to: OrganizerMemberHours::Doors,
+        },
+    ] {
+        let command = slices::choose(&config, &state, choice);
+        let closed = slices::period_at(&config, &state, &mut journal, Some(&command), &workplace);
+        let made = &closed
+            .journal
+            .meeting
+            .as_ref()
+            .expect("met")
+            .member_contacts[0];
+        let campaign = election(&closed.state)
+            .campaign
+            .as_ref()
+            .expect("a campaign");
+        went.push((made.on_common_land, made.at_doors, campaign.doors));
+        state = closed.state;
+    }
+    assert_eq!(
+        went,
+        [(false, false, 0), (true, false, 0), (false, true, 3)]
+    );
+}
+
 /// The two public record kinds of the campaign. Each names the organizer's receipt and nothing
 /// else, so City PD opens a case from it as from every record that carries a receipt (design
 /// C.2, C.3): a campaign is lawful, and the law makes it public.

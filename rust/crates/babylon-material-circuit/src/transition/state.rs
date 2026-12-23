@@ -2034,6 +2034,10 @@ fn close_support_parts(
     } else {
         BTreeMap::new()
     };
+    if let Some(orders) = orders {
+        let grown = crate::orders::share_harvests(catalog, &mut state, orders)?;
+        funded.orders.extend(grown);
+    }
     let (households, collections) = close_household_finance(
         MaterialContext {
             catalog,

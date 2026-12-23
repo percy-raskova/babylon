@@ -145,6 +145,7 @@ fn run(
             household_services: needs,
             household_wants: wants,
             household_consumption: &[],
+            common_harvests: receipts.common_harvests.clone(),
         },
     };
     let result = close::finish(&mut frame, &view);

@@ -135,6 +135,11 @@ decisions:
     status: accepted
     date: '2026-12-23'
     file: ADR440_farming_wears_the_soil.yaml
+  ADR441_members_tend_common_land:
+    title: Members can tend common land, where an hour of theirs undoes the wear of an hour of farm work and grows food for neighbors who go without
+    status: accepted
+    date: '2026-12-23'
+    file: ADR441_members_tend_common_land.yaml
   ADR392_a_rule_cuts_a_region_off:
     title: A region abroad breaks away once its people live better with their own movement than by going along, and imperial rent falls with its goods
     status: accepted

@@ -997,6 +997,7 @@ pub fn initial_organizer_state(config: &OrganizerConfig) -> Result<OrganizerStat
         doctrine: super::doctrine::opening_book(config),
         election: super::campaign::opening_book(config),
         engagement: None,
+        members_on_common_land: false,
     })
 }
 
@@ -1340,6 +1341,7 @@ pub fn organizer_view(
             .as_ref()
             .map_or_else(Vec::new, |book| book.contracts.clone()),
         pay_cuts: None,
+        common_land: super::campaign::common_land(config, state, journal),
         total_observation_count,
         observations,
         total_receipt_count,

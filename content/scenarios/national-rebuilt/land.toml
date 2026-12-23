@@ -22,10 +22,14 @@
 #   within the campaign, so the player can see what the land is losing and act. Realism: the measured pace is about
 #   a tenth of this, so a campaign of twenty years stands for what two centuries of the same farming would do.
 #   Effort: one number for every place, so a mod can set the true pace by dividing it by ten.
+# hand_grams_per_hour: Measured. The food an hour of work by hand grows: 1.29 kg in the mean of thirteen gardens in
+#   New South Wales weighed for a year (McDougall and others 2019, doi 10.1073/pnas.1809707115). What members of the
+#   player's organization grow on common land (ADR441); a farm with its machines and inputs makes ten times that.
 [land]
 farm_share_bps = 3620
 lasting_bps = 1000
 pace_ppm = 4000
+hand_grams_per_hour = 1290
 
 # Alabama
 [[land.place]]

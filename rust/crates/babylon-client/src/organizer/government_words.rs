@@ -782,6 +782,9 @@ pub(super) fn book(
                     babylon_practice_contract::OrganizerMemberHours::Doors => {
                         "doors in our home district"
                     }
+                    babylon_practice_contract::OrganizerMemberHours::CommonLand => {
+                        "common land"
+                    }
                     babylon_practice_contract::OrganizerMemberHours::Workplaces => {
                         "their workplaces"
                     }

@@ -22,5 +22,8 @@ mod weighings;
 #[path = "period_orders/shares.rs"]
 mod shares;
 
+#[path = "period_orders/harvests.rs"]
+mod harvests;
+
 #[path = "period_orders/forecast.rs"]
 mod forecast;

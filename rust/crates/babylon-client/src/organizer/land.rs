@@ -1,15 +1,23 @@
 //! The land (ADR440): how much soil each place's farming has left, what the country's food costs its own ground,
 //! and whose ground abroad it eats from.
 //!
+//! It is also where the player sends the organization's members to tend common land and brings them back (ADR441).
+//!
 //! The reading and the yearly news read one page of the organizer's snapshot, `LandPage`. The soil survey, farm
 //! output and customs are published, so the reading is the same in every view.
-use super::ui::OrganizerAction;
+use super::campaign::{self, Control};
+use super::ui::{self, DetailControls, OrganizerAction};
 use super::{strike_fund, OrganizerClient, OrganizerInspector};
 use crate::human_numbers;
 use crate::observer::ObserverSession;
+use crate::observer_io::ObserverSet;
 use crate::observer_map3d::money_map;
 use babylon_kernel::economic_location::ForeignCounterpart;
 use babylon_persistence::runtime_session::{LandPage, LandPlace};
+use babylon_practice_contract::{
+    OrganizerChoice, OrganizerCommonLand, OrganizerMemberHours, OrganizerRefusal, OrganizerView,
+};
+use bevy::prelude::*;
 use std::fmt::Write as _;
 
 /// The title of the reading, and the label of the board's control that opens it.
@@ -45,8 +53,119 @@ pub(super) fn control_visible(
     session: &ObserverSession,
     open: OrganizerInspector,
 ) -> Option<bool> {
-    (action == OrganizerAction::Inspect(OrganizerInspector::Land))
-        .then(|| open.lists_boards() && has_entry(client, session))
+    match action {
+        OrganizerAction::Inspect(OrganizerInspector::Land) => {
+            Some(open.lists_boards() && has_entry(client, session))
+        }
+        OrganizerAction::Choose(choice) if drafts(choice) => {
+            Some(open == OrganizerInspector::Land && has_entry(client, session))
+        }
+        _ => None,
+    }
+}
+
+/// Whether `choice` is one that only this reading drafts: the members' order to common land.
+pub(super) const fn drafts(choice: OrganizerChoice) -> bool {
+    matches!(
+        choice,
+        OrganizerChoice::SendMembers {
+            to: OrganizerMemberHours::CommonLand
+        }
+    )
+}
+
+/// Why the contract would refuse to send the members to common land, or to bring them back from it. `None` for any
+/// other choice, and for one that a campaign's order decides.
+pub(super) fn refusal(
+    view: &OrganizerView,
+    choice: OrganizerChoice,
+) -> Option<Option<OrganizerRefusal>> {
+    let OrganizerChoice::SendMembers { to } = choice else {
+        return None;
+    };
+    match (to, view.common_land) {
+        (OrganizerMemberHours::CommonLand, None) => Some(Some(OrganizerRefusal::InvalidCommand)),
+        (OrganizerMemberHours::CommonLand, Some(land)) => {
+            Some((!land.members).then_some(OrganizerRefusal::NoMemberToName))
+        }
+        (OrganizerMemberHours::Workplaces, Some(land)) if land.ordered => Some(None),
+        _ => None,
+    }
+}
+
+/// What an order for the members' hours does, on its review.
+pub(super) const fn order_words(to: OrganizerMemberHours) -> &'static str {
+    match to {
+        OrganizerMemberHours::CommonLand => {
+            "Their hours mend the soil and grow food for neighbors who go without · they invite nobody at work meanwhile"
+        }
+        OrganizerMemberHours::Doors => {
+            "Their hours carry our programme door to door · they invite nobody at work meanwhile"
+        }
+        OrganizerMemberHours::Workplaces => "Their hours go to their fellow workers again",
+    }
+}
+
+/// The reading's controls: the order that would change where the members' hours go.
+pub(super) fn controls(client: &OrganizerClient, session: &ObserverSession) -> Vec<Control> {
+    let view = strike_fund::live_view(client, session).filter(|_| has_entry(client, session));
+    let Some((view, land)) = view.and_then(|view| Some((view, view.common_land?))) else {
+        return Vec::new();
+    };
+    let (to, words) = if land.ordered {
+        (
+            OrganizerMemberHours::Workplaces,
+            "Bring the members back to their workplaces",
+        )
+    } else {
+        (
+            OrganizerMemberHours::CommonLand,
+            "Send the members to tend common land",
+        )
+    };
+    let choice = OrganizerChoice::SendMembers { to };
+    vec![Control::act(
+        format!("{words} · a standing order, no hours"),
+        choice,
+        campaign::refusal(client, view, choice),
+    )]
+}
+
+/// The panel that holds the reading's controls.
+#[derive(Component, Default)]
+pub(super) struct LandRows {
+    shown: Option<Vec<Control>>,
+}
+
+/// The panel of controls, empty until a view and a page are held.
+pub(super) fn spawn_rows(body: &mut ChildSpawnerCommands) {
+    body.spawn((
+        ui::column(),
+        DetailControls(OrganizerInspector::Land),
+        LandRows::default(),
+    ));
+}
+
+/// Rebuilds the controls when what they would say changes.
+fn sync_rows(
+    client: Res<OrganizerClient>,
+    session: Res<ObserverSession>,
+    mut panels: Query<(Entity, &mut LandRows)>,
+    mut commands: Commands,
+) {
+    let shown = controls(&client, &session);
+    for (panel, mut rows) in &mut panels {
+        if rows.shown.as_ref() == Some(&shown) {
+            continue;
+        }
+        rows.shown = Some(shown.clone());
+        campaign::spawn_controls(&mut commands, panel, shown.clone());
+    }
+}
+
+/// Registers the controls' rebuild.
+pub(super) fn install(app: &mut App) {
+    app.add_systems(Update, sync_rows.in_set(ObserverSet::Paint));
 }
 
 /// A land's place in words.
@@ -242,11 +361,45 @@ fn row(place: &LandPlace) -> String {
     line
 }
 
+/// What common land takes from our members and gives the place and its people.
+fn common_land(land: OrganizerCommonLand, page: &LandPage) -> String {
+    let mut text = "\nCOMMON LAND\n".to_owned();
+    text.push_str(match (land.ordered, land.members) {
+        (true, _) => "Our members tend common land. That order stands until we bring them back.",
+        (false, true) => "Our members could tend common land. An hour of theirs puts back the soil that an hour of farm work wears away, and grows food for neighbors who go without.",
+        (false, false) => "Members could tend common land, mending the soil and growing food for neighbors who go without. We have nobody to send yet.",
+    });
+    if land.hours > 0 {
+        let _ = write!(
+            text,
+            "\nThey gave it {} hours in the period. What they put back and grow shows within two periods.",
+            human_numbers::grouped(land.hours.into())
+        );
+    }
+    let tended = page
+        .places
+        .iter()
+        .find(|place| place.common_food > 0 || place.tons_kept > 0);
+    if let Some(place) = tended {
+        let _ = write!(
+            text,
+            "\nIn the period their work put {} back, of the {} that the fields of {} lost, and grew {} units of food. \
+             It went first to neighbors who would have gone without.",
+            tons(place.tons_kept.into()),
+            tons(place.tons_lost.into()),
+            place_name(place.code),
+            human_numbers::grouped(place.common_food.into())
+        );
+    }
+    text.push('\n');
+    text
+}
+
 /// The body of the reading.
 pub(super) fn reading(client: &OrganizerClient, session: &ObserverSession) -> String {
-    if strike_fund::live_view(client, session).is_none() {
+    let Some(view) = strike_fund::live_view(client, session) else {
         return "The land is read at the live period. Return Live to read it.".into();
-    }
+    };
     let Some(page) = page_at(client, session.viewed_tick) else {
         return "This campaign's farms stand on no land that wears.".into();
     };
@@ -263,6 +416,9 @@ pub(super) fn reading(client: &OrganizerClient, session: &ObserverSession) -> St
     }
     if let Some(place) = home.iter().skip(WORST).find(|row| row.code == MICHIGAN) {
         let _ = writeln!(text, "\nWHERE WE ARE\n{}", row(place));
+    }
+    if let Some(land) = view.common_land {
+        text.push_str(&common_land(land, page));
     }
     text.push_str("\nTHE LAND ABROAD\n");
     for place in page.places.iter().filter(|row| row.abroad()) {

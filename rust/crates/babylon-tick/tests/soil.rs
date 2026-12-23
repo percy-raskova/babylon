@@ -16,7 +16,9 @@ use babylon_kernel::content_digest::ContentDigest;
 use babylon_kernel::replay::{ReplaySeed, ReplaySessionId};
 use babylon_kernel::tick_content_hash::RefDigest;
 use babylon_practice_contract::OrderedPracticeActionBatch;
-use babylon_tick::farmland::{CEILING, HOURS_FACTOR, LAND, SOIL, TONS_LOST, TONS_LOST_FOR_OTHERS};
+use babylon_tick::farmland::{
+    CEILING, COMMON_FOOD, HOURS_FACTOR, LAND, SOIL, TONS_KEPT, TONS_LOST, TONS_LOST_FOR_OTHERS,
+};
 use babylon_tick::material_state::MaterialState;
 use babylon_tick::replay_session::ReplayTickSession;
 use std::fmt::Write as _;
@@ -36,6 +38,8 @@ struct Place {
     batches: u64,
     /// Of 1,000 units of food, those that crossed the border.
     sent: u64,
+    /// The hours members gave to common land there, against 3,620 hours of farm work at the opening.
+    tended: u64,
 }
 
 const ONE: u64 = 1_000_000_000;
@@ -46,6 +50,7 @@ const EVEN: Place = Place {
     soil: ONE,
     batches: 100,
     sent: 0,
+    tended: 0,
 };
 
 struct World(ReplayTickSession<HypergraphStore>, ReplaySessionId);
@@ -66,8 +71,9 @@ impl World {
                  (land/bearable-pounds 10000) (land/farm-share-bps 3620) (land/pace 4000) (land/lasting-bps {}) \
                  (land/soil {}) (land/ceiling 1000000000) (land/hours-factor 1000000000) (land/tons-lost 0) \
                  (land/tons-lost-for-others 0) (land/open-batches 100) (land/batches {}) (land/made 1000) \
-                 (land/sent-abroad {}))",
-                place.wear, place.lasting, place.soil, place.batches, place.sent,
+                 (land/sent-abroad {}) (land/open-hours 10000) (land/hand-yield 92142) (land/common-hours {}) \
+                 (land/common-food 0) (land/tons-kept 0))",
+                place.wear, place.lasting, place.soil, place.batches, place.sent, place.tended,
             )
             .expect("a string takes every write");
         }
@@ -261,4 +267,55 @@ fn the_tons_lost_are_counted_and_the_part_that_fed_others() {
     world.close(1);
     assert_eq!(world.read(TONS_LOST), [500_000, 1_000_000, 0]);
     assert_eq!(world.read(TONS_LOST_FOR_OTHERS), [125_000, 0, 0]);
+}
+
+/// An hour on common land undoes what an hour of the opening's farm work wears: as many hours as the farms took undo
+/// all of it, half as many undo half, and none of them brings back what is gone for good (ADR441).
+#[test]
+fn members_mend_soil_by_the_hours_they_give_and_never_past_what_is_gone_for_good() {
+    let worked = Place {
+        wear: 2_000_000,
+        soil: 800_000_000,
+        ..EVEN
+    };
+    let tended = |tended| Place { tended, ..worked };
+    let whole = Place {
+        lasting: 1_000,
+        soil: ONE,
+        ..tended(36_200)
+    };
+    let mut world = World::open(
+        "soil/tended",
+        &[worked, tended(1_810), tended(3_620), whole],
+    );
+    world.close(1);
+    // Work takes 6,400,000 and rest gives back 4,000,000.
+    let ceiling = ONE - 800_000;
+    assert_eq!(
+        world.read(SOIL),
+        [797_600_000, 800_800_000, 804_000_000, ceiling]
+    );
+    assert_eq!(world.read(CEILING), [ONE, ONE, ONE, ceiling]);
+    assert_eq!(world.read(TONS_KEPT), [0, 500_000, 1_000_000, 10_000_000]);
+}
+
+/// What an hour by hand grows, less of it on worn soil, in whole units of food.
+#[test]
+fn common_land_grows_food_by_the_hour_and_less_on_worn_soil() {
+    let tended = |soil, tended| Place {
+        soil,
+        tended,
+        ..EVEN
+    };
+    let mut world = World::open(
+        "soil/common-food",
+        &[
+            tended(ONE, 3_620),
+            tended(800_000_000, 3_620),
+            tended(ONE, 10),
+            tended(ONE, 0),
+        ],
+    );
+    world.close(1);
+    assert_eq!(world.read(COMMON_FOOD), [333, 266, 0, 0]);
 }

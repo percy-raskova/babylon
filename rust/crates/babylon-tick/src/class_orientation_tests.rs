@@ -5,8 +5,9 @@ use crate::class_orientation;
 use crate::class_reading::HouseholdStake;
 use babylon_kernel::currency::Currency;
 use babylon_material_circuit::{
-    FinalDemandPrincipal, FinalDemandPrincipalId, GoodId, HouseholdConsumptionReceipt,
-    HouseholdDemandReceipt, MarketClearingReceipt, MarketMoment, OrderId, SiteId, UnitId,
+    CommonHarvestReceipt, FinalDemandPrincipal, FinalDemandPrincipalId, GoodId,
+    HouseholdConsumptionReceipt, HouseholdDemandReceipt, MarketClearingReceipt, MarketMoment,
+    OrderId, SiteId, UnitId,
 };
 use babylon_practice_contract::{EngagementInformant, EngagementSanctuary};
 use std::collections::{BTreeMap, BTreeSet};
@@ -443,14 +444,26 @@ fn a_pools_cards_carry_the_county_it_lives_in_and_a_pool_in_no_county_deals_none
 }
 
 /// A household that needs 28 units of food and got 8 at a shop that asks 4 a unit, where the shortage bid the
-/// price up to `paid`: where it lands with a movement that brought it `provision`.
+/// price up to `paid`: where it lands with a movement that brought it `provision` and that it is a member of.
 fn after_a_shortage(paid: i128, provision: u128) -> Corner {
+    fed_in_a_shortage(paid, &movement(4, provision), 0)
+}
+
+/// The same household where `movement` stands and `grown` units of the 8 it got came from common land.
+fn fed_in_a_shortage(paid: i128, movement: &Movement, grown: u64) -> Corner {
     let (shop, food, unit) = (
         SiteId::from_bytes([3; 32]),
         GoodId::from_bytes([4; 32]),
         UnitId::from_bytes([5; 32]),
     );
-    let movement = movement(4, provision);
+    let harvest = CommonHarvestReceipt {
+        period: 6,
+        household: principal(1),
+        good_id: food,
+        unit_id: unit,
+        quantity: grown,
+        hours: 90,
+    };
     let stakes = BTreeMap::new();
     let consumption = [HouseholdConsumptionReceipt {
         period: 6,
@@ -502,15 +515,16 @@ fn after_a_shortage(paid: i128, provision: u128) -> Corner {
         markets: &markets,
         tiers: &[],
         programs: &[],
+        harvests: &[harvest],
         labor_use: &[],
-        movement: Some(&movement),
+        movement: Some(movement),
         residents: &[],
     })
     .expect("the arithmetic stays in range");
     class_orientation::orient(
         &standings[&principal(1)],
         principal(1),
-        Some(&movement),
+        Some(movement),
         Corner::Stranded,
         0,
     )
@@ -525,4 +539,32 @@ fn aid_that_covers_the_need_wins_a_household_over_in_a_shortage() {
         assert_eq!(after_a_shortage(paid, 80), Corner::Revolutionary, "{paid}");
         assert_eq!(after_a_shortage(paid, 79), Corner::Stranded, "{paid}");
     }
+}
+
+#[test]
+fn food_from_common_land_wins_over_whoever_it_feeds_at_the_shops_own_price() {
+    // It took 8 units grown on common land, worth 32 at the shop's asking price, and went without 20 worth 80. Nobody
+    // in the household is a member, and nothing else reached it: 48 more would have covered it.
+    let strangers = |proven, provision| Movement {
+        members: BTreeSet::new(),
+        proven,
+        ..movement(4, provision)
+    };
+    assert_eq!(
+        fed_in_a_shortage(14, &strangers(true, 48), 8),
+        Corner::Revolutionary
+    );
+    assert_eq!(
+        fed_in_a_shortage(14, &strangers(true, 47), 8),
+        Corner::Stranded
+    );
+    // Without the food the movement does not reach it, and an unproven movement reaches nobody.
+    assert_eq!(
+        fed_in_a_shortage(14, &strangers(true, 80), 0),
+        Corner::Stranded
+    );
+    assert_eq!(
+        fed_in_a_shortage(14, &strangers(false, 48), 8),
+        Corner::Stranded
+    );
 }

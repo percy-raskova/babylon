@@ -52,6 +52,10 @@ pub struct OrganizerOrganizationTerms {
     /// at their workplace. Nothing exactly where `member_contact_hours` is nothing.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub member_contact_cost_hours: u64,
+    /// Whether the members can tend common land (ADR441): the campaign's country keeps the land its farms stand
+    /// on. Not written where it keeps none.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub common_land: bool,
 }
 
 #[allow(
@@ -112,6 +116,10 @@ pub struct OrganizerMemberContacts {
     /// nobody, rather than to the workplace (design B.6). Not written for the workplace.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub at_doors: bool,
+    /// Whether the hours went to common land instead (ADR441), where they mend the soil and grow food, and invite
+    /// nobody. Never with `at_doors`, and not written for the workplace.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub on_common_land: bool,
 }
 
 impl OrganizerMemberContacts {
@@ -974,6 +982,8 @@ fn member_contacts_valid(
         let valid = terms.member_contact_cost_hours > 0
             && row.receipt_id != [0; 32]
             && row.households_reached > 0
+            && !(row.at_doors && row.on_common_land)
+            && (terms.common_land || !row.on_common_land)
             && ordered
             && row.hours_given()
                 == row

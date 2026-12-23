@@ -74,6 +74,9 @@ HEADER = """\
 #   within the campaign, so the player can see what the land is losing and act. Realism: the measured pace is about
 #   a tenth of this, so a campaign of twenty years stands for what two centuries of the same farming would do.
 #   Effort: one number for every place, so a mod can set the true pace by dividing it by ten.
+# hand_grams_per_hour: Measured. The food an hour of work by hand grows: 1.29 kg in the mean of thirteen gardens in
+#   New South Wales weighed for a year (McDougall and others 2019, doi 10.1073/pnas.1809707115). What members of the
+#   player's organization grow on common land (ADR441); a farm with its machines and inputs makes ten times that.
 [land]
 """
 
@@ -139,10 +142,11 @@ def place(key: str, acres: Decimal, wear: Decimal, pounds: int) -> str:
 
 
 def table() -> str:
-    """The whole table: the game's three numbers, the states, the Caribbean and the regions abroad."""
+    """The whole table: the game's four numbers, the states, the Caribbean and the regions abroad."""
     sources = json.loads(SOURCES.read_text(encoding="utf-8"))
     bearable = Decimal(sources["tolerable_loss"]["value_tons_per_acre_per_year"])
-    text = HEADER + "farm_share_bps = 3620\nlasting_bps = 1000\npace_ppm = 4000\n"
+    numbers = {"farm_share_bps": 3620, "lasting_bps": 1000, "pace_ppm": 4000, "hand_grams_per_hour": 1290}
+    text = HEADER + "".join(f"{key} = {value}\n" for key, value in numbers.items())
     for row in erosion_rows():
         tons = Decimal(row["sheet_rill_tons_per_acre"]) + Decimal(row["wind_tons_per_acre"])
         text += f"\n# {row['name']}" + place(

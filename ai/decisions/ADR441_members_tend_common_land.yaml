@@ -1,0 +1,78 @@
+ADR441_members_tend_common_land:
+  status: accepted
+  date: '2026-12-23'
+  title: Members can tend common land, where an hour of theirs undoes the wear of an hour of farm work and grows food for neighbors who go without
+  issue: PER-405
+  evidence_class: Designed
+  authority:
+    - >-
+      Director, ADR190: a soil or garden program is mutual aid that happens to
+      raise the soil. Its measure is whether needs are met, it recruits the
+      most oppressed, its scale is the labour the members can give, no
+      threshold is written down, and what it does is declared in BSL.
+    - >-
+      Director, 2026-12-23: "Then we need to build out those systems. I agree.
+      We should start parallel agents for each of those 3 systems to get
+      working on them. And then we can integrate them."
+    - >-
+      Director, 2026-12-17: everything built is wired into the live game.
+      Director, 2026-12-18: only BSL changes the state.
+  context: |
+    ADR440 lets the player see soil being ruined, here and abroad, and left
+    healing it to a change of its own.
+  decision: |
+    C1. A STANDING ORDER. "Send the members to tend common land" costs the
+    organizer no hours and needs no campaign, and stands until the members are
+    brought back. It is the order that already sends their hours to doors
+    (ADR364 B.6) with one more place to send them, so the hours go to one
+    place at a time: to fellow workers, to doors, or to the land. That is what
+    it costs. While they tend the land they invite nobody at work.
+
+    C2. THE HOURS are the contact hours that members already give (ADR363 R2).
+    They leave the same households' time and the venue's record shows them as
+    it shows members at work or at doors: a garden is tended in the open.
+
+    C3. THE SOIL. The engine writes the hours onto the land of the state that
+    the organization works in (`land/common-hours`), and the soil rule reads
+    them. An hour given to the land undoes what an hour of the opening's farm
+    work there wears. So half as many hours as the farms take undo half the
+    opening's wear, and no number of ours says how many are enough. The soil
+    never passes the most it can come back to, and what is gone for good stays
+    gone.
+
+    C4. THE FOOD. The same hours grow food by hand: 1.29 kilograms an hour, a
+    measured mean of thirteen gardens over a year, less on worn soil. That is
+    about a tenth of what an hour in the game's food trade makes, since
+    members bring no machines and buy no inputs. The harvest reaches the
+    households of the organization's county before they use what they have:
+    first those that would go without, by what each is short of, and what is
+    over to all by their need. Nobody pays and nobody is paid, so no money
+    moves and the food carries no cost; the hours that grew it stay in it, as
+    the work in any good does. It is an order of the period
+    (`CommonHarvestOrder`, ADR323), so the period's receipts say who took what.
+
+    C5. WHO IT WINS OVER. The food counts as what the movement gives, at the
+    price the household's own shop posts (ADR408). A proven movement reaches
+    whoever it feeds, member or not, which is how aid recruits the hungriest.
+
+    C6. IT IS SMALL, and the board says so in tons. A few hundred hours are a
+    few hundred tons beside the millions that a state's fields lose. Common
+    land feeds people now and shows what the work is; the soil of a state
+    turns when the hours of farming itself are ours to give. That follows from
+    C3 and nothing else is written to make it so.
+  consequences: |
+    The hours of one period grow food and mend soil two periods later: the
+    meeting closes a period, the engine reads it in the next, and the rule and
+    the harvest come in the one after.
+
+    Saves from before this record do not open: a land has five more fields.
+
+    LEFT OUT: tending land in another state or abroad, since the organization
+    works in one county; and rules on how farms work the land, which are law
+    and belong with the bills a seat can move (ADR364).
+  verification: |
+    `cargo test -p babylon-material-circuit --test period_orders harvests`,
+    `cargo test -p babylon-tick --test soil`,
+    `cargo test -p babylon-practice-contract --test organizer common_land`,
+    `cargo test -p babylon-persistence --test national_farmland common_land`
+    and `cargo test -p babylon-client land`.

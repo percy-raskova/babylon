@@ -994,6 +994,7 @@ pub(super) fn install(app: &mut App) {
     super::campaign::install(app);
     super::government::install(app);
     super::government_read::install(app);
+    super::land::install(app);
     app.add_systems(
         Update,
         (

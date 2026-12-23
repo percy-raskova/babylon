@@ -155,6 +155,7 @@ fn organization_terms(policy: &NationalGamePolicy) -> Option<OrganizerOrganizati
             split_threshold: terms.split_threshold,
             member_contact_hours: terms.member_contact_hours,
             member_contact_cost_hours: terms.member_contact_cost_hours,
+            common_land: policy.land.is_some(),
         })
 }
 

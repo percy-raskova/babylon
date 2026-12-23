@@ -109,6 +109,7 @@ fn view<'a>(
             household_services: &closed.household_services,
             household_wants: &closed.household_wants,
             household_consumption: &closed.household_consumption,
+            common_harvests: babylon_material_circuit::common_harvests_of(&closed.orders),
         },
     }
 }

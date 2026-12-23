@@ -12,6 +12,7 @@ use babylon_bsl::scenario_seed::{
 use babylon_graph::stable_element::StableElementKey;
 use babylon_kernel::economic_location::{EconomicLocation, ForeignCounterpart};
 use babylon_material_circuit::technique::FACTOR_ONE_PPB;
+use babylon_material_circuit::CommodityKind;
 use babylon_practice_contract::CityPdConfig;
 use babylon_practice_contract::OrganizerConfig;
 use babylon_tick::company_graph;
@@ -178,26 +179,47 @@ fn land_rows(
         return Ok((Vec::new(), Vec::new()));
     };
     let food = national_economy::commodity_good_id("food");
-    let recipes: BTreeSet<_> = opening
+    let grown = opening
         .recipes
         .iter()
-        .filter(|recipe| recipe.output.good_id == food)
-        .map(|recipe| recipe.id)
+        .filter(|recipe| recipe.output.good_id == food);
+    let recipes: BTreeMap<_, _> = grown
+        .map(|recipe| {
+            let hours = recipe
+                .labor
+                .as_ref()
+                .map_or(0, |labor| labor.hours_per_batch);
+            (recipe.id, hours)
+        })
         .collect();
+    let hand_yield = opening
+        .commodities
+        .iter()
+        .find(|row| row.good_id == food)
+        .and_then(|row| match row.kind {
+            CommodityKind::Storable { grams_per_unit } => Some(grams_per_unit),
+            CommodityKind::PeriodService { .. } => None,
+        })
+        .and_then(|grams| (u64::from(land.hand_grams_per_hour) * 1_000_000).checked_div(grams))
+        .ok_or(EconomicCatalogError::Opening("the weight of food"))?;
     let mut farms: BTreeMap<u64, Vec<(&StableElementKey, u64)>> = BTreeMap::new();
+    let mut work: BTreeMap<u64, u64> = BTreeMap::new();
     for site in &opening.sites {
-        let batches = site
-            .processes
-            .iter()
-            .filter(|process| recipes.contains(&process.recipe))
-            .map(|process| process.planned_batches)
-            .sum::<u64>();
+        let mut batches = 0;
+        let mut hours = 0;
+        for process in &site.processes {
+            if let Some(per_batch) = recipes.get(&process.recipe) {
+                batches += process.planned_batches;
+                hours += process.planned_batches * per_batch;
+            }
+        }
         let code = farmland::land_code(site.location).filter(|code| land.places.contains_key(code));
         if let Some(code) = code.filter(|_| batches > 0) {
             farms
                 .entry(code)
                 .or_default()
                 .push((&site.subject, batches));
+            *work.entry(code).or_default() += hours;
         }
     }
     let mut nodes = Vec::new();
@@ -228,6 +250,11 @@ fn land_rows(
                 attribute(farmland::BATCHES, 0)?,
                 attribute(farmland::MADE, 0)?,
                 attribute(farmland::SENT_ABROAD, 0)?,
+                attribute(farmland::OPEN_HOURS, work[&code])?,
+                attribute(farmland::HAND_YIELD, hand_yield)?,
+                attribute(farmland::COMMON_HOURS, 0)?,
+                attribute(farmland::COMMON_FOOD, 0)?,
+                attribute(farmland::TONS_KEPT, 0)?,
             ],
         )?);
         let land_name = local(scope, &key)?;

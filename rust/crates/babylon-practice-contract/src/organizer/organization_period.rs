@@ -32,6 +32,7 @@ use babylon_kernel::clock::TICKS_PER_YEAR;
 
 use super::contract;
 use super::naming;
+use super::OrganizerMemberHours;
 use super::{
     ColdContacts, OrganizationBook, OrganizationInvitation, OrganizerAidCashStatus,
     OrganizerAidSupportStatus, OrganizerAssignedWorkRow, OrganizerChoice, OrganizerCommitment,
@@ -891,8 +892,8 @@ struct WorkplaceReach<'a> {
     offers: &'a ContactOffers,
     /// The hours of members' contact that reach one household.
     contact_cost_hours: u64,
-    /// Whether the campaign sends the members' hours to doors rather than to their workplaces.
-    at_doors: bool,
+    /// Where the members' hours go: at doors and on common land they invite nobody.
+    members_go: OrganizerMemberHours,
     sitting: EventId,
 }
 
@@ -943,17 +944,18 @@ fn reach_the_workplaces(
         }
         let receipt = member_contacts_receipt(config, state.period, place.0, place.1)?;
         // At doors the members' hours reach households of the home district, not of their
-        // workplace: no workplace's count limits them and they invite nobody there.
-        let left_to_reach = if reach.at_doors {
-            u64::MAX
-        } else {
+        // workplace, and common land has room for them all: no workplace's count limits them and they
+        // invite nobody there.
+        let left_to_reach = if reach.members_go == OrganizerMemberHours::Workplaces {
             free_total - spent
+        } else {
+            u64::MAX
         };
         let contacts = members_contacts_at(reach, place, receipt, left_to_reach)?;
         let reached = spent
             + contacts
                 .as_ref()
-                .filter(|contacts| !contacts.at_doors)
+                .filter(|contacts| !contacts.at_doors && !contacts.on_common_land)
                 .map_or(0, |contacts| contacts.households_reached);
         made.extend(contacts);
         if reached == 0 {
@@ -1065,7 +1067,8 @@ fn members_contacts_at(
         receipt_id,
         hours,
         households_reached: contacts,
-        at_doors: reach.at_doors,
+        at_doors: reach.members_go == OrganizerMemberHours::Doors,
+        on_common_land: reach.members_go == OrganizerMemberHours::CommonLand,
     }))
 }
 
@@ -1790,7 +1793,7 @@ pub fn resolve_organization_period(
             pools: workplace.pools,
             offers: &offers,
             contact_cost_hours: terms.member_contact_cost_hours,
-            at_doors: super::campaign::members_at_doors(config, &state),
+            members_go: super::campaign::members_go(config, &state),
             sitting,
         },
         &mut state,

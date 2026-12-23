@@ -1,7 +1,7 @@
 //! Contact's card table: the board opens it where the live period deals an engagement, the
 //! player loads a hand, plays it out against the State's dice or leaves it to the engine, and the
 //! engagement is drafted, reviewed and submitted like every other ruling.
-use super::super::super::{self as ui, tests, OrganizerAction};
+use super::super::super::{self as ui, tests, ActionButton, OrganizerAction};
 use crate::navigation::support;
 use crate::observer::ObserverSession;
 use crate::organizer::contact::ContactControl;
@@ -15,6 +15,8 @@ const CONTACT: OrganizerAction = OrganizerAction::Inspect(OrganizerInspector::Co
 /// The admitted fixture at its live period, dealt an engagement at our workplace.
 fn dealt() -> App {
     let (mut app, _) = tests::admitted_scene_fixture();
+    app.add_plugins(babylon_interface::theme::InterfaceThemePlugin::headless());
+    contact::table::install(&mut app);
     let period = app
         .world()
         .resource::<OrganizerClient>()
@@ -54,8 +56,6 @@ fn body(app: &App) -> String {
 
 fn control(label: &str) -> OrganizerAction {
     OrganizerAction::Contact(match label {
-        "Load or unload" => ContactControl::Load,
-        "Play this card" => ContactControl::Play,
         "Pass" => ContactControl::Pass,
         "Draft the engagement" => ContactControl::Draft,
         "Start over" => ContactControl::Reset,
@@ -83,6 +83,38 @@ fn usable(app: &App, label: &str) -> bool {
     )
 }
 
+/// Whether the card at `position` is on the table and can be pressed.
+fn picks(app: &mut App, position: u8) -> bool {
+    let wanted = OrganizerAction::Contact(ContactControl::Pick(position));
+    let world = app.world_mut();
+    world
+        .query::<&ActionButton>()
+        .iter(world)
+        .any(|button| button.0 == wanted)
+        && ui::enabled(
+            wanted,
+            world.resource::<OrganizerClient>(),
+            world.resource::<ObserverSession>(),
+        )
+}
+
+/// Presses the card at `position`, which must be on the table.
+fn pick(app: &mut App, position: u8) {
+    assert!(picks(app, position), "no card {position} to press");
+    app.world_mut()
+        .write_message(OrganizerAction::Contact(ContactControl::Pick(position)));
+    app.update();
+    app.update();
+}
+
+/// Presses the first card of the hand that can be played, or passes.
+fn play_or_pass(app: &mut App) {
+    match (0..6).find(|position| picks(app, *position)) {
+        Some(position) => pick(app, position),
+        None => tests::press_named(app, "Pass"),
+    }
+}
+
 #[test]
 fn the_board_opens_the_table_with_its_question_and_the_deal() {
     let mut app = dealt();
@@ -101,30 +133,33 @@ fn the_board_opens_the_table_with_its_question_and_the_deal() {
         text.contains("The State: 3 patrols, 1 investigator,"),
         "{text}"
     );
-    assert!(shown(&mut app, "Load or unload"));
-    assert!(!shown(&mut app, "Play this card"));
+    assert!(picks(&mut app, 0), "every card of the deck can be loaded");
+    assert!(!shown(&mut app, "Pass"));
 }
 
 #[test]
 fn a_hand_played_out_on_the_table_is_drafted_and_reviewed() {
     let mut app = dealt();
-    tests::press_named(&mut app, "Load or unload");
-    tests::press_named(&mut app, "Next card");
-    tests::press_named(&mut app, "Next card");
-    tests::press_named(&mut app, "Load or unload");
+    pick(&mut app, 0);
+    pick(&mut app, 2);
     assert!(body(&app).contains("loaded 2 of 6"), "{}", body(&app));
     tests::press_named(&mut app, "Seal the hand");
     for _ in 0..24 {
         if shown(&mut app, "Draft the engagement") {
             break;
         }
-        if usable(&app, "Play this card") {
-            tests::press_named(&mut app, "Play this card");
-        } else {
-            tests::press_named(&mut app, "Pass");
-        }
+        play_or_pass(&mut app);
     }
     assert!(body(&app).contains("Outcome: "), "{}", body(&app));
+    app.update();
+    let stamped = {
+        let world = app.world_mut();
+        world
+            .query::<&Text>()
+            .iter(world)
+            .any(|text| ["CLEAN", "COSTLY", "BLOWN", "ABORTED"].contains(&text.0.as_str()))
+    };
+    assert!(stamped, "the table stamps how the fight came out");
     tests::press_named(&mut app, "Draft the engagement");
     let OrganizerChoice::Engage(engagement) = app.world().resource::<OrganizerClient>().choice()
     else {
@@ -147,7 +182,7 @@ fn a_hand_played_out_on_the_table_is_drafted_and_reviewed() {
 #[test]
 fn the_engine_takes_the_loaded_hand_with_no_plays() {
     let mut app = dealt();
-    tests::press_named(&mut app, "Load or unload");
+    pick(&mut app, 0);
     tests::press_named(&mut app, "Leave it to the engine");
     let OrganizerChoice::Engage(engagement) = app.world().resource::<OrganizerClient>().choice()
     else {
@@ -181,15 +216,11 @@ fn no_deal_no_table() {
 #[test]
 fn a_sealed_hand_cannot_start_over() {
     let mut app = dealt();
-    tests::press_named(&mut app, "Load or unload");
+    pick(&mut app, 0);
     assert!(shown(&mut app, "Start over"));
     assert!(usable(&app, "Start over"));
     tests::press_named(&mut app, "Seal the hand");
-    if usable(&app, "Play this card") {
-        tests::press_named(&mut app, "Play this card");
-    } else {
-        tests::press_named(&mut app, "Pass");
-    }
+    play_or_pass(&mut app);
     assert!(!shown(&mut app, "Start over"));
     assert!(!usable(&app, "Start over"));
     let before = app.world().resource::<OrganizerClient>().contact.clone();

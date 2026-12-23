@@ -84,7 +84,7 @@ pub(super) fn spawn_peers(
             padding: UiRect::all(px(4)),
             ..default()
         },
-        BackgroundColor(theme::INK),
+        crate::ui::glass(),
         ZIndex(6),
         Visibility::Hidden,
         EconomyEntity,
@@ -102,7 +102,7 @@ pub(super) fn spawn_peers(
         focus.available = true;
         panel
             .spawn((
-                crate::ui::pressable(),
+                crate::ui::block(babylon_interface::theme::ColorToken::Gold),
                 focus,
                 Toggle {
                     panel: panel_id,
@@ -115,7 +115,6 @@ pub(super) fn spawn_peers(
                     padding: UiRect::horizontal(px(8)),
                     ..default()
                 },
-                BackgroundColor(theme::PANEL),
             ))
             .observe(click)
             .observe(key)

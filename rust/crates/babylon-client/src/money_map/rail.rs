@@ -12,7 +12,7 @@ use crate::observer_focus::ObserverFocusTarget;
 use crate::observer_performance::RenderMode;
 use crate::observer_theme as theme;
 use crate::observer_ui::ObserverFontRole;
-use crate::ui::{self, Interaction};
+use crate::ui::{self, Block, Stand};
 use babylon_kernel::economic_location::{EconomicLocation, ForeignCounterpart, UsDependency};
 use babylon_material_circuit::CompanyId;
 use babylon_persistence::money_journal::{
@@ -164,8 +164,18 @@ pub(super) fn control(
         action,
         Action::Diagram(_) | Action::Measure(_) | Action::Group(_)
     );
+    // A row of the list of industries keeps its industry's colour along its edge.
+    let band = match (&action, scope.group) {
+        (Action::Select(key), FlowGroup::Industry) => {
+            Some(grouping::industry_color(key.peer.as_deref()))
+        }
+        _ => None,
+    };
     let mut button = parent.spawn((
-        ui::pressable(),
+        ui::block(babylon_interface::theme::ColorToken::Chrome3),
+        crate::decision_surface::DeclaredSurface::new(
+            crate::decision_surface::SurfaceId::ObserverProduction,
+        ),
         focus,
         Target {
             scope: scope.clone(),
@@ -180,12 +190,11 @@ pub(super) fn control(
             },
             min_width: px(0),
             flex_shrink: 0.0,
-            padding: UiRect::axes(px(8), px(5)),
-            border: UiRect::left(px(3)),
+            padding: UiRect::axes(px(12), px(7)),
+            border: UiRect::left(px(if band.is_some() { 5.0 } else { 0.0 })),
             ..default()
         },
-        BorderColor::all(theme::GRAY),
-        BackgroundColor(theme::INK),
+        BorderColor::all(band.unwrap_or(Color::NONE)),
     ));
     let name = text.clone();
     button
@@ -627,9 +636,7 @@ pub(super) struct SourceLabel;
 
 type MoneyControl = (
     &'static Target,
-    Ref<'static, Interaction>,
-    &'static mut BorderColor,
-    &'static mut BackgroundColor,
+    &'static mut Block,
     &'static mut Node,
     &'static mut ObserverFocusTarget,
     Option<&'static mut AccessibilityNode>,
@@ -747,11 +754,8 @@ pub(super) fn highlight(
         };
         text.set_if_neq(Text::new(value));
     }
-    for (target, interaction, mut border, mut background, mut node, mut focus, accessibility) in
-        &mut targets
-    {
+    for (target, mut block, mut node, mut focus, accessibility) in &mut targets {
         if !view.is_changed()
-            && !interaction.is_changed()
             && !node.is_added()
             && !obs.ui.is_changed()
             && !obs.position.is_changed()
@@ -789,21 +793,7 @@ pub(super) fn highlight(
             focus.available = obs.interactive();
         }
         let active = pressed.unwrap_or(false) || (disclosure && view.industry.expanded);
-        border.set_if_neq(BorderColor::all(if active {
-            theme::YELLOW
-        } else if let (Action::Select(key), FlowGroup::Industry) =
-            (&target.action, target.scope.group)
-        {
-            grouping::industry_color(key.peer.as_deref())
-        } else {
-            theme::GRAY
-        }));
-        background.set_if_neq(BackgroundColor(
-            if active || *interaction != Interaction::None {
-                theme::PANEL
-            } else {
-                theme::INK
-            },
-        ));
+        let next = block.standing(if active { Stand::Chosen } else { Stand::Ready });
+        block.set_if_neq(next);
     }
 }

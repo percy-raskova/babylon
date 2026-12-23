@@ -107,7 +107,10 @@ fn spawn_tag(parent: &mut ChildSpawnerCommands, marker: &PartnerMarker, scope: &
             marker.name, food.description
         );
         tag.insert((
-            crate::ui::pressable(),
+            crate::ui::block(babylon_interface::theme::ColorToken::Chrome3),
+            crate::decision_surface::DeclaredSurface::new(
+                crate::decision_surface::SurfaceId::OrganizerWorkspace,
+            ),
             ActionButton(OrganizerAction::Follow(DatedLink::new(
                 &scope.session,
                 scope.session.viewed_tick,
@@ -115,8 +118,6 @@ fn spawn_tag(parent: &mut ChildSpawnerCommands, marker: &PartnerMarker, scope: &
             ))),
             ObserverFocusTarget::action(Some(scope.session.context())),
             Name::new(description.clone()),
-            BackgroundColor(theme::PANEL),
-            BorderColor::all(theme::GRAY),
         ))
         .entry::<AccessibilityNode>()
         .and_modify(move |mut node| node.set_label(description));
@@ -308,7 +309,7 @@ pub(super) fn paint(
             .entry::<Node>()
             .and_modify(|mut node| {
                 node.width = px(164);
-                node.height = px(62);
+                node.height = px(76);
             });
         commands
             .entity(entity)

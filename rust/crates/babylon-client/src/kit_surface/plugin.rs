@@ -45,6 +45,7 @@ impl KitClientPlugin {
 impl Plugin for KitClientPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((self.theme, KitPlugin));
+        crate::ui::block::install(app);
         app.configure_sets(
             Update,
             InterfaceSystems::Follow

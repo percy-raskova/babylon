@@ -3,6 +3,7 @@
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
 
+use babylon_interface::theme::ColorToken;
 use babylon_persistence::observer_reader::ObserverEconomySnapshot;
 use bevy::ecs::system::SystemParam;
 use bevy::input_focus::tab_navigation::TabGroup;
@@ -46,7 +47,7 @@ use crate::organizer::OrganizerSceneRegion;
 use crate::production::ProductionCommand;
 use crate::ui;
 use crate::ui::dossier_card::{ActiveCountyDossier, DossierFetchState, DossierRefresh};
-use crate::ui::Interaction;
+use crate::ui::{Block, Interaction, Stand};
 use crate::visit_history::position::NavigationFocus;
 use crate::visit_history::position::ReadingRegion;
 use crate::visual_assets::ObserverFonts;
@@ -333,11 +334,27 @@ pub(crate) enum ObserverFontRole {
     Exact,
 }
 
+/// What is printed on a block is set in the poster face, a little larger because that face is narrow.
+const BLOCK_LABEL_SCALE: f32 = 1.14;
+
 pub(crate) fn apply_fonts(
     fonts: Res<ObserverFonts>,
-    mut labels: Query<(&ObserverFontRole, &mut TextFont), Added<ObserverFontRole>>,
+    mut labels: Query<
+        (&ObserverFontRole, &mut TextFont, Option<&ChildOf>),
+        Added<ObserverFontRole>,
+    >,
+    blocks: Query<(), With<Block>>,
 ) {
-    for (role, mut font) in &mut labels {
+    for (role, mut font, parent) in &mut labels {
+        let printed = parent.is_some_and(|parent| blocks.contains(parent.parent()));
+        if printed && matches!(role, ObserverFontRole::Body) {
+            font.font = FontSource::Handle(fonts.display.clone());
+            font.weight = FontWeight::SEMIBOLD;
+            if let FontSize::Px(size) = font.font_size {
+                font.font_size = FontSize::Px((size * BLOCK_LABEL_SCALE).round());
+            }
+            continue;
+        }
         font.font = FontSource::Handle(match role {
             ObserverFontRole::Body => fonts.body.clone(),
             ObserverFontRole::Display => fonts.display.clone(),
@@ -397,6 +414,15 @@ fn wrapped_identity(value: &str) -> String {
     wrapped
 }
 
+/// What a shell command is for, as a colour: the step that moves time on, or everything else.
+const fn command_accent(command: ObserverCommand) -> ColorToken {
+    if matches!(command, ObserverCommand::Step) {
+        ColorToken::Gold
+    } else {
+        ColorToken::Chrome3
+    }
+}
+
 pub(crate) fn button(parent: &mut ChildSpawnerCommands, text: &str, command: ObserverCommand) {
     scoped_button(parent, text, command, false);
 }
@@ -409,7 +435,7 @@ fn scoped_button(
 ) {
     parent
         .spawn((
-            ui::pressable(),
+            ui::block(command_accent(command)),
             ObserverFocusTarget::action(None),
             Node {
                 width: match command {
@@ -417,24 +443,13 @@ fn scoped_button(
                     ObserverCommand::Step => px(174),
                     _ => Val::Auto,
                 },
+                align_items: AlignItems::Center,
                 justify_content: JustifyContent::Center,
-                padding: UiRect::axes(px(12), px(6)),
-                border: match command {
-                    ObserverCommand::TogglePlay | ObserverCommand::Step => UiRect {
-                        left: px(1),
-                        right: px(1),
-                        top: px(1),
-                        bottom: px(3),
-                    },
-                    _ => UiRect::bottom(px(2)),
-                },
-                border_radius: BorderRadius::ZERO,
+                padding: UiRect::axes(px(14), px(7)),
                 flex_shrink: 0.0,
                 min_width: px(0),
                 ..default()
             },
-            BackgroundColor(theme::PANEL),
-            BorderColor::all(theme::GRAY),
             ObserverButton { command, in_menu },
             NavigationFocus::Observer(command),
             DeclaredSurface::new(SurfaceId::ObserverShell),
@@ -478,7 +493,7 @@ fn spawn_hud(commands: &mut Commands) {
                 row_gap: px(0),
                 ..default()
             },
-            BackgroundColor(theme::INK),
+            ui::plate(),
             ZIndex(8),
             ObserverChrome { organizer: false },
             TabGroup::new(0),
@@ -584,14 +599,12 @@ fn spawn_inspector(commands: &mut Commands) {
                 position_type: PositionType::Absolute,
                 padding: UiRect::all(px(18)),
                 row_gap: px(18),
-                border: UiRect::left(px(2)),
                 flex_direction: FlexDirection::Column,
                 overflow: Overflow::scroll_y(),
                 ..default()
             },
             ObserverRegion::Context,
-            BackgroundColor(theme::PANEL),
-            BorderColor::all(theme::GRAY.with_alpha(0.35)),
+            ui::plate(),
             ZIndex(6),
             ObserverInspector,
             ReadingRegion::ObserverInspector,
@@ -749,15 +762,13 @@ fn spawn_drawers(commands: &mut Commands) {
             padding: UiRect::all(px(16)),
             row_gap: px(12),
             flex_direction: FlexDirection::Column,
-            border: UiRect::top(px(3)),
             display: Display::None,
             ..default()
         };
         commands
             .spawn((
                 node,
-                BackgroundColor(theme::INK),
-                BorderColor::all(theme::YELLOW),
+                ui::plate(),
                 ZIndex(12),
                 TabGroup::new(50),
                 ControlDrawer(disclosure),
@@ -942,7 +953,7 @@ fn spawn_menu(commands: &mut Commands) {
                 overflow: Overflow::clip(),
                 ..default()
             },
-            BackgroundColor(theme::INK.with_alpha(0.94)),
+            ui::plate(),
             ZIndex(20),
             Visibility::Hidden,
             ObserverMenu,
@@ -951,7 +962,9 @@ fn spawn_menu(commands: &mut Commands) {
         ))
         .with_children(|panel| {
             crate::observer_title::spawn_back_button(panel);
-            panel.spawn((block_label("CAMPAIGNS", 32.0, theme::PAPER), MenuHeading));
+            panel
+                .spawn((block_label("CAMPAIGNS", 32.0, theme::PAPER), MenuHeading))
+                .insert(ObserverFontRole::Display);
             panel
                 .spawn((menu_column(), MenuSection(MenuColumn::SavedGames)))
                 .with_children(menu_saved_games);
@@ -1540,8 +1553,7 @@ type PaintedButtons<'w, 's> = Query<
     (
         &'static Interaction,
         &'static ObserverButton,
-        &'static mut BackgroundColor,
-        &'static mut BorderColor,
+        &'static mut Block,
         &'static mut Node,
     ),
     Without<ControlHint>,
@@ -1620,7 +1632,7 @@ fn paint_buttons(
 ) {
     let mut hint = feedback.message;
     let at = position.snapshot();
-    for (interaction, button, mut background, mut border, mut node) in &mut paint.buttons {
+    for (interaction, button, mut block, mut node) in &mut paint.buttons {
         if matches!(button.command, ObserverCommand::CycleGood(_)) {
             let display = if position.workspace() == Some(Workspace::Map)
                 && matches!(&ui.lens, MapLens::Material { .. })
@@ -1659,26 +1671,16 @@ fn paint_buttons(
             _ => false,
         };
         let enabled = active_scope && available == ControlAvailability::Enabled;
-        let accent = if matches!(button.command, ObserverCommand::Step) {
-            theme::YELLOW
+        let stand = if !enabled {
+            Stand::Shut
+        } else if matches!(button.command, ObserverCommand::Step) {
+            Stand::Next
+        } else if selected {
+            Stand::Chosen
         } else {
-            theme::GRAY
+            Stand::Ready
         };
-        let next = match interaction {
-            _ if !enabled => theme::INK,
-            Interaction::Pressed => accent.with_alpha(0.5),
-            Interaction::Hovered => accent.with_alpha(0.25),
-            Interaction::None if selected => accent.with_alpha(0.2),
-            Interaction::None => theme::PANEL,
-        };
-        background.set_if_neq(BackgroundColor(next));
-        border.set_if_neq(BorderColor::all(if !enabled {
-            theme::GRAY.with_alpha(0.3)
-        } else if selected || matches!(button.command, ObserverCommand::Step) {
-            accent
-        } else {
-            theme::GRAY
-        }));
+        block.set_if_neq(Block::new(command_accent(button.command)).standing(stand));
     }
     for (marker, mut text, mut color) in &mut paint.captions {
         if state.is_changed() || ui.is_changed() || position.is_changed() || text.is_added() {
@@ -3715,8 +3717,7 @@ pub(crate) mod tests {
                         command: ObserverCommand::CycleGood(previous),
                         in_menu: false,
                     },
-                    BackgroundColor::default(),
-                    BorderColor::default(),
+                    Block::new(ColorToken::Chrome3),
                     Node::default(),
                 ))
                 .id()

@@ -1,24 +1,17 @@
-//! KSBC role colors (`DESIGN_BIBLE` §9b). Source of truth:
-//! `src/babylon/render/tiers.py::TRUECOLOR_PALETTE`; the parity guard
-//! `tests/unit/render/test_rust_theme_parity.py` parses THIS file's
-//! `Color::srgb_u8(r, g, b)` literals — keep each constant on one line.
-//!
-//! B0's scaffold only draws FIELD (clear color) and GOLD (title text); the
-//! rest of the canonical role palette is declared here now so the parity
-//! guard has a complete table to check from day one — later milestones
-//! (map tiles, UI chrome) consume them. `dead_code` is allowed for that
-//! reason, not to paper over an unused mistake.
+//! The colours of the kit's play theme under the names the map and the dossier use.
 #![allow(
     dead_code,
     reason = "the authored palette keeps every named colour available"
 )]
+use super::observer_theme::play;
+use babylon_interface::theme::ColorToken;
 use bevy::color::Color;
 
-pub const FIELD: Color = Color::srgb_u8(26, 0, 0);
-pub const BONE: Color = Color::srgb_u8(232, 232, 232);
-pub const CRIMSON: Color = Color::srgb_u8(220, 20, 60);
-pub const GOLD: Color = Color::srgb_u8(255, 215, 0);
-pub const DIM: Color = Color::srgb_u8(64, 64, 64);
-pub const MUTED_DARK: Color = Color::srgb_u8(32, 32, 32);
-pub const ROYAL: Color = Color::srgb_u8(65, 105, 225);
-pub const GREEN_DARK: Color = Color::srgb_u8(34, 139, 34);
+pub const FIELD: Color = play(ColorToken::Field);
+pub const BONE: Color = play(ColorToken::Ink);
+pub const CRIMSON: Color = play(ColorToken::Crimson);
+pub const GOLD: Color = play(ColorToken::Gold);
+pub const DIM: Color = play(ColorToken::Chrome4);
+pub const MUTED_DARK: Color = play(ColorToken::Plate);
+pub const ROYAL: Color = play(ColorToken::Royal);
+pub const GREEN_DARK: Color = play(ColorToken::GreenDark);

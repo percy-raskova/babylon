@@ -1360,8 +1360,7 @@ fn household_receipt_opens_at_top_and_returns_to_its_scrolled_account() {
 fn rail_control(app: &mut App, entity: Entity) {
     app.world_mut().entity_mut(entity).insert((
         crate::ui::Interaction::None,
-        BorderColor::default(),
-        BackgroundColor::default(),
+        crate::ui::Block::new(babylon_interface::theme::ColorToken::Chrome3),
         Node::default(),
         ObserverFocusTarget::action(None),
     ));

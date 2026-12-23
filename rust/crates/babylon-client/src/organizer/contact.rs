@@ -7,7 +7,7 @@
 //! the tick will record. Drafting the engagement then goes through review and confirmation like every
 //! other ruling; the tick recomputes the deck and refuses a hand sealed against a deck that changed.
 
-use super::ui::{self, DetailControls, OrganizerAction};
+use super::ui::OrganizerAction;
 use super::{OrganizerClient, OrganizerInspector};
 use crate::observer::ObserverSession;
 use babylon_persistence::runtime_session::{
@@ -18,8 +18,9 @@ use babylon_practice_contract::{
     EngagementResult, EngagementSide, EngagementStatus, EngagementWord, OrganizerEngagement,
     ENGAGEMENT_HAND_MAX, ENGAGEMENT_PASS, ENGAGEMENT_PLAY_MAX, ENGAGEMENT_UNUSED,
 };
-use bevy::prelude::*;
 use std::fmt::Write as _;
+
+pub(super) mod table;
 
 /// The reading's title, as the board's control names it.
 pub(super) const TITLE: &str = "Meet the State";
@@ -31,26 +32,21 @@ pub(super) const QUESTION: &str =
 /// Where the table stands: loading the hand, or playing it out.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) enum ContactStage {
-    /// Loading: the cursor walks the deck.
+    /// Loading: a card of the deck goes into the hand, or comes out.
     #[default]
     Loading,
-    /// The hand is sealed: the cursor walks the cards open to play.
+    /// The hand is sealed: a card of the hand is played.
     Fighting,
 }
 
 /// One control of the table.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum ContactControl {
-    /// Move the cursor to the previous card.
-    Previous,
-    /// Move the cursor to the next card.
-    Next,
-    /// Load the card under the cursor into the hand, or take it out.
-    Load,
+    /// Take the card at this position: of the deck while loading, into the hand or out of it; of the
+    /// sealed hand while fighting, to play it.
+    Pick(u8),
     /// Seal the loaded hand and play it out here.
     Seal,
-    /// Play the card under the cursor.
-    Play,
     /// Pass: end our plays for the round. A pass in Approach refuses battle.
     Pass,
     /// Leave the fight to the engine with the loaded hand: same deck, same dice.
@@ -67,7 +63,6 @@ pub(crate) struct ContactTable {
     /// The period and deck the table was set for; a new offer clears it.
     dealt: Option<(u64, [u8; 32])>,
     stage: ContactStage,
-    cursor: usize,
     /// Deck positions of the loaded hand, in the order loaded.
     hand: Vec<u8>,
     /// Our acts so far, as hand positions or [`ENGAGEMENT_PASS`].
@@ -122,8 +117,7 @@ impl ContactTable {
         babylon_practice_contract::replay_engagement(&setup, plays, auto).ok()
     }
 
-    /// The cards the cursor walks now: deck positions while loading, open hand positions while
-    /// fighting.
+    /// The positions that can be picked now: of the deck while loading, of the hand while fighting.
     fn stops(&self, offer: &OrganizerEngagementOffer) -> Vec<u8> {
         match self.stage {
             ContactStage::Loading => (0..offer.deck.len())
@@ -136,16 +130,21 @@ impl ContactTable {
         }
     }
 
-    fn at_cursor(&self, offer: &OrganizerEngagementOffer) -> Option<u8> {
-        self.stops(offer).get(self.cursor).copied()
-    }
-
     fn awaiting(&self, offer: &OrganizerEngagementOffer) -> bool {
         self.stage == ContactStage::Fighting
             && matches!(
                 self.progress(offer, false).map(|p| p.status),
                 Some(EngagementStatus::AwaitingMovement { .. })
             )
+    }
+
+    /// Records one act of ours: a card of the hand, or a pass.
+    fn act(&mut self, offer: &OrganizerEngagementOffer, play: u8) -> bool {
+        if !self.awaiting(offer) || self.plays.len() >= ENGAGEMENT_PLAY_MAX {
+            return false;
+        }
+        self.plays.push(play);
+        true
     }
 
     fn finished(&self, offer: &OrganizerEngagementOffer) -> bool {
@@ -246,6 +245,9 @@ fn state_words(offer: &OrganizerEngagementOffer) -> String {
     text
 }
 
+/// How the fight is decided, and what sealing the hand does.
+const RULES: &str = "Street is force, Word is how the county reads it, Eyes is who sees whom. Approach is decided on Eyes, Contact on Street, Break on both; Word is scored over the whole fight. Seal the hand to play it here; a sealed hand is final, with no starting over. Or leave it to the engine with the same dice.";
+
 fn append_deck(text: &mut String, table: &ContactTable, offer: &OrganizerEngagementOffer) {
     let _ = writeln!(
         text,
@@ -253,22 +255,15 @@ fn append_deck(text: &mut String, table: &ContactTable, offer: &OrganizerEngagem
         table.hand.len()
     );
     for (position, card) in offer.deck.iter().enumerate() {
-        let cursor = if position == table.cursor { ">" } else { " " };
         let loaded = if u8::try_from(position).is_ok_and(|p| table.hand.contains(&p)) {
             " · LOADED"
         } else {
             ""
         };
-        let _ = writeln!(
-            text,
-            "{cursor} {}. {}{loaded}",
-            position + 1,
-            card_words(card)
-        );
+        let _ = writeln!(text, "{}. {}{loaded}", position + 1, card_words(card));
     }
-    text.push_str(
-        "\nStreet is force, Word is how the county reads it, Eyes is who sees whom. Approach is decided on Eyes, Contact on Street, Break on both; Word is scored over the whole fight. Seal the hand to play it here; a sealed hand is final, with no starting over. Or leave it to the engine with the same dice.",
-    );
+    text.push('\n');
+    text.push_str(RULES);
 }
 
 fn lane_line(progress: &EngagementProgress, lane: EngagementLane) -> String {
@@ -335,6 +330,32 @@ fn proof_line(result: &EngagementResult) -> &'static str {
     }
 }
 
+/// How the county reads the fight, and what each side lost by it.
+fn outcome_lines(result: &EngagementResult) -> String {
+    let mut text = match result.word {
+        EngagementWord::Won => "the county reads it our way",
+        EngagementWord::Even => "neither story carries",
+        EngagementWord::Lost => "the county reads it the State's way",
+    }
+    .to_owned();
+    if !result.lost.is_empty() {
+        let lost: Vec<String> = result
+            .lost
+            .iter()
+            .map(|loss| card_words(&loss.card))
+            .collect();
+        let _ = write!(text, "\nWe lose: {}", lost.join("; "));
+    }
+    if !result.captured.is_empty() {
+        let _ = write!(
+            text,
+            "\nWe take {} of the State's materiel",
+            counted(result.captured.len(), "piece")
+        );
+    }
+    text
+}
+
 fn append_fight(
     text: &mut String,
     table: &ContactTable,
@@ -370,41 +391,20 @@ fn append_fight(
     match &progress.status {
         EngagementStatus::AwaitingMovement { round, open } => {
             let _ = writeln!(text, "\n{} · our move", round.label());
-            for (stop, position) in open.iter().enumerate() {
-                let cursor = if stop == table.cursor { ">" } else { " " };
+            for position in open {
                 let card = table
                     .hand
                     .get(usize::from(*position))
                     .and_then(|deck| offer.deck.get(usize::from(*deck)));
                 if let Some(card) = card {
-                    let _ = writeln!(text, "{cursor} {}", card_words(card));
+                    let _ = writeln!(text, "{}", card_words(card));
                 }
             }
             text.push_str("Pass to wait out the round. A pass in Approach refuses battle.");
         }
         EngagementStatus::Finished(result) => {
-            let word = match result.word {
-                EngagementWord::Won => "the county reads it our way",
-                EngagementWord::Even => "neither story carries",
-                EngagementWord::Lost => "the county reads it the State's way",
-            };
-            let _ = write!(text, "\nOutcome: {} · {word}", result.outcome.label());
-            let _ = write!(text, "\n{}", proof_line(result));
-            if !result.lost.is_empty() {
-                let lost: Vec<String> = result
-                    .lost
-                    .iter()
-                    .map(|loss| card_words(&loss.card))
-                    .collect();
-                let _ = write!(text, "\nWe lose: {}", lost.join("; "));
-            }
-            if !result.captured.is_empty() {
-                let _ = write!(
-                    text,
-                    "\nWe take {} pieces of the State's materiel",
-                    result.captured.len()
-                );
-            }
+            let _ = write!(text, "\nOutcome: {} · ", result.outcome.label());
+            let _ = write!(text, "{}\n{}", outcome_lines(result), proof_line(result));
             text.push_str(
                 "\nDraft the engagement to review it. Who is killed and who is taken is drawn when the period resolves.",
             );
@@ -433,34 +433,6 @@ pub(super) fn reading(client: &OrganizerClient, session: &ObserverSession) -> St
     text
 }
 
-/// The table's controls, spawned once; each shows only where it applies.
-pub(super) fn spawn_controls(body: &mut ChildSpawnerCommands) {
-    body.spawn((ui::column(), DetailControls(OrganizerInspector::Contact)))
-        .with_children(|panel| {
-            panel.spawn(ui::row()).with_children(|row| {
-                for (label, control) in [
-                    ("Previous card", ContactControl::Previous),
-                    ("Next card", ContactControl::Next),
-                    ("Load or unload", ContactControl::Load),
-                    ("Play this card", ContactControl::Play),
-                    ("Pass", ContactControl::Pass),
-                ] {
-                    ui::button(row, label, OrganizerAction::Contact(control));
-                }
-            });
-            panel.spawn(ui::row()).with_children(|row| {
-                for (label, control) in [
-                    ("Seal the hand", ContactControl::Seal),
-                    ("Leave it to the engine", ContactControl::Engine),
-                    ("Draft the engagement", ContactControl::Draft),
-                    ("Start over", ContactControl::Reset),
-                ] {
-                    ui::button(row, label, OrganizerAction::Contact(control));
-                }
-            });
-        });
-}
-
 /// Whether one of the table's controls is shown now, or `None` for any other control.
 pub(super) fn control_visible(
     action: OrganizerAction,
@@ -477,13 +449,11 @@ pub(super) fn control_visible(
                 && live_offer(client, session).is_some_and(|offer| {
                     let table = &client.contact;
                     match control {
-                        ContactControl::Previous | ContactControl::Next => {
-                            table.stops(offer).len() > 1
-                        }
-                        ContactControl::Load | ContactControl::Seal | ContactControl::Engine => {
+                        ContactControl::Pick(position) => table.stops(offer).contains(&position),
+                        ContactControl::Seal | ContactControl::Engine => {
                             table.stage == ContactStage::Loading
                         }
-                        ContactControl::Play | ContactControl::Pass => table.awaiting(offer),
+                        ContactControl::Pass => table.awaiting(offer),
                         ContactControl::Draft => table.finished(offer),
                         // A sealed hand is locked: only a hand still loading can start over.
                         ContactControl::Reset => table.stage == ContactStage::Loading,
@@ -505,13 +475,16 @@ pub(super) fn control_enabled(
     };
     let table = &client.contact;
     match control {
-        ContactControl::Previous => table.cursor > 0,
-        ContactControl::Next => table.cursor + 1 < table.stops(offer).len(),
-        ContactControl::Load => table.at_cursor(offer).is_some_and(|position| {
-            table.hand.contains(&position) || table.hand.len() < ENGAGEMENT_HAND_MAX
-        }),
+        ContactControl::Pick(position) => {
+            table.stops(offer).contains(&position)
+                && match table.stage {
+                    ContactStage::Loading => {
+                        table.hand.contains(&position) || table.hand.len() < ENGAGEMENT_HAND_MAX
+                    }
+                    ContactStage::Fighting => table.awaiting(offer),
+                }
+        }
         ContactControl::Seal => table.progress(offer, false).is_some(),
-        ContactControl::Play => table.awaiting(offer) && table.at_cursor(offer).is_some(),
         ContactControl::Pass => table.awaiting(offer),
         ContactControl::Engine => {
             table.progress(offer, true).is_some()
@@ -553,18 +526,13 @@ pub(super) fn perform(
     };
     let table = &mut client.contact;
     match control {
-        ContactControl::Previous => {
-            table.cursor = table.cursor.saturating_sub(1);
-        }
-        ContactControl::Next => {
-            if table.cursor + 1 < table.stops(&offer).len() {
-                table.cursor += 1;
-            }
-        }
-        ContactControl::Load => {
-            let Some(position) = table.at_cursor(&offer) else {
+        ContactControl::Pick(position) => {
+            if !table.stops(&offer).contains(&position) {
                 return false;
-            };
+            }
+            if table.stage == ContactStage::Fighting {
+                return table.act(&offer, position);
+            }
             if let Some(index) = table.hand.iter().position(|loaded| *loaded == position) {
                 table.hand.remove(index);
             } else if table.hand.len() < ENGAGEMENT_HAND_MAX {
@@ -578,23 +546,8 @@ pub(super) fn perform(
                 return false;
             }
             table.stage = ContactStage::Fighting;
-            table.cursor = 0;
         }
-        ContactControl::Play | ContactControl::Pass => {
-            let play = if control == ContactControl::Pass {
-                ENGAGEMENT_PASS
-            } else {
-                let Some(position) = table.at_cursor(&offer) else {
-                    return false;
-                };
-                position
-            };
-            if !table.awaiting(&offer) || table.plays.len() >= ENGAGEMENT_PLAY_MAX {
-                return false;
-            }
-            table.plays.push(play);
-            table.cursor = 0;
-        }
+        ContactControl::Pass => return table.act(&offer, ENGAGEMENT_PASS),
         ContactControl::Engine | ContactControl::Draft => {
             let auto = control == ContactControl::Engine;
             if table.progress(&offer, auto).is_none() {

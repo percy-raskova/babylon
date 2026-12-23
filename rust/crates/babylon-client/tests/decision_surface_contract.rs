@@ -635,7 +635,19 @@ fn observer_view_does_not_expose_unauthenticated_aid_as_visible_choices() {
                 Some("Organize local aid" | "Organize remote solidarity")
             )
         })
-        .map(|(_, parent)| parent.parent())
+        .filter_map(|(_, parent)| {
+            let mut above = Some(parent.parent());
+            while let Some(entity) = above {
+                if world
+                    .get::<bevy::ui::DeprecatedInteraction>(entity)
+                    .is_some()
+                {
+                    return above;
+                }
+                above = world.get::<ChildOf>(entity).map(ChildOf::parent);
+            }
+            None
+        })
         .collect::<Vec<_>>();
     assert_eq!(parents.len(), 2);
     for parent in parents {

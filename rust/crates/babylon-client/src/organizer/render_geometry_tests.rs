@@ -109,7 +109,7 @@ fn rendered_choices_expose_both_actual_terms_at_all_native_fits() {
                 let cards = world
                     .query_filtered::<(Entity, &Children), With<ComparisonCard>>()
                     .iter(world)
-                    .map(|(entity, children)| (entity, children.iter().collect::<Vec<_>>()))
+                    .map(|(entity, children)| (entity, tests::written(world, children)))
                     .collect::<Vec<_>>();
                 (pair, cards)
             };
@@ -260,7 +260,7 @@ fn national_allocation_fields_and_choices_leave_the_subject_visible_at_all_four_
             let cards = world
                 .query_filtered::<(Entity, &Children), With<ComparisonCard>>()
                 .iter(world)
-                .map(|(e, c)| (e, c.iter().collect::<Vec<_>>()))
+                .map(|(e, c)| (e, tests::written(world, c)))
                 .collect::<Vec<_>>();
             let means = world
                 .query::<(Entity, &TextPart)>()

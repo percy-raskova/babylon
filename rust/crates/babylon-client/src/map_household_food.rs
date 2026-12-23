@@ -340,17 +340,20 @@ fn food_button(
     focus.available = true;
     let description = format!("{county_name} · {caption_text}");
     let mut button = panel.spawn((
-        crate::ui::pressable(),
+        crate::ui::block(babylon_interface::theme::ColorToken::Chrome3),
+        crate::decision_surface::DeclaredSurface::new(
+            crate::decision_surface::SurfaceId::ObserverProduction,
+        ),
         Name::new(description.clone()),
         focus,
         target,
         Node {
             align_items: AlignItems::Center,
             column_gap: px(6),
+            padding: UiRect::axes(px(8), px(4)),
             flex_shrink: 0.0,
             ..default()
         },
-        BackgroundColor(theme::PANEL),
     ));
     button
         .entry::<AccessibilityNode>()

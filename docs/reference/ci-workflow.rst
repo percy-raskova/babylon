@@ -58,8 +58,9 @@ Documentation warning debt remains explicitly advisory in its build step.
 
 ``debian-package.yml`` runs the package and image-scan steps of ``main.yml`` on a
 pull request to ``dev`` that changes them, so a fault in the package shows before
-the release run. It publishes no download, and it does not replace Main
-Qualification. Both build the database image with no cached layers, as a first
+the release run. It keeps the package that it played for three days as the
+``native-linux-x86_64-pr-test`` artifact, built from the branch. It does not
+replace Main Qualification, whose package is the one for players. Both build the database image with no cached layers, as a first
 launch does.
 
 Nightly full suite

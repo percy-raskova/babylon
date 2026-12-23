@@ -213,8 +213,14 @@ def test_a_package_change_runs_the_release_steps_on_its_own_pull_request() -> No
     scan = by_name("debian-package.yml", "image")
     assert scan == by_name("main.yml", "trivy-image")
     path = ROOT / ".github/workflows/debian-package.yml"
-    assert "upload-artifact" not in path.read_text()
     assert yaml.safe_load(path.read_text())["permissions"] == {"contents": "read"}
+    # The package to try comes last, after it was played, under a name of its own.
+    steps = _steps("debian-package.yml", "package")
+    uploads = [step for step in steps if "upload-artifact@" in step.get("uses", "")]
+    assert uploads == [steps[-1]]
+    assert "/exercise-deb /babylon.deb" in steps[-2]["run"]
+    assert uploads[0]["with"]["name"] == "native-linux-x86_64-pr-test"
+    assert "if" not in uploads[0]
 
 
 def test_the_debian_download_check_installs_what_the_guide_names() -> None:

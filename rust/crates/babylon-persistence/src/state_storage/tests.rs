@@ -2928,5 +2928,5 @@ fn debt_books_follow_the_techniques_and_the_grounds() {
             69
         ]
     );
-    assert_eq!(parsed[index + 2].raw(&bytes), books);
+    assert_eq!(parsed[index + 3].raw(&bytes), books);
 }

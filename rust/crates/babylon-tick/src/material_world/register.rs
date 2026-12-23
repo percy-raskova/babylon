@@ -1118,6 +1118,40 @@ impl MaterialWorldRegister {
         Self::decode_canonical(catalog, Cow::Owned(bytes), Some(resolver))
     }
 
+    /// This register with its City PD handles resolved by `resolver`, the destination graph's own. The rest
+    /// of the register was admitted with it, so only the City PD section is read again.
+    ///
+    /// # Errors
+    /// Refuses a register read from its stored form, a foreign catalog, and a resolver that does not hold the
+    /// section's nodes.
+    pub fn with_city_pd_resolver(
+        mut self,
+        catalog: &MaterialCatalog,
+        resolver: &StableElementResolver,
+    ) -> Result<Self, MaterialWorldError> {
+        if !self.class_hours_kept() || self.catalog_digest != catalog.catalog_digest() {
+            return Err(MaterialWorldError::Wire);
+        }
+        let city_pd = {
+            let mut sections = self
+                .canonical_bytes()
+                .get(REGISTER_DOMAIN.len() + 12..)
+                .ok_or(MaterialWorldError::Wire)?;
+            let _state = take_organizer_section(&mut sections)?;
+            let _organizer = take_organizer_section(&mut sections)?;
+            let wire = take_organizer_section(&mut sections)?;
+            city_pd::decode(
+                wire,
+                catalog,
+                &self.state,
+                self.completed_tick,
+                Some(resolver),
+            )?
+        };
+        self.city_pd = city_pd;
+        Ok(self)
+    }
+
     /// The bytes a committed period binds for this register (PER-412): its canonical bytes, except that the
     /// class layer's ledger frame stands as its reference (`CLASS_HOURS_REFERENCE_DOMAIN`). A register without
     /// the ledger, and one read from its stored form, is its own stored form.

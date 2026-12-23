@@ -1,0 +1,85 @@
+ADR403_the_country_pays_its_dependencies_food_aid_and_pensions:
+  status: accepted
+  date: '2026-12-23'
+  title: The country's fund pays the people of five United States dependencies the food aid and the Social Security they are paid in fact
+  issue: PER-405
+  evidence_class: Derived sums over a Designed rule of paying; it closes ADR395's D4 in part
+  authority:
+    - >-
+      ADR395, D4: a dependency buys outside and gets nothing from the national
+      fund, so its money drains away.
+    - >-
+      ADR376 and ADR381: the fund's programs, and what a grant is for.
+    - >-
+      ADR333, adjudication 3: the dependencies stay simulated, inside the
+      country's own circuit.
+  context: |
+    The fund's three programs pay households in counties and nobody else.
+    `opening/fund.rs` passed over every other place. In fact the United States
+    pays people in its dependencies Social Security and food aid, and in Puerto
+    Rico the first is about four times the second.
+  decision: |
+    D1. Two programs join the game's scenario (`abroad.toml`):
+    `dependency_food_aid` and `dependency_pensions`. Each names a whole number
+    of dollars a year for each dependency. A mod can cut or raise either one,
+    place by place, and can leave a place out.
+
+    D2. The opening deals a yearly sum over thirteen periods and the people of
+    the dependency's working household, rounded down to the micro. From then on
+    it is an amount a person: a dependency that loses people is owed less. The
+    engine pays it with the terms it has (`PerPersonOwn`, all of the amount),
+    from the fund, in the same rank as the other programs. When the fund is
+    short, all of them are cut by the same share.
+
+    D3. The sums. Food aid: Puerto Rico 2,922,936,000, the Northern Marianas
+    34,812,000 (fiscal 2025) and American Samoa 11,739,000 (fiscal 2026), each
+    a fixed grant that does not grow with need; Guam 144,566,172 and the Virgin
+    Islands 64,867,548, August 2025's food stamps times twelve. Social
+    Security, calendar 2025, millions: Puerto Rico 12,769, the Virgin Islands
+    440, Guam 354, American Samoa 84, the Northern Marianas 55. The Minor
+    Outlying Islands have neither.
+
+    D4. The opening's shops, stocks and prices do not move. The fund opens with
+    two periods of these sums beside those of its other programs.
+  measured: |
+    Six turns with nobody acting, with the two programs and without them, on
+    ADR395's suppliers. The fund owes 1.30 billion dollars a turn more, on 64
+    billion, and paid every program in full. At the close of turn 6 it held
+    146.0 billion with the two programs and 151.2 billion without.
+    Puerto Rico's money stood at 34.7 billion against 27.9 at the opening;
+    without the programs it had begun to drain, to 27.6. Its households spent
+    9.6 billion in turn 6 against 8.2. The dependencies' shops had the stock,
+    the staff and the room: every unit of food and goods asked for was sold.
+  sources:
+    - https://www.fna.usda.gov/nap/pr/summary
+    - https://www.fna.usda.gov/nap/american-samoa-summary
+    - https://fns-prod.azureedge.us/sites/default/files/resource-files/fy2025-nap-cnmi-summary.pdf
+    - https://fns-prod.azureedge.us/sites/default/files/resource-files/snap-benefits-11.pdf
+    - https://www.ssa.gov/policy/docs/statcomps/supplement/2026/5j.html
+  limits: |
+    A dependency has one working household for all its people, so a pension
+    reaches the whole pool and not the old alone. American Samoa's grant in
+    fact goes only to people over 60, the blind and the disabled.
+  owed:
+    - >-
+      Unemployment insurance, which Puerto Rico and the Virgin Islands have
+      and the game still pays in counties only.
+    - >-
+      Cash for the old and disabled: Supplemental Security Income in the
+      Northern Marianas, and the smaller matching grants in Puerto Rico, Guam
+      and the Virgin Islands.
+    - >-
+      The 52-turn reading with ADR395, on the change by which a shop short of
+      staff or room covers every need before it sells extras.
+  alternatives_rejected:
+    - >-
+      Pay a dependency's people what their needs cost, as a county's
+      households with no earner are paid. In fact no such program reaches
+      them, and it would hide how much less a colony is paid.
+    - >-
+      Record the opening's demand again with the aid in it. The build work
+      tried that for the country's own support and prices ran away abroad.
+  consequences: |
+    Money comes back into the dependencies each period, against what they buy
+    outside. The fund pays out more, and a short fund cuts everyone's program
+    a little further.

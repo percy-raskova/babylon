@@ -499,6 +499,36 @@ fn comparison_cards(pair: &mut ChildSpawnerCommands) {
     }
 }
 
+/// Every board of the organization: the way in to its line, its strikes, its campaigns and the county.
+const BOARDS: [(&str, OrganizerInspector); 15] = [
+    (super::doctrine::TITLE, OrganizerInspector::Doctrine),
+    ("Wayne hearing", OrganizerInspector::Hearing),
+    (super::meeting::TITLE, OrganizerInspector::Meeting),
+    (super::strike_fund::TITLE, OrganizerInspector::StrikeFund),
+    (super::strike_sites::TITLE, OrganizerInspector::StrikeSites),
+    (
+        super::organize_sites::TITLE,
+        OrganizerInspector::OrganizeSites,
+    ),
+    (super::contact::TITLE, OrganizerInspector::Contact),
+    (super::detention::TITLE, OrganizerInspector::Detention),
+    (super::campaign::TITLE, OrganizerInspector::Campaign),
+    (super::government::TITLE, OrganizerInspector::Government),
+    (super::election_notice::TITLE, OrganizerInspector::Election),
+    ("County ledger", OrganizerInspector::CountyLedger),
+    ("Household roster", OrganizerInspector::CountyRoster),
+    ("County session", OrganizerInspector::CountySession),
+    ("Food run", OrganizerInspector::FoodRun),
+];
+
+fn boards(parent: &mut ChildSpawnerCommands) {
+    parent.spawn(ui::row()).with_children(|row| {
+        for (label, board) in BOARDS {
+            ui::button(row, label, OrganizerAction::Inspect(board));
+        }
+    });
+}
+
 /// The dispatch panel's height: the period's news, and three rows of the boards under it.
 const DISPATCH_HEIGHT: f32 = 310.0;
 
@@ -533,30 +563,7 @@ fn dispatch_panel(root: &mut ChildSpawnerCommands) {
                 ObserverFocusTarget::reading(None),
             ));
             reading.spawn((ui::row(), BulletinLinks));
-            reading.spawn(ui::row()).with_children(|boards| {
-                for (label, board) in [
-                    (super::doctrine::TITLE, OrganizerInspector::Doctrine),
-                    ("Wayne hearing", OrganizerInspector::Hearing),
-                    (super::meeting::TITLE, OrganizerInspector::Meeting),
-                    (super::strike_fund::TITLE, OrganizerInspector::StrikeFund),
-                    (super::strike_sites::TITLE, OrganizerInspector::StrikeSites),
-                    (
-                        super::organize_sites::TITLE,
-                        OrganizerInspector::OrganizeSites,
-                    ),
-                    (super::contact::TITLE, OrganizerInspector::Contact),
-                    (super::detention::TITLE, OrganizerInspector::Detention),
-                    (super::campaign::TITLE, OrganizerInspector::Campaign),
-                    (super::government::TITLE, OrganizerInspector::Government),
-                    (super::election_notice::TITLE, OrganizerInspector::Election),
-                    ("County ledger", OrganizerInspector::CountyLedger),
-                    ("Household roster", OrganizerInspector::CountyRoster),
-                    ("County session", OrganizerInspector::CountySession),
-                    ("Food run", OrganizerInspector::FoodRun),
-                ] {
-                    ui::button(boards, label, OrganizerAction::Inspect(board));
-                }
-            });
+            boards(reading);
         });
     });
 }
@@ -564,6 +571,8 @@ fn dispatch_panel(root: &mut ChildSpawnerCommands) {
 pub(super) fn all_practices(body: &mut ChildSpawnerCommands) {
     body.spawn((ui::column(), DetailControls(OrganizerInspector::Practices)))
         .with_children(|list| {
+            // The dispatch's boards stand under the period's news, so the page of what we can do opens on them.
+            boards(list);
             for choice in ALL_PRACTICES {
                 ui::spawn_approach(list, choice);
             }

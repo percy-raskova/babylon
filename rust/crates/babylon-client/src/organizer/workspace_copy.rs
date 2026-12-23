@@ -426,6 +426,28 @@ impl Bulletin {
         }
     }
 
+    fn encounters(&mut self, session: &ObserverSession, period: u64, rows: &DispatchRows) {
+        for row in &rows.encounters {
+            let _ = writeln!(
+                self.copy,
+                "CITY PD VISIT · PERIOD {}\nA public venue check-in records City PD visiting {}. Organizer presence and police knowledge remain unknown.",
+                row.encounter.resolve_period, row.subject.label
+            );
+            self.link(
+                session,
+                period,
+                "Public venue record".into(),
+                Destination::Detail(row.destination),
+            );
+            self.link(
+                session,
+                period,
+                row.subject.label.into(),
+                Destination::Subject(row.subject.subject),
+            );
+        }
+    }
+
     fn rows(
         &mut self,
         session: &ObserverSession,
@@ -470,6 +492,8 @@ impl Bulletin {
                 Destination::Detail(row.destination),
             );
         }
+        // A visit by the police stands before the partners' reports, which can run long.
+        self.encounters(session, period, rows);
         for row in &rows.reports {
             let observation = row.observation;
             if let OrganizerReport::Partner { facts, .. } = &observation.report {
@@ -494,25 +518,6 @@ impl Bulletin {
                 period,
                 format!("Read {}", presentation::report_caption(observation)),
                 Destination::Detail(row.destination),
-            );
-        }
-        for row in &rows.encounters {
-            let _ = writeln!(
-                self.copy,
-                "CITY PD VISIT · PERIOD {}\nA public venue check-in records City PD visiting {}. Organizer presence and police knowledge remain unknown.",
-                row.encounter.resolve_period, row.subject.label
-            );
-            self.link(
-                session,
-                period,
-                "Public venue record".into(),
-                Destination::Detail(row.destination),
-            );
-            self.link(
-                session,
-                period,
-                row.subject.label.into(),
-                Destination::Subject(row.subject.subject),
             );
         }
     }

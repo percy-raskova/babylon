@@ -80,17 +80,14 @@ pub(super) fn control_visible(
     }
 }
 
-/// The first bytes of an id, in hex: the view names no workplace but our own, and no household group.
-fn id_words(id: &[u8; 32]) -> String {
-    id[..4].iter().fold(String::new(), |mut words, byte| {
-        let _ = write!(words, "{byte:02x}");
-        words
-    })
-}
-
-/// The first bytes of a workplace's site, in hex.
+/// The first bytes of a workplace's site, in hex: the view names no workplace but our own.
 pub(super) fn site_words(terms: OrganizerStrikeTerms) -> String {
-    id_words(&terms.site_id)
+    terms.site_id[..4]
+        .iter()
+        .fold(String::new(), |mut words, byte| {
+            let _ = write!(words, "{byte:02x}");
+            words
+        })
 }
 
 /// The words for a workplace a call names: ours by its label, another by the label the campaign
@@ -208,13 +205,27 @@ pub(super) fn outcome_words(ask: &OrganizerStrikeAskForecast) -> String {
     }
 }
 
+/// A household group's number at a workplace, in the order the forecast lists the groups there: the view names no
+/// group.
+fn group_number(ask: &OrganizerStrikeAskForecast, household: &[u8; 32]) -> usize {
+    let mut seen = Vec::new();
+    for decider in &ask.deciders {
+        if !seen.contains(&&decider.household) {
+            seen.push(&decider.household);
+        }
+    }
+    seen.iter()
+        .position(|group| *group == household)
+        .map_or(0, |at| at + 1)
+}
+
 /// Who a decider is: a member share of a household group, the rest of a group beside its share, or a group
 /// deciding whole.
 fn decider_words(
     ask: &OrganizerStrikeAskForecast,
     decider: &OrganizerStrikeDeciderForecast,
 ) -> String {
-    let group = id_words(&decider.household);
+    let group = group_number(ask, &decider.household);
     match decider.members {
         Some(members) => format!(
             "Our members, {} {} of household group {group}",
@@ -232,7 +243,7 @@ fn decider_words(
         {
             format!("The rest of household group {group}")
         }
-        None => format!("Household group {group}, deciding whole"),
+        None => format!("Household group {group}, deciding as one"),
     }
 }
 
@@ -342,6 +353,38 @@ fn ask_line(text: &mut String, ask: &OrganizerStrikeAskForecast, shown: Shown) {
     period_lines(text, ask, shown);
 }
 
+/// What a call at a workplace can win, in a line above its figures.
+fn verdict(row: &OrganizerStrikeForecast) -> String {
+    let sure = row
+        .asks
+        .iter()
+        .filter_map(|ask| {
+            Some((
+                ask.asked_steps,
+                ask.wins_after?.max(ask.wins_after_full_only?),
+            ))
+        })
+        .max_by_key(|(steps, _)| *steps);
+    if let Some((steps, after)) = sure {
+        return format!(
+            "The most a call wins here · {} after {}",
+            super::presentation::asked_percent(steps),
+            periods(after)
+        );
+    }
+    if row
+        .asks
+        .iter()
+        .any(|ask| ask.wins_after.or(ask.wins_after_full_only).is_some())
+    {
+        return "No ask is sure to win here now. One may, by how a part stoppage goes.".into();
+    }
+    format!(
+        "No ask wins here now. {} lists the county's other workplaces.",
+        super::organize_sites::TITLE
+    )
+}
+
 /// One workplace's forecast, or what is missing where the view carries none for it.
 fn append_workplace(
     text: &mut String,
@@ -359,9 +402,10 @@ fn append_workplace(
     };
     let _ = write!(
         text,
-        "\n\n{}{}\nW, the strikers' pay · {} a period: {} hours on the rolls at {} an hour\nL, the employer's loss · {} a period with every waged hour there withheld\nL against W · {}",
+        "\n\n{}{}\n{}\nW, the strikers' pay · {} a period: {} hours on the rolls at {} an hour\nL, the employer's loss · {} a period with every waged hour there withheld\nL against W · {}",
         workplace_name(view, workplace),
         if workplace.is_none() { " · our workplace" } else { "" },
+        verdict(row),
         human_numbers::currency_to_cent(row.strikers_pay_micros),
         human_numbers::grouped(u128::from(row.hours)),
         human_numbers::currency(row.rate_micros_per_hour),

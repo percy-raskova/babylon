@@ -1719,7 +1719,8 @@ fn native_workspace_dossier_attributes_each_agreement_to_its_partner() {
             detail
                 .0
                 .lines()
-                .any(|line| line.contains(partner) && line.contains("Agreement · periods 0–1")),
+                .any(|line| line.contains(partner)
+                    && line.contains("Agreement lapsed · periods 0–1")),
             "each agreement must retain its disclosed partner: {}",
             detail.0
         );

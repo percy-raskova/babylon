@@ -182,6 +182,17 @@ impl QcewOwnership {
             Self::Private => "5",
         }
     }
+
+    /// Who owns the workplace, in the words a player reads.
+    #[must_use]
+    pub const fn words(self) -> &'static str {
+        match self {
+            Self::FederalGovernment => "federal",
+            Self::StateGovernment => "state",
+            Self::LocalGovernment => "local government",
+            Self::Private => "private",
+        }
+    }
 }
 
 #[cfg(test)]

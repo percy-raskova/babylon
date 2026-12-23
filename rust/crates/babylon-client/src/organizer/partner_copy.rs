@@ -230,14 +230,14 @@ pub(super) fn detail(facts: &OrganizerPartnerFacts) -> String {
             "Food provision · {} {} unmet. Consumed {} of {} required; {} in closing stock. Ordinary purchases: {} parcels, {} settled.",
             observer_ui::grouped(*unmet), commodity.unit_label, observer_ui::grouped(*consumed),
             observer_ui::grouped(*required),observer_ui::grouped(*closing),observer_ui::grouped(*purchased),
-            human_numbers::currency(*settled_micros)
+            human_numbers::currency_to_cent(*settled_micros)
         ),
         EssentialServices { services } => services.iter().map(|service| format!(
             "{} · {} {} unmet. Required {}, performed {}, satisfied {}, unused {}, expired {}. Settled {}, refunded {}.",
             service.commodity.label,observer_ui::grouped(service.unmet),service.commodity.unit_label,
             observer_ui::grouped(service.required),observer_ui::grouped(service.performed),observer_ui::grouped(service.satisfied),
             observer_ui::grouped(service.unused),observer_ui::grouped(service.expired),
-            human_numbers::currency(service.settled_micros),human_numbers::currency(service.refunded_micros)
+            human_numbers::currency_to_cent(service.settled_micros),human_numbers::currency_to_cent(service.refunded_micros)
         )).collect::<Vec<_>>().join("\n"),
         ParticipationTime { attended,protected,unpaid,contributed,remaining,.. } => format!(
             "Completed participation time · {} household hours remaining. Attended {}, protected {}, unpaid work {}, contributions {}.",

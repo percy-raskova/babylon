@@ -31,8 +31,6 @@ use crate::human_numbers;
 pub(super) struct Names<'a> {
     /// Our organization, by the actor identity the organizer uses.
     pub(super) ours: Option<u64>,
-    /// The organization that holds the body's majority, if one does.
-    pub(super) holds_body: Option<u64>,
     /// The county's roster, for a position's name.
     pub(super) county: Option<&'a CountyReviewProjection>,
 }
@@ -46,19 +44,17 @@ impl<'a> Names<'a> {
     ) -> Self {
         Self {
             ours: page.organization.or(ours),
-            holds_body: page.held_by,
             county,
         }
     }
 
-    /// An organization: us, the body's holder, or its number.
+    /// An organization: us, or the incumbents, the one other organization of the county's races (ADR364 R17). A
+    /// reading that knows no "us" has only its number.
     pub(super) fn organization(self, organization: u64) -> String {
-        if Some(organization) == self.ours {
-            "us".into()
-        } else if Some(organization) == self.holds_body {
-            format!("organization {organization}, which holds the body")
-        } else {
-            format!("organization {organization}")
+        match self.ours {
+            Some(ours) if ours == organization => "us".into(),
+            Some(_) => "the incumbents".into(),
+            None => format!("organization {organization}"),
         }
     }
 
@@ -285,17 +281,38 @@ pub(super) fn seats(text: &mut String, page: &CountyGovernmentPage, names: Names
         page.votes_to_pass,
         page.votes_to_override
     );
+    // Seats held alike read as one line.
+    let mut alike: Vec<(String, Vec<u16>)> = Vec::new();
     for seat in &page.body.seats {
-        let _ = write!(
-            text,
-            "\nSeat {} · {} · on {} · seated in period {} · term ends in period {}",
-            seat.number,
+        let terms = format!(
+            "{} · on {} · seated in period {} · term ends in period {}",
             names.organization(seat.organization),
             line_words(seat.line),
             seat.seated_period,
             seat.term_ends_period
         );
+        match alike.iter_mut().find(|(held, _)| *held == terms) {
+            Some((_, numbers)) => numbers.push(seat.number),
+            None => alike.push((terms, vec![seat.number])),
+        }
     }
+    for (terms, numbers) in alike {
+        let _ = write!(text, "\n{} · {terms}", seat_numbers(&numbers));
+    }
+}
+
+/// Seat numbers in order as their runs: "Seat 9", "Seats 1 to 8, 10 to 15".
+fn seat_numbers(numbers: &[u16]) -> String {
+    let runs: Vec<_> = numbers
+        .chunk_by(|low, high| low.checked_add(1) == Some(*high))
+        .filter_map(|run| match run {
+            [] => None,
+            [one] => Some(one.to_string()),
+            [first, .., last] => Some(format!("{first} to {last}")),
+        })
+        .collect();
+    let word = if numbers.len() == 1 { "Seat" } else { "Seats" };
+    format!("{word} {}", runs.join(", "))
 }
 
 /// When a date of the cycle falls against the page's period: the periods left to it, or that it

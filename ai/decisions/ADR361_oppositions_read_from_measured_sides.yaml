@@ -40,6 +40,10 @@ ADR361_oppositions_read_from_measured_sides:
         the PER-408 ADR here, docs only, touching no Wayne code. Your design
         calls come batched in late December; code starts 9 January."
     - >-
+        Director, 2026-12-23, by decision card "Choose which decision reads
+        the contradiction registry first", choosing "City PD: watch or
+        detain" (R1.1).
+    - >-
         Constitution: the dialectic D = (A, Ā, w, T, σ) is the irreducible
         formal unit; the Aleksandrov Test; Amendment AM; Amendment AO
         (ADR345).
@@ -220,6 +224,70 @@ ADR361_oppositions_read_from_measured_sides:
     operator; the regime classifier and its rate epsilon; the composition
     algebra and nesting; the coupling graph; and the field stack. Each
     needs its own record and ruling.
+
+    R1. RULINGS AND CORRECTIONS, 2026-12-23.
+
+    R1.1 The first reader. On the card "Choose which decision reads the
+    contradiction registry first" the Director chose "City PD: watch or
+    detain". The option read, verbatim: "Per member, City PD's own file
+    weighs what watching still yields against the public acts the member
+    makes; it detains when acts outrun yield, replacing the 3-turn dry-up
+    rule." It answers Q2 and, with it, Q1's first opposition.
+
+    The opposition is City PD's watch against its detain. Its members are
+    the participants City PD's file documents with an open case, less the
+    organizer, whom City PD never detains (ADR344). For each member, over
+    the watch window already declared under Amendment AO
+    (`DETENTION_WATCH_PERIODS`: the period City PD decides in and the two
+    before it), City PD's own file gives two counts, each counted with no
+    weights between its parts. Pole A, the yield, is the ties the file
+    first linked through the member in the window: other participants,
+    contacts and commitments named in records that name the member, each
+    counted once. Pole B, the acts, is the member's public activities the
+    file documented in the window. Yield is not every record that names
+    the member: such a count holds every act as well, so acts could never
+    outrun it, which is the coincidence Q1 warned of. A record can still
+    count in both poles, as an act and as the source of a new tie.
+
+    City PD takes the first member of its ranking (ADR344: best documented
+    first, ties to the lower identity) whose acts outrun its yield, B > A,
+    and detains them as it does today, paying from its own hours and
+    money. While no member's acts outrun the yield, City PD keeps
+    watching. A member with neither count has no reading and is watched.
+    This replaces the rule that City PD detains once its file stops
+    gaining records that name the best-documented member. The state and
+    federal forces keep their rules (ADR347 C.4) until the Director rules
+    on them, and City PD's choice of which workplace to visit, on the
+    decision model's odds, is untouched.
+
+    The reader decides for one actor, City PD, from amounts its own file
+    holds, so Amendment AM's second form holds (O7). It carries O7's
+    mutation test and is judged as O8 says. The registry's gap over City
+    PD's members is shown in god mode, and no rule reads it.
+
+    R1.2 County extraction, ported. ADR170, ruled by the Director on
+    2026-07-28, already makes county extraction the principal aspect of the
+    map's tension lens: per county, a = theta x (v + s), the wage
+    entitlement at the national norm, against b = v, the wage commanded,
+    with w = (b - a) / (a + b) and theta the US-internal ratio of sums.
+    When the registry is built it ports county extraction as one watched
+    opposition for each county, whose members are the county's households,
+    read in the hours of ADR365 (hours given for v + s, hours commanded for
+    v), with theta's parts multiplied through as O1 requires. Each county's
+    balance is then ADR170's w, and the map shows it as ADR170 says. The
+    map's principal is that ruling's, not a ranking's.
+
+    R1.3 The labour aristocracy and the lumpen. On 2026-12-18 the Director
+    ruled that reading the two as poles of one opposition is the
+    Director's own synthesis, extending Cleaver, Fanon and Lenin, and that
+    game text presents it so, not as MIM's or Lenin's: no source states it,
+    and MIM(Prisons) treats the two as separate classes. That settles the
+    reading Q1 asked for. The lumpen are counted by ADR342's derivation as
+    ADR372 amends it, not from the hours frame, so one measure for both
+    poles is still to be designed.
+
+    R1.4 Q3 and Q4 wait until some actor reads two or more oppositions of
+    its own. City PD reads one, and the map's principal is ADR170's.
   alternatives: |
     Read-only lenses over the live mechanics, with no registry. This was
     Claude's recommendation on 2026-12-11. The Director overruled it.
@@ -330,6 +398,7 @@ ADR361_oppositions_read_from_measured_sides:
         the run without the reader and shows on an event page.
   related:
     - ADR051_lawverian_dialectics_refactor
+    - ADR170_tension_lens_ruling
     - ADR172_amendment_ae_refoundation_ratified
     - ADR300_amendment_am_no_imposed_functional_form
     - ADR339_material_circuit_as_composable_phases
@@ -338,3 +407,6 @@ ADR361_oppositions_read_from_measured_sides:
     - ADR344_city_pd_detains_known_organizers
     - ADR345_amendment_ao_designed_numbers_for_play
     - ADR346_observer_history_checkpoints
+    - ADR347_state_and_federal_forces_escalate
+    - ADR365_class_bodies_and_the_fundamental_theorem_in_hours
+    - ADR372_who_is_outside_every_labour_relation

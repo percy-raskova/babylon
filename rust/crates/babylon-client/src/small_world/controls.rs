@@ -15,7 +15,8 @@ use crate::human_numbers;
 use crate::observer_theme as theme;
 use crate::observer_ui::ObserverFontRole;
 use crate::palette::FIELD;
-use crate::ui;
+use crate::ui::{self, Block, Stand};
+use babylon_interface::theme::ColorToken;
 use bevy::picking::pointer::PointerButton;
 use bevy::prelude::*;
 use hypergraph_rs_bevy::Motion;
@@ -357,19 +358,19 @@ fn spawn_bar(commands: &mut Commands) {
 
 fn spawn_button(row: &mut ChildSpawnerCommands, kind: SceneButton, caption: &str) {
     row.spawn((
-        ui::pressable(),
+        ui::block(ColorToken::Chrome3),
+        crate::decision_surface::DeclaredSurface::new(
+            crate::decision_surface::SurfaceId::SmallWorld,
+        ),
         kind,
         Node {
-            height: px(28),
+            height: px(34),
             min_width: px(96),
-            border: UiRect::all(px(1)),
             padding: UiRect::horizontal(px(12)),
             justify_content: JustifyContent::Center,
             align_items: AlignItems::Center,
             ..default()
         },
-        BorderColor::all(theme::PAPER),
-        BackgroundColor(Color::NONE),
     ))
     .observe(pressed)
     .with_child((
@@ -430,13 +431,13 @@ pub fn paint_header(
 }
 
 /// Step and Play go dim while a refusal shows; the Play button reads Pause while it plays.
-pub fn paint_buttons(
+pub(super) fn paint_buttons(
     status: Res<SceneStatus>,
-    mut buttons: Query<(&SceneButton, &Children, &mut BorderColor)>,
+    mut buttons: Query<(&SceneButton, &Children, &mut Block)>,
     mut captions: Query<(&mut Text, &mut TextColor), With<ButtonCaption>>,
 ) {
-    for (button, children, mut border) in &mut buttons {
-        // The two switches' borders are marked by the rail's own paint of the chosen ones.
+    for (button, children, mut block) in &mut buttons {
+        // The two switches stand as the rail's own paint of the chosen ones says.
         if matches!(button, SceneButton::Particles(_) | SceneButton::Marks(_)) {
             continue;
         }
@@ -448,7 +449,8 @@ pub fn paint_buttons(
         } else {
             theme::PAPER
         };
-        border.set_if_neq(BorderColor::all(color));
+        let next = block.standing(if dim { Stand::Shut } else { Stand::Ready });
+        block.set_if_neq(next);
         for child in children {
             if let Ok((mut text, mut text_color)) = captions.get_mut(*child) {
                 text_color.set_if_neq(TextColor(color));

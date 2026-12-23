@@ -1,5 +1,6 @@
 //! Leaf implementation for the parent module; public paths stay on the parent.
 
+use babylon_interface::kit::{CardCue, Gait};
 use bevy::asset::io::embedded::EmbeddedAssetRegistry;
 
 use bevy::audio::{AudioSinkPlayback, Volume};
@@ -69,6 +70,10 @@ pub(crate) struct AudioBank {
     tick: Handle<AudioSource>,
     fault: Handle<AudioSource>,
     production: Handle<AudioSource>,
+    landed: Handle<AudioSource>,
+    lifted: Handle<AudioSource>,
+    fed: Handle<AudioSource>,
+    stamped: Handle<AudioSource>,
 }
 
 #[derive(Component, Clone, Copy, Debug, Eq, PartialEq)]
@@ -133,6 +138,10 @@ pub(crate) fn setup(
         tick: server.load("embedded://sfx/state/tick_advance.ogg"),
         fault: server.load("embedded://sfx/state/state_fault.ogg"),
         production: server.load("embedded://sfx/stinger/production_fanfare.ogg"),
+        landed: server.load("embedded://cards/landed.ogg"),
+        lifted: server.load("embedded://cards/lifted.ogg"),
+        fed: server.load("embedded://cards/fed.ogg"),
+        stamped: server.load("embedded://cards/stamped.ogg"),
     });
 }
 
@@ -239,6 +248,22 @@ fn organizer_feedback(
         OrganizerFeedback::Select => &bank.select,
         OrganizerFeedback::Open => &bank.open,
         OrganizerFeedback::Back => &bank.back,
+    };
+    let _ = effect(&mut commands, cue.clone(), settings.effects_volume);
+}
+
+/// A card is heard: ours lands on wood, the State's is fed by a machine, a stamp comes down.
+fn card_feedback(
+    event: On<CardCue>,
+    mut commands: Commands,
+    settings: Res<ObserverAudioSettings>,
+    bank: Res<AudioBank>,
+) {
+    let cue = match *event {
+        CardCue::Landed(Gait::Thrown) => &bank.landed,
+        CardCue::Landed(Gait::Fed) => &bank.fed,
+        CardCue::Landed(Gait::Stamped) => &bank.stamped,
+        CardCue::Lifted => &bank.lifted,
     };
     let _ = effect(&mut commands, cue.clone(), settings.effects_volume);
 }
@@ -366,10 +391,39 @@ impl Plugin for ObserverAudioPlugin {
                     "/../../../assets/sfx/stinger/production_fanfare.ogg"
                 )) as &[u8],
             ),
+            (
+                "cards/landed.ogg",
+                include_bytes!(concat!(
+                    env!("CARGO_MANIFEST_DIR"),
+                    "/../../../assets/cards/landed.ogg"
+                )) as &[u8],
+            ),
+            (
+                "cards/lifted.ogg",
+                include_bytes!(concat!(
+                    env!("CARGO_MANIFEST_DIR"),
+                    "/../../../assets/cards/lifted.ogg"
+                )) as &[u8],
+            ),
+            (
+                "cards/fed.ogg",
+                include_bytes!(concat!(
+                    env!("CARGO_MANIFEST_DIR"),
+                    "/../../../assets/cards/fed.ogg"
+                )) as &[u8],
+            ),
+            (
+                "cards/stamped.ogg",
+                include_bytes!(concat!(
+                    env!("CARGO_MANIFEST_DIR"),
+                    "/../../../assets/cards/stamped.ogg"
+                )) as &[u8],
+            ),
         ] {
             register_audio(registry, name, bytes);
         }
         app.add_observer(organizer_feedback)
+            .add_observer(card_feedback)
             .init_resource::<ObserverAudioSettings>()
             .add_systems(Startup, setup)
             .add_systems(

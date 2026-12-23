@@ -17,6 +17,7 @@ use bevy::image::ImagePlugin;
 use bevy::prelude::*;
 use bevy::render::texture::TexturePlugin;
 use bevy::time::TimeUpdateStrategy;
+use bevy::ui::DeprecatedInteraction;
 use bevy::window::ExitCondition;
 use std::collections::HashSet;
 use std::time::Duration;
@@ -505,8 +506,12 @@ fn every_shipped_visual_entity_declares_a_manifest_surface() {
         .collect();
     assert_eq!(
         mesh_surfaces,
-        HashSet::from([SurfaceId::ObserverShell, SurfaceId::ObserverProduction]),
-        "the observer fixture must instantiate geographic and production meshes"
+        HashSet::from([
+            SurfaceId::ObserverShell,
+            SurfaceId::ObserverProduction,
+            SurfaceId::ClassHypergraph,
+        ]),
+        "the observer fixture must instantiate geographic and production meshes, and the sheet of the Classes plate"
     );
     assert!(
         world
@@ -635,7 +640,16 @@ fn observer_view_does_not_expose_unauthenticated_aid_as_visible_choices() {
                 Some("Organize local aid" | "Organize remote solidarity")
             )
         })
-        .map(|(_, parent)| parent.parent())
+        .filter_map(|(_, parent)| {
+            let mut above = Some(parent.parent());
+            while let Some(entity) = above {
+                if world.get::<DeprecatedInteraction>(entity).is_some() {
+                    return above;
+                }
+                above = world.get::<ChildOf>(entity).map(ChildOf::parent);
+            }
+            None
+        })
         .collect::<Vec<_>>();
     assert_eq!(parents.len(), 2);
     for parent in parents {

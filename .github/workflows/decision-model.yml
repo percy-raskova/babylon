@@ -39,7 +39,7 @@ jobs:
       # The publisher's own words on what it serves now: the revision and the digest behind the pin.
       - name: Show the publisher's revision and digest
         run: |
-          url="$(python3 -c 'import sys; sys.path.insert(0, "tools"); import decision_model as m; print(m.WEIGHTS.url)')"
+          url="$(PYTHONPATH=tools python3 -c 'import decision_model as m; print(m.WEIGHTS.url)')"
           curl --silent --show-error --head "$url" \
             | grep --ignore-case --extended-regexp '^(HTTP|x-repo-commit|x-linked-etag|x-linked-size)'
       - name: Fetch the pinned files as a first launch does

@@ -78,8 +78,10 @@ ADR422_the_first_contradictions_are_measured_and_each_actor_has_a_sheet:
     City PD's detentions fall on other members and in other periods than
     before. A member who only brings it new names stays free, and one who
     keeps acting in public beside the same people is taken. The player can
-    use both. The detention record's decision digest is version 2, so a
-    campaign saved by an earlier build does not open, as with step 1.
+    use both. City PD counts acts over three periods, so a member it lets go
+    can be taken again for an act it already held them for. The detention
+    record's decision digest is version 2, so a campaign saved by an
+    earlier build does not open, as with step 1.
   alternatives_rejected:
     - >-
       Count every record that names a member as what watching yields: it

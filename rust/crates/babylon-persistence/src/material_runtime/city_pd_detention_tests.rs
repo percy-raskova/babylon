@@ -948,9 +948,11 @@ fn city_pd_watches_a_member_a_captured_record_names_then_detains_after_a_second_
     contact(&mut session);
     assert_eq!(cold(&session), vec![row], "cold in the second period");
     contact(&mut session);
+    // City PD may hold the member again for an act still in its window, which closes their ties anew.
     assert!(
-        cold(&session).is_empty(),
-        "after the third period the ties are open again"
+        !cold(&session).contains(&row),
+        "after the third period this detention's ties are open again: {:?}",
+        cold(&session)
     );
 }
 

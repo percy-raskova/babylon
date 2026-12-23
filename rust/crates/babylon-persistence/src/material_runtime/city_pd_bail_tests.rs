@@ -11,8 +11,9 @@ use babylon_material_circuit::{
 };
 use babylon_practice_contract::{
     DetentionAnswer, EventCost, ForceKind, OrganizationMemberId, OrganizerChoice,
-    OrganizerStateNodeUse, PeriodEvents, StateForces, TreeNodeId, DETAIN_KNOWN_ORGANIZERS,
-    DETENTION_WATCH_PERIODS, FUSION_CENTER, INFORMANT, WATCH_THE_WORKPLACE,
+    OrganizerDetentionAnswerBasis, OrganizerStateNodeUse, PeriodEvents, StateForces, TreeNodeId,
+    DETAIN_KNOWN_ORGANIZERS, DETENTION_WATCH_PERIODS, FUSION_CENTER, INFORMANT,
+    WATCH_THE_WORKPLACE,
 };
 use babylon_tick::material_world::{self, CityPdRegister, MaterialTickReceipts};
 use babylon_tick::replay_session::ReplayCommitDisposition;
@@ -88,7 +89,8 @@ pub(super) fn game_foundation(name: &str) -> MaterialRuntimeFoundation {
 
 /// Walk the national campaign to the period in which City PD first holds a supporter a public
 /// record names (as `city_pd_watches_a_member_a_captured_record_names_then_detains_after_a_second_act_and_the_ties_go_cold`
-/// does, without its checks). Returns the supporter and the period the detention began.
+/// does, without its checks), for longer than the one period that ends before the next meeting can pay support.
+/// Returns the supporter and the period the detention began.
 fn walk_to_a_detention(session: &mut Session, household: [u8; 32]) -> (OrganizationMemberId, u64) {
     let organization = session
         .material()
@@ -99,7 +101,7 @@ fn walk_to_a_detention(session: &mut Session, household: [u8; 32]) -> (Organizat
     contact_paying(session, None);
     let record = fixture::p1_contact_source(session.material());
     detention::join_named_supporter(session, household, record);
-    for period in 2..=(2 + DETENTION_WATCH_PERIODS + 3) {
+    for period in 2..=(2 + DETENTION_WATCH_PERIODS + 9) {
         // The supporter stands beside the organizer at each contact, so City PD files another act of theirs
         // with each record it captures, and meets nobody new through them.
         let latest = fixture::contact_source(session.material(), period - 1);
@@ -110,16 +112,17 @@ fn walk_to_a_detention(session: &mut Session, household: [u8; 32]) -> (Organizat
             .city_pd()
             .and_then(|pd| pd.detention.as_ref())
             .is_some_and(|record| {
-                record
-                    .held
-                    .iter()
-                    .any(|row| row.detention.participant_id == supporter.to_bytes())
+                record.held.iter().any(|row| {
+                    row.detention.participant_id == supporter.to_bytes()
+                        && row.detention.from_period == period
+                        && row.detention.periods > 1
+                })
             });
         if held {
             return (supporter, period);
         }
     }
-    panic!("City PD detains the supporter within the watch and a decision");
+    panic!("City PD holds the supporter past one period");
 }
 
 #[test]
@@ -143,8 +146,8 @@ fn a_meeting_that_pays_support_frees_the_member_sooner_and_pays_the_county_bail(
         .police
         .expect("the game has a movement");
     assert!(
-        police.police_hours > 0 && police.member_hours > 0,
-        "the police's hours and the members' are both read: {police:?}"
+        police.police_hours > 0,
+        "City PD's hours are read; the members gave none while the supporter was held: {police:?}"
     );
     let support = terms.support_hourly_micros * 8;
     assert!(
@@ -164,7 +167,14 @@ fn a_meeting_that_pays_support_frees_the_member_sooner_and_pays_the_county_bail(
     let [row] = meeting.detentions.as_slice() else {
         panic!("one detention before the meeting: {:?}", meeting.detentions);
     };
-    assert_eq!(row.answer, DetentionAnswer::PaySupport);
+    assert_eq!(
+        (row.answer, row.basis),
+        (
+            DetentionAnswer::PaySupport,
+            OrganizerDetentionAnswerBasis::Ordered
+        ),
+        "{row:?}"
+    );
     assert_eq!(row.item.support_micros, support);
     let held = register
         .city_pd()

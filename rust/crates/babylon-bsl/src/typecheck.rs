@@ -37,7 +37,7 @@
 //! are Intensive and Neutral respectively. **Intensive × intensive is ALSO
 //! legal (result intensive)** — controller adjudication, 2026-08-18,
 //! delegated Director provenance, the third instance of this defect class
-//! found reading `consciousness.bsl`'s real, committed `p6-route`:
+//! found reading the retired `consciousness.bsl`'s `p6-route`:
 //! `delta-r = (* (* consumed eff-sol) routing-scale)` where `consumed`
 //! (`agitation × consumption-rate`) and `eff-sol` (a solidarity/chauvinist
 //! ratio) are both intensive, and the product feeds `r1 = r + delta-r`
@@ -516,8 +516,8 @@ fn add_sub_kind(op: &str, left: ExprKind, right: ExprKind) -> Result<ExprKind, T
 /// adjudication, 2026-08-18, delegated Director provenance — morning-
 /// reviewable — the third instance of this defect class, and the one the
 /// Director had already ruled repair-now on: this instance's own correct
-/// repair sits in the ARM, not the content). `consciousness.bsl`'s
-/// `p6-route` computes `delta-r = (* (* consumed eff-sol) routing-scale)`:
+/// repair sits in the ARM, not the content). The retired
+/// `consciousness.bsl`'s `p6-route` computed `delta-r = (* (* consumed eff-sol) routing-scale)`:
 /// `consumed` (`agitation × consumption-rate`) and `eff-sol` (a
 /// solidarity/chauvinist-derived ratio) are both intensive, and the
 /// product feeds `r1 = (+ r delta-r)`, where `r` — `social-class/
@@ -1594,7 +1594,7 @@ mod tests {
     #[test]
     fn intensive_times_intensive_is_legal_result_intensive_matching_real_content() {
         // Controller adjudication, 2026-08-18 (delegated Director provenance):
-        // regression, found reading `consciousness.bsl`'s real, committed
+        // regression, found reading the retired `consciousness.bsl`'s
         // `p6-route`: `delta-r = (* (* consumed eff-sol) routing-scale)`,
         // where `consumed` (`agitation × consumption-rate`) and `eff-sol`
         // (a solidarity/chauvinist-derived ratio) are both intensive. The
@@ -1612,8 +1612,8 @@ mod tests {
     fn intensive_divided_by_intensive_is_legal_result_intensive_matching_real_content() {
         // Controller adjudication, 2026-08-18 (delegated Director provenance,
         // same sitting, same narrow style as the product ruling above): the
-        // fourth straddle site, found reading `consciousness.bsl`'s real,
-        // committed `p6-route` simplex renormalization — `r2 = (/ r1
+        // fourth straddle site, found reading the retired
+        // `consciousness.bsl`'s `p6-route` simplex renormalization — `r2 = (/ r1
         // total)` and its `l2`/`f2` siblings, where `r1`/`l1`/`f1`/`total`
         // are all intensive (each of `r`/`l`/`f` plus the now-licensed
         // `delta-r`/`delta-l`/`delta-f`, summed). A ratio of two intensive

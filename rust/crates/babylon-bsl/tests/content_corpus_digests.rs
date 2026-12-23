@@ -115,16 +115,8 @@ fn corpus_files() -> Vec<PathBuf> {
 /// `read_all`'s parsed-tree shape moved. Either is a STOP.
 const PINNED_DIGESTS: &[(&str, &str)] = &[
     (
-        "class-dynamics.bsl",
-        "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
-    ),
-    (
         "community.bsl",
         "2a6ae05861045b8505b356e71e92fb99bc0a0b9a80dce67c8e25ca6e4433b088",
-    ),
-    (
-        "consciousness.bsl",
-        "c98af42b4fb342dcc06c98d46b1a561778445095d026c45d6cdfdc3dce705652",
     ),
     (
         "control-ratio.bsl",
@@ -143,28 +135,12 @@ const PINNED_DIGESTS: &[(&str, &str)] = &[
         "bf458f074a2ff0ef76cf96da7d1f31937165fd0a7b4e4021f809125e0c2766c9",
     ),
     (
-        "imperial-rent.bsl",
-        "2af8fa094edee81d04314b0ad9cc8ca6f3c41bb60e7bbf13a5b38cacc4b74099",
-    ),
-    (
         "lifecycle.bsl",
         "70aab772dab4c4122cfdb65d61839f0bb871d9af3e3f067ca49e473cf67ea9ef",
     ),
     (
         "metabolism.bsl",
         "02e0ba2e2e3212cfbe99031689aa483ebd39fee881027a5a7594f73a03c45409",
-    ),
-    (
-        "organization.bsl",
-        "4fca1533955051df5c8b4acc12cbf580dfbc4b85b87181e5b2675224b1139651",
-    ),
-    (
-        "production.bsl",
-        "7b50bce70a7ff8e85e22cc15f1dff7c5eb4baeddc89d86e14c0edd1ad8833ece",
-    ),
-    (
-        "solidarity.bsl",
-        "b6083aa048431ea1b9dedaf5ed9624595a366f8ee7afd0865c4766f2c9ca50d4",
     ),
     (
         "struggle-spark.bsl",
@@ -181,10 +157,6 @@ const PINNED_DIGESTS: &[(&str, &str)] = &[
     (
         "vitality.bsl",
         "417d87f835f9bfaaa601dd09890580544d6e040ae69e0bafd9af3a7968210538",
-    ),
-    (
-        "worldview.bsl",
-        "e9ae9183db9bd82d4cef9b6563c2375a746d77bfc2f5302535318df71ea34957",
     ),
     (
         "doctrine_adventurism.bsl",
@@ -239,10 +211,6 @@ const PINNED_DIGESTS: &[(&str, &str)] = &[
         "d1b4577f98813cfd17b5e8bd394918a56c5e822c051790bc045254cf6b2a13ad",
     ),
     (
-        "class-dynamics-conformance.bscn",
-        "864fb0ade8cfd61c0fdaa32db4569b6443e6cd8ce225812cbed24d28f5481c28",
-    ),
-    (
         "community-carrier-collision-conformance.bscn",
         "fbc3bdb51d979dbcb24b46ce4d40c6d2dfdb830cb6b36e4ba30bbd4642961424",
     ),
@@ -271,16 +239,8 @@ const PINNED_DIGESTS: &[(&str, &str)] = &[
         "affd8f131a56d76a8d467c86096892bc35c2e732aa5f5e21e8a38c040485bf55",
     ),
     (
-        "community-solidarity-seam-conformance.bscn",
-        "013c3754d216e6ac19608de8dbfafe710a195d0c5747e4774ffdc9c32947a77e",
-    ),
-    (
         "community-tie-conformance.bscn",
         "78c31a62d6208c93cefe9edabf770ed26aafb6308b1b214aaa2e12a475cdd9e7",
-    ),
-    (
-        "consciousness-ternary-conformance.bscn",
-        "e2b5d4991107fd9c7de01f8294bc602d7fe0a6a5a3ba3d062c23d74e8764a2a4",
     ),
     (
         "control-ratio-conformance.bscn",
@@ -343,14 +303,6 @@ const PINNED_DIGESTS: &[(&str, &str)] = &[
         "81fd0c95579c372ff02a32b4c8bc15e46579b488ee8093b6248e14d974ff36d8",
     ),
     (
-        "imperial-rent-conformance.bscn",
-        "5480badcd818c2b629420ae33562f9c2b590b8eff8d197b279544dd152768355",
-    ),
-    (
-        "imperial-rent-multi-tribute-conformance.bscn",
-        "55af1c7bcb4c9332c2b5845c7d622da955321edaea8d962c37f28d20c0f2210b",
-    ),
-    (
         "lifecycle-conformance.bscn",
         "d194d575355b6f30e446c892dd74b470fbcc3d3aaf9610d078fee6f93636b7a7",
     ),
@@ -395,24 +347,12 @@ const PINNED_DIGESTS: &[(&str, &str)] = &[
         "8567b51aa32064783e07350c17da8debfe1216f0972167649c69c54701f124f6",
     ),
     (
-        "organization-foundation.bscn",
-        "fa287abb29a4f611e2bafda2cd6d06c0ff5c1f8896c4cff2291928d722fa58f5",
-    ),
-    (
         "organization-practice-contract.bscn",
         "8307e32fea7bd667ed8994b281bcf6f6d5f67170ea190edc6bc811e49903f159",
     ),
     (
-        "production-conformance.bscn",
-        "4179010e9abe89641c1713891ffd0867aa1d26588d9c4e96d51e7ef072423721",
-    ),
-    (
         "query-lane-e2e.bscn",
         "d6cd61b2fedb9d80ca24ba4366f0f96c7bb57969007170c7d740fe5a1069d407",
-    ),
-    (
-        "solidarity-conformance.bscn",
-        "251b7bf2843f2a6d3db25bb79c822be177903bc4258cfd48c8caa56cd46d6223",
     ),
     (
         "struggle-spark-conformance.bscn",
@@ -443,16 +383,8 @@ const PINNED_DIGESTS: &[(&str, &str)] = &[
         "d075611631b65695ea1547729038ad6d615fe3fbe46c829c9837c183659a9a87",
     ),
     (
-        "worldview-foundation.bscn",
-        "e1ad5e1a5a0fafa858d398cdca5202b8897041329f60a8a03f6370b4b2e8e40d",
-    ),
-    (
         "organization-practice.bscn",
         "7c3809a3e36d238c0bd7abc329d378305fb1b517918fdecf2f9fbbce23e0b1f8",
-    ),
-    (
-        "worldview.bscn",
-        "23a650f0f3bdb33da8e8bc66f6aa8d27475ddc8422adbcb93637f66cf3d26ae0",
     ),
     (
         "material-cycle.bsl",

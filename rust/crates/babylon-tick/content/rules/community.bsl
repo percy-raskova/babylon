@@ -167,7 +167,7 @@
 (rule community/c03f-org-weight-push
   :role mechanic
   :evidence derived
-  :material-basis "The FASCIST arm of the org-weight push (community.py:403-426 + formulas/consciousness.py:63-72): each FASCIST org pushes cadre x cohesion onto each member class's org-f-weight and +1 onto its org-count. The org iterates only ITS OWN outbound MEMBERSHIP edges (the D136 push idiom, solidarity.bsl's mandatory form) — every edge visited exactly once, by its unique source. Frozen's tendency-less skip (community.py:405-407) is inexpressible as a fold guard, so the three tendency rules partition every org (D-NF+25); a tendency-less org is never written by frozen either, and no world may seed one."
+  :material-basis "The FASCIST arm of the org-weight push (community.py:403-426 + formulas/consciousness.py:63-72): each FASCIST org pushes cadre x cohesion onto each member class's org-f-weight and +1 onto its org-count. The org iterates only ITS OWN outbound MEMBERSHIP edges (the D136 push idiom) — every edge visited exactly once, by its unique source. Frozen's tendency-less skip (community.py:405-407) is inexpressible as a fold guard, so the three tendency rules partition every org (D-NF+25); a tendency-less org is never written by frozen either, and no world may seed one."
   :fuel 72
   (bindings
     (binding cadre :field organization/cadre-level)
@@ -241,7 +241,7 @@
 (rule community/c05-normalize
   :role mechanic
   :evidence derived
-  :material-basis "Normalize the raw accumulators to the simplex (formulas/consciousness.py:78-95): unorganized = max(0, 1 - density-sum) folds into l (Jackson: passive acceptance is liberal hegemony); total = (r + (l+u)) + f, frozen's exact association; total < 1e-10 is the degenerate branch -> (0, 1, 0) and NOTHING else (the floor routes through c06a/c06b, bit-identically — 6.2 I5). The density-sum > 0 guard is frozen's community.py:452 skip gate (no org_landscape -> keep the prior ternary). Frozen never stores the unorganized-folded l-raw, so neither does this rule — only the normalized ternary is written. The total/unorganized expressions are inlined per write (no defexpr exists — 8a ledger); the epsilon is the landed (/ 1c 10000000000) quotient (consciousness.bsl's idiom), bit-identical to frozen's 1e-10 literal."
+  :material-basis "Normalize the raw accumulators to the simplex (formulas/consciousness.py:78-95): unorganized = max(0, 1 - density-sum) folds into l (Jackson: passive acceptance is liberal hegemony); total = (r + (l+u)) + f, frozen's exact association; total < 1e-10 is the degenerate branch -> (0, 1, 0) and NOTHING else (the floor routes through c06a/c06b, bit-identically — 6.2 I5). The density-sum > 0 guard is frozen's community.py:452 skip gate (no org_landscape -> keep the prior ternary). Frozen never stores the unorganized-folded l-raw, so neither does this rule — only the normalized ternary is written. The total/unorganized expressions are inlined per write (no defexpr exists — 8a ledger); the epsilon is the landed (/ 1c 10000000000) quotient, bit-identical to frozen's 1e-10 literal."
   :fuel 596
   (domain NodeType/INSTITUTION)
   (bindings
@@ -419,7 +419,7 @@
 (rule community/c08-dominant-tendency
   :role mechanic
   :evidence derived
-  :material-basis "The argmax readout with the ruled tie order LIBERAL > REVOLUTIONARY > FASCIST at 1e-6 (entities/consciousness.py:167-191, epsilon :189) — the SAME shape consciousness/p8-dominant-worldview runs over the class surface (the 8a row-1 copies-agree test pins both to LIBERAL on the same seeded three-way tie). The skip gate is c05's (density-sum > 0): a no-org community keeps its prior tendency, never a fabricated readout."
+  :material-basis "The argmax readout with the ruled tie order LIBERAL > REVOLUTIONARY > FASCIST at 1e-6 (entities/consciousness.py:167-191, epsilon :189) (the tie world pins LIBERAL on an exact three-way tie). The skip gate is c05's (density-sum > 0): a no-org community keeps its prior tendency, never a fabricated readout."
   :fuel 336
   (domain NodeType/INSTITUTION)
   (bindings

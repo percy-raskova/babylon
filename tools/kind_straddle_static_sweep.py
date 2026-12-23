@@ -33,8 +33,9 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 CONTENT_RULES = REPO_ROOT / "rust/crates/babylon-tick/content/rules"
 CONTENT_SCENARIOS = REPO_ROOT / "rust/crates/babylon-tick/content/scenarios"
 
-# (rule file, its primary conformance/foundation scenario) — the same 13
-# packs #491 T1's D183 sweep walked. Add a row by hand when a new pack lands.
+# (rule file, its primary conformance/foundation scenario) — the packs that
+# #491 T1's D183 sweep walked and that still exist. Add a row by hand when a
+# new pack lands.
 RULE_SCENARIO_PAIRS = [
     ("lifecycle.bsl", "lifecycle-conformance.bscn"),
     ("decomposition.bsl", "decomposition-conformance.bscn"),
@@ -42,13 +43,8 @@ RULE_SCENARIO_PAIRS = [
     ("dispossession.bsl", "dispossession-conformance.bscn"),
     ("metabolism.bsl", "metabolism-conformance.bscn"),
     ("territory.bsl", "territory-conformance.bscn"),
-    ("production.bsl", "production-conformance.bscn"),
     ("fundamental-theorem.bsl", "two-classes.bscn"),
     ("vitality.bsl", "vitality-conformance.bscn"),
-    ("organization.bsl", "organization-foundation.bscn"),
-    ("worldview.bsl", "worldview-foundation.bscn"),
-    ("consciousness.bsl", "consciousness-ternary-conformance.bscn"),
-    ("solidarity.bsl", "solidarity-conformance.bscn"),
 ]
 
 

@@ -691,22 +691,18 @@ type MovedTickets = Or<(
     Changed<ActionButton>,
 )>;
 
+type LaidTicket = (
+    &'static Interaction,
+    &'static PracticeTicket,
+    &'static ActionButton,
+    &'static mut PrintedStock,
+    &'static mut CardMotion,
+    &'static mut Node,
+    Has<ComparisonCard>,
+);
+
 /// Lays each ticket as it stands: lit and lifted under the pointer, lit and forward when it is chosen.
-fn lay_tickets(
-    mut tickets: Query<
-        (
-            &Interaction,
-            &PracticeTicket,
-            &ActionButton,
-            &mut PrintedStock,
-            &mut CardMotion,
-            &mut Node,
-            Has<ComparisonCard>,
-        ),
-        MovedTickets,
-    >,
-    mut commands: Commands,
-) {
+fn lay_tickets(mut tickets: Query<LaidTicket, MovedTickets>, mut commands: Commands) {
     for (interaction, ticket, button, mut printed, mut motion, mut node, drafted) in &mut tickets {
         let shut = ticket.0 == widgets::Stand::Shut;
         let chosen = ticket.0 == widgets::Stand::Chosen;

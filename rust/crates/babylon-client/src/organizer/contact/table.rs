@@ -83,7 +83,7 @@ pub(super) struct PlayCard {
 
 /// The boards of the table, under everything on it.
 #[derive(Component)]
-struct Boards;
+pub(in crate::organizer) struct Boards;
 
 fn lay_boards(prints: Option<Res<CardPrints>>, mut boards: Query<&mut ImageNode, With<Boards>>) {
     let Some(prints) = prints.filter(DetectChanges::is_changed) else {
@@ -174,6 +174,9 @@ pub(in crate::organizer) fn spawn(panel: &mut ChildSpawnerCommands) {
         lay_out::backdrop(14.0),
         ImageNode::default(),
         Boards,
+        // The page's own head is spawned before the boards, so their place in its order would lay them
+        // over it.
+        ZIndex(-1),
         DetailControls(OrganizerInspector::Contact),
         DeclaredSurface::new(SurfaceId::OrganizerWorkspace),
         Pickable::IGNORE,

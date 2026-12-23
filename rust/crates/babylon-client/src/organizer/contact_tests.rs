@@ -138,6 +138,20 @@ fn the_board_opens_the_table_with_its_question_and_the_deal() {
 }
 
 #[test]
+fn the_boards_lie_under_the_head_of_the_page() {
+    let mut app = dealt();
+    let world = app.world_mut();
+    let boards = world
+        .query_filtered::<&ZIndex, With<contact::table::Boards>>()
+        .single(world)
+        .expect("one table");
+    assert!(
+        boards.0 < 0,
+        "the way back is spawned first and stays on top"
+    );
+}
+
+#[test]
 fn a_hand_played_out_on_the_table_is_drafted_and_reviewed() {
     let mut app = dealt();
     pick(&mut app, 0);

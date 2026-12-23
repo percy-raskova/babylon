@@ -383,7 +383,14 @@ fn fill(
                 missing_state::missing_state(&mut commands, &theme, fonts, MISSING_KIND, words);
             commands
                 .entity(frame)
-                .insert((OverlayPart, Pickable::IGNORE, ChildOf(root)));
+                // A plate of the table under the words: the sheet behind them is as pale as they are.
+                .insert((
+                    OverlayPart,
+                    Pickable::IGNORE,
+                    BackgroundColor(theme.color(ColorToken::Plate)),
+                    ThemedBackground(ColorToken::Plate),
+                    ChildOf(root),
+                ));
         }
         Shown::Labels(_) => {
             let scene = content.model.scene();

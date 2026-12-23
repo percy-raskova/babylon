@@ -194,8 +194,8 @@ after a control's name, and do not write a control's `BackgroundColor` or `Borde
 **Plates of the client.** `ui::plate()` holds a screen's part, `ui::glass()` lies over the map and
 `ui::sheet()` is printed paper. A screen that is still laid out by hand takes one of the three.
 
-**Cards.** `CardStock` is what a card is made of: handbill, form, ticket, clipping, bill or index.
-ADR410 gives each kind of card its stock. `print_face`, `print_strip` and `print_back` in
+**Cards.** `CardStock` is what a card is made of: handbill, form, ticket, clipping, bill, index
+or pamphlet. ADR410 gives each kind of card its stock. `print_face`, `print_strip` and `print_back` in
 `kit/card_face.rs` print a card on the node that keeps its place. `CardMotion` moves the drawing
 and never the place, so the pointer and the layout do not feel it. It triggers `CardCue` when a card
 lands, and the client plays the sound. `kit/card_table.rs` lays cards out. `PrintedStock` stretches
@@ -204,14 +204,26 @@ printed at its edges. The sheets, the glyphs
 and the sounds are made by `design/bevy-assets/cards/make_cards.py`, and `cards.toml` beside it
 pins them.
 
+**Tables.** A board whose cards lie on the table takes the whole window: `organizer/table_room.rs`
+lays the wood and makes the room for Contact and for Doctrine. Add an inspector to `make_room` and
+call `table_room::boards` for the next one.
+
 **Rules.** A rule of the game is told by a tooltip over the thing it rules, not by a paragraph on the
-screen (ADR410 L8). `organizer/contact_tips.rs` does it for Contact and `Tip::Arrows` in
+screen (ADR410 L8). `organizer/contact_tips.rs` does it for Contact, `organizer/doctrine_tips.rs`
+for the lines and `Tip::Arrows` in
 `classes/tooltip.rs` for the class arrows. Keep on the screen only what the player cannot undo.
+
+**The plate of the classes.** `classes/scene.rs` hangs one printed sheet behind the graph
+(`PlateSheet`) and gives every body a contour. Every colour there is a printing ink of
+`observer_theme.rs`, deep enough to read on paper, and the camera's own tone mapping is off so that
+an ink on the plate is the ink in the file. A label stands on a slip of the same paper.
+
 **Adding to a screen that already wears the look.** Use these pieces and bring no colour, border or
 painter of your own.
 
 - A line of news goes in `workspace_copy::bulletin`. Write one plain sentence on what happened, and
-  leave the figures to the board that holds them.
+  leave the figures to the board that holds them (ADR410 L10). `partner_copy::plain` tells a report
+  in a sentence, for the dispatch and for the county's panel.
 - A new practice takes an arm in `action_style::choice`, `glyph` and `stock`. Its card, its glyph and
   its accent follow on every page.
 - Words on a board are `ui::text` in `theme::PAPER`, with `ObserverFontRole::Display` for a heading. A

@@ -506,8 +506,12 @@ fn every_shipped_visual_entity_declares_a_manifest_surface() {
         .collect();
     assert_eq!(
         mesh_surfaces,
-        HashSet::from([SurfaceId::ObserverShell, SurfaceId::ObserverProduction]),
-        "the observer fixture must instantiate geographic and production meshes"
+        HashSet::from([
+            SurfaceId::ObserverShell,
+            SurfaceId::ObserverProduction,
+            SurfaceId::ClassHypergraph,
+        ]),
+        "the observer fixture must instantiate geographic and production meshes, and the sheet of the Classes plate"
     );
     assert!(
         world

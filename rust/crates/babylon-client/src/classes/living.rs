@@ -72,7 +72,7 @@ pub(crate) struct FlowPaths(pub(crate) BTreeMap<String, Vec<Vec3>>);
 pub(crate) struct LivingAssets {
     ball: Handle<Mesh>,
     rod: Handle<Mesh>,
-    /// The particles of each medium, in the order hours, money, commodities: brighter than
+    /// The particles of each medium, in the order hours, money, commodities: darker than
     /// their flows, so they read as what moves.
     particles: [Handle<StandardMaterial>; 3],
     /// The tendrils of each medium, in the same order: red for the hours of imperial rent,
@@ -116,12 +116,11 @@ const MEDIA: [FlowMedium; 3] = [
     FlowMedium::Commodities,
 ];
 
-/// A particle: unlit and lighter than its flow, so it reads as a bead of the flow in motion.
+/// A particle: unlit and darker than its flow, so it reads as a bead of the flow in motion.
 fn bead(colour: Color) -> StandardMaterial {
-    let light = colour.mix(&observer_theme::PAPER, 0.45);
+    let light = colour.mix(&observer_theme::PRINT, 0.35);
     StandardMaterial {
         base_color: light,
-        emissive: light.to_linear() * 1.5,
         unlit: true,
         ..default()
     }

@@ -243,6 +243,70 @@ def index():
     return finish(draw(p, ink), a, (w, h), shade=22)
 
 
+def pamphlet():
+    """A stapled booklet lying closed: a red spine on the left, the edges of its pages at the right and the foot."""
+    rng = np.random.default_rng(14)
+    w, h = 672, 440
+    m = 8
+    shape = (h * S, w * S)
+    a = poly([(m, m), (w - m, m), (w - m, h - m), (m, h - m)], (w, h))
+    im = Image.fromarray(a.astype("uint8"))
+    d = ImageDraw.Draw(im)
+    # Each page is a little shorter than the one under it, so the lower right corner steps.
+    for step in range(3):
+        far = (3 - step) * 6
+        d.rectangle(
+            [(w - m - far) * S, m * S, (w - m - far + 6) * S, (m + 5 + 3 * far / 6) * S], fill=0
+        )
+        d.rectangle(
+            [m * S, (h - m - far) * S, (m + 5 + 3 * far / 6) * S, (h - m - far + 6) * S], fill=0
+        )
+    a = np.asarray(im).astype(float)
+    p = paper((229, 214, 184), rng, shape=shape, fibre=0.9, stain=0.9)
+    page = (120, 100, 78, 255)
+
+    def ink(d):
+        R(d, m, m, 52, h - m, RED)
+        R(d, 56, m, 58, h - m, INK)
+        for step in range(1, 4):
+            R(d, w - m - step * 6, m, w - m - step * 6 + 1.2, h - m - step * 6, page)
+            R(d, m, h - m - step * 6, w - m - step * 6, h - m - step * 6 + 1.2, page)
+
+    p = draw(p, ink)
+    # Two staples through the spine, and the light on them.
+    lay = Image.new("L", (w * S, h * S), 0)
+    d = ImageDraw.Draw(lay)
+    for y in (62, h - 62 - 34):
+        d.rounded_rectangle([27 * S, y * S, 32 * S, (y + 34) * S], 2 * S, fill=255)
+    staple = np.asarray(lay)[..., None] / 255
+    p = p * (1 - staple) + np.array([206, 204, 198]) * staple
+    return finish(p, a, (w, h), shade=24)
+
+
+def plate(size=(1280, 720)) -> Image.Image:
+    """The sheet of an anatomy plate: bone paper under a lamp, a printed frame, and foxing at its edges."""
+    rng = np.random.default_rng(23)
+    w, h = size
+    p = paper((226, 212, 183), rng, shape=(h * S, w * S), fibre=1.1, stain=1.5)
+    away = np.hypot(np.linspace(-1, 1, h * S)[:, None], np.linspace(-1, 1, w * S)[None, :])
+    p *= (1.04 - 0.20 * np.clip(away - 0.35, 0, 1) ** 1.5)[..., None]
+    spots = np.clip(noise(rng, 9, (h * S, w * S)) - 2.1, 0, 0.45)
+    foxed = spots * np.clip(away - 0.5, 0, 0.6)
+    p -= foxed[..., None] * np.array([60, 80, 95])
+
+    def ink(d):
+        R(d, 14, 14, w - 14, h - 14, INK, 3)
+        R(d, 21, 21, w - 21, h - 21, INK, 1)
+        # Marks at the middle of each side, as a surveyor's sheet has.
+        R(d, w / 2 - 0.6, 21, w / 2 + 0.6, 33, INK)
+        R(d, w / 2 - 0.6, h - 33, w / 2 + 0.6, h - 21, INK)
+        R(d, 21, h / 2 - 0.6, 33, h / 2 + 0.6, INK)
+        R(d, w - 33, h / 2 - 0.6, w - 21, h / 2 + 0.6, INK)
+
+    sheet = Image.fromarray(np.clip(draw(p, ink), 0, 255).astype("uint8"))
+    return sheet.resize(size, Image.LANCZOS)
+
+
 def back(body, people, base, ink, kind):
     rng = np.random.default_rng(12)
     a = np.asarray(body.resize((W * S, H * S)))[..., 3].astype(float)

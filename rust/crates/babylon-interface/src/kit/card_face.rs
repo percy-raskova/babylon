@@ -107,6 +107,11 @@ const fn setting(stock: CardStock) -> Setting {
     };
     match stock {
         CardStock::Handbill | CardStock::Index => print,
+        CardStock::Pamphlet => Setting {
+            margins: (24.0, 16.0),
+            name_ink: ColorToken::Print,
+            ..print
+        },
         CardStock::Form => Setting {
             margins: (22.0, 12.0),
             name: (10.0, 22.0),

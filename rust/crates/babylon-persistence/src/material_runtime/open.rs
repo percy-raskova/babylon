@@ -246,6 +246,7 @@ fn reconstruct_sources(
         campaign,
         &foundation.register,
         &stored.register,
+        &stored.identity,
         authority,
         stored.lookup_chain,
     )?;

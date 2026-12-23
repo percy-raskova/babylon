@@ -2648,22 +2648,58 @@ impl CapturedMaterialTick {
             closed_fund,
         })
     }
+}
 
-    pub(crate) fn admit_venue_period(
-        self,
+/// The rows of one original period that hold the venue's evidence: its register, its receipts, and the identity
+/// and the marker that bind them.
+pub(crate) struct CapturedVenuePeriod {
+    package: Row,
+    marker: Option<Row>,
+}
+
+impl CapturedVenuePeriod {
+    pub(super) fn capture(
+        client: &mut impl GenericClient,
         campaign: CampaignId,
         tick: u64,
+    ) -> Result<Self, MaterialRuntimeError> {
+        let source = StoredTickReadSource::Runtime;
+        let tick = i64::try_from(tick).map_err(|_| MaterialRuntimeError::Bounds)?;
+        let package = client
+            .query_opt(
+                &format!(
+                    "SELECT identity_bytes, register_storage_bytes, receipt_storage_bytes
+                     FROM {} WHERE campaign_id=$1::uuid AND resolve_tick=$2",
+                    source.relation(StoredTickRelation::MaterialTick)
+                ),
+                &[campaign.as_uuid(), &tick],
+            )?
+            .ok_or(MaterialRuntimeError::InvalidCheckpoint)?;
+        Ok(Self {
+            package,
+            marker: capture_marker(client, source, campaign, tick)?,
+        })
+    }
+
+    /// Reads the period's venue evidence under `admitted`, its identity on the chain that ends at the
+    /// authenticated tail. The world hash binds the register, the receipt digest the receipts, and the marker
+    /// the identity. The rows the evidence does not read (the graph, the events, the choices) keep their own
+    /// digests and are proved by whoever reads them: a load that proved every one of them took minutes in a
+    /// long campaign.
+    pub(crate) fn admit(
+        self,
+        admitted: &IdentifiedMaterialTick,
         authority: MaterialReadAuthority<'_, '_>,
         decoded: &DecodedPeriodLookup,
     ) -> Result<CommittedVenuePeriod, MaterialRuntimeError> {
-        let identity = IdentifiedMaterialTick::decode(&self.row.try_get::<_, Vec<u8>>(0)?)?;
-        if identity.resolve_tick() != tick
-            || identity.foundation_digest() != authority.foundation_digest
-        {
+        let tick = admitted.resolve_tick();
+        let identity = IdentifiedMaterialTick::decode(&self.package.try_get::<_, Vec<u8>>(0)?)?;
+        if &identity != admitted || !marker_names(self.marker.as_ref(), &identity)? {
             return Err(MaterialRuntimeError::InvalidCheckpoint);
         }
-        let register_storage: Vec<u8> = self.row.try_get(1)?;
-        let receipt_storage: Vec<u8> = self.row.try_get(2)?;
+        let register_storage: Vec<u8> = self.package.try_get(1)?;
+        let receipt_storage: Vec<u8> = self.package.try_get(2)?;
+        drop(self.package);
         // The venue's evidence needs no ledger: the period is read from its stored form, under the digest
         // its package carries, which the world hash below binds (PER-412).
         let crate::state_storage::RestoredRegister {
@@ -2682,45 +2718,12 @@ impl CapturedMaterialTick {
             crate::receipt_storage::decode_admitted(&receipt_storage, &decoded.lookup)
                 .map_err(material_storage::Error::from)?;
         if receipts.resolve_tick != tick
+            || content_digest::sha256_of(&receipt_bytes) != identity.receipt_digest()
             || babylon_tick::material_world::nominal_material_world_hash_from_register_digest(
                 identity.graph_world_after(),
                 register_digest,
             ) != identity.result_world_hash()
         {
-            return Err(MaterialRuntimeError::InvalidCheckpoint);
-        }
-        let graph = self
-            .graph
-            .admit(authority.scope, self.checkpoint.graph_reference()?)?;
-        let material = self.material.admit()?;
-        let (checkpoint, sections) = self.checkpoint.admit(
-            tick,
-            stored_tick::CheckpointSectionSources {
-                graph: &graph,
-                material: &material,
-                foundation_sections: authority.components.checkpoint_sources(),
-            },
-        )?;
-        authority.components.validate_sections(&sections)?;
-        let (graph_rows, _) = graph.digests().rows()?;
-        let events = self.events.admit()?;
-        let families = CommittedTickRowFamilies {
-            graph: graph_rows,
-            state: semantic_batches::compose_material_state_rows(&material)?,
-            event: events.encoded,
-            choice_receipt: self.choices.admit()?.0,
-            checkpoint,
-            archive_dirty_receipt: self.archive.admit()?,
-        };
-        let envelope = MaterialEnvelopeRead::AuthenticatedRead.admit(
-            campaign,
-            &identity,
-            families,
-            &register_bytes,
-            &receipt_bytes,
-            history_checkpoint_digest(&self.row)?,
-        )?;
-        if !admitted_marker_matches(self.marker.as_ref(), &identity, envelope.digest())? {
             return Err(MaterialRuntimeError::InvalidCheckpoint);
         }
         let material_organizer = babylon_tick::material_world::decode_material_organizer_evidence(
@@ -2747,6 +2750,18 @@ impl CapturedMaterialTick {
             receipt_bytes,
         })
     }
+}
+
+/// Whether the period's marker stands and names `identity`.
+fn marker_names(
+    row: Option<&Row>,
+    identity: &IdentifiedMaterialTick,
+) -> Result<bool, MaterialRuntimeError> {
+    let Some(row) = row else {
+        return Ok(false);
+    };
+    Ok(row.try_get::<_, i16>(0)? == 4
+        && row.try_get::<_, Vec<u8>>(1)? == identity.tick_content_hash().as_bytes())
 }
 
 // Only runtime authority can authenticate organizer inputs. The player uses

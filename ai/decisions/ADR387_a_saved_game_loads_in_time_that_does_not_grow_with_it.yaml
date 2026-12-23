@@ -1,0 +1,49 @@
+ADR387_a_saved_game_loads_in_time_that_does_not_grow_with_it:
+  status: accepted
+  date: '2026-12-23'
+  title: Opening a saved game proves the last period whole and, of the periods before it, only what the organizer's record is rebuilt from
+  issue: PER-366
+  evidence_class: Engineering (no rule of the game changes)
+  authority:
+    - >-
+      AGENTS.md: the committed tail is authenticated before a campaign resumes,
+      and corrupt evidence refuses instead of being repaired.
+  context: |
+    When a saved game opens, the organizer's record at the workplace, the
+    hearings and the City police's attempts are rebuilt from the periods they
+    happened in. Every one of those periods was proved whole: its graph, its
+    material rows, its checkpoint, its events and its choices, as many times
+    as there were such periods. Attempts are kept for the whole game, so
+    almost every period counts, and the wait grew with the game. Two periods
+    took over three minutes on a busy machine of four cores.
+
+    The rebuilding reads two things of an old period, its register and its
+    receipts, and no graph, event or choice.
+  decision: |
+    R1. The last period is proved whole, as before: its envelope, its marker
+    and its world.
+
+    R2. The identities of all periods must form one chain on the campaign's
+    foundation: periods 1 to the last with none missing, each opening on the
+    world hash the one before it closed on, and the last being the proved one.
+
+    R3. An old period the record needs is read as four things: its identity,
+    which must be the chain's; its marker, which must name that identity; its
+    register, whose digest must give the identity's world hash; and its
+    receipts, whose digest must be the identity's. Any difference refuses the
+    campaign.
+
+    R4. The rows a load does not read keep their own digests, and whoever
+    reads them proves them: the archive, the money journal and the observer
+    authenticate each period they show.
+  alternatives_rejected:
+    - >-
+      Prove the old periods whole in parallel: the work still grows with the
+      game, and on four cores it takes the memory the game itself needs.
+    - >-
+      Prune old attempts: they are the record of what the police did, and the
+      organizer reads it.
+  consequences: |
+    A changed graph, event or choice row of an old period no longer stops the
+    campaign from opening. It is refused when a page or a report reads it.
+    Changed registers, receipts, identities and markers still refuse at once.

@@ -161,7 +161,7 @@ pub struct CutSlice {
 
 impl CutSlice {
     /// The same border on every side.
-    const fn all(border: u16) -> Self {
+    pub(super) const fn all(border: u16) -> Self {
         Self {
             left: border,
             right: border,
@@ -182,6 +182,16 @@ pub struct CutImage {
 }
 
 impl CutImage {
+    /// An image of drawn pixels.
+    pub(super) const fn new(width: u16, height: u16, slice: CutSlice, rgba: Vec<u8>) -> Self {
+        Self {
+            width,
+            height,
+            slice,
+            rgba,
+        }
+    }
+
     /// The image's width in pixels.
     #[must_use]
     pub const fn width(&self) -> u16 {
@@ -272,15 +282,15 @@ impl Display for CutImageError {
 impl Error for CutImageError {}
 
 /// The theme's bytes for a token.
-fn token_bytes(token: ColorToken, theme: ThemeId) -> [u8; 4] {
+pub(super) fn token_bytes(token: ColorToken, theme: ThemeId) -> [u8; 4] {
     token.rgba(theme)
 }
 
-const TRANSPARENT: [u8; 4] = [0, 0, 0, 0];
+pub(super) const TRANSPARENT: [u8; 4] = [0, 0, 0, 0];
 
 /// Whether pixel `(x, y)` of a `side` square lies outside the part: in a cut
 /// corner.
-fn is_outside(x: u16, y: u16, side: u16, cut: u16) -> bool {
+pub(super) fn is_outside(x: u16, y: u16, side: u16, cut: u16) -> bool {
     x + y < cut || (side - 1 - x) + (side - 1 - y) < cut
 }
 

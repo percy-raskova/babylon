@@ -10,12 +10,15 @@ use super::reading;
 use super::rules::{self, RULES_SHOWN};
 use super::scene::{SceneCommand, SceneRunner, SceneShown, BAR_HEIGHT, HEADER_HEIGHT, RAIL_WIDTH};
 use super::table::{self, Grouping, HoursTable, Table};
+use crate::decision_surface::DeclaredSurface;
+use crate::decision_surface::SurfaceId;
 use crate::human_numbers;
 use crate::observer_theme as theme;
 use crate::observer_ui::ObserverFontRole;
 use crate::palette::{BONE, GOLD};
-use crate::ui;
+use crate::ui::{self, Block, Stand};
 use babylon_circuit_worlds::{Lasts, PeriodResult, Place, Places, Shock, ShockBook, ShockError};
+use babylon_interface::theme::ColorToken;
 use bevy::ecs::system::SystemParam;
 use bevy::picking::pointer::PointerButton;
 use bevy::prelude::*;
@@ -57,7 +60,6 @@ const ROW_HEIGHT: f32 = 22.0;
 const BAR_THICKNESS: f32 = 6.0;
 const RAIL_PADDING: f32 = 12.0;
 const BUTTON_HEIGHT: f32 = 28.0;
-const SELECTED_EDGE: f32 = 3.0;
 
 /// What the lower part of the rail shows.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -319,7 +321,7 @@ pub struct NotDrawnLine;
 #[derive(Component)]
 pub struct UnderTableLine;
 
-/// A bordered button with a caption; the border is repainted by the paint systems.
+/// A block with a caption; the paint systems say how it stands.
 pub(super) fn spawn_pressed<B: Bundle>(
     parent: &mut ChildSpawnerCommands,
     kind: B,
@@ -328,19 +330,17 @@ pub(super) fn spawn_pressed<B: Bundle>(
 ) {
     parent
         .spawn((
-            ui::pressable(),
+            ui::block(ColorToken::Chrome3),
+            DeclaredSurface::new(SurfaceId::SmallWorld),
             kind,
             Node {
                 height: px(BUTTON_HEIGHT),
                 flex_shrink: 0.0,
-                border: UiRect::all(px(1)),
-                padding: UiRect::horizontal(px(8)),
+                padding: UiRect::horizontal(px(10)),
                 justify_content: JustifyContent::Center,
                 align_items: AlignItems::Center,
                 ..default()
             },
-            BorderColor::all(theme::PAPER),
-            BackgroundColor(Color::NONE),
         ))
         .with_child(controls::text(
             caption,
@@ -1135,26 +1135,6 @@ pub fn paint_lower(
     }
 }
 
-/// The border of a chosen button is marked on its left side, 3 px of yellow.
-pub(super) fn mark(node: &mut Node, border: &mut BorderColor, selected: bool) {
-    let edge = px(if selected { SELECTED_EDGE } else { 1.0 });
-    if node.border.left != edge {
-        node.border.left = edge;
-    }
-    let color = if selected {
-        theme::YELLOW
-    } else {
-        theme::PAPER
-    };
-    let wanted = BorderColor {
-        left: color,
-        ..BorderColor::all(theme::PAPER)
-    };
-    if *border != wanted {
-        *border = wanted;
-    }
-}
-
 /// Whether a button of the scene, the rail or the shock controls is the chosen one, or none of
 /// the kinds that can be chosen.
 fn chosen(
@@ -1183,8 +1163,7 @@ fn chosen(
 }
 
 type ChoosableButton = (
-    &'static mut Node,
-    &'static mut BorderColor,
+    &'static mut Block,
     Option<&'static SceneButton>,
     Option<&'static PanelButton>,
     Option<&'static ShockButton>,
@@ -1192,17 +1171,22 @@ type ChoosableButton = (
 type IsChoosable = Or<(With<SceneButton>, With<PanelButton>, With<ShockButton>)>;
 
 /// Mark the chosen particle mode, motion, tab and shock choices.
-pub fn paint_choices(
+pub(super) fn paint_choices(
     scene: Res<SceneRunner>,
     config: Res<FieldConfig>,
     view: Res<PanelView>,
     choices: Res<ShockChoices>,
     mut buttons: Query<ChoosableButton, IsChoosable>,
 ) {
-    for (mut node, mut border, scene_button, panel_button, shock_button) in &mut buttons {
+    for (mut block, scene_button, panel_button, shock_button) in &mut buttons {
         let kinds = (scene_button, panel_button, shock_button);
         if let Some(selected) = chosen(kinds, &scene, config.motion, &view, &choices) {
-            mark(&mut node, &mut border, selected);
+            let next = block.standing(if selected {
+                Stand::Chosen
+            } else {
+                Stand::Ready
+            });
+            block.set_if_neq(next);
         }
     }
 }

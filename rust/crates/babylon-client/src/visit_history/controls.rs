@@ -4,7 +4,6 @@ use bevy::ecs::system::SystemParam;
 use bevy::picking::hover::Hovered;
 use bevy::picking::pointer::PointerButton;
 use bevy::prelude::*;
-use bevy::ui::Pressed;
 
 use crate::decision_surface::{DeclaredSurface, SurfaceId};
 use crate::navigation::Navigation;
@@ -16,7 +15,8 @@ use crate::observer_focus::{
 use crate::observer_theme as theme;
 use crate::observer_ui::ObserverFontRole;
 use crate::organizer::ui::OrganizerInspectorRoot;
-use crate::ui;
+use crate::ui::{self, Block, Stand};
+use babylon_interface::theme::ColorToken;
 
 use super::position::NavigationFocus;
 
@@ -58,7 +58,7 @@ pub(crate) fn button(
 ) -> Entity {
     parent
         .spawn((
-            ui::pressable(),
+            ui::block(ColorToken::Chrome3),
             Hovered::default(),
             NavigationButton(action),
             DeclaredSurface::new(SurfaceId::ObserverShell),
@@ -68,13 +68,11 @@ pub(crate) fn button(
             },
             ObserverFocusTarget::action(None),
             Node {
-                padding: UiRect::axes(px(6), px(4)),
+                align_items: AlignItems::Center,
+                padding: UiRect::axes(px(10), px(6)),
                 flex_shrink: 0.0,
-                border: UiRect::bottom(px(2)),
                 ..default()
             },
-            BackgroundColor(theme::PANEL),
-            BorderColor::all(theme::GRAY),
         ))
         .with_child((
             Text::new(label),
@@ -130,33 +128,16 @@ pub(super) fn sync_targets(
     }
 }
 
-type PaintedButton = (
-    &'static Hovered,
-    Has<Pressed>,
-    &'static ObserverFocusTarget,
-    &'static mut BackgroundColor,
-    &'static mut BorderColor,
-);
-
-pub(super) fn paint_buttons(mut buttons: Query<PaintedButton, With<NavigationButton>>) {
-    for (hovered, pressed, target, mut background, mut border) in &mut buttons {
-        let color = if !target.available {
-            theme::PANEL
-        } else if pressed {
-            theme::COPPER.with_alpha(0.3)
-        } else if hovered.get() {
-            theme::PAPER.with_alpha(0.15)
+pub(super) fn paint_buttons(
+    mut buttons: Query<(&ObserverFocusTarget, &mut Block), With<NavigationButton>>,
+) {
+    for (target, mut block) in &mut buttons {
+        let stand = if target.available {
+            Stand::Ready
         } else {
-            theme::PANEL
+            Stand::Shut
         };
-        background.set_if_neq(BackgroundColor(color));
-        border.set_if_neq(BorderColor::all(
-            if target.available && (pressed || hovered.get()) {
-                theme::YELLOW
-            } else {
-                theme::GRAY
-            },
-        ));
+        block.set_if_neq(Block::new(ColorToken::Chrome3).standing(stand));
     }
 }
 

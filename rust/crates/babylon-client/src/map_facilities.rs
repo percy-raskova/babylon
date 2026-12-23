@@ -16,7 +16,10 @@ use crate::observer_map3d::symbols::GeographicSymbol;
 use crate::observer_theme as theme;
 use crate::observer_ui::{ObserverFrame, ObserverUiState};
 use crate::production::ProductionCommand;
+use crate::ui::Block;
+use crate::ui::Stand;
 use crate::visual_assets::{MapSymbol, VisualAssets};
+use babylon_interface::theme::ColorToken;
 use babylon_kernel::economic_identity::EconomicFunction;
 use babylon_persistence::production_observation::{ProductionSite, ProductionSiteRole};
 use bevy::ecs::system::SystemParam;
@@ -179,18 +182,24 @@ fn workplace_group(
     let symbol = target.group.kind;
     panel
         .spawn((
-            crate::ui::pressable(),
+            crate::ui::block(ColorToken::Chrome3),
+            crate::decision_surface::DeclaredSurface::new(
+                crate::decision_surface::SurfaceId::ObserverProduction,
+            ),
             focus,
             target,
             Node {
                 align_items: AlignItems::Center,
                 column_gap: px(6),
-                border: UiRect::left(px(2)),
+                padding: UiRect::axes(px(8), px(4)),
                 ..default()
             },
-            BorderColor::all(if selected { theme::YELLOW } else { theme::LAND }),
-            BackgroundColor(theme::PANEL),
         ))
+        .insert(Block::new(ColorToken::Chrome3).standing(if selected {
+            Stand::Chosen
+        } else {
+            Stand::Ready
+        }))
         .observe(pointer)
         .observe(keyboard)
         .with_children(|row| {
@@ -303,7 +312,7 @@ pub(super) fn spawn(
                 overflow: Overflow::scroll_y(),
                 ..default()
             },
-            BackgroundColor(theme::INK.with_alpha(0.94)),
+            crate::ui::glass(),
             ZIndex(6),
             Visibility::Hidden,
             EconomyEntity,

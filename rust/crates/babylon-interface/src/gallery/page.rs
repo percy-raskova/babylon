@@ -5,7 +5,7 @@ use std::fmt::{Display, Formatter, Result as FmtResult};
 
 use bevy::prelude::{Commands, Component, Entity};
 
-use super::{dialogs, menus, parts};
+use super::{cards, dialogs, menus, parts};
 use crate::theme::{InterfaceFonts, Theme};
 
 /// One page of the gallery.
@@ -17,6 +17,8 @@ pub enum GalleryPage {
     Menus,
     /// A menu dialog over a scrim, and a critical statement dialog in its place.
     Dialogs,
+    /// A card of every kind, the backs and the glyphs.
+    Cards,
 }
 
 /// The name of a page that does not exist.
@@ -37,8 +39,8 @@ impl Display for UnknownPage {
 impl Error for UnknownPage {}
 
 impl GalleryPage {
-    /// Every page, in the order of the keys `1`, `2` and `3`.
-    pub const ALL: [Self; 3] = [Self::Parts, Self::Menus, Self::Dialogs];
+    /// Every page, in the order of the keys `1` to `4`.
+    pub const ALL: [Self; 4] = [Self::Parts, Self::Menus, Self::Dialogs, Self::Cards];
 
     /// The page's name on the command line.
     #[must_use]
@@ -47,6 +49,7 @@ impl GalleryPage {
             Self::Parts => "parts",
             Self::Menus => "menus",
             Self::Dialogs => "dialogs",
+            Self::Cards => "cards",
         }
     }
 
@@ -86,6 +89,7 @@ pub fn show(
         GalleryPage::Parts => vec![parts::spawn(commands, *theme, fonts)],
         GalleryPage::Menus => vec![menus::spawn(commands, *theme, fonts)],
         GalleryPage::Dialogs => dialogs::spawn(commands, *theme, fonts),
+        GalleryPage::Cards => vec![cards::spawn(commands, *theme)],
     };
     for root in &roots {
         commands.entity(*root).insert(PageRoot);
@@ -121,8 +125,11 @@ mod tests {
     use crate::theme::Theme;
 
     #[test]
-    fn the_names_are_the_three_pages_in_key_order() {
-        assert_eq!(GalleryPage::names(), vec!["parts", "menus", "dialogs"]);
+    fn the_names_are_the_pages_in_key_order() {
+        assert_eq!(
+            GalleryPage::names(),
+            vec!["parts", "menus", "dialogs", "cards"]
+        );
         for page in GalleryPage::ALL {
             assert_eq!(GalleryPage::parse(page.name()), Ok(page));
         }
@@ -133,7 +140,7 @@ mod tests {
         let error = GalleryPage::parse("attic").expect_err("there is no such page");
         let message = error.to_string();
         assert!(message.contains("attic"));
-        assert!(message.contains("parts, menus, dialogs"));
+        assert!(message.contains("parts, menus, dialogs, cards"));
         assert!(GalleryPage::parse("").is_err());
         assert!(GalleryPage::parse("Parts").is_err());
     }
@@ -181,7 +188,7 @@ mod tests {
                 let roots = test_support::count::<PageRoot>(&mut app);
                 let dialogs = test_support::count::<DialogRoot>(&mut app);
                 match second {
-                    GalleryPage::Parts | GalleryPage::Menus => {
+                    GalleryPage::Parts | GalleryPage::Menus | GalleryPage::Cards => {
                         assert_eq!((roots, dialogs), (1, 0));
                     }
                     GalleryPage::Dialogs => assert_eq!((roots, dialogs), (2, 1)),

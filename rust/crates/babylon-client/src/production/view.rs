@@ -279,9 +279,7 @@ pub(crate) type LeaderFilter = (
 
 pub(crate) type ButtonVisuals = (
     &'static ProductionButton,
-    &'static Interaction,
-    &'static mut BackgroundColor,
-    &'static mut BorderColor,
+    &'static mut Block,
     Has<ProductionLabel>,
 );
 
@@ -316,18 +314,16 @@ pub(crate) fn text(value: impl Into<String>, size: f32, color: Color) -> impl Bu
 pub(crate) fn button_node(command: ProductionCommand) -> impl Bundle {
     let context = production_command_context(&command).cloned();
     (
-        ui::pressable(),
+        ui::block(ColorToken::Chrome3),
         NavigationFocus::Production(ProductionFocus::from_command(&command)),
         ProductionButton(command),
         ObserverFocusTarget::action(context),
         Node {
-            padding: UiRect::axes(px(10), px(8)),
-            border: UiRect::bottom(px(2)),
+            align_items: AlignItems::Center,
+            padding: UiRect::axes(px(12), px(8)),
             flex_shrink: 0.0,
             ..default()
         },
-        BackgroundColor(theme::PANEL),
-        BorderColor::all(theme::PAPER),
         DeclaredSurface::new(SurfaceId::ObserverProduction),
     )
 }
@@ -395,12 +391,10 @@ pub(crate) fn setup_panel(commands: &mut Commands) {
                 padding: UiRect::all(px(16)),
                 flex_direction: FlexDirection::Column,
                 row_gap: px(20),
-                border: UiRect::left(px(2)),
                 overflow: Overflow::scroll_y(),
                 ..default()
             },
-            BackgroundColor(theme::PANEL),
-            BorderColor::all(theme::PAPER),
+            ui::plate(),
             ZIndex(7),
             Visibility::Hidden,
             ProductionPanel,
@@ -490,13 +484,11 @@ pub(crate) fn setup_readings_panel(commands: &mut Commands) {
                 display: Display::None,
                 flex_direction: FlexDirection::Column,
                 padding: UiRect::all(px(16)),
-                border: UiRect::left(px(2)),
                 row_gap: px(12),
                 overflow: Overflow::clip(),
                 ..default()
             },
-            BackgroundColor(theme::INK),
-            BorderColor::all(theme::PAPER),
+            ui::plate(),
             ZIndex(8),
         ))
         .with_children(readings_contents);
@@ -1066,7 +1058,6 @@ pub(crate) fn spawn_sites(
             context,
             origin + Vec3::Y * (height + 14.0),
             selected,
-            color,
             labels,
         );
     }
@@ -1078,7 +1069,6 @@ pub(crate) fn spawn_site_label(
     context: &ObservationContext,
     anchor: Vec3,
     selected: bool,
-    color: Color,
     parent: Entity,
 ) {
     let leader = commands
@@ -1099,7 +1089,7 @@ pub(crate) fn spawn_site_label(
         .id();
     commands
         .spawn((
-            ui::pressable(),
+            ui::block(ColorToken::Chrome3),
             ProductionButton(ProductionCommand::Select {
                 site_id: site.id.clone(),
                 context: context.clone(),
@@ -1116,11 +1106,8 @@ pub(crate) fn spawn_site_label(
                 position_type: PositionType::Absolute,
                 padding: UiRect::axes(px(7), px(4)),
                 max_width: px(174),
-                border: UiRect::left(px(if selected { 3 } else { 1 })),
                 ..default()
             },
-            BackgroundColor(theme::INK),
-            BorderColor::all(color),
             ZIndex(4),
             Visibility::Hidden,
             DeclaredSurface::new(SurfaceId::ObserverProduction),
@@ -1713,7 +1700,7 @@ pub(crate) fn paint_buttons(
     view: Navigation,
     mut buttons: Query<ButtonVisuals>,
 ) {
-    for (button, interaction, mut background, mut border, scene_label) in &mut buttons {
+    for (button, mut block, scene_label) in &mut buttons {
         let selected = match &button.0 {
             ProductionCommand::Open => view.workspace() == Some(Workspace::Production),
             ProductionCommand::Map => view.workspace() == Some(Workspace::Map),
@@ -1732,30 +1719,22 @@ pub(crate) fn paint_buttons(
             | ProductionCommand::ResidentReceipt { .. }
             | ProductionCommand::Household { .. } => false,
         };
-        // Labels can overlap bright geometry in the flat view. Keep their
-        // text surface opaque and carry interaction feedback in the border.
-        let next = if scene_label {
-            theme::INK
+        // Labels can overlap bright geometry in the flat view: their face stays the darkest one.
+        let face = if scene_label {
+            ColorToken::Field
         } else {
-            match interaction {
-                Interaction::Pressed => theme::RED.with_alpha(0.5),
-                Interaction::Hovered => theme::YELLOW.with_alpha(0.25),
-                Interaction::None if selected => theme::YELLOW.with_alpha(0.2),
-                Interaction::None => theme::PANEL,
-            }
+            ColorToken::PlateRaised
         };
-        if background.0 != next {
-            background.0 = next;
+        let next = Block {
+            face,
+            ..Block::new(ColorToken::Chrome3)
         }
-        border.set_if_neq(BorderColor::all(
-            if scene_label && *interaction == Interaction::Pressed {
-                theme::RED
-            } else if selected || (scene_label && *interaction == Interaction::Hovered) {
-                theme::YELLOW
-            } else {
-                theme::PAPER
-            },
-        ));
+        .standing(if selected {
+            Stand::Chosen
+        } else {
+            Stand::Ready
+        });
+        block.set_if_neq(next);
     }
 }
 
@@ -2124,7 +2103,8 @@ use crate::production_brief;
 use crate::production_freight;
 use crate::production_layout;
 use crate::ui;
-use crate::ui::Interaction;
+use crate::ui::{Block, Interaction, Stand};
+use babylon_interface::theme::ColorToken;
 use babylon_persistence::identity::CampaignId;
 use bevy::input::mouse::MouseMotion;
 use bevy::input::mouse::MouseWheel;

@@ -127,6 +127,10 @@ def test_container_image_scan_is_blocking_and_fail_closed() -> None:
     )
     scan = next(step for step in job["steps"] if step.get("name") == "Scan the built image")
 
+    # A cached layer would hide what a first launch installs today.
+    build = next(step for step in job["steps"] if "bake-action@" in step.get("uses", ""))
+    assert "babylon-pg.no-cache=true" in build["with"]["set"]
+    assert "cache-from" not in build["with"]["set"]
     assert job["name"] == requirement.context
     assert "continue-on-error" not in job
     assert requirement.kind == "blocking"

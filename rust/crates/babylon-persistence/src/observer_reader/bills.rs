@@ -105,13 +105,13 @@ fn site_reading(
     events: &[BillReceipt],
     site: SiteId,
 ) -> Result<SiteBillsReading> {
-    let mut owes: BTreeMap<SiteId, Sums> = BTreeMap::new();
-    let mut owed: BTreeMap<SiteId, Sums> = BTreeMap::new();
-    let mut side = |creditor: SiteId, debtor: SiteId, sum: Sums| -> Result<()> {
+    let mut to_makers: BTreeMap<SiteId, Sums> = BTreeMap::new();
+    let mut from_buyers: BTreeMap<SiteId, Sums> = BTreeMap::new();
+    let mut record = |creditor: SiteId, debtor: SiteId, sum: Sums| -> Result<()> {
         let row = if debtor == site {
-            owes.entry(creditor).or_default()
+            to_makers.entry(creditor).or_default()
         } else if creditor == site {
-            owed.entry(debtor).or_default()
+            from_buyers.entry(debtor).or_default()
         } else {
             return Ok(());
         };
@@ -125,18 +125,18 @@ fn site_reading(
             overdue: bill.overdue.micro_units(),
             written_off: 0,
         };
-        side(bill.creditor, bill.debtor, sum)?;
+        record(bill.creditor, bill.debtor, sum)?;
     }
     for event in events.iter().filter(|e| e.event == BillEvent::WrittenOff) {
         let sum = Sums {
             written_off: event.amount.micro_units(),
             ..Sums::default()
         };
-        side(event.creditor, event.debtor, sum)?;
+        record(event.creditor, event.debtor, sum)?;
     }
     Ok(SiteBillsReading {
-        owes: ranked(names, owes)?,
-        owed: ranked(names, owed)?,
+        owes: ranked(names, to_makers)?,
+        owed: ranked(names, from_buyers)?,
     })
 }
 

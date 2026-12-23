@@ -100,6 +100,7 @@ jobs:
               printf "#!/bin/sh\nshift\nexec \"\$@\"\n" > /usr/local/bin/sudo
               chmod +x /usr/local/bin/sudo
               /install-packages docker.io docker-cli docker-compose python3 \
+                ca-certificates libstdc++6 libgcc-s1 \
                 libpq5 libasound2t64 libudev1 libwayland-client0 libxkbcommon0 libxkbcommon-x11-0 \
                 libx11-6 libxi6 libxrandr2 libxcursor1 libgomp1 libssl3t64 libvulkan1 \
                 mesa-vulkan-drivers

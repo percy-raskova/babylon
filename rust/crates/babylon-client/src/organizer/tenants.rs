@@ -15,8 +15,8 @@ use babylon_persistence::runtime_session::OrganizerView;
 use babylon_practice_contract::{
     self as contract, CausalEvent, EventDecision, LandlordPeriodBody, OrganizerChoice,
     OrganizerCountyLandlord, OrganizerLandlord, OrganizerRefusal, OrganizerRentStrikeEnd,
-    HOMES_EVICTED, HOMES_FILED, HOMES_RECEIVER, HOMES_STRIKE_ENDED, HOMES_STRIKE_LOST,
-    HOMES_STRIKE_WON,
+    OrganizerTenantActKind, HOMES_EVICTED, HOMES_FILED, HOMES_RECEIVER, HOMES_STRIKE_ENDED,
+    HOMES_STRIKE_LOST, HOMES_STRIKE_WON,
 };
 use bevy::prelude::*;
 use std::fmt::Write as _;
@@ -28,7 +28,46 @@ pub(super) const TITLE: &str = "Tenants and landlords";
 pub(super) const QUESTION: &str =
     "Whose tenants do we organize, and can a rent strike beat that landlord?";
 
-const ACTS: &str = "Meet the tenants · homes join the tenants' committee.\nCall a rent strike · the committee puts its rent aside from the next collection on. Every landlord keeps some money in hand, so the more homes withhold, the sooner it runs out. One that can no longer pay its lender gives way and cuts the rent. One that owes nobody can wait for the court, which in the end orders the rent paid over.\nEnd the strike · the rent put aside goes to the landlord.";
+/// What we can do at a landlord's homes.
+pub(super) const ACTS: [OrganizerTenantActKind; 3] = [
+    OrganizerTenantActKind::Met,
+    OrganizerTenantActKind::Called,
+    OrganizerTenantActKind::Ended,
+];
+
+/// The word that spells an order inside a tooltip key.
+pub(super) const fn act_word(act: OrganizerTenantActKind) -> &'static str {
+    match act {
+        OrganizerTenantActKind::Met => "meet",
+        OrganizerTenantActKind::Called => "strike",
+        OrganizerTenantActKind::Ended => "end",
+    }
+}
+
+/// The box over an order: its heading and what the order does (ADR410 L8).
+pub(super) const fn act_rule(
+    act: OrganizerTenantActKind,
+) -> (&'static str, &'static [&'static str]) {
+    match act {
+        OrganizerTenantActKind::Met => (
+            "Meet the tenants",
+            &["Homes there join the tenants' committee."],
+        ),
+        OrganizerTenantActKind::Called => (
+            "Call a rent strike",
+            &[
+                "The committee puts its rent aside from the next collection on.",
+                "Every landlord keeps some money in hand, so the more homes withhold, the sooner it runs out.",
+                "One that can no longer pay its lender gives way and cuts the rent.",
+                "One that owes nobody can wait for the court, which in the end orders the rent paid over.",
+            ],
+        ),
+        OrganizerTenantActKind::Ended => (
+            "End the rent strike",
+            &["The rent put aside goes to the landlord. It does not come back."],
+        ),
+    }
+}
 
 /// Whether the board offers the reading: the live view names landlords of the county.
 pub(super) fn has_entry(client: &OrganizerClient, session: &ObserverSession) -> bool {
@@ -225,7 +264,6 @@ pub(super) fn reading(client: &OrganizerClient, session: &ObserverSession) -> St
             }
         );
     }
-    let _ = write!(text, "\n\n{ACTS}");
     for landlord in view.county_landlords.iter().filter(|row| row.many) {
         if let Some(row) = known(view, landlord.landlord) {
             append_landlord(&mut text, Some(row), landlord);

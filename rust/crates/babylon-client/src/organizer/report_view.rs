@@ -5,8 +5,11 @@ use super::{
     SurfaceId, TextPart,
 };
 use crate::observer::ObservationContext;
+use crate::observer_ui::ObserverFontRole;
 use crate::organizer::ui;
 use crate::visit_history::position::ReadingRegion;
+use babylon_interface::kit::card_table as lay_out;
+use babylon_interface::theme::{CardStock, ColorToken, PrintedStock, SheetLight};
 use bevy::input_focus::tab_navigation::TabGroup;
 use bevy::input_focus::{FocusCause, InputFocus};
 use bevy::prelude::*;
@@ -14,7 +17,7 @@ use bevy::prelude::*;
 pub(super) fn install(app: &mut App) {
     app.add_systems(
         Update,
-        (reset_reading, paint_neighbors).in_set(ObserverSet::Paint),
+        (reset_reading, paint_neighbors, lay_reading).in_set(ObserverSet::Paint),
     );
 }
 
@@ -28,12 +31,10 @@ pub(super) fn spawn(commands: &mut Commands) {
                 top: px(106),
                 bottom: px(48),
                 padding: UiRect::all(px(20)),
-                border: UiRect::all(px(2)),
                 display: Display::None,
                 ..ui::column()
             },
-            BackgroundColor(theme::INK),
-            BorderColor::all(theme::YELLOW),
+            crate::ui::plate(),
             ZIndex(25),
             OrganizerInspectorRoot,
             Overlay,
@@ -44,15 +45,17 @@ pub(super) fn spawn(commands: &mut Commands) {
             panel.spawn(ui::row()).with_children(|bar| {
                 crate::visit_history::spawn(bar);
                 bar.spawn((
-                    ui::text("Evidence", 22.0, theme::YELLOW),
+                    ui::text("Evidence", 26.0, theme::YELLOW),
                     TextPart::InspectorTitle,
-                ));
+                ))
+                .insert(ObserverFontRole::Display);
             });
             panel
                 .spawn((ui::row(), DetailControls(OrganizerInspector::Review)))
                 .with_children(|controls| {
                     ui::button(controls, "Confirm ruling", OrganizerAction::Confirm);
                 });
+            crate::organizer::contact_table::spawn(panel);
             ui::spawn_scrolling_reading(panel, ReadingRegion::OrganizerInspector, |body| {
                 board::all_practices(body);
                 body.spawn((ui::column(), DetailControls(OrganizerInspector::Review)))
@@ -69,6 +72,12 @@ pub(super) fn spawn(commands: &mut Commands) {
                 ui::spawn_notes(body);
                 crate::organizer::closing_report::spawn_head(body);
                 body.spawn((
+                    lay_out::upright(lay_out::file(0.0), 0.0),
+                    ImageNode::default(),
+                    ReadingSheet,
+                    DeclaredSurface::new(SurfaceId::OrganizerWorkspace),
+                ))
+                .with_child((
                     ui::text("", 17.0, theme::PAPER),
                     TextPart::InspectorBody,
                     ObserverFocusTarget::reading(None),
@@ -77,7 +86,6 @@ pub(super) fn spawn(commands: &mut Commands) {
                 crate::organizer::meeting::spawn_rows(body);
                 crate::organizer::county::spawn_roster(body);
                 crate::organizer::doctrine::spawn_choices(body);
-                crate::organizer::contact::spawn_controls(body);
                 crate::organizer::strike_sites::spawn_rows(body);
                 crate::organizer::organize_sites::spawn_rows(body);
                 crate::organizer::tenants::spawn_rows(body);
@@ -168,7 +176,9 @@ pub(super) struct ReadingIdentity {
 pub(super) fn reset_reading(
     scope: Scope,
     mut prior: Local<ReadingIdentity>,
-    texts: Query<(Entity, &TextPart, &ChildOf)>,
+    texts: Query<(Entity, &TextPart)>,
+    ancestors: Query<&ChildOf>,
+    regions: Query<(), With<ReadingRegion>>,
     mut positions: Query<&mut ScrollPosition>,
     mut focus: ResMut<InputFocus>,
 ) {
@@ -188,15 +198,76 @@ pub(super) fn reset_reading(
     if !(evidence || another_board) {
         return;
     }
-    for (entity, part, parent) in &texts {
+    for (entity, part) in &texts {
         if matches!(part, TextPart::InspectorBody) {
-            if let Ok(mut position) = positions.get_mut(parent.parent()) {
+            let reading = ancestors
+                .iter_ancestors(entity)
+                .find(|above| regions.contains(*above));
+            if let Some(mut position) = reading.and_then(|above| positions.get_mut(above).ok()) {
                 // Every board opens at its first line, wherever the last one was left. Going back restores the
                 // place a board was left at, after this.
                 position.0 = Vec2::ZERO;
             }
             if evidence {
                 focus.set(entity, FocusCause::Navigated);
+            }
+        }
+    }
+}
+
+/// What the reading of a board is printed on.
+#[derive(Component)]
+struct ReadingSheet;
+
+/// The paper a board's reading comes on: a report that reached us is a cutting, and what the State and
+/// the county keep is on their own forms. Every other reading is written on the plate itself.
+const fn stock(board: OrganizerInspector) -> Option<CardStock> {
+    match board {
+        OrganizerInspector::Evidence => Some(CardStock::Clipping),
+        OrganizerInspector::Hearing
+        | OrganizerInspector::CountyLedger
+        | OrganizerInspector::CountyRoster
+        | OrganizerInspector::CountySession
+        | OrganizerInspector::Detention
+        | OrganizerInspector::Government
+        | OrganizerInspector::Election => Some(CardStock::Form),
+        _ => None,
+    }
+}
+
+fn lay_reading(
+    scope: Scope,
+    mut commands: Commands,
+    mut sheets: Query<(Entity, &Children, Option<&PrintedStock>, &mut Node), With<ReadingSheet>>,
+    mut inks: Query<&mut TextColor>,
+) {
+    let wanted = stock(scope.position.inspector());
+    for (sheet, children, printed, mut node) in &mut sheets {
+        if printed.map(|printed| printed.stock) == wanted {
+            continue;
+        }
+        let (margins, ink) = if let Some(stock) = wanted {
+            commands.entity(sheet).insert(PrintedStock {
+                stock,
+                light: SheetLight::Lit,
+            });
+            let ink = if stock == CardStock::Form {
+                ColorToken::FormInk
+            } else {
+                ColorToken::Print
+            };
+            (stock.panel_margins(), theme::play(ink))
+        } else {
+            commands
+                .entity(sheet)
+                .remove::<PrintedStock>()
+                .insert(ImageNode::default());
+            (UiRect::ZERO, theme::PAPER)
+        };
+        node.padding = margins;
+        for child in children {
+            if let Ok(mut color) = inks.get_mut(*child) {
+                color.set_if_neq(TextColor(ink));
             }
         }
     }

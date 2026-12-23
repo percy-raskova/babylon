@@ -123,6 +123,7 @@ assets/audio/
 !assets/sfx/state/tick_advance.ogg
 !assets/sfx/state/state_fault.ogg
 !assets/sfx/stinger/production_fanfare.ogg
+!assets/cards/*.ogg
 
 # Large image assets stay out of git: keep them on the babylon-data drive or ship
 # them as sha256-pinned ci-data release assets (no Git LFS since PER-339).

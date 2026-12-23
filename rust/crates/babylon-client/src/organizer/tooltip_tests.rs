@@ -7,7 +7,7 @@ use babylon_interface::kit::{KitPlugin, TooltipAnchor, TooltipBox, TooltipKey};
 use babylon_interface::theme::InterfaceThemePlugin;
 use babylon_practice_contract::{
     OrganizerPosition, OrganizerStateNodeUse, OrganizerStrikeCall, OrganizerStrikeNotice,
-    OrganizerStrikePay, OrganizerStrikeTerms, TreeNodeId,
+    OrganizerStrikePay, OrganizerStrikeTerms, OrganizerTenantActKind, TreeNodeId,
 };
 use bevy::camera::NormalizedRenderTarget;
 use bevy::input::InputPlugin;
@@ -39,6 +39,9 @@ fn every_tip() -> Vec<Tip> {
         Tip::CityPd,
         Tip::Strike,
         Tip::County,
+        Tip::Tenants(OrganizerTenantActKind::Met),
+        Tip::Tenants(OrganizerTenantActKind::Called),
+        Tip::Tenants(OrganizerTenantActKind::Ended),
         Tip::Page(WikiWayIn::Agency),
         Tip::Page(WikiWayIn::Stoppage),
         Tip::Page(WikiWayIn::County),

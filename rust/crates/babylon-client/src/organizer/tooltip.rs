@@ -12,7 +12,9 @@ use babylon_interface::kit::{
     TooltipAnchor, TooltipBodyRequested, TooltipKey, TooltipPageRequested, TooltipSystems,
 };
 use babylon_interface::theme::{InterfaceFonts, Theme};
-use babylon_practice_contract::{OrganizerAidKind, OrganizerStrikeCall, OrganizerView};
+use babylon_practice_contract::{
+    self as contract, OrganizerAidKind, OrganizerStrikeCall, OrganizerTenantActKind, OrganizerView,
+};
 use bevy::prelude::{
     App, Changed, Commands, Entity, IntoScheduleConfigs, MessageReader, MessageWriter, Query, Res,
     Update,
@@ -23,6 +25,7 @@ use super::county::Standing;
 use super::presentation;
 use super::scene::OrganizerSubject;
 use super::strike_sites;
+use super::tenants;
 use super::ui::{ActionButton, OrganizerAction};
 use super::{archive_nav, wiki_facts, OrganizerClient, OrganizerInspector};
 use crate::human_numbers;
@@ -40,6 +43,8 @@ pub(super) enum Tip {
     Strike,
     /// The county and its review of relief.
     County,
+    /// What an order at a landlord's homes does (ADR430).
+    Tenants(OrganizerTenantActKind),
     /// The wiki page of a subject the organizer's screen stands for.
     Page(WikiWayIn),
 }
@@ -64,6 +69,7 @@ impl Tip {
             Self::CityPd => format!("{PREFIX}city-pd"),
             Self::Strike => format!("{PREFIX}strike"),
             Self::County => format!("{PREFIX}county"),
+            Self::Tenants(act) => format!("{PREFIX}tenants/{}", tenants::act_word(act)),
             Self::Page(way_in) => format!("{PREFIX}page/{}", way_in_word(way_in)),
         };
         TooltipKey::new(spelled)
@@ -84,6 +90,12 @@ impl Tip {
                 .into_iter()
                 .find(|way_in| way_in_word(*way_in) == id)
                 .map(Self::Page);
+        }
+        if kind == "tenants" {
+            return tenants::ACTS
+                .into_iter()
+                .find(|act| tenants::act_word(*act) == id)
+                .map(Self::Tenants);
         }
         let id: u64 = id.parse().ok()?;
         let subject = match kind {
@@ -119,6 +131,7 @@ impl Tip {
                 Some(OrganizerAction::SelectSubject(subject)),
             ),
             Self::Subject(subject) => return Some(OrganizerAction::SelectSubject(subject)),
+            Self::Tenants(_) => return Some(OrganizerAction::Inspect(OrganizerInspector::Tenants)),
             Self::Page(WikiWayIn::Workplace) => (
                 WikiWayIn::Workplace,
                 own_workplace.map(OrganizerAction::SelectSubject),
@@ -154,6 +167,9 @@ impl Tip {
                 | OrganizerInspector::CountySession
                 | OrganizerInspector::FoodRun,
             ) => Some(Self::County),
+            OrganizerAction::Choose(choice) => {
+                contract::tenant_act(choice).map(|act| Self::Tenants(act.kind))
+            }
             _ => None,
         }
     }
@@ -210,6 +226,13 @@ pub(super) fn compose(tip: Tip, client: &OrganizerClient, session: &ObserverSess
         ),
         Tip::Strike => with_page_link(strike_tip(view), WikiWayIn::Stoppage, client, session),
         Tip::County => with_page_link(county_tip(client), WikiWayIn::County, client, session),
+        Tip::Tenants(act) => {
+            let (heading, lines) = tenants::act_rule(act);
+            Composed {
+                heading: heading.into(),
+                lines: lines.iter().map(|told| line(vec![words(*told)])).collect(),
+            }
+        }
         Tip::Page(way_in) => page_tip(way_in, client, session),
     }
 }
@@ -551,7 +574,7 @@ fn hours(count: u64) -> String {
 }
 
 /// Gives every board control that stands for a subject a tooltip of it: a control that selects
-/// a subject, and each of the county's four readings.
+/// a subject, each of the county's four readings, and each order at a landlord's homes.
 fn anchor_subject_controls(
     mut commands: Commands,
     controls: Query<(Entity, &ActionButton), Changed<ActionButton>>,

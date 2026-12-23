@@ -13,7 +13,8 @@ use crate::observer_io::ObserverSet;
 use crate::observer_theme as theme;
 use crate::observer_ui::{ObserverCommand, ObserverFontRole};
 use crate::ui;
-use crate::ui::Interaction;
+use crate::ui::{Block, Stand};
+use babylon_interface::theme::ColorToken;
 use bevy::text::LineBreak;
 
 const FICTION: &str = "Babylon is a work of fiction built from real places, records and material relationships. Some of it may feel uncomfortably familiar.";
@@ -144,30 +145,28 @@ fn spawn_warning(mut commands: Commands) {
 }
 
 fn action_button(parent: &mut ChildSpawnerCommands, action: WarningAction, caption: &str) {
-    let (background, foreground) = if action == WarningAction::Continue {
-        (theme::PAPER, theme::INK)
+    let block = if action == WarningAction::Continue {
+        Block::new(ColorToken::Gold).standing(Stand::Next)
     } else {
-        (theme::INK, theme::PAPER)
+        Block::new(ColorToken::Chrome3)
     };
     parent
         .spawn((
-            ui::pressable(),
+            ui::block(block.accent),
             action,
             Node {
                 min_height: px(48),
                 padding: UiRect::axes(px(24), px(12)),
-                border: UiRect::bottom(px(2)),
                 align_items: AlignItems::Center,
                 justify_content: JustifyContent::Center,
                 ..default()
             },
-            BackgroundColor(background),
-            BorderColor::all(theme::PAPER),
             ObserverFocusTarget::action(None),
             DeclaredSurface::new(SurfaceId::TitleLockup),
         ))
+        .insert(block)
         .observe(pointer_action)
-        .with_child(text(caption, 18.0, foreground));
+        .with_child(text(caption, 18.0, theme::PAPER));
 }
 
 fn request_action(
@@ -301,17 +300,6 @@ fn layout(
         }
     }
 }
-fn paint_buttons(
-    mut buttons: Query<(&Interaction, &WarningAction, &mut BorderColor), Changed<Interaction>>,
-) {
-    for (interaction, _, mut border) in &mut buttons {
-        border.set_if_neq(BorderColor::all(match interaction {
-            Interaction::Pressed => theme::RED,
-            Interaction::Hovered => theme::YELLOW,
-            Interaction::None => theme::PAPER,
-        }));
-    }
-}
 
 pub(crate) struct ObserverWarningPlugin;
 impl Plugin for ObserverWarningPlugin {
@@ -339,7 +327,7 @@ impl Plugin for ObserverWarningPlugin {
             )
             .add_systems(
                 Update,
-                (visibility, layout, paint_buttons)
+                (visibility, layout)
                     .chain()
                     .after(NavigationSet::AfterInstall)
                     .before(ObserverSet::Paint),

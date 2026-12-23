@@ -18,6 +18,7 @@ use crate::observer_io::ObserverSet;
 use crate::observer_ui::{ObserverCommand, ObserverFrame};
 use crate::organizer::tests as organizer_fixtures;
 use crate::organizer::{OrganizerClient, OrganizerInspector};
+use crate::visit_history::position::ReadingRegion;
 use crate::visit_history::NavigationAction;
 use crate::visit_history::NavigationButton;
 use crate::wiki::nav::WikiPageRequested;
@@ -72,6 +73,16 @@ fn part(app: &mut App, selected: TextPart) -> Entity {
             (std::mem::discriminant(part) == std::mem::discriminant(&selected)).then_some(entity)
         })
         .expect("painted report part")
+}
+
+/// The scrolling region that `text` stands in, whatever it is printed on.
+fn region_of(world: &World, text: Entity) -> Entity {
+    std::iter::successors(world.get::<ChildOf>(text), |above| {
+        world.get::<ChildOf>(above.parent())
+    })
+    .map(ChildOf::parent)
+    .find(|above| world.get::<ReadingRegion>(*above).is_some())
+    .expect("a reading stands in a region")
 }
 
 fn settle(app: &mut App) {
@@ -212,11 +223,7 @@ fn report_answers_render_initially_and_last_evidence_is_reachable_at_actual_inte
         );
         let title = part(&mut app, TextPart::InspectorTitle);
         let body = part(&mut app, TextPart::InspectorBody);
-        let reading = app
-            .world()
-            .get::<ChildOf>(body)
-            .expect("reading region")
-            .parent();
+        let reading = region_of(app.world(), body);
         let title_text = &app.world().get::<Text>(title).expect("title").0;
         assert!(
             title_text.contains("Work and output"),
@@ -288,11 +295,7 @@ fn report_answers_render_initially_and_last_evidence_is_reachable_at_actual_inte
 fn each_board_opens_at_its_first_line() {
     let mut app = measured_report(UVec2::new(1366, 768), InterfaceSize::Standard);
     let body = part(&mut app, TextPart::InspectorBody);
-    let reading = app
-        .world()
-        .get::<ChildOf>(body)
-        .expect("the boards' reading")
-        .parent();
+    let reading = region_of(app.world(), body);
     let offset = |app: &App| app.world().get::<ScrollPosition>(reading).map(|at| at.0.y);
     support::show(&mut app, Place::Organizer(OrganizerInspector::Practices));
     settle(&mut app);
@@ -706,4 +709,32 @@ fn a_wiki_way_in_whose_subject_the_view_does_not_name_opens_nothing() {
             "{way_in:?} has no page before the view names its subject"
         );
     }
+}
+
+#[test]
+fn a_reading_comes_on_the_paper_of_whoever_wrote_it() {
+    use babylon_interface::theme::{CardStock, PrintedStock};
+    let mut app = measured_report(UVec2::new(1366, 768), InterfaceSize::Standard);
+    let body = part(&mut app, TextPart::InspectorBody);
+    let sheet = app
+        .world()
+        .get::<ChildOf>(body)
+        .expect("a reading lies on its sheet")
+        .parent();
+    let paper = |app: &App| {
+        app.world()
+            .get::<PrintedStock>(sheet)
+            .map(|paper| paper.stock)
+    };
+    assert_eq!(
+        paper(&app),
+        Some(CardStock::Clipping),
+        "a report is cut out"
+    );
+    support::show(&mut app, Place::Organizer(OrganizerInspector::CountyLedger));
+    settle(&mut app);
+    assert_eq!(paper(&app), Some(CardStock::Form), "the county keeps forms");
+    support::show(&mut app, Place::Organizer(OrganizerInspector::Doctrine));
+    settle(&mut app);
+    assert_eq!(paper(&app), None, "our own line is written on the plate");
 }

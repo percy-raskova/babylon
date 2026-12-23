@@ -14,6 +14,7 @@ use bevy::sprite::{BorderRect, SliceScaleMode, TextureSlicer};
 use bevy::ui::widget::NodeImageMode;
 use bevy::ui::VisualBox;
 
+use super::cut_block::{self, CutBlockSpec};
 use super::cut_frame::{self, CutImage, CutShadowSpec, CutSlice, CutTabSpec};
 use super::{CutFrameSpec, Theme, ThemeId};
 
@@ -39,12 +40,19 @@ pub struct ThemedCutShadow(pub CutShadowSpec);
 #[require(ImageNode)]
 pub struct ThemedCutTab(pub CutTabSpec);
 
+/// A block, as a spec, painted as a nine-sliced image on the node's [`ImageNode`], drawn over the node's
+/// border box. Painted as [`ThemedCutFrame`] is.
+#[derive(Clone, Copy, Component, Debug, PartialEq, Eq)]
+#[require(ImageNode)]
+pub struct ThemedCutBlock(pub CutBlockSpec);
+
 /// What an image in the cache is drawn from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum CutImageKey {
     Frame(CutFrameSpec),
     Shadow(CutShadowSpec),
     Tab(CutTabSpec),
+    Block(CutBlockSpec),
 }
 
 /// One image handle for each distinct spec and palette.
@@ -91,6 +99,7 @@ fn draw(key: CutImageKey, theme: ThemeId) -> CutImage {
             .unwrap_or_else(|error| panic!("cannot draw the cut frame {spec:?}: {error}")),
         CutImageKey::Shadow(spec) => cut_frame::draw_shadow(spec, theme),
         CutImageKey::Tab(spec) => cut_frame::draw_tab(spec, theme),
+        CutImageKey::Block(spec) => cut_block::draw_block(spec, theme),
     }
 }
 
@@ -191,6 +200,12 @@ pub fn tab(spec: CutTabSpec) -> (ImageNode, ThemedCutTab) {
     (tab_node(spec), ThemedCutTab(spec))
 }
 
+/// A block for `spec`, with its component; painted as [`frame`] is.
+#[must_use]
+pub fn block(spec: CutBlockSpec) -> (ImageNode, ThemedCutBlock) {
+    (cut_node(sliced(spec.border())), ThemedCutBlock(spec))
+}
+
 /// Sets `node` to the cached image of `spec` in `theme`, sliced for the spec,
 /// drawing the image first when it is missing. The observer and the painting
 /// system both call this, so they cannot differ.
@@ -227,6 +242,18 @@ fn paint_tab(
 ) {
     node.image = cache.handle(images, CutImageKey::Tab(spec), theme);
     place(node, sliced_sides(spec.slice()));
+}
+
+/// [`paint_frame`] for a block.
+fn paint_block(
+    theme: ThemeId,
+    cache: &mut CutImages,
+    images: &mut Assets<Image>,
+    spec: CutBlockSpec,
+    node: &mut ImageNode,
+) {
+    node.image = cache.handle(images, CutImageKey::Block(spec), theme);
+    place(node, sliced(spec.border()));
 }
 
 /// The resources an insertion observer paints from. A missing one is a wrong
@@ -300,6 +327,45 @@ pub(crate) fn paint_tab_on_insert(
         .get_mut(event.entity)
         .expect("a cut tab requires an ImageNode, so the inserted entity has both");
     paint_tab(theme.id(), &mut cache, &mut images, themed.0, &mut node);
+}
+
+/// [`paint_frame_on_insert`] for a block.
+///
+/// # Panics
+///
+/// Panics as [`paint_frame_on_insert`] does.
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "Bevy observer parameters are taken by value"
+)]
+pub(crate) fn paint_block_on_insert(
+    event: On<Insert<ThemedCutBlock>>,
+    (theme, cache, images): PaintResources,
+    mut blocks: Query<(&ThemedCutBlock, &mut ImageNode)>,
+) {
+    let (theme, mut cache, mut images) = loaded(theme, cache, images);
+    let (themed, mut node) = blocks
+        .get_mut(event.entity)
+        .expect("a block requires an ImageNode, so the inserted entity has both");
+    paint_block(theme.id(), &mut cache, &mut images, themed.0, &mut node);
+}
+
+/// Paints every block whose spec was changed in place, and every one when the [`Theme`] changes.
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "Bevy system parameters are taken by value"
+)]
+pub(crate) fn apply_cut_blocks(
+    theme: Res<Theme>,
+    mut cache: ResMut<CutImages>,
+    mut images: ResMut<Assets<Image>>,
+    mut blocks: Query<(Ref<ThemedCutBlock>, &mut ImageNode)>,
+) {
+    for (themed, mut node) in &mut blocks {
+        if theme.is_changed() || themed.is_changed() {
+            paint_block(theme.id(), &mut cache, &mut images, themed.0, &mut node);
+        }
+    }
 }
 
 /// The three resources, or a stop naming the wrong plugin order.

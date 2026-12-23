@@ -58,10 +58,10 @@ ADR404_food_stamps_go_on_when_the_benefit_ends:
     7.8 billion a period in fiscal 2025. What a household lacks is the same idea in the game's own
     measure, and it is smaller.
   measured: |
-    Reckoned on the game's country with nobody acting, before the rule was
-    wired: 274 of 1,900 household pools, 52 million people and 3.9 billion
-    dollars in turn 1; nobody in turn 2; 17 thousand people in turn 3; 330
-    thousand people and 0.02 billion in turn 6.
+    The game's own country with nobody acting. After turn 1 the rule owes 130
+    of 1,900 household pools 262 million dollars, for 18.6 million people, and
+    turn 2 pays it in full. After turn 2 it owes 9 people, and after turn 3
+    five pools of 17 thousand people. So in ordinary times it stays small.
   sources:
     - https://www.ers.usda.gov/topics/food-nutrition-assistance/supplemental-nutrition-assistance-program-snap/key-statistics-and-research
     - https://public-inspection.federalregister.gov/2026-22944.pdf

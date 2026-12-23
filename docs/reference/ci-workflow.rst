@@ -56,6 +56,12 @@ and container-image security checks. Reference-data qualification needs the
 configured data fixture; an absent fixture cannot count as release evidence.
 Documentation warning debt remains explicitly advisory in its build step.
 
+``debian-package.yml`` runs the package and image-scan steps of ``main.yml`` on a
+pull request to ``dev`` that changes them, so a fault in the package shows before
+the release run. It publishes no download, and it does not replace Main
+Qualification. Both build the database image with no cached layers, as a first
+launch does.
+
 Nightly full suite
 ------------------
 

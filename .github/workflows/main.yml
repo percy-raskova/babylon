@@ -206,7 +206,7 @@ jobs:
               # The image runs as root and has no sudo; the bounded helper asks for it.
               printf "#!/bin/sh\nshift\nexec \"\$@\"\n" > /usr/local/bin/sudo
               chmod +x /usr/local/bin/sudo
-              /install-packages docker.io docker-compose python3 \
+              /install-packages docker.io docker-cli docker-compose python3 \
                 libpq5 libasound2t64 libudev1 libwayland-client0 libxkbcommon0 libxkbcommon-x11-0 \
                 libx11-6 libxi6 libxrandr2 libxcursor1 libgomp1 libssl3t64 libvulkan1 \
                 mesa-vulkan-drivers
@@ -258,7 +258,9 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
-      - name: Build babylon-pg with the shared GHA layer cache
+      # A first launch builds this image with nothing cached and takes the packages Alpine serves that
+      # day. A cached layer would scan the packages of the day it was made, so the scan uses none.
+      - name: Build babylon-pg as a first launch does
         uses: docker/bake-action@59cb1203cd42bcefd40a1b6d73b589e48c86040e # v7
         with:
           source: .
@@ -267,7 +269,7 @@ jobs:
           load: true
           set: |
             babylon-pg.tags=babylon-pg:ci
-            babylon-pg.cache-from=type=gha,scope=babylon-pg
+            babylon-pg.no-cache=true
       - name: Scan the built image
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:

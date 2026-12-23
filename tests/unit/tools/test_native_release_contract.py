@@ -200,6 +200,36 @@ def test_the_debian_package_is_built_from_the_download_and_exercised_before_uplo
     assert "release-download/*.deb" in promotion
 
 
+def test_a_package_change_runs_the_release_steps_on_its_own_pull_request() -> None:
+    """The pull request plays the package with the steps that Main Qualification uses."""
+
+    def by_name(name: str, job: str) -> dict[str, dict[str, Any]]:
+        return {step["name"]: step for step in _steps(name, job) if "name" in step}
+
+    release = by_name("main.yml", "native-package")
+    rehearsal = by_name("debian-package.yml", "package")
+    release_runs = {name: step["run"] for name, step in release.items() if "run" in step}
+    assert {name: step["run"] for name, step in rehearsal.items() if "run" in step} == release_runs
+    scan = by_name("debian-package.yml", "image")
+    assert scan == by_name("main.yml", "trivy-image")
+    path = ROOT / ".github/workflows/debian-package.yml"
+    assert "upload-artifact" not in path.read_text()
+    assert yaml.safe_load(path.read_text())["permissions"] == {"contents": "read"}
+
+
+def test_the_debian_download_check_installs_what_the_guide_names() -> None:
+    """A package missing from either list is a launch that fails on one of them."""
+    guide = (ROOT / "tools/release/DOWNLOAD.md").read_text()
+    named = guide.split("`sudo apt install ", 1)[1].split("`", 1)[0].split()
+    step = next(
+        step
+        for step in _steps("main.yml", "native-package")
+        if step.get("name") == "Exercise the unpacked download on Debian 13"
+    )
+    listed = step["run"].split("/install-packages ", 2)[-1].split("if ldd", 1)[0]
+    assert [word for word in listed.split() if word != "\\"] == named
+
+
 def test_native_package_has_no_arbitrary_checkout_input() -> None:
     assert not (ROOT / ".github/workflows/native-package.yml").exists()
     workflow = yaml.safe_load((ROOT / ".github/workflows/main.yml").read_text())

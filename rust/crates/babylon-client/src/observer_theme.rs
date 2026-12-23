@@ -56,24 +56,24 @@ pub const READINESS_BANDS: [Color; 5] = [
 pub const COUNTY_FOCUS_OUTLINE: Color = YELLOW;
 /// Shade laid over the interface behind a guided step.
 pub const SHADE: Color = Color::srgba(0.0, 0.0, 0.0, 0.30);
-/// The six classes of the class hypergraph, each always paired with its name in a label.
+/// The six classes of the class hypergraph, each always paired with its name in a label. They are
+/// printing inks: the hypergraph is an anatomy plate on aged paper, so each is deep enough to read there.
 /// The hue names the class and encodes no measurement. No class takes a hue near the gold
 /// of the owners: the labour aristocracy is rose, not ochre.
-pub const CLASS_PROLETARIAT: Color = Color::srgb_u8(226, 74, 61);
-pub const CLASS_LABOUR_ARISTOCRACY: Color = Color::srgb_u8(222, 112, 170);
-pub const CLASS_LABOUR_RESERVE: Color = Color::srgb_u8(104, 152, 196);
-pub const CLASS_LUMPEN: Color = Color::srgb_u8(158, 124, 208);
-pub const CLASS_OWNERSHIP: Color = Color::srgb_u8(86, 190, 160);
-pub const CLASS_PUBLIC_REVENUE: Color = Color::srgb_u8(196, 204, 212);
+pub const CLASS_PROLETARIAT: Color = Color::srgb_u8(200, 54, 40);
+pub const CLASS_LABOUR_ARISTOCRACY: Color = Color::srgb_u8(198, 82, 142);
+pub const CLASS_LABOUR_RESERVE: Color = Color::srgb_u8(50, 98, 152);
+pub const CLASS_LUMPEN: Color = Color::srgb_u8(112, 78, 168);
+pub const CLASS_OWNERSHIP: Color = Color::srgb_u8(28, 128, 104);
+pub const CLASS_PUBLIC_REVENUE: Color = Color::srgb_u8(92, 108, 124);
 /// The owners of the class hypergraph: the gold of a claim on a company.
-pub const CLASS_OWNER: Color = YELLOW;
-/// The workforce groups of the class hypergraph: a neutral mid-tone, which keeps its edge
-/// inside a translucent class hull where paper white washes out.
-pub const CLASS_WORKFORCE_GROUP: Color = Color::srgb_u8(150, 144, 130);
+pub const CLASS_OWNER: Color = Color::srgb_u8(206, 150, 16);
+/// The workforce groups of the class hypergraph: a neutral umber, apart from every class.
+pub const CLASS_WORKFORCE_GROUP: Color = Color::srgb_u8(146, 120, 84);
 /// The flows of the class hypergraph, one colour for each medium they carry (ledger,
 /// 2026-12-17: "hours, money and commodities as distinct flows"). Hours are arterial: the
 /// living labour the picture is made of. Money is the gold of the owners. Commodities are
-/// electric cyan, apart from every class.
-pub const FLOW_HOURS: Color = Color::srgb_u8(214, 20, 60);
+/// deep cyan, apart from every class.
+pub const FLOW_HOURS: Color = Color::srgb_u8(184, 14, 42);
 pub const FLOW_MONEY: Color = CLASS_OWNER;
-pub const FLOW_COMMODITIES: Color = Color::srgb_u8(60, 220, 240);
+pub const FLOW_COMMODITIES: Color = Color::srgb_u8(0, 138, 160);

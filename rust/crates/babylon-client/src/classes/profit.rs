@@ -134,7 +134,8 @@ pub(crate) fn panel_text(capital: &CapitalReading) -> String {
     all.join("\n")
 }
 
-/// Spawns the panel in the upper left corner of the overlay `root`, and returns it.
+/// Spawns the panel in the upper right corner of the overlay `root`, across from the plate's title, and
+/// returns it.
 pub(crate) fn spawn(
     commands: &mut Commands,
     root: Entity,
@@ -149,7 +150,7 @@ pub(crate) fn spawn(
         .entry::<Node>()
         .and_modify(|mut node| {
             node.position_type = PositionType::Absolute;
-            node.left = px(SPACE_12);
+            node.right = px(SPACE_12);
             node.top = px(SPACE_12);
             node.max_width = px(PANEL_WIDTH);
         });

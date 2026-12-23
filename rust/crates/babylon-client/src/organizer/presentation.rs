@@ -282,6 +282,41 @@ pub(super) fn report(value: &OrganizerReport) -> String {
     }
 }
 
+/// What a report comes to, in one plain sentence that names who sent it. [`report`] holds its figures.
+pub(super) fn report_news(source: &str, value: &OrganizerReport) -> String {
+    let grouped = crate::observer_ui::grouped;
+    let news = match value {
+        OrganizerReport::Partner { facts, .. } => super::partner_copy::plain(facts),
+        OrganizerReport::ReducedWork {
+            previous_labor_hours,
+            performed_labor_hours,
+        } => format!(
+            "work fell to {} labor-hours from {}.",
+            grouped(*performed_labor_hours),
+            grouped(*previous_labor_hours)
+        ),
+        OrganizerReport::Work {
+            performed_labor_hours,
+            output_kg,
+            ..
+        } => format!(
+            "{} labor-hours of work made {} kg.",
+            grouped(*performed_labor_hours),
+            grouped(*output_kg)
+        ),
+        OrganizerReport::Maintenance {
+            enabled_batches,
+            consumed_batches,
+            ..
+        } => format!(
+            "{} of the {} batches of maintenance received were used.",
+            grouped(*consumed_batches),
+            grouped(*enabled_batches)
+        ),
+    };
+    format!("{source}: {news}")
+}
+
 pub(super) fn report_kind(value: &OrganizerReport) -> &'static str {
     match value {
         OrganizerReport::Partner { facts, .. } => facts.title(),
@@ -1008,6 +1043,8 @@ pub(super) fn approach(view: &OrganizerView, choice: OrganizerChoice) -> String 
     }
 }
 
+/// What our practices of the period came to, as the period's news tells it: a line for each. The
+/// receipts hold the parties and the amounts.
 pub(super) fn dispatch_practices(dispatch: &PeriodDispatch) -> String {
     if dispatch.current.practices.is_empty() {
         let period = dispatch.period;
@@ -1187,40 +1224,10 @@ fn aid_commitment_summary(rows: &[&DispatchPractice]) -> String {
     text
 }
 
-fn practice_summary(row: &DispatchPractice) -> String {
+/// What a practice came to.
+fn practice_result(row: &DispatchPractice) -> String {
     let receipt = row.receipt;
-    let origin = if receipt.commitment_id.is_some() {
-        "accepted ruling"
-    } else {
-        "saved routine"
-    };
-    if matches!(receipt.choice, OrganizerChoice::InviteToHearing(_)) {
-        return format!(
-            "Period {} · {origin}\n{}\n{}. Read Wayne hearing for attendance, authority and minutes.",
-            receipt.period,
-            choice(receipt.choice),
-            outcome(receipt.outcome)
-        );
-    }
-    if matches!(receipt.choice, OrganizerChoice::ReviewContact(_)) {
-        return format!(
-            "Period {} · {origin}\n{}\n{}",
-            receipt.period,
-            choice(receipt.choice),
-            outcome(receipt.outcome)
-        );
-    }
-    if receipt.choice == OrganizerChoice::Collect {
-        let actual = row.collection;
-        return actual.map_or_else(
-            || format!("Period {} · {origin}\nCollection ruling resolved. Open Our practice Archive for the actual cash and shared-time result.", receipt.period),
-            |row| format!("Period {} · {origin}\n{}\n{}", receipt.period, choice(receipt.choice), collection_result(row)),
-        );
-    }
-    let participant = row
-        .partner
-        .map_or("Partner participation", |partner| partner.label);
-    let result = if receipt.contact_product_id.is_some() {
+    if receipt.contact_product_id.is_some() {
         "Contact recorded; agreement can renew next period".into()
     } else if receipt.observation_ids.is_empty() {
         outcome(receipt.outcome).into()
@@ -1228,13 +1235,47 @@ fn practice_summary(row: &DispatchPractice) -> String {
         let count = receipt.observation_ids.len();
         let noun = if count == 1 { "report" } else { "reports" };
         format!("{} · {count} {noun} acquired", outcome(receipt.outcome))
+    }
+}
+
+fn practice_summary(row: &DispatchPractice) -> String {
+    let receipt = row.receipt;
+    // A routine that ran by itself is told apart from the same work ruled for this period.
+    let did = if receipt.commitment_id.is_none() && receipt.standing_work {
+        "Your routine ran"
+    } else {
+        choice(receipt.choice)
     };
+    match receipt.choice {
+        OrganizerChoice::InviteToHearing(_) => {
+            return format!(
+                "{did}: {}. Read Wayne hearing for attendance, authority and minutes.",
+                outcome(receipt.outcome)
+            )
+        }
+        OrganizerChoice::ReviewContact(_) => {
+            return format!("{did}: {}", outcome(receipt.outcome));
+        }
+        OrganizerChoice::Collect => {
+            return row.collection.map_or_else(
+                || "Collection ruling resolved. Open Our practice Archive for the actual cash and shared-time result.".to_owned(),
+                |row| format!("{did}: {}", collection_result(row)),
+            )
+        }
+        _ => {}
+    }
+    let took_part = row.partner.map_or_else(String::new, |partner| {
+        let answered = response(receipt.partner_response);
+        let joined = match receipt.partner_response {
+            OrganizerPartnerResponse::Participated | OrganizerPartnerResponse::Refused => " ",
+            _ => ": ",
+        };
+        format!(" {}{joined}{answered}.", partner.label)
+    });
     format!(
-        "Period {} · {origin}\n{} · {} organizer-hours spent\n{participant}: {}\n{result}",
-        receipt.period,
-        choice(receipt.choice),
+        "{did}: {} organizer-hours.{took_part} {}.",
         receipt.hours_spent,
-        response(receipt.partner_response),
+        practice_result(row)
     )
 }
 
@@ -3830,17 +3871,22 @@ mod tests {
         view.receipts.push(receipt);
 
         let first = aftermath(&OrganizerClient::default(), &view, 1);
-        assert!(first.contains("Period 1 · accepted ruling"), "{first}");
-        assert!(first.contains("12 organizer-hours spent"), "{first}");
         assert!(
-            first.contains("Fixture workplace contacts: participated"),
+            first.starts_with("Ask about work and output: 12 organizer-hours."),
+            "{first}"
+        );
+        assert!(
+            first.contains("Fixture workplace contacts participated"),
             "{first}"
         );
         assert!(first.contains("No report obtained"), "{first}");
         assert!(!first.contains("withheld"), "{first}");
         assert!(!first.contains("Contact recorded"), "{first}");
         let second = aftermath(&OrganizerClient::default(), &view, 2);
-        assert!(second.contains("Period 2 · saved routine"), "{second}");
+        assert!(
+            second.starts_with("Your routine ran: 8 organizer-hours."),
+            "{second}"
+        );
         assert!(
             second.contains("Contact recorded; agreement can renew next period"),
             "{second}"
@@ -3859,7 +3905,8 @@ mod tests {
 
         // An explicit Hold still performs standing work, but its origin is an accepted ruling.
         view.receipts[1].commitment_id = Some([4; 32]);
-        assert!(aftermath(&OrganizerClient::default(), &view, 2).contains("accepted ruling"));
+        assert!(aftermath(&OrganizerClient::default(), &view, 2)
+            .starts_with("Keep current routine: 8 organizer-hours."));
     }
 
     #[test]

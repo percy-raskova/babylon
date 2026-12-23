@@ -5,12 +5,12 @@ use super::super::super::{self as ui, tests, ActionButton, OrganizerAction};
 use crate::navigation::support;
 use crate::observer::ObserverSession;
 use crate::organizer::contact::ContactControl;
-use crate::organizer::{contact, contact_table, OrganizerClient, OrganizerInspector};
+use crate::organizer::{contact, contact_table, table_room, OrganizerClient, OrganizerInspector};
 use babylon_interface::theme::InterfaceThemePlugin;
 use babylon_persistence::runtime_session::{OrganizerChoice, RuntimeSessionRequest};
 use babylon_practice_contract::{OrganizerAgitationNotice, ENGAGEMENT_UNUSED};
 use bevy::prelude::*;
-use contact_table::Boards;
+use table_room::Boards;
 
 const CONTACT: OrganizerAction = OrganizerAction::Inspect(OrganizerInspector::Contact);
 
@@ -18,6 +18,7 @@ const CONTACT: OrganizerAction = OrganizerAction::Inspect(OrganizerInspector::Co
 fn dealt() -> App {
     let (mut app, _) = tests::admitted_scene_fixture();
     app.add_plugins(InterfaceThemePlugin::headless());
+    table_room::install(&mut app);
     contact_table::install(&mut app);
     let period = app
         .world()
@@ -145,10 +146,12 @@ fn the_boards_lie_under_the_head_of_the_page() {
     let world = app.world_mut();
     let boards = world
         .query_filtered::<&ZIndex, With<Boards>>()
-        .single(world)
-        .expect("one table");
+        .iter(world)
+        .copied()
+        .collect::<Vec<_>>();
+    assert_eq!(boards.len(), 2, "Contact's and Doctrine's");
     assert!(
-        boards.0 < 0,
+        boards.iter().all(|order| order.0 < 0),
         "the way back is spawned first and stays on top"
     );
 }

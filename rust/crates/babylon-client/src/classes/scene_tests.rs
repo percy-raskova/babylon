@@ -3,6 +3,8 @@
 use std::collections::BTreeSet;
 use std::time::Duration;
 
+use babylon_interface::kit::missing_state::MissingState;
+use babylon_interface::theme::{ColorToken, ThemedBackground};
 use babylon_persistence::observer_reader::{
     ClassRelation, ObserverEconomyError, ObserverEconomyReader,
 };
@@ -23,6 +25,7 @@ use crate::classes::living::{FlowParticle, TendrilSegment, WebThread};
 use crate::classes::mapping::fixture;
 use crate::classes::mapping::ClassScene;
 use crate::classes::mapping::{FlowKind, FlowMedium};
+use crate::classes::profit::ProfitPanel;
 use crate::classes::scene;
 use crate::classes::visuals::{self, FlowScale, HOURS_RADIUS as FLOW_RADIUS, MONEY_RADIUS};
 use crate::classes::{support, ClassesScene};
@@ -205,7 +208,8 @@ fn every_drawn_part_is_on_the_scene_layer_under_the_scene_root_and_declares_the_
             cores += 1;
         }
     }
-    // A class is a hull with a core inside it. Seven flows draw a shaft and a head each, and
+    // The sheet hangs behind the graph. An organ, a class or a workforce group, is a wash
+    // with a core and a contour inside it; an owner's coin carries its contour. Seven flows draw a shaft and a head each, and
     // they meet at one mark of production. Particles run along the flows, and each class
     // spins its web; the fixture carries no imperial rent, so no tendril.
     let mapped = ClassScene::of(&fixture::wayne_graph());
@@ -216,10 +220,10 @@ fn every_drawn_part_is_on_the_scene_layer_under_the_scene_root_and_declares_the_
         .map(|flow| visuals::particle_count(scale.share(flow.amount)))
         .sum();
     let webs = visuals::class_webs(&mapped).len();
-    assert_eq!(cores, 5);
+    assert_eq!(cores, 1 + (5 + 3) * 3 + 3);
     assert_eq!(
         meshes,
-        11 + 4 + 12 + 5 + 7 * 2 + 1 + particles as usize + webs
+        11 + 4 + 12 + cores + 7 * 2 + 1 + particles as usize + webs
     );
 
     let mut lights = world.query::<(&DirectionalLight, &RenderLayers, &ChildOf)>();
@@ -587,6 +591,24 @@ fn the_keys_steer_the_camera_only_in_the_workspace_and_home_returns_to_the_fit()
 }
 
 #[test]
+fn the_profit_panel_stands_across_from_the_plates_title() {
+    let mut app = app_reading(wayne);
+    let world = app.world_mut();
+    let panels: Vec<Node> = world
+        .query_filtered::<&Node, With<ProfitPanel>>()
+        .iter(world)
+        .cloned()
+        .collect();
+    let [panel] = panels.as_slice() else {
+        panic!("one profit panel, not {}", panels.len());
+    };
+    // The title and its key of inks hold the upper left corner.
+    assert_eq!(panel.left, Val::Auto);
+    assert!(matches!(panel.right, Val::Px(inset) if inset > 0.0));
+    assert!(matches!(panel.top, Val::Px(inset) if inset > 0.0));
+}
+
+#[test]
 fn a_graph_shows_one_label_for_each_node_and_no_words() {
     let mut app = app_reading(wayne);
     assert_eq!(count::<ClassesOverlay>(&mut app), 1);
@@ -600,19 +622,19 @@ fn a_graph_shows_one_label_for_each_node_and_no_words() {
         .map(|label| label.full.clone())
         .collect();
     for expected in [
-        "Proletariat",
-        "Labour aristocracy",
-        "Manufacturing · in county",
+        "PROLETARIAT",
+        "LABOUR ARISTOCRACY",
+        "Manufacturing",
         "412 other owners",
     ] {
         assert!(shown.iter().any(|text| text == expected), "{expected:?}");
     }
     for expected in [
-        "Proletariat\n1,200,000 persons\n2,000,000 h worked · 1,500,000 h commanded through wages",
-        "Labour aristocracy\n300,000 persons\n400,000 h worked · 600,000 h commanded through wages",
-        "Labour reserve\n150,000 persons\n0 h worked · 0 h commanded through wages",
-        "Lumpen\n20,000 persons\n0 h worked · 0 h commanded through wages",
-        "Ownership\n75,000 persons\n0 h worked · 0 h commanded through wages",
+        "PROLETARIAT\n1,200,000 persons\n2,000,000 h worked · 1,500,000 h commanded through wages",
+        "LABOUR ARISTOCRACY\n300,000 persons\n400,000 h worked · 600,000 h commanded through wages",
+        "LABOUR RESERVE\n150,000 persons\n0 h worked · 0 h commanded through wages",
+        "LUMPEN\n20,000 persons\n0 h worked · 0 h commanded through wages",
+        "OWNERSHIP\n75,000 persons\n0 h worked · 0 h commanded through wages",
         "Manufacturing · in county\n90,000 employed",
         "Household services · outside county\n40,000 employed",
         "412 other owners\n$1,000,000 distributed",
@@ -671,6 +693,16 @@ fn the_founding_period_shows_its_words_over_the_hidden_graph_of_another_period()
     assert_eq!(count::<NodeLabel>(&mut app), 0);
     assert_eq!(visibility_of::<GraphRoot>(&mut app), Visibility::Hidden);
     assert_eq!(count::<NodeBall>(&mut app), 11, "the parts stay spawned");
+    let world = app.world_mut();
+    let under = world
+        .query_filtered::<&ThemedBackground, With<MissingState>>()
+        .single(world)
+        .expect("a plate under the words");
+    assert_eq!(
+        under.0,
+        ColorToken::Plate,
+        "pale words do not stand on the pale sheet"
+    );
 
     reading::observe(&mut app, 1);
     draw(&mut app);
@@ -710,7 +742,7 @@ fn the_known_only_view_draws_the_public_statistics_and_names_no_company() {
         "{shown:?}"
     );
     assert!(shown.iter().any(|text| text
-        == "Proletariat\n1,200,000 persons\n2,000,000 h worked · 1,500,000 h commanded through wages"));
+        == "PROLETARIAT\n1,200,000 persons\n2,000,000 h worked · 1,500,000 h commanded through wages"));
     for name in ["forge-motor", "idle-holdings", "other owners"] {
         assert!(
             !shown.iter().any(|text| text.contains(name)),
@@ -1023,7 +1055,11 @@ fn no_class_is_near_the_gold_of_the_owners() {
             "{relation:?} is {distance} from the owners"
         );
     }
-    assert_eq!(theme::CLASS_OWNER, theme::YELLOW, "the owners stay gold");
+    let hue = Hsla::from(theme::CLASS_OWNER).hue;
+    assert!(
+        (35.0..55.0).contains(&hue),
+        "the owners stay gold: hue {hue}"
+    );
 }
 
 #[test]
@@ -1063,15 +1099,19 @@ fn a_held_camera_keeps_its_pose_inside_the_new_bounds_and_a_fitted_one_follows()
 }
 
 #[test]
-fn the_camera_draws_above_the_note_and_keeps_its_corner() {
+fn the_camera_draws_above_a_note_that_would_lie_on_the_graph_and_keeps_its_corner() {
     let rect = Rect::new(16.0, 108.0, 1350.0, 704.0);
-    let lifted = scene::above_note(rect, Some(620.0));
+    let note = |right: f32, top: f32| Some(Rect::new(48.0, top, right, top + 40.0));
+    // A note in the corner lies on bare paper, and the graph keeps the whole sheet.
+    assert_eq!(scene::above_note(rect, note(440.0, 632.0)), rect);
+    // A note that runs under the graph lifts it.
+    let lifted = scene::above_note(rect, note(900.0, 620.0));
     assert_eq!(lifted.min, rect.min);
     assert_eq!(lifted.max.x, rect.max.x);
     assert!(lifted.max.y < 620.0);
     // No note, a note below the scene, or a note so tall it would take half the scene: the
     // camera keeps the whole rectangle.
     assert_eq!(scene::above_note(rect, None), rect);
-    assert_eq!(scene::above_note(rect, Some(900.0)), rect);
-    assert_eq!(scene::above_note(rect, Some(300.0)), rect);
+    assert_eq!(scene::above_note(rect, note(900.0, 900.0)), rect);
+    assert_eq!(scene::above_note(rect, note(900.0, 300.0)), rect);
 }

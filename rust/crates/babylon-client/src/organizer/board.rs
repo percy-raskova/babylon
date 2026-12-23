@@ -983,7 +983,9 @@ fn fit_scene(
 
 pub(super) fn install(app: &mut App) {
     super::resource_hud::install(app);
+    super::table_room::install(app);
     super::contact_table::install(app);
+    super::doctrine_table::install(app);
     super::processing_feedback::install(app);
     super::strike_sites::install(app);
     super::organize_sites::install(app);

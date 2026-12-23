@@ -396,6 +396,11 @@ ADR361_oppositions_read_from_measured_sides:
         With a reader on, the criteria of ADR343 pass over 52 periods under
         three session names, and under each name some decision differs from
         the run without the reader and shows on an event page.
+  amended_by:
+    - >-
+        O10 on nesting and O9, 2026-12-23: the Director approved readings
+        over an organization's own parts, watched only, and three more
+        oppositions. Recorded in ADR420 R2 and R3.
   related:
     - ADR051_lawverian_dialectics_refactor
     - ADR170_tension_lens_ruling

@@ -106,6 +106,11 @@ decisions:
     status: accepted
     date: '2026-12-23'
     file: ADR391_the_first_launch_fetches_city_pds_model.yaml
+  ADR410_the_game_is_played_on_the_organizers_table:
+    title: Every screen is one table under one lamp, and each kind of card is made of its own material
+    status: accepted
+    date: '2026-12-23'
+    file: ADR410_the_game_is_played_on_the_organizers_table.yaml
   ADR392_a_rule_cuts_a_region_off:
     title: A region abroad breaks away once its people live better with their own movement than by going along, and imperial rent falls with its goods
     status: accepted

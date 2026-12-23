@@ -4,6 +4,7 @@ use super::{
     ActionButton, OrganizerAction, OrganizerInspector, OrganizerSceneMode, OrganizerSubject, Scope,
 };
 use super::{DatedLink, Destination};
+use crate::decision_surface::DeclaredSurface;
 use crate::decision_surface::SurfaceId;
 use crate::navigation::Workspace;
 use crate::observer_focus::ObserverFocusTarget;
@@ -13,6 +14,7 @@ use crate::observer_theme as theme;
 use crate::observer_ui::ObserverFontRole;
 use crate::organizer::partner_copy::{self, FoodMeasure, FoodReading};
 use crate::visual_assets::{MapSymbol, VisualAssets};
+use babylon_interface::theme::ColorToken;
 use babylon_kernel::economic_location::EconomicLocation;
 use babylon_kernel::geography::CountyGeoid;
 use babylon_persistence::runtime_session::{
@@ -107,7 +109,8 @@ fn spawn_tag(parent: &mut ChildSpawnerCommands, marker: &PartnerMarker, scope: &
             marker.name, food.description
         );
         tag.insert((
-            crate::ui::pressable(),
+            crate::ui::block(ColorToken::Chrome3),
+            DeclaredSurface::new(crate::decision_surface::SurfaceId::OrganizerWorkspace),
             ActionButton(OrganizerAction::Follow(DatedLink::new(
                 &scope.session,
                 scope.session.viewed_tick,
@@ -115,8 +118,6 @@ fn spawn_tag(parent: &mut ChildSpawnerCommands, marker: &PartnerMarker, scope: &
             ))),
             ObserverFocusTarget::action(Some(scope.session.context())),
             Name::new(description.clone()),
-            BackgroundColor(theme::PANEL),
-            BorderColor::all(theme::GRAY),
         ))
         .entry::<AccessibilityNode>()
         .and_modify(move |mut node| node.set_label(description));
@@ -308,7 +309,7 @@ pub(super) fn paint(
             .entry::<Node>()
             .and_modify(|mut node| {
                 node.width = px(164);
-                node.height = px(62);
+                node.height = px(76);
             });
         commands
             .entity(entity)

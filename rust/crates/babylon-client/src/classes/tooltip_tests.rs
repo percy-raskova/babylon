@@ -89,6 +89,7 @@ fn every_tip_survives_its_key() {
         Tip::Node("workforce:manufacturing:in-county".into()),
     ];
     tips.extend(ClassRelation::ALL.map(Tip::Page));
+    tips.push(Tip::Arrows);
     for tip in tips {
         assert_eq!(Tip::from_key(&tip.key()), Some(tip.clone()), "{tip:?}");
     }
@@ -99,6 +100,15 @@ fn every_tip_survives_its_key() {
     ] {
         assert_eq!(Tip::from_key(&TooltipKey::new(foreign)), None, "{foreign}");
     }
+}
+
+#[test]
+fn the_box_of_the_arrows_tells_every_line_the_scene_has_on_them() {
+    let scene = scene();
+    let told = shown(&super::compose(&Tip::Arrows, Some(&scene)));
+    let lines = scene.flows_note().expect("the fixture draws arrows");
+    assert_eq!(told.join("\n"), lines);
+    assert_eq!(Tip::Arrows.page(Some(&scene)), None, "it has no page");
 }
 
 #[test]

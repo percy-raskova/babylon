@@ -1,9 +1,10 @@
 //! Stable anchored callout layout; no animation or game action is attached.
 
+use babylon_interface::theme::ColorToken;
 use bevy::input_focus::tab_navigation::TabGroup;
 use bevy::picking::hover::Hovered;
 use bevy::prelude::*;
-use bevy::ui::{FocusPolicy, Pressed};
+use bevy::ui::FocusPolicy;
 
 use super::runtime::{InterfaceTour, TourControl, TourRoot};
 use crate::decision_surface::{DeclaredSurface, SurfaceId};
@@ -11,7 +12,9 @@ use crate::navigation::Navigation;
 use crate::observer::ObserverSession;
 use crate::observer_focus::ObserverFocusTarget;
 use crate::observer_theme as theme;
+use crate::observer_ui::ObserverFontRole;
 use crate::organizer::{ui, OrganizerClient};
+use crate::ui::{Block, Stand};
 
 pub(super) const STEP_COUNT: usize = 7;
 
@@ -77,13 +80,12 @@ fn step(index: usize, client: &OrganizerClient) -> Step {
 pub(super) fn control(parent: &mut ChildSpawnerCommands, label: &str, control: TourControl) {
     parent
         .spawn((
-            crate::ui::pressable(),
+            crate::ui::block(ColorToken::EvDerived),
             Hovered::default(),
             control,
             ObserverFocusTarget::action(None),
             Node {
-                padding: UiRect::axes(px(12), px(7)),
-                border: UiRect::all(px(2)),
+                padding: UiRect::axes(px(14), px(8)),
                 flex_shrink: 0.0,
                 flex_direction: if control == TourControl::Replay {
                     FlexDirection::Column
@@ -92,8 +94,6 @@ pub(super) fn control(parent: &mut ChildSpawnerCommands, label: &str, control: T
                 },
                 ..default()
             },
-            BackgroundColor(theme::PANEL),
-            BorderColor::all(theme::BLUE),
             DeclaredSurface::new(SurfaceId::OrganizerWorkspace),
         ))
         .with_children(|button| {
@@ -147,17 +147,18 @@ pub(super) fn spawn(mut commands: Commands) {
                     bottom: px(24),
                     width: px(600),
                     max_width: percent(90),
-                    padding: UiRect::all(px(18)),
-                    border: UiRect::all(px(2)),
+                    padding: UiRect::all(px(22)),
                     row_gap: px(10),
                     ..ui::column()
                 },
-                BackgroundColor(theme::INK),
-                BorderColor::all(theme::YELLOW),
+                crate::ui::plate(),
+                DeclaredSurface::new(SurfaceId::OrganizerWorkspace),
                 ZIndex(1),
             ))
             .with_children(|panel| {
-                panel.spawn((ui::text("", 21.0, theme::YELLOW), Heading));
+                panel
+                    .spawn((ui::text("", 24.0, theme::YELLOW), Heading))
+                    .insert(ObserverFontRole::Display);
                 panel.spawn((ui::text("", 16.0, theme::PAPER), Explanation));
                 panel.spawn(ui::row()).with_children(|row| {
                     control(row, "Previous", TourControl::Previous);
@@ -176,9 +177,7 @@ pub(super) fn spawn(mut commands: Commands) {
 type PaintedControl = (
     &'static TourControl,
     &'static ObserverFocusTarget,
-    &'static Hovered,
-    Has<Pressed>,
-    &'static mut BackgroundColor,
+    &'static mut Block,
     &'static mut Node,
 );
 
@@ -203,7 +202,7 @@ pub(super) fn paint(
             text.set_if_neq(Text::new(current.explanation));
         }
     }
-    for (control, target, hovered, pressed, mut background, mut node) in &mut buttons {
+    for (control, target, mut block, mut node) in &mut buttons {
         if *control == TourControl::Replay {
             let display = if session.organizer_enabled {
                 Display::Flex
@@ -214,14 +213,12 @@ pub(super) fn paint(
                 node.display = display;
             }
         }
-        let color = if !target.available {
-            theme::PANEL.with_alpha(0.5)
-        } else if hovered.get() || pressed {
-            theme::BLUE.with_alpha(0.35)
+        let next = block.standing(if target.available {
+            Stand::Ready
         } else {
-            theme::PANEL
-        };
-        background.set_if_neq(BackgroundColor(color));
+            Stand::Shut
+        });
+        block.set_if_neq(next);
     }
 }
 

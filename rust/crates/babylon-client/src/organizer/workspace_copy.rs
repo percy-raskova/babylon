@@ -574,8 +574,22 @@ pub(super) fn bulletin(scope: &Scope) -> Bulletin {
             && dispatch.current.encounters.is_empty(),
         ..Bulletin::default()
     };
-    bulletin.copy = presentation::dispatch_practices(&dispatch);
-    bulletin.copy.push('\n');
+    let live = scope
+        .client
+        .view
+        .as_ref()
+        .filter(|view| view.period == dispatch.period);
+    for news in live.map(super::strike_sites::won_news).unwrap_or_default() {
+        let _ = writeln!(bulletin.copy, "{news}");
+    }
+    let _ = writeln!(
+        bulletin.copy,
+        "{}",
+        presentation::dispatch_practices(&dispatch)
+    );
+    if let Some(news) = live.and_then(super::strike_sites::standing_news) {
+        let _ = writeln!(bulletin.copy, "{news}");
+    }
     let unlinked = scope.client.aid_resolutions.iter().filter(|resolution| {
         !dispatch
             .current

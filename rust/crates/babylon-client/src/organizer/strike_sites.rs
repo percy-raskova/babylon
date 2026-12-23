@@ -20,9 +20,9 @@ use crate::observer_io::ObserverSet;
 use crate::observer_theme as theme;
 use babylon_persistence::runtime_session::OrganizerView;
 use babylon_practice_contract::{
-    OrganizerChoice, OrganizerStrikeAskForecast, OrganizerStrikeDeciderForecast,
-    OrganizerStrikeForecast, OrganizerStrikePeriodForecast, OrganizerStrikeTerms,
-    ORGANIZER_MAX_ASKED_STEPS,
+    OrganizationContract, OrganizerChoice, OrganizerStrikeAskForecast,
+    OrganizerStrikeDeciderForecast, OrganizerStrikeForecast, OrganizerStrikePeriodForecast,
+    OrganizerStrikeTerms, ORGANIZER_MAX_ASKED_STEPS,
 };
 use bevy::prelude::*;
 use std::fmt::Write as _;
@@ -426,6 +426,77 @@ fn append_workplace(
     }
 }
 
+/// What a won call pays, and for how long.
+fn contract_words(view: &OrganizerView, contract: &OrganizationContract) -> String {
+    let place = view
+        .county_workplaces
+        .iter()
+        .find(|row| {
+            (row.workplace.site_id, row.workplace.unit_id) == (contract.site_id, contract.unit_id)
+        })
+        .map_or(&view.workplace_label, |row| &row.label);
+    format!(
+        "{place}: {} more an hour, from period {} through {}",
+        human_numbers::currency(contract.rise_micros_per_hour),
+        contract.from_period,
+        contract.last_period
+    )
+}
+
+/// The calls the employer gave way to in the period the view is of, for the period's news: a won raise holds from
+/// the period after.
+pub(super) fn won_news(view: &OrganizerView) -> Vec<String> {
+    view.won_contracts
+        .iter()
+        .filter(|contract| Some(contract.from_period) == view.period.checked_add(1))
+        .map(|contract| {
+            format!(
+                "WE WON THE STRIKE. The employer gave way.\n{}.",
+                contract_words(view, contract)
+            )
+        })
+        .collect()
+}
+
+/// How the standing call goes, for the period's news: what is asked, and what stoppages there have cost the
+/// employer of what makes it give way, where the view carries a forecast there.
+pub(super) fn standing_news(view: &OrganizerView) -> Option<String> {
+    let call = view.strike.and_then(|notice| notice.call)?;
+    let mut news = format!(
+        "OUR CALL STANDS at {} since period {}: {} more an hour.",
+        workplace_name(view, call.workplace),
+        call.called_period,
+        super::presentation::asked_percent(call.asked_steps)
+    );
+    let figures = forecast_at(view, call.workplace).and_then(|row| {
+        let ask = row
+            .asks
+            .iter()
+            .find(|ask| ask.asked_steps == call.asked_steps)?;
+        Some((row.employer_count_micros, ask.year_of_ask_micros))
+    });
+    if let Some((lost, gives_way)) = figures {
+        let _ = write!(
+            news,
+            " Stoppages there have cost the employer {} within the year; it gives way past {}.",
+            human_numbers::currency_to_cent(lost),
+            human_numbers::currency_to_cent(gives_way)
+        );
+    }
+    Some(news)
+}
+
+/// The contracts we have won and the raise each holds.
+fn append_won(text: &mut String, view: &OrganizerView) {
+    if view.won_contracts.is_empty() {
+        return;
+    }
+    text.push_str("\n\nWhat our calls have won:");
+    for contract in &view.won_contracts {
+        let _ = write!(text, "\n{}", contract_words(view, contract));
+    }
+}
+
 /// The standing call, where one stands: a call elsewhere waits until it is withdrawn.
 fn append_standing(text: &mut String, view: &OrganizerView) {
     if let Some(call) = view.strike.and_then(|notice| notice.call) {
@@ -475,6 +546,7 @@ pub(super) fn reading(
         }
     }
     append_standing(&mut text, view);
+    append_won(&mut text, view);
     let _ = write!(text, "\n\n{PREMISES}");
     if shown == Shown::Full {
         let _ = write!(text, "\n\n{RULES}");

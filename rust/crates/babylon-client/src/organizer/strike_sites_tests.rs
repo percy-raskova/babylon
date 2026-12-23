@@ -10,7 +10,7 @@ use crate::organizer::{
 };
 use babylon_persistence::runtime_session::{OrganizerChoice, OrganizerStrikeNotice};
 use babylon_practice_contract::{
-    OrganizerRefusal, OrganizerStrikeAskForecast, OrganizerStrikeCall,
+    OrganizationContract, OrganizerRefusal, OrganizerStrikeAskForecast, OrganizerStrikeCall,
     OrganizerStrikeDeciderForecast, OrganizerStrikeForecast, OrganizerStrikePeriodForecast,
     OrganizerStrikeTerms,
 };
@@ -280,6 +280,49 @@ fn the_board_opens_where_to_strike_with_the_forecast_at_each_workplace_of_our_me
     assert!(
         !body.contains("RULES · FULL VIEW") && !body.contains("Read from ·"),
         "the known view shows the forecast without its inputs: {body}"
+    );
+}
+
+/// The period's news opens with a win, and says how a standing call goes; the board keeps what we have won.
+#[test]
+fn the_dispatch_says_we_won_and_how_a_standing_call_goes() {
+    let mut app = both();
+    let news = |app: &mut App| painted(app, |part| matches!(part, TextPart::Aftermath));
+    assert!(!news(&mut app).contains("STRIKE") && !news(&mut app).contains("OUR CALL"));
+    {
+        let mut client = app.world_mut().resource_mut::<OrganizerClient>();
+        let view = client.view.as_mut().expect("fixture status");
+        view.strike = Some(notice(Some(OrganizerStrikeCall {
+            asked_steps: 4,
+            called_period: 2,
+            workplace: Some(ELSEWHERE),
+            line: None,
+        })));
+        let place = view.strike_forecast[0].workplace;
+        view.won_contracts = vec![OrganizationContract::won(
+            place.site_id,
+            place.unit_id,
+            view.period + 1,
+            1_250_000,
+        )
+        .expect("a contract of one term")];
+    }
+    app.update();
+    app.update();
+    let text = news(&mut app);
+    assert!(
+        text.starts_with("WE WON THE STRIKE. The employer gave way.\nFixture workplace: $1.25 more an hour, from period 4 through "),
+        "{text}"
+    );
+    assert!(
+        text.contains("OUR CALL STANDS at Another workplace of our members (site 15151515) since period 2: 10% more an hour. Stoppages there have cost the employer $125.00 within the year; it gives way past $4,160.00."),
+        "{text}"
+    );
+    assert!(
+        known(&app).contains(
+            "What our calls have won:\nFixture workplace: $1.25 more an hour, from period 4"
+        ),
+        "the board keeps what we have won"
     );
 }
 

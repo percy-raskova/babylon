@@ -22,7 +22,7 @@ use babylon_persistence::runtime_session::{OrganizerChoice, OrganizerGiftConsent
 pub(crate) fn world_reports(client: &OrganizerClient, session: &ObserverSession) -> Option<String> {
     workspace::resources(client, session)?;
     let view = client.view.as_ref()?;
-    let mut text = String::from("Earned reports · open Evidence to read");
+    let mut text = String::from("Earned reports");
     let mut reports: Vec<_> = view
         .observations
         .iter()
@@ -43,17 +43,19 @@ pub(crate) fn world_reports(client: &OrganizerClient, session: &ObserverSession)
     if reports.is_empty() {
         text.push_str("\nNo acquired report is available here. Open the known subject in the Archive for earlier evidence.");
     }
-    for item in reports.iter().rev().take(2) {
+    for item in reports.iter().rev().take(3) {
         let _ = write!(
             text,
-            "\n{}\n{}\nSource: {}",
-            presentation::report_caption(item),
-            presentation::report(&item.report),
-            presentation::partner(view, item.source_actor_id)
+            "\n\n{} (Period {})",
+            presentation::report_news(
+                presentation::partner(view, item.source_actor_id),
+                &item.report
+            ),
+            item.observed_period
         );
     }
     text.push_str(
-        "\nEach report covers the facts its named source shared. The wider production circuit remains undisclosed.",
+        "\n\nEvidence holds their figures. The rest of what is made and moved here is not known to us.",
     );
     Some(text)
 }
@@ -419,6 +421,12 @@ pub(super) struct Bulletin {
 }
 
 impl Bulletin {
+    /// Tells one thing that happened, in a paragraph of its own.
+    fn tell(&mut self, news: &str) {
+        self.copy.push_str(news);
+        self.copy.push_str("\n\n");
+    }
+
     fn link(&mut self, session: &ObserverSession, period: u64, caption: String, dest: Destination) {
         let link = (caption, DatedLink::new(session, period, dest));
         if !self.links.contains(&link) {
@@ -428,11 +436,10 @@ impl Bulletin {
 
     fn encounters(&mut self, session: &ObserverSession, period: u64, rows: &DispatchRows) {
         for row in &rows.encounters {
-            let _ = writeln!(
-                self.copy,
-                "CITY PD VISIT · PERIOD {}\nA public venue check-in records City PD visiting {}. Organizer presence and police knowledge remain unknown.",
-                row.encounter.resolve_period, row.subject.label
-            );
+            self.tell(&format!(
+                "CITY PD VISIT. A public venue check-in puts City PD at {}. Whether one of us was there, and what they know, is not known to us.",
+                row.subject.label
+            ));
             self.link(
                 session,
                 period,
@@ -483,7 +490,7 @@ impl Bulletin {
                         format!("{} granted", crate::observer_ui::grouped(granted_quantity))
                     }
                 };
-                let _ = writeln!(self.copy, "{moved} units dispatched · {status}");
+                self.tell(&format!("{moved} units of food dispatched: {status}."));
             }
             self.link(
                 session,
@@ -503,16 +510,13 @@ impl Bulletin {
                     continue;
                 }
             }
-            let _ = writeln!(
-                self.copy,
-                "{} · report observed P{}, acquired P{}\n{} · {}\n{}",
-                row.source.label,
-                observation.observed_period,
-                observation.acquired_period,
-                presentation::report_kind(&observation.report),
-                presentation::report_origin(observation),
-                presentation::report(&observation.report)
-            );
+            // One sentence, dated where it is of an earlier period. The button under the news opens the report
+            // itself, with its figures and where it comes from.
+            let mut news = presentation::report_news(row.source.label, &observation.report);
+            if observation.observed_period != period {
+                let _ = write!(news, " (Period {})", observation.observed_period);
+            }
+            self.tell(&news);
             self.link(
                 session,
                 period,
@@ -565,7 +569,7 @@ fn tell_abroad(scope: &Scope, period: u64, bulletin: &mut Bulletin) {
     let Some(news) = page.and_then(super::abroad::news) else {
         return;
     };
-    let _ = writeln!(bulletin.copy, "{news}");
+    bulletin.tell(&news);
     bulletin.link(
         &scope.session,
         period,
@@ -580,7 +584,7 @@ fn tell_land(scope: &Scope, period: u64, bulletin: &mut Bulletin) {
     let Some(news) = page.and_then(super::land::news) else {
         return;
     };
-    let _ = writeln!(bulletin.copy, "{news}");
+    bulletin.tell(&news);
     bulletin.link(
         &scope.session,
         period,
@@ -609,25 +613,21 @@ pub(super) fn bulletin(scope: &Scope) -> Bulletin {
         .view
         .as_ref()
         .filter(|view| view.period == dispatch.period);
-    for news in live.map(super::strike_sites::won_news).unwrap_or_default() {
-        let _ = writeln!(bulletin.copy, "{news}");
+    for news in &live.map(super::strike_sites::won_news).unwrap_or_default() {
+        bulletin.tell(news);
     }
     let pay_cuts = live.map(super::pay_cuts::news).unwrap_or_default();
     for news in &pay_cuts.ours {
-        let _ = writeln!(bulletin.copy, "{news}");
+        bulletin.tell(news);
     }
     tell_abroad(scope, dispatch.period, &mut bulletin);
     tell_land(scope, dispatch.period, &mut bulletin);
-    let _ = writeln!(
-        bulletin.copy,
-        "{}",
-        presentation::dispatch_practices(&dispatch)
-    );
+    bulletin.tell(&presentation::dispatch_practices(&dispatch));
     if let Some(news) = live.and_then(super::strike_sites::standing_news) {
-        let _ = writeln!(bulletin.copy, "{news}");
+        bulletin.tell(&news);
     }
     for news in &pay_cuts.others {
-        let _ = writeln!(bulletin.copy, "{news}");
+        bulletin.tell(news);
     }
     for (caption, board) in pay_cuts.boards {
         bulletin.link(
@@ -646,10 +646,10 @@ pub(super) fn bulletin(scope: &Scope) -> Bulletin {
     });
     let support = super::developments::current_support(unlinked, dispatch.period);
     if !support.is_empty() {
-        let _ = writeln!(bulletin.copy, "{support}");
+        bulletin.tell(&support);
     }
     if let Some(warning) = arrival_warning(&scope.client, dispatch.period) {
-        let _ = writeln!(bulletin.copy, "{warning}");
+        bulletin.tell(&warning);
         bulletin.link(
             &scope.session,
             dispatch.period,

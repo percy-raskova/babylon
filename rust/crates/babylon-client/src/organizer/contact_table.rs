@@ -6,10 +6,8 @@
 
 use super::contact::{self, ContactControl, ContactStage, ContactTable, QUESTION};
 use super::contact_tips::Rule;
-use super::ui::{
-    self, ActionButton, DetailControls, OrganizerAction, OrganizerInspectorRoot, ScrollHint,
-    TextPart,
-};
+use super::table_room::{self, TableRoom};
+use super::ui::{self, ActionButton, DetailControls, OrganizerAction, TextPart};
 use super::{OrganizerClient, OrganizerInspector};
 use crate::decision_surface::{DeclaredSurface, SurfaceId};
 use crate::kit_surface::KitSurface;
@@ -18,13 +16,12 @@ use crate::observer::ObserverSession;
 use crate::observer_focus::ObserverFocusTarget;
 use crate::observer_io::ObserverSet;
 use crate::observer_theme as theme;
-use crate::observer_ui::{ObserverFontRole, ObserverUiState};
+use crate::observer_ui::ObserverFontRole;
 use crate::ui::{self as widgets, Interaction};
-use crate::visit_history::position::ReadingRegion;
 use babylon_interface::kit::card_face;
 use babylon_interface::kit::card_table as lay_out;
 use babylon_interface::kit::{
-    CardCue, CardDrawing, CardFaceSpec, CardMotion, Gait, Motion, Pose, Press, Stroke, CARD_HEIGHT,
+    CardCue, CardDrawing, CardFaceSpec, CardMotion, Gait, Pose, Press, Stroke, CARD_HEIGHT,
 };
 use babylon_interface::theme::{CardBack, CardPrints, CardStock, Glyph, InterfaceFonts, Theme};
 use babylon_persistence::runtime_session::OrganizerEngagementOffer;
@@ -79,23 +76,6 @@ pub(super) struct PlayCard {
     position: u8,
     rest: Pose,
     lift: Pose,
-}
-
-/// The boards of the table, under everything on it.
-#[derive(Component)]
-pub(super) struct Boards;
-
-fn lay_boards(prints: Option<Res<CardPrints>>, mut boards: Query<&mut ImageNode, With<Boards>>) {
-    let Some(prints) = prints.filter(DetectChanges::is_changed) else {
-        return;
-    };
-    for mut image in &mut boards {
-        // The felt is wider than it is high, so it takes a wide cut of the boards and their grain stays
-        // the length it was printed.
-        *image = ImageNode::new(prints.table().clone())
-            .with_rect(Rect::new(0.0, 0.0, 1024.0, 560.0))
-            .with_mode(NodeImageMode::Stretch);
-    }
 }
 
 /// The line of the rail that says where the fight stands.
@@ -170,17 +150,7 @@ fn face(card: &EngagementCard, prints: &ContactPrints) -> CardFaceSpec {
 
 /// Spawns the table beside the reading, once.
 pub(super) fn spawn(panel: &mut ChildSpawnerCommands) {
-    panel.spawn((
-        lay_out::backdrop(14.0),
-        ImageNode::default(),
-        Boards,
-        // The page's own head is spawned before the boards, so their place in its order would lay them
-        // over it.
-        ZIndex(-1),
-        DetailControls(OrganizerInspector::Contact),
-        DeclaredSurface::new(SurfaceId::OrganizerWorkspace),
-        Pickable::IGNORE,
-    ));
+    table_room::boards(panel, OrganizerInspector::Contact);
     panel
         .spawn((
             lay_out::filling(lay_out::rank(18.0)),
@@ -816,70 +786,13 @@ pub(super) fn lift(
     }
 }
 
-type Inspector = (With<OrganizerInspectorRoot>, Without<ReadingRegion>);
-type Hint = (Without<OrganizerInspectorRoot>, Without<ReadingRegion>);
-
-/// The table takes the whole window under the masthead, and stands where the reading of the other boards does.
-fn make_room(
-    position: Navigation,
-    mut inspectors: Query<&mut Node, Inspector>,
-    mut readings: Query<(Entity, &ReadingRegion, &mut Node), Without<OrganizerInspectorRoot>>,
-    mut hints: Query<(&ScrollHint, &mut Node), Hint>,
-) {
-    let at_table = position.inspector() == OrganizerInspector::Contact;
-    let (side, foot) = if at_table {
-        (percent(1.5), px(12))
-    } else {
-        (percent(14), px(48))
-    };
-    for mut node in &mut inspectors {
-        if node.left != side {
-            node.left = side;
-            node.right = side;
-            node.bottom = foot;
-        }
-    }
-    let display = if at_table {
-        Display::None
-    } else {
-        Display::Flex
-    };
-    for (reading, region, mut node) in &mut readings {
-        if *region != ReadingRegion::OrganizerInspector || node.display == display {
-            continue;
-        }
-        node.display = display;
-        for (hint, mut node) in &mut hints {
-            if hint.0 == reading {
-                node.display = display;
-            }
-        }
-    }
-}
-
-/// The kit moves things as the player set it.
-fn follow_motion(ui: Option<Res<ObserverUiState>>, mut motion: ResMut<Motion>) {
-    let next = if ui.is_some_and(|ui| ui.reduced_motion) {
-        Motion::Reduced
-    } else {
-        Motion::Full
-    };
-    motion.set_if_neq(next);
-}
-
 pub(super) fn install(app: &mut App) {
     load_prints(app);
-    app.init_resource::<Motion>().add_systems(
+    app.add_systems(
         Update,
-        (
-            follow_motion,
-            lay_boards,
-            make_room,
-            lay.run_if(resource_exists::<CardPrints>),
-            paint_rail,
-            lift,
-        )
+        (lay.run_if(resource_exists::<CardPrints>), paint_rail, lift)
             .chain()
-            .in_set(ObserverSet::Paint),
+            .in_set(ObserverSet::Paint)
+            .after(TableRoom),
     );
 }

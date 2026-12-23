@@ -1,0 +1,63 @@
+ADR395_a_dependency_buys_outside_when_its_own_maker_is_short:
+  status: accepted
+  date: '2026-12-23'
+  title: A workplace in a United States dependency also orders from three county makers and from every region abroad when its own place's one maker cannot fill the order
+  issue: PER-405
+  evidence_class: Designed; it extends ADR378 to the places that record left out
+  authority:
+    - >-
+      ADR378 (a region abroad turns to the other regions' makers when its own
+      is short), which gave the dependencies no such way.
+    - >-
+      ADR333, adjudication 3: the dependencies stay simulated, inside the
+      country's own circuit.
+    - >-
+      ADR343: an economy that is good enough for a game keeps every region at
+      work.
+  context: |
+    Puerto Rico, American Samoa, Guam, the Virgin Islands, the Northern
+    Marianas and the Minor Outlying Islands each open with one maker of each
+    good, and could buy a good nowhere else. When one maker stopped, the
+    trades that need its good stopped after it. That is how India stopped
+    before ADR378.
+
+    In a 52-turn game with nobody acting, American Samoa's makers of energy,
+    food and materials stopped in turn, from turn 6, and its shop was empty at
+    turn 15. Puerto Rico's shop was empty at turn 29. Their households had
+    money. Their shops had nothing to sell. The business-credit work saw the
+    same fall from its side, as work in the dependencies falling by about nine
+    tenths. The rule by which hunger kills (PER-405, built and not merged)
+    made it plain: nearly all of both peoples starved.
+  decision: |
+    D1. In the adjusted economy each buyer in a dependency that takes a stored
+    good from its own place gets a restocking row of one unit a period to each
+    of the three county makers with the most people at work, and to the maker
+    in every region abroad, as far as a route reaches. Three is what a buyer
+    at home may have. The units come out of what it takes from its own place,
+    so it asks no more in all.
+
+    D2. When its own maker runs short, the pass that exists sends the rest of
+    the order to the makers that have stock, at the posted price, as far as
+    the buyer's cash and their stock go (ADR378).
+
+    D3. The opening does not move. A dependency's shop still opens at what its
+    own place's makers charge.
+
+    D4. A dependency still sells nothing outside itself, and gets no relief
+    from the national fund. What it buys outside drains its money.
+  measured: |
+    With the three county makers alone, over 33 turns: American Samoa's farms
+    and shop kept working and nobody there went hungry, but Puerto Rico's
+    shop still ran out of food by turn 30. Three counties' stock is small beside the need of
+    3.2 million people, as ADR378 found for a region. The regions' makers are
+    added for that. The 52-turn reading with both is owed: it waits for the
+    change by which a shop short of staff or room covers every need before it
+    sells extras.
+  alternatives_rejected:
+    - >-
+      Three county makers and no regions: built and run, see `measured`.
+    - >-
+      Give a dependency money or stock: it hides the fault.
+  consequences: |
+    A shortage in a dependency is met from another place's plenty. The
+    rebuilt country without the adjusted economy keeps its bytes.

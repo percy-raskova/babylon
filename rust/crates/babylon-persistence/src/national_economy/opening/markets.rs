@@ -1521,8 +1521,9 @@ fn average_price(rows: &[(u64, Currency)], national: Currency) -> Result<Currenc
 
 /// What a shop pays a unit of a good (D6): over its restocking rows of the good, home and abroad, the sum of
 /// each row's cap times its supplier's own opening price, over the sum of the caps, rounded up. Where the good
-/// has no maker anywhere (`procure` finds no provider of it and writes no row), the good's national price. The
-/// rows and the offers are read as `Builder::settle_rows` leaves them.
+/// has no maker anywhere (`procure` finds no provider of it and writes no row), the good's national price. A
+/// shop in a dependency pays its own place's makers: its rows to makers elsewhere are ways out for a shortage
+/// (ADR395), and it opens without one. The rows and the offers are read as `Builder::settle_rows` leaves them.
 ///
 /// # Errors
 /// `Policy` for a shop that holds no restocking row of a good of which a maker exists, or whose supplier
@@ -1534,6 +1535,8 @@ pub(super) fn paid_price(builder: &Builder<'_>, shop: SiteId, key: &str) -> Resu
         .as_ref()
         .ok_or(NationalOpeningError::Policy)?
         .opening;
+    let place = |site| builder.actors.get(&site).map(|actor| actor.location);
+    let home = place(shop).filter(|at| matches!(at, EconomicLocation::Dependency(_)));
     let rows = &builder.opening.policies.replenishment;
     let start = rows.partition_point(|row| row.buyer_site_id < shop);
     let mut paid = Vec::new();
@@ -1541,7 +1544,10 @@ pub(super) fn paid_price(builder: &Builder<'_>, shop: SiteId, key: &str) -> Resu
         .iter()
         .take_while(|row| row.buyer_site_id == shop)
         .filter(|row| {
-            row.good_id == good.good_id && row.unit_id == good.unit_id && row.maximum_purchase > 0
+            row.good_id == good.good_id
+                && row.unit_id == good.unit_id
+                && row.maximum_purchase > 0
+                && (home.is_none() || place(row.supplier_site_id) == home)
         })
     {
         let offer = builder

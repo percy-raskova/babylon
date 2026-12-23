@@ -2228,7 +2228,7 @@ fn repaint(
             ObserverText::Source => lens_source(&ui.lens, &lens),
             ObserverText::Developments => world_developments(installed, county.as_ref().map(|county| county.fips), organizer.as_deref(), &state),
             ObserverText::Production => installed.and_then(|snapshot| snapshot.production.as_ref())
-                .map_or_else(|| "Production relationships are unavailable in this observation.".into(), |production|
+                .map_or_else(|| "We have no reading of what is made and traded here.".into(), |production|
                     county_circuit_intro(production, county.as_ref().map(|county| county.fips))),
         };
         text.set_if_neq(Text::new(value));

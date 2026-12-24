@@ -164,15 +164,18 @@ pub enum ClassesPlate {
     /// Where the county's people stand: with the order, with fascism, with the movement, or
     /// with nobody.
     Standing,
+    /// What ties the county to other places: the money and the goods that go in and out.
+    Ties,
 }
 
 impl ClassesPlate {
-    /// The other side of the plate.
+    /// The next side of the plate.
     #[must_use]
     pub const fn turned(self) -> Self {
         match self {
             Self::Economy => Self::Standing,
-            Self::Standing => Self::Economy,
+            Self::Standing => Self::Ties,
+            Self::Ties => Self::Economy,
         }
     }
 }

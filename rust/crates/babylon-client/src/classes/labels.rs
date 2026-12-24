@@ -58,7 +58,7 @@ use crate::observer_ui::ObserverViewport;
 
 /// The name of the plate.
 const PLATE_TITLE: &str = "The body of Wayne County";
-/// The words of the key that turns the plate to its other side.
+/// The words of the key that turns the plate to its next side.
 const TURN_LABEL: &str = "Where they stand [G]";
 /// The line over the words that stand in place of the graph.
 const MISSING_KIND: &str = "Class hypergraph · Wayne County";

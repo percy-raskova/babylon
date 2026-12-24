@@ -255,7 +255,7 @@ fn append_organization(text: &mut String, view: &OrganizerView) {
         .count();
     let _ = write!(
         text,
-        "Agreements · {} made · {in_force} in force at period {}\nContacts · {} · {}\nPractice receipts · {}\nReports · {}\nOrganizer-hours · {} a period\n",
+        "Agreements · {} made · {in_force} in force at period {}\nContacts · {} · {}\nThings we did · {}\nReports · {}\nOrganizer-hours · {} a period\n",
         human_numbers::grouped(view.agreements.len() as u128),
         view.period,
         view.workplace_partner_label,

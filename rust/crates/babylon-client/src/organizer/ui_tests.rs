@@ -528,9 +528,7 @@ fn scene_selection_and_privacy() {
     app.update();
     let world = app.world_mut();
     let mut text = world.query::<&Text>();
-    assert!(text
-        .iter(world)
-        .any(|value| value.0 == "Historical evidence"));
+    assert!(text.iter(world).any(|value| value.0 == "Reports we have"));
 }
 
 fn assert_relationship_geometry(app: &mut App) {
@@ -647,8 +645,8 @@ fn scene_review_history_fallback_activates_by_pointer_and_keyboard() {
         OrganizerInspector::Direction,
     ] {
         for (label, target) in [
-            ("Historical evidence", OrganizerInspector::Evidence),
-            ("Practice history", OrganizerInspector::Receipts),
+            ("Reports we have", OrganizerInspector::Evidence),
+            ("What we've done", OrganizerInspector::Receipts),
             ("Personal notes", OrganizerInspector::Notes),
         ] {
             for keyboard in [false, true] {
@@ -783,7 +781,7 @@ fn scene_repaints_pending_refusal_history_and_authenticated_bodies() {
     assert!(client.status(request_id, snapshot, &mut session).is_ok());
     app.insert_resource(client).insert_resource(session);
     app.update();
-    assert!(scene_text(&mut app).contains("Collective structure unknown"));
+    assert!(scene_text(&mut app).contains("We don't know who makes up our collective"));
     inspect_period(&mut app, 2);
     app.update();
     assert!(scene_text(&mut app).contains("We have no picture of where we stood"));
@@ -813,7 +811,7 @@ fn scene_repaints_pending_refusal_history_and_authenticated_bodies() {
     app.insert_resource(client).insert_resource(session);
     app.update();
     let visible = scene_text(&mut app);
-    assert!(visible.contains("Partial view of our collective"));
+    assert!(visible.contains("The ties we know of. There may be more."));
     assert!(!visible.contains("Body key"), "{visible}");
     assert!(
         !visible.contains("organizer-participant-body-90"),
@@ -823,8 +821,9 @@ fn scene_repaints_pending_refusal_history_and_authenticated_bodies() {
         .write_message(OrganizerAction::Inspect(OrganizerInspector::Relationships));
     app.update();
     let details = painted_text(&mut app, true);
+    assert!(details.contains("There may be more."), "{details}");
     assert!(
-        details.contains("organizer-participant-body-90"),
+        !details.contains("organizer-participant-body-90"),
         "{details}"
     );
 }
@@ -869,7 +868,7 @@ fn relationship_map_summarizes_recent_contacts_without_losing_receipts() {
     app.update();
     let visible = scene_text(&mut app);
     assert!(
-        visible.contains("3 earned contacts in recent receipts"),
+        visible.contains("They met with us 3 times lately"),
         "{visible}"
     );
     assert!(!visible.contains("Earned contact · period 1"), "{visible}");
@@ -1095,7 +1094,7 @@ fn historical_inspectors_hide_current_totals_pending_and_later_reports() {
     }
     inspect_period(&mut app, 1);
     app.update();
-    press_named(&mut app, "Historical evidence");
+    press_named(&mut app, "Reports we have");
     let reports = painted_text(&mut app, true);
     assert!(!reports.contains("901"));
     assert!(!reports.contains("777 kg"));
@@ -1109,7 +1108,7 @@ fn historical_inspectors_hide_current_totals_pending_and_later_reports() {
     assert!(saved.contains("your notebook as it is today"));
     assert!(!saved.contains("777 kg"));
     press_named(&mut app, "Back");
-    press_named(&mut app, "Practice history");
+    press_named(&mut app, "What we've done");
     let receipts = painted_text(&mut app, true);
     assert!(!receipts.contains("902"));
     assert!(!receipts.contains("99 organizer-hours"));
@@ -1119,7 +1118,7 @@ fn historical_inspectors_hide_current_totals_pending_and_later_reports() {
     press_named(&mut app, "Back");
     inspect_period(&mut app, 2);
     app.update();
-    press_named(&mut app, "Historical evidence");
+    press_named(&mut app, "Reports we have");
     let earlier_report = painted_text(&mut app, true);
     assert!(earlier_report.contains("777 kg"));
     assert!(earlier_report.contains("It isn't in your notes today."));
@@ -4198,7 +4197,7 @@ fn disclosed_visit_is_period_filtered_and_uses_existing_archive_navigation() {
         !text.contains("CITY PD VISIT"),
         "old encounter in the current dispatch: {text}"
     );
-    press_named(&mut app, "Practice history");
+    press_named(&mut app, "What we've done");
     let history = painted_text(&mut app, true);
     assert!(history.contains("CITY PD VISIT · PERIOD 2"), "{history}");
     assert!(history.contains("Cited workplace Archive"), "{history}");

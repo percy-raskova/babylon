@@ -318,7 +318,7 @@ fn the_report_gives_what_the_last_reading_holds() {
         "Members · 4",
         "Agreements · 2 made · 1 in force at period 3",
         "Contacts · Fixture workplace contacts · Fixture neighborhood contacts",
-        "Practice receipts · 12",
+        "Things we did · 12",
         "Reports · 7",
         "Organizer-hours · 16 a period",
         "THE PAY FIGHT",
@@ -395,7 +395,7 @@ fn a_value_the_client_does_not_hold_is_missing_with_its_reason_and_never_zero() 
         ),
         "{report}"
     );
-    assert!(!report.contains("Practice receipts"), "{report}");
+    assert!(!report.contains("Things we did"), "{report}");
     assert!(!report.contains("City PD ·"), "{report}");
 }
 

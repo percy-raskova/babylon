@@ -613,7 +613,7 @@ fn native_collection_card_is_reachable_and_history_navigation_cannot_act() {
     assert!(!confirmation_enabled(&app));
     press_named(&mut app, "Confirm the plan");
     assert!(app.world().resource::<OrganizerClient>().outbox.is_none());
-    press_named(&mut app, "Practice history");
+    press_named(&mut app, "What we've done");
     assert_eq!(
         support::position(&app).inspector(),
         OrganizerInspector::Receipts

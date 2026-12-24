@@ -542,12 +542,12 @@ fn render_scene(
                     parent.spawn(row()).with_children(|links| {
                         button(
                             links,
-                            "Historical evidence",
+                            "Reports we have",
                             OrganizerAction::Inspect(OrganizerInspector::Evidence),
                         );
                         button(
                             links,
-                            "Practice history",
+                            "What we've done",
                             OrganizerAction::Inspect(OrganizerInspector::Receipts),
                         );
                         button(
@@ -804,11 +804,10 @@ fn relation_color(kind: RelationKind) -> Color {
 
 fn relation_summary(kind: RelationKind, labels: &[&str]) -> String {
     if kind == RelationKind::EarnedContact {
-        let count = labels.len();
-        format!(
-            "{count} earned contact{} in recent receipts",
-            if count == 1 { "" } else { "s" }
-        )
+        match labels {
+            [only] => (*only).to_owned(),
+            _ => format!("They met with us {} times lately", labels.len()),
+        }
     } else {
         labels.join(" · ")
     }
@@ -849,18 +848,17 @@ fn relation_labels(
                         ..row()
                     })
                     .with_children(|line| {
+                        // The swatch is the line's own color, so the words beside it are its key.
                         line.spawn((
-                            text(kind.marker(), 12.0, theme::INK),
+                            Node {
+                                min_width: px(20),
+                                height: px(4),
+                                align_self: AlignSelf::Center,
+                                ..default()
+                            },
                             BackgroundColor(relation_color(kind)),
                             Pickable::IGNORE,
-                        ))
-                        .insert(Node {
-                            min_width: px(20),
-                            height: px(20),
-                            justify_content: JustifyContent::Center,
-                            align_items: AlignItems::Center,
-                            ..default()
-                        });
+                        ));
                         line.spawn((
                             text(relation_summary(kind, &labels), 12.0, theme::PAPER),
                             Pickable::IGNORE,

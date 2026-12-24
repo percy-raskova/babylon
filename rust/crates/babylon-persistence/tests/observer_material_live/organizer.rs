@@ -330,7 +330,7 @@ fn qualify_archive_history(
         panic!("held organizer evidence is not ready")
     };
     assert!(!historical.markdown.contains("it reached us in period 3"));
-    assert!(historical.markdown.contains("decreased"));
+    assert!(historical.markdown.contains(" hours, down from "));
 }
 
 fn qualify_contact_and_pause(runtime: &mut DurableMaterialRuntime) {

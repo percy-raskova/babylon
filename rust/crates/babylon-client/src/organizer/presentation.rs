@@ -438,6 +438,11 @@ pub(super) fn report_origin(item: &OrganizerObservation) -> &'static str {
 }
 
 pub(super) fn report_caption(item: &OrganizerObservation) -> String {
+    format!("{} · {}", report_about(item), report_origin(item))
+}
+
+/// What a report is about, and when.
+pub(super) fn report_about(item: &OrganizerObservation) -> String {
     let when = if item.observed_period == item.acquired_period {
         format!("period {}", item.observed_period)
     } else {
@@ -447,12 +452,11 @@ pub(super) fn report_caption(item: &OrganizerObservation) -> String {
         )
     };
     format!(
-        "{} · {when} · {}",
+        "{} · {when}",
         match &item.report {
             OrganizerReport::Partner { facts, .. } => super::partner_copy::headline(facts),
             other => report_kind(other).to_owned(),
-        },
-        report_origin(item)
+        }
     )
 }
 
@@ -825,7 +829,7 @@ fn aid_under_way(
         },
     );
     format!(
-        "OUR HELP IS UNDER WAY · {kind}\nWe decided on it in period {}, and it leaves in period {}. {progress}\nPractice history shows what comes of it. We can't plan more {kind} until this is settled. {response}",
+        "OUR HELP IS UNDER WAY · {kind}\nWe decided on it in period {}, and it leaves in period {}. {progress}\n\"What we've done\" shows what comes of it. We can't plan more {kind} until this is settled. {response}",
         pending.admitted_period, pending.dispatch_period
     )
 }
@@ -1028,27 +1032,30 @@ pub(super) fn parcels(count: u64) -> String {
     }
 }
 
+/// Where the food in a gift stands.
+pub(super) fn food_stands(
+    status: babylon_persistence::runtime_session::OrganizerFoodDelivery,
+) -> String {
+    use babylon_persistence::runtime_session::OrganizerFoodDelivery;
+    match status {
+        OrganizerFoodDelivery::NotRequested => "We sent no food.".into(),
+        OrganizerFoodDelivery::AwaitingDelivery => "The food is still on the road.".into(),
+        OrganizerFoodDelivery::ReceivingRefused => "They turned the food away.".into(),
+        OrganizerFoodDelivery::TerminalFailure => {
+            "No food reached them, and none is on the road.".into()
+        }
+        OrganizerFoodDelivery::Granted { granted_quantity } => {
+            format!("They got {}.", parcels(granted_quantity))
+        }
+    }
+}
+
 /// What became of the food in a gift.
 fn food_we_sent(
     text: &mut String,
     row: &babylon_persistence::runtime_session::OrganizerAidResolution,
 ) {
-    use babylon_persistence::runtime_session::OrganizerFoodDelivery;
-    match row.support.status {
-        OrganizerFoodDelivery::NotRequested => text.push_str("We sent no food.\n"),
-        OrganizerFoodDelivery::AwaitingDelivery => {
-            text.push_str("The food is still on the road.\n");
-        }
-        OrganizerFoodDelivery::ReceivingRefused => {
-            text.push_str("They turned the food away.\n");
-        }
-        OrganizerFoodDelivery::TerminalFailure => {
-            text.push_str("No food reached them, and none is on the road.\n");
-        }
-        OrganizerFoodDelivery::Granted { granted_quantity } => {
-            let _ = writeln!(text, "They got {}.", parcels(granted_quantity));
-        }
-    }
+    let _ = writeln!(text, "{}", food_stands(row.support.status));
     let postings = &row.support.material_postings;
     if postings.dispatched_quantity > 0 || postings.fulfillment_hours > 0 {
         let _ = writeln!(
@@ -1070,7 +1077,7 @@ fn food_we_sent(
 }
 
 fn aid_history(client: &OrganizerClient, period: u64) -> String {
-    let mut text = String::from("\nTHE HELP WE GAVE\n");
+    let mut text = String::new();
     for pending in &client.pending_aid {
         if client
             .view
@@ -1139,6 +1146,9 @@ fn aid_history(client: &OrganizerClient, period: u64) -> String {
             response(row.practice.partner_response),
             organizer_hours(row.practice.hours_spent)
         );
+    }
+    if !text.is_empty() {
+        text.insert_str(0, "\nTHE HELP WE GAVE\n");
     }
     text
 }
@@ -2159,7 +2169,7 @@ pub(super) fn inspector(
                 .filter(|receipt| receipt.period <= period && receipt.actor_id == view.actor_id)
                 .count();
             let mut text = if period == view.period {
-                if view.total_receipt_count == 0 {
+                if u32::try_from(visible).is_ok_and(|shown| view.total_receipt_count <= shown) {
                     "WHAT WE'VE DONE\n\n".into()
                 } else {
                     format!("WHAT WE'VE DONE\nThe newest {visible} of {} up to period {}. The rest are in our Archive.\n\n", view.total_receipt_count, view.period)
@@ -2365,10 +2375,9 @@ pub(super) fn inspector_text(
         });
     }
     if open == OrganizerInspector::Relationships {
-        if let Some((OrganizerBodyDisclosure::Partial(part), body_scope)) = client.body_for(session)
-        {
+        if let Some((OrganizerBodyDisclosure::Partial(_), body_scope)) = client.body_for(session) {
             if body_scope.period == session.viewed_tick {
-                let _ = write!(inspector_body, "\nDISCLOSED PART OF CONTROLLED BODY\nBody ID: {} · key: {} / {}\nOnly disclosed collective and contributor incidence is shown; other incidence is unknown.", part.runtime_hyperedge_id, part.scenario, part.local_name);
+                inspector_body.push_str("\nWHO WE ARE\nThe map of our ties shows the members we know of. There may be more.");
             }
         }
     }
@@ -3498,7 +3507,10 @@ mod tests {
                 text.contains("We decided on it in period 0, and it leaves in period 1"),
                 "{text}"
             );
-            assert!(text.contains("Practice history"), "{text}");
+            assert!(
+                text.contains("\"What we've done\" shows what comes of it"),
+                "{text}"
+            );
             assert!(
                 text.contains("We can't plan more remote solidarity until this is settled"),
                 "{text}"

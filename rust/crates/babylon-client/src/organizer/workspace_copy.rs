@@ -556,24 +556,12 @@ impl Bulletin {
                 }
             }
             if let Some(row) = row.aid {
-                use babylon_persistence::runtime_session::OrganizerFoodDelivery;
-                let moved =
-                    crate::observer_ui::grouped(row.support.material_postings.dispatched_quantity);
-                let status = match row.support.status {
-                    OrganizerFoodDelivery::NotRequested => "no food selected".into(),
-                    OrganizerFoodDelivery::ReceivingRefused => "food receiving refused".into(),
-                    OrganizerFoodDelivery::AwaitingDelivery => "awaiting delivery".into(),
-                    OrganizerFoodDelivery::TerminalFailure => "food failed".into(),
-                    OrganizerFoodDelivery::Granted { granted_quantity } => {
-                        format!("{} granted", crate::observer_ui::grouped(granted_quantity))
-                    }
-                };
-                self.tell(&format!("{moved} units of food dispatched: {status}."));
+                self.tell(&presentation::food_stands(row.support.status));
             }
             self.link(
                 session,
                 period,
-                "Practice receipt".into(),
+                "What came of it".into(),
                 Destination::Detail(row.destination),
             );
         }

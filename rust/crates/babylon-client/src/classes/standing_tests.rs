@@ -9,8 +9,9 @@ use babylon_persistence::observer_reader::{
 
 use bevy::prelude::Vec2;
 
-use super::{share, BodyKind, Side, Standing, TieKind, WellKind, BALL_GAP, DEEPEST, LEAST_RADIUS};
+use super::{Ball, BodyKind, Side, Standing, TieKind, WellKind, BALL_GAP, DEEPEST, LEAST_RADIUS};
 use crate::classes::mapping::fixture;
+use crate::classes::standing;
 
 /// Three groups: one split between going along and stranded, one fascist, one read nowhere.
 pub(crate) fn county() -> CountyClassGraph {
@@ -171,7 +172,7 @@ fn balls_on_one_side_never_cover_each_other_and_none_is_too_small_to_see() {
     for (index, ball) in standing.balls.iter().enumerate() {
         assert!(ball.radius >= LEAST_RADIUS);
         for other in &standing.balls[index + 1..] {
-            let flat = |ball: &super::Ball| Vec2::new(ball.at.x, ball.at.z);
+            let flat = |ball: &Ball| Vec2::new(ball.at.x, ball.at.z);
             assert!(
                 flat(ball).distance(flat(other)) + 1e-4 >= ball.radius + other.radius + BALL_GAP
                     || ball.side != other.side,
@@ -262,6 +263,6 @@ fn a_campaign_without_an_organization_shows_no_such_body() {
 
 #[test]
 fn a_share_never_leaves_its_range() {
-    assert!(share(3, 0).abs() < f32::EPSILON);
-    assert!((share(9, 3) - 1.0).abs() < f32::EPSILON);
+    assert!(standing::share(3, 0).abs() < f32::EPSILON);
+    assert!((standing::share(9, 3) - 1.0).abs() < f32::EPSILON);
 }

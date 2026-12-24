@@ -35,7 +35,7 @@ use super::callouts::{self, Edge, Leader, Name};
 use super::labels::{self, LabelBox};
 use super::scene::{self, ClassesCamera};
 use super::standing::{
-    share, BodyKind, MadeUpPlate, Side, Standing, TieKind, WellKind, DEEPEST, FRONT, PLATE_REACH,
+    self, BodyKind, MadeUpPlate, Side, Standing, TieKind, WellKind, DEEPEST, FRONT, PLATE_REACH,
 };
 use super::{mapping, survival, ClassesScene};
 use crate::class_graph::read::{self, ClassGraph, ClassGraphReading};
@@ -447,7 +447,7 @@ pub(crate) fn body_radius(standing: &Standing, kind: BodyKind) -> f32 {
     };
     let largest = drawn().map(|body| body.hours).max().unwrap_or(0);
     drawn().find(|body| body.kind == kind).map_or(0.0, |body| {
-        share(body.hours.into(), largest.into()).cbrt() * BODY_RADIUS
+        standing::share(body.hours.into(), largest.into()).cbrt() * BODY_RADIUS
     })
 }
 
@@ -595,7 +595,7 @@ fn spawn_particles(
             let Some(hours) = pull.micro_hours else {
                 continue;
             };
-            let width = between(PULL_RADIUS, share(hours, strongest).sqrt());
+            let width = between(PULL_RADIUS, standing::share(hours, strongest).sqrt());
             let Some(at) = scene::rod_transform(pull.from.place(), ball.at, width) else {
                 continue;
             };
@@ -617,7 +617,10 @@ fn spawn_particles(
         .max()
         .unwrap_or(0);
     for (index, tie) in standing.ties.iter().enumerate() {
-        let width = between(TIE_RADIUS, share(tie.workers.into(), most.into()).sqrt());
+        let width = between(
+            TIE_RADIUS,
+            standing::share(tie.workers.into(), most.into()).sqrt(),
+        );
         let Some(at) = standing
             .main_ball(tie.ends.0)
             .zip(standing.main_ball(tie.ends.1))

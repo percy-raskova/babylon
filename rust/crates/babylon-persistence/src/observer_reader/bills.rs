@@ -1,12 +1,16 @@
 //! What businesses owe each other on bills at one authenticated completed period (PER-393, ADR398).
 
+use super::saved_readings::wire;
 use super::{ObserverEconomyError, ObserverMaterialCursor};
 use crate::economic_catalog::EconomicOpening;
+use crate::economic_content::EconomicContentAdmission;
 use crate::identity::CampaignId;
+use crate::observer_material::ObserverFrameClose;
 use babylon_material_circuit::{
     AdjustmentReceipt, Bill, BillEvent, BillReceipt, CircuitAccounting, SiteId,
 };
 use babylon_tick::material_world::MaterialTickReceipts;
+use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::result::Result as StdResult;
 
@@ -14,9 +18,10 @@ type Result<T> = StdResult<T, ObserverEconomyError>;
 const INVALID: ObserverEconomyError = ObserverEconomyError::InvalidProjection;
 
 /// What stands between one business and another after a close, in micros.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BillStanding {
     /// The other business.
+    #[serde(with = "wire::site")]
     pub site_id: SiteId,
     pub name: String,
     /// Falls due as the next period opens.
@@ -28,14 +33,14 @@ pub struct BillStanding {
 }
 
 /// The bills of one business: what it owes its makers and what its buyers owe it, the largest first.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SiteBillsReading {
     pub owes: Vec<BillStanding>,
     pub owed: Vec<BillStanding>,
 }
 
 /// What every business together owes the others after a close, and what became of their bills in the period.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AllBillsReading {
     /// Owed after the close, due and overdue.
     pub owed_micros: i128,
@@ -199,6 +204,28 @@ fn events(receipts: &MaterialTickReceipts) -> Vec<BillReceipt> {
             _ => None,
         })
         .collect()
+}
+
+/// The bills of the country and of each business that has any, at one close.
+pub(super) fn readings(
+    admission: &EconomicContentAdmission,
+    close: &ObserverFrameClose,
+) -> Result<(AllBillsReading, BTreeMap<SiteId, SiteBillsReading>)> {
+    let CircuitAccounting::Monetary(economy) = &close.register.state().accounting else {
+        return Ok(Default::default());
+    };
+    let names = names(admission.view().opening);
+    let (bills, events) = (&economy.financial.bills, events(&close.receipts));
+    let parties: BTreeSet<SiteId> = bills
+        .iter()
+        .flat_map(|bill| [bill.creditor, bill.debtor])
+        .chain(events.iter().flat_map(|row| [row.creditor, row.debtor]))
+        .collect();
+    let mut sites = BTreeMap::new();
+    for site in parties {
+        sites.insert(site, site_reading(&names, bills, &events, site)?);
+    }
+    Ok((all_reading(&names, bills, &events)?, sites))
 }
 
 impl ObserverMaterialCursor {

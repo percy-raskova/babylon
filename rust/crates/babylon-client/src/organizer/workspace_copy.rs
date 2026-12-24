@@ -186,7 +186,10 @@ pub(super) fn review_reason(
             .unwrap_or_default(),
         // A set plan is not held up: its card says the period it is set for.
         ChoiceAvailability::Accepted { .. } | ChoiceAvailability::Busy => String::new(),
-        blocked => format!("We cannot confirm this now: {}. {saving}", availability(blocked)),
+        blocked => format!(
+            "We cannot confirm this now: {}. {saving}",
+            availability(blocked).trim_end_matches('.')
+        ),
     }
 }
 

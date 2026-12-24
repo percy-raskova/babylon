@@ -20,8 +20,8 @@ use crate::observer_io::ObserverSet;
 use crate::observer_theme as theme;
 use babylon_persistence::runtime_session::OrganizerView;
 use babylon_practice_contract::{
-    OrganizerChoice, OrganizerInquiry, OrganizerRefusal, OrganizerStrikeForecast,
-    OrganizerStrikeTerms,
+    OrganizerChoice, OrganizerCountyWorkplace, OrganizerInquiry, OrganizerRefusal,
+    OrganizerStrikeForecast, OrganizerStrikeTerms,
 };
 use bevy::prelude::*;
 use std::fmt::Write as _;
@@ -131,6 +131,19 @@ fn members_at(view: &OrganizerView, workplace: OrganizerStrikeTerms) -> Option<u
         sum.checked_add(u128::from(slice.households))
     })?;
     (households > 0).then_some(households)
+}
+
+/// Whether we have members at `workplace` or have investigated it.
+fn known_to_us(view: &OrganizerView, workplace: OrganizerStrikeTerms) -> bool {
+    investigated(view, workplace).is_some() || members_at(view, workplace).is_some()
+}
+
+/// The county's workplaces as the reading lists them: those we know, then those that cut pay at the close, then
+/// every other as the campaign lists it.
+fn known_first(view: &OrganizerView) -> Vec<&OrganizerCountyWorkplace> {
+    let mut rows = super::pay_cuts::cuts_first(view);
+    rows.sort_by_key(|row| !known_to_us(view, row.workplace));
+    rows
 }
 
 /// The forecast of a call at `workplace` the view carries: as a place we may call, or as another
@@ -265,13 +278,17 @@ pub(super) fn reading(
         "{QUESTION}\n\nRead at period {} · the workplaces of the county besides our own",
         view.period
     );
-    let rows = super::pay_cuts::cuts_first(view);
-    if rows
-        .first()
-        .is_some_and(|row| super::pay_cuts::board_line(view, Some(row.workplace)).is_some())
-    {
-        text.push_str(", those that cut pay at the close first");
-    }
+    let rows = known_first(view);
+    let known = rows.iter().any(|row| known_to_us(view, row.workplace));
+    let cut = rows
+        .iter()
+        .any(|row| super::pay_cuts::board_line(view, Some(row.workplace)).is_some());
+    text.push_str(match (known, cut) {
+        (true, true) => ", those we know first, then those that cut pay at the close",
+        (true, false) => ", those we know first",
+        (false, true) => ", those that cut pay at the close first",
+        (false, false) => "",
+    });
     for row in rows {
         append_workplace(&mut text, view, row.workplace, shown);
     }
@@ -317,7 +334,7 @@ pub(super) fn sync_rows(
 ) {
     let shown = client.view.as_ref().map(|view| ShownPlaces {
         period: view.period,
-        places: super::pay_cuts::cuts_first(view)
+        places: known_first(view)
             .into_iter()
             .map(|row| row.workplace)
             .collect(),
@@ -332,7 +349,7 @@ pub(super) fn sync_rows(
             commands.entity(panel).despawn_related::<Children>();
             continue;
         };
-        let names: Vec<(OrganizerStrikeTerms, String)> = super::pay_cuts::cuts_first(view)
+        let names: Vec<(OrganizerStrikeTerms, String)> = known_first(view)
             .into_iter()
             .map(|row| (row.workplace, row.label.clone()))
             .collect();

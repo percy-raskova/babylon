@@ -180,7 +180,7 @@ fn rail(rail: &mut ChildSpawnerCommands) {
     rail.spawn(lay_out::filling(lay_out::file(0.0)));
     for (label, control) in [
         ("Seal the hand", ContactControl::Seal),
-        ("Leave it to the engine", ContactControl::Engine),
+        ("Play it for us", ContactControl::Engine),
         ("Start over", ContactControl::Reset),
         ("Pass", ContactControl::Pass),
         ("Draft the engagement", ContactControl::Draft),

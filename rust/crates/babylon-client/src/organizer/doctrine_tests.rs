@@ -784,7 +784,11 @@ fn forecast(site: u8, wins_after: Option<u32>) -> OrganizerStrikeForecast {
 
 #[test]
 fn a_call_that_cannot_win_at_our_workplace_sends_us_to_the_countys_others() {
-    let lines = [(WORKPLACE_COMMITTEES, 1), (WAGE_DEMANDS, 2)];
+    let lines = [
+        (SOCIAL_INVESTIGATION, 1),
+        (FROM_THE_MASSES_TO_THE_MASSES, 2),
+        (LABOUR_ARISTOCRACY_THESIS, 3),
+    ];
     let told = |own: Option<u32>, investigated: bool| {
         let mut app = playing(&lines, 2);
         {
@@ -886,7 +890,7 @@ fn agitation_carried_from_period_to_period_does_not_hide_the_call_it_opens() {
         (FROM_THE_MASSES_TO_THE_MASSES, 2),
         (LABOUR_ARISTOCRACY_THESIS, 3),
     ];
-    let mut app = playing(&lines, 3);
+    let mut app = playing(&lines, 2);
     next(&mut app, 2, None);
     app.update();
     app.update();

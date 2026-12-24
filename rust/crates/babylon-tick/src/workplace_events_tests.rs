@@ -1,4 +1,4 @@
-use super::{closed, WorkplaceChanges};
+use super::WorkplaceChanges;
 use babylon_kernel::economic_location::EconomicLocation;
 use babylon_kernel::geography::CountyGeoid;
 use babylon_material_circuit::{
@@ -56,7 +56,7 @@ fn a_workplace_closes_when_the_last_of_its_people_go_and_not_before() {
         row(4, 1, 0, 5),
     ];
     assert_eq!(
-        closed(&members).expect("few persons"),
+        super::closed(&members).expect("few persons"),
         [(place(1), 7)].into(),
         "one with somebody left still runs, and one that was already empty closed before"
     );

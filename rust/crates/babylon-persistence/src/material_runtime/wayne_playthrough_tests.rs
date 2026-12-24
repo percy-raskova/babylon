@@ -36,7 +36,7 @@ use babylon_kernel::replay::{ReplaySeed, ReplaySessionId};
 use babylon_material_circuit::{
     AccountId, CashTransferPurpose, CircuitAccounting, FinalDemandPrincipalId, GoodId,
     MarketClearingReceipt, MarketMoment, MoneyLocation, MoneyTransferPurpose,
-    OrganizationAccountId, SiteId, UnitId,
+    OrganizationAccountId, SiteId, StockCover, UnitId,
 };
 use babylon_practice_contract::{
     OrderedPracticeActionBatch, OrganizerAidKind, OrganizerAllocation, OrganizerChoice,
@@ -811,7 +811,7 @@ fn wayne_ranking(
             unit_id: site.unit_id,
             // The ranking reads the state alone, which holds no receipt of a period's wear.
             wear: Currency::from_micro_units(0),
-            stock: babylon_material_circuit::StockCover::default(),
+            stock: StockCover::default(),
             fund: None,
             shares: &[],
         };

@@ -14,15 +14,16 @@
 # The prices are the game's own (`defines.toml`): member_hours is the organizer's `member_assignment_hours`,
 # recruit_hours one contact with its answer (`contact_hours` and `partner_response_hours`), arrest_hours City PD's
 # `detention_hours`. Two numbers are Designed for play (Amendment AO):
-#   police_bps: 2 of every 100 hours of tax pay for police. The country's states and localities spent 4% of their
-#     direct general expenditures on police in 2021 (Urban Institute, "Criminal Justice Expenditures: Police,
-#     Corrections, and Courts", $135 billion); with the central government's budget beside them, about half that.
+#   police_bps: 4 of every 100 hours of tax pay for police. It sets when the first region leaves: near turn 45, as
+#     the Director chose on 2026-12-23 ("Slower breaks"); at 2 it leaves near turn 26. The country's states and
+#     localities spent the same 4% of their direct general expenditures on police in 2021 (Urban Institute,
+#     "Criminal Justice Expenditures: Police, Corrections, and Courts", $135 billion).
 #   opening_members_per_million: one person in a thousand. The game holds no count of organized people abroad.
 [abroad.politics]
 member_hours = 2
 recruit_hours = 4
 arrest_hours = 8
-police_bps = 200
+police_bps = 400
 opening_members_per_million = 1000
 rulers_on_a_cut = [
     "mexico",

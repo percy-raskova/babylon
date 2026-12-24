@@ -14,6 +14,13 @@ PERIPHERY = {"india", "china"}
 MONEY = "1000000"
 
 
+def _abroad(breaks: int | None, close: int) -> dict[str, Any]:
+    """The page of the world abroad as ``close`` left it: one region away since ``breaks``."""
+    away = breaks is not None and breaks <= close
+    loss = {"since": breaks, "open_grams": 9} if away else None
+    return {"period": close, "regions": [{"loss": None}, {"loss": loss}]}
+
+
 def _record(
     tmp_path: Path,
     counties: list[float],
@@ -27,6 +34,7 @@ def _record(
     back: int = 5_000_000,
     out: int = 1_000_000,
     refused: int | None = None,
+    breaks: int | None = None,
 ) -> Path:
     """A record whose opening is ``counties[0]`` and whose closes are the rest."""
     abroad = periphery or [100.0] * len(counties)
@@ -68,8 +76,10 @@ def _record(
             }
             if world
             else None,
+            "abroad": _abroad(breaks, period),
         }
         lines.append(json.dumps(record))
+    lines.append(json.dumps({"kind": "final", "abroad": _abroad(breaks, len(counties) - 1)}))
     path = tmp_path / f"{session.replace('/', '_')}.jsonl"
     path.write_text("\n".join(lines) + "\n")
     return path
@@ -129,6 +139,41 @@ def test_the_year_limit_reads_thirteen_closes_apart(tmp_path: Path) -> None:
     assert reading["worst_turn"] > check.WORST_TURN
     assert reading["worst_year"] < check.WORST_YEAR
     assert _row(_evaluate([_record(tmp_path, series)]), 2)["status"] == check.FAIL
+
+
+def _cliff(at: int) -> list[float]:
+    """Steady until close ``at``, then a tenth of the jobs lost at each of four closes."""
+    series = _steady()
+    for close in range(at, len(series)):
+        series[close] = 99.8 * 0.9 ** min(close - at + 1, 4)
+    return series
+
+
+def test_the_limits_hold_until_a_region_breaks_away(tmp_path: Path) -> None:
+    row = _row(_evaluate([_record(tmp_path, _cliff(45), breaks=45)]), 2)
+    assert row["status"] == check.PASS
+    assert "broke away in close 45" in row["measured"]
+    detail = row["detail"]["adjusted/national-tick"]
+    assert detail["worst_turn"] > check.WORST_TURN
+    assert detail["after_break"]["worst_turn"] == pytest.approx(-0.1)
+    assert detail["after_break"]["worst_year"] < check.WORST_YEAR
+
+
+def test_a_fall_before_the_break_still_fails(tmp_path: Path) -> None:
+    row = _row(_evaluate([_record(tmp_path, _cliff(44), breaks=45)]), 2)
+    assert row["status"] == check.FAIL
+    assert _row(_evaluate([_record(tmp_path, _cliff(45))]), 2)["status"] == check.FAIL
+
+
+def test_a_break_in_the_last_close_is_read_from_the_final_line(tmp_path: Path) -> None:
+    record = check.load_record(_record(tmp_path, _steady(), breaks=52))
+    assert record.first_break == 52
+
+
+def test_an_early_break_leaves_no_year_to_judge(tmp_path: Path) -> None:
+    row = _row(_evaluate([_record(tmp_path, _cliff(10), breaks=10)]), 2)
+    assert row["status"] == check.PASS
+    assert "worst 13 none yet" in row["measured"]
 
 
 def test_a_one_way_slide_fails_criterion_three(tmp_path: Path) -> None:

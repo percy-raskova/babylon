@@ -75,7 +75,7 @@ meta:
   # ADR420-424 = the game ontology (PER-425), claimed 2026-12-23.
   # ADR395 = the dependencies' ways out when a maker is short, ADR403 = their food aid and pensions, ADR404 = food
   # stamps, ADR405 = goods go the way that costs least,
-  # ADR470 = fuel by pipeline and to every place (PER-405).
+  # ADR470 = fuel by pipeline and to every place, ADR471 = an empty workplace restocks (PER-405).
 decisions:
   ADR406_a_stoppage_leaves_the_machines_to_wear:
     title: The forecast of a strike counts the wear of idle machines and the goods the employer still sells from stock, and the county's workplaces are listed by what their books show
@@ -97,6 +97,11 @@ decisions:
     status: accepted
     date: '2026-12-23'
     file: ADR408_aid_is_weighed_at_what_the_goods_cost_to_supply.yaml
+  ADR471_a_workplace_with_nobody_at_work_restocks:
+    title: In the adjusted economy a workplace where nobody on a wage is at work buys its inputs with the money it has, instead of keeping back a payroll it no longer pays
+    status: accepted
+    date: '2026-12-24'
+    file: ADR471_a_workplace_with_nobody_at_work_restocks.yaml
   ADR470_fuel_goes_by_pipe_and_reaches_every_place:
     title: Fuel and ore go by pipeline and tanker as well as by rail and barge, and into a place none of those reaches they go as ordinary freight
     status: accepted

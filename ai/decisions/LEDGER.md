@@ -176,6 +176,7 @@ see how much.
 
 | ADR | Date | Status | Ruling | Later ADRs that supersede it in whole or part |
 | --- | --- | --- | --- | --- |
+| [ADR471](ADR471_a_workplace_with_nobody_at_work_restocks.yaml) | 2026-12-24 | accepted | In the adjusted economy a workplace where nobody on a wage is at work buys its inputs with the money it has, instead of keeping back a payroll it no longer pays |  |
 | [ADR470](ADR470_fuel_goes_by_pipe_and_reaches_every_place.yaml) | 2026-12-24 | accepted | Fuel and ore go by pipeline and tanker as well as by rail and barge, and into a place none of those reaches they go as ordinary freight |  |
 | [ADR420](ADR420_one_ontology_for_actors_acts_and_contradictions.yaml) | 2026-12-23 | accepted | Two kinds of actor, organizations and groups, act through one record that memory, the database and the cards share; a business acts through its owner, and contradictions are measured inside organizations too |  |
 | [ADR411](ADR411_a_line_opens_only_when_it_has_work_to_do.yaml) | 2026-12-24 | accepted | A line of the doctrine tree that changes nothing yet is shown as not open and costs nothing, and each such line has written down what it is to do and where that comes from |  |

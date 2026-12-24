@@ -1,0 +1,69 @@
+ADR471_a_workplace_with_nobody_at_work_restocks:
+  status: accepted
+  date: '2026-12-24'
+  title: In the adjusted economy a workplace where nobody on a wage is at work buys its inputs with the money it has, instead of keeping back a payroll it no longer pays
+  issue: PER-405
+  evidence_class: Designed
+  authority:
+    - >-
+      ADR343: an economy that is good enough for a game keeps every region at
+      work.
+    - >-
+      ADR380: an owner restarts the part of a stopped workplace it can pay. They can't restart one
+      that has nothing to work on.
+  context: |
+    A workplace keeps back the pay of the workforce it opened the game with
+    before it buys inputs, so that one that shrinks still has the money to hire
+    again. The sum never moves.
+
+    Kalawao in Hawaii has 67 people and one employer, a workplace that is its
+    shop and its care home. In period 36 it paid for one large thing, about 266
+    thousand dollars, and was left with 93,163 dollars: its opening payroll to the
+    dollar. From then on it bought nothing. Its shelves emptied, it sent everyone home,
+    and with nobody left to pay it went on keeping their pay back. The county
+    went without food for the rest of the game, and where people die of hunger
+    all but one of them did.
+  decision: |
+    R1. In the adjusted economy a workplace where nobody on a wage worked in the period keeps
+    nothing back when it restocks. It buys its inputs with the money it has.
+
+    R2. Where anyone on a wage worked, the opening workforce's pay is kept back as before. A
+    workplace that shrinks keeps the money to hire again.
+  measured: |
+    Two games of 52 periods on the fuel fix (ADR470) with nobody acting,
+    alike but for this record.
+
+    Kalawao eats in every period with it. Without it the county goes short of over half of its food from
+    period 41 to the end. In no period of the game with it does a place go
+    short of over half.
+
+    At home 158.7 million people work at the end with it and 158.6 million without. The
+    worst 13 periods are 2.0 in 100 down and 2.2, against a limit of 15. The
+    dip that ends in period 32 comes back a little sooner with it: 161.4 million at work in period
+    39, and 161.0 million.
+
+    The part of each region's hours that goes to others, in points of 100 over
+    periods 40 to 52, without it and then with it: Sub-Saharan Africa 18.9 and
+    18.6; Mexico 37.0 and 38.5; Russia 45.4 and 47.3; China 42.5 and 42.5; India
+    56.5 and 56.8; Latin America 36.8 and 37.0; the rest of Asia 33.6 and 32.8;
+    West Asia and North Africa 49.3 and 49.0. Games alike but for their session's
+    name differ by as much or more (ADR405).
+  alternatives_rejected:
+    - >-
+      Keep back only what the people at work now are paid. It feeds Kalawao too
+      and jobs at home are level (158.4 million), but it takes from every workplace that
+      shrinks the money to hire again, and it moves the regions: Sub-Saharan
+      Africa from 18.9 to 24.4 over periods 40 to 52, China from 42.5 to 40.0, the rest of
+      Asia from 33.6 to 36.8.
+    - >-
+      Have the county's fund pay for the restocking. The workplace had the money.
+    - >-
+      Leave it to food stamps (ADR404). They give the 67 people money for a shop
+      that has nothing on its shelves.
+  consequences: |
+    A workplace that opens again this way starts with less money than its old
+    payroll, so it comes back in part (ADR380) and grows from what it sells.
+  related:
+    - ADR470_fuel_goes_by_pipe_and_reaches_every_place
+    - ADR404_food_stamps_go_on_when_the_benefit_ends
+    - ADR380_an_owner_restarts_the_part_it_can_pay

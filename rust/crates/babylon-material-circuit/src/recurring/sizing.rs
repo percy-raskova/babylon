@@ -12,15 +12,20 @@
 //! Rows for a good that no process at the buyer uses are left as they are, and so are those of a good the buyer
 //! sells and does not make: a workplace that is also its place's shop restocks for its customers, whose wants its
 //! own labour does not measure. Every number is whole.
+//!
+//! The money a row keeps back is the opening workforce's pay, so that a workplace that shrinks can hire again. One
+//! where nobody on a wage is at work has no pay to keep back for: it buys its inputs with what it has. Held to the
+//! opening's payroll it would stand with money in the till, bare shelves and nobody hired, and never open again.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::{ReplenishmentPolicy, Result};
 use crate::{
     AccountId, CircuitAccounting, GoodId, InputOutputCoefficient, LaborCoefficient,
-    MaterialCatalog, MaterialCircuitError, MaterialCircuitState, ProcessId, ProcessOutput, SiteId,
-    UnitId,
+    LaborCompensation, MaterialCatalog, MaterialCircuitError, MaterialCircuitState,
+    MonetaryCircuit, ProcessId, ProcessOutput, SiteId, UnitId,
 };
+use babylon_kernel::currency::Currency;
 
 /// One buyer's stock of a good: the site, the good and the unit.
 type StockKey = (SiteId, GoodId, UnitId);
@@ -210,8 +215,37 @@ pub(crate) fn size(
             &catalog.process_outputs,
             offers.map(|offer| (offer.site_id, offer.good_id, offer.unit_id)),
         );
+        free_the_unstaffed(policies, &staffed(economy, state.period));
     }
     size_to(policies, &needs)
+}
+
+/// The workplaces where someone on a wage worked in `period`.
+fn staffed(economy: &MonetaryCircuit, period: u64) -> BTreeSet<SiteId> {
+    let at_work: BTreeSet<_> = economy
+        .member_labor
+        .iter()
+        .filter(|row| row.period == period && row.available_hours > 0)
+        .map(|row| row.member_id)
+        .collect();
+    economy
+        .employment
+        .iter()
+        .filter(|terms| {
+            matches!(terms.compensation, LaborCompensation::Wage(rate) if rate.micro_units() > 0)
+                && at_work.contains(&terms.member_id)
+        })
+        .map(|terms| terms.site_id)
+        .collect()
+}
+
+/// Lets a buyer with nobody on a wage at work spend what its rows keep back for the payroll.
+fn free_the_unstaffed(policies: &mut [ReplenishmentPolicy], staffed: &BTreeSet<SiteId>) {
+    for row in policies {
+        if !staffed.contains(&row.buyer_site_id) {
+            row.cash_floor = Currency::from_micro_units(0);
+        }
+    }
 }
 
 /// Takes out the needs of each good a site `offers` and does not make.
@@ -231,13 +265,13 @@ fn leave_the_shops(
 
 #[cfg(test)]
 mod tests {
-    use super::{leave_the_shops, needs, scaled, size_to};
+    use super::{free_the_unstaffed, leave_the_shops, needs, scaled, size_to};
     use crate::{
         GoodId, InputOutputCoefficient, LaborCoefficient, ProcessId, ProcessOutput,
         ReplenishmentPolicy, SiteId, UnitId,
     };
     use babylon_kernel::currency::Currency;
-    use std::collections::BTreeMap;
+    use std::collections::{BTreeMap, BTreeSet};
 
     fn site(byte: u8) -> SiteId {
         SiteId::from_bytes([byte; 32])
@@ -343,6 +377,18 @@ mod tests {
         let mut rows = [row(2, 2, 120, 40)];
         size_to(&mut rows, &needs).expect("sized");
         assert_eq!((rows[0].target_stock, rows[0].maximum_purchase), (120, 40));
+    }
+
+    #[test]
+    fn only_a_workplace_with_nobody_at_work_spends_what_it_keeps_back() {
+        let kept = |staffed: BTreeSet<SiteId>| {
+            let mut rows = [row(2, 2, 120, 40)];
+            rows[0].cash_floor = Currency::from_micro_units(90);
+            free_the_unstaffed(&mut rows, &staffed);
+            rows[0].cash_floor.micro_units()
+        };
+        assert_eq!(kept(BTreeSet::from([site(1)])), 90, "someone is at work");
+        assert_eq!(kept(BTreeSet::new()), 0, "nobody is at work");
     }
 
     #[test]

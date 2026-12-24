@@ -28,6 +28,12 @@ ADR420_one_ontology_for_actors_acts_and_contradictions:
     - >-
       Director, 2026-11-18: "we need classes and groups of people to act as
       agents in the economy".
+    - >-
+      Director, 2026-12-24 07:38Z, on the MELT: "we need that melt in there
+      for 0.6.0 because like that, like if you think about it, that is a
+      contradiction. The contradiction between labor and hours versus labor
+      and money, and the price of money and commodities and values and
+      everything" (R7).
     - ADR328 and ADR329 (Amendment AN) for dice; ADR340 for the one act schema.
   context: |
     Read on dev at 79104bd10, from the code and its records. Nothing was run.
@@ -90,6 +96,14 @@ ADR420_one_ontology_for_actors_acts_and_contradictions:
     R6. BUILDING STARTS NOW, beside the other open work. It no longer waits
     for the Director's playtest. Card stages still do.
 
+    R7. VALUE AGAINST PRICE IS ADMITTED TOO (ADR361 O9). It is labour counted
+    in hours against the same labour counted in money. That it is a
+    contradiction of the game, and that it ships in 0.6.0, is the Director's
+    ruling. That it is measured and shown, with no rule reading it, is
+    Claude's scoping, told to the Director. K8 fixes its two sides. The sides,
+    the levels and the names in K8 are Claude's reading of the settled TSSI
+    ruling (LEDGER.md 1.1).
+
     THE ONTOLOGY
 
     K1. ACTORS. An organization decides as one authority. It may roll dice,
@@ -140,6 +154,52 @@ ADR420_one_ontology_for_actors_acts_and_contradictions:
     tables go beside it: actors, part of, and acts with a column for each
     field of K4.
 
+    K8. VALUE AGAINST PRICE. The key is `value-against-price`.
+      - Who gives a pair: every workplace that sells what it makes or handles.
+        A workplace is not an actor (R1). Its owner answers for it.
+      - Pole A, value: the hours worked there in the period, idle hours left
+        out, working owners counted in (`production`, `handling`,
+        `maintenance` and `installation` hours).
+      - Pole B, price: the hours that its new money stands for. New money is
+        the wages it accrued plus its operating income, which is sales less
+        what its books say the goods cost. Inputs and worn machines are in
+        that cost at the price that was paid for them, and unsold goods stand
+        at cost. New money becomes hours by the MELT.
+      - The MELT is the new money of all these workplaces over the hours
+        worked at all of them, in the same period. There is one for the world,
+        because the game has one currency. It is kept as its two sums, never
+        as a rounded rate. Without hours, or without new money above zero,
+        there is no MELT and no reading.
+      - The pair in whole numbers (ADR361 O1): a = hours x the world's new
+        money, b = new money x the world's hours. A workplace that lost more
+        than it paid in wages has new money below zero. Its amount goes to
+        pole A as a positive number, and b is 0.
+      - B leads: the workplace's money stands for more hours than were worked
+        there, so prices bring it labour from elsewhere. A leads: it gives
+        labour away. When the lead changes, it passes from one to the other.
+      - Its levels are sums of the pairs (K3): workplace, owner; workplace,
+        trade; workplace, county, state, country or region, world. An owner's
+        reading over its workplaces is the contradiction inside it (R2).
+      - The world's balance is always exactly zero, because the MELT is made
+        from the same sums. What is left there is the gap. While no
+        workplace's new money is below zero, the gap over the workplaces is
+        the share of all hours worked that prices move from one workplace to
+        another. That is its strength. A country's balance is what trade
+        brings it or takes from it.
+      - Inputs are in neither pole. What was paid for them passes into value
+        and into price as one amount, so the difference is the same with them
+        or without. Turning them into hours at the MELT of the period they
+        were bought in is a figure of its own. With it, total price equals the
+        MELT times total value only while the MELT stands still, so the two
+        totals are not tested as equal there.
+      - Left out: workplaces that make a public provision, which grants pay
+        and no price does, and unpaid work at home (ruling of 2026-12-18). It
+        is not the class reading's imperial rent (ADR365), which sets hours
+        worked against the hours in what wages buy. The two can differ, and
+        both are kept.
+      - Both equalities hold by construction. A test of them catches a fault
+        in the books and proves nothing about the theory.
+
     THE BUILD ORDER. Building starts now (R6), with one pull request a step.
     Each step leaves a playable game.
       1. One name for everybody: one id and one row for each actor, and a
@@ -182,6 +242,14 @@ ADR420_one_ontology_for_actors_acts_and_contradictions:
         matching.
   alternatives_rejected:
     - >-
+      Put the whole price against the whole value, inputs included, in K8: the
+      same amount on both sides hides the difference, and it brings in the
+      older MELT, with which the world's totals part.
+    - >-
+      Put sales alone against hours in K8: a workplace that filled its shelves
+      would read as giving labour away in full, and one that emptied them as
+      taking it.
+    - >-
       Make each workplace its own actor: less to change, but then nobody can
       shut one plant to break a strike at another.
     - >-
@@ -207,8 +275,18 @@ ADR420_one_ontology_for_actors_acts_and_contradictions:
       cases, and the some-and-all law on every map of up to four parts into
       three wholes. Both held. Each step's own PR carries the tests of K6
       that it needs.
+    - >-
+      K8's laws were checked in exact numbers on 20,000 random worlds: the
+      world's zero balance, the gap as the share of hours moved, the zoom law,
+      and inputs that change nothing. The code that measures it carries these
+      as its tests.
+  open:
+    - >-
+      Whether work that only sells or handles goods makes value or takes a
+      share of it. No ruling was found. K8 counts it as it counts all paid
+      work, and ADR322's hours given do the same.
   amends:
-    - ADR361 O9 and O10, only as R2 and R3 say.
+    - ADR361 O9 and O10, only as R2, R3 and R7 say.
   related:
     - ADR196_org_vocabulary_ceremony
     - ADR314_how_the_economy_adjusts

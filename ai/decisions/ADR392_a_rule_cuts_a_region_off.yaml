@@ -193,8 +193,10 @@ ADR392_a_rule_cuts_a_region_off:
     - `police_bps` 400 (before ADR405): 47 to 56, 159.0 and 108.7 in 65,
       -28.6% (adjusted/national-tick); 43 to 55, 160.0 and 104.8 in 65,
       -26.6% (adjusted/tick-read).
-    - `police_bps` 400 with ADR405, the shipped game: 34 (adjusted/tick-read);
-      after 46 (adjusted/tick-third).
+    - `police_bps` 400 with ADR405, the shipped game: 48 first
+      (adjusted/national-tick, read to 48); 34 to 51, 161.7 and 103.7 in 64,
+      -29.7% (adjusted/tick-read); 50 to 56, 159.6 and 110.0 in 63, -30.9%
+      (adjusted/tick-third).
     Africa south of the Sahara leaves first in each: its government collects
     the fewest hours of tax a person. The others follow over about ten turns,
     most of them carried by the hours that earlier winners send. So the
@@ -212,10 +214,12 @@ ADR392_a_rule_cuts_a_region_off:
     the way, and the organizing at home has to be the kind that feeds people.
     THE DICE. Two of every four draws are steady, one brings nobody and one
     twice as many, so a movement can run ahead of the middle game by ten turns
-    or fall behind it. Replaying the measured lives of a game under other
-    draws puts the first break between 40 and 65 in most games at 400, and
-    before 40 in 3 to 22 of 100, by whose lives are read. 350 would centre it
-    nearer 45 and let one game in seven leave before 40.
+    or fall behind it. Replaying the measured lives of the three shipped games
+    under 500 other sets of draws each puts the middle game's first break in
+    48 to 51 at 400, and before 40 in 2 to 13 of 100. At 350 it comes in 44 or
+    45, and before 40 in 13 to 35 of 100. The Director asked for slower breaks,
+    near 45. 350 sits nearer on average and lets more games break early, so
+    400 stands (Designed).
     With nobody acting every region goes in the end: a movement loses people
     only to arrests, and what wages do not bring back wins more a period than
     the police find, up to about 600. What would leave the end open is a

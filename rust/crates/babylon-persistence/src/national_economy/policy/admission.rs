@@ -4,12 +4,12 @@ use super::builder_keys::{
 };
 use super::{
     GameAbroadPolitics, GameCommodity, GameCreditPolicy, GameDependencyProfile,
-    GameEquipmentPolicy, GameFinancialPolicy, GameHouseholdLifecyclePolicy, GameHouseholdPolicy,
-    GameHouseholdTimePolicy, GameJourneyTiming, GameMachines, GameMarketPolicy, GameMechanization,
-    GameNeed, GameOwnershipClaim, GamePeripheryTechnique, GamePrice, GameProcurement, GameProfile,
-    GameProfileWage, GamePublicDebt, GameRecipe, GameServiceReach, GameWages,
-    InitialAgeDistribution, NationalGamePolicy, NationalGamePolicyError, OwnershipIssuer,
-    MAX_POLICY_BYTES, MAX_POLICY_BYTES_SCHEMA_8,
+    GameEquipmentPolicy, GameFinancialPolicy, GameGoodsWay, GameHouseholdLifecyclePolicy,
+    GameHouseholdPolicy, GameHouseholdTimePolicy, GameJourneyTiming, GameMachines,
+    GameMarketPolicy, GameMechanization, GameNeed, GameOwnershipClaim, GamePeripheryTechnique,
+    GamePrice, GameProcurement, GameProfile, GameProfileWage, GamePublicDebt, GameRecipe,
+    GameServiceReach, GameWages, InitialAgeDistribution, NationalGamePolicy,
+    NationalGamePolicyError, OwnershipIssuer, MAX_POLICY_BYTES, MAX_POLICY_BYTES_SCHEMA_8,
 };
 use crate::national_economy::grain::NationalGrainError;
 use crate::national_economy::grain::NationalGrainGeneration;
@@ -86,6 +86,7 @@ struct RawPolicy {
     equipment_ways: Option<RawEquipmentWays>,
     class_hypergraph: Option<RawClassHypergraph>,
     abroad: Option<RawAbroad>,
+    freight: Option<RawFreight>,
     credit: Option<RawCredit>,
     economy_adjustment: Option<RawEconomyAdjustment>,
     mechanization: Option<RawMechanization>,
@@ -892,6 +893,26 @@ struct RawMechanization {
     floor_hours_bps: u16,
 }
 
+/// The `[freight]` table as written (ADR405).
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawFreight {
+    way: String,
+}
+
+/// The way goods go: as the table says, else by cost exactly under the adjusted economy.
+fn goods_way(raw: &RawPolicy, trades: TradeSet) -> Result<GameGoodsWay, Error> {
+    match raw.freight.as_ref().map(|table| table.way.as_str()) {
+        None if economy_adjustment(raw.economy_adjustment.as_ref(), trades)? => {
+            Ok(GameGoodsWay::LeastCost)
+        }
+        None => Ok(GameGoodsWay::FewestLinks),
+        Some("least_cost") if trades == TradeSet::Twelve => Ok(GameGoodsWay::LeastCost),
+        Some("fewest_links") if trades == TradeSet::Twelve => Ok(GameGoodsWay::FewestLinks),
+        Some(_) => Err(Error::Profile("freight".to_owned())),
+    }
+}
+
 /// The terms of mechanization on reinvestment: `Some` exactly where the switch of `[economy_adjustment]` is on
 /// (a table admitted under schema 8 only), with its table `Designed`, its hours cut and its floor above 0 and under
 /// 10,000, its cost cut above 0 and under the hours cut, and its unlock share 1 to 10,000.
@@ -1014,6 +1035,7 @@ pub(super) fn parse(source: &str) -> Result<NationalGamePolicy, Error> {
     let raw_keys = raw_keys(&mut raw);
     let trades = trade_set(raw.schema_version);
     let wages = wages(&raw, trades)?;
+    let goods_way = goods_way(&raw, trades)?;
     let grain = grain(&raw.grain)?;
     let (county_review, county_government) = county_and_aid(&mut raw)?;
     let households = households(&raw.households, trades)?;
@@ -1100,6 +1122,7 @@ pub(super) fn parse(source: &str) -> Result<NationalGamePolicy, Error> {
         abroad_ownership: abroad_ownership(raw.abroad.as_mut(), trades)?,
         abroad_politics: abroad_politics(raw.abroad.as_mut())?,
         credit: admit_credit(raw.credit)?,
+        goods_way,
         economy_adjustment: economy_adjustment(raw.economy_adjustment.as_ref(), trades)?,
         mechanization: mechanization(raw.mechanization.take(), raw.economy_adjustment.as_ref())?,
         pay_fight_weighings: pay_fight_weighings(raw.economy_adjustment.as_ref()),

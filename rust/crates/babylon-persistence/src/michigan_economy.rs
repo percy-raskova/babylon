@@ -365,9 +365,10 @@ mod tests {
 
     #[test]
     fn a_digest_is_spelled_two_digits_to_a_byte() {
-        let every: Vec<u8> = (0..=u8::MAX).collect();
-        let spelled: String = every.iter().map(|byte| format!("{byte:02x}")).collect();
-        assert_eq!(digest_hex(&every), spelled);
+        for byte in 0..=u8::MAX {
+            assert_eq!(digest_hex(&[byte]), format!("{byte:02x}"));
+        }
+        assert_eq!(digest_hex(&[1, 0xab]), "01ab");
         assert_eq!(digest_hex(&[]), "");
     }
 

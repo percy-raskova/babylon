@@ -319,6 +319,6 @@ fn write(
         return Ok(());
     }
     views
-        .stand(staged)
+        .stand(&staged)
         .map_err(|_| ObserverEconomyError::SavedView)
 }

@@ -136,7 +136,7 @@ fn circulation(
 }
 
 /// What the period's sites, households and roads hold and what happened to them.
-struct Accounts {
+struct Holdings {
     events: Vec<ProductionEvent>,
     workplace_causes: Vec<ProductionWorkplaceCause>,
     maintenance_account: Option<ProductionMaintenanceAccount>,
@@ -157,7 +157,7 @@ fn accounts(
     receipt: Option<(&MaterialTickReceipts, [u8; 32])>,
     order_history: &OrderHistory,
     tick: u64,
-) -> Result<Accounts> {
+) -> Result<Holdings> {
     let done = receipt.map(|(r, _)| r);
     let mut events = Vec::new();
     let workplace_causes = match receipt {
@@ -201,7 +201,7 @@ fn accounts(
     let freight = diagnostics::timed_projection(Stage::Freight, tick, || {
         project_freight(metadata, catalog, state)
     })?;
-    Ok(Accounts {
+    Ok(Holdings {
         events,
         workplace_causes,
         maintenance_account,

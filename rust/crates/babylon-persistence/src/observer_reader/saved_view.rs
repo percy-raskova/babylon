@@ -259,7 +259,7 @@ impl SavedViews {
 
     /// Save the view, in place of the campaign's earlier ones.
     fn save(&self, campaign: CampaignId, view: Reading) -> IoResult<()> {
-        self.stand(self.stage(campaign, view)?)
+        self.stand(&self.stage(campaign, view)?)
     }
 
     /// Write the view beside the ones that stand.
@@ -290,7 +290,7 @@ impl SavedViews {
     }
 
     /// Put a written view in place of the campaign's earlier ones.
-    pub(super) fn stand(&self, staged: Staged) -> IoResult<()> {
+    pub(super) fn stand(&self, staged: &Staged) -> IoResult<()> {
         fs::rename(&staged.temporary, &staged.path)?;
         remove_others(staged.path.parent().ok_or_else(malformed)?, &staged.path)?;
         self.keep_newest()
@@ -741,7 +741,7 @@ mod tests {
         assert_eq!(files().count(), 1, "a refused period leaves nothing");
         let staged = stage();
         assert!(views.holds(campaign, 3) && !views.holds(campaign, 4));
-        views.stand(staged).expect("the view stands");
+        views.stand(&staged).expect("the view stands");
         assert!(views.holds(campaign, 4));
         assert_eq!(files().count(), 1);
         fs::remove_dir_all(&views.root).expect("the folder goes");

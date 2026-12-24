@@ -304,8 +304,8 @@ pub(super) struct KeptBack {
 /// Where `caps` holds a cap for a row (ADR381, an operating grant's recipient's shortfall), the row is offered
 /// no more than its cap and asks for no more. What the capped rows leave is offered to the account's household
 /// support rows, each its share by their amounts, and each of them asks for at least what it is offered; without
-/// such rows it is offered to no row. Where `kept_back` holds an account's free cash and what it keeps of it, no
-/// more is passed on than that cash is above the offers and what is kept.
+/// such rows it is offered to no row. Where `kept_back` holds an account's free cash and what it keeps of it, all that
+/// this cash is above the offers and what is kept is passed on instead, so that no idle cash is left.
 ///
 /// # Errors
 /// As `offers`; `FinancialInvariant` when `caps` is not one entry a row.
@@ -341,7 +341,7 @@ pub(super) fn row_offers(
         let offered = sized
             .iter()
             .try_fold(kept, |sum, row| super::add(sum, row.offer))?;
-        left = left.min(super::sub(free, offered)?);
+        left = super::sub(free, offered)?;
     }
     let support: Vec<usize> = (0..rows.len())
         .filter(|&i| rows[i].treatment == PublicTransferTreatment::HouseholdIncomeSupport)
@@ -559,8 +559,8 @@ mod tests {
     }
 
     #[test]
-    fn a_book_passes_on_no_more_than_the_cash_above_what_it_keeps() {
-        // The grant takes 50 and support 100 of a budget of 400: 250 are left.
+    fn a_book_passes_on_all_its_cash_above_what_it_keeps() {
+        // The grant takes 50 and support 100 of a budget of 400.
         let rows = [row(300), support(100)];
         let caps = [Some(money(50)), None];
         let passed = |free, kept| {
@@ -573,7 +573,7 @@ mod tests {
         };
         assert_eq!(passed(550, 400), [(50, 50), (100, 100)], "nothing above it");
         assert_eq!(passed(600, 400), [(50, 50), (150, 150)], "50 above it");
-        assert_eq!(passed(900, 400), [(50, 50), (350, 350)], "the budget whole");
+        assert_eq!(passed(900, 400), [(50, 50), (450, 450)], "350 above it");
         assert_eq!(passed(10, 400), [(50, 50), (100, 100)], "short of its rows");
     }
 

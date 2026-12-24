@@ -88,7 +88,8 @@ pub(super) fn wire(builder: &mut Builder<'_>) -> Result<()> {
 
 /// Under public debt, each region's account abroad keeps a book and borrows from the region's own businesses,
 /// every site of it but its public workplaces (ADR362 R2: a book "borrows from its own place's businesses, at
-/// home and abroad alike"; ADR471 G2). It opens owing nothing. The campaign's capture adds the county's account.
+/// home and abroad alike"; ADR471 G2). It opens owing nothing, and while it owes nothing it passes on what
+/// it holds beyond a period of its budget (G5). The campaign's capture adds the county's account.
 fn regions_borrow_at_home(builder: &mut Builder<'_>) {
     let mut lenders = BTreeMap::<EconomicLocation, Vec<SiteId>>::new();
     for actor in builder.actors.values() {
@@ -115,9 +116,11 @@ fn regions_borrow_at_home(builder: &mut Builder<'_>) {
         };
         if let Some(mut lenders) = lenders.remove(&row.location) {
             lenders.sort_unstable();
-            terms
-                .borrowers
-                .push(PublicDebtBorrower { account, lenders });
+            terms.borrowers.push(PublicDebtBorrower {
+                account,
+                lenders,
+                passes_on: true,
+            });
         }
     }
     terms.borrowers.sort_unstable_by_key(|row| row.account);

@@ -74,6 +74,23 @@ fn standing_of(rows: &[PublicAllocation]) -> Result<Currency> {
         .try_fold(super::zero(), |sum, r| super::add(sum, r.amount_per_period))
 }
 
+/// What an account with a debt book keeps of its free cash as it funds. What its grants leave repays what it owes
+/// (ADR362 R3). One that owes nothing and passes on keeps a period of its rows and passes the rest on, as an account
+/// without a book does (ADR471 G5).
+fn kept_back(
+    passes_on: bool,
+    book: &DebtBook,
+    rows: &[PublicAllocation],
+    free: Currency,
+) -> Result<follow::KeptBack> {
+    let kept = if passes_on && book.owed()? == super::zero() {
+        standing_of(rows)?
+    } else {
+        free
+    };
+    Ok(follow::KeptBack { free, kept })
+}
+
 /// The cap of each row of one account (ADR381): an operating grant to a workplace is capped at what the
 /// workplace's cash lacks of what it keeps, its floor, its need of a period and the price of the machines it
 /// lacks; every other row has no cap. A workplace without a payout policy keeps nothing, so its grant is capped at nothing.
@@ -242,21 +259,12 @@ impl FinancialClose {
             match budget.rule {
                 PublicSpendingRule::CappedInOrder if follows && debt.is_some() => {
                     let (terms, book) = debt.ok_or(MaterialCircuitError::FinancialInvariant)?;
-                    // What the grants leave repays what the account owes (ADR362 R3). One that owes nothing keeps
-                    // a period of its rows and passes the rest on, as an account without a book does (ADR471 G5).
-                    let kept = if book.owed()? > super::zero() {
-                        free
-                    } else {
-                        standing_of(rows)?
-                    };
-                    let kept_back = Some(follow::KeptBack { free, kept });
+                    let borrower = terms.borrowers.iter().find(|b| b.account == account);
+                    let passes_on = borrower.is_some_and(|b| b.passes_on);
+                    let kept_back = Some(kept_back(passes_on, book, rows, free)?);
                     let offers =
                         follow::row_offers(budget.period_cap, rows, caps.as_deref(), kept_back)?;
-                    let lenders = terms
-                        .borrowers
-                        .iter()
-                        .find(|b| b.account == account)
-                        .map_or(&[][..], |b| b.lenders.as_slice());
+                    let lenders = borrower.map_or(&[][..], |b| b.lenders.as_slice());
                     let books = BookedFunding {
                         terms,
                         book,

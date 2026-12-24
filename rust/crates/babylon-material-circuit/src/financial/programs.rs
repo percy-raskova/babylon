@@ -1,5 +1,6 @@
 //! What each public program owes each of its recipients this period.
 use super::layoffs;
+use super::preference::{self, PreferenceClaim, PreferenceTaking};
 use super::{FoodAidClaim, PublicProgram, PublicProgramReceipt, PublicProgramTerms, Result};
 use crate::{
     CircuitAccounting, FinalDemandPrincipalId, LaborCompensation, MaterialCircuitError,
@@ -7,6 +8,18 @@ use crate::{
 };
 use babylon_kernel::currency::Currency;
 use std::collections::BTreeMap;
+
+/// One recipient's claim on one program: its receipt with nothing paid yet, and the amount.
+pub(super) type Due = (PublicProgramReceipt, Currency);
+
+/// What a period's rules decided that its programs owe or take, beside the programs' own terms.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct ProgramClaims<'a> {
+    /// The food aid the rule decided (ADR404).
+    pub food_aid: &'a [FoodAidClaim],
+    /// Whom the preference takes from and pays (ADR480).
+    pub preference: &'a [PreferenceClaim],
+}
 
 /// One claim for each program and recipient, in (program key, recipient) order. The receipt carries
 /// the claim as `due`, with nothing paid yet.
@@ -22,14 +35,21 @@ use std::collections::BTreeMap;
 /// A program of food aid owes what the claims say, one row for each. A claim names a household cohort, covers
 /// some of its persons and is above 0.
 ///
+/// A preference (ADR480) owes nothing of its own: it moves part of the other dues between accounts, and what it
+/// took from each comes back beside them.
+///
 /// # Errors
 /// `PublicProgramInvariant` for a recipient without a cohort, a claim that breaks those rules, or claims with no
 /// program of food aid; `Arithmetic` on overflow.
 pub(crate) fn program_dues(
     state: &MaterialCircuitState,
     programs: &[PublicProgram],
-    food_aid: &[FoodAidClaim],
-) -> Result<Vec<(PublicProgramReceipt, Currency)>> {
+    claims: ProgramClaims<'_>,
+) -> Result<(Vec<Due>, Vec<PreferenceTaking>)> {
+    let ProgramClaims {
+        food_aid,
+        preference,
+    } = claims;
     let mut dues = Vec::new();
     let persons_of: BTreeMap<FinalDemandPrincipalId, u64> = state
         .recurring_economy()
@@ -60,6 +80,9 @@ pub(crate) fn program_dues(
             }
             continue;
         }
+        if preference::is_preference(program) {
+            continue;
+        }
         let layoffs = match program.terms {
             PublicProgramTerms::AfterLayoff {
                 wage_share_bps,
@@ -67,7 +90,8 @@ pub(crate) fn program_dues(
             } => owed_by_household(state, wage_share_bps, half_periods)?,
             PublicProgramTerms::PerPerson { .. }
             | PublicProgramTerms::PerPersonOwn { .. }
-            | PublicProgramTerms::FoodAid { .. } => BTreeMap::new(),
+            | PublicProgramTerms::FoodAid { .. }
+            | PublicProgramTerms::Preference => BTreeMap::new(),
         };
         for (index, &recipient) in program.recipients.iter().enumerate() {
             let (covered_persons, due) = match program.terms {
@@ -95,13 +119,16 @@ pub(crate) fn program_dues(
                     .get(&recipient)
                     .map_or((0, super::zero()), |&(persons, owed)| (persons, owed)),
                 // Such a program names no recipients.
-                PublicProgramTerms::FoodAid { .. } => (0, super::zero()),
+                PublicProgramTerms::FoodAid { .. } | PublicProgramTerms::Preference => {
+                    (0, super::zero())
+                }
             };
             dues.push(owed(state.period, program, recipient, covered_persons, due));
         }
     }
+    let taken = preference::redirect(state.period, programs, preference, &mut dues)?;
     dues.sort_by(|a, b| (&a.0.program, a.0.recipient).cmp(&(&b.0.program, b.0.recipient)));
-    Ok(dues)
+    Ok((dues, taken))
 }
 
 const fn pays_food_aid(program: &PublicProgram) -> bool {
@@ -193,7 +220,14 @@ mod tests {
         state: &MaterialCircuitState,
         programs: &[PublicProgram],
     ) -> Result<Vec<(crate::PublicProgramReceipt, Currency)>> {
-        super::program_dues(state, programs, &[])
+        super::program_dues(state, programs, super::ProgramClaims::default()).map(|(dues, _)| dues)
+    }
+
+    fn food(food_aid: &[FoodAidClaim]) -> super::ProgramClaims<'_> {
+        super::ProgramClaims {
+            food_aid,
+            preference: &[],
+        }
     }
 
     fn food_aid() -> PublicProgram {
@@ -216,7 +250,8 @@ mod tests {
     fn food_aid_owes_what_the_rule_decided() {
         let state = state(&[(1, 3), (2, 5)]);
         let programs = [food_aid(), program("p", 10, &[1])];
-        let dues = super::program_dues(&state, &programs, &[claim(2, 4, 70)]).expect("dues");
+        let (dues, _) =
+            super::program_dues(&state, &programs, food(&[claim(2, 4, 70)])).expect("dues");
         let rows: Vec<_> = dues
             .iter()
             .map(|(row, due)| {
@@ -236,7 +271,7 @@ mod tests {
                 ("p", principal(1), 3, 30)
             ]
         );
-        assert_eq!(super::program_dues(&state, &[food_aid()], &[]), Ok(vec![]));
+        assert_eq!(program_dues(&state, &[food_aid()]), Ok(vec![]));
     }
 
     #[test]
@@ -250,7 +285,7 @@ mod tests {
             (vec![program("p", 10, &[1])], claim(1, 1, 1)),
         ] {
             assert_eq!(
-                super::program_dues(&state, &programs, &[bad]).err(),
+                super::program_dues(&state, &programs, food(&[bad])).err(),
                 Some(crate::MaterialCircuitError::PublicProgramInvariant),
                 "{bad:?}"
             );

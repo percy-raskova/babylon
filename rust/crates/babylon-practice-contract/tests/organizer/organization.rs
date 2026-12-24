@@ -42,7 +42,7 @@ pub(super) fn terms() -> OrganizerOrganizationTerms {
         split_threshold: 2,
         member_contact_hours: 0,
         member_contact_cost_hours: 0,
-        common_land: false,
+        common_land_hours: 0,
     }
 }
 

@@ -650,7 +650,9 @@ pub(super) fn common_land(
     state: &OrganizerState,
     journal: &OrganizerPeriodJournal,
 ) -> Option<OrganizerCommonLand> {
-    config.organization.filter(|terms| terms.common_land)?;
+    config
+        .organization
+        .filter(|terms| terms.common_land_hours > 0)?;
     Some(OrganizerCommonLand {
         ordered: state.members_on_common_land,
         hours: journal.common_land_hours(),
@@ -727,7 +729,9 @@ fn common_land_refusal(
     let OrganizerChoice::SendMembers { to } = choice else {
         return None;
     };
-    let common_land = config.organization.is_some_and(|terms| terms.common_land);
+    let common_land = config
+        .organization
+        .is_some_and(|terms| terms.common_land_hours > 0);
     match to {
         OrganizerMemberHours::CommonLand if !common_land => {
             Some(Some(OrganizerRefusal::InvalidCommand))

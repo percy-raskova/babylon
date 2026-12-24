@@ -10,7 +10,7 @@ const MOST_ACRES: u64 = 10_000_000_000;
 /// A thousand times the wear a soil can bear.
 const MOST_WEAR_PPM: u64 = 1_000_000_000;
 
-/// The farmland of the game's places and the four numbers that every place's soil shares.
+/// The farmland of the game's places and the numbers that every place's soil shares.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GameLand {
     /// The part of a food batch's hours that is work on the land, in basis points.
@@ -21,6 +21,8 @@ pub struct GameLand {
     pub pace_ppm: u32,
     /// The food an hour of work by hand grows on common land, in grams (ADR441).
     pub hand_grams_per_hour: u32,
+    /// The hours a period a member household gives to common land, where it has them free (ADR441).
+    pub hand_hours_per_household: u32,
     /// Each place's land by its code (`babylon_tick::farmland::land_code`).
     pub places: BTreeMap<u64, GameLandPlace>,
 }
@@ -42,6 +44,7 @@ pub(super) struct RawLand {
     lasting_bps: u16,
     pace_ppm: u32,
     hand_grams_per_hour: u32,
+    hand_hours_per_household: u32,
     place: Vec<RawLandPlace>,
 }
 
@@ -67,7 +70,8 @@ fn code(key: &str) -> Option<u64> {
 }
 
 impl RawLand {
-    /// The table, each share within a whole, the pace under the whole soil, an hour of hand work that grows a gram to a ton, and each place once with land that wears.
+    /// The table, each share within a whole, the pace under the whole soil, an hour of hand work that grows a gram to
+    /// a ton, no more hours from a household than a period of four weeks has, and each place once with land that wears.
     ///
     /// # Errors
     /// `Profile("land")` or, for a place, `Profile("land.<place>")`.
@@ -76,6 +80,7 @@ impl RawLand {
             || self.lasting_bps > 10_000
             || self.pace_ppm > 1_000_000
             || !(1..=1_000_000).contains(&self.hand_grams_per_hour)
+            || !(1..=672).contains(&self.hand_hours_per_household)
             || self.place.is_empty()
         {
             return Err(Error::Profile("land".to_owned()));
@@ -101,6 +106,7 @@ impl RawLand {
             lasting_bps: self.lasting_bps,
             pace_ppm: self.pace_ppm,
             hand_grams_per_hour: self.hand_grams_per_hour,
+            hand_hours_per_household: self.hand_hours_per_household,
             places,
         })
     }
@@ -116,7 +122,7 @@ mod tests {
             land: RawLand,
         }
         let text =
-            format!("[land]\nfarm_share_bps = 3620\nlasting_bps = 1000\npace_ppm = 4000\nhand_grams_per_hour = 1290\n{rows}");
+            format!("[land]\nfarm_share_bps = 3620\nlasting_bps = 1000\npace_ppm = 4000\nhand_grams_per_hour = 1290\nhand_hours_per_household = 20\n{rows}");
         toml::from_str::<Table>(&text)
             .expect("the table parses")
             .land

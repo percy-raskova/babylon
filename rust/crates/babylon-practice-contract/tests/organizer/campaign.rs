@@ -1087,7 +1087,7 @@ fn members_tend_common_land_by_a_standing_order_until_they_are_brought_back() {
         Some(OrganizerRefusal::InvalidCommand),
         "a country without land has none to tend"
     );
-    config.organization.as_mut().expect("the terms").common_land = true;
+    config.organization.as_mut().expect("the terms").common_land_hours = 20;
     practice_contract::validate_organizer_config(&config).expect("a campaign with land");
     let (five, fresh) = growth::joined(&config);
     journal.clone_from(&fresh);
@@ -1136,7 +1136,8 @@ fn members_tend_common_land_by_a_standing_order_until_they_are_brought_back() {
     let after = known(&six.state, &journal);
     assert!(after.ordered);
     assert_eq!(Some(after.hours), made.hours_given());
-    assert!(after.hours > 0);
+    // Five households of one group and one of another, 20 hours each, and each group has 40 free.
+    assert_eq!(after.hours, 40 + 20);
 
     // Period 7: the order stands. Without a campaign there are no doors to send them to.
     let seven = next(&six.state, &mut journal, OrganizerChoice::PauseStanding);
@@ -1166,7 +1167,7 @@ fn members_tend_common_land_by_a_standing_order_until_they_are_brought_back() {
 fn a_campaigns_order_to_its_doors_takes_the_members_off_the_land() {
     let mut config = growth::config(1);
     config.election = Some(election_terms());
-    config.organization.as_mut().expect("the terms").common_land = true;
+    config.organization.as_mut().expect("the terms").common_land_hours = 20;
     practice_contract::validate_organizer_config(&config).expect("a campaign with land");
     let (five, mut journal) = growth::joined(&config);
     let facts = growth::both(40);

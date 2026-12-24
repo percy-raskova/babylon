@@ -49,5 +49,13 @@
     "kilograms_per_hour": "1.29",
     "range_kilograms_per_hour": "0.21 to 2.28",
     "reading": "The mean of thirteen community gardens in Sydney and Wollongong whose gardeners kept log books for a year. The game's farms, with their machines and inputs, make 14 kilograms in an hour of the whole trade's work."
+  },
+  "hand_hours": {
+    "title": "National Gardening Association, The Impact of Home and Community Gardening in America (2009)",
+    "url": "https://www.gardenresearch.com/files/2009-Impact-of-Gardening-in-America-White-Paper.pdf",
+    "retrieved": "2026-12-24",
+    "license": "All rights reserved; one published figure is used and nothing of the text",
+    "hours_per_week": "4.9",
+    "reading": "The mean hours a week that a food gardening household spends in its garden, of 2,559 households surveyed by Harris Interactive in January 2009. A period is four weeks: 19.6 hours, written as 20."
   }
 }

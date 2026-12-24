@@ -815,7 +815,8 @@ struct ContactOffer {
 
 /// The contact hours the member slices offer at each workplace, in workplace and member order
 /// (ADR363 R2): each slice that joined before `period` and that City PD does not hold offers the
-/// Designed hours for each of its households, and no more than the hours its households have free.
+/// Designed hours for each of its households, or those of common land once the members are sent there (ADR441),
+/// and no more than the hours its households have free.
 /// A campaign whose terms write no contact hours, or that offers no call or takes no dues (the
 /// campaigns ADR348 R4 invites no slice in), offers none.
 fn contact_offers(
@@ -824,12 +825,18 @@ fn contact_offers(
     roster: &OrganizationRoster,
     facts: &[OrganizationSliceFacts],
     held: &BTreeSet<[u8; 32]>,
+    members_go: OrganizerMemberHours,
     period: u64,
 ) -> Result<ContactOffers, OrganizerError> {
     let mut offers = ContactOffers::new();
     if terms.member_contact_hours == 0 || config.strike.is_none() || config.dues.is_none() {
         return Ok(offers);
     }
+    let household_gives = if members_go == OrganizerMemberHours::CommonLand {
+        terms.common_land_hours
+    } else {
+        terms.member_contact_hours
+    };
     for member in roster.members() {
         let Some(slice) = member.slice else {
             continue;
@@ -843,7 +850,7 @@ fn contact_offers(
             .map_or(0, |row| row.contact_free_hours);
         let hours = slice
             .households
-            .checked_mul(terms.member_contact_hours)
+            .checked_mul(household_gives)
             .ok_or(OrganizerError::Arithmetic)?
             .min(free);
         if hours > 0 {
@@ -1782,6 +1789,7 @@ pub fn resolve_organization_period(
         &roster,
         workplace.slices,
         &held_members,
+        super::campaign::members_go(config, &state),
         period,
     )?;
     let (at_the_workplace, member_contacts) = reach_the_workplaces(

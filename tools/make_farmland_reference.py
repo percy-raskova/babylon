@@ -2,7 +2,7 @@
 """Write the game's farmland table (ADR440) from the soil survey and the arable land of each country.
 
 Each place with farmland opens with its acres, how fast its use wears the soil against how fast soil comes back
-(the erosion measured on its cropland over the loss a soil can bear), and that bearable loss. The three numbers
+(the erosion measured on its cropland over the loss a soil can bear), and that bearable loss. The numbers
 that are the game's own, the pace, the lasting share and the farm share, are written here with their reasons.
 """
 
@@ -77,6 +77,9 @@ HEADER = """\
 # hand_grams_per_hour: Measured. The food an hour of work by hand grows: 1.29 kg in the mean of thirteen gardens in
 #   New South Wales weighed for a year (McDougall and others 2019, doi 10.1073/pnas.1809707115). What members of the
 #   player's organization grow on common land (ADR441); a farm with its machines and inputs makes ten times that.
+# hand_hours_per_household: Measured. The hours a period of four weeks that a household gives to its food garden: 4.9 a
+#   week in the mean of a survey of 2,559 households (Harris Interactive for the National Gardening Association, 2009).
+#   A member household gives this once the members are sent to common land, or the hours it has free where it has fewer.
 [land]
 """
 
@@ -142,10 +145,16 @@ def place(key: str, acres: Decimal, wear: Decimal, pounds: int) -> str:
 
 
 def table() -> str:
-    """The whole table: the game's four numbers, the states, the Caribbean and the regions abroad."""
+    """The whole table: the game's numbers, the states, the Caribbean and the regions abroad."""
     sources = json.loads(SOURCES.read_text(encoding="utf-8"))
     bearable = Decimal(sources["tolerable_loss"]["value_tons_per_acre_per_year"])
-    numbers = {"farm_share_bps": 3620, "lasting_bps": 1000, "pace_ppm": 4000, "hand_grams_per_hour": 1290}
+    numbers = {
+        "farm_share_bps": 3620,
+        "lasting_bps": 1000,
+        "pace_ppm": 4000,
+        "hand_grams_per_hour": 1290,
+        "hand_hours_per_household": 20,
+    }
     text = HEADER + "".join(f"{key} = {value}\n" for key, value in numbers.items())
     for row in erosion_rows():
         tons = Decimal(row["sheet_rill_tons_per_acre"]) + Decimal(row["wind_tons_per_acre"])

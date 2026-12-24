@@ -870,7 +870,7 @@ fn stopped_profit(
     unstruck: &[Currency],
 ) -> Result<Currency, PayFightError> {
     let hours = |mut rows: Box<dyn Iterator<Item = u64> + '_>| {
-        rows.try_fold(0_u64, |sum, hours| sum.checked_add(hours))
+        rows.try_fold(0_u64, u64::checked_add)
             .ok_or(PayFightError::Arithmetic)
     };
     let withheld = hours(Box::new(

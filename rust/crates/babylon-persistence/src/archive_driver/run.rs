@@ -14,8 +14,9 @@ use crate::ArchiveKnowledge;
 use crate::ArchiveProducerOutcome;
 use crate::PendingArchiveReceipt;
 use crate::{
-    ArchiveWorker, ArchiveWorkerCancellation, CompositeArchiveDossierProducer,
-    PostgresFailureClass, SemanticArchiveError, ARCHIVE_WAKEUP_CHANNEL,
+    ArchiveWorker, ArchiveWorkerCancellation, ArchiveWorkerSweepReport,
+    CompositeArchiveDossierProducer, PostgresFailureClass, SemanticArchiveError,
+    ARCHIVE_WAKEUP_CHANNEL,
 };
 use postgres::Notification;
 use uuid::Uuid;
@@ -331,7 +332,7 @@ fn maintain(
     // while receipts still wait. The producer is given back before the turn is.
     if result
         .as_ref()
-        .is_ok_and(|report| report.has_pending_work())
+        .is_ok_and(ArchiveWorkerSweepReport::has_pending_work)
     {
         state.producer = owner.into_inner();
         state.turn = turn.into_inner();

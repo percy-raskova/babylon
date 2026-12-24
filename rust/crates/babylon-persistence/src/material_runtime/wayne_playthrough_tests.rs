@@ -41,9 +41,8 @@ use babylon_material_circuit::{
 use babylon_practice_contract::{
     OrderedPracticeActionBatch, OrganizerAidKind, OrganizerAllocation, OrganizerChoice,
     OrganizerCommand, OrganizerHearingOffer, OrganizerInquiry, OrganizerMeetingOrder,
-    OrganizerPreview, OrganizerStrikeAskForecast, OrganizerStrikeCall, OrganizerStrikeForecast,
-    OrganizerStrikeTerms, OrganizerView, PerceivedThreat, PositionKey, TreeKind,
-    ORGANIZER_MAX_ASKED_STEPS,
+    OrganizerPreview, OrganizerStrikeCall, OrganizerStrikeForecast, OrganizerStrikeTerms,
+    OrganizerView, PerceivedThreat, PositionKey, TreeKind, ORGANIZER_MAX_ASKED_STEPS,
 };
 use babylon_tick::material_staffing::EMPLOYED_POPULATION;
 use babylon_tick::material_world::{self, CityPdRegister, MaterialTickReceipts};

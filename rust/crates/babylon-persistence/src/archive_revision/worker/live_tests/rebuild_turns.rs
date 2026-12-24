@@ -35,10 +35,11 @@ fn live_one_rebuild_runs_at_a_time_and_the_records_leave_a_played_turn_alone() {
         "a rebuild that is no longer wanted does not wait"
     );
     let played = PlayedTurn::begin(&config).expect("a turn is played beside a rebuild");
+    let config = &config;
     thread::scope(|scope| {
         let (tell, told) = mpsc::channel();
-        let records = scope.spawn(|| {
-            let turn = RebuildTurn::at_rest(&config, || {
+        let records = scope.spawn(move || {
+            let turn = RebuildTurn::at_rest(config, || {
                 tell.send("let go").expect("the test listens");
             });
             assert!(turn.is_some());
@@ -56,8 +57,8 @@ fn live_one_rebuild_runs_at_a_time_and_the_records_leave_a_played_turn_alone() {
         let records = records.join().expect("the records' thread ends");
 
         let (tell, told) = mpsc::channel();
-        let next = scope.spawn(|| {
-            let turn = RebuildTurn::wait(&config, || true);
+        let next = scope.spawn(move || {
+            let turn = RebuildTurn::wait(config, || true);
             assert!(turn.is_some());
             tell.send("archive").expect("the test listens");
         });

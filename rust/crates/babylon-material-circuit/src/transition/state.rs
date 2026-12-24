@@ -1323,10 +1323,11 @@ pub(crate) fn dispatch_and_replenish(
     dispatches: &mut Vec<RoutedDispatchReceipt>,
     household_demand: &mut [HouseholdDemandReceipt],
     money_transfers: &mut Vec<MoneyTransferReceipt>,
-    books: (&mut CostClose, &mut MarketTable),
+    books: (&mut CostClose, &mut MarketTable, &[BillReceipt]),
     aid: AidResolve<'_>,
 ) -> Result<(OutboundReceipts, Vec<ProcurementReceipt>), MaterialCircuitError> {
-    let (costs, markets) = books;
+    // The bills are what the open did to them: a business whose debt was written off buys nothing on terms.
+    let (costs, markets, settled) = books;
     let AidResolve {
         inputs: aid_inputs,
         services,
@@ -1373,6 +1374,7 @@ pub(crate) fn dispatch_and_replenish(
         money_transfers,
         costs,
         markets,
+        settled,
     )?;
     outbound.restock_sizings = sizings;
     let mut aid = crate::aid::prepare(
@@ -1791,7 +1793,7 @@ pub(crate) fn close_funded_production(
     crate::recurring::firms::retire_resolved_purchases(state)?;
     // Bills between businesses fall due at the open, before wages (PER-393).
     let bills = if state.has_bills() {
-        crate::financial::credit::settle(state, money_transfers)?
+        crate::financial::credit::settle(state, costs, money_transfers)?
     } else {
         Vec::new()
     };
@@ -1993,7 +1995,7 @@ fn close_support_parts(
         &mut dispatches,
         &mut funded.household_demand,
         &mut money_transfers,
-        (&mut costs, &mut funded.markets),
+        (&mut costs, &mut funded.markets, &funded.bills),
         AidResolve {
             inputs: aid_inputs,
             services: &funded.services.household,

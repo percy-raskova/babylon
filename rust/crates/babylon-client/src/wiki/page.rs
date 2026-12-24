@@ -48,7 +48,7 @@ use crate::dossier;
 use crate::navigation::{Navigation, NavigationSnapshot, Place};
 use crate::observer::{ObservationContext, ObserverSession, Perspective};
 use crate::observer_focus::{ObserverFocusSystems, ObserverFocusTarget, ObserverKeyboardActivate};
-use crate::observer_io::ObserverSet;
+use crate::observer_io::{ObservationCache, ObserverSet};
 use crate::observer_ui::{ObserverFontRole, ObserverFrame, ObserverUiState};
 use crate::organizer::{wiki_facts, OrganizerClient};
 use crate::palette;
@@ -497,6 +497,7 @@ fn drive_wiki_page(
     navigation: Res<WikiNavigation>,
     mut fetch: ResMut<WikiFetchState>,
     installed: Res<InstalledWikiPage>,
+    observation: Option<Res<ObservationCache>>,
     position: Navigation,
 ) {
     if !page_conditions_open(position.snapshot()) {
@@ -523,7 +524,12 @@ fn drive_wiki_page(
         return;
     }
     let read_request = request.clone();
-    let task = AsyncComputeTaskPool::get().spawn(async move { fetch_page(read_request) });
+    let held = observation
+        .filter(|_| request.visibility == ObserverVisibility::FullObserver)
+        .and_then(|observation| observation.full_evidence(request.campaign))
+        .map(|(reader, cursor)| access::Evidence { reader, cursor });
+    let task = AsyncComputeTaskPool::get()
+        .spawn(async move { access::over_one_reading(held, || fetch_page(read_request)) });
     *fetch = WikiFetchState::InFlight {
         target,
         request,
@@ -3099,16 +3105,16 @@ mod tests {
                 })
             }),
         );
-        assert_eq!(read.cards.len(), 12);
+        assert_eq!(read.cards.len(), 13);
         let lines = fixtures::lines(&wiki_card_rows(Some(&read), "Wayne metal-parts workplace"));
         let shown = lines.join("\n");
         assert_eq!(
             count_of(&lines, MISSING_TEXT),
             1,
-            "eleven cards share one absence, and it is said once:\n{shown}"
+            "twelve cards share one absence, and it is said once:\n{shown}"
         );
         assert_eq!(
-            count_of(&lines, "The same holds for 10 other cards on this page."),
+            count_of(&lines, "The same holds for 11 other cards on this page."),
             1,
             "the page says how many cards the one line stands for:\n{shown}"
         );

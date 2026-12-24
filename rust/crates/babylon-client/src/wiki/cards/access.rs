@@ -3,8 +3,10 @@
 //! leaf module: cards import the module and call it qualified, so a card file
 //! never imports a free function directly.
 
+use std::cell::RefCell;
 use std::collections::BTreeSet;
 use std::fmt::Display;
+use std::rc::Rc;
 
 #[cfg(test)]
 use babylon_kernel::clock::CampaignDuration;
@@ -13,7 +15,7 @@ use babylon_material_circuit::CompanyId;
 use babylon_persistence::money_journal::PublishedSitePeriod;
 use babylon_persistence::observer_reader::{
     CountyClassGraph, ObserverEconomyError, ObserverEconomyReader, ObserverEconomySnapshot,
-    ObserverVisibility,
+    ObserverMaterialCursor, ObserverVisibility,
 };
 #[cfg(test)]
 use babylon_persistence::production_observation::ProductionSnapshot;
@@ -51,6 +53,127 @@ pub(crate) fn economy_reader(
     match visibility {
         ObserverVisibility::FullObserver => ObserverEconomyReader::from_observer_env(),
         ObserverVisibility::KnownPreview => ObserverEconomyReader::from_known_env(),
+    }
+}
+
+/// One segment of a card's row.
+pub(crate) fn segment(text: String, tone: DossierTone) -> DossierSegment {
+    DossierSegment { text, tone }
+}
+
+/// The honest line at the foundation, where no period has closed.
+const NO_CLOSED_PERIOD: &str = "This reading begins with the first committed period.";
+
+/// The honest line when the authenticated read carries no material frame this view may read.
+const NO_MATERIAL_FRAME: &str = "This view holds no material frame for the committed period.";
+
+thread_local! {
+    /// What the page being composed on this thread has read of the country, and `None` while no page is. A page is
+    /// composed on one thread, from its first card to its last.
+    static PAGE_READS: RefCell<Option<PageReads>> = const { RefCell::new(None) };
+}
+
+/// The one reading of the country that the cards of a page share. Reading it takes the whole country's books.
+#[derive(Default)]
+struct PageReads {
+    /// The full view's evidence. The known-only view never holds it.
+    evidence: Option<Evidence>,
+    snapshot: Option<Rc<ObserverEconomySnapshot>>,
+}
+
+/// A material cursor and the reader that admitted its foundation. The cursor points to that foundation and the
+/// reader owns it, so a cursor without its reader answers nothing.
+#[derive(Clone)]
+pub(crate) struct Evidence {
+    pub(crate) reader: ObserverEconomyReader,
+    pub(crate) cursor: ObserverMaterialCursor,
+}
+
+/// Ends a page's hold on what it read, also when a card panics: the thread goes on to other work.
+struct PageEnds;
+
+impl Drop for PageEnds {
+    fn drop(&mut self) {
+        PAGE_READS.set(None);
+    }
+}
+
+/// Composes one page whose cards share one reading of the country. `held` is the evidence that the client's own
+/// reading of the period left, which spares a card that asks for no more than that evidence the reading.
+pub(crate) fn over_one_reading<T>(held: Option<Evidence>, compose: impl FnOnce() -> T) -> T {
+    let _ends = PageEnds;
+    PAGE_READS.set(Some(PageReads {
+        evidence: held,
+        snapshot: None,
+    }));
+    compose()
+}
+
+/// The committed snapshot of the request and the evidence that authenticates it. The first card of a page that asks
+/// reads them, from the evidence the page holds where it holds any, and the page keeps both for the next.
+fn committed_reading(
+    request: &CardRequest,
+) -> Result<(Rc<ObserverEconomySnapshot>, Option<Evidence>), ObserverEconomyError> {
+    let full = request.visibility == ObserverVisibility::FullObserver;
+    let (read, held) = PAGE_READS.with_borrow(|page| {
+        let page = page.as_ref();
+        (
+            page.and_then(|page| page.snapshot.clone()),
+            page.filter(|_| full).and_then(|page| page.evidence.clone()),
+        )
+    });
+    if let Some(snapshot) = read.filter(|read| snapshot_drift(read, request).is_none()) {
+        return Ok((snapshot, held));
+    }
+    let (reader, mut cursor) = match held {
+        Some(Evidence { reader, cursor }) => (reader, Some(cursor)),
+        None => (economy_reader(request.visibility)?, None),
+    };
+    let snapshot =
+        Rc::new(reader.snapshot_with_cursor(request.campaign, request.tick, &mut cursor)?);
+    let evidence = cursor.map(|cursor| Evidence { reader, cursor });
+    PAGE_READS.with_borrow_mut(|page| {
+        if let Some(page) = page {
+            page.snapshot = Some(Rc::clone(&snapshot));
+            page.evidence = evidence.clone().filter(|_| full);
+        }
+    });
+    Ok((snapshot, evidence))
+}
+
+/// The committed snapshot of the request, read once for all the cards of a page. Each card checks its identity.
+pub(crate) fn committed_snapshot(
+    request: &CardRequest,
+) -> Result<Rc<ObserverEconomySnapshot>, ObserverEconomyError> {
+    committed_reading(request).map(|(snapshot, _)| snapshot)
+}
+
+/// Read the page's committed frame through the material cursor that authenticates it.
+pub(crate) fn with_material_cursor(
+    request: &CardRequest,
+    read: impl Fn(&ObserverMaterialCursor, [u8; 32]) -> Result<CardOutcome, ObserverEconomyError>,
+) -> CardOutcome {
+    let Some(tick_hash) = request.tick_hash else {
+        return CardOutcome::Missing(NO_CLOSED_PERIOD.to_owned());
+    };
+    // The full view's evidence never reaches a page of the known-only view. The read checks campaign, period,
+    // foundation and tick identity against the cursor, so one of another period is refused and read again below.
+    if request.visibility == ObserverVisibility::FullObserver {
+        let shared = PAGE_READS.with_borrow(|page| {
+            let evidence = page.as_ref()?.evidence.as_ref()?;
+            Some(read(&evidence.cursor, tick_hash))
+        });
+        if let Some(Ok(outcome)) = shared {
+            return outcome;
+        }
+    }
+    // The snapshot authenticates campaign, period, foundation and tick identity and returns the cursor those
+    // checks admitted; it is not content.
+    match committed_reading(request) {
+        Ok((_, Some(evidence))) => read(&evidence.cursor, tick_hash)
+            .unwrap_or_else(|error| CardOutcome::Refused(error.to_string())),
+        Ok((_, None)) => CardOutcome::Missing(NO_MATERIAL_FRAME.to_owned()),
+        Err(error) => CardOutcome::Refused(error.to_string()),
     }
 }
 
@@ -101,11 +224,7 @@ pub(crate) fn snapshot_drift(
 /// Why work changed at the committed period (ADR343, criterion 5), read for one scope: refused when the read
 /// fails or is not the page's committed observation, missing when the period publishes no production.
 pub(crate) fn work_change_read(request: &CardRequest, scope: WorkChangeScope<'_>) -> CardOutcome {
-    let reader = match economy_reader(request.visibility) {
-        Ok(reader) => reader,
-        Err(error) => return CardOutcome::Refused(error.to_string()),
-    };
-    match reader.snapshot(request.campaign, request.tick) {
+    match committed_snapshot(request) {
         Ok(snapshot) => work_change_outcome(&snapshot, request, scope),
         Err(error) => CardOutcome::Refused(error.to_string()),
     }
@@ -730,5 +849,16 @@ mod tests {
             class_graph(&request),
             Err(CardOutcome::Refused(_))
         ));
+    }
+
+    #[test]
+    fn a_page_shares_its_reading_only_while_it_is_composed() {
+        let composing = || PAGE_READS.with_borrow(Option::is_some);
+        assert!(!composing());
+        assert!(over_one_reading(None, composing));
+        assert!(!composing());
+        let broken = std::panic::catch_unwind(|| over_one_reading(None, || panic!("a card broke")));
+        assert!(broken.is_err());
+        assert!(!composing(), "a broken page holds the country's books");
     }
 }

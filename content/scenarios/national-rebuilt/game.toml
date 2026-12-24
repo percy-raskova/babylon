@@ -11,9 +11,10 @@ rank = 0
 recipients = "named_by_rule"
 jobless_periods = 3
 
-# Credit between accounts (PER-393). Bills between businesses stay off.
+# Credit between accounts (PER-393, ADR398). A business short of cash buys its materials on a bill, due before
+# its next payroll; a bill still unpaid a period after it was due is written off as its maker's loss.
 [credit]
-bills = false
+bills = true
 
 # Public debt (ADR362): Wayne's account keeps a debt book. When it is short it sells bonds to Wayne's
 # businesses out of their cash above their payroll floor, and it pays its creditors or City PD's force

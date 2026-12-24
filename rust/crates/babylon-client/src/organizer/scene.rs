@@ -310,6 +310,7 @@ mod tests {
             county_workplaces: Vec::new(),
             county_landlords: Vec::new(),
             landlords: Vec::new(),
+            street: None,
             investigated_workplaces: Vec::new(),
             organizing_demands: Vec::new(),
             county_forecast: Vec::new(),

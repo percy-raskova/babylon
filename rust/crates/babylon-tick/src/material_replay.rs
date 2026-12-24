@@ -25,6 +25,7 @@ use crate::replay_session::{
     IdentifiedTickReport, PreparedReplayCommitError, PreparedReplayTick, ReplayCommitDisposition,
     ReplayTickError, ReplayTickSession,
 };
+use crate::street::{Street, StreetError};
 use babylon_bsl::causal_contract::AuditReceipt;
 use babylon_graph::stable_element::StableElementResolver;
 use babylon_kernel::currency::Currency;
@@ -79,6 +80,7 @@ pub enum MaterialBaseError {
     ClassOrientation(ClassOrientationError),
     /// The homes of the period (ADR430) do not add up, or the graph does not hold them whole.
     Homes(HomesError),
+    Street(StreetError),
     Company(CompanyGraphError),
     /// The regions abroad and their lanes (ADR392).
     LabourAccess(LabourAccessError),
@@ -143,6 +145,11 @@ impl From<MaterialStaffingError> for MaterialBaseError {
     }
 }
 
+impl From<StreetError> for MaterialBaseError {
+    fn from(error: StreetError) -> Self {
+        Self::Street(error)
+    }
+}
 impl From<HomesError> for MaterialBaseError {
     fn from(error: HomesError) -> Self {
         Self::Homes(error)
@@ -534,6 +541,9 @@ impl MaterialBaseInputs<'_> {
         let selections = self.selections(graph, context)?;
         // The homes with the landlords' decisions of last period; the close collects this one's rent (ADR430).
         let mut homes = Homes::open(graph, context, composition, self.opening)?;
+        // The street economy, with what its people lack and spend as the rules of last period left it (ADR490).
+        let state = self.opening.state();
+        let mut street = Street::open(graph, context, composition, self.catalog, state)?;
         let access = labour_access::read(graph, context, self.catalog)?;
         let food_aid = food_stamps::claims(graph, context, composition, self.opening.state())?;
         let closed = self.close(
@@ -546,6 +556,7 @@ impl MaterialBaseInputs<'_> {
                 previous,
                 selections: &selections,
                 homes: homes.as_ref().map(|homes| &homes.book),
+                street: street.as_ref().map(|street| &street.book),
                 standing: None,
                 limits: access.limits(),
                 food_aid: &food_aid,
@@ -553,6 +564,9 @@ impl MaterialBaseInputs<'_> {
         )?;
         if let Some((homes, after)) = homes.as_mut().zip(closed.homes()) {
             homes.book.clone_from(after);
+        }
+        if let Some((street, after)) = street.as_mut().zip(closed.street()) {
+            street.book.clone_from(after);
         }
         let shipped = labour_access::shipped(&access, self.opening.state(), &closed)?;
         let (effects, mut transition, pay_steps) = self.staff(graph, context, closed)?;
@@ -565,7 +579,7 @@ impl MaterialBaseInputs<'_> {
             Some(homes) => homes.close(graph, context, &transition.household_lifecycle)?,
             None => Vec::new(),
         };
-        let need_writes = food_stamps::publish(
+        let mut need_writes = food_stamps::publish(
             graph,
             context,
             composition,
@@ -573,6 +587,12 @@ impl MaterialBaseInputs<'_> {
             &transition,
             self.food,
         )?;
+        let mut seen = None;
+        if let Some(street) = &street {
+            let (writes, sums) = street.close(graph, context, composition, &transition)?;
+            need_writes.extend(writes);
+            seen = Some(sums);
+        }
         // After payments and staffing close, the period's relations are read into the
         // class hypergraph (ADR342). Without the class layer this reads and writes nothing.
         let home = Home::read(&access, self.opening.state(), &transition)?;
@@ -598,6 +618,7 @@ impl MaterialBaseInputs<'_> {
             class_hours,
         )?;
         world.read_landlords(Homes::disclosed(homes.as_ref(), self.opening));
+        world.read_street(seen);
         let world = world.with_pay_steps(pay_steps);
         let company_writes = publish_companies(graph, context, &world)?;
         let region_writes = labour_access::publish(

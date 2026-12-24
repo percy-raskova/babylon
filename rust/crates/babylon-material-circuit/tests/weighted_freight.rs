@@ -521,5 +521,9 @@ fn successor_refusal_registry_includes_accounting_and_rejects_unknown_codes() {
         MaterialCircuitError::try_from(40),
         Ok(MaterialCircuitError::HousingInvariant)
     );
-    assert!(MaterialCircuitError::try_from(41).is_err());
+    assert_eq!(
+        MaterialCircuitError::try_from(41),
+        Ok(MaterialCircuitError::StreetInvariant)
+    );
+    assert!(MaterialCircuitError::try_from(42).is_err());
 }

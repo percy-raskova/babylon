@@ -172,7 +172,7 @@ impl From<EvalError> for HomesError {
     }
 }
 
-type Result<T> = StdResult<T, HomesError>;
+pub(crate) type Result<T> = StdResult<T, HomesError>;
 
 fn account(domain: &str, scope: &str, landlord: &str) -> OrganizationAccountId {
     let text = format!("babylon.{domain}.v1\0{scope}\0{landlord}");
@@ -216,7 +216,7 @@ pub struct Homes {
     groups: Vec<NodeId>,
 }
 
-fn whole(value: f64, field: &str) -> Result<u64> {
+pub(crate) fn whole(value: f64, field: &str) -> Result<u64> {
     let refused = || HomesError::Stored(field.to_owned());
     if value < 0.0 || value.fract() != 0.0 {
         return Err(refused());
@@ -224,16 +224,16 @@ fn whole(value: f64, field: &str) -> Result<u64> {
     format!("{value:.0}").parse().map_err(|_| refused())
 }
 
-fn node_count(graph: &impl GraphSubstrate, node: NodeId, field: &str) -> Result<u64> {
+pub(crate) fn node_count(graph: &impl GraphSubstrate, node: NodeId, field: &str) -> Result<u64> {
     whole(graph.node_attribute(node, field)?, field)
 }
 
-fn node_money(graph: &impl GraphSubstrate, node: NodeId, field: &str) -> Result<i128> {
+pub(crate) fn node_money(graph: &impl GraphSubstrate, node: NodeId, field: &str) -> Result<i128> {
     Ok(graph.node_attribute_currency(node, field)?.micro_units())
 }
 
 /// A hyperedge's one member of `anchor`, and its other members, all of `others`.
-fn anchored(
+pub(crate) fn anchored(
     graph: &impl GraphSubstrate,
     hyperedge: HyperedgeId,
     anchor: &str,
@@ -254,18 +254,19 @@ fn anchored(
     Ok((one.ok_or(HomesError::Shape(hyperedge))?, rest))
 }
 
-/// Of each group's people at work or looking for work, those looking, read from its staffing members' nodes.
-fn out_of_work(
+/// Of each group's people at work or looking for work, those looking, read from its staffing members' nodes: a pair
+/// for each of `groups`, in their order.
+pub(crate) fn out_of_work(
     graph: &impl GraphSubstrate,
     context: StaffingEffectContext<'_>,
     composition: &StaffingComposition,
-    groups: &mut [Group],
-) -> Result<()> {
+    groups: impl Iterator<Item = FinalDemandPrincipalId>,
+) -> Result<Vec<(u64, u64)>> {
     let at: BTreeMap<FinalDemandPrincipalId, usize> = groups
-        .iter()
         .enumerate()
-        .map(|(at, group)| (group.principal, at))
+        .map(|(at, principal)| (principal, at))
         .collect();
+    let mut pairs = vec![(0, 0); at.len()];
     for member in composition
         .bindings()
         .iter()
@@ -278,11 +279,11 @@ fn out_of_work(
             material_staffing::resolve_node(graph, context, member.subject(), "SOCIAL_CLASS")?;
         let working = node_count(graph, node, EMPLOYED_POPULATION)?;
         let looking = node_count(graph, node, RESERVE_POPULATION)?;
-        let (idle, workforce) = &mut groups[*at].out_of_work;
+        let (idle, workforce) = &mut pairs[*at];
         *idle += looking;
         *workforce += working + looking;
     }
-    Ok(())
+    Ok(pairs)
 }
 
 fn node_name(context: StaffingEffectContext<'_>, node: NodeId) -> Result<String> {
@@ -352,19 +353,27 @@ fn terms(graph: &impl GraphSubstrate) -> Result<Terms> {
     })
 }
 
+/// Refuse a field that is undeclared, of another type, or not a member's where it should be.
+pub(crate) fn declared(
+    context: StaffingEffectContext<'_>,
+    field: &'static str,
+    ty: &BslType,
+    member: bool,
+) -> Result<()> {
+    let known = context
+        .types
+        .fields
+        .get(field)
+        .is_some_and(|row| row.ty == *ty);
+    if known && context.types.membership_fields.contains_key(field) == member {
+        Ok(())
+    } else {
+        Err(HomesError::Field(field))
+    }
+}
+
 fn validate_fields(context: StaffingEffectContext<'_>) -> Result<()> {
-    let declared = |field: &'static str, ty: BslType, member: bool| {
-        let known = context
-            .types
-            .fields
-            .get(field)
-            .is_some_and(|row| row.ty == ty);
-        if known && context.types.membership_fields.contains_key(field) == member {
-            Ok(())
-        } else {
-            Err(HomesError::Field(field))
-        }
-    };
+    let declared = |field, ty: BslType, member| declared(context, field, &ty, member);
     for field in
         LANDLORD_COUNTS
             .into_iter()
@@ -529,7 +538,11 @@ impl Homes {
                 strike_end: StrikeEnd::None,
             });
         }
-        out_of_work(graph, context, composition, &mut book.groups)?;
+        let principals = book.groups.iter().map(|group| group.principal);
+        let pairs = out_of_work(graph, context, composition, principals)?;
+        for (group, pair) in book.groups.iter_mut().zip(pairs) {
+            group.out_of_work = pair;
+        }
         // Every household of a group has a home of its own, a landlord's, or none.
         for at in 0..book.groups.len() {
             book.groups[at].households =
@@ -650,22 +663,7 @@ impl Homes {
                 .or_else(|| held.get(&principal))
                 .copied()
         })?;
-        let pending = self.writes()?;
-        let mut log = CollectingWriteLog::new();
-        {
-            let mut executor =
-                EffectExecutor::observed(context.types, context.enums, HOMES_ID, &mut log);
-            for write in &pending {
-                executor.apply_pending_write(write, graph)?;
-            }
-        }
-        let contract = RuleContract {
-            rule_id: HOMES_ID.to_owned(),
-            role: RuleRole::Mechanic,
-            evidence: EvidenceClass::Derived,
-        };
-        causal_contract::reduce_audit_receipts(&contract, &[], &log.records)
-            .map_err(HomesError::Audit)
+        write_all(graph, context, HOMES_ID, &self.writes()?)
     }
 
     fn writes(&self) -> Result<Vec<PendingWrite>> {
@@ -750,6 +748,28 @@ impl Homes {
     }
 }
 
+/// Apply a native mechanic's writes through the executor BSL uses, so that each has its audit receipt.
+pub(crate) fn write_all(
+    graph: &mut impl GraphSubstrate,
+    context: StaffingEffectContext<'_>,
+    rule: &str,
+    pending: &[PendingWrite],
+) -> Result<Vec<AuditReceipt>> {
+    let mut log = CollectingWriteLog::new();
+    {
+        let mut executor = EffectExecutor::observed(context.types, context.enums, rule, &mut log);
+        for write in pending {
+            executor.apply_pending_write(write, graph)?;
+        }
+    }
+    let contract = RuleContract {
+        rule_id: rule.to_owned(),
+        role: RuleRole::Mechanic,
+        evidence: EvidenceClass::Derived,
+    };
+    causal_contract::reduce_audit_receipts(&contract, &[], &log.records).map_err(HomesError::Audit)
+}
+
 fn read_tenancy(
     graph: &impl GraphSubstrate,
     tenancy: HyperedgeId,
@@ -784,7 +804,7 @@ fn read_tenancy(
     })
 }
 
-fn count(target: WriteTarget, field: &str, value: u64) -> Result<PendingWrite> {
+pub(crate) fn count(target: WriteTarget, field: &str, value: u64) -> Result<PendingWrite> {
     Ok(PendingWrite {
         target,
         field: field.to_owned(),
@@ -793,7 +813,7 @@ fn count(target: WriteTarget, field: &str, value: u64) -> Result<PendingWrite> {
     })
 }
 
-fn money(target: WriteTarget, field: &str, micros: i128) -> PendingWrite {
+pub(crate) fn money(target: WriteTarget, field: &str, micros: i128) -> PendingWrite {
     PendingWrite {
         target,
         field: field.to_owned(),

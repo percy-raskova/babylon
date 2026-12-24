@@ -27,3 +27,6 @@ mod forecast;
 
 #[path = "period_orders/housing.rs"]
 mod housing;
+
+#[path = "period_orders/street.rs"]
+mod street;

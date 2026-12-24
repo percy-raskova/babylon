@@ -616,6 +616,9 @@ fn check_household_cash(
     let mut mutual_aid = 0;
     let mut rental_homes = 0;
     let mut rent = 0;
+    let mut street = 0;
+    let mut street_purchases = 0;
+    let mut stolen = 0;
     for r in &payments.settlements {
         let m = &moves[usize::try_from(r.ordinal).expect("verified journal ordinal")];
         if r.recipient == endpoint {
@@ -630,6 +633,7 @@ fn check_household_cash(
                 (MoneyPurpose::PublicTransfer, _) => &mut public_support,
                 (MoneyPurpose::MutualAid | MoneyPurpose::RentReturned, _) => &mut mutual_aid,
                 (MoneyPurpose::RentTake, _) => &mut rental_homes,
+                (MoneyPurpose::StreetSale | MoneyPurpose::Theft, _) => &mut street,
                 _ => continue,
             };
             *total += micros(&m.amount_micros);
@@ -638,6 +642,14 @@ fn check_household_cash(
             && r.payer == endpoint
         {
             rent += micros(&m.amount_micros);
+        }
+        // A household that sells to itself, or takes from itself, only received (the pooled account's one side).
+        if r.payer == endpoint && r.recipient != endpoint {
+            match m.purpose {
+                MoneyPurpose::StreetSale => street_purchases += micros(&m.amount_micros),
+                MoneyPurpose::Theft => stolen += micros(&m.amount_micros),
+                _ => {}
+            }
         }
         if m.purpose == MoneyPurpose::DeliverySettlement && r.payer == endpoint {
             if m.reference.as_ref().expect("settled order receipt").kind
@@ -655,6 +667,8 @@ fn check_household_cash(
         ("goods_purchases_settled_micros", goods),
         ("service_purchases_settled_micros", services),
         ("rent_paid_micros", rent),
+        ("street_purchases_micros", street_purchases),
+        ("stolen_micros", stolen),
     ] {
         assert_eq!(report[key], value.to_string());
     }
@@ -664,6 +678,7 @@ fn check_household_cash(
         ("public_support_micros", public_support),
         ("mutual_aid_micros", mutual_aid),
         ("rental_homes_micros", rental_homes),
+        ("street_micros", street),
     ] {
         assert_eq!(report["other_income_received"][key], value.to_string());
     }

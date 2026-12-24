@@ -1,5 +1,6 @@
 /// The kind of money a group's hours back came through. `Work`: wages. `Owning`: profit (later rent and
-/// interest). `Support`: benefits and the treasury's payments (later kin and aid). `NotRecorded`: money held at
+/// interest). `Support`: what is neither, as benefits, the treasury's payments, aid and money from the street
+/// (ADR490); it says how money came, not whom it binds. `NotRecorded`: money held at
 /// the opening, whose kind was never recorded.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Claim {
@@ -7,7 +8,7 @@ pub enum Claim {
     Work,
     /// Profit.
     Owning,
-    /// Benefits and public payments.
+    /// Benefits, public payments, aid and money from the street.
     Support,
     /// Money held at the opening.
     NotRecorded,

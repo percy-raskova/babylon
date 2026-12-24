@@ -63,6 +63,8 @@ mod production;
 mod recurring;
 mod services;
 mod staffing;
+mod street;
+pub use street::{Book as StreetBook, Group as StreetGroup, Terms as StreetTerms};
 pub mod technique;
 mod tiers;
 mod transition;

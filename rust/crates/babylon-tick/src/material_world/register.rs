@@ -149,7 +149,8 @@ use babylon_practice_contract::OrganizerCommitment;
 use babylon_practice_contract::OrganizerPeriodJournal;
 use babylon_practice_contract::OrganizerPeriodTimeResources;
 use babylon_practice_contract::{
-    OrganizerConfig, OrganizerError, OrganizerLandlord, OrganizerState, OrganizerWorkplaceFacts,
+    OrganizerConfig, OrganizerError, OrganizerLandlord, OrganizerState, OrganizerStreet,
+    OrganizerWorkplaceFacts,
 };
 use std::borrow::Cow;
 use std::fmt::Formatter;
@@ -1505,6 +1506,7 @@ impl MaterialWorldRegister {
             organization_household_pay,
             forces: *forces,
             landlords: Vec::new(),
+            street: None,
             pay_steps: Vec::new(),
         })
     }
@@ -1715,6 +1717,8 @@ pub struct PreparedMaterialWorld {
     forces: StateForces,
     /// What the public sees of the county's landlords at this close (ADR430), for the organizer's record.
     landlords: Vec<OrganizerLandlord>,
+    /// What the organization can see of its county's street economy at this close (ADR490).
+    street: Option<OrganizerStreet>,
     /// Each employer's step of pay at the close (PF4), in site and unit order: what the period's causal
     /// events and its news read. The successor holds the new rates; the steps are no part of its bytes.
     pay_steps: Vec<PayStepReceipt>,
@@ -1724,6 +1728,11 @@ impl PreparedMaterialWorld {
     /// Hold the close's reading of the county's landlords until the organizer's period is resolved.
     pub(crate) fn read_landlords(&mut self, landlords: Vec<OrganizerLandlord>) {
         self.landlords = landlords;
+    }
+
+    /// Hold the close's reading of the county's street economy until the organizer's period is resolved.
+    pub(crate) fn read_street(&mut self, street: Option<OrganizerStreet>) {
+        self.street = street;
     }
     /// The candidate with the steps of pay its close's staffing decided.
     #[must_use]
@@ -1916,6 +1925,7 @@ impl PreparedMaterialWorld {
         resolver: &StableElementResolver,
     ) -> Result<(), MaterialWorldError> {
         organizer.landlords.clone_from(&self.landlords);
+        organizer.street.clone_from(&self.street);
         let entries = journal.latest().ok_or(MaterialWorldError::Wire)?;
         let uses = organizer_time::uses(
             &config,
@@ -2100,6 +2110,7 @@ impl PreparedMaterialWorld {
         resolver: &StableElementResolver,
     ) -> Result<(), MaterialWorldError> {
         state.landlords.clone_from(&self.landlords);
+        state.street.clone_from(&self.street);
         self.register = self.register.with_sections(
             catalog,
             RegisterSections {

@@ -42,6 +42,7 @@ use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::homes::RawHomes;
+use super::street::RawStreet;
 use super::GameHomesPolicy;
 
 type Error = NationalGamePolicyError;
@@ -76,6 +77,7 @@ struct RawPolicy {
     county_review: Option<RawCountyReview>,
     county_government: Option<RawCountyGovernment>,
     homes: Option<RawHomes>,
+    street: Option<RawStreet>,
     organizer: GameOrganizerPolicy,
     markets: RawMarkets,
     equipment: RawEquipment,
@@ -1100,6 +1102,10 @@ pub(super) fn parse(source: &str) -> Result<NationalGamePolicy, Error> {
     let grain = grain(&raw.grain)?;
     let (county_review, county_government) = county_and_aid(&mut raw)?;
     let homes = homes(&mut raw)?;
+    let street = admit_optional(raw.street.take(), RawStreet::admit)?;
+    if street.is_some() && homes.is_none() {
+        return Err(Error::Profile("street".into()));
+    }
     let households = households(&raw.households, trades)?;
     let mut commodities = commodities(raw.commodity, trades)?;
     let crossing_services = crossing_services(&mut raw.markets, trades, &commodities)?;
@@ -1157,6 +1163,7 @@ pub(super) fn parse(source: &str) -> Result<NationalGamePolicy, Error> {
         county_review,
         county_government,
         homes,
+        street,
         organizer: raw.organizer,
         financial: financial(raw.financial)?,
         households,

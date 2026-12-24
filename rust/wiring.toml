@@ -228,6 +228,14 @@ consumer = "rust/crates/babylon-persistence/src/economic_catalog/preset.rs::nati
 effect = "What a landlord asks for an empty home, what its tenants pay, whether it files on those behind and whether it gives way to a rent strike (ADR430)."
 
 [[subsystem]]
+id = "rule/national/street"
+kind = "rule-file"
+status = "live"
+producer = "content/scenarios/national/street.bsl"
+consumer = "rust/crates/babylon-persistence/src/economic_catalog/preset.rs::national/street.bsl"
+effect = "What a household group's people who go short lack, which sends them to the street, and what the group spends on drugs (ADR490)."
+
+[[subsystem]]
 id = "rule/national/class-theory"
 kind = "rule-file"
 status = "live"
@@ -897,6 +905,14 @@ status = "live"
 producer = "rust/crates/babylon-material-circuit/src/housing/payments.rs::settle"
 consumer = "rust/crates/babylon-tick/src/material_replay.rs::Homes"
 effect = "Wayne's tenants pay rent out of each period's wages; those who cannot are filed on, ordered out and removed, and a household without a home goes without (ADR430)."
+
+[[subsystem]]
+id = "feature/street-economy"
+kind = "feature"
+status = "live"
+producer = "rust/crates/babylon-material-circuit/src/street.rs::settle"
+consumer = "rust/crates/babylon-client/src/organizer/off_the_books.rs::reading"
+effect = "People in Wayne who still go short after wages, relief and rent sell drugs or take part of what they lack (ADR490). Every dollar comes from someone, and the board's page Living off the books shows it under what employers kept by paying below the legal minimum."
 
 [[subsystem]]
 id = "feature/tenants-and-landlords"

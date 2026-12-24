@@ -263,13 +263,14 @@ fn income_received(report: &HouseholdPeriodReport) -> String {
         return "Income received\nCash accounting unavailable for this period.".into();
     };
     format!(
-        "Income received\nWages: {}\nOwnership payments from sites: {}\nOwnership payments from companies: {}\nRents from homes it lets: {}\nPublic cash support: {}\nMutual aid received in cash: {}",
+        "Income received\nWages: {}\nOwnership payments from sites: {}\nOwnership payments from companies: {}\nRents from homes it lets: {}\nPublic cash support: {}\nMutual aid received in cash: {}\nMoney from the street: {}",
         rail::amount(&report.cash.wages_paid),
         rail::amount(&income.site_ownership),
         rail::amount(&income.company_ownership),
         rail::amount(&income.rental_homes),
         rail::amount(&income.public_support),
         rail::amount(&income.mutual_aid),
+        rail::amount(&income.street),
     )
 }
 
@@ -412,11 +413,13 @@ pub(crate) fn sections(result: Option<&Reading>, atlas: &CountyAtlas) -> Vec<Str
     ];
     if report.cash.other_income_received.is_some() {
         sections.push(format!(
-            "Wages accrued {}\nPurchases settled: goods {} · services {}\nRent paid {}",
+            "Wages accrued {}\nPurchases settled: goods {} · services {}\nRent paid {}\nSpent on the street {} · stolen from it {}",
             rail::amount(&report.cash.wages_accrued),
             rail::amount(&report.cash.goods_purchases_settled),
             rail::amount(&report.cash.service_purchases_settled),
-            rail::amount(&report.cash.rent_paid)
+            rail::amount(&report.cash.rent_paid),
+            rail::amount(&report.cash.street_purchases),
+            rail::amount(&report.cash.stolen)
         ));
     }
     sections.push(support_and_time(report));
@@ -436,9 +439,10 @@ mod tests {
             "opening_role": {"budget": "no-earner-owner", "authored_subject": null},
             "cash": {"wages_accrued_micros":"0","wages_paid_micros":"0",
                     "goods_purchases_settled_micros":"0","service_purchases_settled_micros":"0", "rent_paid_micros":"0",
+                    "street_purchases_micros":"0", "stolen_micros":"0",
                     "other_income_received": {"site_ownership_micros":"0",
                         "company_ownership_micros":"4500000", "public_support_micros":"0",
-                        "rental_homes_micros":"0", "mutual_aid_micros":"0"}},
+                        "rental_homes_micros":"0", "mutual_aid_micros":"0", "street_micros":"0"}},
             "income_support": [], "services": [], "time": null, "workforce_attrition": [],
             "goods": [{"good": "food", "unit":"parcels", "retailer_site_id":"17".repeat(32),
                         "retailer_name":"Wayne County: distribution_transport (5)", "opening_stock":4,

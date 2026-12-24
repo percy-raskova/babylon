@@ -72,7 +72,7 @@ pub const REGIONS: [&str; 3] = ["the counties", "abroad", "the dependencies"];
 /// What an order buys: the four kinds of purchase reserve, in the reserves' order.
 const CLASSES: [&str; 4] = ["equipment", "other goods", "households' goods", "services"];
 const LEGS: [&str; 3] = ["reserved", "settled", "refunded"];
-const CASH: [&str; 19] = [
+const CASH: [&str; 21] = [
     "taxes",
     "public transfers",
     "transfers between households",
@@ -92,6 +92,8 @@ const CASH: [&str; 19] = [
     "rent returned",
     "mortgage payments",
     "rent to owners",
+    "street sales",
+    "thefts",
 ];
 /// Flows: three of payroll, a purchase's three legs for each class, then the cash purposes.
 const FLOWS: usize = 3 + CLASSES.len() * LEGS.len() + CASH.len();
@@ -139,6 +141,8 @@ const fn cash_flow(purpose: CashTransferPurpose) -> usize {
             CashTransferPurpose::RentReturned => 16,
             CashTransferPurpose::MortgagePayment => 17,
             CashTransferPurpose::RentTake => 18,
+            CashTransferPurpose::StreetSale => 19,
+            CashTransferPurpose::Theft => 20,
         }
 }
 

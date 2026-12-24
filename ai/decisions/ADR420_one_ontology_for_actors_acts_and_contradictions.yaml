@@ -206,11 +206,12 @@ ADR420_one_ontology_for_actors_acts_and_contradictions:
         They are kept in micro-hours, so that no part is rounded.
       - Pole B, price: the hours that the member's money stands for. A
         workplace's money is its new money: the wages it accrued plus its
-        operating income, which is sales less what its books say the goods cost. Inputs
-        and worn machines are in that cost at the price paid for them, and
-        unsold goods stand at cost. The part of its trade that makes no
-        value adds the same part of what it used up, since those supplies pass
-        into no good and are paid out of its share. A home's money is zero.
+        operating income, which is sales less what its books say the goods
+        cost. Inputs and worn machines are in that cost at the price paid for
+        them, and unsold goods stand at cost. The part of its trade that makes
+        no value adds the same part of what it used up, since those supplies
+        pass into no good and are paid out of its share. A home's money is
+        zero.
       - The MELT is the sum of that money over the sum of those hours, in the
         same period, unpaid hours included. There is one for the world,
         because the game has one currency. It is kept as its two sums, never
@@ -236,11 +237,11 @@ ADR420_one_ontology_for_actors_acts_and_contradictions:
         half of the sum of |b - a| less half of |the sum of b - a|: the hours
         that prices move from trade to trade there.
       - Inputs are in neither pole of a trade that makes value. What was paid
-        for them passes into value and into price as one amount, so the difference is the same
-        with them or without. Turning them into hours at an earlier period's
-        MELT is a figure of its own. With it, total price equals the MELT
-        times total value only while the MELT stands still, so the two totals
-        are not tested as equal there.
+        for them passes into value and into price as one amount, so the
+        difference is the same with them or without. Turning them into hours
+        at an earlier period's MELT is a figure of its own. With it, total
+        price equals the MELT times total value only while the MELT stands
+        still, so the two totals are not tested as equal there.
       - No hour is counted twice. The value of labour power stays the goods
         that wages buy, so home hours are never added to it. Paid care counts
         at its workplace and unpaid care at home.
@@ -259,18 +260,23 @@ ADR420_one_ontology_for_actors_acts_and_contradictions:
       - Rent is B - A in hours (ADR365), and B / A - 1 for each hour given.
         The old engine's hours commanded, (W / MELT) / gamma_basket, are the
         same B when gamma_basket is measured as (W / MELT) / B.
-      - First world against third: with r the hours an hour's pay buys, the
-        pair is a = B_third x A_first and b = B_first x A_third. An hour's pay
-        in the first world buys b / a times what one buys in the third, and
-        the balance is (r1 - r3) / (r1 + r3).
-      - Which countries are which is read from the books each period, as
-        ADR334 V8 has it, over the last thirteen periods and without the
-        opening one: first world where an hour's pay buys more than halfway
-        from the least any country's buys to the most, third world otherwise.
-        No rule reads it. In a test game this put the US, Canada, Japan, the
-        EU and the rest of Europe on one side from the second period on, and
-        everybody else on the other. The world's average as the line put
-        Africa south of the Sahara in the first world.
+      - First world against third, each the sum of its countries: with r the
+        hours an hour's pay buys, the pair is a = B_third x A_first and b =
+        B_first x A_third. An hour's pay in the first world buys b / a times
+        what one buys in the third, and the balance is (r1 - r3) / (r1 + r3).
+      - Which countries are which is the split of ADR334 (V1, V8 and its
+        design's X8), read from the books and never a fixed label. First world:
+        its own owners hold it and bring profit home from other countries'
+        books, more for each of its people than the world's average, over the
+        last thirteen periods. Rival (China and Russia at the opening): its own
+        owners hold it and keep the profit made there. Third world: rulers on a
+        cut of what leaves hold it. A country that breaks away leaves the third
+        world. Rivals and countries that broke away each get a line of their
+        own and are on neither side. No rule reads it.
+      - The hours an hour's pay buys cannot draw that line. Two tries in test
+        games failed: the world's average as the line put Africa south of the
+        Sahara in the first world, and halfway from the least to the most put
+        Latin America there from period 33.
       - HOW IT TIES TO K8. They are related and are not one number. For a
         country, with P what its workplaces got beyond wages, W its wages, M
         the MELT, H the hours that made value at its workplaces and U its
@@ -279,11 +285,12 @@ ADR420_one_ontology_for_actors_acts_and_contradictions:
             = rent - U + (A - H) + P / M + (W / M - B).
         So it is the rent, less what homes gave, plus the hours on the clock
         that made no value (idle, or in the part of a trade that takes a
-        share), plus the hours that profits stand for, plus the hours that wages stand for
-        beyond those in the goods they bought. The first sums to zero over the
-        world. Rent does not: workers as a whole get back less than they give,
-        and what is missing is the surplus. So a difference between the two is
-        no fault. A broken identity is, and that is the check.
+        share), plus the hours that profits stand for, plus the hours that
+        wages stand for beyond those in the goods they bought. The first sums
+        to zero over the world. Rent does not: workers as a whole get back
+        less than they give, and what is missing is the surplus. So a
+        difference between the two is no fault. A broken identity is, and that
+        is the check.
 
     THE BUILD ORDER. Building starts now (R6), with one pull request a step.
     Each step leaves a playable game.

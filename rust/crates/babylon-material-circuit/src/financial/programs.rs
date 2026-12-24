@@ -1,6 +1,6 @@
 //! What each public program owes each of its recipients this period.
 use super::layoffs;
-use super::{PublicProgram, PublicProgramReceipt, PublicProgramTerms, Result};
+use super::{FoodAidClaim, PublicProgram, PublicProgramReceipt, PublicProgramTerms, Result};
 use crate::{
     CircuitAccounting, FinalDemandPrincipalId, LaborCompensation, MaterialCircuitError,
     MaterialCircuitState,
@@ -19,11 +19,16 @@ use std::collections::BTreeMap;
 /// recipient the sum, over that household's members with a record of layoffs, of what the record is
 /// owed (`layoff_due`) at the member's wage; a member that does not pay a wage owes nothing.
 ///
+/// A program of food aid owes what the claims say, one row for each. A claim names a household cohort, covers
+/// some of its persons and is above 0.
+///
 /// # Errors
-/// `PublicProgramInvariant` for a recipient without a cohort; `Arithmetic` on overflow.
+/// `PublicProgramInvariant` for a recipient without a cohort, a claim that breaks those rules, or claims with no
+/// program of food aid; `Arithmetic` on overflow.
 pub(crate) fn program_dues(
     state: &MaterialCircuitState,
     programs: &[PublicProgram],
+    food_aid: &[FoodAidClaim],
 ) -> Result<Vec<(PublicProgramReceipt, Currency)>> {
     let mut dues = Vec::new();
     let persons_of: BTreeMap<FinalDemandPrincipalId, u64> = state
@@ -35,15 +40,34 @@ pub(crate) fn program_dues(
                 .collect()
         })
         .unwrap_or_default();
+    if !food_aid.is_empty() && !programs.iter().any(pays_food_aid) {
+        return Err(MaterialCircuitError::PublicProgramInvariant);
+    }
     for program in programs {
+        if pays_food_aid(program) {
+            for claim in food_aid {
+                let persons = persons_of.get(&claim.recipient).copied().unwrap_or(0);
+                if !(1..=persons).contains(&claim.covered_persons) || claim.due <= super::zero() {
+                    return Err(MaterialCircuitError::PublicProgramInvariant);
+                }
+                dues.push(owed(
+                    state.period,
+                    program,
+                    claim.recipient,
+                    claim.covered_persons,
+                    claim.due,
+                ));
+            }
+            continue;
+        }
         let layoffs = match program.terms {
             PublicProgramTerms::AfterLayoff {
                 wage_share_bps,
                 half_periods,
             } => owed_by_household(state, wage_share_bps, half_periods)?,
-            PublicProgramTerms::PerPerson { .. } | PublicProgramTerms::PerPersonOwn { .. } => {
-                BTreeMap::new()
-            }
+            PublicProgramTerms::PerPerson { .. }
+            | PublicProgramTerms::PerPersonOwn { .. }
+            | PublicProgramTerms::FoodAid { .. } => BTreeMap::new(),
         };
         for (index, &recipient) in program.recipients.iter().enumerate() {
             let (covered_persons, due) = match program.terms {
@@ -70,25 +94,42 @@ pub(crate) fn program_dues(
                 PublicProgramTerms::AfterLayoff { .. } => layoffs
                     .get(&recipient)
                     .map_or((0, super::zero()), |&(persons, owed)| (persons, owed)),
+                // Such a program names no recipients.
+                PublicProgramTerms::FoodAid { .. } => (0, super::zero()),
             };
-            dues.push((
-                PublicProgramReceipt {
-                    period: state.period,
-                    public_account: program.payer,
-                    program: program.key.clone(),
-                    recipient,
-                    rank: program.rank,
-                    covered_persons,
-                    due,
-                    paid: super::zero(),
-                    unfunded: due,
-                },
-                due,
-            ));
+            dues.push(owed(state.period, program, recipient, covered_persons, due));
         }
     }
     dues.sort_by(|a, b| (&a.0.program, a.0.recipient).cmp(&(&b.0.program, b.0.recipient)));
     Ok(dues)
+}
+
+const fn pays_food_aid(program: &PublicProgram) -> bool {
+    matches!(program.terms, PublicProgramTerms::FoodAid { .. })
+}
+
+/// The receipt of one claim with nothing paid yet, and the claim.
+fn owed(
+    period: u64,
+    program: &PublicProgram,
+    recipient: FinalDemandPrincipalId,
+    covered_persons: u64,
+    due: Currency,
+) -> (PublicProgramReceipt, Currency) {
+    (
+        PublicProgramReceipt {
+            period,
+            public_account: program.payer,
+            program: program.key.clone(),
+            recipient,
+            rank: program.rank,
+            covered_persons,
+            due,
+            paid: super::zero(),
+            unfunded: due,
+        },
+        due,
+    )
 }
 
 /// `floor(own x persons x share_bps / 10_000)`, the product checked in `i128`.
@@ -138,14 +179,83 @@ fn owed_by_household(
 
 #[cfg(test)]
 mod tests {
-    use super::program_dues;
+    use super::Result;
     use crate::{
         AidBook, CapacityReservations, CircuitAccounting, FinalDemandPrincipalId,
-        FinancialInstitutions, HistoricalCostBook, HouseholdCohort, HouseholdKind,
+        FinancialInstitutions, FoodAidClaim, HistoricalCostBook, HouseholdCohort, HouseholdKind,
         HouseholdTimeAccounting, MaterialCircuitState, MonetaryBook, MonetaryCircuit,
         PublicAccountId, PublicProgram, PublicProgramKey, PublicProgramTerms, RecurringEconomy,
     };
     use babylon_kernel::currency::Currency;
+
+    /// The dues of a period with no claim of food aid.
+    fn program_dues(
+        state: &MaterialCircuitState,
+        programs: &[PublicProgram],
+    ) -> Result<Vec<(crate::PublicProgramReceipt, Currency)>> {
+        super::program_dues(state, programs, &[])
+    }
+
+    fn food_aid() -> PublicProgram {
+        PublicProgram {
+            terms: PublicProgramTerms::FoodAid { jobless_periods: 3 },
+            ..program("food_aid", 0, &[])
+        }
+    }
+
+    fn claim(household: u8, covered_persons: u64, due: i128) -> FoodAidClaim {
+        FoodAidClaim {
+            recipient: principal(household),
+            covered_persons,
+            due: Currency::from_micro_units(due),
+        }
+    }
+
+    /// ADR404: food aid owes what the rule decided, one row a claim, whichever households it names.
+    #[test]
+    fn food_aid_owes_what_the_rule_decided() {
+        let state = state(&[(1, 3), (2, 5)]);
+        let programs = [food_aid(), program("p", 10, &[1])];
+        let dues = super::program_dues(&state, &programs, &[claim(2, 4, 70)]).expect("dues");
+        let rows: Vec<_> = dues
+            .iter()
+            .map(|(row, due)| {
+                assert_eq!((row.due, row.unfunded), (*due, *due));
+                (
+                    row.program.as_str(),
+                    row.recipient,
+                    row.covered_persons,
+                    due.micro_units(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            rows,
+            [
+                ("food_aid", principal(2), 4, 70),
+                ("p", principal(1), 3, 30)
+            ]
+        );
+        assert_eq!(super::program_dues(&state, &[food_aid()], &[]), Ok(vec![]));
+    }
+
+    #[test]
+    fn a_claim_the_program_cannot_owe_is_refused() {
+        let state = state(&[(1, 3)]);
+        for (programs, bad) in [
+            (vec![food_aid()], claim(9, 1, 1)),
+            (vec![food_aid()], claim(1, 4, 1)),
+            (vec![food_aid()], claim(1, 0, 1)),
+            (vec![food_aid()], claim(1, 1, 0)),
+            (vec![program("p", 10, &[1])], claim(1, 1, 1)),
+        ] {
+            assert_eq!(
+                super::program_dues(&state, &programs, &[bad]).err(),
+                Some(crate::MaterialCircuitError::PublicProgramInvariant),
+                "{bad:?}"
+            );
+        }
+    }
 
     fn principal(n: u8) -> FinalDemandPrincipalId {
         FinalDemandPrincipalId::from_bytes([n; 32])

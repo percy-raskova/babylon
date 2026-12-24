@@ -12,7 +12,7 @@ use snapshot::MaterialObservationRow;
 pub(crate) use snapshot::{
     committed_observation, committed_receipts, household_contributions, material_observation,
     production_history, read_material_header, site_financial_statements, MaterialHeader,
-    MaterialObservation, ObserverFrameClose, MATERIAL_PAGE_ROWS,
+    MaterialObservation, ObserverFrameClose,
 };
 pub use snapshot::{ObserverMaterialCursor, ObserverOpeningFoundations};
 

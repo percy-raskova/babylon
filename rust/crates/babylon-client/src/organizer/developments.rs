@@ -87,7 +87,7 @@ pub(super) fn dispatch_line(row: &OrganizerAidResolution) -> String {
         remainder.push_str(" Partial food dispatch. The rest will not be retried.");
     }
     format!("P{} request: {} food parcels and {}. P{} dispatch: {} parcels, {} household hours. Cash at dispatch P{}: {} ({}).{remainder}",
-        row.pending.admitted_period,food_quantity,crate::human_numbers::currency(cash_micros),transfer.dispatch_period,postings.dispatched_quantity,postings.fulfillment_hours,transfer.dispatch_period,crate::human_numbers::currency(postings.payer_cash_granted_micros),transfer.cash_status.label())
+        row.pending.admitted_period,food_quantity,crate::human_numbers::money(cash_micros),transfer.dispatch_period,postings.dispatched_quantity,postings.fulfillment_hours,transfer.dispatch_period,crate::human_numbers::money(postings.payer_cash_granted_micros),transfer.cash_status.label())
 }
 
 pub(super) fn response_line(row: &OrganizerAidResolution) -> Option<String> {
@@ -322,12 +322,12 @@ mod tests {
         let p1 = periods[0]
             .install(&mut changes)
             .expect("first disclosed completed shortfalls, collection");
-        assert!(p1.contains("unmet") && p1.contains("$1,450.00"), "{p1}");
+        assert!(p1.contains("unmet") && p1.contains("$1,450"), "{p1}");
         let p2 = periods[1]
             .install(&mut changes)
             .expect("actual cash and response");
         assert!(
-            p2.contains("$1,450.00") && p2.contains("P2 partner response"),
+            p2.contains("$1,450") && p2.contains("P2 partner response"),
             "{p2}"
         );
         assert!(

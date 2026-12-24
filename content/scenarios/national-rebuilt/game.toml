@@ -1,6 +1,16 @@
 [class_hypergraph]
 enabled = true
 
+# Food stamps (ADR404), the federal aid that goes on when a jobless person's weekly benefit ends. The rule
+# `vitality/food-stamps` (food-stamps.bsl) decides who is owed and how much, and the country's fund pays.
+# `jobless_periods` is the law's limit for an adult able to work and without a child: three months in three years.
+[[programs]]
+key = "food_stamps"
+kind = "decided_by_rule"
+rank = 0
+recipients = "named_by_rule"
+jobless_periods = 3
+
 # Credit between accounts (PER-393, ADR398). A business short of cash buys its materials on a bill, due before
 # its next payroll; a bill still unpaid a period after it was due is written off as its maker's loss.
 [credit]
@@ -78,6 +88,17 @@ opening_lines = ["larger_party", "larger_party", "larger_party", "larger_party",
 opening_lines_source = "Wikipedia, Wayne County Commission (read 16 December 2026): district 9 is held on the smaller party's line and the other 14 districts on the larger party's"
 qualifying_petition_signatures = 900
 qualifying_petition_source = "MCL 168.544f: 900 to 1,500 signatures for a district of 100,000 to 199,999 people, the statute's minimum; MCL 168.590 allows no fee in place of a qualifying petition without party affiliation"
+
+# The other ways fuel and ore may go (ADR470). The game counts coal, ore, oil and gas as one good, the output of a
+# minute of extraction, which goes as dry bulk. Without this it had only the railways, barges and ore docks: northern
+# Alaska's oil could not leave its county though the reference holds the pipeline to Valdez and the tankers beyond,
+# and no fuel at all could reach 44 places, where every trade stopped once its opening stock was used.
+# `also_by`: the pipelines and tankers of the transport reference carry it too.
+# `last_leg`: into a place that none of those reaches it goes as ordinary freight, by road, ship or plane, as fuel is
+# flown to towns in Alaska that no road or barge reaches. It takes no plane to a place that has another way.
+[freight.cargo.dry_bulk]
+also_by = ["crude_oil", "refined_liquid"]
+last_leg = "general"
 
 [economy_adjustment]
 enabled = true

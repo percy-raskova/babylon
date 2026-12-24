@@ -145,7 +145,7 @@ mod tests {
                 },
             ],
             detentions: Some(vec![
-                "Member 0a0b0c0d · taken in period 5 · held for 2 more periods, counting this one · free again in period 7".into(),
+                "Dale Brook · taken in period 5 · held for 2 more periods, counting this one · free again in period 7".into(),
             ]),
         };
         assert_eq!(
@@ -158,7 +158,7 @@ mod tests {
                 "Period 2 | Fixture workplace",
                 "Period 4 | Fixture workplace",
                 "Members detained",
-                "Member 0a0b0c0d | taken in period 5 | held for 2 more periods, counting this one | free again in period 7",
+                "Dale Brook | taken in period 5 | held for 2 more periods, counting this one | free again in period 7",
             ]
         );
     }

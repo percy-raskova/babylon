@@ -79,6 +79,34 @@ pub(super) fn availability(term: ChoiceAvailability) -> String {
     }
 }
 
+/// Whether the plan on the table still waits for us to confirm it. Without that, Advance runs the routine.
+fn waits_for_us(term: ChoiceAvailability, choice: OrganizerChoice) -> bool {
+    term == ChoiceAvailability::Reviewable && choice != OrganizerChoice::Hold
+}
+
+/// How the plan on the table stands.
+pub(super) fn plan_standing(term: ChoiceAvailability, choice: OrganizerChoice) -> String {
+    if waits_for_us(term, choice) {
+        "Not confirmed yet".into()
+    } else {
+        availability(term)
+    }
+}
+
+/// What Advance does while the plan on the table waits for us, or nothing where none does.
+pub(super) fn unconfirmed(comparison: Option<&workspace::ChoiceComparison>) -> &'static str {
+    let waits = comparison.is_some_and(|choices| {
+        choices.alternatives.iter().any(|term| {
+            term.choice == choices.draft_choice && waits_for_us(term.availability, term.choice)
+        })
+    });
+    if waits {
+        "This plan isn't confirmed. Advance now, and our routine runs instead."
+    } else {
+        ""
+    }
+}
+
 fn aid_card_terms(view: &OrganizerView, choice: &PracticeChoice) -> Option<String> {
     use babylon_persistence::runtime_session::{
         OrganizerAidTransportPreview, OrganizerAllocation, OrganizerGiftConsent,
@@ -110,7 +138,7 @@ fn aid_card_terms(view: &OrganizerView, choice: &PracticeChoice) -> Option<Strin
         return Some(format!(
             "Cost: {} {parcels} + {}\nWho: With {name}\nDone: {route} · what we sent before is still on its way\nRoutine: Our neighborhood work goes on\nWhat it may bring: we can send more once the last one is in",
             crate::observer_ui::grouped(food_quantity),
-            crate::human_numbers::currency(cash_micros)
+            crate::human_numbers::money(cash_micros)
         ));
     }
     let cash = if aid.cash_receiving_consent == OrganizerGiftConsent::Refuse {
@@ -134,7 +162,7 @@ fn aid_card_terms(view: &OrganizerView, choice: &PracticeChoice) -> Option<Strin
     Some(format!(
         "Cost: {} {parcels} + {}; up to {} hours to deliver it, and {} more if they work with us\n{partner}\nDone: {timing} · {route}\nRoutine: {routine}\nWhat it may bring: {cash}; whether it arrives, and whether they join in, are not ours to decide",
         crate::observer_ui::grouped(food_quantity),
-        crate::human_numbers::currency(cash_micros),
+        crate::human_numbers::money(cash_micros),
         hours.map_or_else(|| "unknown".into(), crate::observer_ui::grouped),
         crate::observer_ui::grouped(aid.coordination_hours)
     ))
@@ -294,7 +322,7 @@ fn benefit_text(view: &OrganizerView, choice: &PracticeChoice) -> String {
             |row| {
                 format!(
                     "Voluntary gift up to {} after protected needs.",
-                    crate::human_numbers::currency(match choice.allocation {
+                    crate::human_numbers::money(match choice.allocation {
                         OrganizerAllocation::Collection { target_cash_micros } =>
                             target_cash_micros,
                         _ => row.maximum_cash_micros,
@@ -593,6 +621,25 @@ fn arrival_warning(client: &OrganizerClient, period: u64) -> Option<String> {
     ))
 }
 
+/// The households that joined us at this period's meeting, with the way to the list of our people.
+fn tell_joined(scope: &Scope, live: Option<&OrganizerView>, period: u64, bulletin: &mut Bulletin) {
+    let news = live.and_then(|view| {
+        super::membership::joined_news(view.meeting.as_ref()?, period, |workplace| {
+            super::organize_sites::workplace_name(view, workplace)
+        })
+    });
+    let Some(news) = news else {
+        return;
+    };
+    bulletin.tell(&news);
+    bulletin.link(
+        &scope.session,
+        period,
+        "See our people".into(),
+        Destination::Detail(DispatchDestination::Inspector(OrganizerInspector::Meeting)),
+    );
+}
+
 /// The region that broke away this period, with the way to what its loss does at home.
 fn tell_abroad(scope: &Scope, period: u64, bulletin: &mut Bulletin) {
     let page = super::abroad::page_at(&scope.client, period);
@@ -631,6 +678,7 @@ pub(super) fn bulletin(scope: &Scope) -> Bulletin {
     for news in &live.map(super::strike_sites::won_news).unwrap_or_default() {
         bulletin.tell(news);
     }
+    tell_joined(scope, live, dispatch.period, &mut bulletin);
     let pay_cuts = live.map(super::pay_cuts::news).unwrap_or_default();
     for news in &pay_cuts.ours {
         bulletin.tell(news);

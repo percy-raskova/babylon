@@ -712,12 +712,12 @@ fn the_table_switches_its_grouping_and_period() -> TestResult {
     let cells = |figures: [&str; 4]| figures.map(str::to_owned).to_vec();
     assert_eq!(
         table_row(&mut app, "Earners who do not own")?,
-        cells(["480", "0", "$4,800.00", "$4,800.00"])
+        cells(["480", "0", "$4,800", "$4,800"])
     );
     for label in ["Owners who do not earn", "Neither owner nor earner"] {
         let row = table_row(&mut app, label)?;
-        assert_eq!(row[2], "$1,280.00", "{label} in");
-        assert_eq!(row[3], "$1,280.00", "{label} out");
+        assert_eq!(row[2], "$1,280", "{label} in");
+        assert_eq!(row[3], "$1,280", "{label} out");
     }
     let owners = table_row(&mut app, "Owners who earn")?;
     assert_eq!(owners[0], "0");
@@ -1078,7 +1078,7 @@ fn not_drawn_line_prints_the_report() -> TestResult {
     let line = panel::not_drawn_line(app.world().resource::<FlowReport>());
     assert_eq!(
         line,
-        "Not drawn: 0 hours; food 4, power 12, care 4 units; wages $0.00, purchases $1,680.00, taxes $960.00, benefits $0.00, profit $160.00"
+        "Not drawn: 0 hours; food 4, power 12, care 4 units; wages $0.00, purchases $1,680, taxes $960.00, benefits $0.00, profit $160.00"
     );
     assert!(texts(&mut app).contains(&line));
     Ok(())
@@ -1098,8 +1098,8 @@ fn the_not_drawn_line_of_periods_two_and_four() -> TestResult {
     assert_eq!(
         lines,
         [
-            "Not drawn: 0 hours; food 4, power 12, care 4 units; wages $0.00, purchases $1,680.00, taxes $960.00, benefits $0.00, profit $160.00",
-            "Not drawn: 0 hours; food 8, power 12, care 4 units; wages $0.00, purchases $1,680.00, taxes $960.00, benefits $0.00, profit $160.00",
+            "Not drawn: 0 hours; food 4, power 12, care 4 units; wages $0.00, purchases $1,680, taxes $960.00, benefits $0.00, profit $160.00",
+            "Not drawn: 0 hours; food 8, power 12, care 4 units; wages $0.00, purchases $1,680, taxes $960.00, benefits $0.00, profit $160.00",
         ]
     );
     Ok(())

@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import os
+import subprocess
 from pathlib import Path
 from typing import Any
 
@@ -170,28 +172,84 @@ def test_the_package_ships_the_very_image_that_passed_the_scan(
     assert f"--database-image {taken['path']}" in steps["Assemble the versioned download"]["run"]
 
 
-def test_the_nightly_rehearsal_starts_the_release_run_and_reports_it() -> None:
+def _nightly_release_run() -> dict[str, Any]:
     path = ROOT / ".github/workflows/nightly-release-run.yml"
-    workflow = yaml.safe_load(path.read_text(encoding="utf-8"))
-    triggers = _triggers(workflow)
-    assert set(triggers) == {"schedule", "workflow_dispatch", "workflow_run"}
-    assert triggers["workflow_run"] == {
-        "workflows": [_workflow()["name"]],
-        "types": ["completed"],
-    }
+    return yaml.safe_load(path.read_text(encoding="utf-8"))
+
+
+def test_the_nightly_rehearsal_starts_the_release_run_and_reports_it() -> None:
+    workflow = _nightly_release_run()
+    # GitHub raises no `workflow_run` event for a run that a workflow's own token started.
+    assert set(_triggers(workflow)) == {"schedule", "workflow_dispatch"}
     assert workflow["permissions"] == {}
     start, report = workflow["jobs"]["start"], workflow["jobs"]["report"]
     assert start["permissions"] == {"actions": "write"}
     assert "workflows/main.yml/dispatches" in start["steps"][0]["run"]
     assert "-f ref=dev" in start["steps"][0]["run"]
-    # Only a run on dev itself speaks for dev: a release pull request has its own checks.
-    assert "github.event.workflow_run.event == 'workflow_dispatch'" in report["if"]
-    assert "github.event.workflow_run.head_branch == 'dev'" in report["if"]
+    assert report["needs"] == "start"
+    assert report["if"] == "always() && github.ref == 'refs/heads/dev'"
     assert report["permissions"] == {"actions": "read", "contents": "read", "issues": "write"}
     checkout, step = report["steps"]
     assert checkout["with"] == {"ref": "dev", "persist-credentials": False}
     assert step["run"] == "python3 tools/nightly_suite_issue.py"
     assert step["env"]["SUITE_NAME"] == "release run"
+    # A night without a result is a red night.
+    assert step["env"]["SUITE_RESULT"] == "${{ needs.start.outputs.conclusion || 'failure' }}"
+
+
+@pytest.mark.parametrize("conclusion", ["success", "failure", "timed_out"])
+def test_the_nightly_rehearsal_follows_the_run_that_it_started(
+    tmp_path: Path, conclusion: str
+) -> None:
+    """Run both steps against a GitHub that loses one answer and then ends the run."""
+    fake = tmp_path / "gh"
+    fake.write_text(
+        "#!/usr/bin/env bash\n"
+        'case "$*" in *dispatches*) echo 4711; exit;; esac\n'
+        '[[ "$*" == *actions/runs/4711* ]] || exit 9\n'
+        'n="$(cat "$FAKE/asked" 2>/dev/null || echo 0)"; echo $((n + 1)) > "$FAKE/asked"\n'
+        "case $n in 0) echo 'in_progress none 1 abc';; 1) exit 1;;\n"
+        f"*) echo 'completed {conclusion} 1 abc';; esac\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "sleep").write_text("#!/bin/sh\n", encoding="utf-8")
+    for tool in (fake, tmp_path / "sleep"):
+        tool.chmod(0o755)
+    output = tmp_path / "output"
+    environment = {
+        "PATH": f"{tmp_path}:{os.environ['PATH']}",
+        "FAKE": str(tmp_path),
+        "GITHUB_REPOSITORY": "owner/game",
+        "GITHUB_OUTPUT": str(output),
+        "RUN_ID": "4711",
+    }
+    for step in _nightly_release_run()["jobs"]["start"]["steps"]:
+        subprocess.run(["bash", "-e", "-c", step["run"]], env=environment, check=True, timeout=20)
+    assert output.read_text(encoding="utf-8").split() == [
+        "run_id=4711",
+        f"conclusion={conclusion}",
+        "attempt=1",
+        "sha=abc",
+    ]
+
+
+def test_a_nightly_rehearsal_that_does_not_start_fails(tmp_path: Path) -> None:
+    fake = tmp_path / "gh"
+    fake.write_text("#!/bin/sh\necho null\n", encoding="utf-8")
+    fake.chmod(0o755)
+    done = subprocess.run(
+        ["bash", "-e", "-c", _nightly_release_run()["jobs"]["start"]["steps"][0]["run"]],
+        env={
+            "PATH": f"{tmp_path}:{os.environ['PATH']}",
+            "GITHUB_REPOSITORY": "owner/game",
+            "GITHUB_OUTPUT": str(tmp_path / "output"),
+        },
+        check=False,
+        capture_output=True,
+        timeout=20,
+    )
+    assert done.returncode == 1
+    assert not (tmp_path / "output").exists()
 
 
 def test_retired_ai_suite_has_no_qualification_job() -> None:

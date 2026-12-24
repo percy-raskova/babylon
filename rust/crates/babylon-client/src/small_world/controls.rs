@@ -78,7 +78,7 @@ pub fn units_line() -> String {
     let dollars = if MONEY_PER_MARK.is_multiple_of(1_000_000) {
         format!("${}", MONEY_PER_MARK / 1_000_000)
     } else {
-        human_numbers::currency(i128::from(MONEY_PER_MARK))
+        human_numbers::money(i128::from(MONEY_PER_MARK))
     };
     format!(
         "One dot: {HOURS_PER_MARK} hours of work. One square: {UNITS_PER_MARK} units of a good. One streak: {dollars}. Hours and money are two scales."

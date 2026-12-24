@@ -5,7 +5,8 @@
 //! reads the committed history and never asks again. Without the model (setting off, files
 //! missing, server down, an answer that takes too long) nothing is recorded and City PD keeps its
 //! rotation. A model that was too slow once is not asked again in this session, so a slow computer
-//! waits for it one turn and no more.
+//! waits for it one turn and no more. The model holds 2 GB while it is loaded, so its server runs only from
+//! the question to the answer, and not at all in a period with nothing to weigh.
 
 use std::collections::BTreeMap;
 use std::env;
@@ -142,6 +143,12 @@ impl DecisionHost {
         }
     }
 
+    /// Whether the model's server runs now, and holds the model's memory.
+    #[cfg(test)]
+    pub(super) fn loaded(&self) -> bool {
+        self.lane.running() != LaneRunning::Off
+    }
+
     /// City PD's odds for the period after `register`'s close, when the player's settings turn
     /// the model on and it answers; `None` keeps the rotation.
     pub fn city_pd_odds(&mut self, register: &MaterialWorldRegister) -> Option<CityPdRecordedOdds> {
@@ -158,8 +165,8 @@ impl DecisionHost {
             return None;
         }
         self.too_slow = None;
-        let status = self.lane.ensure(&settings);
-        if status.running == LaneRunning::Off {
+        if !settings.enabled {
+            self.lane.ensure(&settings);
             return None;
         }
         let period = register.completed_tick();
@@ -187,6 +194,10 @@ impl DecisionHost {
                 return None;
             }
         };
+        let status = self.lane.ensure(&settings);
+        if status.running == LaneRunning::Off {
+            return None;
+        }
         let server = SystemOneServer {
             port: self.lane.port(),
             timeout: self.answer_timeout,
@@ -198,21 +209,23 @@ impl DecisionHost {
         };
         let state = sheet.state();
         let asked = Instant::now();
-        match babylon_decision::ask_choice(&server, &state, &menu, CITY_PD_INSTRUCTIONS) {
+        let answer = babylon_decision::ask_choice(&server, &state, &menu, CITY_PD_INSTRUCTIONS);
+        let waited = asked.elapsed();
+        self.lane.stop();
+        match answer {
             Ok(record) => {
                 log(&json!({
                     "actor": "city_pd",
                     "asked": true,
                     "source_period": period,
                     "running": status.running,
-                    "millis": asked.elapsed().as_millis(),
+                    "millis": waited.as_millis(),
                     "sheet": state,
                     "odds": record.masses,
                 }));
                 recorded(pd, period, &record).ok()
             }
-            Err(_) if asked.elapsed() >= self.answer_timeout => {
-                self.lane.stop();
+            Err(_) if waited >= self.answer_timeout => {
                 self.lane.report(&LaneStatus::now(
                     settings.device,
                     LaneRunning::TooSlow,

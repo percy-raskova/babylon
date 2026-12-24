@@ -942,6 +942,7 @@ pub(crate) fn government_events(
                 .extend(babylon_practice_contract::incumbents_filing_events(
                     &filing,
                     terms.incumbents,
+                    actor,
                     terms.filing_fee_micros,
                     next_ordinal(&filed, ordinal)?,
                 )?);

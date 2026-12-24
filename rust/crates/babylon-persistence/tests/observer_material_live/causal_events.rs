@@ -12,10 +12,10 @@ use babylon_persistence::michigan_material::MichiganMaterialCatalog;
 use babylon_persistence::runtime_session::{
     OrganizerChoice, OrganizerCommand, OrganizerCommitment,
 };
-use babylon_persistence::CausalEventError;
+use babylon_persistence::{CampaignNames, CausalEventError};
 use babylon_practice_contract::{
     CausalEvent, DecisionKind, EarlierEvent, EventActor, EventCause, EventCost, EventKind,
-    OrganizerAllocation, OrganizerMeetingOrder, PeriodEvents, PeriodEventsError,
+    EventTarget, OrganizerAllocation, OrganizerMeetingOrder, PeriodEvents, PeriodEventsError,
 };
 use postgres::{NoTls, Transaction};
 use std::path::Path;
@@ -102,6 +102,16 @@ fn committed_organizer_events_read_back_only_to_the_full_observer() {
         matches!(act.actor, Some(EventActor::Organization(_))),
         "the organizer decided"
     );
+    let names = observer
+        .campaign_names(campaign)
+        .expect("the campaign's names are stored with its founding");
+    for event in read
+        .events
+        .iter()
+        .filter(|event| event.kind == EventKind::Act)
+    {
+        assert_named(&names, event);
+    }
     assert_eq!(
         act.causes,
         vec![EventCause::Decision(accepted.commitment_id)],
@@ -144,8 +154,35 @@ fn committed_organizer_events_read_back_only_to_the_full_observer() {
         Err(CausalEventError::Authority),
         "events are full-view data"
     );
+    assert_eq!(
+        known.campaign_names(campaign),
+        Err(CausalEventError::Authority),
+        "so are the names of everybody who can act"
+    );
 
     assert_tampered_json_is_refused(&target, &observer, campaign);
+}
+
+/// Every act names its actor and its target, and the campaign holds a name for each.
+fn assert_named(names: &CampaignNames, act: &CausalEvent) {
+    let actor = act.actor.expect("an act has an actor");
+    assert!(names.actor(actor).is_some(), "{actor:?} has no name");
+    match act.target.expect("an act has a target") {
+        EventTarget::Actor(actor) => {
+            assert!(names.actor(actor).is_some(), "{actor:?} has no name");
+        }
+        EventTarget::Member { organization, .. } => assert!(
+            names
+                .actor(EventActor::Organization(organization))
+                .is_some(),
+            "organization {organization} has no name"
+        ),
+        EventTarget::Workplace { site_id, unit_id } => assert!(
+            names.workplace(site_id, unit_id).is_some(),
+            "workplace {site_id:02x?} has no name"
+        ),
+        EventTarget::Households => {}
+    }
 }
 
 /// Change one stored event's JSON behind the writer's back.

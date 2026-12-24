@@ -651,16 +651,9 @@ pub(super) fn common_land(
     journal: &OrganizerPeriodJournal,
 ) -> Option<OrganizerCommonLand> {
     config.organization.filter(|terms| terms.common_land)?;
-    let meeting = journal.latest().and_then(|last| last.meeting.as_ref());
-    let given = meeting
-        .iter()
-        .flat_map(|meeting| &meeting.member_contacts)
-        .filter(|made| made.on_common_land)
-        .filter_map(OrganizerMemberContacts::hours_given)
-        .sum();
     Some(OrganizerCommonLand {
         ordered: state.members_on_common_land,
-        hours: given,
+        hours: journal.common_land_hours(),
         members: has_members_to_send(config, state),
     })
 }

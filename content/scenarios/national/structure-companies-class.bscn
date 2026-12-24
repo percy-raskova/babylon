@@ -172,13 +172,14 @@
   (deffield land/sent-abroad int extensive)
   ; Common land there (ADR441), which the player's organization can send its members to: the hours the land's farms
   ; were planned to take a period as the game opened, and the food an hour by hand grows (millionths of a unit); the
-  ; hours the members gave in the last closed period, which the engine reads; and the units of food those hours grew
-  ; and the tons of soil they put back.
+  ; hours the members gave in the last closed period, which the engine reads; and the units of food those hours grew,
+  ; the tons of soil they put back and the acres whose wear they undid.
   (deffield land/open-hours int extensive)
   (deffield land/hand-yield int intensive)
   (deffield land/common-hours int extensive)
   (deffield land/common-food int extensive)
   (deffield land/tons-kept int extensive)
+  (deffield land/acres-kept int extensive)
   ; A holding joins one thing in one place to everyone who holds a part of it: here a place's land and the acres
   ; of each farm on it.
   (deffield holding/acres int extensive :member NodeType/BUSINESS))

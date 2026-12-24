@@ -80,6 +80,8 @@ pub const COMMON_HOURS: &str = "land/common-hours";
 pub const COMMON_FOOD: &str = "land/common-food";
 /// The tons of soil they put back.
 pub const TONS_KEPT: &str = "land/tons-kept";
+/// The acres whose wear they undid: the land's part that the opening's farm work would have taken as many hours on.
+pub const ACRES_KEPT: &str = "land/acres-kept";
 /// The fields that only the engine writes.
 pub const ENGINE_FIELDS: [&str; 4] = [BATCHES, MADE, SENT_ABROAD, COMMON_HOURS];
 

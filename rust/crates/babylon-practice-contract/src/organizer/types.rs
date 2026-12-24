@@ -1126,6 +1126,18 @@ impl OrganizerPeriodJournal {
         Self { periods: vec![] }
     }
 
+    /// The hours the members gave to common land in the latest period (ADR441); none where they gave none there.
+    #[must_use]
+    pub fn common_land_hours(&self) -> u64 {
+        let meeting = self.latest().and_then(|last| last.meeting.as_ref());
+        meeting
+            .iter()
+            .flat_map(|meeting| &meeting.member_contacts)
+            .filter(|made| made.on_common_land)
+            .filter_map(super::OrganizerMemberContacts::hours_given)
+            .sum()
+    }
+
     /// Append one resolved period, refusing to rewrite an existing period.
     ///
     /// # Errors

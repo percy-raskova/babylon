@@ -69,4 +69,5 @@
     (update-node self land/tons-lost (set (floor tons)))
     (update-node self land/tons-lost-for-others (set (floor (* tons away))))
     (update-node self land/tons-kept (set (floor (* whole-tons mend-rate))))
+    (update-node self land/acres-kept (set (floor (* acres effort))))
     (update-node self land/common-food (set (floor food)))))

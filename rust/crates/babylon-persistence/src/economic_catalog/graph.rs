@@ -255,6 +255,7 @@ fn land_rows(
                 attribute(farmland::COMMON_HOURS, 0)?,
                 attribute(farmland::COMMON_FOOD, 0)?,
                 attribute(farmland::TONS_KEPT, 0)?,
+                attribute(farmland::ACRES_KEPT, 0)?,
             ],
         )?);
         let land_name = local(scope, &key)?;

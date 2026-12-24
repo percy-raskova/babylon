@@ -17,7 +17,7 @@ use babylon_kernel::replay::{ReplaySeed, ReplaySessionId};
 use babylon_kernel::tick_content_hash::RefDigest;
 use babylon_practice_contract::OrderedPracticeActionBatch;
 use babylon_tick::farmland::{
-    CEILING, COMMON_FOOD, HOURS_FACTOR, LAND, SOIL, TONS_KEPT, TONS_LOST, TONS_LOST_FOR_OTHERS,
+    ACRES_KEPT, CEILING, COMMON_FOOD, HOURS_FACTOR, LAND, SOIL, TONS_KEPT, TONS_LOST, TONS_LOST_FOR_OTHERS,
 };
 use babylon_tick::material_state::MaterialState;
 use babylon_tick::replay_session::ReplayTickSession;
@@ -72,7 +72,7 @@ impl World {
                  (land/soil {}) (land/ceiling 1000000000) (land/hours-factor 1000000000) (land/tons-lost 0) \
                  (land/tons-lost-for-others 0) (land/open-batches 100) (land/batches {}) (land/made 1000) \
                  (land/sent-abroad {}) (land/open-hours 10000) (land/hand-yield 92142) (land/common-hours {}) \
-                 (land/common-food 0) (land/tons-kept 0))",
+                 (land/common-food 0) (land/tons-kept 0) (land/acres-kept 0))",
                 place.wear, place.lasting, place.soil, place.batches, place.sent, place.tended,
             )
             .expect("a string takes every write");
@@ -297,6 +297,11 @@ fn members_mend_soil_by_the_hours_they_give_and_never_past_what_is_gone_for_good
     );
     assert_eq!(world.read(CEILING), [ONE, ONE, ONE, ceiling]);
     assert_eq!(world.read(TONS_KEPT), [0, 500_000, 1_000_000, 10_000_000]);
+    // Half the farms' hours undo the wear of half the land.
+    assert_eq!(
+        world.read(ACRES_KEPT),
+        [0, 650_000, 1_300_000, 13_000_000]
+    );
 }
 
 /// What an hour by hand grows, less of it on worn soil, in whole units of food.

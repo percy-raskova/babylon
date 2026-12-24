@@ -25,6 +25,7 @@ fn place(code: u64, soil: u64, lost: u64, others: u64) -> LandPlace {
         made: 5_000,
         common_food: 0,
         tons_kept: 0,
+        acres_kept: 0,
     }
 }
 
@@ -172,6 +173,7 @@ fn the_board_sends_members_to_common_land_and_brings_them_back() {
     let mut harvest = page(3);
     harvest.places[0].common_food = 114;
     harvest.places[0].tons_kept = 75;
+    harvest.places[0].acres_kept = 360;
     let app = tended(ordered, harvest);
     assert_eq!(
         shown(&app),
@@ -183,7 +185,7 @@ fn the_board_sends_members_to_common_land_and_brings_them_back() {
     let text = read(&app);
     for line in [
         "COMMON LAND\nOur members tend common land. That order stands until we bring them back.\nThey gave it 1,240 hours in the period.",
-        "In the period their work put 75 tons back, of the 270,000 tons that the fields of Michigan lost, and grew 114 units of food. It went first to neighbors who would have gone without.",
+        "In the period their work undid the wear of 360 acres in Michigan and put 75 tons of soil back, where its fields lost 270,000 tons. It grew 114 units of food, which went first to neighbors who would have gone without.",
     ] {
         assert!(text.contains(line), "{line} is in:\n{text}");
     }

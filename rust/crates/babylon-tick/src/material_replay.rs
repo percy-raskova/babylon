@@ -473,17 +473,7 @@ impl MaterialBaseInputs<'_> {
 
     /// The hours the organization's members gave to common land in its last resolved period, and its county (ADR441).
     fn tended(&self) -> Option<(EconomicLocation, u64)> {
-        let meeting = self
-            .opening
-            .organizer_journal()?
-            .latest()?
-            .meeting
-            .as_ref()?;
-        let hours = meeting
-            .member_contacts
-            .iter()
-            .filter(|made| made.on_common_land)
-            .try_fold(0_u64, |sum, made| sum.checked_add(made.hours_given()?))?;
+        let hours = self.opening.organizer_journal()?.common_land_hours();
         Some((self.opening.organized_county()?, hours)).filter(|(_, hours)| *hours > 0)
     }
 

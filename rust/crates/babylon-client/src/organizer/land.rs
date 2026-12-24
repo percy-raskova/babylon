@@ -379,15 +379,16 @@ fn common_land(land: OrganizerCommonLand, page: &LandPage) -> String {
     let tended = page
         .places
         .iter()
-        .find(|place| place.common_food > 0 || place.tons_kept > 0);
+        .find(|place| place.common_food > 0 || place.acres_kept > 0);
     if let Some(place) = tended {
         let _ = write!(
             text,
-            "\nIn the period their work put {} back, of the {} that the fields of {} lost, and grew {} units of food. \
-             It went first to neighbors who would have gone without.",
+            "\nIn the period their work undid the wear of {} acres in {} and put {} of soil back, where its fields lost \
+             {}. It grew {} units of food, which went first to neighbors who would have gone without.",
+            human_numbers::grouped(place.acres_kept.into()),
+            place_name(place.code),
             tons(place.tons_kept.into()),
             tons(place.tons_lost.into()),
-            place_name(place.code),
             human_numbers::grouped(place.common_food.into())
         );
     }

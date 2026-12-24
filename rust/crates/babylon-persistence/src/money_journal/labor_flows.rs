@@ -6,3 +6,6 @@ mod query;
 pub use model::{
     CountyLaborCarry, LaborAmount, LaborCarryAmount, LaborDirections, LaborFlowPage, LaborFlowRow,
 };
+
+#[cfg(test)]
+mod loss_tests;

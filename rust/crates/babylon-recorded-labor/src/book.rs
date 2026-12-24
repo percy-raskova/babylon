@@ -1,4 +1,5 @@
 //! A proportional withdrawal carries a floor share; the last unit carries the residual.
+use crate::losses;
 use crate::model::{
     LaborBasis, LaborEdge, LaborNode, ReceiptRef, RecordedLaborError, MICROS_PER_HOUR,
 };
@@ -126,6 +127,12 @@ impl Frame {
         receipt: ReceiptRef,
     ) {
         if quantity > 0 {
+            debug_assert!(
+                !matches!(destination, LaborNode::Sink { .. })
+                    || losses::loss_place(source, destination, receipt.family).is_some(),
+                "hours end in a way that LOSSES doesn't know: {source:?} to {destination:?} by {:?}",
+                receipt.family
+            );
             self.edges.push(LaborEdge {
                 source,
                 destination,

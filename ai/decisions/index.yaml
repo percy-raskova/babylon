@@ -69,12 +69,17 @@ meta:
   # ADR387 and ADR388 = opening a saved game; ADR389 = the budget of a want; ADR390 = the
   # Debian package (all mainline).
   # ADR400 = pay cuts in the news (mainline; ADR392 to ADR399 are left to lanes open beside it).
-  # ADR407 = what a unit costs a household account; ADR408 = aid weighed at posted prices
-  # (both mainline).
+  # ADR407 = what a unit costs a household account; ADR408 = aid weighed at posted prices;
+  # ADR409 = where a short shop's hands go (all mainline).
   # ADR420-424 = the game ontology (PER-425), claimed 2026-12-23.
   # ADR395 = the dependencies' ways out when a maker is short, ADR403 = their food aid and pensions, ADR404 = food
   # stamps (PER-405).
 decisions:
+  ADR409_a_shop_short_of_hands_uses_them_where_they_pay:
+    title: In the adjusted economy a shop short of hands or room uses them on what brings in the most for each hour or each gram, until all its products pay the same
+    status: accepted
+    date: '2026-12-23'
+    file: ADR409_a_shop_short_of_hands_uses_them_where_they_pay.yaml
   ADR407_a_unit_costs_no_more_than_one_household_has_for_the_good:
     title: In the adjusted economy an account that stands for many households bids as they do, so a shop's last few units cost what one household has for the good and not what a whole region has
     status: accepted

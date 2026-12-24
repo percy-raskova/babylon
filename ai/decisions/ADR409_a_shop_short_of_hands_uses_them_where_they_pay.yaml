@@ -1,0 +1,140 @@
+ADR409_a_shop_short_of_hands_uses_them_where_they_pay:
+  status: accepted
+  date: '2026-12-23'
+  title: In the adjusted economy a shop short of hands or room uses them on what brings in the most for each hour or each gram, until all its products pay the same
+  issue: PER-370
+  evidence_class: Derived (it carries the price of a short market, ADR312, from one product to all the products that share a shop's hands)
+  authority:
+    - >-
+      Director, 2026-11-20, in the rounds of answers behind ADR313: "in a short
+      market money decides". Within one product it already did. Between two
+      products of one shop a list decided.
+    - >-
+      Director, 2026-11-20, on a short market: "i want the full price form
+      where prices rise within the period until what buyers can pay for equals
+      is what there is" (ADR312). What there is, in a shop short of hands, is
+      its hours.
+    - >-
+      ADR312 P6 has a merchant's products take its hands "in the order of
+      paying". That order for a shop was proposed by the design and is no
+      ruling. This record changes it for the adjusted economy.
+    - >-
+      ADR313 O7: a household buys in tiers, needs before comforts before
+      luxuries (R3 below).
+  context: |
+    A shop sold its products in one order of paying, food first (ADR312 P7),
+    and all of a product at once: the food that people need and the food they
+    would like. A shop's hours and its room were used up on the way.
+
+    The shops of eight or nine of the twelve regions abroad open with hands and
+    room for what their buyers need and little more. The game opens before the
+    first public support reaches people, so on day one they buy little else.
+    From the second period on they can pay for more food, and the shop's whole
+    room went to it. In seven or eight regions 85 in 100 of the household
+    supplies that people needed went unsold from the third period on, in every
+    period played, beside shelves that held five periods of them. The few that
+    were sold took the whole budget. The same people had bought second helpings.
+    No shopkeeper runs a shop so: the supplies brought in far more for an hour
+    at the till than the last of the food did.
+  decision: |
+    R1. WHAT IS SCARCE HAS ONE PRICE. As a period's sales open, a merchant reads
+    what the buyers of each of its products can pay for. If the room it has does
+    not take what they would buy at the posted prices, it puts one price on a
+    gram of room, over every posted price, the least at which what is still
+    bought fits. Then the same for its hours. So the last hour, or the last
+    gram, brings in as much over the posted price in one product as in another.
+
+    R2. WHAT IT KEEPS. The units each product sells at those prices are what the
+    merchant keeps hands and room for. The products are still sold in the order
+    of paying, each at the price its own market finds (ADR312 P3), but none can
+    use the hands kept for the ones after it. A shop with enough for everything
+    its buyers can pay for keeps nothing, and sells at its posted prices.
+
+    R3. WITHIN AN ACCOUNT. The units an account's bid buys of a product go to
+    its need first, then to its comforts, then to its luxuries. Its comforts
+    may spend up to twice their posted cost and its need the posted cost and no
+    more (ADR389, PER-378), so in a short market a household's own comforts took
+    units from its own need.
+
+    R4. WHAT STAYS. Between two accounts money decides: one household's comfort
+    can take what another needed. Nothing puts a need before a sale that pays
+    more, and people who are outbid go without. No price is capped but by what
+    the buyers have (ADR407). A workplace that is no shop hands over its stock
+    with no hours of its own, and sells as before.
+
+    R5. The policy's `hands_go_where_they_pay` asks for it. The adjusted economy,
+    which the game plays, sets it. Every other world keeps its bytes.
+  alternatives_rejected:
+    - >-
+      Leave the order of paying, food first: a shop that turns away the sale
+      that pays most is no capitalist shop, and a list, not money, decides who
+      goes without. Measured below.
+    - >-
+      Keep hands for every need before any comfort: a shop that rations by need
+      is none either. It was built and played. Its shops abroad ordered up to
+      172 thousand million units of supplies a period where 42 were delivered
+      before and the makers could spare some 100, and equipment makers boomed
+      with them. Workplaces at home ran short of materials, and people at work
+      there fell from 163 million to 150 by the 17th period.
+    - >-
+      Sell each unit to the highest bidder across all products: a product would
+      have many prices in a period, and ADR312 asks for one.
+    - >-
+      Record day one again with the support that people get in the second
+      period, so that shops open larger: rejected in ADR407.
+  measured: |
+    The game on the real tick with nobody acting, with the dependencies'
+    suppliers and aid (ADR395, ADR403). Money is exact at every close.
+
+    At work in the counties, 162.6 million in the first period. Under
+    `adjusted/national-tick`: 162.9 in the 26th and 158.0 in the 52nd, where
+    the order of paying gives 161.9 and 155.6. The worst period lost 0.5 in 100
+    (1.5 before) and the worst thirteen 3.0 (3.6 before).
+    Under `adjusted/tick-third`: 163.3 and 158.3, where the order of paying
+    gives 160.2 and 154.6; the worst period lost 0.6 and the worst thirteen 2.8
+    (4.8 and 4.0 before).
+    All are inside the limits of ADR343 (6 and 15).
+
+    Going without abroad, over the first thirteen periods and then over the
+    fourth. Household supplies: seven regions went without 69 to 72 in 100 of
+    their need, and now without 4 or less; at the end Mexico and Russia still
+    went without 30 and 38 and now nobody does. Food: nobody went short before.
+    Now the same seven go without 4 to 16 in 100 of it. It comes in waves of at
+    most 27 in 100 and dies out: up to 19 over the second thirteen periods, 5 or
+    less over the third, next to none over the fourth.
+
+    What wages bring people abroad for an hour they give (what a region's
+    consent rests on once the rent rule is in) falls where the shops were
+    shortest, period 40 to 52: West Asia .67 to .51, Russia .69 to .55, China
+    .68 to .60, India .51 to .45, Latin America .67 to .63. In Sub-Saharan
+    Africa it rises, .73 to .77.
+
+    WHAT COST JOBS AT HOME WHERE NEEDS CAME FIRST. Not that people abroad were
+    served: under this rule they are, and jobs at home hold. It was what the
+    shops there ordered. In the same first fifteen periods, without the aid,
+    they asked the makers for up to 172 thousand million units of supplies a
+    period and got 80 to 103. Under this rule they ask for 64 to 82 and get
+    nearly all of it. The first shops took twice what the makers could spare,
+    and workplaces at home ran short of materials from the 9th period on.
+  consequences: |
+    The Director's ruling now holds between the goods of one shop. Hunger abroad
+    is a thing the market does: the goods that pay a shop more an hour outbid
+    the food of those who have least. The rent rule reads it, so
+    the regions it bites hold on to the order for less long.
+    A shop abroad still opens with the room of day one, so its prices stay over
+    the posted ones where people can pay. Catalogs that do not ask for the flag
+    keep every byte.
+  verification:
+    - >-
+      babylon-material-circuit: clearing/hands.rs
+      (an_hour_brings_in_as_much_in_a_quick_product_as_in_a_slow_one,
+      room_is_shared_the_same_way,
+      a_shop_short_of_both_sells_no_more_than_either_passes_over,
+      a_shelf_that_runs_out_leaves_its_hands_to_the_others), catalog.rs
+      (hands_that_go_where_they_pay_write_version_fifty),
+      tests/market_clearing/hands_where_they_pay.rs.
+  related:
+    - ADR312_the_price_of_a_short_market
+    - ADR313_the_national_economy_opens_in_balance
+    - ADR389_a_want_pays_at_most_twice_its_posted_cost
+    - ADR407_a_unit_costs_no_more_than_one_household_has_for_the_good

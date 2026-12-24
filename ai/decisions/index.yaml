@@ -77,7 +77,7 @@ meta:
   # ADR430 = homes, rent and evictions in Wayne (mainline; ADR430 to ADR439 are this work's).
   # ADR395 = the dependencies' ways out when a maker is short, ADR403 = their food aid and pensions, ADR404 = food
   # stamps, ADR405 = goods go the way that costs least,
-  # ADR470 = fuel by pipeline and to every place (PER-405).
+  # ADR470 = fuel by pipeline and to every place, ADR471 = what governments abroad pay and borrow (PER-405).
   # ADR465 = the whole game on a computer with 16 GB of memory (mainline).
 decisions:
   ADR430_wayne_has_landlords_tenants_and_evictions:
@@ -110,6 +110,11 @@ decisions:
     status: accepted
     date: '2026-12-23'
     file: ADR408_aid_is_weighed_at_what_the_goods_cost_to_supply.yaml
+  ADR471_a_government_abroad_pays_its_own_prices_and_borrows_at_home:
+    title: A government abroad opens with a budget at its own region's prices, borrows from its own businesses when it is short, and can hold a year of taxes against its debt
+    status: accepted
+    date: '2026-12-24'
+    file: ADR471_a_government_abroad_pays_its_own_prices_and_borrows_at_home.yaml
   ADR470_fuel_goes_by_pipe_and_reaches_every_place:
     title: Fuel and ore go by pipeline and tanker as well as by rail and barge, and into a place none of those reaches they go as ordinary freight
     status: accepted

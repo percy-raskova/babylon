@@ -51,8 +51,7 @@ use std::sync::mpsc::Sender;
 use uuid::Uuid;
 
 /// The Reinforce card's heading: its verb and cell over the act.
-const REINFORCE_HEADING: &str =
-    "Organize · Project power / Population\nReinforce workplace contact";
+const REINFORCE_HEADING: &str = "Reinforce workplace contact";
 
 #[derive(Resource, Default)]
 struct ObservedCommands(Vec<ObserverCommand>);
@@ -123,11 +122,11 @@ fn captured_workplace_targets_are_named_after_selecting_neighborhood() {
     for (choice, label) in [
         (
             OrganizerChoice::Inquiry(OrganizerInquiry::WorkLost),
-            "Investigate · Manage resources / Other actors\nAsk about work and output",
+            "Ask about work and output",
         ),
         (
             OrganizerChoice::Inquiry(OrganizerInquiry::MaintenanceReceived),
-            "Investigate · Manage resources / Other actors\nAsk about maintenance",
+            "Ask about maintenance",
         ),
         (OrganizerChoice::Reinforce, REINFORCE_HEADING),
     ] {
@@ -143,7 +142,7 @@ fn captured_workplace_targets_are_named_after_selecting_neighborhood() {
                 .expect("approach card")
         };
         assert!(
-            card.contains("Target: Fixture workplace · Partner: Fixture workplace contacts"),
+            card.contains("At: Fixture workplace · With: Fixture workplace contacts"),
             "{card}"
         );
         press_named(&mut app, label);
@@ -151,17 +150,17 @@ fn captured_workplace_targets_are_named_after_selecting_neighborhood() {
         app.update();
         let review = painted_text(&mut app, false);
         let target = review
-            .find("Target: Fixture workplace · Partner: Fixture workplace contacts")
+            .find("At Fixture workplace · with Fixture workplace contacts")
             .expect("captured target visible");
         let cost = review.find("Cost:").expect("finite cost visible");
         let displaced = review
-            .find("Replaces neighborhood work once")
+            .find("Our neighborhood work waits this once")
             .expect("displaced work visible");
         let partner = review
-            .find("Partner participation is independent")
+            .find("They decide for themselves whether to take part")
             .expect("independent response visible");
         let resolves = review
-            .find("Resolves period 4")
+            .find("It happens in period 4")
             .expect("resolution period visible");
         assert!(
             target < cost && cost < displaced && displaced < partner && partner < resolves,
@@ -211,7 +210,7 @@ fn reinforce_review_distinguishes_contact_purpose_from_contributor_concern() {
     let review = painted_text(&mut app, false);
     let reviewed_draft = app.world().resource::<OrganizerClient>().draft.clone();
     assert!(
-        review.contains("Target: Fixture workplace · Partner: Fixture workplace contacts"),
+        review.contains("At Fixture workplace · with Fixture workplace contacts"),
         "{review}"
     );
     assert!(
@@ -227,11 +226,12 @@ fn reinforce_review_distinguishes_contact_purpose_from_contributor_concern() {
     );
     assert!(
         review.contains("Cost: 8 of 16 organizer-hours")
-            && review.contains("Replaces neighborhood work once"),
+            && review.contains("Our neighborhood work waits this once"),
         "{review}"
     );
     assert!(
-        review.contains("Partner participation is independent") && review.contains("Confirm alone"),
+        review.contains("They decide for themselves whether to take part")
+            && review.contains("Confirm alone"),
         "{review}"
     );
     app.world_mut()
@@ -260,7 +260,7 @@ fn reinforce_review_distinguishes_contact_purpose_from_contributor_concern() {
     app.update();
     let accepted = painted_text(&mut app, false);
     assert!(
-        accepted.contains("ACCEPTED") && accepted.contains("Fixture workplace contacts"),
+        accepted.contains("SET FOR PERIOD") && accepted.contains("Fixture workplace contacts"),
         "{accepted}"
     );
     assert!(
@@ -272,7 +272,7 @@ fn reinforce_review_distinguishes_contact_purpose_from_contributor_concern() {
         accepted.contains("If contact is completed") && accepted.contains("can renew"),
         "{accepted}"
     );
-    assert!(accepted.contains("Advance to resolve"), "{accepted}");
+    assert!(accepted.contains("The plan is set. Advance"), "{accepted}");
 }
 
 #[test]
@@ -295,10 +295,10 @@ fn accepted_workplace_ruling_keeps_its_target_after_selection_changes() {
     app.update();
     let accepted = painted_text(&mut app, false);
     assert!(
-        accepted.contains("Target: Fixture workplace · Partner: Fixture workplace contacts"),
+        accepted.contains("At Fixture workplace · with Fixture workplace contacts"),
         "{accepted}"
     );
-    assert!(accepted.contains("Advance to resolve"), "{accepted}");
+    assert!(accepted.contains("The plan is set. Advance"), "{accepted}");
 }
 
 #[test]
@@ -330,7 +330,7 @@ fn scene_navigation_preserves_draft_and_action_target() {
         OrganizerSceneMode::Relationships,
     ));
     app.update();
-    press_named(&mut app, "Inspect selected evidence");
+    press_named(&mut app, "Read what we know of them");
     assert_eq!(
         support::position(&app).inspector(),
         OrganizerInspector::Evidence
@@ -360,7 +360,7 @@ fn scene_navigation_preserves_draft_and_action_target() {
         app.world().resource::<OrganizerClient>().selected_subject,
         Some(committee)
     );
-    press_named(&mut app, "Inspect selected evidence");
+    press_named(&mut app, "Read what we know of them");
     press_named(&mut app, "Back");
     app.world_mut()
         .write_message(OrganizerAction::SelectSubject(
@@ -380,7 +380,7 @@ fn scene_navigation_preserves_draft_and_action_target() {
     );
     assert!(client.outbox.is_none());
     assert!(!app.world().resource::<ObserverSession>().advance_pending());
-    press_named(&mut app, "Review choice");
+    press_named(&mut app, "Look over the plan");
     assert!(matches!(
         app.world().resource::<OrganizerClient>().outbox,
         Some(RuntimeSessionRequest::PreviewOrganizer { .. })
@@ -509,7 +509,7 @@ fn scene_selection_and_privacy() {
     let mut details = world.query_filtered::<&Text, With<SceneDetail>>();
     assert!(details
         .iter(world)
-        .all(|text| text.0.contains("unavailable")));
+        .all(|text| text.0.contains("no picture of where we stood")));
     let mut actions = world.query::<&ActionButton>();
     assert!(!actions
         .iter(world)
@@ -763,7 +763,7 @@ fn scene_repaints_pending_refusal_history_and_authenticated_bodies() {
     let (mut app, _, _) = organizer_navigation();
     app.insert_resource(client).insert_resource(session);
     app.update();
-    assert!(scene_text(&mut app).contains("Loading organizer scene"));
+    assert!(scene_text(&mut app).contains("Reading where we stand"));
     app.world_mut()
         .resource_scope(|world, mut client: Mut<OrganizerClient>| {
             let mut session = world.resource_mut::<ObserverSession>();
@@ -784,7 +784,7 @@ fn scene_repaints_pending_refusal_history_and_authenticated_bodies() {
     assert!(scene_text(&mut app).contains("Collective structure unknown"));
     inspect_period(&mut app, 2);
     app.update();
-    assert!(scene_text(&mut app).contains("Historical organizer scene is unavailable"));
+    assert!(scene_text(&mut app).contains("We have no picture of where we stood"));
     {
         let mut session = app.world_mut().resource_mut::<ObserverSession>();
         session.durable_tick = 4;
@@ -792,7 +792,7 @@ fn scene_repaints_pending_refusal_history_and_authenticated_bodies() {
     }
     app.world_mut().resource_mut::<OrganizerClient>().status_due = true;
     app.update();
-    assert!(scene_text(&mut app).contains("Loading organizer scene"));
+    assert!(scene_text(&mut app).contains("Reading where we stand"));
     let mut partial = partial_scene_fixture();
     partial
         .world_mut()
@@ -894,7 +894,7 @@ fn historical_status_refusal_is_scoped_and_cleared_on_recovery() {
     inspect_period(&mut app, 2);
     app.world_mut().resource_mut::<OrganizerClient>().message = "Draft saved".into();
     app.update();
-    assert!(scene_text(&mut app).contains("Historical organizer scene is unavailable"));
+    assert!(scene_text(&mut app).contains("We have no picture of where we stood"));
     assert!(!scene_text(&mut app).contains("Draft saved"));
     let queue_status = |app: &mut App| {
         app.world_mut()
@@ -906,7 +906,7 @@ fn historical_status_refusal_is_scoped_and_cleared_on_recovery() {
     };
     let pending = queue_status(&mut app);
     app.update();
-    assert!(scene_text(&mut app).contains("Loading organizer scene"));
+    assert!(scene_text(&mut app).contains("Reading where we stand"));
     app.world_mut()
         .resource_scope(|world, mut client: Mut<OrganizerClient>| {
             let mut session = world.resource_mut::<ObserverSession>();
@@ -918,17 +918,17 @@ fn historical_status_refusal_is_scoped_and_cleared_on_recovery() {
         });
     app.update();
     assert!(scene_text(&mut app).contains("Historical status refused"));
-    assert!(!scene_text(&mut app).contains("Historical organizer scene is unavailable"));
+    assert!(!scene_text(&mut app).contains("We have no picture of where we stood"));
     assert!(!app.world().resource::<OrganizerClient>().status_due);
     assert!(app.world().resource::<OrganizerClient>().pending.is_none());
     inspect_period(&mut app, 1);
     app.update();
-    assert!(scene_text(&mut app).contains("Historical organizer scene is unavailable"));
+    assert!(scene_text(&mut app).contains("We have no picture of where we stood"));
     assert!(!scene_text(&mut app).contains("Historical status refused"));
     inspect_period(&mut app, 2);
     let pending = queue_status(&mut app);
     app.update();
-    assert!(scene_text(&mut app).contains("Loading organizer scene"));
+    assert!(scene_text(&mut app).contains("Reading where we stand"));
     app.world_mut()
         .resource_scope(|world, mut client: Mut<OrganizerClient>| {
             let mut session = world.resource_mut::<ObserverSession>();
@@ -937,12 +937,12 @@ fn historical_status_refusal_is_scoped_and_cleared_on_recovery() {
                 .expect("recovered status");
         });
     app.update();
-    assert!(scene_text(&mut app).contains("Historical organizer scene is unavailable"));
+    assert!(scene_text(&mut app).contains("We have no picture of where we stood"));
     assert!(!scene_text(&mut app).contains("Historical status refused"));
     inspect_period(&mut app, 3);
     app.world_mut().resource_mut::<OrganizerClient>().message = "Draft saved".into();
     app.update();
-    assert!(scene_text(&mut app).contains("Organizer scene is unavailable"));
+    assert!(scene_text(&mut app).contains("We have no picture of where we stand"));
     assert!(!scene_text(&mut app).contains("Draft saved"));
 }
 
@@ -969,12 +969,12 @@ fn refresh_marks_the_retained_scene_without_replacing_focused_subject() {
         let mut details = world.query_filtered::<&Text, With<SceneDetail>>();
         details.single(world).expect("scene detail").0.clone()
     };
-    assert!(detail(&mut app).contains("Refreshing organizer scene"));
+    assert!(detail(&mut app).contains("This is how things stood"));
     assert!(app.world().get_entity(subject).is_ok());
     assert_eq!(app.world().resource::<InputFocus>().get(), Some(subject));
     app.world_mut().resource_mut::<OrganizerClient>().status_due = false;
     app.update();
-    assert!(!detail(&mut app).contains("Refreshing organizer scene"));
+    assert!(!detail(&mut app).contains("This is how things stood"));
     assert!(app.world().get_entity(subject).is_ok());
     assert_eq!(app.world().resource::<InputFocus>().get(), Some(subject));
 }
@@ -1016,7 +1016,7 @@ fn retained_scene_shows_refused_refresh_and_recovers_without_losing_focus() {
     };
     let pending = queue_status(&mut app);
     app.update();
-    assert!(detail(&mut app).contains("Refreshing organizer scene"));
+    assert!(detail(&mut app).contains("This is how things stood"));
     app.world_mut()
         .resource_scope(|world, mut client: Mut<OrganizerClient>| {
             let mut session = world.resource_mut::<ObserverSession>();
@@ -1028,7 +1028,7 @@ fn retained_scene_shows_refused_refresh_and_recovers_without_losing_focus() {
     assert_eq!(app.world().resource::<InputFocus>().get(), Some(subject));
     let pending = queue_status(&mut app);
     app.update();
-    assert!(detail(&mut app).contains("Refreshing organizer scene"));
+    assert!(detail(&mut app).contains("This is how things stood"));
     app.world_mut()
         .resource_scope(|world, mut client: Mut<OrganizerClient>| {
             let mut session = world.resource_mut::<ObserverSession>();
@@ -1038,7 +1038,7 @@ fn retained_scene_shows_refused_refresh_and_recovers_without_losing_focus() {
         });
     app.update();
     assert!(!detail(&mut app).contains("Refresh refused"));
-    assert!(!detail(&mut app).contains("Refreshing organizer scene"));
+    assert!(!detail(&mut app).contains("This is how things stood"));
     assert!(app.world().get_entity(subject).is_ok());
     assert_eq!(app.world().resource::<InputFocus>().get(), Some(subject));
 }
@@ -1746,11 +1746,8 @@ fn native_workspace_dossier_attributes_each_agreement_to_its_partner() {
         "Wayne Neighborhood Contact Group",
     ] {
         assert!(
-            detail
-                .0
-                .lines()
-                .any(|line| line.contains(partner)
-                    && line.contains("Agreement lapsed · periods 0–1")),
+            detail.0.lines().any(|line| line.contains(partner)
+                && line.contains("our agreement ran out after period 1")),
             "each agreement must retain its disclosed partner: {}",
             detail.0
         );
@@ -1759,7 +1756,7 @@ fn native_workspace_dossier_attributes_each_agreement_to_its_partner() {
         detail
             .0
             .lines()
-            .filter(|line| line.contains("Agreement"))
+            .filter(|line| line.contains("agreement"))
             .count(),
         2,
         "independent agreements must remain distinguishable: {}",
@@ -2020,7 +2017,7 @@ fn native_workspace_opening_dispatch_uses_its_content_height() {
             })
             .map(|(entity, parent, text)| {
                 assert!(
-                    text.contains("Opening period"),
+                    text.contains("The game has just begun"),
                     "actual opening copy: {text}"
                 );
                 (entity, parent)
@@ -2348,7 +2345,7 @@ fn native_comparison_measures_projected_costs_and_terms_inside_the_visible_cards
                 "8 of 16"
             };
             assert!(
-                copy.contains(cost) && copy.contains("Resolves P4"),
+                copy.contains(cost) && copy.contains("When period 4 closes"),
                 "{copy}"
             );
             let concepts = copy.to_lowercase();
@@ -2376,7 +2373,7 @@ fn native_comparison_measures_projected_costs_and_terms_inside_the_visible_cards
         assert_eq!(
             fixed.len(),
             4,
-            "Review, Advance, All practices and Details stay visible"
+            "Review, Advance, Everything we can do and Details stay visible"
         );
         for entity in fixed {
             assert_in_view(&app, entity, bounds);
@@ -2442,7 +2439,7 @@ fn pending_historical_and_unknown_terms_keep_the_native_deck_readable() {
                     .iter(world)
                     .find_map(|(entity, part, text, computed)| {
                         (matches!(part, TextPart::Message)
-                            && text.0.contains("Advance requested from P3")
+                            && text.0.contains("Period 4 is playing out")
                             && computed.size().min_element() > 0.0)
                             .then_some(entity)
                     })
@@ -2549,7 +2546,7 @@ fn pending_aid_keeps_reason_and_routine_navigation_in_the_initial_native_view() 
                 .query::<(Entity, &Text)>()
                 .iter(world)
                 .find_map(|(entity, text)| {
-                    (text.0.contains("Review blocked") && text.0.contains("saved, unsubmitted"))
+                    (text.0.contains("We cannot send more yet") && text.0.contains("not confirmed"))
                         .then_some(entity)
                 })
                 .expect("specific route reason beside disabled Review");
@@ -2586,7 +2583,7 @@ fn pending_aid_keeps_reason_and_routine_navigation_in_the_initial_native_view() 
         app.update();
         let pending_save = &app.world().get::<Text>(reason).expect("same reason").0;
         assert!(
-            pending_save.contains("awaiting save") && !pending_save.contains("saved, unsubmitted"),
+            pending_save.contains("Saving your plan") && !pending_save.contains("is saved"),
             "editing a blocked draft must not invent disk persistence: {pending_save}"
         );
         app.world_mut()
@@ -2595,7 +2592,7 @@ fn pending_aid_keeps_reason_and_routine_navigation_in_the_initial_native_view() 
         app.update();
         let refused_save = &app.world().get::<Text>(reason).expect("same reason").0;
         assert!(
-            refused_save.contains("saving unavailable"),
+            refused_save.contains("cannot be saved now"),
             "saving failure remains visible near the blocked action: {refused_save}"
         );
     }
@@ -3030,7 +3027,7 @@ fn reference_fixture() -> (App, OrganizerDraft) {
             });
         }
     }
-    press_named(&mut app, "Acquired reports");
+    press_named(&mut app, "Reports we have");
     (app, draft)
 }
 
@@ -3073,10 +3070,14 @@ fn unwritable_draft_status_survives_selection_and_inspection() {
     assert!(panel_has_visible_text(
         &mut app,
         false,
-        "saving unavailable"
+        "cannot be saved now"
     ));
-    press_named(&mut app, "Direction / routine");
-    assert!(panel_has_visible_text(&mut app, true, "saving unavailable"));
+    press_named(&mut app, "Our routine");
+    assert!(panel_has_visible_text(
+        &mut app,
+        true,
+        "cannot be saved now"
+    ));
     assert!(!app.world().resource::<OrganizerClient>().draft_writable);
 }
 
@@ -3109,13 +3110,9 @@ fn personal_notes_show_save_recovery_without_erasing_command_errors() {
         !panel_has_visible_text(&mut app, true, failure),
         "a successful retry must remove the old save failure"
     );
-    assert!(panel_has_visible_text(
-        &mut app,
-        true,
-        "Personal draft saved"
-    ));
+    assert!(panel_has_visible_text(&mut app, true, "Your plan is saved"));
 
-    let command_error = "The campaign changed. Refresh and review this ruling again.";
+    let command_error = "Another game was opened. Look over the plan again.";
     {
         let mut client = app.world_mut().resource_mut::<OrganizerClient>();
         client.draft_dirty = true;
@@ -3258,7 +3255,7 @@ fn draft_reference_controls_preserve_selection_history_and_nonexecuting_notes() 
     assert!(world
         .query::<&Text>()
         .iter(world)
-        .any(|text| text.0.contains("changes awaiting save")));
+        .any(|text| text.0.contains("Saving your plan")));
     press_named(&mut app, "Back");
     inspect_period(&mut app, 2);
     press_named(&mut app, "Personal notes");
@@ -3379,13 +3376,13 @@ fn resolving_ruling_has_distinct_native_wording_without_credited_outcome() {
         });
     }
     app.update();
-    assert!(painted_text(&mut app, false).contains("ACCEPTED"));
+    assert!(painted_text(&mut app, false).contains("SET FOR PERIOD"));
     app.world_mut().resource_mut::<ObserverSession>().phase = SessionPhase::Advancing;
     app.update();
     let text = painted_text(&mut app, false);
-    assert!(text.contains("RESOLVING · period 4"));
+    assert!(text.contains("PLAYING OUT · period 4"));
     assert!(!text.contains("Advance to receive"));
-    assert!(text.contains("No outcome is credited"));
+    assert!(text.contains("We learn what came of it"));
     assert_eq!(
         app.world()
             .resource::<OrganizerClient>()
@@ -3415,8 +3412,8 @@ fn resolving_ruling_without_commitment_respects_paused_routine() {
     app.world_mut().resource_mut::<ObserverSession>().phase = SessionPhase::Advancing;
     app.update();
     let text = painted_text(&mut app, false);
-    assert!(text.contains("RESOLVING · period 4"));
-    assert!(text.contains("No standing routine is authorized for this period."));
+    assert!(text.contains("PLAYING OUT · period 4"));
+    assert!(text.contains("We have no routine this period."));
     assert!(!text.contains("The authorized standing practice is being resolved."));
     assert!(app
         .world()
@@ -3489,9 +3486,7 @@ fn history_roundtrip_requires_new_review_and_preserves_draft_and_accepted_status
     let client = app.world().resource::<OrganizerClient>();
     assert_eq!(client.draft.as_ref(), Some(&draft));
     assert_eq!(client.commitment, Some(accepted));
-    assert!(
-        presentation::review(client, false, false, false).contains("ACCEPTED · resolves period 4")
-    );
+    assert!(presentation::review(client, false, false, false).contains("SET FOR PERIOD 4"));
     assert!(client.pending.is_none());
     assert!(client.outbox.is_none());
     assert!(!confirmation_enabled(&app));
@@ -3623,7 +3618,7 @@ fn pending_advance_paints_request_and_keeps_committed_navigation_and_notes_live(
             .get::<Text>(status)
             .expect("the fixture world holds the addressed component")
             .0,
-        "Period 4 requested; awaiting commit · 0s elapsed"
+        "Period 4 begins · 0s elapsed"
     );
     assert_eq!(app.world().resource::<ObserverSession>().durable_tick, 3);
     assert_pending_frame(&app, &context, &committed);
@@ -3635,7 +3630,7 @@ fn pending_advance_paints_request_and_keeps_committed_navigation_and_notes_live(
             .get::<Text>(status)
             .expect("the fixture world holds the addressed component")
             .0,
-        "Period 4 requested; awaiting commit · 7s elapsed"
+        "Period 4 begins · 7s elapsed"
     );
     app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::ZERO));
     exercise_actual_advance_progress(&mut app, &replies, status, &context, &committed);
@@ -3676,10 +3671,10 @@ fn exercise_actual_advance_progress(
         .expect("the fixture runtime scope exists")
         .clone();
     for (index, (stage, caption)) in [
-        ("preparing_commitments", "Preparing commitments"),
-        ("resolving_economy", "Resolving economy"),
-        ("preparing_storage", "Preparing storage"),
-        ("saving_period", "Saving period"),
+        ("preparing_commitments", "Everyone sets their plans"),
+        ("resolving_economy", "The economy moves"),
+        ("preparing_storage", "Writing the period down"),
+        ("saving_period", "Saving the period"),
     ]
     .into_iter()
     .enumerate()
@@ -4057,7 +4052,7 @@ fn native_review_opens_the_authenticated_terms_before_confirm_can_submit() {
     assert!(!app.world().resource::<ObserverSession>().advance_pending());
 }
 
-/// All practices lists the boards first, and each opens from there as it does from the dispatch.
+/// Everything we can do lists the boards first, and each opens from there as it does from the dispatch.
 #[test]
 fn a_board_opens_from_all_practices() {
     let (mut app, _) = admitted_scene_fixture();
@@ -4090,7 +4085,7 @@ fn all_practices_exposes_nine_choices_without_selecting_or_reviewing_one() {
         .write_message(OrganizerAction::Choose(inquiry));
     app.update();
     assert_eq!(app.world().resource::<OrganizerClient>().draft, draft);
-    press_named(&mut app, "All practices");
+    press_named(&mut app, "Everything we can do");
     let world = app.world_mut();
     assert_eq!(support::inspector_in(world), OrganizerInspector::Practices);
     let mut shown = Vec::new();
@@ -4103,10 +4098,7 @@ fn all_practices_exposes_nine_choices_without_selecting_or_reviewing_one() {
     }
     assert_eq!(shown, workspace::ALL_PRACTICES);
     assert!(world.resource::<OrganizerClient>().outbox.is_none());
-    for label in [
-        "Mutual aid · Manage resources / Population\nOrganize local aid",
-        "Mutual aid · Manage resources / Population\nOrganize remote solidarity",
-    ] {
+    for label in ["Organize local aid", "Organize remote solidarity"] {
         press_named(&mut app, label);
         let client = app.world().resource::<OrganizerClient>();
         assert_eq!(
@@ -4123,10 +4115,7 @@ fn all_practices_exposes_nine_choices_without_selecting_or_reviewing_one() {
             "{label} cannot queue an engine request"
         );
     }
-    press_named(
-        &mut app,
-        "Investigate · Manage resources / Other actors\nAsk about work and output",
-    );
+    press_named(&mut app, "Ask about work and output");
     let client = app.world().resource::<OrganizerClient>();
     assert_eq!(client.choice(), inquiry);
     assert_eq!(

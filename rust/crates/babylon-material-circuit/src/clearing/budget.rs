@@ -32,6 +32,14 @@ pub(crate) fn asked_for_wants(catalog: &MaterialCatalog) -> bool {
         .is_some_and(|policy| policy.households_budget_each_want)
 }
 
+/// Whether the catalog's market policy sends a short shop's hands where they pay (ADR409).
+pub(crate) fn hands_pay(catalog: &MaterialCatalog) -> bool {
+    catalog
+        .market_clearing
+        .as_ref()
+        .is_some_and(|policy| policy.hands_go_where_they_pay)
+}
+
 /// What an account asks of a product in a period, and the households that ask it: what one of them can spend on a
 /// unit of it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

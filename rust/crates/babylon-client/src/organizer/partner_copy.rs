@@ -14,6 +14,16 @@ pub(super) fn parcel_label(quantity: u64) -> &'static str {
     }
 }
 
+/// "4 person-days of care", where the unit is "person-day care"; a unit of another form stands as it is.
+fn amount_of(count: u64, unit: &str) -> String {
+    let number = observer_ui::grouped(count);
+    match unit.split_once("-day ") {
+        Some((whose, what)) if count == 1 => format!("{number} {whose}-day of {what}"),
+        Some((whose, what)) => format!("{number} {whose}-days of {what}"),
+        None => format!("{number} {unit}"),
+    }
+}
+
 #[derive(Clone, Copy)]
 pub(super) enum FoodMeasure {
     Opening {
@@ -95,10 +105,10 @@ pub(super) fn aid_food_report(view: &OrganizerView, aid: &OrganizerMaterialAidPr
     let heading = |row: &OrganizerObservation, topic: &str| {
         let observed = row.observed_period;
         if observed == row.acquired_period {
-            format!("P{observed} {topic} report")
+            format!("Their {topic} in period {observed}")
         } else {
             format!(
-                "P{observed} {topic} report (received P{})",
+                "Their {topic} in period {observed} (we heard in period {})",
                 row.acquired_period
             )
         }
@@ -254,13 +264,7 @@ pub(super) fn plain(facts: &OrganizerPartnerFacts) -> String {
             let short: Vec<String> = services
                 .iter()
                 .filter(|service| service.unmet > 0)
-                .map(|service| {
-                    format!(
-                        "{} {}",
-                        observer_ui::grouped(service.unmet),
-                        service.commodity.unit_label
-                    )
-                })
+                .map(|service| amount_of(service.unmet, &service.commodity.unit_label))
                 .collect();
             if services.is_empty() {
                 "they shared what services they need.".to_owned()
@@ -304,5 +308,20 @@ pub(super) fn detail(facts: &OrganizerPartnerFacts) -> String {
             observer_ui::grouped(*remaining),observer_ui::grouped(*attended),observer_ui::grouped(*protected),
             observer_ui::grouped(*unpaid),observer_ui::grouped(*contributed)
         ),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::amount_of;
+
+    #[test]
+    fn a_day_of_a_service_is_counted_in_days() {
+        assert_eq!(amount_of(4, "person-day care"), "4 person-days of care");
+        assert_eq!(
+            amount_of(1, "household-day housing"),
+            "1 household-day of housing"
+        );
+        assert_eq!(amount_of(1_200, "parcel"), "1,200 parcel");
     }
 }

@@ -341,7 +341,7 @@ fn the_county_entry_buttons_leave_the_period_dispatch_sixty_pixels_at_the_standa
     assert_eq!(
         shown,
         2 * labels.len(),
-        "the dispatch and All practices each hold all four entry buttons"
+        "the dispatch and Everything we can do each hold all four entry buttons"
     );
     assert!(
         height >= 60.0,

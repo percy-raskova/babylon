@@ -3523,11 +3523,12 @@ fn adjusted_parts() -> Parts {
         .and(Parts::FUND_COUNTS_SAVINGS)
         .and(Parts::WANT_BUDGET)
         .and(Parts::UNIT_LIMIT)
+        .and(Parts::HANDS_PAY)
 }
 
 /// PER-371: with the setting on, the opening's market policy is the one the bench builds for the mended country
 /// with parts 1, 2, 3, 4, 5, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24,
-/// 25, 26, 27, 28, 29 and 30, and its supply ways are those of
+/// 25, 26, 27, 28, 29, 30 and 31, and its supply ways are those of
 /// `[equipment_ways] makers = 3`.
 #[test]
 fn the_setting_asks_what_the_mended_bench_asks() {
@@ -3537,7 +3538,7 @@ fn the_setting_asks_what_the_mended_bench_asks() {
     let set = RuleSet::CountryMended(adjusted_parts());
     assert_eq!(
         set.name(),
-        "country-mended-parts-1-2-3-4-no-ceiling-advance-need-budget-fund-moves-idle-cash-every-supplier-unoffered-free-owner-wages-on-order-plan-room-held-back-ahead-shared-margin-hours-worked-workplaces-first-employers-move-pay-gap-in-parts-restart-in-part-grants-cover-needs-no-payout-cap-fund-counts-savings-want-budget-unit-limit"
+        "country-mended-parts-1-2-3-4-no-ceiling-advance-need-budget-fund-moves-idle-cash-every-supplier-unoffered-free-owner-wages-on-order-plan-room-held-back-ahead-shared-margin-hours-worked-workplaces-first-employers-move-pay-gap-in-parts-restart-in-part-grants-cover-needs-no-payout-cap-fund-counts-savings-want-budget-unit-limit-hands-pay"
     );
     let bench = country_rules::market_policy(ways, set)
         .expect("the bench builds its policy")
@@ -4096,7 +4097,8 @@ fn the_mended_country_counts_the_parts_asked_for() {
             "28" => Parts::FUND_COUNTS_SAVINGS,
             "29" => Parts::WANT_BUDGET,
             "30" => Parts::UNIT_LIMIT,
-            other => panic!("COUNT_PARTS names {other}, which is not one of 1 to 30"),
+            "31" => Parts::HANDS_PAY,
+            other => panic!("COUNT_PARTS names {other}, which is not one of 1 to 31"),
         });
     }
     let periods = std::env::var("COUNT_PERIODS").map_or(13, |text| {

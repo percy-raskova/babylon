@@ -224,6 +224,7 @@ fn market_clearing(world: &World, rules: &[AdjustmentRule]) -> MarketClearingPol
         equipment_fund_counts_savings: false,
         households_budget_each_want: false,
         households_limit_each_unit: false,
+        hands_go_where_they_pay: false,
         public_debt: None,
         household_shares: Vec::new(),
         seller_reaches: Vec::new(),

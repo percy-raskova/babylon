@@ -223,6 +223,13 @@ pub struct MarketClearingPolicy {
     /// price. What it does not spend stays its own. `false` lets the account put the budgets of all its households
     /// on one unit, and keeps bytes.
     pub households_limit_each_unit: bool,
+    /// A shop's hands go where they pay (ADR409): a merchant short of hours or of room for what its buyers could
+    /// pay for at the posted prices sells of each product what they pay for once every hour, or every gram of
+    /// room, costs the same over the posted price, whichever product it goes to; and of what an account buys of a
+    /// product at one seller, the units go to its need before any want of it. Each product's own price and what
+    /// each account pays are found as before. `false` lets the first products of the order of paying take a
+    /// merchant's whole hours and room, and an account's want take units its need went without; it keeps bytes.
+    pub hands_go_where_they_pay: bool,
     /// Public debt (ADR362, PER-393 step 2): each account the terms name keeps a debt book, borrows the idle cash
     /// of its place's businesses when short, and pays its creditors or City PD's force first by its order. Needs
     /// budgets that follow receipts or spend idle cash. `None` keeps bytes.

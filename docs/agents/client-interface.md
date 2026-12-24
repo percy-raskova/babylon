@@ -216,7 +216,8 @@ for the lines and `Tip::Arrows` in
 **The plate of the classes.** `classes/scene.rs` hangs one printed sheet behind the graph
 (`PlateSheet`) and gives every body a contour. Every colour there is a printing ink of
 `observer_theme.rs`, deep enough to read on paper, and the camera's own tone mapping is off so that
-an ink on the plate is the ink in the file. A label stands on a slip of the same paper.
+an ink on the plate is the ink in the file. A label stands on a slip of the same paper. The classes
+carry their names; `classes/callouts.rs` sets every other name at the side with a ruled line.
 
 **Adding to a screen that already wears the look.** Use these pieces and bring no colour, border or
 painter of your own.
@@ -224,6 +225,9 @@ painter of your own.
 - A line of news goes in `workspace_copy::bulletin`. Write one plain sentence on what happened, and
   leave the figures to the board that holds them (ADR410 L10). `partner_copy::plain` tells a report
   in a sentence, for the dispatch and for the county's panel.
+- Write a button, a card and a status in the player's words: what we do, what it lets us do, what we
+  do not know yet (ADR410 L11). `doctrine::lets_us` says it for a line of the tree, and an act that a
+  first turn needs goes in `organizer/next_move.rs`.
 - A new practice takes an arm in `action_style::choice`, `glyph` and `stock`. Its card, its glyph and
   its accent follow on every page.
 - Words on a board are `ui::text` in `theme::PAPER`, with `ObserverFontRole::Display` for a heading. A

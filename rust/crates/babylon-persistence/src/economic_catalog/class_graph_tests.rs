@@ -452,7 +452,7 @@ fn body_bytes(rows: &[CommittedTickRow]) -> usize {
 }
 
 /// The class game founds: its stable graph state, larger than the game's without the layer, fits a
-/// foundation's graph and complete bounds, raised to 128 MiB by the ceremony of 2026-12-11. A
+/// foundation's graph bound of 128 MiB, and the whole its bound of 192 MiB (ADR269's amendments). A
 /// committed period no longer stores the graph's relational rows, which pass 128 MiB here: it
 /// stores nine component digests over them and a zstd keyframe of the canonical bytes
 /// (`committed_material_tick_v4`). The three-period reading of the game is
@@ -475,10 +475,10 @@ fn the_class_game_founds() {
         graph.canonical_bytes().len()
     );
     // The game carries the class layer (the Director's card of 2026-12-12), which more than doubles its
-    // graph; it still fits its 128 MiB bounds.
+    // graph; it still fits its 128 MiB bound.
     assert!(game == classes && classes > 67_108_864);
     assert!(classes <= limit);
-    assert!(graph.canonical_bytes().len() <= 134_217_728);
+    assert!(graph.canonical_bytes().len() <= 201_326_592);
     let state =
         StableGraphState::decode(graph.stable_graph_bytes()).expect("the stored graph decodes");
     let started = Instant::now();

@@ -8,7 +8,6 @@ use super::rule_boxes::{self, Rules};
 use super::sheets::{self, Ink, Sheet, FOUR_IN_A_ROW};
 use super::ui::{self, DetailControls, OrganizerAction};
 use super::{detention, membership, OrganizerClient, OrganizerInspector};
-use crate::human_numbers;
 use crate::observer::ObserverSession;
 use crate::observer_io::ObserverSet;
 use crate::observer_theme as theme;
@@ -140,10 +139,7 @@ fn taken_card(taken: &OrganizerDetentionNotice) -> Sheet {
         (detention::NO_SUPPORT.into(), Vec::new())
     } else {
         (
-            format!(
-                "Support costs {} and frees them one period sooner.",
-                human_numbers::money(taken.support_micros)
-            ),
+            detention::support_offer(taken),
             [DetentionAnswer::PaySupport, DetentionAnswer::Absorb]
                 .map(|answer| {
                     (

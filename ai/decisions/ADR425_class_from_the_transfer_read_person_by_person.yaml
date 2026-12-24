@@ -1,7 +1,7 @@
 ADR425_class_from_the_transfer_read_person_by_person:
   status: accepted
   date: '2026-12-24'
-  title: A worker is labour aristocracy when their pay commands more hours, at the world's average, than all the hours they give, read along their trade's spread of pay; how people lean is a count, and meeting those with nothing to lose wins them
+  title: A worker is labour aristocracy when their pay commands more hours, at the world's average pay, than all the hours they give, read along their trade's spread of pay; how people lean is a count, and meeting those with nothing to lose wins them
   issue: PER-425
   evidence_class: Derived (pay by trade from BLS, May 2023) and Designed (the rules)
   authority:
@@ -48,13 +48,30 @@ ADR425_class_from_the_transfer_read_person_by_person:
 
     C1. THE LINE. A person lives off the transfer when an hour of their pay
     commands more hours of labour than the household gives for an hour on the
-    clock, its hours at home included:
-        pay per hour > MELT x (hours on the clock + hours at home) / hours on
-        the clock.
+    clock, its hours at home included. An hour of labour is purchased for its
+    pay ("the differential in labor hours that can be purchased between the
+    first and the third world"), so what pay commands is read at the world's
+    average pay of an hour given:
+        pay per hour > (all wages / all hours given, on the clock and at home)
+        x (hours on the clock + hours at home) / hours on the clock.
     Pay at the line or below it is proletarian. Nobody sets the line. It opens
-    near $16 an hour, with 1.8 hours given for each one on the clock since
-    homes work the hours that time surveys count (ADR461). The design had it
-    near $11.30, from the homes' shorter hours of before.
+    near $13 an hour, with 80 in 100 US workers and 89 in 100 of Wayne's above
+    it.
+
+    C1.1 WHAT IT MEASURES. What some workers get beyond their own hours is
+    what the others get short of theirs, and over the world the two come to
+    the same sum: a transfer between workers. What owners keep is not in it;
+    ADR461's accounts measure that.
+
+    C1.2 WHY NOT THE MELT. The design read what pay commands at the MELT, the
+    money that an hour of labour stands for, profit included. Played in the
+    game, that line climbed with profit from $15.64 to $23.64 in three
+    periods and left half of the US workers under it, though no wage had
+    changed. That is neither the ruling ("most workers are going to profit
+    from imperialism") nor the Director's essay, whose own example of the core
+    worker earns $17.64 an hour in a grocery store and is set against the pay
+    of the periphery. This is Claude's reading, told to the Director, who can
+    overrule it.
 
     C2. PERSON BY PERSON. The money flows pay everyone at a workplace its
     average. Each workplace's people are read along their trade's spread of
@@ -63,11 +80,11 @@ ADR425_class_from_the_transfer_read_person_by_person:
     money moves. The class of a sum is not the sum of the classes, so the
     reading is taken on the parts and only counts of people are added.
 
-    C3. WHOSE LABOUR THE AVERAGE HOLDS. The MELT of C1 is taken over the
-    labour that the country's pay can still buy: every workplace and home but
-    those of the regions that broke away. It is one named choice,
-    `transfer::purchasable`. The accounts of value against price (ADR461) keep
-    their own MELT over the whole world, which measures what price is worth.
+    C3. WHOSE LABOUR THE AVERAGE HOLDS. The average of C1 is taken over the
+    labour that the country's pay can still buy: everyone's but that of the
+    regions that broke away. It is one named choice, `transfer::purchasable`.
+    The accounts of value against price (ADR461) keep their MELT over the
+    whole world, which measures what price is worth.
     In a region that broke away nobody is read as living off the transfer.
     This is the coordinator's reading, told to the Director, who can overrule
     it.
@@ -115,8 +132,9 @@ ADR425_class_from_the_transfer_read_person_by_person:
     Superseded where they differ: ADR366 R1.1, R3 and R4 (the corners, the
     pooled household and the fund that had to cover all of it) and the class
     reading of ADR342 and ADR322 H1 (hours commanded through the goods that
-    pay buys). ADR322 H1 stays the measure of hours held in goods. ADR420 K9's
-    second reading of imperial rent is the one the class rules use.
+    pay buys). ADR322 H1 stays the measure of hours held in goods. Of the
+    two readings of imperial rent that ADR420 left open, the class rules use
+    pay at the world's average, as C1 reads it.
 
     `class/corner`, `class/corner-without`, `class/hours-unknown` and
     `class/units-unmeasured` go. So does `workforce/reserve`, which no screen

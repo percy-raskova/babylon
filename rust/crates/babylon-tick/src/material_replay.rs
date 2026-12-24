@@ -721,7 +721,6 @@ fn read_classes(
         &TransferReceipts {
             labor_use: &transition.member_labor_use,
             wages: &transition.wage_accruals,
-            income: &transition.income,
             household_time: &transition.household_time,
             broken_away: around.broken_away,
         },

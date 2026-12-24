@@ -1,28 +1,31 @@
-//! Who lives off the transfer (ADR425 C2): whether an hour's pay commands more labour, at the world's average, than
-//! all the labour the household gives, the unpaid work at home included.
+//! Who lives off the transfer (ADR425 C1): whether an hour's pay commands more labour, at what the world pays for an
+//! hour of labour on the average, than all the labour the household gives, the unpaid work at home included.
+//!
+//! The Director, 2026-12-24, on imperial rent: "The differential in labor hours that can be purchased between the first
+//! and the third world". An hour of labour is purchased for its pay, so pay is set against the world's average pay of an
+//! hour given. What some workers get beyond their own hours is then what others get short of theirs, and the two come
+//! to the same sum over the world: that is the transfer. What owners keep is not in it. It is measured apart, in the
+//! accounts of value against price (`crate::value_accounts`, ADR461).
 //!
 //! A household's line is the pay of an hour on the clock that brings back exactly the hours it gives: its paid hours
-//! and its hours at home, at the money that an hour of labour stands for over the world (`crate::value_price::Melt`).
-//! A person paid above the line lives off the transfer; one paid at it or below gives as much as they get, or more.
+//! and its hours at home. A person paid above the line lives off the transfer; one paid at it or below gives as much as
+//! they get, or more.
 //!
 //! A trade pays each of its workplaces' people differently, and the money flows keep one average. So each
 //! workplace's people are read along their trade's spread of pay (`TradeTerms::pay`), equal part by equal part, and
 //! each part is set against the line on its own: five people whose average is above the line can hold three below it.
 //! Nobody's money moves, and the parts come to the whole.
 //!
-//! The money for an hour is an average over the labour that the country's pay can still buy ([`purchasable`]). A
-//! region that broke away sends nothing, so its labour is out of that average, and each break takes some of what every
-//! hour of pay at home commands. The accounts of value against price keep their own rate over the whole world
-//! (`crate::value_accounts`, ADR461), which measures what price is worth and not what pay can command.
+//! The average is taken over the labour that the country's pay can still buy ([`purchasable`]). A region that broke
+//! away sends nothing, so its labour is out of that average, and each break takes some of what every hour of pay at
+//! home commands.
 //!
 //! The same reading holds for a county and for a region abroad. A region's people get back what the line gives those
 //! below it and no more than they gave for the rest, so nobody's gain hides another's loss.
 
-use crate::value_accounts::{self, ValueAccountsError, ValueAgainstPricePage, ValueReceipts};
-use crate::value_price::Melt;
 use babylon_material_circuit::{
-    AccountId, FinalDemandPrincipalId, HouseholdTimeReceipt, IncomeReceipt, MemberLaborUseReceipt,
-    SiteId, TradeTerms, WageAccrualReceipt,
+    AccountId, FinalDemandPrincipalId, HouseholdTimeReceipt, MemberLaborUseReceipt, SiteId,
+    TradeTerms, WageAccrualReceipt,
 };
 use babylon_recorded_labor::MICROS_PER_HOUR;
 use std::collections::{BTreeMap, BTreeSet};
@@ -34,8 +37,6 @@ pub struct TransferReceipts<'a> {
     pub labor_use: &'a [MemberLaborUseReceipt],
     /// The wages accrued.
     pub wages: &'a [WageAccrualReceipt],
-    /// Every account's statement.
-    pub income: &'a [IncomeReceipt],
     /// Every household's day.
     pub household_time: &'a [HouseholdTimeReceipt],
     /// The workplaces and households of the regions that sell the country nothing any more.
@@ -45,8 +46,6 @@ pub struct TransferReceipts<'a> {
 /// Closed refusals of the reading.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TransferError {
-    /// The accounts of labour refused the period.
-    Accounts(ValueAccountsError),
     /// A wage accrued below zero.
     NegativeWage,
     /// A figure left the range of the numbers.
@@ -125,25 +124,25 @@ struct Paid {
     wages: u64,
 }
 
-/// Read one closed period. Without hours or money over the world there is no rate, and nobody lives off the transfer.
+/// What the world pays for the labour that goes with its paid work, on the average: all the wages of a period and all
+/// the hours given for them, on the clock and at home. Kept as its two parts and never as a rounded rate.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct AveragePay {
+    /// In micro-units of money. Never zero.
+    wages: u128,
+    /// Never zero.
+    hours: u128,
+}
+
+/// Read one closed period. Without hours or wages over the world there is no average, and nobody lives off the
+/// transfer.
 ///
 /// # Errors
-/// `Accounts` where the accounts of labour refuse the period; `NegativeWage`; `Arithmetic`.
+/// `NegativeWage`; `Arithmetic`.
 pub fn read(
     receipts: &TransferReceipts<'_>,
     trades: &[TradeTerms],
 ) -> Result<TransferReading, TransferError> {
-    let page = value_accounts::read(
-        &ValueReceipts {
-            labor_use: receipts.labor_use,
-            wages: receipts.wages,
-            income: receipts.income,
-            household_time: receipts.household_time,
-        },
-        trades,
-    )
-    .map_err(TransferError::Accounts)?;
-    let melt = purchasable(&page, receipts.broken_away);
     let spreads: BTreeMap<SiteId, &[u32]> = trades
         .iter()
         .flat_map(|trade| trade.sites.iter().map(|site| (*site, &*trade.pay)))
@@ -154,6 +153,7 @@ pub fn read(
         .map(|row| (row.principal_id, row.unpaid_allocated_hours))
         .collect();
     let paid = paid_work(receipts)?;
+    let average = purchasable(&paid, &at_home, receipts.broken_away);
     let mut clocks = BTreeMap::<FinalDemandPrincipalId, u64>::new();
     for ((_, household), row) in &paid {
         add(clocks.entry(*household).or_default(), row.hours)?;
@@ -163,7 +163,7 @@ pub fn read(
         let clock = clocks.get(&household).copied().unwrap_or_default();
         let home = at_home.get(&household).copied().unwrap_or_default();
         let line = Line {
-            melt,
+            average,
             clock,
             home,
             apart: receipts
@@ -184,27 +184,31 @@ pub fn read(
     Ok(reading)
 }
 
-/// The money that an hour of labour stands for among all the labour that the country's pay can buy: everyone's but that
-/// of the regions that broke away. The one place that says whose labour is in the average.
+/// The average pay of an hour given, over all the labour that the country's pay can buy: everyone's but that of the
+/// regions that broke away. The one place that says whose labour is in the average.
 ///
 /// The Director, 2026-12-17: "the first world can have a revolution due to a combination of losing access to
-/// peripheral labor + an organized domestic resistance"; 2026-12-24, on imperial rent: "The differential in labor hours
-/// that can be purchased between the first and the third world". That the two together take a region out of the average
-/// is a reading of them, not a ruling (ADR425).
-fn purchasable(page: &ValueAgainstPricePage, broken_away: &BTreeSet<AccountId>) -> Option<Melt> {
-    let sites = page
-        .workplaces
+/// peripheral labor + an organized domestic resistance". That a region which leaves goes out of the average is a
+/// reading of it with the words on imperial rent above, not a ruling (ADR425).
+fn purchasable(
+    paid: &BTreeMap<(SiteId, FinalDemandPrincipalId), Paid>,
+    at_home: &BTreeMap<FinalDemandPrincipalId, u64>,
+    broken_away: &BTreeSet<AccountId>,
+) -> Option<AveragePay> {
+    let apart = |household| broken_away.contains(&AccountId::Household(household));
+    let mut average = AveragePay { wages: 0, hours: 0 };
+    for ((_, household), row) in paid {
+        if !apart(*household) {
+            average.wages += u128::from(row.wages);
+            average.hours += u128::from(row.hours);
+        }
+    }
+    average.hours += at_home
         .iter()
-        .filter(|(site, _)| !broken_away.contains(&AccountId::Site(**site)));
-    let homes = page
-        .homes
-        .iter()
-        .filter(|(home, _)| !broken_away.contains(&AccountId::Household(**home)));
-    let members: Vec<_> = sites
-        .map(|(_, member)| *member)
-        .chain(homes.map(|(_, member)| *member))
-        .collect();
-    Melt::of(&members)
+        .filter(|(household, _)| !apart(**household))
+        .map(|(_, hours)| u128::from(*hours))
+        .sum::<u128>();
+    (average.wages > 0 && average.hours > 0).then_some(average)
 }
 
 /// Each household's attended hours and wages at each workplace. An agency's paid visit stands at no workplace, so its
@@ -232,9 +236,9 @@ fn add(total: &mut u64, amount: u64) -> Result<(), TransferError> {
     Ok(())
 }
 
-/// A household group's line: the world's money for an hour, and its hours paid and unpaid.
+/// A household group's line: the world's average pay of an hour, and its own hours paid and unpaid.
 struct Line {
-    melt: Option<Melt>,
+    average: Option<AveragePay>,
     clock: u64,
     home: u64,
     /// Whether it lives in a region that broke away. Nobody buys its labour there and its pay buys nobody's, so it
@@ -244,14 +248,14 @@ struct Line {
 
 impl Line {
     /// The pay of an hour on the clock that brings back all the hours that go with it, in micro-units, rounded down.
-    /// None without a rate or an hour on the clock: then no pay is above it.
+    /// None without an average or an hour on the clock: then no pay is above it.
     fn micros_an_hour(&self) -> Option<u128> {
-        let melt = self.melt.filter(|_| !self.apart)?;
+        let average = self.average.filter(|_| !self.apart)?;
         let whole = u128::from(self.clock) + u128::from(self.home);
-        melt.money_micros
+        average
+            .wages
             .checked_mul(whole)?
-            .checked_mul(MICROS_PER_HOUR)?
-            .checked_div(u128::from(melt.micro_hours).checked_mul(u128::from(self.clock))?)
+            .checked_div(average.hours.checked_mul(u128::from(self.clock))?)
     }
 
     /// The micro-hours that go with `hours` on the clock, at home included.
@@ -265,12 +269,13 @@ impl Line {
 
     /// The micro-hours that `wages` command over the world.
     fn commanded(&self, wages: u64) -> Option<u128> {
-        let Some(melt) = self.melt else {
+        let Some(average) = self.average else {
             return Some(0);
         };
         u128::from(wages)
-            .checked_mul(u128::from(melt.micro_hours))?
-            .checked_div(melt.money_micros)
+            .checked_mul(average.hours)?
+            .checked_mul(MICROS_PER_HOUR)?
+            .checked_div(average.wages)
     }
 
     /// One workplace's work split along its spread of pay, and what those over the line got beyond their own hours.

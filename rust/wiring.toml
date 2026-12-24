@@ -1175,7 +1175,7 @@ kind = "feature"
 status = "live"
 producer = "rust/crates/babylon-tick/src/transfer.rs::read"
 consumer = "rust/crates/babylon-client/src/classes/mapping.rs::class_hours"
-effect = "Each workplace's people are read along their trade's spread of pay, and a person whose hour of pay commands more hours of labour, at the average of the countries that still trade with the US, than the household gives for it at work and at home is labour aristocracy (ADR425); the class screen's Labour aristocracy node, in the known-only view too, counts those persons and the hours their pay commands."
+effect = "Each workplace's people are read along their trade's spread of pay, and a person whose hour of pay commands more hours of labour, at the average pay of the countries that still trade with the US, than the household gives for it at work and at home is labour aristocracy (ADR425); the class screen's Labour aristocracy node, in the known-only view too, counts those persons and the hours their pay commands."
 
 [[subsystem]]
 id = "feature/lean-by-count"

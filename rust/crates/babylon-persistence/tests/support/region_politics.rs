@@ -41,8 +41,8 @@ impl Sellers {
             .collect::<Vec<_>>()
             .join(", ");
         format!(
-            "below the line {below:.0}, above {above:.0}, {leaning}; paid ${:.2} an hour, an hour of labour stands \
-             for ${:.2}, {:.2} hours given for one on the clock, so the line is ${:.2}",
+            "below the line {below:.0}, above {above:.0}, {leaning}; paid ${:.2} an hour, the world pays \
+             ${:.2} for an hour given, {:.2} hours given for one on the clock, so the line is ${:.2}",
             self.pay / self.clock,
             self.pay / self.commanded,
             self.given / self.clock,

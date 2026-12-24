@@ -81,7 +81,7 @@ meta:
   # ADR460-464 = Volume 2 in play (PER-370), claimed 2026-12-23.
 decisions:
   ADR425_class_from_the_transfer_read_person_by_person:
-    title: A worker is labour aristocracy when their pay commands more hours, at the world's average, than all the hours they give, read along their trade's spread of pay; how people lean is a count, and meeting those with nothing to lose wins them
+    title: A worker is labour aristocracy when their pay commands more hours, at the world's average pay, than all the hours they give, read along their trade's spread of pay; how people lean is a count, and meeting those with nothing to lose wins them
     status: accepted
     date: '2026-12-24'
     file: ADR425_class_from_the_transfer_read_person_by_person.yaml

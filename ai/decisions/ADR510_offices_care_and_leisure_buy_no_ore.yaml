@@ -46,23 +46,25 @@ ADR510_offices_care_and_leisure_buy_no_ore:
     smaller ones. The engine rounds the batches a machine runs in a period up to a whole number, so the batch sets
     how much room a trade's machines have to spare. At 20,000 units the power supplier's fell from 31 in 100 to 2.
   measured: |
-    The rebuilt opening, before and after: restocking rows 64,097 and 57,508, supplier routes 71,739 and 65,150,
-    route stages 10,030 and 9,546. Every balance of the accounts still closes within 1 in 1,000. Power costs 3.1 in
+    The rebuilt opening, before and after: restocking rows 64,097 and 57,434, supplier routes 71,739 and 65,076,
+    route stages 10,030 and 9,694. Every balance of the accounts still closes within 1 in 1,000. Power costs 3.1 in
     100 more a unit, and no other price moves by 1 in 100.
 
-    Two pairs of games, each before and after from the same seed, nobody acting. In the second pair both played 52
-    periods side by side on one machine:
+    Games of 52 periods from two seeds, nobody acting. "Small batches" is the first version of this change, without
+    R5. The first seed's three games had the same machine load.
 
-    - Peak memory 6.06 GB before and 5.90 GB after. A turn took 65.2 and 63.0 seconds on average.
-    - At work at home in period 52: 159.1 million before and 157.8 million after. From period 13 on the change costs
-      1.07 million jobs on average, 0.7 in 100. The first pair, to period 47, gave 1.06 million, so it is not chance.
-      The gap is under 0.4 million up to period 20 and opens after that. In periods 29 to 36 the three
-      trades of R1 lose all of it: household services 133 of 185 million hours a period, business services 39 and
-      leisure 21, with small gains elsewhere. Pay an hour in household services is 5 in 100 lower by then. Why is not
-      shown yet: short fuel at the power supplier and slower pay both fit.
-    - Worst single period -0.58 in 100 before and -0.51 after. Worst 13 periods -2.38 and -3.10, where the limit is
-      15.
-    - The first region abroad breaks away in period 38 before and 34 after.
+    - At work at home in period 52, first seed: 159.1 million before, 157.8 with small batches, 158.7 now. Second
+      seed: 157.1 with small batches and 158.4 now; the game before the change stopped at period 47.
+    - From period 13 on, against before: 1.07 and 1.06 million fewer with small batches, 0.50 and 0.66 now, 0.3 to
+      0.4 in 100.
+    - Why: with small batches about 80 of 636 power suppliers ran at full capacity each period, against 4 before.
+      They were short of machines, not of fuel or money. In periods 24 to 36 care and schools lost 110 million hours
+      a period and offices 38; now it is 23 and 8. Leisure is 44 lower now, and why is not known.
+    - Worst 13 periods -2.38 in 100 before and -2.72 now in the first seed, -2.33 (to period 47) and -2.81 in the
+      second. The limit is 15.
+    - The first region abroad breaks away in period 38 before and 34 now in the first seed, and after 47 and in 47
+      in the second.
+    - Peak memory 6.06 GB before and 5.93 GB now. A turn took 65 and 62 seconds.
 
     `opening-custom.toml`, which only test worlds read, keeps its rows from before: its recorder did not settle on
     the new numbers within its 40 rounds.

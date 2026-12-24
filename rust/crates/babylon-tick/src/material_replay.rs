@@ -498,6 +498,21 @@ impl MaterialBaseInputs<'_> {
         )
     }
 
+    /// Leaves on each household what the rules of the next period read: who went without food (ADR393), and what it
+    /// needs and has (ADR404).
+    fn leave_household_counts(
+        &self,
+        graph: &mut impl GraphSubstrate,
+        context: StaffingEffectContext<'_>,
+        transition: &MaterialCircuitTransition,
+    ) -> Result<(Vec<AuditReceipt>, Vec<AuditReceipt>), MaterialBaseError> {
+        let (composition, food) = (self.labor, self.food);
+        let hungry = hunger::publish(graph, context, composition, transition, food)?;
+        let needy =
+            food_stamps::publish(graph, context, composition, self.catalog, transition, food)?;
+        Ok((hungry, needy))
+    }
+
     pub(crate) fn prepare(
         self,
         graph: &mut impl GraphSubstrate,
@@ -546,16 +561,8 @@ impl MaterialBaseInputs<'_> {
             transition
                 .resident_workforce_attrition
                 .clone_from(&effects.attrition);
-            let hunger_writes =
-                hunger::publish(graph, context, composition, &transition, self.food)?;
-            let need_writes = food_stamps::publish(
-                graph,
-                context,
-                composition,
-                self.catalog,
-                &transition,
-                self.food,
-            )?;
+            let (hunger_writes, need_writes) =
+                self.leave_household_counts(graph, context, &transition)?;
             // After payments and staffing close, the period's relations are read into the
             // class hypergraph (ADR342). Without the class layer this reads and writes nothing.
             let home = Home::read(&access, self.opening.state(), &transition)
@@ -569,8 +576,14 @@ impl MaterialBaseInputs<'_> {
                 &transition,
                 self.movement(&transition).as_ref(),
             )?;
-            let lives = RegionLife::read(&access, self.opening.state(), &transition, &wage_hours)
-                .map_err(MaterialBaseError::LabourAccess)?;
+            let lives = RegionLife::read(
+                &access,
+                self.opening.state(),
+                &transition,
+                &wage_hours,
+                self.food,
+            )
+            .map_err(MaterialBaseError::LabourAccess)?;
             let world = self.opening.prepare_transition(
                 self.catalog,
                 transition,

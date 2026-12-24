@@ -115,6 +115,10 @@
   ; Of the goods the region's people needed in that period, at the prices shops posted, the part they went without,
   ; in basis points. No rule reads it.
   (deffield region/needs-unmet-bps int intensive)
+  ; Of the food that the region's worst-off household account needed in it, the part it went without, in basis
+  ; points, and the region's people who died of hunger in it (ADR393). No rule reads them.
+  (deffield region/food-short-bps int intensive)
+  (deffield region/starved int extensive)
   ; Who holds the region's government (ADR333 W4, ADR334 V1): 1 its own owners, 2 rulers on a cut of what
   ; leaves, 3 its working people, through their movement. The scenario opens it and a break changes it.
   (deffield region/holder int intensive)

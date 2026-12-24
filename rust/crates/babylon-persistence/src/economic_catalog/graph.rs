@@ -126,6 +126,8 @@ fn region_nodes(
                     attribute(labour_access::HOURS_BACK, 0)?,
                     attribute(labour_access::STATE_HOURS, 0)?,
                     attribute(labour_access::NEEDS_UNMET_BPS, 0)?,
+                    attribute(labour_access::FOOD_SHORT_BPS, 0)?,
+                    attribute(labour_access::STARVED, 0)?,
                     attribute(labour_access::HOLDER, holder as u64)?,
                     attribute(labour_access::MEMBERS, members)?,
                     attribute(labour_access::MOVEMENT_HOURS, 0)?,

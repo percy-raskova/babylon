@@ -52,6 +52,18 @@ ADR393_hunger_kills_those_who_go_without_twice:
     H6. A household that never went hungry carries none of the three counts,
     and an absent count is nobody. A new game opens with none, so the rule
     adds nothing to the size of its opening.
+
+    H7. The rule holds for every household of the game, in the counties, the
+    dependencies and the regions abroad. The card of each region on the board
+    of the world abroad says who died of hunger there. Where nobody did it
+    says why: "Its worst-off households had 73 of every 100 meals they
+    needed. Nobody died of hunger, because people can live on half." The
+    engine writes the two figures on the region's node (`region/starved` and
+    `region/food-short-bps`), where a rule can read them.
+
+    H8. No more people can die in a period than were there as it opened.
+    A child born to survivors in the period can still starve later, so the
+    dead of a place over a game can pass the people it opened with.
   changes:
     - >-
       ADR298: a period's deaths are now those its age rates take, and those

@@ -13,6 +13,10 @@ ADR451_half_inside_holds_and_support_outside_wins:
       first-world revolution takes the loss of peripheral labour and an organized
       resistance at home.
     - >-
+      Director, 2026-12-24, "Yes, add it", answering "Should I add prisoners
+      against guards as a contradiction?" It was asked as one that is measured
+      and shown and changes no rule (B8; ADR361 O9).
+    - >-
       Director, 2026-12-17: a class orients by whether it "rates its
       probability of survival with a revolutionary movement as being higher than
       the probability of survival of acquiescence to fascism".
@@ -99,10 +103,22 @@ ADR451_half_inside_holds_and_support_outside_wins:
     No real person is named. Nothing in the game says how an attack, an escape,
     a weapon or a drug is made.
 
-    B8. A NEW OPPOSITION. People held and the officers who hold them stand on
-    two sides here, each measured in its own terms (B1). ADR361 asks for the
-    Director's approval before an opposition is registered, so none is: the
-    rule reads the two sides, and registering them waits.
+    B8. PRISONERS AGAINST GUARDS IS AN OPPOSITION, WATCHED ONLY (ADR361 O9,
+    ADR420 R3). Its members are the jails and prisons, and both sides are counts
+    of people.
+      - A, the guards: the most people held who could be organized with the
+        guards still on top. That is one fewer than it takes to rise (B1); one
+        fewer than half while the prisoners hold the place (B3); and everyone
+        held where the posts are filled and no number would rise.
+      - B, the prisoners: the people held who are organized.
+    Each pair is the pair that B1 or B3 compares, so where B leads the people
+    held can rise, or can hold what they took. With a line to the outside they
+    may lead and still wait for half, as B1 says. The country's reading is taken
+    over all the places: its balance says who leads, and its gap keeps what one
+    total hides, a prison near rising among many that are not. No rule reads
+    the balance or the gap, and nothing is stored. The full view shows it for
+    every place, and the player's own view only where the organization's members
+    work, because how many are organized is not public.
 
     B9. THE COUNTRY'S END. The old rule's terminal decision, revolution or
     genocide for the whole country, is not reached from one prison. It waits for
@@ -123,3 +139,5 @@ ADR451_half_inside_holds_and_support_outside_wins:
     can be held; one that cannot be held is retaken; winning
     also takes support outside; hours from outside carry the organizing inside;
     a mod organizes a prison.
+    babylon-persistence tests in src/organizer_runtime/prisons.rs: the two sides
+    of B8 are the ones that B1 and B3 compare.

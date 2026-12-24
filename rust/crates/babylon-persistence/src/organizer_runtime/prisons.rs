@@ -6,6 +6,7 @@
 //! organization's own members work.
 
 use babylon_graph::substrate::{GraphSubstrate, NodeId};
+use babylon_kernel::opposition::Sides;
 use babylon_tick::prisons;
 use serde::{Deserialize, Serialize};
 use std::result::Result as StdResult;
@@ -73,6 +74,29 @@ pub struct PrisonRow {
     pub study_hours: u64,
     pub family_hours: u64,
     pub organizing: PrisonOrganizing,
+}
+
+impl PrisonRow {
+    /// Prisoners against guards (ADR361, ADR451 B8), in people. Pole A is the most who could be organized here with the
+    /// guards still on top: one fewer than it takes to rise, one fewer than it takes to hold the place once they have,
+    /// and everyone held where no number would rise. Pole B is the organized. It is the pair that the rules compare, so
+    /// where B leads, the people held can rise or can hold what they took.
+    #[must_use]
+    pub const fn sides(&self) -> Sides {
+        let organizing = self.organizing;
+        let takes = match self.standing {
+            PrisonStanding::Risen => organizing.holds_from,
+            _ => organizing.rises_from,
+        };
+        Sides {
+            a: if takes == 0 {
+                self.held as u128
+            } else {
+                (takes - 1) as u128
+            },
+            b: organizing.members as u128,
+        }
+    }
 }
 
 /// The jails and prisons as a period closed, in the order of their numbers.
@@ -159,4 +183,56 @@ pub(crate) fn read(graph: &impl GraphSubstrate, period: u64) -> Result<Option<Pr
         period,
         prisons: rows,
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{PrisonOrganizing, PrisonRow, PrisonStanding};
+    use babylon_kernel::opposition::{Pole, Sides};
+
+    fn row(standing: PrisonStanding, members: u64, rises_from: u64) -> PrisonRow {
+        PrisonRow {
+            prison: 1,
+            jail: false,
+            held: 500,
+            held_at_opening: 500,
+            posts: 100,
+            officers: 80,
+            taken: 0,
+            arrived: 0,
+            released: 0,
+            freed: 0,
+            standing,
+            since: 0,
+            rose_with: 0,
+            outside_hours: 0,
+            force_hours: 0,
+            dead: 0,
+            study_hours: 0,
+            family_hours: 0,
+            organizing: PrisonOrganizing {
+                members,
+                families: 0,
+                rises_from,
+                holds_from: 250,
+            },
+        }
+    }
+
+    #[test]
+    fn the_side_that_leads_is_the_side_the_rules_go_by() {
+        let leads = |standing, members, rises| row(standing, members, rises).sides().leading();
+        // Quiet: they can rise from 120 organized (ADR451 B1).
+        assert_eq!(leads(PrisonStanding::Quiet, 119, 120), None);
+        assert_eq!(leads(PrisonStanding::Quiet, 118, 120), Some(Pole::A));
+        assert_eq!(leads(PrisonStanding::Quiet, 120, 120), Some(Pole::B));
+        // Risen: half of the 500 hold it, however few it took to rise (B3).
+        assert_eq!(leads(PrisonStanding::Risen, 248, 120), Some(Pole::A));
+        assert_eq!(leads(PrisonStanding::Risen, 250, 120), Some(Pole::B));
+        // Every post filled: no number would rise, so everyone held stands on the guards' side.
+        assert_eq!(
+            row(PrisonStanding::Quiet, 300, 0).sides(),
+            Sides { a: 500, b: 300 }
+        );
+    }
 }

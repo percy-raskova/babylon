@@ -1219,6 +1219,9 @@ pub(crate) fn freight_markers(
         if lot.quantity == 0
             || lot.dispatch_period > viewed_tick
             || lot.arrival_period <= viewed_tick
+            // The scene shows a few of the country's businesses, and looking up a lot's route reads every route.
+            || !layout.positions.contains_key(&lot.source_site_id)
+            || !layout.positions.contains_key(&lot.destination_site_id)
         {
             continue;
         }

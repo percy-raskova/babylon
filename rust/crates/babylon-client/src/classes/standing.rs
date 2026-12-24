@@ -683,7 +683,7 @@ impl Standing {
     }
 
     /// The words of a particle's tooltip.
-    pub(crate) fn particle_lines(&self, particle: &Particle) -> Vec<String> {
+    pub(crate) fn particle_lines(particle: &Particle) -> Vec<String> {
         let split = &particle.split;
         let mut lines = vec![counted_people(particle.persons)];
         let stands: Vec<String> = WellKind::ALL

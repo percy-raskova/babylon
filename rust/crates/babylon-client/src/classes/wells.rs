@@ -752,7 +752,7 @@ pub(crate) fn compose(tip: &StandingTip, model: &StandingModel, shown: bool) -> 
             .position(|particle| &particle.id == id)
             .map_or_else(missing, |index| {
                 let particle = &standing.particles[index];
-                let mut lines = standing.particle_lines(particle);
+                let mut lines = Standing::particle_lines(particle);
                 for tail in model.tails() {
                     if tail.particle == index {
                         lines.push(format!(

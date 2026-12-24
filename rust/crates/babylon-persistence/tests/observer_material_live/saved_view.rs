@@ -1,0 +1,78 @@
+//! A saved full view answers every page as the save itself does.
+use babylon_material_circuit::{FinalDemandPrincipalId, SiteId};
+use babylon_persistence::identity::CampaignId;
+use babylon_persistence::observer_reader::{
+    FrameEvidence, ObserverEconomyReader, ObserverVisibility, SavedViews,
+};
+use babylon_persistence::qualification_audit::policy;
+use postgres::Config;
+
+pub(super) fn reads_as_the_save_does(
+    views: &SavedViews,
+    config: &Config,
+    campaign: CampaignId,
+    period: u64,
+) {
+    let reader = ObserverEconomyReader::connect(config, ObserverVisibility::FullObserver)
+        .expect("confined observer");
+    let mut cursor = None;
+    let mut snapshot = reader
+        .snapshot_with_cursor(campaign, period, &mut cursor)
+        .expect("the period reads from the save");
+    let view = reader
+        .saved_view(views, campaign, period)
+        .expect("a sound file")
+        .expect("the watcher saves a period's view before its journal");
+    assert_eq!(
+        view.evidence,
+        snapshot.production_evidence_digest().expect("evidence")
+    );
+    assert!(view.snapshot == snapshot, "the saved view is the read one");
+
+    let digest = |hex: &str| policy::canonical_digest(hex).expect("a digest");
+    let foundation = digest(&snapshot.foundation_digest);
+    let tick_hash = digest(snapshot.tick_content_hash.as_deref().expect("a period"));
+    let cursor = cursor.expect("the period's evidence");
+    let [save, saved] = [
+        FrameEvidence::Cursor(&cursor),
+        FrameEvidence::Saved(&view.readings),
+    ];
+    let production = snapshot.production.as_ref().expect("production");
+    for site in &production.sites {
+        let site = SiteId::from_bytes(digest(&site.id));
+        assert_eq!(
+            saved.site_procurement_for_frame(campaign, period, site, foundation, tick_hash),
+            save.site_procurement_for_frame(campaign, period, site, foundation, tick_hash)
+        );
+        assert_eq!(
+            saved.site_bills_for_frame(campaign, period, site, foundation, tick_hash),
+            save.site_bills_for_frame(campaign, period, site, foundation, tick_hash)
+        );
+        assert_eq!(
+            saved.site_company_decision_for_frame(campaign, period, site, foundation, tick_hash),
+            save.site_company_decision_for_frame(campaign, period, site, foundation, tick_hash)
+        );
+    }
+    for household in &production.household_accounts {
+        let household = FinalDemandPrincipalId::from_bytes(digest(&household.demand_principal_id));
+        assert_eq!(
+            saved.household_period_for_frame(campaign, period, household, foundation, tick_hash),
+            save.household_period_for_frame(campaign, period, household, foundation, tick_hash)
+        );
+    }
+    assert_eq!(
+        saved.all_bills_for_frame(campaign, period, foundation, tick_hash),
+        save.all_bills_for_frame(campaign, period, foundation, tick_hash)
+    );
+    assert_eq!(
+        view.readings.companies().expect("companies"),
+        reader.company_opening_statements(campaign).ok()
+    );
+    let absent = SiteId::from_bytes([0; 32]);
+    assert!(saved
+        .site_bills_for_frame(campaign, period, absent, foundation, tick_hash)
+        .is_err());
+    assert!(saved
+        .all_bills_for_frame(campaign, period + 1, foundation, tick_hash)
+        .is_err());
+}

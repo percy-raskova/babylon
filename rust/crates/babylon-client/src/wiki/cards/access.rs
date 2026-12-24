@@ -11,10 +11,11 @@ use std::fmt::Display;
 use babylon_kernel::clock::CampaignDuration;
 use babylon_kernel::geography::CountyGeoid;
 use babylon_material_circuit::CompanyId;
+use babylon_persistence::company_statements::{CompanyOpeningReport, CompanyStatementsError};
 use babylon_persistence::money_journal::PublishedSitePeriod;
 use babylon_persistence::observer_reader::{
-    CountyClassGraph, ObserverEconomyError, ObserverEconomyReader, ObserverEconomySnapshot,
-    ObserverMaterialCursor, ObserverVisibility,
+    CountyClassGraph, FrameEvidence, ObserverEconomyError, ObserverEconomyReader,
+    ObserverEconomySnapshot, ObserverMaterialCursor, ObserverVisibility, SavedReadings,
 };
 #[cfg(test)]
 use babylon_persistence::production_observation::ProductionSnapshot;
@@ -40,9 +41,23 @@ const NO_PRODUCTION: &str = "The committed period publishes no production in thi
 /// ambiguous — stays an unbound company; the page never guesses one.
 pub(crate) fn owning_company_read(request: &CardRequest) -> Option<CompanyId> {
     let site = request.workplace_site?;
-    let reader = economy_reader(request.visibility).ok()?;
-    let report = reader.company_opening_statements(request.campaign).ok()?;
+    let report = opening_companies(request).ok()?;
     crate::wiki::workplace::select_owning_company(&report, site, request.foundation)
+}
+
+/// The companies as the campaign founded them, from what was saved beside the view where the page holds it: the reader
+/// admits the whole founding to answer.
+pub(crate) fn opening_companies(
+    request: &CardRequest,
+) -> Result<CompanyOpeningReport, CompanyStatementsError> {
+    let saved = PAGE_READS.with_borrow(|page| {
+        let readings = page.as_ref()?.saved(request)?;
+        Some(readings.companies())
+    });
+    match saved.transpose()?.flatten() {
+        Some(report) => Ok(report),
+        None => economy_reader(request.visibility)?.company_opening_statements(request.campaign),
+    }
 }
 
 /// The economy reader capability this page is showing; the two never mix. The cards of a page share one, because a
@@ -93,6 +108,8 @@ pub(crate) struct PageReads {
     pub(crate) reader: Option<ObserverEconomyReader>,
     /// The full view's evidence. The known-only view never holds it.
     pub(crate) cursor: Option<ObserverMaterialCursor>,
+    /// What was saved from the period beside its view, where the client read that and not the period itself.
+    pub(crate) saved: Option<SavedReadings>,
     pub(crate) snapshot: Option<ObserverEconomySnapshot>,
 }
 
@@ -104,13 +121,33 @@ impl PageReads {
         })
     }
 
-    /// Whether the page holds the evidence of the request's period. The known-only view has none to read.
+    /// The saved readings of the request's period.
+    fn saved(&self, request: &CardRequest) -> Option<&SavedReadings> {
+        self.saved.as_ref().filter(|saved| {
+            request.visibility == ObserverVisibility::FullObserver
+                && request.tick_hash.is_some_and(|hash| {
+                    saved.are_of(request.campaign, request.tick, request.foundation, hash)
+                })
+        })
+    }
+
+    /// The evidence of the request's period. The known-only view has none to read.
+    fn source(&self, request: &CardRequest) -> Option<FrameEvidence<'_>> {
+        self.saved(request).map(FrameEvidence::Saved).or_else(|| {
+            self.cursor
+                .as_ref()
+                .filter(|cursor| {
+                    request.visibility == ObserverVisibility::FullObserver
+                        && cursor.completed_tick() == request.tick
+                })
+                .map(FrameEvidence::Cursor)
+        })
+    }
+
+    /// Whether the page holds what a card reads evidence from.
     fn holds_evidence(&self, request: &CardRequest) -> bool {
         match request.visibility {
-            ObserverVisibility::FullObserver => self
-                .cursor
-                .as_ref()
-                .is_some_and(|cursor| cursor.completed_tick() == request.tick),
+            ObserverVisibility::FullObserver => self.source(request).is_some(),
             ObserverVisibility::KnownPreview => self.holds_snapshot(request),
         }
     }
@@ -197,13 +234,13 @@ pub(crate) fn with_committed_snapshot(
 /// again; the snapshot is not content here.
 pub(crate) fn with_material_cursor(
     request: &CardRequest,
-    read: impl FnOnce(&ObserverMaterialCursor, [u8; 32]) -> Result<CardOutcome, ObserverEconomyError>,
+    read: impl FnOnce(FrameEvidence<'_>, [u8; 32]) -> Result<CardOutcome, ObserverEconomyError>,
 ) -> CardOutcome {
     let Some(tick_hash) = request.tick_hash else {
         return CardOutcome::Missing(NO_CLOSED_PERIOD.to_owned());
     };
     let composed = from_country(request, PageReads::holds_evidence, |page| {
-        page.cursor.as_ref().map(|cursor| read(cursor, tick_hash))
+        page.source(request).map(|source| read(source, tick_hash))
     });
     match composed {
         Ok(Some(Ok(outcome))) => outcome,

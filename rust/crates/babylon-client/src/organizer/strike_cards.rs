@@ -337,10 +337,11 @@ fn prospect(view: &OrganizerView, workplace: Option<OrganizerStrikeTerms>) -> Pr
     if ask.struck_with_fund > 0 {
         lines.push((Glyph::Tin, hold_out(ask, wins_after)));
     }
-    lines.push((Glyph::Factory, employer(ask)));
     if let Some(cover) = row.stock_cover_millis {
         lines.push((Glyph::Crate, stock_words(cover, stock_outlasts)));
     }
+    // The bar under the lines draws this one.
+    lines.push((Glyph::Factory, employer(ask)));
     Prospect {
         workplace,
         name,

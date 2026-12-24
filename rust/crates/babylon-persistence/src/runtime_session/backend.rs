@@ -25,6 +25,7 @@ use crate::material_runtime::{
 use crate::michigan_content::MichiganContentPreset;
 use crate::michigan_economy;
 use crate::michigan_material::MichiganMaterialCatalog;
+use crate::organizer_archive::ClosedPeriodPages;
 use crate::rebuild_turn::PlayedTurn;
 use crate::MichiganDefinesError;
 use babylon_kernel::clock::CampaignDuration;
@@ -39,6 +40,7 @@ pub(super) struct DurableBackend {
     campaign: CampaignId,
     runtime: DurableMaterialRuntime,
     tail: RuntimeSessionTail,
+    closed: Option<ClosedPeriodPages>,
 }
 impl SessionBackend for DurableBackend {
     fn duration(&self) -> CampaignDuration {
@@ -100,7 +102,17 @@ impl SessionBackend for DurableBackend {
             )),
             world_hash: Some(michigan_economy::digest_hex(&receipt.result_world_hash())),
         };
+        // Pages that can't be drawn from here are read from the database, so nothing stops play.
+        self.closed = ClosedPeriodPages::of(
+            receipt.resolve_tick(),
+            *receipt.tick_content_hash().as_bytes(),
+            self.runtime.session().material(),
+        )
+        .ok();
         Ok(self.tail.clone())
+    }
+    fn closed_period(&mut self) -> Option<ClosedPeriodPages> {
+        self.closed.take()
     }
     fn continue_campaign(
         &mut self,
@@ -302,6 +314,7 @@ pub(super) fn open(
             campaign,
             runtime,
             tail,
+            closed: None,
         },
         foundation_digest,
     ))

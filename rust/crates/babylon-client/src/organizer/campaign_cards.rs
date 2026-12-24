@@ -22,8 +22,8 @@ use babylon_interface::theme::{CardStock, Glyph, InterfaceFonts, SheetLight, The
 use babylon_persistence::national_economy::government::{CountyGovernmentPage, CyclePage};
 use babylon_persistence::runtime_session::OrganizerView;
 use babylon_practice_contract::{
-    OrganizationMemberId, OrganizerBill, OrganizerCampaign, OrganizerChoice, OrganizerMemberHours,
-    OrganizerRefusal, PartyLine, Road, MICHIGAN_COUNTY_FILING_FEE_MICROS,
+    CountyDebtOrder, OrganizationMemberId, OrganizerBill, OrganizerCampaign, OrganizerChoice,
+    OrganizerMemberHours, OrganizerRefusal, PartyLine, Road, MICHIGAN_COUNTY_FILING_FEE_MICROS,
     MICHIGAN_QUALIFYING_PETITION_MINIMUM,
 };
 use bevy::prelude::*;
@@ -402,7 +402,8 @@ impl Race<'_> {
 const fn title(bill: OrganizerBill) -> &'static str {
     match bill {
         OrganizerBill::CountyPayFloor(_) => "Pay at the county",
-        OrganizerBill::OrderWhenShort(_) => "Who the county pays first",
+        OrganizerBill::OrderWhenShort(CountyDebtOrder::Creditors) => "Creditors paid first",
+        OrganizerBill::OrderWhenShort(CountyDebtOrder::Force) => "City PD paid first",
         OrganizerBill::PrivatePayFloor(_) => "Pay in the county",
         OrganizerBill::CountyRelief(_) => "County relief",
     }

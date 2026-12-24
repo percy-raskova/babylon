@@ -9,6 +9,7 @@
 mod book;
 mod owners;
 mod payments;
+mod strike_trial;
 
 pub use book::{
     apportion as apportion_homes, Book as HomesBook, Decided as LandlordDecided, Door as HomesDoor,

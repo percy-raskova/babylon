@@ -3,8 +3,8 @@
 //! sources has the same homes.
 //!
 //! Every rented home opens in the top tenth, as the Director ruled: a landlord belongs to the county's two
-//! groups of owner households, by their count. The money a landlord opens with is taken from them, so the
-//! country opens with no more money than it had.
+//! groups of owner households, by their count. They open with the rent of the period before in hand, and a
+//! landlord with a reserve of its own (ADR433).
 
 use super::companies::{CompanyBand, CompanyCapture};
 use super::identity::NATIONAL_SCENARIO_ID;
@@ -160,8 +160,8 @@ pub(super) fn wire(
     if used != policy.renters_bps.len() || owners.is_empty() {
         return Err(NationalOpeningError::Policy);
     }
-    let mut landlords = landlords(policy, &renters)?;
-    fund(opening, &owners, &mut landlords)?;
+    let landlords = landlords(policy, &renters)?;
+    hand_over_rent(opening, &owners, &landlords)?;
     for landlord in &landlords {
         for (account, cash) in [
             (account(&landlord.name), landlord.cash),
@@ -406,38 +406,34 @@ fn landlords(
     Ok(rows)
 }
 
-/// What the landlords keep in hand comes out of their owners' opening money, by the owners' shares; where the
-/// owners have less, every landlord opens with less.
-fn fund(
+/// A period's rent is on its way when the game opens, as every other income is: the owners hold what the landlords
+/// took for them the period before, by the owners' shares, beside the money they open with. What a landlord keeps in
+/// hand is its own (ADR433).
+fn hand_over_rent(
     opening: &mut EconomicOpening,
     owners: &[(FinalDemandPrincipalId, u64)],
-    landlords: &mut [LandlordOpening],
+    landlords: &[LandlordOpening],
 ) -> Result<()> {
-    let wanted = landlords.iter().try_fold(0_i128, |sum, row| {
-        sum.checked_add(row.cash.micro_units())
+    let taken = landlords.iter().try_fold(0_i128, |sum, row| {
+        let let_homes: u64 = row.tenants.iter().map(|(_, homes)| homes).sum();
+        row.rent
+            .micro_units()
+            .checked_mul(i128::from(let_homes))
+            .and_then(|rents| rents.checked_sub(row.mortgage.micro_units()))
+            .and_then(|take| sum.checked_add(take))
             .ok_or(NationalOpeningError::Arithmetic)
     })?;
     let shares: u64 = owners.iter().map(|(_, share)| share).sum();
-    let mut left = wanted;
-    for (at, (owner, part)) in owners.iter().enumerate() {
+    for (owner, part) in owners {
         let household = opening
             .households
             .iter_mut()
             .find(|row| row.principal_id == *owner)
             .ok_or(NationalOpeningError::Identity)?;
-        let asked = if at + 1 == owners.len() {
-            left
-        } else {
-            share(wanted, *part, shares)?
-        };
-        left -= asked;
         household.opening_cash = household
             .opening_cash
-            .checked_sub(Currency::from_micro_units(asked))
-            .map_err(|_| NationalOpeningError::Policy)?;
-        if household.opening_cash.micro_units() < 0 {
-            return Err(NationalOpeningError::Policy);
-        }
+            .checked_add(Currency::from_micro_units(share(taken, *part, shares)?))
+            .map_err(|_| NationalOpeningError::Arithmetic)?;
     }
     Ok(())
 }

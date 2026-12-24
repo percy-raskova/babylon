@@ -68,6 +68,7 @@ use babylon_practice_contract::{CityPdCase, ObservedStoppage};
 use babylon_practice_contract::{CountyReviewState, HourCharge, SessionOutcome};
 use babylon_practice_contract::{OrganizationContract, OrganizerStrikeCall};
 use babylon_practice_contract::{OrganizerEngagement, OrganizerEngagementRecord};
+use std::collections::BTreeMap;
 use std::collections::BTreeSet;
 
 use babylon_material_circuit::ArrivalReceipt;
@@ -1733,6 +1734,12 @@ impl PreparedMaterialWorld {
     ) {
         self.landlords = landlords;
         self.lender = lender;
+    }
+    /// How many homes a rent strike takes to win at each landlord it could beat, by the landlord's identity.
+    pub(crate) fn count_homes_to_win(&mut self, counts: &BTreeMap<u64, u64>) {
+        for row in &mut self.landlords {
+            row.homes_to_win = counts.get(&row.landlord).copied();
+        }
     }
     /// The candidate with the steps of pay its close's staffing decided.
     #[must_use]

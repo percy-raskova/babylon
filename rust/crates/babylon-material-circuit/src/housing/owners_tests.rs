@@ -36,6 +36,7 @@ fn book() -> Book {
             unhoused: 0,
             out_of_work: (0, 1_000),
             wages: i128::from(u64::MAX),
+            money: 0,
         }],
         landlords: vec![Landlord {
             account: LANDLORD,

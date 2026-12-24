@@ -16,7 +16,8 @@ use crate::navigation::Workspace;
 use crate::observer_ui::{ObserverFontRole, ObserverViewport};
 use babylon_interface::theme::PrintedGlyph;
 use babylon_practice_contract::{
-    DoctrineLines, OrganizerAgitationNotice, OrganizerDoctrineNotice, OrganizerStrikeNotice,
+    DoctrineLines, OrganizerAgitationNotice, OrganizerCountyLandlord, OrganizerDoctrineNotice,
+    OrganizerLandlord, OrganizerStrikeNotice,
 };
 
 const FITS: [(UVec2, bool, f32); 4] = [
@@ -379,7 +380,7 @@ fn the_county_entry_buttons_leave_the_period_dispatch_sixty_pixels_at_the_standa
 }
 
 /// A newcomer follows the next move, so at each fit the home panel shows its words and its button before anything is
-/// scrolled: the picture and the stakes come after them.
+/// scrolled, and whose tenants to meet with theirs: the picture and the stakes come after them.
 #[test]
 fn the_next_moves_button_stands_in_view_before_the_panel_is_scrolled() {
     for (viewport, larger, _) in FITS {
@@ -409,27 +410,56 @@ fn the_next_moves_button_stands_in_view_before_the_panel_is_scrolled() {
                 pay: None,
                 fund: None,
             });
+            view.county_landlords = vec![OrganizerCountyLandlord {
+                landlord: 7,
+                label: "Linwood Avenue Apartments".into(),
+                many: false,
+            }];
+            view.landlords = vec![OrganizerLandlord {
+                landlord: 7,
+                homes: 48,
+                let_homes: 47,
+                behind: 2,
+                filed: 0,
+                ordered: 0,
+                evicted: 0,
+                stopped: 0,
+                organized: 12,
+                striking: 0,
+                strike_periods: 0,
+                strike_end: None,
+                sitting_rent_micros: 780_000_000,
+                asking_rent_micros: 780_000_000,
+                mortgage_due_micros: 36 * 780_000_000,
+                homes_to_win: Some(22),
+                withheld_micros: 0,
+                receiver: false,
+            }];
         }
         for _ in 0..4 {
             app.update();
         }
-        let world = app.world_mut();
-        let button = world
-            .query::<(Entity, &Step, &Node)>()
-            .iter(world)
-            .find_map(|(entity, step, node)| {
-                (*step == Step::Line && node.display == Display::Flex).then_some(entity)
-            })
-            .expect("a first turn is told to choose a line");
-        let region = world
-            .get::<ChildOf>(button)
-            .expect("the panel scrolls")
-            .parent();
-        let button = tests::workspace_rect(&app, button);
-        let region = tests::workspace_rect(&app, region);
-        assert!(
-            button.height() > 20.0 && button.min.y >= region.min.y && button.max.y <= region.max.y,
-            "{viewport:?}, larger {larger}: the button stands at {button:?} in a panel at {region:?}"
-        );
+        for wanted in [Step::Line, Step::Tenants] {
+            let world = app.world_mut();
+            let button = world
+                .query::<(Entity, &Step, &Node)>()
+                .iter(world)
+                .find_map(|(entity, step, node)| {
+                    (*step == wanted && node.display == Display::Flex).then_some(entity)
+                })
+                .expect("a first turn is told to choose a line, and whose tenants to meet");
+            let region = world
+                .get::<ChildOf>(button)
+                .expect("the panel scrolls")
+                .parent();
+            let button = tests::workspace_rect(&app, button);
+            let region = tests::workspace_rect(&app, region);
+            assert!(
+                button.height() > 20.0
+                    && button.min.y >= region.min.y
+                    && button.max.y <= region.max.y,
+                "{viewport:?}, larger {larger}: {wanted:?} stands at {button:?} in a panel at {region:?}"
+            );
+        }
     }
 }

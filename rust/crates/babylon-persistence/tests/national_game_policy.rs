@@ -1,6 +1,6 @@
 use babylon_kernel::currency::Currency;
 use babylon_kernel::economic_identity::{EconomicFunction, QcewOwnership, TradeSet};
-use babylon_kernel::economic_location::{EconomicLocation, ForeignCounterpart};
+use babylon_kernel::economic_location::{EconomicLocation, ForeignCounterpart, UsDependency};
 use babylon_kernel::H3CellId;
 use babylon_material_circuit::WantTier;
 use babylon_material_circuit::{CommodityKind, HouseholdNeedBasis, ServiceStage};
@@ -1540,6 +1540,44 @@ fn country_services_are_read_sorted() {
     expect_error_on(
         &with("[\"utility\", \"utility\"]"),
         profile("country_services"),
+    );
+}
+
+/// ADR403: what each dependency is owed a year is read by its code, and a row that names no dependency, owes one
+/// nothing, or holds another kind's figure is refused.
+#[test]
+fn yearly_sums_by_dependency_are_read() {
+    let row = |sums: &str| {
+        format!(
+            "{TWELVE}\n[[programs]]\nkey = \"dependency_pensions\"\nkind = \"yearly_by_dependency\"\nrank = 0\nrecipients = \"dependency_at_opening\"\ndollars_a_year = {sums}\n"
+        )
+    };
+    let policy = NationalGamePolicy::parse(&row("{ \"630\" = 13, \"016\" = 2 }")).expect("a row");
+    let program = policy
+        .programs
+        .iter()
+        .find(|program| program.key == "dependency_pensions")
+        .expect("the program");
+    assert_eq!(
+        program.recipients,
+        GameProgramRecipients::DependencyAtOpening
+    );
+    let dollars = |whole: i128| Currency::from_micro_units(whole * 1_000_000);
+    assert_eq!(
+        program.terms,
+        GameProgramTerms::YearlyByDependency {
+            a_year: BTreeMap::from([
+                (UsDependency::PuertoRico, dollars(13)),
+                (UsDependency::AmericanSamoa, dollars(2)),
+            ])
+        }
+    );
+    expect_error_on(&row("{}"), profile("program"));
+    expect_error_on(&row("{ \"630\" = 0 }"), profile("program"));
+    expect_error_on(&row("{ \"840\" = 1 }"), NationalGamePolicyError::Location);
+    expect_error_on(
+        &format!("{}share_bps = 1\n", row("{ \"630\" = 1 }")),
+        NationalGamePolicyError::Shape,
     );
 }
 

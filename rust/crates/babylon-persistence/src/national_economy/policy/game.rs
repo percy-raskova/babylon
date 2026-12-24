@@ -117,6 +117,10 @@ pub struct NationalGamePolicy {
     /// adjustment rules of ADR314, plans from spare money and the mends of PER-370, PER-378 and PER-379.
     /// Off when absent; admitted under schema 8 only.
     pub economy_adjustment: bool,
+    /// Whether goods go the way that costs least a tonne (ADR405) and not the way of the fewest links: as
+    /// `[freight] way` says (`least_cost` or `fewest_links`, under schema 8 only), else exactly under the adjusted
+    /// economy.
+    pub goods_go_by_cost: bool,
     /// Mechanization on reinvestment (PER-388), an experiment switch: `Some` exactly where `[economy_adjustment]
     /// mechanize_on_reinvest = true` and the side file's `[mechanization]` table are both written; absent in the
     /// shipped game. The opening derives each trade's range from it.

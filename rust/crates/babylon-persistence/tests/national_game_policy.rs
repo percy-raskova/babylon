@@ -1994,6 +1994,32 @@ fn the_economy_adjustment_setting_is_off_unless_the_defines_turn_it_on() {
     }
 }
 
+/// ADR405: goods go by cost exactly under the adjusted economy, unless the scenario writes the way itself.
+#[test]
+fn the_way_goods_go_is_the_adjusted_economys_unless_the_scenario_writes_it() {
+    let by_cost = |table: &str| {
+        NationalGamePolicy::parse(&format!("{TWELVE}\n{table}"))
+            .expect("the way parses")
+            .goods_go_by_cost
+    };
+    let adjusted = "[economy_adjustment]\nenabled = true\n";
+    let least_cost = "[freight]\nway = \"least_cost\"\n";
+    let fewest_links = "[freight]\nway = \"fewest_links\"\n";
+    assert!(!by_cost(""));
+    assert!(by_cost(adjusted));
+    assert!(by_cost(least_cost));
+    assert!(!by_cost(&format!("{fewest_links}{adjusted}")));
+    for refused in [
+        format!("{TWELVE}\n[freight]\nway = \"by_mule\"\n"),
+        format!("{SOURCE}\n{least_cost}"),
+    ] {
+        expect_error_on(
+            &refused,
+            NationalGamePolicyError::Profile("freight".to_owned()),
+        );
+    }
+}
+
 const MECHANIZATION: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/../../../content/scenarios/national-rebuilt/mechanization.toml"

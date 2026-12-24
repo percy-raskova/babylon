@@ -86,6 +86,7 @@ struct RawPolicy {
     equipment_ways: Option<RawEquipmentWays>,
     class_hypergraph: Option<RawClassHypergraph>,
     abroad: Option<RawAbroad>,
+    freight: Option<RawFreight>,
     credit: Option<RawCredit>,
     economy_adjustment: Option<RawEconomyAdjustment>,
     mechanization: Option<RawMechanization>,
@@ -836,6 +837,27 @@ struct RawMechanization {
     floor_hours_bps: u16,
 }
 
+/// The `[freight]` table as written (ADR405).
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawFreight {
+    way: String,
+}
+
+/// Whether goods go the way that costs least a tonne: as the table says, else exactly under the adjusted economy.
+fn goods_go_by_cost(
+    raw: Option<&RawFreight>,
+    adjusted: bool,
+    trades: TradeSet,
+) -> Result<bool, Error> {
+    match raw.map(|table| table.way.as_str()) {
+        None => Ok(adjusted),
+        Some("least_cost") if trades == TradeSet::Twelve => Ok(true),
+        Some("fewest_links") if trades == TradeSet::Twelve => Ok(false),
+        Some(_) => Err(Error::Profile("freight".to_owned())),
+    }
+}
+
 /// The terms of mechanization on reinvestment: `Some` exactly where the switch of `[economy_adjustment]` is on
 /// (a table admitted under schema 8 only), with its table `Designed`, its hours cut and its floor above 0 and under
 /// 10,000, its cost cut above 0 and under the hours cut, and its unlock share 1 to 10,000.
@@ -1043,6 +1065,11 @@ pub(super) fn parse(source: &str) -> Result<NationalGamePolicy, Error> {
         periphery_technique,
         abroad_ownership: abroad_ownership(raw.abroad.as_mut(), trades)?,
         credit: admit_credit(raw.credit)?,
+        goods_go_by_cost: goods_go_by_cost(
+            raw.freight.as_ref(),
+            economy_adjustment(raw.economy_adjustment.as_ref(), trades)?,
+            trades,
+        )?,
         economy_adjustment: economy_adjustment(raw.economy_adjustment.as_ref(), trades)?,
         mechanization: mechanization(raw.mechanization.take(), raw.economy_adjustment.as_ref())?,
         pay_fight_weighings: pay_fight_weighings(raw.economy_adjustment.as_ref()),

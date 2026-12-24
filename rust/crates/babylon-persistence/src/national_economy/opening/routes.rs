@@ -33,10 +33,10 @@ pub(super) struct Network<'a> {
     trees: BTreeMap<(EconomicLocation, CargoClass), PathTree>,
 }
 impl<'a> Network<'a> {
-    /// The network of a scenario. Under the adjusted economy goods go the way that costs least a tonne, so that a
-    /// ship is taken before a plane; else the way of the fewest links, of any kind.
+    /// The network of a scenario. Where goods go by cost (`goods_go_by_cost`) they take the way that costs least a
+    /// tonne, so that a ship is taken before a plane; else the way of the fewest links, of any kind.
     pub(super) fn of(builder: &Builder<'a>) -> Result<Self> {
-        Self::new(builder.transport, builder.policy.economy_adjustment)
+        Self::new(builder.transport, builder.policy.goods_go_by_cost)
     }
     fn new(source: &'a NationalTransportReference, by_cost: bool) -> Result<Self> {
         let nodes: BTreeMap<_, _> = source

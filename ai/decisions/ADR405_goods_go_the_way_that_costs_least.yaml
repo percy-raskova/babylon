@@ -53,7 +53,8 @@ ADR405_goods_go_the_way_that_costs_least:
     only shop is one) restocks it for its customers. Its orders were sized to its
     own hands' use, a tenth of what it sold, and its shelf stood empty.
 
-    R6. Every other world counts links as before and keeps its bytes.
+    R6. Every other world counts links as before and keeps its bytes. A scenario may
+    write which it wants, `[freight] way = "least_cost"` or `"fewest_links"`.
   measured: |
     Two games of 52 periods on the shop rule (ADR409) with nobody acting, alike
     but for this record: goods by the fewest links, and by the least cost.

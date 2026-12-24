@@ -112,6 +112,7 @@ fn restricted_session(
         foundation.labor,
     )
     .expect("normal material host with separately identified controlled opening")
+    .with_food(crate::national_economy::commodity_good_id("food"))
 }
 
 fn record_decisions(

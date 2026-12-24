@@ -115,6 +115,15 @@ fn investigated(view: &OrganizerView, workplace: OrganizerStrikeTerms) -> Option
         .map(|row| row.period)
 }
 
+/// Whether `choice` is an investigation that the period just closed carried out.
+pub(super) fn just_investigated(view: &OrganizerView, choice: OrganizerChoice) -> bool {
+    matches!(
+        choice,
+        OrganizerChoice::Inquiry(OrganizerInquiry::Workplace(workplace))
+            if investigated(view, workplace) == Some(view.period)
+    )
+}
+
 /// The households of our member shares at `workplace`, as the meeting notice lists them, or
 /// `None` where it lists none there.
 pub(super) fn members_at(view: &OrganizerView, workplace: OrganizerStrikeTerms) -> Option<u128> {
@@ -180,11 +189,14 @@ fn takes_the_most(
     }
 }
 
-/// The workplace of the county to investigate next, by the order the reading lists them in.
+/// The workplace of the county to investigate next: of those we haven't, the one whose employer takes the most for
+/// each dollar of wages. A cut in pay is a reason to talk to people there, and it says nothing of what a call would
+/// do to the employer, so it does not move a workplace up here as it does in the list.
 pub(super) fn first_to_investigate(view: &OrganizerView) -> Option<String> {
     known_first(view)
         .into_iter()
-        .find(|row| investigated(view, row.workplace).is_none())
+        .filter(|row| investigated(view, row.workplace).is_none())
+        .min_by(|a, b| takes_the_most(view, a.workplace, b.workplace))
         .map(|row| workplace_name(view, row.workplace))
 }
 
@@ -206,6 +218,7 @@ pub(super) fn known_win(view: &OrganizerView) -> Option<String> {
     view.county_forecast
         .iter()
         .filter(|row| investigated(view, row.workplace).is_some())
+        .filter(|row| super::strike_sites::contract_at(view, row.workplace).is_none())
         .filter_map(|row| Some((super::strike_sites::most_won(row)?.0, row.workplace)))
         .max_by_key(|(steps, _)| *steps)
         .map(|(_, workplace)| workplace_name(view, workplace))
@@ -253,7 +266,7 @@ pub(super) fn places(view: &OrganizerView) -> Vec<Place> {
                 disclosed,
                 known: forecast_at(view, row.workplace)
                     .filter(|_| disclosed)
-                    .and_then(strike_cards::verdict_at),
+                    .and_then(|row| strike_cards::verdict_at(view, row)),
             }
         })
         .collect()

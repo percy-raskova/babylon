@@ -78,6 +78,20 @@ pub(super) fn choice_in(view: Option<&OrganizerView>, value: OrganizerChoice) ->
     choice(view.map_or(value, |view| super::workspace::placed(view, value)))
 }
 
+/// A choice's name in a sentence that has room for the place: an act at one workplace of the county names it.
+pub(super) fn choice_at(view: Option<&OrganizerView>, value: OrganizerChoice) -> String {
+    let place = view.zip(babylon_practice_contract::county_act_workplace(value));
+    let Some((view, workplace)) = place else {
+        return choice_in(view, value).into();
+    };
+    let act = match value {
+        OrganizerChoice::OrganizeAt { .. } => "Organize",
+        _ => "Investigate",
+    };
+    let name = super::organize_sites::workplace_name(view, workplace);
+    format!("{act} at {name}")
+}
+
 /// A choice's heading: its verb and cell over the specific act, or the act alone for a
 /// standing-work control.
 pub(super) fn heading(value: OrganizerChoice) -> String {
@@ -1267,7 +1281,7 @@ fn practice_summary(row: &DispatchPractice) -> String {
     let did = if receipt.commitment_id.is_none() && receipt.standing_work {
         "Your routine ran"
     } else {
-        choice(receipt.choice)
+        row.did.as_str()
     };
     match receipt.choice {
         OrganizerChoice::InviteToHearing(_) => {
@@ -1369,7 +1383,7 @@ fn resolving_review(client: &OrganizerClient) -> String {
         |value| {
             format!(
                 "{} · the plan is set.",
-                choice_in(client.view.as_ref(), value.command.choice)
+                choice_at(client.view.as_ref(), value.command.choice)
             )
         },
     );
@@ -1471,7 +1485,7 @@ pub(super) fn review(
         );
         return format!(
             "{}\nLook over the plan, then confirm it. {advance}",
-            choice_in(client.view.as_ref(), client.choice())
+            choice_at(client.view.as_ref(), client.choice())
         );
     };
     preview_review(client, preview)
@@ -1533,7 +1547,7 @@ pub(super) fn closing_report(client: &OrganizerClient, session: &ObserverSession
 }
 
 fn preview_review(client: &OrganizerClient, preview: &OrganizerPreview) -> String {
-    let mut text = choice_in(client.view.as_ref(), preview.choice).to_string();
+    let mut text = choice_at(client.view.as_ref(), preview.choice);
     if let OrganizerAllocation::Collection { target_cash_micros } = preview.allocation {
         let _ = write!(
             text,
@@ -1769,7 +1783,7 @@ fn accepted_review(client: &OrganizerClient, commitment: &OrganizerCommitment) -
     let mut text = format!(
         "SET FOR PERIOD {}\n{}",
         commitment.resolves_period,
-        choice_in(client.view.as_ref(), commitment.command.choice)
+        choice_at(client.view.as_ref(), commitment.command.choice)
     );
     if let Some(view) = &client.view {
         if matches!(

@@ -413,6 +413,22 @@ pub const GOVERNED_RULE_ATTRIBUTIONS: &[GovernedRuleAttribution] = &[
         date: PROBABILITY_DATE,
         adr: PROBABILITY_ADR,
     },
+    GovernedRuleAttribution {
+        rule_id: "vitality/food-stamps",
+        role: RuleRole::Mechanic,
+        evidence: EvidenceClass::Derived,
+        owner: "Director",
+        date: "2026-12-23",
+        adr: "ADR404",
+    },
+    GovernedRuleAttribution {
+        rule_id: "vitality/need-evidence",
+        role: RuleRole::Mechanic,
+        evidence: EvidenceClass::Derived,
+        owner: "Director",
+        date: "2026-12-23",
+        adr: "ADR404",
+    },
     governed_attribution("vitality/subsistence-clearing", RuleRole::Mechanic),
     governed_attribution("vitality/subsistence-mortality", RuleRole::Mechanic),
     GovernedRuleAttribution {
@@ -1822,13 +1838,13 @@ mod tests {
 
     #[test]
     fn governed_attribution_rows_carry_the_required_provenance() {
-        assert_eq!(GOVERNED_RULE_ATTRIBUTIONS.len(), 30);
+        assert_eq!(GOVERNED_RULE_ATTRIBUTIONS.len(), 32);
         assert_eq!(
             GOVERNED_RULE_ATTRIBUTIONS
                 .iter()
                 .filter(|row| row.role == RuleRole::Mechanic)
                 .count(),
-            24
+            26
         );
         assert_eq!(
             GOVERNED_RULE_ATTRIBUTIONS
@@ -1854,6 +1870,9 @@ mod tests {
                 "class/reading" => (EvidenceClass::Derived, "2026-12-04", "ADR342"),
                 "economics/class-fundamental-theorem" => {
                     (EvidenceClass::Derived, "2026-12-17", "ADR365")
+                }
+                "vitality/food-stamps" | "vitality/need-evidence" => {
+                    (EvidenceClass::Derived, "2026-12-23", "ADR404")
                 }
                 "company/portfolio-evidence" => (EvidenceClass::Derived, "2026-11-14", "ADR297"),
                 "company/portfolio-investment" => (EvidenceClass::Designed, "2026-11-14", "ADR297"),

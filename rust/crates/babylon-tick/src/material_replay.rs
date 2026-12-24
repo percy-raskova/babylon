@@ -9,6 +9,7 @@ use crate::causal_events::ClosedPay;
 use crate::class_orientation::{self, ClassOrientationError, Movement, OrientationReceipts};
 use crate::class_reading::{self, ClassReadingError, ClassReceipts};
 use crate::class_wage_hours::{self, HouseholdWageHours};
+use crate::food_stamps::{self, FoodStampsError};
 use crate::labour_access::{self, Closed, Home, LabourAccessError, RegionLife};
 use crate::material_staffing::{
     MaterialStaffingError, StaffingComposition, StaffingEffectContext, StaffingEffects,
@@ -50,7 +51,7 @@ use babylon_kernel::clock::CampaignDuration;
 use babylon_kernel::content_digest;
 use babylon_material_circuit::{
     AgencyAttendanceInput, AidResolveInput, AidTransport, CircuitAccounting, ClosedMaterialPeriod,
-    CollectionResolveInput, FinalDemandPrincipalId, MaterialCatalog, MaterialCircuitError,
+    CollectionResolveInput, FinalDemandPrincipalId, GoodId, MaterialCatalog, MaterialCircuitError,
     MaterialCircuitTransition, OrderReceipt, OrganizationAccountId, PayStepReceipt,
     PeriodCloseInputs, PeriodOrderError, PeriodOrders, UnitId, WithheldReceipt,
 };
@@ -77,6 +78,13 @@ pub enum MaterialBaseError {
     Company(CompanyGraphError),
     /// The regions abroad and their lanes (ADR392).
     LabourAccess(LabourAccessError),
+    /// What a household needs, or the food stamps it is owed, did not cross the period boundary (ADR404).
+    FoodStamps(Box<FoodStampsError>),
+    /// A BSL rule other than `vitality/food-stamps` could write who is owed them, or any rule the evidence.
+    FoodStampsFieldOwner {
+        rule_id: String,
+        field: String,
+    },
     CompanyFieldOwner {
         rule_id: String,
         field: String,
@@ -120,6 +128,11 @@ impl From<MaterialCircuitError> for MaterialBaseError {
         Self::World(error.into())
     }
 }
+impl From<FoodStampsError> for MaterialBaseError {
+    fn from(error: FoodStampsError) -> Self {
+        Self::FoodStamps(Box::new(error))
+    }
+}
 impl From<MaterialStaffingError> for MaterialBaseError {
     fn from(error: MaterialStaffingError) -> Self {
         Self::Staffing(error)
@@ -131,6 +144,8 @@ pub(crate) struct MaterialBaseClose {
     pub(crate) staffing: StaffingEffects,
     pub(crate) company_writes: Vec<AuditReceipt>,
     pub(crate) region_writes: Vec<AuditReceipt>,
+    /// The writes of what each household needs and has; empty unless the graph has food stamps (ADR404).
+    pub(crate) need_writes: Vec<AuditReceipt>,
     /// The class reading's audit receipts; empty unless the graph carries the class layer.
     pub(crate) class_writes: Vec<AuditReceipt>,
     /// The household pools with persons at the revolutionary corner this period (ADR368); empty
@@ -155,6 +170,8 @@ pub(crate) struct MaterialBaseInputs<'a> {
     pub(crate) county_government: Option<&'a CountyGovernmentTerms>,
     /// City PD's recorded model odds for this period (Amendment AN), when the host asked.
     pub(crate) city_pd_odds: Option<&'a CityPdRecordedOdds>,
+    /// The good that is food; only a graph with food stamps reads it (ADR404).
+    pub(crate) food: Option<GoodId>,
 }
 impl MaterialBaseInputs<'_> {
     fn agency_inputs(
@@ -434,7 +451,7 @@ impl MaterialBaseInputs<'_> {
         Ok((effects, transition, Vec::new()))
     }
 
-    /// The voluntary collection that the organizer committed to, if any.
+    /// The voluntary collections the organizer's accepted order asks for; none without an organizer.
     fn collection_inputs(&self) -> Result<Vec<CollectionResolveInput>, MaterialBaseError> {
         match (
             self.opening.organizer_config(),
@@ -493,6 +510,7 @@ impl MaterialBaseInputs<'_> {
                 .unwrap_or_default();
             let access = labour_access::read(graph, context, self.catalog)
                 .map_err(MaterialBaseError::LabourAccess)?;
+            let food_aid = food_stamps::claims(graph, context, composition, self.opening.state())?;
             let closed = self.close(
                 &*graph,
                 context,
@@ -504,6 +522,7 @@ impl MaterialBaseInputs<'_> {
                     selections: &selections,
                     standing: None,
                     limits: access.limits(),
+                    food_aid: &food_aid,
                 },
             )?;
             let shipped = labour_access::shipped(&access, self.opening.state(), &closed)
@@ -513,6 +532,14 @@ impl MaterialBaseInputs<'_> {
             transition
                 .resident_workforce_attrition
                 .clone_from(&effects.attrition);
+            let need_writes = food_stamps::publish(
+                graph,
+                context,
+                composition,
+                self.catalog,
+                &transition,
+                self.food,
+            )?;
             // After payments and staffing close, the period's relations are read into the
             // class hypergraph (ADR342). Without the class layer this reads and writes nothing.
             let home = Home::read(&access, self.opening.state(), &transition)
@@ -538,13 +565,7 @@ impl MaterialBaseInputs<'_> {
                 class_hours,
             )?;
             let world = world.with_pay_steps(pay_steps);
-            let company_writes = world
-                .register()
-                .company_portfolios()
-                .map(|register| portfolios::publish(graph, context, register))
-                .transpose()
-                .map_err(MaterialBaseError::Company)?
-                .unwrap_or_default();
+            let company_writes = publish_companies(graph, context, &world)?;
             let region_writes = labour_access::publish(
                 graph,
                 context,
@@ -562,12 +583,28 @@ impl MaterialBaseInputs<'_> {
                 staffing: effects,
                 company_writes,
                 region_writes,
+                need_writes,
                 class_writes,
                 sanctuary,
                 informants,
             })
         }
     }
+}
+
+/// Writes the companies' portfolios of the closed period to the graph; nothing without a register of them.
+fn publish_companies(
+    graph: &mut impl GraphSubstrate,
+    context: StaffingEffectContext<'_>,
+    world: &PreparedMaterialWorld,
+) -> Result<Vec<AuditReceipt>, MaterialBaseError> {
+    Ok(world
+        .register()
+        .company_portfolios()
+        .map(|register| portfolios::publish(graph, context, register))
+        .transpose()
+        .map_err(MaterialBaseError::Company)?
+        .unwrap_or_default())
 }
 
 /// The hours withheld by order in one closed period (ADR323), in member order.
@@ -870,6 +907,9 @@ pub struct MaterialReplaySession<G> {
     /// The county's government terms (ADR364): captured definitions, held beside the register as
     /// the catalog is, never in its bytes.
     county_government: Option<CountyGovernmentTerms>,
+    /// The good that is food (ADR404): captured content, held beside the register as the catalog is, never in
+    /// its bytes.
+    food: Option<GoodId>,
 }
 /// Fully prepared candidate; dropping it publishes nothing.
 pub struct PreparedMaterialTick<G> {
@@ -953,7 +993,14 @@ impl<G: GraphSubstrate + CanonicalState + AllocatorState + DetachedCopy> Materia
             venue_sources,
             forces: Box::default(),
             county_government: None,
+            food: None,
         })
+    }
+    /// The session told which good is food, which a graph with food stamps needs (ADR404).
+    #[must_use]
+    pub const fn with_food(mut self, food: GoodId) -> Self {
+        self.food = Some(food);
+        self
     }
 
     /// The session with the state and federal forces its admission recomputed (ADR347 E.2).
@@ -1169,6 +1216,7 @@ impl<G: GraphSubstrate + CanonicalState + AllocatorState + DetachedCopy> Materia
                 orders,
                 county_government: self.county_government.as_ref(),
                 city_pd_odds,
+                food: self.food,
             },
         )?;
         if self.material.city_pd().map(|pd| &pd.config)

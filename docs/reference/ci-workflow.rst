@@ -80,9 +80,10 @@ Nightly release run
 -------------------
 
 ``nightly-release-run.yml`` starts ``main.yml`` on dev every night at 07:00
-UTC. When a dispatched release run on dev ends, it keeps one issue titled
-"Nightly release run failing on dev" in step with the result, in the same way
-as the full suite. The run publishes nothing.
+UTC and waits for that run. It then keeps one issue titled "Nightly release run
+failing on dev" in step with the result, in the same way as the full suite. A
+run that did not start counts as red. A release run that somebody starts by
+hand does not touch the issue. The run publishes nothing.
 
 ``model-copies.yml`` fetches City PD's model from Babylon's own copy every
 Monday at 08:00 UTC and checks its digest. The copy is the ``model-copies``

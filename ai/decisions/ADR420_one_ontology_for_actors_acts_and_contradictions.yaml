@@ -34,6 +34,22 @@ ADR420_one_ontology_for_actors_acts_and_contradictions:
       contradiction. The contradiction between labor and hours versus labor
       and money, and the price of money and commodities and values and
       everything" (R7).
+    - >-
+      Director, 2026-12-24 07:46Z, on counting paid work alone: "Making it
+      only for things that are paid kind of dismisses the whole theory we have
+      of the reproductive labor and how that's appropriated and all that. And
+      that's part of what this is supposed to show, so I disagree with that"
+      (R8).
+    - >-
+      Director, 2026-12-24 07:46Z: "if you look at what Marcus actually said,
+      he talks about and Samir Amin and Emmanuel Wallerstein, like, that's the
+      whole point of their unequal exchange, is that, like, that is the
+      contradiction. That is the imperial rent. The differential in labor
+      hours that can be purchased between the first and the third world.
+      That's the entire point of what we're doing here" (R9).
+    - >-
+      Director, 2026-12-24 07:48Z, on the design as described back: "soubfs
+      good i approve" (R7 to R9, and R10 as Claude's reading).
     - ADR328 and ADR329 (Amendment AN) for dice; ADR340 for the one act schema.
   context: |
     Read on dev at 79104bd10, from the code and its records. Nothing was run.
@@ -100,9 +116,28 @@ ADR420_one_ontology_for_actors_acts_and_contradictions:
     in hours against the same labour counted in money. That it is a
     contradiction of the game, and that it ships in 0.6.0, is the Director's
     ruling. That it is measured and shown, with no rule reading it, is
-    Claude's scoping, told to the Director. K8 fixes its two sides. The sides,
-    the levels and the names in K8 are Claude's reading of the settled TSSI
+    Claude's scoping, told to the Director. The sides, levels and names in K8
+    and K9 are Claude's reading of these rulings and of the settled TSSI
     ruling (LEDGER.md 1.1).
+
+    R8. UNPAID WORK AT HOME IS LABOUR IN IT, here and abroad. Its hours count
+    and its price is zero. This is Babylon's own position, drawn from
+    Fortunati and Federici. Marx does not count housework as producing value,
+    and no page says he does. It corrects how the ruling of 2026-12-18 on
+    Department III was written down (LEDGER.md).
+
+    R9. IMPERIAL RENT LEADS. What comes first on screen is how many hours of
+    labour an hour's pay buys in the first world, against how many it buys in
+    the third. The difference is the imperial rent. What prices move between
+    trades inside one country is not imperial rent, and is a smaller line.
+
+    R10. SELLING AND FINANCE TAKE A SHARE OF VALUE AND MAKE NONE. This is
+    Claude's reading of Marx (Capital II ch. 6; III ch. 17 and 19), told to
+    the Director, whose approval was general and did not name it. Whether a
+    trade makes value is one yes or no a trade, in the scenario's data file.
+    It agrees with the Director's pick of 2026-11-23 (ADR322 H2): lending,
+    renting out and guarding store nothing, and "a shop keeps its hours in the
+    food, since it carries it".
 
     THE ONTOLOGY
 
@@ -155,50 +190,90 @@ ADR420_one_ontology_for_actors_acts_and_contradictions:
     field of K4.
 
     K8. VALUE AGAINST PRICE. The key is `value-against-price`.
-      - Who gives a pair: every workplace that sells what it makes or handles.
-        A workplace is not an actor (R1). Its owner answers for it.
-      - Pole A, value: the hours worked there in the period, idle hours left
-        out, working owners counted in (`production`, `handling`,
-        `maintenance` and `installation` hours).
-      - Pole B, price: the hours that its new money stands for. New money is
-        the wages it accrued plus its operating income, which is sales less
-        what its books say the goods cost. Inputs and worn machines are in
-        that cost at the price that was paid for them, and unsold goods stand
-        at cost. New money becomes hours by the MELT.
-      - The MELT is the new money of all these workplaces over the hours
-        worked at all of them, in the same period. There is one for the world,
+      - Who gives a pair: every workplace that sells, and every household pool
+        for the work done at home. A workplace is not an actor (R1), and its
+        owner answers for it. A pool is a group.
+      - Pole A, value: hours that make value. At a workplace of a trade that
+        makes value they are the hours worked in the period, idle hours left
+        out and working owners counted in (`production`, `handling`,
+        `maintenance` and `installation` hours). At home they are the unpaid
+        hours done (`HouseholdTimeReceipt::unpaid_allocated_hours`, ADR270).
+        At a workplace of a trade that takes a share there are none.
+      - Pole B, price: the hours that the member's money stands for. A maker's
+        money is its new money: the wages it accrued plus its operating
+        income, which is sales less what its books say the goods cost. Inputs
+        and worn machines are in that cost at the price paid for them, and
+        unsold goods stand at cost. A taker's money is that and what it used
+        up besides, since a taker's supplies pass into no good and are paid
+        out of its share. A home's money is zero.
+      - The MELT is the sum of that money over the sum of those hours, in the
+        same period, unpaid hours included. There is one for the world,
         because the game has one currency. It is kept as its two sums, never
-        as a rounded rate. Without hours, or without new money above zero,
-        there is no MELT and no reading.
-      - The pair in whole numbers (ADR361 O1): a = hours x the world's new
-        money, b = new money x the world's hours. A workplace that lost more
-        than it paid in wages has new money below zero. Its amount goes to
-        pole A as a positive number, and b is 0.
-      - B leads: the workplace's money stands for more hours than were worked
-        there, so prices bring it labour from elsewhere. A leads: it gives
-        labour away. When the lead changes, it passes from one to the other.
+        as a rounded rate. Without hours, or without money above zero, there
+        is no MELT and no reading. It equals the MELT over paid hours alone
+        times paid hours / (paid + unpaid hours), the old engine's gamma_III.
+      - The pair in whole numbers (ADR361 O1): a = hours x the world's money,
+        b = money x the world's hours. Money below zero goes to pole A as a
+        positive number, and b is 0.
+      - B leads: prices bring this member labour from others. A leads: it
+        gives labour away. A home always gives. When the lead changes, a
+        workplace passes from one to the other.
       - Its levels are sums of the pairs (K3): workplace, owner; workplace,
-        trade; workplace, county, state, country or region, world. An owner's
-        reading over its workplaces is the contradiction inside it (R2).
+        trade; workplace or pool, county, state, country or region, world. An
+        owner's reading over its workplaces is the contradiction inside it
+        (R2).
       - The world's balance is always exactly zero, because the MELT is made
-        from the same sums. What is left there is the gap. While no
-        workplace's new money is below zero, the gap over the workplaces is
-        the share of all hours worked that prices move from one workplace to
-        another. That is its strength. A country's balance is what trade
-        brings it or takes from it.
-      - Inputs are in neither pole. What was paid for them passes into value
-        and into price as one amount, so the difference is the same with them
-        or without. Turning them into hours at the MELT of the period they
-        were bought in is a figure of its own. With it, total price equals the
-        MELT times total value only while the MELT stands still, so the two
-        totals are not tested as equal there.
+        from the same sums. So the workplaces together get exactly the hours
+        that homes give. While no member's money is below zero, the gap over
+        the members is the share of all hours that prices move from one to
+        another.
+      - The smaller line of R9 is, inside one country and over its trades,
+        half of the sum of |b - a| less half of |the sum of b - a|: the hours
+        that prices move from trade to trade there.
+      - Inputs are in neither pole of a maker. What was paid for them passes
+        into value and into price as one amount, so the difference is the same
+        with them or without. Turning them into hours at an earlier period's
+        MELT is a figure of its own. With it, total price equals the MELT
+        times total value only while the MELT stands still, so the two totals
+        are not tested as equal there.
+      - No hour is counted twice. The value of labour power stays the goods
+        that wages buy, so home hours are never added to it. Paid care counts
+        at its workplace and unpaid care at home.
       - Left out: workplaces that make a public provision, which grants pay
-        and no price does, and unpaid work at home (ruling of 2026-12-18). It
-        is not the class reading's imperial rent (ADR365), which sets hours
-        worked against the hours in what wages buy. The two can differ, and
-        both are kept.
-      - Both equalities hold by construction. A test of them catches a fault
-        in the books and proves nothing about the theory.
+        and no price does.
+      - The equalities hold by construction. A test of them catches a fault in
+        the books and proves nothing about the theory.
+
+    K9. IMPERIAL RENT. The key is `imperial-rent`. It leads on screen (R9).
+      - Who gives a pair: every household pool that is paid. Pole A: the hours
+        it gave for pay, idle ones included (ADR322 H4). Pole B: the hours of
+        labour in what that pay bought. They are the class reading's own two
+        amounts (`class-body/hours-given`, `class-body/hours-commanded`) and
+        a region's (`region/hours-given`, `region/hours-back`). There is no
+        second count. This takes up ADR361's first candidate, the wage form.
+      - Rent is B - A in hours (ADR365), and B / A - 1 for each hour given.
+        The old engine's hours commanded, (W / MELT) / gamma_basket, are the
+        same B when gamma_basket is measured as (W / MELT) / B.
+      - First world against third: with r the hours an hour's pay buys, the
+        pair is a = B_third x A_first and b = B_first x A_third. An hour's pay
+        in the first world buys b / a times what one buys in the third, and
+        the balance is (r1 - r3) / (r1 + r3).
+      - Which countries are which is read from the books each period, as
+        ADR334 V8 has it: first world where an hour's pay buys more than the
+        world's average hour does, third world otherwise. No rule reads it.
+      - HOW IT TIES TO K8. They are related and are not one number. For a
+        country, with P what its workplaces got beyond wages, W its wages, M
+        the MELT, H the hours that made value at its workplaces and U its
+        unpaid hours at home:
+          value against price (b - a, in hours)
+            = rent - U + (A - H) + P / M + (W / M - B).
+        So it is the rent, less what homes gave, plus the hours on the clock
+        that made no value (idle, or in a trade that takes a share), plus the
+        hours that profits stand for, plus the hours that wages stand for
+        beyond those in the goods they bought. The first sums to zero over the
+        world. Rent does not: workers as a whole get back less than they give,
+        and what is missing is the surplus. So a difference between the two is
+        no fault. A broken identity is, and that is the check.
 
     THE BUILD ORDER. Building starts now (R6), with one pull request a step.
     Each step leaves a playable game.
@@ -246,6 +321,12 @@ ADR420_one_ontology_for_actors_acts_and_contradictions:
       same amount on both sides hides the difference, and it brings in the
       older MELT, with which the world's totals part.
     - >-
+      Count paid work alone in K8, as its first text did: the Director turned
+      it down (R8).
+    - >-
+      Say that rent and value against price are one number seen from two sides:
+      K9's identity shows what stands between them.
+    - >-
       Put sales alone against hours in K8: a workplace that filled its shelves
       would read as giving labour away in full, and one that emptied them as
       taking it.
@@ -278,15 +359,24 @@ ADR420_one_ontology_for_actors_acts_and_contradictions:
     - >-
       K8's laws were checked in exact numbers on 20,000 random worlds: the
       world's zero balance, the gap as the share of hours moved, the zoom law,
-      and inputs that change nothing. The code that measures it carries these
-      as its tests.
+      and inputs that change nothing. With homes, takers and countries, 20,000
+      more held these and K9's: homes give what workplaces get, the MELT is
+      gamma_III times the paid one, the identity between rent and value
+      against price, and the old formula for hours commanded. The code that
+      measures them carries these as its tests. Nothing of K8 or K9 has run in
+      a game.
   open:
     - >-
-      Whether work that only sells or handles goods makes value or takes a
-      share of it. No ruling was found. K8 counts it as it counts all paid
-      work, and ADR322's hours given do the same.
+      The yes or no for the mixed trades (R10): transport with wholesale and
+      retail, building with real estate, health and education, restaurants,
+      and business services with software and engineering in them.
+    - >-
+      The hours stored in goods count every trade's work today. ADR322 H2 says
+      that lending, renting out and guarding store nothing. Taking them out
+      lowers the hours in what every class's pay buys, and class rent with
+      them, which rules do read (ADR365, ADR366). It is not done here.
   amends:
-    - ADR361 O9 and O10, only as R2, R3 and R7 say.
+    - ADR361 O9 and O10, only as R2, R3, R7 and R9 say.
   related:
     - ADR196_org_vocabulary_ceremony
     - ADR314_how_the_economy_adjusts

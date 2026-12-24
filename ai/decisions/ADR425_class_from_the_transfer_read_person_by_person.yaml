@@ -92,6 +92,17 @@ ADR425_class_from_the_transfer_read_person_by_person:
     People hired as a period closes have been paid nothing yet. They stand as
     the people whom their workplace did pay.
 
+    C2.0 WHO THE COUNT LEAVES OUT. The spread of pay comes from what employers
+    report (BLS, OEWS May 2023), so nobody paid off the books or under the
+    legal minimum is in it, and the count of those below the line is a floor.
+    The screen says so. One published count comes near them: 130,000 workers
+    in Michigan, 4.5 in 100 of those eligible, paid under the state's minimum
+    in 2013 to 2015 (Economic Policy Institute, "Employers steal billions
+    from workers' paychecks each year", 2017, from the Current Population
+    Survey). It gives a rate for only four trades, from ten states together,
+    and in restaurants its rate (14 in 100) is under what the game already
+    reads (20). So it is no input, only a check on the size.
+
     C2.1 WHO WORKS FOR THEMSELVES has no wage to set against the line. Sixteen
     million people in the country do, and unpaid family in their businesses.
     They live off a business, so they stand with the owners and not with the

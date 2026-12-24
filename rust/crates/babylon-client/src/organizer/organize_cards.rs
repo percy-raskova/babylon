@@ -47,6 +47,7 @@ const RULES: &Rules = &[
         &[
             "An hour's pay here buys most workers more hours of the world's labour than they give for it. They have something to lose, so meeting them isn't enough.",
             "Those the transfer from abroad misses have nothing to lose. Once we've come through a fight with the police, the ones our members meet at work come over.",
+            "We count them from the pay that employers report, so people paid off the books or under the legal minimum aren't in it. There are more than we count.",
         ],
     ),
     (

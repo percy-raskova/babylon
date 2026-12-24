@@ -81,7 +81,23 @@ ADR461_labour_in_hours_against_labour_in_money:
     R8. NOTHING IS STORED AND NO RULE READS IT. The accounts are read from the
     receipts of the period that closed.
   consequences: |
-    TO FILL
+    Play is the same. One game of 52 periods with the surveyed hours and one
+    without read alike in all 21,726 lines but the accounts themselves.
+
+    An hour stands for $11.65 at period 2 and $12.88 at period 52. Kliman and
+    Freeman's rate runs 8.6 in 100 under it at the start, 1.0 at the end, and
+    the first region's break at period 47 doesn't move them apart.
+
+    In the hours that an hour's pay buys, the first world gets 1.60 times what
+    the third does over periods 2 to 13 and 1.33 over 40 to 52; at the world's
+    rate it is 3.21 and 3.27. For the US an hour's pay is worth 2.70 hours and
+    buys 0.68: 54 in 100 of the difference is services priced at US wages, 17
+    goods, nearly all made at home, and 29 pay taxed or saved. A dollar of
+    goods from the third world holds 2.5 times the labour of a dollar sold to
+    it, but imports are 5.5 in 100 of US pay.
+
+    Of what the first world gains from the third, about two thirds is profit
+    and one third trade; for the US alone four fifths is profit.
   verification:
     - >-
       babylon-tick: value_accounts_tests.rs, value_price_tests.rs.

@@ -1,4 +1,4 @@
-use super::{LabourAndMoney, Melt, PayInHours, WHOLE_TRADE_BPS};
+use super::{HeldBy, LabourAndMoney, Melt, PayInHours, World, WHOLE_TRADE_BPS};
 use babylon_kernel::opposition::{Pole, Reading, Sides};
 
 const DOLLAR: i128 = 1_000_000;
@@ -147,10 +147,27 @@ fn an_hours_pay_in_one_world_is_set_against_an_hours_pay_in_the_other() {
     // Four hours for one against half an hour for one: eight times.
     let pair = PayInHours::differential(&first, &third).expect("in range");
     assert_eq!(pair.b, pair.a * 8);
-    let world = PayInHours {
-        given: 40,
-        bought: 55,
+    assert_eq!(third.an_hour_buys(), Some(500_000));
+    let idle = PayInHours {
+        given: 0,
+        bought: 5,
     };
-    assert_eq!(first.buys_more_than(&world), Some(true));
-    assert_eq!(third.buys_more_than(&world), Some(false));
+    assert_eq!(idle.an_hour_buys(), None);
+}
+
+/// Who holds a country puts it on a side, and owners who keep the profit made at home are on neither.
+#[test]
+fn a_country_stands_where_its_holder_and_its_owners_profit_put_it() {
+    assert_eq!(World::of(HeldBy::OwnOwners, true), World::First);
+    assert_eq!(World::of(HeldBy::OwnOwners, false), World::Rival);
+    for brings_profit_home in [false, true] {
+        assert_eq!(
+            World::of(HeldBy::RulersOnACut, brings_profit_home),
+            World::Third
+        );
+        assert_eq!(
+            World::of(HeldBy::WorkingPeople, brings_profit_home),
+            World::BrokenAway
+        );
+    }
 }

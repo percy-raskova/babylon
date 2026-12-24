@@ -128,11 +128,45 @@ impl PayInHours {
         })
     }
 
-    /// Whether these people's hour buys more than the world's average hour does, which is what puts a country in
-    /// the first world for the period. None past 128 bits.
+    /// The hours that an hour's pay buys, in millionths, or none where no hours were given.
     #[must_use]
-    pub fn buys_more_than(&self, world: &Self) -> Option<bool> {
-        Some(self.bought.checked_mul(world.given)? > world.bought.checked_mul(self.given)?)
+    pub fn an_hour_buys(&self) -> Option<u128> {
+        self.bought.checked_mul(1_000_000)?.checked_div(self.given)
+    }
+}
+
+/// Where a country stands in the imperial rent of a period (ADR334 V1, V8 and its design's X8).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum World {
+    /// Its own owners hold it and bring profit home from other countries' books.
+    First,
+    /// Its own owners hold it and keep the profit made there. It stands on its own line, on neither side.
+    Rival,
+    /// Rulers on a cut of what leaves hold it.
+    Third,
+    /// Its working people hold it. It sends the country nothing, so it stands on neither side.
+    BrokenAway,
+}
+
+/// Who holds a country's government, as `region/holder` has it. The country itself has its own owners.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HeldBy {
+    OwnOwners,
+    RulersOnACut,
+    WorkingPeople,
+}
+
+impl World {
+    /// Where a country stands. Its owners bring profit home where, for each of its people, more profit came to them
+    /// from other countries' books over the last thirteen periods than came to a person of the world on average.
+    #[must_use]
+    pub const fn of(held: HeldBy, brings_profit_home: bool) -> Self {
+        match held {
+            HeldBy::OwnOwners if brings_profit_home => Self::First,
+            HeldBy::OwnOwners => Self::Rival,
+            HeldBy::RulersOnACut => Self::Third,
+            HeldBy::WorkingPeople => Self::BrokenAway,
+        }
     }
 }
 

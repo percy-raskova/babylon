@@ -69,6 +69,8 @@ meta:
   # ADR387 and ADR388 = opening a saved game; ADR389 = the budget of a want; ADR390 = the
   # Debian package (all mainline).
   # ADR400 = pay cuts in the news (mainline; ADR392 to ADR399 are left to lanes open beside it).
+  # ADR407 = what a unit costs a household account; ADR408 = aid weighed at posted prices
+  # (both mainline).
   # ADR420-424 = the game ontology (PER-425), claimed 2026-12-23.
   # ADR430 = homes, rent and evictions in Wayne (mainline; ADR430 to ADR439 are this work's).
   # ADR395 = the dependencies' ways out when a maker is short, ADR403 = their food aid and pensions, ADR404 = food
@@ -79,6 +81,16 @@ decisions:
     status: accepted
     date: '2026-12-23'
     file: ADR430_wayne_has_landlords_tenants_and_evictions.yaml
+  ADR407_a_unit_costs_no_more_than_one_household_has_for_the_good:
+    title: In the adjusted economy an account that stands for many households bids as they do, so a shop's last few units cost what one household has for the good and not what a whole region has
+    status: accepted
+    date: '2026-12-23'
+    file: ADR407_a_unit_costs_no_more_than_one_household_has_for_the_good.yaml
+  ADR408_aid_is_weighed_at_what_the_goods_cost_to_supply:
+    title: What a household went without counts at the price its shops post, not at what a shortage bid it up to, so aid that keeps people fed wins them over in a shortage too
+    status: accepted
+    date: '2026-12-23'
+    file: ADR408_aid_is_weighed_at_what_the_goods_cost_to_supply.yaml
   ADR403_the_country_pays_its_dependencies_food_aid_and_pensions:
     title: The country's fund pays the people of five United States dependencies the food aid and the Social Security they are paid in fact
     status: accepted

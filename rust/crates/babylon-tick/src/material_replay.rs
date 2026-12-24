@@ -637,6 +637,7 @@ fn read_classes(
             consumption: &transition.household_consumption,
             services: &transition.household_services,
             demand: &transition.household_demand,
+            markets: &transition.market_clearings,
             tiers: &transition.household_tiers,
             programs: &transition.public_programs,
             labor_use: &transition.member_labor_use,

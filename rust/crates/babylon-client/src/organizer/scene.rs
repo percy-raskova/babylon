@@ -153,6 +153,15 @@ fn contact_partner(view: &OrganizerView, actor_id: u64) -> Option<OrganizerSubje
     }
 }
 
+/// What an agreement that runs through the period `last` is to us in `period`.
+fn agreement_words(last: u64, period: u64) -> String {
+    if last < period {
+        format!("our agreement ran out after period {last}")
+    } else {
+        format!("we have an agreement through period {last}")
+    }
+}
+
 impl OrganizerScene {
     pub fn from_disclosure(view: &OrganizerView, body: &OrganizerBodyDisclosure) -> Self {
         let collective = OrganizerSubject::Collective(view.actor_id);
@@ -167,16 +176,7 @@ impl OrganizerScene {
                         from: collective,
                         to,
                         kind: RelationKind::Agreement,
-                        label: format!(
-                            "Agreement{} · periods {}–{}",
-                            if agreement.valid_through_period < view.period {
-                                " lapsed"
-                            } else {
-                                ""
-                            },
-                            agreement.valid_from_period,
-                            agreement.valid_through_period
-                        ),
+                        label: agreement_words(agreement.valid_through_period, view.period),
                     });
                 }
             }
@@ -187,7 +187,7 @@ impl OrganizerScene {
                     from: collective,
                     to,
                     kind: RelationKind::RoutineContact,
-                    label: "Authorized routine contact".into(),
+                    label: "We visit them each period".into(),
                 });
             }
         }
@@ -202,7 +202,7 @@ impl OrganizerScene {
                         from: collective,
                         to,
                         kind: RelationKind::EarnedContact,
-                        label: format!("Earned contact · period {}", receipt.period),
+                        label: format!("They met with us in period {}", receipt.period),
                     });
                 }
             }
@@ -426,32 +426,31 @@ mod tests {
             .iter()
             .map(|relation| relation.label.as_str())
             .collect::<Vec<_>>();
-        assert!(labels.contains(&"Agreement · periods 0–1"));
+        assert!(labels.contains(&"we have an agreement through period 1"));
         let mut later = view.clone();
         later.period = 2;
         assert!(
             OrganizerScene::from_disclosure(&later, &OrganizerBodyDisclosure::Unavailable)
                 .relations
                 .iter()
-                .any(|relation| relation.label == "Agreement lapsed · periods 0–1"),
+                .any(|relation| relation.label == "our agreement ran out after period 1"),
             "an agreement whose periods have passed says so"
         );
-        assert!(labels.contains(&"Authorized routine contact"));
-        assert!(labels.contains(&"Earned contact · period 1"));
+        assert!(labels.contains(&"We visit them each period"));
+        assert!(labels.contains(&"They met with us in period 1"));
         for (label, kind) in [
-            ("Authorized routine contact", RelationKind::RoutineContact),
-            ("Earned contact · period 1", RelationKind::EarnedContact),
+            ("We visit them each period", RelationKind::RoutineContact),
+            ("They met with us in period 1", RelationKind::EarnedContact),
         ] {
             assert!(scene
                 .relations
                 .iter()
                 .any(|relation| relation.label == label && relation.kind == kind));
         }
-        assert!(scene
-            .relations
-            .iter()
-            .any(|relation| relation.label.starts_with("Agreement")
-                && relation.kind == RelationKind::Agreement));
+        assert!(scene.relations.iter().any(|relation| relation
+            .label
+            .starts_with("we have an agreement")
+            && relation.kind == RelationKind::Agreement));
         view.period = 0;
         assert!(
             !OrganizerScene::from_disclosure(&view, &OrganizerBodyDisclosure::Unavailable)

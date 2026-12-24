@@ -136,6 +136,7 @@ fn receipts<'a>(
         consumption: &[],
         services: &[],
         demand: &[],
+        markets: &[],
         tiers,
         programs: &[],
         labor_use: labor,

@@ -243,7 +243,7 @@ kind = "rule-file"
 status = "live"
 producer = "content/scenarios/michigan/material-cycle.bsl"
 consumer = "rust/crates/babylon-persistence/src/michigan_material/captured.rs::michigan/material-cycle.bsl"
-effect = "Legacy title row 'Michigan · organizer control'; its digests also feed the national economy."
+effect = "Legacy title row 'New game · organize across Michigan'; its digests also feed the national economy."
 
 [[subsystem]]
 id = "rule/michigan/organizer-cycle"
@@ -251,7 +251,7 @@ kind = "rule-file"
 status = "live"
 producer = "content/scenarios/michigan/organizer-cycle.bsl"
 consumer = "rust/crates/babylon-persistence/src/michigan_material/load.rs::michigan/organizer-cycle.bsl"
-effect = "Legacy title row 'Michigan · organizer control': the organizer loop on Michigan."
+effect = "Legacy title row 'New game · organize across Michigan': the organizer loop on Michigan."
 
 [[subsystem]]
 id = "rule/theory/control-ratio"
@@ -865,7 +865,7 @@ kind = "feature"
 status = "live"
 producer = "rust/crates/babylon-persistence/src/economic_catalog/preset.rs::national_game_catalog_input"
 consumer = "rust/crates/babylon-client/src/observer_io/runtime.rs::NationalWorld"
-effect = "Title row 'New Game · Wayne in the national world' founds the 260-period Wayne campaign."
+effect = "Title row 'New game · organize in Wayne County' founds the 260-period Wayne campaign."
 
 [[subsystem]]
 id = "feature/contact-engagement"

@@ -56,7 +56,7 @@ impl Told {
     /// The heading of the box, and the words that offer it.
     pub(super) fn heading(&self) -> String {
         match self {
-            Self::Declaring => "How a line is declared".into(),
+            Self::Declaring => "How to take up a line".into(),
             Self::Holding => "What a line does".into(),
             Self::Paying => "What a line takes".into(),
             Self::State => "How the State's tree grows".into(),

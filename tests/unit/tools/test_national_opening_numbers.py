@@ -587,7 +587,7 @@ def test_the_committed_metadata_has_the_keys_task_15_reads() -> None:
         for err in row["recipe_input_errors"].values():
             assert set(err) == {"decimal", "exact"}, trade
     moved = meta["recut"]["moved"]
-    assert set(moved) <= {"R1", "R2", "R3", "O4_inventories"}
+    assert set(moved) <= {"R1", "R2", "R3", "O4_inventories", "ADR510"}
     for products in moved.values():
         for value in products.values():
             assert set(value) == {"decimal", "exact"}

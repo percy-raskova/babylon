@@ -1,0 +1,62 @@
+  ; Homes and rent (ADR430, carrying out ADR315). A LANDLORD is an organization that owns homes. TENANCY joins
+  ; it to the household groups that rent from it, HOLDERS to the households that own it, and MORTGAGE a lender's
+  ; company to the landlords that owe it. A home behind on rent stands at one step of the law: late (no case),
+  ; filed, or ordered (an order of eviction the court's officers carry out).
+  (deffield landlord/county-fips int extensive)
+  ; 1 for a property company, 0 for an owner who lets their own homes.
+  (deffield landlord/company int intensive)
+  (deffield landlord/homes int extensive)
+  (deffield landlord/let int extensive)
+  (deffield landlord/empty int extensive)
+  (deffield landlord/late int extensive)
+  (deffield landlord/striking int extensive)
+  (deffield landlord/strike-periods int extensive)
+  (deffield landlord/missed int extensive)
+  (deffield landlord/receiver int intensive)
+  ; The landlord's own decisions, written by its rules (homes.bsl) at the end of each period and carried out in
+  ; the next: 1 files on every tenant behind on rent; 1 gives way to the rent strike.
+  (deffield landlord/files int intensive)
+  (deffield landlord/gives-way int intensive)
+  ; What the period did.
+  (deffield landlord/filings int extensive)
+  (deffield landlord/orders int extensive)
+  (deffield landlord/evicted int extensive)
+  (deffield landlord/turned-away int extensive)
+  (deffield landlord/stood-empty int extensive)
+  ; How a rent strike ended this period: 0 none ended, 1 won, 2 lost in court, 3 ended by the tenants.
+  (deffield landlord/strike-end int intensive)
+  (deffield landlord/asking-rent currency intensive)
+  (deffield landlord/sitting-rent currency intensive)
+  (deffield landlord/floor-rent currency intensive)
+  (deffield landlord/mortgage-due currency extensive)
+  (deffield landlord/reserve currency extensive)
+  (deffield landlord/cash currency extensive)
+  (deffield landlord/collected currency extensive)
+  (deffield landlord/taken currency extensive)
+  (deffield landlord/owed currency extensive)
+  ; What a home behind on rent owes, on average.
+  (deffield landlord/mean-owed currency intensive)
+  (deffield landlord/withheld currency extensive)
+  (deffield tenancy/homes int extensive :member NodeType/HOUSEHOLD)
+  (deffield tenancy/late int extensive :member NodeType/HOUSEHOLD)
+  (deffield tenancy/filed int extensive :member NodeType/HOUSEHOLD)
+  (deffield tenancy/ordered int extensive :member NodeType/HOUSEHOLD)
+  (deffield tenancy/committee int extensive :member NodeType/HOUSEHOLD)
+  (deffield tenancy/striking int extensive :member NodeType/HOUSEHOLD)
+  (deffield tenancy/evicted int extensive :member NodeType/HOUSEHOLD)
+  (deffield tenancy/moved-in int extensive :member NodeType/HOUSEHOLD)
+  (deffield tenancy/owed-late currency extensive :member NodeType/HOUSEHOLD)
+  (deffield tenancy/owed-filed currency extensive :member NodeType/HOUSEHOLD)
+  (deffield tenancy/owed-ordered currency extensive :member NodeType/HOUSEHOLD)
+  (deffield tenancy/held currency extensive :member NodeType/HOUSEHOLD)
+  (deffield holders/share int extensive :member NodeType/HOUSEHOLD)
+  (deffield household/owned-homes int extensive)
+  (deffield household/unhoused int extensive)
+  ; The figures of the place's court and of its fights, seeded from the scenario's [homes] table.
+  (deffield housing-court/removals int extensive)
+  (deffield housing-court/rent-share-bps int intensive)
+  (deffield housing-court/catch-up-bps int intensive)
+  (deffield housing-court/strike-cut-bps int intensive)
+  (deffield housing-court/court-periods int intensive)
+  (deffield housing-court/lender-periods int intensive)
+  (deffield housing-court/meeting-homes int intensive)

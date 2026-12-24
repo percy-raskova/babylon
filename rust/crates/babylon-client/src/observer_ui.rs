@@ -638,7 +638,8 @@ fn spawn_inspector(commands: &mut Commands) {
                 crate::observer_map3d::money_map::MoneyRail,
             ));
             panel.spawn((
-                block_label("", 17.0, theme::PAPER),
+                // Smaller than the counts above it, which lead the panel.
+                block_label("", 15.0, theme::PAPER),
                 ObserverText::Production,
                 ObserverFocusTarget::reading(None),
             ));

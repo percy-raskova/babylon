@@ -90,7 +90,7 @@ fn spawn_count(counts: &mut ChildSpawnerCommands, at: usize, question: &str) {
             bar.spawn((order, BackgroundColor(theme::BLUE), HoldingBox::Order(at)));
         });
     counts.spawn((
-        super::block_label("", 15.0, theme::PAPER),
+        super::block_label("", 17.0, theme::PAPER),
         HoldingText::Count(at),
     ));
 }
@@ -119,7 +119,8 @@ const NOT_YET: &str = "We learn this when a period closes.";
 fn counted(page: &HoldingPage) -> Words {
     let hours = (
         format!(
-            "The county pays for {} hours of police. Our members gave {}.",
+            "The county pays for {} hours of police. Our members gave {} hours: talks at work, tasks from our meetings \
+             and anti-imperialist strikes.",
             whole(page.hours.order),
             whole(page.hours.movement)
         ),
@@ -305,7 +306,8 @@ mod tests {
         let [hours, food, money] = words.counts.expect("three counts");
         assert_eq!(
             hours.0,
-            "The county pays for 900 hours of police. Our members gave 100."
+            "The county pays for 900 hours of police. Our members gave 100 hours: talks at work, tasks from our meetings \
+             and anti-imperialist strikes."
         );
         assert_eq!(hours.1, Some(900));
         assert_eq!(food.0, "Shops and programs fed 100 people. We fed 2.");

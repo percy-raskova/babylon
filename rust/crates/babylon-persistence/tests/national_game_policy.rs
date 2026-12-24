@@ -7,9 +7,10 @@ use babylon_material_circuit::{CommodityKind, HouseholdNeedBasis, ServiceStage};
 use babylon_persistence::economic_catalog::SourceArtifactKind;
 use babylon_persistence::national_economy;
 use babylon_persistence::national_economy::{
-    GameHandling, GameLuxuryScale, GameMachines, GameMapBasis, GameMechanization, GamePlaceGrant,
-    GameProcurement, GameProfileWage, GameProgramRecipients, GameProgramTerms, GameWages,
-    NationalGamePolicy, NationalGamePolicyError, MAX_POLICY_BYTES, MAX_POLICY_BYTES_SCHEMA_8,
+    GameGoodsWay, GameHandling, GameLuxuryScale, GameMachines, GameMapBasis, GameMechanization,
+    GamePlaceGrant, GameProcurement, GameProfileWage, GameProgramRecipients, GameProgramTerms,
+    GameWages, NationalGamePolicy, NationalGamePolicyError, MAX_POLICY_BYTES,
+    MAX_POLICY_BYTES_SCHEMA_8,
 };
 use babylon_persistence::national_household_allocation::HouseholdBudgetKey;
 use std::collections::{BTreeMap, BTreeSet};
@@ -1990,6 +1991,33 @@ fn the_economy_adjustment_setting_is_off_unless_the_defines_turn_it_on() {
         expect_error_on(
             &format!("{SOURCE}\n[economy_adjustment]\nenabled = {written}\n"),
             NationalGamePolicyError::Profile("economy_adjustment".to_owned()),
+        );
+    }
+}
+
+/// ADR405: goods go by cost exactly under the adjusted economy, unless the scenario writes the way itself.
+#[test]
+fn the_way_goods_go_is_the_adjusted_economys_unless_the_scenario_writes_it() {
+    let by_cost = |table: &str| {
+        NationalGamePolicy::parse(&format!("{TWELVE}\n{table}"))
+            .expect("the way parses")
+            .goods_way
+            == GameGoodsWay::LeastCost
+    };
+    let adjusted = "[economy_adjustment]\nenabled = true\n";
+    let least_cost = "[freight]\nway = \"least_cost\"\n";
+    let fewest_links = "[freight]\nway = \"fewest_links\"\n";
+    assert!(!by_cost(""));
+    assert!(by_cost(adjusted));
+    assert!(by_cost(least_cost));
+    assert!(!by_cost(&format!("{fewest_links}{adjusted}")));
+    for refused in [
+        format!("{TWELVE}\n[freight]\nway = \"by_mule\"\n"),
+        format!("{SOURCE}\n{least_cost}"),
+    ] {
+        expect_error_on(
+            &refused,
+            NationalGamePolicyError::Profile("freight".to_owned()),
         );
     }
 }

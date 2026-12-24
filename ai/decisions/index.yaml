@@ -70,10 +70,11 @@ meta:
   # Debian package (all mainline).
   # ADR400 = pay cuts in the news (mainline; ADR392 to ADR399 are left to lanes open beside it).
   # ADR407 = what a unit costs a household account; ADR408 = aid weighed at posted prices;
-  # ADR409 = where a short shop's hands go (all mainline).
+  # ADR409 = where a short shop's hands go; ADR406 = the wear a strike leaves the
+  # machines, in the forecast of a call (all mainline).
   # ADR420-424 = the game ontology (PER-425), claimed 2026-12-23.
   # ADR395 = the dependencies' ways out when a maker is short, ADR403 = their food aid and pensions, ADR404 = food
-  # stamps (PER-405).
+  # stamps, ADR405 = goods go the way that costs least (PER-405).
   # ADR460-464 = Volume 2 in play (PER-370), claimed 2026-12-23.
 decisions:
   ADR460_each_trade_keeps_the_stocks_its_trade_keeps:
@@ -81,6 +82,11 @@ decisions:
     status: accepted
     date: '2026-12-23'
     file: ADR460_each_trade_keeps_the_stocks_its_trade_keeps.yaml
+  ADR406_a_stoppage_leaves_the_machines_to_wear:
+    title: The forecast of a strike counts the wear of idle machines and the goods the employer still sells from stock, and the county's workplaces are listed by what their books show
+    status: accepted
+    date: '2026-12-24'
+    file: ADR406_a_stoppage_leaves_the_machines_to_wear.yaml
   ADR409_a_shop_short_of_hands_uses_them_where_they_pay:
     title: In the adjusted economy a shop short of hands or room uses them on what brings in the most for each hour or each gram, until all its products pay the same
     status: accepted
@@ -96,6 +102,11 @@ decisions:
     status: accepted
     date: '2026-12-23'
     file: ADR408_aid_is_weighed_at_what_the_goods_cost_to_supply.yaml
+  ADR405_goods_go_the_way_that_costs_least:
+    title: In the adjusted economy goods go the way that costs least a tonne, so they take a ship before a plane and fly only where no ship or road goes
+    status: accepted
+    date: '2026-12-24'
+    file: ADR405_goods_go_the_way_that_costs_least.yaml
   ADR403_the_country_pays_its_dependencies_food_aid_and_pensions:
     title: The country's fund pays the people of five United States dependencies the food aid and the Social Security they are paid in fact
     status: accepted
@@ -151,6 +162,11 @@ decisions:
     status: accepted
     date: '2026-12-24'
     file: ADR411_a_line_opens_only_when_it_has_work_to_do.yaml
+  ADR392_a_rule_cuts_a_region_off:
+    title: A region abroad breaks away once its people live better with their own movement than by going along, and imperial rent falls with its goods
+    status: accepted
+    date: '2026-12-23'
+    file: ADR392_a_rule_cuts_a_region_off.yaml
   ADR389_a_want_pays_at_most_twice_its_posted_cost:
     title: In the adjusted economy what a household spends on a comfort or a luxury grows as it gets dear, to twice its posted cost at most, so a market a little short is a little dear and does not take its buyers' spare money
     status: accepted

@@ -205,3 +205,26 @@ fn a_row_asks_no_more_than_its_own_target_leaves_it() {
         .expect("the fixture period closes");
     assert_eq!(rows(&closed), vec![(60, 0), (50, 50)]);
 }
+
+#[test]
+fn a_target_that_the_buyer_s_money_keeps_an_ask_under_changes_nothing() {
+    // Three makers with caps of 60, 20 and 20, and the first holds nothing. The 60 it did not sell are asked of
+    // the others, 30 each, and the buyer's money pays 10 of each. The second row's target has room for 10: its
+    // ask fits only once it is cut to the money, so the close is the one without that target.
+    let mut fixture = Restock::new(
+        [0, 1000, 1000].iter().map(|&s| supplier(s)).collect(),
+        vec![buyer(60 * PRICE, 100)],
+    );
+    fixture.by_shares = true;
+    fixture.moves = true;
+    fixture.caps = vec![60, 20, 20];
+    let (catalog, mut state) = fixture.build();
+    let CircuitAccounting::Monetary(economy) = &mut state.accounting else {
+        panic!("the fixture is monetary")
+    };
+    let recurring = economy.recurring.as_mut().expect("a recurring economy");
+    recurring.replenishment[1].target_stock = 30;
+    let closed = babylon_material_circuit::advance_material_circuit(&catalog, &state)
+        .expect("the fixture period closes");
+    assert_eq!(rows(&closed), vec![(60, 0), (30, 30), (30, 30)]);
+}

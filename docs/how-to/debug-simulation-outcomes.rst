@@ -229,8 +229,8 @@ Inspect merchants and statewide comparisons
 
 Choose **Games to watch** on the Liberty start menu for four Statewide
 Michigan presets, four Wayne maintenance presets, and four Regional proofs.
-Choose **Load game** for saved campaigns. There, choose **Open** to resume
-the selected save, or **Compare** to read it beside the current campaign.
+Choose **Load game** for saved campaigns. There, choose a row, then **Open** to
+resume that save, or **Compare** to read it beside the current campaign.
 
 Comparison opens in Cohorts, with the workplace selected in Circuit first.
 Choose Shared freight to compare capacity accounts, or Campaign totals for

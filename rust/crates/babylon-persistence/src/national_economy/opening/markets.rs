@@ -121,7 +121,7 @@ pub(super) fn wire(builder: &mut Builder<'_>) -> Result<()> {
         .into_iter()
         .map(|(good, sites)| (good, ProviderLocations::new(sites, &builder.actors)))
         .collect();
-    let mut network = Network::new(builder.transport)?;
+    let mut network = Network::of(builder)?;
     let mut preferences = Preferences::default();
     let dealt = dealing::deal_services(builder, &providers, &mut network)?;
     let shops = dealing::deal_shops(builder)?;

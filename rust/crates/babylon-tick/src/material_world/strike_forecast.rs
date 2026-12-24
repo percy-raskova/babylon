@@ -4,14 +4,16 @@
 //! The forecast is a reading. It writes nothing the register keeps, and the weighings never read
 //! it. It runs the weighings' own code (`babylon_material_circuit::forecast_strike`) on the
 //! register as the period opens, whose pay fight book holds the hours a call put now fixes its ask
-//! on (the mean over the last unstruck periods, PF7 as ADR349 R11 amends it), and on one thing only the period that closed shows: each
-//! household group's workers as the next period opens, from which a member share's hours are read.
-//! The register does not keep those, so the forecast is read from the register and the receipts of
+//! on (the mean over the last unstruck periods, PF7 as ADR349 R11 amends it), and on two things only the period that closed shows: each
+//! household group's workers as the next period opens, from which a member share's hours are read, and
+//! the wear of each workplace's machines with what its finished goods cover of its sales. The register does not keep those, so the forecast is read from the register and the receipts of
 //! the period it closed, and from nothing else.
 use std::collections::BTreeSet;
 
+use babylon_kernel::currency::Currency;
 use babylon_material_circuit::{
-    AskForecast, DeciderForecast, ForecastReading, PeriodForecast, SiteForecast, SiteId, UnitId,
+    AskForecast, DeciderForecast, ForecastReading, PeriodForecast, SiteForecast, SiteId,
+    StockCover, UnitId,
 };
 use babylon_practice_contract::{
     OrganizerConfig, OrganizerState, OrganizerStrikeAskForecast, OrganizerStrikeDeciderForecast,
@@ -29,6 +31,10 @@ pub struct StrikeForecastReceipts {
     period: u64,
     /// Each household group's workers at each workplace as the next period opens.
     workers: Vec<GroupWorkers>,
+    /// The wear of each workplace's machines in the period (ADR406).
+    wear: Vec<(SiteId, Currency)>,
+    /// What each maker's finished goods cover of what it sent in the period (ADR406 R3).
+    stock: Vec<(SiteId, StockCover)>,
 }
 
 impl StrikeForecastReceipts {
@@ -42,7 +48,42 @@ impl StrikeForecastReceipts {
                 .iter()
                 .map(GroupWorkers::of)
                 .collect(),
+            wear: receipts
+                .equipment_wear
+                .iter()
+                .map(|row| (row.site_id, row.transferred))
+                .collect(),
+            stock: receipts
+                .production_plans
+                .iter()
+                .map(|row| {
+                    let cover = StockCover::of(row.closing_output_stock, row.dispatched_quantity);
+                    (row.site_id, cover)
+                })
+                .collect(),
         }
+    }
+
+    /// The wear of the machines at `site_id` in the period: nothing where it has none.
+    fn wear_at(&self, site_id: SiteId) -> Result<Currency, MaterialWorldError> {
+        self.wear
+            .iter()
+            .filter(|(site, _)| *site == site_id)
+            .try_fold(Currency::from_micro_units(0), |total, (_, wear)| {
+                total
+                    .checked_add(*wear)
+                    .map_err(|_| MaterialWorldError::Arithmetic)
+            })
+    }
+
+    /// What the finished goods at `site_id` cover of its sales: `None` where it makes nothing that can be held, and
+    /// the least of its products' where it makes several.
+    fn stock_at(&self, site_id: SiteId) -> Option<StockCover> {
+        self.stock
+            .iter()
+            .filter(|(site, _)| *site == site_id)
+            .map(|(_, cover)| *cover)
+            .min()
     }
 
     /// The period closed.
@@ -123,12 +164,15 @@ fn forecasts_at(
             UnitId::from_bytes(terms.unit_id),
         );
         let fund = pay_fight::fund_at(config, state, terms);
+        let stock = receipts.stock_at(site_id);
         let forecast = babylon_material_circuit::forecast_strike(
             &ForecastReading {
                 book: section.book(),
                 state: register.state(),
                 site_id,
                 unit_id,
+                wear: receipts.wear_at(site_id)?,
+                stock: stock.unwrap_or_default(),
                 fund: fund.as_ref(),
                 shares: &shares,
             },
@@ -136,7 +180,7 @@ fn forecasts_at(
         )
         .map_err(MaterialWorldError::PayFight)?;
         if let Some(forecast) = forecast {
-            forecasts.push(disclosed(terms, &forecast)?);
+            forecasts.push(disclosed(terms, &forecast, stock)?);
         }
     }
     Ok(forecasts)
@@ -150,6 +194,7 @@ fn count(periods: u64) -> Result<u32, MaterialWorldError> {
 fn disclosed(
     workplace: OrganizerStrikeTerms,
     forecast: &SiteForecast,
+    stock: Option<StockCover>,
 ) -> Result<OrganizerStrikeForecast, MaterialWorldError> {
     Ok(OrganizerStrikeForecast {
         workplace,
@@ -157,6 +202,8 @@ fn disclosed(
         hours: forecast.hours,
         strikers_pay_micros: forecast.strikers_pay.micro_units(),
         lost_profit_micros: forecast.lost_profit.micro_units(),
+        lost_usual_profit_micros: forecast.lost_usual_profit.micro_units(),
+        finished_goods_bps: stock.map(|cover| cover.0),
         unstruck_periods: count(forecast.unstruck_periods)?,
         employer_count_micros: forecast.employer_count.micro_units(),
         asks: forecast

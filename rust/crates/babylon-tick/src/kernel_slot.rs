@@ -40,6 +40,12 @@ pub const BUNDLED_KERNEL_SLOT_RESERVATIONS: &[KernelSlotReservationRef<'static>]
         sample: "company/investment-portfolio",
         slot: 0,
     },
+    KernelSlotReservationRef {
+        ordinal: 2,
+        rule: "imperial-rent/abroad-p2-movement",
+        sample: "imperial-rent/organizing-abroad",
+        slot: 0,
+    },
 ];
 
 /// Structural or live-kernel refusal from the permanent ledger.

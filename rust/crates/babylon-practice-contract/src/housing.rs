@@ -5,8 +5,8 @@
 //! close, so the page of an eviction shows who did it, to how many, and for how much.
 
 use crate::{
-    CausalEvent, EventActor, EventCause, EventCost, EventError, EventKind, OrganizerLandlord,
-    OrganizerRentStrikeEnd,
+    CausalEvent, EventActor, EventCause, EventCost, EventError, EventKind, EventTarget,
+    OrganizerLandlord, OrganizerRentStrikeEnd,
 };
 use serde::{Deserialize, Serialize};
 
@@ -83,7 +83,7 @@ impl LandlordPeriodBody {
             actor: Some(EventActor::Organization(self.landlord.landlord)),
             cell: None,
             practice: None,
-            target: None,
+            target: Some(EventTarget::Households),
             site: None,
             causes: vec![EventCause::Decision(self.digest())],
             draws: vec![],

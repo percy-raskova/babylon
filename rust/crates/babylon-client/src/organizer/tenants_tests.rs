@@ -86,7 +86,7 @@ fn a_landlords_act_reads_in_words_with_its_name_in_the_panel() {
     let event = body.event(1).expect("a valid act").expect("an act");
     assert_eq!(
         tenants::landlord_words(&event).as_deref(),
-        Some("a landlord files for eviction on 2, has the court's officers empty 1, loses its rents to its lender")
+        Some("files for eviction on 2, has the court's officers empty 1, loses its rents to its lender")
     );
     let decision = EventDecision::from_body(body.digest(), DecisionKind::LandlordDecision, &body)
         .expect("a body");

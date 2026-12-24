@@ -66,6 +66,7 @@ pub(super) fn availability(term: ChoiceAvailability) -> String {
         ChoiceAvailability::Historical => "This is the past · go back to now to decide".into(),
         ChoiceAvailability::Complete => "Campaign complete".into(),
         ChoiceAvailability::Busy => "The period is playing out".into(),
+        ChoiceAvailability::Waiting => "One moment".into(),
         ChoiceAvailability::Accepted { resolves_period } => {
             format!("Set for period {resolves_period}")
         }
@@ -213,7 +214,9 @@ pub(super) fn review_reason(
             .err()
             .unwrap_or_default(),
         // A set plan is not held up: its card says the period it is set for.
-        ChoiceAvailability::Accepted { .. } | ChoiceAvailability::Busy => String::new(),
+        ChoiceAvailability::Accepted { .. }
+        | ChoiceAvailability::Busy
+        | ChoiceAvailability::Waiting => String::new(),
         blocked => format!(
             "We cannot confirm this now: {}. {saving}",
             availability(blocked).trim_end_matches('.')
@@ -692,6 +695,9 @@ pub(super) fn bulletin(scope: &Scope) -> Bulletin {
         .as_ref()
         .filter(|view| view.period == dispatch.period);
     bulletin.tell_all(&live.map(super::strike_sites::won_news).unwrap_or_default());
+    if let Some(news) = live.and_then(super::strike_fund::paid_news) {
+        bulletin.tell(&news);
+    }
     tell_joined(scope, live, dispatch.period, &mut bulletin);
     let homes = live.map(super::tenants::news).unwrap_or_default();
     bulletin.tell_all(&homes.strikes);

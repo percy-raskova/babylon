@@ -365,7 +365,7 @@ pub(super) fn landlord_words(event: &CausalEvent) -> Option<String> {
             }
         })
         .collect();
-    (!words.is_empty()).then(|| format!("a landlord {}", words.join(", ")))
+    (!words.is_empty()).then(|| words.join(", "))
 }
 
 /// The panel of a landlord's act: who it is and its figures as the period closed.

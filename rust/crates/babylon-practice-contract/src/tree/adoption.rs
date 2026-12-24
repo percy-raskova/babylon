@@ -5,7 +5,8 @@ use std::fmt::{Display, Formatter, Result as FormatResult};
 use super::{TreeCatalog, TreeHolding, TreeNode, TreeNodeId};
 use crate::event;
 use crate::{
-    CausalEvent, EventActor, EventCause, EventCost, EventError, EventKind, EventPractice, GridCell,
+    CausalEvent, EventActor, EventCause, EventCost, EventError, EventKind, EventPractice,
+    EventTarget, GridCell,
 };
 
 /// Why an actor cannot adopt a node.
@@ -108,8 +109,9 @@ pub const DOCTRINE_ADOPTION_CELL: GridCell = GridCell {
 ///
 /// The act names the node by [`TreeNode::identity`] and files in `cell`. A
 /// doctrine adoption passes [`DOCTRINE_ADOPTION_CELL`]; the State and
-/// businesses act outside the player's 3x3 and pass `None`. It has no target, no
-/// site, no draw and no write: what the node grants is read from the holding.
+/// businesses act outside the player's 3x3 and pass `None`. Its target is the
+/// actor itself. It has no site, no draw and no write: what the node grants is
+/// read from the holding.
 ///
 /// # Errors
 ///
@@ -131,7 +133,7 @@ pub fn adoption_event(
         actor: Some(actor),
         cell,
         practice: Some(EventPractice::TreeNode(node.identity())),
-        target: None,
+        target: Some(EventTarget::Actor(actor)),
         site: None,
         causes,
         draws: vec![],

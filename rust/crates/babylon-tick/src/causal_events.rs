@@ -22,9 +22,10 @@ use babylon_material_circuit::{
 };
 use babylon_practice_contract::{
     ActEvents, CausalEvent, CountyGovernmentTerms, DecisionKind, EarlierEvent, EventCause,
-    EventCost, EventDecision, EventError, EventId, EventKind, OrganizerCommitment, OrganizerError,
-    OrganizerMeetingReceipt, OrganizerOutcome, OrganizerPeriodJournal,
-    OrganizerPeriodJournalEntries, OrganizerReceipt, PeriodEvents, PeriodEventsError, StateForces,
+    EventCost, EventDecision, EventError, EventId, EventKind, OrganizerActParties, OrganizerChoice,
+    OrganizerCommitment, OrganizerConfig, OrganizerError, OrganizerMeetingReceipt,
+    OrganizerOutcome, OrganizerPeriodJournal, OrganizerPeriodJournalEntries, OrganizerReceipt,
+    OrganizerStrikeTerms, PeriodEvents, PeriodEventsError, StateForces,
 };
 
 use crate::material_world::{MaterialWorldRegister, PayFightOutcomes};
@@ -101,7 +102,7 @@ pub fn material_period_events_with_debt(
     let mut events = Vec::new();
     let mut decisions = BTreeMap::new();
     let mut ordinal = 0_u32;
-    for (receipt, act) in organizer_acts(next.organizer_journal(), period)? {
+    for (receipt, act) in organizer_acts(next, period)? {
         // A receipt of standing work no order named is its own decision.
         let digest = receipt.commitment_id.unwrap_or(receipt.receipt_id);
         let decision = organizer_decision(opening, commitment, receipt)?
@@ -164,7 +165,7 @@ pub fn material_period_events_with_debt(
         }
         // The county's law follows its seats (ADR364, design D.3): the motion the period moved, the
         // roll call it took, and each row in its first period.
-        let moved = organizer_acts(next.organizer_journal(), period)?
+        let moved = organizer_acts(next, period)?
             .into_iter()
             .find(|(receipt, _)| receipt.outcome == OrganizerOutcome::BillMoved)
             .map(|(_, act)| act.act.event_id());
@@ -215,8 +216,7 @@ fn push_pay_events(
                 Some(call.called_period)
             })
             .ok_or(EventError::OutcomeWithoutEventCause)?;
-        let call = strike_called_act(next.organizer_journal(), called)?
-            .ok_or(EventError::OutcomeWithoutEventCause)?;
+        let call = strike_called_act(next, called)?.ok_or(EventError::OutcomeWithoutEventCause)?;
         if called != period {
             earlier = Some(EarlierEvent {
                 id: call,
@@ -378,19 +378,33 @@ fn hex(bytes: [u8; 32]) -> String {
 /// order from ordinal zero: the organizer's events lead every period, so the
 /// same journal gives the same events in whichever period it is read.
 fn organizer_acts(
-    journal: Option<&OrganizerPeriodJournal>,
+    register: &MaterialWorldRegister,
     period: u64,
 ) -> Result<Vec<(&OrganizerReceipt, ActEvents)>, EventError> {
-    let entries =
-        journal.and_then(|journal| journal.periods.iter().find(|entry| entry.period == period));
+    let Some(journal) = register.organizer_journal() else {
+        return Ok(Vec::new());
+    };
+    let config = register
+        .organizer_config()
+        .ok_or(EventError::InputMismatch)?;
+    let entries = journal.periods.iter().find(|entry| entry.period == period);
     let receipts = entries.map_or(&[][..], |entry| entry.receipts.as_slice());
+    let parties = OrganizerActParties {
+        config,
+        standing_call: latest_call(config, journal, period),
+        city_pd: register.city_pd().map(|pd| pd.config.actor_id),
+        county_administration: register
+            .county_review()
+            .map(|county| county.config().actor_id),
+    };
     // The period's doctrine payment (PER-409) and filing fee are the money their acts cost.
     let mut acts = Vec::with_capacity(receipts.len());
     let mut ordinal = 0_u32;
     for receipt in receipts {
         let digest = receipt.commitment_id.unwrap_or(receipt.receipt_id);
-        let act =
-            babylon_practice_contract::organizer_receipt_events(receipt, entries, digest, ordinal)?;
+        let act = babylon_practice_contract::organizer_receipt_events(
+            receipt, entries, &parties, digest, ordinal,
+        )?;
         let last = act.outcome.as_ref().map_or(ordinal, |event| event.ordinal);
         ordinal = last.checked_add(1).ok_or(EventError::Arithmetic)?;
         acts.push((receipt, act));
@@ -398,30 +412,50 @@ fn organizer_acts(
     Ok(acts)
 }
 
-/// How many events the organizer's receipts of `period` are: the ordinal of
-/// the first event that follows them.
+/// The workplace of the last call the organization put before `period`: the call a withdrawal in
+/// `period` takes back, since one call stands at a time.
+fn latest_call(
+    config: &OrganizerConfig,
+    journal: &OrganizerPeriodJournal,
+    period: u64,
+) -> Option<OrganizerStrikeTerms> {
+    journal
+        .periods
+        .iter()
+        .rev()
+        .filter(|entry| entry.period < period)
+        .flat_map(|entry| &entry.receipts)
+        .find_map(|receipt| match receipt.choice {
+            OrganizerChoice::CallStrike { workplace, .. }
+                if receipt.outcome == OrganizerOutcome::StrikeCalled =>
+            {
+                babylon_practice_contract::workplace_of(config, workplace)
+            }
+            _ => None,
+        })
+}
+
+/// How many events the organizer's receipts of `period` are, an act and its outcome each: the
+/// ordinal of the first event that follows them.
 pub(crate) fn organizer_event_count(
     journal: Option<&OrganizerPeriodJournal>,
     period: u64,
 ) -> Result<u32, EventError> {
-    match organizer_acts(journal, period)?.last() {
-        Some((_, act)) => act
-            .outcome
-            .as_ref()
-            .map_or(act.act.ordinal, |event| event.ordinal)
-            .checked_add(1)
-            .ok_or(EventError::Arithmetic),
-        None => Ok(0),
-    }
+    journal
+        .and_then(|journal| journal.periods.iter().find(|entry| entry.period == period))
+        .map_or(0, |entry| entry.receipts.len())
+        .checked_mul(2)
+        .and_then(|count| u32::try_from(count).ok())
+        .ok_or(EventError::Arithmetic)
 }
 
 /// The event of the act that put the organization's call in `called`, if the
 /// journal holds it.
 pub(crate) fn strike_called_act(
-    journal: Option<&OrganizerPeriodJournal>,
+    register: &MaterialWorldRegister,
     called: u64,
 ) -> Result<Option<EventId>, EventError> {
-    Ok(organizer_acts(journal, called)?
+    Ok(organizer_acts(register, called)?
         .into_iter()
         .find(|(receipt, _)| receipt.outcome == OrganizerOutcome::StrikeCalled)
         .map(|(_, act)| act.act.event_id()))

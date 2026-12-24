@@ -52,11 +52,7 @@ fn render(request: &CardRequest) -> CardOutcome {
     let Some(site) = request.workplace_site else {
         return CardOutcome::Missing(NO_BOUND_SITE.to_owned());
     };
-    let reader = match access::economy_reader(request.visibility) {
-        Ok(reader) => reader,
-        Err(error) => return CardOutcome::Refused(error.to_string()),
-    };
-    match reader.company_opening_statements(request.campaign) {
+    match access::opening_companies(request) {
         Ok(report) => opening_outcome(&report, request, site),
         Err(error) => CardOutcome::Refused(error.to_string()),
     }

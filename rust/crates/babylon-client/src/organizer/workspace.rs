@@ -220,7 +220,10 @@ pub(super) enum ChoiceAvailability {
     Reviewable,
     Historical,
     Complete,
+    /// The period is playing out.
     Busy,
+    /// An answer to what we just asked is on its way.
+    Waiting,
     Accepted {
         resolves_period: u64,
     },
@@ -623,7 +626,11 @@ fn availability(
         };
     }
     if !client.available(session) {
-        return ChoiceAvailability::Busy;
+        return if session.advance_pending() {
+            ChoiceAvailability::Busy
+        } else {
+            ChoiceAvailability::Waiting
+        };
     }
     if view.period.checked_add(1).is_none() {
         return ChoiceAvailability::PeriodOverflow;
@@ -1120,7 +1127,10 @@ mod tests {
             OrganizerChoice::Reinforce,
             "when none are reviewable, retain the default and explain unavailability"
         );
-        assert_eq!(cards.alternatives[0].availability, ChoiceAvailability::Busy);
+        assert_eq!(
+            cards.alternatives[0].availability,
+            ChoiceAvailability::Waiting
+        );
         assert_eq!(client.choice(), OrganizerChoice::Hold);
     }
 
@@ -1156,7 +1166,7 @@ mod tests {
                 .expect("pending comparison")
                 .alternatives[0]
                 .availability,
-            ChoiceAvailability::Busy
+            ChoiceAvailability::Waiting
         );
         session.set_organizer_control_pending(false);
         session.inspect_tick(2);

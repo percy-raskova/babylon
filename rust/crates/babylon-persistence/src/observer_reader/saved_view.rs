@@ -1,0 +1,667 @@
+//! The finished full view of a campaign's newest closed period, kept in a file beside the saves (ADR399).
+//!
+//! Reading the view authenticates the founding and the period and projects the whole country's books, which takes most
+//! of a minute and several gigabytes. The process that already does so for each closed period saves what it read, and
+//! the client loads that. The file is a copy: it holds nothing the save does not, and a reader without one reads the
+//! save itself.
+
+use super::observer;
+use super::saved_readings::{wire, Frame, FrameReadings, Index, Records, SavedReadings};
+use super::{ObserverEconomyError, ObserverEconomyReader, ObserverMaterialCursor};
+use super::{ObserverEconomySnapshot, ObserverVisibility};
+use crate::identity::CampaignId;
+use crate::michigan_economy;
+use crate::production_evidence::{ProductionEvidenceDigest, DOMAIN};
+use crate::production_projection::diagnostics::{Stage, Timing};
+use babylon_kernel::content_digest;
+use serde::{Deserialize, Serialize};
+use std::fs::TryLockError;
+use std::fs::{self, File, OpenOptions};
+use std::io::{
+    BufRead as _, BufReader, BufWriter, Error as IoError, ErrorKind, Read as _, Result as IoResult,
+    Seek as _, Write,
+};
+use std::path::{Path, PathBuf};
+use uuid::Uuid;
+use zstd::{Decoder, Encoder};
+
+const MAGIC: &[u8] = b"babylon.full-view.v1\n";
+/// The most bytes that stand before the packed view.
+const HEADER_LIMIT: u64 = 4096;
+const SUFFIX: &str = "view";
+/// The file that whoever saves the views holds locked while it does. The system lets go of it with the process.
+const KEEPER: &str = "keeper";
+/// Follows the campaign in the name of the file that a client holds locked while it waits for its view.
+const WANTED: &str = "wanted";
+/// Designed: this level packs a national view to about a sixth in three seconds.
+const LEVEL: i32 = 3;
+/// Designed: how many campaigns keep a saved view, about 120 MB each.
+const CAMPAIGNS_KEPT: usize = 4;
+
+/// Where the saved views stand.
+#[derive(Clone, Debug)]
+pub struct SavedViews {
+    root: PathBuf,
+    /// The game that writes and reads them. Another may project the same period otherwise.
+    game: String,
+}
+
+/// Held by the process that saves a view for each closed period, for as long as it does.
+#[derive(Debug)]
+pub struct Keeper {
+    _locked: File,
+}
+
+/// Held by a client for as long as it waits for the view of a campaign's newest period.
+#[derive(Debug)]
+pub struct Wanted {
+    _locked: File,
+    path: PathBuf,
+}
+
+impl Drop for Wanted {
+    fn drop(&mut self) {
+        // What names nobody any more only takes up a line in the folder.
+        let _ = fs::remove_file(&self.path);
+    }
+}
+
+/// A full view as it was read from the authenticated period, with the digest of its evidence.
+pub struct SavedView {
+    pub snapshot: ObserverEconomySnapshot,
+    pub evidence: Option<ProductionEvidenceDigest>,
+    pub readings: SavedReadings,
+}
+
+/// What `SavedViews` writes of a period.
+struct Reading<'a> {
+    snapshot: &'a ObserverEconomySnapshot,
+    evidence: Option<ProductionEvidenceDigest>,
+    readings: Option<FrameReadings>,
+}
+
+/// What a saved view is of. A reader takes one only where each field matches the committed period.
+#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
+struct Identity {
+    /// The disclosure's own version and the game that wrote it.
+    layout: String,
+    campaign: String,
+    period: u64,
+    foundation: String,
+    tick_content_hash: Option<String>,
+    envelope: Option<String>,
+}
+
+#[derive(Serialize, Deserialize)]
+struct Header {
+    identity: Identity,
+    evidence: Option<ProductionEvidenceDigest>,
+}
+
+fn is_held(file: &File) -> bool {
+    matches!(file.try_lock_shared(), Err(TryLockError::WouldBlock))
+}
+
+fn malformed() -> IoError {
+    IoError::from(ErrorKind::InvalidData)
+}
+
+impl SavedViews {
+    /// The views under `root`.
+    #[must_use]
+    pub const fn at(root: PathBuf) -> Self {
+        Self {
+            root,
+            game: String::new(),
+        }
+    }
+
+    /// The player's own views, in the desktop's folder for files a program can make again.
+    #[must_use]
+    pub fn of_player() -> Option<Self> {
+        let named = |name| std::env::var_os(name).filter(|value| !value.is_empty());
+        let base = named("XDG_CACHE_HOME")
+            .map(PathBuf::from)
+            .or_else(|| Some(PathBuf::from(named("HOME")?).join(".cache")))?;
+        base.is_absolute().then(|| Self {
+            root: base.join("babylon/full-view"),
+            game: std::env::var("BABYLON_GAME_VERSION").unwrap_or_default(),
+        })
+    }
+
+    /// The disclosure's version, the save's, and the game's.
+    fn layout(&self) -> String {
+        format!(
+            "{} {} {}",
+            String::from_utf8_lossy(DOMAIN).trim_end_matches('\0'),
+            michigan_economy::digest_hex(&crate::current_schema_sha256()),
+            self.game
+        )
+    }
+
+    fn lock_file(&self, path: &Path) -> IoResult<File> {
+        fs::create_dir_all(&self.root)?;
+        OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(path)
+    }
+
+    /// Say that this process saves the view of each period as it closes, until the keeper is dropped. `None` where
+    /// another process already does.
+    #[must_use]
+    pub fn keep(&self) -> Option<Keeper> {
+        let file = self.lock_file(&self.root.join(KEEPER)).ok()?;
+        file.try_lock().ok()?;
+        Some(Keeper { _locked: file })
+    }
+
+    /// Whether a running process saves the view of each period as it closes, so that one not saved yet is on its way.
+    #[must_use]
+    pub fn is_kept(&self) -> bool {
+        self.lock_file(&self.root.join(KEEPER))
+            .is_ok_and(|file| is_held(&file))
+    }
+
+    /// Ask whoever saves the views for the campaign's newest one before the rest of its work, until the answer is
+    /// dropped. `None` where another client already asks for it.
+    #[must_use]
+    pub fn want(&self, campaign: CampaignId) -> Option<Wanted> {
+        let path = self.root.join(format!("{}.{WANTED}", campaign.as_uuid()));
+        let locked = self.lock_file(&path).ok()?;
+        locked.try_lock().ok()?;
+        Some(Wanted {
+            _locked: locked,
+            path,
+        })
+    }
+
+    /// A campaign whose newest view a client waits for.
+    #[must_use]
+    pub fn wanted(&self) -> Option<CampaignId> {
+        fs::read_dir(&self.root).ok()?.flatten().find_map(|entry| {
+            let path = entry.path();
+            if path.extension()? != WANTED || !is_held(&File::open(&path).ok()?) {
+                return None;
+            }
+            let id = Uuid::parse_str(path.file_stem()?.to_str()?).ok()?;
+            Some(CampaignId::from_uuid(id))
+        })
+    }
+
+    fn folder(&self, campaign: CampaignId) -> PathBuf {
+        self.root.join(campaign.as_uuid().to_string())
+    }
+
+    fn path(&self, campaign: CampaignId, period: u64) -> PathBuf {
+        self.folder(campaign).join(format!("{period}.{SUFFIX}"))
+    }
+
+    /// Whether a file stands for the period, whatever it is of.
+    fn holds(&self, campaign: CampaignId, period: u64) -> bool {
+        self.path(campaign, period).is_file()
+    }
+
+    /// Save the view, in place of the campaign's earlier ones.
+    fn save(&self, campaign: CampaignId, view: &Reading<'_>) -> IoResult<()> {
+        let snapshot = view.snapshot;
+        let header = serde_json::to_vec(&Header {
+            identity: Identity {
+                layout: self.layout(),
+                campaign: snapshot.campaign_id.clone(),
+                period: snapshot.resolve_tick,
+                foundation: snapshot.foundation_digest.clone(),
+                tick_content_hash: snapshot.tick_content_hash.clone(),
+                envelope: snapshot.envelope_digest.clone(),
+            },
+            evidence: view.evidence,
+        })?;
+        let folder = self.folder(campaign);
+        fs::create_dir_all(&folder)?;
+        let temporary = folder.join(format!(".{}.tmp", std::process::id()));
+        let path = self.path(campaign, snapshot.resolve_tick);
+        // A process of the same number may have stopped halfway through its own.
+        let _ = fs::remove_file(&temporary);
+        let written = write(&temporary, &header, view)
+            .and_then(|()| seal(&temporary))
+            .and_then(|()| fs::rename(&temporary, &path));
+        if written.is_err() {
+            let _ = fs::remove_file(&temporary);
+            return written;
+        }
+        remove_others(&folder, &path)?;
+        self.keep_newest()
+    }
+
+    fn keep_newest(&self) -> IoResult<()> {
+        let mut folders = Vec::new();
+        for entry in fs::read_dir(&self.root)? {
+            let entry = entry?;
+            let ours = Uuid::parse_str(&entry.file_name().to_string_lossy()).is_ok();
+            if ours && entry.file_type()?.is_dir() {
+                folders.push((entry.metadata()?.modified()?, entry.path()));
+            }
+        }
+        folders.sort_unstable_by(|left, right| right.cmp(left));
+        for (_, folder) in folders.into_iter().skip(CAMPAIGNS_KEPT) {
+            remove_others(&folder, Path::new(""))?;
+            fs::remove_dir(&folder)?;
+        }
+        Ok(())
+    }
+
+    /// Whether the view of `identity` stands.
+    fn stands(&self, campaign: CampaignId, identity: &Identity) -> IoResult<bool> {
+        let file = match File::open(self.path(campaign, identity.period)) {
+            Ok(file) => file,
+            Err(error) if error.kind() == ErrorKind::NotFound => return Ok(false),
+            Err(error) => return Err(error),
+        };
+        let mut start = Vec::new();
+        let mut file = BufReader::new(file.take(HEADER_LIMIT));
+        file.read_until(b'\n', &mut start)?;
+        if start != MAGIC {
+            return Ok(false);
+        }
+        start.clear();
+        file.read_until(b'\n', &mut start)?;
+        Ok(serde_json::from_slice::<Header>(&start)
+            .is_ok_and(|header| header.identity == *identity))
+    }
+
+    /// The saved view of `identity`; `None` where none stands or the one that stands is of something else.
+    fn load(&self, campaign: CampaignId, identity: &Identity) -> IoResult<Option<SavedView>> {
+        if !self.stands(campaign, identity)? {
+            return Ok(None);
+        }
+        // The open file outlives the folder's next view, which replaces this one.
+        let mut file = File::open(self.path(campaign, identity.period))?;
+        let mut bytes = Vec::new();
+        file.read_to_end(&mut bytes)?;
+        let (sealed, seal) = bytes.split_last_chunk::<32>().ok_or_else(malformed)?;
+        if content_digest::sha256_of(sealed) != *seal {
+            return Err(malformed());
+        }
+        let body = sealed.strip_prefix(MAGIC).ok_or_else(malformed)?;
+        let end = body
+            .iter()
+            .position(|byte| *byte == b'\n')
+            .ok_or_else(malformed)?;
+        let header: Header = serde_json::from_slice(&body[..end])?;
+        if header.identity != *identity {
+            return Ok(None);
+        }
+        let (sealed_before_foot, foot) = sealed.split_last_chunk::<24>().ok_or_else(malformed)?;
+        let [readings, index, close] = *foot.as_chunks::<8>().0 else {
+            return Err(malformed());
+        };
+        let place = |bytes| usize::try_from(u64::from_be_bytes(bytes)).map_err(|_| malformed());
+        let (readings, index, close) = (place(readings)?, place(index)?, place(close)?);
+        let start = MAGIC.len() + end + 1;
+        let view = sealed_before_foot
+            .get(start..readings)
+            .ok_or_else(malformed)?;
+        let index = sealed_before_foot.get(index..close).ok_or_else(malformed)?;
+        let index: Index = serde_json::from_slice(&zstd::decode_all(index)?)?;
+        let frame = frame(
+            campaign,
+            identity.period,
+            &identity.foundation,
+            identity.tick_content_hash.as_deref(),
+        )
+        .ok_or_else(malformed)?;
+        Ok(Some(SavedView {
+            snapshot: serde_json::from_reader(BufReader::new(Decoder::new(view)?))?,
+            evidence: header.evidence,
+            readings: SavedReadings::over(file, index, frame),
+        }))
+    }
+}
+
+fn frame(
+    campaign: CampaignId,
+    period: u64,
+    foundation: &str,
+    tick_hash: Option<&str>,
+) -> Option<Frame> {
+    Some(Frame {
+        campaign,
+        period,
+        foundation: wire::digest(foundation)?,
+        tick_hash: wire::digest(tick_hash?)?,
+    })
+}
+
+/// The file: the header, the packed view, the packed readings, their index, where each of the last two starts and the
+/// index ends, and last the digest of it all, which `seal` adds.
+fn write(path: &Path, header: &[u8], view: &Reading<'_>) -> IoResult<()> {
+    let mut options = OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt as _;
+        options.mode(0o600);
+    }
+    let mut file = BufWriter::new(options.open(path)?);
+    file.write_all(MAGIC)?;
+    file.write_all(header)?;
+    file.write_all(b"\n")?;
+    let mut packed = Encoder::new(file, LEVEL)?;
+    serde_json::to_writer(BufWriter::new(&mut packed), view.snapshot)?;
+    let mut file = packed.finish()?;
+    let readings = file.stream_position()?;
+    let mut records = Records::after(file, readings)?;
+    if let Some(rows) = &view.readings {
+        rows.write(&mut records)?;
+    }
+    let (mut file, index_at, index) = records.finish();
+    file.write_all(&zstd::bulk::compress(&serde_json::to_vec(&index)?, LEVEL)?)?;
+    let close = file.stream_position()?;
+    for place in [readings, index_at, close] {
+        file.write_all(&place.to_be_bytes())?;
+    }
+    file.flush()
+}
+
+/// Close the file with the digest of all that stands before it.
+fn seal(path: &Path) -> IoResult<()> {
+    let digest = content_digest::sha256_of(&fs::read(path)?);
+    let mut file: File = OpenOptions::new().append(true).open(path)?;
+    file.write_all(&digest)?;
+    file.sync_all()
+}
+
+/// Remove the views in `folder`, and what an interrupted save left there, except `kept`.
+fn remove_others(folder: &Path, kept: &Path) -> IoResult<()> {
+    for entry in fs::read_dir(folder)? {
+        let path = entry?.path();
+        let ours = path
+            .extension()
+            .is_some_and(|extension| extension == SUFFIX || extension == "tmp");
+        if ours && path != kept {
+            fs::remove_file(path)?;
+        }
+    }
+    Ok(())
+}
+
+impl ObserverEconomyReader {
+    /// Read the full view of a closed period and save it for the client.
+    /// # Errors
+    /// Refuses the same authority, clock and evidence failures as `snapshot`, and a folder that cannot be written.
+    pub fn save_view(
+        &self,
+        views: &SavedViews,
+        campaign: CampaignId,
+        period: u64,
+        cursor: &mut Option<ObserverMaterialCursor>,
+    ) -> Result<(), ObserverEconomyError> {
+        if self.visibility != ObserverVisibility::FullObserver {
+            return Err(ObserverEconomyError::Authority);
+        }
+        let mut snapshot = self.snapshot_with_cursor(campaign, period, cursor)?;
+        let digest_timing = Timing::start(Stage::SavedViewDigest, period);
+        let evidence = snapshot
+            .production_evidence_digest()
+            .map_err(|_| ObserverEconomyError::InvalidProjection)?;
+        drop(digest_timing);
+        let frame = frame(
+            campaign,
+            period,
+            &snapshot.foundation_digest,
+            snapshot.tick_content_hash.as_deref(),
+        )
+        .ok_or(ObserverEconomyError::InvalidProjection)?;
+        let readings_timing = Timing::start(Stage::SavedViewReadings, period);
+        let readings = cursor
+            .as_ref()
+            .ok_or(ObserverEconomyError::ProductionHistoryUnavailable)?
+            .readings_for_frame(frame)?;
+        drop(readings_timing);
+        let _file_timing = Timing::start(Stage::SavedViewFile, period);
+        views
+            .save(
+                campaign,
+                &Reading {
+                    snapshot: &snapshot,
+                    evidence,
+                    readings: Some(readings),
+                },
+            )
+            .map_err(|_| ObserverEconomyError::SavedView)
+    }
+
+    /// The campaign's newest closed period, where its view is not saved.
+    /// # Errors
+    /// Refuses a restricted reader and an absent campaign.
+    pub fn newest_unsaved(
+        &self,
+        views: &SavedViews,
+        campaign: CampaignId,
+    ) -> Result<Option<u64>, ObserverEconomyError> {
+        let newest: Option<i64> = self.with_catalog(|transaction| {
+            transaction
+                .query_one(
+                    "SELECT max(resolve_tick) FROM public.v_committed_tick_status_v1 WHERE campaign_id=$1",
+                    &[campaign.as_uuid()],
+                )
+                .and_then(|row| row.try_get(0))
+                .map_err(|_| ObserverEconomyError::Database)
+        })?;
+        let Some(period) = newest
+            .and_then(|tick| u64::try_from(tick).ok())
+            .filter(|period| *period > 0)
+        else {
+            return Ok(None);
+        };
+        let identity = self.view_identity(views, campaign, period)?;
+        let stands = views.stands(campaign, &identity).unwrap_or(false);
+        Ok((!stands).then_some(period))
+    }
+
+    /// The saved full view of a committed period, checked against the period's own identity in the save. `None`
+    /// where none is saved of this period by this version of the game.
+    /// # Errors
+    /// Refuses a restricted reader, an absent period and a damaged file.
+    pub fn saved_view(
+        &self,
+        views: &SavedViews,
+        campaign: CampaignId,
+        period: u64,
+    ) -> Result<Option<SavedView>, ObserverEconomyError> {
+        if self.visibility != ObserverVisibility::FullObserver {
+            return Err(ObserverEconomyError::Authority);
+        }
+        if period == 0 || !views.holds(campaign, period) {
+            return Ok(None);
+        }
+        views
+            .load(campaign, &self.view_identity(views, campaign, period)?)
+            .map_err(|_| ObserverEconomyError::SavedView)
+    }
+
+    /// What a view of the committed period has to be of, by the save.
+    fn view_identity(
+        &self,
+        views: &SavedViews,
+        campaign: CampaignId,
+        period: u64,
+    ) -> Result<Identity, ObserverEconomyError> {
+        let tick = i64::try_from(period).map_err(|_| ObserverEconomyError::TickAbsent)?;
+        self.with_catalog(|transaction| {
+            let foundation: Vec<u8> = transaction
+                .query_opt(
+                    "SELECT foundation_sha256 FROM public.v_material_campaign_identity_v2 WHERE campaign_id=$1",
+                    &[campaign.as_uuid()],
+                )
+                .map_err(|_| ObserverEconomyError::Database)?
+                .ok_or(ObserverEconomyError::CampaignAbsent)?
+                .try_get(0)
+                .map_err(|_| ObserverEconomyError::InvalidProjection)?;
+            let (tick_content_hash, envelope) =
+                observer::read_commit_identity(transaction, campaign, tick, true)?;
+            Ok(Identity {
+                layout: views.layout(),
+                campaign: campaign.as_uuid().to_string(),
+                period,
+                foundation: michigan_economy::digest_hex(&foundation),
+                tick_content_hash,
+                envelope,
+            })
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicU32, Ordering};
+
+    fn views() -> SavedViews {
+        static NEXT: AtomicU32 = AtomicU32::new(0);
+        let name = format!(
+            "babylon-views-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        );
+        SavedViews::at(std::env::temp_dir().join(name))
+    }
+
+    fn view(campaign: CampaignId, period: u64) -> ObserverEconomySnapshot {
+        ObserverEconomySnapshot {
+            campaign_id: campaign.as_uuid().to_string(),
+            resolve_tick: period,
+            foundation_digest: "ab".repeat(32),
+            nominal_world_hash: None,
+            tick_content_hash: Some("cd".repeat(32)),
+            envelope_digest: Some("ef".repeat(32)),
+            visibility: ObserverVisibility::FullObserver,
+            counties: Vec::new(),
+            production: None,
+        }
+    }
+
+    fn save(views: &SavedViews, campaign: CampaignId, snapshot: &ObserverEconomySnapshot) {
+        let reading = Reading {
+            snapshot,
+            evidence: None,
+            readings: None,
+        };
+        views.save(campaign, &reading).expect("a view saves");
+    }
+
+    fn identity(snapshot: &ObserverEconomySnapshot) -> Identity {
+        Identity {
+            layout: SavedViews::at(PathBuf::new()).layout(),
+            campaign: snapshot.campaign_id.clone(),
+            period: snapshot.resolve_tick,
+            foundation: snapshot.foundation_digest.clone(),
+            tick_content_hash: snapshot.tick_content_hash.clone(),
+            envelope: snapshot.envelope_digest.clone(),
+        }
+    }
+
+    #[test]
+    fn a_saved_view_reads_back_as_it_was_and_only_for_its_own_period() {
+        let (views, campaign) = (views(), CampaignId::from_uuid(Uuid::from_u128(7)));
+        let saved = view(campaign, 3);
+        save(&views, campaign, &saved);
+        let own = identity(&saved);
+        let read = views.load(campaign, &own).expect("a sound file");
+        assert_eq!(read.expect("a view").snapshot, saved);
+        let mut other = identity(&saved);
+        other.tick_content_hash = Some("00".repeat(32));
+        assert!(views.load(campaign, &other).expect("read").is_none());
+        other = identity(&saved);
+        other.layout.push('2');
+        assert!(views.load(campaign, &other).expect("read").is_none());
+        other = identity(&saved);
+        other.period = 4;
+        assert!(views.load(campaign, &other).expect("read").is_none());
+
+        let path = views.path(campaign, 3);
+        let mut bytes = fs::read(&path).expect("the file");
+        let middle = bytes.len() - 40;
+        bytes[middle] ^= 1;
+        fs::write(&path, bytes).expect("a damaged file");
+        assert!(views.load(campaign, &own).is_err());
+        fs::remove_dir_all(&views.root).expect("the folder goes");
+    }
+
+    #[test]
+    fn a_newer_game_throws_away_the_view_of_an_older_one() {
+        let (old, campaign) = (views(), CampaignId::from_uuid(Uuid::from_u128(7)));
+        let new = SavedViews {
+            root: old.root.clone(),
+            game: "0.6.1".into(),
+        };
+        let saved = view(campaign, 3);
+        save(&old, campaign, &saved);
+        let own = Identity {
+            layout: new.layout(),
+            ..identity(&saved)
+        };
+        assert!(!new.stands(campaign, &own).expect("a sound file"));
+        assert!(new.load(campaign, &own).expect("a sound file").is_none());
+        save(&new, campaign, &saved);
+        assert!(new.stands(campaign, &own).expect("a sound file"));
+        assert!(!old
+            .stands(campaign, &identity(&saved))
+            .expect("a sound file"));
+        fs::remove_dir_all(&old.root).expect("the folder goes");
+    }
+
+    #[test]
+    fn a_client_waits_for_a_view_only_while_somebody_saves_them() {
+        let views = views();
+        assert!(!views.is_kept());
+        let keeper = views.keep().expect("nobody else saves them");
+        assert!(views.is_kept());
+        assert!(views.keep().is_none(), "one process saves them");
+        drop(keeper);
+        assert!(!views.is_kept());
+        fs::remove_dir_all(&views.root).expect("the folder goes");
+    }
+
+    #[test]
+    fn a_client_that_waits_is_seen_until_it_stops() {
+        let (views, campaign) = (views(), CampaignId::from_uuid(Uuid::from_u128(7)));
+        assert_eq!(views.wanted(), None);
+        let waits = views.want(campaign).expect("nobody else asks");
+        assert_eq!(views.wanted(), Some(campaign));
+        drop(waits);
+        assert_eq!(views.wanted(), None);
+        fs::remove_dir_all(&views.root).expect("the folder goes");
+    }
+
+    #[test]
+    fn a_save_that_stopped_halfway_does_not_stop_the_next() {
+        let (views, campaign) = (views(), CampaignId::from_uuid(Uuid::from_u128(7)));
+        let folder = views.folder(campaign);
+        fs::create_dir_all(&folder).expect("the folder");
+        fs::write(folder.join(format!(".{}.tmp", std::process::id())), b"half").expect("a rest");
+        save(&views, campaign, &view(campaign, 3));
+        assert!(views.holds(campaign, 3));
+        fs::remove_dir_all(&views.root).expect("the folder goes");
+    }
+
+    #[test]
+    fn a_campaign_keeps_its_newest_view_and_the_folder_a_few_campaigns() {
+        let views = views();
+        let campaigns: Vec<_> = (1..=6_u128)
+            .map(|id| CampaignId::from_uuid(Uuid::from_u128(id)))
+            .collect();
+        for campaign in &campaigns {
+            for period in [1, 2] {
+                let saved = view(*campaign, period);
+                save(&views, *campaign, &saved);
+            }
+        }
+        let last = campaigns[5];
+        assert!(views.holds(last, 2) && !views.holds(last, 1));
+        let kept = fs::read_dir(&views.root).expect("the folder").count();
+        assert_eq!(kept, CAMPAIGNS_KEPT);
+        fs::remove_dir_all(&views.root).expect("the folder goes");
+    }
+}

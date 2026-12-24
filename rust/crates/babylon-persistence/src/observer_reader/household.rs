@@ -15,8 +15,9 @@ use babylon_graph::stable_element::StableElementKey;
 use babylon_kernel::economic_location::EconomicLocation;
 use babylon_material_circuit::{
     AccountId, CashTransferPurpose, CircuitAccounting, FinalDemandPrincipalId, GoodId,
-    HouseholdLifecycleReceipt, HouseholdStock, HouseholdTimeReceipt, MoneyLocation,
-    MoneyTransferPurpose, OutboundOrderId, PublicTransferTreatment, ResidentAges, UnitId,
+    HouseholdContributionReceipt, HouseholdLifecycleReceipt, HouseholdStock, HouseholdTimeReceipt,
+    MoneyLocation, MoneyTransferPurpose, OutboundOrderId, PublicTransferTreatment, ResidentAges,
+    UnitId,
 };
 use babylon_tick::material_world::MaterialTickReceipts;
 use serde::{Deserialize, Serialize};
@@ -214,8 +215,56 @@ impl ObserverMaterialCursor {
         tick_hash: [u8; 32],
     ) -> Result<HouseholdPeriodReport, ObserverEconomyError> {
         let (admission, close) = self.displayed_frame(campaign, tick, foundation, tick_hash)?;
-        read_household(campaign, &admission, close, principal)
+        let settlements = economic_flows::account_settlements(
+            &close.receipts,
+            &admission,
+            close.opening(&admission),
+            &close.register,
+            AccountId::Household(principal),
+        )
+        .map_err(ObserverEconomyError::EconomicFlow)?;
+        let contributions = observer_material::household_contributions(&close.register, tick)?;
+        read_household(
+            campaign,
+            &admission,
+            close,
+            principal,
+            &settlements,
+            contributions,
+        )
     }
+}
+
+/// The receipt of every household at one close, over one pass of the period's payments.
+pub(super) fn readings(
+    campaign: CampaignId,
+    admission: &EconomicContentAdmission,
+    close: &ObserverFrameClose,
+) -> Result<Vec<(FinalDemandPrincipalId, HouseholdPeriodReport)>, ObserverEconomyError> {
+    let payments = economic_flows::settlements(
+        &close.receipts,
+        admission,
+        close.opening(admission),
+        &close.register,
+    )
+    .map_err(ObserverEconomyError::EconomicFlow)?;
+    let mut settled: BTreeMap<[u8; 32], Vec<Settlement>> = BTreeMap::new();
+    for payment in &payments {
+        for party in [&payment.payer, &payment.recipient] {
+            settled.entry(party.id).or_default().push(payment.clone());
+        }
+    }
+    let contributions =
+        observer_material::household_contributions(&close.register, close.identity.resolve_tick())?;
+    let mut read = Vec::new();
+    for household in &admission.view().opening.households {
+        let id = household.principal_id;
+        // The receipt itself keeps to payments of this household, whatever else shares its identity.
+        let own = settled.remove(&id.as_bytes()).unwrap_or_default();
+        let report = read_household(campaign, admission, close, id, &own, contributions)?;
+        read.push((id, report));
+    }
+    Ok(read)
 }
 
 fn household_stocks(accounting: &CircuitAccounting) -> &[HouseholdStock] {
@@ -233,20 +282,12 @@ fn read_household(
     admission: &EconomicContentAdmission,
     close: &ObserverFrameClose,
     id: FinalDemandPrincipalId,
+    settlements: &[Settlement],
+    contributions: &[HouseholdContributionReceipt],
 ) -> Result<HouseholdPeriodReport, ObserverEconomyError> {
     let opening = admission.view().opening;
     let before = close.opening(admission);
     let rows = &close.receipts;
-    let settlements = economic_flows::account_settlements(
-        rows,
-        admission,
-        before,
-        &close.register,
-        AccountId::Household(id),
-    )
-    .map_err(ObserverEconomyError::EconomicFlow)?;
-    let contributions =
-        observer_material::household_contributions(&close.register, close.identity.resolve_tick())?;
     let household = opening
         .households
         .iter()
@@ -314,7 +355,7 @@ fn read_household(
         time,
         goods,
         services,
-        cash: cash(rows, &settlements, id, opening.accounting)?,
+        cash: cash(rows, settlements, id, opening.accounting)?,
         income_support,
         workforce_attrition,
     })

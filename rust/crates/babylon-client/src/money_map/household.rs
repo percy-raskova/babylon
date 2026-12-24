@@ -39,7 +39,7 @@ impl HouseholdRead {
         let tick_hash = cli::identity_bytes(&self.tick_hash).ok_or(JournalError::SourceChanged)?;
         let cursor = cache
             .ok_or(JournalError::SourceChanged)?
-            .full_cursor_for_frame(session, frame, &self.context, foundation, tick_hash)
+            .full_evidence_for_frame(session, frame, &self.context, foundation, tick_hash)
             .map_err(JournalError::Observer)?;
         let report = cursor
             .household_period_for_frame(

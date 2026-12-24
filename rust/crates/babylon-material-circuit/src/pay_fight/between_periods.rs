@@ -14,7 +14,7 @@
 //! part of the group's cash; its fund pays it alone; its hours withheld are ordered exactly, in hours; and its dues
 //! are a share of the pay of its own hours.
 
-use super::weighings::{self, GoesWithout, HouseholdWeighing, PayFightError, Stoppage};
+use super::weighings::{self, GoesWithout, HouseholdWeighing, PayFightError, StockCover, Stoppage};
 use crate::{
     AccountId, CircuitAccounting, CompanyId, FinalDemandPrincipalId, FundPaymentOrder,
     FundPaymentReceipt, IncomeReceipt, LaborCompensation, MaterialCircuitState,
@@ -297,6 +297,10 @@ pub struct PayFightReading<'a> {
     pub withheld: &'a [WithheldReceipt],
     /// What funds paid households by order.
     pub fund_payments: &'a [FundPaymentReceipt],
+    /// The wear of each workplace's machines in the period.
+    pub wear: &'a [(SiteId, Currency)],
+    /// What each maker sold in the period from goods made before it, against what it meant to make in it.
+    pub sold_from_stock: &'a [(SiteId, StockCover)],
 }
 
 /// An employer gave way (PF7): the cause of the rate order it writes.
@@ -838,6 +842,7 @@ fn count_sites(
         let ledger = book.sites.entry(site).or_default();
         let profit = profits.get(&site).copied().unwrap_or(nothing);
         if struck.contains(&site) {
+            let profit = stopped_profit(closed, site, &ledger.unstruck)?;
             ledger.count_struck(closed.period, profit)?;
         } else {
             ledger.unstruck.push(profit);
@@ -849,6 +854,70 @@ fn count_sites(
             .retain(|row| in_year(row.period, closed.period));
     }
     Ok(struck)
+}
+
+/// The profit a struck period would have made at `site` had nothing but the hours withheld been different from its
+/// unstruck periods: the usual profit less the part those hours make of it and of its machines' wear, by the hours
+/// withheld among all the hours there in the period, and the usual profit on what it sold from goods made before
+/// it. It is the forecast's own code (premise 3) on the hours and the goods of the period, so the count is what the
+/// walkout stopped and nothing else that moved the workplace's profit.
+///
+/// # Errors
+/// `Arithmetic` on overflow.
+fn stopped_profit(
+    closed: &PayFightReading<'_>,
+    site: SiteId,
+    unstruck: &[Currency],
+) -> Result<Currency, PayFightError> {
+    let hours = |mut rows: Box<dyn Iterator<Item = u64> + '_>| {
+        rows.try_fold(0_u64, |sum, hours| sum.checked_add(hours))
+            .ok_or(PayFightError::Arithmetic)
+    };
+    let withheld = hours(Box::new(
+        closed
+            .withheld
+            .iter()
+            .filter(|row| row.site_id == site)
+            .map(|row| row.withheld_hours),
+    ))?;
+    let worked = hours(Box::new(
+        closed
+            .member_labor_use
+            .iter()
+            .filter(|row| row.site_id == site)
+            .map(|row| row.attended_hours),
+    ))?;
+    let all = withheld
+        .checked_add(worked)
+        .ok_or(PayFightError::Arithmetic)?;
+    let wear = closed
+        .wear
+        .iter()
+        .filter(|(at, _)| *at == site)
+        .try_fold(Currency::from_micro_units(0), |sum, (_, wear)| {
+            add(sum, *wear)
+        })?;
+    // With nobody at work, whatever the workplace bought for the period and could not use is lost with the wear.
+    let idle = if worked == 0 {
+        closed
+            .income
+            .iter()
+            .filter(|row| row.account == AccountId::Site(site))
+            .map(|row| row.statement.unused_service_expense)
+            .fold(wear, Currency::max)
+    } else {
+        wear
+    };
+    let from_stock = closed
+        .sold_from_stock
+        .iter()
+        .filter(|(at, _)| *at == site)
+        .map(|(_, cover)| cover.0)
+        .min()
+        .unwrap_or(0);
+    let stopped = weighings::full_stoppage_profit(unstruck, idle, withheld, all)?;
+    let covered = from_stock.min(weighings::waged_product(withheld, all)?);
+    weighings::profit_from_stock(stopped, weighings::usual_profit(unstruck)?, covered)
 }
 
 /// PF7's base of what is asked (ADR349 R11): at each workplace with no hours withheld in the closed period, the

@@ -2,7 +2,7 @@
 //! lost profit and PF5's three conditions of a household. No rule compares an amount with a constant that sets
 //! where the answer turns: each side compares its own losses with a year of what is asked.
 
-use crate::SiteId;
+use crate::{MaterialCatalog, MaterialCircuitTransition, SiteId};
 use babylon_kernel::currency::Currency;
 use std::fmt::{Display, Formatter, Result as FmtResult};
 
@@ -135,6 +135,39 @@ impl StockCover {
     }
 }
 
+/// What each maker of `transition` sold from goods made before the period, against what it meant to make in it.
+///
+/// # Errors
+/// `Wire` for a plan of a process the catalog does not hold or no production receipt answers.
+pub fn sold_from_stock(
+    catalog: &MaterialCatalog,
+    transition: &MaterialCircuitTransition,
+) -> Result<Vec<(SiteId, StockCover)>, PayFightError> {
+    transition
+        .production_plans
+        .iter()
+        .map(|plan| {
+            let output = catalog
+                .process_outputs
+                .iter()
+                .find(|row| row.process_id == plan.process_id)
+                .ok_or(PayFightError::Wire)?;
+            let (planned, produced) = transition
+                .production
+                .iter()
+                .find(|row| row.process_id == plan.process_id)
+                .map_or((0, 0), |row| (row.planned_batches, row.produced_batches));
+            let goods = |batches: u64| {
+                batches
+                    .checked_mul(output.quantity_per_batch)
+                    .ok_or(PayFightError::Arithmetic)
+            };
+            let sold = plan.dispatched_quantity.saturating_sub(goods(produced)?);
+            Ok((plan.site_id, StockCover::of(sold, goods(planned)?)))
+        })
+        .collect()
+}
+
 fn amount(micro: Option<i128>) -> Result<Currency, PayFightError> {
     micro
         .map(Currency::from_micro_units)
@@ -206,9 +239,9 @@ pub fn waged_part_of_cost(
 }
 
 /// The forecast's L: what a period with every waged hour withheld at a workplace is expected to cost its employer,
-/// read the way the struck close will count it (ADR349 premise 3; the Director's card of 2026-12-15 18:27Z, "Count
-/// the actual profit drop"; ADR363 director question R3.3, settled 2026-12-17). The close counts the actual fall of
-/// the period's profit below the mean of `unstruck` ([`struck_period_cost`]). A stopped workplace sells nothing it
+/// read the way the struck close will count it (ADR349 premise 3 and R13; the Director, 2026-12-24: a strike costs
+/// its employer what the walkout stops). The close counts the fall of that profit below the mean of `unstruck`
+/// ([`struck_period_cost`]). A stopped workplace sells nothing it
 /// makes, and its machines still age (ADR371): their wear of a period, `wear`, which its product no longer carries,
 /// is a cost of the period (ADR406). So where every hour on the rolls is waged, or none is, L is the mean and the
 /// wear. Where owners or unpaid family have hours on the rolls too they keep working, and their hours keep making

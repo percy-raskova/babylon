@@ -62,7 +62,6 @@ fn ask(asked_steps: u16, wins_after: Option<u32>) -> OrganizerStrikeAskForecast 
         deciders: Vec::new(),
         periods: Vec::new(),
         wins_after,
-        wins_after_full_only: wins_after,
     }
 }
 

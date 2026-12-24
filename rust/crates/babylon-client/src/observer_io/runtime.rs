@@ -74,6 +74,9 @@ pub(crate) const LAUNCHER_REQUIRED: &str =
 /// rebuilds one thing at a time and rests while a turn is played (ADR465), so the wait can take minutes.
 const SAVED_VIEW_PATIENCE: Duration = Duration::from_secs(600);
 const SAVED_VIEW_POLL: Duration = Duration::from_millis(100);
+/// Designed: how long nobody may keep the views before the full view stops waiting. The process that keeps them starts
+/// over where a turn begins while it works, and is back within a second.
+const SAVED_VIEW_KEEPER_GAP: Duration = Duration::from_secs(3);
 
 // Allows the bounded 120-second storage statement to finish before recovery cleanup.
 pub(crate) const SHUTDOWN_TIMEOUT_SECS: f64 = 150.0;
@@ -1506,9 +1509,15 @@ async fn saved_view(
 ) -> Option<SavedView> {
     let started = Instant::now();
     let mut asked = None;
+    let mut last_kept = started;
     loop {
         // Asked first: a view saved just before its keeper stopped still counts.
-        let kept = newest && views.is_kept() && started.elapsed() < SAVED_VIEW_PATIENCE;
+        if views.is_kept() {
+            last_kept = Instant::now();
+        }
+        let kept = newest
+            && last_kept.elapsed() < SAVED_VIEW_KEEPER_GAP
+            && started.elapsed() < SAVED_VIEW_PATIENCE;
         match reader.saved_view(views, requested.campaign, requested.tick) {
             Ok(Some(view)) => return Some(view),
             Ok(None) if kept => asked = asked.or_else(|| views.want(requested.campaign)),

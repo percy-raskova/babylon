@@ -54,6 +54,7 @@ fn notice() -> OrganizerMeetingNotice {
         detentions: Vec::new(),
         cold: Vec::new(),
         slices: Vec::new(),
+        left: Vec::new(),
     }
 }
 

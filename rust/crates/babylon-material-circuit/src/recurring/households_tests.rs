@@ -726,6 +726,7 @@ fn plain_policy() -> MarketClearingPolicy {
         equipment_fund_counts_savings: false,
         households_budget_each_want: false,
         households_limit_each_unit: false,
+        hands_go_where_they_pay: false,
         mechanization: Vec::new(),
         mechanization_industries: Vec::new(),
         public_debt: None,

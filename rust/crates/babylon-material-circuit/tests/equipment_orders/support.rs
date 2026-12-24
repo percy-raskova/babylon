@@ -302,6 +302,7 @@ impl World {
             equipment_fund_counts_savings: self.rules.saves,
             households_budget_each_want: false,
             households_limit_each_unit: false,
+            hands_go_where_they_pay: false,
             public_debt: None,
             adjustments: Vec::new(),
             household_shares: Vec::new(),

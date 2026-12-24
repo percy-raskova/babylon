@@ -61,6 +61,9 @@ pub(crate) struct Offer<'a> {
     catalog: &'a MaterialCatalog,
     stock: InventoryLedger,
     merchants: BTreeMap<SiteId, Handling>,
+    /// The units of each merchant's products still to sell that it keeps hands and room for (ADR409): a merchant
+    /// short of either, which uses them where they bring in the most.
+    kept: BTreeMap<InventoryKey, u64>,
 }
 
 impl<'a> Offer<'a> {
@@ -116,7 +119,56 @@ impl<'a> Offer<'a> {
             catalog,
             stock,
             merchants,
+            kept: BTreeMap::new(),
         })
+    }
+
+    /// What the seller has of a product, and for a merchant the hours and the grams of room it has left, before
+    /// anything is kept.
+    pub(crate) fn holds(&self, product: InventoryKey) -> (u64, Option<(u64, u64)>) {
+        (
+            self.stock.get(&product).copied().unwrap_or(0),
+            self.merchants
+                .get(&product.0)
+                .map(|hands| (hands.hours, hands.grams)),
+        )
+    }
+
+    /// The merchant keeps the hours and the room of these units of a product from the products it sells before.
+    pub(crate) fn keep(&mut self, product: InventoryKey, units: u64) {
+        self.kept.insert(product, units);
+    }
+
+    /// The merchant has sold this product: what was kept for it is free.
+    pub(crate) fn is_sold(&mut self, product: InventoryKey) {
+        self.kept.remove(&product);
+    }
+
+    /// A merchant's hours and room, less what it keeps for its other products still to sell.
+    fn beside_the_others(
+        &self,
+        product: InventoryKey,
+        mut hands: Handling,
+    ) -> Result<Handling, MaterialCircuitError> {
+        let site = product.0;
+        let first = (
+            site,
+            GoodId::from_bytes([0; 32]),
+            UnitId::from_bytes([0; 32]),
+        );
+        for (key, &units) in self
+            .kept
+            .range(first..)
+            .take_while(|(key, _)| key.0 == site)
+        {
+            if *key == product {
+                continue;
+            }
+            let (hours, grams) = Self::needs(self.catalog, site, (key.1, key.2), units)?;
+            hands.hours = hands.hours.saturating_sub(hours);
+            hands.grams = hands.grams.saturating_sub(grams);
+        }
+        Ok(hands)
     }
 
     /// The hours and the grams that handling `quantity` of a product takes.
@@ -155,9 +207,20 @@ impl<'a> Offer<'a> {
     ) -> Result<u64, MaterialCircuitError> {
         let key: InventoryKey = (site, good, unit);
         let stock = self.stock.get(&key).copied().unwrap_or(0);
-        let Some(hands) = self.merchants.get(&site) else {
+        let Some(&hands) = self.merchants.get(&site) else {
             return Ok(stock);
         };
+        let hands = self.beside_the_others(key, hands)?;
+        Ok(stock.min(self.passed_over(hands, key, orders)?))
+    }
+
+    /// The units of a product that these hours and this room pass over as up to `orders` separate orders.
+    fn passed_over(
+        &self,
+        hands: Handling,
+        (site, good, unit): InventoryKey,
+        orders: u64,
+    ) -> Result<u64, MaterialCircuitError> {
         let (_, grams) = Self::needs(self.catalog, site, (good, unit), 1)?;
         let (_, block) = merchant_admission::handling_row(self.catalog, site, good, unit)?;
         let held_back = if block > 1 {
@@ -176,7 +239,7 @@ impl<'a> Offer<'a> {
             .grams
             .checked_div(grams)
             .ok_or(MaterialCircuitError::MerchantInvariant)?;
-        Ok(stock.min(by_hours).min(by_room))
+        Ok(by_hours.min(by_room))
     }
 
     /// Take a sale out of the stock, the hours and the room.

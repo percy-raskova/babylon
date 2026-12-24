@@ -411,11 +411,17 @@ pub(crate) fn sell_household_goods(
         markets,
         lists,
         custom,
-        need_budget: clearing::budget::asked_for(catalog),
-        want_budget: clearing::budget::asked_for_wants(catalog),
+        rules: BidRules {
+            need_budget: clearing::budget::asked_for(catalog),
+            want_budget: clearing::budget::asked_for_wants(catalog),
+            need_first: clearing::budget::hands_pay(catalog),
+        },
         inventory: inventory::take_inventory(state),
         stock_at,
     };
+    if clearing::budget::hands_pay(catalog) {
+        keep_hands_where_they_pay(catalog, state, &intents, &walk, &mut selling)?;
+    }
     let mut at = 0;
     while at < walk.len() {
         let end = run_end(&walk, at);
@@ -536,6 +542,10 @@ fn clear_run(
             carry_into_market(state, intents, members, selling)?;
         }
         let cleared = sell_market((catalog, &mut *state), intents, members, selling)?;
+        let first = &intents[members[0]];
+        selling
+            .offer
+            .is_sold((first.retailer_site_id, first.good_id, first.unit_id));
         sale.fulfillments.extend(cleared.hand_over.fulfillments);
         sale.handling.extend(cleared.hand_over.handling);
         for &index in members {
@@ -767,6 +777,17 @@ fn pass_on_market(
     Ok(())
 }
 
+/// What the market policy asks of every household's bid.
+#[derive(Clone, Copy)]
+struct BidRules {
+    /// A bid for a need spends at most the posted cost of what it asks (PER-378).
+    need_budget: bool,
+    /// A bid for a want does too (ADR389).
+    want_budget: bool,
+    /// The units an account buys go to its need before its wants (ADR409).
+    need_first: bool,
+}
+
 /// The accumulators that every market of one moment of sale shares.
 struct Selling<'a, 'c> {
     offer: &'a mut Offer<'c>,
@@ -776,10 +797,7 @@ struct Selling<'a, 'c> {
     lists: &'a mut HouseholdLists,
     /// What each seller of a shared product sees of an account's money (C5).
     custom: &'a mut SharedCustom,
-    /// Whether a bid for a need spends at most the posted cost of what it asks (PER-378).
-    need_budget: bool,
-    /// Whether a bid for a want does too (ADR389).
-    want_budget: bool,
+    rules: BidRules,
     /// The state's stocks while the moment's markets sell, taken once and published after the last sale:
     /// turning them into a ledger and back for every market is a square.
     inventory: InventoryLedger,
@@ -1037,7 +1055,7 @@ fn price_needs(
             household_cash(state, intent.principal_id)?,
         )?;
         let purse = clearing::budget::purse_of_need(
-            selling.need_budget,
+            selling.rules.need_budget,
             purse,
             intent.requested_quantity,
             first.quote,
@@ -1080,39 +1098,91 @@ fn price_needs(
     })
 }
 
-/// A market in a catalog with wants: each household bids a rung for its need and one for each want
-/// of the product, and the market prices the bids' totals as it does one-rung bids.
-fn price_rungs(
+/// Each shop short of hands or room uses them where they bring in the most (ADR409). The bids are the ones its
+/// buyers would make for each of its products as the period's sales open; a shop with enough keeps nothing.
+fn keep_hands_where_they_pay(
+    catalog: &MaterialCatalog,
+    state: &MaterialCircuitState,
+    intents: &[Intent],
+    walk: &[(MarketKey, Vec<usize>)],
+    selling: &mut Selling<'_, '_>,
+) -> Result<()> {
+    let mut shops: BTreeMap<SiteId, Vec<usize>> = BTreeMap::new();
+    for (at, ((_, site, good, unit), _)) in walk.iter().enumerate() {
+        if selling.offer.holds((*site, *good, *unit)).1.is_some() {
+            shops.entry(*site).or_default().push(at);
+        }
+    }
+    // The bids are only read here, so the purses they open are not the sales' own.
+    let mut custom = selling.custom.clone();
+    for markets in shops.values() {
+        let mut products = Vec::with_capacity(markets.len());
+        let mut hands = (0, 0);
+        for &at in markets {
+            let ((_, site, good, unit), members) = &walk[at];
+            let (stock, held) = selling.offer.holds((*site, *good, *unit));
+            hands = held.ok_or(MaterialCircuitError::MerchantInvariant)?;
+            let (bids, _) = rung_bids(
+                state,
+                intents,
+                members,
+                (selling.lists, &mut custom),
+                selling.rules,
+            )?;
+            products.push(clearing::hands::Product {
+                quote: intents[members[0]].quote,
+                block: crate::transition::merchant_admission::handling_row(
+                    catalog, *site, *good, *unit,
+                )?,
+                grams: catalog.grams_per_unit(*good, *unit)?,
+                stock,
+                bids,
+            });
+        }
+        let Some(sold) = clearing::hands::where_they_pay(&products, hands.0, hands.1)? else {
+            continue;
+        };
+        for (&at, units) in markets.iter().zip(sold) {
+            let ((_, site, good, unit), _) = &walk[at];
+            selling.offer.keep((*site, *good, *unit), units);
+        }
+    }
+    Ok(())
+}
+
+/// The member and the rungs behind each bid of a market, in the bids' order.
+type Bidders = Vec<(usize, Vec<ListRung>)>;
+
+/// A market's bids, each household's a rung for its need and one for each want of the product, and the member and
+/// the rungs behind each.
+fn rung_bids(
     state: &MaterialCircuitState,
     intents: &[Intent],
     members: &[usize],
-    selling: &mut Selling<'_, '_>,
-) -> Result<Priced> {
+    books: (&HouseholdLists, &mut SharedCustom),
+    rules: BidRules,
+) -> Result<(Vec<LadderBid>, Bidders)> {
+    let (lists, custom) = books;
     let first = &intents[members[0]];
-    let seller = (first.retailer_site_id, first.good_id, first.unit_id);
     let mut bids = vec![];
     let mut bidders = vec![];
     for &index in members {
         let intent = &intents[index];
-        let purse = bid_purse(
-            selling.custom,
-            intent,
-            household_cash(state, intent.principal_id)?,
-        )?;
-        let mut rungs = selling.lists.rungs(
+        let purse = bid_purse(custom, intent, household_cash(state, intent.principal_id)?)?;
+        let mut rungs = lists.rungs(
             intent.principal_id,
             intent.good_id,
             intent.unit_id,
             intent.retailer_site_id,
             intent.requested_quantity,
         )?;
-        shared_reserves(selling.custom, intent, &mut rungs)?;
+        shared_reserves(custom, intent, &mut rungs)?;
         let wanted = rungs
             .iter()
             .try_fold(0_u64, |sum, r| sum.checked_add(r.rung.wanted))
             .ok_or(MaterialCircuitError::Arithmetic)?;
         if wanted > 0 && purse.micro_units() > 0 {
-            let need_budget = if selling.need_budget {
+            let need_budget = if rules.need_budget {
                 Some(clearing::budget::of_ask(
                     intent.requested_quantity,
                     first.quote,
@@ -1125,12 +1195,33 @@ fn price_rungs(
                 purse,
                 limit: None,
                 need_budget,
-                wants_posted: selling.want_budget.then_some(first.quote),
+                wants_posted: rules.want_budget.then_some(first.quote),
                 dearest: rungs.iter().map(|r| r.dearest).collect(),
+                need_first: rules.need_first,
             });
             bidders.push((index, rungs));
         }
     }
+    Ok((bids, bidders))
+}
+
+/// A market in a catalog with wants: each household bids a rung for its need and one for each want
+/// of the product, and the market prices the bids' totals as it does one-rung bids.
+fn price_rungs(
+    state: &MaterialCircuitState,
+    intents: &[Intent],
+    members: &[usize],
+    selling: &mut Selling<'_, '_>,
+) -> Result<Priced> {
+    let first = &intents[members[0]];
+    let seller = (first.retailer_site_id, first.good_id, first.unit_id);
+    let (bids, bidders) = rung_bids(
+        state,
+        intents,
+        members,
+        (selling.lists, selling.custom),
+        selling.rules,
+    )?;
     let orders = bids
         .iter()
         .try_fold(0_u64, |sum, bid| {
@@ -1766,6 +1857,7 @@ mod open_want_order_tests {
                 equipment_fund_counts_savings: false,
                 households_budget_each_want: false,
                 households_limit_each_unit: false,
+                hands_go_where_they_pay: false,
                 public_debt: None,
                 household_shares: Vec::new(),
                 seller_reaches: Vec::new(),

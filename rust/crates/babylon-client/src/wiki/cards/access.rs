@@ -3,6 +3,7 @@
 //! leaf module: cards import the module and call it qualified, so a card file
 //! never imports a free function directly.
 
+use std::cell::RefCell;
 use std::collections::BTreeSet;
 use std::fmt::Display;
 
@@ -65,14 +66,40 @@ const NO_CLOSED_PERIOD: &str = "This reading begins with the first committed per
 /// The honest line when the authenticated read carries no material frame this view may read.
 const NO_MATERIAL_FRAME: &str = "This view holds no material frame for the committed period.";
 
+thread_local! {
+    /// The full view's cursor for the page being composed on this thread. A page is composed on one thread, from
+    /// its first card to its last.
+    static PAGE_CURSOR: RefCell<Option<ObserverMaterialCursor>> = const { RefCell::new(None) };
+}
+
+/// Composes one page whose cards share a material cursor: `held`, which the client's own reading of the period
+/// left, or the first that a card reads. Reading one takes the whole country's books, so no two cards of a page do.
+pub(crate) fn over_one_cursor<T>(
+    held: Option<ObserverMaterialCursor>,
+    compose: impl FnOnce() -> T,
+) -> T {
+    PAGE_CURSOR.set(held);
+    let page = compose();
+    PAGE_CURSOR.set(None);
+    page
+}
+
 /// Read the page's committed frame through the material cursor that authenticates it.
 pub(crate) fn with_material_cursor(
     request: &CardRequest,
-    read: impl FnOnce(&ObserverMaterialCursor, [u8; 32]) -> Result<CardOutcome, ObserverEconomyError>,
+    read: impl Fn(&ObserverMaterialCursor, [u8; 32]) -> Result<CardOutcome, ObserverEconomyError>,
 ) -> CardOutcome {
     let Some(tick_hash) = request.tick_hash else {
         return CardOutcome::Missing(NO_CLOSED_PERIOD.to_owned());
     };
+    // The full view's evidence never reaches a page of the known-only view. The read checks campaign, period,
+    // foundation and tick identity against the cursor, so one of another period is refused and read again below.
+    if request.visibility == ObserverVisibility::FullObserver {
+        let shared = PAGE_CURSOR.with_borrow(|held| Some(read(held.as_ref()?, tick_hash)));
+        if let Some(Ok(outcome)) = shared {
+            return outcome;
+        }
+    }
     let reader = match economy_reader(request.visibility) {
         Ok(reader) => reader,
         Err(error) => return CardOutcome::Refused(error.to_string()),
@@ -83,12 +110,13 @@ pub(crate) fn with_material_cursor(
     if let Err(error) = reader.snapshot_with_cursor(request.campaign, request.tick, &mut cursor) {
         return CardOutcome::Refused(error.to_string());
     }
-    cursor.as_ref().map_or_else(
-        || CardOutcome::Missing(NO_MATERIAL_FRAME.to_owned()),
-        |cursor| {
-            read(cursor, tick_hash).unwrap_or_else(|error| CardOutcome::Refused(error.to_string()))
-        },
-    )
+    let Some(cursor) = cursor else {
+        return CardOutcome::Missing(NO_MATERIAL_FRAME.to_owned());
+    };
+    let outcome =
+        read(&cursor, tick_hash).unwrap_or_else(|error| CardOutcome::Refused(error.to_string()));
+    PAGE_CURSOR.set(Some(cursor));
+    outcome
 }
 
 /// The published period must be the exact committed observation the page

@@ -208,6 +208,14 @@ impl ObservationCache {
         self.full_reader.clone()
     }
 
+    /// Share the full view's evidence of `campaign`, for a reader that checks the period it is of.
+    pub(crate) fn full_cursor(&self, campaign: CampaignId) -> Option<ObserverMaterialCursor> {
+        self.key
+            .as_ref()
+            .filter(|key| key.campaign == campaign && key.perspective == Perspective::FullObserver)
+            .and(self.cursor.clone())
+    }
+
     /// Borrow the installed full-observer evidence only for this exact live request.
     ///
     /// The view decides, not the kind of campaign: an organizer campaign reaches the full view

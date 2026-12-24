@@ -48,7 +48,7 @@ use crate::dossier;
 use crate::navigation::{Navigation, NavigationSnapshot, Place};
 use crate::observer::{ObservationContext, ObserverSession, Perspective};
 use crate::observer_focus::{ObserverFocusSystems, ObserverFocusTarget, ObserverKeyboardActivate};
-use crate::observer_io::ObserverSet;
+use crate::observer_io::{ObservationCache, ObserverSet};
 use crate::observer_ui::{ObserverFontRole, ObserverFrame, ObserverUiState};
 use crate::organizer::{wiki_facts, OrganizerClient};
 use crate::palette;
@@ -497,6 +497,7 @@ fn drive_wiki_page(
     navigation: Res<WikiNavigation>,
     mut fetch: ResMut<WikiFetchState>,
     installed: Res<InstalledWikiPage>,
+    observation: Option<Res<ObservationCache>>,
     position: Navigation,
 ) {
     if !page_conditions_open(position.snapshot()) {
@@ -523,7 +524,11 @@ fn drive_wiki_page(
         return;
     }
     let read_request = request.clone();
-    let task = AsyncComputeTaskPool::get().spawn(async move { fetch_page(read_request) });
+    let cursor = observation
+        .filter(|_| request.visibility == ObserverVisibility::FullObserver)
+        .and_then(|observation| observation.full_cursor(request.campaign));
+    let task = AsyncComputeTaskPool::get()
+        .spawn(async move { access::over_one_cursor(cursor, || fetch_page(read_request)) });
     *fetch = WikiFetchState::InFlight {
         target,
         request,

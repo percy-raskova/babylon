@@ -833,6 +833,16 @@ fn parent_payout_uses_prior_earnings_protects_funding_and_survives_restart() {
     assert_eq!(third.contributions[0].unfunded, money(0));
 }
 
+/// A capital account that holds nothing.
+fn no_capital(account: AccountId) -> CapitalAccount {
+    CapitalAccount {
+        account,
+        opening_capital: money(0),
+        retained_earnings: money(0),
+        contributed_capital: money(0),
+    }
+}
+
 /// The company fixture with no money of its own, no contribution and `earnings_bps = 10_000`: one workplace
 /// holding 96 micro-dollars of retained earnings pays all of it to one company, which has two owners at 37 and
 /// 59 of 96. The catalog has a market policy that asks for `rules`, over one storable good it declares.
@@ -914,12 +924,7 @@ fn company_world(rules: Vec<AdjustmentRule>) -> (MaterialCatalog, MaterialCircui
             c.retained_earnings = money(96);
         }
     }
-    costs.accounts.push(CapitalAccount {
-        account: AccountId::Company(id),
-        opening_capital: money(0),
-        retained_earnings: money(0),
-        contributed_capital: money(0),
-    });
+    costs.accounts.push(no_capital(AccountId::Company(id)));
     costs.equity = vec![EquityCarryingValue {
         owner: AccountId::Company(id),
         issuer_site_id: site(),

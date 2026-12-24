@@ -136,13 +136,16 @@ ADR420_one_ontology_for_actors_acts_and_contradictions:
     the Director, whose approval was general and did not name it. How much of
     a trade's hours makes value is one figure a trade, in basis points, in the
     scenario's data file: a trade that mixes engineers with bankers is not
-    put whole on either side. The first figures: business services 4,740,
-    building with real estate 8,183, every other trade that sells 10,000. They
-    come from US jobs by industry (QCEW 2024 and OEWS May 2023), sorted by
-    Claude, and are used for every country.
-    It agrees with the Director's pick of 2026-11-23 (ADR322 H2): lending,
-    renting out and guarding store nothing, and "a shop keeps its hours in the
-    food, since it carries it".
+    put whole on either side. The figures follow the Director's pick of
+    2026-11-23 (ADR322 H2) and nothing else: lending, renting out and guarding
+    store nothing, and "a shop keeps its hours in the food, since it carries
+    it". Business services 7,586, building with real estate 8,183, every other
+    trade that sells 10,000. They come from US jobs by industry (QCEW 2024 and
+    OEWS May 2023) and are used for every country. The hours stored in goods
+    and value against price read this one set. Marx's whole line is stricter:
+    law, accounts, advertising, consulting and head offices take a share too,
+    and business services falls to 4,740. It stays here as a reading and is not
+    what the game counts.
 
     THE ONTOLOGY
 
@@ -384,16 +387,15 @@ ADR420_one_ontology_for_actors_acts_and_contradictions:
       a game.
   open:
     - >-
-      The parts Claude judged (R10): consulting, head offices, call centres
-      and travel agents take a share; software, research, publishing, telecoms
-      and cleaning make value; an agency's temporary workers count as the
-      trades they are sent to. Judged the other way, business services runs
-      from 2,090 to 6,260. Shops count in full, by ADR322 H2.
+      The hours stored in goods count every trade's work today. Reading R10's
+      figures there is a change of its own, still to be built. In three test
+      games of 50 periods on the same dice it cut class rent by 18%, took the
+      US labour aristocracy from 24.8 to 20.2 million people and moved the
+      first region's break from period 48 to 45. By Marx's whole line rent
+      fell by a third and the first region left in period 34.
     - >-
-      The hours stored in goods count every trade's work today. ADR322 H2 says
-      that lending, renting out and guarding store nothing. Taking them out
-      lowers the hours in what every class's pay buys, and class rent with
-      them, which rules do read (ADR365, ADR366). It is not done here.
+      Which reading of imperial rent leads: the hours in what an hour's pay
+      buys (K9), or the pay divided by the MELT.
   amends:
     - ADR361 O9 and O10, only as R2, R3, R7 and R9 say.
   related:

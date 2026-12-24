@@ -892,7 +892,8 @@ fn agitation_carried_from_period_to_period_does_not_hide_the_call_it_opens() {
         (LABOUR_ARISTOCRACY_THESIS, 3),
     ];
     let mut app = playing(&lines, 2);
-    next(&mut app, 2, None);
+    // The home screen offers agitation while nobody is ready, so the plan is picked then.
+    next(&mut app, 0, None);
     app.update();
     app.update();
     let here = workspace::sited(
@@ -903,13 +904,9 @@ fn agitation_carried_from_period_to_period_does_not_hide_the_call_it_opens() {
             .expect("fixture status"),
         AGITATE_AT_WORKPLACE,
     );
-    // The draft as it is carried over, with no preview of it in flight.
-    app.world_mut()
-        .resource_mut::<OrganizerClient>()
-        .draft
-        .as_mut()
-        .expect("personal draft")
-        .choice = here;
+    app.world_mut().write_message(OrganizerAction::Choose(here));
+    app.update();
+    app.update();
     let told = next(&mut app, 2, None);
     assert_eq!(told.step, Some(Step::Call));
     assert!(

@@ -28,12 +28,16 @@ use bevy::camera::visibility::RenderLayers;
 use bevy::ecs::system::SystemParam;
 use bevy::mesh::PrimitiveTopology;
 use bevy::prelude::*;
+use bevy::ui::UiTransform;
 use bevy::window::PrimaryWindow;
 
+use super::callouts::{self, Edge, Leader, Name};
 use super::labels::{self, LabelBox};
 use super::scene::{self, ClassesCamera};
-use super::standing::{moved, share, BodyKind, Standing, TieKind, WellKind, PLATE_REACH};
-use super::{survival, ClassesScene};
+use super::standing::{
+    share, BodyKind, Side, Standing, TieKind, WellKind, DEEPEST, FRONT, PLATE_REACH,
+};
+use super::{mapping, survival, ClassesScene};
 use crate::class_graph::read::{self, ClassGraph, ClassGraphReading};
 use crate::class_layout::{LayoutPositions, NodeKind};
 use crate::decision_surface::{DeclaredSurface, SurfaceId};
@@ -52,6 +56,10 @@ const TURN_LABEL: &str = "The county's body [G]";
 /// The name of the box that says how to read the plate.
 const HOW_TO: &str = "How to read this";
 
+/// How much larger than a sphere's fit the flat plate is drawn, and how far it is lifted, in its own
+/// units: the camera is fitted to a sphere, and the plate lies low in it.
+const FILL: f32 = 1.4;
+const LIFT: f32 = 1.3;
 /// The gap between two lines of the drawn plate, and the length of one straight piece of them.
 const LINE_GAP: f32 = 0.7;
 const LINE_STEP: f32 = 0.175;
@@ -60,6 +68,10 @@ const SURFACE_DROP: f32 = 0.02;
 /// The rings and the spokes the surface of the plate is cut into.
 const SURFACE_RINGS: u16 = 60;
 const SURFACE_SPOKES: u16 = 96;
+/// How much of the ink of its side the middle of the fullest well takes.
+const WELL_INK: f32 = 0.5;
+/// How far the paper shows through a line of what the order pays.
+const PULL_INK: f32 = 0.6;
 /// The radius of the largest body.
 const BODY_RADIUS: f32 = 0.72;
 /// The radius of the mark that keeps Φ's place, where its lines meet.
@@ -67,9 +79,17 @@ const PHI_MARK: f32 = 0.07;
 /// The radius of the thinnest and of the widest pull, and of the thinnest and widest tie.
 const PULL_RADIUS: (f32, f32) = (0.012, 0.11);
 const TIE_RADIUS: (f32, f32) = (0.012, 0.06);
-/// How far above the plate a tail is drawn.
+/// The radius of a tail.
 const TAIL_RADIUS: f32 = 0.035;
 
+/// How far before the middle of its side the name of the side hangs.
+const NAME_REACH: f32 = 2.3;
+/// The height of the swatch that names the colour of a ball.
+const BALL_KEY: f32 = 14.0;
+/// Where the names of the stranded end and the names of the people in a well begin, in parts of
+/// the scene's width: clear of the plate at each side.
+const STRANDED_NAMES: f32 = 0.165;
+const WELL_NAMES: f32 = 0.835;
 /// The figure that sizes the largest name of each kind. The wells are named first, then the
 /// bodies, then the groups by their people.
 const BODY_FIRST: u64 = 1 << 62;
@@ -82,11 +102,11 @@ pub(crate) struct WellsRoot;
 #[derive(Component)]
 struct WellsPart;
 
-/// The ball of a group, by its place in [`Standing::particles`].
+/// The people of a group who stand in one place, by the ball's place in [`Standing::balls`].
 #[derive(Component, Debug, PartialEq, Eq)]
 pub(crate) struct ParticleBall(pub(crate) usize);
 
-/// The line of one pull.
+/// The line of one pull, to the group at this place in [`Standing::particles`].
 #[derive(Component, Debug, PartialEq, Eq)]
 pub(crate) struct PullLine {
     pub(crate) from: BodyKind,
@@ -97,16 +117,23 @@ pub(crate) struct PullLine {
 #[derive(Component, Debug, PartialEq, Eq)]
 pub(crate) struct TieLine(pub(crate) usize);
 
-/// The line from where a group stood the period before to where it stands.
+/// The line of the people who came to one side, by the group's place in [`Standing::particles`].
 #[derive(Component, Debug, PartialEq, Eq)]
-pub(crate) struct TailLine(pub(crate) usize);
+pub(crate) struct TailLine {
+    pub(crate) particle: usize,
+    pub(crate) to: Side,
+}
 
-/// The persons of a group who changed sides since the period before, and where it stood.
+/// The people of a group who changed sides since the period before.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Tail {
     pub(crate) particle: usize,
+    /// The side the group lost the most people from.
+    pub(crate) left: Side,
+    pub(crate) to: Side,
     pub(crate) persons: u64,
-    pub(crate) from: Vec3,
+    /// Where they stood, and where they stand.
+    pub(crate) line: (Vec3, Vec3),
 }
 
 /// The reading this side of the plate shows, and the one before it.
@@ -141,7 +168,9 @@ impl StandingModel {
         self.revision += 1;
     }
 
-    /// The groups whose people changed sides since the period before, where that was read.
+    /// The people who changed sides since the period before, where that was read. The count tells
+    /// how many each side gained and lost and not who went where, so a tail starts at the side
+    /// that lost the most of the group.
     pub(crate) fn tails(&self) -> Vec<Tail> {
         let before = self
             .shown
@@ -157,15 +186,46 @@ impl StandingModel {
                     .particles
                     .iter()
                     .position(|found| found.id == group.id)?;
-                let persons = moved(&before.particles[was].split, &group.split);
-                (persons != 0).then_some(Tail {
-                    particle,
-                    persons,
-                    from: before.place(was)?,
-                })
+                Some(changes(before, now, (was, particle)))
             })
+            .flatten()
             .collect()
     }
+}
+
+/// The tails of one group, at its places in the period before and in this one.
+fn changes(before: &Standing, now: &Standing, (was, particle): (usize, usize)) -> Vec<Tail> {
+    let (then, split) = (&before.particles[was].split, &now.particles[particle].split);
+    let lost = |side: Side| side.persons(then).saturating_sub(side.persons(split));
+    let ball = |standing: &Standing, particle, side| {
+        standing
+            .balls
+            .iter()
+            .find(|ball| ball.particle == particle && ball.side == side)
+            .map(|ball| ball.at)
+    };
+    let all: u64 = Side::ALL.into_iter().map(lost).sum();
+    let Some(left) = Side::ALL
+        .into_iter()
+        .filter(|side| lost(*side) != 0)
+        .max_by_key(|side| lost(*side))
+    else {
+        return Vec::new();
+    };
+    Side::ALL
+        .into_iter()
+        .filter_map(|to| {
+            let persons = to.persons(split).saturating_sub(to.persons(then)).min(all);
+            (persons != 0).then_some(())?;
+            Some(Tail {
+                particle,
+                left,
+                to,
+                persons,
+                line: (ball(before, was, left)?, ball(now, particle, to)?),
+            })
+        })
+        .collect()
 }
 
 /// The words that stand in place of the picture; `None` while it shows.
@@ -240,14 +300,15 @@ fn setup(
         ball: meshes.add(Sphere::new(1.0).mesh().uv(48, 24)),
         rod: meshes.add(Cylinder::new(1.0, 1.0)),
         lines: materials.add(scene::flow(theme::PRINT_MUTED, 1.0)),
+        // The colour is in the mesh: the paper, and the ink of each well as far as it is deep.
         surface: materials.add(StandardMaterial {
             cull_mode: None,
-            ..scene::flow(theme::SHEET, 1.0)
+            ..scene::flow(Color::WHITE, 1.0)
         }),
         contour: materials.add(scene::shell(theme::PRINT)),
         classes: ClassRelation::ALL
             .map(|relation| materials.add(scene::solid(scene::class_colour(relation)))),
-        pull: materials.add(scene::flow(theme::FLOW_HOURS, 0.75)),
+        pull: materials.add(scene::flow(theme::CLASS_OWNER, PULL_INK)),
         side_by_side: materials.add(scene::relation(theme::PRINT_MUTED)),
         bought_off: materials.add(scene::relation(theme::CLASS_OWNER)),
         tail: materials.add(scene::flow(theme::PRINT, 0.6)),
@@ -329,6 +390,29 @@ fn plate_surface(depths: [f32; 3]) -> Vec<Vec3> {
     points
 }
 
+/// The ink of a side: gold for the order, black for the fascists, red for the movement.
+const fn well_colour(kind: WellKind) -> Color {
+    match kind {
+        WellKind::GoingAlong => theme::CLASS_OWNER,
+        WellKind::Fascism => theme::PRINT,
+        WellKind::Movement => theme::PRINT_RED,
+    }
+}
+
+/// The colour of the surface at `at`: paper, with the ink of each well as strong as the well is
+/// deep there. A side nobody works for is paper, and flat.
+fn surface_colour(depths: [f32; 3], at: Vec2) -> LinearRgba {
+    WellKind::ALL
+        .into_iter()
+        .zip(Standing::deep(depths, at))
+        .fold(theme::SHEET.to_linear(), |paper, (kind, deep)| {
+            paper.mix(
+                &well_colour(kind).to_linear(),
+                (deep / DEEPEST).clamp(0.0, 1.0) * WELL_INK,
+            )
+        })
+}
+
 fn mesh_of(topology: PrimitiveTopology, points: &[Vec3]) -> Mesh {
     let points: Vec<[f32; 3]> = points.iter().map(Vec3::to_array).collect();
     Mesh::new(topology, RenderAssetUsages::default())
@@ -390,36 +474,40 @@ fn rebuild(
         commands.entity(part).despawn();
     }
     let depths = standing.depths();
-    for (topology, points, material) in [
+    let surface = plate_surface(depths);
+    let inks: Vec<[f32; 4]> = surface
+        .iter()
+        .map(|point| surface_colour(depths, point.xz()).to_f32_array())
+        .collect();
+    for (mesh, material) in [
         (
-            PrimitiveTopology::LineList,
-            plate_lines(depths),
+            mesh_of(PrimitiveTopology::LineList, &plate_lines(depths)),
             &assets.lines,
         ),
         (
-            PrimitiveTopology::TriangleList,
-            plate_surface(depths),
+            mesh_of(PrimitiveTopology::TriangleList, &surface)
+                .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, inks),
             &assets.surface,
         ),
     ] {
         commands.spawn((
             part(root, Transform::default()),
-            Mesh3d(meshes.add(mesh_of(topology, &points))),
+            Mesh3d(meshes.add(mesh)),
             MeshMaterial3d(material.clone()),
         ));
     }
     spawn_bodies(&mut commands, root, standing, &assets);
     spawn_particles(&mut commands, root, standing, &assets);
     for tail in model.tails() {
-        let Some(at) = standing
-            .place(tail.particle)
-            .and_then(|to| scene::rod_transform(tail.from, to, TAIL_RADIUS))
-        else {
+        let Some(at) = scene::rod_transform(tail.line.0, tail.line.1, TAIL_RADIUS) else {
             continue;
         };
         commands.spawn((
             part(root, at),
-            TailLine(tail.particle),
+            TailLine {
+                particle: tail.particle,
+                to: tail.to,
+            },
             Mesh3d(assets.rod.clone()),
             MeshMaterial3d(assets.tail.clone()),
         ));
@@ -475,34 +563,30 @@ fn spawn_bodies(commands: &mut Commands, root: Entity, standing: &Standing, asse
     }
 }
 
-/// Spawns each group, its pulls, and the ties between two groups.
+/// Spawns each ball, each group's pulls, and the ties between two groups.
 fn spawn_particles(
     commands: &mut Commands,
     root: Entity,
     standing: &Standing,
     assets: &WellsAssets,
 ) {
+    for (index, ball) in standing.balls.iter().enumerate() {
+        let material = assets.class(standing.particles[ball.particle].class);
+        let drawn = spawn_ball(commands, root, (ball.at, ball.radius), material, assets);
+        commands.entity(drawn).insert(ParticleBall(index));
+    }
     let strongest = standing.strongest_pull();
     for (index, particle) in standing.particles.iter().enumerate() {
-        let Some(place) = standing.place(index) else {
+        let Some(ball) = standing.main_ball(index) else {
             continue;
         };
-        let radius = standing.radius(particle);
-        let ball = spawn_ball(
-            commands,
-            root,
-            (place, radius),
-            assets.class(particle.class),
-            assets,
-        );
-        commands.entity(ball).insert(ParticleBall(index));
         for pull in &particle.pulls {
             // Money that buys no hours by the group's own pay has no width to draw.
             let Some(hours) = pull.micro_hours else {
                 continue;
             };
             let width = between(PULL_RADIUS, share(hours, strongest).sqrt());
-            let Some(at) = scene::rod_transform(pull.from.place(), place, width) else {
+            let Some(at) = scene::rod_transform(pull.from.place(), ball.at, width) else {
                 continue;
             };
             commands.spawn((
@@ -525,9 +609,9 @@ fn spawn_particles(
     for (index, tie) in standing.ties.iter().enumerate() {
         let width = between(TIE_RADIUS, share(tie.workers.into(), most.into()).sqrt());
         let Some(at) = standing
-            .place(tie.ends.0)
-            .zip(standing.place(tie.ends.1))
-            .and_then(|(first, second)| scene::rod_transform(first, second, width))
+            .main_ball(tie.ends.0)
+            .zip(standing.main_ball(tie.ends.1))
+            .and_then(|(first, second)| scene::rod_transform(first.at, second.at, width))
         else {
             continue;
         };
@@ -540,9 +624,11 @@ fn spawn_particles(
     }
 }
 
-/// How large the plate is drawn: the camera is fitted to the layout of the other side.
-fn scale_of(positions: &LayoutPositions) -> f32 {
-    scene::layout_extent(positions) / PLATE_REACH
+/// Where the plate stands and how large it is drawn: the camera is fitted to the layout of the
+/// other side.
+fn plate_transform(positions: &LayoutPositions) -> Transform {
+    let scale = scene::layout_extent(positions) / PLATE_REACH * FILL;
+    Transform::from_xyz(0.0, LIFT * scale, 0.0).with_scale(Vec3::splat(scale))
 }
 
 /// Shows the picture only on its own side of the plate, as large as the camera expects.
@@ -562,14 +648,14 @@ fn show(
     };
     for (mut shown, mut transform) in &mut roots {
         shown.set_if_neq(next);
-        transform.set_if_neq(Transform::from_scale(Vec3::splat(scale_of(&positions))));
+        transform.set_if_neq(plate_transform(&positions));
     }
 }
 
 /// What a box of this side of the plate stands for.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum StandingTip {
-    Well(WellKind),
+    Side(Side),
     Body(BodyKind),
     /// A household group, by the local name of its graph node.
     Group(String),
@@ -587,7 +673,7 @@ const BODIES: [BodyKind; 4] = [
 impl StandingTip {
     pub(crate) fn key(&self) -> TooltipKey {
         TooltipKey::new(match self {
-            Self::Well(kind) => format!("{KEY_PREFIX}well/{}", kind.name()),
+            Self::Side(side) => format!("{KEY_PREFIX}side/{}", side.name()),
             Self::Body(kind) => format!("{KEY_PREFIX}body/{}", kind.name()),
             Self::Group(id) => format!("{KEY_PREFIX}group/{id}"),
             Self::HowTo => format!("{KEY_PREFIX}how-to"),
@@ -602,10 +688,10 @@ impl StandingTip {
         }
         let (kind, name) = rest.split_once('/')?;
         match kind {
-            "well" => WellKind::ALL
+            "side" => Side::ALL
                 .into_iter()
-                .find(|well| well.name() == name)
-                .map(Self::Well),
+                .find(|side| side.name() == name)
+                .map(Self::Side),
             "body" => BODIES
                 .into_iter()
                 .find(|body| body.name() == name)
@@ -617,14 +703,17 @@ impl StandingTip {
 }
 
 /// How the plate reads, one line for each thing drawn on it.
-const READING: [&str; 7] = [
-    "A ball is a group of households, as large as its people. It floats among the places they \
-     stand, and a black line shows where it came from since last turn.",
-    "A well is a side people can stand on. It's as deep as the hours of work of the people in it.",
+const READING: [&str; 8] = [
+    "A ball is the people of one group who stand on one side. It's as large as they are many, but \
+     never too small to see. Its color is the class that most of the group is in.",
+    "A black line shows where people came from since last turn.",
+    "A well is a side people can stand on. It's as deep, and as dark, as the hours of work of the \
+     people in it. A side with nobody in it is flat.",
     "People outside every well are stranded: they go without, and nobody has shown them a way out.",
-    "A red line is what the order pays a group, in the hours that group's own pay buys.",
+    "A pale gold line is what the order pays a group, in the hours that group's own pay buys. It runs to \
+     where most of the group stands.",
     "A gray line joins two groups that work side by side. It's as wide as the workers it joins.",
-    "A gold line joins two of them where pay buys only one side more hours than it works.",
+    "A solid gold line joins two of them where pay buys only one side more hours than it works.",
     "Nothing here is a force. Each ball is placed where the turn's count put its people.",
 ];
 
@@ -650,7 +739,10 @@ pub(crate) fn compose(tip: &StandingTip, model: &StandingModel, shown: bool) -> 
         return missing();
     };
     match tip {
-        StandingTip::Well(kind) => written(kind.name(), standing.well_lines(*kind)),
+        StandingTip::Side(Side::Well(kind)) => written(kind.name(), standing.well_lines(*kind)),
+        StandingTip::Side(Side::Stranded) => {
+            written(Side::Stranded.name(), standing.stranded_lines())
+        }
         StandingTip::Body(kind) => written(kind.name(), standing.body_lines(*kind)),
         StandingTip::Group(id) => standing
             .particles
@@ -659,15 +751,15 @@ pub(crate) fn compose(tip: &StandingTip, model: &StandingModel, shown: bool) -> 
             .map_or_else(missing, |index| {
                 let particle = &standing.particles[index];
                 let mut lines = standing.particle_lines(particle);
-                if let Some(tail) = model
-                    .tails()
-                    .into_iter()
-                    .find(|tail| tail.particle == index)
-                {
-                    lines.push(format!(
-                        "{} of them changed sides this turn",
-                        human_numbers::grouped(tail.persons.into())
-                    ));
+                for tail in model.tails() {
+                    if tail.particle == index {
+                        lines.push(format!(
+                            "{} gained {} of them this turn, and {} lost the most",
+                            tail.to.name(),
+                            human_numbers::grouped(tail.persons.into()),
+                            tail.left.name().to_lowercase()
+                        ));
+                    }
                 }
                 lines.extend(standing.tie_lines(index));
                 written(&particle.name, lines)
@@ -700,6 +792,8 @@ pub(crate) struct PartName {
     size: u64,
     at: Vec3,
     radius: f32,
+    /// The side a ball stands on, and none for a side or a body.
+    ball: Option<Side>,
 }
 
 fn open(mut commands: Commands) {
@@ -713,27 +807,40 @@ fn open(mut commands: Commands) {
 /// Every name on the plate: its words, its place and the box it opens.
 pub(crate) fn names(standing: &Standing) -> Vec<(PartName, StandingTip, String)> {
     let depths = standing.depths();
-    let wells = standing.wells.iter().map(|well| {
-        let centre = well.kind.centre();
-        // The name of a well hangs at its near rim, clear of the balls inside.
-        let at = centre * 1.0;
-        let tip = StandingTip::Well(well.kind);
-        (
-            PartName {
-                id: tip.key().as_str().to_owned(),
-                kind: NodeKind::Class,
-                size: u64::MAX,
-                at: Vec3::new(at.x, Standing::height(depths, at), at.y),
-                radius: 1.4,
-            },
-            tip,
-            format!(
-                "{}\n{} people",
-                well.kind.name(),
-                human_numbers::grouped(well.persons.into())
-            ),
-        )
-    });
+    let sides = Side::ALL
+        .into_iter()
+        .map(|side| {
+            let persons = standing
+                .balls
+                .iter()
+                .filter(|ball| ball.side == side)
+                .map(|ball| ball.persons)
+                .sum::<u64>();
+            (side, persons)
+        })
+        // A well stands whoever is in it. Nobody stranded is no place at all.
+        .filter(|(side, persons)| *side != Side::Stranded || *persons != 0)
+        .map(|(side, persons)| {
+            let tip = StandingTip::Side(side);
+            // The name of a side hangs before its balls, on the edge nearest to the camera.
+            let at = side.centre() + Vec2::from_angle(FRONT) * NAME_REACH;
+            (
+                PartName {
+                    id: tip.key().as_str().to_owned(),
+                    kind: NodeKind::Class,
+                    size: u64::MAX,
+                    at: Vec3::new(at.x, Standing::height(depths, at), at.y),
+                    radius: 0.0,
+                    ball: None,
+                },
+                tip,
+                format!(
+                    "{}\n{} people",
+                    side.name(),
+                    human_numbers::grouped(persons.into())
+                ),
+            )
+        });
     let bodies = standing.bodies.iter().map(|body| {
         let tip = StandingTip::Body(body.kind);
         (
@@ -743,6 +850,7 @@ pub(crate) fn names(standing: &Standing) -> Vec<(PartName, StandingTip, String)>
                 size: BODY_FIRST,
                 at: body.kind.place(),
                 radius: body_radius(standing, body.kind),
+                ball: None,
             },
             tip,
             format!(
@@ -752,25 +860,23 @@ pub(crate) fn names(standing: &Standing) -> Vec<(PartName, StandingTip, String)>
             ),
         )
     });
-    let groups = standing
-        .particles
-        .iter()
-        .enumerate()
-        .filter_map(|(index, particle)| {
-            let tip = StandingTip::Group(particle.id.clone());
-            Some((
-                PartName {
-                    id: tip.key().as_str().to_owned(),
-                    kind: NodeKind::WorkforceGroup,
-                    size: particle.persons.min(BODY_FIRST - 1),
-                    at: standing.place(index)?,
-                    radius: standing.radius(particle),
-                },
-                tip,
-                particle.name.clone(),
-            ))
-        });
-    wells.chain(bodies).chain(groups).collect()
+    let groups = standing.balls.iter().map(|ball| {
+        let particle = &standing.particles[ball.particle];
+        let tip = StandingTip::Group(particle.id.clone());
+        (
+            PartName {
+                id: format!("{}/{}", tip.key().as_str(), ball.side.name()),
+                kind: NodeKind::WorkforceGroup,
+                size: ball.persons.min(BODY_FIRST - 1),
+                at: ball.at,
+                radius: ball.radius,
+                ball: Some(ball.side),
+            },
+            tip,
+            particle.name.clone(),
+        )
+    });
+    sides.chain(bodies).chain(groups).collect()
 }
 
 fn spawn_name(
@@ -796,6 +902,13 @@ fn spawn_name(
         TooltipAnchor(tip.key()),
         ChildOf(root),
     ));
+    if name.ball.is_some() {
+        commands.spawn((
+            OverlayPart,
+            callouts::leader(theme, &name.id, ColorToken::PrintMuted),
+            ChildOf(root),
+        ));
+    }
 }
 
 /// Prints the name of the plate at its upper left, and under it the ink of each line drawn.
@@ -807,10 +920,19 @@ fn spawn_title(
     fonts: &InterfaceFonts,
 ) {
     let tied = |kind| standing.ties.iter().any(|tie| tie.kind == kind);
-    let keys = [
+    // The colour of a ball is the class most of its group is in, so each colour drawn is named.
+    let classes = ClassRelation::ALL.into_iter().map(|class| {
+        let drawn = standing
+            .balls
+            .iter()
+            .any(|ball| standing.particles[ball.particle].class == class);
+        let words = format!("Mostly {}", mapping::class_name(class).to_lowercase());
+        (drawn, BALL_KEY, scene::class_colour(class), words)
+    });
+    let lines = [
         (
             standing.strongest_pull() != 0,
-            theme::FLOW_HOURS,
+            theme::CLASS_OWNER.with_alpha(PULL_INK),
             "What the order pays them",
         ),
         (
@@ -819,7 +941,9 @@ fn spawn_title(
             "Side by side",
         ),
         (tied(TieKind::BoughtOff), theme::CLASS_OWNER, "Bought off"),
-    ];
+    ]
+    .map(|(drawn, ink, words)| (drawn, labels::KEY_HEIGHT, ink, words.to_owned()));
+    let keys: Vec<_> = classes.chain(lines).collect();
     commands
         .spawn((
             OverlayPart,
@@ -838,14 +962,14 @@ fn spawn_title(
                 ),
                 Pickable::IGNORE,
             ));
-            for (_, ink, words) in keys.into_iter().filter(|(shown, ..)| *shown) {
+            for (_, height, ink, words) in keys.into_iter().filter(|(shown, ..)| *shown) {
                 lines
                     .spawn((card_table::rank(SPACE_8), Pickable::IGNORE))
                     .with_children(|line| {
                         line.spawn((
                             card_table::high(
                                 card_table::wide(Node::default(), labels::KEY_WIDTH),
-                                labels::KEY_HEIGHT,
+                                height,
                             ),
                             BackgroundColor(ink),
                             Pickable::IGNORE,
@@ -856,7 +980,7 @@ fn spawn_title(
                                 fonts,
                                 TypeStyle::BodySmStrong,
                                 ColorToken::Print,
-                                words,
+                                &words,
                             ),
                             Pickable::IGNORE,
                         ));
@@ -865,22 +989,14 @@ fn spawn_title(
         });
 }
 
-/// The people the plate cannot put in a well, in words: none where there are none.
+/// The people the plate cannot place, in words: none where there are none.
 pub(crate) fn outside(standing: &Standing) -> Option<String> {
-    let mut lines = Vec::new();
-    if standing.stranded != 0 {
-        lines.push(format!(
-            "{} people are stranded outside every well.",
-            human_numbers::grouped(standing.stranded.into())
-        ));
-    }
-    if standing.unread != 0 {
-        lines.push(format!(
+    (standing.unread != 0).then(|| {
+        format!(
             "The game hasn't read yet where {} people stand.",
             human_numbers::grouped(standing.unread.into())
-        ));
-    }
-    (!lines.is_empty()).then(|| lines.join("\n"))
+        )
+    })
 }
 
 fn spawn_note(
@@ -984,13 +1100,57 @@ type Names<'w, 's> = Query<
     Without<StandingOverlay>,
 >;
 
-/// Keeps the overlay on the scene, and each name under its part. A name that would cover one
-/// placed before it hides, and the name of the part under the pointer always shows.
+type Leaders<'w, 's> = Query<
+    'w,
+    's,
+    (
+        &'static Leader,
+        &'static mut Node,
+        &'static mut UiTransform,
+        &'static mut Visibility,
+    ),
+    (
+        With<OverlayPart>,
+        Without<PartName>,
+        Without<StandingOverlay>,
+    ),
+>;
+
+/// The names of the balls, each in the column of its place: the stranded at the left of the
+/// plate, and everyone in a well at the right.
+fn ball_names(boxes: &[(Side, LabelBox)], taken: &[Rect], bounds: Vec2) -> Vec<Rect> {
+    let names: Vec<Name> = boxes
+        .iter()
+        .map(|(_, label)| Name {
+            anchor: label.anchor,
+            size: label.rect.size(),
+        })
+        .collect();
+    let mut placed = vec![Rect::default(); boxes.len()];
+    for (stranded, edge) in [
+        (true, Edge::Left(STRANDED_NAMES)),
+        (false, Edge::Right(WELL_NAMES)),
+    ] {
+        let column: Vec<usize> = (0..boxes.len())
+            .filter(|&index| (boxes[index].0 == Side::Stranded) == stranded)
+            .collect();
+        for (index, rect) in callouts::stacked(&column, &names, taken, bounds, edge) {
+            placed[index] = rect;
+        }
+    }
+    placed
+}
+
+/// Keeps the overlay on the scene, and the name of each side and each body under its part. One
+/// that would cover another placed before it hides, and the one under the pointer always shows.
+/// The balls of a place lie close together, so their names stand in a column at the edge of the
+/// plate with a line from each to its ball ([`ball_names`]).
 fn place(
     view: View,
     scale: Option<Res<UiScale>>,
     mut overlays: Query<&mut Node, With<StandingOverlay>>,
     mut found: Names,
+    mut leaders: Leaders,
 ) {
     let Ok(mut overlay) = overlays.single_mut() else {
         return;
@@ -1006,19 +1166,20 @@ fn place(
     labels::set_box(&mut overlay, bounds.min / ui, Some(bounds.size() / ui));
     let up = transform.up();
     let eye = GlobalTransform::from(*transform);
-    let plate = scale_of(&view.positions);
-    let mut boxes: Vec<(Entity, LabelBox)> = found
+    let plate = plate_transform(&view.positions);
+    let mut boxes: Vec<(Entity, Option<Side>, LabelBox)> = found
         .iter()
         .filter_map(|(entity, name, computed, ..)| {
             let size = computed.size() / window.scale_factor();
-            let at = name.at * plate;
+            let at = plate.transform_point(name.at);
             let anchor = camera.world_to_viewport(&eye, at).ok()?;
             let edge = camera
-                .world_to_viewport(&eye, at + up * name.radius * plate)
+                .world_to_viewport(&eye, at + up * name.radius * plate.scale.y)
                 .ok()?;
             let corner = labels::label_corner(anchor, size, anchor.distance(edge), bounds);
             (size.min_element() > 0.0).then_some((
                 entity,
+                name.ball,
                 LabelBox {
                     id: &name.id,
                     kind: name.kind,
@@ -1029,18 +1190,46 @@ fn place(
             ))
         })
         .collect();
-    boxes.sort_by_key(|(_, label)| label.id);
-    let (entities, boxes): (Vec<_>, Vec<_>) = boxes.into_iter().unzip();
+    boxes.sort_by_key(|(_, _, label)| label.id);
+    let (balls, parts): (Vec<_>, Vec<_>) =
+        boxes.into_iter().partition(|(_, ball, _)| ball.is_some());
+    let (entities, boxes): (Vec<_>, Vec<_>) = parts
+        .into_iter()
+        .map(|(entity, _, label)| (entity, label))
+        .unzip();
     let pinned = window
         .cursor_position()
         .filter(|pointer| bounds.contains(*pointer))
         .and_then(|pointer| labels::nearest(&boxes, pointer - bounds.min));
-    let corners: BTreeMap<Entity, Vec2> = labels::uncluttered(&boxes, pinned)
+    let mut corners: BTreeMap<Entity, Vec2> = labels::uncluttered(&boxes, pinned)
         .into_iter()
         .zip(entities)
         .zip(&boxes)
         .filter_map(|((kept, entity), label)| kept.then_some((entity, label.rect.min)))
         .collect();
+    let taken: Vec<Rect> = boxes.iter().map(|label| label.rect).collect();
+    let (entities, balls): (Vec<_>, Vec<_>) = balls
+        .into_iter()
+        .filter_map(|(entity, side, label)| Some((entity, (side?, label))))
+        .unzip();
+    let set_out = ball_names(&balls, &taken, bounds.size());
+    corners.extend(
+        entities
+            .into_iter()
+            .zip(set_out.iter().map(|rect| rect.min)),
+    );
+    let lines: BTreeMap<&str, (Vec2, Vec2)> = balls
+        .iter()
+        .zip(&set_out)
+        .map(|((_, label), rect)| (label.id, callouts::ends(*rect, label.anchor)))
+        .collect();
+    for (leader, mut node, mut turn, mut shown) in &mut leaders {
+        let line = lines.get(leader.node.as_str());
+        if let Some(&(from, to)) = line {
+            callouts::rule(&mut node, &mut turn, from / ui, to / ui);
+        }
+        shown.set_if_neq(line.map_or(Visibility::Hidden, |_| Visibility::Inherited));
+    }
     for (entity, _, _, mut node, mut shown) in &mut found {
         match corners.get(&entity) {
             Some(corner) => {

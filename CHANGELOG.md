@@ -21,6 +21,10 @@
 - The first launch highlights New Game, and Continue names the version that holds an
   earlier game.
 
+- The class picture has another side: where the county's people stand, what the order
+  pays each group, and which groups work side by side. G turns it over.
+- An information box no longer runs off the edge of the window when the interface is drawn larger.
+
 ### Install and save
 
 - The package carries its database finished, so the first launch builds nothing.

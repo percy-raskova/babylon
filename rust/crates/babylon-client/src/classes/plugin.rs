@@ -86,7 +86,8 @@ fn inputs(
     mut commands: MessageWriter<ClassesCommand>,
 ) {
     if position.world_takes_input()
-        && !claim.is_some_and(|claim| claim.blocks_world_shortcuts())
+        // A focused button keeps Enter and Space alone, so a click on one takes no key away.
+        && !claim.is_some_and(|claim| claim.claimed(ENTRY_KEY))
         && keys.just_pressed(ENTRY_KEY)
     {
         // In the workspace the same key turns the plate over.
@@ -210,6 +211,7 @@ mod tests {
         support as navigation, ClassesRail, NavigationSnapshot as At, Perspective, Place,
         PopoverKind,
     };
+    use crate::observer_focus::ObserverKeyboardClaim;
     use crate::observer_map3d::CLASSES_LAYER;
     use crate::observer_ui::{ObserverCommand, ObserverFeedback};
 
@@ -278,6 +280,23 @@ mod tests {
             .press(ENTRY_KEY);
         paused.update();
         assert_eq!(navigation::position(&paused), At::pause_menu());
+    }
+
+    #[test]
+    fn the_entry_key_answers_while_a_button_holds_the_focus_and_not_while_a_note_does() {
+        for (note, expected) in [(false, Place::CLASSES), (true, Place::MAP)] {
+            let mut app = app_at(At::in_game());
+            let mut claim = ObserverKeyboardClaim::focused();
+            if note {
+                claim.claim(ENTRY_KEY);
+            }
+            app.insert_resource(claim);
+            app.world_mut()
+                .resource_mut::<ButtonInput<KeyCode>>()
+                .press(ENTRY_KEY);
+            app.update();
+            assert_eq!(navigation::position(&app), At::in_game_at(expected));
+        }
     }
 
     #[test]

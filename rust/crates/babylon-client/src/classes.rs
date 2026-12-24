@@ -19,7 +19,7 @@ pub(crate) mod standing;
 mod survival;
 mod tooltip;
 mod visuals;
-mod wells;
+pub(crate) mod wells;
 
 #[cfg(test)]
 pub(crate) use plugin::support;

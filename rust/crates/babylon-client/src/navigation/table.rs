@@ -58,6 +58,15 @@ impl Move {
         }
     }
 
+    /// Turns the plate over, where the class workspace takes input.
+    fn turned_plate(position: NavigationSnapshot) -> Option<Self> {
+        let shown = position.workspace() == Some(Workspace::Classes);
+        (shown && position.world_takes_input()).then(|| Self {
+            turn_plate: true,
+            ..Self::stay()
+        })
+    }
+
     /// Entering the game: the workspace the campaign opens in, with its rail closed.
     const fn enter_game(session: SessionFacts) -> Self {
         Self {
@@ -215,12 +224,7 @@ pub(super) fn decide(
             Screen::InGame => Some(Move::place(place)),
             Screen::Warning | Screen::Intro | Screen::Title => None,
         },
-        Navigate::TurnPlate => (position.workspace() == Some(Workspace::Classes)
-            && position.world_takes_input())
-        .then(|| Move {
-            turn_plate: true,
-            ..Move::stay()
-        }),
+        Navigate::TurnPlate => Move::turned_plate(position),
         Navigate::TogglePopover(_)
         | Navigate::ClosePopover
         | Navigate::ReplayInterfaceTour

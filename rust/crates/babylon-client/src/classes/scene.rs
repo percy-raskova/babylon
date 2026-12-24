@@ -77,7 +77,7 @@ const UNMEASURED_ASPECT: f32 = 16.0 / 9.0;
 const NEAREST: f32 = 0.15;
 const FARTHEST: f32 = 3.0;
 /// The yaw and the pitch the camera starts from and returns to with Home, in radians.
-const HOME_YAW: f32 = 0.6;
+pub(super) const HOME_YAW: f32 = 0.6;
 const HOME_PITCH: f32 = 0.5;
 
 /// How much of a class hull the eye sees through. The labels and the rods inside stay legible.

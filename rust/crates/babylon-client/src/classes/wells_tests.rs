@@ -3,21 +3,26 @@
 use babylon_interface::kit::missing_state::MissingState;
 use babylon_persistence::identity::CampaignId;
 use babylon_persistence::observer_reader::{ClassOrientation, ObserverEconomyReader};
+use bevy::color::color_difference::EuclideanDistance;
 use bevy::prelude::*;
 use uuid::Uuid;
 
 use super::{
-    compose, names, plate_lines, PartName, ParticleBall, PullLine, StandingModel, StandingTip,
-    TailLine, TieLine, WellsRoot, READING,
+    ball_names, compose, names, plate_lines, surface_colour, PartName, ParticleBall, PullLine,
+    StandingModel, StandingTip, TailLine, TieLine, WellsRoot, READING,
 };
 use crate::class_graph::read::support as reading;
 use crate::class_graph::read::{Answer, ClassGraph, ClassGraphKey};
-use crate::classes::labels::{ClassesOverlay, TurnKey};
-use crate::classes::standing::{tests::county, BodyKind, Standing, WellKind, PLATE_REACH};
+use crate::class_layout::NodeKind;
+use crate::classes::labels::{ClassesOverlay, LabelBox, TurnKey};
+use crate::classes::standing::{
+    tests::county, BodyKind, Side, Standing, WellKind, DEEPEST, PLATE_REACH,
+};
 use crate::classes::{mapping::fixture, support, survival, ClassesCommand};
 use crate::navigation::{
     support as navigation, ClassesPlate, NavigationSnapshot as At, Perspective, Place,
 };
+use crate::observer_theme as theme;
 use crate::tooltip::{Composed, Span};
 
 /// The county of [`county`]; from period 2 on, ten of its people have turned to fascism.
@@ -126,13 +131,14 @@ fn turning_the_plate_trades_one_picture_for_the_other() {
 #[test]
 fn each_part_of_the_reading_is_drawn_once_and_nothing_else_is() {
     let mut app = turned_in(Perspective::FullObserver);
-    // The third group was read nowhere, so it has no ball, and its lack is said in words.
-    assert_eq!(count::<ParticleBall>(&mut app), 2);
+    // One group stands on two sides. The third was read nowhere, so it has no ball, and its lack is
+    // said in words.
+    assert_eq!(count::<ParticleBall>(&mut app), 3);
     assert_eq!(count::<PullLine>(&mut app), 2);
     assert_eq!(count::<TieLine>(&mut app), 1);
     assert_eq!(count::<TailLine>(&mut app), 0, "no period before was read");
-    // Three wells, four bodies and two groups.
-    assert_eq!(count::<PartName>(&mut app), 9);
+    // Three wells and the stranded, four bodies, and a name for each ball.
+    assert_eq!(count::<PartName>(&mut app), 11);
 }
 
 #[test]
@@ -141,17 +147,19 @@ fn a_tail_shows_only_the_group_whose_people_changed_sides() {
     reading::observe(&mut app, 2);
     draw(&mut app);
     let world = app.world_mut();
-    let tails: Vec<usize> = world
+    let tails: Vec<(usize, Side)> = world
         .query::<&TailLine>()
         .iter(world)
-        .map(|tail| tail.0)
+        .map(|tail| (tail.particle, tail.to))
         .collect();
-    assert_eq!(tails, [0]);
-    assert_eq!(count::<ParticleBall>(&mut app), 2, "the parts are replaced");
+    assert_eq!(tails, [(0, Side::Well(WellKind::Fascism))]);
+    assert_eq!(count::<ParticleBall>(&mut app), 4, "the parts are replaced");
     let model = app.world().resource::<StandingModel>();
     let said = compose(&StandingTip::Group("lower".into()), model, true);
     assert!(
-        lines(&said).contains(&"10 of them changed sides this turn".to_owned()),
+        lines(&said).contains(
+            &"Fascism gained 10 of them this turn, and going along lost the most".to_owned()
+        ),
         "{said:?}"
     );
 }
@@ -188,6 +196,7 @@ fn a_reading_is_set_against_the_period_before_it_alone() {
     model.take(campaign, 6, second.clone());
     assert_eq!(model.tails().len(), 1);
     assert_eq!(model.tails()[0].persons, 10);
+    assert_eq!(model.tails()[0].left, Side::Well(WellKind::GoingAlong));
     model.take(other, 7, first);
     assert!(
         model.tails().is_empty(),
@@ -246,4 +255,54 @@ fn the_lines_of_the_plate_dip_only_at_the_wells() {
         .expect("the plate has lines");
     let near = Vec2::new(lowest.x, lowest.z).distance(WellKind::GoingAlong.centre());
     assert!(near < 0.5 && lowest.y < -1.9, "{lowest} {near}");
+}
+
+#[test]
+fn the_names_of_the_balls_stand_clear_of_one_another_beside_the_plate() {
+    let bounds = Vec2::new(1880.0, 866.0);
+    let boxes: Vec<(Side, LabelBox)> = (0..14_u16)
+        .map(|index| {
+            let (side, x) = if index % 2 == 0 {
+                (Side::Stranded, 480.0)
+            } else {
+                (Side::ALL[1], 740.0)
+            };
+            let anchor = Vec2::new(x + f32::from(index), 420.0 + f32::from(index * 7 % 40));
+            let label = LabelBox {
+                id: "ball",
+                kind: NodeKind::WorkforceGroup,
+                size: 1,
+                anchor,
+                rect: Rect::from_corners(Vec2::ZERO, Vec2::new(190.0, 18.0)),
+            };
+            (side, label)
+        })
+        .collect();
+    let placed = ball_names(&boxes, &[], bounds);
+    for (index, ((side, _), rect)) in boxes.iter().zip(&placed).enumerate() {
+        if *side == Side::Stranded {
+            assert!(
+                rect.max.x <= bounds.x * 0.17,
+                "{rect:?} ends left of the plate"
+            );
+        } else {
+            assert!(rect.min.x >= bounds.x * 0.83, "{rect:?} begins right of it");
+        }
+        for other in &placed[index + 1..] {
+            assert!(rect.intersect(*other).is_empty(), "two names overlap");
+        }
+    }
+}
+
+#[test]
+fn a_well_takes_the_ink_of_its_side_as_far_as_it_is_deep_and_an_empty_side_none() {
+    let paper = theme::SHEET.to_linear();
+    let depths = [DEEPEST, DEEPEST * 0.5, 0.0];
+    let ink = |kind: WellKind| {
+        let found = surface_colour(depths, kind.centre());
+        found.distance(&paper)
+    };
+    assert!(ink(WellKind::GoingAlong) > 0.05);
+    assert!(ink(WellKind::Fascism) > 0.05);
+    assert!(ink(WellKind::Movement) < 0.02, "nobody stands there");
 }

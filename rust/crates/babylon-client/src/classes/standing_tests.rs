@@ -7,7 +7,9 @@ use babylon_persistence::observer_reader::{
     MovementStanding, SurvivalWeighing,
 };
 
-use super::{moved, share, BodyKind, Standing, TieKind, WellKind, DEEPEST};
+use bevy::prelude::Vec2;
+
+use super::{share, BodyKind, Side, Standing, TieKind, WellKind, BALL_GAP, DEEPEST, LEAST_RADIUS};
 use crate::classes::mapping::fixture;
 
 /// Three groups: one split between going along and stranded, one fascist, one read nowhere.
@@ -124,16 +126,74 @@ fn a_well_is_as_deep_as_its_hours_and_an_empty_one_is_level() {
 }
 
 #[test]
-fn a_group_floats_among_its_people_and_one_nobody_read_floats_nowhere() {
+fn a_group_has_a_ball_where_its_people_stand_and_nowhere_else() {
     let standing = Standing::of(&county());
-    let split = standing.place(0).expect("its people are read");
-    let fascist = standing.place(1).expect("its people are read");
-    let near = |at: bevy::prelude::Vec3, kind: WellKind| {
-        bevy::prelude::Vec2::new(at.x, at.z).distance(kind.centre())
-    };
-    assert!(near(split, WellKind::GoingAlong) < near(split, WellKind::Fascism));
-    assert!(near(fascist, WellKind::Fascism) < near(fascist, WellKind::GoingAlong));
-    assert_eq!(standing.place(2), None);
+    let found: Vec<_> = standing
+        .balls
+        .iter()
+        .map(|ball| (ball.particle, ball.side, ball.persons))
+        .collect();
+    assert_eq!(
+        found,
+        [
+            (0, Side::Well(WellKind::GoingAlong), 75),
+            (1, Side::Well(WellKind::Fascism), 40),
+            (0, Side::Stranded, 25),
+        ],
+        "the group nobody read has no ball"
+    );
+    for ball in &standing.balls {
+        let at = Vec2::new(ball.at.x, ball.at.z);
+        assert!(at.distance(ball.side.centre()) < 1e-5, "{ball:?}");
+        let floor = Standing::height(standing.depths(), at);
+        assert!((ball.at.y - floor - ball.radius).abs() < 1e-5);
+    }
+    let main = standing.main_ball(0).expect("its people are read");
+    assert_eq!(main.side, Side::Well(WellKind::GoingAlong));
+    assert_eq!(standing.main_ball(2), None);
+}
+
+#[test]
+fn balls_on_one_side_never_cover_each_other_and_none_is_too_small_to_see() {
+    let mut graph = county();
+    let crew = graph.groups[0].clone();
+    for number in 0..40_u64 {
+        let mut crew = crew.clone();
+        crew.name = format!("crew-{number}");
+        crew.orientation = ClassOrientation {
+            liberal: 1 + number * number * 50,
+            ..ClassOrientation::default()
+        };
+        crew.classes = vec![(ClassRelation::Proletariat, 1 + number * number * 50)];
+        graph.groups.push(crew);
+    }
+    let standing = Standing::of(&graph);
+    for (index, ball) in standing.balls.iter().enumerate() {
+        assert!(ball.radius >= LEAST_RADIUS);
+        for other in &standing.balls[index + 1..] {
+            let flat = |ball: &super::Ball| Vec2::new(ball.at.x, ball.at.z);
+            assert!(
+                flat(ball).distance(flat(other)) + 1e-4 >= ball.radius + other.radius + BALL_GAP
+                    || ball.side != other.side,
+                "{ball:?} {other:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn the_largest_group_of_a_kind_takes_its_name_and_a_crew_out_of_it_says_so() {
+    let mut graph = county();
+    let mut crew = graph.groups[0].clone();
+    crew.name = "crew".to_owned();
+    crew.classes = vec![(ClassRelation::Proletariat, 4)];
+    graph.groups.insert(0, crew);
+    let standing = Standing::of(&graph);
+    assert_eq!(
+        standing.particles[0].name,
+        "4 people from the lower-paid half"
+    );
+    assert_eq!(standing.particles[1].name, "The lower-paid half");
 }
 
 #[test]
@@ -198,22 +258,6 @@ fn a_campaign_without_an_organization_shows_no_such_body() {
         .bodies
         .iter()
         .all(|body| body.kind != BodyKind::Organization));
-}
-
-#[test]
-fn people_who_changed_sides_are_counted_once() {
-    let before = ClassOrientation {
-        liberal: 100,
-        ..ClassOrientation::default()
-    };
-    let now = ClassOrientation {
-        liberal: 60,
-        fascist: 30,
-        stranded: 10,
-        ..ClassOrientation::default()
-    };
-    assert_eq!(moved(&before, &now), 40);
-    assert_eq!(moved(&now, &now), 0);
 }
 
 #[test]

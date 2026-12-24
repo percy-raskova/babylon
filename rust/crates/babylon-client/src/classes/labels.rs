@@ -458,7 +458,7 @@ fn fill(
                 if node.kind != NodeKind::Class {
                     commands.spawn((
                         OverlayPart,
-                        callouts::leader(theme, &node.id),
+                        callouts::leader(theme, &node.id, ColorToken::Print),
                         ChildOf(root),
                     ));
                 }

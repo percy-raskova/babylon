@@ -3,10 +3,11 @@
 //! One committed full reading becomes wells, particles, bodies, pulls and ties (ADR500). It is
 //! a picture of the count the engine already keeps (ADR366) and computes nothing of its own:
 //!
-//! - A particle is a household group (ADR317 R4), as large as its people. It floats at the
-//!   mean of the places its people stand, so a split group floats between them.
+//! - A particle is a household group (ADR317 R4). It has one ball in each place where some of
+//!   its people stand, as large as the people there, so a split group is seen in both places
+//!   and no ball floats where nobody stands.
 //! - A well is a place to stand: going along, fascism, or the movement. It is as deep as the
-//!   hours of work of the people in it. People left stranded float outside every well, since
+//!   hours of work of the people in it. People left stranded stand outside every well, since
 //!   nobody keeps them alive.
 //! - A body is a side that commands hours: the businesses, the State and the organization. Over
 //!   them hangs Φ, imperial rent, as large as the hours it hands the county's people.
@@ -15,7 +16,7 @@
 //!   that group's own hours alone.
 //! - A tie joins two groups that work at one workplace or more in common.
 //!
-//! It is placed, not pulled: no force moves a particle, and each stands where its people do.
+//! It is placed, not pulled: no force moves a ball, and each stands where its people do.
 
 use babylon_kernel::economic_identity::EconomicFunction;
 use babylon_persistence::national_household_allocation::HouseholdBudgetKey;
@@ -24,28 +25,38 @@ use babylon_persistence::observer_reader::{
 };
 use babylon_practice_contract::split_by_largest_remainder;
 use bevy::prelude::{Vec2, Vec3};
+use std::collections::BTreeMap;
 use std::f32::consts::{PI, TAU};
 
 use super::mapping;
 use crate::human_numbers;
+use crate::tooltip;
 
 /// How far each well stands from the centre of the plate.
-const WELL_REACH: f32 = 5.0;
-/// How far out the stranded float, past every well.
-const STRANDED_REACH: f32 = 8.4;
+const WELL_REACH: f32 = 5.4;
+/// How far out the stranded stand, past every well.
+const STRANDED_REACH: f32 = 8.3;
 /// How deep the deepest well is.
-pub(crate) const DEEPEST: f32 = 3.2;
+pub(crate) const DEEPEST: f32 = 1.9;
 /// How wide a well is: the distance at which its wall is steepest.
-const WELL_WIDTH: f32 = 1.7;
-/// How far a particle stands from the point its people average to, so two groups that split
-/// alike do not hide each other. Its direction is its place in the reading.
-const SPREAD: f32 = 1.15;
-/// The radius of a particle that holds every person of the county.
-const WHOLE_COUNTY_RADIUS: f32 = 1.3;
+const WELL_WIDTH: f32 = 2.3;
+/// The radius of a ball that holds every person of the county.
+const WHOLE_COUNTY_RADIUS: f32 = 1.35;
+/// The radius of the smallest ball: a crew of four is seen, though it is drawn too large.
+const LEAST_RADIUS: f32 = 0.09;
+/// The gap kept between two balls that stand in one place.
+const BALL_GAP: f32 = 0.1;
+/// How far apart the tries for a free place lie, and how many there are.
+const TRY_STEP: f32 = 0.16;
+const TRIES: u16 = 4_000;
+/// The turn from one try to the next: the golden angle, so the tries fill a disc evenly.
+const TRY_TURN: f32 = 2.399_963;
 /// How far the drawn plate reaches from its centre.
 pub(crate) const PLATE_REACH: f32 = 10.5;
+/// The direction of the edge of the plate that faces the camera at its home pose.
+pub(crate) const FRONT: f32 = PI / 2.0 - super::scene::HOME_YAW;
 
-/// A place people can stand.
+/// A side people can stand on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub(crate) enum WellKind {
     /// They go along, and what the order pays them is not threatened.
@@ -69,10 +80,11 @@ impl WellKind {
 
     /// The centre of the well on the plate.
     pub(crate) fn centre(self) -> Vec2 {
+        // The movement stands nearest to the player, and the two others behind it.
         let turn = match self {
-            Self::GoingAlong => 5.0 * PI / 6.0,
-            Self::Fascism => PI / 6.0,
-            Self::Movement => 3.0 * PI / 2.0,
+            Self::GoingAlong => FRONT + TAU / 3.0,
+            Self::Fascism => FRONT - TAU / 3.0,
+            Self::Movement => FRONT,
         };
         Vec2::from_angle(turn) * WELL_REACH
     }
@@ -85,6 +97,58 @@ impl WellKind {
             Self::Movement => split.revolutionary,
         }
     }
+}
+
+/// Where people stand: in a well, or outside every one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub(crate) enum Side {
+    Well(WellKind),
+    /// They went without, and nobody has shown them a way out.
+    Stranded,
+}
+
+impl Side {
+    pub(crate) const ALL: [Self; 4] = [
+        Self::Well(WellKind::GoingAlong),
+        Self::Well(WellKind::Fascism),
+        Self::Well(WellKind::Movement),
+        Self::Stranded,
+    ];
+
+    pub(crate) const fn name(self) -> &'static str {
+        match self {
+            Self::Well(kind) => kind.name(),
+            Self::Stranded => "Stranded",
+        }
+    }
+
+    /// The middle of the place, about which its balls stand.
+    pub(crate) fn centre(self) -> Vec2 {
+        match self {
+            Self::Well(kind) => kind.centre(),
+            Self::Stranded => Vec2::from_angle(FRONT + TAU / 6.0) * STRANDED_REACH,
+        }
+    }
+
+    /// The persons of `split` that stand here.
+    pub(crate) const fn persons(self, split: &ClassOrientation) -> u64 {
+        match self {
+            Self::Well(kind) => kind.persons(split),
+            Self::Stranded => split.stranded,
+        }
+    }
+}
+
+/// The people of one group who stand in one place.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Ball {
+    /// The group, by its place in [`Standing::particles`].
+    pub(crate) particle: usize,
+    pub(crate) side: Side,
+    pub(crate) persons: u64,
+    pub(crate) radius: f32,
+    /// The centre of the ball, resting on the plate.
+    pub(crate) at: Vec3,
 }
 
 /// One well with who stands in it.
@@ -126,7 +190,7 @@ impl BodyKind {
             Self::Phi => return Vec3::new(0.0, 4.6, 0.0),
             Self::Businesses => (WellKind::GoingAlong, 0.55, 2.4),
             Self::State => (WellKind::GoingAlong, -0.55, 2.4),
-            Self::Organization => (WellKind::Movement, 0.0, 2.0),
+            Self::Organization => (WellKind::Movement, -0.62, 1.6),
         };
         let at = Vec2::from_angle(turn).rotate(over.centre()) * 1.55;
         Vec3::new(at.x, height, at.y)
@@ -195,11 +259,13 @@ pub(crate) struct Tie {
 }
 
 /// The other side of the class plate, for one committed full reading.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Standing {
     pub(crate) wells: [Well; 3],
     pub(crate) bodies: Vec<Body>,
     pub(crate) particles: Vec<Particle>,
+    /// One ball for each place where some of a group's people stand.
+    pub(crate) balls: Vec<Ball>,
     pub(crate) ties: Vec<Tie>,
     /// Persons who went without and have no proven way out.
     pub(crate) stranded: u64,
@@ -294,25 +360,79 @@ fn hours_by_well(particle: &Particle) -> [u64; 3] {
     hours
 }
 
-/// The persons who stand somewhere else than they did, of one group: those a place gained,
-/// which are those the others lost, where the group's people did not grow or shrink.
-pub(crate) fn moved(before: &ClassOrientation, now: &ClassOrientation) -> u64 {
-    [
-        (before.liberal, now.liberal),
-        (before.fascist, now.fascist),
-        (before.revolutionary, now.revolutionary),
-        (before.stranded, now.stranded),
-    ]
-    .into_iter()
-    .map(|(before, now)| now.saturating_sub(before))
-    .sum()
+/// Tells groups of one kind apart: the largest keeps the name of the kind, and any other is the
+/// people it holds, out of that kind.
+fn tell_apart(particles: &mut [Particle]) {
+    let mut largest: BTreeMap<String, (u64, usize)> = BTreeMap::new();
+    for (index, particle) in particles.iter().enumerate() {
+        let found = largest.entry(particle.name.clone()).or_default();
+        if particle.persons > found.0 {
+            *found = (particle.persons, index);
+        }
+    }
+    for (index, particle) in particles.iter_mut().enumerate() {
+        if largest[&particle.name].1 != index {
+            let kind = particle.name.to_lowercase();
+            particle.name = format!("{} from {kind}", counted_people(particle.persons));
+        }
+    }
+}
+
+/// Where each group's people stand, one ball for each place: the ball of the largest group at the
+/// middle of the place, and every other at the nearest free point of a spiral about it. The order
+/// goes by whole groups, so people who change sides don't shuffle the balls of a place.
+fn balls(particles: &[Particle], depths: [f32; 3]) -> Vec<Ball> {
+    let county: u64 = particles.iter().map(|found| found.persons).sum();
+    let mut placed: Vec<Ball> = Vec::new();
+    for side in Side::ALL {
+        let mut here: Vec<(u64, usize)> = particles
+            .iter()
+            .enumerate()
+            .map(|(index, particle)| (side.persons(&particle.split), index))
+            .filter(|(persons, _)| *persons != 0)
+            .collect();
+        here.sort_by_key(|(_, index)| (std::cmp::Reverse(particles[*index].persons), *index));
+        let mut stood: Vec<(Vec2, f32)> = Vec::new();
+        for (persons, particle) in here {
+            let radius = (share(persons.into(), county.into()).cbrt() * WHOLE_COUNTY_RADIUS)
+                .max(LEAST_RADIUS);
+            let at = side.centre() + free_point(&stood, radius);
+            stood.push((at - side.centre(), radius));
+            let height = Standing::height(depths, at) + radius;
+            placed.push(Ball {
+                particle,
+                side,
+                persons,
+                radius,
+                at: Vec3::new(at.x, height, at.y),
+            });
+        }
+    }
+    placed
+}
+
+/// The first point of the spiral where a ball of `radius` covers none that stands.
+fn free_point(stood: &[(Vec2, f32)], radius: f32) -> Vec2 {
+    let point = |step: u16| {
+        let step = f32::from(step);
+        Vec2::from_angle(step * TRY_TURN) * TRY_STEP * step.sqrt()
+    };
+    (0..TRIES)
+        .map(point)
+        .find(|at| {
+            stood
+                .iter()
+                .all(|(other, wide)| at.distance(*other) >= wide + radius + BALL_GAP)
+        })
+        .unwrap_or_else(|| point(TRIES))
 }
 
 impl Standing {
     /// Maps one full reading. The public reading withholds where persons stand, so nothing
     /// maps it.
     pub(crate) fn of(graph: &CountyClassGraph) -> Self {
-        let particles: Vec<Particle> = graph.groups.iter().map(particle).collect();
+        let mut particles: Vec<Particle> = graph.groups.iter().map(particle).collect();
+        tell_apart(&mut particles);
         let mut wells = WellKind::ALL.map(|kind| Well {
             kind,
             persons: 0,
@@ -383,7 +503,9 @@ impl Standing {
                 hours: survival.now.organization_hours,
             });
         }
+        let balls = balls(&particles, depths_of(&wells));
         Self {
+            balls,
             wells,
             bodies,
             stranded: particles.iter().map(|found| found.split.stranded).sum(),
@@ -395,38 +517,40 @@ impl Standing {
         }
     }
 
-    /// How deep each well is drawn: its hours' share of all the hours in the wells.
+    /// How deep each well is drawn: its hours' share of the hours in the fullest one.
     pub(crate) fn depths(&self) -> [f32; 3] {
-        let deepest = self.wells.iter().map(|well| well.hours).max().unwrap_or(0);
-        self.wells
-            .map(|well| share(well.hours.into(), deepest.into()) * DEEPEST)
+        depths_of(&self.wells)
     }
 
     /// The height of the plate at `at`: level far from every well.
     pub(crate) fn height(depths: [f32; 3], at: Vec2) -> f32 {
-        WellKind::ALL
-            .into_iter()
-            .zip(depths)
-            .map(|(kind, depth)| {
+        -Self::deep(depths, at).iter().sum::<f32>()
+    }
+
+    /// How far each well draws the plate down at `at`.
+    pub(crate) fn deep(depths: [f32; 3], at: Vec2) -> [f32; 3] {
+        let mut wells = WellKind::ALL.into_iter().zip(depths);
+        [(); 3].map(|()| {
+            wells.next().map_or(0.0, |(kind, depth)| {
                 let far = at.distance_squared(kind.centre());
-                -depth * (-far / (2.0 * WELL_WIDTH * WELL_WIDTH)).exp()
+                depth * (-far / (2.0 * WELL_WIDTH * WELL_WIDTH)).exp()
             })
-            .sum()
+        })
     }
 
-    /// The radius each particle is drawn with: its volume is its share of the county's people.
-    pub(crate) fn radius(&self, particle: &Particle) -> f32 {
-        let all: u64 = self.particles.iter().map(|found| found.persons).sum();
-        share(particle.persons.into(), all.into()).cbrt() * WHOLE_COUNTY_RADIUS
-    }
-
-    /// Where the particle at `index` stands, resting on the plate; `None` where none of its
-    /// people has been read.
-    pub(crate) fn place(&self, index: usize) -> Option<Vec3> {
-        let particle = self.particles.get(index)?;
-        let at = mean_place(&particle.split, index, self.particles.len())?;
-        let height = Self::height(self.depths(), at);
-        Some(Vec3::new(at.x, height + self.radius(particle), at.y))
+    /// The ball of the group at `particle` where most of its people stand, which its pulls and its
+    /// ties run to; `None` where none of its people has been read.
+    pub(crate) fn main_ball(&self, particle: usize) -> Option<&Ball> {
+        self.balls
+            .iter()
+            .filter(|ball| ball.particle == particle)
+            .reduce(|main, ball| {
+                if ball.persons > main.persons {
+                    ball
+                } else {
+                    main
+                }
+            })
     }
 
     /// The largest pull on any group, which every pull's width is a share of.
@@ -440,23 +564,9 @@ impl Standing {
     }
 }
 
-/// The mean of the places a group's people stand, set off by its place in the reading.
-fn mean_place(split: &ClassOrientation, index: usize, of: usize) -> Option<Vec2> {
-    let read = u128::from(split.liberal)
-        + u128::from(split.fascist)
-        + u128::from(split.revolutionary)
-        + u128::from(split.stranded);
-    if read == 0 {
-        return None;
-    }
-    let turn = TAU * share(index as u128, of as u128);
-    let wells: Vec2 = WellKind::ALL
-        .into_iter()
-        .map(|kind| kind.centre() * share(kind.persons(split).into(), read))
-        .sum();
-    // The stranded stand past the rim, each group in its own direction.
-    let outside = Vec2::from_angle(PI / 2.0 + (turn - PI) * 0.12) * STRANDED_REACH;
-    Some(wells + outside * share(split.stranded.into(), read) + Vec2::from_angle(turn) * SPREAD)
+fn depths_of(wells: &[Well; 3]) -> [f32; 3] {
+    let deepest = wells.iter().map(|well| well.hours).max().unwrap_or(0);
+    wells.map(|well| share(well.hours.into(), deepest.into()) * DEEPEST)
 }
 
 /// `part / whole` for a drawing, from 0 to 1; 0 when `whole` is 0.
@@ -474,6 +584,10 @@ pub(crate) fn share(part: u128, whole: u128) -> f32 {
 
 fn people(count: u64) -> String {
     human_numbers::grouped(count.into())
+}
+
+fn counted_people(count: u64) -> String {
+    tooltip::counted(count.into(), "person", "people")
 }
 
 fn hours(count: u128) -> String {
@@ -524,6 +638,15 @@ impl Standing {
         lines
     }
 
+    /// The words of the box of the people outside every well.
+    pub(crate) fn stranded_lines(&self) -> Vec<String> {
+        vec![
+            format!("{} went without this turn.", counted_people(self.stranded)),
+            "The order doesn't cover them, and nobody has shown them another way to live."
+                .to_owned(),
+        ]
+    }
+
     /// The words of a body's tooltip.
     pub(crate) fn body_lines(&self, kind: BodyKind) -> Vec<String> {
         let commanded = self
@@ -562,7 +685,7 @@ impl Standing {
     /// The words of a particle's tooltip.
     pub(crate) fn particle_lines(&self, particle: &Particle) -> Vec<String> {
         let split = &particle.split;
-        let mut lines = vec![format!("{} people", people(particle.persons))];
+        let mut lines = vec![counted_people(particle.persons)];
         let stands: Vec<String> = WellKind::ALL
             .into_iter()
             .map(|kind| (kind.persons(split), kind.name().to_lowercase()))
@@ -623,10 +746,10 @@ impl Standing {
         ties.into_iter()
             .map(|(tie, other)| {
                 format!(
-                    "{} with {} at {} workplaces",
+                    "{} with {} at {}",
                     tie.kind.name(),
-                    self.particles[other].name,
-                    human_numbers::grouped(tie.workplaces.into())
+                    self.particles[other].name.to_lowercase(),
+                    tooltip::counted(tie.workplaces.into(), "workplace", "workplaces")
                 )
             })
             .collect()

@@ -273,6 +273,10 @@ fn reinforce_review_distinguishes_contact_purpose_from_contributor_concern() {
         "{accepted}"
     );
     assert!(accepted.contains("The plan is set. Advance"), "{accepted}");
+    assert!(
+        !accepted.contains("not confirmed"),
+        "a set plan is confirmed: {accepted}"
+    );
 }
 
 #[test]

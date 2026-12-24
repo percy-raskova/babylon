@@ -8,7 +8,7 @@ use super::doctrine;
 use super::scene::OrganizerSubject;
 use super::ui::{self, OrganizerAction, Scope};
 use super::workspace::{self, AGITATE_AT_WORKPLACE};
-use super::{presentation, OrganizerClient, OrganizerInspector};
+use super::{organize_sites, presentation, strike_sites, OrganizerClient, OrganizerInspector};
 use crate::observer::{ObserverSession, SessionPhase};
 use crate::observer_io::ObserverSet;
 use crate::observer_theme as theme;
@@ -32,16 +32,19 @@ pub(super) enum Step {
     Agitate,
     /// Read where a call would win.
     Call,
+    /// Find a workplace of the county to organize at.
+    Organize,
 }
 
 impl Step {
-    const ALL: [Self; 3] = [Self::Line, Self::Agitate, Self::Call];
+    const ALL: [Self; 4] = [Self::Line, Self::Agitate, Self::Call, Self::Organize];
 
     const fn caption(self) -> &'static str {
         match self {
             Self::Line => "Choose a line",
             Self::Agitate => "Plan to agitate",
             Self::Call => "See where a strike would win",
+            Self::Organize => "See where to organize",
         }
     }
 
@@ -50,6 +53,7 @@ impl Step {
             Self::Line => OrganizerAction::Inspect(OrganizerInspector::Doctrine),
             Self::Agitate => OrganizerAction::Choose(AGITATE_AT_WORKPLACE),
             Self::Call => OrganizerAction::Inspect(OrganizerInspector::StrikeSites),
+            Self::Organize => OrganizerAction::Inspect(OrganizerInspector::OrganizeSites),
         }
     }
 }
@@ -180,6 +184,20 @@ pub(super) fn of(client: &OrganizerClient, session: &ObserverSession) -> Option<
             | OrganizerChoice::CallStrike { .. }
     ) && workspace::reviewable(client, session, client.choice())
     {
+        // The plan is carried from period to period, so agitation picked long ago hides nothing it has opened.
+        if matches!(client.choice(), OrganizerChoice::Agitate { .. }) {
+            if let Some(next) = from_view(view)
+                .filter(|next| matches!(next.step, Some(Step::Call | Step::Organize)))
+            {
+                return Some(NextMove {
+                    words: format!(
+                        "{} The plan picked now is to agitate again: confirm it, or change it.",
+                        next.words
+                    ),
+                    ..next
+                });
+            }
+        }
         return Some(NextMove {
             words: "The plan is picked. Look it over and confirm it, then advance.".into(),
             step: None,
@@ -236,6 +254,19 @@ fn from_view(view: &OrganizerView) -> Option<NextMove> {
             notice,
             CALL.0,
         )
+    } else if strike_sites::none_wins(view) && !view.county_workplaces.is_empty() {
+        let words = organize_sites::known_win(view).map_or_else(
+            || "We can call a strike, but none would win where our members work now. Investigate the county's other workplaces to find one where it would.".into(),
+            |place| {
+                format!(
+                    "A strike would win at {place}, but none of our members work there yet. Organize there, and we can call it."
+                )
+            },
+        );
+        NextMove {
+            words,
+            step: Some(Step::Organize),
+        }
     } else {
         let asked = u16::try_from(agitation.workplace_readiness_after_fade)
             .unwrap_or(ORGANIZER_MAX_ASKED_STEPS)

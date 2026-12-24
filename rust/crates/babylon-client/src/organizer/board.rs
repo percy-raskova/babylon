@@ -372,7 +372,7 @@ fn deck(root: &mut ChildSpawnerCommands) {
         })
         .with_children(|foot| {
             foot.spawn((ui::text("", 12.0, PRINT), TextPart::DraftStatus));
-            foot.spawn((ui::text("", 13.0, RUST), TextPart::Message))
+            foot.spawn((ui::text("", 13.0, PRINT), TextPart::Message))
                 .insert(Node {
                     flex_grow: 1.0,
                     flex_basis: px(0),

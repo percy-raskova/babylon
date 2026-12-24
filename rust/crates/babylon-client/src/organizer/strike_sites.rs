@@ -376,6 +376,16 @@ fn offered_asks(row: Option<&OrganizerStrikeForecast>) -> Vec<u16> {
     asks
 }
 
+/// Whether the view forecasts a call where our members work, and shows none that could win at any of them.
+pub(super) fn none_wins(view: &OrganizerView) -> bool {
+    !view.strike_forecast.is_empty()
+        && view
+            .strike_forecast
+            .iter()
+            .flat_map(|row| &row.asks)
+            .all(|ask| ask.wins_after.or(ask.wins_after_full_only).is_none())
+}
+
 /// What a call at a workplace can win, in a line above its figures.
 fn verdict(row: &OrganizerStrikeForecast) -> String {
     if let Some((steps, after)) = most_won(row) {

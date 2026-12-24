@@ -145,6 +145,17 @@ fn forecast_at(
         .find(|row| row.workplace == workplace)
 }
 
+/// A workplace of the county that we have investigated and where a call is sure to win: the one it wins the
+/// most at.
+pub(super) fn known_win(view: &OrganizerView) -> Option<String> {
+    view.county_forecast
+        .iter()
+        .filter(|row| investigated(view, row.workplace).is_some())
+        .filter_map(|row| Some((super::strike_sites::most_won(row)?.0, row.workplace)))
+        .max_by_key(|(steps, _)| *steps)
+        .map(|(_, workplace)| workplace_name(view, workplace))
+}
+
 /// What the organization knows of a call at one workplace: the forecast where the reading may
 /// show it, or why it is not known.
 fn append_forecast(

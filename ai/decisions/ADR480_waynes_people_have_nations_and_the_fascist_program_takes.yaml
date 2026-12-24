@@ -62,9 +62,10 @@ ADR480_waynes_people_have_nations_and_the_fascist_program_takes:
     it at most; once the rent is back, it lowers it a step a period. The close
     takes that part of what the fund owes each group for its oppressed people and
     pays all of it to the groups' Settler people, by their counts. What the fund
-    owes in all does not change by a cent. The program's node records the cut,
-    the period it began, what it took and what it paid, and each nation's node
-    its own share.
+    owes in all does not change by a cent. A fund that is short cuts the relief and
+    the program alike, so what is recorded as taken is the money that moved. The
+    program's node records the cut, the period it began and what moved, and each
+    nation's node its own share.
 
     N6. IT TAKES RELIEF FIRST. The relief is the aid of the laid off, of
     households without an earner and of collective residences, and food stamps.
@@ -98,6 +99,27 @@ ADR480_waynes_people_have_nations_and_the_fascist_program_takes:
     Police and jail by nation, once prisons are in; homes and jobs by nation;
     places outside Wayne, where nobody is counted and the program takes from and
     pays nobody; Puerto Rico (ADR171 OQ4).
+  consequences: |
+    Played for 62 periods on dev with homes in, nobody acting
+    (`national_nations.rs`, seed 319). The game opens with 741,166 people of the
+    Settler nation, 638,443 of the Black nation, 120,050 of the Arab community,
+    83,914 of the Chicano nation, 66,226 migrants (9,738 of them in the Black
+    nation too), 5,336 of the Indigenous nations and 126,862 of no nation named:
+    each within 3 per cent of the Census. Every group's counts added up to its
+    living people in every period.
+
+    Sub-Saharan Africa broke away in period 48 and Mexico in period 49. Imperial
+    rent fell below its last open period's in period 51, so the program took its
+    first tenth in period 53 and all of the relief by period 62. It paid the
+    Settler households $34 million in its first period and $273 million in its
+    tenth. The fund was short by then, and had the money for 72 cents of every
+    dollar owed.
+
+    The counties had 159.4 million people at work in period 45 and 136.5 million
+    in period 62. No game without the program was played on the same dev beside
+    this one, so how much of that fall is the breaks' and how much the program's
+    is not known.
+
   how_the_counts_were_made: |
     Each nation's persons come from the American Community Survey (five-year,
     2024), as `[nations]` in game.toml cites them. They are laid over the game's

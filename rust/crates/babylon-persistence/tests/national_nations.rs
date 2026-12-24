@@ -1,6 +1,6 @@
 //! Wayne's nations on the real tick (ADR480): the game's country is stepped as a campaign steps it, and each period
-//! the nations' counts are held to add up to their household groups' living people, and the settler program to pay no
-//! more than it took. `BABYLON_TICK_PERIODS` lengthens the run and `BABYLON_TICK_SESSION` names its session, so it
+//! the nations' counts are held to add up to their household groups' living people, and the settler program to pay
+//! what it took. `BABYLON_TICK_PERIODS` lengthens the run and `BABYLON_TICK_SESSION` names its session, so it
 //! plays the same game as the other long runs. Each period prints the counties' people at work, the nations, the
 //! settler program and the regions abroad.
 #[path = "support/region_politics.rs"]
@@ -11,7 +11,7 @@ use babylon_graph::hypergraph_store::HypergraphStore;
 use babylon_graph::stable_element::StableElementKey;
 use babylon_graph::substrate::{GraphSubstrate, NodeId};
 use babylon_kernel::replay::{ReplaySeed, ReplaySessionId};
-use babylon_persistence::economic_catalog::{self, CapturedEconomicCatalog};
+use babylon_persistence::economic_catalog::{self, CapturedEconomicCatalog, ModRules};
 use babylon_persistence::identity::CampaignId;
 use babylon_tick::material_replay::MaterialReplaySession;
 use babylon_tick::material_world::{self, PlaceMoves};
@@ -35,12 +35,30 @@ const CENSUS: [(&str, i64); 6] = [
     ("nation-migrants", 65_589),
 ];
 
+/// A mod under which the program is law from the first period on, so that a test needs no region to break away. The
+/// shipped rule still runs beside it, and gives a step back each period.
+const FASCISTS_IN_POWER: &str = r#"(rule mod-test/fascists-in-power
+  :role mechanic
+  :evidence designed
+  :material-basis "A test mod: the settler program is law from the start."
+  :fuel 64
+  (anchor :after ooda)
+  (bindings (binding step :field settler-program/step-bps))
+  (when #t)
+  (effects (update-node self settler-program/cut-bps (set (* step 5)))))
+"#;
+
 type Session = MaterialReplaySession<HypergraphStore>;
 
-fn session(name: &str) -> Session {
-    CapturedEconomicCatalog::capture_national_campaign(
+fn no_mods() -> ModRules {
+    ModRules::from_files(Vec::new()).expect("no mod files")
+}
+
+fn session(name: &str, mods: &ModRules) -> Session {
+    CapturedEconomicCatalog::capture_national_campaign_with_mods(
         economic_catalog::national_game_catalog_input(),
         CampaignId::from_uuid(Uuid::from_u128(0x0026_1631_7036)),
+        mods,
     )
     .expect("the national campaign")
     .create_foundation(
@@ -106,7 +124,7 @@ fn adds_up(live: &Session, field: &str) {
     }
 }
 
-/// The program pays out what it took and not a dollar more, and only an oppressed nation's hours are liberation.
+/// The program pays out what it took to the last cent, and only an oppressed nation's hours are liberation.
 fn holds_together(live: &Session) {
     let graph = live.graph_session().graph();
     for body in graph.nodes(NATION_BODY) {
@@ -123,9 +141,14 @@ fn holds_together(live: &Session) {
         assert!(settler || dollars(graph, body, "nation-body/paid") == 0);
     }
     let program = graph.nodes(SETTLER_PROGRAM)[0];
-    assert!(
-        dollars(graph, program, "settler-program/paid")
-            <= dollars(graph, program, "settler-program/taken")
+    let moved = |field| {
+        graph
+            .node_attribute_currency(program, field)
+            .expect("an amount of money")
+    };
+    assert_eq!(
+        moved("settler-program/paid"),
+        moved("settler-program/taken")
     );
 }
 
@@ -198,7 +221,7 @@ fn step(live: &mut Session) {
 fn waynes_people_have_their_nations_and_every_period_keeps_the_counts() {
     let name_of_session =
         std::env::var("BABYLON_TICK_SESSION").unwrap_or_else(|_| SESSION.to_owned());
-    let mut live = session(&name_of_session);
+    let mut live = session(&name_of_session, &no_mods());
     say(&live, 0);
     adds_up(&live, "household/persons");
     let graph = live.graph_session().graph();
@@ -226,5 +249,39 @@ fn waynes_people_have_their_nations_and_every_period_keeps_the_counts() {
         }
         adds_up(&live, "household/living-persons");
         holds_together(&live);
+    }
+}
+
+/// Part of the relief of Wayne's oppressed people goes to its Settler people, and nobody else pays for it or gets it.
+#[test]
+fn the_settler_program_moves_relief_and_no_new_money() {
+    let mods = ModRules::from_files(vec![(
+        "fascists-in-power.bsl".into(),
+        FASCISTS_IN_POWER.as_bytes().to_vec(),
+    )])
+    .expect("the mod reads as rules");
+    let mut live = session("adjusted/national-nations-program", &mods);
+    for _ in 0..2 {
+        step(&mut live);
+        holds_together(&live);
+    }
+    say(&live, 2);
+    let graph = live.graph_session().graph();
+    let program = graph.nodes(SETTLER_PROGRAM)[0];
+    assert!(count(graph, program, CUT) > 0);
+    assert_eq!(count(graph, program, "settler-program/since"), 2);
+    assert!(dollars(graph, program, "settler-program/taken") > 0);
+    for body in graph.nodes(NATION_BODY) {
+        let named = name(&live, body);
+        let (taken, paid) = (
+            dollars(graph, body, "nation-body/taken") > 0,
+            dollars(graph, body, "nation-body/paid") > 0,
+        );
+        let expected = match named.as_str() {
+            "nation-settler" => (false, true),
+            "nation-unnamed" => (false, false),
+            _ => (true, false),
+        };
+        assert_eq!((taken, paid), expected, "{named}");
     }
 }

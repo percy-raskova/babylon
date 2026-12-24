@@ -406,17 +406,6 @@ impl Nations {
                 },
             )?;
         }
-        let money = |amount: Currency| {
-            u128::try_from(amount.micro_units()).map_err(|_| NationsError::Arithmetic)
-        };
-        for row in &close.transition.preference_takings {
-            self.share(
-                row.household,
-                money(row.taken)?,
-                |body| body.oppressed,
-                |member, part| add_micros(&mut member.taken, part),
-            )?;
-        }
         let CircuitAccounting::Monetary(economy) = &close.transition.state.accounting else {
             return Ok(());
         };
@@ -428,15 +417,37 @@ impl Nations {
         else {
             return Ok(());
         };
+        let micros = |amount: Currency| {
+            u64::try_from(amount.micro_units()).map_err(|_| NationsError::Arithmetic)
+        };
+        let mut paid = 0_u128;
         for row in &close.transition.public_programs {
             if row.program == preference.key {
+                let amount = u128::from(micros(row.paid)?);
+                paid += amount;
                 self.share(
                     row.recipient,
-                    money(row.paid)?,
+                    amount,
                     |body| body.settler,
                     |member, part| add_micros(&mut member.paid, part),
                 )?;
             }
+        }
+        // What the program took out of the dues, as far as the fund had the money: a short fund cuts the relief and
+        // the program alike, so a group lost the part of its cut that the program was paid.
+        let takings = &close.transition.preference_takings;
+        let cuts = takings
+            .iter()
+            .map(|row| micros(row.taken))
+            .collect::<Result<Vec<_>>>()?;
+        let lost = practice::split_by_largest_remainder(paid, &cuts)?;
+        for (row, lost) in takings.iter().zip(lost) {
+            self.share(
+                row.household,
+                lost,
+                |body| body.oppressed,
+                |member, part| add_micros(&mut member.taken, part),
+            )?;
         }
         Ok(())
     }

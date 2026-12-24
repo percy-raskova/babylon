@@ -11,7 +11,11 @@ use std::path::{Path, PathBuf};
 
 use bevy::asset::io::embedded::EmbeddedAssetRegistry;
 use bevy::image::{ImageAddressMode, ImageLoaderSettings, ImageSampler, ImageSamplerDescriptor};
-use bevy::prelude::*;
+use bevy::prelude::{
+    App, Asset, AssetServer, Assets, Bundle, Commands, Component, DetectChanges, Entity, Handle,
+    Image, IntoScheduleConfigs, MaterialNode, Node, Query, Res, ResMut, Time, TypePath, UiMaterial,
+    UiMaterialPlugin, Update, Val, Vec4, Without,
+};
 use bevy::render::render_resource::AsBindGroup;
 use bevy::shader::ShaderRef;
 use bevy::ui::ComputedNode;
@@ -325,7 +329,8 @@ pub(super) fn install(app: &mut App) {
 
 #[cfg(test)]
 mod tests {
-    use bevy::asset::{uuid::Uuid, AssetId};
+    use bevy::asset::uuid::Uuid;
+    use bevy::asset::AssetId;
     use bevy::shader::{Shader, ShaderCache, ShaderCacheSource, ShaderRef};
     use bevy::ui_render::prelude::UiMaterial;
 

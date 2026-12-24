@@ -5,9 +5,8 @@ use bevy::prelude::{
     Node, UiRect, Val,
 };
 
-use crate::kit::{imperial_rent, ImperialRent};
-use crate::theme::text::text;
-use crate::theme::{ColorToken, InterfaceFonts, Theme, ThemedBackground, TypeStyle};
+use crate::kit::{self, ImperialRent};
+use crate::theme::{text, ColorToken, InterfaceFonts, Theme, ThemedBackground, TypeStyle};
 
 /// The side of a large sign.
 const LARGE: f32 = 380.0;
@@ -52,8 +51,14 @@ fn told(
         ..Node::default()
     })
     .with_children(|place| {
-        place.spawn(imperial_rent(reading, side));
-        place.spawn(text(theme, fonts, TypeStyle::Body, ColorToken::Ink, words));
+        place.spawn(kit::imperial_rent(reading, side));
+        place.spawn(text::text(
+            theme,
+            fonts,
+            TypeStyle::Body,
+            ColorToken::Ink,
+            words,
+        ));
     });
 }
 
@@ -83,13 +88,13 @@ pub(super) fn spawn(commands: &mut Commands, theme: Theme, fonts: &InterfaceFont
             });
             page.spawn(row(16.0)).with_children(|small| {
                 for side in SMALL {
-                    small.spawn(imperial_rent(FLOWS, side));
+                    small.spawn(kit::imperial_rent(FLOWS, side));
                 }
                 for (reading, words) in [(CAUGHT, "Where it takes"), (EMPTY, "Not known")] {
                     told(small, (&theme, fonts), (reading, 160.0), words);
                 }
                 for side in &SMALL[1..] {
-                    small.spawn(imperial_rent(BREAKS, *side));
+                    small.spawn(kit::imperial_rent(BREAKS, *side));
                 }
             });
         })

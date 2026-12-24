@@ -130,6 +130,7 @@ fn asks(
         let shared = restart::product_of(tables, site)
             .is_some_and(|(good, unit)| policy::is_shared_service(catalog, good, unit));
         let cash = economy.book.cash(AccountId::Site(site))?.micro_units();
+        let cash = tables.owing.after_bills(site, cash);
         if shared || cash >= NO_CASH {
             continue;
         }

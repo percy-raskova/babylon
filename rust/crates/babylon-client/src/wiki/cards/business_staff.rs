@@ -43,15 +43,7 @@ fn render(request: &CardRequest) -> CardOutcome {
     let Some(site) = request.workplace_site else {
         return CardOutcome::Missing(NO_BOUND_SITE.to_owned());
     };
-    let reader = match access::economy_reader(request.visibility) {
-        Ok(reader) => reader,
-        Err(error) => return CardOutcome::Refused(error.to_string()),
-    };
-    let snapshot = match reader.snapshot(request.campaign, request.tick) {
-        Ok(snapshot) => snapshot,
-        Err(error) => return CardOutcome::Refused(error.to_string()),
-    };
-    card_outcome(&snapshot, request, site)
+    access::with_committed_snapshot(request, |snapshot| card_outcome(snapshot, request, site))
 }
 
 /// The page's outcome once the exact committed snapshot is in hand: identity

@@ -9,7 +9,9 @@ use crate::organizer::{
     organize_cards, organize_sites, organizing_demand, presentation, workspace, OrganizerClient,
     OrganizerInspector,
 };
-use babylon_persistence::runtime_session::{OrganizerChoice, OrganizerStrikeNotice};
+use babylon_persistence::runtime_session::{
+    OrganizerChoice, OrganizerStrikeNotice, RuntimeSessionRequest,
+};
 use babylon_practice_contract::{
     OrganizationMemberId, OrganizerCountyWorkplace, OrganizerInquiry,
     OrganizerInvestigatedWorkplace, OrganizerMeetingNotice, OrganizerOrganizingDemand,
@@ -491,5 +493,49 @@ fn a_demand_a_year_old_no_longer_counts() {
             THERE
         ),
         "Our demand there · none now: the one our contact of period 2 declared counted through period 15. A contact there declares it again."
+    );
+}
+
+#[test]
+fn an_investigation_that_is_done_leaves_the_plan_and_one_we_plan_again_stays() {
+    // (the period of the view we had, the period the investigation was carried out in, whether it stays)
+    for (last, investigated, stays) in [(2, 3, false), (2, 2, true), (3, 3, true)] {
+        let (mut client, mut session, request, mut snapshot) = tests::status_fixture();
+        let RuntimeSessionRequest::OrganizerStatus { request_id, .. } = request else {
+            panic!("the fixture asks for the status");
+        };
+        client.view.as_mut().expect("fixture view").period = last;
+        client.draft.as_mut().expect("fixture draft").choice = investigate(THERE);
+        snapshot.view.investigated_workplaces = vec![OrganizerInvestigatedWorkplace {
+            workplace: THERE,
+            period: investigated,
+        }];
+        client
+            .status(request_id, snapshot, &mut session)
+            .expect("the status is admitted");
+        let plan = if stays {
+            investigate(THERE)
+        } else {
+            OrganizerChoice::Hold
+        };
+        assert_eq!(client.choice(), plan, "{last} {investigated}");
+    }
+}
+
+#[test]
+fn the_plan_and_the_dispatch_name_the_workplace() {
+    let app = fixture(county());
+    let view = app.world().resource::<OrganizerClient>().view.as_ref();
+    assert_eq!(
+        presentation::choice_at(view, organize(THERE)),
+        "Organize at Wayne County: business_services (3)"
+    );
+    assert_eq!(
+        presentation::choice_at(view, investigate(BESIDE)),
+        "Investigate at Wayne County: energy_utilities (5)"
+    );
+    assert_eq!(
+        presentation::choice_at(view, OrganizerChoice::Reinforce),
+        "Reinforce workplace contact"
     );
 }

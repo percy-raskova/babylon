@@ -39,6 +39,7 @@ fn region(region: ForeignCounterpart, tonnes: u64, loss: Option<(u64, u64)>) -> 
             holder: RegionHolder::RulersOnACut,
             hours_given: 1_000_000,
             hours_back: 530_000,
+            needs_unmet_bps: 2_340,
             movement_hours: 40_000,
             aid_hours: 10_000,
             police_hours: 200_000,
@@ -190,8 +191,8 @@ fn the_board_opens_the_reading_where_the_world_counts_the_regions() {
         "GOODS SENT TO THIS COUNTRY IN PERIOD 3",
         "Canada · 250,000 tonnes",
         "India · nothing · broke away in period 3, sent 260,000 tonnes before",
-        "HELD BY RULERS ON A CUT OF WHAT LEAVES",
-        "Canada · of every 100 hours worked there, 47 go to others\n",
+        "HOW PEOPLE THERE LIVED\nCanada · of every 100 hours they worked, 47 went to others · of every $100 of goods they needed, they went without $23\n",
+        "HELD BY RULERS ON A CUT OF WHAT LEAVES\nCanada\nIndia\n",
         "People at work in the counties · 151,250,000, from 160,000,000",
         "WHERE HOUSEHOLDS TURN",
     ] {

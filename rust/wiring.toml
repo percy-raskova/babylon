@@ -979,7 +979,7 @@ kind = "feature"
 status = "live"
 producer = "rust/crates/babylon-tick/src/labour_access.rs::publish"
 consumer = "rust/crates/babylon-client/src/organizer/abroad.rs::news"
-effect = "The period's news names a region abroad that breaks away, why, and what it sent before, and says how the counties' jobs, what a person paid for needed goods, the people who went without and imperial rent have moved since the first one did (ADR392). The board The world abroad lists all twelve regions and the hours that go to others in each that rulers on a cut hold; in the full view it also shows how near each movement is to breaking away and counts where the county's households stand."
+effect = "The period's news names a region abroad that breaks away, why, and what it sent before, and says how the counties' jobs, what a person paid for needed goods, the people who went without and imperial rent have moved since the first one did (ADR392). The board The world abroad lists all twelve regions and, in each, the hours that go to others and the part of the goods its people needed that they went without; in the full view it also shows how near each movement is to breaking away and counts where the county's households stand."
 
 [[subsystem]]
 id = "feature/class-webs"

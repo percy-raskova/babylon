@@ -1,8 +1,8 @@
 //! What the country gets from each region abroad (ADR392), on the organizer's snapshot: what each region sent in
 //! the last closed period and, for a region that a rule limits, how life at home stood in its last open period.
 //!
-//! Customs count what crosses the border, the counties' employment and prices are published, and so are hours and
-//! wages abroad: those figures are public. What a movement abroad fields against the police is not, and a client
+//! Customs count what crosses the border, the counties' employment and prices are published, and so are hours, wages
+//! and shortages abroad: those figures are public. What a movement abroad fields against the police is not, and a client
 //! shows it in the full view alone. Where households at home stand is not on the page.
 
 use babylon_graph::substrate::{GraphSubstrate, NodeId};
@@ -60,6 +60,8 @@ pub struct RegionStanding {
     pub hours_given: u64,
     /// The hours their wages brought back.
     pub hours_back: u64,
+    /// Of the goods they needed, at the prices shops posted, the part they went without, in basis points.
+    pub needs_unmet_bps: u64,
     /// The hours its movement fielded, those sent from abroad included. Not public.
     pub movement_hours: u64,
     /// The hours that movements holding other regions sent it. Not public.
@@ -168,6 +170,7 @@ fn region(graph: &impl GraphSubstrate, node: NodeId) -> Result<RegionAbroad> {
             holder,
             hours_given: read(labour_access::HOURS_GIVEN)?,
             hours_back: read(labour_access::HOURS_BACK)?,
+            needs_unmet_bps: read(labour_access::NEEDS_UNMET_BPS)?,
             movement_hours: read(labour_access::MOVEMENT_HOURS)?,
             aid_hours: read(labour_access::AID_HOURS)?,
             police_hours: read(labour_access::POLICE_HOURS)?,

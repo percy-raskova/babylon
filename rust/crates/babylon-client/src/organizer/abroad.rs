@@ -201,18 +201,27 @@ fn region_line(row: &RegionAbroad) -> String {
     }
 }
 
-/// Where a region that rulers on a cut hold stands: the hours that go to others and, in the full view, what its
-/// movement fields against its police and what it needs to break away.
+/// How a region's people lived in the period: the hours they worked for others and what they needed and did not get.
+fn life_line(row: &RegionAbroad) -> Option<String> {
+    let standing = row.standing;
+    (standing.hours_given > 0).then(|| {
+        format!(
+            "{} · of every 100 hours they worked, {} went to others · of every $100 of goods they needed, they went without ${}",
+            name(row),
+            hours_for_others(standing),
+            in_a_hundred(standing.needs_unmet_bps, 10_000)
+        )
+    })
+}
+
+/// Where a region that rulers on a cut hold stands: in the full view, what its movement fields against its police
+/// and what it needs to break away.
 fn standing_line(row: &RegionAbroad, full: bool) -> Option<String> {
     let standing = row.standing;
     if standing.holder != RegionHolder::RulersOnACut || standing.hours_given == 0 {
         return None;
     }
-    let mut line = format!(
-        "{} · of every 100 hours worked there, {} go to others",
-        name(row),
-        hours_for_others(standing)
-    );
+    let mut line = name(row);
     if full {
         let _ = write!(
             line,
@@ -229,6 +238,23 @@ fn standing_line(row: &RegionAbroad, full: bool) -> Option<String> {
         }
     }
     Some(line)
+}
+
+/// The two sections on the regions' people: how they lived, and which of them rulers on a cut hold.
+fn append_people(text: &mut String, page: &AbroadPage, full: bool) {
+    let section = |text: &mut String, title: &str, lines: Vec<String>| {
+        if !lines.is_empty() {
+            let _ = writeln!(text, "\n{title}\n{}", lines.join("\n"));
+        }
+    };
+    let lives = page.regions.iter().filter_map(life_line).collect();
+    section(text, "HOW PEOPLE THERE LIVED", lives);
+    let held = page
+        .regions
+        .iter()
+        .filter_map(|row| standing_line(row, full))
+        .collect();
+    section(text, "HELD BY RULERS ON A CUT OF WHAT LEAVES", held);
 }
 
 /// The body of the reading. `classes` is the class hypergraph the reading asked for when it opened.
@@ -252,17 +278,7 @@ pub(super) fn reading(
     }
     let graph = classes.and_then(|reading| reading.graph_at(page.period));
     let full = matches!(graph, Some(ClassGraph::Full(_)));
-    let standing: Vec<_> = page
-        .regions
-        .iter()
-        .filter_map(|row| standing_line(row, full))
-        .collect();
-    if !standing.is_empty() {
-        text.push_str("\nHELD BY RULERS ON A CUT OF WHAT LEAVES\n");
-        for line in standing {
-            let _ = writeln!(text, "{line}");
-        }
-    }
+    append_people(&mut text, page, full);
     text.push('\n');
     if let Some((_, first)) = losses(page).first() {
         let _ = writeln!(

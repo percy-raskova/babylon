@@ -67,7 +67,7 @@ impl World {
                 scenario,
                 "\n(node r{index} NodeType/REGION (region/code {}) (region/shipped-grams 9) (region/limited 0) \
                  (region/limit-grams 0) (region/limited-since 0) (region/persons 1000000) \
-                 (region/hours-given 60000000) (region/hours-back {}) (region/state-hours {}) \
+                 (region/hours-given 60000000) (region/hours-back {}) (region/state-hours {}) (region/needs-unmet-bps 0) \
                  (region/holder {}) (region/members {}) (region/movement-hours 0) (region/aid-hours 0) \
                  (region/police-hours {}) (region/police-hours-before 0) (region/sent-hours 0) \
                  (region/needs-aid 0) (region/cause 0) (region/member-hours 2) (region/recruit-hours 4) \

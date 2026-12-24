@@ -51,8 +51,10 @@ ADR425_class_from_the_transfer_read_person_by_person:
     clock, its hours at home included:
         pay per hour > MELT x (hours on the clock + hours at home) / hours on
         the clock.
-    Pay at the line or below it is proletarian. Nobody sets the line; in Wayne
-    it opens near $11.30 an hour.
+    Pay at the line or below it is proletarian. Nobody sets the line. It opens
+    near $16 an hour, with 1.8 hours given for each one on the clock since
+    homes work the hours that time surveys count (ADR461). The design had it
+    near $11.30, from the homes' shorter hours of before.
 
     C2. PERSON BY PERSON. The money flows pay everyone at a workplace its
     average. Each workplace's people are read along their trade's spread of
@@ -117,7 +119,8 @@ ADR425_class_from_the_transfer_read_person_by_person:
     second reading of imperial rent is the one the class rules use.
 
     `class/corner`, `class/corner-without`, `class/hours-unknown` and
-    `class/units-unmeasured` go. `class/liberal`, `class/revolutionary`,
+    `class/units-unmeasured` go. So does `workforce/reserve`, which no screen
+    or rule read and the staffing cells still hold. `class/liberal`, `class/revolutionary`,
     `class/fascist` and `class/stranded` hold counts that come to the
     membership's persons, and `workforce/left-out` says how many of a
     workplace's people from each group the transfer misses. Hours on classes

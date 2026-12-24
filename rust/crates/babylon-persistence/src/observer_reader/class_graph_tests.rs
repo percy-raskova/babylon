@@ -113,13 +113,13 @@ fn anchor(name: &str) -> StoredMember {
     member(name, &[])
 }
 
-/// A workforce membership: employed, reserve, hours, then wages.
+/// A workforce membership: employed, left out of the transfer, hours, then wages.
 fn worker(name: &str, amounts: [f64; 4]) -> StoredMember {
     member(
         name,
         &[
             ("workforce/employed", amounts[0]),
-            ("workforce/reserve", amounts[1]),
+            ("workforce/left-out", amounts[1]),
             ("workforce/hours", amounts[2]),
             ("workforce/wages", amounts[3]),
         ],
@@ -299,7 +299,7 @@ fn a_workforce_group_sums_only_this_countys_memberships() {
                 workplaces: 1,
                 households: 1,
                 employed: 1,
-                reserve: 0,
+                left_out: 0,
                 hours: 40,
                 wages_micros: 1_000_000,
             },
@@ -311,7 +311,7 @@ fn a_workforce_group_sums_only_this_countys_memberships() {
                 workplaces: 1,
                 households: 1,
                 employed: 2,
-                reserve: 0,
+                left_out: 0,
                 hours: 80,
                 wages_micros: 9_000_000,
             },
@@ -324,7 +324,7 @@ fn a_workforce_group_sums_only_this_countys_memberships() {
                 workplaces: 2,
                 households: 2,
                 employed: 12,
-                reserve: 1,
+                left_out: 1,
                 hours: 460,
                 wages_micros: 6_000_000,
             },

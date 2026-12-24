@@ -90,7 +90,6 @@ fn declarations() -> String {
      (defvocabulary HyperedgeType (WORKFORCE OWNERS CLASS))
      (defenum ClassRelation (PROLETARIAT LABOUR_ARISTOCRACY LABOUR_RESERVE LUMPEN OWNERSHIP PUBLIC_REVENUE))
      (deffield workforce/employed int extensive :member NodeType/HOUSEHOLD)
-     (deffield workforce/reserve int extensive :member NodeType/HOUSEHOLD)
      (deffield workforce/left-out int extensive :member NodeType/HOUSEHOLD)
      (deffield workforce/hours real extensive :member NodeType/HOUSEHOLD)
      (deffield workforce/wages currency extensive :member NodeType/HOUSEHOLD)
@@ -113,12 +112,12 @@ fn declarations() -> String {
 fn class_layer() -> String {
     let mut text = format!(
         "(hyperedge plant-workforce HyperedgeType/WORKFORCE (members plant
-           (member NodeType/HOUSEHOLD home-a (workforce/employed 0) (workforce/reserve 0) (workforce/left-out 0)
+           (member NodeType/HOUSEHOLD home-a (workforce/employed 0) (workforce/left-out 0)
              (workforce/hours 0) (workforce/wages 0$))
-           (member NodeType/HOUSEHOLD home-b (workforce/employed 0) (workforce/reserve 0) (workforce/left-out 0)
+           (member NodeType/HOUSEHOLD home-b (workforce/employed 0) (workforce/left-out 0)
              (workforce/hours 0) (workforce/wages 0$))))
          (hyperedge mill-workforce HyperedgeType/WORKFORCE (members mill
-           (member NodeType/HOUSEHOLD home-a (workforce/employed 0) (workforce/reserve 0) (workforce/left-out 0)
+           (member NodeType/HOUSEHOLD home-a (workforce/employed 0) (workforce/left-out 0)
              (workforce/hours 0) (workforce/wages 0$))))
          (hyperedge firm-owners HyperedgeType/OWNERS (members {company}
            (member NodeType/HOUSEHOLD home-a (owners/distributions 0$))))",
@@ -714,13 +713,11 @@ fn each_relation_reads_its_own_receipts_and_conserves_them() {
     let period = Period::first();
     let effects = fixture.read(&period).expect("a well-formed period is read");
     assert_eq!(fixture.workforce("home-a", "workforce/employed"), 5.0);
-    assert_eq!(fixture.workforce("home-a", "workforce/reserve"), 1.0);
     assert_eq!(
         fixture.workforce("home-a", "workforce/hours"),
         800.0,
         "hours on the clock are the attended hours, worked or idle"
     );
-    assert_eq!(fixture.workforce("home-b", "workforce/reserve"), 2.0);
 
     let wage_total: i128 = period.wages.iter().map(|r| r.amount.micro_units()).sum();
     let read_wages: f64 = ["home-a", "home-b"]
@@ -810,11 +807,8 @@ fn a_move_between_places_changes_the_counts_of_both() {
         .expect("the period with a move is read");
     // The member receipts close before the move: home-a 5 at work and 1 looking, home-b 2 and 2.
     assert_eq!(plain.workforce("home-a", "workforce/employed"), 5.0);
-    assert_eq!(plain.workforce("home-b", "workforce/reserve"), 2.0);
     assert_eq!(moved.workforce("home-a", "workforce/employed"), 7.0);
-    assert_eq!(moved.workforce("home-a", "workforce/reserve"), 1.0);
     assert_eq!(moved.workforce("home-b", "workforce/employed"), 2.0);
-    assert_eq!(moved.workforce("home-b", "workforce/reserve"), 0.0);
     assert_ne!(
         plain.classes(),
         moved.classes(),

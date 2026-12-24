@@ -7,6 +7,14 @@ use babylon_tick::class_orientation::LEANINGS;
 use babylon_tick::labour_access;
 use babylon_tick::material_replay::MaterialReplaySession;
 
+#[allow(
+    clippy::cast_precision_loss,
+    reason = "a printed figure keeps six digits, and a double holds fifteen"
+)]
+fn dollars(micros: i128) -> f64 {
+    micros as f64 / 1e6
+}
+
 const WAYNE_FIPS: f64 = 26163.0;
 
 /// The persons who sell labour power in one place or in all: below the line of the transfer and above it, then by how
@@ -15,6 +23,12 @@ const WAYNE_FIPS: f64 = 26163.0;
 struct Sellers {
     by_line: [f64; 2],
     leaning: [f64; LEANINGS.len()],
+    /// In dollars.
+    pay: f64,
+    clock: f64,
+    commanded: f64,
+    /// On the clock and at home.
+    given: f64,
 }
 
 impl Sellers {
@@ -26,7 +40,14 @@ impl Sellers {
             .map(|(field, persons)| format!("{} {persons:.0}", field.trim_start_matches("class/")))
             .collect::<Vec<_>>()
             .join(", ");
-        format!("below the line {below:.0}, above {above:.0}, {leaning}")
+        format!(
+            "below the line {below:.0}, above {above:.0}, {leaning}; paid ${:.2} an hour, an hour of labour stands \
+             for ${:.2}, {:.2} hours given for one on the clock, so the line is ${:.2}",
+            self.pay / self.clock,
+            self.pay / self.commanded,
+            self.given / self.clock,
+            self.pay / self.commanded * self.given / self.clock,
+        )
     }
 }
 
@@ -34,16 +55,23 @@ impl Sellers {
 /// proletariat and the labour aristocracy), in the country and in Wayne: one county's movement turns thousands.
 pub fn rent_line(live: &MaterialReplaySession<HypergraphStore>) -> String {
     let graph = live.graph_session().graph();
-    let rent: f64 = graph
-        .nodes("CLASS_BODY")
-        .into_iter()
-        .map(|body| {
-            graph
-                .node_attribute(body, "class-body/imperial-rent")
-                .expect("a class body's rent")
-        })
-        .sum();
     let [mut country, mut wayne] = [Sellers::default(), Sellers::default()];
+    let mut rent = 0.0;
+    for body in graph.nodes("CLASS_BODY") {
+        let read = |field| {
+            graph
+                .node_attribute(body, field)
+                .expect("a class body's sum")
+        };
+        rent += read("class-body/imperial-rent");
+        country.given += read("class-body/hours-given");
+        if read("class-body/county-fips")
+            .total_cmp(&WAYNE_FIPS)
+            .is_eq()
+        {
+            wayne.given += read("class-body/hours-given");
+        }
+    }
     for class in graph.hyperedges("CLASS") {
         let of_class = |field| {
             graph
@@ -64,6 +92,11 @@ pub fn rent_line(live: &MaterialReplaySession<HypergraphStore>) -> String {
             };
             for sellers in std::iter::once(&mut country).chain(in_wayne.then_some(&mut wayne)) {
                 sellers.by_line[side] += read("class/persons");
+                sellers.clock += read("class/hours");
+                sellers.commanded += read("class/hours-commanded");
+                sellers.pay += graph
+                    .membership_attribute_currency(class, member, "class/income")
+                    .map_or(0.0, |amount| dollars(amount.micro_units()));
                 for (sum, field) in sellers.leaning.iter_mut().zip(LEANINGS) {
                     *sum += read(field);
                 }

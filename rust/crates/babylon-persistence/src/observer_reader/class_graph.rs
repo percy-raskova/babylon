@@ -241,7 +241,8 @@ pub struct WorkforceGroup {
     /// The county's households with a nonzero membership in one of those workplaces.
     pub households: u64,
     pub employed: u64,
-    pub reserve: u64,
+    /// Of the employed, those whom the transfer misses: paid at or below their household group's line (ADR425).
+    pub left_out: u64,
     /// Hours on the clock, whole.
     pub hours: u64,
     /// Wages in millionths of the currency unit.
@@ -432,7 +433,7 @@ const CLASS_HOURS: &str = "class/hours";
 const INCOME: &str = "class/income";
 const COMMANDED: &str = "class/hours-commanded";
 const EMPLOYED: &str = "workforce/employed";
-const RESERVE: &str = "workforce/reserve";
+const LEFT_OUT: &str = "workforce/left-out";
 const WORKFORCE_HOURS: &str = "workforce/hours";
 const WAGES: &str = "workforce/wages";
 const DISTRIBUTIONS: &str = "owners/distributions";
@@ -754,7 +755,7 @@ struct GroupSum<'a> {
     workplaces: u64,
     homes: BTreeSet<&'a str>,
     employed: u64,
-    reserve: u64,
+    left_out: u64,
     hours: u64,
     wages: u64,
 }
@@ -780,15 +781,15 @@ fn read_workforces<'a>(
         let mut staffed = false;
         for member in members {
             let employed = amount(&member.values, EMPLOYED)?;
-            let reserve = amount(&member.values, RESERVE)?;
+            let left_out = amount(&member.values, LEFT_OUT)?;
             let hours = amount(&member.values, WORKFORCE_HOURS)?;
             let wages = money(member, WAGES)?;
-            if employed == 0 && reserve == 0 && hours == 0 && wages == 0 {
+            if employed == 0 && hours == 0 && wages == 0 {
                 continue;
             }
             let sum = groups.entry(key).or_default();
             add(&mut sum.employed, employed)?;
-            add(&mut sum.reserve, reserve)?;
+            add(&mut sum.left_out, left_out)?;
             add(&mut sum.hours, hours)?;
             add(&mut sum.wages, wages)?;
             sum.homes.insert(member.name.as_str());
@@ -887,7 +888,7 @@ fn workforce_group(key: WorkforceGroupKey, sum: &GroupSum<'_>) -> Reading<Workfo
         workplaces: sum.workplaces,
         households: count(sum.homes.len())?,
         employed: sum.employed,
-        reserve: sum.reserve,
+        left_out: sum.left_out,
         hours: sum.hours,
         wages_micros: sum.wages,
     })

@@ -210,7 +210,7 @@ fn assert_matches_session(read: &CountyClassGraph, graph: &HypergraphStore) {
     let group_sum = |amount: fn(&_) -> u64| -> u64 { read.workforces.iter().map(amount).sum() };
     for (name, read_total) in [
         ("workforce/employed", group_sum(|group| group.employed)),
-        ("workforce/reserve", group_sum(|group| group.reserve)),
+        ("workforce/left-out", group_sum(|group| group.left_out)),
         ("workforce/hours", group_sum(|group| group.hours)),
         ("workforce/wages", group_sum(|group| group.wages_micros)),
     ] {

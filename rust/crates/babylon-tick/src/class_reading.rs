@@ -286,7 +286,6 @@ const OWNERS: &str = "OWNERS";
 const CLASS: &str = "CLASS";
 const RELATION: &str = "class/relation";
 const EMPLOYED: &str = "workforce/employed";
-const RESERVE: &str = "workforce/reserve";
 const WORKFORCE_HOURS: &str = "workforce/hours";
 const WAGES: &str = "workforce/wages";
 /// A workforce membership's people whom the transfer misses: paid at or below their household group's line.
@@ -318,9 +317,8 @@ const BODY_FIELDS: [(&str, BslType); 3] = [
 /// The fields that carry money: each is written to the membership's exact Currency lane.
 const MONEY_FIELDS: [&str; 3] = [WAGES, DISTRIBUTIONS, INCOME];
 
-const MEMBER_FIELDS: [(&str, BslType); 10] = [
+const MEMBER_FIELDS: [(&str, BslType); 9] = [
     (EMPLOYED, BslType::Int),
-    (RESERVE, BslType::Int),
     (LEFT_OUT, BslType::Int),
     (WORKFORCE_HOURS, BslType::Real),
     (WAGES, BslType::Currency),
@@ -960,7 +958,6 @@ fn plan(
                 .unwrap_or_default();
             for (field, value) in [
                 (EMPLOYED, cell.employed),
-                (RESERVE, cell.reserve),
                 (LEFT_OUT, cell.crew().left_out()),
                 (WORKFORCE_HOURS, cell.hours),
                 (WAGES, cell.wages),

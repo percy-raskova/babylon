@@ -883,7 +883,7 @@ pub(crate) mod fixture {
             workplaces: 3,
             households: employed,
             employed,
-            reserve: 0,
+            left_out: 0,
             hours: 0,
             wages_micros: 0,
         }

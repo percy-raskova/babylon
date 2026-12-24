@@ -22,7 +22,6 @@
   ; Money on a membership is a currency field: its exact lane holds amounts past 2^53 micro-units.
   (defenum ClassRelation (PROLETARIAT LABOUR_ARISTOCRACY LABOUR_RESERVE LUMPEN OWNERSHIP PUBLIC_REVENUE))
   (deffield workforce/employed int extensive :member NodeType/HOUSEHOLD)
-  (deffield workforce/reserve int extensive :member NodeType/HOUSEHOLD)
   ; Of the people at work there, those whom the transfer misses: paid at or below the pay that brings back all the
   ; hours they give, at home included (ADR425).
   (deffield workforce/left-out int extensive :member NodeType/HOUSEHOLD)

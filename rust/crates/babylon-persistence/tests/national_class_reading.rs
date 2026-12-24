@@ -232,11 +232,6 @@ fn assert_conserved(
     );
     assert_eq!(read_wages.0, wages, "period {period}: workforce wages");
     assert_eq!(
-        total(graph, "WORKFORCE", "workforce/reserve", None).0,
-        reserve,
-        "period {period}: workforce reserve"
-    );
-    assert_eq!(
         read_distributions.0, distributions,
         "period {period}: owners distributions"
     );
@@ -337,7 +332,8 @@ fn at_work_by_line(live: &MaterialReplaySession<HypergraphStore>) -> BTreeMap<No
 }
 
 /// Each wage-selling membership holds exactly the persons that its household's workforce cells put on that side of
-/// the line, the other relations command no hours, and every membership's persons lean one way each.
+/// the line, the other relations command no hours, and every membership's persons lean one way each. The ten-trade
+/// world keeps no accounts of labour in money, so nobody there lives off the transfer; the game's own test asks for it.
 fn assert_bribe(live: &MaterialReplaySession<HypergraphStore>) {
     let graph = live.graph_session().graph();
     let period = live.completed_tick();
@@ -382,10 +378,6 @@ fn assert_bribe(live: &MaterialReplaySession<HypergraphStore>) {
     assert!(
         sum(0) > 0,
         "period {period}: some workers are left out of the transfer"
-    );
-    assert!(
-        sum(1) > 0,
-        "period {period}: some workers live off the transfer"
     );
 }
 
@@ -651,6 +643,10 @@ fn the_game_reads_its_relations_into_the_class_hypergraph() {
         );
         assert_conserved(&live, &receipts);
         let (rent, bribed) = assert_bodies(&live);
+        assert!(
+            bribed > 0,
+            "period {period}: in the game some workers live off the transfer"
+        );
         println!("class game: period {period} imperial rent {rent} hours on {bribed} classes");
         owed = assert_food_stamps(&live, &receipts, &owed);
     }

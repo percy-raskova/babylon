@@ -93,19 +93,14 @@ fn workforces(
 ) -> Result<Vec<HyperedgeSeed>> {
     let mut hyperedges = Vec::new();
     for pool in &opening.staffing {
-        let mut cells: BTreeMap<&str, (u64, u64)> = BTreeMap::new();
+        let mut cells: BTreeMap<&str, u64> = BTreeMap::new();
         for member in &pool.members {
             let home = homes
                 .get(&member.member.household_id())
                 .ok_or(EconomicCatalogError::Identity)?;
             let cell = cells.entry(home).or_default();
-            cell.0 = cell
-                .0
+            *cell = cell
                 .checked_add(member.employed)
-                .ok_or(EconomicCatalogError::Arithmetic)?;
-            cell.1 = cell
-                .1
-                .checked_add(member.reserve)
                 .ok_or(EconomicCatalogError::Arithmetic)?;
         }
         if cells.is_empty() {
@@ -113,12 +108,11 @@ fn workforces(
         }
         let workplace = graph::local(scope, &pool.workplace)?;
         let mut members = vec![MemberSeed::bare(workplace)];
-        for (home, (employed, reserve)) in cells {
+        for (home, employed) in cells {
             members.push(household(
                 home,
                 &[
                     ("workforce/employed", employed),
-                    ("workforce/reserve", reserve),
                     ("workforce/left-out", 0),
                     ("workforce/hours", 0),
                 ],

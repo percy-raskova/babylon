@@ -152,6 +152,7 @@ fn say(live: &Session, period: u64) {
             count(graph, node, "landlord/missed"), count(graph, node, "landlord/files"),
         );
     }
+    say_owners(live);
     for tenancy in graph.hyperedges(homes::TENANCY) {
         let members = graph.members_of(tenancy).expect("members");
         let pool = members
@@ -173,6 +174,60 @@ fn say(live: &Session, period: u64) {
                     read("tenancy/ordered")
                 );
             }
+        }
+    }
+}
+
+/// The price of a home, and each group of owners: what it has in its homes and where its loans stand.
+fn say_owners(live: &Session) {
+    let graph = live.graph_session().graph();
+    let market = graph.nodes(homes::HOME_MARKET)[0];
+    println!(
+        "OWNERS price ${} earns ${} unsold {}",
+        dollars(graph, market, homes::PRICE),
+        dollars(graph, market, homes::EARNS),
+        count(graph, market, "home-market/unsold")
+    );
+    let loans = graph.hyperedges(homes::HOME_LOAN)[0];
+    let borrowers = graph.members_of(loans).expect("members");
+    for node in graph.nodes("HOUSEHOLD") {
+        if graph.node_attribute(node, homes::OWNED_HOMES).is_err() {
+            continue;
+        }
+        let [paid_off, paying, behind, under_water] =
+            homes::STAKE_COUNTS.map(|field| count(graph, node, field));
+        assert_eq!(
+            count(graph, node, homes::OWNED_HOMES),
+            paid_off + paying + behind,
+            "an owner's home stands at one step"
+        );
+        let (equity, before) = (
+            dollars(graph, node, homes::EQUITY),
+            dollars(graph, node, homes::EQUITY_BEFORE),
+        );
+        println!(
+            "  {} owns {} paid off {paid_off} paying {paying} behind {behind} under water {under_water} equity ${equity} before ${before} no home {}",
+            name(live, node),
+            count(graph, node, homes::OWNED_HOMES),
+            count(graph, node, homes::UNHOUSED)
+        );
+        if borrowers.contains(&node) {
+            let read = |field: &str| {
+                graph
+                    .membership_attribute(loans, node, field)
+                    .expect("a count")
+            };
+            println!(
+                "    late {:?} noticed {} redeeming {:?} ordered {} unsold {} ended {} foreclosed {} put out {}",
+                homes::LATE.map(read),
+                read("home-loan/noticed"),
+                homes::REDEEMING.map(read),
+                read("home-loan/ordered"),
+                read("home-loan/unsold"),
+                read("home-loan/paid-off"),
+                read("home-loan/foreclosed"),
+                read("home-loan/put-out")
+            );
         }
     }
 }
@@ -224,6 +279,9 @@ fn step(live: &mut Session, choice: Option<OrganizerChoice>) {
             MoneyTransferPurpose::Cash(CashTransferPurpose::Rent) => "rent",
             MoneyTransferPurpose::Cash(CashTransferPurpose::MortgagePayment) => "mortgages",
             MoneyTransferPurpose::Cash(CashTransferPurpose::RentTake) => "to owners",
+            MoneyTransferPurpose::Cash(CashTransferPurpose::HomeLoanInterest) => "loan interest",
+            MoneyTransferPurpose::Cash(CashTransferPurpose::HomeLoanPrincipal) => "loan principal",
+            MoneyTransferPurpose::Cash(CashTransferPurpose::HomePurchase) => "homes bought",
             _ => continue,
         };
         *moved.entry(kind).or_default() += row.credit.delta.micro_units() / 1_000_000;
@@ -293,6 +351,8 @@ fn waynes_tenants_pay_rent_and_its_landlords_keep_books() {
         14,
         "the organization reads every landlord"
     );
+    let lender = state.lender.as_ref().expect("the lenders are read");
+    assert!(lender.loans > 200_000, "most owners owe a loan: {lender:?}");
 }
 
 #[test]
@@ -323,4 +383,28 @@ fn organized_tenants_beat_a_landlord_that_owes_a_lender() {
         assert_eq!(row.strike_end, None);
     }
     panic!("the landlord outlasted its tenants");
+}
+
+#[test]
+#[ignore = "ADR431: people at the doors on the real tick, four or five periods at about a minute each"]
+fn people_at_the_doors_send_the_officers_away() {
+    let mut live = session(SESSION);
+    // The largest landlord with one door to knock at: the officers come to a home or two of its tenants a period.
+    let at = landlord(&live, "Joy Road Rentals");
+    for period in 1..=8 {
+        let organized = seen(&live, at).map_or(0, |row| row.organized);
+        let choice = if organized == 0 {
+            OrganizerChoice::MeetTenants { landlord: at }
+        } else {
+            OrganizerChoice::StandAtDoors { at }
+        };
+        step(&mut live, Some(choice));
+        let row = seen(&live, at).expect("the landlord is read");
+        println!("DOORS p{period} {row:?}");
+        if row.stopped > 0 {
+            assert_eq!(row.evicted, 0, "a committee holds every door there");
+            return;
+        }
+    }
+    panic!("the officers were never sent away");
 }

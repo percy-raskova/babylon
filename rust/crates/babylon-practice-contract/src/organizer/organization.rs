@@ -112,6 +112,10 @@ pub struct OrganizerMemberContacts {
     /// nobody, rather than to the workplace (design B.6). Not written for the workplace.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub at_doors: bool,
+    /// Whether the hours went to standing at doors the court's officers come to (ADR431), where they reach nobody new.
+    /// Not written otherwise.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub standing: bool,
 }
 
 impl OrganizerMemberContacts {
@@ -976,7 +980,7 @@ fn organizing_demands_valid(state: &OrganizerState, book: &OrganizationBook) -> 
 /// The meeting's record of its members' contacts (ADR363 R2): one row a workplace, in site and
 /// unit order, in a campaign whose members give contact hours; each row's givers in member
 /// order, each giving hours; and the households reached exactly the hours given over the hours
-/// one household takes.
+/// one household takes, or none where the members stood at doors.
 fn member_contacts_valid(
     terms: &OrganizerOrganizationTerms,
     contacts: &[OrganizerMemberContacts],
@@ -994,12 +998,17 @@ fn member_contacts_valid(
         });
         let valid = terms.member_contact_cost_hours > 0
             && row.receipt_id != [0; 32]
-            && row.households_reached > 0
             && ordered
-            && row.hours_given()
-                == row
-                    .households_reached
-                    .checked_mul(terms.member_contact_cost_hours)
+            && !row.hours.is_empty()
+            && if row.standing {
+                row.households_reached == 0 && !row.at_doors && row.hours_given().is_some()
+            } else {
+                row.households_reached > 0
+                    && row.hours_given()
+                        == row
+                            .households_reached
+                            .checked_mul(terms.member_contact_cost_hours)
+            }
             && last.is_none_or(|last| last < key);
         last = Some(key);
         valid

@@ -80,6 +80,8 @@ pub(crate) fn config() -> OrganizerConfig {
             .collect(),
         county_workplaces: Vec::new(),
         county_landlords: Vec::new(),
+        county_lender: None,
+        county_doors: None,
         inquiry_hours: 12,
         contact_hours: 8,
         partner_response_hours: 2,

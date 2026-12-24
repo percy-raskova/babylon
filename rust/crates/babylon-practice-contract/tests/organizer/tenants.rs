@@ -3,15 +3,16 @@
 
 use babylon_practice_contract as practice_contract;
 use babylon_practice_contract::{
-    OrganizerChoice, OrganizerConfig, OrganizerCountyLandlord, OrganizerLandlord, OrganizerOutcome,
-    OrganizerRefusal, OrganizerState, OrganizerTenantAct, OrganizerTenantActKind, PracticeId,
-    PracticeTargetTag,
+    OrganizerChoice, OrganizerConfig, OrganizerCountyLandlord, OrganizerCountyLender,
+    OrganizerDoorTerms, OrganizerLandlord, OrganizerLender, OrganizerOutcome, OrganizerRefusal,
+    OrganizerState, OrganizerTenantAct, OrganizerTenantActKind, PracticeId, PracticeTargetTag,
 };
 
 use super::{agitation, slices};
 
 const HERE: u64 = 0x21;
 const MANY: u64 = 0x22;
+const LENDERS: u64 = 0x24;
 
 fn config() -> OrganizerConfig {
     let mut config = slices::config();
@@ -27,6 +28,10 @@ fn config() -> OrganizerConfig {
             many: true,
         },
     ];
+    config.county_lender = Some(OrganizerCountyLender {
+        lender: LENDERS,
+        label: "The county's home lenders".to_owned(),
+    });
     practice_contract::validate_organizer_config(&config).expect("two landlords of the county");
     config
 }
@@ -40,6 +45,7 @@ fn landlord(organized: u64, striking: u64) -> OrganizerLandlord {
         filed: 1,
         ordered: 0,
         evicted: 0,
+        stopped: 0,
         organized,
         striking,
         strike_periods: 0,
@@ -151,8 +157,89 @@ fn an_act_stands_on_the_record_for_one_collection() {
         Some(OrganizerTenantAct {
             landlord: HERE,
             kind: OrganizerTenantActKind::Met,
+            hours: 0,
         })
     );
     let after = agitation::resolve(&config, &resolved.state, None, 8);
     assert_eq!(after.state.tenant_act, None);
+}
+
+fn lender(behind: u64, leaving: u64) -> OrganizerLender {
+    OrganizerLender {
+        lender: LENDERS,
+        loans: 1_000,
+        behind,
+        noticed: 0,
+        foreclosed: 0,
+        leaving,
+        put_out: 0,
+        stopped: 0,
+        organized: 0,
+        under_water: 0,
+        unsold: 0,
+        price_micros: 178_500_000_000,
+        owed_micros: 100_000_000_000_000,
+    }
+}
+
+#[test]
+fn owners_are_met_once_some_are_behind_and_a_door_needs_someone_to_put_out() {
+    let config = config();
+    let meet = OrganizerChoice::MeetOwners { lender: LENDERS };
+    let doors = OrganizerChoice::StandAtDoors { at: LENDERS };
+    for (known, met, held) in [
+        (None, false, false),
+        (Some(lender(0, 0)), false, false),
+        (Some(lender(40, 0)), true, false),
+        (Some(lender(40, 5)), true, true),
+    ] {
+        let mut state = opening(&config, None);
+        state.lender = known;
+        let refused = |choice| agitation::refusal(&config, &state, choice);
+        assert_eq!(
+            refused(meet),
+            (!met).then_some(OrganizerRefusal::NobodyBehind)
+        );
+        assert_eq!(
+            refused(doors),
+            (!held).then_some(OrganizerRefusal::NoDoorsToHold)
+        );
+    }
+    // The tenants of the many small landlords have doors too, though no one meeting covers them.
+    let mut state = opening(&config, None);
+    let mut many = landlord(0, 0);
+    many.landlord = MANY;
+    state.landlords.push(many);
+    assert_eq!(
+        agitation::refusal(&config, &state, OrganizerChoice::StandAtDoors { at: MANY }),
+        None
+    );
+}
+
+#[test]
+fn the_hours_given_at_the_doors_stand_on_the_act() {
+    let config = config();
+    let mut state = opening(&config, None);
+    state.lender = Some(lender(40, 5));
+    let doors = OrganizerChoice::StandAtDoors { at: LENDERS };
+    let resolved = agitation::resolve(&config, &state, Some(doors), 8);
+    assert_eq!(
+        resolved.journal.receipts[0].outcome,
+        OrganizerOutcome::DoorsHeld
+    );
+    let act = resolved.state.tenant_act.expect("the act stands");
+    assert_eq!(act.landlord, LENDERS);
+    assert_eq!(act.kind, OrganizerTenantActKind::Doors);
+    assert_eq!(act.hours, config.contact_hours);
+}
+
+#[test]
+fn a_door_takes_more_hours_than_the_officers_have() {
+    let terms = OrganizerDoorTerms {
+        officer_hours: 4,
+        neighbor_hours: 2,
+    };
+    assert_eq!(terms.held(2, 0), 0, "one organizer alone holds none");
+    assert_eq!(terms.held(5, 0), 1);
+    assert_eq!(terms.held(2, 12), 5, "one meeting's committee holds five");
 }

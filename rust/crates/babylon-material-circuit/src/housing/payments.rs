@@ -20,8 +20,14 @@ pub enum HousingPaymentKind {
     RentReleased,
     /// The strike's account back to a tenant household.
     RentReturned,
+    /// An owner household to the lender of its home loan: the interest.
+    HomeLoanInterest,
+    /// The same: what comes off the loan.
+    HomeLoanPrincipal,
     /// A landlord to its lender.
     MortgagePayment,
+    /// A landlord for a home a lender took: what was owed on it to the lender, the rest to its last owner.
+    HomePurchase,
     /// A landlord to the household of its owner.
     RentTake,
 }
@@ -35,7 +41,10 @@ impl HousingPaymentKind {
             Self::RentWithheld => CashTransferPurpose::RentWithheld,
             Self::RentReleased => CashTransferPurpose::RentReleased,
             Self::RentReturned => CashTransferPurpose::RentReturned,
+            Self::HomeLoanInterest => CashTransferPurpose::HomeLoanInterest,
+            Self::HomeLoanPrincipal => CashTransferPurpose::HomeLoanPrincipal,
             Self::MortgagePayment => CashTransferPurpose::MortgagePayment,
+            Self::HomePurchase => CashTransferPurpose::HomePurchase,
             Self::RentTake => CashTransferPurpose::RentTake,
         }
     }
@@ -53,12 +62,16 @@ impl HousingPaymentKind {
                 AccountId::Organization(_),
                 AccountId::Organization(_)
             ) | (
-                Self::RentReturned | Self::RentTake,
+                Self::RentReturned | Self::RentTake | Self::HomePurchase,
                 AccountId::Organization(_),
                 AccountId::Household(_)
             ) | (
-                Self::MortgagePayment,
+                Self::MortgagePayment | Self::HomePurchase,
                 AccountId::Organization(_),
+                AccountId::Company(_)
+            ) | (
+                Self::HomeLoanInterest | Self::HomeLoanPrincipal,
+                AccountId::Household(_),
                 AccountId::Company(_)
             )
         )
@@ -199,14 +212,20 @@ fn pay(
             payment.kind.purpose(),
         )?);
         match payment.kind {
-            HousingPaymentKind::Rent | HousingPaymentKind::RentReleased => {
+            // The interest of a home loan is what living in the home costs, as rent is.
+            HousingPaymentKind::Rent
+            | HousingPaymentKind::RentReleased
+            | HousingPaymentKind::HomeLoanInterest => {
                 costs.rent(payment.payer, payment.payee, payment.amount)?;
             }
             // Tenants on strike put their money together and take it back: a gift, as other mutual aid is.
             HousingPaymentKind::RentWithheld | HousingPaymentKind::RentReturned => {
                 costs.cash_gift(payment.payer, payment.payee, payment.amount)?;
             }
-            HousingPaymentKind::MortgagePayment | HousingPaymentKind::RentTake => {
+            HousingPaymentKind::HomeLoanPrincipal
+            | HousingPaymentKind::MortgagePayment
+            | HousingPaymentKind::HomePurchase
+            | HousingPaymentKind::RentTake => {
                 costs.distribution(payment.payer, payment.payee, payment.amount)?;
             }
         }

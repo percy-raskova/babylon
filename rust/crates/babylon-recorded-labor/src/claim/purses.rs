@@ -95,9 +95,10 @@ fn household_of(location: MoneyLocation) -> Option<FinalDemandPrincipalId> {
 
 fn kind_of(purpose: CashTransferPurpose) -> Option<Claim> {
     match purpose {
-        CashTransferPurpose::OwnershipDistribution | CashTransferPurpose::RentTake => {
-            Some(Claim::Owning)
-        }
+        CashTransferPurpose::OwnershipDistribution
+        | CashTransferPurpose::RentTake
+        // What an owner keeps of the price of a home a lender took (ADR431).
+        | CashTransferPurpose::HomePurchase => Some(Claim::Owning),
         CashTransferPurpose::PublicTransfer
         | CashTransferPurpose::HouseholdTransfer
         | CashTransferPurpose::MutualAid

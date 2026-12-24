@@ -250,6 +250,12 @@ pub enum CashTransferPurpose {
     MortgagePayment,
     /// A holder of homes takes the rent left after the lender: landlord to the owner's household (ADR430).
     RentTake,
+    /// An owner pays the lender of its home loan the interest on it (ADR431).
+    HomeLoanInterest,
+    /// An owner pays its home loan down (ADR431).
+    HomeLoanPrincipal,
+    /// A landlord buys a home a lender took: the lender gets what was owed, the last owner the rest (ADR431).
+    HomePurchase,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

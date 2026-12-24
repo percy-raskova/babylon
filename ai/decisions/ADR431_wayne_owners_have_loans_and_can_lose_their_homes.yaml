@@ -1,0 +1,166 @@
+ADR431_wayne_owners_have_loans_and_can_lose_their_homes:
+  status: accepted
+  date: '2026-12-24'
+  title: A home in Wayne County has a price, most owners owe a loan on it, a missed payment can end in foreclosure by the law's steps, and people at the door can stop a removal
+  issue: PER-426
+  evidence_class: Designed (the figures of the [homes.owned] table, each with its source or its three grounds; the shape is ADR315's)
+  authority:
+    - >-
+      Director, 2026-12-24: "Did this capture the mechanics of home ownership?
+      You can look up my essay on Substack, Percy Raskova, for the labor
+      aristocracy thesis."
+    - >-
+      Director, 2026-12-24: "People can have like foreclosures and shit,
+      repossessions by the bank and whatnot. [...] foreclosures and shit can
+      affect that. People can be downwardly mobile."
+    - >-
+      Director, 2026-12-24, on the design's four calls: "Take all four". (1) A
+      paid-off home whose people are not paid counts as labour aristocracy. (2)
+      When the order falls an owner loses the price and the debt and keeps the
+      roof. (3) By class first, with nation right after. (4) A landlord asks
+      more when few of its homes stand empty. The same day the Director asked
+      for nation and race in 0.6.0, so (3) now means the change after this one.
+    - >-
+      Director, 2026-11-20, on the lower-paid half of owners: "Yes: owners with
+      no equity".
+    - >-
+      ADR315, approved 2026-11-21: H11 to H14 and H16. This record builds them
+      in Wayne for homes with a mortgage.
+  context: |
+    ADR430 gave Wayne landlords and tenants. Its 456,000 owners were only a
+    count: their homes cost nothing, were worth nothing and could not be lost,
+    so the game could show neither what holds an owner to the order nor what
+    happens when it goes.
+
+    ADR430's landlords could only ever lower what they asked. One raised it only
+    after turning someone away, and with 14,000 homes standing empty nobody was
+    turned away in a year. A price of homes that follows rents could only have
+    fallen with them.
+  decision: |
+    R1. THE SHAPE. One HOME_MARKET node a place holds the price of a home, what
+    a home to let earns there, and the figures of its loans and its law. A
+    HOME_LOAN hyperedge joins the lenders' company to the household groups that
+    owe it. Each membership holds the group's homes at every step of the law,
+    what they owe, and the owners' committee. No household account is split.
+
+    R2. THE LOAN. Every home of a row pays the same each period: interest on
+    what it owes, and the rest off the loan. The loans end one after another,
+    evenly from the soonest to the latest, and a home whose loan has ended is
+    paid off. The better-paid groups open with loans of every age; the
+    lower-paid half with young ones, each as large as the home's price.
+
+    R3. WHO MISSES A PAYMENT. The rule of ADR430 for rent: who is out of work,
+    who found money again, and what is in the purse. Loans are collected where
+    rent is: after wages and public payments, before the household buys anything.
+
+    R4. LOSING A HOME. Five periods late, a period of notice, the sale. A home
+    that pays all it missed before the sale is square again. After it the owner
+    has seven periods to buy the home back, or thirteen where a third of the
+    loan is paid. Then the home waits for the court's officers, the same who
+    clear tenants, with the same hours. The household has no home and looks for
+    one to rent.
+
+    R5. THE LENDER'S HOMES. A home the lender holds stands empty until a
+    landlord buys it. What buys is decided by a rule: the price asks no more
+    than the rent has been worth since the opening, and few of the landlord's
+    own homes stand empty. How many it takes is its money's to say. The lender
+    is paid what it was owed and the last owner the rest.
+
+    R6. THE PRICE. A rule moves it at most a hundredth a period, toward the rent
+    a home could earn, and down after a period in which homes a lender took
+    found no buyer. Wayne's own record has 1.2 per cent as its fastest fall and
+    0.9 as its fastest rise. No rise is written in: without banks nothing bids a
+    price up but rent.
+
+    R7. RENTS CAN RISE. A landlord asks one step more after a period in which
+    fewer of its homes stood empty than people moving leaves empty, give or take
+    one. It asks less as before.
+
+    R8. WHAT AN OWNER HAS. Each period each household group carries its homes
+    paid off, paying and behind, those that owe more than their price, and the
+    price of its homes less what is owed on each, now and a period before. A
+    home that owes more than its price counts for nothing, not for less. This is
+    the figure the class rules read for what a group has to lose; this record
+    writes no leaning.
+
+    R9. PEOPLE AT THE DOOR. The organization meets owners who are behind, and
+    their homes join a committee, as tenants' do. It can stand at the doors of a
+    landlord's tenants or of the lenders' owners: the organizer with the hours of
+    a contact, the members with the hours they have for contacts, and two hours
+    from each home of the committee there. The officers have four hours for a
+    home and leave where the people give more. The order lapses, and the landlord
+    or the lender must ask for it again.
+
+    R10. WHAT IS SHOWN. "Tenants and landlords" also names the county's lenders,
+    with the price of a home, who is behind, under water, sold and put out. Their
+    notices, sales and removals are their act in the period's record.
+  consequences: |
+    Played 54 periods on dev eb8cadb95 in `adjusted/tick-read`, with this record
+    and without it. The first region abroad leaves in period 38 either way.
+    Until then the worst turn is 0.5 per cent down and the worst 13 periods 2.2,
+    against 0.5 and 2.4 without (ADR343 allows 6 and 15). Period 37 has 162.2
+    million people at work against 162.3, period 52 131.7 against 130.8.
+
+    Owners pay about 230 million dollars a period, a little under half of it
+    interest. The first are put out in period 14. By period 37 6,193 homes were
+    sold and 3,874 households put out; by period 54 11,119 and 7,091. Tenants
+    and owners share the officers' 1,450 homes a period, so every owner put out
+    is a tenant whose removal waits: 68,286 tenants were removed in the year,
+    against 71,352 without.
+
+    Unsold homes push the price down. A home falls from $178,500 to $162,500 in
+    period 37 and to $147,000 in period 48, and is back at $157,600 in period
+    54, once landlords have bought. They spend 1.1 billion dollars on 6,900
+    homes in the year. By period 37 the lower-paid half has nothing in its
+    homes: 133,209 of its 134,401 are worth less than what is owed. The
+    better-paid forty still have 16.4 billion dollars of 16.7, because what
+    they pay off makes up for most of the price.
+
+    Rents no longer only fall. The average landlord asks $801 at the opening,
+    $780 at the lowest, in period 36, and $822 in period 54; without this
+    record $683.
+
+    One organizer alone has two of the officers' four hours and stops nobody.
+    With a committee from one meeting at the tenants of a named landlord, the
+    officers left three doors in the fourth period and removed nobody there.
+
+    The stored money journal admits three more purposes, so a game saved before
+    this does not open after it
+    (reports/home-loan-purposes-schema-ceremony-2026-12-24.md).
+  changes_to_ADR315:
+    - >-
+      H6, beside ADR430's change: a landlord asks more when fewer of its homes
+      than usual stand empty, not only after it turned someone away.
+    - >-
+      H12: people at a door are weighed in hours against the officers' hours,
+      and an owner's door counts as a tenant's does.
+    - >-
+      H14: the price opens at the census median of the whole county, $178,500.
+      The going rate of interest does not move it until there are banks.
+  left_for_later: |
+    New loans, buying on credit, borrowing against a home, and rates that move,
+    which need banks; property tax and the county's sale; a price for each
+    neighbourhood; a strike on loan payments; sales between households; homes
+    outside Wayne; a failed loan as a loss that can break its lender. The class
+    rules take up what an owner stands to lose when the order falls, the paid-off
+    home whose people are not paid, and a home kept by people at the door as
+    something the movement brought its household. Owning by
+    nation joins with the change that carries nation (ADR367): every count here
+    is a household group's, so a group split by nation carries its own.
+  alternatives_rejected:
+    - >-
+      Split each household group into owners and tenants with purses of their
+      own. The game's nine accounts of Wayne feed every reading of class; a
+      part of a group is read instead, as those who went without already are.
+    - >-
+      A price that rises 5 per cent a year because Wayne's did. The rise would
+      have no author in the game.
+    - >-
+      Count paying down a loan as a gain. It is wages, and they were counted
+      when they were paid.
+  related:
+    - ADR315_homes_rent_and_nation
+    - ADR343_the_economy_is_good_enough_for_a_game
+    - ADR367_the_nationalism_guard_and_the_fascist_offer
+    - ADR420_one_ontology_for_actors_acts_and_contradictions
+    - ADR430_wayne_has_landlords_tenants_and_evictions

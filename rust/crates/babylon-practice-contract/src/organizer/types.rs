@@ -29,7 +29,10 @@ use super::{
     OrganizerBill, OrganizerCampaignPayment, OrganizerElectionBook, OrganizerElectionTerms,
     OrganizerMemberHours, OrganizerMotion, OrganizerProgramme,
 };
-use super::{OrganizerCountyLandlord, OrganizerLandlord, OrganizerTenantAct};
+use super::{
+    OrganizerCountyLandlord, OrganizerCountyLender, OrganizerDoorTerms, OrganizerLandlord,
+    OrganizerLender, OrganizerTenantAct,
+};
 use crate::county_review::{ContactPreview, PositionKey};
 use crate::{EngagementBook, OrganizerEngagementRecord};
 use crate::{OrganizationMemberId, Road};
@@ -150,6 +153,12 @@ pub struct OrganizerConfig {
     /// identity order (ADR430). An empty list is not written.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub county_landlords: Vec<OrganizerCountyLandlord>,
+    /// The lenders the county's owners owe their home loans to (ADR431). Not written where there are none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub county_lender: Option<OrganizerCountyLender>,
+    /// What it takes to hold a door in the county (ADR431). Not written where it has no landlords.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub county_doors: Option<OrganizerDoorTerms>,
     pub inquiry_hours: u64,
     pub contact_hours: u64,
     pub partner_response_hours: u64,
@@ -532,6 +541,16 @@ pub enum OrganizerChoice {
     EndRentStrike {
         landlord: u64,
     },
+    /// Meet the owners who are behind on their home loans, the organizer alone, on the contact hours: homes join
+    /// the owners' committee (ADR431).
+    MeetOwners {
+        lender: u64,
+    },
+    /// Stand at the doors the court's officers come to next, a landlord's or the lenders', with the members' contact
+    /// hours: each removal the officers are outnumbered at is called off (ADR431).
+    StandAtDoors {
+        at: u64,
+    },
     /// Fight an engagement at the hex `site` with a hand sealed from the movement's deck (Contact,
     /// the combat card duel; the Director's ruling of 2026-12-17).
     Engage(OrganizerEngagement),
@@ -712,6 +731,10 @@ pub enum OrganizerRefusal {
     TenantsUnavailable,
     /// The landlord named is not one of the county's the campaign captured, or stands for many small ones.
     NotACountyLandlord,
+    /// No owner is behind on a home loan (ADR431).
+    NobodyBehind,
+    /// Nobody there is about to be put out (ADR431).
+    NoDoorsToHold,
     /// No home of that landlord is in the tenants' committee, so nobody would withhold rent.
     NoOrganizedTenants,
     /// A rent strike already stands at that landlord.
@@ -881,6 +904,10 @@ pub enum OrganizerOutcome {
     Engaged,
     /// The organizer met the tenants of a landlord (ADR430).
     TenantsMet,
+    /// The organizer met owners who are behind on their loans: homes joined their committee (ADR431).
+    OwnersMet,
+    /// The organizer stood at the doors with the members who gave hours (ADR431).
+    DoorsHeld,
     RentStrikeCalled,
     RentStrikeEnded,
 }
@@ -1030,6 +1057,9 @@ pub struct OrganizerState {
     /// What the public sees of each captured landlord as the period closed, in identity order (ADR430).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub landlords: Vec<OrganizerLandlord>,
+    /// What the public sees of the county's home loans as the period closed (ADR431).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lender: Option<OrganizerLender>,
 }
 
 /// Exact evidence produced by one resolved organizer period.
@@ -1313,6 +1343,13 @@ pub struct OrganizerView {
     /// What the public sees of each of them as the last period closed (ADR430). Empty before the first close.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub landlords: Vec<OrganizerLandlord>,
+    /// The county's home lenders, and what the public sees of its home loans as the last period closed (ADR431).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub county_lender: Option<OrganizerCountyLender>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub county_doors: Option<OrganizerDoorTerms>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lender: Option<OrganizerLender>,
     /// The cuts of pay at the close (ADR323, PF4). Absent until the world that moves pay discloses them from the
     /// period that closed.
     #[serde(default, skip_serializing_if = "Option::is_none")]

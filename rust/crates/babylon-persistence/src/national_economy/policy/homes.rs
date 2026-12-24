@@ -3,7 +3,7 @@
 use super::NationalGamePolicyError as Error;
 use babylon_kernel::currency::Currency;
 use babylon_kernel::geography::CountyGeoid;
-use babylon_material_circuit::HomesTerms;
+use babylon_material_circuit::{HomeLoanTerms, HomesTerms, LATE_STEPS, REDEEM_STEPS};
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -29,6 +29,34 @@ pub struct GameHomesPolicy {
     /// The landlords with a name of their own, then the pools of the rest.
     pub landlords: Vec<GameLandlord>,
     pub pools: Vec<GameLandlordPool>,
+    /// The homes people own.
+    pub owned: GameOwnedHomes,
+}
+
+/// The homes people own as the game opens (ADR431): what one costs, and the loans on them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GameOwnedHomes {
+    /// What the lenders are called together.
+    pub lender_label: String,
+    pub price: Currency,
+    /// What a home with a loan pays its lender a period.
+    pub payment: Currency,
+    /// The periods a loan ran for when it was made.
+    pub term_periods: u64,
+    pub terms: HomeLoanTerms,
+    /// The loans of each household group, by the group's budget label. A group not named owes nothing.
+    pub loans: BTreeMap<String, GameHomeLoans>,
+}
+
+/// The loans of one household group.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GameHomeLoans {
+    /// Of the homes the group owns, those with a loan, in basis points.
+    pub share_bps: u64,
+    /// The periods left on the first of its loans to end and on the last; as many end in each period between.
+    pub soonest: u64,
+    pub latest: u64,
 }
 
 /// One landlord with a name of its own.
@@ -78,8 +106,76 @@ pub(super) struct RawHomes {
     court_periods: u64,
     lender_periods: u64,
     meeting_homes: u64,
+    officer_hours: u64,
+    neighbor_hours: u64,
     landlord: Vec<RawLandlord>,
     pool: Vec<RawPool>,
+    owned: RawOwned,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawOwned {
+    lender_label: String,
+    price_usd: u64,
+    price_source: String,
+    payment_usd: u64,
+    payment_source: String,
+    loans: BTreeMap<String, GameHomeLoans>,
+    loans_source: String,
+    interest_billionths: u64,
+    term_periods: u64,
+    late_periods: u64,
+    redeem_periods: u64,
+    long_redeem_periods: u64,
+    mostly_owed_bps: u64,
+    law_source: String,
+}
+
+impl RawOwned {
+    /// The table admitted: every figure in the range the homes step takes.
+    fn admit(self) -> Option<GameOwnedHomes> {
+        let steps = |periods: u64, most: usize| {
+            usize::try_from(periods).is_ok_and(|periods| (1..=most).contains(&periods))
+        };
+        let sound = [
+            &self.lender_label,
+            &self.price_source,
+            &self.payment_source,
+            &self.loans_source,
+            &self.law_source,
+        ]
+        .into_iter()
+        .all(|text| !text.trim().is_empty())
+            && self.price_usd > 0
+            && self.payment_usd > 0
+            && self.interest_billionths < 1_000_000_000
+            && steps(self.late_periods, LATE_STEPS)
+            && steps(self.redeem_periods, REDEEM_STEPS)
+            && steps(self.long_redeem_periods, REDEEM_STEPS)
+            && self.redeem_periods <= self.long_redeem_periods
+            && self.mostly_owed_bps < 10_000
+            && self.loans.values().all(|row| {
+                row.share_bps <= 10_000
+                    && row.soonest > 0
+                    && row.soonest <= row.latest
+                    && row.latest <= self.term_periods
+            });
+        sound.then(|| GameOwnedHomes {
+            lender_label: self.lender_label,
+            price: dollars(self.price_usd),
+            payment: dollars(self.payment_usd),
+            term_periods: self.term_periods,
+            terms: HomeLoanTerms {
+                rate: self.interest_billionths,
+                late_periods: self.late_periods,
+                redeem_periods: self.redeem_periods,
+                long_redeem_periods: self.long_redeem_periods,
+                mostly_owed_bps: self.mostly_owed_bps,
+            },
+            loans: self.loans,
+        })
+    }
 }
 
 #[derive(Deserialize)]
@@ -149,11 +245,11 @@ impl RawHomes {
         let sound = sources.iter().all(|text| !text.trim().is_empty())
             && shares.into_iter().all(|share| share < 10_000)
             && self.renters_bps.values().all(|share| *share <= 10_000)
-            && self.floor_rent_usd <= self.rent_usd
-            && self.rent_usd > 0
+            && self.rent_usd > self.floor_rent_usd
             && self.court_periods > 0
             && self.lender_periods > 0
             && self.meeting_homes > 0
+            && self.officer_hours > 0
             && self
                 .landlord
                 .iter()
@@ -170,7 +266,16 @@ impl RawHomes {
         if !sound {
             return Err(refused());
         }
+        let owned = self.owned.admit().ok_or_else(refused)?;
+        if !owned
+            .loans
+            .keys()
+            .all(|label| self.renters_bps.contains_key(label))
+        {
+            return Err(refused());
+        }
         Ok(GameHomesPolicy {
+            owned,
             county,
             renters_bps: self.renters_bps,
             rent: dollars(self.rent_usd),
@@ -186,6 +291,8 @@ impl RawHomes {
                 court_periods: self.court_periods,
                 lender_periods: self.lender_periods,
                 meeting_homes: self.meeting_homes,
+                officer_hours: self.officer_hours,
+                neighbor_hours: self.neighbor_hours,
             },
             landlords: self
                 .landlord
@@ -238,6 +345,8 @@ strike_cut_bps = 1000
 court_periods = 3
 lender_periods = 3
 meeting_homes = 12
+officer_hours = 4
+neighbor_hours = 2
 landlord = [
     { key = "linwood-avenue", label = "Linwood", company = true, mortgaged = true, homes = 48, rent_usd = 780 },
 ]
@@ -245,6 +354,21 @@ pool = [
     { key = "companies", label = "Other companies", company = true, mortgaged = true, share_bps = 6000 },
     { key = "owners", label = "Other owners", company = false, mortgaged = false, share_bps = 4000 },
 ]
+[owned]
+lender_label = "The lenders"
+price_usd = 178500
+price_source = "a source"
+payment_usd = 871
+payment_source = "a source"
+loans = { earning-owner = { share_bps = 6800, soonest = 1, latest = 312 } }
+loans_source = "a source"
+interest_billionths = 3021534
+term_periods = 390
+late_periods = 5
+redeem_periods = 7
+long_redeem_periods = 13
+mostly_owed_bps = 6667
+law_source = "a source"
 "#;
 
     fn admitted(table: &str) -> Result<GameHomesPolicy, Error> {
@@ -259,6 +383,11 @@ pool = [
         assert_eq!(policy.landlords[0].homes, 48);
         assert_eq!(policy.terms.meeting_homes, 12);
         assert_eq!(policy.pools.len(), 2);
+        assert_eq!(
+            policy.owned.price,
+            Currency::from_micro_units(178_500_000_000)
+        );
+        assert_eq!(policy.owned.loans["earning-owner"].latest, 312);
     }
 
     #[test]
@@ -273,7 +402,12 @@ pool = [
             // Nobody lets below what a home costs to keep.
             ("rent_usd = 780", "rent_usd = 200"),
             ("lender_periods = 3", "lender_periods = 0"),
-            ("rent_source = \"a source\"", "rent_source = \"\""),
+            ("\nrent_source = \"a source\"", "\nrent_source = \"\""),
+            // Loans of a group that rents and owns nothing here, one that ends before it can, and a law past its steps.
+            ("loans = { earning-owner", "loans = { earning-tenant"),
+            ("soonest = 1,", "soonest = 313,"),
+            ("late_periods = 5", "late_periods = 7"),
+            ("law_source = \"a source\"", "law_source = \"\""),
             (
                 "evidence_class = \"Designed\"",
                 "evidence_class = \"Observed\"",

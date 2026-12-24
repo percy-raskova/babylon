@@ -886,6 +886,7 @@ fn a_tenants_committee_large_enough_to_break_its_landlord_is_the_next_move() {
                 filed: 0,
                 ordered: 0,
                 evicted: 0,
+                stopped: 0,
                 organized,
                 striking,
                 strike_periods: u64::from(striking > 0),

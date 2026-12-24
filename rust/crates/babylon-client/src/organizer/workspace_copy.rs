@@ -369,6 +369,12 @@ fn benefit_text(view: &OrganizerView, choice: &PracticeChoice) -> String {
         PossibleBenefit::TenantCommittee => {
             "More homes in the tenants' committee; a strike there withholds more rent.".into()
         }
+        PossibleBenefit::OwnersCommittee => {
+            "More homes in the owners' committee; their people come when we stand at the doors.".into()
+        }
+        PossibleBenefit::DoorsHeld => {
+            "Where we outnumber the officers, a household keeps its home for now.".into()
+        }
         PossibleBenefit::RentStrike => {
             "A landlord that cannot pay its lender without this rent gives way and cuts it.".into()
         }
@@ -724,7 +730,7 @@ pub(super) fn bulletin(scope: &Scope) -> Bulletin {
         bulletin.tell(&news);
     }
     bulletin.tell_all(&pay_cuts.others);
-    if let Some(news) = &homes.evictions {
+    for news in homes.evictions.iter().chain(&homes.foreclosures) {
         bulletin.tell(news);
     }
     if homes.any() {

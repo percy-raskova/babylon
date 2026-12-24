@@ -29,6 +29,7 @@ use super::OrganizerRefusal;
 use super::OrganizerReport;
 use super::OrganizerState;
 use super::OrganizerStrikeCall;
+use super::OrganizerTenantActKind;
 use super::OrganizerWorkplaceFacts;
 use super::ResolvedOrganizerPeriod;
 
@@ -284,6 +285,20 @@ pub(super) fn intent_for_authorized_commitment(
             PracticeId::Organize,
             PracticeTargetTag::SocialClass,
             super::tenants::target(b"babylon.organizer-tenants.v1", landlord),
+            vec![],
+        ),
+        // Owners behind on a loan are organized as tenants are, and people at a door are the same verb: the act
+        // brings together those who live there and those who come (ADR431).
+        OrganizerChoice::MeetOwners { lender } => (
+            PracticeId::Organize,
+            PracticeTargetTag::SocialClass,
+            super::tenants::target(b"babylon.organizer-owners.v1", lender),
+            vec![],
+        ),
+        OrganizerChoice::StandAtDoors { at } => (
+            PracticeId::Organize,
+            PracticeTargetTag::SocialClass,
+            super::tenants::target(b"babylon.organizer-doors.v1", at),
             vec![],
         ),
         OrganizerChoice::CallRentStrike { landlord } => (
@@ -654,6 +669,8 @@ fn single_actor_outcome(choice: OrganizerChoice) -> Option<OrganizerOutcome> {
         OrganizerChoice::Engage(_) => Some(OrganizerOutcome::Engaged),
         OrganizerChoice::OrganizeAt { .. } => Some(OrganizerOutcome::WorkplaceContactMade),
         OrganizerChoice::MeetTenants { .. } => Some(OrganizerOutcome::TenantsMet),
+        OrganizerChoice::MeetOwners { .. } => Some(OrganizerOutcome::OwnersMet),
+        OrganizerChoice::StandAtDoors { .. } => Some(OrganizerOutcome::DoorsHeld),
         OrganizerChoice::CallRentStrike { .. } => Some(OrganizerOutcome::RentStrikeCalled),
         OrganizerChoice::Inquiry(OrganizerInquiry::Workplace(_)) => {
             Some(OrganizerOutcome::WorkplaceInvestigated)
@@ -679,6 +696,8 @@ pub(crate) fn partner_for_choice(
         | OrganizerChoice::Engage(_)
         | OrganizerChoice::OrganizeAt { .. }
         | OrganizerChoice::MeetTenants { .. }
+        | OrganizerChoice::MeetOwners { .. }
+        | OrganizerChoice::StandAtDoors { .. }
         | OrganizerChoice::CallRentStrike { .. }
         | OrganizerChoice::EndRentStrike { .. }
         | OrganizerChoice::DeclareDoctrine { .. }
@@ -1130,6 +1149,11 @@ pub fn resolve_organizer_practice_with_time(
                 _ => {}
             }
             next.tenant_act = super::tenants::tenant_act(choice);
+            if let Some(act) = &mut next.tenant_act {
+                if act.kind == OrganizerTenantActKind::Doors {
+                    act.hours = required;
+                }
+            }
         } else {
             receipt.outcome = OrganizerOutcome::InsufficientTime;
         }
@@ -1356,6 +1380,8 @@ fn execute_practice(
         | OrganizerChoice::Engage(_)
         | OrganizerChoice::OrganizeAt { .. }
         | OrganizerChoice::MeetTenants { .. }
+        | OrganizerChoice::MeetOwners { .. }
+        | OrganizerChoice::StandAtDoors { .. }
         | OrganizerChoice::CallRentStrike { .. }
         | OrganizerChoice::EndRentStrike { .. }
         | OrganizerChoice::DeclareDoctrine { .. }

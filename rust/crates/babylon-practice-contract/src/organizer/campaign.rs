@@ -901,7 +901,7 @@ pub(super) fn record_member_contacts(
     state: &mut OrganizerState,
     contacts: &[OrganizerMemberContacts],
 ) -> Result<(), OrganizerError> {
-    if contacts.is_empty() || standing(config, state, state.period).is_none() {
+    if contacts.iter().all(|row| row.standing) || standing(config, state, state.period).is_none() {
         return Ok(());
     }
     let period = state.period;

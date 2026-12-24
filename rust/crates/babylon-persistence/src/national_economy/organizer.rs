@@ -29,8 +29,8 @@ use babylon_practice_contract::OrganizerCollectionMandate;
 use babylon_practice_contract::OrganizerGiftConsent;
 use babylon_practice_contract::{
     OrganizerAidBinding, OrganizerAidKind, OrganizerConfig, OrganizerContribution,
-    OrganizerHouseholdBinding, OrganizerParticipant, OrganizerPartner, OrganizerTimeBindingMode,
-    ORGANIZER_SCHEMA_VERSION,
+    OrganizerDoorTerms, OrganizerHouseholdBinding, OrganizerParticipant, OrganizerPartner,
+    OrganizerTimeBindingMode, ORGANIZER_SCHEMA_VERSION,
 };
 use std::collections::BTreeSet;
 use std::result::Result as StdResult;
@@ -324,6 +324,11 @@ pub(crate) fn assemble(
         collection: Some(collection),
         county_workplaces: county_workplaces(opening, site, strike),
         county_landlords: super::homes::county_landlords(policy.homes.as_ref()),
+        county_lender: super::homes::county_lender(policy.homes.as_ref()),
+        county_doors: policy.homes.as_ref().map(|homes| OrganizerDoorTerms {
+            officer_hours: homes.terms.officer_hours,
+            neighbor_hours: homes.terms.neighbor_hours,
+        }),
         inquiry_hours: d.inquiry_hours,
         contact_hours: d.contact_hours,
         partner_response_hours: d.partner_response_hours,

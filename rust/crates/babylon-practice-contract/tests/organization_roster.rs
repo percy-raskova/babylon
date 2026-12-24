@@ -558,6 +558,8 @@ fn wayne_config() -> OrganizerConfig {
         participants,
         county_workplaces: Vec::new(),
         county_landlords: Vec::new(),
+        county_lender: None,
+        county_doors: None,
         inquiry_hours: 2,
         contact_hours: 2,
         partner_response_hours: 2,

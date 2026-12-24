@@ -1,7 +1,8 @@
 # Mods
 
-Put a BSL rule file in this folder to add its rules to the next new national
-game (`national-world` or `national-world-classes`).
+Put a file in this folder to change the next new national game
+(`national-world` or `national-world-classes`). A `*.bsl` file adds rules. A
+`*.toml` file changes figures. Neither needs the game to be built again.
 
 ```bash
 mise run play -- --new --preset national-world
@@ -9,18 +10,20 @@ mise run play -- --new --preset national-world --mods /absolute/path/to/my-mods
 ```
 
 The launcher passes this folder to the runtime as `--mods`. The runtime reads
-each `*.bsl` file directly in the folder, in byte order of the file names. It
-does not read other files or subfolders.
+each `*.bsl` and `*.toml` file directly in the folder, in byte order of the
+file names. It does not read other files or subfolders.
 
 ## What the runtime records
 
 A new game captures the shipped rules and then each mod file. A comment names
-each file. The campaign keeps those bytes. Open and replay run the captured
-rules. A later change to this folder does not change an existing campaign.
+each file. The figures follow the game's own in the captured policy, each file
+a row with its name. The campaign keeps those bytes. Open and replay run what
+was captured. A later change to this folder does not change an existing
+campaign.
 
 ## What the runtime refuses
 
-The runtime refuses a new game if a mod file:
+The runtime refuses a new game if a file of rules:
 
 - does not parse, holds no rule, or declares an `(intrinsic …)`;
 - invokes a native operation such as `(material-cycle)`;
@@ -35,8 +38,38 @@ The runtime refuses a new game if a mod file:
 The game engine owns some fields, such as the company portfolio and staffing
 fields. A mod that writes one of these fields fails when the game founds.
 
-A mod adds rules only. It cannot declare fields, change a shipped rule or
+A rule file adds rules only. It cannot declare fields, change a shipped rule or
 remove one.
+
+It also refuses a file of figures that changes a table not listed below, names a
+trade the table does not have, gives a figure out of its bounds, or changes a
+figure that another mod changes too. The message names the file and the figure.
+
+## Change what a trade keeps in stock
+
+`[stocks_by_trade]` says how much each trade keeps, in basis points of one turn:
+10000 is what the trade uses, or makes, in 28 days. `supplies_bps` is what it
+holds of its supplies when a turn ends. `finished_bps` is what a maker holds of
+its own product. Write only the trades you change:
+
+```toml
+[stocks_by_trade]
+supplies_bps = { food = 20000, energy_utilities = 15000 }
+finished_bps = { food = 2500 }
+```
+
+With this, food makers and power companies outlast a strike at a supplier for
+longer, and a strike at a food maker empties its own shelf sooner.
+
+- `supplies_bps` goes from 10000 to 130000. Under 10000 a workplace could stop
+  when nothing has gone wrong. The trades are `business_services`,
+  `capital_goods`, `construction_housing`, `consumer_goods`,
+  `energy_utilities`, `extraction`, `food`, `household_services`,
+  `leisure_hospitality`, `manufacturing` and `public_provisioning`.
+- `finished_bps` goes from 1 to 130000. The trades are `capital_goods`,
+  `consumer_goods`, `extraction`, `food` and `manufacturing`.
+
+The game's own figures are in `content/scenarios/national-rebuilt/game.toml`.
 
 ## Cut a region abroad off
 

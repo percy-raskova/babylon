@@ -878,6 +878,7 @@ pub(crate) mod tests {
             national_observed_contexts: Vec::new(),
             process_attributions: Vec::new(),
             workplace_causes: Vec::new(),
+            value_against_price: None,
             freight_capacity_accounts: vec![capacity],
             freight_order_definitions,
         }

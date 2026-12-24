@@ -36,17 +36,21 @@ struct Trade {
     /// The largest order of a business beside the machines it holds: what it orders and the machines
     /// it holds.
     largest: (u64, u64),
+    /// What one more machine earns a year, in basis points, by judged business.
+    yearly: Vec<i64>,
     /// Of the machines ordered, those of the businesses over a half of the machines they hold.
     in_large: u64,
 }
 
 /// The lines of one close.
 pub fn close(facts: &Facts, stepped: &BenchPeriod) -> Vec<String> {
-    let used: BTreeMap<ProcessId, MoneyUse> = stepped
+    let used: BTreeMap<ProcessId, (MoneyUse, i64)> = stepped
         .adjustments
         .iter()
         .filter_map(|row| match row {
-            AdjustmentReceipt::MoneyUse(used) => Some((used.process_id, used.chosen)),
+            AdjustmentReceipt::MoneyUse(used) => {
+                Some((used.process_id, (used.chosen, used.machine_yearly_bps)))
+            }
             _ => None,
         })
         .collect();
@@ -56,8 +60,10 @@ pub fn close(facts: &Facts, stepped: &BenchPeriod) -> Vec<String> {
             continue;
         };
         let trade = trades.entry(name).or_default();
-        let chosen = used.get(&row.process_id).copied();
-        if let Some(chosen) = chosen {
+        let read = used.get(&row.process_id).copied();
+        let chosen = read.map(|(chosen, _)| chosen);
+        if let Some((chosen, yearly)) = read {
+            trade.yearly.push(yearly);
             trade.uses[usize::from(chosen.tag())] += 1;
         }
         let wanted = row.replacement_requested_units + row.expansion_requested_units;
@@ -93,12 +99,17 @@ pub fn close(facts: &Facts, stepped: &BenchPeriod) -> Vec<String> {
         sums.ordered += row.admitted_units;
     }
     trades
-        .iter()
+        .iter_mut()
         .map(|(name, trade)| {
+            trade.yearly.sort_unstable();
+            let part = |quarter: usize| {
+                let last = trade.yearly.len().saturating_sub(1);
+                trade.yearly.get(last * quarter / 4).copied().unwrap_or(0)
+            };
             let [keep, grow, save, let_go, idle] = trade.uses;
             let [growing, others, unjudged] = trade.asked;
             format!(
-                "MACHINES {} {name}: grow {grow}, save labor {save}, keep {keep}, let go {let_go}, let idle go {idle}; growing: {}; other judged: {}; not judged: {}; ordering over a tenth of their machines {}, a quarter {}, a half {} with {} ordered; the largest order {} on {} machines",
+                "MACHINES {} {name}: grow {grow}, save labor {save}, keep {keep}, let go {let_go}, let idle go {idle}; growing: {}; other judged: {}; not judged: {}; ordering over a tenth of their machines {}, a quarter {}, a half {} with {} ordered; the largest order {} on {} machines; one more machine earns a year, in basis points: lower quarter {}, middle {}, upper quarter {}",
                 stepped.period,
                 growing.text(),
                 others.text(),
@@ -109,6 +120,9 @@ pub fn close(facts: &Facts, stepped: &BenchPeriod) -> Vec<String> {
                 trade.in_large,
                 trade.largest.0,
                 trade.largest.1,
+                part(1),
+                part(2),
+                part(3),
             )
         })
         .collect()

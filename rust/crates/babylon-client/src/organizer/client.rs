@@ -447,7 +447,8 @@ impl OrganizerClient {
                 || super::strike_sites::call_stands(view)
                     && matches!(choice, OrganizerChoice::CallStrike { .. })
                 || last.is_some_and(|last| last < view.period)
-                    && super::organize_sites::just_investigated(view, choice)
+                    && (super::organize_sites::just_investigated(view, choice)
+                        || super::tenants::just_ordered(view, choice))
         });
         if let Some(draft) = self.draft.as_mut().filter(|_| over) {
             draft.choice = OrganizerChoice::Hold;

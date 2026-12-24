@@ -87,6 +87,13 @@ pub(super) fn choice_at(view: Option<&OrganizerView>, value: OrganizerChoice) ->
         let place = super::strike_sites::workplace_name(view, workplace);
         return format!("{} at {place}", choice_in(Some(view), value));
     }
+    if let (Some(view), Some(act)) = (view, babylon_practice_contract::tenant_act(value)) {
+        let name = super::tenants::landlord_name(view, act.landlord);
+        return match value {
+            OrganizerChoice::MeetTenants { .. } => format!("Meet the tenants of {name}"),
+            _ => format!("{} at {name}", choice_in(Some(view), value)),
+        };
+    }
     let place = view.zip(babylon_practice_contract::county_act_workplace(value));
     let Some((view, workplace)) = place else {
         return choice_in(view, value).into();
@@ -1931,7 +1938,7 @@ pub(super) fn outcome(value: OrganizerOutcome) -> &'static str {
             "Call put to everyone who works there; each household decides whether to stop"
         }
         OrganizerOutcome::StrikeWithdrawn => "Call withdrawn",
-        OrganizerOutcome::TenantsMet => "The tenants met: homes join their committee",
+        OrganizerOutcome::TenantsMet => "The tenants met: homes join their committee next period",
         OrganizerOutcome::RentStrikeCalled => {
             "Rent strike called: the committee withholds its rent from the next collection"
         }

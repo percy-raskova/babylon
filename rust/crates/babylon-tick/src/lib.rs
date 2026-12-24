@@ -42,6 +42,8 @@ pub mod committed_event;
 
 pub mod diagnostic;
 
+pub mod food_stamps;
+
 pub mod h3_runtime;
 
 pub mod kernel_slot;

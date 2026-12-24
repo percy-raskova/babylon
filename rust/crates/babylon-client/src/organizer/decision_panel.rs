@@ -12,7 +12,6 @@
 //! The event page asks for a panel in god mode only, so odds never show outside it.
 //!
 //! This module is pure: it reads no resource and no database.
-use super::meeting;
 use crate::human_numbers;
 use babylon_persistence::runtime_session::OrganizationMemberId;
 use babylon_practice_contract::{
@@ -81,12 +80,12 @@ fn cost_words(cost: EventCost) -> String {
     format!(
         "{} and {}",
         counted(cost.hours, "hour", "hours"),
-        human_numbers::currency_to_cent(cost.money_micros)
+        human_numbers::money(cost.money_micros)
     )
 }
 
 fn member(id: [u8; 32]) -> String {
-    meeting::member_words(OrganizationMemberId::from_bytes(id))
+    OrganizationMemberId::from_bytes(id).party_name()
 }
 
 const RANKING_RULE: &str = "City PD ranks the members its file documents by their documented ties, most first, and takes the first. A tie breaks to the lower member id.";

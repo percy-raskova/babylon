@@ -24,7 +24,7 @@ use babylon_kernel::content_digest;
 use std::fmt::Formatter;
 use std::fmt::Result as FmtResult;
 use std::ops::Deref;
-use std::sync::{Arc, Mutex, OnceLock, Weak};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EconomicContentError {
@@ -298,6 +298,15 @@ impl EconomicAdmissionOwner {
             .as_ref()
             .filter(|candidate| candidate.campaign == campaign)
             .map(|candidate| candidate.admitted.clone()))
+    }
+    /// Give the retained admission back. The next read admits it again from the stored founding.
+    pub(crate) fn let_go(&self) {
+        let previous = self
+            .candidate
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take();
+        drop(previous);
     }
     /// Call only after the complete consuming operation has succeeded.
     pub(crate) fn publish(

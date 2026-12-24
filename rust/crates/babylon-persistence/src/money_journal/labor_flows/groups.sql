@@ -52,6 +52,8 @@ WITH windows(first_tick,last_tick,comparison) AS (
     SELECT n.resolve_tick,n.node_ordinal,n.kind,n.purpose,n.scope_kind||':'||encode(n.scope_id,'hex') AS principal,
         owner.company->>0 AS company,owner.company->>1 AS company_label,
         n.location_key,n.catchment_key,n.industry_key,n.industry_label,
+        -- What a principal is, for a reader: where it is and whose it is or what it does, apart by a bar.
+        coalesce(n.location_key,'')||'|'||coalesce(owner.company->>1,n.industry_label,'') AS described,
         ($9 IS NULL OR v.location_key IS NOT NULL OR
          (n.longitude IS NOT NULL AND n.latitude IS NOT NULL AND EXISTS (SELECT FROM envelopes e WHERE
           public.ST_Covers(e.area,public.ST_SetSRID(public.ST_MakePoint(n.longitude::double precision,n.latitude::double precision),4269))))) AS in_view
@@ -73,7 +75,8 @@ WITH windows(first_tick,last_tick,comparison) AS (
       WHEN 'industry' THEN s.industry_key WHEN 'company' THEN s.company
       WHEN 'counterparty' THEN coalesce(s.company,s.principal) END AS peer_key,
         CASE $6::text WHEN 'industry' THEN s.industry_label
-      WHEN 'company' THEN s.company_label WHEN 'counterparty' THEN s.company_label END AS label
+      WHEN 'company' THEN s.company_label WHEN 'account' THEN s.described
+      WHEN 'counterparty' THEN coalesce(s.company_label,s.described) END AS label
     FROM scopes s
 ), endpoints AS (
     SELECT m.resolve_tick,w.comparison,m.recorded_micro_hours,m.unknown_opening,

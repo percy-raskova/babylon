@@ -20,6 +20,7 @@ mod organization_meeting;
 mod organization_membership;
 mod organization_roster;
 mod organizer;
+mod party_name;
 mod resource;
 #[allow(
     clippy::unreadable_literal,

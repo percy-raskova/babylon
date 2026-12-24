@@ -1478,7 +1478,7 @@ impl MaterialWorldRegister {
         let pay_fight_receipts = self
             .pay_fight
             .as_ref()
-            .map(|_| PayFightReceipts::of(&transition, applied))
+            .map(|_| PayFightReceipts::of(catalog, &transition, applied))
             .transpose()?;
         let organization_household_pay = match self.organizer_config() {
             Some(config) if config.organization.is_some() => {

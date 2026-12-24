@@ -140,14 +140,14 @@ fn describe(
         write!(
             text,
             "\nP{p}  {}",
-            human_numbers::currency(income.micro_units())
+            human_numbers::money(income.micro_units())
         )
         .expect("String write");
     }
     write!(
         text,
         "\nAvailable treasury  {}\n\nChance of each decision",
-        human_numbers::currency(evidence.treasury_available.micro_units())
+        human_numbers::money(evidence.treasury_available.micro_units())
     )
     .expect("String write");
     let total: u32 = evidence.weights.iter().copied().map(u32::from).sum();
@@ -201,7 +201,7 @@ fn limits(
         Subject::Company(_) => "all company sites",
     };
     write!(text, "\nP{next} limits · {scope}\nUp to {} replacement units\nUp to {} expansion units\nTreasury funding limit  {}\nLater accounts show what was paid.\n",
-        human_numbers::grouped(replacement), human_numbers::grouped(expansion), human_numbers::currency(funding.micro_units())).expect("String write");
+        human_numbers::grouped(replacement), human_numbers::grouped(expansion), human_numbers::money(funding.micro_units())).expect("String write");
     Ok(())
 }
 
@@ -341,7 +341,7 @@ mod tests {
             "Accepted demand unfilled · 20,812 (supplies bundle)",
             "P5 limits · this site",
             "Up to 22 expansion units",
-            "Treasury funding limit  $352,000.00",
+            "Treasury funding limit  $352,000",
         ] {
             assert!(site.lines().any(|s| s == line), "{line}");
         }
@@ -353,6 +353,6 @@ mod tests {
         assert!(all.contains("P5 limits · all company sites"));
         assert!(all.ends_with(TECHNIQUE_NOTE));
         assert!(all.contains("Up to 32 expansion units"));
-        assert!(all.contains("Treasury funding limit  $512,000.00"));
+        assert!(all.contains("Treasury funding limit  $512,000"));
     }
 }

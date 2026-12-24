@@ -272,6 +272,17 @@ fn gross_settled_micros(moves: &[MoneyMovement]) -> i128 {
         .sum()
 }
 
+/// No account of a page goes by its key alone.
+fn check_described(page: &FlowPage) {
+    assert!(
+        page.groups.iter().all(|row| row
+            .label
+            .as_deref()
+            .is_some_and(|label| label.contains('|') && row.key.as_deref() != Some(label))),
+        "each account says where it is and what it does"
+    );
+}
+
 pub(super) fn national(
     observer: &ObserverEconomyReader,
     config: &Config,
@@ -320,6 +331,7 @@ pub(super) fn national(
         .expect("SQL account ranking");
     assert_eq!(page.groups.len(), 20);
     assert!(page.remainder.groups > 0);
+    check_described(&page);
     assert_eq!(
         page.total.net_change_micros.as_deref(),
         Some("0"),

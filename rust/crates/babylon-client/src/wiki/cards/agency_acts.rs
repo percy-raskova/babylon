@@ -111,6 +111,9 @@ mod tests {
         for seeded in fixtures::HIDDEN_FROM_PLAY {
             assert!(shown.contains(seeded), "{seeded} is not in:\n{shown}");
         }
+        for code in [fixtures::CASE_HEX, fixtures::FILE_MEMBER_HEX] {
+            assert!(!shown.contains(code), "a page shows no code:\n{shown}");
+        }
         assert!(
             shown.contains("State apparatus 94"),
             "the acts are the agency's own:\n{shown}"

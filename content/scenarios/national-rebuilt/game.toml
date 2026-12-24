@@ -1,6 +1,16 @@
 [class_hypergraph]
 enabled = true
 
+# Food stamps (ADR404), the federal aid that goes on when a jobless person's weekly benefit ends. The rule
+# `vitality/food-stamps` (food-stamps.bsl) decides who is owed and how much, and the country's fund pays.
+# `jobless_periods` is the law's limit for an adult able to work and without a child: three months in three years.
+[[programs]]
+key = "food_stamps"
+kind = "decided_by_rule"
+rank = 0
+recipients = "named_by_rule"
+jobless_periods = 3
+
 # Credit between accounts (PER-393, ADR398). A business short of cash buys its materials on a bill, due before
 # its next payroll; a bill still unpaid a period after it was due is written off as its maker's loss.
 [credit]
@@ -152,6 +162,17 @@ pool = [
     { key = "owners-with-mortgages", label = "Other owners with mortgages", company = false, mortgaged = true, share_bps = 1450 },
     { key = "owners-without-mortgages", label = "Other owners without mortgages", company = false, mortgaged = false, share_bps = 2090 },
 ]
+
+# The other ways fuel and ore may go (ADR470). The game counts coal, ore, oil and gas as one good, the output of a
+# minute of extraction, which goes as dry bulk. Without this it had only the railways, barges and ore docks: northern
+# Alaska's oil could not leave its county though the reference holds the pipeline to Valdez and the tankers beyond,
+# and no fuel at all could reach 44 places, where every trade stopped once its opening stock was used.
+# `also_by`: the pipelines and tankers of the transport reference carry it too.
+# `last_leg`: into a place that none of those reaches it goes as ordinary freight, by road, ship or plane, as fuel is
+# flown to towns in Alaska that no road or barge reaches. It takes no plane to a place that has another way.
+[freight.cargo.dry_bulk]
+also_by = ["crude_oil", "refined_liquid"]
+last_leg = "general"
 
 [economy_adjustment]
 enabled = true

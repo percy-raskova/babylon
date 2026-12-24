@@ -103,7 +103,7 @@ fn append_account(text: &mut String, flows: Option<OrganizerStrikeFundFlows>) {
             let _ = writeln!(
                 text,
                 "Our account · {} as period {} opens",
-                human_numbers::currency_to_cent(flows.cash_micros),
+                human_numbers::money(flows.cash_micros),
                 flows.period
             );
         }
@@ -165,7 +165,7 @@ fn append_strike_pay(text: &mut String, flows: Option<OrganizerStrikeFundFlows>)
                 text,
                 "Strike pay ordered for period {} · {} to {}",
                 flows.period,
-                human_numbers::currency_to_cent(flows.strike_pay_micros),
+                human_numbers::money(flows.strike_pay_micros),
                 households(flows.strike_pay_households)
             );
         }
@@ -193,7 +193,7 @@ fn append_closed(text: &mut String, closed: Option<OrganizerStrikeFundClosed>) {
             let _ = writeln!(
                 text,
                 "Dues collected last period · {} from {} in period {}",
-                human_numbers::currency_to_cent(closed.dues_micros),
+                human_numbers::money(closed.dues_micros),
                 households(closed.dues_households),
                 closed.period
             );
@@ -214,7 +214,7 @@ fn append_closed(text: &mut String, closed: Option<OrganizerStrikeFundClosed>) {
             let _ = writeln!(
                 text,
                 "Strike pay paid last period · {} to {} in period {}",
-                human_numbers::currency_to_cent(closed.strike_pay_micros),
+                human_numbers::money(closed.strike_pay_micros),
                 households(closed.strike_pay_households),
                 closed.period
             );
@@ -243,8 +243,8 @@ fn append_lost_pay(text: &mut String, view: &OrganizerView, notice: OrganizerStr
             let _ = writeln!(
                 text,
                 "Members' lost pay · {} a period if every one of our households stops ({} an hour × {} hours)",
-                human_numbers::currency_to_cent(lost),
-                human_numbers::currency(i128::from(pay.rate_micros_per_hour)),
+                human_numbers::money(lost),
+                human_numbers::money(i128::from(pay.rate_micros_per_hour)),
                 human_numbers::grouped(u128::from(pay.member_hours))
             );
             let sliced = view
@@ -288,8 +288,8 @@ fn lasts(view: &OrganizerView, notice: OrganizerStrikeNotice) -> String {
         ),
         (Some(cash), Some(lost)) if cash < lost => format!(
             "less than one period. If every one of our households stops, it pays {} of the {} they give up in the first period out.",
-            human_numbers::currency_to_cent(cash),
-            human_numbers::currency_to_cent(lost)
+            human_numbers::money(cash),
+            human_numbers::money(lost)
         ),
         (Some(cash), Some(lost)) => {
             let full = cash / lost;

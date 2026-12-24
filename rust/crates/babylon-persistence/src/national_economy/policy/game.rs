@@ -24,7 +24,7 @@ use babylon_practice_contract::OrganizerGiftConsent;
 use babylon_practice_contract::OrganizerHearingDelegation;
 use babylon_practice_contract::OrganizerHearingMandate;
 use babylon_practice_contract::OrganizerPartnerPolicy;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Formatter;
 use std::fmt::Result as FmtResult;
 
@@ -123,9 +123,8 @@ pub struct NationalGamePolicy {
     /// adjustment rules of ADR314, plans from spare money and the mends of PER-370, PER-378 and PER-379.
     /// Off when absent; admitted under schema 8 only.
     pub economy_adjustment: bool,
-    /// The way goods go from a maker to a buyer (ADR405): as `[freight] way` says (`least_cost` or `fewest_links`,
-    /// under schema 8 only), else by cost exactly under the adjusted economy.
-    pub goods_way: GameGoodsWay,
+    /// How goods are carried (`[freight]`, ADR405 and ADR470); admitted under schema 8 only.
+    pub freight: GameFreightPolicy,
     /// Mechanization on reinvestment (PER-388), an experiment switch: `Some` exactly where `[economy_adjustment]
     /// mechanize_on_reinvest = true` and the side file's `[mechanization]` table are both written; absent in the
     /// shipped game. The opening derives each trade's range from it.
@@ -143,6 +142,26 @@ pub struct NationalGamePolicy {
     pub member_dues_bps: Option<u16>,
     pub counterparts: BTreeMap<ForeignCounterpart, GameProfile>,
     pub dependency: GameDependencyProfile,
+}
+
+/// How goods are carried (`[freight]`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GameFreightPolicy {
+    /// The way goods go from a maker to a buyer (ADR405): as `way` says (`least_cost` or `fewest_links`), else by
+    /// cost exactly under the adjusted economy.
+    pub way: GameGoodsWay,
+    /// The other ways a class of cargo may go (`[freight.cargo]`, ADR470), by class; empty when absent.
+    pub cargo: BTreeMap<CargoClass, GameCargoWays>,
+}
+
+/// The other ways one class of cargo may go (ADR470).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct GameCargoWays {
+    /// The classes whose links carry it too, as an oil pipeline carries what a mine gives.
+    pub also_by: BTreeSet<CargoClass>,
+    /// The class it goes as into a place that none of those links reaches, as fuel goes by plane to a town with no
+    /// road, pipe or berth for it; `None` leaves such a place without.
+    pub last_leg: Option<CargoClass>,
 }
 
 /// How the way from a maker to a buyer is chosen (ADR405).
@@ -482,6 +501,11 @@ pub enum GameProgramTerms {
         wage_share_bps: u16,
         half_periods: u16,
     },
+    /// What the rule `vitality/food-stamps` decides each period (ADR404). It may leave out a person without
+    /// work for more than `jobless_periods` periods.
+    DecidedByRule {
+        jobless_periods: u16,
+    },
     /// Each dependency named is owed this sum a year, dealt over the people it opens with (ADR403).
     YearlyByDependency {
         a_year: BTreeMap<UsDependency, Currency>,
@@ -494,6 +518,8 @@ pub enum GameProgramRecipients {
     NoEarnerAtOpening,
     EarningOrResidenceAtOpening,
     CollectiveResidenceAtOpening,
+    /// Whoever the program's rule names, period by period: none at the opening.
+    NamedByRule,
     /// The working household of each dependency the program's terms name.
     DependencyAtOpening,
 }

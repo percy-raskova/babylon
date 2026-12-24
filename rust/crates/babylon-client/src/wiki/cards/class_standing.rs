@@ -125,10 +125,7 @@ pub(crate) fn compose(
             "Hours on the clock",
             human_numbers::grouped(class.hours.into()),
         ),
-        row(
-            "Income",
-            human_numbers::currency_to_cent(class.income_micros.into()),
-        ),
+        row("Income", human_numbers::money(class.income_micros.into())),
         row(
             "Hours brought back through wages",
             human_numbers::micro_hours(class.hours_commanded_micros.into()),
@@ -216,7 +213,7 @@ mod tests {
                 "Household groups | 150,000 of the 700,000 household groups in the county's class relations",
                 "Persons | 300,000",
                 "Hours on the clock | 480,000",
-                "Income | $9,876,543.21",
+                "Income | $9.9 million",
                 "Hours brought back through wages | 239.921875",
             ]
         );

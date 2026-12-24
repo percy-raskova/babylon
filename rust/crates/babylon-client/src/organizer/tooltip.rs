@@ -533,7 +533,7 @@ fn strike_tip(view: &OrganizerView) -> Composed {
     if let Some(pay) = own_pay {
         lines.push(line(vec![words(format!(
             "Pay now {} an hour, {} a period",
-            human_numbers::currency(i128::from(pay.rate_micros_per_hour)),
+            human_numbers::money(i128::from(pay.rate_micros_per_hour)),
             tooltip::counted(pay.member_hours.into(), "member hour", "member hours")
         ))]));
     }

@@ -180,7 +180,7 @@ fn field(label: &str) -> DossierSegment {
 /// Primary returned amount.
 fn amount(value: &Currency) -> DossierSegment {
     DossierSegment {
-        text: human_numbers::currency(value.micro_units()),
+        text: human_numbers::money(value.micro_units()),
         tone: DossierTone::Bone,
     }
 }

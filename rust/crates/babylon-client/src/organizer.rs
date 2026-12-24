@@ -1173,10 +1173,8 @@ pub(crate) mod tests {
         assert!(current.contains("This is an old report"));
         let (_, held_relationships) =
             presentation::inspector(&client, OrganizerInspector::Relationships, 2);
-        assert!(
-            held_relationships.contains("CURRENT COMMUNICATION AGREEMENTS · committed period 3")
-        );
-        assert!(held_relationships.contains("Held history is period 2"));
+        assert!(held_relationships.contains("WHO WE HAVE AN AGREEMENT WITH · period 3"));
+        assert!(held_relationships.contains("You're looking at period 2."));
         assert!(held_relationships.contains("periods 3"));
         assert!(
             presentation::inspector(&client, OrganizerInspector::Relationships, 3)

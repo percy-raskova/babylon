@@ -295,10 +295,7 @@ pub(super) fn fund(view: &OrganizerView) -> String {
         .and_then(|notice| notice.fund)
         .and_then(|fund| fund.flows)
         .map_or_else(
-            || {
-                "What our account holds isn't known: the world didn't disclose it for this period."
-                    .into()
-            },
+            || "We don't know yet what our account holds this period.".into(),
             |flows| {
                 format!(
                     "Our account holds {} as period {} opens.",

@@ -123,7 +123,7 @@ fn inquiry_dispatch_opens_its_exact_answer_beside_a_newer_automatic_report() {
     let body = part(&mut app, TextPart::InspectorBody);
     let text = &app.world().get::<Text>(body).expect("report").0;
     assert!(
-        text.starts_with("Work performed: 12,345 labor-hours. Output: 67,890 kg."),
+        text.starts_with("The people there worked 12,345 hours and made 67,890 kg."),
         "{text}"
     );
     assert!(
@@ -231,7 +231,7 @@ fn report_answers_render_initially_and_last_evidence_is_reachable_at_actual_inte
         );
         let text = &app.world().get::<Text>(body).expect("answer").0;
         assert!(
-            text.starts_with("Work performed: 12,345 labor-hours. Output: 67,890 kg."),
+            text.starts_with("The people there worked 12,345 hours and made 67,890 kg."),
             "{text}"
         );
         let viewport_rect = Rect::from_corners(Vec2::ZERO, viewport.as_vec2());

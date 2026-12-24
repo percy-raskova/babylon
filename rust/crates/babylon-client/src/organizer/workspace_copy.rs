@@ -246,7 +246,7 @@ fn whom_it_reaches(view: &OrganizerView, choice: OrganizerChoice) -> Option<Stri
             super::strike_sites::workplace_name(view, workplace)
         ),
         workspace::AGITATE_IN_NEIGHBOURHOOD | OrganizerChoice::Canvass { .. } => {
-            "Everyone in our neighbourhood".into()
+            "Everyone in our neighborhood".into()
         }
         OrganizerChoice::Agitate { .. } | OrganizerChoice::Engage(_) => "Whoever is there".into(),
         OrganizerChoice::WithdrawStrike
@@ -399,7 +399,7 @@ fn readiness(view: &OrganizerView, choice: OrganizerChoice) -> String {
     let workplace = format!("workplace {} of {cap}", notice.workplace_readiness);
     if site == notice.neighbourhood_cell {
         format!(
-            "Readiness: neighbourhood {} of {cap} · {workplace}",
+            "Readiness: neighborhood {} of {cap} · {workplace}",
             notice.neighbourhood_readiness
         )
     } else {

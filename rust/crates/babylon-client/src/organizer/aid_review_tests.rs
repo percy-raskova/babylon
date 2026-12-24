@@ -347,7 +347,7 @@ fn assert_aid_review_attribution_and_acceptance(app: &mut App, label: &str) {
     app.update();
     let ambiguous = painted_text(app, false);
     assert!(
-        ambiguous.contains("Recipient attribution unavailable"),
+        ambiguous.contains("We don't know yet who this would go to"),
         "{ambiguous}"
     );
     assert!(!ambiguous.contains(label), "{ambiguous}");
@@ -373,7 +373,7 @@ fn assert_aid_review_attribution_and_acceptance(app: &mut App, label: &str) {
     app.update();
     let accepted = painted_text(app, false);
     assert!(
-        accepted.contains(label) && accepted.contains("8 food units"),
+        accepted.contains(label) && accepted.contains("up to 8 parcels of food"),
         "{accepted}"
     );
     app.world_mut().resource_mut::<OrganizerClient>().aid[0].period = 2;
@@ -418,21 +418,21 @@ fn aid_review_names_captured_terms_and_routine_after_selection_changes() {
             let review = painted_text(&mut app, false);
             for term in [
                 label,
-                "8 food units",
-                "Independent cash cap: $0.00001",
+                "8 parcels of food",
+                "We can give up to $0.00001 in money",
                 "0.00012",
-                "2 household hours",
-                "3 hours",
+                "Sending takes 2 hours",
+                "3 organizer-hours",
             ] {
                 assert!(review.contains(term), "missing {term:?}: {review}");
             }
-            assert!(review.contains("consent: accepted"), "{review}");
+            assert!(review.contains("They've said they'd take food"), "{review}");
             assert!(
                 review.contains("The goods are due to move in period 4"),
                 "{review}"
             );
             assert!(
-                review.contains("no cash, food, freight or time is reserved"),
+                review.contains("no money, no food, no room on the road and no hours"),
                 "{review}"
             );
             assert!(
@@ -444,7 +444,8 @@ fn aid_review_names_captured_terms_and_routine_after_selection_changes() {
                 "{review}"
             );
             assert!(
-                review.contains("separate") && review.contains("independent"),
+                review.contains("Food travels on its own")
+                    && review.contains("whether they'll work with us"),
                 "{review}"
             );
             assert!(!review.contains("card above"), "{review}");
@@ -607,9 +608,7 @@ fn native_collection_card_is_reachable_and_history_navigation_cannot_act() {
     // Paint the reviewed model before inspecting the actual native text.
     app.update();
     assert!(confirmation_enabled(&app));
-    assert!(painted_text(&mut app, false)
-        .to_lowercase()
-        .contains("protected consumption"));
+    assert!(painted_text(&mut app, false).contains("they keep the money they get back"));
     inspect_period(&mut app, 2);
     app.update();
     assert!(!confirmation_enabled(&app));

@@ -294,9 +294,7 @@ fn append_call(text: &mut String, view: &OrganizerView, notice: OrganizerStrikeN
                 human_numbers::grouped(u128::from(pay.member_hours))
             );
         }
-        None => text.push_str(
-            "Our members' pay · not known. The world did not disclose the rate for this period.\n",
-        ),
+        None => text.push_str("Our members' pay · not known for this period.\n"),
     }
 }
 
@@ -341,8 +339,7 @@ fn append_pay_fight(text: &mut String, client: &OrganizerClient, view: &Organize
 /// in the final period, from that period's receipts. The view carries no earlier period's
 /// receipts, so the campaign's totals are not known.
 fn append_fund_receipts(text: &mut String, closed: Option<OrganizerStrikeFundClosed>) {
-    const UNKNOWN: &str =
-        "not known. The world did not disclose the receipts of the period that closed.";
+    const UNKNOWN: &str = "not known. This save doesn't hold the last period's figures.";
     match closed {
         Some(closed) if closed.dues_households == 0 => text.push_str(
             "Dues collected in the final period · none. No member household's dues took money.\n",
@@ -377,7 +374,7 @@ fn append_fund_receipts(text: &mut String, closed: Option<OrganizerStrikeFundClo
     }
     if closed.is_some() {
         text.push_str(
-            "Dues and strike pay over the campaign · not known. The view carries the receipts of the final period only.\n",
+            "Dues and strike pay over the campaign · not known. This save holds the last period's figures only.\n",
         );
     }
 }

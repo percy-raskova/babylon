@@ -16,7 +16,7 @@ pub(super) fn parcel_label(quantity: u64) -> &'static str {
 
 /// "4 days of care for one person", where the unit is "person-day care", and "the public services 2 people need" for
 /// the "person-period provision" of a public workplace; a unit of another form stands as it is.
-fn amount_of(count: u64, unit: &str) -> String {
+pub(super) fn amount_of(count: u64, unit: &str) -> String {
     let number = observer_ui::grouped(count);
     if unit == "person-period provision" {
         return if count == 1 {

@@ -5,11 +5,11 @@ use babylon_persistence::runtime_session::OrganizerAidFoodPreview;
 use babylon_persistence::runtime_session::OrganizerAllocation;
 use babylon_persistence::runtime_session::OrganizerBodyDisclosure;
 use babylon_persistence::runtime_session::{
-    OrganizerAidFunding, OrganizerAidOption, OrganizerChoice, OrganizerCollectionOutcome,
-    OrganizerCollectionResolution, OrganizerCommitment, OrganizerGiftConsent, OrganizerInquiry,
-    OrganizerMaterialAidPreview, OrganizerObservation, OrganizerOutcome, OrganizerPartnerFacts,
-    OrganizerPartnerResponse, OrganizerPauseReason, OrganizerPreview, OrganizerRefusal,
-    OrganizerReport, OrganizerView,
+    OrganizerAidFunding, OrganizerAidOption, OrganizerAidRouteStage, OrganizerChoice,
+    OrganizerCollectionOutcome, OrganizerCollectionResolution, OrganizerCommitment,
+    OrganizerGiftConsent, OrganizerInquiry, OrganizerMaterialAidPreview, OrganizerObservation,
+    OrganizerOutcome, OrganizerPartnerFacts, OrganizerPartnerResponse, OrganizerPauseReason,
+    OrganizerPreview, OrganizerRefusal, OrganizerReport, OrganizerView,
 };
 use babylon_practice_contract::OrganizerStrikeTerms;
 use std::fmt::Write as _;
@@ -34,7 +34,7 @@ pub(super) fn choice(value: OrganizerChoice) -> &'static str {
         OrganizerChoice::Reinforce => "Reinforce workplace contact",
         OrganizerChoice::OrganizeAt { .. } => "Organize at a workplace of the county",
         super::workspace::AGITATE_AT_WORKPLACE => "Agitate at the workplace",
-        super::workspace::AGITATE_IN_NEIGHBOURHOOD => "Agitate in the neighbourhood",
+        super::workspace::AGITATE_IN_NEIGHBOURHOOD => "Agitate in the neighborhood",
         OrganizerChoice::Agitate { .. } => "Agitate nearby",
         OrganizerChoice::Engage(_) => "Meet the State in the street",
         OrganizerChoice::Collect => "Collect a voluntary contribution",
@@ -57,7 +57,7 @@ pub(super) fn choice(value: OrganizerChoice) -> &'static str {
         OrganizerChoice::DeclareDoctrine { .. } => super::doctrine::label(value),
         OrganizerChoice::DeclareCampaign { .. } => "Declare a campaign",
         OrganizerChoice::FileCandidacy { .. } => "File for a seat",
-        OrganizerChoice::Canvass { .. } => "Canvass the neighbourhood",
+        OrganizerChoice::Canvass { .. } => "Canvass the neighborhood",
         OrganizerChoice::SendMembers { .. } => "Send the members' hours",
         OrganizerChoice::MoveBill { .. } => "Move a bill",
     }
@@ -164,7 +164,7 @@ pub(super) fn flavor(view: &OrganizerView, choice: OrganizerChoice) -> &'static 
             "Name a member for a seat; the county clerk takes the $100 fee from our account."
         }
         OrganizerChoice::Canvass { .. } => {
-            "Knock on the neighbourhood's doors; the readiness agitation left there reaches more."
+            "Knock on the neighborhood's doors; the readiness agitation left there reaches more."
         }
         OrganizerChoice::SendMembers { .. } => {
             "Send the members' contact hours to doors in our district, or back to their workplaces."
@@ -558,7 +558,7 @@ pub(super) fn context(view: &OrganizerView) -> String {
     }
 }
 
-fn organizer_hours(hours: u64) -> String {
+pub(super) fn organizer_hours(hours: u64) -> String {
     let unit = if hours == 1 {
         "organizer-hour"
     } else {
@@ -616,7 +616,7 @@ fn agitation(view: &OrganizerView, site: u64, hours: &str) -> String {
         workplace
     } else if site == notice.neighbourhood_cell {
         format!(
-            "Readiness in the neighbourhood: {} of {cap}\n{workplace}",
+            "Readiness in the neighborhood: {} of {cap}\n{workplace}",
             notice.neighbourhood_readiness
         )
     } else {
@@ -805,7 +805,7 @@ fn approach_terms(
         return approach(view, choice);
     }
     let Some(preview) = client.aid_preview(choice) else {
-        return "No authenticated current material terms. Refresh before choosing aid.".into();
+        return "We don't know yet what we could send. Open this again in a moment.".into();
     };
     if let Some(pending) = client
         .pending_aid
@@ -829,45 +829,64 @@ fn approach_terms(
             babylon_persistence::runtime_session::OrganizerAidKind::Remote => "remote solidarity",
         };
         let progress = if view.period < pending.dispatch_period {
-            "Accepted support awaits its scheduled dispatch; no delivery is credited."
+            "It hasn't left yet."
         } else if pending.kind == babylon_persistence::runtime_session::OrganizerAidKind::Remote {
-            "Accepted support remains in transit; arrival is not yet credited."
+            "It's on the road, and hasn't arrived yet."
         } else {
-            "Accepted support remains pending. Read its actual result in Practice history."
+            "It isn't settled yet."
         };
-        let response=pending.response.as_ref().map_or_else(||"Later coordination still needs independent authorization.".to_owned(),|r|format!("Partner response in P{}: {}. Later food will not consume more coordination hours.",r.period,response(r.partner_response)));
-        return format!("PENDING SUPPORT · {kind}\nOriginal admission: period {}; dispatch: period {}.\n{progress}\nOpen Practice history to follow this commitment's dispatch, arrival or terminal failure.\nAnother {kind} ruling remains unavailable while this support is pending. {response}", pending.admitted_period, pending.dispatch_period);
+        let response = pending.response.as_ref().map_or_else(
+            || "Whether they work with us after it is up to them.".to_owned(),
+            |r| {
+                format!(
+                    "We asked them to work with us in period {}: {}. Food that comes later costs no more hours.",
+                    r.period,
+                    response(r.partner_response)
+                )
+            },
+        );
+        return format!(
+            "OUR HELP IS UNDER WAY · {kind}\nWe decided on it in period {}, and it leaves in period {}. {progress}\nPractice history shows what comes of it. We can't plan more {kind} until this is settled. {response}",
+            pending.admitted_period, pending.dispatch_period
+        );
     }
     let recipient = aid_recipient(view, preview);
     let mut text = recipient.map_or_else(
-        || "UNAVAILABLE · Recipient attribution unavailable. Refresh before choosing aid.\n".into(),
+        || {
+            "UNAVAILABLE · We don't know yet who this would go to. Open this again in a moment.\n"
+                .into()
+        },
         |option| {
             format!(
-                "Recipient: {}\n{}\n",
+                "It goes to {}.\n{}\n",
                 option.partner_label,
                 super::partner_copy::aid_food_report(view, preview)
             )
         },
     );
-    let _ = writeln!(text, "Material preview: period {}.", preview.period);
     if let Some(period) = preview.period.checked_add(1) {
-        let _ = writeln!(text, "Scheduled material resolution: period {period}.");
+        let _ = writeln!(text, "It would leave in period {period}.");
     } else {
-        text.push_str("Scheduled material resolution unavailable. Refresh before choosing aid.\n");
+        text.push_str("The game ends before it could leave.\n");
     }
-    let food_consent = match preview.receiving_consent {
-        OrganizerGiftConsent::Accept => "accepted",
-        OrganizerGiftConsent::Refuse => "refused",
+    let takes = match (preview.receiving_consent, preview.cash_receiving_consent) {
+        (OrganizerGiftConsent::Accept, OrganizerGiftConsent::Accept) => {
+            "They've said they'd take food and money."
+        }
+        (OrganizerGiftConsent::Accept, OrganizerGiftConsent::Refuse) => {
+            "They've said they'd take food, but no money."
+        }
+        (OrganizerGiftConsent::Refuse, OrganizerGiftConsent::Accept) => {
+            "They've said they'd take money, but no food."
+        }
+        (OrganizerGiftConsent::Refuse, OrganizerGiftConsent::Refuse) => {
+            "They've said they'd take neither food nor money."
+        }
     };
-    let cash_consent = match preview.cash_receiving_consent {
-        OrganizerGiftConsent::Accept => "accepted",
-        OrganizerGiftConsent::Refuse => "refused",
-    };
-    if recipient.is_some() {
-        let _ = writeln!(text, "Current recipient receiving consent: food {food_consent}; cash {cash_consent}; later practice needs a separate agreement.");
-    } else {
-        let _ = writeln!(text, "Current receiving consent is unverified; preview recorded food {food_consent}; cash {cash_consent}. Refresh before choosing aid.");
-    }
+    let _ = writeln!(
+        text,
+        "{takes} Working with us after it is their own choice."
+    );
     text.push_str(&aid_terms(preview));
     text.push_str(if view.standing.authorized {
         " Our neighborhood work waits this once."
@@ -904,25 +923,35 @@ pub(super) fn aid_terms_attributed(client: &OrganizerClient, choice: OrganizerCh
 
 fn aid_review_terms(client: &OrganizerClient, choice: OrganizerChoice) -> String {
     let Some(view) = &client.view else {
-        return "UNAVAILABLE · Current material terms are unavailable. Refresh before choosing aid.".into();
+        return "UNAVAILABLE · We don't know yet what we could send. Open this again in a moment."
+            .into();
     };
     let Some(terms) = client.aid_preview(choice) else {
-        return "UNAVAILABLE · Current material terms are unavailable. Refresh before choosing aid.".into();
+        return "UNAVAILABLE · We don't know yet what we could send. Open this again in a moment."
+            .into();
     };
     let Some(recipient) = aid_recipient(view, terms) else {
-        return "UNAVAILABLE · Recipient attribution unavailable. Refresh before choosing aid."
+        return "UNAVAILABLE · We don't know yet who this would go to. Open this again in a moment."
             .into();
     };
     let consent = match terms.receiving_consent {
-        OrganizerGiftConsent::Accept => "accepted",
-        OrganizerGiftConsent::Refuse => "refused for food",
+        OrganizerGiftConsent::Accept => "They've said they'd take food.",
+        OrganizerGiftConsent::Refuse => "They've said they won't take food.",
     };
     let food = terms.food.as_ref().map_or_else(
-        || "Food delivery is unavailable.".into(),
-        |food| format!("Food mandate ceiling: up to {} food units ({} grams each); protected surplus: {} units. Actual fulfillment may be lower.\nFulfillment: {} household hours per dispatched unit.", crate::observer_ui::grouped(terms.maximum_quantity), crate::observer_ui::grouped(food.grams_per_unit), crate::observer_ui::grouped(food.donor_stock.saturating_sub(food.own_need)), crate::observer_ui::grouped(food.fulfillment_hours_per_unit)),
+        || "We can't send food.".into(),
+        |food| {
+            format!(
+                "We can send up to {}, of {} grams each, and the pantry can spare {}. Fewer may go. Sending takes {} for each.",
+                parcels(terms.maximum_quantity),
+                crate::observer_ui::grouped(food.grams_per_unit),
+                crate::observer_ui::grouped(food.donor_stock.saturating_sub(food.own_need)),
+                hour_count(food.fulfillment_hours_per_unit)
+            )
+        },
     );
     format!(
-        "Recipient: {}\n{food}\nIndependent cash cap: {}. {}.\nReceiving consent: {consent}.",
+        "It goes to {}. {consent}\n{food}\nWe can give up to {} in money. {}.",
         recipient.partner_label,
         crate::human_numbers::money(terms.maximum_cash_micros),
         aid_cash_text(terms.funding)
@@ -940,29 +969,40 @@ fn selected_aid(
         cash_micros,
     } = allocation
     else {
-        return "Selected allocation unavailable.".into();
+        return "We don't know yet what this plan sends.".into();
     };
     let terms = client.aid_preview(choice);
     let hours = terms
         .and_then(|t| t.food.as_ref())
         .and_then(|food| food.fulfillment_hours_per_unit.checked_mul(food_quantity));
-    let next = resolves.checked_add(1).map_or_else(
-        || "outside the campaign clock".to_owned(),
-        |p| format!("P{p}"),
+    let takes = terms.map_or(
+        "We don't know yet whether they'd take money.",
+        |terms| match terms.cash_receiving_consent {
+            OrganizerGiftConsent::Accept => "They'd take the money.",
+            OrganizerGiftConsent::Refuse => "They won't take money.",
+        },
     );
-    format!("Selected: {food_quantity} food parcels and {}. Up to {} donor household hours if all selected parcels dispatch. Cash receiving: {}. At P{resolves} cash can settle after ordinary orders. The next ordinary purchase opportunity is {next}; purchases and prices are uncertain. Food travels separately. First positive cash or actually consumed food permits one independent response.",crate::human_numbers::money(cash_micros),hours.map_or_else(||"unknown".into(),|h|h.to_string()),terms.map_or("unknown",|t|match t.cash_receiving_consent{OrganizerGiftConsent::Accept=>"accepted",OrganizerGiftConsent::Refuse=>"refused"}))
+    let hours = hours.map_or_else(|| "hours we can't count yet".into(), hour_count);
+    let spend = resolves.checked_add(1).map_or_else(
+        || "The game ends before they could spend it.".to_owned(),
+        |period| format!("They can spend it from period {period} on."),
+    );
+    format!(
+        "This plan sends {} and {}. Sending the food takes up to {hours} of the people who give it. {takes} It reaches them in period {resolves}, after that period's own payments. {spend} Food travels on its own. Once money arrives or the food is eaten, we ask them once whether they'll work with us.",
+        parcels(food_quantity),
+        crate::human_numbers::money(cash_micros)
+    )
 }
 
 fn aid_cash_text(funding: OrganizerAidFunding) -> String {
     match funding {
-        OrganizerAidFunding::Unavailable => "Cash funding unavailable".into(),
+        OrganizerAidFunding::Unavailable => "There's no money for it".into(),
         OrganizerAidFunding::Mandated => {
-            "Cash gift authorized. The payer balance is private".into()
+            "Another group pays, and we don't know how much it has".into()
         }
-        OrganizerAidFunding::Organization { cash_micros } => format!(
-            "Organization cash: {}",
-            crate::human_numbers::money(cash_micros)
-        ),
+        OrganizerAidFunding::Organization { cash_micros } => {
+            format!("We have {}", crate::human_numbers::money(cash_micros))
+        }
     }
 }
 
@@ -972,6 +1012,9 @@ fn asking_words(who: &str, most: i128, hours: u64, consent: OrganizerGiftConsent
         OrganizerGiftConsent::Accept => "They've agreed to give.",
         OrganizerGiftConsent::Refuse => "They've said they won't give.",
     };
+    let who = who
+        .strip_prefix("Members of ")
+        .map_or_else(|| who.to_owned(), |group| format!("members of {group}"));
     format!(
         "We ask {who} for up to {}. It takes {}, spent with them. {answer}",
         crate::human_numbers::money(most),
@@ -1015,18 +1058,28 @@ fn collection_review_terms(client: &OrganizerClient) -> String {
 
 fn aid_terms(preview: &OrganizerMaterialAidPreview) -> String {
     let mut text = format!(
-        "{}. Independent cash cap: {}, separate from food.\n",
+        "{}. We can give up to {} in money, apart from the food.\n",
         aid_cash_text(preview.funding),
         crate::human_numbers::money(preview.maximum_cash_micros)
     );
     if let Some(food) = &preview.food {
         let surplus = food.donor_stock.saturating_sub(food.own_need);
-        let _ = writeln!(text, "Donor household pantry: {} units; own food need: {}; protected surplus: {}.\nCaptured food maximum: {} food units ({} grams per unit); actual fulfillment may be lower.\nFulfillment: {} household hours per dispatched unit; later coordination: {} hours. These compete with other work.", crate::observer_ui::grouped(food.donor_stock), crate::observer_ui::grouped(food.own_need), crate::observer_ui::grouped(surplus), crate::observer_ui::grouped(preview.maximum_quantity), crate::observer_ui::grouped(food.grams_per_unit), crate::observer_ui::grouped(food.fulfillment_hours_per_unit), crate::observer_ui::grouped(preview.coordination_hours));
+        let _ = writeln!(
+            text,
+            "The people who give the food have {}, need {} themselves and can spare {}. We can send up to {}, of {} grams each; fewer may go. Sending takes {} for each. Working with them after takes {} of ours.",
+            parcels(food.donor_stock),
+            crate::observer_ui::grouped(food.own_need),
+            crate::observer_ui::grouped(surplus),
+            crate::observer_ui::grouped(preview.maximum_quantity),
+            crate::observer_ui::grouped(food.grams_per_unit),
+            hour_count(food.fulfillment_hours_per_unit),
+            organizer_hours(preview.coordination_hours)
+        );
         append_aid_constraints(&mut text, food);
     } else {
-        text.push_str("Food delivery is unavailable.\n");
+        text.push_str("We can't send food.\n");
     }
-    text.push_str("Preview only: no cash, food, freight or time is reserved. Later ordinary work has first call on time. Settled cash or bounded consumed-food credit may permit a separate independently authorized practice; no agreement is guaranteed.");
+    text.push_str("Nothing is set aside yet: no money, no food, no room on the road and no hours. Help doesn't oblige them to agree with us.");
     text
 }
 
@@ -1035,42 +1088,96 @@ fn append_aid_constraints(text: &mut String, food: &OrganizerAidFoodPreview) {
     if let Some(offer) = &food.ordinary_offer {
         let _ = writeln!(
             text,
-            "Ordinary quoted food price: {} per unit; this gift is not a purchase at that price.",
+            "Food like it sells for {} a parcel; a gift has no price.",
             crate::human_numbers::money(offer.unit_price)
         );
-    } else {
-        text.push_str("No ordinary food quote is available for comparison.\n");
     }
     match &food.time {
         Some(time) => {
-            let _ = writeln!(text, "Last closed period {}: {} household hours remain. This is observed past supply, not next-period reserved time.", time.period, crate::observer_ui::grouped(time.remaining_hours));
+            let _ = writeln!(
+                text,
+                "In period {} they had {} hours left. Nobody has set hours aside for this.",
+                time.period,
+                crate::observer_ui::grouped(time.remaining_hours)
+            );
         }
-        None => text.push_str(
-            "No closed household time receipt yet; available future hours are unknown.\n",
-        ),
+        None => text.push_str("We don't know yet how many hours they have.\n"),
     }
     match &food.transport {
-        OrganizerAidTransportPreview::Local => text.push_str("Local food can reach the pantry in its dispatch period; the donor's own food needs and available household hours still constrain fulfillment.\n"),
+        OrganizerAidTransportPreview::Local => text.push_str(
+            "It can reach them in the same period, if there's food to spare and there are hours for it.\n",
+        ),
         OrganizerAidTransportPreview::Routed { stages, .. } => {
-            let earliest = stages.last().and_then(|stage| stage.departure_period.checked_add(u64::from(stage.travel_periods)));
-            if let Some(period) = earliest { let _ = writeln!(text, "Earliest possible arrival: period {period}; not a delivery guarantee."); }
-            else { text.push_str("Earliest arrival is unavailable; no arrival guarantee.\n"); }
-            for stage in stages {
-                let _ = writeln!(text, "Route stage {}: {} periods; loss {} per million; departure preview period {}.", stage.stage_index, stage.travel_periods, stage.loss_ppm, stage.departure_period);
-                for capacity in &stage.capacities {
-                    match capacity.remaining_grams {
-                        Some(grams) => { let _ = writeln!(text, "Shared corridor remaining capacity: {} grams; commercial freight competes for it.", crate::observer_ui::grouped(grams)); }
-                        None => text.push_str("Shared corridor capacity at future departure is unknown.\n"),
-                    }
+            let earliest = stages.last().and_then(|stage| {
+                stage
+                    .departure_period
+                    .checked_add(u64::from(stage.travel_periods))
+            });
+            match earliest {
+                Some(period) => {
+                    let _ = writeln!(
+                        text,
+                        "It gets there in period {period} at the earliest, and it may be late."
+                    );
                 }
+                None => text.push_str("We don't know yet when it would get there.\n"),
+            }
+            for stage in stages {
+                append_leg(text, stage);
             }
         }
     }
 }
 
+/// One leg of the road a gift takes.
+fn append_leg(text: &mut String, stage: &OrganizerAidRouteStage) {
+    let lost = f64::from(stage.loss_ppm) / 10_000.0;
+    let _ = writeln!(
+        text,
+        "Leg {}: it leaves in period {}, takes {}, and about {lost}% of it gets lost.",
+        stage.stage_index + 1,
+        stage.departure_period,
+        if stage.travel_periods == 1 {
+            "a period".into()
+        } else {
+            format!("{} periods", stage.travel_periods)
+        }
+    );
+    for capacity in &stage.capacities {
+        match capacity.remaining_grams {
+            Some(grams) => {
+                let _ = writeln!(
+                    text,
+                    "That road has room for {} grams more, and businesses' freight wants it too.",
+                    crate::observer_ui::grouped(grams)
+                );
+            }
+            None => text.push_str("We don't know yet how much room that road will have.\n"),
+        }
+    }
+}
+
+/// "1 hour", or "8 hours".
+pub(super) fn hour_count(hours: u64) -> String {
+    if hours == 1 {
+        "1 hour".into()
+    } else {
+        format!("{} hours", crate::observer_ui::grouped(hours))
+    }
+}
+
+/// "1 parcel of food", or "4 parcels of food".
+pub(super) fn parcels(count: u64) -> String {
+    if count == 1 {
+        "1 parcel of food".into()
+    } else {
+        format!("{} parcels of food", crate::observer_ui::grouped(count))
+    }
+}
+
 fn aid_history(client: &OrganizerClient, period: u64) -> String {
     use babylon_persistence::runtime_session::OrganizerFoodDelivery;
-    let mut text = String::from("\nAID SUPPORT · separate from workplace observations\n");
+    let mut text = String::from("\nTHE HELP WE GAVE\n");
     for pending in &client.pending_aid {
         if client
             .view
@@ -1079,25 +1186,29 @@ fn aid_history(client: &OrganizerClient, period: u64) -> String {
             && pending.admitted_period <= period
         {
             let label = match pending.kind {
-                babylon_persistence::runtime_session::OrganizerAidKind::Local => "local aid",
+                babylon_persistence::runtime_session::OrganizerAidKind::Local => "Local aid",
                 babylon_persistence::runtime_session::OrganizerAidKind::Remote => {
-                    "remote solidarity"
+                    "Remote solidarity"
                 }
             };
             if period < pending.dispatch_period {
-                let _ = writeln!(text, "Pending {label}: original admission {}. Scheduled dispatch: period {}; no delivery is credited.", pending.admitted_period, pending.dispatch_period);
+                let _ = writeln!(
+                    text,
+                    "{label}: we decided on it in period {}. It leaves in period {}.",
+                    pending.admitted_period, pending.dispatch_period
+                );
             } else {
                 let coordination = pending.response.as_ref().map_or_else(
-                    || "Independent response awaits qualifying support.".to_owned(),
+                    || "We ask them to work with us once it arrives.".to_owned(),
                     |r| {
                         format!(
-                            "Partner response in P{}: {}. No repeat on arrival.",
+                            "We asked them to work with us in period {}: {}. We won't ask again when it arrives.",
                             r.period,
                             response(r.partner_response)
                         )
                     },
                 );
-                let _=writeln!(text,"Pending {label}: original admission {}; dispatch {}. Surviving delivery awaits actual arrival. {coordination}",pending.admitted_period,pending.dispatch_period);
+                let _=writeln!(text,"{label}: we decided on it in period {}, it left in period {}, and it's still on the road. {coordination}",pending.admitted_period,pending.dispatch_period);
             }
         }
     }
@@ -1108,52 +1219,65 @@ fn aid_history(client: &OrganizerClient, period: u64) -> String {
     {
         let _ = writeln!(
             text,
-            "{:?}: original admission {}; dispatch {}; actual resolution {}.",
-            row.pending.kind,
+            "{}: we decided on it in period {}, it left in period {}, and this is how it stood in period {}.",
+            match row.pending.kind {
+                babylon_persistence::runtime_session::OrganizerAidKind::Local => "Local aid",
+                babylon_persistence::runtime_session::OrganizerAidKind::Remote => {
+                    "Remote solidarity"
+                }
+            },
             row.pending.admitted_period,
             row.pending.dispatch_period,
             row.practice.period
         );
         match row.support.status {
-            OrganizerFoodDelivery::NotRequested => text.push_str("No food selected.\n"),
+            OrganizerFoodDelivery::NotRequested => text.push_str("We sent no food.\n"),
             OrganizerFoodDelivery::AwaitingDelivery => {
-                text.push_str("Surviving freight remains pending.\n");
+                text.push_str("The food is still on the road.\n");
             }
             OrganizerFoodDelivery::ReceivingRefused => {
-                text.push_str("Food receiving was refused; cash settles independently.\n");
+                text.push_str("They turned the food away.\n");
             }
             OrganizerFoodDelivery::TerminalFailure => {
-                text.push_str("Terminal food failure; no food grant and no surviving delivery.\n");
+                text.push_str("No food reached them, and none is on the road.\n");
             }
             OrganizerFoodDelivery::Granted { granted_quantity } => {
-                let _ = writeln!(
-                    text,
-                    "Granted {} units.",
-                    crate::observer_ui::grouped(granted_quantity)
-                );
+                let _ = writeln!(text, "They got {}.", parcels(granted_quantity));
             }
         }
         let postings = &row.support.material_postings;
-        let _ = writeln!(
-            text,
-            "Actual material postings in period {}: dispatched food {} units; donor household fulfillment {} hours.",
-            row.support.period, crate::observer_ui::grouped(postings.dispatched_quantity), crate::observer_ui::grouped(postings.fulfillment_hours)
-        );
-        let _ = writeln!(
-            text,
-            "Freight loss in P{}: {} units.",
-            row.support.period,
-            crate::observer_ui::grouped(postings.lost_quantity)
-        );
+        if postings.dispatched_quantity > 0 || postings.fulfillment_hours > 0 {
+            let _ = writeln!(
+                text,
+                "In period {}, {} left us, and sending it took {} of the people who gave it.",
+                row.support.period,
+                parcels(postings.dispatched_quantity),
+                hour_count(postings.fulfillment_hours)
+            );
+        }
+        if postings.lost_quantity > 0 {
+            let _ = writeln!(
+                text,
+                "{} got lost on the road in period {}.",
+                parcels(postings.lost_quantity),
+                row.support.period
+            );
+        }
         let _ = writeln!(text, "{}", super::developments::dispatch_line(row));
         if let Some(first) = super::developments::response_line(row) {
             let _ = writeln!(text, "{first}");
         }
         if row.practice.outcome == OrganizerOutcome::AidResponseRetained {
-            let _=writeln!(text,"P{} delivery update. The original response is final. Additional coordination: 0 hours.",row.support.period);
+            let _=writeln!(text,"That's how it stood in period {}. Their answer from before stands, and it cost no more hours.",row.support.period);
             continue;
         }
-        let _ = writeln!(text, "Independent outcome: {}; partner {}; coordination {} hours. A declined practice never revokes a delivered gift.", outcome(row.practice.outcome), response(row.practice.partner_response), crate::observer_ui::grouped(row.practice.hours_spent));
+        let _ = writeln!(
+            text,
+            "{}. We asked them to work with us: {}, for {}. What we gave stays theirs either way.",
+            outcome(row.practice.outcome),
+            response(row.practice.partner_response),
+            organizer_hours(row.practice.hours_spent)
+        );
     }
     text
 }
@@ -1319,19 +1443,19 @@ fn aid_commitment_summary(rows: &[&DispatchPractice]) -> String {
         return String::new();
     };
     let mut text = format!(
-        "Period {} · accepted ruling\n{}",
+        "Period {} · our plan\n{}",
         first.receipt.period,
         choice(first.receipt.choice)
     );
     for row in rows {
         let receipt = row.receipt;
         let stage = match receipt.outcome {
-            OrganizerOutcome::AidScheduled => "Admission / scheduled support",
-            OrganizerOutcome::AidAwaitingSupport => "Material delivery pending",
-            OrganizerOutcome::AidResponseRetained => "Independent response retained",
+            OrganizerOutcome::AidScheduled => "We decided",
+            OrganizerOutcome::AidAwaitingSupport => "On its way",
+            OrganizerOutcome::AidResponseRetained => "Already answered",
             OrganizerOutcome::AidPracticeCompleted
             | OrganizerOutcome::AidPracticeUncompleted
-            | OrganizerOutcome::InsufficientTime => "Independent response",
+            | OrganizerOutcome::InsufficientTime => "Their answer",
             OrganizerOutcome::NoQualifyingSupport => "Material resolution",
             OrganizerOutcome::EvidenceObtained
             | OrganizerOutcome::EvidenceWithheld
@@ -1373,11 +1497,11 @@ fn aid_commitment_summary(rows: &[&DispatchPractice]) -> String {
         ) {
             let participant = row
                 .partner
-                .map_or("Partner participation", |partner| partner.label);
+                .map_or("The people we helped", |partner| partner.label);
             let _ = write!(
                 text,
-                "\n{} organizer-hours spent · {participant}: {}",
-                receipt.hours_spent,
+                "\nIt took {}. {participant}: {}",
+                organizer_hours(receipt.hours_spent),
                 response(receipt.partner_response)
             );
         }
@@ -1386,20 +1510,33 @@ fn aid_commitment_summary(rows: &[&DispatchPractice]) -> String {
                 if let Some(prior) = &resolution.pending.response {
                     let _ = write!(
                         text,
-                        "\nRecorded P{}: {} · {} organizer-hours used then; no new coordination.",
+                        "\nIn period {} we asked them to work with us: {}. It took {} then, and none since.",
                         prior.period,
                         response(prior.partner_response),
-                        prior.hours_spent
+                        organizer_hours(prior.hours_spent)
                     );
                 }
             }
             let material = super::developments::material_support(resolution, receipt.period);
             if !material.is_empty() {
-                let _ = write!(text, "\nMaterial dispatch / delivery\n{material}");
+                let _ = write!(text, "\nWhat we sent, and what arrived\n{material}");
             }
         }
     }
     text
+}
+
+/// "1 report", "3 reports".
+fn report_count(count: usize) -> String {
+    counted(count, "report")
+}
+
+fn counted(count: usize, thing: &str) -> String {
+    let plural = if count == 1 { "" } else { "s" };
+    format!(
+        "{} {thing}{plural}",
+        crate::observer_ui::grouped(u64::try_from(count).unwrap_or(u64::MAX))
+    )
 }
 
 /// What a practice came to.
@@ -1423,7 +1560,7 @@ fn practice_summary(row: &DispatchPractice) -> String {
     }
     // A routine that ran by itself is told apart from the same work ruled for this period.
     let did = if receipt.commitment_id.is_none() && receipt.standing_work {
-        "Your routine ran"
+        "Our routine ran"
     } else {
         row.did.as_str()
     };
@@ -1439,7 +1576,7 @@ fn practice_summary(row: &DispatchPractice) -> String {
         }
         OrganizerChoice::Collect => {
             return row.collection.map_or_else(
-                || "Collection ruling resolved. Open Our practice Archive for the actual cash and shared-time result.".to_owned(),
+                || "We asked for money. Our Archive has what they gave.".to_owned(),
                 |row| format!("{did}: {}", collection_result(row)),
             )
         }
@@ -1447,15 +1584,11 @@ fn practice_summary(row: &DispatchPractice) -> String {
     }
     let took_part = row.partner.map_or_else(String::new, |partner| {
         let answered = response(receipt.partner_response);
-        let joined = match receipt.partner_response {
-            OrganizerPartnerResponse::Participated | OrganizerPartnerResponse::Refused => " ",
-            _ => ": ",
-        };
-        format!(" {}{joined}{answered}.", partner.label)
+        format!(" {}: {answered}.", partner.label)
     });
     format!(
-        "{did}: {} organizer-hours.{took_part} {}.",
-        receipt.hours_spent,
+        "{did}: {}.{took_part} {}.",
+        organizer_hours(receipt.hours_spent),
         practice_result(row)
     )
 }
@@ -1517,7 +1650,7 @@ fn resolving_review(client: &OrganizerClient) -> String {
 
 fn accepted_aid_review(client: &OrganizerClient, commitment: &OrganizerCommitment) -> String {
     let mut text = format!(
-        "ACCEPTED · material resolution period {}\n{}",
+        "THE PLAN IS SET · it plays out in period {}\n{}",
         commitment.resolves_period,
         choice(commitment.command.choice)
     );
@@ -1537,13 +1670,9 @@ fn accepted_aid_review(client: &OrganizerClient, commitment: &OrganizerCommitmen
         )
     );
     if let Some(preview) = client.aid_preview(commitment.command.choice) {
-        let _ = write!(
-            text,
-            "\nLater coordination: {} hours, if authorized.",
-            crate::observer_ui::grouped(preview.coordination_hours)
-        );
+        let _ = write!(text, "\n{}", asking_after(preview.coordination_hours));
     }
-    text.push_str("\nRuling fixed. Advance for material resolution. Coordination can follow positive cash or consumed food, subject to finite contributions and independent authorization; no coordination time is reserved.");
+    text.push_str("\nAdvance plays the period out.");
     text
 }
 
@@ -1654,13 +1783,16 @@ pub(super) fn closing_report(client: &OrganizerClient, session: &ObserverSession
         Some(view) => {
             let _ = write!(
                 text,
-                "\n{} at period {}: {} organizer-hours committed for practice; {} agreement(s); {} practice receipts and {} reports retained.",
+                "\n{} in period {}: {} for this period's work, {}, {} finished and {}.",
                 view.organization_label,
                 view.period,
-                crate::observer_ui::grouped(view.available_hours),
-                view.agreements.len(),
-                view.total_receipt_count,
-                view.total_observation_count
+                organizer_hours(view.available_hours),
+                counted(view.agreements.len(), "agreement"),
+                counted(
+                    usize::try_from(view.total_receipt_count).unwrap_or(usize::MAX),
+                    "plan"
+                ),
+                report_count(usize::try_from(view.total_observation_count).unwrap_or(usize::MAX))
             );
         }
         None => text.push_str("\nThe organization's last reading is not loaded."),
@@ -1766,20 +1898,30 @@ fn preview_review(client: &OrganizerClient, preview: &OrganizerPreview) -> Strin
     text
 }
 
-/// The aid review's later coordination terms and its preview-only line, for an aid choice.
+/// What working with the people we helped takes afterwards.
+fn asking_after(hours: u64) -> String {
+    format!(
+        "Once money arrives or the food is eaten, working with them takes {} of ours, if we have them then. No hours are set aside for it.",
+        organizer_hours(hours)
+    )
+}
+
+/// What asking for joint work after the help takes, and that nothing is set aside yet, for an aid choice.
 fn append_aid_later_terms(text: &mut String, client: &OrganizerClient, choice: OrganizerChoice) {
     if matches!(
         choice,
         OrganizerChoice::LocalAid | OrganizerChoice::RemoteAid
     ) {
         if let Some(terms) = client.aid_preview(choice) {
-            let _ = write!(text, "\nLater coordination: {} hours, conditional on positive cash or consumed food, finite contributions and separate independent authorization.", crate::observer_ui::grouped(terms.coordination_hours));
+            let _ = write!(text, "\n{}", asking_after(terms.coordination_hours));
             text.push('\n');
             if let Some(food) = &terms.food {
                 append_aid_constraints(text, food);
             }
         }
-        text.push_str("\nPreview only: no cash, food, freight or time is reserved.");
+        text.push_str(
+            "\nNothing is set aside yet: no money, no food, no room on the road and no hours.",
+        );
     }
 }
 
@@ -1960,21 +2102,21 @@ pub(super) fn outcome(value: OrganizerOutcome) -> &'static str {
             "They gave. The money can pay for help we give later"
         }
         OrganizerOutcome::CollectionRefused => {
-            "Collection refused; original ruling resolved without standing fallback"
+            "They said no, and our routine didn't run in its place"
         }
         OrganizerOutcome::EvidenceObtained => "We got a report",
         OrganizerOutcome::EvidenceWithheld => "We got no report",
         OrganizerOutcome::ContactCompleted => "We met",
         OrganizerOutcome::ContactUncompleted => "We did not reach them",
-        OrganizerOutcome::AidScheduled => "Support committed; awaiting material resolution",
-        OrganizerOutcome::AidAwaitingSupport => "Support remains in transit",
-        OrganizerOutcome::NoQualifyingSupport => "Support did not qualify joint work",
-        OrganizerOutcome::AidResponseRetained => "Earlier coordination response retained",
+        OrganizerOutcome::AidScheduled => "We decided to help, and it hasn't left yet",
+        OrganizerOutcome::AidAwaitingSupport => "Our help is still on the road",
+        OrganizerOutcome::NoQualifyingSupport => "Nothing we sent was enough to work together on",
+        OrganizerOutcome::AidResponseRetained => "Their answer from before stands",
         OrganizerOutcome::AidPracticeCompleted => {
-            "Mutual-aid practice completed; delivery has separate evidence"
+            "We worked together after we helped"
         }
         OrganizerOutcome::AidPracticeUncompleted => {
-            "Mutual-aid practice uncompleted; this does not revoke a delivered gift"
+            "We didn't work together after we helped"
         }
         OrganizerOutcome::InsufficientTime => "We did not have the hours",
         OrganizerOutcome::StandingPaused => "Our routine is paused",
@@ -2016,17 +2158,17 @@ pub(super) fn outcome(value: OrganizerOutcome) -> &'static str {
         OrganizerOutcome::CanvassMade => "Canvassed: the doors of our district know the programme",
         OrganizerOutcome::MembersSent => "The members' contact hours go where we sent them",
         OrganizerOutcome::BillMoved => "Moved: the bill goes to the body's vote",
-        OrganizerOutcome::NoAuthorizedPractice => "No authorized practice",
+        OrganizerOutcome::NoAuthorizedPractice => "We did nothing this period",
     }
 }
 
 pub(super) fn response(value: OrganizerPartnerResponse) -> &'static str {
     match value {
-        OrganizerPartnerResponse::Participated => "participated",
-        OrganizerPartnerResponse::Refused => "declined",
-        OrganizerPartnerResponse::NoResponse => "no response; consent is not inferred",
-        OrganizerPartnerResponse::UnableToParticipate => "unable to participate",
-        OrganizerPartnerResponse::NotRequested => "not requested",
+        OrganizerPartnerResponse::Participated => "they took part",
+        OrganizerPartnerResponse::Refused => "they said no",
+        OrganizerPartnerResponse::NoResponse => "they didn't answer, which isn't a yes",
+        OrganizerPartnerResponse::UnableToParticipate => "they couldn't",
+        OrganizerPartnerResponse::NotRequested => "we didn't ask",
     }
 }
 
@@ -2055,21 +2197,21 @@ fn evidence_inspector(
     );
     let mut text = item.map_or_else(|| {
         if id.is_some() && saved {
-            "This reference is unavailable in this inspected view. Open Report Archive to browse at this period, or select another saved reference. The draft keeps the reference.".into()
+            "You can't read this saved report from the period you're looking at. Pick another, or open the Archive. It stays in your notes.".into()
         } else if id.is_some() {
-            "The selected report is unavailable in this inspected view. Select another report or open Archive from a known subject.".into()
+            "You can't read this report from the period you're looking at. Pick another, or open the Archive.".into()
         } else if saved {
-            "No saved references. Open Evidence and keep a report in the draft.".into()
+            "You haven't saved any reports. Open Evidence and keep one in your notes.".into()
         } else if period != view.period {
-            "Select a known subject to browse its Archive at this period.".into()
+            "Pick a group or a workplace to read its Archive up to this period.".into()
         } else {
-            "No acquired report is available at this period.".into()
+            "We have no reports yet.".into()
         }
     }, |item| observation(view, item, period));
     if item.is_some_and(|r| !matches!(r.report, OrganizerReport::Partner { .. }))
         || client.evidence.mode == EvidenceMode::Subject(view.workplace_id)
     {
-        text.push_str("\n\nREPORT SCOPE\nWorkplace reports do not establish aid delivery, household consumption or independent participation. Provider-private accounts remain undisclosed.");
+        text.push_str("\n\nWhat it leaves out: whether help arrived, what households ate, and who took part. It doesn't show us the business's own books either.");
     }
     if let EvidenceMode::Subject(id) = client.evidence.mode {
         let subject = if id == view.workplace_id {
@@ -2079,30 +2221,28 @@ fn evidence_inspector(
         };
         let _ = write!(
             text,
-            "\n{subject} · {} retained report(s) available at period {period}.",
-            client.evidence_ids(period).len()
+            "\n{subject}: we have {} as of period {period}.",
+            report_count(client.evidence_ids(period).len())
         );
     } else if period == view.period {
-        let _ = write!(text, "\n{} recent and latest report(s) shown; {} acquired through committed period {}. Earlier reports remain in the Archive for their subject.", view.observations.len(), view.total_observation_count, view.period);
+        let _ = write!(text, "\nThis list has the newest {} of the {} we've had up to period {}. The rest are in the Archive.", view.observations.len(), report_count(usize::try_from(view.total_observation_count).unwrap_or(usize::MAX)), view.period);
     } else {
-        text.push_str("\nThe as-of total is unavailable. Each known subject has its own Archive at the inspected period.");
+        text.push_str("\nThe Archive has each group's and workplace's reports up to this period.");
     }
     if saved {
-        text.push_str("\n\nCURRENT PERSONAL DRAFT · saved references are present-day notebook context, not a historical reconstruction.");
+        text.push_str("\n\nThis is your notebook as it is today, not as it was in that period.");
     }
     if let Some(id) = id {
         text.push_str(
             match (client.evidence_is_saved(id), period == view.period) {
-                (true, true) => "\n\nIN PERSONAL DRAFT",
-                (false, true) => "\n\nNOT IN PERSONAL DRAFT",
-                (true, false) => "\n\nIN CURRENT PERSONAL DRAFT",
-                (false, false) => "\n\nNOT IN CURRENT PERSONAL DRAFT",
+                (true, true) => "\n\nIt's in your notes.",
+                (false, true) => "\n\nIt isn't in your notes.",
+                (true, false) => "\n\nIt's in your notes today.",
+                (false, false) => "\n\nIt isn't in your notes today.",
             },
         );
     }
-    text.push_str(
-        "\n\nReferences are personal presentation, not new knowledge or executable instructions.",
-    );
+    text.push_str(" Your notes are only for you: they change nothing in the game.");
     (title, text)
 }
 
@@ -2138,10 +2278,7 @@ pub(super) fn inspector(
     period: u64,
 ) -> (String, String) {
     let Some(view) = &client.view else {
-        return (
-            "Organization".into(),
-            "Awaiting the lawful campaign situation.".into(),
-        );
+        return ("Organization".into(), "The game is still opening.".into());
     };
     match open {
         OrganizerInspector::CountyLedger
@@ -2150,9 +2287,9 @@ pub(super) fn inspector(
         | OrganizerInspector::FoodRun => super::county::inspector(client, open, period),
         OrganizerInspector::Evidence => evidence_inspector(client, view, period),
         OrganizerInspector::Relationships => {
-            let mut text = format!("CURRENT COMMUNICATION AGREEMENTS · committed period {}\nAn agreement permits a scoped exchange; it does not grant control over the partner or imply workforce-wide membership.\n\n", view.period);
+            let mut text = format!("WHO WE HAVE AN AGREEMENT WITH · period {}\nAn agreement lets us meet and share reports. It doesn't put us in charge of them, and it doesn't make everyone there a member.\n\n", view.period);
             if period != view.period {
-                let _ = writeln!(text, "Held history is period {period}. These agreement terms describe the current committed period {}; they are not a reconstruction of historical agreements.\n", view.period);
+                let _ = writeln!(text, "You're looking at period {period}. These are the agreements as they stand now, in period {}.\n", view.period);
             }
             for agreement in &view.agreements {
                 let active = agreement.valid_from_period <= view.period
@@ -2162,16 +2299,16 @@ pub(super) fn inspector(
                     "{}\n{} · periods {}–{}\n{}\n",
                     partner(view, agreement.partner_actor_id),
                     if active {
-                        "IN SCOPE AT CURRENT PERIOD"
+                        "In force now"
                     } else {
-                        "OUTSIDE CURRENT PERIOD"
+                        "Not in force now"
                     },
                     agreement.valid_from_period,
                     agreement.valid_through_period,
                     if agreement.source_product_id.is_some() {
-                        "Supported by consumed contact evidence."
+                        "We renewed it by meeting them."
                     } else {
-                        "Captured opening agreement · Designed."
+                        "We had it when the game opened."
                     }
                 );
             }
@@ -2185,9 +2322,13 @@ pub(super) fn inspector(
                 .filter(|receipt| receipt.period <= period && receipt.actor_id == view.actor_id)
                 .count();
             let mut text = if period == view.period {
-                format!("RECENT COMMITTED PRACTICE HISTORY\nShowing {visible} recent receipt(s) of {} committed through period {}. Open Our practice Archive for older receipts at the inspected period.\nFactory output and maintenance recovery remain separate from organizational outcomes.\n\n", view.total_receipt_count, view.period)
+                if view.total_receipt_count == 0 {
+                    "WHAT WE'VE DONE\n\n".into()
+                } else {
+                    format!("WHAT WE'VE DONE\nThe newest {visible} of {} up to period {}. The rest are in our Archive.\n\n", view.total_receipt_count, view.period)
+                }
             } else {
-                "RECENT COMMITTED PRACTICE HISTORY\nThe as-of total is unavailable. Open Our practice Archive for receipts at the inspected period.\nFactory output and maintenance recovery remain separate from organizational outcomes.\n\n".into()
+                "WHAT WE'VE DONE\nOur Archive has the rest up to this period.\n\n".into()
             };
             let visible_receipts = view
                 .receipts
@@ -2195,10 +2336,28 @@ pub(super) fn inspector(
                 .filter(|receipt| receipt.period <= period && receipt.actor_id == view.actor_id)
                 .rev();
             for receipt in visible_receipts {
-                let _ = writeln!(text, "PERIOD {} · {}\n{} · {} organizer-hours spent\nPartner: {}\n{} evidence record(s). {}\n", receipt.period,
-                    if receipt.standing_work { "Standing work" } else { choice(receipt.choice) }, outcome(receipt.outcome), receipt.hours_spent,
-                    response(receipt.partner_response), receipt.observation_ids.len(),
-                    if receipt.contact_product_id.is_some() { "Completed contact evidence can support a later report-exchange commitment." } else { "No new contact product was produced by this practice." });
+                let _ = writeln!(
+                    text,
+                    "PERIOD {} · {}\n{}. It took {}, and {}.\n{}{}\n",
+                    receipt.period,
+                    if receipt.standing_work {
+                        "Our routine"
+                    } else {
+                        choice(receipt.choice)
+                    },
+                    outcome(receipt.outcome),
+                    organizer_hours(receipt.hours_spent),
+                    response(receipt.partner_response),
+                    match receipt.observation_ids.len() {
+                        0 => "No report came of it.".to_owned(),
+                        count => format!("It brought us {}.", report_count(count)),
+                    },
+                    if receipt.contact_product_id.is_some() {
+                        " We met, so our agreement can renew."
+                    } else {
+                        ""
+                    }
+                );
             }
             if period == view.period
                 && !view
@@ -2206,12 +2365,16 @@ pub(super) fn inspector(
                     .iter()
                     .any(|receipt| receipt.period <= period && receipt.actor_id == view.actor_id)
             {
-                text.push_str(if view.total_receipt_count > 0 && period > 0 { "No receipt for this period is included in the available window. Open Our practice Archive for the inspected period." } else { "No practice has completed at this period." });
+                text.push_str(if view.total_receipt_count > 0 && period > 0 {
+                    "Our Archive has what we did by this period."
+                } else {
+                    "We hadn't finished anything by this period."
+                });
             }
             text.push_str(&aid_history(client, period));
             text.push_str(&collection_history(client, view, period));
             text.push_str(&encounter_history(client, view, period));
-            ("Practice receipts and aftermath".into(), text)
+            ("What we've done, and what came of it".into(), text)
         }
         // A reading whose body is written elsewhere, and no reading at all.
         _ => (plain_title(open).into(), String::new()),
@@ -2443,7 +2606,7 @@ mod tests {
         assert_eq!(choice(AGITATE_AT_WORKPLACE), "Agitate at the workplace");
         assert_eq!(
             choice(AGITATE_IN_NEIGHBOURHOOD),
-            "Agitate in the neighbourhood"
+            "Agitate in the neighborhood"
         );
         let mut view = view();
         for card in [AGITATE_AT_WORKPLACE, AGITATE_IN_NEIGHBOURHOOD] {
@@ -2481,7 +2644,7 @@ mod tests {
         );
         assert_eq!(
             choice_in(Some(&view), neighbourhood),
-            "Agitate in the neighbourhood"
+            "Agitate in the neighborhood"
         );
         assert_eq!(choice_in(None, workplace), "Agitate nearby");
         let card = approach(&view, workplace);
@@ -2494,7 +2657,7 @@ mod tests {
         let card = approach(&view, neighbourhood);
         assert!(
             card.starts_with(
-                "2 organizer-hours\nReadiness in the neighbourhood: 4 of 16\nReadiness at the workplace: 7 of 16 · "
+                "2 organizer-hours\nReadiness in the neighborhood: 4 of 16\nReadiness at the workplace: 7 of 16 · "
             ),
             "{card}"
         );
@@ -2535,7 +2698,7 @@ mod tests {
             ),
             (
                 super::super::workspace::AGITATE_IN_NEIGHBOURHOOD,
-                "Agitate · Project power / Population\nAgitate in the neighbourhood",
+                "Agitate · Project power / Population\nAgitate in the neighborhood",
             ),
             (
                 OrganizerChoice::InviteToHearing(OrganizerHearingOffer::JointMinutes),
@@ -2601,9 +2764,8 @@ mod tests {
         };
         let (_, text) = inspector(&client, OrganizerInspector::Receipts, 1);
         assert!(!text.contains("325"));
-        assert!(text.contains("as-of total is unavailable"));
-        assert!(text.contains("Open Our practice Archive"));
-        assert!(!text.contains("No practice has completed"));
+        assert!(text.contains("Our Archive has the rest up to this period"));
+        assert!(!text.contains("We hadn't finished anything"));
         assert!(
             aftermath(&OrganizerClient::default(), &view, 1).contains("Open Our practice Archive")
         );
@@ -2656,19 +2818,19 @@ mod tests {
             ..OrganizerClient::default()
         };
         let (_, earlier) = inspector(&client, OrganizerInspector::Receipts, 1);
-        assert!(!earlier.contains("Pending remote solidarity"));
-        assert!(!earlier.contains("Scheduled dispatch"));
+        assert!(!earlier.contains("Remote solidarity: we decided"));
+        assert!(!earlier.contains("It leaves in period"));
         let (_, admitted) = inspector(&client, OrganizerInspector::Receipts, 2);
-        assert!(!admitted.contains("Pending remote solidarity"));
-        assert!(!admitted.contains("Scheduled dispatch"));
-        assert!(!admitted.contains("Surviving delivery awaits actual arrival"));
+        assert!(!admitted.contains("Remote solidarity: we decided"));
+        assert!(!admitted.contains("It leaves in period"));
+        assert!(!admitted.contains("still on the road"));
         let (_, dispatched) = inspector(&client, OrganizerInspector::Receipts, 3);
-        assert!(!dispatched.contains("Pending remote solidarity"));
-        assert!(!dispatched.contains("Surviving delivery awaits actual arrival"));
+        assert!(!dispatched.contains("Remote solidarity: we decided"));
+        assert!(!dispatched.contains("still on the road"));
         let (_, live) = inspector(&client, OrganizerInspector::Receipts, 5);
-        assert!(live.contains("Pending remote solidarity: original admission 2; dispatch 3"));
-        assert!(!dispatched.contains("Scheduled dispatch"));
-        assert!(!dispatched.contains("Granted "));
+        assert!(live.contains("Remote solidarity: we decided on it in period 2, it left in period 3, and it's still on the road"));
+        assert!(!dispatched.contains("It leaves in period"));
+        assert!(!dispatched.contains("They got "));
         assert!(!dispatched.contains("Completed contact evidence"));
     }
 
@@ -2758,14 +2920,15 @@ mod tests {
         let period = row.practice.period;
         let text = aid_history(&client, period);
         assert!(
-            text.contains("Cash at dispatch P3: $0.00 (receiving refused)")
-                && text.contains("Freight loss in P3: 1")
+            text.contains("They turned the money away.")
+                && text.contains("1 parcel of food got lost on the road in period 3")
         );
         client.aid_resolutions[0].support.cash_status =
             babylon_persistence::runtime_session::OrganizerAidCashStatus::Unfunded;
         client.aid_resolutions[0].pending.dispatch_support =
             client.aid_resolutions[0].support.clone();
-        assert!(aid_history(&client, period).contains("Cash at dispatch P3: $0.00 (unfunded)"));
+        assert!(aid_history(&client, period)
+            .contains("They got no money, because we didn't have it when it was due."));
     }
 
     fn aid_arrival_client() -> OrganizerClient {
@@ -2859,20 +3022,22 @@ mod tests {
         row.practice.hours_spent = 0;
         row.practice.time_use.clear();
         let (_, text) = inspector(&client, OrganizerInspector::Receipts, 5);
-        assert!(text.contains("Cash at dispatch P3: $37.00"), "{text}");
+        assert!(text.contains("They got $37.00 in money."), "{text}");
         assert!(
-            text.contains("Freight loss in P5: 1")
-                && text.contains("P3 partner response:")
-                && text.contains("Additional coordination: 0"),
+            text.contains("1 parcel of food got lost on the road in period 5")
+                && text.contains("In period 3 we asked them to work with us")
+                && text.contains("it cost no more hours"),
             "{text}"
         );
         assert!(
-            !text.contains("37000000 cash micros") && !text.contains("gift paid $0.00"),
+            !text.contains("37000000") && !text.contains("got no money"),
             "{text}"
         );
         let now = super::super::developments::current_support(&client.aid_resolutions, 5);
         assert!(
-            now.contains("lost in P5") && !now.contains("$37") && !now.contains("partner response"),
+            now.contains("lost on the road in period 5")
+                && !now.contains("$37")
+                && !now.contains("we asked them"),
             "{now}"
         );
         let current = client.aid_resolutions[0].practice.clone();
@@ -2885,13 +3050,13 @@ mod tests {
         let dispatch = super::super::workspace::dispatch(&client, 5).expect("current dispatch");
         let copy = dispatch_practices(&dispatch);
         assert!(
-            copy.contains("Independent response retained")
-                && copy.contains("Recorded P3:")
-                && copy.contains("3 organizer-hours used then; no new coordination"),
+            copy.contains("Already answered")
+                && copy.contains("In period 3 we asked them to work with us")
+                && copy.contains("It took 3 organizer-hours then, and none since."),
             "{copy}"
         );
         assert!(
-            !copy.contains("Independent response ·") && !copy.contains("3 organizer-hours spent"),
+            !copy.contains("Their answer ·") && !copy.contains("It took 3 organizer-hours. "),
             "later freight cannot report earlier response as new work: {copy}"
         );
         assert_eq!(
@@ -2905,32 +3070,32 @@ mod tests {
         let client = aid_history_client();
         let (_, local) = inspector(&client, OrganizerInspector::Receipts, 3);
         assert!(
-            local.contains("Local: original admission 2; dispatch 3; actual resolution 3."),
+            local.contains("Local aid: we decided on it in period 2, it left in period 3, and this is how it stood in period 3."),
             "{local}"
         );
-        assert!(local.contains("Granted 4 units."), "{local}");
+        assert!(local.contains("They got 4 parcels of food."), "{local}");
         assert!(
             !local.contains("recipient consumption") && !local.contains("consumption credit"),
             "{local}"
         );
-        assert!(local.contains("Actual material postings in period 3: dispatched food 4 units; donor household fulfillment 8 hours."), "{local}");
         assert!(
-            local.contains("Cash at dispatch P3: $0.000012 (granted)"),
+            local.contains("In period 3, 4 parcels of food left us, and sending it took 8 hours"),
             "{local}"
         );
+        assert!(local.contains("They got $0.000012 in money."), "{local}");
         assert!(
             !local.contains("reserved") && !local.contains("refunded"),
             "{local}"
         );
         assert!(
-            local.contains("partner declined; coordination 3 hours"),
+            local.contains("they said no, for 3 organizer-hours"),
             "{local}"
         );
         assert!(
-            local.contains("A declined practice never revokes a delivered gift"),
+            local.contains("What we gave stays theirs either way"),
             "{local}"
         );
-        assert!(!local.contains("coordination 8 hours"), "{local}");
+        assert!(!local.contains("8 organizer-hours"), "{local}");
         assert!(!local.contains(&"11".repeat(32)), "{local}");
     }
 
@@ -2953,19 +3118,20 @@ mod tests {
         row.pending.dispatch_support = row.support.clone();
         let (_, dispatched) = inspector(&client, OrganizerInspector::Receipts, 3);
         assert!(
-            dispatched.contains("Surviving freight remains pending"),
+            dispatched.contains("The food is still on the road."),
             "{dispatched}"
         );
         assert!(
-            dispatched.contains("donor household fulfillment 8 hours"),
+            dispatched.contains("sending it took 8 hours"),
             "{dispatched}"
         );
         assert!(
-            dispatched.contains("Cash at dispatch P3: $0.00 (unfunded)"),
+            dispatched.contains("They got no money, because we didn't have it when it was due."),
             "{dispatched}"
         );
-        assert!(dispatched.contains("coordination 0 hours"), "{dispatched}");
-        assert!(!dispatched.contains("Granted "), "{dispatched}");
+        assert!(dispatched.contains("for 0 organizer-hours"), "{dispatched}");
+        // The one thing said about getting is that no money came: nothing is said to have arrived.
+        assert_eq!(dispatched.matches("They got ").count(), 1, "{dispatched}");
     }
 
     #[test]
@@ -2973,28 +3139,21 @@ mod tests {
         let client = aid_arrival_client();
         let (_, arrival) = inspector(&client, OrganizerInspector::Receipts, 5);
         assert!(
-            arrival.contains("Remote: original admission 2; dispatch 3; actual resolution 5."),
-            "{arrival}"
-        );
-        assert!(arrival.contains("Actual material postings in period 5: dispatched food 0 units; donor household fulfillment 0 hours."), "{arrival}");
-        assert!(
-            arrival.contains("Cash at dispatch P3: $0.00 (not requested)"),
-            "{arrival}"
-        );
-        assert!(arrival.contains("Granted 3 units."), "{arrival}");
-        assert!(
-            arrival.contains("partner declined; coordination 3 hours"),
+            arrival.contains("Remote solidarity: we decided on it in period 2, it left in period 3, and this is how it stood in period 5."),
             "{arrival}"
         );
         assert!(
-            !arrival.contains("donor household fulfillment 8 hours"),
+            !arrival.contains("left us") && !arrival.contains("0 parcels"),
             "{arrival}"
         );
+        assert!(arrival.contains("We offered no money."), "{arrival}");
+        assert!(arrival.contains("They got 3 parcels of food."), "{arrival}");
+        assert!(
+            arrival.contains("they said no, for 3 organizer-hours"),
+            "{arrival}"
+        );
+        assert!(!arrival.contains("sending it took 8 hours"), "{arrival}");
         assert!(!arrival.contains("reserved $0.000018"), "{arrival}");
-        assert!(
-            !arrival.contains("Actual material postings in period 3"),
-            "{arrival}"
-        );
     }
 
     #[test]
@@ -3012,13 +3171,10 @@ mod tests {
         row.pending.response = Some(row.practice.clone());
         let (_, text) = inspector(&client, OrganizerInspector::Receipts, 3);
         assert!(
-            text.contains("Terminal food failure; no food grant"),
+            text.contains("No food reached them, and none is on the road."),
             "{text}"
         );
-        assert!(
-            text.contains("Cash at dispatch P3: $0.000012 (granted)"),
-            "{text}"
-        );
+        assert!(text.contains("They got $0.000012 in money."), "{text}");
         assert!(!text.contains("no support was granted"));
     }
 
@@ -3044,10 +3200,10 @@ mod tests {
         row.practice.partner_actor_id = None;
         row.practice.partner_response = OrganizerPartnerResponse::NotRequested;
         let (_, text) = inspector(&client, OrganizerInspector::Receipts, 3);
-        assert!(text.contains("Granted 1 units"), "{text}");
+        assert!(text.contains("They got 1 parcel of food"), "{text}");
         assert!(!text.contains("consumption credit"), "{text}");
         assert!(
-            text.contains("Support did not qualify joint work"),
+            text.contains("Nothing we sent was enough to work together on"),
             "{text}"
         );
         assert!(!text.contains("no grant"));
@@ -3057,21 +3213,24 @@ mod tests {
     fn aid_history_filters_current_snapshot_rows_without_reconstructing_older_postings() {
         let client = aid_history_client();
         let (_, before) = inspector(&client, OrganizerInspector::Receipts, 2);
-        assert!(!before.contains("Granted 4 units"), "{before}");
-        assert!(!before.contains("Actual material postings"), "{before}");
+        assert!(!before.contains("They got 4 parcels"), "{before}");
+        assert!(!before.contains("left us, and sending it"), "{before}");
 
         // A later Ready snapshot carries only its actual current support row.
         // Historical inspection must not reconstruct its earlier dispatch costs.
         let client = aid_arrival_client();
         let (_, historical) = inspector(&client, OrganizerInspector::Receipts, 4);
-        assert!(!historical.contains("actual resolution 5"), "{historical}");
         assert!(
-            !historical.contains("Actual material postings"),
+            !historical.contains("how it stood in period 5"),
             "{historical}"
         );
-        assert!(!historical.contains("Cash at dispatch P3:"), "{historical}");
         assert!(
-            !historical.contains("Actual material postings in period 3"),
+            !historical.contains("left us, and sending it"),
+            "{historical}"
+        );
+        assert!(!historical.contains("in money."), "{historical}");
+        assert!(
+            !historical.contains("In period 3, 4 parcels"),
             "{historical}"
         );
     }
@@ -3152,14 +3311,16 @@ mod tests {
     fn aid_terms_distinguish_gift_sale_past_time_and_uncertain_shared_route() {
         let preview = aid_preview();
         let text = aid_terms(&preview);
-        assert!(text.contains("protected surplus: 8"));
-        assert!(text.contains("Independent cash cap: $0.00001, separate from food"));
-        assert!(text.contains("food price: $0.000025"));
-        assert!(text.contains("No closed household time receipt"));
-        assert!(text.contains("Earliest possible arrival: period 3; not a delivery guarantee"));
-        assert!(text.contains("4,000 grams; commercial freight competes"));
-        assert!(text.contains("no cash, food, freight or time is reserved"));
-        assert!(text.contains("no agreement is guaranteed"));
+        assert!(text.contains("can spare 8"));
+        assert!(text.contains("We can give up to $0.00001 in money, apart from the food"));
+        assert!(text.contains("Food like it sells for $0.000025 a parcel"));
+        assert!(text.contains("We don't know yet how many hours they have"));
+        assert!(text.contains("It gets there in period 3 at the earliest, and it may be late"));
+        assert!(text.contains("room for 4,000 grams more, and businesses' freight wants it too"));
+        assert!(text.contains(
+            "Nothing is set aside yet: no money, no food, no room on the road and no hours"
+        ));
+        assert!(text.contains("Help doesn't oblige them to agree with us"));
     }
 
     #[test]
@@ -3182,12 +3343,12 @@ mod tests {
         );
         let text = client_approach(&client, &view, OrganizerChoice::RemoteAid);
         assert!(
-            text.contains("Current recipient receiving consent: food refused; cash accepted"),
+            text.contains("They've said they'd take money, but no food."),
             "{text}"
         );
         assert!(!text.contains("gift unavailable"), "{text}");
         assert!(
-            text.contains("later practice needs a separate agreement"),
+            text.contains("Working with us after it is their own choice"),
             "{text}"
         );
     }
@@ -3234,18 +3395,15 @@ mod tests {
         let detail = client_approach(&client, &view, OrganizerChoice::LocalAid);
         let review = review(&client, false, false, false);
         assert!(
-            review.contains("Selected: 1 food parcels and $0"),
+            review.contains("This plan sends 1 parcel of food and $0"),
             "{review}"
         );
         for text in [&detail, &review] {
-            assert!(text.contains("protected surplus: 8"), "{text}");
+            assert!(text.contains("can spare 8"), "{text}");
+            assert!(text.contains("Sending takes 2 hours for each"), "{text}");
+            assert!(text.contains("There's no money for it."), "{text}");
             assert!(
-                text.contains("Fulfillment: 2 household hours per dispatched unit"),
-                "{text}"
-            );
-            assert!(text.contains("Cash funding unavailable"), "{text}");
-            assert!(
-                text.contains("Local food can reach the pantry in its dispatch period; the donor's own food needs and available household hours still constrain fulfillment"),
+                text.contains("It can reach them in the same period, if there's food to spare and there are hours for it."),
                 "{text}"
             );
             assert!(!text.contains("own needs, cash and time"), "{text}");
@@ -3294,21 +3452,19 @@ mod tests {
             let text = client_approach(&client, &view, selected);
             assert!(text.contains(label), "{text}");
             assert!(!text.contains(other_label), "{text}");
-            assert!(text.contains("Material preview: period 0"), "{text}");
+            assert!(text.contains("It would leave in period 1."), "{text}");
             assert!(
-                text.contains("Scheduled material resolution: period 1"),
+                text.contains("They've said they'd take food and money"),
                 "{text}"
             );
             assert!(
-                text.contains("Current recipient receiving consent: food accepted; cash accepted"),
+                text.contains("Working with us after it is their own choice"),
                 "{text}"
             );
             assert!(
-                text.contains("later practice needs a separate agreement"),
-                "{text}"
-            );
-            assert!(
-                text.contains("no cash, food, freight or time is reserved"),
+                text.contains(
+                    "Nothing is set aside yet: no money, no food, no room on the road and no hours"
+                ),
                 "{text}"
             );
         }
@@ -3346,7 +3502,10 @@ mod tests {
             unattributed.aid_options = options;
             let text = client_approach(&client, &unattributed, OrganizerChoice::RemoteAid);
             assert!(text.contains("UNAVAILABLE"), "{text}");
-            assert!(text.contains("Refresh before choosing aid"), "{text}");
+            assert!(
+                text.contains("We don't know yet who this would go to"),
+                "{text}"
+            );
             assert!(!text.contains(label), "{text}");
             assert!(!text.contains("Harbor pantry collective"), "{text}");
         }
@@ -3354,15 +3513,15 @@ mod tests {
         client.view = Some(view.clone());
         let stale = client_approach(&client, &view, OrganizerChoice::RemoteAid);
         assert!(
-            stale.contains("No authenticated current material terms"),
+            stale.contains("We don't know yet what we could send"),
             "{stale}"
         );
-        assert!(stale.contains("Refresh before choosing aid"), "{stale}");
+        assert!(stale.contains("Open this again in a moment"), "{stale}");
         assert!(!stale.contains("Current pantry"), "{stale}");
-        assert!(!stale.contains("protected surplus: 8"), "{stale}");
+        assert!(!stale.contains("can spare 8"), "{stale}");
         assert!(!stale.contains(label), "{stale}");
         assert!(
-            !stale.contains("Current recipient receiving consent: food accepted; cash accepted"),
+            !stale.contains("They've said they'd take food and money"),
             "{stale}"
         );
 
@@ -3370,16 +3529,9 @@ mod tests {
         client.view = Some(view.clone());
         client.aid[0].period = u64::MAX;
         let overflow = client_approach(&client, &view, OrganizerChoice::RemoteAid);
+        assert!(overflow.contains("The game ends before"), "{overflow}");
         assert!(
-            overflow.contains(&format!("Material preview: period {}", u64::MAX)),
-            "{overflow}"
-        );
-        assert!(
-            overflow.contains("Scheduled material resolution unavailable"),
-            "{overflow}"
-        );
-        assert!(
-            !overflow.contains("Scheduled material resolution: period 0"),
+            !overflow.contains("It would leave in period 0"),
             "{overflow}"
         );
 
@@ -3388,11 +3540,11 @@ mod tests {
         let refused = client_approach(&client, &view, OrganizerChoice::RemoteAid);
         assert!(refused.contains(label), "{refused}");
         assert!(
-            refused.contains("Current recipient receiving consent: food refused; cash accepted"),
+            refused.contains("They've said they'd take money, but no food."),
             "{refused}"
         );
         assert!(
-            refused.contains("later practice needs a separate agreement"),
+            refused.contains("Working with us after it is their own choice"),
             "{refused}"
         );
     }
@@ -3451,26 +3603,23 @@ mod tests {
                 OrganizerChoice::RemoteAid,
             );
             assert!(
-                text.contains("Original admission: period 0; dispatch: period 1"),
+                text.contains("We decided on it in period 0, and it leaves in period 1"),
                 "{text}"
             );
             assert!(text.contains("Practice history"), "{text}");
             assert!(
-                text.contains("Another remote solidarity ruling remains unavailable"),
+                text.contains("We can't plan more remote solidarity until this is settled"),
                 "{text}"
             );
             if period == 0 {
-                assert!(text.contains("awaits its scheduled dispatch"), "{text}");
-                assert!(!text.contains("in transit"), "{text}");
+                assert!(text.contains("It hasn't left yet."), "{text}");
+                assert!(!text.contains("It's on the road"), "{text}");
             } else {
-                assert!(
-                    text.contains("remains in transit; arrival is not yet credited"),
-                    "{text}"
-                );
+                assert!(text.contains("It's on the road"), "{text}");
             }
             assert!(!text.contains("Refresh"), "{text}");
             assert!(!text.contains("consent is unverified"), "{text}");
-            assert!(!text.contains("Scheduled material resolution"), "{text}");
+            assert!(!text.contains("It would leave in period"), "{text}");
             assert!(!client.choice_available(OrganizerChoice::RemoteAid));
             assert!(client.choice_available(OrganizerChoice::LocalAid));
             assert!(client.choice_available(OrganizerChoice::Hold));
@@ -3490,10 +3639,10 @@ mod tests {
             OrganizerChoice::RemoteAid,
         );
         assert!(
-            text.contains("No authenticated current material terms"),
+            text.contains("We don't know yet what we could send"),
             "{text}"
         );
-        assert!(!text.contains("remains in transit"), "{text}");
+        assert!(!text.contains("It's on the road"), "{text}");
 
         let mut unrelated = pending_remote_card_client(1);
         unrelated.pending_aid[0].mandate_id = [99; 32];
@@ -3505,8 +3654,11 @@ mod tests {
                 .expect("the fixture set the optional field before this read"),
             OrganizerChoice::RemoteAid,
         );
-        assert!(text.contains("Recipient attribution unavailable"), "{text}");
-        assert!(!text.contains("remains in transit"), "{text}");
+        assert!(
+            text.contains("We don't know yet who this would go to"),
+            "{text}"
+        );
+        assert!(!text.contains("It's on the road"), "{text}");
 
         let mut refused = pending_remote_card_client(1);
         refused.aid[0].receiving_consent = OrganizerGiftConsent::Refuse;
@@ -3527,10 +3679,10 @@ mod tests {
             OrganizerChoice::RemoteAid,
         );
         assert!(
-            text.contains("Current recipient receiving consent: food refused; cash accepted"),
+            text.contains("They've said they'd take money, but no food."),
             "{text}"
         );
-        assert!(!text.contains("remains in transit"), "{text}");
+        assert!(!text.contains("It's on the road"), "{text}");
         assert!(!refused.choice_available(OrganizerChoice::RemoteAid));
     }
 
@@ -3576,22 +3728,23 @@ mod tests {
             };
             let text = review(&client, false, false, false);
             assert!(
-                text.contains("ACCEPTED · material resolution period 6"),
+                text.contains("THE PLAN IS SET · it plays out in period 6"),
                 "{text}"
             );
-            assert!(text.contains("Later coordination: 3 hours"), "{text}");
             assert!(
-                text.contains(
-                    "positive cash or consumed food, subject to finite contributions and independent authorization"
-                ),
+                text.contains("working with them takes 3 organizer-hours of ours"),
                 "{text}"
             );
-            assert!(text.contains("no coordination time is reserved"), "{text}");
+            assert!(
+                text.contains("Once money arrives or the food is eaten"),
+                "{text}"
+            );
+            assert!(text.contains("No hours are set aside for it"), "{text}");
             assert!(!text.contains("organizer-hours committed"), "{text}");
             client.aid.clear();
             let missing = review(&client, false, false, false);
             assert!(
-                missing.contains("Current material terms are unavailable"),
+                missing.contains("We don't know yet what we could send"),
                 "{missing}"
             );
             assert!(
@@ -3667,11 +3820,11 @@ mod tests {
             "{report}"
         );
         assert!(
-            report.contains("Fixture collective at period 260: 16 organizer-hours committed"),
+            report.contains("Fixture collective in period 260: 16 organizer-hours"),
             "{report}"
         );
         assert!(
-            report.contains("31 practice receipts and 12 reports retained"),
+            report.contains("31 plans finished and 12 reports"),
             "{report}"
         );
         session.world_hash = None;
@@ -4074,7 +4227,7 @@ mod tests {
             "{first}"
         );
         assert!(
-            first.contains("Fixture workplace contacts participated"),
+            first.contains("Fixture workplace contacts: they took part."),
             "{first}"
         );
         assert!(first.contains("We got no report"), "{first}");
@@ -4082,7 +4235,7 @@ mod tests {
         assert!(!first.contains("Contact recorded"), "{first}");
         let second = aftermath(&OrganizerClient::default(), &view, 2);
         assert!(
-            second.starts_with("Your routine ran: 8 organizer-hours."),
+            second.starts_with("Our routine ran: 8 organizer-hours."),
             "{second}"
         );
         assert!(
@@ -4125,10 +4278,10 @@ mod tests {
         };
         // It was valid in held period 2, but this DTO describes committed period 5.
         let (_, expired) = inspector(&client, OrganizerInspector::Relationships, 2);
-        assert!(expired.contains("CURRENT COMMUNICATION AGREEMENTS · committed period 5"));
-        assert!(expired.contains("Held history is period 2"));
-        assert!(expired.contains("OUTSIDE CURRENT PERIOD"));
-        assert!(!expired.contains("IN SCOPE"));
+        assert!(expired.contains("WHO WE HAVE AN AGREEMENT WITH · period 5"));
+        assert!(expired.contains("You're looking at period 2."));
+        assert!(expired.contains("Not in force now"));
+        assert!(!expired.contains("In force now"));
 
         // Renewal replaces the mutable row; do not hide it using the older period.
         let agreement = &mut client
@@ -4140,9 +4293,9 @@ mod tests {
         agreement.valid_through_period = 6;
         agreement.source_product_id = Some([7; 32]);
         let (_, renewed) = inspector(&client, OrganizerInspector::Relationships, 2);
-        assert!(renewed.contains("IN SCOPE AT CURRENT PERIOD"));
+        assert!(renewed.contains("In force now"));
         assert!(renewed.contains("periods 4–6"));
-        assert!(renewed.contains("current committed period"));
+        assert!(renewed.contains("as they stand now"));
         let view = client
             .view
             .as_mut()
@@ -4172,7 +4325,7 @@ mod tests {
         };
         let automatic = observation(&view, &item, 5);
         assert!(automatic.contains("It came without our asking"));
-        assert!(automatic.contains("Source: Fixture workplace contacts"));
+        assert!(automatic.contains("It comes from Fixture workplace contacts"));
         assert!(!automatic.contains("source actor 92"));
         assert!(!automatic.contains("before our first period"));
         item.observed_period = 0;

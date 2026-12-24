@@ -1097,12 +1097,14 @@ fn historical_inspectors_hide_current_totals_pending_and_later_reports() {
     let reports = painted_text(&mut app, true);
     assert!(!reports.contains("901"));
     assert!(!reports.contains("777 kg"));
-    assert!(reports.contains("as-of total is unavailable"));
+    assert!(
+        reports.contains("The Archive has each group's and workplace's reports up to this period")
+    );
     press_named(&mut app, "Back");
     press_named(&mut app, "Personal notes");
     press_named(&mut app, "Open saved references");
     let saved = painted_text(&mut app, true);
-    assert!(saved.contains("CURRENT PERSONAL DRAFT"));
+    assert!(saved.contains("your notebook as it is today"));
     assert!(!saved.contains("777 kg"));
     press_named(&mut app, "Back");
     press_named(&mut app, "Practice history");
@@ -1110,16 +1112,15 @@ fn historical_inspectors_hide_current_totals_pending_and_later_reports() {
     assert!(!receipts.contains("902"));
     assert!(!receipts.contains("99 organizer-hours"));
     assert!(!receipts.contains("Pending remote solidarity"));
-    assert!(!receipts.contains("No practice has completed"));
-    assert!(receipts.contains("as-of total is unavailable"));
-    assert!(receipts.contains("Our practice Archive"));
+    assert!(!receipts.contains("We hadn't finished anything"));
+    assert!(receipts.contains("Our Archive has the rest up to this period"));
     press_named(&mut app, "Back");
     inspect_period(&mut app, 2);
     app.update();
     press_named(&mut app, "Historical evidence");
     let earlier_report = painted_text(&mut app, true);
     assert!(earlier_report.contains("777 kg"));
-    assert!(earlier_report.contains("NOT IN CURRENT PERSONAL DRAFT"));
+    assert!(earlier_report.contains("It isn't in your notes today."));
 }
 
 #[test]
@@ -2154,13 +2155,13 @@ fn assert_current_aid_stages(app: &App, aftermath: Entity, viewport: UVec2, scal
     let body = world.get::<Text>(aftermath).expect("typed P1 dispatch");
     assert!(
         body.0
-            .contains("Support committed; awaiting material resolution")
-            && body.0.contains("Support remains in transit"),
+            .contains("We decided to help, and it hasn't left yet")
+            && body.0.contains("Our help is still on the road"),
         "both actual stages remain distinct: {}",
         body.0
     );
     assert_eq!(
-        body.0.matches("Period 1 · accepted ruling").count(),
+        body.0.matches("Period 1 · our plan").count(),
         2,
         "one heading per actual commitment; independent same-choice commitment stays distinct: {}",
         body.0
@@ -2172,12 +2173,12 @@ fn assert_current_aid_stages(app: &App, aftermath: Entity, viewport: UVec2, scal
         body.0
     );
     assert!(
-        body.0.contains("Independent response") && body.0.contains("2 organizer-hours spent"),
+        body.0.contains("Their answer") && body.0.contains("It took 2 organizer-hours."),
         "actual response and hours lead the stages: {}",
         body.0
     );
     assert!(
-        body.0.find("Independent response") < body.0.find("awaiting material resolution"),
+        body.0.find("Their answer") < body.0.find("it hasn't left yet"),
         "current result precedes original provisional stage: {}",
         body.0
     );
@@ -3251,7 +3252,7 @@ fn draft_reference_controls_preserve_selection_history_and_nonexecuting_notes() 
     assert_ne!(saved, before);
     assert_eq!(saved.choice, before.choice);
     assert_eq!(saved.notes, before.notes);
-    assert!(painted_text(&mut app, true).contains("\nIN PERSONAL DRAFT\n\n"));
+    assert!(painted_text(&mut app, true).contains("\nIt's in your notes."));
     assert!(app
         .world()
         .resource::<OrganizerClient>()
@@ -3267,7 +3268,7 @@ fn draft_reference_controls_preserve_selection_history_and_nonexecuting_notes() 
     press_named(&mut app, "Personal notes");
     press_named(&mut app, "Open saved references");
     let held = painted_text(&mut app, true);
-    assert!(held.contains("unavailable in this inspected view"));
+    assert!(held.contains("You can't read this saved report from the period you're looking at"));
     assert!(!held.contains("777 kg"));
     assert_eq!(
         app.world().resource::<OrganizerClient>().draft.as_ref(),
@@ -3306,7 +3307,7 @@ fn evicted_draft_reference_stays_saved_and_routes_to_earned_archive() {
     }
     press_named(&mut app, "Personal notes");
     press_named(&mut app, "Open saved references");
-    assert!(painted_text(&mut app, true).contains("Open Report Archive"));
+    assert!(painted_text(&mut app, true).contains("Pick another, or open the Archive"));
     assert!(!painted_text(&mut app, true).contains("777 kg"));
     assert_eq!(app.world().resource::<OrganizerClient>().draft, retained);
     assert!(app.world().resource::<OrganizerClient>().outbox.is_none());
@@ -3357,7 +3358,7 @@ fn draft_references_cannot_reopen_hidden_foreign_or_missing_observations() {
         press_named(&mut app, "Personal notes");
         press_named(&mut app, "Open saved references");
         let text = painted_text(&mut app, true);
-        assert!(text.contains("unavailable in this inspected view"));
+        assert!(text.contains("You can't read this saved report from the period you're looking at"));
         assert!(!text.contains("777 kg"));
         let retained = app.world().resource::<OrganizerClient>().draft.clone();
         press_named(&mut app, "Keep report in draft");
@@ -3750,9 +3751,9 @@ fn exercise_pending_committed_panels(app: &mut App, reading: Entity, measures: E
         app.update();
         assert_eq!(support::position(app).inspector(), inspector);
         let expected = if inspector == OrganizerInspector::Relationships {
-            "CURRENT COMMUNICATION AGREEMENTS"
+            "WHO WE HAVE AN AGREEMENT WITH"
         } else {
-            "COMMITTED PRACTICE HISTORY"
+            "WHAT WE'VE DONE"
         };
         assert!(panel_has_visible_text(app, true, expected));
     }

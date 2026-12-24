@@ -1502,7 +1502,9 @@ const fn collection_text(outcome: OrganizerCollectionOutcome) -> &'static str {
         OrganizerCollectionOutcome::DuePaymentUnmet => {
             "They had bills they couldn't pay, so they gave nothing."
         }
-        OrganizerCollectionOutcome::InsufficientCash => "They had no money to spare beyond what they keep.",
+        OrganizerCollectionOutcome::InsufficientCash => {
+            "They had no money to spare beyond what they keep."
+        }
         OrganizerCollectionOutcome::InsufficientContributionTime => "They didn't have the time.",
     }
 }

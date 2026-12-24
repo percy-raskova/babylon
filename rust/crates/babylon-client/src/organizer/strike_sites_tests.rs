@@ -938,11 +938,15 @@ fn a_call_at_a_workplace_where_no_member_works_is_refused() {
 fn a_forecast_the_view_does_not_carry_is_not_known_and_never_zero() {
     let app = fixture(Some(notice(None)), Vec::new(), Vec::new());
     let body = known(&app);
-    assert_lines(
-        &body,
-        &["The forecast · not known. It is read from the receipts of the period that closed, and the world disclosed none for this period. Before the first close there is none."],
-    );
     assert!(!body.contains("$0"), "{body}");
+    assert!(!body.contains("The figures behind the cards"), "{body}");
+    // The card says there's no forecast.
+    let (_, told) = cards(&app);
+    assert!(
+        told.iter()
+            .any(|card| card.contains("There's no forecast for this period")),
+        "{told:?}"
+    );
 
     // A workplace the view lists with no forecast row of its own says so.
     let app = fixture(Some(notice(None)), vec![ELSEWHERE], vec![losing()]);
@@ -950,7 +954,7 @@ fn a_forecast_the_view_does_not_carry_is_not_known_and_never_zero() {
         &known(&app),
         &[
             "Another workplace of our members (site 15151515)",
-            "The forecast · not known. The world disclosed none here: nobody there was paid a wage in the period that closed.",
+            "There's no forecast here: nobody there was paid a wage in the period that closed.",
         ],
     );
 }

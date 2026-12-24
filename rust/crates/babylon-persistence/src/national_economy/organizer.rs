@@ -531,7 +531,7 @@ fn participants(
         let mut actors=vec![child.actor];
         if i==0{actors.push(workplace)}else if i==1{actors.push(neighborhood)}
         actors.sort_unstable();
-        OrganizerParticipant{contributor_id:child.contributor,label:format!("{} participant body",match i{0=>&d.organization_label,1=>&d.local_partner_label,_=>&d.remote_partner_label}),available_hours:d.contributor_hours_cap,commitments:actors.into_iter().map(|actor_id|OrganizerContribution{actor_id,hours:d.contact_hours}).collect(),concern:"Preserve household needs while deciding whether to help another household.".into(),objection:"A gift does not authorize political participation or promise a response.".into(),review_condition:"Review actual delivery, consumption and independently accepted practice after the period closes.".into()}
+        OrganizerParticipant{contributor_id:child.contributor,label:format!("Members of {}",match i{0=>&d.organization_label,1=>&d.local_partner_label,_=>&d.remote_partner_label}),available_hours:d.contributor_hours_cap,commitments:actors.into_iter().map(|actor_id|OrganizerContribution{actor_id,hours:d.contact_hours}).collect(),concern:"To keep their own homes fed and paid for before they help anyone else's.".into(),objection:"Help comes free: nobody has to join us, or answer us, because of it.".into(),review_condition:"When a period closes, by what arrived, what was eaten, and who chose to work with us.".into()}
     }).collect::<Vec<_>>();
     rows.sort_unstable_by_key(|r| r.contributor_id);
     rows

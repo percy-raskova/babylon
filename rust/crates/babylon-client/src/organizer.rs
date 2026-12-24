@@ -67,6 +67,7 @@ mod strike_cards;
 mod strike_fund;
 mod strike_sites;
 mod table_room;
+mod tenants;
 pub(crate) mod wiki_facts;
 mod withdraw;
 mod workspace;
@@ -201,6 +202,8 @@ pub(crate) mod tests {
             other_strike_workplaces: Vec::new(),
             strike_forecast: Vec::new(),
             county_workplaces: Vec::new(),
+            county_landlords: Vec::new(),
+            landlords: Vec::new(),
             investigated_workplaces: Vec::new(),
             organizing_demands: Vec::new(),
             county_forecast: Vec::new(),

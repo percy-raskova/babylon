@@ -891,7 +891,8 @@ fn agitation_carried_from_period_to_period_does_not_hide_the_call_it_opens() {
         (LABOUR_ARISTOCRACY_THESIS, 3),
     ];
     let mut app = playing(&lines, 2);
-    next(&mut app, 2, None);
+    // The home screen offers agitation while nobody is ready, so the plan is picked then.
+    next(&mut app, 0, None);
     app.update();
     app.update();
     let here = workspace::sited(

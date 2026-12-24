@@ -1067,7 +1067,13 @@ fn fill(
     match &wanted {
         Shown::Nothing => {}
         Shown::Words(words) => {
-            let frame = labels::stand_in(&mut commands, root, *theme, &fonts, words);
+            let frame = labels::stand_in(
+                &mut commands,
+                root,
+                *theme,
+                &fonts,
+                (labels::MISSING_KIND, words),
+            );
             commands.entity(frame).insert(OverlayPart);
         }
         Shown::Names(_) => {

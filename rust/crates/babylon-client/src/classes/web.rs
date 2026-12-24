@@ -8,10 +8,9 @@
 
 use std::f32::consts::{PI, TAU};
 
+use babylon_interface::kit::key::KeyKind;
 use babylon_interface::kit::{
-    card_table,
-    key::{self, KeyKind},
-    TooltipAnchor, TooltipBodyRequested, TooltipKey, TooltipState, TooltipSystems,
+    card_table, key, TooltipAnchor, TooltipBodyRequested, TooltipKey, TooltipState, TooltipSystems,
 };
 use babylon_interface::theme::{
     text, ColorToken, InterfaceFonts, Theme, ThemedBackground, TypeStyle, SPACE_4, SPACE_8,
@@ -52,7 +51,7 @@ const HOME_LABEL: &str = "Back to Wayne County";
 /// The name of the box that says how to read the plate.
 const HOW_TO: &str = "How to read this";
 /// The gates of a list box, before it sums the rest.
-const LISTED: usize = 14;
+const LISTED: usize = 12;
 
 /// The largest ball of people, were every person of the place in it.
 const EVERYONE_RADIUS: f32 = 1.5;
@@ -113,23 +112,49 @@ fn centre(atlas: &CountyAtlas, county: CountyGeoid) -> Option<Vec2> {
     Some(atlas.county(index)?.centroid)
 }
 
-/// The drawn gates in the order they stand around the rim: the places of the country by their
-/// bearing from here, then the rest as they are ranked.
-fn around(ties: &Ties, atlas: &CountyAtlas) -> Vec<Gate> {
+/// The drawn gates, each with its turn around the rim. They stand evenly, none straight behind the
+/// middle or in front of it. The places of the country keep the order of their bearings and stand as
+/// near to them as an even ring lets them, and the rest keep together in the room left.
+fn around(ties: &Ties, atlas: &CountyAtlas) -> Vec<(Gate, f32)> {
     let home = centre(atlas, ties.place);
-    let turn = |gate: &Gate| match gate.end {
+    let there = |gate: &Gate| match gate.end {
         Some(EconomicLocation::County(county)) => home
             .zip(centre(atlas, county.geoid()))
-            .map_or(1.0, |(here, there)| bearing(here, there)),
-        _ => 2.0,
+            .map(|(here, there)| bearing(here, there)),
+        _ => None,
     };
-    let mut gates = ties.drawn().to_vec();
-    gates.sort_by(|a, b| turn(a).total_cmp(&turn(b)));
-    gates
+    let (mut near, far): (Vec<_>, Vec<_>) = ties
+        .drawn()
+        .iter()
+        .map(|gate| (*gate, there(gate)))
+        .partition(|(_, bearing)| bearing.is_some());
+    near.sort_by(|(_, a), (_, b)| a.unwrap_or(0.0).total_cmp(&b.unwrap_or(0.0)));
+    let count = near.len() + far.len();
+    let off = |ring: &[(Gate, Option<f32>)], first: usize| -> f32 {
+        ring.iter()
+            .enumerate()
+            .filter_map(|(at, (_, bearing))| {
+                let apart = (spread(first + at, count) - (*bearing)?).abs().fract();
+                Some(apart.min(1.0 - apart).powi(2))
+            })
+            .sum()
+    };
+    (0..near.len().max(1))
+        .map(|cut| {
+            let (before, after) = near.split_at(cut);
+            [before, &far, after].concat()
+        })
+        .flat_map(|ring| (0..count).map(move |first| (ring.clone(), first)))
+        .min_by(|(a, first), (b, other)| off(a, *first).total_cmp(&off(b, *other)))
+        .map_or_else(Vec::new, |(ring, first)| {
+            ring.into_iter()
+                .enumerate()
+                .map(|(at, (gate, _))| (gate, spread(first + at, count).fract()))
+                .collect()
+        })
 }
 
-/// The turn of the gate at `index` of `count`, evenly spread, with none straight behind the middle or
-/// straight in front of it.
+/// The turn of the gate at `index` of `count`, evenly spread from half a step past the far side.
 #[allow(clippy::cast_precision_loss, reason = "there are ten gates at most")]
 fn spread(index: usize, count: usize) -> f32 {
     (index as f32 + 0.5) / count.max(1) as f32
@@ -252,8 +277,8 @@ const READING: [&str; 7] = [
     "A gate at the rim leads to another place. Press its name to stand there.",
     "The gates are the ten places that the most money goes to and comes from. The rest are in the \
      list at the lower left.",
-    "Places in this country stand in the order of a compass, with north at the back. Regions \
-     abroad come after them.",
+    "Places in this country stand in the order of a compass, with north at the back, and close to \
+     where they lie when there's room. Regions abroad and companies stand in what is left.",
     "A gold line is money and a teal line is goods sent. Each is as wide as what went both ways this \
      turn, by dollars or by weight.",
     "The game counts places, and most places are several counties with one set of books. Their \
@@ -531,7 +556,7 @@ fn spawn_gates(
     commands: &mut Commands,
     root: Entity,
     ties: &Ties,
-    gates: &[Gate],
+    gates: &[(Gate, f32)],
     assets: &WebAssets,
 ) {
     let most = |of: fn(&Gate) -> u128| ties.drawn().iter().map(of).max().unwrap_or(0);
@@ -547,8 +572,8 @@ fn spawn_gates(
         }
     };
     let up = |at: Vec2, height: f32| Vec3::new(at.x, height, at.y);
-    for (index, gate) in gates.iter().enumerate() {
-        let at = gate_place(spread(index, gates.len()));
+    for (gate, turn) in gates {
+        let at = gate_place(*turn);
         let outward = at.normalize();
         let across = outward.perp();
         for side in [-GATE_HALF, GATE_HALF] {
@@ -715,7 +740,17 @@ fn spawn_title(
     atlas: &CountyAtlas,
     look: &Look,
 ) {
-    let name = place_name(ties.place, ties.counties().len(), atlas);
+    let counties = ties.counties().len();
+    let place = place_name(ties.place, counties, atlas);
+    // One web of many counties says so before it says anything else.
+    let (title, shared) = if counties > 1 {
+        (
+            format!("What ties {counties} counties to others"),
+            Some(format!("{place}, with one set of books")),
+        )
+    } else {
+        (format!("What ties {place} to others"), None)
+    };
     commands
         .spawn((
             OverlayPart,
@@ -729,13 +764,15 @@ fn spawn_title(
         ))
         .with_children(|lines| {
             lines.spawn((
-                look.words(
-                    TypeStyle::CardHeading,
-                    ColorToken::Print,
-                    &format!("What ties {name} to others"),
-                ),
+                look.words(TypeStyle::CardHeading, ColorToken::Print, &title),
                 TooltipAnchor(WebTip::Middle.key()),
             ));
+            if let Some(shared) = shared {
+                lines.spawn((
+                    look.words(TypeStyle::BodySmStrong, ColorToken::PrintRed, &shared),
+                    TooltipAnchor(WebTip::Middle.key()),
+                ));
+            }
             for (ink, words) in [
                 (theme::FLOW_MONEY, "Money"),
                 (theme::FLOW_COMMODITIES, "Goods sent, by weight"),
@@ -837,19 +874,19 @@ fn fill(
         commands.entity(corner).insert_children(0, &[home]);
     }
     if let Some(words) = reading.words() {
-        let frame = labels::stand_in(&mut commands, root, *look.theme, &look.fonts, &words);
+        let kind = format!("Ties · {}", place_name(county.0, 1, &atlas));
+        let frame = labels::stand_in(
+            &mut commands,
+            root,
+            *look.theme,
+            &look.fonts,
+            (&kind, &words),
+        );
         commands.entity(frame).insert(OverlayPart);
     }
     let Some(ties) = reading.ties() else { return };
-    let gates = around(ties, &atlas);
-    for (index, gate) in gates.iter().enumerate() {
-        spawn_gate_name(
-            &mut commands,
-            root,
-            (ties, gate, spread(index, gates.len())),
-            &atlas,
-            &look,
-        );
+    for (gate, turn) in &around(ties, &atlas) {
+        spawn_gate_name(&mut commands, root, (ties, gate, *turn), &atlas, &look);
     }
     let front = Vec2::from_angle(FRONT) * MIDDLE_REACH;
     let middle = hung(&mut commands, root, Vec3::new(front.x, 0.0, front.y), false);

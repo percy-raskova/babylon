@@ -4,7 +4,7 @@
 //! hub of one or more groups of counties whose homes, workplaces and money it counts together. A
 //! figure of a place is every county's in it, so whoever shows one names them.
 
-use super::class_graph::authenticated_period;
+use super::class_graph;
 use super::{ObserverEconomyError, ObserverEconomyReader};
 use crate::identity::CampaignId;
 use crate::national_economy::grain::{
@@ -91,7 +91,7 @@ impl ObserverEconomyReader {
     ) -> Result<CountyBooks, ObserverEconomyError> {
         self.with_statement_source(campaign, tick, |transaction, expected| {
             let frame = (campaign, tick, foundation, tick_hash);
-            let (_, hash) = authenticated_period(transaction, frame, expected)?;
+            let (_, hash) = class_graph::authenticated_period(transaction, frame, expected)?;
             let witness = expected
                 .foundation()
                 .graph_foundation()

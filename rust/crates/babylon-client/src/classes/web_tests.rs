@@ -5,16 +5,13 @@ use babylon_kernel::geography::CountyGeoid;
 use babylon_persistence::observer_reader::{ClassRelation, CountyBooks};
 use bevy::prelude::*;
 
-use super::{
-    apart, around, bearing, compose, gate_label, gate_name, name_corner, people, weight, Hung,
-    WebOverlay, WebPart, WebRoot, WebTip, FRAME_GAP, LISTED,
-};
+use super::{Hung, WebOverlay, WebPart, WebRoot, WebTip, FRAME_GAP, LISTED};
 use crate::atlas::CountyAtlas;
 use crate::class_graph::read::{self, support as reading};
 use crate::classes::labels::TurnKey;
 use crate::classes::ties::{BothWays, Gate, Ties};
 use crate::classes::ties_read::{self, TiesReading, WebCounty};
-use crate::classes::{support, ClassesCommand};
+use crate::classes::{support, web, ClassesCommand};
 use crate::navigation::{
     support as navigation, ClassesPlate, NavigationSnapshot as At, Perspective, Place,
 };
@@ -77,7 +74,7 @@ fn atlas() -> CountyAtlas {
 }
 
 fn said(tip: &WebTip, ties: Option<&Ties>) -> String {
-    let composed = compose(tip, ties, &atlas());
+    let composed = web::compose(tip, ties, &atlas());
     let words = composed.lines.iter().flatten().map(|span| match span {
         Span::Words(words) | Span::Link { words, .. } => words.as_str(),
     });
@@ -89,7 +86,7 @@ fn said(tip: &WebTip, ties: Option<&Ties>) -> String {
 
 #[test]
 fn a_bearing_runs_as_a_clock_from_north() {
-    let turn = |x, y| bearing(Vec2::ZERO, Vec2::new(x, y));
+    let turn = |x, y| web::bearing(Vec2::ZERO, Vec2::new(x, y));
     assert!(turn(0.0, 1.0).abs() < 1e-6);
     assert!((turn(1.0, 0.0) - 0.25).abs() < 1e-6, "east");
     assert!((turn(0.0, -1.0) - 0.5).abs() < 1e-6, "south");
@@ -97,19 +94,35 @@ fn a_bearing_runs_as_a_clock_from_north() {
 }
 
 #[test]
-fn the_places_of_the_country_stand_by_the_compass_and_the_rest_come_last() {
-    let ties = wayne();
+fn places_of_the_country_stand_near_their_bearing_and_the_rest_keep_together() {
+    let mut ties = wayne();
+    ties.gates.extend([
+        gate(Some("county:11001"), 5_000_000),
+        gate(Some("county:26125"), 4_000_000),
+    ]);
     let atlas = atlas();
-    let names: Vec<String> = around(&ties, &atlas)
-        .iter()
-        .map(|gate| gate_name(&ties, gate, &atlas))
-        .collect();
-    // From Wayne, Los Angeles lies west by south and Ingham west by north.
-    assert!(names[0].starts_with("Los Angeles"), "{names:?}");
-    assert!(names[1].starts_with("Ingham"), "{names:?}");
-    assert!(names[1].ends_with(", and 1 more"), "{names:?}");
-    assert_eq!(names.len(), 4);
-    assert!(names[2..].contains(&"Companies in many places".to_owned()));
+    let ring = web::around(&ties, &atlas);
+    let turn = |start: &str| {
+        ring.iter()
+            .find(|(gate, _)| web::gate_name(&ties, gate, &atlas).starts_with(start))
+            .map(|(_, turn)| *turn)
+            .expect("the gate")
+    };
+    // From Wayne, Washington lies southeast, Los Angeles west by south, and Ingham west by north.
+    assert!((0.0..0.5).contains(&turn("Washington")), "{ring:?}");
+    assert!((0.5..1.0).contains(&turn("Los Angeles")), "{ring:?}");
+    assert!((0.5..1.0).contains(&turn("Ingham")), "{ring:?}");
+    assert!(turn("Los Angeles") < turn("Ingham"));
+    let apart = (turn("Canada") - turn("Companies")).abs();
+    assert!(
+        (apart.min(1.0 - apart) - 1.0 / 6.0).abs() < 1e-5,
+        "{ring:?}"
+    );
+    let mut turns: Vec<f32> = ring.iter().map(|(_, turn)| *turn).collect();
+    turns.sort_by(f32::total_cmp);
+    assert!((turns[0] - 1.0 / 12.0).abs() < 1e-5, "{turns:?}");
+    ties.gates.clear();
+    assert_eq!(web::around(&ties, &atlas), []);
 }
 
 #[test]
@@ -145,10 +158,10 @@ fn the_list_of_the_others_sums_what_it_does_not_name() {
     ties.gates = (0..30)
         .map(|_| gate(Some("county:06037"), 1_000_000))
         .collect();
-    let composed = compose(&WebTip::Rest, Some(&ties), &atlas());
+    let composed = web::compose(&WebTip::Rest, Some(&ties), &atlas());
     assert_eq!(composed.lines.len(), LISTED + 1);
     let words = said(&WebTip::Rest, Some(&ties));
-    assert!(words.contains("And 6 more, with $6"), "{words}");
+    assert!(words.contains("And 8 more, with $8"), "{words}");
 }
 
 #[test]
@@ -166,15 +179,15 @@ fn every_tip_reads_back_from_its_key() {
 
 #[test]
 fn goods_are_told_by_their_weight() {
-    assert_eq!(weight(0), "none");
-    assert_eq!(weight(999_999), "under a tonne");
-    assert_eq!(weight(1_000_000), "1 tonne");
-    assert_eq!(weight(12_345_000_000), "12,345 tonnes");
+    assert_eq!(web::weight(0), "none");
+    assert_eq!(web::weight(999_999), "under a tonne");
+    assert_eq!(web::weight(1_000_000), "1 tonne");
+    assert_eq!(web::weight(12_345_000_000), "12,345 tonnes");
 }
 
 #[test]
 fn a_class_with_nobody_has_no_ball_and_the_largest_stands_first() {
-    let balls = people(&wayne());
+    let balls = web::people(&wayne());
     assert_eq!(balls.len(), 2);
     assert_eq!(balls[0].0, ClassRelation::Proletariat);
     assert!(balls[0].2 > balls[1].2);
@@ -187,18 +200,18 @@ fn a_name_hangs_away_from_the_middle_and_stays_in_the_frame() {
         Vec2::new(100.0, 40.0),
         Vec2::new(1000.0, 600.0),
     );
-    let right = name_corner(Vec2::new(800.0, 300.0), middle, size, true, bounds);
+    let right = web::name_corner(Vec2::new(800.0, 300.0), middle, size, true, bounds);
     assert!(right.x > 800.0 && (right.y - 280.0).abs() < 1.0, "{right}");
-    let above = name_corner(Vec2::new(500.0, 100.0), middle, size, true, bounds);
+    let above = web::name_corner(Vec2::new(500.0, 100.0), middle, size, true, bounds);
     assert!(above.y + size.y < 100.0, "{above}");
-    let edge = name_corner(Vec2::new(995.0, 595.0), middle, size, true, bounds);
+    let edge = web::name_corner(Vec2::new(995.0, 595.0), middle, size, true, bounds);
     assert_eq!(edge, bounds - size - Vec2::splat(FRAME_GAP));
 }
 
 #[test]
 fn a_gate_wears_the_short_name_and_says_how_many_share_its_books() {
     let (ties, atlas) = (wayne(), atlas());
-    let label = |end| gate_label(&ties, &gate(end, 1), &atlas);
+    let label = |end| web::gate_label(&ties, &gate(end, 1), &atlas);
     assert_eq!(
         label(Some("county:26065")),
         ("Ingham County, MI".into(), Some("and 1 more county".into()))
@@ -221,7 +234,7 @@ fn names_move_off_each_other_and_off_the_words_in_the_corners() {
         at(300.0, 80.0),
         at(900.0, 300.0),
     ];
-    apart(&mut names, &[title], bounds);
+    web::apart(&mut names, &[title], bounds);
     assert_eq!(names[3], at(900.0, 300.0), "a name alone stays");
     for (one, name) in names.iter().enumerate() {
         assert!((name.size() - Vec2::new(200.0, 60.0)).abs().max_element() < 0.01);

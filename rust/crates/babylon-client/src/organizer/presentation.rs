@@ -2095,6 +2095,7 @@ const fn plain_title(open: OrganizerInspector) -> &'static str {
         OrganizerInspector::StrikeSites => super::strike_sites::TITLE,
         OrganizerInspector::OrganizeSites => super::organize_sites::TITLE,
         OrganizerInspector::Tenants => super::tenants::TITLE,
+        OrganizerInspector::OffTheBooks => super::off_the_books::TITLE,
         OrganizerInspector::Detention => super::detention::TITLE,
         OrganizerInspector::Doctrine => super::doctrine::TITLE,
         OrganizerInspector::Campaign => super::campaign::TITLE,
@@ -2299,6 +2300,9 @@ pub(super) fn inspector_text(
     }
     if open == OrganizerInspector::Tenants {
         inspector_body = super::tenants::reading(client, session);
+    }
+    if open == OrganizerInspector::OffTheBooks {
+        inspector_body = super::off_the_books::reading(client, session);
     }
     if open == OrganizerInspector::OrganizeSites {
         inspector_body = super::organize_sites::reading(client, session, view_shown, god_mode);
@@ -3700,6 +3704,7 @@ mod tests {
             county_workplaces: Vec::new(),
             county_landlords: Vec::new(),
             landlords: Vec::new(),
+            street: None,
             investigated_workplaces: Vec::new(),
             organizing_demands: Vec::new(),
             county_forecast: Vec::new(),

@@ -78,7 +78,13 @@ meta:
   # stamps, ADR405 = goods go the way that costs least,
   # ADR470 = fuel by pipeline and to every place (PER-405).
   # ADR465 = the whole game on a computer with 16 GB of memory (mainline).
+  # ADR490 to ADR499 = crime and the street economy (PER-427), claimed 2026-12-24.
 decisions:
+  ADR490_people_who_go_short_turn_to_the_street:
+    title: In Wayne County people who still go short after wages, relief and rent sell drugs or take part of what they lack, every dollar of it comes from someone, and living by the street counts for neither the order nor the organization
+    status: accepted
+    date: '2026-12-24'
+    file: ADR490_people_who_go_short_turn_to_the_street.yaml
   ADR430_wayne_has_landlords_tenants_and_evictions:
     title: Wayne County has landlords, tenants and rent on the game's graph, a home is lost by the law's own steps, and tenants can organize and strike
     status: accepted

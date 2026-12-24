@@ -3,7 +3,7 @@ use crate::national_economy::companies::CompanyPolicy;
 use crate::national_economy::grain::NationalGrainError;
 use crate::national_economy::grain::NationalGrainPolicy;
 
-use super::{admission, GameHomesPolicy};
+use super::{admission, GameHomesPolicy, GameStreetPolicy};
 use babylon_practice_contract::OrganizerSharingBasis;
 use babylon_practice_contract::{BodyTerms, CountyElectionCalendar, PartyTerms};
 
@@ -65,6 +65,9 @@ pub struct NationalGamePolicy {
     /// The county's homes, renters and landlords (`[homes]`, ADR430); `None` when absent, and the country has
     /// neither. Admitted only beside the class hypergraph and the adjusted economy.
     pub homes: Option<GameHomesPolicy>,
+    /// The county's street economy (`[street]`, ADR490); `None` when absent, and the country has none. Admitted only
+    /// beside `[homes]`, whose rent its rules read.
+    pub street: Option<GameStreetPolicy>,
     pub organizer: GameOrganizerPolicy,
     pub financial: GameFinancialPolicy,
     pub households: GameHouseholdPolicy,

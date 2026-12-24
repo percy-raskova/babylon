@@ -1,0 +1,130 @@
+ADR490_people_who_go_short_turn_to_the_street:
+  status: accepted
+  date: '2026-12-24'
+  title: In Wayne County people who still go short after wages, relief and rent sell drugs or take part of what they lack, every dollar of it comes from someone, and living by the street counts for neither the order nor the organization
+  issue: PER-427
+  evidence_class: Designed (the figures of the [street] table, each with its source or its three grounds); Derived (who goes short)
+  authority:
+    - >-
+      Director, 2026-12-24: "The lumpen is excluded from waged labor and the
+      labor market itself because they, for whatever reasons, whether it's
+      criminalization or homelessness or general life instability, that they
+      have trouble finding a job"; "the lumpen proletariat is not defined by
+      criminality, it's defined by exclusion from the labor market"; "Of
+      course, there can be like crime and stuff, and we should have a way to
+      simulate crime in the game. Like drugs and stealing and all that and
+      whatnot."
+    - >-
+      Director, 2026-12-24, on the design ("Build with both picks", answering
+      "Should I build crime into Babylon with both of my picks?"). The first
+      pick: street money feeds people but does not count as support for the
+      order or for the player's organization, so they stay stranded and
+      reachable. The second: being robbed counts as losing ground for people
+      with something to lose, like a pay cut, so it can push them toward the
+      fascist offer; people with nothing just go shorter.
+    - >-
+      Director, 2026-12-24: the class rules approved as designed. A record alone
+      does not make anyone shut out, and the street economy is a line of income
+      that never counts as access to the labour market.
+    - >-
+      Director, 2026-07-30 (ADR180): a standing illegal economy can fund an
+      organization, and organizing the lumpen carries no penalty. Both stand;
+      this record builds neither.
+  context: |
+    The game had no crime. A county household without wages lived on relief or
+    went without, and nothing it did about it could be seen.
+
+    A probe of the running game measured who goes short in Wayne. In period 3
+    the households with nobody at work and nothing owned were paid $345 million
+    and needed $365 million with their rent. In the lower-paid half nine people
+    in a hundred looked for work, and their share of needs and rent came to
+    about $28 million more than all the benefits paid to the group. Together
+    about $48 million a period. What buyers spend on drugs would leave people
+    who sell about $20 million of it.
+
+    The same probe showed that most of what a household goes without in the
+    opening periods is goods its shops did not have. That is no lack of money,
+    and ADR430 had found the same.
+  decision: |
+    R1. WHO. Nobody is marked. Two rules in `street.bsl` read what a household
+    group was paid, paid out and needs, never a trait, a nation or a place. What
+    people lack is the larger of two readings: what the group's money leaves
+    uncovered of its needs and rent, or what the needs and rent of its people
+    without work come to beyond the group's income that is no wage. What a
+    group has put by is left out: those of it who had more than they needed
+    hold it, and a group's sums do not say who. A mod can change either rule.
+
+    R2. SELLING HAS ROOM FOR SO MANY. A group spends a hundredth of what it is
+    paid on drugs. Of that half goes to the people who sell, a quarter to the
+    owners who run the trade and a quarter to a supplier abroad. Selling makes
+    up four tenths at most of what people lack, because not everyone who goes
+    short can sell, so where fewer go short the trade is smaller. A first game
+    without that limit let selling cover all of it from period 7: nobody stole
+    and nobody went without, as if the street could stand in for relief.
+
+    R3. TAKING. Of what they still lack a quarter is taken, a tenth of it from
+    shops and the rest from homes, each home as likely as another, their own
+    neighbours' too. The rest is gone without. Goods taken from a shop are
+    booked as a sale the shop paid for itself: its cash goes to whoever takes
+    them, who buys with it, so the shop ends without the goods and with nothing
+    for them.
+
+    R4. NOTHING IS MADE. The money moves between accounts inside the close,
+    after wages, support and rent and before anyone buys. The cost book enters
+    it as given without return, and no hour of labour is entered for it.
+
+    R5. WHOSE CREDIT. The money of the street is in none of the figures the
+    rules read as pay or support, so living by it never reads as being provided
+    for, by the order or by the organization. How it stands in the class rules
+    joins with them.
+
+    R6. STOLEN WAGES STAND BESIDE IT. What employers keep by paying under the
+    legal minimum is estimated as a share of the county's pay and shown. It is
+    not taken from anyone's pay again: the game's pay comes from payroll
+    records, which hold what was paid.
+
+    R7. WHAT THE GAME NEVER SAYS. How a drug is made or sold, how anything is
+    stolen, or how anyone keeps from being caught.
+  consequences: |
+    Played on 94e01e388 in `adjusted/national-homes` with nobody acting: 49
+    periods closed and none was refused, before the machine's disk filled up.
+    The counties have 159.9 million people at work in period 43, against 159.5
+    million without the street (ADR430). The worst turn is 0.4 per cent down
+    and the worst 13 periods 2.2 (ADR343 allows 6 and 15).
+
+    Sellers earned $14 million a period on average and people took $3 million.
+    The street is largest at first, $42 million in period 3, falls to $6
+    million by period 7 as jobless benefits start and people find work, and
+    then runs between $0.4 million and $31 million.
+  left_for_later: |
+    With prisons: arrests that follow the hours on the street and the hours City
+    PD is paid for, a named policing policy the county can change, records from
+    jail and prison that hiring reads, and a clinic that clears them. With the
+    class rules: R5 in how a household leans, and what was taken from people
+    with something to lose as ground they lost. The page "Living off the books".
+    Not built: other counties, violence between people, sex work, addiction as a
+    rule, drugs as goods the game makes, bribes, seizures, street organizations,
+    street money for the organization, winning back stolen pay.
+  alternatives_rejected:
+    - >-
+      Read who goes short from the goods a group went without. In the opening
+      periods that is mostly empty shops, and nobody can buy or take what is
+      not there.
+    - >-
+      Count crime by class, or give each class a rate. That is the definition
+      the Director turned down.
+    - >-
+      Hand goods from a shop's stock to a household as a gift. The purchase the
+      shop pays for ends in the same books, and the hours in the goods follow
+      the one path every other purchase takes.
+    - >-
+      Theft without end, until nobody lacks anything. Nobody would then go
+      without, and relief would answer nothing.
+  related:
+    - ADR180_gate_clearing_rulings_batch
+    - ADR342_class_as_a_hypergraph
+    - ADR343_the_economy_is_good_enough_for_a_game
+    - ADR366_class_orientation_from_what_each_household_survives_on
+    - ADR372_who_is_outside_every_labour_relation
+    - ADR404_food_stamps_go_on_when_the_benefit_ends
+    - ADR430_wayne_has_landlords_tenants_and_evictions

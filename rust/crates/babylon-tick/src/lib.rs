@@ -59,6 +59,7 @@ pub mod material_world;
 
 pub mod pay_step_events;
 
+mod places;
 pub mod profit_rate;
 
 mod phase_order;
@@ -67,6 +68,7 @@ pub mod replay_identity;
 
 pub mod replay_session;
 pub mod state_opponent;
+pub mod street;
 
 mod world_hash;
 

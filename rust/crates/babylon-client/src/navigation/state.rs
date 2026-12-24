@@ -175,6 +175,9 @@ pub enum OrganizerInspector {
     /// Tenants and landlords: who owns the county's rented homes, whom they put out, and the controls that meet
     /// their tenants or call a rent strike (ADR430).
     Tenants,
+    /// Living off the books: what employers keep of the pay they owe, and how people who go short make up some of
+    /// what they lack (ADR490).
+    OffTheBooks,
     /// City PD's detention of a member: who was taken, for how long, and whose contacts went
     /// cold (PER-403).
     Detention,

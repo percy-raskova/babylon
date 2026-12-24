@@ -222,6 +222,10 @@ const ADJUSTMENT_FIELDS: &[u8] =
 /// which only a policy with both other settings may.
 const HOMES_FIELDS: &[u8] =
     include_bytes!("../../../../../content/scenarios/national/structure-homes-fields.bscn");
+/// The fields of a county's street economy (ADR490), added the same way where the policy writes `[street]`, which only a
+/// policy with homes may.
+const STREET_FIELDS: &[u8] =
+    include_bytes!("../../../../../content/scenarios/national/structure-street-fields.bscn");
 /// The company graph's declarations: with the class hypergraph's exactly when that setting is on, and with
 /// the adjusted economy's fields exactly when that one is. `None` reads as a policy with both off.
 pub(super) fn company_structure(policy: Option<&NationalGamePolicy>) -> Vec<u8> {
@@ -242,6 +246,10 @@ pub(super) fn company_structure(policy: Option<&NationalGamePolicy>) -> Vec<u8> 
         text.push(b'\n');
         text.extend_from_slice(HOMES_FIELDS.trim_ascii_end());
     }
+    if policy.is_some_and(|policy| policy.street.is_some()) {
+        text.push(b'\n');
+        text.extend_from_slice(STREET_FIELDS.trim_ascii_end());
+    }
     text.extend_from_slice(b")\n");
     text
 }
@@ -256,6 +264,8 @@ pub(super) enum ClassTheory {
     Included {
         abroad: bool,
         homes: bool,
+        /// The rules of the street economy (ADR490).
+        street: bool,
     },
 }
 
@@ -266,22 +276,25 @@ impl ClassTheory {
                 policy.class_hypergraph,
                 policy.abroad_politics.as_ref(),
                 policy.homes.is_some(),
+                policy.street.is_some(),
             )
         })
     }
 
     /// Included exactly when the class hypergraph of ADR342 is on, since only then the bodies stand; with the
     /// regions' rules exactly when the defines give the regions a politics, since a world without one may hold no
-    /// region; and with the landlords' exactly when they write `[homes]`.
+    /// region; and with the landlords' and the street's exactly when they write `[homes]` and `[street]`.
     pub(super) const fn of(
         class_hypergraph: bool,
         politics: Option<&GameAbroadPolitics>,
         homes: bool,
+        street: bool,
     ) -> Self {
         if class_hypergraph {
             Self::Included {
                 abroad: politics.is_some(),
                 homes,
+                street,
             }
         } else {
             Self::Left
@@ -299,6 +312,8 @@ pub(super) const LABOUR_ACCESS: &[u8] =
     include_bytes!("../../../../../content/scenarios/national/labour-access.bsl");
 /// The landlords' rules (ADR430), in the roster exactly when the policy writes `[homes]`.
 const HOMES_RULES: &[u8] = include_bytes!("../../../../../content/scenarios/national/homes.bsl");
+/// The rules of the street economy (ADR490), in the roster exactly when the policy writes `[street]`.
+const STREET_RULES: &[u8] = include_bytes!("../../../../../content/scenarios/national/street.bsl");
 
 /// The rule that decides who is owed food stamps (ADR404), in the roster with the theory rules on the class bodies.
 pub(super) const FOOD_STAMPS: &[u8] =
@@ -315,12 +330,18 @@ pub(super) fn national_material_rules(graph: NationalGraph, classes: ClassTheory
         rules.extend_from_slice(include_bytes!(
             "../../../../../content/scenarios/national/company-portfolio.bsl"
         ));
-        if let ClassTheory::Included { abroad, homes } = classes {
+        if let ClassTheory::Included {
+            abroad,
+            homes,
+            street,
+        } = classes
+        {
             let parts = [
                 (true, CLASS_THEORY),
                 (true, FOOD_STAMPS),
                 (abroad, LABOUR_ACCESS),
                 (homes, HOMES_RULES),
+                (street, STREET_RULES),
             ];
             for (_, part) in parts.iter().filter(|(asked, _)| *asked) {
                 rules.push(b'\n');

@@ -24,6 +24,7 @@ use crate::national_ages::NationalAgeReference;
 use crate::national_cohorts::NationalCohortReference;
 use crate::national_counties::NationalCountyReference;
 use crate::national_economy::homes::HomesOpening;
+use crate::national_economy::street::{self, StreetOpening};
 use crate::national_household_allocation::{HouseholdAllocationError, HouseholdBudgetKey};
 use crate::national_households::NationalHouseholdReference;
 use crate::national_resident_allocation::AllocationError;
@@ -254,6 +255,14 @@ impl<'a> Builder<'a> {
         )
     }
 
+    /// The county's street economy (ADR490).
+    fn wire_street(&self) -> Result<Option<StreetOpening>> {
+        let street = self.policy.street.as_ref();
+        street
+            .map(|street| street::wire(&self.opening, &self.household_keys, street))
+            .transpose()
+    }
+
     pub(super) fn finish(
         self,
         counties: &NationalCountyReference,
@@ -345,6 +354,7 @@ impl<'a> Builder<'a> {
             .map_err(NationalOpeningError::Treasury)?;
         // The landlords' money comes out of their owners' (ADR430), before the detail counts the households' cash.
         let homes = builder.wire_homes(companies.as_ref())?;
+        let street = builder.wire_street()?;
         // The background workplace rows report each site's cash after its opening transfer.
         let detail = super::detail::partition(&builder, &builder.aid)?;
         if policy.economy_adjustment {
@@ -356,6 +366,7 @@ impl<'a> Builder<'a> {
             finances,
             companies,
             homes,
+            street,
             opening: builder.opening,
             household_keys: builder.household_keys,
             workplace_wages: builder.workplace_wages,
@@ -625,6 +636,8 @@ pub(in crate::national_economy) fn sum_amount(left: Currency, right: Currency) -
 pub struct NationalOpening {
     /// The county's homes and their landlords, where the policy writes `[homes]` (ADR430).
     pub homes: Option<HomesOpening>,
+    /// The county's street economy, where the policy writes `[street]` (ADR490).
+    pub street: Option<StreetOpening>,
     pub companies: Option<CompanyCapture>,
     pub finances: Option<CompanyFinances>,
     pub representation: NationalGenerationWitness,

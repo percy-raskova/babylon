@@ -4,12 +4,14 @@ use super::national::NationalSources;
 use super::{EconomicCatalogError, EconomicHouseholdSeed, EconomicOpening};
 use crate::national_economy::companies::CompanyCapture;
 use crate::national_economy::homes::HomesOpening;
+use crate::national_economy::street::StreetOpening;
 use crate::national_economy::{GameAbroadPolitics, NationalAidCapture, NationalSupportClaimant};
 use babylon_bsl::scenario_seed::{
     EdgeSeed, GraphSeed, HyperedgeSeed, MemberSeed, NodeSeed, SeedAttribute, SeedValue,
 };
 use babylon_graph::stable_element::StableElementKey;
 use babylon_kernel::economic_location::{EconomicLocation, ForeignCounterpart};
+use babylon_material_circuit::FinalDemandPrincipalId;
 use babylon_practice_contract::CityPdConfig;
 use babylon_practice_contract::OrganizerConfig;
 use babylon_tick::company_graph;
@@ -216,7 +218,7 @@ pub(super) fn national_seed(
         return Err(EconomicCatalogError::Opening("extra workplace memory"));
     }
     for household in &opening.households {
-        let fields = household_fields(household, sources.homes.as_ref())?;
+        let fields = household_fields(household, sources)?;
         nodes.push(node(scope, &household.subject, "HOUSEHOLD", fields)?);
     }
     for pool in &opening.staffing {
@@ -251,6 +253,9 @@ pub(super) fn national_seed(
     if let Some(homes) = &sources.homes {
         append_homes(scope, opening, homes, &mut nodes, &mut hyperedges)?;
     }
+    if let Some(street) = &sources.street {
+        append_street(scope, opening, street, &mut nodes, &mut hyperedges)?;
+    }
     if city_pd.is_some() {
         nodes.push(node(
             scope,
@@ -271,23 +276,61 @@ pub(super) fn national_seed(
     GraphSeed::try_new(nodes, edges, hyperedges).map_err(EconomicCatalogError::from)
 }
 
-/// A household's opening fields: its persons and households, and where the country has homes, whose they are.
+/// A household's opening fields: its persons and households, and where the country has homes, whose they are,
+/// and a street economy, what its rules read.
 fn household_fields(
     household: &EconomicHouseholdSeed,
-    homes: Option<&HomesOpening>,
+    sources: &NationalSources,
 ) -> Result<Vec<SeedAttribute>> {
     let mut fields = vec![
         attribute("household/persons", household.persons)?,
         attribute("household/households", household.households)?,
     ];
-    if let Some(homes) = homes {
+    if let Some(homes) = &sources.homes {
         fields.extend(
             homes
                 .household(household.principal_id)
                 .map_err(EconomicCatalogError::NationalOpening)?,
         );
     }
+    if let Some(street) = &sources.street {
+        fields.extend(street.household(household.principal_id));
+    }
     Ok(fields)
+}
+
+/// The place's street economy, joined to the households that have a part in it (ADR490).
+fn append_street(
+    scope: &str,
+    opening: &EconomicOpening,
+    street: &StreetOpening,
+    nodes: &mut Vec<NodeSeed>,
+    hyperedges: &mut Vec<HyperedgeSeed>,
+) -> Result<()> {
+    let names = household_names(scope, opening)?;
+    nodes.push(
+        street
+            .node()
+            .map_err(EconomicCatalogError::NationalOpening)?,
+    );
+    hyperedges.push(
+        street
+            .hyperedge(|principal| names.get(&principal).cloned())
+            .map_err(EconomicCatalogError::NationalOpening)?,
+    );
+    Ok(())
+}
+
+/// Each household account's node name.
+fn household_names(
+    scope: &str,
+    opening: &EconomicOpening,
+) -> Result<BTreeMap<FinalDemandPrincipalId, String>> {
+    let mut names = BTreeMap::new();
+    for row in &opening.households {
+        names.insert(row.principal_id, local(scope, &row.subject)?.to_owned());
+    }
+    Ok(names)
 }
 
 /// The landlords, their court, and what joins them to their tenants, owners and lender (ADR430).
@@ -298,10 +341,7 @@ fn append_homes(
     nodes: &mut Vec<NodeSeed>,
     hyperedges: &mut Vec<HyperedgeSeed>,
 ) -> Result<()> {
-    let mut names = BTreeMap::new();
-    for row in &opening.households {
-        names.insert(row.principal_id, local(scope, &row.subject)?.to_owned());
-    }
+    let names = household_names(scope, opening)?;
     nodes.extend(
         homes
             .nodes()

@@ -167,6 +167,7 @@ fn a_mod_is_admitted_beside_a_shipped_intrinsic() {
         ClassTheory::Included {
             abroad: true,
             homes: false,
+            street: false,
         },
     );
     assert!(std::str::from_utf8(&shipped)
@@ -194,6 +195,7 @@ fn a_mod_may_change_what_a_region_abroad_keeps() {
         ClassTheory::Included {
             abroad: true,
             homes: false,
+            street: false,
         },
     );
     let declarations =

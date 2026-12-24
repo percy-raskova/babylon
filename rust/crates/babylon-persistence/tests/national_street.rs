@@ -1,0 +1,249 @@
+//! Wayne's street economy on the real tick (ADR490): the game's country is stepped as a campaign steps it, and each
+//! period what was sold and taken is read back from the graph and held to add up with the money that moved.
+//! `BABYLON_TICK_PERIODS` lengthens the run and `BABYLON_TICK_SESSION` names its session, so it plays the same game as
+//! the other long runs.
+use babylon_bsl::structural_verbs::CollectingSink;
+use babylon_graph::hypergraph_store::HypergraphStore;
+use babylon_graph::stable_element::StableElementKey;
+use babylon_graph::substrate::{GraphSubstrate, NodeId};
+use babylon_kernel::replay::{ReplaySeed, ReplaySessionId};
+use babylon_material_circuit::{CashTransferPurpose, MoneyTransferPurpose};
+use babylon_persistence::economic_catalog::{self, CapturedEconomicCatalog};
+use babylon_persistence::identity::CampaignId;
+use babylon_tick::food_stamps;
+use babylon_tick::material_replay::MaterialReplaySession;
+use babylon_tick::material_world::{self, MaterialTickReceipts, PlaceMoves};
+use babylon_tick::replay_session::ReplayCommitDisposition;
+use babylon_tick::street;
+use std::fmt::Write as _;
+use std::time::Instant;
+use uuid::Uuid;
+
+/// Two periods in the ordinary suite, about a minute each: the rules read the first, and the street opens in the second.
+const PERIODS: u64 = 2;
+
+type Session = MaterialReplaySession<HypergraphStore>;
+
+/// The session's name unless the run gives its own.
+const SESSION: &str = "adjusted/national-street";
+
+fn session(name: &str) -> Session {
+    CapturedEconomicCatalog::capture_national_campaign(
+        economic_catalog::national_game_catalog_input(),
+        CampaignId::from_uuid(Uuid::from_u128(0x0026_1631_7036)),
+    )
+    .expect("the national campaign")
+    .create_foundation(
+        ReplaySessionId::try_from(name).expect("session identity"),
+        ReplaySeed::new(319),
+    )
+    .expect("the country builds the foundation")
+    .into_session()
+    .expect("a typed replay session")
+}
+
+/// One period with the standing routine.
+fn step(live: &mut Session) -> MaterialTickReceipts {
+    let started = Instant::now();
+    let actions = {
+        let world = live.material();
+        babylon_practice_contract::organizer_action_batch(
+            world.organizer_config().expect("the organizer"),
+            world.organizer_state().expect("the organizer's state"),
+            None,
+            live.graph_session().session_identity().clone(),
+        )
+        .expect("the organizer's actions")
+    };
+    let tick = live.prepare_advance(&actions).expect("the period closes");
+    let receipts = material_world::decode_material_receipts(tick.material().receipt_bytes())
+        .expect("the receipts decode");
+    live.commit_prepared_and_publish(&mut CollectingSink::default(), tick, |_, _| {
+        Ok::<_, &str>(ReplayCommitDisposition::Committed)
+    })
+    .expect("the period commits");
+    println!(
+        "JOBS p{} {} at work in the counties, in {:?}",
+        live.completed_tick(),
+        counties_at_work(&receipts),
+        started.elapsed()
+    );
+    receipts
+}
+
+/// The people at work who live in the counties, as the period closed.
+fn counties_at_work(receipts: &MaterialTickReceipts) -> u64 {
+    let moves = PlaceMoves::new(&receipts.adjustments).expect("the period's moves");
+    receipts
+        .staffing_members
+        .iter()
+        .filter(|row| row.member.residence().to_string().starts_with("county:"))
+        .map(|row| moves.closing(row).expect("a member's close").0)
+        .sum()
+}
+
+/// What the period's payments of one purpose come to, in micro-units.
+fn moved(receipts: &MaterialTickReceipts, purpose: CashTransferPurpose) -> i128 {
+    receipts
+        .money_transfers
+        .iter()
+        .filter(|row| row.purpose == MoneyTransferPurpose::Cash(purpose))
+        .map(|row| row.credit.delta.micro_units())
+        .sum()
+}
+
+/// A place's street economy as its node and its groups' memberships hold it, in micro-units.
+struct Reading {
+    sold: i128,
+    to_runners: i128,
+    to_supplier: i128,
+    taken: i128,
+    from_shops: i128,
+    hours: f64,
+    groups: Vec<Group>,
+}
+
+struct Group {
+    name: String,
+    /// What the rules read, in the order of `street::EVIDENCE`, and what the group needs, in whole dollars and people.
+    evidence: String,
+    part: f64,
+    short: f64,
+    spent: i128,
+    earned: i128,
+    took: i128,
+    robbed: i128,
+}
+
+fn read(live: &Session) -> Reading {
+    let graph = live.graph_session().graph();
+    let [node] = graph.nodes(street::STREET)[..] else {
+        panic!("one street economy");
+    };
+    let [trade] = graph.hyperedges(street::TRADE)[..] else {
+        panic!("one street trade");
+    };
+    let money = |field: &str| {
+        let value = graph.node_attribute_currency(node, field);
+        value.expect("the place's money").micro_units()
+    };
+    let [sold, to_runners, to_supplier, taken, from_shops, stolen_pay] = street::MONEY.map(money);
+    println!("  stolen pay ${}", stolen_pay / 1_000_000);
+    let groups = graph
+        .members_of(trade)
+        .expect("members")
+        .into_iter()
+        .filter(|member| *member != node)
+        .map(|member| {
+            let money = |field: &str| {
+                let value = graph.membership_attribute_currency(trade, member, field);
+                value.expect("a group's money").micro_units()
+            };
+            let [spent, earned, took, robbed] = street::GROUP_MONEY.map(money);
+            Group {
+                name: name(live, member),
+                evidence: evidence(live, member),
+                part: graph
+                    .membership_attribute(trade, member, street::PART)
+                    .expect("a group's part"),
+                short: graph
+                    .node_attribute(member, street::GOES_SHORT)
+                    .unwrap_or(0.0),
+                spent,
+                earned,
+                took,
+                robbed,
+            }
+        })
+        .collect();
+    Reading {
+        sold,
+        to_runners,
+        to_supplier,
+        taken,
+        from_shops,
+        hours: graph
+            .node_attribute(node, street::HOURS)
+            .expect("the hours"),
+        groups,
+    }
+}
+
+fn evidence(live: &Session, member: NodeId) -> String {
+    let graph = live.graph_session().graph();
+    let mut text = String::new();
+    for field in [food_stamps::NEEDS_COST, food_stamps::STAMPS]
+        .into_iter()
+        .chain(street::EVIDENCE)
+    {
+        let value = graph.node_attribute(member, field).unwrap_or(-1.0);
+        let name = field.trim_start_matches("household/");
+        write!(text, " {name} {value:.0}").expect("a string takes text");
+    }
+    text
+}
+
+fn name(live: &Session, node: NodeId) -> String {
+    match live.graph_session().stable_resolver().node_key(node) {
+        Ok(StableElementKey::Node { local_name, .. }) => local_name.clone(),
+        other => panic!("a household's name: {other:?}"),
+    }
+}
+
+/// Every dollar sold and taken adds up, and the graph holds what the payments moved: all of it but what passed inside
+/// one group's purse.
+fn holds_together(reading: &Reading, receipts: &MaterialTickReceipts) {
+    let sum = |read: fn(&Group) -> i128| reading.groups.iter().map(read).sum::<i128>();
+    assert_eq!(sum(|row| row.spent), reading.sold);
+    assert_eq!(
+        reading.sold,
+        sum(|row| row.earned) + reading.to_runners + reading.to_supplier
+    );
+    assert_eq!(sum(|row| row.took), reading.taken);
+    assert_eq!(reading.taken, reading.from_shops + sum(|row| row.robbed));
+    assert!(moved(receipts, CashTransferPurpose::StreetSale) <= reading.sold);
+    assert!(moved(receipts, CashTransferPurpose::Theft) <= reading.taken);
+}
+
+fn say(reading: &Reading, period: u64) {
+    let dollars = |micros: i128| micros / 1_000_000;
+    println!(
+        "STREET p{period} sold ${} runners ${} supplier ${} taken ${} shops ${} hours {:.0}",
+        dollars(reading.sold),
+        dollars(reading.to_runners),
+        dollars(reading.to_supplier),
+        dollars(reading.taken),
+        dollars(reading.from_shops),
+        reading.hours
+    );
+    for row in &reading.groups {
+        println!(
+            "  {} part {:.0} next short ${:.0} spent ${} earned ${} took ${} robbed ${}{}",
+            row.name,
+            row.part,
+            row.short,
+            dollars(row.spent),
+            dollars(row.earned),
+            dollars(row.took),
+            dollars(row.robbed),
+            row.evidence
+        );
+    }
+}
+
+#[test]
+fn waynes_people_who_go_short_turn_to_the_street() {
+    let name = std::env::var("BABYLON_TICK_SESSION").unwrap_or_else(|_| SESSION.to_owned());
+    let mut live = session(&name);
+    let periods = std::env::var("BABYLON_TICK_PERIODS")
+        .map_or(PERIODS, |text| text.parse().expect("a count of periods"));
+    for period in 1..=periods {
+        let receipts = step(&mut live);
+        let reading = read(&live);
+        say(&reading, period);
+        holds_together(&reading, &receipts);
+        // The rules have read nothing before the first period closes, so nobody is on the street in it.
+        assert_eq!(reading.sold > 0, period > 1);
+        assert_eq!(reading.hours > 0.0, period > 1);
+    }
+}

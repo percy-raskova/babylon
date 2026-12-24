@@ -75,7 +75,7 @@ pub(super) fn decode(cursor: &mut ReceiptCursor<'_>, period: u64) -> Result<Coll
     Ok(row)
 }
 /// Whether the cost book posts a payment as a gift: mutual aid, an organization's payment (PER-385) and the rent a
-/// strike's tenants pool and take back (ADR430).
+/// strike's tenants pool and take back (ADR430), and what the street economy moves (ADR490).
 const fn is_gift(purpose: MoneyTransferPurpose) -> bool {
     matches!(
         purpose,
@@ -84,6 +84,8 @@ const fn is_gift(purpose: MoneyTransferPurpose) -> bool {
                 | CashTransferPurpose::OrganizationPayment
                 | CashTransferPurpose::RentWithheld
                 | CashTransferPurpose::RentReturned
+                | CashTransferPurpose::StreetSale
+                | CashTransferPurpose::Theft
         )
     )
 }

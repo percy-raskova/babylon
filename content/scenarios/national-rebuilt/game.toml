@@ -163,6 +163,42 @@ pool = [
     { key = "owners-without-mortgages", label = "Other owners without mortgages", company = false, mortgaged = false, share_bps = 2090 },
 ]
 
+# The street economy (ADR490): Wayne's drug trade and theft, by what they move. People who still go short after wages,
+# relief and rent sell drugs, as far as buyers' money goes, or take part of what they lack. Its two rules are in
+# street.bsl. The table is Designed as a whole; the figures with a source are Observed and carry it. Nothing here or in
+# the game says how any of it is done.
+[street]
+evidence_class = "Designed"
+county = "26163"
+# Of what buyers pay: half to the people who sell, a quarter to whoever runs the trade, a quarter to its supplier
+# abroad.
+sellers_bps = 5000
+runners_bps = 2500
+split_source = "Observed in one organization: about half of its drug money went to street sellers and a quarter to its leaders (Levitt and Venkatesh, NBER working paper 6592, the books of the early 1990s). Caulkins and Reuter's illustrative split of 2024 is half to retail sellers, a quarter to wholesale, an eighth to importers and an eighth abroad; the importers' eighth goes abroad here"
+runners = "earning-owner"
+supplier = "foreign:mexico"
+# Designed (Amendment AO): selling makes up four tenths at most of what people lack, and less where buyers have too
+# little. (1) Gameplay: the street never makes anyone whole, so relief, work and mutual aid still decide who eats, and
+# theft doesn't end while people go short. (2) Realism: people in Wayne lack about $50 million a period as the game
+# opens, and half of what its buyers spend, about $20 million, reaches the sellers. (3) Effort: who can sell and who
+# can't needs people the groups do not tell apart.
+selling_bps = 4000
+# Designed (Amendment AO): of what people still lack once selling has no more room, a quarter is taken. (1) Gameplay:
+# theft grows when work and relief shrink, and most of what is lacked is gone without, which is what relief and mutual
+# aid answer. (2) Realism: it opens theft near Wayne's share by people, $6.6 million a period, of the $15.8 billion lost
+# to property crime in 2019 (FBI). (3) Effort: a principled figure needs what each household would do for what it lacks.
+taken_bps = 2500
+# Designed: a tenth of it from shops, the rest from homes. Burglaries of places other than homes were 37.2 per cent of
+# burglaries' $3.0 billion in 2019 (FBI), 7 per cent of all that was taken; theft by shoppers, whose value the summary
+# does not give, makes up the rest.
+shops_bps = 1000
+hour_pay_usd = 7
+hour_pay_source = "Derived: the lowest sellers of Levitt and Venkatesh's organization made about $3.30 an hour in 1995 dollars, about $7 in 2025, less than the federal minimum wage of $7.25"
+# What employers keep by paying under the legal minimum, of all pay. It is counted and shown, never taken from anyone's
+# pay again: the game's pay comes from payroll records, which hold what was paid.
+stolen_pay_bps = 14
+stolen_pay_source = "Derived: $429 million a year in Michigan (Economic Policy Institute, 2017), about $5.6 million a period for Wayne's 17 per cent of the state's people, of about $4.0 billion of pay a period"
+
 # The other ways fuel and ore may go (ADR470). The game counts coal, ore, oil and gas as one good, the output of a
 # minute of extraction, which goes as dry bulk. Without this it had only the railways, barges and ore docks: northern
 # Alaska's oil could not leave its county though the reference holds the pipeline to Valdez and the tankers beyond,

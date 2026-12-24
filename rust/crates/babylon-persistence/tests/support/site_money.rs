@@ -60,6 +60,8 @@ fn purpose(purpose: MoneyTransferPurpose) -> &'static str {
         MoneyTransferPurpose::Cash(CashTransferPurpose::RentReturned) => "rent returned",
         MoneyTransferPurpose::Cash(CashTransferPurpose::MortgagePayment) => "mortgage payments",
         MoneyTransferPurpose::Cash(CashTransferPurpose::RentTake) => "rent to owners",
+        MoneyTransferPurpose::Cash(CashTransferPurpose::StreetSale) => "street sales",
+        MoneyTransferPurpose::Cash(CashTransferPurpose::Theft) => "thefts",
     }
 }
 

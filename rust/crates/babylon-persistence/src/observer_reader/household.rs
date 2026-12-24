@@ -104,6 +104,12 @@ pub struct HouseholdCash {
     /// The rent of its homes, to a landlord or put aside in a rent strike (ADR430).
     #[serde(rename = "rent_paid_micros")]
     pub rent_paid: String,
+    /// What it spent with street sellers (ADR490).
+    #[serde(rename = "street_purchases_micros")]
+    pub street_purchases: String,
+    /// What was stolen from it (ADR490).
+    #[serde(rename = "stolen_micros")]
+    pub stolen: String,
     /// Absent when the period has no monetary accounting.
     pub other_income_received: Option<HouseholdOtherIncomeReceived>,
 }
@@ -121,6 +127,9 @@ pub struct HouseholdOtherIncomeReceived {
     pub public_support: String,
     #[serde(rename = "mutual_aid_micros")]
     pub mutual_aid: String,
+    /// What it took in on the street, from sales and from theft: neither a wage nor support (ADR490).
+    #[serde(rename = "street_micros")]
+    pub street: String,
 }
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HouseholdIncomeSupport {
@@ -427,6 +436,9 @@ fn cash(
     let mut rental_homes = 0_i128;
     let mut public_support = 0_i128;
     let mut mutual_aid = 0_i128;
+    let mut street = 0_i128;
+    let mut street_purchases = 0_i128;
+    let mut stolen = 0_i128;
     for settlement in settlements {
         if settlement.recipient != endpoint && settlement.payer != endpoint {
             continue;
@@ -466,6 +478,16 @@ fn cash(
                 ),
                 false,
             ) => &mut rent,
+            (
+                MoneyTransferPurpose::Cash(
+                    CashTransferPurpose::StreetSale | CashTransferPurpose::Theft,
+                ),
+                true,
+            ) => &mut street,
+            (MoneyTransferPurpose::Cash(CashTransferPurpose::StreetSale), false) => {
+                &mut street_purchases
+            }
+            (MoneyTransferPurpose::Cash(CashTransferPurpose::Theft), false) => &mut stolen,
             _ => continue,
         };
         *total = total
@@ -478,6 +500,8 @@ fn cash(
         goods_purchases_settled: goods.to_string(),
         service_purchases_settled: services.to_string(),
         rent_paid: rent.to_string(),
+        street_purchases: street_purchases.to_string(),
+        stolen: stolen.to_string(),
         other_income_received: match accounting {
             CatalogAccounting::Monetary => Some(HouseholdOtherIncomeReceived {
                 site_ownership: site_ownership.to_string(),
@@ -485,6 +509,7 @@ fn cash(
                 rental_homes: rental_homes.to_string(),
                 public_support: public_support.to_string(),
                 mutual_aid: mutual_aid.to_string(),
+                street: street.to_string(),
             }),
             CatalogAccounting::PhysicalControl => None,
         },
@@ -605,7 +630,7 @@ mod tests {
     use babylon_kernel::currency::Currency;
     use babylon_material_circuit::CashTransferPurpose::{
         CapitalContribution, MutualAid, OwnershipDistribution, PublicTransfer, Rent, RentReturned,
-        RentTake, RentWithheld,
+        RentTake, RentWithheld, StreetSale, Theft,
     };
     use babylon_material_circuit::{
         CompanyId, MoneyPosting, MoneyTransferReceipt, OrganizationAccountId, PublicAccountId,
@@ -638,6 +663,10 @@ mod tests {
             (household, landlord, RentWithheld, 13),
             (landlord, household, RentReturned, 2),
             (landlord, household, RentTake, 19),
+            (another, household, StreetSale, 23),
+            (site, household, Theft, 29),
+            (household, another, StreetSale, 37),
+            (household, another, Theft, 41),
         ] {
             let ordinal = u64::try_from(receipts.money_transfers.len())
                 .expect("the fixture has few transfers");
@@ -669,6 +698,9 @@ mod tests {
         assert_eq!(income["mutual_aid_micros"], "7");
         assert_eq!(income["rental_homes_micros"], "19");
         assert_eq!(result["rent_paid_micros"], "24");
+        assert_eq!(income["street_micros"], "52");
+        assert_eq!(result["street_purchases_micros"], "37");
+        assert_eq!(result["stolen_micros"], "41");
         assert!(cash(&receipts, &[], id, CatalogAccounting::PhysicalControl)
             .expect("physical control has no monetary settlements")
             .other_income_received

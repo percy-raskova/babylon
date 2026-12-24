@@ -7,8 +7,10 @@ mod builder_keys;
 mod game;
 
 mod homes;
+mod street;
 
 pub use homes::{GameHomesPolicy, GameLandlord, GameLandlordPool};
+pub use street::GameStreetPolicy;
 
 pub use game::{
     CashRow, DemandRow, GameAbroadPolitics, GameAidPolicy, GameCargoWays, GameCityPdPolicy,

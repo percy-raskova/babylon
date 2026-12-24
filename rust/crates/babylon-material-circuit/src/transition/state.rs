@@ -59,7 +59,6 @@ use crate::CollectionReceipt;
 use crate::CollectionResolveInput;
 use crate::EquipmentWearReceipt;
 use crate::FinalDemandPrincipalId;
-use crate::HomesBook;
 use crate::HouseholdConsumptionReceipt;
 use crate::HouseholdContributionUse;
 use crate::HouseholdDemandReceipt;
@@ -96,6 +95,7 @@ use crate::StaffingWorkSource;
 use crate::SupplierTransport;
 use crate::WageAccrualReceipt;
 use crate::WorkplaceStanding;
+use crate::{HomesBook, StreetBook};
 use babylon_kernel::content_digest;
 use babylon_kernel::currency::Currency;
 use outbound::HandOver;
@@ -655,6 +655,8 @@ pub struct ClosedMaterialPeriod {
     orders: Option<PeriodOrders>,
     /// The homes after their rent was paid (ADR430).
     homes: Option<HomesBook>,
+    /// What the street economy moved (ADR490).
+    street: Option<StreetBook>,
 }
 
 impl ClosedMaterialPeriod {
@@ -662,6 +664,12 @@ impl ClosedMaterialPeriod {
     #[must_use]
     pub const fn homes(&self) -> Option<&HomesBook> {
         self.homes.as_ref()
+    }
+
+    /// What the street economy moved, for the figures its places keep (ADR490).
+    #[must_use]
+    pub const fn street(&self) -> Option<&StreetBook> {
+        self.street.as_ref()
     }
 
     /// The orders this period closed under, when it was given orders that are not empty.
@@ -1776,8 +1784,22 @@ pub(crate) struct FundedProductionReceipts {
     orders: Vec<OrderReceipt>,
     /// What the open did to bills between businesses (PER-393).
     bills: Vec<BillReceipt>,
-    /// The homes after their rent was paid (ADR430).
-    homes: Option<HomesBook>,
+    /// The homes after their rent was paid (ADR430), and what the street economy moved (ADR490).
+    places: (Option<HomesBook>, Option<StreetBook>),
+}
+
+/// What a period pays at home before anyone buys: rent, and then the street.
+fn settle_places(
+    (homes, street): (Option<&HomesBook>, Option<&StreetBook>),
+    state: &mut MaterialCircuitState,
+    costs: &mut CostClose,
+    money_transfers: &mut Vec<MoneyTransferReceipt>,
+) -> Result<(Option<HomesBook>, Option<StreetBook>), MaterialCircuitError> {
+    // Rent is paid out of the period's wages and support, before a tenant buys anything (ADR430).
+    let homes = crate::housing::settle(homes, state, costs, money_transfers)?;
+    // Whoever still goes short after wages, support and rent turns to the street, before anyone buys (ADR490).
+    let street = crate::street::settle(street, state, costs, money_transfers)?;
+    Ok((homes, street))
 }
 
 #[allow(
@@ -1794,7 +1816,7 @@ pub(crate) fn close_funded_production(
     food_aid: &[FoodAidClaim],
     collection_donor: Option<FinalDemandPrincipalId>,
     orders: Option<&PeriodOrders>,
-    homes: Option<&HomesBook>,
+    places: (Option<&HomesBook>, Option<&StreetBook>),
 ) -> Result<FundedProductionReceipts, MaterialCircuitError> {
     let MaterialContext { catalog, state } = context;
     // Rates (PF1) hold from the first hour of the period: set before anything of the period reads one.
@@ -1848,8 +1870,7 @@ pub(crate) fn close_funded_production(
         )?);
     }
     let agency = crate::agency_attendance::reserve(opening, state, agency_inputs, money_transfers)?;
-    // Rent is paid out of the period's wages and support, before a tenant buys anything (ADR430).
-    let homes = crate::housing::settle(homes, state, costs, money_transfers)?;
+    let places = settle_places(places, state, costs, money_transfers)?;
     let mut markets = MarketTable::default();
     let mut lists = HouseholdLists::open(catalog, state, wage_accruals, &custom)?;
     let (household_demand, household_sale) = if catalog.market_clearing.is_some() {
@@ -1903,7 +1924,7 @@ pub(crate) fn close_funded_production(
         markets,
         orders: ordered,
         bills,
-        homes,
+        places,
     })
 }
 
@@ -1983,7 +2004,7 @@ fn close_support_parts(
     portfolios: &mut CompanyInvestment,
     orders: Option<&PeriodOrders>,
 ) -> Result<SupportClose, MaterialCircuitError> {
-    let (aid_inputs, collection_inputs, agency_inputs, food_aid, homes, limits) = support;
+    let (aid_inputs, collection_inputs, agency_inputs, food_aid, places, limits) = support;
     crate::agency_attendance::validate_input(catalog, opening, agency_inputs)?;
     let close = begin_close(catalog, opening)?;
     let (mut state, mut costs) = (close.state, close.costs);
@@ -2004,7 +2025,7 @@ fn close_support_parts(
         food_aid,
         collection_inputs.first().map(|row| row.donor),
         orders,
-        homes,
+        places,
     )?;
     let (mut outbound, procurement) = dispatch_and_replenish(
         MaterialContext {
@@ -2123,7 +2144,14 @@ pub fn close_material_period_with_portfolios(
     close_with_rules(
         catalog,
         opening,
-        (aid_inputs, collection_inputs, agency_inputs, &[], None, &[]),
+        (
+            aid_inputs,
+            collection_inputs,
+            agency_inputs,
+            &[],
+            (None, None),
+            &[],
+        ),
         (previous, selections),
         None,
         None,
@@ -2144,7 +2172,7 @@ pub fn close_material_period_with_standing(
     close_with_rules(
         catalog,
         opening,
-        (&[], &[], &[], &[], None, &[]),
+        (&[], &[], &[], &[], (None, None), &[]),
         (None, &[]),
         Some(standing),
         None,
@@ -2169,7 +2197,7 @@ pub fn close_material_period_with_orders(
     let mut closed = close_with_rules(
         catalog,
         opening,
-        (&[], &[], &[], &[], None, &[]),
+        (&[], &[], &[], &[], (None, None), &[]),
         (None, &[]),
         standing,
         Some(orders),
@@ -2194,6 +2222,8 @@ pub struct PeriodCloseInputs<'a> {
     pub selections: &'a [CompanyPortfolioSelection],
     /// The homes of a place and their landlords as the period opens (ADR430); the close collects the rent.
     pub homes: Option<&'a HomesBook>,
+    /// The street economy of a place, with what its people lack and spend (ADR490).
+    pub street: Option<&'a StreetBook>,
     /// What the stop rule remembered before this close: `Some` exactly when the catalog asks for the rule.
     pub standing: Option<&'a WorkplaceStanding>,
     /// The food aid the rule decided for the period (ADR404).
@@ -2213,6 +2243,7 @@ impl PeriodCloseInputs<'_> {
             previous: None,
             selections: &[],
             homes: None,
+            street: None,
             standing: None,
             food_aid: &[],
             limits: &[],
@@ -2227,7 +2258,7 @@ impl<'a> PeriodCloseInputs<'a> {
             self.collections,
             self.agency,
             self.food_aid,
-            self.homes,
+            (self.homes, self.street),
             self.limits,
         )
     }
@@ -2289,14 +2320,14 @@ pub fn close_material_period_with_ordered_inputs(
     Ok(closed)
 }
 
-/// The inputs of the support closes (aid, collections, agency attendance, food aid and the homes), and the limits on shared
+/// The inputs of the support closes (aid, collections, agency attendance, food aid, the homes and the street), and the limits on shared
 /// corridors.
 type SupportInputs<'a> = (
     &'a [AidResolveInput],
     &'a [CollectionResolveInput],
     &'a [AgencyAttendanceInput],
     &'a [FoodAidClaim],
-    Option<&'a HomesBook>,
+    (Option<&'a HomesBook>, Option<&'a StreetBook>),
     &'a [SharedCapacitySupply],
 );
 
@@ -2506,7 +2537,8 @@ fn close_with_rules(
         hiring_bound: bound,
         standing: kept,
         orders: None,
-        homes: close.funded.homes,
+        homes: close.funded.places.0,
+        street: close.funded.places.1,
         transition,
     })
 }

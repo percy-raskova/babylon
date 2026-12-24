@@ -12,24 +12,35 @@ use babylon_material_circuit::{
     AidTransport, CommodityKind, CorridorId, GoodId, RollingProcessSupply, RouteId, RouteStage,
     RouteStageCapacity, SharedCapacitySupply, SupplierRoute, SupplierTransport, UnitId,
 };
-use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet};
+
+/// How far a node is from the buyer: what a tonne costs to carry by the reference's own service figures, then
+/// the number of links. The cost is 0 on every link where goods are not sent by cost, so that links alone count.
+type Distance = (u64, u16);
 
 struct PathTree {
-    distance: Vec<u16>,
+    distance: Vec<Option<Distance>>,
     next_link: Vec<Option<usize>>,
 }
 
-/// Initialization-only shortest compatible paths. No route or source is invented.
+/// Initialization-only nearest compatible paths. No route or source is invented.
 pub(super) struct Network<'a> {
     source: &'a NationalTransportReference,
     endpoints: Vec<(usize, usize)>,
     node_count: usize,
     locations: BTreeMap<EconomicLocation, usize>,
     incoming: Vec<Vec<usize>>,
+    /// What a tonne costs over each link (`cost_micros_per_tonne` of its service).
+    costs: Vec<u64>,
     trees: BTreeMap<(EconomicLocation, CargoClass), PathTree>,
 }
 impl<'a> Network<'a> {
-    pub(super) fn new(source: &'a NationalTransportReference) -> Result<Self> {
+    /// The network of a scenario. Under the adjusted economy goods go the way that costs least a tonne, so that a
+    /// ship is taken before a plane; else the way of the fewest links, of any kind.
+    pub(super) fn of(builder: &Builder<'a>) -> Result<Self> {
+        Self::new(builder.transport, builder.policy.economy_adjustment)
+    }
+    fn new(source: &'a NationalTransportReference, by_cost: bool) -> Result<Self> {
         let nodes: BTreeMap<_, _> = source
             .nodes()
             .iter()
@@ -38,12 +49,22 @@ impl<'a> Network<'a> {
             .collect();
         let mut incoming = vec![vec![]; nodes.len()];
         let mut endpoints = Vec::with_capacity(source.links().len());
+        let mut costs = Vec::with_capacity(source.links().len());
         for (i, link) in source.links().iter().enumerate() {
             let (from, to) = link.endpoints();
             let from = *nodes.get(from).ok_or(NationalOpeningError::Route)?;
             let to = *nodes.get(to).ok_or(NationalOpeningError::Route)?;
             endpoints.push((from, to));
             incoming[to].push(i);
+            let service = source
+                .services()
+                .get(link.profile())
+                .ok_or(NationalOpeningError::Route)?;
+            costs.push(if by_cost {
+                service.cost_micros_per_tonne
+            } else {
+                0
+            });
         }
         let mut locations = BTreeMap::new();
         for node in source.nodes() {
@@ -62,6 +83,7 @@ impl<'a> Network<'a> {
             node_count: nodes.len(),
             locations,
             incoming,
+            costs,
             trees: BTreeMap::new(),
         })
     }
@@ -72,26 +94,40 @@ impl<'a> Network<'a> {
                 .get(&buyer)
                 .ok_or(NationalOpeningError::Route)?;
             let mut tree = PathTree {
-                distance: vec![u16::MAX; self.node_count],
+                distance: vec![None; self.node_count],
                 next_link: vec![None; self.node_count],
             };
-            tree.distance[destination] = 0;
-            let mut queue = VecDeque::from([destination]);
-            while let Some(to) = queue.pop_front() {
+            tree.distance[destination] = Some((0, 0));
+            // The nearest open node first, and of equals the one reached first: with no cost this is the order of
+            // a queue, so a scenario that counts links alone keeps its paths.
+            let mut open = BTreeSet::from([((0_u64, 0_u16), 0_usize, destination)]);
+            let mut reached = 0;
+            while let Some((distance, _, to)) = open.pop_first() {
+                if tree.distance[to] != Some(distance) {
+                    continue;
+                }
                 for &edge in &self.incoming[to] {
-                    let link = &self.source.links()[edge];
-                    if !link.cargo().contains(&cargo) {
+                    if !self.source.links()[edge].cargo().contains(&cargo) {
                         continue;
                     }
                     let from = self.endpoints[edge].0;
-                    if tree.distance[from] != u16::MAX {
+                    let through = (
+                        distance
+                            .0
+                            .checked_add(self.costs[edge])
+                            .ok_or(NationalOpeningError::Bounds)?,
+                        distance
+                            .1
+                            .checked_add(1)
+                            .ok_or(NationalOpeningError::Bounds)?,
+                    );
+                    if tree.distance[from].is_some_and(|known| known <= through) {
                         continue;
                     }
-                    tree.distance[from] = tree.distance[to]
-                        .checked_add(1)
-                        .ok_or(NationalOpeningError::Bounds)?;
+                    tree.distance[from] = Some(through);
                     tree.next_link[from] = Some(edge);
-                    queue.push_back(from);
+                    reached += 1;
+                    open.insert((through, reached, from));
                 }
             }
             self.trees.insert((buyer, cargo), tree);
@@ -115,8 +151,10 @@ impl<'a> Network<'a> {
                 .locations
                 .get(&candidate)
                 .ok_or(NationalOpeningError::Route)?;
-            let distance = tree.distance[index];
-            if distance != u16::MAX && best.is_none_or(|old| (distance, candidate) < old) {
+            let Some(distance) = tree.distance[index] else {
+                continue;
+            };
+            if best.is_none_or(|old| (distance, candidate) < old) {
                 best = Some((distance, candidate));
             }
         }
@@ -141,7 +179,7 @@ impl<'a> Network<'a> {
             .trees
             .get(&(buyer, cargo))
             .ok_or(NationalOpeningError::Route)?;
-        if tree.distance[from] == u16::MAX {
+        if tree.distance[from].is_none() {
             return Ok(None);
         }
         let next_link = &tree.next_link;
@@ -177,7 +215,7 @@ fn corridor(key: &str) -> CorridorId {
 }
 
 pub(super) fn finish(builder: &mut Builder<'_>) -> Result<()> {
-    let mut network = Network::new(builder.transport)?;
+    let mut network = Network::of(builder)?;
     let mut routes = BTreeSet::new();
     let mut capacities = capacities(builder)?;
     add_replenishment_routes(builder)?;
@@ -312,7 +350,9 @@ fn fit_rooms(builder: &Builder<'_>, capacities: &mut BTreeMap<CorridorId, u64>) 
 }
 
 /// What the opening's own rows may ask of each pool in one period, in grams, summed over the routes that pass it:
-/// - each restocking row on the route: `maximum_purchase x grams_per_unit` of its good;
+/// - each restocking row on the route: its `maximum_purchase` times `grams_per_unit`. Under the adjusted economy,
+///   where a maker with nothing to sell sends its part of the ask to the buyer's other makers (`moved_ask`), it is
+///   what the buyer purchases of the good in all, since any one of them may have to send the whole;
 /// - each machine policy on the route (the buyer's process, its supplier, the equipment good): the units of the
 ///   LARGEST of the buyer's opening cohorts times the equipment's grams. A workplace's machines come due one cohort
 ///   at a time (`valuation/equipment.rs` `wear`); the order is sent in the next period's first pass, ahead of the
@@ -360,10 +400,20 @@ fn traffic(builder: &Builder<'_>) -> Result<BTreeMap<CorridorId, u128>> {
             *asks.entry(*pool).or_default() += amount;
         }
     };
+    let mut wholes = BTreeMap::<_, u128>::new();
+    for row in &opening.policies.replenishment {
+        let whole = wholes.entry((row.buyer_site_id, row.good_id, row.unit_id));
+        *whole.or_default() += u128::from(row.maximum_purchase);
+    }
     for row in &opening.policies.replenishment {
         let key = (row.good_id, row.unit_id);
+        let asked = if builder.policy.economy_adjustment {
+            wholes[&(row.buyer_site_id, key.0, key.1)]
+        } else {
+            u128::from(row.maximum_purchase)
+        };
         if let Some(route) = routes.get(&(row.buyer_site_id, row.supplier_site_id, key.0, key.1)) {
-            add(route, u128::from(row.maximum_purchase) * grams_of(&key)?);
+            add(route, asked * grams_of(&key)?);
         }
     }
     if let CatalogCapacity::Rolling(RollingProcessSupply::Equipment(equipment)) = &opening.capacity
@@ -606,7 +656,43 @@ fn add_route_stages(
 
 #[cfg(test)]
 mod tests {
-    use super::handled_room;
+    use super::{handled_room, Network};
+    use crate::national_transport::{national_transport_reference, CargoClass, TransportMode};
+    use babylon_kernel::economic_location::EconomicLocation;
+
+    /// The kinds of link goods take from one place to another, in order.
+    fn way(by_cost: bool, from: &str, to: &str) -> Vec<TransportMode> {
+        let reference = national_transport_reference().expect("the captured reference");
+        let mut network = Network::new(reference, by_cost).expect("a network");
+        let place = |text: &str| -> EconomicLocation { text.parse().expect("a place") };
+        network
+            .path(place(from), place(to), CargoClass::General)
+            .expect("a readable network")
+            .expect("a way")
+            .into_iter()
+            .map(|link| reference.links()[link].mode())
+            .collect()
+    }
+
+    #[test]
+    fn goods_go_to_hawaii_by_ship_where_the_way_that_costs_least_is_asked() {
+        for maui_or_oahu in ["county:15009", "county:15003"] {
+            let cheapest = way(true, "county:06037", maui_or_oahu);
+            assert!(cheapest.contains(&TransportMode::Sea), "{cheapest:?}");
+            assert!(!cheapest.contains(&TransportMode::Air), "{cheapest:?}");
+            // Counting links alone, a plane and a ship tie, and the plane is listed first.
+            let fewest = way(false, "county:06037", maui_or_oahu);
+            assert!(fewest.contains(&TransportMode::Air), "{fewest:?}");
+        }
+    }
+
+    #[test]
+    fn goods_still_fly_where_no_ship_goes() {
+        // Kalawao has an airport and no port in the reference: a ship as far as Honolulu, then a plane.
+        let way = way(true, "county:06037", "county:15005");
+        assert!(way.contains(&TransportMode::Sea), "{way:?}");
+        assert!(way.contains(&TransportMode::Air), "{way:?}");
+    }
 
     #[test]
     fn a_shops_room_is_the_units_its_hours_handle() {

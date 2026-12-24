@@ -1,5 +1,7 @@
 //! Explicit budget and ownership opening assumptions, separate from source class.
-use super::{fund, technique, templates, ActorContext, Builder, NationalOpeningError, Result};
+use super::{
+    fund, markets, technique, templates, ActorContext, Builder, NationalOpeningError, Result,
+};
 use crate::national_economy::grain::NationalGrainError;
 use crate::national_economy::{NationalGamePolicy, OwnershipIssuer};
 use crate::national_household_allocation::HouseholdBudgetKey;
@@ -11,9 +13,9 @@ use babylon_material_circuit::PublicSpendingRule;
 use crate::national_economy::grain::FinancialDomainId;
 use babylon_material_circuit::FinalDemandPrincipalId;
 use babylon_material_circuit::{
-    AccountId, CashAccount, DistributionPolicy, EquityCarryingValue, InstitutionLocation,
-    OwnershipClaim, PublicAllocation, PublicBudget, PublicTransferTreatment, SiteId, TaxBasis,
-    TaxPolicy,
+    AccountId, CashAccount, DistributionPolicy, EquityCarryingValue, GoodId, InstitutionLocation,
+    OwnershipClaim, PublicAllocation, PublicBudget, PublicDebtBorrower, PublicTransferTreatment,
+    SiteId, TaxBasis, TaxPolicy, UnitId,
 };
 use std::collections::BTreeMap;
 
@@ -57,6 +59,7 @@ pub(super) fn wire(builder: &mut Builder<'_>) -> Result<()> {
     let private_owners = private_owners(builder)?;
     let actors: Vec<_> = builder.actors.values().cloned().collect();
     let mut grants = Vec::new();
+    let paid = prices_paid_abroad(builder);
     for actor in actors {
         ownership(builder, &actor, &private_owners)?;
         push_tax(
@@ -67,7 +70,7 @@ pub(super) fn wire(builder: &mut Builder<'_>) -> Result<()> {
             payroll(builder, &actor)?,
         )?;
         if actor.function == EconomicFunction::PublicProvisioning {
-            let grant = public_provider_grant(builder, &actor)?;
+            let grant = public_provider_grant(builder, &actor, &paid)?;
             if grant.micro_units() > 0 {
                 grants.push((
                     builder.domain(AccountId::Site(actor.site_id), actor.location)?,
@@ -79,10 +82,49 @@ pub(super) fn wire(builder: &mut Builder<'_>) -> Result<()> {
     }
     provider_grants(builder, &grants, &mut budgets)?;
     public_accounts(builder, budgets)?;
+    regions_borrow_at_home(builder);
     Ok(())
 }
 
-/// One tax row of a payer to its part's body at the scenario's rate. Under schema 8 a domestic payer's rate
+/// Under public debt, each region's account abroad keeps a book and borrows from the region's own businesses,
+/// every site of it but its public workplaces (ADR362 R2: a book "borrows from its own place's businesses, at
+/// home and abroad alike"; ADR471 G2). It opens owing nothing. The campaign's capture adds the county's account.
+fn regions_borrow_at_home(builder: &mut Builder<'_>) {
+    let mut lenders = BTreeMap::<EconomicLocation, Vec<SiteId>>::new();
+    for actor in builder.actors.values() {
+        if matches!(actor.location, EconomicLocation::Foreign(_))
+            && actor.function != EconomicFunction::PublicProvisioning
+        {
+            lenders
+                .entry(actor.location)
+                .or_default()
+                .push(actor.site_id);
+        }
+    }
+    let opening = &mut builder.opening;
+    let Some(terms) = opening
+        .market_clearing
+        .as_mut()
+        .and_then(|policy| policy.public_debt.as_mut())
+    else {
+        return;
+    };
+    for row in &opening.institutions.locations {
+        let AccountId::Public(account) = row.account else {
+            continue;
+        };
+        if let Some(mut lenders) = lenders.remove(&row.location) {
+            lenders.sort_unstable();
+            terms
+                .borrowers
+                .push(PublicDebtBorrower { account, lenders });
+        }
+    }
+    terms.borrowers.sort_unstable_by_key(|row| row.account);
+}
+
+/// One tax row of a payer to its part's body at the scenario's rate, or at the rate of its region abroad on
+/// operating income where the region has one of its own (ADR471 G3). Under schema 8 a domestic payer's rate
 /// is split between its part's body and the national fund by the part's share (`fund::split_rate`).
 fn push_tax(
     builder: &mut Builder<'_>,
@@ -93,7 +135,15 @@ fn push_tax(
 ) -> Result<()> {
     let rate_bps = match basis {
         TaxBasis::WageIncome => builder.policy.financial.wage_tax_bps,
-        TaxBasis::PositiveOperatingIncome => builder.policy.financial.operating_income_tax_bps,
+        TaxBasis::PositiveOperatingIncome => match location {
+            EconomicLocation::Foreign(region) => builder
+                .policy
+                .abroad_operating_income_tax_bps
+                .get(&region)
+                .copied(),
+            _ => None,
+        }
+        .unwrap_or(builder.policy.financial.operating_income_tax_bps),
     };
     let domain = builder.domain(payer, location)?;
     let fund_share = match (&builder.policy.fund, location) {
@@ -544,7 +594,58 @@ fn claims_among(
     Ok(())
 }
 
-fn public_provider_grant(builder: &Builder<'_>, actor: &ActorContext) -> Result<Currency> {
+/// What the public workplaces abroad pay for each input: the most they may take of it from each of its sellers,
+/// and the price that seller opens at.
+type PricesPaid = BTreeMap<(SiteId, GoodId, UnitId), Vec<(u64, Currency)>>;
+
+/// The rows of `PricesPaid`, from the service and restocking rows as the markets left them. A seller that posts
+/// no price is left out.
+fn prices_paid_abroad(builder: &Builder<'_>) -> PricesPaid {
+    let policies = &builder.opening.policies;
+    let services = policies.service_inputs.iter().map(|row| {
+        (
+            row.buyer_site_id,
+            row.provider_site_id,
+            row.good_id,
+            row.unit_id,
+            row.maximum_purchase,
+        )
+    });
+    let goods = policies.replenishment.iter().map(|row| {
+        (
+            row.buyer_site_id,
+            row.supplier_site_id,
+            row.good_id,
+            row.unit_id,
+            row.maximum_purchase,
+        )
+    });
+    let mut paid = PricesPaid::new();
+    for (buyer, seller, good, unit, most) in services.chain(goods) {
+        let abroad = builder.actors.get(&buyer).is_some_and(|actor| {
+            actor.function == EconomicFunction::PublicProvisioning
+                && matches!(actor.location, EconomicLocation::Foreign(_))
+        });
+        if !abroad {
+            continue;
+        }
+        if let Some(offer) = builder.offer(seller, good, unit) {
+            paid.entry((buyer, good, unit))
+                .or_default()
+                .push((most, offer.unit_price));
+        }
+    }
+    paid
+}
+
+/// What a public workplace's fees leave of its costs for its government to cover: its pay, the wear of its
+/// machines and its inputs, less the fees. A workplace abroad counts each input at what its own sellers charge
+/// it (ADR471 G1), any other at the scenario's price.
+fn public_provider_grant(
+    builder: &Builder<'_>,
+    actor: &ActorContext,
+    paid: &PricesPaid,
+) -> Result<Currency> {
     let recipe = builder
         .policy
         .recipes
@@ -563,6 +664,10 @@ fn public_provider_grant(builder: &Builder<'_>, actor: &ActorContext) -> Result<
             .scaled(actor.price_scale_bps)
             .map_err(|_| NationalOpeningError::Arithmetic)?
             .opening;
+        let price = match paid.get(&(actor.site_id, good.good_id, good.unit_id)) {
+            Some(rows) => markets::average_price(rows, price)?,
+            None => price,
+        };
         cost = super::sum_amount(
             cost,
             super::amount(super::quantity(actor.planned_batches, *coefficient)?, price)?,

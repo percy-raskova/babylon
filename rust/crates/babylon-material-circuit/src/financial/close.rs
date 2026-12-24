@@ -406,12 +406,10 @@ impl FinancialClose {
             &self.distributions,
             &self.company_distributions,
         )?;
-        // A debt book's bound reads what its account received in the period that closes (ADR362 R3).
+        // A debt book's bound reads what its account received over the last year, this period in it (ADR362 R3).
         for book in &mut e.financial.debt_books {
-            book.receipts = received
-                .get(&book.account)
-                .copied()
-                .unwrap_or_else(super::zero);
+            let taken = received.get(&book.account).copied();
+            book.close_period(taken.unwrap_or_else(super::zero));
         }
         if !spends {
             follow::write_budgets(&mut e.financial.public_budgets, &received);

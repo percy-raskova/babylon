@@ -206,7 +206,7 @@ fn owed_by_household(
 
 #[cfg(test)]
 mod tests {
-    use super::Result;
+    use super::{ProgramClaims, Result};
     use crate::{
         AidBook, CapacityReservations, CircuitAccounting, FinalDemandPrincipalId,
         FinancialInstitutions, FoodAidClaim, HistoricalCostBook, HouseholdCohort, HouseholdKind,
@@ -220,11 +220,11 @@ mod tests {
         state: &MaterialCircuitState,
         programs: &[PublicProgram],
     ) -> Result<Vec<(crate::PublicProgramReceipt, Currency)>> {
-        super::program_dues(state, programs, super::ProgramClaims::default()).map(|(dues, _)| dues)
+        super::program_dues(state, programs, ProgramClaims::default()).map(|(dues, _)| dues)
     }
 
-    fn food(food_aid: &[FoodAidClaim]) -> super::ProgramClaims<'_> {
-        super::ProgramClaims {
+    fn food(food_aid: &[FoodAidClaim]) -> ProgramClaims<'_> {
+        ProgramClaims {
             food_aid,
             preference: &[],
         }

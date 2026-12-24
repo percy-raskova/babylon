@@ -31,7 +31,7 @@ use babylon_material_circuit::{
     OrderReceipt, PreferenceClaim, PublicProgramTerms,
 };
 use babylon_practice_contract::{
-    split_by_largest_remainder, CountyReviewError, OrganizerPeriodJournal, OrganizerState,
+    self as practice, CountyReviewError, OrganizerPeriodJournal, OrganizerState,
 };
 use std::collections::BTreeMap;
 use std::fmt::Formatter;
@@ -382,7 +382,7 @@ impl Nations {
         }
         for (member, part) in rows
             .iter_mut()
-            .zip(split_by_largest_remainder(total, &weights)?)
+            .zip(practice::split_by_largest_remainder(total, &weights)?)
         {
             give(member, part)?;
         }

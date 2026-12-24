@@ -1,4 +1,4 @@
-use super::{claims, Body, Member};
+use super::{self as nations, Body, Member};
 use babylon_graph::substrate::{HyperedgeId, NodeId};
 use babylon_material_circuit::FinalDemandPrincipalId;
 
@@ -36,14 +36,14 @@ fn the_program_takes_from_each_person_once_and_never_pays_the_unnamed() {
         body(2, (true, false), vec![member(1, 11, 5), member(2, 0, 0)]),
         body(3, (false, false), vec![member(1, 4, 0), member(2, 5, 0)]),
     ];
-    let rows: Vec<_> = claims(&bodies, 1_000)
+    let rows: Vec<_> = nations::claims(&bodies, 1_000)
         .expect("the claims")
         .iter()
         .map(|row| (row.persons, row.taken_from, row.paid_to, row.cut_bps))
         .collect();
     assert_eq!(rows, [(100, 66, 30, 1_000), (100, 15, 80, 1_000)]);
     assert_eq!(
-        claims(&bodies, 0),
+        nations::claims(&bodies, 0),
         Ok(vec![]),
         "nothing while it takes nothing"
     );

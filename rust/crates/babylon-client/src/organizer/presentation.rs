@@ -2027,6 +2027,7 @@ const fn plain_title(open: OrganizerInspector) -> &'static str {
         OrganizerInspector::ClosingReport => super::closing_report::TITLE,
         OrganizerInspector::StrikeFund => super::strike_fund::TITLE,
         OrganizerInspector::Abroad => super::abroad::TITLE,
+        OrganizerInspector::Nations => super::nations::TITLE,
         OrganizerInspector::StrikeSites => super::strike_sites::TITLE,
         OrganizerInspector::OrganizeSites => super::organize_sites::TITLE,
         OrganizerInspector::Tenants => super::tenants::TITLE,
@@ -2244,6 +2245,9 @@ pub(super) fn inspector_text(
     }
     if open == OrganizerInspector::Abroad {
         inspector_body = super::abroad::reading(client, session, classes);
+    }
+    if open == OrganizerInspector::Nations {
+        inspector_body = super::nations::reading(client, session);
     }
     if open == OrganizerInspector::StrikeSites {
         inspector_body = super::strike_sites::reading(client, session, view_shown, god_mode);

@@ -12,7 +12,7 @@ use babylon_bsl::scenario_seed::{HyperedgeSeed, MemberSeed, NodeSeed, SeedAttrib
 use babylon_kernel::currency::Currency;
 use babylon_kernel::economic_location::EconomicLocation;
 use babylon_material_circuit::FinalDemandPrincipalId;
-use babylon_practice_contract::split_by_largest_remainder;
+use babylon_practice_contract as practice;
 use babylon_tick::nations::{
     BODY_COUNTS, BODY_MONEY, LIBERATION_HOURS, MEMBER_COUNTS, MEMBER_MONEY, NATION, NATION_BODY,
     OPPRESSED, PROGRAM_COUNTS, PROGRAM_MONEY, SETTLER, SETTLER_PROGRAM,
@@ -97,7 +97,7 @@ pub(super) fn count(
                 .checked_sub(named)
                 .ok_or(NationalOpeningError::Policy)?,
         );
-        let own = split_by_largest_remainder(u128::from(household.persons), &weights)
+        let own = practice::split_by_largest_remainder(u128::from(household.persons), &weights)
             .map_err(|_| NationalOpeningError::Arithmetic)?;
         for (at, own) in own.into_iter().enumerate() {
             let share = policy

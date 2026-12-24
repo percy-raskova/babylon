@@ -1,0 +1,123 @@
+//! The nations of the county's people and the settler program (ADR480), on the organizer's snapshot. Who lives in
+//! the county is the Census's to count and the program is a public one, so all of it is public (R2 and R4 of
+//! ADR367).
+
+use babylon_graph::stable_element::{StableElementKey, StableElementResolver};
+use babylon_graph::substrate::{GraphSubstrate, NodeId};
+use babylon_tick::nations::{self, NATION_BODY, SETTLER_PROGRAM};
+use serde::{Deserialize, Serialize};
+use std::result::Result as StdResult;
+
+use super::abroad::whole;
+use crate::national_economy::nations::NATION_PREFIX;
+use crate::runtime_session::RuntimeSessionErrorCode;
+
+type Result<T> = StdResult<T, RuntimeSessionErrorCode>;
+
+/// One nation of the county in the closed period.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NationRow {
+    /// Its key in the scenario's `[nations]` table; "unnamed" for the people no nation is named for.
+    pub key: String,
+    pub oppressed: bool,
+    pub settler: bool,
+    pub persons: u64,
+    /// Those of them another nation counts too.
+    pub also_counted: u64,
+    /// The hours its people spent against those who hold power over them.
+    pub hours_against: u64,
+    /// Of those, the hours of national liberation.
+    pub liberation_hours: u64,
+    /// What the settler program took from its people, in millionths of the currency unit.
+    pub taken_micros: i64,
+    pub paid_micros: i64,
+}
+
+/// The settler program in the closed period.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SettlerProgramRow {
+    /// The period in which it last began to take; 0 while it takes nothing.
+    pub since: u64,
+    pub taken_micros: i64,
+    pub paid_micros: i64,
+    /// Of the relief owed to oppressed nations, the part it takes in the next period, in basis points.
+    pub next_cut_bps: u64,
+}
+
+/// The county's nations as a period closed, the largest first and the unnamed last.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NationsPage {
+    pub period: u64,
+    pub program: SettlerProgramRow,
+    pub nations: Vec<NationRow>,
+}
+
+fn micros(graph: &impl GraphSubstrate, node: NodeId, field: &str) -> Result<i64> {
+    graph
+        .node_attribute_currency(node, field)
+        .ok()
+        .and_then(|amount| i64::try_from(amount.micro_units()).ok())
+        .ok_or(RuntimeSessionErrorCode::StorageRefused)
+}
+
+fn nation(
+    graph: &impl GraphSubstrate,
+    resolver: &StableElementResolver,
+    node: NodeId,
+) -> Result<NationRow> {
+    let read = |field| whole(graph, node, field);
+    let key = match resolver.node_key(node) {
+        Ok(StableElementKey::Node { local_name, .. }) => local_name.strip_prefix(NATION_PREFIX),
+        _ => None,
+    }
+    .ok_or(RuntimeSessionErrorCode::StorageRefused)?;
+    Ok(NationRow {
+        key: key.to_owned(),
+        oppressed: read(nations::OPPRESSED)? > 0,
+        settler: read(nations::SETTLER)? > 0,
+        persons: read("nation-body/persons")?,
+        also_counted: read("nation-body/also-counted")?,
+        hours_against: read("nation-body/hours-against")?,
+        liberation_hours: read(nations::LIBERATION_HOURS)?,
+        taken_micros: micros(graph, node, "nation-body/taken")?,
+        paid_micros: micros(graph, node, "nation-body/paid")?,
+    })
+}
+
+/// Read the page from the graph as `period` closed. None where the world counts no nation.
+///
+/// # Errors
+/// `StorageRefused` for a node whose fields do not read as the engine writes them.
+pub(crate) fn read(
+    graph: &impl GraphSubstrate,
+    resolver: &StableElementResolver,
+    period: u64,
+) -> Result<Option<NationsPage>> {
+    let [program] = graph.nodes(SETTLER_PROGRAM)[..] else {
+        return Ok(None);
+    };
+    let mut nations = graph
+        .nodes(NATION_BODY)
+        .into_iter()
+        .map(|node| nation(graph, resolver, node))
+        .collect::<Result<Vec<_>>>()?;
+    nations.sort_by_key(|row| {
+        (
+            !(row.oppressed || row.settler),
+            std::cmp::Reverse(row.persons),
+        )
+    });
+    Ok(Some(NationsPage {
+        period,
+        program: SettlerProgramRow {
+            since: whole(graph, program, "settler-program/since")?,
+            taken_micros: micros(graph, program, "settler-program/taken")?,
+            paid_micros: micros(graph, program, "settler-program/paid")?,
+            next_cut_bps: whole(graph, program, nations::CUT)?,
+        },
+        nations,
+    }))
+}

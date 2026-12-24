@@ -132,6 +132,19 @@ fn put_product(out: &mut Vec<u8>, site: SiteId, good: GoodId, unit: UnitId) {
     out.extend_from_slice(&unit.as_bytes());
 }
 
+/// What a business did with its money: its process and workplace, the use, the rates it compared and its sizes.
+fn put_money_use(out: &mut Vec<u8>, r: &MoneyUseReceipt) {
+    out.extend_from_slice(&r.process_id.as_bytes());
+    out.extend_from_slice(&r.site_id.as_bytes());
+    out.push(r.chosen.tag());
+    out.extend_from_slice(&r.machine_yearly_bps.to_be_bytes());
+    out.push(u8::from(r.step_yearly_bps.is_some()));
+    out.extend_from_slice(&r.step_yearly_bps.unwrap_or(0).to_be_bytes());
+    out.extend_from_slice(&r.least_yearly_bps.to_be_bytes());
+    out.extend_from_slice(&r.size_before.to_be_bytes());
+    out.extend_from_slice(&r.size_after.to_be_bytes());
+}
+
 fn put_fields(row: &AdjustmentReceipt, out: &mut Vec<u8>) {
     if let Some((parties, tag, amount)) = claim_fields(row) {
         put_claim(out, parties, tag, amount);
@@ -229,17 +242,7 @@ fn put_fields(row: &AdjustmentReceipt, out: &mut Vec<u8>) {
                 out.extend_from_slice(&quantity.to_be_bytes());
             }
         }
-        AdjustmentReceipt::MoneyUse(r) => {
-            out.extend_from_slice(&r.process_id.as_bytes());
-            out.extend_from_slice(&r.site_id.as_bytes());
-            out.push(r.chosen.tag());
-            out.extend_from_slice(&r.machine_yearly_bps.to_be_bytes());
-            out.push(u8::from(r.step_yearly_bps.is_some()));
-            out.extend_from_slice(&r.step_yearly_bps.unwrap_or(0).to_be_bytes());
-            out.extend_from_slice(&r.least_yearly_bps.to_be_bytes());
-            out.extend_from_slice(&r.size_before.to_be_bytes());
-            out.extend_from_slice(&r.size_after.to_be_bytes());
-        }
+        AdjustmentReceipt::MoneyUse(r) => put_money_use(out, r),
         // Written by `claim_fields` before the match.
         AdjustmentReceipt::Bill(_) | AdjustmentReceipt::PublicDebt(_) => {}
     }

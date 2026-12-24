@@ -965,11 +965,8 @@ struct RawGrowth {
 /// # Errors
 /// `Profile("growth_out_of_surplus")` for the table without the adjusted economy or a term out of its bounds;
 /// `Evidence` for a table that is not `Designed`.
-fn growth(
-    raw: Option<RawGrowth>,
-    adjustment: Option<&RawEconomyAdjustment>,
-) -> Result<Option<GrowthTerms>, Error> {
-    let Some(raw) = raw else {
+fn growth(policy: &mut RawPolicy) -> Result<Option<GrowthTerms>, Error> {
+    let Some(raw) = policy.growth_out_of_surplus.take() else {
         return Ok(None);
     };
     if raw.evidence_class != "Designed" {
@@ -981,7 +978,11 @@ fn growth(
         most_added_bps: raw.most_added_bps,
         usual_use_bps: raw.usual_use_bps,
     };
-    if !adjustment.is_some_and(|table| table.enabled) || !terms.valid() {
+    let adjusted = policy
+        .economy_adjustment
+        .as_ref()
+        .is_some_and(|table| table.enabled);
+    if !adjusted || !terms.valid() {
         return Err(Error::Profile("growth_out_of_surplus".to_owned()));
     }
     Ok(Some(terms))
@@ -1138,10 +1139,9 @@ pub(super) fn parse(source: &str) -> Result<NationalGamePolicy, Error> {
     let raw_keys = raw_keys(&mut raw);
     let trades = trade_set(raw.schema_version);
     let (wages, freight) = (wages(&raw, trades)?, freight(&raw, trades)?);
-    let grain = grain(&raw.grain)?;
     let (county_review, county_government) = county_and_aid(&mut raw)?;
-    let homes = homes(&mut raw)?;
-    let households = households(&raw.households, trades)?;
+    let (homes, growth) = (homes(&mut raw)?, growth(&mut raw)?);
+    let (grain, households) = (grain(&raw.grain)?, households(&raw.households, trades)?);
     let mut commodities = commodities(raw.commodity, trades)?;
     let crossing_services = crossing_services(&mut raw.markets, trades, &commodities)?;
     let recipes = recipes(raw.process, &commodities, trades)?;
@@ -1227,10 +1227,7 @@ pub(super) fn parse(source: &str) -> Result<NationalGamePolicy, Error> {
         freight,
         economy_adjustment: economy_adjustment(raw.economy_adjustment.as_ref(), trades)?,
         mechanization: mechanization(raw.mechanization.take(), raw.economy_adjustment.as_ref())?,
-        growth: growth(
-            raw.growth_out_of_surplus.take(),
-            raw.economy_adjustment.as_ref(),
-        )?,
+        growth,
         pay_fight_weighings: pay_fight_weighings(raw.economy_adjustment.as_ref()),
         member_dues_bps: member_dues_bps(raw.economy_adjustment.as_ref()),
         map_basis: keys.map_basis,

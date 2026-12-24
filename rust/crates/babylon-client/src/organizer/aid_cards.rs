@@ -127,7 +127,7 @@ fn food(gift: Gift, terms: &OrganizerMaterialAidPreview) -> Sheet {
     lines.push((
         Glyph::Crate,
         format!(
-            "We can send up to {}, of {} grams each.",
+            "One gift is at most {}, of {} grams each.",
             crate::observer_ui::grouped(terms.maximum_quantity),
             crate::observer_ui::grouped(food.grams_per_unit)
         ),

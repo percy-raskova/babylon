@@ -375,7 +375,7 @@ fn assert_aid_review_attribution_and_acceptance(app: &mut App, label: &str) {
     assert!(accepted.contains("THE PLAN IS SET"), "{accepted}");
     let gift = aid_cards::painted(app.world_mut());
     assert!(
-        gift.contains(label) && gift.contains("We can send up to 8, of 1,000 grams each."),
+        gift.contains(label) && gift.contains("One gift is at most 8, of 1,000 grams each."),
         "{gift}"
     );
     app.world_mut().resource_mut::<OrganizerClient>().aid[0].period = 2;
@@ -421,7 +421,7 @@ fn aid_review_names_captured_terms_and_routine_after_selection_changes() {
             let gift = aid_cards::painted(app.world_mut());
             for term in [
                 label,
-                "We can send up to 8, of 1,000 grams each.",
+                "One gift is at most 8, of 1,000 grams each.",
                 "We have $0.00012, and can give up to $0.00001 of it.",
                 "Sending takes them 2 hours for each",
                 "3 organizer-hours",

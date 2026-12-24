@@ -127,6 +127,7 @@ fn order_funding_row(order: &SiteProcurementOrder) -> Vec<DossierSegment> {
             awaiting_dispatch,
             in_transit,
             lost,
+            cancelled,
         } => {
             row.extend([
                 separator(),
@@ -139,6 +140,13 @@ fn order_funding_row(order: &SiteProcurementOrder) -> Vec<DossierSegment> {
                 label("freight loss "),
                 value(human_numbers::grouped(u128::from(lost))),
             ]);
+            if cancelled > 0 {
+                row.extend([
+                    separator(),
+                    label("cancelled, money returned "),
+                    value(human_numbers::grouped(u128::from(cancelled))),
+                ]);
+            }
         }
         CommodityOutcome::Service { expired } => {
             row.extend([
@@ -236,6 +244,7 @@ mod tests {
                     awaiting_dispatch: 8,
                     in_transit: 1,
                     lost: 1,
+                    cancelled: 0,
                 },
             },
             unit_price: money(1_250_000),

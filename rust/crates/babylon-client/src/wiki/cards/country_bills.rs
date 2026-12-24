@@ -8,6 +8,7 @@ use babylon_persistence::ArchiveSubjectKind;
 
 use super::access;
 use crate::human_numbers;
+use crate::production;
 use crate::ui::dossier_compose::{DossierSegment, DossierTone};
 use crate::wiki::card::{CardKindId, CardOutcome, CardRequest, CardSpec};
 
@@ -113,7 +114,11 @@ fn named(
     rows.push(vec![access::segment(heading.to_owned(), DossierTone::Gold)]);
     for row in businesses {
         rows.push(vec![access::segment(
-            format!("  {}, {}", row.name, human_numbers::money(amount(row))),
+            format!(
+                "  {}, {}",
+                production::business_name(&row.name),
+                human_numbers::money(amount(row))
+            ),
             DossierTone::BoneDim,
         )]);
     }
@@ -144,7 +149,14 @@ mod tests {
             sold_micros: 80_000_000,
             paid_micros: 60_000_000,
             written_off_micros: 7_000_000,
-            largest: vec![row("Wayne County: Food", 50, 0)],
+            largest: vec![
+                row("Wayne County: Food", 50, 0),
+                row(
+                    "representative capital_goods — Bethel Census Area/AtCellReserveRate",
+                    30,
+                    0,
+                ),
+            ],
             failed: vec![row("Oakland County: Energy", 0, 7)],
         };
         let text: Vec<String> = compose(&reading)
@@ -159,6 +171,7 @@ mod tests {
                 "$5.00 is late. What is still unpaid as the next period opens is written off.",
                 "The deepest in debt:",
                 "  Wayne County: Food, $50.00",
+                "  Capital goods around Bethel Census Area, $30.00",
                 "Makers gave up $7.00 that buyers never paid.",
                 "Who failed to pay:",
                 "  Oakland County: Energy, $7.00",

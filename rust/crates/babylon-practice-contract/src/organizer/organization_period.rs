@@ -50,10 +50,10 @@ use super::{
 use crate::{
     AgendaItemId, AssignedWorkObservation, BenefitKind, CausalEvent, Detention,
     DetentionAgendaItem, DetentionAnswer, EventActor, EventCause, EventCost, EventId, EventKind,
-    ForceKind, GridCell, GroupAtWorkplace, HouseholdStanding, MeetingChoice, MeetingObservations,
-    MeetingSitting, MeetingTerms, MemberRole, MemberSlice, MembershipBenefit, MembershipChange,
-    MembershipDecision, OrganizationDues, OrganizationMember, OrganizationMemberId,
-    OrganizationRoster, ORGANIZATION_MEMBER_JOINED, ORGANIZATION_MEMBER_LEFT,
+    EventTarget, ForceKind, GridCell, GroupAtWorkplace, HouseholdStanding, MeetingChoice,
+    MeetingObservations, MeetingSitting, MeetingTerms, MemberRole, MemberSlice, MembershipBenefit,
+    MembershipChange, MembershipDecision, OrganizationDues, OrganizationMember,
+    OrganizationMemberId, OrganizationRoster, ORGANIZATION_MEMBER_JOINED, ORGANIZATION_MEMBER_LEFT,
 };
 
 /// The effect the sitting act writes.
@@ -352,7 +352,7 @@ fn sitting_event(
             column: GridCell::COLUMN_ORGANIZATION,
         }),
         practice: None,
-        target: None,
+        target: Some(EventTarget::Actor(EventActor::Organization(organization))),
         site: None,
         causes: vec![EventCause::Decision(decision_digest)],
         draws: Vec::new(),
@@ -454,10 +454,13 @@ pub fn organization_meeting_events(
         };
         let event = crate::meeting_choice_event(
             organization,
-            row.act_event,
+            crate::SettledItem {
+                member: row.key.member,
+                act_event: row.act_event,
+                choice: row.choice,
+                hours,
+            },
             receipt.decision_digest,
-            row.choice,
-            hours,
             receipt.period,
             ordinal,
         );

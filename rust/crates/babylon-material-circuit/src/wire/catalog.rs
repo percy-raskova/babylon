@@ -179,6 +179,11 @@ const HANDS_PAY_CATALOG_SCHEMA_VERSION: u16 = 50;
 /// catalog writes without it. 51 is the same rule for machines (ADR466).
 const RESTOCK_SOONEST_CATALOG_SCHEMA_VERSION: u16 = 52;
 
+/// `next_period_before_shelves` (ADR392 B16): a market policy that sets the switch writes this version after 52 where
+/// that is written, else after every version before it, and before every other version, then every byte the same
+/// catalog writes without it. 53 to 55 are other rules' (ADR392 B14 and B15, ADR380 R4).
+const NEXT_PERIOD_FIRST_CATALOG_SCHEMA_VERSION: u16 = 56;
+
 /// The bytes of a market policy's public debt terms, written last where it carries them: the base rate, the step,
 /// the highest rate and the bound's periods as u32; the opening debt as i128; then the count of borrowers as u32 and each borrower's account
 /// and its lenders, counted as u32, in order.
@@ -646,6 +651,9 @@ fn append_tail_versions(
         }
         if policy.restock_soonest_maker_first {
             out.extend_from_slice(&RESTOCK_SOONEST_CATALOG_SCHEMA_VERSION.to_be_bytes());
+        }
+        if policy.next_period_before_shelves {
+            out.extend_from_slice(&NEXT_PERIOD_FIRST_CATALOG_SCHEMA_VERSION.to_be_bytes());
         }
     }
     let blocks = catalog

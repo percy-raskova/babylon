@@ -61,7 +61,7 @@ type MarketKey = (MarketMoment, SiteId, GoodId, UnitId);
 /// One seller's product: the site, the good and the unit.
 type Product = (SiteId, GoodId, UnitId);
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 struct MarketRow {
     key: MarketKey,
     price: Currency,
@@ -96,7 +96,7 @@ pub(crate) struct FirstRow {
 }
 
 /// The markets of one close, in the order they cleared.
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub(crate) struct MarketTable {
     rows: Vec<MarketRow>,
     /// The place in `rows` of each market, by its key.
@@ -288,6 +288,26 @@ impl MarketTable {
         unit: UnitId,
     ) -> u64 {
         self.row(moment, site, good, unit).map_or(0, |row| row.held)
+    }
+
+    /// Units a seller held back of its market for others' buyers, on offer after it (ADR392 B16).
+    ///
+    /// # Errors
+    /// `Arithmetic` for a supply that does not fit.
+    pub(crate) fn hold_back(
+        &mut self,
+        moment: MarketMoment,
+        seller: Product,
+        units: u64,
+    ) -> Result<(), MaterialCircuitError> {
+        if let Some(&at) = self.by_key.get(&(moment, seller.0, seller.1, seller.2)) {
+            let row = &mut self.rows[at];
+            row.supply = row
+                .supply
+                .checked_add(units)
+                .ok_or(MaterialCircuitError::Arithmetic)?;
+        }
+        Ok(())
     }
 
     /// Units a market sold after it cleared, at its price, of what it had left on offer (PER-370, restocking

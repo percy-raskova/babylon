@@ -10,6 +10,8 @@ mod model;
 
 mod moved;
 
+mod needs_first;
+
 pub(crate) mod prices;
 
 mod sizing;

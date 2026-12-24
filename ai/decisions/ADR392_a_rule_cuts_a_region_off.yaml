@@ -283,6 +283,31 @@ ADR392_a_rule_cuts_a_region_off:
     makers when it reads whether its inputs can be had. Money and goods move
     by the rules that were there.
 
+    B16. THE NEXT PERIOD COMES BEFORE SHELVES (2026-12-24). PROPOSED, AND
+    OFF: the Director has not ruled on it, and it narrows ADR312, under which
+    money alone decides in a short market. No game sets the switch.
+    A buyer orders enough to fill its shelves, not only what it will use next.
+    When a maker ran short, one buyer's shelves were filled while another had
+    nothing to work with, and a workplace that stops takes the county's
+    housing or power with it.
+    With the switch, a market of restocking clears first for what each buyer
+    needs to work one period, less what it holds and has on the way, and then
+    for the rest of each order (`next_period_before_shelves`,
+    `recurring/needs_first.rs`).
+    Within each, money decides as before. A maker holds back what buyers that
+    another maker sent on need of it before it fills its own buyers' shelves.
+    Measured on one pair of games on the same dice, police cut so that all six
+    regions leave by turn 15, nobody acting: at turn 105, 139.8 million people
+    are at work at home with it and 133.1 without. Over turns 89 to 105, 0.02
+    million people a turn go without something they need, against 3.3 million.
+    The hours lost over turns 16 to 105 are 50 billion against 60. Merchants
+    lose by it: they pay their owners 3.4 billion dollars a turn over the same
+    17 turns, against 13.4 billion. Jobs abroad are 28 million fewer, 1% of
+    them.
+    It also softens what losing the regions does: over turns 101 to 105, 91
+    million workers side with the order with it and 58 without, against 128
+    before the breaks.
+
   alternatives_rejected:
     - >-
       A restocking row to each of the eight makers, as ADR378 gives the

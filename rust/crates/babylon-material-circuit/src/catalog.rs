@@ -687,6 +687,7 @@ mod tests {
             bills_between_businesses: false,
             limits_share_the_margin: false,
             restock_by_shares: false,
+            next_period_before_shelves: false,
             employers_move_pay: false,
             makers_close_the_gap_in_parts: false,
             owners_restart_in_part: false,
@@ -1153,6 +1154,23 @@ mod tests {
         let bytes = crate::wire::catalog_bytes(&soonest).expect("bytes");
         let head = crate::wire::MATERIAL_CATALOG_DOMAIN_BYTES.len() + 1;
         assert_eq!(bytes[head..head + 2], 52_u16.to_be_bytes());
+        assert_eq!(&bytes[head + 2..], &plain[head..]);
+    }
+
+    #[test]
+    fn the_next_period_before_shelves_writes_version_fifty_six() {
+        let quiet = MaterialCatalog::try_new(asking(&[])).expect("valid");
+        let mut definition = asking(&[]);
+        definition
+            .market_clearing
+            .as_mut()
+            .expect("a policy")
+            .next_period_before_shelves = true;
+        let first = MaterialCatalog::try_new(definition).expect("valid");
+        let plain = crate::wire::catalog_bytes(&quiet).expect("bytes");
+        let bytes = crate::wire::catalog_bytes(&first).expect("bytes");
+        let head = crate::wire::MATERIAL_CATALOG_DOMAIN_BYTES.len() + 1;
+        assert_eq!(bytes[head..head + 2], 56_u16.to_be_bytes());
         assert_eq!(&bytes[head + 2..], &plain[head..]);
     }
 

@@ -92,6 +92,10 @@ pub(crate) struct Restock {
     pub moves: bool,
     /// The policy's switch: what moves is asked of the soonest makers first (ADR392 B13).
     pub soonest: bool,
+    /// The policy's switch: the next period comes before shelves (ADR392 B16).
+    pub needs_first: bool,
+    /// What each buyer holds of the input at the opening; empty for nothing.
+    pub held: Vec<u64>,
     /// The periods each supplier's way takes to every buyer; empty for 1 each.
     pub periods: Vec<u16>,
     /// Each supplier's cap in every buyer's rows; empty keeps the buyer's `wanted` for all.
@@ -164,6 +168,8 @@ impl Restock {
             by_shares: false,
             moves: false,
             soonest: false,
+            needs_first: false,
+            held: vec![],
             periods: vec![],
             caps: vec![],
             beside: vec![],
@@ -331,6 +337,7 @@ impl Restock {
                     bills_between_businesses: self.bills,
                     limits_share_the_margin: false,
                     restock_by_shares: self.by_shares,
+                    next_period_before_shelves: self.needs_first,
                     employers_move_pay: false,
                     makers_close_the_gap_in_parts: false,
                     owners_restart_in_part: false,
@@ -529,6 +536,16 @@ impl Restock {
                 ),
             });
         }
+        for (index, &units) in self.held.iter().enumerate() {
+            carrying.push(StockCarryingValue {
+                owner: AccountId::Site(buyer_site(index)),
+                good_id: support::good(INPUT),
+                unit_id: support::units(),
+                amount: Currency::from_micro_units(
+                    self.suppliers[0].price.micro_units() * i128::from(units),
+                ),
+            });
+        }
         let costs = HistoricalCostBook::open(&book, carrying, vec![], vec![], vec![])
             .expect("the fixture opens the authored source");
         let staffed: Vec<_> = self
@@ -599,6 +616,17 @@ impl Restock {
                 quantity: supplier.stock,
             })
             .collect();
+        inventory.extend(
+            self.held
+                .iter()
+                .enumerate()
+                .map(|(index, &quantity)| InventoryRow {
+                    site_id: buyer_site(index),
+                    good_id: support::good(INPUT),
+                    unit_id: support::units(),
+                    quantity,
+                }),
+        );
         inventory.sort();
         MaterialCircuitState {
             period: 1,

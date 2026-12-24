@@ -217,6 +217,7 @@ fn market_clearing(world: &World, rules: &[AdjustmentRule]) -> MarketClearingPol
         bills_between_businesses: false,
         limits_share_the_margin: false,
         restock_by_shares: false,
+        next_period_before_shelves: false,
         employers_move_pay: false,
         makers_close_the_gap_in_parts: false,
         owners_restart_in_part: false,

@@ -188,6 +188,12 @@ pub struct MarketClearingPolicy {
     /// caps (largest remainder), instead of filling them one after another in the order of the
     /// makers' ids. `false` keeps today's order of filling and bytes. Never encoded.
     pub restock_by_shares: bool,
+    /// What a business needs for its next period comes before anyone's shelves (ADR392 B16): with
+    /// `restock_by_shares`, a market of restocking clears first for what each buyer needs to work one period, less
+    /// what it holds and has on the way, and then for the rest of each order over what is left. A maker holds back
+    /// what buyers sent on by another maker need of it before it fills its own buyers' shelves, and what moves
+    /// goes to needs first. Money decides within each. `false` makes one bid of each order and keeps bytes.
+    pub next_period_before_shelves: bool,
     /// Employers move pay by A15 (ADR323, PF4): at a close staffed in place, a workplace that could not fill the
     /// hours it asked for raises its rate one step, and a workplace that lost money in the closed period and whose
     /// place has as many people looking for work who would take its pay above their benefit as it keeps at work

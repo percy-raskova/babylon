@@ -8,6 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use babylon_kernel::currency::Currency;
 
 use super::moved::{self, Moving};
+use super::needs_first::{self, First, Needs};
 use super::AttendancePlan;
 use crate::clearing::{LimitIndex, MarketBid, MarketMoment, MarketTable, Offer};
 use crate::transition::{MaterialContext, SupplierKey};
@@ -227,6 +228,8 @@ pub(super) struct Accepted<'a> {
     pub(super) drawn: BillsDrawn,
     /// What happened to bills in the pass.
     pub(super) bills: Vec<BillReceipt>,
+    /// Whose needs come before the rest (`next_period_before_shelves`).
+    pub(super) first: First,
 }
 
 /// One buyer's order of one good, dealt over its rows at the start of the pass.
@@ -577,6 +580,71 @@ fn on_terms(
     Ok(())
 }
 
+/// Clear one maker's market for these bids, put it in the market table, and give what each member of the market was sold
+/// and at what price; a member that bid for nothing or was sold nothing has the posted price.
+///
+/// Where the next period comes before shelves (`next_period_before_shelves`), the maker first holds back what others'
+/// buyers need of it, and each bid's need is cleared before the rest.
+fn sell(
+    period: u64,
+    accepted: &mut Accepted<'_>,
+    market: &mut Market<'_>,
+    (seller, quote, supply): (StockKey, Currency, u64),
+    (bidders, bids): (&[usize], &[MarketBid]),
+    members: &[(usize, &ReplenishmentPolicy)],
+) -> Result<Vec<(u64, Currency)>, MaterialCircuitError> {
+    let held_back = accepted
+        .first
+        .held_back(seller)
+        .map(|units| units.min(supply));
+    let on_offer = supply - held_back.unwrap_or(0);
+    let (outcome, posted) = if held_back.is_some() {
+        let needs: Vec<u64> = bidders
+            .iter()
+            .map(|&slot| accepted.first.need_of(members[slot].0).unwrap_or(0))
+            .collect();
+        needs_first::clear(on_offer, quote, bids, &needs)?
+    } else {
+        let outcome = crate::clearing::clear_market(supply, quote, bids)?;
+        (outcome, vec![false; bids.len()])
+    };
+    market.table.record(
+        period,
+        MarketMoment::Restocking,
+        seller,
+        quote,
+        on_offer,
+        bids.len(),
+        &outcome,
+        crate::clearing::one_rung(bids),
+    )?;
+    market
+        .table
+        .hold_back(MarketMoment::Restocking, seller, supply - on_offer)?;
+    let total = outcome
+        .quantities
+        .iter()
+        .try_fold(0_u64, |sum, &quantity| sum.checked_add(quantity))
+        .ok_or(MaterialCircuitError::Arithmetic)?;
+    market.offer.take(seller.0, seller.1, seller.2, total)?;
+    if let Some(moving) = accepted.moving.as_mut() {
+        // A maker that holds units back for others' buyers sells them at its posted price.
+        let price = if on_offer < supply {
+            quote
+        } else {
+            outcome.price
+        };
+        moving.note_market(seller, quote, price);
+    }
+    let mut sold = vec![(0_u64, quote); members.len()];
+    for ((&slot, &units), &at_quote) in bidders.iter().zip(&outcome.quantities).zip(&posted) {
+        if units > 0 {
+            sold[slot] = (units, if at_quote { quote } else { outcome.price });
+        }
+    }
+    Ok(sold)
+}
+
 /// Clear one market of restocking: every business that buys this seller's product bids for it, the
 /// price rises while the seller is short, and each buyer's order is made at that price.
 fn restock_at_market_price(
@@ -639,44 +707,29 @@ fn restock_at_market_price(
             &mut bids,
         )?;
     }
-    let outcome = crate::clearing::clear_market(supply, quote, &bids)?;
-    market.table.record(
+    let sold = sell(
         state.period,
-        MarketMoment::Restocking,
-        seller,
-        quote,
-        supply,
-        bids.len(),
-        &outcome,
-        crate::clearing::one_rung(&bids),
+        accepted,
+        market,
+        (seller, quote, supply),
+        (&bidders, &bids),
+        members,
     )?;
-    let mut sold = vec![0_u64; members.len()];
-    for (&slot, &quantity) in bidders.iter().zip(&outcome.quantities) {
-        sold[slot] = quantity;
-    }
-    let total = sold
-        .iter()
-        .try_fold(0_u64, |sum, &quantity| sum.checked_add(quantity))
-        .ok_or(MaterialCircuitError::Arithmetic)?;
-    market.offer.take(seller.0, seller.1, seller.2, total)?;
-    if let Some(moving) = accepted.moving.as_mut() {
-        moving.note_market(seller, quote, outcome.price);
-    }
     for (slot, &(index, policy)) in members.iter().enumerate() {
-        let price = if sold[slot] > 0 { outcome.price } else { quote };
-        let receipt = procurement_receipt(state.period, policy, &held[slot], (sold[slot], price));
+        let (units, price) = sold[slot];
+        let receipt = procurement_receipt(state.period, policy, &held[slot], (units, price));
         let id = receipt.order_id;
         if let Some(moving) = accepted.moving.as_mut() {
-            moving.note_row(index, accepted.receipts.len(), sold[slot]);
+            moving.note_row(index, accepted.receipts.len(), units);
         }
         accepted.receipts.push((index, receipt));
-        if sold[slot] > 0 {
-            accept_on_terms(state, accepted, policy, id, (sold[slot], price), own[slot])?;
+        if units > 0 {
+            accept_on_terms(state, accepted, policy, id, (units, price), own[slot])?;
         }
         if let Some(allowed) = available[slot] {
             let key = (policy.buyer_site_id, policy.good_id, policy.unit_id);
             if let Some(group) = accepted.shares.get_mut(&key) {
-                group.carry = allowed.saturating_sub(sold[slot]);
+                group.carry = allowed.saturating_sub(units);
             }
         }
     }
@@ -767,6 +820,42 @@ pub(crate) fn replenish(
     if !active(state) {
         return Ok((BTreeSet::new(), Vec::new(), Vec::new(), OnTerms::default()));
     }
+    let mut first = First::Nobody;
+    if needs_first::asked_for(catalog) {
+        // The needs are found on a copy: nothing that pass sells is kept.
+        let (_, found) = pass(
+            catalog,
+            &mut state.clone(),
+            deferred_local,
+            &mut Vec::new(),
+            (costs, &mut markets.clone(), settled),
+            shut,
+            First::Find(Needs::default()),
+        )?;
+        first = found.serve();
+    }
+    let (restocked, _) = pass(
+        catalog,
+        state,
+        deferred_local,
+        transfers,
+        (costs, markets, settled),
+        shut,
+        first,
+    )?;
+    Ok(restocked)
+}
+
+/// One pass of restocking over every market, serving `first` before the rest, and `first` with what the pass noted.
+fn pass(
+    catalog: &MaterialCatalog,
+    state: &mut MaterialCircuitState,
+    deferred_local: &[LocalTransferReceipt],
+    transfers: &mut Vec<MoneyTransferReceipt>,
+    (costs, markets, settled): (&CostClose, &mut MarketTable, &[BillReceipt]),
+    shut: &BTreeSet<SupplierKey>,
+    mut first: First,
+) -> Result<(Restocked, First), MaterialCircuitError> {
     let (on_hand, pending) = stock_position(state, deferred_local)?;
     let mut policies: Vec<ReplenishmentPolicy> = economy_of(state)?.1.replenishment.clone();
     // Inputs follow the labour employed (PER-379): the pass reads the rows sized to the labour the plan asks.
@@ -776,24 +865,28 @@ pub(crate) fn replenish(
         super::sizing::size(catalog, state, &mut policies)?;
     }
     super::closed_ways::turn(&mut policies, shut)?;
+    first.narrow(&mut policies)?;
     let shares = if catalog
         .market_clearing
         .as_ref()
         .is_some_and(|rule| rule.restock_by_shares)
     {
         // A buyer with one row shares its order with nobody, unless what its maker does not send may go on to the
-        // makers of its ways (`moved`).
-        let fewest = if moved::soonest_first(catalog) { 1 } else { 2 };
+        // makers of its ways (`moved`), or its need for one period is served first (`needs_first`).
+        let alone = moved::soonest_first(catalog) || needs_first::asked_for(catalog);
+        let fewest = if alone { 1 } else { 2 };
         share_orders(fewest, &policies, &on_hand, &pending)?
     } else {
         BTreeMap::new()
     };
+    first.note_needs(&shares);
     let mut accepted = Accepted {
         ids: BTreeSet::new(),
         receipts: Vec::new(),
         pending,
         transfers,
         shares,
+        first,
         moving: moved::asked_for(catalog).then(Moving::default),
         moved_asks: BTreeMap::new(),
         credit: crate::financial::credit::asked_for(catalog)
@@ -846,7 +939,7 @@ pub(crate) fn replenish(
         stored.as_deref(),
         &accepted.moved_asks,
     );
-    Ok((
+    let restocked = (
         accepted.ids,
         receipts.into_iter().map(|(_, receipt)| receipt).collect(),
         sizings,
@@ -854,7 +947,8 @@ pub(crate) fn replenish(
             drawn: accepted.drawn,
             bills: accepted.bills,
         },
-    ))
+    );
+    Ok((restocked, accepted.first))
 }
 
 /// The rows a restocking pass sized to the labour asked, or asked again of other makers, as receipts.

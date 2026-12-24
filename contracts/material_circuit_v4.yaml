@@ -444,6 +444,19 @@ market_clearing:
     version 48 where that is written, else after every version before it, and before every other version, then the
     bytes the same catalog writes without it. A catalog that does not set the flag lets an account of many
     households put all their budgets on one unit
+  ADR392_next_period_before_shelves: >-
+    asked only beside restock_by_shares, one asking and no stored field (ADR392 B16). Where it is set, restocking is
+    played once on a copy with each row's target stock at no more than what its buyer's rows of the good may buy in
+    one period; each row's dealt part is the need it carries, and what each maker sold there to buyers another maker
+    had sent on is what it holds back. In the pass that is kept, a maker's market clears first over its units less
+    what it holds back, each bid at no more than its need. Where the needs leave units and did not raise the price,
+    the rest of each bid clears over them with the money each buyer has left. A buyer that got no more than its need
+    pays the posted price, and one that got more pays the price the rest cleared at for its whole order, as far as
+    its money goes. The held units are then on offer at the posted price. What a buyer was not sold moves to its
+    other makers for its need first, in rounds of its own, and then for the rest. A catalog that sets the flag
+    writes u16 56 after version 52 where that is written, else after every version before it, and before every other
+    version, then the bytes the same catalog writes without it. A catalog that does not set the flag makes one bid
+    of each order
   ADR392_restock_soonest_maker_first: >-
     asked only beside restock_moves_to_other_makers, one asking and no stored field (ADR392 B13). Where it is set, the
     makers asked for what a buyer was not sold of its dealt order are every maker the catalog gives the buyer a supply

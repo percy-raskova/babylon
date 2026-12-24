@@ -24,6 +24,9 @@ mod bills;
 #[path = "market_clearing/moved_restocking.rs"]
 mod moved_restocking;
 
+#[path = "market_clearing/needs_first.rs"]
+mod needs_first;
+
 #[path = "market_clearing/plans.rs"]
 mod plans;
 

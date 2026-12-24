@@ -402,6 +402,54 @@ impl Pass {
         }
     }
 
+    /// Where the next period comes before shelves (`next_period_before_shelves`): leave each buyer wanting no more
+    /// than its need still lacks, and give what was taken off, by its key.
+    fn keep_the_needs(
+        &mut self,
+        accepted: &Accepted<'_>,
+        moving: &Moving,
+    ) -> Result<BTreeMap<StockKey, u64>> {
+        let mut later = BTreeMap::new();
+        for (&key, group) in &accepted.shares {
+            let Some(wanting) = self.wanting.get_mut(&key) else {
+                continue;
+            };
+            let (mut need, mut sold) = (0_u64, 0_u64);
+            for index in group.parts.keys() {
+                let Some(part) = accepted.first.need_of(*index) else {
+                    return Ok(later);
+                };
+                let bought = moving.rows.get(index).map_or(0, |row| row.1);
+                need = need
+                    .checked_add(part)
+                    .ok_or(MaterialCircuitError::Arithmetic)?;
+                sold = sold
+                    .checked_add(bought)
+                    .ok_or(MaterialCircuitError::Arithmetic)?;
+            }
+            let first = wanting.unmet.min(need.saturating_sub(sold));
+            later.insert(key, wanting.unmet - first);
+            wanting.unmet = first;
+        }
+        Ok(later)
+    }
+
+    /// Rounds until nothing moves. A round that is not the last either ends a maker, fills a row or sells every ask,
+    /// so the makers and the rows bound the rounds.
+    fn rounds(
+        &mut self,
+        state: &MaterialCircuitState,
+        owing: &Owing,
+        policies: &[ReplenishmentPolicy],
+    ) -> Result<()> {
+        for _ in 0..=self.quotes.len().saturating_add(self.room.len()) {
+            if !self.round(state, owing, policies)? {
+                break;
+            }
+        }
+        Ok(())
+    }
+
     /// One round: every buyer asks, every maker sells. Gives whether anything moved, or, where the soonest makers are
     /// asked first, whether a maker or a row fell away, so that the next periods' are asked.
     fn round(
@@ -509,13 +557,20 @@ pub(super) fn move_unmet(
         return Ok(());
     };
     let mut pass = Pass::read(state, policies, accepted, &moving, market, (on_hand, shut))?;
-    // A round that is not the last either ends a maker, fills a row or sells every ask, so the makers and the rows
-    // bound the rounds.
-    for _ in 0..=pass.quotes.len().saturating_add(pass.room.len()) {
-        if !pass.round(state, &accepted.owing, policies)? {
-            break;
+    // What the needs still lack moves before what the shelves do.
+    let later = pass.keep_the_needs(accepted, &moving)?;
+    if !later.is_empty() {
+        pass.rounds(state, &accepted.owing, policies)?;
+        for (key, units) in later {
+            if let Some(wanting) = pass.wanting.get_mut(&key) {
+                wanting.unmet = wanting
+                    .unmet
+                    .checked_add(units)
+                    .ok_or(MaterialCircuitError::Arithmetic)?;
+            }
         }
     }
+    pass.rounds(state, &accepted.owing, policies)?;
     // A maker asked over a way beside the rows gets its receipt here, before any purchase of the pass is made.
     for (&index, &(_, asked)) in pass.moved.range(pass.own..) {
         if asked > 0 {
@@ -557,9 +612,10 @@ pub(super) fn move_unmet(
         if units == 0 {
             continue;
         }
+        let seller = (policy.supplier_site_id, policy.good_id, policy.unit_id);
+        accepted.first.note_moved(seller, units)?;
         receipt.admitted_quantity += units;
         let (id, price) = (receipt.order_id, receipt.unit_price);
-        let seller = (policy.supplier_site_id, policy.good_id, policy.unit_id);
         if index >= pass.own {
             market.hold_without_bids(state.period, seller, price)?;
         }

@@ -1893,13 +1893,13 @@ mod tests {
 
     #[test]
     fn governed_attribution_rows_carry_the_required_provenance() {
-        assert_eq!(GOVERNED_RULE_ATTRIBUTIONS.len(), 37);
+        assert_eq!(GOVERNED_RULE_ATTRIBUTIONS.len(), 38);
         assert_eq!(
             GOVERNED_RULE_ATTRIBUTIONS
                 .iter()
                 .filter(|row| row.role == RuleRole::Mechanic)
                 .count(),
-            31
+            32
         );
         assert_eq!(
             GOVERNED_RULE_ATTRIBUTIONS

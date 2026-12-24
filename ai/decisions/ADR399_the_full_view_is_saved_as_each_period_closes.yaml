@@ -112,8 +112,8 @@ ADR399_the_full_view_is_saved_as_each_period_closes:
       Write the journal first: the view would come a minute and a half later,
       and the pages that need the journal say that it is being written.
   consequences: |
-    The window that stays in the full view shows a turn's figures about four
-    seconds after the turn closes, on the computer below. The normal view is
+    The window that stays in the full view shows a turn's figures four to
+    eight seconds after the turn closes, on the computer below. The normal view is
     not affected. A view takes 110 to 165 megabytes of disk for each of four
     campaigns.
   verification: |
@@ -139,15 +139,24 @@ ADR399_the_full_view_is_saved_as_each_period_closes:
     Since the closing turn makes the view (R1), on the same computer:
 
       seconds from a turn's commit to the view's file       under 0.3
-      from the commit to the figures, the full view open          4.3
+      from the commit to the figures, the full view open,
+        turns 15 and 20                                    4.3 and 7.8
       from the switch to the full view, with no turn closing        3
       from the switch while a turn closes, to the last one's        5
-      from the switch after a game is opened again               CONT
-      the whole game's worst, GB                                 11.1
+      from the switch right after a game is opened again          4.3
+        and where the game had not made the view                   25
+      the whole game's worst, GB                                 11.5
 
-    A turn takes no longer. Turn 12 took 92 seconds, where it took 104 with
-    the orders joined twice, and earlier code took 98. The files of two
-    periods equal, to the last byte, the ones made from the save.
+    Reading the file takes 1.5 seconds at rest and 3.3 to 3.8 beside the
+    storing of the last turn's records. The rest is the window's own drawing,
+    a frame at a time and without a graphics card.
+
+    A turn takes no longer. In one game, with nothing else at work and each
+    turn ordered after a rest, turns 16 and 17 took 89 and 79 seconds with the
+    view made in them, and turns 18 and 19 took 82 and 89 without. The
+    preparation of a period's storage takes 15 seconds, where it took 20: it
+    joins the period's orders once and not twice. The files of two periods
+    equal, to the last byte, the ones made from the save.
 
     Before this record the switch took 48 to 78 seconds, by the version, and
     the window then drew nothing for another 65. In a save of 52 turns made by

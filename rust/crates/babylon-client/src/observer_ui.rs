@@ -62,6 +62,8 @@ use bevy::picking::hover::HoverMap;
 use bevy::text::LineBreak;
 use bevy::ui::UiSystems;
 
+#[path = "holding.rs"]
+mod holding;
 #[path = "map_trail.rs"]
 mod trail;
 
@@ -630,6 +632,7 @@ fn spawn_inspector(commands: &mut Commands) {
                 ),
                 ObserverText::County,
             ));
+            holding::spawn(panel);
             panel.spawn((
                 context_column(),
                 crate::observer_map3d::money_map::MoneyRail,
@@ -2524,6 +2527,7 @@ impl Plugin for ObserverShellPlugin {
                     paint_pending_status.after(repaint),
                     paint_menu_pages,
                     trail::paint,
+                    holding::paint,
                     paint_buttons,
                     paint_view_controls,
                     show_observer_chrome,

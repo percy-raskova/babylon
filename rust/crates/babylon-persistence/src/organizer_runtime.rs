@@ -10,6 +10,7 @@ pub(crate) mod encounter;
 mod government;
 #[cfg(test)]
 mod government_tests;
+mod holding;
 pub(crate) use government::disclose_government;
 #[cfg(test)]
 mod pay_fight_tests;
@@ -24,6 +25,7 @@ pub use abroad::{
     AbroadPage, BreakCause, HomeMeasures, RegionAbroad, RegionHolder, RegionLoss, RegionStanding,
 };
 pub use collection_preview::OrganizerCollectionPreview;
+pub use holding::{Hold, HoldingCount, HoldingPage, HoldingSide};
 
 pub(crate) use material_preview::decimal_i128;
 pub use material_preview::*;

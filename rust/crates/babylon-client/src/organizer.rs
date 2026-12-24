@@ -89,7 +89,7 @@ pub(crate) use crate::navigation::OrganizerInspector;
 use client::transport;
 pub use client::OrganizerPlugin;
 use client::RequestKind;
-pub(crate) use client::{report_reading, OrganizerClient, StatusDisposition};
+pub(crate) use client::{holding_page, report_reading, OrganizerClient, StatusDisposition};
 
 #[cfg(test)]
 use crate::observer::{ObserverSession, SessionPhase};
@@ -545,6 +545,7 @@ pub(crate) mod tests {
             county_review: None,
             government: None,
             abroad: None,
+            holding: None,
             engagement: None,
             body: OrganizerBodyDisclosure::Unavailable,
             body_scope: body_scope(),
@@ -1070,6 +1071,7 @@ pub(crate) mod tests {
                     county_review: None,
                     government: None,
                     abroad: None,
+                    holding: None,
                     engagement: None,
                     body: OrganizerBodyDisclosure::Unavailable,
                     body_scope: body_scope(),
@@ -1205,6 +1207,7 @@ pub(crate) mod tests {
                         county_review: None,
                         government: None,
                         abroad: None,
+                        holding: None,
                         engagement: None,
                         body: OrganizerBodyDisclosure::Unavailable,
                         body_scope: body_scope(),

@@ -13,7 +13,7 @@ use babylon_persistence::runtime_session::OrganizerAllocation;
 use babylon_persistence::ArchiveEvidenceClass;
 
 use babylon_persistence::runtime_session::{
-    AbroadPage, CityPdEncounter, CountyReviewProjection, OrganizerAidPending,
+    AbroadPage, CityPdEncounter, CountyReviewProjection, HoldingPage, OrganizerAidPending,
     OrganizerAidResolution, OrganizerBodyDisclosure, OrganizerBodyScope, OrganizerBodySource,
     OrganizerChoice, OrganizerCollectionPreview, OrganizerCollectionResolution, OrganizerCommand,
     OrganizerCommitment, OrganizerEngagementOffer, OrganizerFight, OrganizerKnownAidPartner,
@@ -311,6 +311,8 @@ pub(crate) struct OrganizerClient {
     /// What the country gets from each region abroad at the viewed period (ADR392), absent for a world whose
     /// graph holds no region.
     pub(super) abroad: Option<AbroadPage>,
+    /// Who holds the organization's county at the viewed period, by three counts (ADR521).
+    pub(super) holding: Option<HoldingPage>,
     /// God mode's full read of the county's government, for the readings of the government.
     pub(super) government_read: GovernmentRead,
 }
@@ -871,6 +873,7 @@ impl OrganizerClient {
         self.install_county(snapshot.county_review);
         self.government = snapshot.government;
         self.abroad = snapshot.abroad;
+        self.holding = snapshot.holding;
         if context.observation.tick == context.durable_tick {
             self.contact.follow(snapshot.engagement.as_ref());
             self.engagement = snapshot.engagement;
@@ -1199,4 +1202,16 @@ pub(crate) fn report_reading(
     period: u64,
 ) -> String {
     presentation::observation(view, observation, period)
+}
+
+/// Who holds the organization's county at the viewed period, where the client's page is of it (ADR521).
+pub(crate) fn holding_page<'a>(
+    client: &'a OrganizerClient,
+    session: &ObserverSession,
+) -> Option<&'a HoldingPage> {
+    client
+        .holding
+        .as_ref()
+        .filter(|page| page.period == session.viewed_tick)
+        .filter(|_| client.campaign == Some(*session.campaign.as_uuid()))
 }

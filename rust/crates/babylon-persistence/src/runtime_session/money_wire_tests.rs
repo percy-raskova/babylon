@@ -1,4 +1,5 @@
 use super::{RuntimeSessionResponse, RuntimeSessionScope};
+use crate::organizer_runtime::{HoldingCount, HoldingPage};
 use crate::organizer_runtime::{
     OrganizerAidFunding, OrganizerAidOrdinaryOffer, OrganizerAidTransportPreview,
     OrganizerBodyDisclosure, OrganizerBodyScope, OrganizerCollectionPreview,
@@ -57,6 +58,19 @@ fn reply(payer: i128, gift: i128, price: i128) -> RuntimeSessionResponse {
             county_review: None,
             government: None,
             abroad: None,
+            holding: Some(HoldingPage {
+                period: 0,
+                county: "26163".into(),
+                hours: HoldingCount {
+                    order: 564_640,
+                    movement: 8,
+                },
+                food: None,
+                money: Some(HoldingCount {
+                    order: i128::from(i64::MAX) * 4,
+                    movement: 7,
+                }),
+            }),
             engagement: None,
             body: OrganizerBodyDisclosure::Unavailable,
             body_scope: OrganizerBodyScope {

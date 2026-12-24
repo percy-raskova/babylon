@@ -1,0 +1,304 @@
+//! Who holds the organization's county (ADR521): three counts, each of the order's side against the
+//! movement's in one unit. They are shown and change nothing.
+//!
+//! Every figure is the period's own. The hours of police are those the county's own payment of its
+//! force covered ([`state_tree_turn::force_budget_paid`]), and the organization's hours are the ones
+//! the class orientation weighs ([`Movement::read`]). The page keeps no holder of its own: until the
+//! counts take effect the county is the order's, and a tie leaves it there.
+
+use crate::runtime_session::RuntimeSessionErrorCode;
+use babylon_graph::substrate::GraphSubstrate;
+use babylon_kernel::currency::Currency;
+use babylon_kernel::economic_location::EconomicLocation;
+use babylon_material_circuit::{
+    AccountId, AidOutcome, FinalDemandPrincipalId, HouseholdConsumptionReceipt, WithheldReceipt,
+};
+use babylon_practice_contract::{OrganizerConfig, StateForces};
+use babylon_tick::class_orientation::Movement;
+use babylon_tick::homes;
+use babylon_tick::material_world::state_tree_turn;
+use babylon_tick::material_world::{MaterialTickReceipts, MaterialWorldRegister};
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
+use std::result::Result as StdResult;
+
+type Result<T> = StdResult<T, RuntimeSessionErrorCode>;
+
+/// A side of a count.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum HoldingSide {
+    /// The State, the owners and the shops they run.
+    Order,
+    /// The organization and what it runs.
+    Movement,
+}
+
+/// One count: what each side has of the same thing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct HoldingCount {
+    #[serde(with = "super::decimal_i128")]
+    pub order: i128,
+    #[serde(with = "super::decimal_i128")]
+    pub movement: i128,
+}
+
+impl HoldingCount {
+    /// The side with more. A tie stays with the order, which holds the county as a campaign opens.
+    #[must_use]
+    pub const fn leader(self) -> HoldingSide {
+        if self.movement > self.order {
+            HoldingSide::Movement
+        } else {
+            HoldingSide::Order
+        }
+    }
+}
+
+/// How the first two counts settle a place.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Hold {
+    /// One side leads both.
+    Held(HoldingSide),
+    /// Each side leads one.
+    Split,
+}
+
+/// The three counts of the organization's county as a period closed.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct HoldingPage {
+    pub period: u64,
+    /// The county, by its five-digit code.
+    pub county: String,
+    /// Who can walk in: the hours of police the county paid for, against the hours the organization's members
+    /// gave.
+    pub hours: HoldingCount,
+    /// Who keeps people alive: the person-days of food people of the county ate that the order's shops and
+    /// programs brought, against those the organization brought. Absent before a period has closed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub food: Option<HoldingCount>,
+    /// Who gets paid, in micros: the taxes taken from people of the county and the rent they paid, against the
+    /// dues members paid and the rent strikers kept back. Absent before a period has closed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub money: Option<HoldingCount>,
+}
+
+impl HoldingPage {
+    /// Who holds the county by the first two counts: the third follows them. Absent before a period has closed.
+    #[must_use]
+    pub fn hold(&self) -> Option<Hold> {
+        let (hours, food) = (self.hours.leader(), self.food?.leader());
+        Some(if hours == food {
+            Hold::Held(hours)
+        } else {
+            Hold::Split
+        })
+    }
+}
+
+/// What the counts take from the receipts of the period that closed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct HoldingReceipts {
+    /// The food people of the county ate, and the part of it the organization brought them, in person-days.
+    eaten: u64,
+    brought: u64,
+    /// The taxes collected from people of the county, in micros.
+    taxes: i128,
+    withheld: Vec<WithheldReceipt>,
+}
+
+/// The five-digit code of the county the organization works in.
+fn county_of(config: &OrganizerConfig) -> Option<String> {
+    let county = config.election.as_ref()?.county()?;
+    String::from_utf8(county.to_vec()).ok()
+}
+
+impl HoldingReceipts {
+    /// The figures of `receipts` for the people who live in the organization's county. None where the campaign
+    /// names no county or no food of its aid partners, or a sum does not fit.
+    pub(super) fn of(
+        register: &MaterialWorldRegister,
+        receipts: &MaterialTickReceipts,
+    ) -> Option<Self> {
+        let config = register.organizer_config()?;
+        let home: EconomicLocation = format!("county:{}", county_of(config)?).parse().ok()?;
+        let people: BTreeSet<FinalDemandPrincipalId> = register
+            .state()
+            .final_demand_principals
+            .iter()
+            .filter(|row| row.location == home)
+            .map(|row| row.id)
+            .collect();
+        let food: BTreeSet<([u8; 32], [u8; 32])> = config
+            .aid_bindings
+            .iter()
+            .flat_map(|binding| &binding.report_sharing.food)
+            .map(|row| (row.good_id, row.unit_id))
+            .collect();
+        if food.is_empty() {
+            return None;
+        }
+        let is_food = |row: &HouseholdConsumptionReceipt| {
+            food.contains(&(row.good_id.as_bytes(), row.unit_id.as_bytes()))
+        };
+        let eaten = receipts
+            .household_consumption
+            .iter()
+            .filter(|row| people.contains(&row.principal_id) && is_food(row))
+            .try_fold(0_u64, |sum, row| sum.checked_add(row.consumed_quantity))?;
+        let brought = receipts
+            .aid
+            .iter()
+            .filter(|row| {
+                row.outcome == AidOutcome::Granted
+                    && people.contains(&row.recipient)
+                    && food.contains(&(row.good_id.as_bytes(), row.unit_id.as_bytes()))
+            })
+            .try_fold(0_u64, |sum, row| sum.checked_add(row.quantity))?;
+        let taxes = receipts
+            .taxes
+            .iter()
+            .filter(
+                |row| matches!(row.payer, AccountId::Household(payer) if people.contains(&payer)),
+            )
+            .try_fold(0_i128, |sum, row| {
+                sum.checked_add(row.collected.micro_units())
+            })?;
+        Some(Self {
+            eaten,
+            brought,
+            taxes,
+            withheld: receipts.withheld.clone(),
+        })
+    }
+}
+
+/// The rent landlords of `county` collected in the period and the rent strikers kept back, in micros.
+fn rents(graph: &impl GraphSubstrate, county: &str) -> Result<(i128, i128)> {
+    let refused = |_| RuntimeSessionErrorCode::StorageRefused;
+    let code: f64 = county
+        .parse()
+        .map_err(|_| RuntimeSessionErrorCode::StorageRefused)?;
+    let [mut paid, mut kept] = [0_i128; 2];
+    for landlord in graph.nodes(homes::LANDLORD) {
+        let count = |field| graph.node_attribute(landlord, field).map_err(refused);
+        if count(homes::LANDLORD_COUNTY)?.to_bits() != code.to_bits() {
+            continue;
+        }
+        let money = |field| {
+            graph
+                .node_attribute_currency(landlord, field)
+                .map(Currency::micro_units)
+                .map_err(refused)
+        };
+        let striking = super::abroad::whole(graph, landlord, homes::LANDLORD_STRIKING)?;
+        let kept_here = money(homes::LANDLORD_SITTING_RENT)?
+            .checked_mul(i128::from(striking))
+            .ok_or(RuntimeSessionErrorCode::StorageRefused)?;
+        paid = paid
+            .checked_add(money(homes::LANDLORD_COLLECTED)?)
+            .ok_or(RuntimeSessionErrorCode::StorageRefused)?;
+        kept = kept
+            .checked_add(kept_here)
+            .ok_or(RuntimeSessionErrorCode::StorageRefused)?;
+    }
+    Ok((paid, kept))
+}
+
+/// The page of the organization's county as `register` closed `period`. `closed` holds the figures of that
+/// period's receipts and `dues` what its members paid in it. None where the campaign has no county, no City PD or
+/// no organization book.
+///
+/// # Errors
+/// `StorageRefused` for a payment or a landlord that does not read as the engine writes it.
+pub(super) fn read(
+    register: &MaterialWorldRegister,
+    graph: &impl GraphSubstrate,
+    period: u64,
+    closed: Option<&HoldingReceipts>,
+    dues: i128,
+) -> Result<Option<HoldingPage>> {
+    let refused = RuntimeSessionErrorCode::StorageRefused;
+    let (Some(config), Some(state), Some(pd)) = (
+        register.organizer_config(),
+        register.organizer_state(),
+        register.city_pd(),
+    ) else {
+        return Ok(None);
+    };
+    let Some(county) = county_of(config) else {
+        return Ok(None);
+    };
+    let withheld = closed.map_or(&[][..], |closed| &closed.withheld);
+    // The forces' own detentions are no part of the hours the members gave.
+    let Some(movement) = Movement::read(
+        state,
+        register.organizer_journal(),
+        None,
+        &StateForces::default(),
+        withheld,
+    ) else {
+        return Ok(None);
+    };
+    let share = state_tree_turn::force_share(&pd.config, register.state());
+    let police = state_tree_turn::force_budget_paid(&pd.config, share).map_err(|_| refused)?;
+    let (food, money) = match closed.filter(|_| period > 0) {
+        None => (None, None),
+        Some(closed) => {
+            let (rent, kept) = rents(graph, &county)?;
+            (
+                Some(HoldingCount {
+                    order: i128::from(closed.eaten.saturating_sub(closed.brought)),
+                    movement: i128::from(closed.brought),
+                }),
+                Some(HoldingCount {
+                    order: closed.taxes.checked_add(rent).ok_or(refused)?,
+                    movement: dues.checked_add(kept).ok_or(refused)?,
+                }),
+            )
+        }
+    };
+    Ok(Some(HoldingPage {
+        period,
+        county,
+        hours: HoldingCount {
+            order: i128::from(police.hours),
+            movement: i128::from(movement.organization_hours),
+        },
+        food,
+        money,
+    }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const fn count(order: i128, movement: i128) -> HoldingCount {
+        HoldingCount { order, movement }
+    }
+
+    #[test]
+    fn a_side_holds_the_county_with_the_first_two_counts_and_a_tie_stays_with_the_order() {
+        let page = |hours, food| HoldingPage {
+            period: 1,
+            county: "26163".into(),
+            hours,
+            food,
+            // The third count never settles the place.
+            money: Some(count(0, 1)),
+        };
+        let held = |side| Some(Hold::Held(side));
+        for (hours, food, hold) in [
+            (count(2, 1), Some(count(2, 1)), held(HoldingSide::Order)),
+            (count(1, 1), Some(count(0, 0)), held(HoldingSide::Order)),
+            (count(1, 2), Some(count(1, 2)), held(HoldingSide::Movement)),
+            (count(1, 2), Some(count(2, 1)), Some(Hold::Split)),
+            (count(2, 1), Some(count(1, 2)), Some(Hold::Split)),
+            (count(1, 2), None, None),
+        ] {
+            assert_eq!(page(hours, food).hold(), hold, "{hours:?} {food:?}");
+        }
+    }
+}

@@ -73,11 +73,7 @@ fn render(request: &CardRequest) -> CardOutcome {
     let Some(site) = request.workplace_site else {
         return CardOutcome::Missing(NO_BOUND_SITE.to_owned());
     };
-    let snapshot = match access::committed_snapshot(request) {
-        Ok(snapshot) => snapshot,
-        Err(error) => return CardOutcome::Refused(error.to_string()),
-    };
-    identify(&snapshot, request, site)
+    access::with_committed_snapshot(request, |snapshot| identify(snapshot, request, site))
 }
 
 /// The identity outcome of one matching snapshot; no reader is consulted.

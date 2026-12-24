@@ -3,7 +3,7 @@
 //!
 //! One card over `site_procurement_for_frame`. The procurement rows hang off
 //! the authenticated material cursor of the committed frame, which the page's
-//! cards share ([`access::with_material_cursor`]). Rows keep the returned order and exact quantities; a
+//! cards share (`access::with_material_cursor`). Rows keep the returned order and exact quantities; a
 //! period that recorded nothing says so, and it never renders an invented
 //! zero.
 

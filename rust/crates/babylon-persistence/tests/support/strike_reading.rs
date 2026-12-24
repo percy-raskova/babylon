@@ -54,6 +54,57 @@ fn short(site: SiteId) -> String {
     )
 }
 
+/// Each workplace's trade, as the good it makes and that good's units a batch.
+fn makes(live: &Session) -> String {
+    let rows: Vec<String> = live
+        .catalog()
+        .process_outputs
+        .iter()
+        .map(|row| {
+            format!(
+                "{}:{}:{}",
+                short(row.site_id),
+                short_good(row.good_id),
+                row.quantity_per_batch
+            )
+        })
+        .collect();
+    rows.join(" ")
+}
+
+fn named(sites: &BTreeSet<SiteId>) -> String {
+    let names: Vec<String> = sites.iter().map(|site| short(*site)).collect();
+    names.join(" ")
+}
+
+/// Prints the sixty workplaces with the most buyers, for a run to pick one by its id.
+fn print_candidates(
+    last: &Trade,
+    paying: &BTreeSet<SiteId>,
+    bought_from: &BTreeMap<SiteId, BTreeSet<SiteId>>,
+    sold_to: &BTreeMap<SiteId, BTreeSet<SiteId>>,
+) {
+    let count =
+        |of: &BTreeMap<SiteId, BTreeSet<SiteId>>, site| of.get(site).map_or(0, BTreeSet::len);
+    let mut ranked: Vec<&SiteId> = paying.iter().collect();
+    ranked.sort_by_key(|site| std::cmp::Reverse(count(bought_from, site)));
+    for site in ranked.into_iter().take(60) {
+        let goods: BTreeSet<String> = last
+            .handed
+            .keys()
+            .filter(|(supplier, buyer, _)| supplier == site && buyer != site)
+            .map(|(_, _, good)| short_good(*good))
+            .collect();
+        println!(
+            "{TAG}-CANDIDATE {} buyers={} suppliers={} employed={} goods={goods:?}",
+            short(*site),
+            count(bought_from, site),
+            count(sold_to, site),
+            last.employed.get(site).copied().unwrap_or(0),
+        );
+    }
+}
+
 impl StrikeReading {
     /// Reads the orders the period opens with, before it closes.
     pub fn open(&mut self, live: &Session) {
@@ -72,21 +123,7 @@ impl StrikeReading {
         let CircuitAccounting::Monetary(economy) = &live.material().state().accounting else {
             return None;
         };
-        // Each workplace's trade, as the good it makes and that good's units a batch.
-        let makes: Vec<String> = live
-            .catalog()
-            .process_outputs
-            .iter()
-            .map(|row| {
-                format!(
-                    "{}:{}:{}",
-                    short(row.site_id),
-                    short_good(row.good_id),
-                    row.quantity_per_batch
-                )
-            })
-            .collect();
-        println!("{TAG}-MAKES {}", makes.join(" "));
+        println!("{TAG}-MAKES {}", makes(live));
         let paying: BTreeSet<SiteId> = economy
             .employment
             .iter()
@@ -122,23 +159,7 @@ impl StrikeReading {
         let picked = std::env::var("BABYLON_STRIKE_PICK")
             .ok()
             .filter(|text| text != "shared");
-        let mut ranked: Vec<SiteId> = paying.iter().copied().collect();
-        ranked.sort_by_key(|site| std::cmp::Reverse(buyers.get(site).map_or(0, BTreeSet::len)));
-        for site in ranked.iter().take(60) {
-            let goods: BTreeSet<String> = last
-                .handed
-                .keys()
-                .filter(|(supplier, buyer, _)| supplier == site && buyer != site)
-                .map(|(_, _, good)| short_good(*good))
-                .collect();
-            println!(
-                "{TAG}-CANDIDATE {} buyers={} suppliers={} employed={} goods={goods:?}",
-                short(*site),
-                buyers.get(site).map_or(0, BTreeSet::len),
-                suppliers.get(site).map_or(0, BTreeSet::len),
-                last.employed.get(site).copied().unwrap_or(0),
-            );
-        }
+        print_candidates(last, &paying, &buyers, &suppliers);
         let site = paying
             .iter()
             .filter(|&&site| !shared || others_make(site))
@@ -189,10 +210,6 @@ impl StrikeReading {
             last.employed.get(&site).copied().unwrap_or(0),
             made_by.join(" ")
         );
-        let named = |sites: &BTreeSet<SiteId>| {
-            let names: Vec<String> = sites.iter().map(|site| short(*site)).collect();
-            names.join(" ")
-        };
         println!("{TAG}-BUYERS {}", named(&struck.buyers));
         println!("{TAG}-SUPPLIERS {}", named(&struck.suppliers));
         self.struck = Some(struck);

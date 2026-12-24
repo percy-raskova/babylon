@@ -143,7 +143,10 @@ fn a_workplace_that_planned_nothing_or_is_not_shown_has_no_reading() {
     snapshot.sites[0].processes[0].planned_batches = Some(0);
     let maker = &snapshot.sites[0];
     assert_eq!(first_supply_to_run_out(&maker.processes[0]), None);
-    assert!(stock_cover_lines(&snapshot, "nowhere").is_empty());
+    assert_eq!(
+        stock_cover_lines(&snapshot, "nowhere"),
+        Vec::<String>::new()
+    );
 }
 
 #[test]

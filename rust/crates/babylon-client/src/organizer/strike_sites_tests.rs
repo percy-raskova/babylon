@@ -8,8 +8,8 @@ use crate::observer::ObserverSession;
 use crate::organizer::strike_cards::Prospect;
 use crate::organizer::workspace::DispatchDestination;
 use crate::organizer::{
-    organize_sites, pay_cuts, presentation, strike_cards, strike_sites, workspace, OrganizerClient,
-    OrganizerInspector,
+    organize_cards, organize_sites, pay_cuts, presentation, strike_cards, strike_sites, workspace,
+    OrganizerClient, OrganizerInspector,
 };
 use babylon_persistence::runtime_session::{OrganizerChoice, OrganizerStrikeNotice};
 use babylon_practice_contract::{
@@ -574,15 +574,21 @@ fn the_dispatch_tells_who_cut_pay_and_leads_to_the_board_that_answers_it() {
         &board,
         &["Pay there · cut at the close from $36.04 to $35.14 an hour, a cut of 2.5%, for 5,589 people"],
     );
-    assert!(board.contains("those that cut pay at the close first"));
+    let cards = organize_cards::shown(client, app.world().resource::<ObserverSession>())
+        .expect("the county has workplaces")
+        .words();
+    assert!(
+        cards.contains("It cut pay to $35.14 an hour, for 5,589 people."),
+        "{cards}"
+    );
     let at = |trade: &str| {
-        board
-            .find(&format!("\nFixture County: {trade}\n"))
-            .expect("the board lists the workplace")
+        cards
+            .find(&format!("\n{trade}: "))
+            .expect("the board has a card for the workplace")
     };
     assert!(
         at("Transport") < at("Retail") && at("Schools") < at("Banks"),
-        "a cut of the most people leads, and a workplace with no cut follows: {board}"
+        "a cut of the most people leads, and a workplace with no cut follows: {cards}"
     );
 }
 

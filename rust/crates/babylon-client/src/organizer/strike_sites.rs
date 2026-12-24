@@ -401,6 +401,20 @@ fn verdict(row: &OrganizerStrikeForecast) -> String {
     )
 }
 
+/// What a stoppage at the workplace of `row` costs both sides a period, and what the employer holds to sell.
+pub(super) fn figures(row: &OrganizerStrikeForecast) -> String {
+    format!(
+        "The strikers' pay · {} a period: {} hours on the rolls at {} an hour\nThe employer's loss · {} a period with everyone paid there out{}; {}\nIts finished goods on hand · {}",
+        human_numbers::currency_to_cent(row.strikers_pay_micros),
+        human_numbers::grouped(u128::from(row.hours)),
+        human_numbers::currency(row.rate_micros_per_hour),
+        human_numbers::currency_to_cent(row.lost_profit_micros),
+        wear_words(row),
+        loss_per_dollar(row),
+        stock_words(row),
+    )
+}
+
 /// One workplace's forecast, or what is missing where the view carries none for it.
 fn append_workplace(
     text: &mut String,
@@ -418,19 +432,17 @@ fn append_workplace(
     };
     let _ = write!(
         text,
-        "\n\n{}{}\n{}{}\nThe strikers' pay · {} a period: {} hours on the rolls at {} an hour\nThe employer's loss · {} a period with everyone paid there out{}; {}\nIts finished goods on hand · {}",
+        "\n\n{}{}\n{}{}\n{}",
         workplace_name(view, workplace),
-        if workplace.is_none() { " · our workplace" } else { "" },
+        if workplace.is_none() {
+            " · our workplace"
+        } else {
+            ""
+        },
         verdict(row),
         super::pay_cuts::board_line(view, workplace)
             .map_or_else(String::new, |line| format!("\n{line}")),
-        human_numbers::currency_to_cent(row.strikers_pay_micros),
-        human_numbers::grouped(u128::from(row.hours)),
-        human_numbers::currency(row.rate_micros_per_hour),
-        human_numbers::currency_to_cent(row.lost_profit_micros),
-        wear_words(row),
-        loss_per_dollar(row),
-        stock_words(row),
+        figures(row),
     );
     if shown == Shown::Known {
         let asks = offered_asks(Some(row));

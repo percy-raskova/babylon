@@ -3,6 +3,7 @@
 //! (ADR349 R5, R6), and its buttons draft a call there. Every figure is the world's forecast; a card says what
 //! the forecast says and never that a strike will win.
 
+use super::rule_boxes::{self, Rules};
 use super::strike_sites;
 #[cfg(test)]
 use super::ui::ActionButton;
@@ -17,9 +18,9 @@ use crate::observer::ObserverSession;
 use crate::observer_io::ObserverSet;
 use crate::observer_theme as theme;
 use crate::observer_ui::ObserverFontRole;
-use crate::tooltip::{self, Composed, Span};
+use crate::tooltip;
 use babylon_interface::kit::card_table as lay_out;
-use babylon_interface::kit::{TooltipAnchor, TooltipBodyRequested, TooltipKey, TooltipSystems};
+use babylon_interface::kit::{TooltipBodyRequested, TooltipSystems};
 use babylon_interface::theme::{
     CardStock, ColorToken, Glyph, InterfaceFonts, PrintedStock, SheetLight, Theme,
 };
@@ -36,7 +37,7 @@ const WIDTH: f32 = 316.0;
 const RULE: &str = "strike/rule/";
 
 /// The rules of a strike, each in a box over its heading.
-const RULES: [(&str, &[&str]); 3] = [
+const RULES: &Rules = &[
     (
         "How a strike wins",
         &[
@@ -177,6 +178,20 @@ fn told_ask(row: &OrganizerStrikeForecast) -> Option<(&OrganizerStrikeAskForecas
         })
 }
 
+fn verdict(chance: Chance, ask: &OrganizerStrikeAskForecast) -> String {
+    let raise = presentation::asked_percent(ask.asked_steps);
+    match chance {
+        Chance::Wins => format!("Can win {raise} more pay"),
+        Chance::May => format!("Might win {raise}"),
+        Chance::Loses | Chance::Unknown => "Can't win now".into(),
+    }
+}
+
+/// What the forecast says of a strike at the workplace of `row`, with its verdict.
+pub(super) fn verdict_at(row: &OrganizerStrikeForecast) -> Option<(Chance, String)> {
+    told_ask(row).map(|(ask, chance)| (chance, verdict(chance, ask)))
+}
+
 /// Who would walk out for the ask the card tells.
 fn walk_out(row: &OrganizerStrikeForecast, ask: &OrganizerStrikeAskForecast) -> String {
     let most = ask
@@ -204,14 +219,9 @@ fn walk_out(row: &OrganizerStrikeForecast, ask: &OrganizerStrikeAskForecast) -> 
 
 /// Our members there, where the roster says how many.
 fn members(view: &OrganizerView, row: &OrganizerStrikeForecast) -> String {
-    match organize_sites::members_at(view, row.workplace) {
-        None => String::new(),
-        Some(1) => "1 household there is with us. ".into(),
-        Some(count) => format!(
-            "{} households there are with us. ",
-            human_numbers::grouped(count)
-        ),
-    }
+    organize_sites::members_at(view, row.workplace).map_or_else(String::new, |count| {
+        format!("{} ", organize_sites::with_us(count))
+    })
 }
 
 /// How long they hold out, and what a win takes.
@@ -313,7 +323,6 @@ fn prospect(view: &OrganizerView, workplace: Option<OrganizerStrikeTerms>) -> Pr
     let wins_after = (chance == Chance::Wins)
         .then(|| ask.wins_after.max(ask.wins_after_full_only))
         .flatten();
-    let raise = presentation::asked_percent(ask.asked_steps);
     let mut lines = vec![(
         Glyph::People,
         format!("{}{}", members(view, row), walk_out(row, ask)),
@@ -334,11 +343,7 @@ fn prospect(view: &OrganizerView, workplace: Option<OrganizerStrikeTerms>) -> Pr
         reach: reach(ask),
         wins_after,
         stock: row.finished_goods_bps.unwrap_or(0).saturating_add(5_000) / 10_000,
-        verdict: match chance {
-            Chance::Wins => format!("Can win {raise} more pay"),
-            Chance::May => format!("Might win {raise}"),
-            Chance::Loses | Chance::Unknown => "Can't win now".into(),
-        },
+        verdict: verdict(chance, ask),
         lines,
         asks,
     }
@@ -464,14 +469,7 @@ fn lay_head(head: &mut ChildSpawnerCommands, theme: Theme, shown: &Shown) {
     head.spawn(ui::text(strike_sites::QUESTION, 14.0, theme::GRAY));
     head.spawn(ui::text(&shown.lead, 25.0, theme::PAPER))
         .insert(ObserverFontRole::Display);
-    head.spawn(lay_out::rank(18.0)).with_children(|rules| {
-        for (at, (heading, _)) in RULES.iter().enumerate() {
-            rules.spawn((
-                ui::text(*heading, 14.0, theme::YELLOW),
-                TooltipAnchor(TooltipKey::new(format!("{RULE}{at}"))),
-            ));
-        }
-    });
+    rule_boxes::headings(head, RULE, RULES);
     head.spawn(ui::row()).with_children(|cards| {
         for prospect in &shown.prospects {
             card(cards, theme, prospect);
@@ -537,19 +535,6 @@ fn face(sheet: &mut ChildSpawnerCommands, theme: Theme, prospect: &Prospect) {
     }
 }
 
-/// What the box of `key` tells: a rule.
-fn told(key: &TooltipKey) -> Option<Composed> {
-    let at = key.as_str().strip_prefix(RULE)?.parse::<usize>().ok()?;
-    let (heading, lines) = RULES.get(at)?;
-    Some(Composed {
-        heading: (*heading).into(),
-        lines: lines
-            .iter()
-            .map(|&line| vec![Span::Words(line.into())])
-            .collect(),
-    })
-}
-
 fn fill_bodies(
     mut commands: Commands,
     mut requests: MessageReader<TooltipBodyRequested>,
@@ -557,7 +542,7 @@ fn fill_bodies(
     fonts: Res<InterfaceFonts>,
 ) {
     for request in requests.read() {
-        if let Some(composed) = told(&request.key) {
+        if let Some(composed) = rule_boxes::told(&request.key, RULE, RULES) {
             tooltip::spawn_body(&mut commands, *theme, &fonts, request.body, &composed);
         }
     }

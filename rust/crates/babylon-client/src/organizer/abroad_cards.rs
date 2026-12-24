@@ -2,6 +2,7 @@
 //! rules of it in boxes. The reading under them holds the figures of life at home.
 
 use super::abroad::{self, Hold, RegionCard, Shown};
+use super::rule_boxes;
 use super::ui::{self, DetailControls};
 use super::{board, OrganizerClient, OrganizerInspector};
 use crate::class_graph::read::ClassGraphReading;
@@ -73,21 +74,13 @@ fn lay_head(head: &mut ChildSpawnerCommands, shown: &Shown) {
     head.spawn(ui::text(abroad::QUESTION, 14.0, theme::GRAY));
     head.spawn(ui::text(&shown.lead, 25.0, theme::PAPER))
         .insert(ObserverFontRole::Display);
-    head.spawn(lay_out::rank(18.0)).with_children(|rules| {
-        for (at, (heading, _)) in abroad::RULES.iter().enumerate() {
-            rules.spawn((ui::text(*heading, 14.0, theme::YELLOW), anchor(RULE, at)));
-        }
-    });
+    rule_boxes::headings(head, RULE, abroad::RULES);
     head.spawn(ui::row()).with_children(|cards| {
         for (at, card) in shown.cards.iter().enumerate() {
             ticket(cards, at, card);
         }
     });
     head.spawn(ui::text(&shown.others, 14.0, theme::GRAY));
-}
-
-fn anchor(prefix: &str, at: usize) -> TooltipAnchor {
-    TooltipAnchor(TooltipKey::new(format!("{prefix}{at}")))
 }
 
 /// A region as the ticket of its freight: whole while it is held, stamped once it is away.
@@ -111,7 +104,7 @@ fn ticket(cards: &mut ChildSpawnerCommands, at: usize, card: &RegionCard) {
                     SheetLight::Shaded
                 },
             },
-            anchor(REGION, at),
+            TooltipAnchor(TooltipKey::new(format!("{REGION}{at}"))),
             Name::new(card.name.clone()),
             DeclaredSurface::new(SurfaceId::OrganizerWorkspace),
         ))
@@ -149,23 +142,16 @@ fn ticket(cards: &mut ChildSpawnerCommands, at: usize, card: &RegionCard) {
 
 /// What the box of `key` tells: the figures behind a card, or a rule.
 fn told(key: &TooltipKey, shown: Option<&Shown>) -> Option<Composed> {
-    let word = key.as_str();
-    let (heading, lines) = if let Some(at) = word.strip_prefix(REGION) {
-        let card = shown?.cards.get(at.parse::<usize>().ok()?)?;
-        (card.name.clone(), card.figures.clone())
-    } else {
-        let at = word.strip_prefix(RULE)?.parse::<usize>().ok()?;
-        let (heading, lines) = abroad::RULES.get(at)?;
-        (
-            (*heading).to_owned(),
-            lines.iter().map(|&line| line.to_owned()).collect(),
-        )
+    let Some(at) = key.as_str().strip_prefix(REGION) else {
+        return rule_boxes::told(key, RULE, abroad::RULES);
     };
+    let card = shown?.cards.get(at.parse::<usize>().ok()?)?;
     Some(Composed {
-        heading,
-        lines: lines
-            .into_iter()
-            .map(|line| vec![Span::Words(line)])
+        heading: card.name.clone(),
+        lines: card
+            .figures
+            .iter()
+            .map(|line| vec![Span::Words(line.clone())])
             .collect(),
     })
 }

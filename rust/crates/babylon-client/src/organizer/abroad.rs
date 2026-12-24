@@ -8,6 +8,7 @@
 //!
 //! The news says each thing in a sentence. The board leads with one, and `abroad_cards` lays a card for each region
 //! that can break away; the figures and the rules are told by the boxes over them (ADR410 L8, L10).
+use super::rule_boxes::Rules;
 use super::ui::OrganizerAction;
 use super::{closing_report, strike_fund, OrganizerClient, OrganizerInspector};
 use crate::class_graph::read::{ClassGraph, ClassGraphReading};
@@ -413,7 +414,7 @@ pub(super) fn shown(
 }
 
 /// The rules of the board, each told by the box over its name.
-pub(super) const RULES: [(&str, &[&str]); 3] = [
+pub(super) const RULES: &Rules = &[
     (
         "What imperial rent is",
         &["It's the labour from abroad that wages here command past the hours worked here."],

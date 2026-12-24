@@ -189,3 +189,19 @@ fn with_the_switch_and_nothing_unmet_the_close_is_the_one_without_it() {
     assert_eq!(on.money_transfers, off.money_transfers);
     assert_eq!(on.state, off.state);
 }
+
+#[test]
+fn a_row_asks_no_more_than_its_own_target_leaves_it() {
+    // The opening adds the targets of two processes that buy a good of one maker, so the rows of a buyer's good
+    // may hold different targets. Here the first row's is 100 and the second's 50: a gap of 100 is dealt 60 and
+    // 40, the first maker holds nothing, and of the 60 it did not sell the second row takes the 10 it has room for.
+    let (catalog, mut state) = fixture(true, [0, 1000], vec![buyer(1_000_000, 100)]).build();
+    let CircuitAccounting::Monetary(economy) = &mut state.accounting else {
+        panic!("the fixture is monetary")
+    };
+    let recurring = economy.recurring.as_mut().expect("a recurring economy");
+    recurring.replenishment[1].target_stock = 50;
+    let closed = babylon_material_circuit::advance_material_circuit(&catalog, &state)
+        .expect("the fixture period closes");
+    assert_eq!(rows(&closed), vec![(60, 0), (50, 50)]);
+}

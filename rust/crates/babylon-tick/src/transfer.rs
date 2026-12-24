@@ -16,7 +16,7 @@
 //! each part is set against the line on its own: five people whose average is above the line can hold three below it.
 //! Nobody's money moves, and the parts come to the whole.
 //!
-//! The average is taken over the labour that the country's pay can still buy ([`purchasable`]). A region that broke
+//! The average is taken over the labour that the country's pay can still buy (`purchasable`). A region that broke
 //! away sends nothing, so its labour is out of that average, and each break takes some of what every hour of pay at
 //! home commands.
 //!

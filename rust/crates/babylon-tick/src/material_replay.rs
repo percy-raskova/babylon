@@ -52,7 +52,8 @@ use babylon_kernel::clock::CampaignDuration;
 use babylon_kernel::content_digest;
 use babylon_material_circuit::{
     AgencyAttendanceInput, AidResolveInput, AidTransport, CircuitAccounting, ClosedMaterialPeriod,
-    CollectionResolveInput, FinalDemandPrincipalId, GoodId, MaterialCatalog, MaterialCircuitError,
+    CollectionResolveInput, CompanyPortfolioRegister, CompanyPortfolioSelection,
+    FinalDemandPrincipalId, GoodId, MaterialCatalog, MaterialCircuitError,
     MaterialCircuitTransition, OrderReceipt, OrganizationAccountId, PayStepReceipt,
     PeriodCloseInputs, PeriodOrderError, PeriodOrders, UnitId, WithheldReceipt,
 };
@@ -518,11 +519,7 @@ impl MaterialBaseInputs<'_> {
             let agency_inputs = self.agency_inputs(context.resolver)?;
             let collection_inputs = self.collection_inputs()?;
             let previous = self.opening.company_portfolios();
-            let selections = previous
-                .map(|register| portfolios::selections(graph, context, register))
-                .transpose()
-                .map_err(MaterialBaseError::Company)?
-                .unwrap_or_default();
+            let selections = selected(&*graph, context, previous)?;
             let starved = hunger::starved(graph, context, composition)?;
             let access = labour_access::read(graph, context, self.catalog)
                 .map_err(MaterialBaseError::LabourAccess)?;
@@ -610,6 +607,19 @@ impl MaterialBaseInputs<'_> {
             })
         }
     }
+}
+
+/// What the companies' portfolios chose for the period; nothing without a register of them.
+fn selected(
+    graph: &impl GraphSubstrate,
+    context: StaffingEffectContext<'_>,
+    register: Option<&CompanyPortfolioRegister>,
+) -> Result<Vec<CompanyPortfolioSelection>, MaterialBaseError> {
+    Ok(register
+        .map(|register| portfolios::selections(graph, context, register))
+        .transpose()
+        .map_err(MaterialBaseError::Company)?
+        .unwrap_or_default())
 }
 
 /// Writes the companies' portfolios of the closed period to the graph; nothing without a register of them.

@@ -501,7 +501,11 @@ Stage 3 built `Workspace`, its three rails and `Perspective`. These points say h
   if every member household stops. The collected and paid figures come from the closed period's
   committed receipts, and the closing report repeats them for the final period. A figure the
   view does not carry is stated as not known, with what is missing (UI-07). Its word in the
-  control protocol is `"StrikeFund"`.
+  control protocol is `"StrikeFund"`. The news of a period says what the fund paid in strike pay
+  (`strike_fund::paid_news`).
+- **An ask people aren't ready for** (`strike_sites::out_of_reach`): a strike can win only with an
+  ask that needs more agitation than there's been. Where to strike then says so on the card and in
+  its first sentence, and the home screen sends the player to agitate, not to call.
 - **Where to organize** (ADR360) is the reading `OrganizerInspector::OrganizeSites`. The
   board's "Where to organize" button opens it at the live period of a campaign that captured the
   workplaces of its county. It answers "Where do we organize next, and what do we know of each

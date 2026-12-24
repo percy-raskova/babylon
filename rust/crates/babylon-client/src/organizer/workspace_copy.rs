@@ -681,6 +681,9 @@ pub(super) fn bulletin(scope: &Scope) -> Bulletin {
     for news in &live.map(super::strike_sites::won_news).unwrap_or_default() {
         bulletin.tell(news);
     }
+    if let Some(news) = live.and_then(super::strike_fund::paid_news) {
+        bulletin.tell(&news);
+    }
     tell_joined(scope, live, dispatch.period, &mut bulletin);
     let pay_cuts = live.map(super::pay_cuts::news).unwrap_or_default();
     for news in &pay_cuts.ours {

@@ -621,6 +621,25 @@ fn arrival_warning(client: &OrganizerClient, period: u64) -> Option<String> {
     ))
 }
 
+/// The households that joined us at this period's meeting, with the way to the list of our people.
+fn tell_joined(scope: &Scope, live: Option<&OrganizerView>, period: u64, bulletin: &mut Bulletin) {
+    let news = live.and_then(|view| {
+        super::membership::joined_news(view.meeting.as_ref()?, period, |workplace| {
+            super::organize_sites::workplace_name(view, workplace)
+        })
+    });
+    let Some(news) = news else {
+        return;
+    };
+    bulletin.tell(&news);
+    bulletin.link(
+        &scope.session,
+        period,
+        "See our people".into(),
+        Destination::Detail(DispatchDestination::Inspector(OrganizerInspector::Meeting)),
+    );
+}
+
 /// The region that broke away this period, with the way to what its loss does at home.
 fn tell_abroad(scope: &Scope, period: u64, bulletin: &mut Bulletin) {
     let page = super::abroad::page_at(&scope.client, period);
@@ -659,6 +678,7 @@ pub(super) fn bulletin(scope: &Scope) -> Bulletin {
     for news in &live.map(super::strike_sites::won_news).unwrap_or_default() {
         bulletin.tell(news);
     }
+    tell_joined(scope, live, dispatch.period, &mut bulletin);
     let pay_cuts = live.map(super::pay_cuts::news).unwrap_or_default();
     for news in &pay_cuts.ours {
         bulletin.tell(news);

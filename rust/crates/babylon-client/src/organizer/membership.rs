@@ -5,7 +5,9 @@
 //! there. The meeting's notice carries both, so a reading that counts our members says how many
 //! households the slices hold, and never counts a slice of thirty households as one.
 use crate::human_numbers;
-use babylon_practice_contract::{OrganizerMeetingNotice, OrganizerStrikeTerms};
+use babylon_practice_contract::{
+    OrganizerMeetingNotice, OrganizerSliceNotice, OrganizerStrikeTerms,
+};
 use std::fmt::Write as _;
 
 fn plural(count: u128, one: &str, many: &str) -> String {
@@ -73,9 +75,83 @@ pub(super) fn append_roster(
     }
 }
 
+/// How many of those who joined at one workplace the news calls by name.
+const NAMED: usize = 3;
+
+/// Who a member is in the news: the name, and how many households came with it.
+fn newcomer(row: &OrganizerSliceNotice) -> String {
+    let name = row.member.party_name();
+    match row.households {
+        0 | 1 => name,
+        households => format!(
+            "{name} with {} more",
+            human_numbers::grouped(u128::from(households - 1))
+        ),
+    }
+}
+
+/// Names in a sentence: "A", "A and B", "A, B and C".
+fn listed(names: &[String]) -> String {
+    match names.split_last() {
+        Some((last, [])) => last.clone(),
+        Some((last, before)) => format!("{} and {last}", before.join(", ")),
+        None => String::new(),
+    }
+}
+
+/// The news of the households that joined at the meeting of `period`: how many, and who, by
+/// workplace in the order the notice lists them. None in a period nobody joined.
+pub(super) fn joined_news(
+    notice: &OrganizerMeetingNotice,
+    period: u64,
+    workplace_name: impl Fn(OrganizerStrikeTerms) -> String,
+) -> Option<String> {
+    let mut places: Vec<(OrganizerStrikeTerms, Vec<&OrganizerSliceNotice>)> = Vec::new();
+    let mut households = 0_u128;
+    for row in notice
+        .slices
+        .iter()
+        .filter(|row| row.joined_period == period)
+    {
+        households += u128::from(row.households);
+        let workplace = OrganizerStrikeTerms {
+            site_id: row.site_id,
+            unit_id: row.unit_id,
+        };
+        match places.iter_mut().find(|(place, _)| *place == workplace) {
+            Some((_, rows)) => rows.push(row),
+            None => places.push((workplace, vec![row])),
+        }
+    }
+    if places.is_empty() {
+        return None;
+    }
+    let mut news = format!(
+        "{} JOINED US.",
+        plural(households, "household", "households").to_uppercase()
+    );
+    for (workplace, rows) in places {
+        let mut names: Vec<String> = rows.iter().take(NAMED).map(|row| newcomer(row)).collect();
+        if rows.len() > NAMED {
+            names.push(plural(
+                u128::try_from(rows.len() - NAMED).unwrap_or(u128::MAX),
+                "other",
+                "others",
+            ));
+        }
+        let _ = write!(
+            news,
+            " {} at {}.",
+            listed(&names),
+            workplace_name(workplace)
+        );
+    }
+    Some(news)
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{members, slice_households};
+    use super::{joined_news, members, slice_households};
     use babylon_practice_contract::{
         OrganizationMemberId, OrganizerMeetingNotice, OrganizerSliceNotice,
     };
@@ -148,5 +224,30 @@ mod tests {
         text.clear();
         super::append_roster(&mut text, &notice(1, &[]), name);
         assert_eq!(text, "");
+    }
+
+    #[test]
+    fn the_news_says_who_joined_at_this_meeting_and_nobody_else() {
+        let mut roster = notice(5, &[30, 1, 1, 1, 2]);
+        roster.slices[4].joined_period = 3;
+        let name = |_| "Wayne County: Food".to_owned();
+        let who = |index: usize| roster.slices[index].member.party_name();
+        assert_eq!(
+            joined_news(&roster, 4, name),
+            Some(format!(
+                "33 HOUSEHOLDS JOINED US. {} with 29 more, {}, {} and 1 other at Wayne County: Food.",
+                who(0),
+                who(1),
+                who(2)
+            ))
+        );
+        assert_eq!(
+            joined_news(&roster, 3, name),
+            Some(format!(
+                "2 HOUSEHOLDS JOINED US. {} with 1 more at Wayne County: Food.",
+                who(4)
+            ))
+        );
+        assert_eq!(joined_news(&roster, 5, name), None);
     }
 }

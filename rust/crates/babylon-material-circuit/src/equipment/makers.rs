@@ -4,7 +4,7 @@
 //! A market policy that sets `equipment_from_any_maker` binds no order to a maker for longer than one pass of
 //! sending. At each close the units a maker did not send are withdrawn, and each process's new order goes to
 //! one of the makers its site has a supply way to: the cheapest whose spare stock covers the order, else the
-//! one with the most spare stock. Where the policy also sets `equipment_soonest_maker_first` (ADR465), a new order
+//! one with the most spare stock. Where the policy also sets `equipment_soonest_maker_first` (ADR466), a new order
 //! goes to the makers whose machines come soonest, whatever they hold, and only an order one of them did not send
 //! turns to a later maker with stock. Every number is whole.
 
@@ -12,13 +12,54 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use super::{ProductiveEquipment, Result};
 use crate::{
-    CircuitAccounting, GoodId, MaterialCatalog, MaterialCircuitError, MaterialCircuitState,
-    MoneyTransferReceipt, OrderId, OutboundOrderId, ProcessId, SiteId, SupplierTransport, UnitId,
+    CircuitAccounting, CorridorId, GoodId, MaterialCatalog, MaterialCircuitError,
+    MaterialCircuitState, MoneyTransferReceipt, OrderId, OutboundOrderId, ProcessId, RouteId,
+    SharedCapacitySupply, SiteId, SupplierTransport, UnitId,
 };
 use babylon_kernel::currency::Currency;
 
 /// One seller's product, or one buyer's want: the site, the good and the unit.
 type Product = (SiteId, GoodId, UnitId);
+
+/// One supply way: the buyer, the maker, the good and the unit.
+pub(crate) type Way = (SiteId, SiteId, GoodId, UnitId);
+
+/// The supply ways that pass a corridor a rule holds at nothing in the period (`limits`), as
+/// `imperial-rent/labour-access` holds the lane of a region that broke away (ADR392 A3): nothing ordered over them
+/// can be sent.
+pub(crate) fn behind_shut_corridors(
+    catalog: &MaterialCatalog,
+    state: &MaterialCircuitState,
+    limits: &[SharedCapacitySupply],
+) -> BTreeSet<Way> {
+    let shut: BTreeSet<CorridorId> = limits
+        .iter()
+        .filter(|limit| limit.grams_per_period == 0)
+        .map(|limit| limit.corridor_id)
+        .collect();
+    if shut.is_empty() {
+        return BTreeSet::new();
+    }
+    let routes: BTreeSet<RouteId> = state
+        .route_stage_capacities
+        .iter()
+        .filter(|row| shut.contains(&row.corridor_id))
+        .map(|row| row.route_id)
+        .collect();
+    catalog
+        .supplier_routes
+        .iter()
+        .filter(|way| routes.contains(&way.route_id))
+        .map(|way| {
+            (
+                way.buyer_site_id,
+                way.supplier_site_id,
+                way.good_id,
+                way.unit_id,
+            )
+        })
+        .collect()
+}
 
 /// Whether the catalog's market policy lets any maker with stock fill an equipment order.
 pub(crate) fn asked_for(catalog: &MaterialCatalog) -> bool {
@@ -106,7 +147,8 @@ pub(crate) struct Makers {
 }
 
 impl Makers {
-    /// Read the ways, the stocks and the standing orders.
+    /// Read the ways, the stocks and the standing orders. Where the soonest maker comes first, a way in `shut`, which
+    /// a rule holds at nothing (ADR392 A3), is no way for a buyer that has another.
     ///
     /// # Errors
     /// `OrderInvariant` for an order sent beyond what was ordered; `Arithmetic` on overflow.
@@ -115,6 +157,7 @@ impl Makers {
         state: &MaterialCircuitState,
         content: &ProductiveEquipment,
         offers: &BTreeMap<Product, Currency>,
+        shut: &BTreeSet<Way>,
     ) -> Result<Self> {
         let goods: BTreeSet<(GoodId, UnitId)> = content
             .definitions
@@ -126,6 +169,7 @@ impl Makers {
             .as_ref()
             .is_some_and(|policy| policy.equipment_soonest_maker_first);
         let mut ways = BTreeMap::<Product, Vec<(u32, Currency, SiteId)>>::new();
+        let mut behind_shut = BTreeMap::<Product, Vec<(u32, Currency, SiteId)>>::new();
         for way in &catalog.supplier_routes {
             if !goods.contains(&(way.good_id, way.unit_id))
                 || way.supplier_site_id == way.buyer_site_id
@@ -141,9 +185,23 @@ impl Makers {
                     periods += u32::from(stage.travel_periods);
                 }
             }
-            ways.entry((way.buyer_site_id, way.good_id, way.unit_id))
+            let key = (
+                way.buyer_site_id,
+                way.supplier_site_id,
+                way.good_id,
+                way.unit_id,
+            );
+            let kept = if soonest_first && shut.contains(&key) {
+                &mut behind_shut
+            } else {
+                &mut ways
+            };
+            kept.entry((way.buyer_site_id, way.good_id, way.unit_id))
                 .or_default()
                 .push((periods, *price, way.supplier_site_id));
+        }
+        for (want, makers) in behind_shut {
+            ways.entry(want).or_insert(makers);
         }
         for makers in ways.values_mut() {
             makers.sort_unstable();

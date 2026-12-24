@@ -92,6 +92,8 @@ pub struct Maker {
 pub struct Rules {
     pub free_cash: bool,
     pub any_maker: bool,
+    /// A new order goes to the makers whose machines come soonest (ADR466).
+    pub soonest: bool,
     pub paid_at_delivery: bool,
     pub without_ceiling: bool,
     pub from_surplus: bool,
@@ -240,7 +242,7 @@ impl World {
         RouteId::from_bytes([20 + u8::try_from(index).expect("few makers"); 32])
     }
 
-    fn corridor(index: usize) -> CorridorId {
+    pub fn corridor(index: usize) -> CorridorId {
         CorridorId::from_bytes([40 + u8::try_from(index).expect("few makers"); 32])
     }
 
@@ -303,7 +305,7 @@ impl World {
             households_budget_each_want: false,
             households_limit_each_unit: false,
             hands_go_where_they_pay: false,
-            equipment_soonest_maker_first: false,
+            equipment_soonest_maker_first: self.rules.soonest,
             public_debt: None,
             adjustments: Vec::new(),
             household_shares: Vec::new(),

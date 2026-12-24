@@ -1,5 +1,5 @@
 //! Which maker and how many units an equipment order may hold under the catalog's market policy.
-use super::investment::{ways_of, OrderRules};
+use super::investment::{self, OrderRules};
 use babylon_material_circuit::{GoodId, RouteId, SiteId, SupplierRoute, SupplierTransport, UnitId};
 
 fn site(n: u8) -> SiteId {
@@ -34,7 +34,7 @@ fn the_policy_s_own_maker_and_ceiling_hold_where_nothing_else_is_asked() {
 fn any_maker_the_buyer_has_a_supply_way_to_may_fill_the_order() {
     let ways = [way(1, 2), way(1, 3), way(1, 1), way(4, 5)];
     let rules = OrderRules {
-        any_maker: Some(ways_of(&ways)),
+        any_maker: Some(investment::ways_of(&ways)),
         without_ceiling: true,
     };
     // The stored maker, another maker of the buyer's ways, and never the buyer itself or another's maker.

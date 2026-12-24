@@ -1,4 +1,4 @@
-ADR465_a_buyer_of_machines_asks_the_makers_near_it_first_and_others_for_what_they_did_not_send:
+ADR466_a_buyer_of_machines_asks_the_makers_near_it_first_and_others_for_what_they_did_not_send:
   status: accepted
   date: '2026-12-24'
   title: A buyer of machines asks the makers nearest it first, and asks others only for what they did not send
@@ -33,6 +33,11 @@ ADR465_a_buyer_of_machines_asks_the_makers_near_it_first_and_others_for_what_the
     again: of the soonest maker that has any stock, near or far. This is what
     ADR378 does for goods. No order is split, and a business keeps one order
     a period.
+
+    A way whose corridor a rule holds shut, as when a region breaks away
+    (ADR392 A3), is no way for a buyer that has another. 1,131 processes at
+    home were dealt a maker abroad, most in a region that can leave; they
+    now have ways to every region's makers, and turn to those still open.
 
     R3. Each of these ways has room for the largest cohort of machines its
     buyer opened with, as the way to its dealt maker had.
@@ -106,6 +111,7 @@ ADR465_a_buyer_of_machines_asks_the_makers_near_it_first_and_others_for_what_the
     - babylon-material-circuit src/catalog.rs the_soonest_maker_first_writes_version_fifty_one
     - babylon-persistence tests/national_household_units.rs a_buyer_of_machines_has_ways_to_every_region_or_to_its_nearest_makers
   related:
+    - ADR392_a_rule_cuts_a_region_off
     - ADR378_the_regions_abroad_trade_with_each_other_when_short
     - ADR395_a_dependency_buys_outside_when_its_own_maker_is_short
     - ADR343_the_economy_is_good_enough_for_a_game

@@ -15,7 +15,8 @@ use super::{dealing, ActorContext, Builder, Result};
 use crate::national_transport::CargoClass;
 use babylon_kernel::economic_location::EconomicLocation;
 use babylon_material_circuit::SiteId;
-use std::collections::{btree_map::Entry, BTreeMap, BTreeSet};
+use std::collections::btree_map::Entry;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// The makers near each location, kept while the processes of the location are wired.
 pub(super) struct Ways {

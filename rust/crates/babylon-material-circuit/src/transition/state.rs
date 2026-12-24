@@ -2282,12 +2282,14 @@ fn close_with_rules(
     let mut portfolios = CompanyInvestment::prepare(catalog, opening, previous, selections)?;
     let mut close = close_support_parts(catalog, opening, support, &mut portfolios, orders)?;
     let next_period = following_period(&close.state)?;
+    let shut = crate::equipment::behind_shut_corridors(catalog, &close.state, support.3);
     let investment = crate::equipment::invest(
         catalog,
         &mut close.state,
         &close.costs,
         &mut close.money_transfers,
         &portfolios,
+        &shut,
     )?;
     close.funded.services.plan(
         catalog,

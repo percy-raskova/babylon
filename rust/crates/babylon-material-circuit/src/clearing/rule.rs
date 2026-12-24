@@ -234,7 +234,7 @@ pub struct MarketClearingPolicy {
     /// may fill an equipment order (`equipment_from_any_maker`), the makers its site has a way to are ranked by the
     /// periods the way takes, none for a maker in its own place, and only then by price. A new order goes to the
     /// soonest makers, whatever they hold, and an order its maker did not send whole turns to a later one when no
-    /// sooner one has any stock (ADR465). `false` ranks every maker by its price alone, and keeps bytes.
+    /// sooner one has any stock (ADR466). `false` ranks every maker by its price alone, and keeps bytes.
     pub equipment_soonest_maker_first: bool,
     /// Public debt (ADR362, PER-393 step 2): each account the terms name keeps a debt book, borrows the idle cash
     /// of its place's businesses when short, and pays its creditors or City PD's force first by its order. Needs

@@ -8,7 +8,7 @@
 //! the policy asks at the order (an escrow of the whole price, or nothing where equipment is paid at delivery,
 //! with the advance where that is asked). Nothing else moves. Every number is whole.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use super::makers::Makers;
 use super::{InstalledEquipmentCohort, InvestmentPolicy, ProductiveEquipment, Result};
@@ -101,7 +101,13 @@ impl Opening {
                 BTreeMap::new()
             },
             makers: if super::makers::asked_for(catalog) {
-                Some(Makers::read(catalog, state, content, &offers)?)
+                Some(Makers::read(
+                    catalog,
+                    state,
+                    content,
+                    &offers,
+                    &BTreeSet::new(),
+                )?)
             } else {
                 None
             },

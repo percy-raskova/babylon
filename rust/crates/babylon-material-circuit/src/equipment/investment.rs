@@ -1,5 +1,5 @@
 //! Cash-limited ordinary purchases; replacement and expansion are decision evidence.
-use super::makers::Makers;
+use super::makers::{Makers, Way};
 use super::InvestmentPolicy;
 use super::InvestmentReceipt;
 use super::MaterialCircuitError;
@@ -225,6 +225,7 @@ impl Evidence {
         content: &ProductiveEquipment,
         position: &EquipmentPosition,
         withdrawn: &BTreeSet<OrderId>,
+        shut: &BTreeSet<Way>,
     ) -> Result<Self> {
         let stock: InventoryLedger = state
             .inventory
@@ -282,7 +283,7 @@ impl Evidence {
             },
         };
         if super::makers::asked_for(catalog) {
-            result.makers = Some(Makers::read(catalog, state, content, &result.offers)?);
+            result.makers = Some(Makers::read(catalog, state, content, &result.offers, shut)?);
         }
         for pending in &position.pending {
             add(&mut result.pending, pending.process_id, pending.units)?;
@@ -444,7 +445,14 @@ pub(crate) fn plan_needs(
         _ => BTreeSet::new(),
     };
     let position = super::position(state);
-    let mut evidence = Evidence::new(catalog, state, content, position, &withdrawn)?;
+    let mut evidence = Evidence::new(
+        catalog,
+        state,
+        content,
+        position,
+        &withdrawn,
+        &BTreeSet::new(),
+    )?;
     for p in &content.investment_policies {
         let (b, d) = content.definition(p.process_id)?;
         let planned = evidence
@@ -604,6 +612,7 @@ pub(crate) fn invest(
     costs: &CostClose,
     transfers: &mut Vec<MoneyTransferReceipt>,
     portfolios: &CompanyInvestment,
+    shut: &BTreeSet<Way>,
 ) -> Result<Vec<InvestmentReceipt>> {
     // A step decided at an earlier close takes effect before any decision reads the process (PER-388).
     super::mechanize::take_effect(catalog, state)?;
@@ -619,7 +628,7 @@ pub(crate) fn invest(
         BTreeSet::new()
     };
     let mut position = super::position(state).clone();
-    let mut evidence = Evidence::new(catalog, state, content, &position, &BTreeSet::new())?;
+    let mut evidence = Evidence::new(catalog, state, content, &position, &BTreeSet::new(), shut)?;
     evidence.unsent = unsent;
     let CircuitAccounting::Monetary(m) = &mut state.accounting else {
         return Err(MaterialCircuitError::EquipmentInvariant);

@@ -1187,8 +1187,8 @@ pub(super) fn approach(view: &OrganizerView, choice: OrganizerChoice) -> String 
         OrganizerChoice::Engage(engagement) => format!("{hours} organizer-hours\n{} · against City PD\n{}\n{displacement}\nHappens in period {resolves}", super::contact::site_name(view, engagement.site), super::contact::hand_line(&engagement)),
         OrganizerChoice::DeclareDoctrine { .. } => format!("{}{}\n{displacement}\nHappens in period {resolves}", super::doctrine::declaration_terms(choice), super::doctrine::study_terms(view, choice).map(|terms| format!("\n{terms}")).unwrap_or_default()),
         OrganizerChoice::DeclareCampaign { .. } | OrganizerChoice::FileCandidacy { .. } | OrganizerChoice::Canvass { .. } | OrganizerChoice::MoveBill { .. } => format!("{hours} organizer-hours\n{displacement}\nHappens in period {resolves}"),
-        OrganizerChoice::SendToPrison { .. } => format!("A standing order; no organizer-hours\nHappens in period {resolves}"),
-        OrganizerChoice::SendMembers { to } => format!("A standing order; no organizer-hours\n{}\nHappens in period {resolves}", super::land::order_words(to)),
+        OrganizerChoice::SendToPrison { .. } => format!("A standing order; no organizer-hours{}\nHappens in period {resolves}", super::prisons::order_ended(view, choice)),
+        OrganizerChoice::SendMembers { to } => format!("A standing order; no organizer-hours\n{}{}\nHappens in period {resolves}", super::land::order_words(to), super::prisons::order_ended(view, choice)),
         OrganizerChoice::Hold => {
             let routine = if view.standing.authorized {
                 "Visit them as we do each period\nOur routine goes on"

@@ -24,8 +24,8 @@ use babylon_interface::theme::{CardStock, Glyph, InterfaceFonts, Theme};
 use babylon_kernel::opposition::{Pole, Reading, Share, Sides};
 use babylon_persistence::runtime_session::{OrganizerView, PrisonRow, PrisonStanding, PrisonsPage};
 use babylon_practice_contract::{
-    OrganizerChoice, OrganizerPrisonHours, OrganizerPrisonNotice, OrganizerPrisonWork,
-    OrganizerRefusal,
+    OrganizerChoice, OrganizerMemberHours, OrganizerPrisonHours, OrganizerPrisonNotice,
+    OrganizerPrisonWork, OrganizerRefusal,
 };
 use bevy::prelude::*;
 use std::cmp::Reverse;
@@ -133,6 +133,37 @@ pub(super) fn refusal(view: &OrganizerView, choice: OrganizerChoice) -> Option<O
             .then_some(OrganizerRefusal::InvalidCommand),
         Some(_) => (!notice.has_members_to_send).then_some(OrganizerRefusal::NoMemberToName),
     }
+}
+
+/// The line on the review of an order for the members' hours that names the order it ends, since the hours go one way
+/// at a time. Empty where it ends none.
+pub(super) fn order_ended(view: &OrganizerView, choice: OrganizerChoice) -> String {
+    let (to_land, to_prison) = match choice {
+        OrganizerChoice::SendMembers { to } => (to == OrganizerMemberHours::CommonLand, None),
+        OrganizerChoice::SendToPrison { work: Some(work) } => (false, Some(work)),
+        // Bringing them back says already which order it ends.
+        _ => return String::new(),
+    };
+    let notice = view.prison_work.as_ref();
+    let ended = if let Some(work) = notice.and_then(|notice| notice.work) {
+        (to_prison != Some(work)).then(|| match work.to {
+            OrganizerPrisonHours::Study => {
+                format!("with the people held at {}", name(notice, work.prison))
+            }
+            OrganizerPrisonHours::Families => {
+                format!(
+                    "with the families of the people held at {}",
+                    name(notice, work.prison)
+                )
+            }
+        })
+    } else {
+        let tending = view.common_land.is_some_and(|land| land.ordered);
+        (tending && !to_land).then(|| "on common land".into())
+    };
+    ended.map_or_else(String::new, |work| {
+        format!("\nThis order ends their work {work}")
+    })
 }
 
 /// The name of a jail or a prison: the campaign's, by its number.

@@ -3049,7 +3049,7 @@ fn imports_follow_each_product() {
         .iter()
         .map(|s| (s.site_id, s.location))
         .collect();
-    for (good, share, pinned_under) in [("food", 1_190_u64, 0_u32), ("consumer_goods", 4_626, 1)] {
+    for (good, share, pinned_under) in [("food", 1_191_u64, 0_u32), ("consumer_goods", 4_627, 0)] {
         // A workplace that sells the good for want of a shop in its place, and whose recipe takes it, has two needs
         // of it whose shares abroad are one row, each rounded down: its row abroad may be one unit under.
         let commodity = &policy.commodities[good];
@@ -3502,12 +3502,12 @@ fn country_services_are_bought_across_the_country() {
     // abroad (set aside from both sums; `crossing_rows_fit_their_bounds` holds those rows). They follow the numbers.
     for (key, pinned_out, pinned_dealt, pinned_abroad) in [
         ("utility", 2_396_399_854_u64, 21_508_360_514_u64, 0_u64),
-        ("leisure", 57_088_005, 1_011_960_494, 0),
+        ("leisure", 57_146_865, 1_012_310_474, 0),
         (
             "business_services",
-            16_277_934_449,
-            118_318_988_280,
-            4_253_254_365,
+            16_251_009_439,
+            118_128_841_493,
+            4_246_419_006,
         ),
     ] {
         let (with, providers, without, all) = custom_of(catalog, &policy, key);

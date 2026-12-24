@@ -303,10 +303,7 @@ enum Told {
 
 /// Lays the two lines and the control under them. The control shown is the one the next move is made with.
 pub(super) fn spawn(panel: &mut ChildSpawnerCommands) {
-    panel
-        .spawn((ui::text("", 18.0, theme::PAPER), Told::Stakes))
-        .insert(ObserverFontRole::Display);
-    panel.spawn((ui::text("", 14.0, theme::PAPER), Told::Next));
+    panel.spawn((ui::text("", 15.0, theme::PAPER), Told::Next));
     for step in Step::ALL {
         panel
             .spawn((lay_out::rank(0.0), step))
@@ -316,8 +313,20 @@ pub(super) fn spawn(panel: &mut ChildSpawnerCommands) {
     }
 }
 
-/// Says both while our own organization is what the panel is about, at the live period.
-fn paint(scope: Scope, mut lines: Query<(&Told, &mut Text)>, mut steps: Query<(&Step, &mut Node)>) {
+/// What is at stake stands under the panel's picture, so the move and its button stay in view above both.
+pub(super) fn spawn_stakes(panel: &mut ChildSpawnerCommands) {
+    panel
+        .spawn((ui::text("", 18.0, theme::PAPER), Told::Stakes))
+        .insert(ObserverFontRole::Display);
+}
+
+/// Says both while our own organization is what the panel is about, at the live period. A line with nothing to say
+/// takes no room.
+fn paint(
+    scope: Scope,
+    mut lines: Query<(&Told, &mut Text, &mut Node), Without<Step>>,
+    mut steps: Query<(&Step, &mut Node), Without<Told>>,
+) {
     let ours = scope.client.view.as_ref().is_some_and(|view| {
         scope
             .client
@@ -325,7 +334,7 @@ fn paint(scope: Scope, mut lines: Query<(&Told, &mut Text)>, mut steps: Query<(&
             .is_none_or(|subject| subject == OrganizerSubject::Collective(view.actor_id))
     }) && scope.session.viewed_tick == scope.session.durable_tick;
     let next = ours.then(|| of(&scope.client, &scope.session)).flatten();
-    for (told, mut text) in &mut lines {
+    for (told, mut text, mut node) in &mut lines {
         let words = match told {
             Told::Stakes if ours => stakes(&scope.session),
             Told::Next => next
@@ -333,18 +342,19 @@ fn paint(scope: Scope, mut lines: Query<(&Told, &mut Text)>, mut steps: Query<(&
                 .map_or_else(String::new, |next| next.words.clone()),
             Told::Stakes => String::new(),
         };
+        show(&mut node, !words.is_empty());
         text.set_if_neq(Text::new(words));
     }
     let step = next.and_then(|next| next.step);
     for (own, mut node) in &mut steps {
-        let display = if step == Some(*own) {
-            Display::Flex
-        } else {
-            Display::None
-        };
-        if node.display != display {
-            node.display = display;
-        }
+        show(&mut node, step == Some(*own));
+    }
+}
+
+fn show(node: &mut Mut<Node>, shown: bool) {
+    let display = if shown { Display::Flex } else { Display::None };
+    if node.display != display {
+        node.display = display;
     }
 }
 

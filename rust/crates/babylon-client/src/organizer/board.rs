@@ -222,6 +222,7 @@ fn dossier(root: &mut ChildSpawnerCommands) {
     .with_children(|panel| {
         kicker(panel, "WHERE WE STAND", theme::COPPER);
         ui::spawn_scrolling_reading(panel, ReadingRegion::OrganizerWorkspace, |panel| {
+            super::next_move::spawn(panel);
             panel.spawn((
                 ImageNode::default(),
                 DeclaredSurface::new(SurfaceId::OrganizerWorkspace),
@@ -234,7 +235,7 @@ fn dossier(root: &mut ChildSpawnerCommands) {
                 },
                 Pickable::IGNORE,
             ));
-            super::next_move::spawn(panel);
+            super::next_move::spawn_stakes(panel);
             panel
                 .spawn((ui::text("", 16.0, theme::PAPER), SceneDetail))
                 .insert(ObserverFontRole::Display);

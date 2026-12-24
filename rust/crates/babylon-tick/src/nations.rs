@@ -1,0 +1,644 @@
+//! The nations of a place on the game's graph (ADR480, carrying out H1 of ADR315 and ADR367).
+//!
+//! A nation is a `NATION` hyperedge. It joins the nation's own node, a `NATION_BODY`, to the household groups its
+//! people live in, and each membership holds how many of the group's persons belong. No group is split and no
+//! money account is: a nation is who people belong to, and it decides nothing by itself. A person whom the census
+//! counts in two nations stands in both, and the second membership says how many of its own it shares
+//! (`nation/also-counted`), so the overlap is shown and nobody is dropped.
+//!
+//! This step counts and carries. As a period opens it tells the close whom the settler program takes from and
+//! pays (`Nations::claims`). After the close it moves the counts with the people, and writes what each nation's
+//! people did against those who hold power over them, what was taken from them and what they were paid. What
+//! those hours are, and how much the program takes, is decided by rules in BSL
+//! (`content/scenarios/national/nations.bsl`). A graph with no `NATION` hyperedge reads and writes nothing.
+
+use crate::material_staffing::{
+    self, MaterialStaffingError, StaffingComposition, StaffingEffectContext,
+};
+use babylon_bsl::causal_contract::{
+    self, AuditReceipt, ContractError, EvidenceClass, RuleContract, RuleRole,
+};
+use babylon_bsl::evaluator::EvalError;
+use babylon_bsl::structural_verbs::{
+    EffectExecutor, PendingWrite, UpdateOp, WriteOperand, WriteTarget,
+};
+use babylon_bsl::types::BslType;
+use babylon_bsl::write_log::CollectingWriteLog;
+use babylon_graph::substrate::{GraphError, GraphSubstrate, HyperedgeId, NodeId};
+use babylon_kernel::currency::Currency;
+use babylon_material_circuit::{
+    CircuitAccounting, FinalDemandPrincipalId, MaterialCircuitError, MaterialCircuitTransition,
+    OrderReceipt, PreferenceClaim, PublicProgramTerms,
+};
+use babylon_practice_contract::{
+    split_by_largest_remainder, CountyReviewError, OrganizerPeriodJournal, OrganizerState,
+};
+use std::collections::BTreeMap;
+use std::fmt::Formatter;
+use std::fmt::Result as FmtResult;
+use std::result::Result as StdResult;
+
+/// The native composition's governed rule identity.
+pub const NATIONS_ID: &str = "nation/period";
+
+pub const NATION: &str = "NATION";
+pub const NATION_BODY: &str = "NATION_BODY";
+/// The node of the settler program: a public program with a public record (R2 and R4 of ADR367).
+pub const SETTLER_PROGRAM: &str = "SETTLER_PROGRAM";
+
+/// 1 for a nation or a national minority held down here, else 0.
+pub const OPPRESSED: &str = "nation-body/oppressed";
+/// 1 for the nation that the settler program pays, else 0.
+pub const SETTLER: &str = "nation-body/settler";
+/// Whole-number fields of a nation's node, in declaration order.
+pub const BODY_COUNTS: [&str; 6] = [
+    "nation-body/county-fips",
+    OPPRESSED,
+    SETTLER,
+    "nation-body/persons",
+    "nation-body/also-counted",
+    "nation-body/hours-against",
+];
+/// What the settler program took from the nation's people in the period, and what it paid them.
+pub const BODY_MONEY: [&str; 2] = ["nation-body/taken", "nation-body/paid"];
+/// Of the hours its people spent against those who hold power over them, those that are national liberation: the
+/// rule `nation/insofar-as` writes them.
+pub const LIBERATION_HOURS: &str = "nation-body/liberation-hours";
+/// Whole-number fields of a membership: the group's persons who belong, those of them another nation's
+/// membership of the group counts too, and their hours against.
+pub const MEMBER_COUNTS: [&str; 3] = [
+    "nation/persons",
+    "nation/also-counted",
+    "nation/hours-against",
+];
+pub const MEMBER_MONEY: [&str; 2] = ["nation/taken", "nation/paid"];
+
+/// The part of the relief owed to oppressed nations that the program takes, in basis points: the rule
+/// `nation/settler-program` writes it.
+pub const CUT: &str = "settler-program/cut-bps";
+/// Whole-number fields of the program's node. The step is how far the cut moves in a period, the rent is the
+/// classes' imperial rent as the last period left it, in millionths of an hour, the lost rent is the most they drew in
+/// the last open period of a region that has broken away, and `since` is the period in
+/// which the program last began to take, 0 while it takes nothing.
+pub const PROGRAM_COUNTS: [&str; 5] = [
+    CUT,
+    "settler-program/step-bps",
+    "settler-program/rent",
+    "settler-program/lost-rent",
+    "settler-program/since",
+];
+pub const PROGRAM_MONEY: [&str; 2] = ["settler-program/taken", "settler-program/paid"];
+
+/// Closed refusals of the nations step.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum NationsError {
+    /// A field the step writes is undeclared or has another type.
+    Field(&'static str),
+    Graph(GraphError),
+    Node(MaterialStaffingError),
+    /// A hyperedge's members are not one nation's node and households.
+    Shape(HyperedgeId),
+    /// More than one settler program, or a household no account belongs to.
+    Missing(&'static str),
+    /// A stored count is not a whole number at or above zero, or the counts of a group do not add up.
+    Stored(&'static str),
+    Lifecycle(MaterialCircuitError),
+    Arithmetic,
+    Split(CountyReviewError),
+    Effect(String),
+    Audit(ContractError),
+}
+
+impl std::fmt::Display for NationsError {
+    fn fmt(&self, f: &mut Formatter<'_>) -> FmtResult {
+        write!(f, "the nations of the period refused: {self:?}")
+    }
+}
+
+impl std::error::Error for NationsError {}
+
+impl From<GraphError> for NationsError {
+    fn from(error: GraphError) -> Self {
+        Self::Graph(error)
+    }
+}
+impl From<MaterialStaffingError> for NationsError {
+    fn from(error: MaterialStaffingError) -> Self {
+        Self::Node(error)
+    }
+}
+impl From<CountyReviewError> for NationsError {
+    fn from(error: CountyReviewError) -> Self {
+        Self::Split(error)
+    }
+}
+impl From<EvalError> for NationsError {
+    fn from(error: EvalError) -> Self {
+        Self::Effect(error.message)
+    }
+}
+
+type Result<T> = StdResult<T, NationsError>;
+
+/// One household group's people of one nation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Member {
+    household: NodeId,
+    principal: FinalDemandPrincipalId,
+    persons: u64,
+    /// Those of them another membership of the group counts too.
+    also: u64,
+    against: u64,
+    taken: i128,
+    paid: i128,
+}
+
+impl Member {
+    /// The persons this membership alone stands for, so that a group's memberships add up to its people.
+    const fn own(&self) -> u64 {
+        self.persons - self.also
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Body {
+    node: NodeId,
+    hyperedge: HyperedgeId,
+    county: u64,
+    oppressed: bool,
+    settler: bool,
+    members: Vec<Member>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Program {
+    node: NodeId,
+    cut_bps: u64,
+    step_bps: u64,
+    since: u64,
+}
+
+/// A place's nations as the period opens, with where each figure stands on the graph.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Nations {
+    bodies: Vec<Body>,
+    program: Option<Program>,
+    /// Whom the settler program takes from and pays this period, in account order; none while it takes nothing.
+    claims: Vec<PreferenceClaim>,
+}
+
+/// What a closed period did that the nations' counts carry.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct NationsClose<'a> {
+    pub period: u64,
+    pub transition: &'a MaterialCircuitTransition,
+    /// The hours each household account's people spent against those who hold power over them.
+    pub hours: &'a BTreeMap<FinalDemandPrincipalId, u64>,
+    /// The classes' imperial rent as the last period left it, in millionths of an hour.
+    pub rent: u64,
+    /// The most they drew in the last open period of a region that has broken away; 0 while none has.
+    pub lost_rent: u64,
+}
+
+/// The hours each household account's people spent, in the period or on the organization's work in the one before
+/// it, against those who hold power over them: the hours struck by order, whoever struck and on whatever line
+/// (R1.1 of ADR367), and the hours the organization's members gave its work and their fellow workers. Hours at
+/// doors for a seat are left out.
+pub(crate) fn hours_against(
+    organizer: Option<&OrganizerState>,
+    journal: Option<&OrganizerPeriodJournal>,
+    transition: &MaterialCircuitTransition,
+) -> BTreeMap<FinalDemandPrincipalId, u64> {
+    let mut hours: BTreeMap<_, u64> = BTreeMap::new();
+    let mut add = |principal: FinalDemandPrincipalId, given: u64| {
+        let held = hours.entry(principal).or_default();
+        *held = held.saturating_add(given);
+    };
+    for order in &transition.orders {
+        if let OrderReceipt::Withheld(row) = order {
+            add(row.payee, row.withheld_hours);
+        }
+    }
+    let book = organizer.and_then(|state| state.organization.as_ref());
+    let meeting = journal
+        .and_then(OrganizerPeriodJournal::latest)
+        .and_then(|last| last.meeting.as_ref());
+    if let Some((book, meeting)) = book.zip(meeting) {
+        for row in &meeting.assigned_work {
+            if let Some(member) = book.roster.member(row.member) {
+                add(
+                    FinalDemandPrincipalId::from_bytes(member.household),
+                    row.delivered_hours,
+                );
+            }
+        }
+        for contacts in meeting.member_contacts.iter().filter(|row| !row.at_doors) {
+            for row in &contacts.hours {
+                add(FinalDemandPrincipalId::from_bytes(row.household), row.hours);
+            }
+        }
+    }
+    hours
+}
+
+fn whole(value: f64, field: &'static str) -> Result<u64> {
+    if value < 0.0 || value.fract() != 0.0 {
+        return Err(NationsError::Stored(field));
+    }
+    format!("{value:.0}")
+        .parse()
+        .map_err(|_| NationsError::Stored(field))
+}
+
+fn node_count(graph: &impl GraphSubstrate, node: NodeId, field: &'static str) -> Result<u64> {
+    whole(graph.node_attribute(node, field)?, field)
+}
+
+fn validate_fields(context: StaffingEffectContext<'_>) -> Result<()> {
+    let declared = |field: &'static str, ty: BslType, member: bool| {
+        let known = context
+            .types
+            .fields
+            .get(field)
+            .is_some_and(|row| row.ty == ty);
+        if known && context.types.membership_fields.contains_key(field) == member {
+            Ok(())
+        } else {
+            Err(NationsError::Field(field))
+        }
+    };
+    for field in BODY_COUNTS.into_iter().chain(PROGRAM_COUNTS) {
+        declared(field, BslType::Int, false)?;
+    }
+    for field in BODY_MONEY.into_iter().chain(PROGRAM_MONEY) {
+        declared(field, BslType::Currency, false)?;
+    }
+    for field in MEMBER_COUNTS {
+        declared(field, BslType::Int, true)?;
+    }
+    for field in MEMBER_MONEY {
+        declared(field, BslType::Currency, true)?;
+    }
+    Ok(())
+}
+
+impl Nations {
+    /// The nations on the graph as the period opens; none where the graph holds no `NATION`.
+    ///
+    /// # Errors
+    /// Refuses an undeclared field, a hyperedge of another shape, or a stored figure that is not whole.
+    pub(crate) fn open(
+        graph: &impl GraphSubstrate,
+        context: StaffingEffectContext<'_>,
+        composition: &StaffingComposition,
+    ) -> Result<Option<Self>> {
+        let hyperedges = graph.hyperedges(NATION);
+        if hyperedges.is_empty() {
+            return Ok(None);
+        }
+        validate_fields(context)?;
+        let mut principals = BTreeMap::new();
+        for row in composition.households() {
+            let node = material_staffing::resolve_node(graph, context, row.subject(), "HOUSEHOLD")?;
+            principals.insert(node, row.principal());
+        }
+        let bodies = hyperedges
+            .into_iter()
+            .map(|hyperedge| read_body(graph, hyperedge, &principals))
+            .collect::<Result<Vec<_>>>()?;
+        let program = match graph.nodes(SETTLER_PROGRAM)[..] {
+            [] => None,
+            [node] => Some(Program {
+                node,
+                cut_bps: node_count(graph, node, CUT)?.min(10_000),
+                step_bps: node_count(graph, node, "settler-program/step-bps")?,
+                since: node_count(graph, node, "settler-program/since")?,
+            }),
+            _ => return Err(NationsError::Missing("one settler program")),
+        };
+        let claims = claims(&bodies, program.map_or(0, |program| program.cut_bps))?;
+        Ok(Some(Self {
+            bodies,
+            program,
+            claims,
+        }))
+    }
+
+    /// Whom the settler program takes from and pays this period.
+    pub(crate) fn claims(&self) -> &[PreferenceClaim] {
+        &self.claims
+    }
+
+    /// The period's end: the counts move with the people, and each figure is written back through the observed
+    /// write log.
+    ///
+    /// # Errors
+    /// A sum past its range or a refused write.
+    pub(crate) fn close(
+        &mut self,
+        graph: &mut impl GraphSubstrate,
+        context: StaffingEffectContext<'_>,
+        close: NationsClose<'_>,
+    ) -> Result<Vec<AuditReceipt>> {
+        self.settle(&close)?;
+        self.move_people(close.transition)?;
+        let pending = self.writes(&close)?;
+        let mut log = CollectingWriteLog::new();
+        {
+            let mut executor =
+                EffectExecutor::observed(context.types, context.enums, NATIONS_ID, &mut log);
+            for write in &pending {
+                executor.apply_pending_write(write, graph)?;
+            }
+        }
+        let contract = RuleContract {
+            rule_id: NATIONS_ID.to_owned(),
+            role: RuleRole::Mechanic,
+            evidence: EvidenceClass::Derived,
+        };
+        causal_contract::reduce_audit_receipts(&contract, &[], &log.records)
+            .map_err(NationsError::Audit)
+    }
+
+    /// Deal an account's amount over its memberships that `of` admits, by the persons each alone stands for.
+    fn share(
+        &mut self,
+        principal: FinalDemandPrincipalId,
+        total: u128,
+        of: impl Fn(&Body) -> bool,
+        mut give: impl FnMut(&mut Member, u128) -> Result<()>,
+    ) -> Result<()> {
+        let mut rows: Vec<&mut Member> = self
+            .bodies
+            .iter_mut()
+            .filter(|body| of(body))
+            .flat_map(|body| &mut body.members)
+            .filter(|member| member.principal == principal)
+            .collect();
+        let weights: Vec<u64> = rows.iter().map(|member| member.own()).collect();
+        // An account no nation is counted in, like one abroad.
+        if weights.iter().all(|weight| *weight == 0) {
+            return Ok(());
+        }
+        for (member, part) in rows
+            .iter_mut()
+            .zip(split_by_largest_remainder(total, &weights)?)
+        {
+            give(member, part)?;
+        }
+        Ok(())
+    }
+
+    /// What the period did, by nation: the hours each account's people spent, what the program took from the
+    /// oppressed among them and what it paid the settlers.
+    fn settle(&mut self, close: &NationsClose<'_>) -> Result<()> {
+        for member in self.bodies.iter_mut().flat_map(|body| &mut body.members) {
+            (member.against, member.taken, member.paid) = (0, 0, 0);
+        }
+        for (principal, hours) in close.hours {
+            self.share(
+                *principal,
+                u128::from(*hours),
+                |_| true,
+                |member, part| {
+                    member.against = u64::try_from(part).map_err(|_| NationsError::Arithmetic)?;
+                    Ok(())
+                },
+            )?;
+        }
+        let money = |amount: Currency| {
+            u128::try_from(amount.micro_units()).map_err(|_| NationsError::Arithmetic)
+        };
+        for row in &close.transition.preference_takings {
+            self.share(
+                row.household,
+                money(row.taken)?,
+                |body| body.oppressed,
+                |member, part| add_micros(&mut member.taken, part),
+            )?;
+        }
+        let CircuitAccounting::Monetary(economy) = &close.transition.state.accounting else {
+            return Ok(());
+        };
+        let Some(preference) = economy
+            .financial
+            .programs
+            .iter()
+            .find(|program| program.terms == PublicProgramTerms::Preference)
+        else {
+            return Ok(());
+        };
+        for row in &close.transition.public_programs {
+            if row.program == preference.key {
+                self.share(
+                    row.recipient,
+                    money(row.paid)?,
+                    |body| body.settler,
+                    |member, part| add_micros(&mut member.paid, part),
+                )?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Births and deaths fall on a group's memberships in proportion, in whole people, so that they go on adding up
+    /// to the group's living persons.
+    fn move_people(&mut self, transition: &MaterialCircuitTransition) -> Result<()> {
+        for row in &transition.household_lifecycle {
+            let closing = row.closing.persons().map_err(NationsError::Lifecycle)?;
+            self.share(
+                row.principal_id,
+                u128::from(closing),
+                |_| true,
+                |member, part| {
+                    // The people counted twice shrink or grow with the membership that shares them.
+                    let also = if member.own() == 0 {
+                        0
+                    } else {
+                        u128::from(member.also) * part / u128::from(member.own())
+                    };
+                    member.also = u64::try_from(also).map_err(|_| NationsError::Arithmetic)?;
+                    member.persons = u64::try_from(part)
+                        .map_err(|_| NationsError::Arithmetic)?
+                        .checked_add(member.also)
+                        .ok_or(NationsError::Arithmetic)?;
+                    Ok(())
+                },
+            )?;
+        }
+        Ok(())
+    }
+
+    fn writes(&self, close: &NationsClose<'_>) -> Result<Vec<PendingWrite>> {
+        let mut writes = Vec::new();
+        let (mut taken_all, mut paid_all) = (0_i128, 0_i128);
+        for body in &self.bodies {
+            let sum = |of: fn(&Member) -> u64| body.members.iter().map(of).sum::<u64>();
+            let counts = [
+                body.county,
+                u64::from(body.oppressed),
+                u64::from(body.settler),
+                sum(|member| member.persons),
+                sum(|member| member.also),
+                sum(|member| member.against),
+            ];
+            let at = WriteTarget::Node(body.node);
+            for (field, value) in BODY_COUNTS.into_iter().zip(counts) {
+                writes.push(count(at.clone(), field, value)?);
+            }
+            let taken: i128 = body.members.iter().map(|member| member.taken).sum();
+            let paid: i128 = body.members.iter().map(|member| member.paid).sum();
+            taken_all += taken;
+            paid_all += paid;
+            for (field, value) in BODY_MONEY.into_iter().zip([taken, paid]) {
+                writes.push(money(at.clone(), field, value));
+            }
+            for member in &body.members {
+                let at = WriteTarget::Membership {
+                    hyperedge: body.hyperedge,
+                    member: member.household,
+                };
+                let counts = [member.persons, member.also, member.against];
+                for (field, value) in MEMBER_COUNTS.into_iter().zip(counts) {
+                    writes.push(count(at.clone(), field, value)?);
+                }
+                for (field, value) in MEMBER_MONEY.into_iter().zip([member.taken, member.paid]) {
+                    writes.push(money(at.clone(), field, value));
+                }
+            }
+        }
+        if let Some(program) = &self.program {
+            let since = match (program.cut_bps, program.since) {
+                (0, _) => 0,
+                (_, 0) => close.period,
+                (_, since) => since,
+            };
+            let at = WriteTarget::Node(program.node);
+            let counts = [
+                program.cut_bps,
+                program.step_bps,
+                close.rent,
+                close.lost_rent,
+                since,
+            ];
+            for (field, value) in PROGRAM_COUNTS.into_iter().zip(counts) {
+                writes.push(count(at.clone(), field, value)?);
+            }
+            for (field, value) in PROGRAM_MONEY.into_iter().zip([taken_all, paid_all]) {
+                writes.push(money(at.clone(), field, value));
+            }
+        }
+        Ok(writes)
+    }
+}
+
+/// Each household account's persons by what the settler program is to them, those it takes from and those it pays,
+/// with its cut. A person of no named nation is in neither.
+fn claims(bodies: &[Body], cut_bps: u64) -> Result<Vec<PreferenceClaim>> {
+    let cut_bps = u16::try_from(cut_bps).map_err(|_| NationsError::Arithmetic)?;
+    let mut claims: BTreeMap<_, PreferenceClaim> = BTreeMap::new();
+    if cut_bps == 0 {
+        return Ok(Vec::new());
+    }
+    for body in bodies {
+        for member in body.members.iter().filter(|member| member.own() > 0) {
+            let claim = claims
+                .entry(member.principal)
+                .or_insert_with(|| PreferenceClaim {
+                    household: member.principal,
+                    persons: 0,
+                    taken_from: 0,
+                    paid_to: 0,
+                    cut_bps,
+                });
+            claim.persons += member.own();
+            if body.oppressed {
+                claim.taken_from += member.own();
+            }
+            if body.settler {
+                claim.paid_to += member.own();
+            }
+        }
+    }
+    Ok(claims.into_values().collect())
+}
+
+fn add_micros(held: &mut i128, part: u128) -> Result<()> {
+    *held = i128::try_from(part)
+        .ok()
+        .and_then(|part| held.checked_add(part))
+        .ok_or(NationsError::Arithmetic)?;
+    Ok(())
+}
+
+fn read_body(
+    graph: &impl GraphSubstrate,
+    hyperedge: HyperedgeId,
+    principals: &BTreeMap<NodeId, FinalDemandPrincipalId>,
+) -> Result<Body> {
+    let mut node = None;
+    let mut members = Vec::new();
+    for member in graph.members_of(hyperedge)? {
+        let kind = graph.node_type_of(member)?;
+        if kind == NATION_BODY && node.is_none() {
+            node = Some(member);
+        } else if kind == "HOUSEHOLD" {
+            let read = |field: &'static str| {
+                whole(graph.membership_attribute(hyperedge, member, field)?, field)
+            };
+            let (persons, also) = (read("nation/persons")?, read("nation/also-counted")?);
+            if also > persons {
+                return Err(NationsError::Stored("nation/also-counted"));
+            }
+            members.push(Member {
+                household: member,
+                principal: *principals
+                    .get(&member)
+                    .ok_or(NationsError::Missing("a household's account"))?,
+                persons,
+                also,
+                against: 0,
+                taken: 0,
+                paid: 0,
+            });
+        } else {
+            return Err(NationsError::Shape(hyperedge));
+        }
+    }
+    let node = node.ok_or(NationsError::Shape(hyperedge))?;
+    let body = Body {
+        node,
+        hyperedge,
+        county: node_count(graph, node, "nation-body/county-fips")?,
+        oppressed: node_count(graph, node, OPPRESSED)? > 0,
+        settler: node_count(graph, node, SETTLER)? > 0,
+        members,
+    };
+    // The program takes from the one and pays the other.
+    if body.oppressed && body.settler {
+        return Err(NationsError::Stored(SETTLER));
+    }
+    Ok(body)
+}
+
+fn count(target: WriteTarget, field: &str, value: u64) -> Result<PendingWrite> {
+    Ok(PendingWrite {
+        target,
+        field: field.to_owned(),
+        op: UpdateOp::Set,
+        operand: WriteOperand::Real(material_staffing::exact_real(value)?),
+    })
+}
+
+fn money(target: WriteTarget, field: &str, micros: i128) -> PendingWrite {
+    PendingWrite {
+        target,
+        field: field.to_owned(),
+        op: UpdateOp::Set,
+        operand: WriteOperand::Currency(Currency::from_micro_units(micros)),
+    }
+}
+
+#[cfg(test)]
+#[path = "nations_tests.rs"]
+mod tests;

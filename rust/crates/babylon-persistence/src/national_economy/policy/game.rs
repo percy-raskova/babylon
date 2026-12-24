@@ -3,7 +3,7 @@ use crate::national_economy::companies::CompanyPolicy;
 use crate::national_economy::grain::NationalGrainError;
 use crate::national_economy::grain::NationalGrainPolicy;
 
-use super::{admission, GameHomesPolicy};
+use super::{admission, GameHomesPolicy, GameNationsPolicy};
 use babylon_practice_contract::OrganizerSharingBasis;
 use babylon_practice_contract::{BodyTerms, CountyElectionCalendar, PartyTerms};
 
@@ -65,6 +65,8 @@ pub struct NationalGamePolicy {
     /// The county's homes, renters and landlords (`[homes]`, ADR430); `None` when absent, and the country has
     /// neither. Admitted only beside the class hypergraph and the adjusted economy.
     pub homes: Option<GameHomesPolicy>,
+    /// The nations of the county's people (`[nations]`, ADR480); `None` when absent.
+    pub nations: Option<GameNationsPolicy>,
     pub organizer: GameOrganizerPolicy,
     pub financial: GameFinancialPolicy,
     pub households: GameHouseholdPolicy,
@@ -506,6 +508,9 @@ pub enum GameProgramTerms {
     DecidedByRule {
         jobless_periods: u16,
     },
+    /// What the settler program takes out of the fund's relief to oppressed nations, paid to the Settler nation
+    /// (ADR480). The rule `nation/settler-program` decides how much.
+    TakenFromOppressedNations,
     /// Each dependency named is owed this sum a year, dealt over the people it opens with (ADR403).
     YearlyByDependency {
         a_year: BTreeMap<UsDependency, Currency>,

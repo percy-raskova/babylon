@@ -37,6 +37,7 @@ pub mod company_graph;
 pub mod county_debt_period_events;
 pub mod homes;
 mod homes_period_events;
+pub mod nations;
 
 pub mod committed_event;
 

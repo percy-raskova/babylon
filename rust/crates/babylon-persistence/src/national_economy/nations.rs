@@ -1,0 +1,232 @@
+//! A county's nations at the opening (ADR480): who of each household group belongs to which, and the settler
+//! program that takes nothing yet. Derived from the captured `[nations]` table and the opening's own households.
+//!
+//! No nation is a place: a nation's people live in every household group, and here only one county's are counted.
+//! The people no nation is named for are counted too, as nobody's nation, so that a group's counts add up.
+
+use super::policy::UNNAMED;
+use super::{GameNation, GameNationsPolicy, NationalOpeningError};
+use crate::economic_catalog::EconomicOpening;
+use crate::national_household_allocation::HouseholdBudgetKey;
+use babylon_bsl::scenario_seed::{HyperedgeSeed, MemberSeed, NodeSeed, SeedAttribute, SeedValue};
+use babylon_kernel::currency::Currency;
+use babylon_kernel::economic_location::EconomicLocation;
+use babylon_material_circuit::FinalDemandPrincipalId;
+use babylon_practice_contract::split_by_largest_remainder;
+use babylon_tick::nations::{
+    BODY_COUNTS, BODY_MONEY, LIBERATION_HOURS, MEMBER_COUNTS, MEMBER_MONEY, NATION, NATION_BODY,
+    OPPRESSED, PROGRAM_COUNTS, PROGRAM_MONEY, SETTLER, SETTLER_PROGRAM,
+};
+use std::collections::{BTreeMap, BTreeSet};
+use std::result::Result as StdResult;
+
+type Result<T> = StdResult<T, NationalOpeningError>;
+
+/// The start of every nation's node name; its key follows.
+pub const NATION_PREFIX: &str = "nation-";
+/// The name of the settler program's node.
+pub const PROGRAM_NODE: &str = "settler-program-26163";
+
+/// One nation's people as the game opens.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NationOpening {
+    /// Its node's name.
+    pub name: String,
+    pub oppressed: bool,
+    pub settler: bool,
+    /// By household group: the persons who belong, and those of them another nation counts too.
+    pub members: Vec<(FinalDemandPrincipalId, u64, u64)>,
+}
+
+/// A county's nations as the game opens.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NationsOpening {
+    pub county_fips: u64,
+    pub step_bps: u64,
+    pub nations: Vec<NationOpening>,
+}
+
+/// The county's persons dealt to its nations, group by group, in whole people.
+///
+/// # Errors
+/// `Policy` for a table whose groups are not the county's; `Arithmetic` on overflow.
+pub(super) fn count(
+    opening: &EconomicOpening,
+    keys: &BTreeMap<FinalDemandPrincipalId, HouseholdBudgetKey>,
+    policy: Option<&GameNationsPolicy>,
+) -> Result<Option<NationsOpening>> {
+    let Some(policy) = policy else {
+        return Ok(None);
+    };
+    let location = EconomicLocation::domestic_county(policy.county)
+        .map_err(|_| NationalOpeningError::Policy)?;
+    let row = |key: &str, nation: Option<&GameNation>| NationOpening {
+        name: format!("{NATION_PREFIX}{key}"),
+        oppressed: nation.is_some_and(|nation| nation.oppressed),
+        settler: nation.is_some_and(|nation| nation.settler),
+        members: Vec::new(),
+    };
+    let mut nations: Vec<NationOpening> = policy
+        .nations
+        .iter()
+        .map(|nation| row(&nation.key, Some(nation)))
+        .collect();
+    nations.push(row(UNNAMED, None));
+    let mut groups = BTreeSet::new();
+    for household in opening
+        .households
+        .iter()
+        .filter(|row| row.location == location)
+    {
+        let label = keys
+            .get(&household.principal_id)
+            .ok_or(NationalOpeningError::Identity)?
+            .label();
+        if !policy.nations[0].persons_bps.contains_key(label) {
+            return Err(NationalOpeningError::Policy);
+        }
+        groups.insert(label);
+        let mut weights: Vec<u64> = policy
+            .nations
+            .iter()
+            .map(|nation| nation.own_weight(label))
+            .collect();
+        let named: u64 = weights.iter().sum();
+        weights.push(
+            100_000_000_u64
+                .checked_sub(named)
+                .ok_or(NationalOpeningError::Policy)?,
+        );
+        let own = split_by_largest_remainder(u128::from(household.persons), &weights)
+            .map_err(|_| NationalOpeningError::Arithmetic)?;
+        for (at, own) in own.into_iter().enumerate() {
+            let share = policy
+                .nations
+                .get(at)
+                .map_or(0, |nation| nation.also_counted_bps);
+            let also = own * u128::from(share) / u128::from(10_000 - share);
+            let whole = |n: u128| u64::try_from(n).map_err(|_| NationalOpeningError::Arithmetic);
+            nations[at]
+                .members
+                .push((household.principal_id, whole(own + also)?, whole(also)?));
+        }
+    }
+    if groups.len() != policy.nations[0].persons_bps.len() {
+        return Err(NationalOpeningError::Policy);
+    }
+    Ok(Some(NationsOpening {
+        county_fips: policy
+            .county
+            .as_str()
+            .parse()
+            .map_err(|_| NationalOpeningError::Identity)?,
+        step_bps: policy.step_bps,
+        nations,
+    }))
+}
+
+fn integer(field: &str, value: u64) -> Result<SeedAttribute> {
+    Ok(SeedAttribute {
+        field: field.to_owned(),
+        value: SeedValue::Integer(
+            i64::try_from(value).map_err(|_| NationalOpeningError::Arithmetic)?,
+        ),
+    })
+}
+
+fn nothing(field: &str) -> SeedAttribute {
+    SeedAttribute {
+        field: field.to_owned(),
+        value: SeedValue::Currency(Currency::from_micro_units(0)),
+    }
+}
+
+/// Every field written whole: the counts that `known` gives and no money yet.
+fn attributes(
+    counts: &[&str],
+    money: &[&str],
+    known: impl Fn(&str) -> u64,
+) -> Result<Vec<SeedAttribute>> {
+    let mut rows = counts
+        .iter()
+        .map(|field| integer(field, known(field)))
+        .collect::<Result<Vec<_>>>()?;
+    rows.extend(money.iter().map(|field| nothing(field)));
+    Ok(rows)
+}
+
+impl NationsOpening {
+    /// The nations' nodes and the settler program's.
+    ///
+    /// # Errors
+    /// `Arithmetic` for a count past its range.
+    pub(crate) fn nodes(&self) -> Result<Vec<NodeSeed>> {
+        let mut nodes = vec![NodeSeed {
+            local_name: PROGRAM_NODE.to_owned(),
+            node_type: SETTLER_PROGRAM.to_owned(),
+            attributes: attributes(&PROGRAM_COUNTS, &PROGRAM_MONEY, |field| {
+                if field == "settler-program/step-bps" {
+                    self.step_bps
+                } else {
+                    0
+                }
+            })?,
+        }];
+        for nation in &self.nations {
+            let sum = |of: fn(&(FinalDemandPrincipalId, u64, u64)) -> u64| {
+                nation.members.iter().map(of).sum::<u64>()
+            };
+            let mut attributes = attributes(&BODY_COUNTS, &BODY_MONEY, |field| match field {
+                "nation-body/county-fips" => self.county_fips,
+                OPPRESSED => u64::from(nation.oppressed),
+                SETTLER => u64::from(nation.settler),
+                "nation-body/persons" => sum(|row| row.1),
+                "nation-body/also-counted" => sum(|row| row.2),
+                _ => 0,
+            })?;
+            attributes.push(integer(LIBERATION_HOURS, 0)?);
+            nodes.push(NodeSeed {
+                local_name: nation.name.clone(),
+                node_type: NATION_BODY.to_owned(),
+                attributes,
+            });
+        }
+        Ok(nodes)
+    }
+
+    /// Each nation joined to the household groups its people live in. `home` names a household group's node.
+    ///
+    /// # Errors
+    /// `Identity` for a group without a node; `Arithmetic` for a count past its range.
+    pub(crate) fn hyperedges(
+        &self,
+        home: impl Fn(FinalDemandPrincipalId) -> Option<String>,
+    ) -> Result<Vec<HyperedgeSeed>> {
+        self.nations
+            .iter()
+            .map(|nation| {
+                let mut members = vec![MemberSeed::bare(&nation.name)];
+                for (group, persons, also) in &nation.members {
+                    members.push(MemberSeed {
+                        local_name: home(*group).ok_or(NationalOpeningError::Identity)?,
+                        attributes: attributes(
+                            &MEMBER_COUNTS,
+                            &MEMBER_MONEY,
+                            |field| match field {
+                                "nation/persons" => *persons,
+                                "nation/also-counted" => *also,
+                                _ => 0,
+                            },
+                        )?,
+                    });
+                }
+                Ok(HyperedgeSeed {
+                    local_name: format!("people-of-{}", nation.name),
+                    hyperedge_type: NATION.to_owned(),
+                    members,
+                    attributes: vec![],
+                })
+            })
+            .collect()
+    }
+}

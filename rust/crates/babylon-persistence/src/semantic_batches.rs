@@ -555,31 +555,7 @@ fn compose_choice_receipt_rows(
     let mut rows = reserve_rows("choice receipt semantic rows", source.len())?;
     let mut body_bytes = 0_usize;
     for receipt in source {
-        let branches = receipt
-            .branches()
-            .iter()
-            .map(|branch| semantic_codec::ChoiceReceiptSemanticBranch {
-                outcome_member: branch.member.clone(),
-                mass_nanounits: branch.mass.nanounits(),
-                ticket_start: branch.tickets.start,
-                ticket_end_exclusive: branch.tickets.end,
-                ticket_count: branch.tickets.count,
-            })
-            .collect();
-        let semantic = semantic_codec::ChoiceReceiptSemanticRow {
-            encounter_ordinal: receipt.encounter_ordinal(),
-            rule_id: receipt.rule_id().to_owned(),
-            sample: receipt.sample().to_owned(),
-            slot: receipt.slot(),
-            outcome_enum: receipt.outcome_enum().to_owned(),
-            stable_carrier: receipt.stable_carrier().clone(),
-            active_elements: receipt.active_elements().to_vec(),
-            branches,
-            draw_ticket: receipt.draw_ticket(),
-            selected_outcome: receipt.selected_outcome().to_owned(),
-            allocation_digest: receipt.allocation_digest(),
-            instance_digest: receipt.instance_digest(),
-        };
+        let semantic = semantic_choice(receipt);
         let row = semantic_codec::encode_choice_receipt(&semantic)?;
         push_encoded_row(
             CommittedTickRowFamily::ChoiceReceipt,
@@ -590,6 +566,35 @@ fn compose_choice_receipt_rows(
     }
     rows.sort_unstable_by(|left, right| left.key().cmp(right.key()));
     Ok((rows, body_bytes))
+}
+
+/// One choice's receipt as the save holds it.
+pub(crate) fn semantic_choice(receipt: &ChoiceReceipt) -> semantic_codec::ChoiceReceiptSemanticRow {
+    let branches = receipt
+        .branches()
+        .iter()
+        .map(|branch| semantic_codec::ChoiceReceiptSemanticBranch {
+            outcome_member: branch.member.clone(),
+            mass_nanounits: branch.mass.nanounits(),
+            ticket_start: branch.tickets.start,
+            ticket_end_exclusive: branch.tickets.end,
+            ticket_count: branch.tickets.count,
+        })
+        .collect();
+    semantic_codec::ChoiceReceiptSemanticRow {
+        encounter_ordinal: receipt.encounter_ordinal(),
+        rule_id: receipt.rule_id().to_owned(),
+        sample: receipt.sample().to_owned(),
+        slot: receipt.slot(),
+        outcome_enum: receipt.outcome_enum().to_owned(),
+        stable_carrier: receipt.stable_carrier().clone(),
+        active_elements: receipt.active_elements().to_vec(),
+        branches,
+        draw_ticket: receipt.draw_ticket(),
+        selected_outcome: receipt.selected_outcome().to_owned(),
+        allocation_digest: receipt.allocation_digest(),
+        instance_digest: receipt.instance_digest(),
+    }
 }
 
 fn reserve_rows(

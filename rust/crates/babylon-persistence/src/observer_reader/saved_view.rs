@@ -33,6 +33,9 @@ const SUFFIX: &str = "view";
 const KEEPER: &str = "keeper";
 /// Follows the campaign in the name of the file that a client holds locked while it waits for its view.
 const WANTED: &str = "wanted";
+/// Follows the campaign in the name of the file that a game holds locked while it makes the view of the period it
+/// closes.
+const MAKING: &str = "making";
 /// Designed: this level packs a national view to about a sixth in three seconds.
 const LEVEL: i32 = 3;
 /// Designed: how many campaigns keep a saved view, about 120 MB each.
@@ -59,10 +62,39 @@ pub struct Wanted {
     path: PathBuf,
 }
 
+/// Held by a game from before it commits a period until that period's view stands or the game has given it up.
+#[derive(Debug)]
+pub(crate) struct Making {
+    _locked: File,
+    path: PathBuf,
+}
+
+/// What names nobody any more only takes up a line in the folder.
+fn forget(path: &Path) {
+    let _ = fs::remove_file(path);
+}
+
 impl Drop for Wanted {
     fn drop(&mut self) {
-        // What names nobody any more only takes up a line in the folder.
-        let _ = fs::remove_file(&self.path);
+        forget(&self.path);
+    }
+}
+
+impl Drop for Making {
+    fn drop(&mut self) {
+        forget(&self.path);
+    }
+}
+
+/// A view that is written whole and that nobody can read yet. Dropped, it leaves nothing behind.
+pub(super) struct Staged {
+    temporary: PathBuf,
+    path: PathBuf,
+}
+
+impl Drop for Staged {
+    fn drop(&mut self) {
+        forget(&self.temporary);
     }
 }
 
@@ -74,10 +106,10 @@ pub struct SavedView {
 }
 
 /// What `SavedViews` writes of a period.
-struct Reading<'a> {
-    snapshot: &'a ObserverEconomySnapshot,
-    evidence: Option<ProductionEvidenceDigest>,
-    readings: Option<FrameReadings>,
+pub(super) struct Reading<'a> {
+    pub(super) snapshot: &'a ObserverEconomySnapshot,
+    pub(super) evidence: Option<ProductionEvidenceDigest>,
+    pub(super) readings: Option<FrameReadings>,
 }
 
 /// What a saved view is of. A reader takes one only where each field matches the committed period.
@@ -177,6 +209,28 @@ impl SavedViews {
         })
     }
 
+    fn making_path(&self, campaign: CampaignId) -> PathBuf {
+        self.root.join(format!("{}.{MAKING}", campaign.as_uuid()))
+    }
+
+    /// Say that this game makes the view of the period it is about to close, until the answer is dropped. `None`
+    /// where another game already does.
+    pub(crate) fn make(&self, campaign: CampaignId) -> Option<Making> {
+        let path = self.making_path(campaign);
+        let locked = self.lock_file(&path).ok()?;
+        locked.try_lock().ok()?;
+        Some(Making {
+            _locked: locked,
+            path,
+        })
+    }
+
+    /// Whether a running game is making the view of the campaign's newest period, or of the one that it is closing.
+    #[must_use]
+    pub fn is_made(&self, campaign: CampaignId) -> bool {
+        File::open(self.making_path(campaign)).is_ok_and(|file| is_held(&file))
+    }
+
     /// A campaign whose newest view a client waits for.
     #[must_use]
     pub fn wanted(&self) -> Option<CampaignId> {
@@ -205,6 +259,11 @@ impl SavedViews {
 
     /// Save the view, in place of the campaign's earlier ones.
     fn save(&self, campaign: CampaignId, view: &Reading<'_>) -> IoResult<()> {
+        self.stand(self.stage(campaign, view)?)
+    }
+
+    /// Write the view beside the ones that stand.
+    pub(super) fn stage(&self, campaign: CampaignId, view: &Reading<'_>) -> IoResult<Staged> {
         let snapshot = view.snapshot;
         let header = serde_json::to_vec(&Header {
             identity: Identity {
@@ -219,18 +278,21 @@ impl SavedViews {
         })?;
         let folder = self.folder(campaign);
         fs::create_dir_all(&folder)?;
-        let temporary = folder.join(format!(".{}.tmp", std::process::id()));
-        let path = self.path(campaign, snapshot.resolve_tick);
+        let staged = Staged {
+            temporary: folder.join(format!(".{}.tmp", std::process::id())),
+            path: self.path(campaign, snapshot.resolve_tick),
+        };
         // A process of the same number may have stopped halfway through its own.
-        let _ = fs::remove_file(&temporary);
-        let written = write(&temporary, &header, view)
-            .and_then(|()| seal(&temporary))
-            .and_then(|()| fs::rename(&temporary, &path));
-        if written.is_err() {
-            let _ = fs::remove_file(&temporary);
-            return written;
-        }
-        remove_others(&folder, &path)?;
+        forget(&staged.temporary);
+        write(&staged.temporary, &header, view)?;
+        seal(&staged.temporary)?;
+        Ok(staged)
+    }
+
+    /// Put a written view in place of the campaign's earlier ones.
+    pub(super) fn stand(&self, staged: Staged) -> IoResult<()> {
+        fs::rename(&staged.temporary, &staged.path)?;
+        remove_others(staged.path.parent().ok_or_else(malformed)?, &staged.path)?;
         self.keep_newest()
     }
 
@@ -432,7 +494,7 @@ impl ObserverEconomyReader {
             .map_err(|_| ObserverEconomyError::SavedView)
     }
 
-    /// The campaign's newest closed period, where its view is not saved.
+    /// The campaign's newest closed period, where its view is not saved and no running game is making it.
     /// # Errors
     /// Refuses a restricted reader and an absent campaign.
     pub fn newest_unsaved(
@@ -456,8 +518,10 @@ impl ObserverEconomyReader {
             return Ok(None);
         };
         let identity = self.view_identity(views, campaign, period)?;
-        let stands = views.stands(campaign, &identity).unwrap_or(false);
-        Ok((!stands).then_some(period))
+        let stands = || views.stands(campaign, &identity).unwrap_or(false);
+        // A game starts to make a view before it commits the period, and says so until the view stands. So a period
+        // that nobody makes and that has no view after that never gets one from the game.
+        Ok((!stands() && !views.is_made(campaign) && !stands()).then_some(period))
     }
 
     /// The saved full view of a committed period, checked against the period's own identity in the save. `None`
@@ -632,6 +696,44 @@ mod tests {
         assert_eq!(views.wanted(), Some(campaign));
         drop(waits);
         assert_eq!(views.wanted(), None);
+        fs::remove_dir_all(&views.root).expect("the folder goes");
+    }
+
+    #[test]
+    fn a_view_that_a_game_makes_is_seen_until_it_stands_or_is_given_up() {
+        let (views, campaign) = (views(), CampaignId::from_uuid(Uuid::from_u128(7)));
+        let other = CampaignId::from_uuid(Uuid::from_u128(8));
+        assert!(!views.is_made(campaign));
+        let making = views.make(campaign).expect("nobody else makes it");
+        assert!(views.is_made(campaign) && !views.is_made(other));
+        assert!(views.make(campaign).is_none(), "one game makes it");
+        drop(making);
+        assert!(!views.is_made(campaign));
+        fs::remove_dir_all(&views.root).expect("the folder goes");
+    }
+
+    #[test]
+    fn a_view_replaces_the_last_one_only_once_its_period_is_committed() {
+        let (views, campaign) = (views(), CampaignId::from_uuid(Uuid::from_u128(7)));
+        save(&views, campaign, &view(campaign, 3));
+        let next = view(campaign, 4);
+        let stage = || {
+            let reading = Reading {
+                snapshot: &next,
+                evidence: None,
+                readings: None,
+            };
+            views.stage(campaign, &reading).expect("a view is written")
+        };
+        drop(stage());
+        assert!(views.holds(campaign, 3) && !views.holds(campaign, 4));
+        let files = || fs::read_dir(views.folder(campaign)).expect("the folder");
+        assert_eq!(files().count(), 1, "a refused period leaves nothing");
+        let staged = stage();
+        assert!(views.holds(campaign, 3) && !views.holds(campaign, 4));
+        views.stand(staged).expect("the view stands");
+        assert!(views.holds(campaign, 4));
+        assert_eq!(files().count(), 1);
         fs::remove_dir_all(&views.root).expect("the folder goes");
     }
 

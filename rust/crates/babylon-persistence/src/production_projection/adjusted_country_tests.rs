@@ -102,7 +102,7 @@ fn evidence_refusal(
         Err(error) => return Some(format!("projection {error:?}")),
     };
     if let Err(error) = super::context::attach_observed_context(
-        admission,
+        admission.view(),
         ObserverVisibility::FullObserver,
         &mut production,
     ) {

@@ -1517,7 +1517,7 @@ async fn saved_view(
     let mut last_kept = started;
     loop {
         // Asked first: a view saved just before its keeper stopped still counts.
-        if views.is_kept() {
+        if views.is_kept() || views.is_made(requested.campaign) {
             last_kept = Instant::now();
         }
         let kept = coming

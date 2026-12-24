@@ -191,9 +191,19 @@ pub(crate) struct ObserverFeedback {
 }
 impl ObserverFeedback {
     pub(crate) fn reject(&mut self, reason: &'static str, now: f64) {
-        self.message = Some(reason);
+        self.show(reason, now, 4.0);
+    }
+
+    /// Say what happened without the player's doing. It stays longer than an answer to a press, because the player
+    /// may be looking elsewhere.
+    pub(crate) fn tell(&mut self, news: &'static str, now: f64) {
+        self.show(news, now, 20.0);
+    }
+
+    fn show(&mut self, message: &'static str, now: f64, seconds: f64) {
+        self.message = Some(message);
         self.revision = self.revision.wrapping_add(1);
-        self.expires_at = now + 4.0;
+        self.expires_at = now + seconds;
     }
 }
 

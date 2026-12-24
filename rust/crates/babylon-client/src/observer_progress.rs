@@ -58,6 +58,8 @@ pub(crate) struct OperationProgress {
     stage: Option<RuntimeAdvanceStage>,
     /// The period that the full view shows. While the next one closes, that is the last one.
     full_view: Option<u64>,
+    /// Whether an organizer's game is behind the full view, to go back to.
+    game_behind: bool,
     hidden: bool,
 }
 
@@ -70,6 +72,7 @@ impl OperationProgress {
     fn observe(&mut self, state: &ObserverSession, now: Duration) {
         self.hidden = state.quit_requested;
         self.full_view = full_view(state);
+        self.game_behind = state.organizer_enabled;
         let operation = Operation::current(state);
         if operation == self.operation {
             self.seconds = now.saturating_sub(self.started).as_secs();
@@ -131,6 +134,9 @@ impl OperationProgress {
             }
             (Operation::Advancing { .. }, Some(shown)) => {
                 format!("{elapsed} · This view still shows period {shown}")
+            }
+            (Operation::Reading(_), Some(_)) if self.game_behind => {
+                format!("{elapsed} · Press K to go back to your game")
             }
             _ => elapsed,
         })
@@ -332,6 +338,12 @@ mod tests {
         assert_eq!(
             progress.caption().as_deref(),
             Some("Opening period 4 · 0s elapsed")
+        );
+        state.organizer_enabled = true;
+        progress.observe(&state, Duration::from_secs(15));
+        assert_eq!(
+            progress.caption().as_deref(),
+            Some("Opening period 4 · 1s elapsed · Press K to go back to your game")
         );
     }
 

@@ -15,6 +15,7 @@ import sys
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Final, Literal
 from uuid import UUID, uuid4
@@ -48,6 +49,9 @@ ADVANCE_STAGES = (
     "saving_period",
 )
 CHILD_SIGNAL_WAIT_SECONDS = 10
+# How often the open window's helper is looked at, and the least time between two starts of it.
+PUBLISHER_LOOK_SECONDS = 1.0
+PUBLISHER_REST_SECONDS = 30.0
 READ_LOGINS = (
     ("babylon_observer_game", "babylon_observer", "babylon_observer_game"),
     ("babylon_preview_game", "babylon_reader", "babylon_preview_game"),
@@ -691,6 +695,45 @@ def _start_projections(
         return None
 
 
+class _Publisher:
+    """The publisher of the economic records, started again whenever it stops while the game is open.
+
+    The system stops it first when memory runs out. It loses nothing: it goes on from the committed periods.
+    """
+
+    def __init__(self, start: Callable[[], subprocess.Popen[bytes] | None]) -> None:
+        self._start = start
+        self.child = start()
+        self._started = time.monotonic()
+
+    def keep(self) -> None:
+        if self.child is not None and self.child.poll() is None:
+            return
+        if time.monotonic() - self._started < PUBLISHER_REST_SECONDS:
+            return
+        if self.child is not None:
+            code = self.child.returncode
+            print(
+                f"Economic projections stopped with code {code}. Starting them again.",
+                file=sys.stderr,
+            )
+            if self.child.stdin is not None:
+                self.child.stdin.close()
+        self.child = self._start()
+        self._started = time.monotonic()
+
+
+def _play_until_closed(client: subprocess.Popen[bytes], publisher: _Publisher | None) -> int:
+    """Wait for the window to close, however long that takes, and keep its helper going meanwhile."""
+    if publisher is None:
+        return client.wait()
+    while True:
+        try:
+            return client.wait(timeout=PUBLISHER_LOOK_SECONDS)
+        except subprocess.TimeoutExpired:
+            publisher.keep()
+
+
 def _finish_projections(child: subprocess.Popen[bytes]) -> None:
     """Allow final committed periods to publish, then reap this exact owned child."""
     try:
@@ -1170,7 +1213,7 @@ def run_pair(
     if qualification_control is not None and not qualification_control.is_absolute():
         raise ObserverLaunchError("qualification control socket must be absolute")
     descriptors: list[int] = []
-    publisher: subprocess.Popen[bytes] | None = None
+    publisher: _Publisher | None = None
     runtime: subprocess.Popen[bytes] | None = None
     client: subprocess.Popen[bytes] | None = None
     runtime_shutdown_started = False
@@ -1224,16 +1267,19 @@ def run_pair(
             os.close(descriptor)
         descriptors.clear()
         if analytics_binary is not None:
-            publisher = _start_projections(
-                analytics_binary,
-                root,
-                runtime_environment,
-                client_environment,
+            publisher = _Publisher(
+                partial(
+                    _start_projections,
+                    analytics_binary,
+                    root,
+                    runtime_environment,
+                    client_environment,
+                )
             )
         if on_publisher_started is not None:
-            if publisher is None:
+            if publisher is None or publisher.child is None:
                 raise ObserverLaunchError("qualified session cannot start its economic publisher")
-            on_publisher_started(publisher)
+            on_publisher_started(publisher.child)
         if on_started is not None:
             # Bind these actual owned children only after parent pipe ends are
             # closed. A failed observation follows the same exact-child cleanup.
@@ -1241,9 +1287,10 @@ def run_pair(
         # The user may keep the game open indefinitely. The client bounds its
         # explicit Quit handshake; closing it also sends EOF through the pipe.
         try:
-            client_code = client.wait(
-                timeout=RUNTIME_SHUTDOWN_GRACE_SECONDS if on_started is not None else None
-            )
+            if on_started is None:
+                client_code = _play_until_closed(client, publisher)
+            else:
+                client_code = client.wait(timeout=RUNTIME_SHUTDOWN_GRACE_SECONDS)
         except subprocess.TimeoutExpired:
             raise ObserverLaunchError(
                 "qualification native client did not exit within shutdown grace"
@@ -1264,8 +1311,8 @@ def run_pair(
                 if runtime is not None and not runtime_shutdown_started:
                     _finish_runtime(runtime)
         finally:
-            if publisher is not None:
-                _finish_projections(publisher)
+            if publisher is not None and publisher.child is not None:
+                _finish_projections(publisher.child)
             if on_stopped is not None and all(
                 child is None or child.poll() is not None for child in (client, runtime)
             ):

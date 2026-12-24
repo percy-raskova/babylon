@@ -1151,12 +1151,8 @@ pub(super) fn parse(source: &str) -> Result<NationalGamePolicy, Error> {
         &household_needs,
         raw.markets.paying_order.as_deref(),
     )?;
-    let household_time = household_time(
-        raw.household_time,
-        raw.period_days,
-        raw.work_hours_per_person,
-        &household_needs,
-    )?;
+    let hours = (raw.period_days, raw.work_hours_per_person);
+    let household_time = household_time(raw.household_time, hours, &household_needs)?;
     let markets = markets(
         &raw.markets,
         trades,
@@ -1672,8 +1668,7 @@ fn financial(raw: RawFinancial) -> Result<GameFinancialPolicy, Error> {
 
 fn household_time(
     raw: RawHouseholdTime,
-    period_days: u64,
-    work_hours: u64,
+    (period_days, work_hours): (u64, u64),
     needs: &[GameNeed],
 ) -> Result<GameHouseholdTimePolicy, Error> {
     let maximum = period_days.checked_mul(24).ok_or(Error::Arithmetic)?;

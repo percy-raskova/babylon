@@ -66,6 +66,7 @@ pub(super) fn availability(term: ChoiceAvailability) -> String {
         ChoiceAvailability::Historical => "This is the past · go back to now to decide".into(),
         ChoiceAvailability::Complete => "Campaign complete".into(),
         ChoiceAvailability::Busy => "The period is playing out".into(),
+        ChoiceAvailability::Waiting => "One moment".into(),
         ChoiceAvailability::Accepted { resolves_period } => {
             format!("Set for period {resolves_period}")
         }
@@ -76,6 +77,34 @@ pub(super) fn availability(term: ChoiceAvailability) -> String {
             dispatch_period,
         } => format!("Route pending · admitted P{admitted_period}, dispatch P{dispatch_period}"),
         ChoiceAvailability::PeriodOverflow => "The game has no period after this one".into(),
+    }
+}
+
+/// Whether the plan on the table still waits for us to confirm it. Without that, Advance runs the routine.
+fn waits_for_us(term: ChoiceAvailability, choice: OrganizerChoice) -> bool {
+    term == ChoiceAvailability::Reviewable && choice != OrganizerChoice::Hold
+}
+
+/// How the plan on the table stands.
+pub(super) fn plan_standing(term: ChoiceAvailability, choice: OrganizerChoice) -> String {
+    if waits_for_us(term, choice) {
+        "Not confirmed yet".into()
+    } else {
+        availability(term)
+    }
+}
+
+/// What Advance does while the plan on the table waits for us, or nothing where none does.
+pub(super) fn unconfirmed(comparison: Option<&workspace::ChoiceComparison>) -> &'static str {
+    let waits = comparison.is_some_and(|choices| {
+        choices.alternatives.iter().any(|term| {
+            term.choice == choices.draft_choice && waits_for_us(term.availability, term.choice)
+        })
+    });
+    if waits {
+        "This plan isn't confirmed. Advance now, and our routine runs instead."
+    } else {
+        ""
     }
 }
 
@@ -110,7 +139,7 @@ fn aid_card_terms(view: &OrganizerView, choice: &PracticeChoice) -> Option<Strin
         return Some(format!(
             "Cost: {} {parcels} + {}\nWho: With {name}\nDone: {route} · what we sent before is still on its way\nRoutine: Our neighborhood work goes on\nWhat it may bring: we can send more once the last one is in",
             crate::observer_ui::grouped(food_quantity),
-            crate::human_numbers::currency(cash_micros)
+            crate::human_numbers::money(cash_micros)
         ));
     }
     let cash = if aid.cash_receiving_consent == OrganizerGiftConsent::Refuse {
@@ -134,7 +163,7 @@ fn aid_card_terms(view: &OrganizerView, choice: &PracticeChoice) -> Option<Strin
     Some(format!(
         "Cost: {} {parcels} + {}; up to {} hours to deliver it, and {} more if they work with us\n{partner}\nDone: {timing} · {route}\nRoutine: {routine}\nWhat it may bring: {cash}; whether it arrives, and whether they join in, are not ours to decide",
         crate::observer_ui::grouped(food_quantity),
-        crate::human_numbers::currency(cash_micros),
+        crate::human_numbers::money(cash_micros),
         hours.map_or_else(|| "unknown".into(), crate::observer_ui::grouped),
         crate::observer_ui::grouped(aid.coordination_hours)
     ))
@@ -152,7 +181,7 @@ fn aid_food_report(view: &OrganizerView, choice: &PracticeChoice) -> Option<Stri
         .then(|| super::partner_copy::aid_food_report(view, aid))
 }
 
-/// Explain a blocked selected route beside its Review control.
+/// Why the plan as it stands cannot be looked over and confirmed, beside the control that does it.
 pub(super) fn review_reason(
     client: &OrganizerClient,
     comparison: Option<&ChoiceComparison>,
@@ -184,7 +213,14 @@ pub(super) fn review_reason(
         ChoiceAvailability::Reviewable => super::amount_editor::allocation(client)
             .err()
             .unwrap_or_default(),
-        blocked => format!("Review unavailable: {}. {saving}", availability(blocked)),
+        // A set plan is not held up: its card says the period it is set for.
+        ChoiceAvailability::Accepted { .. }
+        | ChoiceAvailability::Busy
+        | ChoiceAvailability::Waiting => String::new(),
+        blocked => format!(
+            "We cannot confirm this now: {}. {saving}",
+            availability(blocked).trim_end_matches('.')
+        ),
     }
 }
 
@@ -192,36 +228,44 @@ pub(super) fn review_reason(
 const DOCTRINE_STUDY_BENEFIT: &str =
     "The hours go toward it and are kept. We hold it once they are all paid.";
 
-/// Whom an act at a place reaches: it names no party, so the card names the place.
-fn whom_it_reaches(view: &OrganizerView, choice: OrganizerChoice) -> &'static str {
-    match workspace::placed(view, choice) {
-        workspace::AGITATE_AT_WORKPLACE => "Everyone at our workplace",
-        workspace::AGITATE_IN_NEIGHBOURHOOD => "Everyone in our neighbourhood",
-        _ => "Whoever is there",
+/// Whom an act that names no party reaches: the people of its place, or our own organization alone.
+fn whom_it_reaches(view: &OrganizerView, choice: OrganizerChoice) -> Option<String> {
+    if let Some(workplace) = babylon_practice_contract::county_act_workplace(choice) {
+        return Some(format!(
+            "The people at {}",
+            super::organize_sites::workplace_name(view, workplace)
+        ));
     }
+    Some(match workspace::placed(view, choice) {
+        workspace::AGITATE_AT_WORKPLACE
+        | OrganizerChoice::CallStrike {
+            workplace: None, ..
+        } => "Everyone at our workplace".into(),
+        OrganizerChoice::CallStrike { workplace, .. } => format!(
+            "Everyone at {}",
+            super::strike_sites::workplace_name(view, workplace)
+        ),
+        workspace::AGITATE_IN_NEIGHBOURHOOD | OrganizerChoice::Canvass { .. } => {
+            "Everyone in our neighbourhood".into()
+        }
+        OrganizerChoice::Agitate { .. } | OrganizerChoice::Engage(_) => "Whoever is there".into(),
+        OrganizerChoice::WithdrawStrike
+        | OrganizerChoice::DeclareDoctrine { .. }
+        | OrganizerChoice::DeclareCampaign { .. }
+        | OrganizerChoice::FileCandidacy { .. }
+        | OrganizerChoice::SendMembers { .. }
+        | OrganizerChoice::MoveBill { .. } => "Our own organization, alone".into(),
+        _ => return None,
+    })
 }
 
 pub(super) fn terms(view: &OrganizerView, choice: &PracticeChoice) -> String {
     if let Some(terms) = aid_card_terms(view, choice) {
         return terms;
     }
+    let reached = whom_it_reaches(view, choice.choice);
     let parties = match (choice.target, choice.partner, &choice.contact) {
-        _ if matches!(
-            choice.benefit,
-            PossibleBenefit::Agitation | PossibleBenefit::Engagement
-        ) =>
-        {
-            whom_it_reaches(view, choice.choice).into()
-        }
-        _ if matches!(
-            choice.benefit,
-            PossibleBenefit::Doctrine
-                | PossibleBenefit::DoctrineStudy
-                | PossibleBenefit::DoctrineNotOpen
-        ) =>
-        {
-            "Our own organization, alone".into()
-        }
+        _ if reached.is_some() => reached.unwrap_or_default(),
         (_, _, Some(contact)) => format!("Reach a household at {contact}"),
         (Some(target), Some(partner), None) if partner.subject != Some(target.subject) => {
             format!("At {} · with {}", target.label, partner.label)
@@ -229,7 +273,7 @@ pub(super) fn terms(view: &OrganizerView, choice: &PracticeChoice) -> String {
         (Some(target), Some(_), None) => format!("With {}", target.label),
         (Some(target), None, None) => format!("From {}", target.label),
         (None, Some(partner), None) => format!("With {}", partner.label),
-        _ => "Party attribution unavailable".into(),
+        _ => "Not known".into(),
     };
     let cost = choice.hours.map_or_else(
         || "Hours unknown".into(),
@@ -281,7 +325,7 @@ fn benefit_text(view: &OrganizerView, choice: &PracticeChoice) -> String {
             |row| {
                 format!(
                     "Voluntary gift up to {} after protected needs.",
-                    crate::human_numbers::currency(match choice.allocation {
+                    crate::human_numbers::money(match choice.allocation {
                         OrganizerAllocation::Collection { target_cash_micros } =>
                             target_cash_micros,
                         _ => row.maximum_cash_micros,
@@ -316,6 +360,15 @@ fn benefit_text(view: &OrganizerView, choice: &PracticeChoice) -> String {
         }
         PossibleBenefit::CountyContact => {
             "The households there ready to act with us are invited; those that join make it a place to call.".into()
+        }
+        PossibleBenefit::TenantCommittee => {
+            "More homes in the tenants' committee; a strike there withholds more rent.".into()
+        }
+        PossibleBenefit::RentStrike => {
+            "A landlord that cannot pay its lender without this rent gives way and cuts it.".into()
+        }
+        PossibleBenefit::RentStrikeEnd => {
+            "The strike ends; the rent put aside goes to the landlord.".into()
         }
         PossibleBenefit::Doctrine => {
             "We hold it from next period, and it takes its hours each period after."
@@ -438,6 +491,13 @@ impl Bulletin {
     fn tell(&mut self, news: &str) {
         self.copy.push_str(news);
         self.copy.push_str("\n\n");
+    }
+
+    /// Tells each thing that happened, in a paragraph of its own.
+    fn tell_all(&mut self, news: &[String]) {
+        for news in news {
+            self.tell(news);
+        }
     }
 
     fn link(&mut self, session: &ObserverSession, period: u64, caption: String, dest: Destination) {
@@ -580,6 +640,25 @@ fn arrival_warning(client: &OrganizerClient, period: u64) -> Option<String> {
     ))
 }
 
+/// The households that joined us at this period's meeting, with the way to the list of our people.
+fn tell_joined(scope: &Scope, live: Option<&OrganizerView>, period: u64, bulletin: &mut Bulletin) {
+    let news = live.and_then(|view| {
+        super::membership::joined_news(view.meeting.as_ref()?, period, |workplace| {
+            super::organize_sites::workplace_name(view, workplace)
+        })
+    });
+    let Some(news) = news else {
+        return;
+    };
+    bulletin.tell(&news);
+    bulletin.link(
+        &scope.session,
+        period,
+        "See our people".into(),
+        Destination::Detail(DispatchDestination::Inspector(OrganizerInspector::Meeting)),
+    );
+}
+
 /// The region that broke away this period, with the way to what its loss does at home.
 fn tell_abroad(scope: &Scope, period: u64, bulletin: &mut Bulletin) {
     let page = super::abroad::page_at(&scope.client, period);
@@ -630,21 +709,32 @@ pub(super) fn bulletin(scope: &Scope) -> Bulletin {
         .view
         .as_ref()
         .filter(|view| view.period == dispatch.period);
-    for news in &live.map(super::strike_sites::won_news).unwrap_or_default() {
-        bulletin.tell(news);
+    bulletin.tell_all(&live.map(super::strike_sites::won_news).unwrap_or_default());
+    if let Some(news) = live.and_then(super::strike_fund::paid_news) {
+        bulletin.tell(&news);
     }
+    tell_joined(scope, live, dispatch.period, &mut bulletin);
+    let homes = live.map(super::tenants::news).unwrap_or_default();
+    bulletin.tell_all(&homes.strikes);
     let pay_cuts = live.map(super::pay_cuts::news).unwrap_or_default();
-    for news in &pay_cuts.ours {
-        bulletin.tell(news);
-    }
+    bulletin.tell_all(&pay_cuts.ours);
     tell_abroad(scope, dispatch.period, &mut bulletin);
     tell_land(scope, dispatch.period, &mut bulletin);
     bulletin.tell(&presentation::dispatch_practices(&dispatch));
     if let Some(news) = live.and_then(super::strike_sites::standing_news) {
         bulletin.tell(&news);
     }
-    for news in &pay_cuts.others {
+    bulletin.tell_all(&pay_cuts.others);
+    if let Some(news) = &homes.evictions {
         bulletin.tell(news);
+    }
+    if homes.any() {
+        bulletin.link(
+            &scope.session,
+            dispatch.period,
+            super::tenants::TITLE.into(),
+            Destination::Detail(DispatchDestination::Inspector(OrganizerInspector::Tenants)),
+        );
     }
     for (caption, board) in pay_cuts.boards {
         bulletin.link(

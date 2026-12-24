@@ -13,12 +13,14 @@ mod draw_odds;
 mod engagement;
 mod event;
 mod force;
+mod housing;
 mod intent;
 mod ordered_action;
 mod organization_meeting;
 mod organization_membership;
 mod organization_roster;
 mod organizer;
+mod party_name;
 mod resource;
 #[allow(
     clippy::unreadable_literal,
@@ -47,6 +49,7 @@ pub use draw_odds::*;
 pub use engagement::*;
 pub use event::*;
 pub use force::*;
+pub use housing::*;
 pub use intent::*;
 pub use ordered_action::*;
 pub use organization_meeting::*;

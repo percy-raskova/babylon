@@ -220,6 +220,14 @@ consumer = "rust/crates/babylon-persistence/src/economic_catalog/preset.rs::nati
 effect = "The county review session after City PD (hearings, county pay)."
 
 [[subsystem]]
+id = "rule/national/homes"
+kind = "rule-file"
+status = "live"
+producer = "content/scenarios/national/homes.bsl"
+consumer = "rust/crates/babylon-persistence/src/economic_catalog/preset.rs::national/homes.bsl"
+effect = "What a landlord asks for an empty home, what its tenants pay, whether it files on those behind and whether it gives way to a rent strike (ADR430)."
+
+[[subsystem]]
 id = "rule/national/class-theory"
 kind = "rule-file"
 status = "live"
@@ -244,6 +252,16 @@ status = "live"
 producer = "content/scenarios/national/soil.bsl"
 consumer = "rust/crates/babylon-persistence/src/economic_catalog/preset.rs::national/soil.bsl"
 effect = "Farming wears each place's soil faster than soil forms where the survey measured it so, part of it for good, and the same food then takes more hours: food costs, hiring and imports move with it (ADR440)."
+
+[[subsystem]]
+id = "rule/national/food-stamps"
+kind = "rule-file"
+status = "live"
+producer = "content/scenarios/national/food-stamps.bsl"
+consumer = "rust/crates/babylon-persistence/src/economic_catalog/preset.rs::national/food-stamps.bsl"
+effect = "The food money the country's fund pays a county's household whose income does not cover its needs (ADR404), among the programs it was paid."
+reason = "In the roster with [class_hypergraph] on, which the shipped Wayne game sets."
+tracking = "PER-405"
 
 [[subsystem]]
 id = "rule/michigan/material-cycle"
@@ -300,11 +318,10 @@ tracking = "wiring workstream (no PER issue yet)"
 [[subsystem]]
 id = "phase/vitality"
 kind = "phase"
-status = "test-only"
+status = "live"
 producer = "rust/crates/babylon-tick/src/phase_order.rs::vitality"
-effect = "The vitality slot of the causal spine."
-reason = "No rule of the national roster homes here; only the test-only pack vitality-attrition.bsl does."
-tracking = "wiring workstream (no PER issue yet)"
+consumer = "content/scenarios/national/food-stamps.bsl::vitality"
+effect = "Who is owed food stamps, decided at the start of the period: rules named `vitality` home in this slot (ADR404)."
 
 [[subsystem]]
 id = "phase/territory"
@@ -657,6 +674,14 @@ consumer = "rust/crates/babylon-tick/src/causal_events.rs::county_debt_period_ev
 effect = "The county's debt payments, skips and unpaid force (ADR362)."
 
 [[subsystem]]
+id = "event/homes_period_events"
+kind = "event"
+status = "live"
+producer = "rust/crates/babylon-tick/src/homes_period_events.rs::homes_period_events"
+consumer = "rust/crates/babylon-tick/src/causal_events.rs::homes_period_events"
+effect = "Each landlord's act on the event page: whom it filed on, whom the court's officers put out, how a rent strike ended (ADR430)."
+
+[[subsystem]]
 id = "event/pay_step_events"
 kind = "event"
 status = "live"
@@ -865,6 +890,22 @@ consumer = "rust/crates/babylon-tick/src/material_replay.rs::contract_dates"
 effect = "A won contract runs 58 periods (PF11): until its last period a call at its workplace is refused ('Our contract covers that workplace') and the employer does not cut pay there; unasked, it renews as it stands."
 
 [[subsystem]]
+id = "feature/homes-and-rent"
+kind = "feature"
+status = "live"
+producer = "rust/crates/babylon-material-circuit/src/housing/payments.rs::settle"
+consumer = "rust/crates/babylon-tick/src/material_replay.rs::Homes"
+effect = "Wayne's tenants pay rent out of each period's wages; those who cannot are filed on, ordered out and removed, and a household without a home goes without (ADR430)."
+
+[[subsystem]]
+id = "feature/tenants-and-landlords"
+kind = "feature"
+status = "live"
+producer = "rust/crates/babylon-practice-contract/src/organizer/tenants.rs::tenant_act"
+consumer = "rust/crates/babylon-client/src/organizer/tenants.rs::reading"
+effect = "The organization meets a landlord's tenants, calls a rent strike and ends one, from a page that names who owns, who is behind and who was put out (ADR430)."
+
+[[subsystem]]
 id = "feature/pay-cut-news"
 kind = "feature"
 status = "live"
@@ -986,7 +1027,7 @@ kind = "feature"
 status = "live"
 producer = "rust/crates/babylon-tick/src/labour_access.rs::publish"
 consumer = "rust/crates/babylon-client/src/organizer/abroad.rs::news"
-effect = "The period's news names a region abroad that breaks away, why, and what it sent before, and says how the counties' jobs, what a person paid for needed goods, the people who went without and imperial rent have moved since the first one did (ADR392). The board The world abroad lists all twelve regions and the hours that go to others in each that rulers on a cut hold; in the full view it also shows how near each movement is to breaking away and counts where the county's households stand."
+effect = "The period's news names a region abroad that breaks away, why, and what it sent before, and says how the counties' jobs, what a person paid for needed goods, the people who went without and imperial rent have moved since the first one did (ADR392). The board The world abroad lists all twelve regions and, in each, the hours that go to others and the part of the goods its people needed that they went without; in the full view it also shows how near each movement is to breaking away and counts where the county's households stand."
 
 [[subsystem]]
 id = "feature/land"
@@ -1023,12 +1064,10 @@ effect = "When the period before was read in the session, each class hull breath
 [[subsystem]]
 id = "feature/credit-bills"
 kind = "feature"
-status = "off"
-producer = "rust/crates/babylon-persistence/src/national_economy/opening/templates.rs::bills_between_businesses"
-consumer = "rust/crates/babylon-persistence/src/national_economy/opening/templates.rs::bills"
-effect = "Businesses trade on bills of credit between them."
-reason = "game.toml sets [credit] bills = false; balance with it on is unverified."
-tracking = "PER-393"
+status = "live"
+producer = "rust/crates/babylon-material-circuit/src/financial/bills.rs::settle"
+consumer = "rust/crates/babylon-client/src/wiki/cards/business_bills.rs::render"
+effect = "A business short of cash buys its materials on a bill, pays it before its next payroll, and leaves its maker with the loss if it cannot; every workplace's page lists the bills it owes and is owed."
 
 [[subsystem]]
 id = "feature/dossier-investigate"

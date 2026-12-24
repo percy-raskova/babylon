@@ -25,7 +25,6 @@ use crate::national_economy::tiers::TierError;
 use crate::observer_material::MaterialHeader;
 use crate::postgres_catalog;
 use crate::production_observation::ProductionSnapshot;
-use crate::production_projection::diagnostics::{Stage, Timing};
 use crate::recorded_labor::RecordedLaborError;
 use crate::site_financial_statements::{SiteFinancialStatements, SiteStatementsError};
 use crate::CampaignFoundation;
@@ -120,6 +119,8 @@ pub enum ObserverEconomyError {
     RecordedLabor(RecordedLaborError),
     ProductionHistoryUnavailable,
     Reference,
+    /// The saved full view of the period cannot be written, or is damaged (ADR399).
+    SavedView,
     /// The frame cannot build the god-mode tier page (ADR347 A).
     Tier(TierError),
     /// The frame cannot build the county's government page (ADR364).
@@ -322,28 +323,9 @@ impl ObserverEconomyReader {
         })
     }
 
-    /// Only a newly discovered P0 reaches this read. Recheck the head in the same snapshot
-    /// as the authenticated components before retaining the admission for the first publisher.
-    pub(crate) fn warm_new_national_opening(
-        &self,
-        campaign: CampaignId,
-    ) -> Result<bool, ObserverEconomyError> {
-        let _timing = Timing::start(Stage::JournalWarmup, 0);
-        match self.with_statement_source(campaign, 0, |tx, source| {
-            if source.preset_id() != "national-world" || tx.query_opt(
-                "SELECT 1 FROM public.v_committed_tick_status_v1 WHERE campaign_id=$1 LIMIT 1",
-                &[campaign.as_uuid()],
-            ).map_err(|_| ObserverEconomyError::Database)?.is_some() {
-                return Err(ObserverEconomyError::TickAbsent);
-            }
-            Ok(((), None))
-        }) {
-            Ok(()) => Ok(true),
-            Err(ObserverEconomyError::TickAbsent | ObserverEconomyError::CampaignAbsent) => {
-                Ok(false)
-            }
-            Err(error) => Err(error),
-        }
+    /// Give back the admitted founding this reader kept from its last read.
+    pub(crate) fn let_go_of_foundation(&self) {
+        self.foundation.let_go();
     }
 
     pub(super) fn with_statement_source<T, E: From<ObserverEconomyError>>(
@@ -681,6 +663,23 @@ impl ObserverEconomyReader {
     /// # Errors
     /// Refuses authority, malformed identities, unknown presets or invalid clocks.
     pub fn campaigns(&self) -> Result<Vec<CampaignSummary>, ObserverEconomyError> {
+        self.with_catalog(|transaction| {
+            let mut presets: Vec<_> = MICHIGAN_CONTENT_PRESETS.iter().map(|p| p.id()).collect();
+            presets.push("national-world");
+            transaction
+                .query(CAMPAIGN_CATALOG_SQL, &[&presets])
+                .map_err(|_| ObserverEconomyError::Database)?
+                .iter()
+                .map(campaign_summary)
+                .collect()
+        })
+    }
+
+    /// One read of the catalog's rows, on a connection of its own whose authority is rechecked.
+    pub(super) fn with_catalog<T>(
+        &self,
+        read: impl FnOnce(&mut Transaction<'_>) -> Result<T, ObserverEconomyError>,
+    ) -> Result<T, ObserverEconomyError> {
         let mut config = self.config.clone();
         config
             .connect_timeout(crate::postgres_catalog::CATALOG_CONNECT_TIMEOUT)
@@ -696,15 +695,7 @@ impl ObserverEconomyReader {
             .read_only(true)
             .start()
             .map_err(|_| ObserverEconomyError::Database)?;
-        let mut presets: Vec<_> = MICHIGAN_CONTENT_PRESETS.iter().map(|p| p.id()).collect();
-        presets.push("national-world");
-        let rows = transaction
-            .query(CAMPAIGN_CATALOG_SQL, &[&presets])
-            .map_err(|_| ObserverEconomyError::Database)?;
-        let result = rows
-            .iter()
-            .map(campaign_summary)
-            .collect::<Result<Vec<_>, _>>()?;
+        let result = read(&mut transaction)?;
         transaction
             .commit()
             .map_err(|_| ObserverEconomyError::Database)?;

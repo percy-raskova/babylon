@@ -29,6 +29,7 @@ use super::{
     OrganizerBill, OrganizerCampaignPayment, OrganizerElectionBook, OrganizerElectionTerms,
     OrganizerMemberHours, OrganizerMotion, OrganizerProgramme,
 };
+use super::{OrganizerCountyLandlord, OrganizerLandlord, OrganizerTenantAct};
 use crate::county_review::{ContactPreview, PositionKey};
 use crate::{EngagementBook, OrganizerEngagementRecord};
 use crate::{OrganizationMemberId, Road};
@@ -145,6 +146,10 @@ pub struct OrganizerConfig {
     /// captured when the campaign opens, in site and unit order (ADR360 R2). An empty list is not written.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub county_workplaces: Vec<OrganizerCountyWorkplace>,
+    /// The landlords of the organization's county whose tenants it may meet, captured when the campaign opens, in
+    /// identity order (ADR430). An empty list is not written.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub county_landlords: Vec<OrganizerCountyLandlord>,
     pub inquiry_hours: u64,
     pub contact_hours: u64,
     pub partner_response_hours: u64,
@@ -299,9 +304,9 @@ pub struct OrganizerStrikeFund {
 /// premises the record states: each group's cash, hours on the rolls and rate held as the period opens; the ask on
 /// the mean hours the workplace's waged people worked over its last thirteen periods with no hours withheld there
 /// (ADR349 R11), and no forecast where it has none; a period with
-/// every waged hour there withheld makes the workplace no profit, or, where owners or unpaid family work there
-/// too and keep working, the usual profit less the part the waged hours make of it by hours on the rolls (ADR363
-/// R3.3); one with only some withheld is struck, its cost shown both where it costs what a full stoppage does and
+/// every waged hour there withheld loses the workplace its usual profit and the wear of its machines (ADR406), or,
+/// where owners or unpaid family work there too and keep working, the part of both that the waged hours make by
+/// hours on the rolls (ADR363 R3.3); one with only some withheld is struck, its cost shown both where it costs what a full stoppage does and
 /// where it makes the usual profit; the fund keeps its cash as the period opens and takes nothing more; one year
 /// ahead.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -317,11 +322,19 @@ pub struct OrganizerStrikeForecast {
     /// W: the strikers' pay a period, those hours at their rates, in micros.
     #[serde(with = "super::nonnegative_decimal_i128")]
     pub strikers_pay_micros: i128,
-    /// L: what a period with every waged hour there withheld costs its employer on PF7's count (no profit while
-    /// struck; where owners or unpaid family work there too, the waged part of the fall in profit expected while
-    /// they keep working, as the struck close counts it, ADR363 R3.3), in micros.
+    /// L: what a period with every waged hour there withheld costs its employer on PF7's count (its usual
+    /// profit and its machines' wear, ADR406; where owners or unpaid family work there too, the waged part of them,
+    /// as the struck close counts it, ADR363 R3.3), in micros.
     #[serde(with = "super::nonnegative_decimal_i128")]
     pub lost_profit_micros: i128,
+    /// The part of L that is the workplace's usual profit, in micros; the rest is its idle machines' wear.
+    #[serde(with = "super::nonnegative_decimal_i128")]
+    pub lost_usual_profit_micros: i128,
+    /// The finished goods the workplace holds as the period opens, in basis points of what it sent in the period
+    /// that closed (ADR406 R3): it sells from them while its people are out, and L starts as they run out. Absent
+    /// where it makes nothing that can be held.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub finished_goods_bps: Option<u64>,
     /// The unstruck periods L is the mean of, at most a year's.
     pub unstruck_periods: u32,
     /// What stoppages there have cost the employer within the year already, in micros.
@@ -352,11 +365,9 @@ pub struct OrganizerStrikeAskForecast {
     pub deciders: Vec<OrganizerStrikeDeciderForecast>,
     /// Each period of the year with the fund behind the call: the hours withheld and the employer's count.
     pub periods: Vec<OrganizerStrikePeriodForecast>,
-    /// The period of the call at whose close the employer gives way with the fund, where a period with any
-    /// hours withheld makes the workplace no profit; none where it does not within the year.
+    /// The period of the call at whose close the employer gives way with the fund; none where it does not within the
+    /// year.
     pub wins_after: Option<u32>,
-    /// The same where a period with only some hours withheld makes the workplace its usual profit.
-    pub wins_after_full_only: Option<u32>,
 }
 
 /// One decider at a workplace under one ask (ADR349 R5, PF5): a household group deciding whole, a member share of
@@ -379,19 +390,16 @@ pub struct OrganizerStrikeDeciderForecast {
 }
 
 /// One period of a call run with the fund behind it (ADR349 R5): the hours withheld, and the employer's count at
-/// its close both ways the forecast reads a period with only some hours withheld.
+/// its close.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct OrganizerStrikePeriodForecast {
     /// The hours withheld at the workplace in the period.
     pub withheld_hours: u64,
-    /// What stoppages there have cost the employer within the year at its close, where a period with any hours
-    /// withheld makes no profit, in micros.
+    /// What stoppages there have cost the employer within the year at its close, in micros: each struck period costs
+    /// what the hours withheld in it stop.
     #[serde(with = "super::nonnegative_decimal_i128")]
-    pub count_if_no_profit_micros: i128,
-    /// The same where a period with only some hours withheld makes the usual profit, in micros.
-    #[serde(with = "super::nonnegative_decimal_i128")]
-    pub count_if_full_only_micros: i128,
+    pub count_micros: i128,
 }
 
 /// What the strike fund took and paid in the period that closed (PF3), from that period's committed receipts:
@@ -510,6 +518,19 @@ pub enum OrganizerChoice {
     /// Move a bill from a seat the organization holds.
     MoveBill {
         bill: OrganizerBill,
+    },
+    /// Meet the tenants of a landlord of the county, the organizer alone, on the contact hours: homes join the
+    /// tenants' committee (ADR430).
+    MeetTenants {
+        landlord: u64,
+    },
+    /// Call a rent strike: the committee at that landlord withholds its rent together (ADR430).
+    CallRentStrike {
+        landlord: u64,
+    },
+    /// End the rent strike at that landlord: the rent put aside is paid over (ADR430).
+    EndRentStrike {
+        landlord: u64,
     },
     /// Fight an engagement at the hex `site` with a hand sealed from the movement's deck (Contact,
     /// the combat card duel; the Director's ruling of 2026-12-17).
@@ -687,6 +708,16 @@ pub enum OrganizerRefusal {
     /// A contract the organization won covers the workplace in the period the call would resolve:
     /// until its last period the organization calls no stoppage there (PF11, ADR323 F6).
     StrikeUnderContract,
+    /// The campaign captured no landlord of its county (ADR430).
+    TenantsUnavailable,
+    /// The landlord named is not one of the county's the campaign captured, or stands for many small ones.
+    NotACountyLandlord,
+    /// No home of that landlord is in the tenants' committee, so nobody would withhold rent.
+    NoOrganizedTenants,
+    /// A rent strike already stands at that landlord.
+    RentStrikeStands,
+    /// No rent strike stands at that landlord to end.
+    NoRentStrike,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -848,6 +879,10 @@ pub enum OrganizerOutcome {
     BillMoved,
     /// The organization fought an engagement; the period's journal carries the duel and its result.
     Engaged,
+    /// The organizer met the tenants of a landlord (ADR430).
+    TenantsMet,
+    RentStrikeCalled,
+    RentStrikeEnded,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -991,6 +1026,13 @@ pub struct OrganizerState {
     /// Whether the members' contact hours go to common land, by the standing order that sent them (ADR441).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub members_on_common_land: bool,
+    /// What the organization did at a landlord's homes in the period that closed, which the next collection of
+    /// rent reads (ADR430).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tenant_act: Option<OrganizerTenantAct>,
+    /// What the public sees of each captured landlord as the period closed, in identity order (ADR430).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub landlords: Vec<OrganizerLandlord>,
 }
 
 /// Exact evidence produced by one resolved organizer period.
@@ -1280,6 +1322,12 @@ pub struct OrganizerView {
     /// and the periods it holds. Left off the wire where the campaign keeps no book or has won none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub won_contracts: Vec<OrganizationContract>,
+    /// The landlords of the county whose tenants the organization may meet, with their names (ADR430).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub county_landlords: Vec<OrganizerCountyLandlord>,
+    /// What the public sees of each of them as the last period closed (ADR430). Empty before the first close.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub landlords: Vec<OrganizerLandlord>,
     /// The cuts of pay at the close (ADR323, PF4). Absent until the world that moves pay discloses them from the
     /// period that closed.
     #[serde(default, skip_serializing_if = "Option::is_none")]

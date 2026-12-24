@@ -3,34 +3,30 @@
 //! reach; a petition's signatures against those it needs; our hours and our fund; and the periods
 //! left to the filing period, the qualifying period, the primary and the general count.
 //!
-//! Its controls draft the campaign's acts, as "Where to organize" drafts a contact: declare a
-//! campaign with a programme, file for a seat in a party's primary or without party affiliation,
-//! canvass the neighbourhood, and send the members' hours to doors or back to their workplaces.
-//! Each control says when the contract would refuse it, by the refusal's name, as far as the page
-//! knows; the review of a drafted act gives the contract's own answer.
+//! Its cards (`campaign_cards`) show most of this and draft the campaign's acts, as "Where to
+//! organize" drafts a contact: declare a campaign with a programme, file for a seat in a party's
+//! primary or without party affiliation, canvass the neighbourhood, and send the members' hours to
+//! doors or back to their workplaces. An act the contract would refuse, as far as the page knows,
+//! has no button, and its card says why; the review of a drafted act gives the contract's own
+//! answer.
 //!
 //! The reading reads the committed organizer view of the live period and the government page
 //! beside it (`government_read`). A value neither carries is stated as not known, with what is
 //! missing, and is never shown as zero (UI-07).
 use super::government_read::{self, Shown};
 use super::government_words::{self as words, Names};
-#[cfg(test)]
-use super::ui::ActionButton;
-use super::ui::{self, DetailControls, OrganizerAction};
+use super::ui::OrganizerAction;
 use super::{OrganizerClient, OrganizerInspector};
 use crate::human_numbers;
 use crate::navigation::{GodMode, Perspective};
 use crate::observer::ObserverSession;
-use crate::observer_io::ObserverSet;
-use crate::observer_theme as theme;
 use babylon_persistence::national_economy::government::{CountyGovernmentPage, CyclePage};
 use babylon_persistence::runtime_session::OrganizerView;
 use babylon_practice_contract::{
     CountyDebtOrder, OrganizationMemberId, OrganizerBill, OrganizerCampaign, OrganizerChoice,
-    OrganizerMemberHours, OrganizerProgramme, OrganizerRefusal, OrganizerReliefUnit, PartyLine,
-    Road, MICHIGAN_COUNTY_FILING_FEE_MICROS, MICHIGAN_QUALIFYING_PETITION_MINIMUM,
+    OrganizerProgramme, OrganizerRefusal, OrganizerReliefUnit, Road,
+    MICHIGAN_QUALIFYING_PETITION_MINIMUM,
 };
-use bevy::prelude::*;
 use std::cmp::Ordering;
 use std::fmt::Write as _;
 
@@ -42,9 +38,6 @@ pub(super) const QUESTION: &str = "Which road do we take for each seat, whom mus
 
 /// The one rule the count applies, as the full view states it (design B.3).
 const ONE_RULE: &str = "THE RULE · Each household of a district compares what its own books would hold under each slate it knows the programme of, and under the payroll's standing slate where the county pays it. It votes for the slate worth most to it when that lead exceeds a vote's cost and its group has the hour. A household no slate reached, and the county does not pay, stays home. The count has no dice: what is shown is exact.";
-
-/// What the roads cost and where each is decided (design B.9.6).
-const ROADS: &str = "In a party's primary · 2 hours and the $100 fee (MCL 46.411), by the filing period; decided at the primary in August, against the incumbents and the payroll's standing vote.\nWithout party affiliation · 2 hours and a qualifying petition, no fee (MCL 168.590), by the qualifying period; decided at the general count in November, against the same payroll.\nA line carries no votes of its own: a household's vote follows its own books, never a label.";
 
 /// Whether the board offers the reading: the live view, and a government page beside it.
 pub(super) fn has_entry(client: &OrganizerClient, session: &ObserverSession) -> bool {
@@ -295,75 +288,52 @@ pub(super) fn unit_price(client: &OrganizerClient) -> Option<i128> {
 }
 
 /// The canvass the view can draft: at the neighbourhood's hex.
-fn canvass(view: &OrganizerView) -> Option<OrganizerChoice> {
+pub(super) fn canvass(view: &OrganizerView) -> Option<OrganizerChoice> {
     view.agitation.map(|notice| OrganizerChoice::Canvass {
         site: notice.neighbourhood_cell,
     })
 }
 
-/// The fund, as the view discloses it.
-fn fund(view: &OrganizerView) -> String {
+/// What our account holds, in a sentence, as the view discloses it.
+pub(super) fn fund(view: &OrganizerView) -> String {
     view.strike
         .and_then(|notice| notice.fund)
         .and_then(|fund| fund.flows)
         .map_or_else(
-            || "not known: the world did not disclose our account for this period".into(),
+            || {
+                "What our account holds isn't known: the world didn't disclose it for this period."
+                    .into()
+            },
             |flows| {
                 format!(
-                    "{} as period {} opens",
-                    human_numbers::currency_to_cent(flows.cash_micros),
+                    "Our account holds {} as period {} opens.",
+                    human_numbers::money(flows.cash_micros),
                     flows.period
                 )
             },
         )
 }
 
-fn means(text: &mut String, view: &OrganizerView) {
-    let _ = write!(
-        text,
-        "\n\nOUR MEANS\nHours · {} free for the next period · each act of the campaign takes {}; the members' door order takes none\nOur account · {}\nThe filing fee in a party's primary · {} (MCL 46.411), paid from our account when the filing resolves",
-        words::counted(view.available_hours, "hour", "hours"),
-        words::counted(view.contact_hours, "hour", "hours"),
-        fund(view),
-        human_numbers::currency_to_cent(MICHIGAN_COUNTY_FILING_FEE_MICROS)
-    );
-}
-
-fn petition(text: &mut String, page: &CountyGovernmentPage) {
-    if !has_parties(page) {
-        return;
-    }
-    let _ = write!(
-        text,
-        "\n\nTHE PETITION · without party affiliation\nNeeds · {} signatures in the seat's district (MCL 168.544f's minimum, as the contract holds it)\nA signature is a household of the district our campaign has reached: at doors, in our home district only; at work, one part in each district.",
-        human_numbers::grouped(u128::from(MICHIGAN_QUALIFYING_PETITION_MINIMUM))
-    );
-    let resolves = page.period.saturating_add(1);
-    let Some(campaign) = standing(page, resolves) else {
-        text.push_str("\nHolds · none: we have declared no campaign that stands, and a petition counts only what a campaign has reached.");
+/// The households our members reached at each workplace, where the campaign stands.
+fn at_work(text: &mut String, view: &OrganizerView, page: &CountyGovernmentPage) {
+    let Some(campaign) = standing(page, page.period.saturating_add(1)) else {
         return;
     };
-    text.push_str("\nOur home district is not on the organizer's view, so each seat holds its share of our reach at work and, if it is our home district, every door as well. The review of a filing counts it exactly.");
-    for seat in &page.body.seats {
-        let (least, most) = signatures(page, campaign, seat.number);
-        let verdict = if least >= MICHIGAN_QUALIFYING_PETITION_MINIMUM {
-            "enough"
-        } else if most < MICHIGAN_QUALIFYING_PETITION_MINIMUM {
-            "short"
-        } else {
-            "enough only if it is our home district"
-        };
+    if campaign.workplaces.is_empty() {
+        return;
+    }
+    text.push_str("\n\nREACHED AT WORK");
+    for reach in &campaign.workplaces {
         let _ = write!(
             text,
-            "\nSeat {} · {} at work, {} with our doors · {verdict}",
-            seat.number,
-            human_numbers::grouped(u128::from(least)),
-            human_numbers::grouped(u128::from(most))
+            "\n{} · {}",
+            super::organize_sites::workplace_name(view, reach.workplace),
+            words::counted(reach.households, "household", "households")
         );
     }
 }
 
-/// The body of the reading.
+/// The reading under the cards: what the page holds of the Commission, the filings, the counts and the law.
 pub(super) fn reading(
     client: &OrganizerClient,
     session: &ObserverSession,
@@ -378,292 +348,16 @@ pub(super) fn reading(
         Err(words) => return words,
     };
     let names = Names::of(page, Some(view.actor_id), client.county_review.as_ref());
-    let mut text = format!(
-        "{QUESTION}\n\nRead at period {} · {}",
-        page.period,
-        shown.badge()
-    );
-    words::cycle(&mut text, page.cycle.as_ref(), page.period);
-    means(&mut text, view);
-    let workplace = |workplace| super::organize_sites::workplace_name(view, workplace);
-    words::book(&mut text, page.campaign.as_ref(), &workplace);
-    petition(&mut text, page);
-    let _ = write!(text, "\n\nTHE ROADS\n{ROADS}");
-    words::election_law(&mut text, page);
+    let mut text = format!("Read at period {} · {}", page.period, shown.badge());
+    at_work(&mut text, view, page);
     words::seats(&mut text, page, names);
     words::filings(&mut text, page, names);
     words::counts(&mut text, page, names);
+    words::election_law(&mut text, page);
     if shown == Shown::Full {
         let _ = write!(text, "\n\n{ONE_RULE}");
     }
-    text.push_str(
-        "\n\nEach act below drafts the act for review; nothing is sent until the review.",
-    );
     text
-}
-
-/// One control: its words, with the refusal by name where the contract would refuse it, and the
-/// act it drafts.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) struct Control {
-    pub(super) label: String,
-    pub(super) choice: Option<OrganizerChoice>,
-}
-
-impl Control {
-    pub(super) fn act(
-        label: String,
-        choice: OrganizerChoice,
-        refusal: Option<OrganizerRefusal>,
-    ) -> Self {
-        let label = match refusal {
-            Some(refusal) => format!(
-                "{label}\nREFUSED: {}",
-                super::presentation::refusal(refusal)
-            ),
-            None => label,
-        };
-        Self {
-            label,
-            choice: Some(choice),
-        }
-    }
-
-    fn line(label: impl Into<String>) -> Self {
-        Self {
-            label: label.into(),
-            choice: None,
-        }
-    }
-}
-
-fn declare_controls(client: &OrganizerClient, view: &OrganizerView, controls: &mut Vec<Control>) {
-    controls.push(Control::line("Declare a campaign, pledging a programme"));
-    for programme in programmes(unit_price(client)) {
-        let choice = OrganizerChoice::DeclareCampaign { programme };
-        let bills = programme
-            .bills()
-            .into_iter()
-            .map(words::bill_words)
-            .collect::<Vec<_>>()
-            .join("; ");
-        controls.push(Control::act(
-            format!("Declare · {bills} · {} hours", view.contact_hours),
-            choice,
-            refusal(client, view, choice),
-        ));
-    }
-}
-
-fn road_label(road: Road, page: &CountyGovernmentPage, campaign: &OrganizerCampaign) -> String {
-    let parties = has_parties(page);
-    let closes = page
-        .cycle
-        .as_ref()
-        .filter(|cycle| cycle.election_year == campaign.election_year)
-        .map_or_else(String::new, |cycle| {
-            format!(" · closes period {}", closes(cycle, road, parties))
-        });
-    let cost = if road == Road::WithoutAffiliation && parties {
-        format!(
-            "a petition of {}",
-            human_numbers::grouped(u128::from(MICHIGAN_QUALIFYING_PETITION_MINIMUM))
-        )
-    } else {
-        human_numbers::currency_to_cent(MICHIGAN_COUNTY_FILING_FEE_MICROS)
-    };
-    format!("{} · {cost}{closes}", words::road_words(road))
-}
-
-fn file_controls(
-    client: &OrganizerClient,
-    view: &OrganizerView,
-    page: &CountyGovernmentPage,
-    controls: &mut Vec<Control>,
-) {
-    let resolves = view.period.saturating_add(1);
-    let Some(campaign) = standing(page, resolves) else {
-        controls.push(Control::line(format!(
-            "File for a seat · {}",
-            super::presentation::refusal(OrganizerRefusal::NoCampaign)
-        )));
-        return;
-    };
-    let Some(member) = members(view).first().copied() else {
-        controls.push(Control::line(format!(
-            "File for a seat · {} The organizer's view names none of our members.",
-            super::presentation::refusal(OrganizerRefusal::NoMemberToName)
-        )));
-        return;
-    };
-    let roads: Vec<Road> = if has_parties(page) {
-        PartyLine::ALL
-            .into_iter()
-            .map(Road::Primary)
-            .chain([Road::WithoutAffiliation])
-            .collect()
-    } else {
-        vec![Road::WithoutAffiliation]
-    };
-    controls.push(Control::line(format!(
-        "File for a seat, naming {}",
-        super::meeting::member_words(member)
-    )));
-    for seat in &page.body.seats {
-        controls.push(Control::line(format!(
-            "Seat {} · held by {} on {}",
-            seat.number,
-            Names::of(page, Some(view.actor_id), None).organization(seat.organization),
-            words::line_words(seat.line)
-        )));
-        for road in &roads {
-            let choice = OrganizerChoice::FileCandidacy {
-                seat: seat.number,
-                member,
-                road: *road,
-            };
-            controls.push(Control::act(
-                format!(
-                    "File · seat {} · {} · {} hours",
-                    seat.number,
-                    road_label(*road, page, campaign),
-                    view.contact_hours
-                ),
-                choice,
-                refusal(client, view, choice),
-            ));
-        }
-    }
-}
-
-fn reach_controls(client: &OrganizerClient, view: &OrganizerView, controls: &mut Vec<Control>) {
-    match canvass(view) {
-        Some(choice) => controls.push(Control::act(
-            format!("Canvass the neighbourhood · {} hours", view.contact_hours),
-            choice,
-            refusal(client, view, choice),
-        )),
-        None => controls.push(Control::line(
-            "Canvass · not offered: this campaign has no neighbourhood hex to knock in.",
-        )),
-    }
-    let standing_order = client
-        .government
-        .as_ref()
-        .and_then(|page| standing(page, view.period.saturating_add(1)))
-        .map(|campaign| campaign.members_to);
-    for (to, words) in [
-        (
-            OrganizerMemberHours::Doors,
-            "Send the members' hours to doors",
-        ),
-        (
-            OrganizerMemberHours::Workplaces,
-            "Send the members' hours back to their workplaces",
-        ),
-    ] {
-        let choice = OrganizerChoice::SendMembers { to };
-        let label = if standing_order == Some(to) {
-            format!("{words} · the order that stands")
-        } else {
-            format!("{words} · a standing order, no hours")
-        };
-        controls.push(Control::act(label, choice, refusal(client, view, choice)));
-    }
-}
-
-/// The reading's controls, in order: declare, file for each seat on each road, canvass, and the
-/// members' order. Empty without the live view and a page.
-pub(super) fn controls(client: &OrganizerClient, session: &ObserverSession) -> Vec<Control> {
-    let (Some(view), Some(page)) = (
-        super::strike_fund::live_view(client, session),
-        client.government.as_ref(),
-    ) else {
-        return Vec::new();
-    };
-    let mut controls = Vec::new();
-    declare_controls(client, view, &mut controls);
-    file_controls(client, view, page, &mut controls);
-    reach_controls(client, view, &mut controls);
-    controls
-}
-
-/// The panel that holds the reading's controls.
-#[derive(Component, Default)]
-pub(super) struct CampaignRows {
-    shown: Option<Vec<Control>>,
-}
-
-/// The panel of controls, empty until a view and a page are held.
-pub(super) fn spawn_rows(body: &mut ChildSpawnerCommands) {
-    body.spawn((
-        ui::column(),
-        DetailControls(OrganizerInspector::Campaign),
-        CampaignRows::default(),
-    ));
-}
-
-/// Spawns `controls` under `panel`: a line of words for each line, a button for each act.
-pub(super) fn spawn_controls(commands: &mut Commands, panel: Entity, controls: Vec<Control>) {
-    commands
-        .entity(panel)
-        .despawn_related::<Children>()
-        .with_children(|panel| {
-            for control in controls {
-                match control.choice {
-                    Some(choice) => {
-                        ui::button(panel, &control.label, OrganizerAction::Choose(choice));
-                    }
-                    None => {
-                        panel.spawn(ui::text(control.label, 15.0, theme::PAPER));
-                    }
-                }
-            }
-        });
-}
-
-/// Rebuilds the controls when what they would say changes. Drafting an act changes the draft and
-/// not the page, so it rebuilds nothing and the pressed control keeps focus.
-pub(super) fn sync_rows(
-    client: Res<OrganizerClient>,
-    session: Res<ObserverSession>,
-    mut panels: Query<(Entity, &mut CampaignRows)>,
-    mut commands: Commands,
-) {
-    let shown = controls(&client, &session);
-    for (panel, mut rows) in &mut panels {
-        if rows.shown.as_ref() == Some(&shown) {
-            continue;
-        }
-        rows.shown = Some(shown.clone());
-        spawn_controls(&mut commands, panel, shown.clone());
-    }
-}
-
-/// Registers the controls' rebuild.
-pub(super) fn install(app: &mut App) {
-    app.add_systems(Update, sync_rows.in_set(ObserverSet::Paint));
-}
-
-/// The acts the reading's controls hold, for a test to press.
-#[cfg(test)]
-pub(super) fn shown_acts(world: &mut World) -> Vec<OrganizerChoice> {
-    let mut stack: Vec<Entity> = world
-        .query_filtered::<Entity, With<CampaignRows>>()
-        .iter(world)
-        .collect();
-    let mut acts = Vec::new();
-    while let Some(entity) = stack.pop() {
-        if let Some(ActionButton(OrganizerAction::Choose(choice))) =
-            world.get::<ActionButton>(entity)
-        {
-            acts.push(*choice);
-        }
-        if let Some(children) = world.get::<Children>(entity) {
-            stack.extend(children.iter());
-        }
-    }
-    acts
 }
 
 /// The bills of our programme, which a seat may move.

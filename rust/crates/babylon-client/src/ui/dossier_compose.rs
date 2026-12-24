@@ -223,6 +223,10 @@ pub enum SignalDetailLevel {
     Technical,
 }
 
+/// The label the archive gives a county's five-digit code. The code is evidence, so a page leaves
+/// it out until its evidence is open.
+pub(crate) const COUNTY_CODE: &str = "County GEOID";
+
 /// Exact retained display labels and values, with evidence expanded inline.
 #[must_use]
 pub fn retained_signal_segments(

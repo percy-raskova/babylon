@@ -5,7 +5,8 @@
 //!
 //! The reading and the yearly news read one page of the organizer's snapshot, `LandPage`. The soil survey, farm
 //! output and customs are published, so the reading is the same in every view.
-use super::campaign::{self, Control};
+use super::campaign;
+use super::government::{self, Control};
 use super::ui::{self, DetailControls, OrganizerAction};
 use super::{strike_fund, OrganizerClient, OrganizerInspector};
 use crate::human_numbers;
@@ -161,7 +162,7 @@ fn sync_rows(
             continue;
         }
         rows.shown = Some(shown.clone());
-        campaign::spawn_controls(&mut commands, panel, shown.clone());
+        government::spawn_controls(&mut commands, panel, shown.clone());
     }
 }
 

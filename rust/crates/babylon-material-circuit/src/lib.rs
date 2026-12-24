@@ -38,6 +38,11 @@ pub use household_lifecycle::{
     reconcile_resident_workforce, HouseholdLifecycleBook, HouseholdLifecyclePosition,
     HouseholdLifecycleRates, HouseholdLifecycleReceipt, ResidentAges, ResidentWorkforceAttrition,
 };
+mod housing;
+pub use housing::{
+    apportion_homes, HomesBook, HomesGroup, HomesLandlord, HomesTenancy, HomesTerms,
+    HousingPayment, HousingPaymentKind, StrikeEnd,
+};
 mod inventory;
 mod maintenance;
 mod model;
@@ -45,13 +50,13 @@ mod orders;
 mod pay_fight;
 pub use pay_fight::{
     employer_gives_way, forecast as forecast_strike, household_stops, national_pay_step,
-    organizable_workplace, organizable_workplaces, struck_period_cost, wage_paying_workplaces,
-    waged_part_of_cost, waged_workplaces, weigh as weigh_pay_fight, year_of_ask, Ask, AskForecast,
-    DeciderForecast, Employer, ForecastReading, GaveWay, GoesWithout, HouseholdDecision,
-    HouseholdWeighing, MemberDues, MemberShare, PayFightAsked, PayFightBook, PayFightError,
-    PayFightReading, PayFightWeighings, PeriodForecast, SiteForecast, Stoppage, StrikeCall,
-    StrikeFund, Weighed, WorkplaceRow, MEMBER_DUES_BPS, NATIONAL_PAY_STEP_BPS,
-    PAY_FIGHT_BOOK_DOMAIN, STOPPAGE_SHARE_BPS, YEAR_PERIODS,
+    organizable_workplace, organizable_workplaces, sold_from_stock, struck_period_cost,
+    wage_paying_workplaces, waged_part_of_cost, waged_workplaces, weigh as weigh_pay_fight,
+    year_of_ask, Ask, AskForecast, DeciderForecast, Employer, ForecastReading, GaveWay,
+    GoesWithout, HouseholdDecision, HouseholdWeighing, MemberDues, MemberShare, PayFightAsked,
+    PayFightBook, PayFightError, PayFightReading, PayFightWeighings, PeriodForecast, SiteForecast,
+    StockCover, Stoppage, StrikeCall, StrikeFund, Weighed, WorkplaceRow, MEMBER_DUES_BPS,
+    NATIONAL_PAY_STEP_BPS, PAY_FIGHT_BOOK_DOMAIN, STOPPAGE_SHARE_BPS, YEAR_PERIODS,
 };
 pub mod ground;
 mod payments;
@@ -93,11 +98,12 @@ pub use financial::{
     BillEvent, BillReceipt, CapitalContributionOrder, CapitalContributionReceipt,
     CompanyDistributionReceipt, CompanyPayoutPolicy, ContributionId, DebtBook, DebtClaim,
     DebtMemory, DebtOrder, DebtPeriod, DistributionPolicy, DistributionReceipt,
-    FinancialInstitutions, InstitutionLocation, LayoffRecord, OwnershipClaim, PublicAllocation,
-    PublicBudget, PublicBudgetReceipt, PublicDebtBorrower, PublicDebtEvent, PublicDebtReceipt,
-    PublicDebtTerms, PublicProgram, PublicProgramKey, PublicProgramReceipt, PublicProgramTerms,
-    PublicSpendingRule, PublicTransferTreatment, TaxBasis, TaxPolicy, TaxReceipt,
-    DEBT_YEAR_PERIODS, MAX_LAYOFF_HALF_PERIODS, MAX_LAYOFF_PERIODS, MAX_PROGRAM_SHARE_BPS,
+    FinancialInstitutions, FoodAidClaim, InstitutionLocation, LayoffRecord, OwnershipClaim,
+    PublicAllocation, PublicBudget, PublicBudgetReceipt, PublicDebtBorrower, PublicDebtEvent,
+    PublicDebtReceipt, PublicDebtTerms, PublicProgram, PublicProgramKey, PublicProgramReceipt,
+    PublicProgramTerms, PublicSpendingRule, PublicTransferTreatment, TaxBasis, TaxPolicy,
+    TaxReceipt, DEBT_YEAR_PERIODS, MAX_LAYOFF_HALF_PERIODS, MAX_LAYOFF_PERIODS,
+    MAX_PROGRAM_SHARE_BPS,
 };
 pub use household_time::{
     consume_household_contributions, HouseholdContributionReceipt, HouseholdContributionUse,

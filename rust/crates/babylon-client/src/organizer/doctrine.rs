@@ -157,12 +157,8 @@ fn cost_words(cost: EventCost) -> String {
     match (cost.hours, cost.money_micros) {
         (0, 0) => "nothing".into(),
         (spent, 0) => hours(spent),
-        (0, money) => human_numbers::currency_to_cent(money),
-        (spent, money) => format!(
-            "{} and {}",
-            hours(spent),
-            human_numbers::currency_to_cent(money)
-        ),
+        (0, money) => human_numbers::money(money),
+        (spent, money) => format!("{} and {}", hours(spent), human_numbers::money(money)),
     }
 }
 
@@ -467,7 +463,7 @@ fn blocked_words(
         }
         OrganizerRefusal::DoctrineFundsShort => format!(
             "it costs {}, and we have no account of our own to pay it from",
-            human_numbers::currency_to_cent(node.cost.money_micros)
+            human_numbers::money(node.cost.money_micros)
         ),
         OrganizerRefusal::InsufficientCommittedTime => format!(
             "upkeep takes all {} of our standing hours a period, so none are left to study it",

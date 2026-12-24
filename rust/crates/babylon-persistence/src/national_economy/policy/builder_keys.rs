@@ -66,6 +66,7 @@ pub(super) struct RawProgram {
     amount_per_person_micros: Option<i128>,
     share_bps: Option<u32>,
     dollars_a_year: Option<BTreeMap<String, u64>>,
+    jobless_periods: Option<u16>,
     recipients: String,
 }
 
@@ -437,7 +438,7 @@ fn domestic_county(text: &str) -> Result<CountyGeoid, Error> {
 fn programs(raw: Option<Vec<RawProgram>>, schema_8: bool) -> Result<Vec<GameProgram>, Error> {
     let rows = match (schema_8, raw) {
         (false, None) => return Ok(Vec::new()),
-        (true, Some(rows)) if (2..=5).contains(&rows.len()) => rows,
+        (true, Some(rows)) if (2..=6).contains(&rows.len()) => rows,
         _ => return Err(Error::Shape),
     };
     let mut seen = BTreeSet::new();
@@ -450,6 +451,19 @@ fn programs(raw: Option<Vec<RawProgram>>, schema_8: bool) -> Result<Vec<GameProg
     }
     if !seen.contains("laid_off") || !seen.contains("no_earner") {
         return Err(Error::Shape);
+    }
+    // Food stamps count a person's periods without work from the layoffs that the laid-off program keeps.
+    let kept = result
+        .iter()
+        .find_map(|program: &GameProgram| match program.terms {
+            GameProgramTerms::AfterLayoff { half_periods, .. } => Some(half_periods.div_ceil(2)),
+            _ => None,
+        })
+        .unwrap_or(0);
+    if result.iter().any(|program| {
+        matches!(program.terms, GameProgramTerms::DecidedByRule { jobless_periods } if jobless_periods > kept)
+    }) {
+        return Err(Error::Profile("program".to_owned()));
     }
     result.sort_by(|a, b| a.key.cmp(&b.key));
     Ok(result)
@@ -475,6 +489,11 @@ fn program_kinds(
             "collective_residence_at_opening",
             GameProgramRecipients::CollectiveResidenceAtOpening,
         )),
+        "food_stamps" => Some((
+            &["decided_by_rule"],
+            "named_by_rule",
+            GameProgramRecipients::NamedByRule,
+        )),
         "dependency_food_aid" | "dependency_pensions" => Some((
             &["yearly_by_dependency"],
             "dependency_at_opening",
@@ -497,8 +516,9 @@ fn program(row: RawProgram) -> Result<GameProgram, Error> {
         row.amount_per_person_micros,
         row.share_bps,
         row.dollars_a_year,
+        row.jobless_periods,
     ) {
-        ("after_layoff", Some(wage_share_bps), Some(half_periods), None, None, None) => {
+        ("after_layoff", Some(wage_share_bps), Some(half_periods), None, None, None, None) => {
             if !(1..=10_000).contains(&wage_share_bps) || !(1..=26).contains(&half_periods) {
                 return Err(fail());
             }
@@ -507,7 +527,7 @@ fn program(row: RawProgram) -> Result<GameProgram, Error> {
                 half_periods,
             }
         }
-        ("per_person", None, None, Some(amount), None, None) => {
+        ("per_person", None, None, Some(amount), None, None, None) => {
             if amount <= 0 {
                 return Err(fail());
             }
@@ -515,16 +535,22 @@ fn program(row: RawProgram) -> Result<GameProgram, Error> {
                 amount_per_person: Currency::from_micro_units(amount),
             }
         }
-        ("own_needs", None, None, None, Some(share_bps), None) => {
+        ("own_needs", None, None, None, Some(share_bps), None, None) => {
             if !(1..=MAX_GAME_PROGRAM_SHARE_BPS).contains(&share_bps) {
                 return Err(fail());
             }
             GameProgramTerms::OwnNeeds { share_bps }
         }
-        ("yearly_by_dependency", None, None, None, None, Some(dollars)) => {
+        ("yearly_by_dependency", None, None, None, None, Some(dollars), None) => {
             GameProgramTerms::YearlyByDependency {
                 a_year: yearly_by_dependency(dollars)?,
             }
+        }
+        ("decided_by_rule", None, None, None, None, None, Some(jobless_periods)) => {
+            if jobless_periods == 0 {
+                return Err(fail());
+            }
+            GameProgramTerms::DecidedByRule { jobless_periods }
         }
         _ => return Err(Error::Shape),
     };

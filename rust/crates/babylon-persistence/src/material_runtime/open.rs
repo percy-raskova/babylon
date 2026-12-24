@@ -145,7 +145,7 @@ pub(super) fn restore<C>(
     )?;
     let tail_envelope_digest = stored.as_ref().map(|tick| tick.envelope.digest());
     // The restored tail's own receipts: the fund's figures of the period that closed survive a reopening.
-    let closed_fund = stored.as_ref().map(|tick| tick.closed_fund.clone());
+    let closed_fund = stored.as_ref().and_then(|tick| tick.closed_fund.clone());
     let body_attribution = crate::organizer_runtime::opening_body_attribution(&foundation);
     let mut session = foundation.into_session()?;
     if captured.continued {

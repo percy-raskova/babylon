@@ -1,0 +1,92 @@
+ADR406_a_stoppage_leaves_the_machines_to_wear:
+  status: accepted
+  date: '2026-12-24'
+  title: The forecast of a strike counts the wear of idle machines and the goods the employer still sells from stock, and the county's workplaces are listed by what their books show
+  issue: PER-416
+  evidence_class: Derived (it corrects one premise of ADR349 to the count that PF7 and ADR371 already make)
+  authority:
+    - >-
+      Director, 2026-12-15 18:27Z, the card "Count the actual profit drop"
+      (ADR363 R3.3): a struck period costs the employer the actual fall of the
+      workplace's profit.
+    - >-
+      Director, 2026-12-17 (LEDGER section 1.2): trade-union strikes win, and
+      that is the lesson.
+  context: |
+    Before a call, Where to strike forecasts what a stoppage costs the
+    employer. ADR349 R5, premise 3, took a period with nobody at work to make
+    no profit, so the cost was the usual profit alone. That was right when it
+    was written. Since ADR371 a machine ages whether or not it runs, and an
+    idle one's wear is booked as a cost of the period. A struck workplace
+    therefore makes a loss, and PF7 counts all of the fall.
+
+    In a played game of 2026-12-24 the forecast at Wayne's food companies read
+    a loss of $9.1 million a period. The strike cost them $15.7 million in its
+    first period and $16.5 million in its second. The forecast was too low by
+    their machines' wear, most of all where machines weigh the most, and it
+    could tell the player that a strike loses where it would win.
+
+    The premise also took sales to stop at once. That held at the food
+    companies, whose sales fell to 7% in the first period. It does not hold for
+    a maker with stock: under ADR409 a large one holds a period of sales or
+    more, and a short strike there costs it little.
+
+    Where to organize listed 24 workplaces with nothing to choose between
+    them, and a call wins at only one or two in the opening year.
+  decision: |
+    R1. The forecast's cost of a full stoppage is the workplace's usual profit
+    (the mean of its unstruck periods, as before) and the wear of its machines
+    in the period that closed, read from that period's wear receipts.
+
+    R2. Where owners or unpaid family have hours on the rolls too, they keep
+    working: the cost is the part of that profit and wear the waged hours
+    make, by hours on the rolls (ADR363 R3.3).
+
+    R3. A maker sells the finished goods it holds while its people are out.
+    What it holds as the period opens, against what it sent in the period that
+    closed, is read from its production receipt. Until those goods run out,
+    each period of a full stoppage keeps the usual profit on the part of its
+    sales they cover. The wear of its idle machines stays a cost. Where to
+    strike and Where to organize show the stock in periods of sales.
+
+    R4. A workplace whose usual loss is more than its wear loses nothing more
+    by a stoppage, and the forecast reads nothing.
+
+    R5. Where to organize lists the workplaces we do not know yet by what the
+    employer takes for each dollar of wages, its usual profit without the wear,
+    the most first, after those we know and those that cut pay. The home
+    screen's next move names the one that takes the most, cut or no cut: it
+    says where a call may win, and a cut says nothing of that.
+    Any reader of the businesses' books could make that list, and the game
+    already shows those books. The forecast of a call there stays unknown
+    until we investigate (ADR360 R7).
+
+    R6. No rule of the fight changes: what makes an employer give way, what
+    keeps a household out and what a struck close counts are as they were. The
+    forecast is a reading, and nothing the game keeps reads it.
+  alternatives_rejected:
+    - >-
+      Lower what makes an employer give way: PF7's test is the Director's
+      ruling, and the fault was in the reading.
+    - >-
+      Leave the reading low as the careful side: a player who trusts it never
+      calls the strikes that win.
+  consequences: |
+    The cost shown for a stoppage rises at every workplace with machines, and a
+    win at a maker with stock is shown as coming later. The verdict before a
+    call is nearer what the close will count.
+  verification:
+    - >-
+      babylon-material-circuit: weighings_tests.rs
+      (the_forecast_counts_the_wear_of_machines_a_stoppage_leaves_idle and
+      a_maker_keeps_the_profit_on_what_it_sells_from_stock) and
+      tests/period_orders/forecast.rs
+      (an_employer_that_sells_from_stock_gives_way_later).
+    - >-
+      babylon-client: organize_sites_tests.rs
+      (the_workplaces_we_do_not_know_are_listed_by_what_their_books_show).
+  related:
+    - ADR349_a_call_where_the_organization_has_members
+    - ADR363_the_organization_grows_before_a_call
+    - ADR371_machines_age_by_irs_class_life_run_or_idle
+    - ADR323_the_pay_fight

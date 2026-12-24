@@ -51,6 +51,9 @@ pub(super) fn choice(value: OrganizerChoice) -> &'static str {
         OrganizerChoice::CallStrike { asked_steps: 8, .. } => "Call a stoppage · ask 20%",
         OrganizerChoice::CallStrike { .. } => "Call a stoppage",
         OrganizerChoice::WithdrawStrike => "Withdraw the call",
+        OrganizerChoice::MeetTenants { .. } => "Meet a landlord's tenants",
+        OrganizerChoice::CallRentStrike { .. } => "Call a rent strike",
+        OrganizerChoice::EndRentStrike { .. } => "End the rent strike",
         OrganizerChoice::DeclareDoctrine { .. } => super::doctrine::label(value),
         OrganizerChoice::DeclareCampaign { .. } => "Declare a campaign",
         OrganizerChoice::FileCandidacy { .. } => "File for a seat",
@@ -76,6 +79,20 @@ pub(super) fn practice_line(value: OrganizerChoice) -> Option<String> {
 /// hexes is named by its place (PER-56).
 pub(super) fn choice_in(view: Option<&OrganizerView>, value: OrganizerChoice) -> &'static str {
     choice(view.map_or(value, |view| super::workspace::placed(view, value)))
+}
+
+/// A choice's name in a sentence that has room for the place: an act at one workplace of the county names it.
+pub(super) fn choice_at(view: Option<&OrganizerView>, value: OrganizerChoice) -> String {
+    let place = view.zip(babylon_practice_contract::county_act_workplace(value));
+    let Some((view, workplace)) = place else {
+        return choice_in(view, value).into();
+    };
+    let act = match value {
+        OrganizerChoice::OrganizeAt { .. } => "Organize",
+        _ => "Investigate",
+    };
+    let name = super::organize_sites::workplace_name(view, workplace);
+    format!("{act} at {name}")
 }
 
 /// A choice's heading: its verb and cell over the specific act, or the act alone for a
@@ -144,6 +161,15 @@ pub(super) fn flavor(view: &OrganizerView, choice: OrganizerChoice) -> &'static 
             "Put a stoppage to everyone who works there; each household decides whether to stop."
         }
         OrganizerChoice::WithdrawStrike => "Take the call back; whoever stopped goes back to work.",
+        OrganizerChoice::MeetTenants { .. } => {
+            "Sit down with the tenants of one landlord; twelve homes or so join their committee."
+        }
+        OrganizerChoice::CallRentStrike { .. } => {
+            "The committee stops paying rent together until the landlord gives way or the court rules."
+        }
+        OrganizerChoice::EndRentStrike { .. } => {
+            "The committee pays again, and the rent it put aside goes to the landlord."
+        }
     }
 }
 
@@ -197,6 +223,11 @@ pub(super) fn refusal(value: OrganizerRefusal) -> &'static str {
             "No member works there: a call goes only where we have members."
         }
         OrganizerRefusal::NoStrikeCalled => "No call stands to withdraw.",
+        OrganizerRefusal::TenantsUnavailable
+        | OrganizerRefusal::NotACountyLandlord
+        | OrganizerRefusal::NoOrganizedTenants
+        | OrganizerRefusal::RentStrikeStands
+        | OrganizerRefusal::NoRentStrike => super::tenants::refusal_words(value),
         OrganizerRefusal::StrikeUnderContract => {
             "Our contract covers that workplace: no call there until its last period has passed."
         }
@@ -232,6 +263,21 @@ pub(super) fn refusal(value: OrganizerRefusal) -> &'static str {
         OrganizerRefusal::DoctrineLineMissing => {
             "Shut until we take up a line that opens it. Doctrine and the State shows which."
         }
+        OrganizerRefusal::CampaignUnavailable
+        | OrganizerRefusal::NoCampaign
+        | OrganizerRefusal::CampaignStanding
+        | OrganizerRefusal::PastFilingPeriod
+        | OrganizerRefusal::PetitionShort
+        | OrganizerRefusal::FilingFeeUncovered
+        | OrganizerRefusal::NoMemberToName
+        | OrganizerRefusal::CandidacyStands
+        | OrganizerRefusal::NoSeat => election_refusal(value),
+    }
+}
+
+/// Why an act of the election or of our seat cannot be ordered.
+const fn election_refusal(value: OrganizerRefusal) -> &'static str {
+    match value {
         OrganizerRefusal::CampaignUnavailable => {
             "No election is left to run in: the county holds none in this campaign."
         }
@@ -247,6 +293,7 @@ pub(super) fn refusal(value: OrganizerRefusal) -> &'static str {
         OrganizerRefusal::NoMemberToName => "No member of ours to name for this.",
         OrganizerRefusal::CandidacyStands => "We already stand a candidate for this seat.",
         OrganizerRefusal::NoSeat => "We hold no seat to move a bill from.",
+        _ => "This ruling is unavailable under the current action contract.",
     }
 }
 
@@ -520,6 +567,8 @@ fn practice_hours(view: &OrganizerView, choice: OrganizerChoice) -> u64 {
         OrganizerChoice::Inquiry(_) => view.inquiry_hours,
         OrganizerChoice::Reinforce
         | OrganizerChoice::OrganizeAt { .. }
+        | OrganizerChoice::MeetTenants { .. }
+        | OrganizerChoice::CallRentStrike { .. }
         | OrganizerChoice::ResumeStanding
         | OrganizerChoice::ReviewContact(_)
         | OrganizerChoice::CallStrike { .. }
@@ -550,6 +599,7 @@ fn practice_hours(view: &OrganizerView, choice: OrganizerChoice) -> u64 {
         | OrganizerChoice::Hold
         | OrganizerChoice::PauseStanding
         | OrganizerChoice::WithdrawStrike
+        | OrganizerChoice::EndRentStrike { .. }
         | OrganizerChoice::SendMembers { .. } => 0,
         OrganizerChoice::InviteToHearing(_) => {
             super::hearing::invitation(view).map_or(0, |hearing| hearing.attendance_hours)
@@ -606,7 +656,7 @@ fn asked(
     let share = match more {
         Some(micros) => format!(
             "{share} · {} more a period for your own households",
-            crate::human_numbers::currency_to_cent(micros)
+            crate::human_numbers::money(micros)
         ),
         None => share,
     };
@@ -644,7 +694,7 @@ fn strike_fund(client: &OrganizerClient, view: &OrganizerView, choice: Organizer
     let Some(terms) = client.collection_preview() else {
         return String::new();
     };
-    let fund = crate::human_numbers::currency(terms.organization_cash_micros);
+    let fund = crate::human_numbers::money(terms.organization_cash_micros);
     let pays = if terms.organization_cash_micros <= 0 {
         "nobody is paid to stop"
     } else if choice == OrganizerChoice::WithdrawStrike {
@@ -661,7 +711,7 @@ fn strike_fund(client: &OrganizerClient, view: &OrganizerView, choice: Organizer
         .map_or_else(String::new, |micros| {
             format!(
                 " · they give up {} a period out",
-                crate::human_numbers::currency_to_cent(micros)
+                crate::human_numbers::money(micros)
             )
         });
     format!("\nStrike fund: {fund} · {pays}{given_up}")
@@ -811,7 +861,7 @@ fn aid_review_terms(client: &OrganizerClient, choice: OrganizerChoice) -> String
     format!(
         "Recipient: {}\n{food}\nIndependent cash cap: {}. {}.\nReceiving consent: {consent}.",
         recipient.partner_label,
-        crate::human_numbers::currency(terms.maximum_cash_micros),
+        crate::human_numbers::money(terms.maximum_cash_micros),
         aid_cash_text(terms.funding)
     )
 }
@@ -837,7 +887,7 @@ fn selected_aid(
         || "outside the campaign clock".to_owned(),
         |p| format!("P{p}"),
     );
-    format!("Selected: {food_quantity} food parcels and {}. Up to {} donor household hours if all selected parcels dispatch. Cash receiving: {}. At P{resolves} cash can settle after ordinary orders. The next ordinary purchase opportunity is {next}; purchases and prices are uncertain. Food travels separately. First positive cash or actually consumed food permits one independent response.",crate::human_numbers::currency(cash_micros),hours.map_or_else(||"unknown".into(),|h|h.to_string()),terms.map_or("unknown",|t|match t.cash_receiving_consent{OrganizerGiftConsent::Accept=>"accepted",OrganizerGiftConsent::Refuse=>"refused"}))
+    format!("Selected: {food_quantity} food parcels and {}. Up to {} donor household hours if all selected parcels dispatch. Cash receiving: {}. At P{resolves} cash can settle after ordinary orders. The next ordinary purchase opportunity is {next}; purchases and prices are uncertain. Food travels separately. First positive cash or actually consumed food permits one independent response.",crate::human_numbers::money(cash_micros),hours.map_or_else(||"unknown".into(),|h|h.to_string()),terms.map_or("unknown",|t|match t.cash_receiving_consent{OrganizerGiftConsent::Accept=>"accepted",OrganizerGiftConsent::Refuse=>"refused"}))
 }
 
 fn aid_cash_text(funding: OrganizerAidFunding) -> String {
@@ -848,7 +898,7 @@ fn aid_cash_text(funding: OrganizerAidFunding) -> String {
         }
         OrganizerAidFunding::Organization { cash_micros } => format!(
             "Organization cash: {}",
-            crate::human_numbers::currency(cash_micros)
+            crate::human_numbers::money(cash_micros)
         ),
     }
 }
@@ -861,14 +911,14 @@ fn collection_review_terms(client: &OrganizerClient) -> String {
         OrganizerGiftConsent::Accept => "accepted independently",
         OrganizerGiftConsent::Refuse => "refused independently",
     };
-    format!("Contributor: {}\nVoluntary gift: up to {}; {} shared material hours. Cash consent: {consent}.\nProtected cash floor: {}. Protected consumption, closing stocks and due payments come first. If a fully funded essential need remains unmet, the household keeps its refund. An unmet service without full funding blocks the gift. A partial gift still costs the fixed hours. Organization cash: {}. No cash or time is reserved.", terms.contributor_label, crate::human_numbers::currency(terms.maximum_cash_micros), crate::observer_ui::grouped(terms.collection_hours), crate::human_numbers::currency(terms.protected_cash_floor_micros), crate::human_numbers::currency(terms.organization_cash_micros))
+    format!("Contributor: {}\nVoluntary gift: up to {}; {} shared material hours. Cash consent: {consent}.\nProtected cash floor: {}. Protected consumption, closing stocks and due payments come first. If a fully funded essential need remains unmet, the household keeps its refund. An unmet service without full funding blocks the gift. A partial gift still costs the fixed hours. Organization cash: {}. No cash or time is reserved.", terms.contributor_label, crate::human_numbers::money(terms.maximum_cash_micros), crate::observer_ui::grouped(terms.collection_hours), crate::human_numbers::money(terms.protected_cash_floor_micros), crate::human_numbers::money(terms.organization_cash_micros))
 }
 
 fn aid_terms(preview: &OrganizerMaterialAidPreview) -> String {
     let mut text = format!(
         "{}. Independent cash cap: {}, separate from food.\n",
         aid_cash_text(preview.funding),
-        crate::human_numbers::currency(preview.maximum_cash_micros)
+        crate::human_numbers::money(preview.maximum_cash_micros)
     );
     if let Some(food) = &preview.food {
         let surplus = food.donor_stock.saturating_sub(food.own_need);
@@ -887,7 +937,7 @@ fn append_aid_constraints(text: &mut String, food: &OrganizerAidFoodPreview) {
         let _ = writeln!(
             text,
             "Ordinary quoted food price: {} per unit; this gift is not a purchase at that price.",
-            crate::human_numbers::currency(offer.unit_price)
+            crate::human_numbers::money(offer.unit_price)
         );
     } else {
         text.push_str("No ordinary food quote is available for comparison.\n");
@@ -1043,6 +1093,9 @@ pub(super) fn approach(view: &OrganizerView, choice: OrganizerChoice) -> String 
             let disclosure = if view.public_workplace_contact { "\nA meeting we hold there goes in the workplace desk's public record" } else { "" };
             format!("{hours} organizer-hours\nAt {} · the households paid there\nThose ready to act with us, as readiness stands at our workplace, are invited to join; once members work there, a call may be put there{disclosure}\n{displacement}\nHappens in period {resolves}", super::organize_sites::workplace_name(view, workplace))
         }
+        OrganizerChoice::MeetTenants { landlord } => format!("{hours} organizer-hours\nWith the tenants of {} · our organizer alone\nHomes join the tenants' committee; with some in it, a rent strike may be called there\n{displacement}\nHappens in period {resolves}", super::tenants::landlord_name(view, landlord)),
+        OrganizerChoice::CallRentStrike { landlord } => format!("{hours} organizer-hours\nAt {}\n{}\nThe rent is put aside, not lost; the strike stands until the landlord gives way, the court rules or we end it\n{displacement}\nHappens in period {resolves}", super::tenants::landlord_name(view, landlord), super::tenants::strike_terms(view, landlord)),
+        OrganizerChoice::EndRentStrike { landlord } => format!("{hours} organizer-hours\nEnd the rent strike at {}\nThe rent put aside goes to the landlord\nHappens in period {resolves}", super::tenants::landlord_name(view, landlord)),
         OrganizerChoice::Agitate { site } => format!("{}\nReadiness rises there and next door, and fades each period\n{displacement}\nHappens in period {resolves}", agitation(view, site, &hours)),
         OrganizerChoice::Engage(engagement) => format!("{hours} organizer-hours\n{} · against City PD\n{}\n{displacement}\nHappens in period {resolves}", super::contact::site_name(view, engagement.site), super::contact::hand_line(&engagement)),
         OrganizerChoice::DeclareDoctrine { .. } => format!("{}{}\n{displacement}\nHappens in period {resolves}", super::doctrine::declaration_terms(choice), super::doctrine::study_terms(view, choice).map(|terms| format!("\n{terms}")).unwrap_or_default()),
@@ -1143,6 +1196,9 @@ fn aid_stage_order(outcome: OrganizerOutcome) -> u8 {
         | OrganizerOutcome::WorkplaceInvestigated
         | OrganizerOutcome::StrikeCalled
         | OrganizerOutcome::StrikeWithdrawn
+        | OrganizerOutcome::TenantsMet
+        | OrganizerOutcome::RentStrikeCalled
+        | OrganizerOutcome::RentStrikeEnded
         | OrganizerOutcome::AgitationHeld
         | OrganizerOutcome::Engaged
         | OrganizerOutcome::DoctrineDeclared
@@ -1192,6 +1248,9 @@ fn aid_commitment_summary(rows: &[&DispatchPractice]) -> String {
             | OrganizerOutcome::WorkplaceInvestigated
             | OrganizerOutcome::StrikeCalled
             | OrganizerOutcome::StrikeWithdrawn
+            | OrganizerOutcome::TenantsMet
+            | OrganizerOutcome::RentStrikeCalled
+            | OrganizerOutcome::RentStrikeEnded
             | OrganizerOutcome::AgitationHeld
             | OrganizerOutcome::Engaged
             | OrganizerOutcome::DoctrineDeclared
@@ -1260,11 +1319,14 @@ fn practice_result(row: &DispatchPractice) -> String {
 
 fn practice_summary(row: &DispatchPractice) -> String {
     let receipt = row.receipt;
+    if let Some((place, fight)) = row.fight {
+        return super::contact::fight_news(place, fight);
+    }
     // A routine that ran by itself is told apart from the same work ruled for this period.
     let did = if receipt.commitment_id.is_none() && receipt.standing_work {
         "Your routine ran"
     } else {
-        choice(receipt.choice)
+        row.did.as_str()
     };
     match receipt.choice {
         OrganizerChoice::InviteToHearing(_) => {
@@ -1366,7 +1428,7 @@ fn resolving_review(client: &OrganizerClient) -> String {
         |value| {
             format!(
                 "{} · the plan is set.",
-                choice_in(client.view.as_ref(), value.command.choice)
+                choice_at(client.view.as_ref(), value.command.choice)
             )
         },
     );
@@ -1415,7 +1477,7 @@ fn accepted_collection_review(
             format!(
                 "{} · up to {} · {} shared material hours",
                 m.contributor_label,
-                crate::human_numbers::currency(m.maximum_cash_micros),
+                crate::human_numbers::money(m.maximum_cash_micros),
                 crate::observer_ui::grouped(m.collection_hours)
             )
         },
@@ -1432,7 +1494,7 @@ fn accepted_collection_review(
         });
     let selected = match commitment.command.allocation {
         OrganizerAllocation::Collection { target_cash_micros } => {
-            crate::human_numbers::currency(target_cash_micros)
+            crate::human_numbers::money(target_cash_micros)
         }
         _ => "unavailable".into(),
     };
@@ -1468,7 +1530,7 @@ pub(super) fn review(
         );
         return format!(
             "{}\nLook over the plan, then confirm it. {advance}",
-            choice_in(client.view.as_ref(), client.choice())
+            choice_at(client.view.as_ref(), client.choice())
         );
     };
     preview_review(client, preview)
@@ -1530,12 +1592,12 @@ pub(super) fn closing_report(client: &OrganizerClient, session: &ObserverSession
 }
 
 fn preview_review(client: &OrganizerClient, preview: &OrganizerPreview) -> String {
-    let mut text = choice_in(client.view.as_ref(), preview.choice).to_string();
+    let mut text = choice_at(client.view.as_ref(), preview.choice);
     if let OrganizerAllocation::Collection { target_cash_micros } = preview.allocation {
         let _ = write!(
             text,
             "\nSelected contribution target: {}.",
-            crate::human_numbers::currency(target_cash_micros)
+            crate::human_numbers::money(target_cash_micros)
         );
     }
     if let Some(view) = &client.view {
@@ -1661,6 +1723,8 @@ fn preview_routine(preview: &OrganizerPreview) -> &'static str {
         | OrganizerChoice::FileCandidacy { .. }
         | OrganizerChoice::Canvass { .. }
         | OrganizerChoice::MoveBill { .. }
+        | OrganizerChoice::MeetTenants { .. }
+        | OrganizerChoice::CallRentStrike { .. }
         | OrganizerChoice::CallStrike { .. }
             if preview.replaces_standing_work =>
         {
@@ -1681,10 +1745,12 @@ fn preview_routine(preview: &OrganizerPreview) -> &'static str {
         | OrganizerChoice::FileCandidacy { .. }
         | OrganizerChoice::Canvass { .. }
         | OrganizerChoice::MoveBill { .. }
+        | OrganizerChoice::MeetTenants { .. }
+        | OrganizerChoice::CallRentStrike { .. }
         | OrganizerChoice::CallStrike { .. } => "Our neighborhood routine stays paused.",
-        OrganizerChoice::WithdrawStrike | OrganizerChoice::SendMembers { .. } => {
-            "Our routine goes on as it is."
-        }
+        OrganizerChoice::WithdrawStrike
+        | OrganizerChoice::EndRentStrike { .. }
+        | OrganizerChoice::SendMembers { .. } => "Our routine goes on as it is.",
         OrganizerChoice::PauseStanding => "Our routine stops until we start it again.",
         OrganizerChoice::ResumeStanding => "Our routine starts again now and goes on from then.",
         OrganizerChoice::Hold => "Our routine goes on as it is. If it is paused, it stays paused.",
@@ -1717,7 +1783,11 @@ fn append_preview_result(text: &mut String, client: &OrganizerClient, preview: &
                 | OrganizerChoice::Agitate { .. }
                 | OrganizerChoice::DeclareDoctrine { .. }
                 | OrganizerChoice::CallStrike { .. }
+                | OrganizerChoice::MeetTenants { .. }
+                | OrganizerChoice::CallRentStrike { .. }
+                | OrganizerChoice::EndRentStrike { .. }
                 | OrganizerChoice::WithdrawStrike
+                | OrganizerChoice::Engage(_)
         ) {
             text.push_str("\nThey decide for themselves whether to take part.");
         }
@@ -1765,7 +1835,7 @@ fn accepted_review(client: &OrganizerClient, commitment: &OrganizerCommitment) -
     let mut text = format!(
         "SET FOR PERIOD {}\n{}",
         commitment.resolves_period,
-        choice_in(client.view.as_ref(), commitment.command.choice)
+        choice_at(client.view.as_ref(), commitment.command.choice)
     );
     if let Some(view) = &client.view {
         if matches!(
@@ -1825,11 +1895,18 @@ pub(super) fn outcome(value: OrganizerOutcome) -> &'static str {
             "Call put to everyone who works there; each household decides whether to stop"
         }
         OrganizerOutcome::StrikeWithdrawn => "Call withdrawn",
+        OrganizerOutcome::TenantsMet => "The tenants met: homes join their committee",
+        OrganizerOutcome::RentStrikeCalled => {
+            "Rent strike called: the committee withholds its rent from the next collection"
+        }
+        OrganizerOutcome::RentStrikeEnded => {
+            "Rent strike ended: the rent put aside goes to the landlord"
+        }
         OrganizerOutcome::WorkplaceContactMade => {
             "Contact made at the workplace; the households ready to act with us there are invited to join"
         }
         OrganizerOutcome::WorkplaceInvestigated => {
-            "Workplace investigated; what a call there would cost is known to us"
+            "We know the workplace now: Where to organize lists it first, with what a call there would win"
         }
         OrganizerOutcome::AgitationHeld => "Agitation held: readiness rises here and next door",
         OrganizerOutcome::Engaged => "The engagement was fought; the journal keeps every play",
@@ -1953,6 +2030,7 @@ const fn plain_title(open: OrganizerInspector) -> &'static str {
         OrganizerInspector::Land => super::land::TITLE,
         OrganizerInspector::StrikeSites => super::strike_sites::TITLE,
         OrganizerInspector::OrganizeSites => super::organize_sites::TITLE,
+        OrganizerInspector::Tenants => super::tenants::TITLE,
         OrganizerInspector::Detention => super::detention::TITLE,
         OrganizerInspector::Doctrine => super::doctrine::TITLE,
         OrganizerInspector::Campaign => super::campaign::TITLE,
@@ -2096,7 +2174,7 @@ fn collection_detail(client: &OrganizerClient, view: &OrganizerView) -> String {
     for byte in m.source_hash {
         let _ = write!(source, "{byte:02x}");
     }
-    format!("Contributor: {} (participant {}). Designed terms verified at period {}; source {}.\nVoluntary household gift: up to {}; {} shared material hours. Independent cash consent: {}. Protected cash floor: {}; mandatory protected needs and due payments are checked at close. Protected consumption and closing stocks come first. If a fully funded essential need remains unmet, the household keeps its refund. An unmet service without full funding blocks the gift. A positive amount below the cap is a partial gift and still uses the fixed hours. Organization cash now: {}.\nResolves period {}. {} No cash or time is reserved. Later aid needs its own ruling; no immediate membership, agreement or time gain.", m.contributor_label, m.contributor_id, m.period, source, crate::human_numbers::currency(m.maximum_cash_micros), crate::observer_ui::grouped(m.collection_hours), consent, crate::human_numbers::currency(m.protected_cash_floor_micros), crate::human_numbers::currency(m.organization_cash_micros), resolves, displacement)
+    format!("Contributor: {} (participant {}). Designed terms verified at period {}; source {}.\nVoluntary household gift: up to {}; {} shared material hours. Independent cash consent: {}. Protected cash floor: {}; mandatory protected needs and due payments are checked at close. Protected consumption and closing stocks come first. If a fully funded essential need remains unmet, the household keeps its refund. An unmet service without full funding blocks the gift. A positive amount below the cap is a partial gift and still uses the fixed hours. Organization cash now: {}.\nResolves period {}. {} No cash or time is reserved. Later aid needs its own ruling; no immediate membership, agreement or time gain.", m.contributor_label, m.contributor_id, m.period, source, crate::human_numbers::money(m.maximum_cash_micros), crate::observer_ui::grouped(m.collection_hours), consent, crate::human_numbers::money(m.protected_cash_floor_micros), crate::human_numbers::money(m.organization_cash_micros), resolves, displacement)
 }
 
 fn collection_outcome(outcome: OrganizerCollectionOutcome) -> &'static str {
@@ -2122,7 +2200,7 @@ fn collection_outcome(outcome: OrganizerCollectionOutcome) -> &'static str {
 }
 
 pub(super) fn collection_result(row: &OrganizerCollectionResolution) -> String {
-    format!("Requested {}; collected {}; {} shared material hours. Result: {}. Original ruling resolved; no standing fallback. A collected gift can fund later aid; no membership, agreement or time gain is credited.", crate::human_numbers::currency(row.fact.requested_cash_micros), crate::human_numbers::currency(row.fact.collected_cash_micros), crate::observer_ui::grouped(row.fact.performed_hours), collection_outcome(row.fact.outcome))
+    format!("Requested {}; collected {}; {} shared material hours. Result: {}. Original ruling resolved; no standing fallback. A collected gift can fund later aid; no membership, agreement or time gain is credited.", crate::human_numbers::money(row.fact.requested_cash_micros), crate::human_numbers::money(row.fact.collected_cash_micros), crate::observer_ui::grouped(row.fact.performed_hours), collection_outcome(row.fact.outcome))
 }
 
 fn collection_history(client: &OrganizerClient, view: &OrganizerView, period: u64) -> String {
@@ -2173,6 +2251,9 @@ pub(super) fn inspector_text(
     }
     if open == OrganizerInspector::StrikeSites {
         inspector_body = super::strike_sites::reading(client, session, view_shown, god_mode);
+    }
+    if open == OrganizerInspector::Tenants {
+        inspector_body = super::tenants::reading(client, session);
     }
     if open == OrganizerInspector::OrganizeSites {
         inspector_body = super::organize_sites::reading(client, session, view_shown, god_mode);
@@ -3572,6 +3653,8 @@ mod tests {
             other_strike_workplaces: Vec::new(),
             strike_forecast: Vec::new(),
             county_workplaces: Vec::new(),
+            county_landlords: Vec::new(),
+            landlords: Vec::new(),
             investigated_workplaces: Vec::new(),
             organizing_demands: Vec::new(),
             county_forecast: Vec::new(),
@@ -3681,11 +3764,11 @@ mod tests {
             ),
             (
                 4,
-                "Asked: 10% above the rate (4 steps of pay) · $1,609.60 more a period for your own households\n",
+                "Asked: 10% above the rate (4 steps of pay) · $1,610 more a period for your own households\n",
             ),
             (
                 8,
-                "Asked: 20% above the rate (8 steps of pay) · $3,219.19 more a period for your own households\n",
+                "Asked: 20% above the rate (8 steps of pay) · $3,219 more a period for your own households\n",
             ),
         ] {
             let card = approach(
@@ -3753,7 +3836,7 @@ mod tests {
         let card = client_approach(&client, &view, call);
         assert!(
             card.contains(
-                "Strike fund: $1,250.00 · pays your own households the pay they give up \
+                "Strike fund: $1,250 · pays your own households the pay they give up \
                  while it lasts"
             ),
             "{card}"
@@ -3761,7 +3844,7 @@ mod tests {
         let standing = client_approach(&client, &view, OrganizerChoice::WithdrawStrike);
         assert!(
             standing.contains(
-                "Strike fund: $1,250.00 · strike pay goes each period to your own \
+                "Strike fund: $1,250 · strike pay goes each period to your own \
                  households who are out"
             ),
             "{standing}"
@@ -3794,7 +3877,7 @@ mod tests {
         let weighed = client_approach(&client, &view, call);
         assert!(
             weighed.contains(
-                "Strike fund: $0.00 · nobody is paid to stop · they give up $16,095.98 a \
+                "Strike fund: $0.00 · nobody is paid to stop · they give up $16,096 a \
                  period out"
             ),
             "beside the fund, the card states the pay a period out costs the organization's own \
@@ -4219,22 +4302,5 @@ mod tests {
                 "report retains exact grouped quantity {quantity}: {text}"
             );
         }
-    }
-
-    #[test]
-    fn collection_currency_preserves_exact_micro_units_without_float_rounding() {
-        assert_eq!(crate::human_numbers::currency(0), "$0.00");
-        assert_eq!(crate::human_numbers::currency(1_234_560_000), "$1,234.56");
-        assert_eq!(crate::human_numbers::currency(-1_200_000), "-$1.20");
-        assert_eq!(crate::human_numbers::currency(400_000), "$0.40");
-        assert_eq!(crate::human_numbers::currency(1), "$0.000001");
-        assert_eq!(
-            crate::human_numbers::currency(i128::MAX),
-            "$170,141,183,460,469,231,731,687,303,715,884.105727"
-        );
-        assert_eq!(
-            crate::human_numbers::currency(i128::MIN),
-            "-$170,141,183,460,469,231,731,687,303,715,884.105728"
-        );
     }
 }

@@ -6,7 +6,7 @@ use crate::organizer_runtime::{
 };
 use babylon_kernel::clock::CampaignDuration;
 use babylon_practice_contract::{
-    OrganizerAidKind, OrganizerGiftConsent, OrganizerStandingWork, OrganizerView,
+    OrganizerAidKind, OrganizerGiftConsent, OrganizerLandlord, OrganizerStandingWork, OrganizerView,
 };
 use serde_json::Value;
 use uuid::Uuid;
@@ -110,6 +110,8 @@ fn reply(payer: i128, gift: i128, price: i128) -> RuntimeSessionResponse {
                 other_strike_workplaces: Vec::new(),
                 strike_forecast: Vec::new(),
                 county_workplaces: Vec::new(),
+                county_landlords: Vec::new(),
+                landlords: Vec::new(),
                 investigated_workplaces: Vec::new(),
                 organizing_demands: Vec::new(),
                 won_contracts: Vec::new(),
@@ -122,6 +124,7 @@ fn reply(payer: i128, gift: i128, price: i128) -> RuntimeSessionResponse {
             aid: vec![aid_preview(payer, gift, price)],
             pending_aid: vec![],
             aid_resolutions: vec![],
+            fights: vec![],
             collection: None,
             collection_resolutions: vec![],
         }),
@@ -155,6 +158,41 @@ fn tagged_organizer_money_roundtrips_exact_full_i128() {
             price.to_string()
         );
     }
+}
+
+/// A landlord's rents cross the wire as exact decimal text, like all money there (ADR430).
+#[test]
+fn a_landlords_money_survives_the_tagged_reply() {
+    let mut expected = reply(42, 3, 7);
+    let RuntimeSessionResponse::OrganizerStatus { snapshot, .. } = &mut expected else {
+        unreachable!()
+    };
+    snapshot.view.landlords = vec![OrganizerLandlord {
+        landlord: 9,
+        homes: 48,
+        let_homes: 45,
+        behind: 3,
+        filed: 2,
+        ordered: 1,
+        evicted: 1,
+        organized: 36,
+        striking: 34,
+        strike_periods: 2,
+        strike_end: None,
+        sitting_rent_micros: 780_000_000,
+        asking_rent_micros: i128::MAX,
+        mortgage_due_micros: 28_080_000_000,
+        withheld_micros: 53_040_000_000,
+        receiver: false,
+    }];
+    let bytes = serde_json::to_vec(&expected).expect("the reply serializes");
+    let value: Value = serde_json::from_slice(&bytes).expect("the reply is JSON");
+    assert_eq!(
+        value["snapshot"]["view"]["landlords"][0]["sitting_rent_micros"],
+        "780000000"
+    );
+    let read: RuntimeSessionResponse = serde_json::from_slice(&bytes).expect("the reply is read");
+    assert_eq!(read, expected);
 }
 
 #[test]

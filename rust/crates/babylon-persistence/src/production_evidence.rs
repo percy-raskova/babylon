@@ -18,4 +18,5 @@ mod tests;
 #[path = "production_evidence/evidence.rs"]
 mod evidence;
 
+pub(crate) use evidence::DOMAIN;
 pub use evidence::{ProductionEvidenceDigest, ProductionEvidenceError};

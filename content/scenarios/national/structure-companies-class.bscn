@@ -1,6 +1,6 @@
 (scenario economy/national-world
-  (defvocabulary NodeType (TERRITORY BUSINESS HOUSEHOLD SOCIAL_CLASS ORGANIZATION PARTICIPANT_BODY COMPANY CLASS_BODY REGION COUNTRY LAND))
-  (defvocabulary HyperedgeType (ORGANIZATION_BODY WORKFORCE OWNERS CLASS HOLDING))
+  (defvocabulary NodeType (TERRITORY BUSINESS HOUSEHOLD SOCIAL_CLASS ORGANIZATION PARTICIPANT_BODY COMPANY CLASS_BODY REGION COUNTRY LANDLORD HOUSING_COURT LAND))
+  (defvocabulary HyperedgeType (ORGANIZATION_BODY WORKFORCE OWNERS CLASS TENANCY HOLDERS MORTGAGE HOLDING))
   (defvocabulary EdgeType (CONTACT))
   (defenum OrgKind (STATE_APPARATUS BUSINESS POLITICAL_FACTION CIVIL_SOCIETY))
   (deffield organization/kind enum OrgKind)
@@ -105,6 +105,9 @@
   (deffield region/hours-given int extensive)
   (deffield region/hours-back int extensive)
   (deffield region/state-hours int extensive)
+  ; Of the goods the region's people needed in that period, at the prices shops posted, the part they went without,
+  ; in basis points. No rule reads it.
+  (deffield region/needs-unmet-bps int intensive)
   ; Who holds the region's government (ADR333 W4, ADR334 V1): 1 its own owners, 2 rulers on a cut of what
   ; leaves, 3 its working people, through their movement. The scenario opens it and a break changes it.
   (deffield region/holder int intensive)
@@ -182,4 +185,17 @@
   (deffield land/acres-kept int extensive)
   ; A holding joins one thing in one place to everyone who holds a part of it: here a place's land and the acres
   ; of each farm on it.
-  (deffield holding/acres int extensive :member NodeType/BUSINESS))
+  (deffield holding/acres int extensive :member NodeType/BUSINESS)
+  ; Food stamps (ADR404). What a close leaves on a county's household for the rule vitality/food-stamps, in
+  ; whole dollars and living persons, and what the rule decides: the dollars owed at the next close, and the
+  ; persons they cover. A new game seeds none of them.
+  (deffield household/living-persons int extensive)
+  (deffield household/homes int extensive)
+  (deffield household/needs-cost int extensive)
+  (deffield household/food-cost int extensive)
+  (deffield household/income int extensive)
+  (deffield household/savings int extensive)
+  (deffield household/children int extensive)
+  (deffield household/out-of-work int extensive)
+  (deffield household/food-stamps real extensive)
+  (deffield household/food-stamps-persons int extensive))

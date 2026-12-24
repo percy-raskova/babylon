@@ -272,6 +272,17 @@ fn gross_settled_micros(moves: &[MoneyMovement]) -> i128 {
         .sum()
 }
 
+/// No account of a page goes by its key alone.
+fn check_described(page: &FlowPage) {
+    assert!(
+        page.groups.iter().all(|row| row
+            .label
+            .as_deref()
+            .is_some_and(|label| label.contains('|') && row.key.as_deref() != Some(label))),
+        "each account says where it is and what it does"
+    );
+}
+
 pub(super) fn national(
     observer: &ObserverEconomyReader,
     config: &Config,
@@ -320,6 +331,7 @@ pub(super) fn national(
         .expect("SQL account ranking");
     assert_eq!(page.groups.len(), 20);
     assert!(page.remainder.groups > 0);
+    check_described(&page);
     assert_eq!(
         page.total.net_change_micros.as_deref(),
         Some("0"),
@@ -602,6 +614,8 @@ fn check_household_cash(
     let mut company_ownership = 0;
     let mut public_support = 0;
     let mut mutual_aid = 0;
+    let mut rental_homes = 0;
+    let mut rent = 0;
     for r in &payments.settlements {
         let m = &moves[usize::try_from(r.ordinal).expect("verified journal ordinal")];
         if r.recipient == endpoint {
@@ -614,10 +628,16 @@ fn check_household_cash(
                     &mut company_ownership
                 }
                 (MoneyPurpose::PublicTransfer, _) => &mut public_support,
-                (MoneyPurpose::MutualAid, _) => &mut mutual_aid,
+                (MoneyPurpose::MutualAid | MoneyPurpose::RentReturned, _) => &mut mutual_aid,
+                (MoneyPurpose::RentTake, _) => &mut rental_homes,
                 _ => continue,
             };
             *total += micros(&m.amount_micros);
+        }
+        if matches!(m.purpose, MoneyPurpose::Rent | MoneyPurpose::RentWithheld)
+            && r.payer == endpoint
+        {
+            rent += micros(&m.amount_micros);
         }
         if m.purpose == MoneyPurpose::DeliverySettlement && r.payer == endpoint {
             if m.reference.as_ref().expect("settled order receipt").kind
@@ -634,6 +654,7 @@ fn check_household_cash(
         ("wages_paid_micros", paid),
         ("goods_purchases_settled_micros", goods),
         ("service_purchases_settled_micros", services),
+        ("rent_paid_micros", rent),
     ] {
         assert_eq!(report[key], value.to_string());
     }
@@ -642,6 +663,7 @@ fn check_household_cash(
         ("company_ownership_micros", company_ownership),
         ("public_support_micros", public_support),
         ("mutual_aid_micros", mutual_aid),
+        ("rental_homes_micros", rental_homes),
     ] {
         assert_eq!(report["other_income_received"][key], value.to_string());
     }

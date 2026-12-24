@@ -392,6 +392,9 @@ pub struct OrientationReceipts<'a> {
     /// Where each final-demand principal lives: a household pool's county, which its Contact
     /// cards are dealt in (ADR368 and ADR369 as amended 2026-12-18).
     pub residents: &'a [FinalDemandPrincipal],
+    /// Each group's households with no home, out of all its households, where the graph holds a place's homes
+    /// (ADR430).
+    pub unhoused: &'a BTreeMap<FinalDemandPrincipalId, (u64, u64)>,
 }
 
 /// Closed refusals of the class orientation.
@@ -1034,6 +1037,25 @@ fn write_bodies(
     Ok(())
 }
 
+/// A household put out of its home, with none it can pay for, goes without (ADR430). No provision of money
+/// houses it, so it stands as one short of a service. `unhoused` is a group's households without a home, of all
+/// its households.
+fn go_without_a_home(
+    standing: &mut Standing,
+    unhoused: Option<&(u64, u64)>,
+) -> Result<(), ClassOrientationError> {
+    let Some((homeless, households)) = unhoused else {
+        return Ok(());
+    };
+    let share = unmet_share(*homeless, (*households).max(1));
+    if standing.without.max(share)? != standing.without {
+        standing.without = share;
+        standing.clears = false;
+        standing.short_of_service = true;
+    }
+    Ok(())
+}
+
 /// Orient every household of the class hypergraph for one closed period.
 ///
 /// # Errors
@@ -1070,6 +1092,7 @@ pub fn apply_class_orientation(
             clears: true,
             ..Standing::default()
         });
+        go_without_a_home(&mut standing, receipts.unhoused.get(&principal))?;
         let stake = receipts.stakes.get(household).copied().unwrap_or_default();
         standing.rent_share = rent_share(&stake)?;
         let won_raise = standing.won_order;
@@ -1233,19 +1256,22 @@ fn micros(amount: Currency) -> Result<u128, ClassOrientationError> {
     u128::try_from(amount.micro_units()).map_err(|_| ClassOrientationError::Arithmetic)
 }
 
-/// The least price in micros that a seller each household faced posts for each good and unit. A short market's price
+/// The least price a seller posts each household, by good and unit.
+pub(crate) type PostedPrices = BTreeMap<(FinalDemandPrincipalId, GoodId, UnitId), u128>;
+
+/// The least price a seller each household faced posts for each good and unit. A short market's price
 /// is what its buyers could pay, not what the good costs to bring them.
-fn least_prices(
-    receipts: &OrientationReceipts<'_>,
-) -> Result<BTreeMap<(FinalDemandPrincipalId, GoodId, UnitId), u128>, ClassOrientationError> {
-    let posted: BTreeMap<_, _> = receipts
-        .markets
+pub(crate) fn posted_prices(
+    markets: &[MarketClearingReceipt],
+    demand: &[HouseholdDemandReceipt],
+) -> Result<PostedPrices, ClassOrientationError> {
+    let posted: BTreeMap<_, _> = markets
         .iter()
         .filter(|row| row.moment == MarketMoment::HouseholdGoods)
         .map(|row| ((row.site_id, row.good_id, row.unit_id), row.quote_price))
         .collect();
-    let mut prices = BTreeMap::new();
-    for row in receipts.demand {
+    let mut prices = PostedPrices::new();
+    for row in demand {
         let price = micros(
             posted
                 .get(&(row.retailer_site_id, row.good_id, row.unit_id))
@@ -1254,7 +1280,7 @@ fn least_prices(
         )?;
         prices
             .entry((row.principal_id, row.good_id, row.unit_id))
-            .and_modify(|least: &mut u128| *least = (*least).min(price))
+            .and_modify(|least| *least = (*least).min(price))
             .or_insert(price);
     }
     Ok(prices)
@@ -1285,7 +1311,7 @@ fn standings(
     for row in receipts.programs {
         entry(row.recipient);
     }
-    let prices = least_prices(receipts)?;
+    let prices = posted_prices(receipts.markets, receipts.demand)?;
     for row in receipts.consumption {
         if row.unmet_quantity == 0 {
             continue;

@@ -138,20 +138,25 @@ impl ClosedFundReceipts {
         }
     }
 
-    /// The receipts of the period `prepared` closed, where its campaign offers a call in a world that weighs
-    /// the pay fight. Any other close reads nothing, so it decodes nothing more.
+    /// Whether the runtime keeps the receipts of a close of `register`: its campaign offers a call in a world
+    /// that weighs the pay fight. A close as it is played and the close a reopened save restores both answer to
+    /// this, so a save reopens to the view it was left at.
+    pub(crate) fn kept_by(register: &MaterialWorldRegister) -> bool {
+        register.pay_fight().is_some()
+            && register
+                .organizer_config()
+                .is_some_and(|config| config.strike.is_some())
+    }
+
+    /// The receipts of the period `prepared` closed, where the runtime keeps them ([`Self::kept_by`]). Any
+    /// other close reads nothing, so it decodes nothing more.
     ///
     /// # Errors
     /// The refusal of the close's own receipt bytes.
     pub(crate) fn of_close(
         prepared: &PreparedMaterialWorld,
     ) -> Result<Option<Self>, MaterialWorldError> {
-        let register = prepared.register();
-        let offers_a_call = register.pay_fight().is_some()
-            && register
-                .organizer_config()
-                .is_some_and(|config| config.strike.is_some());
-        if !offers_a_call {
+        if !Self::kept_by(prepared.register()) {
             return Ok(None);
         }
         material_world::decode_material_receipts(prepared.receipt_bytes())

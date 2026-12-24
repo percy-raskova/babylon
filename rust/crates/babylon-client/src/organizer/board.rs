@@ -372,7 +372,7 @@ fn deck(root: &mut ChildSpawnerCommands) {
         })
         .with_children(|foot| {
             foot.spawn((ui::text("", 12.0, PRINT), TextPart::DraftStatus));
-            foot.spawn((ui::text("", 13.0, RUST), TextPart::Message))
+            foot.spawn((ui::text("", 13.0, PRINT), TextPart::Message))
                 .insert(Node {
                     flex_grow: 1.0,
                     flex_basis: px(0),
@@ -452,30 +452,30 @@ fn comparison_cards(pair: &mut ChildSpawnerCommands) {
             DeclaredSurface::new(SurfaceId::OrganizerWorkspace),
         ))
         .with_children(|card| {
-            card.spawn(glyph(super::action_style::glyph(choice), 40.0))
-                .insert(CardGlyph(i))
-                .entry::<Node>()
-                .and_modify(|mut node| {
-                    node.position_type = PositionType::Absolute;
-                    node.right = px(22);
-                    node.top = px(16);
-                });
-            card.spawn((
-                ui::text("", 12.0, PRINT),
-                CardLine {
-                    slot: i,
-                    field: CardField::Status,
-                },
-            ))
-            .insert(ObserverFontRole::Exact);
-            card.spawn((
-                ui::text("", 20.0, PRINT),
-                CardLine {
-                    slot: i,
-                    field: CardField::Title,
-                },
-            ))
-            .insert(ObserverFontRole::Display);
+            // The glyph stands beside the head, so no line of it runs under the glyph.
+            card.spawn(lay_out::rank(12.0)).with_children(|top| {
+                top.spawn(lay_out::filling(lay_out::file(3.0)))
+                    .with_children(|head| {
+                        head.spawn((
+                            ui::text("", 12.0, PRINT),
+                            CardLine {
+                                slot: i,
+                                field: CardField::Status,
+                            },
+                        ))
+                        .insert(ObserverFontRole::Exact);
+                        head.spawn((
+                            ui::text("", 20.0, PRINT),
+                            CardLine {
+                                slot: i,
+                                field: CardField::Title,
+                            },
+                        ))
+                        .insert(ObserverFontRole::Display);
+                    });
+                top.spawn(glyph(super::action_style::glyph(choice), 40.0))
+                    .insert(CardGlyph(i));
+            });
             card.spawn(ui::text("Cost: ", 14.0, PRINT))
                 .with_children(|line| {
                     line.spawn((
@@ -502,7 +502,7 @@ fn comparison_cards(pair: &mut ChildSpawnerCommands) {
 }
 
 /// Every board of the organization: the way in to its line, its strikes, its campaigns and the county.
-const BOARDS: [(&str, OrganizerInspector); 17] = [
+const BOARDS: [(&str, OrganizerInspector); 18] = [
     (super::doctrine::TITLE, OrganizerInspector::Doctrine),
     ("Wayne hearing", OrganizerInspector::Hearing),
     (super::meeting::TITLE, OrganizerInspector::Meeting),
@@ -512,6 +512,7 @@ const BOARDS: [(&str, OrganizerInspector); 17] = [
         super::organize_sites::TITLE,
         OrganizerInspector::OrganizeSites,
     ),
+    (super::tenants::TITLE, OrganizerInspector::Tenants),
     (super::contact::TITLE, OrganizerInspector::Contact),
     (super::detention::TITLE, OrganizerInspector::Detention),
     (super::campaign::TITLE, OrganizerInspector::Campaign),
@@ -678,6 +679,7 @@ fn paint_cards(
                             ChoiceAvailability::Accepted { .. } if !ours => {
                                 "The other is set".to_owned()
                             }
+                            availability if ours => copy::plan_standing(availability, term.choice),
                             availability => copy::availability(availability),
                         };
                         format!("{status}   /   {standing}")
@@ -975,6 +977,11 @@ fn fit_scene(
     let Ok(deck) = decks.single() else {
         return;
     };
+    // Under an open page the deck has no size. The scene keeps its place until the deck is laid
+    // out again, or its list would stand over the plan for a frame on the way back.
+    if deck.size().y <= 0.0 {
+        return;
+    }
     // Keep the map and its relation reading above the actual comparison text.
     let bottom = px(deck.size().y * deck.inverse_scale_factor + 26.0);
     for mut scene in &mut scenes {
@@ -989,10 +996,13 @@ pub(super) fn install(app: &mut App) {
     super::table_room::install(app);
     super::contact_table::install(app);
     super::doctrine_table::install(app);
+    super::abroad_cards::install(app);
     super::processing_feedback::install(app);
-    super::strike_sites::install(app);
-    super::organize_sites::install(app);
-    super::campaign::install(app);
+    super::strike_cards::install(app);
+    super::organize_cards::install(app);
+    super::tenants::install(app);
+    super::meeting_cards::install(app);
+    super::campaign_cards::install(app);
     super::government::install(app);
     super::government_read::install(app);
     super::land::install(app);

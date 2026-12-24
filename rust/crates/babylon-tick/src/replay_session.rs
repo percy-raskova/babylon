@@ -916,6 +916,7 @@ impl<G: GraphSubstrate + CanonicalState + AllocatorState + DetachedCopy> ReplayT
         companies: bool,
     ) -> Result<(), ReplayTickError> {
         use crate::company_graph::{FIELDS, SELECTED_PORTFOLIO, SELECTION_PERIOD};
+        use crate::food_stamps;
         use crate::material_replay::portfolios::DECISION_RULE;
         use crate::material_replay::MaterialBaseError;
         use crate::material_staffing::{STAFFING_FIELDS, STANDING_FIELDS};
@@ -953,6 +954,18 @@ impl<G: GraphSubstrate + CanonicalState + AllocatorState + DetachedCopy> ReplayT
                     {
                         return Err(ReplayTickError::MaterialBase(
                             MaterialBaseError::CompanyFieldOwner {
+                                rule_id: rule_id.clone(),
+                                field,
+                            },
+                        ));
+                    }
+                    let decides = [food_stamps::STAMPS, food_stamps::COVERED];
+                    if food_stamps::EVIDENCE.contains(&field.as_str())
+                        || (decides.contains(&field.as_str())
+                            && rule_id != food_stamps::DECISION_RULE)
+                    {
+                        return Err(ReplayTickError::MaterialBase(
+                            MaterialBaseError::FoodStampsFieldOwner {
                                 rule_id: rule_id.clone(),
                                 field,
                             },

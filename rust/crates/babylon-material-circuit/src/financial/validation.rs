@@ -204,7 +204,8 @@ fn validate_public(f: &FinancialInstitutions, book: &MonetaryBook) -> Result<()>
     }
     Ok(())
 }
-/// Keys unique, payer in proportion, recipients household accounts; per person, each with a cohort.
+/// Keys unique, payer in proportion, recipients household accounts; per person, each with a cohort. One program
+/// of food aid at most, since a close is given one set of claims.
 fn validate_programs(state: &MaterialCircuitState, f: &FinancialInstitutions) -> Result<()> {
     let CircuitAccounting::Monetary(e) = &state.accounting else {
         return Ok(());
@@ -221,6 +222,7 @@ fn validate_programs(state: &MaterialCircuitState, f: &FinancialInstitutions) ->
     let mut keys = BTreeSet::new();
     let mut after_layoff = BTreeSet::new();
     let mut recipients = 0_usize;
+    let mut food_aid = false;
     for program in &f.programs {
         let in_proportion = f.public_budgets.iter().any(|b| {
             b.public_account == program.payer && b.rule == PublicSpendingRule::CashInProportion
@@ -230,6 +232,7 @@ fn validate_programs(state: &MaterialCircuitState, f: &FinancialInstitutions) ->
         if !keys.insert(&program.key)
             || !in_proportion
             || program.recipients.is_empty()
+                != matches!(program.terms, PublicProgramTerms::FoodAid { .. })
             || program.recipients.iter().any(|r| !seen.insert(*r))
             || program
                 .recipients
@@ -261,6 +264,13 @@ fn validate_programs(state: &MaterialCircuitState, f: &FinancialInstitutions) ->
                 if program.recipients.iter().any(|r| !cohort_ids.contains(r)) {
                     return Err(invalid);
                 }
+            }
+            PublicProgramTerms::FoodAid { jobless_periods } => {
+                let known = usize::from(jobless_periods);
+                if !(1..=MAX_LAYOFF_PERIODS).contains(&known) || food_aid {
+                    return Err(invalid);
+                }
+                food_aid = true;
             }
             PublicProgramTerms::AfterLayoff {
                 wage_share_bps,
@@ -487,6 +497,39 @@ mod tests {
         };
         f.programs[0].own_amounts.truncate(1);
         assert_eq!(validate_programs(&state, &f).err(), invalid);
+    }
+
+    /// ADR404: one program of food aid at most, naming no recipients, with a limit the layoff record can count.
+    #[test]
+    fn tag_4_is_validated() {
+        let state = state(&[], vec![]);
+        let invalid = Some(crate::MaterialCircuitError::PublicProgramInvariant);
+        let mut f = FinancialInstitutions::empty();
+        let food_aid = |f: &mut FinancialInstitutions, jobless_periods| {
+            own_state(f, 1, vec![]);
+            f.programs[0].terms = PublicProgramTerms::FoodAid { jobless_periods };
+            f.programs[0].recipients.clear();
+        };
+        for periods in [1, 13] {
+            food_aid(&mut f, periods);
+            validate_programs(&state, &f).expect("the ends of the limit validate");
+        }
+        for periods in [0, 14] {
+            food_aid(&mut f, periods);
+            assert_eq!(validate_programs(&state, &f).err(), invalid);
+        }
+        food_aid(&mut f, 3);
+        let mut second = f.programs[0].clone();
+        second.key = PublicProgramKey::new("q").expect("a key");
+        f.programs.push(second);
+        assert_eq!(validate_programs(&state, &f).err(), invalid, "two programs");
+        own_state(&mut f, 1, vec![]);
+        f.programs[0].recipients.clear();
+        assert_eq!(
+            validate_programs(&state, &f).err(),
+            invalid,
+            "tag 3 names its own"
+        );
     }
 
     #[test]

@@ -1,7 +1,7 @@
 //! The weighings of PF5 and PF7 on hand-built accounts (ADR323).
 
 use super::weighings;
-use super::{GoesWithout, HouseholdWeighing, PayFightError, Stoppage};
+use super::{GoesWithout, HouseholdWeighing, PayFightError, StockCover, Stoppage};
 use babylon_kernel::currency::Currency;
 
 fn dollars(amount: i128) -> Currency {
@@ -346,7 +346,7 @@ fn the_forecast_reads_a_full_stoppage_as_the_struck_close_will_count_it() {
     // Wayne's household enterprise in ADR349's reading: 34,880 waged hours of 9,374,880 and a mean profit of
     // $308.1 million. The helpers' hours make $1,146,310.99 of it, and that is what their stoppage stops.
     let unstruck = [dollars(308_100_000); 4];
-    let l = weighings::full_stoppage_cost(&unstruck, 34_880, 9_374_880);
+    let l = weighings::full_stoppage_cost(&unstruck, dollars(0), 34_880, 9_374_880);
     assert_eq!(l, Ok(Currency::from_micro_units(1_146_310_992_780)));
     // The same figures at the struck close: the profit the forecast expects, counted as PF7 counts it.
     let stopped = weighings::waged_part_of_cost(dollars(308_100_000), 34_880, 9_374_880)
@@ -356,7 +356,7 @@ fn the_forecast_reads_a_full_stoppage_as_the_struck_close_will_count_it() {
         .expect("a small sum");
     assert_eq!(weighings::struck_period_cost(&unstruck, profit), l);
     assert_eq!(
-        weighings::full_stoppage_cost(&[dollars(100)], 1, 3),
+        weighings::full_stoppage_cost(&[dollars(100)], dollars(0), 1, 3),
         Ok(Currency::from_micro_units(33_333_333)),
         "a third of $100, rounded down, applied once"
     );
@@ -366,35 +366,37 @@ fn the_forecast_reads_a_full_stoppage_as_the_struck_close_will_count_it() {
 fn the_forecast_reads_a_full_stoppage_as_no_profit_where_every_hour_is_waged() {
     let unstruck = [dollars(200), dollars(400)];
     assert_eq!(
-        weighings::full_stoppage_cost(&unstruck, 40, 40),
+        weighings::full_stoppage_cost(&unstruck, dollars(0), 40, 40),
         Ok(dollars(300)),
         "L is the mean of the unstruck periods' profit"
     );
     assert_eq!(
-        weighings::full_stoppage_cost(&unstruck, 0, 0),
+        weighings::full_stoppage_cost(&unstruck, dollars(0), 0, 0),
         Ok(dollars(300)),
         "no hours on the rolls: nothing to part the cost by"
     );
     assert_eq!(
-        weighings::full_stoppage_cost(&unstruck, 0, 40),
+        weighings::full_stoppage_cost(&unstruck, dollars(0), 0, 40),
         Ok(dollars(0)),
         "no waged hour there: a stoppage of waged people stops nothing"
     );
     assert_eq!(
-        weighings::full_stoppage_cost(&[dollars(-200), dollars(-400)], 10, 40),
+        weighings::full_stoppage_cost(&[dollars(-200), dollars(-400)], dollars(0), 10, 40),
         Ok(dollars(0)),
         "a workplace that makes a loss has no profit to stop"
     );
-    assert_eq!(weighings::full_stoppage_cost(&[], 10, 40), Ok(dollars(0)));
     assert_eq!(
-        weighings::full_stoppage_cost(&[Currency::from_micro_units(i128::MAX)], 2, 3),
+        weighings::full_stoppage_cost(&[], dollars(0), 10, 40),
+        Ok(dollars(0))
+    );
+    assert_eq!(
+        weighings::full_stoppage_cost(&[Currency::from_micro_units(i128::MAX)], dollars(0), 2, 3),
         Err(PayFightError::Arithmetic)
     );
 }
 
-/// The forecast's two readings of a struck period are profits the struck close's own count turns into costs: a full
-/// stoppage's profit costs L, and the usual profit, which premise 3's second way sets for a period with only some
-/// hours withheld, costs nothing (ADR349 R5, R9).
+/// The profit of a struck period is what the struck close's own count turns into a cost: a full stoppage's costs L,
+/// and the usual profit, where nothing is stopped, costs nothing (ADR349 R5, R13).
 #[test]
 fn the_forecast_s_profits_cost_what_the_struck_close_counts() {
     for (unstruck, waged, all) in [
@@ -404,10 +406,11 @@ fn the_forecast_s_profits_cost_what_the_struck_close_counts() {
         (vec![dollars(-200), dollars(-400)], 10, 40),
         (vec![], 10, 40),
     ] {
-        let stopped = weighings::full_stoppage_profit(&unstruck, waged, all).expect("a profit");
+        let stopped =
+            weighings::full_stoppage_profit(&unstruck, dollars(0), waged, all).expect("a profit");
         assert_eq!(
             weighings::struck_period_cost(&unstruck, stopped),
-            weighings::full_stoppage_cost(&unstruck, waged, all),
+            weighings::full_stoppage_cost(&unstruck, dollars(0), waged, all),
             "{unstruck:?}, {waged} of {all} hours waged"
         );
         let usual = weighings::usual_profit(&unstruck).expect("a profit");
@@ -418,12 +421,70 @@ fn the_forecast_s_profits_cost_what_the_struck_close_counts() {
         );
     }
     assert_eq!(
-        weighings::full_stoppage_profit(&[dollars(300)], 10, 40),
+        weighings::full_stoppage_profit(&[dollars(300)], dollars(0), 10, 40),
         Ok(dollars(225)),
         "the owners' three quarters of the hours keep making their part"
     );
     assert_eq!(
         weighings::usual_profit(&[dollars(1), dollars(100), dollars(200)]),
         Ok(Currency::from_micro_units(100_333_333))
+    );
+}
+
+/// A stopped workplace's machines age like running ones (ADR371) and carry nothing out in a product, so the struck
+/// close books their wear as a cost, and the forecast counts it (ADR406).
+#[test]
+fn the_forecast_counts_the_wear_of_machines_a_stoppage_leaves_idle() {
+    let unstruck = [dollars(200), dollars(400)];
+    assert_eq!(
+        weighings::full_stoppage_profit(&unstruck, dollars(120), 40, 40),
+        Ok(dollars(-120)),
+        "nobody at work: the machines' wear is all the period books"
+    );
+    assert_eq!(
+        weighings::full_stoppage_cost(&unstruck, dollars(120), 40, 40),
+        Ok(dollars(420))
+    );
+    assert_eq!(
+        weighings::full_stoppage_cost(&unstruck, dollars(120), 10, 40),
+        Ok(dollars(105)),
+        "a quarter of the hours made a quarter of the profit and the wear"
+    );
+    // A workplace that loses $300 a period over a wear of $400 covers $100 of it by its sales.
+    assert_eq!(
+        weighings::full_stoppage_cost(&[dollars(-300)], dollars(400), 40, 40),
+        Ok(dollars(100))
+    );
+    assert_eq!(
+        weighings::full_stoppage_cost(&[dollars(-300)], dollars(200), 40, 40),
+        Ok(dollars(0)),
+        "one that loses more than its wear saves money by a stoppage"
+    );
+}
+
+#[test]
+fn a_maker_keeps_the_profit_on_what_it_sells_from_stock() {
+    assert_eq!(
+        StockCover::of(150, 100),
+        StockCover(15_000),
+        "a period and a half"
+    );
+    assert_eq!(
+        StockCover::of(5, 0),
+        StockCover(0),
+        "nothing sold, nothing lost"
+    );
+    assert_eq!(weighings::waged_product(40, 40), Ok(10_000));
+    assert_eq!(weighings::waged_product(10, 40), Ok(2_500));
+    // Idle machines wear $120 whether or not the goods sold were made before the stoppage.
+    let stopped = dollars(-120);
+    let kept = |covered| weighings::profit_from_stock(stopped, dollars(300), covered);
+    assert_eq!(kept(10_000), Ok(dollars(180)));
+    assert_eq!(kept(5_000), Ok(dollars(30)));
+    assert_eq!(kept(0), Ok(stopped));
+    assert_eq!(
+        weighings::profit_from_stock(stopped, dollars(-50), 10_000),
+        Ok(stopped),
+        "goods sold at a loss keep no profit"
     );
 }

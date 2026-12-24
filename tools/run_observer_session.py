@@ -237,6 +237,7 @@ def distribution_environment(root: Path, environment: Mapping[str, str]) -> dict
     require_docker(root, common)
     # City PD's model is one download for every version, so it stays out of the version's folder.
     model = decision_model.DecisionModel.under(player_data(environment) / "models")
+    common["BABYLON_GAME_VERSION"] = version
     common.setdefault("BABYLON_LLAMA_SERVER", str(model.server))
     common.setdefault("BABYLON_D1_WEIGHTS", str(model.weights))
     for variable, default in (
@@ -336,6 +337,23 @@ def preference_path(environment: Mapping[str, str]) -> Path:
     return base / "babylon" / "observer-campaign"
 
 
+def earlier_game_version(environment: Mapping[str, str], version: str) -> str | None:
+    """The newest version before this one that holds a game of the player's.
+
+    Each installed version keeps its own database and saves, and an update removes the version before
+    it, so a player whose game stands in another version is told so and not that they have none.
+    """
+    saves = Path(environment["XDG_STATE_HOME"]).parent
+    found = []
+    for folder in saves.iterdir() if saves.is_dir() else ():
+        numbers = re.fullmatch(r"([0-9]+)\.([0-9]+)\.([0-9]+)", folder.name)
+        if numbers and preference_path({"XDG_STATE_HOME": str(folder)}).is_file():
+            found.append(tuple(int(number) for number in numbers.groups()))
+    current = tuple(int(number) for number in version.split("."))
+    earlier = [candidate for candidate in found if candidate < current]
+    return ".".join(str(number) for number in max(earlier)) if earlier else None
+
+
 @dataclass(frozen=True)
 class NewCampaignTarget:
     """An explicit request to found one absent campaign after the runtime Hello."""
@@ -361,6 +379,8 @@ class NewCampaignTarget:
     ]
     # The player has no saved game: the campaign only stands behind the title.
     first_launch: bool = False
+    # The version that holds the player's earlier game, where this one has none.
+    earlier_version: str | None = None
 
 
 @dataclass(frozen=True)
@@ -449,11 +469,14 @@ def _clean_environment(environment: Mapping[str, str]) -> dict[str, str]:
             "BABYLON_READER_DSN",
             "BABYLON_SESSION_STDIO",
             "BABYLON_CAMPAIGN_ID",
-            "BABYLON_REOPEN_CAMPAIGN",
-            "BABYLON_NEW_CAMPAIGN",
             "BABYLON_DOSSIER_DEMO_PASSWORD",
         }
     }
+
+
+# The game's programs give freed memory back at once. By default their allocator keeps it a while, and a
+# program that rests between turns kept over a gigabyte that it had finished with (ADR465).
+MEMORY_ENVIRONMENT: Final[Mapping[str, str]] = {"MIMALLOC_PURGE_DELAY": "0"}
 
 
 def child_environments(
@@ -461,7 +484,7 @@ def child_environments(
     credentials: ReaderCredentials,
 ) -> tuple[dict[str, str], dict[str, str]]:
     """Separate writer and reader authority; only client arguments select a target."""
-    common = _clean_environment(environment)
+    common = {**_clean_environment(environment), **MEMORY_ENVIRONMENT}
     runtime = {
         **common,
         "BABYLON_RUNTIME_DSN": environment.get("BABYLON_RUNTIME_DSN", DEFAULT_RUNTIME_DSN),
@@ -633,22 +656,24 @@ def _stop(child: subprocess.Popen[bytes]) -> None:
                 ) from error
 
 
+# What names the folder of the saved full views, and the game whose views they are.
+VIEW_PLACE = ("HOME", "XDG_CACHE_HOME", "BABYLON_GAME_VERSION")
+
+
 def _start_projections(
     binary: Path,
     root: Path,
     writer: Mapping[str, str],
     reader: Mapping[str, str],
-    target: NewCampaignTarget | OpenCampaignTarget,
 ) -> subprocess.Popen[bytes] | None:
-    """Pass the initial campaign nomination to the independent publisher for idle warmup."""
+    """Start the independent publisher of the economic records."""
     environment = {
+        **MEMORY_ENVIRONMENT,
         "BABYLON_RUNTIME_DSN": writer["BABYLON_RUNTIME_DSN"],
         "BABYLON_OBSERVER_DSN": reader["BABYLON_OBSERVER_DSN"],
     }
-    if isinstance(target, OpenCampaignTarget):
-        environment["BABYLON_REOPEN_CAMPAIGN"] = str(target.campaign)
-    elif target.preset in HOUSEHOLD_LOCATIONS:
-        environment["BABYLON_NEW_CAMPAIGN"] = str(target.campaign)
+    # It saves each period's full view where the client looks for it (ADR399).
+    environment |= {name: reader[name] for name in VIEW_PLACE if name in reader}
     try:
         return subprocess.Popen(
             [str(binary), "watch-database", "--session-stdin"],
@@ -1178,6 +1203,8 @@ def run_pair(
             ]
             if initial_target.first_launch:
                 client_args.append("--first-launch")
+                if initial_target.earlier_version is not None:
+                    client_args += ["--earlier-game", initial_target.earlier_version]
         else:
             client_args = [str(client_binary), "--campaign", str(initial_target.campaign)]
         if qualification_control is not None:
@@ -1202,7 +1229,6 @@ def run_pair(
                 root,
                 runtime_environment,
                 client_environment,
-                initial_target,
             )
         if on_publisher_started is not None:
             if publisher is None:
@@ -1333,6 +1359,15 @@ def main(argv: list[str] | None = None) -> int:
                 new=args.new,
                 preset=args.preset,
             )
+            if (
+                args.distribution
+                and isinstance(initial_target, NewCampaignTarget)
+                and initial_target.first_launch
+            ):
+                version, _ = distribution_identity(ROOT)
+                initial_target = replace(
+                    initial_target, earlier_version=earlier_game_version(environment, version)
+                )
         runtime, client, credentials = prepare(
             ROOT, environment, no_build=args.no_build, distribution=args.distribution
         )

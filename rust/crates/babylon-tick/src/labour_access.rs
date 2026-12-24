@@ -16,6 +16,7 @@
 //! last closed period: how many there are, the hours they gave and the hours their
 //! wages brought back, and the hours that the taxes its government collected would hire at the region's own wage.
 //! What those come to is the rules' to say (`content/scenarios/national/world-abroad.bsl`).
+use crate::class_orientation;
 use crate::class_wage_hours::HouseholdWageHours;
 use crate::material_staffing::{self, MaterialStaffingError, StaffingEffectContext};
 use crate::material_world::PlaceMoves;
@@ -30,7 +31,8 @@ use babylon_kernel::content_digest;
 use babylon_kernel::economic_location::{EconomicLocation, ForeignCounterpart};
 use babylon_material_circuit::{
     AccountId, CapacitySupply, CircuitAccounting, ClosedMaterialPeriod, CorridorId,
-    MaterialCatalog, MaterialCircuitState, MaterialCircuitTransition, SharedCapacitySupply,
+    FinalDemandPrincipalId, MaterialCatalog, MaterialCircuitState, MaterialCircuitTransition,
+    SharedCapacitySupply,
 };
 use babylon_recorded_labor::MICROS_PER_HOUR;
 use std::collections::{BTreeMap, BTreeSet};
@@ -75,12 +77,15 @@ pub const HOURS_GIVEN: &str = "region/hours-given";
 pub const HOURS_BACK: &str = "region/hours-back";
 /// The hours that the taxes the region's government collected in it would hire at the region's own wage.
 pub const STATE_HOURS: &str = "region/state-hours";
+/// Of the goods its people needed in it, at the prices shops posted, the part they went without, in basis points.
+pub const NEEDS_UNMET_BPS: &str = "region/needs-unmet-bps";
 /// The fields that only the engine writes.
-pub const ENGINE_FIELDS: [&str; 14] = [
+pub const ENGINE_FIELDS: [&str; 15] = [
     PERSONS,
     HOURS_GIVEN,
     HOURS_BACK,
     STATE_HOURS,
+    NEEDS_UNMET_BPS,
     SHIPPED_GRAMS,
     LIMITED_SINCE,
     OPEN_GRAMS,
@@ -311,13 +316,14 @@ impl Home {
     }
 }
 
-/// How a region's people lived in a closed period, in persons and hours.
+/// How a region's people lived in a closed period: persons, hours, and the part of their needs unmet.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) struct RegionLife {
     persons: u64,
     given: u64,
     back: u64,
     state: u64,
+    unmet_bps: u64,
 }
 
 impl RegionLife {
@@ -363,6 +369,7 @@ impl RegionLife {
                 totals.entry(*region).or_default().back += hours.commanded;
             }
         }
+        needs_of_regions(&homes, transition, &mut totals)?;
         if let CircuitAccounting::Monetary(economy) = &opening.accounting {
             let governments: BTreeMap<_, _> = economy
                 .financial
@@ -390,14 +397,54 @@ impl RegionLife {
     }
 
     /// The measures by field.
-    const fn fields(self) -> [(&'static str, u64); 4] {
+    const fn fields(self) -> [(&'static str, u64); 5] {
         [
             (PERSONS, self.persons),
             (HOURS_GIVEN, self.given),
             (HOURS_BACK, self.back),
             (STATE_HOURS, self.state),
+            (NEEDS_UNMET_BPS, self.unmet_bps),
         ]
     }
+}
+
+/// Add up the goods that each region's people needed and those they went without, at the least price a shop posts
+/// them: what the good costs to bring, not what a shortage bid it up to (ADR408). A good that no shop offered a
+/// household counts at the least price posted to anybody, and one that nobody was offered has no price to count at.
+fn needs_of_regions(
+    homes: &BTreeMap<FinalDemandPrincipalId, ForeignCounterpart>,
+    transition: &MaterialCircuitTransition,
+    totals: &mut BTreeMap<ForeignCounterpart, Totals>,
+) -> Result<(), LabourAccessError> {
+    let bad = || LabourAccessError::Measure;
+    let prices = class_orientation::posted_prices(
+        &transition.market_clearings,
+        &transition.household_demand,
+    )
+    .map_err(|_| bad())?;
+    let mut least = BTreeMap::new();
+    for ((_, good, unit), price) in &prices {
+        least
+            .entry((*good, *unit))
+            .and_modify(|least: &mut u128| *least = (*least).min(*price))
+            .or_insert(*price);
+    }
+    for row in &transition.household_consumption {
+        let Some(region) = homes.get(&row.principal_id) else {
+            continue;
+        };
+        let Some(price) = prices
+            .get(&(row.principal_id, row.good_id, row.unit_id))
+            .or_else(|| least.get(&(row.good_id, row.unit_id)))
+        else {
+            continue;
+        };
+        let worth = |quantity: u64| price.checked_mul(u128::from(quantity)).ok_or_else(bad);
+        let totals = totals.entry(*region).or_default();
+        totals.needed += worth(row.required_quantity)?;
+        totals.unmet += worth(row.unmet_quantity.min(row.required_quantity))?;
+    }
+    Ok(())
 }
 
 /// A region's sums over a period's receipts: people, hours, micro-hours and money.
@@ -409,6 +456,9 @@ struct Totals {
     back: u128,
     wages: u128,
     taxes: u128,
+    /// The goods needed and those gone without, in money at posted prices.
+    needed: u128,
+    unmet: u128,
 }
 
 impl Totals {
@@ -421,6 +471,13 @@ impl Totals {
                 self.taxes
                     .checked_mul(self.given)?
                     .checked_div(self.wages)
+                    .unwrap_or(0),
+            )
+            .ok()?,
+            unmet_bps: u64::try_from(
+                self.unmet
+                    .checked_mul(10_000)?
+                    .checked_div(self.needed)
                     .unwrap_or(0),
             )
             .ok()?,

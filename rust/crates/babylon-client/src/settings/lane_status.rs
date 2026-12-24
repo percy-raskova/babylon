@@ -116,8 +116,8 @@ pub(crate) fn status_line(model: DecisionModelSettings, reading: &LaneReading) -
                 "GPU unavailable, using CPU: {}",
                 shortened(status.detail.trim())
             ),
-            (_, Running::Gpu) => "Running on GPU".into(),
-            (ModelDevice::Cpu, Running::Cpu) => "Running on CPU".into(),
+            (_, Running::Gpu) => "On GPU, only while City PD decides".into(),
+            (ModelDevice::Cpu, Running::Cpu) => "On CPU, only while City PD decides".into(),
         },
     }
 }
@@ -201,12 +201,12 @@ mod tests {
             (
                 ON,
                 status(ModelDevice::Gpu, Running::Gpu, ""),
-                "Running on GPU",
+                "On GPU, only while City PD decides",
             ),
             (
                 ON,
                 status(ModelDevice::Cpu, Running::Cpu, ""),
-                "Running on CPU",
+                "On CPU, only while City PD decides",
             ),
             (
                 ON,

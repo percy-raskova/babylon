@@ -69,6 +69,23 @@ impl CostClose {
         statement.distribution_income = super::add(statement.distribution_income, amount)?;
         Ok(())
     }
+    /// A maker writes off a bill its buyer never paid (ADR398): the maker's loss and the buyer's gain, both in the
+    /// lines of what is given and received without return.
+    pub(crate) fn write_off(
+        &mut self,
+        maker: SiteId,
+        buyer: SiteId,
+        amount: Currency,
+    ) -> Result<()> {
+        let Some(a) = &mut self.active else {
+            return Ok(());
+        };
+        let statement = a.statement(AccountId::Site(maker))?;
+        statement.gift_expense = super::add(statement.gift_expense, amount)?;
+        let statement = a.statement(AccountId::Site(buyer))?;
+        statement.gift_income = super::add(statement.gift_income, amount)?;
+        Ok(())
+    }
     pub(crate) fn tax(
         &mut self,
         payer: AccountId,
@@ -82,6 +99,22 @@ impl CostClose {
         statement.tax_expense = super::add(statement.tax_expense, amount)?;
         let statement = a.statement(recipient)?;
         statement.tax_income = super::add(statement.tax_income, amount)?;
+        Ok(())
+    }
+    /// Rent (ADR430): spending on a final use for whoever pays it, income from property for the landlord.
+    pub(crate) fn rent(
+        &mut self,
+        payer: AccountId,
+        landlord: AccountId,
+        amount: Currency,
+    ) -> Result<()> {
+        let Some(a) = &mut self.active else {
+            return Ok(());
+        };
+        let statement = a.statement(payer)?;
+        statement.final_demand_outlay = super::add(statement.final_demand_outlay, amount)?;
+        let statement = a.statement(landlord)?;
+        statement.distribution_income = super::add(statement.distribution_income, amount)?;
         Ok(())
     }
     pub(crate) fn public_transfer(

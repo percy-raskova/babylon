@@ -172,10 +172,9 @@ fn the_forecast_of_a_call_is_read_from_the_close_and_changes_nothing() {
                 row.year_of_ask_micros,
                 row.struck_without_fund,
                 row.struck_with_fund,
-                row.wins_after,
-                row.wins_after_full_only
+                row.wins_after
             ),
-            (0, 0, 0, None, None),
+            (0, 0, 0, None),
             "{row:?}"
         );
         assert!(
@@ -187,7 +186,7 @@ fn the_forecast_of_a_call_is_read_from_the_close_and_changes_nothing() {
         assert!(
             row.periods
                 .iter()
-                .all(|period| period.withheld_hours == 0 && period.count_if_no_profit_micros == 0),
+                .all(|period| period.withheld_hours == 0 && period.count_micros == 0),
             "{row:?}"
         );
     }

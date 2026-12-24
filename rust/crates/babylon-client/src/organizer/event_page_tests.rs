@@ -253,12 +253,26 @@ fn an_act_outside_the_grid_and_the_other_actors_have_words() {
     business.target = business.actor.map(EventTarget::Actor);
     business.cell = None;
     let period = PeriodEvents::try_new(3, vec![police, business], vec![]).expect("lawful");
-    let text = event_page::list(&record(&period), GodMode::Off);
-    for words in [
-        "#0 · Act · State apparatus 12 · an act outside the grid · to the households there · site 872a1072bffffff · 4 hours · $2.50",
-        "#1 · Act · Business abababab · adopts tree node cdcdcdcd · 4 hours · $2.50",
+    for (god_mode, words) in [
+        (
+            GodMode::Off,
+            [
+                "#0 · Act · State apparatus 12 · an act outside the grid · to the households there · 4 hours · $2.50",
+                "#1 · Act · A business · adopts a line of doctrine · 4 hours · $2.50",
+            ],
+        ),
+        (
+            GodMode::On,
+            [
+                "#0 · Act · State apparatus 12 · an act outside the grid · to the households there · site 872a1072bffffff · 4 hours · $2.50",
+                "#1 · Act · Business abababab · adopts tree node cdcdcdcd · 4 hours · $2.50",
+            ],
+        ),
     ] {
-        assert!(text.contains(words), "{words:?} in {text}");
+        let text = event_page::list(&record(&period), god_mode);
+        for line in words {
+            assert!(text.contains(line), "{god_mode:?}: {line:?} in {text}");
+        }
     }
 }
 
@@ -310,13 +324,21 @@ fn an_act_names_who_acted_and_to_whom_by_the_campaigns_own_names() {
         done(4, collective, None, elsewhere),
     ];
     let period = PeriodEvents::try_new(3, events, vec![]).expect("lawful");
-    let text = event_page::list(&named(&period, &names), GodMode::Off);
+    let text = event_page::list(&named(&period, &names), GodMode::On);
     for words in [
         "#0 · Act · City PD · a visit · at Harbor Foods · ",
         "#1 · Act · City PD · acts by tree node cdcdcdcd · to member 0d0d0d0d of Wayne Organizing Collective · ",
         "#2 · Act · Wayne Organizing Collective · Damage · to City PD · ",
         "#3 · Act · Wayne Organizing Collective · an act outside the grid · Project power",
         "#4 · Act · Wayne Organizing Collective · an act outside the grid · at workplace 61616161 · ",
+    ] {
+        assert!(text.contains(words), "{words:?} in {text}");
+    }
+    // Without god mode the same events keep their names and lose their codes.
+    let text = event_page::list(&named(&period, &names), GodMode::Off);
+    for words in [
+        "#1 · Act · City PD · acts by a line of doctrine · to a member of Wayne Organizing Collective · ",
+        "#4 · Act · Wayne Organizing Collective · an act outside the grid · at a workplace · ",
     ] {
         assert!(text.contains(words), "{words:?} in {text}");
     }

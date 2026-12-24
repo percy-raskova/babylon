@@ -1,9 +1,20 @@
 [class_hypergraph]
 enabled = true
 
-# Credit between accounts (PER-393). Bills between businesses stay off.
+# Food stamps (ADR404), the federal aid that goes on when a jobless person's weekly benefit ends. The rule
+# `vitality/food-stamps` (food-stamps.bsl) decides who is owed and how much, and the country's fund pays.
+# `jobless_periods` is the law's limit for an adult able to work and without a child: three months in three years.
+[[programs]]
+key = "food_stamps"
+kind = "decided_by_rule"
+rank = 0
+recipients = "named_by_rule"
+jobless_periods = 3
+
+# Credit between accounts (PER-393, ADR398). A business short of cash buys its materials on a bill, due before
+# its next payroll; a bill still unpaid a period after it was due is written off as its maker's loss.
 [credit]
-bills = false
+bills = true
 
 # Public debt (ADR362): Wayne's account keeps a debt book. When it is short it sells bonds to Wayne's
 # businesses out of their cash above their payroll floor, and it pays its creditors or City PD's force
@@ -77,6 +88,91 @@ opening_lines = ["larger_party", "larger_party", "larger_party", "larger_party",
 opening_lines_source = "Wikipedia, Wayne County Commission (read 16 December 2026): district 9 is held on the smaller party's line and the other 14 districts on the larger party's"
 qualifying_petition_signatures = 900
 qualifying_petition_source = "MCL 168.544f: 900 to 1,500 signatures for a district of 100,000 to 199,999 people, the statute's minimum; MCL 168.590 allows no fee in place of a qualifying petition without party affiliation"
+
+# Homes, landlords and rent (ADR430, carrying out ADR315): Wayne first; the other counties follow. Who rents,
+# what for, who owns the rented homes, what the court can carry out, and the figures of a rent strike. The table
+# is Designed as a whole; the figures with a source are Observed and carry it.
+[homes]
+evidence_class = "Designed"
+county = "26163"
+# Of each household group's households, those who rent. Together 35.0 per cent of Wayne's households.
+renters_bps = { earning-lower-paid-half = 4600, earning-better-paid-forty = 2500, no-earner-nonowner = 4000, earning-owner = 1100, no-earner-owner = 1100 }
+renters_source = "Observed: 247,364 renter households of 707,662 in Wayne County (American Community Survey 2024, one-year), 35.0 per cent. Designed: the split over the groups, from homeownership of 53.3 per cent below and 78.1 per cent above the median family income (Census Bureau, Housing Vacancies and Homeownership, fourth quarter 2024, Table 8), scaled to Wayne's total"
+rent_usd = 801
+rent_source = "Observed: median gross rent of $1,171 a month in Wayne County (American Community Survey 2024, one-year), $1,081 a four-week period. Derived: less the $193 of housing upkeep and the $87 of utilities a household of the game already buys a period"
+# Designed (Amendment AO): what a landlord must get for a home before it is worth letting, standing for its tax and
+# insurance. (1) Gameplay: a floor under the asking rent, so a county of empty homes does not fall to nothing.
+# (2) Realism: $3,000 a year, the order of a Wayne tax bill near 3 per cent of a $100,000 home. (3) Effort: tax by
+# home comes with mortgages and values.
+floor_rent_usd = 230
+# Designed: five homes to let in a hundred stand empty, what people moving leaves empty, so the game opens with rents
+# neither rising nor falling. The country's share was 7.1 per cent in 2025 (Census vacancy survey, in ADR315's
+# housing research); Detroit's let market is tighter.
+empty_bps = 500
+mortgage_bps = 8000
+mortgage_source = "Derived: lenders size a loan on rented homes so that net rent covers it 1.25 times over (Fannie Mae's term sheet, as ADR315's housing research reports it), so debt takes four fifths of net rent"
+# Designed (Amendment AO): two periods of what it owes its lender in hand. (1) Gameplay: with it, a strike of most
+# of a building breaks a mortgaged landlord before the court rules, and a strike of a few does not. (2) Realism:
+# the holding of ADR315's sketch had two periods left. (3) Effort: Observed reserves would need landlords' own
+# accounts, which are not public.
+reserve_periods = 2
+removals_a_period = 1450
+removals_source = "Derived: about 10,000 orders a year were carried out in Detroit in 2019 (BridgeDetroit, on the court officers of the 36th District Court), 769 a period, scaled from Detroit's renters to Wayne's"
+# Designed: a tenant hands over at most half its money for rent, the line past which the federal housing agency
+# calls a household severely burdened.
+rent_share_bps = 5000
+# Designed (Amendment AO): half the homes behind on rent have money again a period later. (1) Gameplay: most arrears
+# end without a removal, as most filings do, so a removal is news. (2) Realism: about a third of Detroit's filings
+# became an order in 2019. (3) Effort: a principled figure needs each household's own work and pay, which the
+# groups do not hold.
+catch_up_bps = 5000
+# Designed (Amendment AO): a landlord that gives way cuts the rent by a tenth. (1) Gameplay: large enough to feel in
+# a period's money. (2) Realism: no study follows a set of rent strikes to their settlements, so no Observed figure
+# exists; a tenth stays above what the landlord must get. (3) Effort: bargaining over the cut comes later.
+strike_cut_bps = 1000
+# Derived from Michigan's clock (a demand of seven days, a hearing, a judgment, ten days): the court rules on a
+# strike's withheld rent after three periods.
+court_periods = 3
+# ADR314 A11: a business three periods behind on its debt is its lender's.
+lender_periods = 3
+# Designed (Amendment AO): a tenants' meeting brings twelve homes into the committee. (1) Gameplay: two or three
+# meetings ready a small building for a strike that its landlord feels, and a large landlord takes a season.
+# (2) Realism: a month of one organizer's evenings in a building of 48. (3) Effort: homes that join by what they
+# owe and what they fear come with the tenants' own decision.
+meeting_homes = 12
+# Landlords with a name of their own (Designed): each stands for one holding in the streets it is named for.
+landlord = [
+    { key = "linwood-avenue", label = "Linwood Avenue Apartments", company = true, mortgaged = true, homes = 48, rent_usd = 780 },
+    { key = "dexter-avenue", label = "Dexter Avenue Properties", company = true, mortgaged = true, homes = 96, rent_usd = 740 },
+    { key = "west-vernor", label = "West Vernor Homes", company = true, mortgaged = true, homes = 64, rent_usd = 800 },
+    { key = "mack-avenue", label = "Mack Avenue Realty", company = true, mortgaged = false, homes = 120, rent_usd = 720 },
+    { key = "joy-road", label = "Joy Road Rentals", company = true, mortgaged = true, homes = 400, rent_usd = 760 },
+    { key = "michigan-avenue", label = "Michigan Avenue Towers", company = true, mortgaged = true, homes = 240, rent_usd = 900 },
+    { key = "fort-street", label = "Fort Street Management", company = true, mortgaged = true, homes = 160, rent_usd = 780 },
+    { key = "conant-street", label = "The owner of the Conant Street houses", company = false, mortgaged = false, homes = 24, rent_usd = 700 },
+    { key = "seven-mile", label = "The owner of the Seven Mile flats", company = false, mortgaged = true, homes = 36, rent_usd = 740 },
+    { key = "livernois-avenue", label = "The owner of the Livernois Avenue flats", company = false, mortgaged = true, homes = 72, rent_usd = 760 },
+]
+# The rest, one landlord for each kind. Observed: individuals own 35.4 per cent of rented homes and businesses the
+# rest (2024 public file), and about 41 per cent of rental properties carry a mortgage (2021), both as ADR315's
+# housing research reports them. Designed: the two shares are taken as independent.
+pool = [
+    { key = "companies-with-mortgages", label = "Other companies with mortgages", company = true, mortgaged = true, share_bps = 2650 },
+    { key = "companies-without-mortgages", label = "Other companies without mortgages", company = true, mortgaged = false, share_bps = 3810 },
+    { key = "owners-with-mortgages", label = "Other owners with mortgages", company = false, mortgaged = true, share_bps = 1450 },
+    { key = "owners-without-mortgages", label = "Other owners without mortgages", company = false, mortgaged = false, share_bps = 2090 },
+]
+
+# The other ways fuel and ore may go (ADR470). The game counts coal, ore, oil and gas as one good, the output of a
+# minute of extraction, which goes as dry bulk. Without this it had only the railways, barges and ore docks: northern
+# Alaska's oil could not leave its county though the reference holds the pipeline to Valdez and the tankers beyond,
+# and no fuel at all could reach 44 places, where every trade stopped once its opening stock was used.
+# `also_by`: the pipelines and tankers of the transport reference carry it too.
+# `last_leg`: into a place that none of those reaches it goes as ordinary freight, by road, ship or plane, as fuel is
+# flown to towns in Alaska that no road or barge reaches. It takes no plane to a place that has another way.
+[freight.cargo.dry_bulk]
+also_by = ["crude_oil", "refined_liquid"]
+last_leg = "general"
 
 [economy_adjustment]
 enabled = true

@@ -339,6 +339,14 @@ pub const GOVERNED_RULE_ATTRIBUTIONS: &[GovernedRuleAttribution] = &[
         adr: "ADR255",
     },
     GovernedRuleAttribution {
+        rule_id: "homes/period",
+        role: RuleRole::Mechanic,
+        evidence: EvidenceClass::Derived,
+        owner: "Director",
+        date: "2026-12-23",
+        adr: "ADR430",
+    },
+    GovernedRuleAttribution {
         rule_id: "imperial-rent/abroad-p1-solidarity",
         role: RuleRole::Mechanic,
         evidence: EvidenceClass::Designed,
@@ -369,6 +377,38 @@ pub const GOVERNED_RULE_ATTRIBUTIONS: &[GovernedRuleAttribution] = &[
         owner: "Director",
         date: "2026-12-17",
         adr: "ADR392",
+    },
+    GovernedRuleAttribution {
+        rule_id: "landlord/asking-rent",
+        role: RuleRole::Mechanic,
+        evidence: EvidenceClass::Designed,
+        owner: "Director",
+        date: "2026-12-23",
+        adr: "ADR430",
+    },
+    GovernedRuleAttribution {
+        rule_id: "landlord/files",
+        role: RuleRole::Mechanic,
+        evidence: EvidenceClass::Designed,
+        owner: "Director",
+        date: "2026-12-23",
+        adr: "ADR430",
+    },
+    GovernedRuleAttribution {
+        rule_id: "landlord/gives-way",
+        role: RuleRole::Mechanic,
+        evidence: EvidenceClass::Designed,
+        owner: "Director",
+        date: "2026-12-23",
+        adr: "ADR430",
+    },
+    GovernedRuleAttribution {
+        rule_id: "landlord/sitting-rent",
+        role: RuleRole::Mechanic,
+        evidence: EvidenceClass::Designed,
+        owner: "Director",
+        date: "2026-12-23",
+        adr: "ADR430",
     },
     GovernedRuleAttribution {
         rule_id: "material/period",
@@ -427,6 +467,22 @@ pub const GOVERNED_RULE_ATTRIBUTIONS: &[GovernedRuleAttribution] = &[
         owner: PROBABILITY_OWNER,
         date: PROBABILITY_DATE,
         adr: PROBABILITY_ADR,
+    },
+    GovernedRuleAttribution {
+        rule_id: "vitality/food-stamps",
+        role: RuleRole::Mechanic,
+        evidence: EvidenceClass::Derived,
+        owner: "Director",
+        date: "2026-12-23",
+        adr: "ADR404",
+    },
+    GovernedRuleAttribution {
+        rule_id: "vitality/need-evidence",
+        role: RuleRole::Mechanic,
+        evidence: EvidenceClass::Derived,
+        owner: "Director",
+        date: "2026-12-23",
+        adr: "ADR404",
     },
     governed_attribution("vitality/subsistence-clearing", RuleRole::Mechanic),
     governed_attribution("vitality/subsistence-mortality", RuleRole::Mechanic),
@@ -1837,13 +1893,13 @@ mod tests {
 
     #[test]
     fn governed_attribution_rows_carry_the_required_provenance() {
-        assert_eq!(GOVERNED_RULE_ATTRIBUTIONS.len(), 31);
+        assert_eq!(GOVERNED_RULE_ATTRIBUTIONS.len(), 37);
         assert_eq!(
             GOVERNED_RULE_ATTRIBUTIONS
                 .iter()
                 .filter(|row| row.role == RuleRole::Mechanic)
                 .count(),
-            25
+            31
         );
         assert_eq!(
             GOVERNED_RULE_ATTRIBUTIONS
@@ -1870,9 +1926,17 @@ mod tests {
                 "economics/class-fundamental-theorem" => {
                     (EvidenceClass::Derived, "2026-12-17", "ADR365")
                 }
+                "vitality/food-stamps" | "vitality/need-evidence" => {
+                    (EvidenceClass::Derived, "2026-12-23", "ADR404")
+                }
                 "company/portfolio-evidence" => (EvidenceClass::Derived, "2026-11-14", "ADR297"),
                 "company/portfolio-investment" => (EvidenceClass::Designed, "2026-11-14", "ADR297"),
                 "g4-workforce-staffing" => (EvidenceClass::Designed, "2026-09-05", "ADR255"),
+                "homes/period" => (EvidenceClass::Derived, "2026-12-23", "ADR430"),
+                "landlord/asking-rent"
+                | "landlord/files"
+                | "landlord/gives-way"
+                | "landlord/sitting-rent" => (EvidenceClass::Designed, "2026-12-23", "ADR430"),
                 "imperial-rent/abroad-p1-solidarity"
                 | "imperial-rent/abroad-p2-movement"
                 | "imperial-rent/labour-access" => {

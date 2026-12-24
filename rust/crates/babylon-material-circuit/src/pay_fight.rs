@@ -22,7 +22,7 @@ pub use forecast::{
     WorkplaceRow,
 };
 pub use weighings::{
-    employer_gives_way, household_stops, national_pay_step, struck_period_cost, waged_part_of_cost,
-    year_of_ask, GoesWithout, HouseholdWeighing, PayFightError, Stoppage, NATIONAL_PAY_STEP_BPS,
-    YEAR_PERIODS,
+    employer_gives_way, household_stops, national_pay_step, sold_from_stock, struck_period_cost,
+    waged_part_of_cost, year_of_ask, GoesWithout, HouseholdWeighing, PayFightError, StockCover,
+    Stoppage, NATIONAL_PAY_STEP_BPS, YEAR_PERIODS,
 };

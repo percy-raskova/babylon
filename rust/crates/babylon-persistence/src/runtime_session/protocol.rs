@@ -11,8 +11,8 @@ pub use crate::organizer_runtime::{
     OrganizerAidPending, OrganizerAidResolution, OrganizerAidRouteStage, OrganizerAidTime,
     OrganizerAidTransfer, OrganizerAidTransportPreview, OrganizerBodyDisclosure, OrganizerBodyPart,
     OrganizerBodyScope, OrganizerBodySource, OrganizerCollectionPreview, OrganizerEngagementOffer,
-    OrganizerFoodDelivery, OrganizerMaterialAidPreview, OrganizerSnapshot, RegionAbroad,
-    RegionHolder, RegionLoss, RegionStanding, CITY_PD_ENCOUNTER_SCHEMA_VERSION,
+    OrganizerFight, OrganizerFoodDelivery, OrganizerMaterialAidPreview, OrganizerSnapshot,
+    RegionAbroad, RegionHolder, RegionLoss, RegionStanding, CITY_PD_ENCOUNTER_SCHEMA_VERSION,
 };
 
 pub use babylon_practice_contract::{

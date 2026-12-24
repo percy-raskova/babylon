@@ -35,6 +35,8 @@ pub use organization_period::*;
 
 mod strike_workplace;
 pub use strike_workplace::*;
+mod tenants;
+pub use tenants::*;
 
 mod time_resources;
 

@@ -123,11 +123,11 @@ mod tests {
             "{shown}"
         );
         assert!(
-            shown.contains(fixtures::CASE_HEX),
+            shown.contains(fixtures::CASE_OPENED),
             "the case City PD opened from the call came after it:\n{shown}"
         );
         assert!(
-            !shown.contains(fixtures::FILE_MEMBER_HEX),
+            !shown.contains("city-pd/detained"),
             "a detention is no part of the stoppage:\n{shown}"
         );
         assert!(

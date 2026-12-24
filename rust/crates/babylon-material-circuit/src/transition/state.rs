@@ -36,7 +36,7 @@ use crate::{
 use crate::adjustment::{GoodsOfferReceipt, HiringBound, RestingPriceReceipt, StopRound};
 use crate::clearing::MarketTable;
 use crate::custom::SharedCustom;
-use crate::financial::FinancialClose;
+use crate::financial::{FinancialClose, FoodAidClaim};
 use crate::inventory;
 use crate::inventory::InventoryLedger;
 use crate::orders::OrderedHours;
@@ -59,6 +59,7 @@ use crate::CollectionReceipt;
 use crate::CollectionResolveInput;
 use crate::EquipmentWearReceipt;
 use crate::FinalDemandPrincipalId;
+use crate::HomesBook;
 use crate::HouseholdConsumptionReceipt;
 use crate::HouseholdContributionUse;
 use crate::HouseholdDemandReceipt;
@@ -653,9 +654,17 @@ pub struct ClosedMaterialPeriod {
     standing: Option<WorkplaceStanding>,
     /// The orders of the period; `Some` only when the close was given orders that are not empty.
     orders: Option<PeriodOrders>,
+    /// The homes after their rent was paid (ADR430).
+    homes: Option<HomesBook>,
 }
 
 impl ClosedMaterialPeriod {
+    /// The homes after their rent was paid, for the law's steps that follow the close (ADR430).
+    #[must_use]
+    pub const fn homes(&self) -> Option<&HomesBook> {
+        self.homes.as_ref()
+    }
+
     /// The orders this period closed under, when it was given orders that are not empty.
     #[must_use]
     pub const fn orders(&self) -> Option<&PeriodOrders> {
@@ -1324,10 +1333,11 @@ pub(crate) fn dispatch_and_replenish(
     dispatches: &mut Vec<RoutedDispatchReceipt>,
     household_demand: &mut [HouseholdDemandReceipt],
     money_transfers: &mut Vec<MoneyTransferReceipt>,
-    books: (&mut CostClose, &mut MarketTable),
+    books: (&mut CostClose, &mut MarketTable, &[BillReceipt]),
     aid: AidResolve<'_>,
 ) -> Result<(OutboundReceipts, Vec<ProcurementReceipt>), MaterialCircuitError> {
-    let (costs, markets) = books;
+    // The bills are what the open did to them: a business whose debt was written off buys nothing on terms.
+    let (costs, markets, settled) = books;
     let AidResolve {
         inputs: aid_inputs,
         services,
@@ -1374,6 +1384,7 @@ pub(crate) fn dispatch_and_replenish(
         money_transfers,
         costs,
         markets,
+        settled,
     )?;
     outbound.restock_sizings = sizings;
     let mut aid = crate::aid::prepare(
@@ -1765,6 +1776,8 @@ pub(crate) struct FundedProductionReceipts {
     orders: Vec<OrderReceipt>,
     /// What the open did to bills between businesses (PER-393).
     bills: Vec<BillReceipt>,
+    /// The homes after their rent was paid (ADR430).
+    homes: Option<HomesBook>,
 }
 
 #[allow(
@@ -1778,8 +1791,10 @@ pub(crate) fn close_funded_production(
     money_transfers: &mut Vec<MoneyTransferReceipt>,
     wage_accruals: &mut Vec<WageAccrualReceipt>,
     agency_inputs: &[AgencyAttendanceInput],
+    food_aid: &[FoodAidClaim],
     collection_donor: Option<FinalDemandPrincipalId>,
     orders: Option<&PeriodOrders>,
+    homes: Option<&HomesBook>,
 ) -> Result<FundedProductionReceipts, MaterialCircuitError> {
     let MaterialContext { catalog, state } = context;
     // Rates (PF1) hold from the first hour of the period: set before anything of the period reads one.
@@ -1791,11 +1806,11 @@ pub(crate) fn close_funded_production(
     crate::recurring::firms::retire_resolved_purchases(state)?;
     // Bills between businesses fall due at the open, before wages (PER-393).
     let bills = if state.has_bills() {
-        crate::financial::credit::settle(state, money_transfers)?
+        crate::financial::credit::settle(state, costs, money_transfers)?
     } else {
         Vec::new()
     };
-    let finance = FinancialClose::opening(catalog, state, costs, money_transfers)?;
+    let finance = FinancialClose::opening(catalog, state, costs, money_transfers, food_aid)?;
     if let Some(orders) = orders {
         ordered.extend(crate::orders::pay_at_opening(
             state,
@@ -1833,6 +1848,8 @@ pub(crate) fn close_funded_production(
         )?);
     }
     let agency = crate::agency_attendance::reserve(opening, state, agency_inputs, money_transfers)?;
+    // Rent is paid out of the period's wages and support, before a tenant buys anything (ADR430).
+    let homes = crate::housing::settle(homes, state, costs, money_transfers)?;
     let mut markets = MarketTable::default();
     let mut lists = HouseholdLists::open(catalog, state, wage_accruals, &custom)?;
     let (household_demand, household_sale) = if catalog.market_clearing.is_some() {
@@ -1886,6 +1903,7 @@ pub(crate) fn close_funded_production(
         markets,
         orders: ordered,
         bills,
+        homes,
     })
 }
 
@@ -1985,6 +2003,22 @@ fn handling_bills(
     crate::recurring::crews::wage_bills(state, &hours.asked)
 }
 
+/// The ground each process works next (ADR440), taken up once the period's work is done on the ground it was
+/// planned on; every plan from here on reads the next one's.
+fn take_up_grounds(
+    catalog: &MaterialCatalog,
+    state: &mut MaterialCircuitState,
+    grounds: Option<&[ProcessGround]>,
+) -> Result<(), MaterialCircuitError> {
+    if let Some(grounds) = grounds {
+        let equipment = &mut state.capacity_reservations.equipment;
+        equipment.grounds = grounds.to_vec();
+        crate::ground::canonicalize(equipment);
+        crate::ground::validate(catalog, equipment)?;
+    }
+    Ok(())
+}
+
 fn close_support_parts(
     catalog: &MaterialCatalog,
     opening: &MaterialCircuitState,
@@ -1992,7 +2026,7 @@ fn close_support_parts(
     portfolios: &mut CompanyInvestment,
     orders: Option<&PeriodOrders>,
 ) -> Result<SupportClose, MaterialCircuitError> {
-    let (aid_inputs, collection_inputs, agency_inputs, limits, grounds) = support;
+    let (aid_inputs, collection_inputs, agency_inputs, food_aid, homes, limits, grounds) = support;
     crate::agency_attendance::validate_input(catalog, opening, agency_inputs)?;
     let close = begin_close(catalog, opening)?;
     let (mut state, mut costs) = (close.state, close.costs);
@@ -2010,22 +2044,19 @@ fn close_support_parts(
         &mut money_transfers,
         &mut wage_accruals,
         agency_inputs,
+        food_aid,
         collection_inputs.first().map(|row| row.donor),
         orders,
+        homes,
     )?;
-    // The period's work is done on the ground it was planned on; every plan from here on reads the next one's.
-    if let Some(grounds) = grounds {
-        state.capacity_reservations.equipment.grounds = grounds.to_vec();
-        crate::ground::canonicalize(&mut state.capacity_reservations.equipment);
-        crate::ground::validate(catalog, &state.capacity_reservations.equipment)?;
-    }
+    take_up_grounds(catalog, &mut state, grounds)?;
     let (mut outbound, procurement) = dispatch_and_replenish(
         catalog,
         &mut state,
         &mut dispatches,
         &mut funded.household_demand,
         &mut money_transfers,
-        (&mut costs, &mut funded.markets),
+        (&mut costs, &mut funded.markets, &funded.bills),
         AidResolve {
             inputs: aid_inputs,
             services: &funded.services.household,
@@ -2125,7 +2156,15 @@ pub fn close_material_period_with_portfolios(
     close_with_rules(
         catalog,
         opening,
-        (aid_inputs, collection_inputs, agency_inputs, &[], None),
+        (
+            aid_inputs,
+            collection_inputs,
+            agency_inputs,
+            &[],
+            None,
+            &[],
+            None,
+        ),
         (previous, selections),
         None,
         None,
@@ -2146,7 +2185,7 @@ pub fn close_material_period_with_standing(
     close_with_rules(
         catalog,
         opening,
-        (&[], &[], &[], &[], None),
+        (&[], &[], &[], &[], None, &[], None),
         (None, &[]),
         Some(standing),
         None,
@@ -2171,7 +2210,7 @@ pub fn close_material_period_with_orders(
     let mut closed = close_with_rules(
         catalog,
         opening,
-        (&[], &[], &[], &[], None),
+        (&[], &[], &[], &[], None, &[], None),
         (None, &[]),
         standing,
         Some(orders),
@@ -2194,8 +2233,12 @@ pub struct PeriodCloseInputs<'a> {
     pub previous: Option<&'a CompanyPortfolioRegister>,
     /// Each company's choice among its portfolios.
     pub selections: &'a [CompanyPortfolioSelection],
+    /// The homes of a place and their landlords as the period opens (ADR430); the close collects the rent.
+    pub homes: Option<&'a HomesBook>,
     /// What the stop rule remembered before this close: `Some` exactly when the catalog asks for the rule.
     pub standing: Option<&'a WorkplaceStanding>,
+    /// The food aid the rule decided for the period (ADR404).
+    pub food_aid: &'a [FoodAidClaim],
     /// The shared corridors that carry less than their installed supply this period, each with its grams.
     pub limits: &'a [SharedCapacitySupply],
     /// The ground each process works from the next period on (ADR440); `None` leaves the opening's.
@@ -2212,7 +2255,9 @@ impl PeriodCloseInputs<'_> {
             agency: &[],
             previous: None,
             selections: &[],
+            homes: None,
             standing: None,
+            food_aid: &[],
             limits: &[],
             grounds: None,
         }
@@ -2225,6 +2270,8 @@ impl<'a> PeriodCloseInputs<'a> {
             self.aid,
             self.collections,
             self.agency,
+            self.food_aid,
+            self.homes,
             self.limits,
             self.grounds,
         )
@@ -2287,12 +2334,14 @@ pub fn close_material_period_with_ordered_inputs(
     Ok(closed)
 }
 
-/// The inputs of the support closes (aid, collections and agency attendance), the limits on shared corridors and the
-/// ground each process works next.
+/// The inputs of the support closes (aid, collections, agency attendance, food aid and the homes), the limits on
+/// shared corridors and the ground each process works next.
 type SupportInputs<'a> = (
     &'a [AidResolveInput],
     &'a [CollectionResolveInput],
     &'a [AgencyAttendanceInput],
+    &'a [FoodAidClaim],
+    Option<&'a HomesBook>,
     &'a [SharedCapacitySupply],
     Option<&'a [ProcessGround]>,
 );
@@ -2503,6 +2552,7 @@ fn close_with_rules(
         hiring_bound: bound,
         standing: kept,
         orders: None,
+        homes: close.funded.homes,
         transition,
     })
 }

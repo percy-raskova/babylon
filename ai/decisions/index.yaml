@@ -70,11 +70,30 @@ meta:
   # Debian package (all mainline).
   # ADR400 = pay cuts in the news (mainline; ADR392 to ADR399 are left to lanes open beside it).
   # ADR407 = what a unit costs a household account; ADR408 = aid weighed at posted prices;
-  # ADR409 = where a short shop's hands go (all mainline).
+  # ADR409 = where a short shop's hands go; ADR406 = the wear a strike leaves the
+  # machines, in the forecast of a call (all mainline).
   # ADR420-424 = the game ontology (PER-425), claimed 2026-12-23.
+  # ADR430 = homes, rent and evictions in Wayne (mainline; ADR430 to ADR439 are this work's).
   # ADR395 = the dependencies' ways out when a maker is short, ADR403 = their food aid and pensions, ADR404 = food
-  # stamps (PER-405).
+  # stamps, ADR405 = goods go the way that costs least,
+  # ADR470 = fuel by pipeline and to every place (PER-405).
+  # ADR465 = the whole game on a computer with 16 GB of memory (mainline).
 decisions:
+  ADR430_wayne_has_landlords_tenants_and_evictions:
+    title: Wayne County has landlords, tenants and rent on the game's graph, a home is lost by the law's own steps, and tenants can organize and strike
+    status: accepted
+    date: '2026-12-23'
+    file: ADR430_wayne_has_landlords_tenants_and_evictions.yaml
+  ADR465_the_game_plays_on_a_sixteen_gigabyte_computer:
+    title: The whole game plays on a computer with 16 GB of memory, so each part holds what it needs only while it works, and only one part at a time reads the world again
+    status: accepted
+    date: '2026-12-24'
+    file: ADR465_the_game_plays_on_a_sixteen_gigabyte_computer.yaml
+  ADR406_a_stoppage_leaves_the_machines_to_wear:
+    title: The forecast of a strike counts the wear of idle machines and the goods the employer still sells from stock, and the county's workplaces are listed by what their books show
+    status: accepted
+    date: '2026-12-24'
+    file: ADR406_a_stoppage_leaves_the_machines_to_wear.yaml
   ADR409_a_shop_short_of_hands_uses_them_where_they_pay:
     title: In the adjusted economy a shop short of hands or room uses them on what brings in the most for each hour or each gram, until all its products pay the same
     status: accepted
@@ -90,6 +109,21 @@ decisions:
     status: accepted
     date: '2026-12-23'
     file: ADR408_aid_is_weighed_at_what_the_goods_cost_to_supply.yaml
+  ADR470_fuel_goes_by_pipe_and_reaches_every_place:
+    title: Fuel and ore go by pipeline and tanker as well as by rail and barge, and into a place none of those reaches they go as ordinary freight
+    status: accepted
+    date: '2026-12-24'
+    file: ADR470_fuel_goes_by_pipe_and_reaches_every_place.yaml
+  ADR405_goods_go_the_way_that_costs_least:
+    title: In the adjusted economy goods go the way that costs least a tonne, so they take a ship before a plane and fly only where no ship or road goes
+    status: accepted
+    date: '2026-12-24'
+    file: ADR405_goods_go_the_way_that_costs_least.yaml
+  ADR404_food_stamps_go_on_when_the_benefit_ends:
+    title: The country's fund pays food stamps to a county's household whose income does not cover its needs, and a BSL rule decides who and how much
+    status: accepted
+    date: '2026-12-23'
+    file: ADR404_food_stamps_go_on_when_the_benefit_ends.yaml
   ADR403_the_country_pays_its_dependencies_food_aid_and_pensions:
     title: The country's fund pays the people of five United States dependencies the food aid and the Social Security they are paid in fact
     status: accepted
@@ -130,6 +164,16 @@ decisions:
     status: accepted
     date: '2026-12-23'
     file: ADR390_babylon_ships_as_a_debian_package.yaml
+  ADR398_a_maker_sells_on_a_bill_and_takes_the_loss:
+    title: Businesses that are short of cash buy on bills in the shipped game, pay their makers before their owners, and leave the maker with the loss of a bill a period late
+    status: accepted
+    date: '2026-12-23'
+    file: ADR398_a_maker_sells_on_a_bill_and_takes_the_loss.yaml
+  ADR399_the_full_view_is_saved_as_each_period_closes:
+    title: The running game saves the full view of each period as it closes, and the window opens that copy where it would have read the whole country's books again
+    status: accepted
+    date: '2026-12-24'
+    file: ADR399_the_full_view_is_saved_as_each_period_closes.yaml
   ADR391_the_first_launch_fetches_city_pds_model:
     title: The first launch fetches City PD's decision model, and a computer that cannot run it keeps the rotation
     status: accepted
@@ -155,11 +199,21 @@ decisions:
     status: accepted
     date: '2026-12-23'
     file: ADR410_the_game_is_played_on_the_organizers_table.yaml
+  ADR412_a_member_goes_by_a_party_name:
+    title: A member of the organization goes by a party name made from its own identity, and the money map says what an account is and where
+    status: accepted
+    date: '2026-12-24'
+    file: ADR412_a_member_goes_by_a_party_name.yaml
   ADR411_a_line_opens_only_when_it_has_work_to_do:
     title: A line of the doctrine tree that changes nothing yet is shown as not open and costs nothing, and each such line has written down what it is to do and where that comes from
     status: accepted
     date: '2026-12-24'
     file: ADR411_a_line_opens_only_when_it_has_work_to_do.yaml
+  ADR392_a_rule_cuts_a_region_off:
+    title: A region abroad breaks away once its people live better with their own movement than by going along, and imperial rent falls with its goods
+    status: accepted
+    date: '2026-12-23'
+    file: ADR392_a_rule_cuts_a_region_off.yaml
   ADR389_a_want_pays_at_most_twice_its_posted_cost:
     title: In the adjusted economy what a household spends on a comfort or a luxury grows as it gets dear, to twice its posted cost at most, so a market a little short is a little dear and does not take its buyers' spare money
     status: accepted

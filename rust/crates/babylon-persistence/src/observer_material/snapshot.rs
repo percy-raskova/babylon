@@ -922,7 +922,7 @@ impl MaterialHistory {
     }
 }
 
-pub(crate) const MATERIAL_PAGE_ROWS: u64 = 4;
+const MATERIAL_PAGE_ROWS: u64 = 4;
 
 pub(crate) fn material_rows(
     transaction: &mut impl GenericClient,

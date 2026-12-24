@@ -531,6 +531,7 @@ fn fed_in_a_shortage(paid: i128, aid: i128, movement: &Movement, grown: u64) -> 
         labor_use: &[],
         movement: Some(movement),
         residents: &[],
+        unhoused: &BTreeMap::new(),
     })
     .expect("the arithmetic stays in range");
     class_orientation::orient(

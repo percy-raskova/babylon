@@ -124,6 +124,18 @@ fn each_choice_names_whom_or_what_it_is_done_to() {
             OrganizerChoice::Canvass { site: CELL },
             EventTarget::Households,
         ),
+        (
+            OrganizerChoice::MeetTenants { landlord: 211 },
+            EventTarget::Households,
+        ),
+        (
+            OrganizerChoice::CallRentStrike { landlord: 211 },
+            organization(211),
+        ),
+        (
+            OrganizerChoice::EndRentStrike { landlord: 211 },
+            organization(211),
+        ),
         (engagement(), agency(CITY_PD)),
         (candidacy(), agency(COUNTY)),
         (OrganizerChoice::Collect, itself),

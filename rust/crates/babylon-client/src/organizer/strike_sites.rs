@@ -79,6 +79,13 @@ pub(super) fn control_visible(
     }
 }
 
+/// Whether a call of ours stands: we hold one demand at a time.
+pub(super) fn call_stands(view: &OrganizerView) -> bool {
+    view.strike
+        .as_ref()
+        .is_some_and(|strike| strike.call.is_some())
+}
+
 /// The first bytes of a workplace's site, in hex: the view names no workplace but our own.
 pub(super) fn site_words(terms: OrganizerStrikeTerms) -> String {
     terms.site_id[..4]
@@ -532,6 +539,16 @@ pub(super) fn won_news(view: &OrganizerView) -> Vec<String> {
             )
         })
         .collect()
+}
+
+/// Whether we won a contract at `workplace` that no longer runs, and none runs there now.
+pub(super) fn contract_ended(view: &OrganizerView, workplace: OrganizerStrikeTerms) -> bool {
+    let mut there = view
+        .won_contracts
+        .iter()
+        .filter(|contract| contract.workplace() == workplace)
+        .peekable();
+    there.peek().is_some() && there.all(|contract| contract.last_period < view.period)
 }
 
 /// How the standing call goes, for the period's news: what is asked, and what stoppages there have cost the

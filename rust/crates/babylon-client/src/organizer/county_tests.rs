@@ -329,7 +329,10 @@ fn choosing_a_slot_reviews_and_confirms_a_review_contact() {
         text.contains("The unit would come from: Bottom 50%"),
         "{text}"
     );
-    assert!(text.contains("Cost: 8 of 16 organizer-hours"), "{text}");
+    assert!(
+        text.contains("Cost: 8 of our 16 promised organizer-hours"),
+        "{text}"
+    );
     assert!(text.contains("lands in period 4"), "{text}");
     assert!(text.contains("worked from period 3"), "{text}");
     assert!(text.contains(county::STANDING_LINE), "{text}");

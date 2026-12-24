@@ -278,14 +278,13 @@ pub(super) fn terms(view: &OrganizerView, choice: &PracticeChoice) -> String {
     let cost = choice.hours.map_or_else(
         || "Hours unknown".into(),
         |hours| {
-            let hours = crate::observer_ui::grouped(hours);
+            let counted = crate::observer_ui::grouped(hours);
             match choice.hour_use {
-                HourUse::Organizer => format!(
-                    "{hours} of {} organizer-hours",
-                    crate::observer_ui::grouped(choice.available_hours)
-                ),
-                HourUse::SharedMaterial => format!("{hours} shared material hours"),
-                HourUse::LaterCoordination => format!("{hours} later coordination hours"),
+                HourUse::Organizer => {
+                    super::presentation::cost(choice.choice, hours, choice.available_hours)
+                }
+                HourUse::SharedMaterial => format!("{counted} shared material hours"),
+                HourUse::LaterCoordination => format!("{counted} later coordination hours"),
             }
         },
     );
@@ -360,6 +359,15 @@ fn benefit_text(view: &OrganizerView, choice: &PracticeChoice) -> String {
         }
         PossibleBenefit::CountyContact => {
             "The households there ready to act with us are invited; those that join make it a place to call.".into()
+        }
+        PossibleBenefit::TenantCommittee => {
+            "More homes in the tenants' committee; a strike there withholds more rent.".into()
+        }
+        PossibleBenefit::RentStrike => {
+            "A landlord that cannot pay its lender without this rent gives way and cuts it.".into()
+        }
+        PossibleBenefit::RentStrikeEnd => {
+            "The strike ends; the rent put aside goes to the landlord.".into()
         }
         PossibleBenefit::Doctrine => {
             "We hold it from next period, and it takes its hours each period after."
@@ -482,6 +490,13 @@ impl Bulletin {
     fn tell(&mut self, news: &str) {
         self.copy.push_str(news);
         self.copy.push_str("\n\n");
+    }
+
+    /// Tells each thing that happened, in a paragraph of its own.
+    fn tell_all(&mut self, news: &[String]) {
+        for news in news {
+            self.tell(news);
+        }
     }
 
     fn link(&mut self, session: &ObserverSession, period: u64, caption: String, dest: Destination) {
@@ -624,17 +639,27 @@ fn arrival_warning(client: &OrganizerClient, period: u64) -> Option<String> {
     ))
 }
 
-/// The households that joined us at this period's meeting, with the way to the list of our people.
-fn tell_joined(scope: &Scope, live: Option<&OrganizerView>, period: u64, bulletin: &mut Bulletin) {
-    let news = live.and_then(|view| {
-        super::membership::joined_news(view.meeting.as_ref()?, period, |workplace| {
-            super::organize_sites::workplace_name(view, workplace)
-        })
+/// Who joined us and who left us at this period's meeting, with the way to the list of our people.
+fn tell_members(scope: &Scope, live: Option<&OrganizerView>, period: u64, bulletin: &mut Bulletin) {
+    let told = live.and_then(|view| {
+        let notice = view.meeting.as_ref()?;
+        let place = |workplace| super::organize_sites::workplace_name(view, workplace);
+        Some([
+            super::membership::joined_news(notice, period, place),
+            super::membership::left_news(
+                notice,
+                |workplace| super::strike_sites::contract_ended(view, workplace),
+                place,
+            ),
+        ])
     });
-    let Some(news) = news else {
+    let news: Vec<String> = told.into_iter().flatten().flatten().collect();
+    if news.is_empty() {
         return;
-    };
-    bulletin.tell(&news);
+    }
+    for told in &news {
+        bulletin.tell(told);
+    }
     bulletin.link(
         &scope.session,
         period,
@@ -678,24 +703,31 @@ pub(super) fn bulletin(scope: &Scope) -> Bulletin {
         .view
         .as_ref()
         .filter(|view| view.period == dispatch.period);
-    for news in &live.map(super::strike_sites::won_news).unwrap_or_default() {
-        bulletin.tell(news);
-    }
+    bulletin.tell_all(&live.map(super::strike_sites::won_news).unwrap_or_default());
     if let Some(news) = live.and_then(super::strike_fund::paid_news) {
         bulletin.tell(&news);
     }
-    tell_joined(scope, live, dispatch.period, &mut bulletin);
+    tell_members(scope, live, dispatch.period, &mut bulletin);
+    let homes = live.map(super::tenants::news).unwrap_or_default();
+    bulletin.tell_all(&homes.strikes);
     let pay_cuts = live.map(super::pay_cuts::news).unwrap_or_default();
-    for news in &pay_cuts.ours {
-        bulletin.tell(news);
-    }
+    bulletin.tell_all(&pay_cuts.ours);
     tell_abroad(scope, dispatch.period, &mut bulletin);
     bulletin.tell(&presentation::dispatch_practices(&dispatch));
     if let Some(news) = live.and_then(super::strike_sites::standing_news) {
         bulletin.tell(&news);
     }
-    for news in &pay_cuts.others {
+    bulletin.tell_all(&pay_cuts.others);
+    if let Some(news) = &homes.evictions {
         bulletin.tell(news);
+    }
+    if homes.any() {
+        bulletin.link(
+            &scope.session,
+            dispatch.period,
+            super::tenants::TITLE.into(),
+            Destination::Detail(DispatchDestination::Inspector(OrganizerInspector::Tenants)),
+        );
     }
     for (caption, board) in pay_cuts.boards {
         bulletin.link(

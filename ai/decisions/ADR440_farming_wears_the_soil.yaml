@@ -112,7 +112,18 @@ ADR440_farming_wears_the_soil:
     with none, after 12 periods: people at work at home are the same to within
     0.02%, food takes 0.4% more work at home and 0.5% abroad. The first
     harvest cost the country's fields 133 million tons, which is the survey's
-    1.7 billion tons a year. The 52 periods are recorded here when they end.
+    1.7 billion tons a year.
+
+    MEASURED AGAIN, 2026-12-24, over 52 periods (four years) on the price fix
+    (#1354), the same two games. People at work at home open at 162.6 million
+    and close at 155.8 with the soil wearing and 156.0 without; the two are
+    never more than 0.5% apart, in either direction. The worst period is
+    -2.9% and the worst year 3.5%, against 2.9% and 3.7% without this rule,
+    and the first 26 periods stay within 3.4% of the opening: inside
+    ADR343's limits. By the end food takes 1.4% more work at home and 2.0%
+    abroad. The fields at home lost 6.6 billion tons. The windiest dry land
+    wears first: New Mexico is down to 52% of the soil it opened with, of
+    which it could get back to 93%; Arizona 71%, Texas 83%, Nevada 90%.
 
     Saves from before this record do not open: the state holds one more table.
   verification: |

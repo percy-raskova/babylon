@@ -6,7 +6,7 @@ use babylon_graph::hypergraph_store::HypergraphStore;
 use babylon_graph::substrate::GraphSubstrate;
 use babylon_kernel::economic_location::{EconomicLocation, ForeignCounterpart};
 use babylon_kernel::replay::{ReplaySeed, ReplaySessionId};
-use babylon_material_circuit::SiteId;
+use babylon_material_circuit::{AccountId, SiteId};
 use babylon_persistence::economic_catalog::{
     self, CapturedEconomicCatalog, EconomicCatalogError, ModRules, SourceArtifactKind,
 };
@@ -250,6 +250,32 @@ fn asked_of_mexico(
     ]
 }
 
+/// What India's workplaces paid their owners in a period, in micro-units: to those in India, and to those elsewhere.
+fn paid_to_owners_of_india(receipts: &MaterialTickReceipts) -> [i128; 2] {
+    let captured = capture(AS_SHIPPED, &ModRules::default()).expect("the game captures");
+    let india = EconomicLocation::Foreign(ForeignCounterpart::India);
+    let opening = captured.opening();
+    let sites: BTreeSet<_> = opening
+        .sites
+        .iter()
+        .filter(|site| site.location == india)
+        .map(|site| site.site_id)
+        .collect();
+    let households: BTreeSet<_> = opening
+        .households
+        .iter()
+        .filter(|row| row.location == india)
+        .map(|row| AccountId::Household(row.principal_id))
+        .collect();
+    let mut paid = [0; 2];
+    for row in &receipts.distributions {
+        if sites.contains(&row.issuer_site_id) {
+            paid[usize::from(!households.contains(&row.beneficiary))] += row.paid.micro_units();
+        }
+    }
+    paid
+}
+
 /// Who holds a region, and the hours its people give, over the whole people.
 fn each_region_is_held_and_works(live: &Live) {
     let holders = read(live, labour_access::HOLDER);
@@ -279,16 +305,23 @@ fn a_region_sends_only_what_a_rule_leaves_from_the_period_it_acts() {
         "{rows} rows, {asked} asked, {sold} sold"
     );
     let before = an_open_world(&live);
+    let second = advance(&mut live);
     assert_eq!(
-        asked_of_mexico(&advance(&mut live), &sites),
+        asked_of_mexico(&second, &sites),
         [rows, 0, 0],
         "nobody orders what the shut lane cannot carry"
     );
+    let open = paid_to_owners_of_india(&second);
+    assert!(open.iter().all(|paid| *paid > 0), "{open:?}");
     only_the_mods_regions_are_limited(&live, &before.0);
     a_limited_region_keeps_its_last_open_period(&live, &before);
     each_region_is_held_and_works(&live);
 
-    advance(&mut live);
+    let broken = paid_to_owners_of_india(&advance(&mut live));
+    assert!(
+        broken[0] > 0 && broken[1] == 0,
+        "no owner elsewhere is paid from the period it breaks away: {broken:?}"
+    );
     let [holder, cause, since, sent, members] = [
         labour_access::HOLDER,
         labour_access::CAUSE,

@@ -504,6 +504,7 @@ impl MaterialBaseInputs<'_> {
                     selections: &selections,
                     standing: None,
                     limits: access.limits(),
+                    kept_at: access.kept_at(),
                 },
             )?;
             let shipped = labour_access::shipped(&access, self.opening.state(), &closed)

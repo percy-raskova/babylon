@@ -23,6 +23,7 @@ use crate::valuation::CostClose;
 use crate::AgencyAttendanceInput;
 use crate::AgencyObservationFundingReceipt;
 
+use babylon_kernel::economic_location::EconomicLocation;
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::{
@@ -1897,6 +1898,8 @@ pub(crate) struct HouseholdSupportInputs<'a> {
     agency: Option<PendingAgency>,
     /// What the hours that were asked of each merchant would cost it in wages (ADR383).
     handling: &'a BTreeMap<SiteId, i128>,
+    /// The places whose workplaces pay no owner elsewhere this period.
+    kept_at: &'a [EconomicLocation],
 }
 
 pub(crate) fn close_household_finance(
@@ -1940,7 +1943,13 @@ pub(crate) fn close_household_finance(
     )?;
     // Where the market policy asks, each workplace sets its fund for equipment aside before its owners are paid.
     crate::equipment::fund::set_aside(catalog, state, costs)?;
-    finance.distribute(catalog, state, support.handling, costs, money_transfers)?;
+    finance.distribute(
+        catalog,
+        state,
+        (support.handling, support.kept_at),
+        costs,
+        money_transfers,
+    )?;
     finance.follow_receipts(catalog, state)?;
     Ok((households, collections))
 }
@@ -1967,7 +1976,7 @@ fn close_support_parts(
     portfolios: &mut CompanyInvestment,
     orders: Option<&PeriodOrders>,
 ) -> Result<SupportClose, MaterialCircuitError> {
-    let (aid_inputs, collection_inputs, agency_inputs, limits) = support;
+    let (aid_inputs, collection_inputs, agency_inputs, limits, kept_at) = support;
     crate::agency_attendance::validate_input(catalog, opening, agency_inputs)?;
     let close = begin_close(catalog, opening)?;
     let (mut state, mut costs) = (close.state, close.costs);
@@ -2048,6 +2057,7 @@ fn close_support_parts(
             aid: &aid_receipts,
             agency: funded.agency.take(),
             handling: &handling,
+            kept_at,
         },
     )?;
     Ok(SupportClose {
@@ -2105,7 +2115,7 @@ pub fn close_material_period_with_portfolios(
     close_with_rules(
         catalog,
         opening,
-        (aid_inputs, collection_inputs, agency_inputs, &[]),
+        (aid_inputs, collection_inputs, agency_inputs, &[], &[]),
         (previous, selections),
         None,
         None,
@@ -2126,7 +2136,7 @@ pub fn close_material_period_with_standing(
     close_with_rules(
         catalog,
         opening,
-        (&[], &[], &[], &[]),
+        (&[], &[], &[], &[], &[]),
         (None, &[]),
         Some(standing),
         None,
@@ -2151,7 +2161,7 @@ pub fn close_material_period_with_orders(
     let mut closed = close_with_rules(
         catalog,
         opening,
-        (&[], &[], &[], &[]),
+        (&[], &[], &[], &[], &[]),
         (None, &[]),
         standing,
         Some(orders),
@@ -2178,6 +2188,9 @@ pub struct PeriodCloseInputs<'a> {
     pub standing: Option<&'a WorkplaceStanding>,
     /// The shared corridors that carry less than their installed supply this period, each with its grams.
     pub limits: &'a [SharedCapacitySupply],
+    /// The places whose workplaces pay no owner elsewhere this period: the part of such an owner goes to the
+    /// households that work there.
+    pub kept_at: &'a [EconomicLocation],
 }
 
 impl PeriodCloseInputs<'_> {
@@ -2192,13 +2205,20 @@ impl PeriodCloseInputs<'_> {
             selections: &[],
             standing: None,
             limits: &[],
+            kept_at: &[],
         }
     }
 }
 
 impl<'a> PeriodCloseInputs<'a> {
     const fn support(&self) -> SupportInputs<'a> {
-        (self.aid, self.collections, self.agency, self.limits)
+        (
+            self.aid,
+            self.collections,
+            self.agency,
+            self.limits,
+            self.kept_at,
+        )
     }
 }
 
@@ -2258,12 +2278,14 @@ pub fn close_material_period_with_ordered_inputs(
     Ok(closed)
 }
 
-/// The inputs of the support closes (aid, collections and agency attendance), and the limits on shared corridors.
+/// The inputs of the support closes (aid, collections and agency attendance), the limits on shared corridors, and
+/// the places that pay no owner elsewhere.
 type SupportInputs<'a> = (
     &'a [AidResolveInput],
     &'a [CollectionResolveInput],
     &'a [AgencyAttendanceInput],
     &'a [SharedCapacitySupply],
+    &'a [EconomicLocation],
 );
 
 /// The close, whatever the entry: the rules' memory, when the entry has one, rides on the closed period.

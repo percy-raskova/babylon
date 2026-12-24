@@ -76,6 +76,10 @@ the hours it takes to win one person over, and `region/holder` who holds the
 region: 1 its own owners, 2 rulers on a cut of what leaves, 3 its working people.
 Only a region with holder 2 can break away.
 
+A region that breaks away also stops paying owners outside it. `region/profits-stay`
+is 1 while that holds: what its workplaces earn for owners elsewhere goes to the
+households that work in them. A mod can set it to 1 or 0 on any region.
+
 ## A rule
 
 ```lisp

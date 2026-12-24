@@ -108,7 +108,14 @@ fn organizer_owned_capture_survives_short_idle_and_preserves_historical_proofs()
         &later,
         &mut inspector,
     );
-    assert_a_handed_period_writes_the_same_pages(&config, campaign, &runtime, &later, &recovered);
+    assert_a_handed_period_writes_the_same_pages(
+        &config,
+        campaign,
+        &runtime,
+        &later,
+        &recovered,
+        &mut inspector,
+    );
     drop(runtime);
     drop(client);
     drop(inspector);
@@ -170,6 +177,7 @@ fn assert_a_handed_period_writes_the_same_pages(
     runtime: &DurableMaterialRuntime,
     later: &PendingArchiveReceipt,
     read: &ArchiveProducerOutcome,
+    inspector: &mut Client,
 ) {
     let knowledge = ArchiveKnowledge::try_new(Vec::new())
         .expect("the authored fixture satisfies the constructor invariants");
@@ -183,6 +191,15 @@ fn assert_a_handed_period_writes_the_same_pages(
     };
     let producer = OrganizerDossierProducer::new(config);
     producer.hand(closed(*later.tick_content_hash()));
+    // The subjects stand altered after the checks before this one.
+    assert!(
+        matches!(
+            producer.produce(*campaign.as_uuid(), later, &knowledge, 4),
+            Err(SemanticArchiveError::StoredPageMismatch)
+        ),
+        "a handed period refuses changed subject metadata too"
+    );
+    inspector.execute("UPDATE babylon_state.organizer_subject_v1 SET title=replace(title, ' altered', '') WHERE campaign_id=$1", &[campaign.as_uuid()]).expect("the test database applies the setup statement");
     let handed = producer
         .produce(*campaign.as_uuid(), later, &knowledge, 4)
         .expect("the handed period writes its pages");

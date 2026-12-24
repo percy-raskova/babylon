@@ -830,8 +830,8 @@ impl ArchiveDossierProducer for OrganizerDossierProducer {
             .start()
             .map_err(|e| archive::database("begin organizer Archive read", &e))?;
         let closed = self.closed_for(receipt);
-        let captured = if closed.is_some() {
-            capture_waiting_pages(&mut transaction, campaign, receipt, page_budget)?
+        let captured = if let Some(closed) = &closed {
+            capture_handed_pages(&mut transaction, campaign, receipt, page_budget, closed)?
         } else {
             capture_organizer_pages(&mut transaction, campaign, receipt, page_budget)?
         };
@@ -897,6 +897,27 @@ pub(crate) fn capture_organizer_pages(
             .map_err(archive_register_error)?
             .ok_or(SemanticArchiveError::StoredPageMismatch)?,
         );
+    }
+    Ok(captured)
+}
+
+/// The pages the receipt still waits for, for a period the game handed over. Their subjects are stored rows, so
+/// they are checked against the campaign's own as they are when the whole period is read.
+fn capture_handed_pages(
+    client: &mut impl GenericClient,
+    campaign: Uuid,
+    receipt: &PendingArchiveReceipt,
+    page_budget: usize,
+    closed: &ClosedPeriodPages,
+) -> Result<CapturedOrganizerPages, SemanticArchiveError> {
+    let captured = capture_waiting_pages(client, campaign, receipt, page_budget)?;
+    if let Some(source) = closed
+        .source
+        .as_ref()
+        .filter(|_| captured.waits_for_pages())
+    {
+        validate_subjects(client, CampaignId::from_uuid(campaign), &source.config)
+            .map_err(archive_register_error)?;
     }
     Ok(captured)
 }

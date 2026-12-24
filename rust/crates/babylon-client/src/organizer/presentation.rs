@@ -218,6 +218,9 @@ pub(super) fn refusal(value: OrganizerRefusal) -> &'static str {
             "This game has no doctrine to take up."
         }
         OrganizerRefusal::DoctrineAlreadyHeld => "We already hold this line.",
+        OrganizerRefusal::DoctrineNotOpen => {
+            "This line is not open yet: it changes nothing in the game so far."
+        }
         OrganizerRefusal::DoctrineRequirementMissing => {
             "We have to take up the one before it first."
         }
@@ -1818,7 +1821,7 @@ pub(super) fn outcome(value: OrganizerOutcome) -> &'static str {
             "Studied: the hours went toward the line and are kept, and we do not hold it yet"
         }
         OrganizerOutcome::DoctrineNotDeclared => {
-            "Not taken up: we lost a line that this one stands on"
+            "Not taken up, and no hours spent: we lost a line it stands on, or it is not open yet"
         }
         OrganizerOutcome::DoctrineFundsShort => {
             "Not taken up: our account could not pay its price this period. The hours studied are kept"

@@ -173,6 +173,7 @@ see how much.
 | ADR | Date | Status | Ruling | Later ADRs that supersede it in whole or part |
 | --- | --- | --- | --- | --- |
 | [ADR420](ADR420_one_ontology_for_actors_acts_and_contradictions.yaml) | 2026-12-23 | accepted | Two kinds of actor, organizations and groups, act through one record that memory, the database and the cards share; a business acts through its owner, and contradictions are measured inside organizations too |  |
+| [ADR411](ADR411_a_line_opens_only_when_it_has_work_to_do.yaml) | 2026-12-24 | accepted | A line of the doctrine tree that changes nothing yet is shown as not open and costs nothing, and each such line has written down what it is to do and where that comes from |  |
 | [ADR410](ADR410_the_game_is_played_on_the_organizers_table.yaml) | 2026-12-23 | accepted | Every screen is one table under one lamp, and each kind of card is made of its own material |  |
 | [ADR408](ADR408_aid_is_weighed_at_what_the_goods_cost_to_supply.yaml) | 2026-12-23 | accepted | What a household went without counts at the price its shops post, not at what a shortage bid it up to, so aid that keeps people fed wins them over in a shortage too |  |
 | [ADR407](ADR407_a_unit_costs_no_more_than_one_household_has_for_the_good.yaml) | 2026-12-23 | accepted | In the adjusted economy an account that stands for many households bids as they do, so a shop's last few units cost what one household has for the good and not what a whole region has |  |

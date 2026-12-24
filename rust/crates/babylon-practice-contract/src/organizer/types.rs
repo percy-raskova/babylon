@@ -643,6 +643,8 @@ pub enum OrganizerRefusal {
     DoctrineUnavailable,
     /// The organization already holds the node.
     DoctrineAlreadyHeld,
+    /// Nothing in play reads the node yet, so no hour can be spent on it (ADR411 N1).
+    DoctrineNotOpen,
     /// The organization does not hold a node this one requires.
     DoctrineRequirementMissing,
     /// The organization holds a node that excludes this one.
@@ -820,7 +822,8 @@ pub enum OrganizerOutcome {
     /// The period's hours went toward the node without completing it: the organization keeps them
     /// and does not hold the node yet (the Director's ruling of 2026-12-12).
     DoctrineStudied,
-    /// A requirement of the node lapsed before the declaration resolved, so nothing was declared.
+    /// A requirement of the node lapsed before the declaration resolved, or the node is not open yet and
+    /// an earlier build took the order, so nothing was declared.
     DoctrineNotDeclared,
     /// The organization's account could not pay the node's money price from what the period left
     /// it, so nothing was declared and nothing was spent (PER-409).

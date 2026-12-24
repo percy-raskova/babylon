@@ -215,7 +215,9 @@ pub(super) fn terms(view: &OrganizerView, choice: &PracticeChoice) -> String {
         }
         _ if matches!(
             choice.benefit,
-            PossibleBenefit::Doctrine | PossibleBenefit::DoctrineStudy
+            PossibleBenefit::Doctrine
+                | PossibleBenefit::DoctrineStudy
+                | PossibleBenefit::DoctrineNotOpen
         ) =>
         {
             "Our own organization, alone".into()
@@ -320,6 +322,9 @@ fn benefit_text(view: &OrganizerView, choice: &PracticeChoice) -> String {
                 .into()
         }
         PossibleBenefit::DoctrineStudy => DOCTRINE_STUDY_BENEFIT.into(),
+        PossibleBenefit::DoctrineNotOpen => {
+            "Nothing: this line is not open yet, so we spend nothing on it.".into()
+        }
         PossibleBenefit::Agitation => format!(
             "{}. It rises here and next door, and fades each period. A ready workplace can back a strike call.",
             readiness(view, choice.choice)
@@ -528,7 +533,7 @@ impl Bulletin {
             self.link(
                 session,
                 period,
-                format!("Read {}", presentation::report_caption(observation)),
+                format!("Report · {}", row.source.label),
                 Destination::Detail(row.destination),
             );
         }

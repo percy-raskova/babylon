@@ -65,6 +65,8 @@ mod first_periods;
 mod household_accounts;
 #[path = "support/household_services.rs"]
 mod household_services;
+#[path = "support/machine_orders.rs"]
+mod machine_orders;
 #[path = "support/money_by_holder.rs"]
 mod money_by_holder;
 #[path = "support/money_circuit.rs"]

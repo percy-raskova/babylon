@@ -1,0 +1,88 @@
+//! What businesses did with their money and which machines they ordered at a close, by trade (ADR463). Printed after
+//! each close and never asserted: `MACHINES k trade` counts the uses the rule chose, and for the businesses that
+//! grow, for those that let machines go and for those the rule does not judge, the machines wanted (replaced and
+//! added), those their free money pays for and those ordered.
+use super::country_bench::BenchPeriod;
+use super::first_periods::Facts;
+use babylon_material_circuit::{AdjustmentReceipt, MoneyUse, ProcessId};
+use std::collections::BTreeMap;
+
+/// The machines of some businesses: how many ask, what they want, what their free money pays for, what they order.
+#[derive(Clone, Copy, Default)]
+struct Asked {
+    businesses: u64,
+    wanted: u64,
+    paid_for: u64,
+    ordered: u64,
+}
+
+impl Asked {
+    fn text(self) -> String {
+        format!(
+            "{} ask for {}, can pay {}, order {}",
+            self.businesses, self.wanted, self.paid_for, self.ordered
+        )
+    }
+}
+
+#[derive(Default)]
+struct Trade {
+    /// By `MoneyUse::tag`.
+    uses: [u64; 5],
+    /// Growing or saving labor, shrinking or keeping, and not judged.
+    asked: [Asked; 3],
+}
+
+/// The lines of one close.
+pub fn close(facts: &Facts, stepped: &BenchPeriod) -> Vec<String> {
+    let used: BTreeMap<ProcessId, MoneyUse> = stepped
+        .adjustments
+        .iter()
+        .filter_map(|row| match row {
+            AdjustmentReceipt::MoneyUse(used) => Some((used.process_id, used.chosen)),
+            _ => None,
+        })
+        .collect();
+    let mut trades: BTreeMap<&str, Trade> = BTreeMap::new();
+    for row in &stepped.receipts.investment {
+        let Some(name) = facts.trade(row.site_id) else {
+            continue;
+        };
+        let trade = trades.entry(name).or_default();
+        let chosen = used.get(&row.process_id).copied();
+        if let Some(chosen) = chosen {
+            trade.uses[usize::from(chosen.tag())] += 1;
+        }
+        let wanted = row.replacement_requested_units + row.expansion_requested_units;
+        if wanted == 0 {
+            continue;
+        }
+        let at = match chosen {
+            Some(MoneyUse::Grow | MoneyUse::SaveLabor) => 0,
+            Some(_) => 1,
+            None => 2,
+        };
+        let price = row.unit_price.micro_units();
+        let pays = u64::try_from((row.free_cash.micro_units() / price).min(i128::from(wanted)))
+            .expect("no more than is wanted");
+        let sums = &mut trade.asked[at];
+        sums.businesses += 1;
+        sums.wanted += wanted;
+        sums.paid_for += pays;
+        sums.ordered += row.admitted_units;
+    }
+    trades
+        .iter()
+        .map(|(name, trade)| {
+            let [keep, grow, save, let_go, idle] = trade.uses;
+            let [growing, others, unjudged] = trade.asked;
+            format!(
+                "MACHINES {} {name}: grow {grow}, save labor {save}, keep {keep}, let go {let_go}, let idle go {idle}; growing: {}; other judged: {}; not judged: {}",
+                stepped.period,
+                growing.text(),
+                others.text(),
+                unjudged.text(),
+            )
+        })
+        .collect()
+}

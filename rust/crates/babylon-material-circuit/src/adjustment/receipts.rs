@@ -2,6 +2,7 @@
 
 use super::standing::StopHold;
 use crate::BillReceipt;
+use crate::MoneyUseReceipt;
 use crate::PublicDebtReceipt;
 use babylon_kernel::currency::Currency;
 
@@ -42,6 +43,9 @@ pub enum AdjustmentReceipt {
     /// What happened to one holder's claim on a public account at the opening: bonds sold, interest paid or
     /// overdue, principal repaid, interest charged (ADR362).
     PublicDebt(PublicDebtReceipt),
+    /// What a business did with the money one of its processes could take, and the yearly profit rates it weighed
+    /// (ADR463).
+    MoneyUse(MoneyUseReceipt),
 }
 
 /// What one restocking row's decision used in place of its stored policy at one close. Written only where the

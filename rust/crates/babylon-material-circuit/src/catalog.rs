@@ -403,6 +403,13 @@ impl MaterialCatalogDefinition {
         {
             return Err(MaterialCircuitError::MarketClearingInvariant);
         }
+        // Growth out of surplus (ADR463) is saved for before the owners are paid.
+        if policy
+            .growth_out_of_surplus
+            .is_some_and(|terms| !policy.equipment_fund_before_payout || !terms.valid())
+        {
+            return Err(MaterialCircuitError::MarketClearingInvariant);
+        }
         // Public debt (ADR362) is paid from budgets that follow receipts or spend idle cash.
         if let Some(terms) = &policy.public_debt {
             let funded =
@@ -696,6 +703,7 @@ mod tests {
             households_limit_each_unit: false,
             hands_go_where_they_pay: false,
             equipment_soonest_maker_first: false,
+            growth_out_of_surplus: None,
             public_debt: None,
             household_shares: Vec::new(),
             seller_reaches: Vec::new(),

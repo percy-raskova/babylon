@@ -111,6 +111,18 @@ pub(super) struct Candidate<'a> {
     pub(super) wage: Option<i128>,
     /// The price the decision reckons a machine at, if there is one.
     pub(super) price: Option<Currency>,
+    /// The turns the money of a batch is out, in ten-thousandths.
+    pub(super) turnover: i128,
+}
+
+/// A step a process may take.
+pub(super) struct Step {
+    /// Its cumulative machine factor.
+    pub(super) factor_ppb: u64,
+    /// What it costs in machines.
+    pub(super) cost: i128,
+    /// What the money it ties up earns a year, in basis points (ADR463).
+    pub(super) yearly_bps: i128,
 }
 
 /// The step one on from where a process stands, where the process may take it and it pays: its cumulative machine
@@ -126,7 +138,7 @@ pub(super) fn step_of(
     catalog: &MaterialCatalog,
     position: &EquipmentPosition,
     candidate: &Candidate<'_>,
-) -> Result<Option<(u64, i128)>> {
+) -> Result<Option<Step>> {
     let Some(range) = technique::range_of(catalog, candidate.process) else {
         return Ok(None);
     };
@@ -171,20 +183,28 @@ pub(super) fn step_of(
     };
     let now = MachineRate::new(candidate.definition, row.machine_factor_ppb)?;
     let then = MachineRate::new(candidate.definition, factor)?;
-    if !technique::step_pays(
-        wage,
-        price,
-        hours,
-        [now.service_per_unit()?, then.service_per_unit()?],
-    )? {
+    let service = [now.service_per_unit()?, then.service_per_unit()?];
+    if !technique::step_pays(wage, price, hours, service)? {
         return Ok(None);
     }
+    let life = i128::from(
+        candidate.definition.service_batches_per_unit
+            / candidate.definition.batches_per_unit_per_period.max(1),
+    );
+    let yearly_bps =
+        technique::step_yearly_return_bps(wage, price, hours, service, (life, candidate.turnover))?;
     let extra = then
         .units_for(candidate.planned)?
         .saturating_sub(candidate.installed);
     i128::from(extra)
         .checked_mul(price.micro_units().max(0))
-        .map(|cost| Some((factor, cost)))
+        .map(|cost| {
+            Some(Step {
+                factor_ppb: factor,
+                cost,
+                yearly_bps,
+            })
+        })
         .ok_or(MaterialCircuitError::Arithmetic)
 }
 

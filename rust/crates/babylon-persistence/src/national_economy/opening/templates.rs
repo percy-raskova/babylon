@@ -196,6 +196,7 @@ pub(super) fn market_clearing(policy: &NationalGamePolicy) -> Result<Option<Mark
         households_limit_each_unit: false,
         hands_go_where_they_pay: false,
         equipment_soonest_maker_first: false,
+        growth_out_of_surplus: None,
         public_debt: None,
         household_shares: Vec::new(),
         seller_reaches: Vec::new(),
@@ -204,6 +205,7 @@ pub(super) fn market_clearing(policy: &NationalGamePolicy) -> Result<Option<Mark
     if policy.economy_adjustment {
         super::adjusted::adjust_market_clearing(&mut clearing);
     }
+    clearing.growth_out_of_surplus = policy.growth;
     clearing.bills_between_businesses = policy.credit.bills;
     // Public debt (ADR362): the terms; the City PD's capture names the borrower and its lenders.
     clearing.public_debt =

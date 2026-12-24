@@ -5,12 +5,14 @@ mod class_graph;
 mod company_decision;
 mod government;
 mod household;
+mod money_use;
 mod saved_readings;
 mod saved_view;
 mod site_procurement;
 mod tiers;
 pub use bills::{AllBillsReading, BillStanding, SiteBillsReading};
 pub use household::HouseholdPeriodReport;
+pub use money_use::MoneyUseReading;
 pub use saved_readings::{FrameEvidence, SavedReadings, SiteReadings};
 pub use saved_view::{Keeper, SavedView, SavedViews, Wanted};
 pub use site_procurement::{

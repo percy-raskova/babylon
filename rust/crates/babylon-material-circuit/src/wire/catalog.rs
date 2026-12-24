@@ -179,6 +179,11 @@ const HANDS_PAY_CATALOG_SCHEMA_VERSION: u16 = 50;
 /// writes without it.
 const SOONEST_MAKER_CATALOG_SCHEMA_VERSION: u16 = 51;
 
+/// `growth_out_of_surplus` (ADR463): a market policy that names the terms writes this version after 51 where that is
+/// written, else after every version before it, and before every other version, then every byte the same catalog
+/// writes without them, then the least yearly return as u32 and the two shares and the usual use as u16 each.
+const GROWTH_CATALOG_SCHEMA_VERSION: u16 = 53;
+
 /// The bytes of a market policy's public debt terms, written last where it carries them: the base rate, the step,
 /// the highest rate and the bound's periods as u32; the opening debt as i128; then the count of borrowers as u32 and each borrower's account
 /// and its lenders, counted as u32, in order.
@@ -647,6 +652,9 @@ fn append_tail_versions(
         if policy.equipment_soonest_maker_first {
             out.extend_from_slice(&SOONEST_MAKER_CATALOG_SCHEMA_VERSION.to_be_bytes());
         }
+        if policy.growth_out_of_surplus.is_some() {
+            out.extend_from_slice(&GROWTH_CATALOG_SCHEMA_VERSION.to_be_bytes());
+        }
     }
     let blocks = catalog
         .handling_coefficients
@@ -778,5 +786,16 @@ fn append_tails(
         append_shares(out, catalog)?;
     }
     append_mechanization(out, catalog)?;
-    append_public_debt(out, catalog)
+    append_public_debt(out, catalog)?;
+    if let Some(terms) = catalog
+        .market_clearing
+        .as_ref()
+        .and_then(|policy| policy.growth_out_of_surplus)
+    {
+        out.extend_from_slice(&terms.least_yearly_return_bps.to_be_bytes());
+        out.extend_from_slice(&terms.most_let_go_bps.to_be_bytes());
+        out.extend_from_slice(&terms.most_added_bps.to_be_bytes());
+        out.extend_from_slice(&terms.usual_use_bps.to_be_bytes());
+    }
+    Ok(())
 }

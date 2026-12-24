@@ -32,7 +32,8 @@ use crate::national_economy::companies::{
 use babylon_kernel::content_digest;
 use babylon_kernel::geography::CountyGeoid;
 use babylon_material_circuit::{
-    CommodityKind, HouseholdNeedBasis, PayFightWeighings, ServiceStage, UnitId, MEMBER_DUES_BPS,
+    CommodityKind, GrowthTerms, HouseholdNeedBasis, PayFightWeighings, ServiceStage, UnitId,
+    MEMBER_DUES_BPS,
 };
 use babylon_practice_contract::{
     BodyTerms, CountyElectionCalendar, GovernmentError, Nomination, Party, PartyLine, PartyTerms,
@@ -91,6 +92,7 @@ struct RawPolicy {
     credit: Option<RawCredit>,
     economy_adjustment: Option<RawEconomyAdjustment>,
     mechanization: Option<RawMechanization>,
+    growth_out_of_surplus: Option<RawGrowth>,
     counterpart: BTreeMap<String, RawProfile>,
     dependency: RawDependency,
 }
@@ -942,6 +944,45 @@ struct RawMechanization {
     floor_hours_bps: u16,
 }
 
+/// The `[growth_out_of_surplus]` table as written (ADR463).
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawGrowth {
+    evidence_class: String,
+    least_yearly_return_bps: u32,
+    most_let_go_bps: u16,
+    most_added_bps: u16,
+    usual_use_bps: u16,
+}
+
+/// The terms of growth out of surplus: read under the adjusted economy only, `Designed`, with each share no more than
+/// the whole and a use above none.
+///
+/// # Errors
+/// `Profile("growth_out_of_surplus")` for the table without the adjusted economy or a term out of its bounds;
+/// `Evidence` for a table that is not `Designed`.
+fn growth(
+    raw: Option<RawGrowth>,
+    adjustment: Option<&RawEconomyAdjustment>,
+) -> Result<Option<GrowthTerms>, Error> {
+    let Some(raw) = raw else {
+        return Ok(None);
+    };
+    if raw.evidence_class != "Designed" {
+        return Err(Error::Evidence);
+    }
+    let terms = GrowthTerms {
+        least_yearly_return_bps: raw.least_yearly_return_bps,
+        most_let_go_bps: raw.most_let_go_bps,
+        most_added_bps: raw.most_added_bps,
+        usual_use_bps: raw.usual_use_bps,
+    };
+    if !adjustment.is_some_and(|table| table.enabled) || !terms.valid() {
+        return Err(Error::Profile("growth_out_of_surplus".to_owned()));
+    }
+    Ok(Some(terms))
+}
+
 /// The `[freight]` table as written (ADR405, ADR470).
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -1182,6 +1223,10 @@ pub(super) fn parse(source: &str) -> Result<NationalGamePolicy, Error> {
         freight,
         economy_adjustment: economy_adjustment(raw.economy_adjustment.as_ref(), trades)?,
         mechanization: mechanization(raw.mechanization.take(), raw.economy_adjustment.as_ref())?,
+        growth: growth(
+            raw.growth_out_of_surplus.take(),
+            raw.economy_adjustment.as_ref(),
+        )?,
         pay_fight_weighings: pay_fight_weighings(raw.economy_adjustment.as_ref()),
         member_dues_bps: member_dues_bps(raw.economy_adjustment.as_ref()),
         map_basis: keys.map_basis,

@@ -12,6 +12,7 @@ meta:
   lifecycle_public_programs_techniques_schema_version: 32
   bills_techniques_schema_version: 33
   lifecycle_bills_techniques_schema_version: 34
+  sizes_schema_versions_added: 25 # Every version from 22 to 46 with the machine sizes as its last tail: 47 to 71.
   evidence_class: Designed
   rust_owner: babylon-material-circuit
 
@@ -116,6 +117,10 @@ state_field_order:
   # the version and bytes it writes without mechanization.
   - techniques
   - frontiers
+  # A state in which a business means to have a size of its own (ADR463) writes one tail more, after the debt books:
+  # the count of machine_sizes as u32 and its rows. The version is 25 more than the one written without them. A state
+  # without rows writes the bytes of before.
+  - machine_sizes
 
 accounting_field_order:
   physical_control: [accounting_mode_u8]
@@ -473,6 +478,32 @@ market_clearing:
     the flag writes u16 51 after version 50 where that is written, else after every version before it, and before
     every other version, then the bytes the same catalog writes without it. A catalog that does not set the flag
     orders the makers by price, then site id
+  PER370_growth_out_of_surplus: >-
+    optional terms (ADR463): least_yearly_return_bps u32, most_let_go_bps u16, most_added_bps u16 and usual_use_bps
+    u16. They are lawful only with equipment_fund_before_payout, each share is no more than 10000 and the usual use
+    is not 0. Where they stand, each process with an equipment policy at a site that no public grant carries and that
+    posts a price for its product has a return at the close, before the payout. A machine's batches a turn are its
+    nameplate, times the plan over the capacity where the plan is less. Earned is 13 x (batches x (the batch's
+    quantity x the posted price - the batch's wages and inputs at today's prices) - the machine's price / its life in
+    turns). Tied up is the machine's price and batches x the batch's wages and inputs x the turns out, which are 1
+    and (the site's stocks at today's prices and the bills owed to it) / the site's cost of a turn, 26 at most. The
+    return is earned over tied up in basis points, rounded down. Each process has a size, the machines it means to
+    have: its policy's replacement target at first, then what machine_sizes keeps. Its spare size is the machines its
+    plan runs over the usual use, rounded up. (1) Where the return is the least one or more, no more output is left
+    than the buffer and the spare size is not under the machines installed, the size becomes the machines installed
+    and most_added_bps of them, but stands where fewer are installed than the size. (2) Where the return is less, the
+    size loses most_let_go_bps of itself. (3) Else it loses as much, but never falls under the spare size. A share of
+    less than a machine is one in that part of the turns, each process in its own. With mechanize_on_reinvest a step
+    of a range that opens is reckoned the same way, on the machines it needs beyond those installed and what they
+    save in wages; it is taken where the site's cash above its bills, its floor and its need pays it and it earns no
+    less than the machine in (1), or than the least return in (2) and (3), and the size becomes what the step's
+    machines need. The process aims at the larger of its size and its plan's machines in (1) and (3) and at its size
+    in (2); it replaces up to its size. What it adds counts among what it lacks (ADR382), so it is saved for before
+    the owners are paid, and its budget is the site's cash above its bills, its floor and its need. The installation
+    decision aims at the size where that is more. A catalog with the terms writes u16 53 after version 51 where that
+    is written, else after every version before it, and before every other version, then the bytes the same catalog
+    writes without them, then the terms in their order as the last tail. A catalog without them replaces and grows as
+    before
   PER370_equipment_fund_before_payout: >-
     one asking and no stored field. At the close, after the taxes and the collections and before a workplace
     pays its owners, each workplace with an equipment policy sets aside a fund: min(its net income of the
@@ -1015,6 +1046,7 @@ row_field_order:
   final_demand_orders: [order_id, retailer_site_id, demand_principal_id, good_id, unit_id, ordered, fulfilled]
   techniques: [process_id, step_u16, pending_boolean_u8, machine_factor_ppb_u64, pending_machine_factor_ppb_u64]
   frontiers: [definition_id, open_steps_u16, built_since_open_u64]
+  machine_sizes: [process_id, units_u64]
 
 optional_field_order:
   maintenance_binding: [provider_site_id, consumer_process_id, spare_good_id, spare_unit_id, labor_unit_id,
@@ -1050,6 +1082,7 @@ canonical_keys:
   final_demand_orders: [order_id]
   techniques: [process_id]
   frontiers: [definition_id]
+  machine_sizes: [process_id]
 
 admission:
   - each economic site has exactly one captured logistics access point; distinct sites may share that point

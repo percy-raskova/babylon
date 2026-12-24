@@ -138,6 +138,11 @@ decisions:
     status: accepted
     date: '2026-12-23'
     file: ADR420_one_ontology_for_actors_acts_and_contradictions.yaml
+  ADR463_a_business_puts_its_money_where_it_earns_most_a_year:
+    title: Before its owners are paid, a business puts its money where it earns most a year, and grows or lets machines go by it
+    status: accepted
+    date: '2026-12-24'
+    file: ADR463_a_business_puts_its_money_where_it_earns_most_a_year.yaml
   ADR466_a_buyer_of_machines_asks_the_makers_near_it_first_and_others_for_what_they_did_not_send:
     title: A buyer of machines asks the makers nearest it first, and asks others only for what they did not send
     status: accepted

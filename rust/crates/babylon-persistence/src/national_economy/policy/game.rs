@@ -15,8 +15,8 @@ use babylon_kernel::H3CellId;
 
 use crate::national_household_allocation::HouseholdBudgetKey;
 use babylon_material_circuit::{
-    CommodityKind, GoodId, HouseholdLifecycleRates, HouseholdNeedBasis, PayFightWeighings, UnitId,
-    WantTier,
+    CommodityKind, GoodId, GrowthTerms, HouseholdLifecycleRates, HouseholdNeedBasis,
+    PayFightWeighings, UnitId, WantTier,
 };
 
 use crate::national_transport::CargoClass;
@@ -126,6 +126,9 @@ pub struct NationalGamePolicy {
     /// mechanize_on_reinvest = true` and the side file's `[mechanization]` table are both written; absent in the
     /// shipped game. The opening derives each trade's range from it.
     pub mechanization: Option<GameMechanization>,
+    /// Growth out of surplus (ADR463), from `[growth_out_of_surplus]`; `None` lets a business grow only where its plan
+    /// already needs the machines.
+    pub growth: Option<GrowthTerms>,
     /// The pay fight's weighings (ADR323, PF5 and PF7; PER-371), an experiment switch: `On` exactly where
     /// `[economy_adjustment] pay_fight_weighings = true` is written, as the shipped game writes it (the Director's
     /// ruling of 2026-12-08); `Off` in the shipped ten-trade world. The weighings run

@@ -494,6 +494,7 @@ fn canonical_rows(
     crate::payments::validate(catalog, &canonical)?;
     crate::capacity::validate(catalog, &canonical)?;
     crate::technique::validate_techniques(catalog, &canonical)?;
+    crate::equipment::growth::validate_sizes(catalog, &canonical)?;
     crate::aid::validate(catalog, &canonical)?;
     crate::valuation::validate(catalog, &canonical)?;
     if canonical.period == 0
@@ -2297,7 +2298,7 @@ fn close_with_rules(
     let mut close = close_support_parts(catalog, opening, support, &mut portfolios, orders)?;
     let next_period = following_period(&close.state)?;
     let shut = crate::equipment::behind_shut_corridors(catalog, &close.state, limits);
-    let investment = crate::equipment::invest(
+    let invested = crate::equipment::invest(
         catalog,
         &mut close.state,
         &close.costs,
@@ -2414,6 +2415,8 @@ fn close_with_rules(
             .copied()
             .map(AdjustmentReceipt::PublicDebt),
     );
+    // What each business did with its money, in the order of the equipment policies (ADR463).
+    adjustments.extend(invested.uses.into_iter().map(AdjustmentReceipt::MoneyUse));
     let mut transition = MaterialCircuitTransition {
         household_lifecycle,
         resident_workforce_attrition: Vec::new(),
@@ -2426,7 +2429,7 @@ fn close_with_rules(
         installation_decisions: close.funded.production.installation_decisions,
         company_basis: settled.company_basis,
         equipment_wear: settled.equipment_wear,
-        investment,
+        investment: invested.receipts,
         public_budgets: close.funded.finance.public_budgets,
         public_programs: close.funded.finance.programs,
         taxes: close.funded.finance.taxes,

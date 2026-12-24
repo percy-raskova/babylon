@@ -6,8 +6,12 @@
 use super::bills;
 use super::company_decision::CompanyDecisionReport;
 use super::household;
+use super::money_use;
 use super::site_procurement;
-use super::{AllBillsReading, HouseholdPeriodReport, SiteBillsReading, SiteProcurementReading};
+use super::{
+    AllBillsReading, HouseholdPeriodReport, MoneyUseReading, SiteBillsReading,
+    SiteProcurementReading,
+};
 use super::{ObserverEconomyError, ObserverMaterialCursor};
 use crate::company_statements::{
     self, CompanyBalance, CompanyOpening, CompanyOpeningReport, CompanyStatementsError,
@@ -104,6 +108,8 @@ pub(super) mod wire {
 pub struct SiteReadings {
     pub procurement: SiteProcurementReading,
     pub bills: SiteBillsReading,
+    /// What it did with its money (ADR463).
+    pub money_use: Vec<MoneyUseReading>,
     company: Option<[u8; 32]>,
 }
 
@@ -189,6 +195,25 @@ impl FrameEvidence<'_> {
                 .of(campaign, tick, foundation, tick_hash)?
                 .site(site)?
                 .bills),
+        }
+    }
+
+    pub fn site_money_use_for_frame(
+        self,
+        campaign: CampaignId,
+        tick: u64,
+        site: SiteId,
+        foundation: [u8; 32],
+        tick_hash: [u8; 32],
+    ) -> Result<Vec<MoneyUseReading>> {
+        match self {
+            Self::Cursor(cursor) => {
+                cursor.site_money_use_for_frame(campaign, tick, site, foundation, tick_hash)
+            }
+            Self::Saved(saved) => Ok(saved
+                .of(campaign, tick, foundation, tick_hash)?
+                .site(site)?
+                .money_use),
         }
     }
 
@@ -368,6 +393,7 @@ impl ObserverMaterialCursor {
         let roster = companies.as_deref().unwrap_or_default();
         let mut procurement = site_procurement::readings(&admission, close, |_| true)?;
         let (all, mut owed) = bills::readings(&admission, close)?;
+        let mut used = money_use::readings(close)?;
         let mut sites = BTreeMap::new();
         for row in &admission.view().opening.sites {
             let site = row.site_id;
@@ -380,6 +406,7 @@ impl ObserverMaterialCursor {
                 SiteReadings {
                     procurement: procurement.remove(&site).unwrap_or_default(),
                     bills: owed.remove(&site).unwrap_or_default(),
+                    money_use: used.remove(&site).unwrap_or_default(),
                     company,
                 },
             );

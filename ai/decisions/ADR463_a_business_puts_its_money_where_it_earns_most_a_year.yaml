@@ -1,0 +1,73 @@
+ADR463_a_business_puts_its_money_where_it_earns_most_a_year:
+  status: accepted
+  date: '2026-12-24'
+  title: Before its owners are paid, a business puts its money where it earns most a year, and grows or lets machines go by it
+  issue: PER-370
+  evidence_class: The return is Derived from posted prices, wages and the business's own books; the least return and the two shares are Designed
+  authority:
+    - >-
+      Director, 2026-12-24, 13:37 UTC: "Build it", answering "Should I build
+      rule 6, growth out of surplus?" on the design in the document "Volume 2
+      in play", section 6. As put to the Director: after the ordering repair
+      (ADR466), with a cap on how much a business can cut in a turn, and
+      cards go ahead without it if it cannot hold the job limits of ADR343.
+    - >-
+      Director, 2026-12-24, 07:35 UTC: "the businesses as NPCs should
+      obviously be pushing towards maximizing the profit rate, but they need
+      to do that by like determining whether it's like in finances or it's
+      like expanding production, increasing the turnover time of
+      circulation".
+    - >-
+      Marx, Capital vol. 1, ch. 24: "Employing surplus-value as capital,
+      reconverting it into capital, is called accumulation of capital."
+    - 'ADR314 A19: capital goes where profit is, in rank order under a budget.'
+  context: |
+    A business bought more machines only where its plan already asked for
+    them, and a plan is cut to the machines there are. So it almost never
+    grew: in turns 14 to 26 of a game, US businesses made 329 billion
+    dollars of surplus a turn, paid their owners 242 billion, and bought 60
+    billion of machines while 56 billion wore out. It also replaced up to
+    the machines it opened with whether or not they earned anything.
+  decision: |
+    R1. (`growth_out_of_surplus`, catalog version 53) At the close and before
+    it pays its owners, a business reckons what one more of its machines
+    would earn a year on the money it ties up. What it earns a turn is what
+    the machine's batches sell for at the posted price, less their wages and
+    inputs at today's prices, less the machine's wear at today's price. What
+    it ties up is the machine's price, and the wages and inputs of the turns
+    until they come back: one, and as many more as the business's stocks and
+    what its buyers owe it hold of a turn's costs.
+
+    R2. The least return is what the money earns with the owners. Where a
+    machine earns it, and the business is full and sold what it made, it
+    aims at more machines than it holds. It is full where its plan runs as
+    large a part of its machines as US industry runs in usual times, 80
+    percent (the average of 1972 to 2025 is 79.4, Federal Reserve, G.17).
+
+    R3. Where a machine earns less, or more stand idle than in usual times,
+    the business lets machines that wear out go and replaces the rest.
+
+    R4. Both are capped: a business adds no more than one share of its
+    machines a turn and lets no more than another share go. Where a share is
+    less than one machine, that part of the turns has one, each business in
+    its own. The machines a business means to have are kept from turn to
+    turn, so the shares cap what it wants and not what its makers happen to
+    send. It adds no more until what it added before stands.
+
+    R5. Where it may take a step of machines that save labor (PER-388), the
+    step has a yearly return too: the wages it saves less the wear it adds,
+    over the money it ties up. The business takes the step where that is
+    the better of the two uses and at least the least return, and its free
+    money pays for it. So saving labor and growing compete for one dollar.
+
+    R6. What it aims at is saved for before the owners are paid (ADR382), so
+    the owners get what nothing would earn enough on. No other rule pays
+    them less.
+
+    R7. A workplace that a public grant carries is not judged by profit
+    (ADR381), and neither is one that posts no price.
+
+    R8. It judges by prices and its own books, never by labour hours.
+
+    R9. Each close writes what every business did and the rates it compared,
+    and its workplace's page says so in words.

@@ -372,6 +372,28 @@ pub(super) fn asked_beside_the_rows(
         })
 }
 
+/// The largest target that each buyer's own rows of a good were read with, `own` telling a row's receipt by its buyer,
+/// maker, good and unit.
+fn own_targets(
+    receipts: &MaterialTickReceipts,
+    own: impl Fn(&(SiteId, SiteId, GoodId, UnitId)) -> bool,
+) -> BTreeMap<(SiteId, GoodId, UnitId), u64> {
+    let mut targets = BTreeMap::new();
+    for row in &receipts.procurement {
+        let key = (
+            row.buyer_site_id,
+            row.supplier_site_id,
+            row.good_id,
+            row.unit_id,
+        );
+        if own(&key) {
+            let target = targets.entry((key.0, key.2, key.3)).or_default();
+            *target = row.target_stock.max(*target);
+        }
+    }
+    targets
+}
+
 pub(in crate::production_projection) fn admit_firms(
     catalog: &MaterialCatalog,
     prior: &MaterialCircuitState,
@@ -400,20 +422,7 @@ pub(in crate::production_projection) fn admit_firms(
     if expected.len() != policies.len() {
         return Err(ProductionProjectionError::State);
     }
-    // The largest target that each buyer's own rows of a good were read with.
-    let mut targets = BTreeMap::<(SiteId, GoodId, UnitId), u64>::new();
-    for row in &receipts.procurement {
-        let key = (
-            row.buyer_site_id,
-            row.supplier_site_id,
-            row.good_id,
-            row.unit_id,
-        );
-        if expected.contains_key(&key) {
-            let target = targets.entry((key.0, key.2, key.3)).or_default();
-            *target = (*target).max(row.target_stock);
-        }
-    }
+    let targets = own_targets(receipts, |key| expected.contains_key(key));
     let mut sizings = restock_sizings(receipts)?;
     let cleared = cleared_prices(receipts, MarketMoment::Restocking)?;
     for row in &receipts.procurement {
@@ -424,12 +433,11 @@ pub(in crate::production_projection) fn admit_firms(
             row.unit_id,
         );
         let sizing = sizings.remove(&row.order_id);
-        let decided = match expected.remove(&key) {
-            Some(policy) => sized_as_decided(row, policy, sizing),
-            None => {
-                let own = targets.get(&(key.0, key.2, key.3)).copied();
-                has_way_beside(catalog, row) && asked_beside_the_rows(row, own, sizing)
-            }
+        let decided = if let Some(policy) = expected.remove(&key) {
+            sized_as_decided(row, policy, sizing)
+        } else {
+            let own = targets.get(&(key.0, key.2, key.3)).copied();
+            has_way_beside(catalog, row) && asked_beside_the_rows(row, own, sizing)
         };
         if row.period != prior.period
             || row.order_id

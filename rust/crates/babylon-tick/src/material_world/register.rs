@@ -418,11 +418,21 @@ pub const RECEIPT_ROW_BYTES: [usize; RECEIPT_FAMILY_COUNT] = [
     agency_paid_receipt::ROW_BYTES,
 ];
 
+/// The rows of a zero-based family that the largest register is measured with. A family's own limit, but for the
+/// procurement receipts: they stay at the figure they had before a buyer had ways beside its rows, so the largest
+/// register, and the column that stores it, stay as they were. No period fills every family at once.
+const fn full_register_rows(index: usize) -> usize {
+    match index {
+        15 => babylon_material_circuit::MAX_REPLENISHMENT_POLICIES,
+        _ => receipt_row_limit(index),
+    }
+}
+
 pub(crate) const fn maximum_material_receipt_bytes() -> usize {
     let mut total = RECEIPT_DOMAIN.len() + 12 + RECEIPT_FAMILY_COUNT * 9;
     let mut index = 0;
     while index < RECEIPT_FAMILY_COUNT {
-        total += receipt_row_limit(index) * RECEIPT_ROW_BYTES[index];
+        total += full_register_rows(index) * RECEIPT_ROW_BYTES[index];
         index += 1;
     }
     total
@@ -2543,7 +2553,8 @@ pub const fn receipt_row_limit(index: usize) -> usize {
         19 => STORED_SERVICE_RECEIPTS_PER_PERIOD,
         30 => babylon_material_circuit::MAX_INSTALLED_EQUIPMENT_COHORTS,
         11 | 27 | 28 | 40 => babylon_material_circuit::MAX_STAFFING_MEMBERS,
-        15 => babylon_material_circuit::MAX_REPLENISHMENT_POLICIES,
+        // One receipt a restocking order: a buyer orders over its rows, and over its ways beside them.
+        15 => babylon_material_circuit::MAX_SUPPLIER_ROUTES,
         18 | 24 => babylon_material_circuit::MAX_MONETARY_ACCOUNTS,
         25 | 37 => babylon_material_circuit::MAX_OWNERSHIP_CLAIMS,
         34 => babylon_material_circuit::MAX_AID_RECEIPTS_PER_PERIOD,

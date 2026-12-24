@@ -673,7 +673,7 @@ receipts:
     At most N first-pass orders plus N new procurement orders after generated retail principals retire.
     Delivery principals remain live through both passes, so dispatch and local-transfer families retain N.
   maximum_member_and_wage_accrual_rows: 131072
-  maximum_procurement_rows: 262144
+  maximum_procurement_rows: 524288
   maximum_income_account_rows: 131072
   maximum_aid_rows: 458752 # Five fresh leg rows plus two due-lot rows times 65536.
   maximum_collection_rows: 1 # One original authenticated collection ruling per period.

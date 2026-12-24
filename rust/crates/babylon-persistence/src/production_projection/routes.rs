@@ -132,7 +132,7 @@ fn beside_the_rows(state: &MaterialCircuitState) -> impl Fn(&SupplierRoute) -> b
             .recurring
             .as_ref()
             .map_or(&[][..], |rows| rows.replenishment.as_slice()),
-        _ => &[],
+        CircuitAccounting::PhysicalControl => &[],
     };
     let named: BTreeSet<RelationKey> = rows
         .iter()

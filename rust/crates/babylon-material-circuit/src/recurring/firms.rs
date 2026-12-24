@@ -699,6 +699,55 @@ pub(crate) struct OnTerms {
     pub(crate) bills: Vec<BillReceipt>,
 }
 
+/// A market of restocking: its product's place in the order of paying, then its seller and product.
+type MarketKey = (usize, SiteId, GoodId, UnitId);
+
+/// The rows of each market of a product in the order of paying, and the rows of the products that are not in it, which
+/// sell at the posted price.
+fn markets_of(
+    catalog: &MaterialCatalog,
+    policies: &[ReplenishmentPolicy],
+) -> (BTreeMap<MarketKey, Vec<usize>>, Vec<usize>) {
+    let mut at_posted_price = vec![];
+    let mut by_market: BTreeMap<_, Vec<usize>> = BTreeMap::new();
+    for (index, policy) in policies.iter().enumerate() {
+        let place = catalog
+            .market_clearing
+            .as_ref()
+            .and_then(|rule| rule.place(policy.good_id, policy.unit_id));
+        match place {
+            Some(place) => by_market
+                .entry((
+                    place,
+                    policy.supplier_site_id,
+                    policy.good_id,
+                    policy.unit_id,
+                ))
+                .or_default()
+                .push(index),
+            None => at_posted_price.push(index),
+        }
+    }
+    (by_market, at_posted_price)
+}
+
+/// Put the receipts in the order of the stored rows, of which there are `own`. The rows stand by buyer, maker, good and
+/// unit, and a maker asked over a way beside them takes its place there.
+fn in_the_rows_order(receipts: &mut [(usize, ProcurementReceipt)], own: usize) {
+    if receipts.iter().any(|&(index, _)| index >= own) {
+        receipts.sort_by_key(|(_, row)| {
+            (
+                row.buyer_site_id,
+                row.supplier_site_id,
+                row.good_id,
+                row.unit_id,
+            )
+        });
+    } else {
+        receipts.sort_by_key(|&(index, _)| index);
+    }
+}
+
 /// Restock every business from its policies.
 ///
 /// `shut` names the ways that a rule holds at nothing in the period: their part of a buyer's purchases goes to its
@@ -754,26 +803,7 @@ pub(crate) fn replenish(
         drawn: BTreeMap::new(),
         bills: Vec::new(),
     };
-    let mut at_posted_price = vec![];
-    let mut by_market: BTreeMap<_, Vec<usize>> = BTreeMap::new();
-    for (index, policy) in policies.iter().enumerate() {
-        let place = catalog
-            .market_clearing
-            .as_ref()
-            .and_then(|rule| rule.place(policy.good_id, policy.unit_id));
-        match place {
-            Some(place) => by_market
-                .entry((
-                    place,
-                    policy.supplier_site_id,
-                    policy.good_id,
-                    policy.unit_id,
-                ))
-                .or_default()
-                .push(index),
-            None => at_posted_price.push(index),
-        }
-    }
+    let (by_market, at_posted_price) = markets_of(catalog, &policies);
     if !by_market.is_empty() {
         let index = LimitIndex::of_state(catalog, state)?;
         let mut market = Market {
@@ -809,20 +839,7 @@ pub(crate) fn replenish(
     }
     state.orders.sort_by_key(|row| row.order_id);
     let mut receipts = accepted.receipts;
-    // The rows stand by buyer, maker, good and unit, and a maker asked over a way beside them takes its place there.
-    let own = economy_of(state)?.1.replenishment.len();
-    if receipts.iter().any(|&(index, _)| index >= own) {
-        receipts.sort_by_key(|(_, row)| {
-            (
-                row.buyer_site_id,
-                row.supplier_site_id,
-                row.good_id,
-                row.unit_id,
-            )
-        });
-    } else {
-        receipts.sort_by_key(|&(index, _)| index);
-    }
+    in_the_rows_order(&mut receipts, economy_of(state)?.1.replenishment.len());
     let sizings = sizing_receipts(
         &receipts,
         &policies,

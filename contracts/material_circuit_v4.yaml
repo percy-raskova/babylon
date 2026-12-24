@@ -1278,7 +1278,7 @@ limits:
   family_overrides:
     inventory: 131072
     input_coefficients: 131072
-    supplier_routes: 262144
+    supplier_routes: 524288 # The buyers at home have ways to their nearest makers (ADR392 B13): 306,620 at the opening.
     route_stage_capacities: 262144
     service_connections: 131072
     monetary_accounts: 131072
@@ -1295,7 +1295,7 @@ limits:
   measured_national_opening:
     inventory: 73504
     input_coefficients: 114680
-    supplier_routes: 190505
+    supplier_routes: 306620
     route_stage_capacities: 247928
     service_connections: 118881
     monetary_accounts: 79489
@@ -1326,7 +1326,7 @@ limits:
   handling_receipts_per_period: 131072
   money_transfers_per_period: 1441792 # Independent close ceiling; not all maximal families are promised to fit.
   service_performance_receipts_per_period: 196608
-  procurement_receipts_per_period: 262144 # At most one per captured replenishment policy.
+  procurement_receipts_per_period: 524288 # At most one per supplier route: a policy's, or a way asked beside the rows.
   income_receipts_per_period: 131072 # At most one per cash/capital account.
   collection_receipts_per_period: 1 # Original authenticated ruling, not a recurring withdrawal.
   aid_receipts_per_period: 458752 # Five fresh leg rows plus two due-lot rows times 65536.

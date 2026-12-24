@@ -40,7 +40,6 @@ pub use investment::equipment_purchase_order_id;
 pub use opening::order_equipment_at_opening;
 
 pub(crate) use investment::invest;
-pub(crate) use makers::behind_shut_corridors;
 
 pub use model::*;
 

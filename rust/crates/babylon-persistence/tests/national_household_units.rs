@@ -4278,6 +4278,11 @@ fn a_buyer_of_machines_has_ways_to_every_region_or_to_its_nearest_makers_at_home
             )
         })
         .collect();
+    assert_eq!(
+        own.len(),
+        equipment.investment_policies.len(),
+        "a site has one process, so its ways are that process's"
+    );
     let most = usize::from(national_economy::ADJUSTED_EQUIPMENT_MAKERS);
     let (mut at_home, mut kept, mut elsewhere) = (0_usize, 0_usize, 0_usize);
     for (buyer, makers) in &ways {

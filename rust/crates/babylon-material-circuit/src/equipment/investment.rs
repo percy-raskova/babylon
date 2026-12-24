@@ -694,6 +694,8 @@ fn decision(
         step,
         weighed,
     } = evidence.aim(catalog, (position, d), p, &reach, book)?;
+    // A business the rule judges goes by its own return, not by its company's draw among portfolios (ADR463).
+    let judged = weighed.is_some();
     if let Some(weighed) = weighed {
         evidence
             .uses
@@ -728,7 +730,13 @@ fn decision(
     let reckon = |price: Currency| -> Result<(u64, (u64, u64))> {
         let expansion = u64::try_from((budget / price.micro_units()).min(i128::from(requested)))
             .map_err(|_| MaterialCircuitError::Arithmetic)?;
-        let desired = portfolios.desired(b.site_id, p.process_id, replacement, expansion, price)?;
+        let desired = if judged {
+            replacement
+                .checked_add(expansion)
+                .ok_or(MaterialCircuitError::Arithmetic)?
+        } else {
+            portfolios.desired(b.site_id, p.process_id, replacement, expansion, price)?
+        };
         let admitted = u64::try_from((cash / price.micro_units()).min(i128::from(desired)))
             .map_err(|_| MaterialCircuitError::Arithmetic)?;
         Ok((admitted, (expansion, admitted)))

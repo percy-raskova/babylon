@@ -354,6 +354,12 @@ const LAYOUTS: &[(u16, Layout)] = &[
         MAX_MATERIAL_CIRCUIT_ROWS,
         [(0, Identity(K::EquipmentDefinition))]
     ), // equipment.frontiers: definition, open steps u16, built since open u64
+    fixed!(
+        SIZES,
+        40,
+        MAX_MATERIAL_CIRCUIT_ROWS,
+        [(0, Identity(K::Process))]
+    ), // equipment.sizes: process, machines u64
 ];
 /// The bills between businesses (PER-393), after the public programs' tail in a state of version 27, 28, 33 or 34.
 pub(super) const BILLS_SECTION: u16 = 76;
@@ -366,8 +372,11 @@ pub(super) const FRONTIERS: u16 = 78;
 /// stores it by reference: its length and SHA-256 only, the frame itself kept beside the tail (PER-412). It takes
 /// the number after the public debt books (ADR362, section 79).
 pub(super) const CLASS_HOURS_SECTION: u16 = 80;
-/// The highest section a stored state names: the class layer's ledger frame, after the public debt books.
-pub(super) const LAST_SECTION: u16 = CLASS_HOURS_SECTION;
+/// The machines the businesses mean to have (ADR463), the state's last rows where its version names them: after the
+/// public debt books where the version names those too.
+pub(super) const SIZES: u16 = 81;
+/// The highest section a stored state names: the sizes the businesses mean to have.
+pub(super) const LAST_SECTION: u16 = SIZES;
 pub(super) fn layout(id: u16) -> Option<Layout> {
     LAYOUTS
         .iter()

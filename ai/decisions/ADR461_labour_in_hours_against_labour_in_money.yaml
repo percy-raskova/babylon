@@ -1,0 +1,78 @@
+ADR461_labour_in_hours_against_labour_in_money:
+  status: accepted
+  date: '2026-12-24'
+  title: Each close reads the hours every workplace and home worked against the hours its money stands for, and homes work the hours that time surveys count
+  issue: PER-425
+  evidence_class: Derived (unpaid hours from published time surveys) and Designed (the split of a mixed trade, from US jobs sorted by hand)
+  authority:
+    - >-
+      Director, 2026-12-24 07:38Z: "we need that melt in there for 0.6.0
+      because like that, like if you think about it, that is a contradiction.
+      The contradiction between labor and hours versus labor and money, and the
+      price of money and commodities and values and everything."
+    - >-
+      Director, 2026-12-24 07:46Z, on counting paid work alone: "Making it only
+      for things that are paid kind of dismisses the whole theory we have of
+      the reproductive labor and how that's appropriated and all that. And
+      that's part of what this is supposed to show, so I disagree with that."
+    - >-
+      Director, 2026-12-24 07:46Z: "that is the imperial rent. The differential
+      in labor hours that can be purchased between the first and the third
+      world. That's the entire point of what we're doing here."
+    - >-
+      Director, 2026-12-24 07:48Z, on value against price as described: "soubfs
+      good i approve".
+    - ADR420 R7 to R10, K8 and K9, which say what the two amounts are, what the rate is made of and which trades make value.
+    - ADR270 (a household's day) and ADR322 H2 (a shop keeps its hours in the goods it carries).
+  context: |
+    The Python engine converted hours to money and back. It went out in
+    November and nothing in the live game did it since: every stock's hours
+    are counted (ADR322) and every business keeps books in money, and the two
+    never met.
+
+    ADR270 already gave each household unpaid work, 64 hours a period whatever
+    the country and however many people it holds. That is 26 hours an adult in
+    the US against about 90 in the surveys, and the same figure stood for
+    India.
+  decision: |
+    R1. UNPAID WORK FROM SURVEYS. `[unpaid_work]` in the game's data file has
+    one row for each country and region: the minutes a day a person spends on
+    unpaid work at home and on caring, whom the survey asked, its years and
+    its source. The hours of a period stand on each adult of the household and
+    no longer on the household.
+
+    R2. A LONGER DAY BY THE SAME HOURS. What a survey adds to the work it adds
+    to the day, so every household has left the free time and the hours for an
+    organization that it had, whatever its size. A household short of food
+    still works the extra hours it worked before. People in a collective
+    residence keep the old hours: no survey asked them.
+
+    R3. THE TWO AMOUNTS. At each close every workplace that sells gives the
+    hours worked in it, idle ones out, by the part of its trade's hours that
+    makes value; it gets its new money, which is the wages it accrued and its
+    operating income, with what it used up in the part that makes no value.
+    Every home gives its unpaid hours and gets nothing. Public provision, which
+    no price pays for, is left out.
+
+    R4. THE RATE is the world's new money over the world's hours, homes
+    included, kept as its two sums. There is one, because the game has one
+    currency.
+
+    R5. NOTHING IS STORED AND NO RULE READS IT. The accounts are read from the
+    receipts of the period that closed.
+  consequences: |
+    TO FILL
+  verification:
+    - >-
+      babylon-tick: value_accounts_tests.rs, value_price_tests.rs.
+    - >-
+      babylon-material-circuit: household_time_cases.rs
+      (surveyed_unpaid_hours_leave_every_household_the_time_it_had_to_give).
+    - >-
+      babylon-persistence: national_game_policy.rs (the surveys, their
+      refusals, the parts of the trades that make value).
+  related:
+    - ADR270_household_time_and_material_organizer
+    - ADR322_whose_hours
+    - ADR365_class_bodies_and_the_fundamental_theorem_in_hours
+    - ADR420_one_ontology_for_actors_acts_and_contradictions

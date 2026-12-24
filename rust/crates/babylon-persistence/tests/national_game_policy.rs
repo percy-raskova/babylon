@@ -2733,7 +2733,10 @@ fn every_trade_that_sells_says_how_much_of_its_hours_makes_value() {
     let defines = game_defines();
     let policy = NationalGamePolicy::parse(&defines).expect("the game's policy");
     let accounts = policy.value_accounts.expect("the game's accounts");
-    assert_eq!(accounts.making_bps[&EconomicFunction::BusinessServices], 0);
+    assert_eq!(
+        accounts.making_bps[&EconomicFunction::BusinessServices],
+        4_740
+    );
     assert_eq!(
         accounts.making_bps[&EconomicFunction::DistributionTransport],
         10_000
@@ -2743,14 +2746,17 @@ fn every_trade_that_sells_says_how_much_of_its_hours_makes_value() {
         .contains_key(&EconomicFunction::PublicProvisioning));
     let refused = NationalGamePolicyError::Profile("value_accounts".to_owned());
     for (old, new) in [
-        ("making_bps = { business_services = 0, ", "making_bps = { "),
         (
-            "making_bps = { business_services = 0, ",
+            "making_bps = { business_services = 4740, ",
+            "making_bps = { ",
+        ),
+        (
+            "making_bps = { business_services = 4740, ",
             "making_bps = { business_services = 10001, ",
         ),
         (
-            "making_bps = { business_services = 0, ",
-            "making_bps = { public_provisioning = 0, business_services = 0, ",
+            "making_bps = { business_services = 4740, ",
+            "making_bps = { public_provisioning = 0, business_services = 4740, ",
         ),
     ] {
         assert_eq!(

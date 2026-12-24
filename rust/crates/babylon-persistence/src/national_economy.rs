@@ -13,6 +13,7 @@ mod opening;
 pub(crate) mod organizer;
 mod policy;
 pub mod tiers;
+mod value_terms;
 
 pub use opening::aid::{AidChildCapture, NationalAidCapture};
 pub use opening::claimant::NationalSupportClaimant;
@@ -44,3 +45,4 @@ pub use policy::{
     OwnershipIssuer, ResidentOpeningCounts, VenueLogReader, DEMAND_PRODUCTS,
     MAX_GAME_PROGRAM_SHARE_BPS, MAX_POLICY_BYTES, MAX_POLICY_BYTES_SCHEMA_8,
 };
+pub use value_terms::value_terms;

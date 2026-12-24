@@ -89,6 +89,8 @@ mod strike_reading;
 mod supply_chain;
 #[path = "support/tick_reading.rs"]
 mod tick_reading;
+#[path = "support/value_basket.rs"]
+mod value_basket;
 #[path = "support/value_lines.rs"]
 mod value_lines;
 #[path = "support/where_it_stops.rs"]
@@ -113,6 +115,7 @@ use plan_terms::{PlanFacts, PlanOpen, PriceBase};
 use reproduction::ReproductionRun;
 use supply_chain::{ChainSite, Names};
 use tick_reading::TickReaders;
+use value_basket::Basket;
 use value_lines::ValueFacts;
 use where_it_stops::{StopsCarried, StopsOpen};
 use work_limits::{Customers, LimitFacts, RunOpen};
@@ -3389,7 +3392,9 @@ fn the_adjusted_country_is_read_on_the_tick() {
         .expect("the game's policy")
         .value_accounts
         .map(|accounts| ValueFacts::read(opening.opening(), &accounts));
-    let mut readers = TickReaders::read(opening.opening(), live.catalog()).with_value(value);
+    let basket = value.is_some().then(|| Basket::read(opening.opening()));
+    let mut readers =
+        TickReaders::read(opening.opening(), live.catalog()).with_value(value, basket);
     drop(opening);
     readers.open(&live);
     for period in 1..=periods {

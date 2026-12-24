@@ -9,7 +9,7 @@ use babylon_kernel::economic_identity::EconomicFunction;
 use babylon_kernel::economic_location::{EconomicLocation, ForeignCounterpart};
 use babylon_material_circuit::{AccountId, FinalDemandPrincipalId, MaterialCircuitState, SiteId};
 use babylon_persistence::economic_catalog::EconomicOpening;
-use babylon_persistence::national_economy::GameValueAccounts;
+use babylon_persistence::national_economy::{value_terms, GameValueAccounts};
 use babylon_tick::labour_access;
 use babylon_tick::material_replay::MaterialReplaySession;
 use babylon_tick::value_accounts::{self, ValueAgainstPricePage, ValueReceipts, ValueTerms};
@@ -64,32 +64,8 @@ fn hours_of(member: &LabourAndMoney) -> f64 {
 
 impl ValueFacts {
     pub fn read(opening: &EconomicOpening, accounts: &GameValueAccounts) -> Self {
-        let service = |function: EconomicFunction| {
-            !matches!(
-                function,
-                EconomicFunction::Food
-                    | EconomicFunction::Extraction
-                    | EconomicFunction::Manufacturing
-                    | EconomicFunction::ConsumerGoods
-                    | EconomicFunction::CapitalGoods
-                    | EconomicFunction::DistributionTransport
-            )
-        };
         Self {
-            terms: opening
-                .sites
-                .iter()
-                .filter_map(|site| {
-                    let making_bps = *accounts.making_bps.get(&site.function)?;
-                    Some((
-                        site.site_id,
-                        ValueTerms {
-                            making_bps,
-                            sells_a_service: service(site.function),
-                        },
-                    ))
-                })
-                .collect(),
+            terms: value_terms(opening, accounts),
             sites: opening
                 .sites
                 .iter()

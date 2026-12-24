@@ -18,6 +18,8 @@ pub(super) struct ResourceSummary {
     pub period: u64,
     pub cash_micros: Option<i128>,
     pub organizer_hours: u64,
+    /// The organizer's whole hours a period, where the campaign discloses them.
+    pub standing_hours: Option<u64>,
     pub standing_authorized: bool,
     pub shared_time: Option<(u64, u64)>,
 }
@@ -43,6 +45,7 @@ pub(super) fn resources(
             .collection_preview()
             .map(|row| row.organization_cash_micros),
         organizer_hours: view.available_hours,
+        standing_hours: view.doctrine.as_ref().map(|notice| notice.hours_available),
         standing_authorized: view.standing.authorized,
         shared_time: shared_household_time(client, view.period),
     })
@@ -232,7 +235,6 @@ pub(super) struct PracticeChoice<'a> {
     pub title: String,
     pub target: Option<NamedSubject<'a>>,
     pub partner: Option<NamedPartner<'a>>,
-    pub captured_period: u64,
     pub hours: Option<u64>,
     pub hour_use: HourUse,
     pub available_hours: u64,
@@ -488,10 +490,9 @@ fn practice<'a>(
             },
         ),
         choice,
-        title: presentation::heading(choice),
+        title: presentation::choice_in(Some(view), choice).into(),
         target,
         partner,
-        captured_period: view.period,
         hours,
         hour_use: match choice {
             OrganizerChoice::Collect => HourUse::SharedMaterial,

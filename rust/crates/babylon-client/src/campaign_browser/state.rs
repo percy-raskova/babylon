@@ -14,7 +14,7 @@ use std::io::Write;
 
 use std::path::{Path, PathBuf};
 
-use crate::navigation::{Navigate, Navigation, TitleMenu};
+use crate::navigation::{Launch, Navigate, Navigation, TitleMenu};
 
 use babylon_persistence::identity::CampaignId;
 use babylon_persistence::observer_reader::{
@@ -46,7 +46,9 @@ use crate::observer_focus::{
 
 use crate::observer_io::{ObserverSet, RuntimePipe, LAUNCHER_REQUIRED};
 
+use crate::observer_progress::OperationProgress;
 use crate::observer_theme as theme;
+use crate::observer_title;
 
 use crate::map_economy_lens::MapLens;
 use crate::observer_controls;
@@ -1056,6 +1058,7 @@ pub(crate) struct BrowserPaintScope {
     comparison_section: ComparisonSection,
     comparison_target: Option<CampaignId>,
     selected_site: Option<String>,
+    opening: String,
 }
 
 #[derive(SystemParam)]
@@ -1066,6 +1069,7 @@ pub(crate) struct BrowserPaintInput<'w> {
     browser: Res<'w, CampaignBrowserState>,
     frame: Res<'w, ObserverFrame>,
     navigation: Option<Res<'w, ProductionNavigation>>,
+    progress: Option<Res<'w, OperationProgress>>,
 }
 
 pub(crate) fn scoped_comparison_text(
@@ -1101,6 +1105,29 @@ pub(crate) fn scoped_comparison_text(
     }
 }
 
+/// The words of the saved games page: the save it shows, and what the page is doing. `opening` says that a
+/// game is being opened, and wins over the page's own status.
+fn saved_games_text(browser: &CampaignBrowserState, opening: &str) -> String {
+    let status = if opening.is_empty() {
+        browser.status.as_str()
+    } else {
+        opening
+    };
+    browser.selection().map_or_else(
+        || status.to_owned(),
+        |(index, selected)| {
+            format!(
+                "{} / {} | {}\n{}\nAt period {}\n{status}",
+                index + 1,
+                browser.catalog.len(),
+                selected.label,
+                selected.id,
+                selected.durable_tick,
+            )
+        },
+    )
+}
+
 pub(crate) fn paint(
     input: BrowserPaintInput,
     mut previous: Local<BrowserPaintScope>,
@@ -1116,6 +1143,7 @@ pub(crate) fn paint(
         browser,
         frame,
         navigation,
+        progress,
     } = input;
     let valid = browser
         .context
@@ -1140,21 +1168,21 @@ pub(crate) fn paint(
             }
         }
     }
-    if browser.is_changed() || context_changed || previous.catalog_visible != catalog_visible {
-        let value = if !catalog_visible {
-            String::new()
-        } else if let Some((index, selected)) = browser.selection() {
-            format!(
-                "{} / {} | {}\n{}\nCommitted period {}\n{}",
-                index + 1,
-                browser.catalog.len(),
-                selected.label,
-                selected.id,
-                selected.durable_tick,
-                browser.status
-            )
+    // A saved game takes a while to open, and this page stays up until it has.
+    let opening = if catalog_visible && position.launch() == Some(Launch::Pending) {
+        observer_title::status_sentence(&position, &session, progress.as_deref())
+    } else {
+        String::new()
+    };
+    if browser.is_changed()
+        || context_changed
+        || previous.catalog_visible != catalog_visible
+        || previous.opening != opening
+    {
+        let value = if catalog_visible {
+            saved_games_text(&browser, &opening)
         } else {
-            browser.status.clone()
+            String::new()
         };
         for mut text in &mut catalog_text {
             if text.0 != value {
@@ -1196,6 +1224,7 @@ pub(crate) fn paint(
     previous.comparison_section = browser.comparison_section;
     previous.comparison_target = browser.comparison_target;
     previous.selected_site = selected_site.map(str::to_owned);
+    previous.opening = opening;
 }
 
 #[derive(QueryData)]
@@ -2873,6 +2902,28 @@ mod tests {
             .resource_mut::<CampaignBrowserState>()
             .context = Some(context);
         (app, selected)
+    }
+
+    #[test]
+    fn the_saved_games_say_that_the_picked_game_is_opening() {
+        let (mut app, _) = ready_catalog_handoff_app();
+        app.init_resource::<ObserverUiState>()
+            .init_resource::<ObserverFrame>()
+            .add_systems(PostUpdate, paint);
+        let text = app.world_mut().spawn((Text::new(""), CatalogText)).id();
+        tree_catalog_app(
+            &mut app,
+            NavigationSnapshot::title(TitleMenu::SavedGames, Launch::Idle),
+        );
+        app.world_mut().write_message(CampaignBrowserCommand::Open);
+        for _ in 0..3 {
+            app.update();
+        }
+        let shown = &app.world().get::<Text>(text).expect("the page's text").0;
+        assert!(
+            shown.contains("Starting your game"),
+            "the page waits in words: {shown}"
+        );
     }
 
     #[test]

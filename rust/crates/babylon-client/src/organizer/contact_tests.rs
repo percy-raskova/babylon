@@ -187,7 +187,7 @@ fn a_hand_played_out_on_the_table_is_drafted_and_reviewed() {
     assert_eq!(&engagement.hand[..3], &[0, 2, ENGAGEMENT_UNUSED]);
     assert!(!engagement.auto);
     assert!(engagement.plays[0] != ENGAGEMENT_UNUSED);
-    tests::press_named(&mut app, "Review choice");
+    tests::press_named(&mut app, "Look over the plan");
     assert!(
         matches!(
             &app.world().resource::<OrganizerClient>().outbox,

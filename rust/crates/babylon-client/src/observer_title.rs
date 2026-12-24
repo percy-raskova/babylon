@@ -425,7 +425,7 @@ pub(crate) fn status_sentence(
             SessionPhase::Connecting | SessionPhase::Loading
         )
     {
-        "Opening campaign…"
+        "Opening your game…"
     } else {
         ""
     };

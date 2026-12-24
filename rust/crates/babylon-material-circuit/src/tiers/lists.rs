@@ -4,7 +4,7 @@
 //! rung of a bid its reserve: the posted cost of what is ahead of it in the list and still to buy.
 
 use super::records::{self, HouseholdTierReceipt, HouseholdWantReceipt};
-use crate::clearing::BidRung;
+use crate::clearing::{BidRung, OneHousehold};
 use crate::custom::{purse, Dealing, SharedCustom};
 use crate::recurring::households;
 use crate::recurring::households::Intent;
@@ -38,6 +38,8 @@ pub(crate) struct ListItem {
     pub still: u64,
     /// The market's price once the item's market has cleared.
     pub cleared: Option<Currency>,
+    /// The most one unit may cost, where the policy limits it (ADR407).
+    pub dearest: Option<Currency>,
 }
 
 impl ListItem {
@@ -69,7 +71,15 @@ impl ListItem {
             bought: 0,
             still: wanted,
             cleared: None,
+            dearest: None,
         }
+    }
+
+    /// The item with a limit on what one unit may cost.
+    #[must_use]
+    pub(crate) fn within(mut self, dearest: Option<Currency>) -> Self {
+        self.dearest = dearest;
+        self
     }
 
     fn product(&self) -> Product {
@@ -92,6 +102,8 @@ pub(crate) struct ListRung {
     pub tier: u8,
     pub order_id: OrderId,
     pub rung: BidRung,
+    /// The most one unit may cost the rung (ADR407).
+    pub dearest: Option<Currency>,
 }
 
 /// What every household has still to buy this period, and what it bought of its wants.
@@ -280,9 +292,10 @@ impl HouseholdLists {
         let account = self.account(principal);
         let tax = self.tax_ahead(principal).micro_units();
         let key = (principal, good, unit);
-        let need_order = account
+        let needed = account
             .iter()
-            .find(|i| i.tier == 1 && i.product() == key && i.seller == seller)
+            .find(|i| i.tier == 1 && i.product() == key && i.seller == seller);
+        let need_order = needed
             .map(|i| i.order_id)
             .or_else(|| self.bare_needs.get(&(key, seller)).copied())
             .ok_or(MaterialCircuitError::MarketClearingInvariant)?;
@@ -293,6 +306,7 @@ impl HouseholdLists {
                 wanted: need,
                 reserve: Currency::from_micro_units(0),
             },
+            dearest: needed.and_then(|i| i.dearest),
         }];
         for want in account
             .iter()
@@ -310,6 +324,7 @@ impl HouseholdLists {
                             .ok_or(MaterialCircuitError::Arithmetic)?,
                     ),
                 },
+                dearest: want.dearest,
             });
         }
         Ok(rungs)
@@ -694,7 +709,7 @@ impl<'a> Opening<'a> {
                 .ok_or(MaterialCircuitError::ServiceInvariant)?;
             for request in at.iter().map(|&at| &self.requests[at]) {
                 let posted = self.posted(request.provider, key.1, key.2)?;
-                items.push(ListItem::new(
+                let item = ListItem::new(
                     key,
                     1,
                     place,
@@ -702,7 +717,8 @@ impl<'a> Opening<'a> {
                     request.order_id,
                     posted,
                     request.requested,
-                ));
+                );
+                items.push(item.within(of_need(request.one_household, posted)?));
             }
         } else {
             let at = self
@@ -711,7 +727,7 @@ impl<'a> Opening<'a> {
                 .ok_or(MaterialCircuitError::FinalDemandInvariant)?;
             for intent in at.iter().map(|&at| &self.intents[at]) {
                 let posted = self.posted(intent.retailer_site_id, key.1, key.2)?;
-                items.push(ListItem::new(
+                let item = ListItem::new(
                     key,
                     1,
                     place,
@@ -719,7 +735,8 @@ impl<'a> Opening<'a> {
                     intent.order_id,
                     posted,
                     intent.requested_quantity,
-                ));
+                );
+                items.push(item.within(of_need(intent.one_household, posted)?));
             }
         }
         Ok(items)
@@ -792,10 +809,21 @@ impl<'a> Opening<'a> {
                 posted,
                 wanted,
             );
-            items.push((item, need_order));
+            let dearest = OneHousehold::of(self.catalog, want.quantity(cohort)?, cohort)
+                .map(|one| one.for_a_want(posted))
+                .transpose()?;
+            items.push((item.within(dearest), need_order));
         }
         Ok(items)
     }
+}
+
+/// The most one unit of a need may cost one household, where the policy limits it.
+fn of_need(
+    one: Option<OneHousehold>,
+    posted: Currency,
+) -> Result<Option<Currency>, MaterialCircuitError> {
+    one.map(|one| one.for_a_need(posted)).transpose()
 }
 
 fn tier_of(tier: u8) -> Result<WantTier, MaterialCircuitError> {
@@ -833,6 +861,7 @@ mod opening_tests {
             floor: Currency::from_micro_units(0),
             tier,
             most: None,
+            one_household: None,
         }
     }
 
@@ -883,6 +912,7 @@ mod opening_tests {
             payouts_without_period_cap: false,
             equipment_fund_counts_savings: false,
             households_budget_each_want: false,
+            households_limit_each_unit: false,
             public_debt: None,
             household_shares: Vec::new(),
             seller_reaches: Vec::new(),

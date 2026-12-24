@@ -34,7 +34,7 @@ pub(super) const TITLE: &str = "Doctrine and the State";
 
 /// The decision question the reading answers (UI-10).
 pub(super) const QUESTION: &str =
-    "Which line do we declare, and what can the police do to us now, as far as we know?";
+    "Which line do we take up, and what can the police do to us now, as far as we know?";
 
 /// One trunk of the doctrine tree. The catalog names no trunk, so its heading is here.
 pub(super) struct Trunk {
@@ -60,12 +60,12 @@ pub(super) const TRUNKS: [Trunk; 4] = [
     Trunk {
         root: LABOUR_ARISTOCRACY_THESIS,
         name: "ANTI-IMPERIALIST LINE",
-        excludes: Some("excludes trade-union economism"),
+        excludes: Some("shuts out trade-union economism"),
     },
     Trunk {
         root: WORKPLACE_COMMITTEES,
         name: "TRADE-UNION ECONOMISM",
-        excludes: Some("excludes the anti-imperialist line"),
+        excludes: Some("shuts out the anti-imperialist line"),
     },
 ];
 
@@ -73,27 +73,27 @@ const NOT_PLAYED: &str = "This campaign does not play the doctrine tree. Our org
 
 /// How a node is declared, a sentence to a line.
 pub(super) const HOW_TO_DECLARE: [&str; 5] = [
-    "Declaring a node is this period's ruling: choose it below, review it and confirm it.",
-    "It resolves next period and replaces the routine once.",
+    "Taking up a line is a period's work: pick one, look over the plan and confirm it.",
+    "We hold it from the next period, and our routine waits that once.",
     "Our own organizer hours pay for it, after the upkeep of what we hold.",
-    "A node that costs more hours than that is studied: each declaration of it puts in what the period leaves, the hours are kept toward it, and the declaration that pays the last hour adopts it.",
+    "One that costs more hours than we have is studied: each period we give it puts in what we have, the hours are kept, and we hold it once they are all paid.",
     "The meeting's struggle draws on the same hours.",
 ];
 
 /// What holding a node does.
 pub(super) const WHAT_A_LINE_DOES: [&str; 3] = [
-    "The anti-imperialist line and trade-union economism exclude each other: holding a node of one closes the other trunk.",
-    "A node changes which acts and targets we have, never a number.",
-    "Where the tree is played, agitation and the strike need a held node that opens them.",
+    "The anti-imperialist line and trade-union economism exclude each other: holding one shuts the other.",
+    "A line changes what we can do, never a number.",
+    "Agitation and the strike each need a line that opens them.",
 ];
 
 /// What a node takes, and what happens when it is not paid.
 pub(super) const WHAT_A_LINE_TAKES: [&str; 5] = [
     "Upkeep is paid each period from our organizer hours before the period's act.",
-    "A node whose upkeep is not paid lapses, and every node that requires it lapses with it.",
-    "A node that costs money is paid from the organization's own account in the period its last hour is paid.",
+    "A line whose upkeep is not paid is lost, and so is every line that stands on it.",
+    "One that costs money is paid from our own account in the period its last hour is paid.",
     "If the account cannot pay it then, it waits, and the hours studied are kept.",
-    "Hours studied toward a node stay with it while we do other work or study another node, and while a node we lack blocks it.",
+    "Hours studied toward a line stay with it while we do other work or study another.",
 ];
 
 pub(super) const STATE_QUESTION: &str = "What can the police do to us now, as far as we know?";
@@ -163,6 +163,37 @@ fn cost_words(cost: EventCost) -> String {
             human_numbers::currency_to_cent(money)
         ),
     }
+}
+
+/// Whether holding `node` opens `act`.
+pub(super) fn opens(node: &TreeNode, act: PracticeId) -> bool {
+    node.grants.contains(&NodeGrant::OpensPractice(act))
+}
+
+/// What holding `node` lets us do, as the game plays it today. The game asks the tree only whether a line opens
+/// agitation or the strike, and which line a strike is called on. A node that opens neither says so, and says
+/// where it leads.
+pub(super) fn lets_us(node: &TreeNode) -> String {
+    if node.id.as_str() == practice_contract::LABOUR_ARISTOCRACY_THESIS {
+        return "We can call a strike. The hours our members stay out count as hours given to the movement."
+            .into();
+    }
+    if opens(node, PracticeId::Strike) {
+        return "We can call a strike, as a trade union does.".into();
+    }
+    if opens(node, PracticeId::Agitate) {
+        return "We can agitate, at the workplace and in the neighbourhood. It makes people ready for a strike."
+            .into();
+    }
+    let catalog = practice_contract::doctrine_tree_catalog();
+    let next = catalog
+        .nodes()
+        .find(|child| child.parent.as_ref() == Some(&node.id))
+        .map(|child| node_name(&child.id));
+    next.map_or_else(
+        || "Opens nothing new yet.".to_owned(),
+        |next| format!("Opens nothing by itself yet. It leads to {next}."),
+    )
 }
 
 const fn target_words(target: PracticeTargetTag) -> &'static str {
@@ -279,19 +310,19 @@ fn declared_node(choice: OrganizerChoice) -> Option<TreeNode> {
 pub(super) fn label(choice: OrganizerChoice) -> &'static str {
     let slug = declared_node(choice).map(|node| node.id.as_str().to_owned());
     match slug.as_deref() {
-        Some(SOCIAL_INVESTIGATION) => "Declare social investigation",
-        Some(FROM_THE_MASSES_TO_THE_MASSES) => "Declare from the masses to the masses",
-        Some(SERVE_THE_PEOPLE) => "Declare serve the people",
-        Some(BINDING_MEETINGS) => "Declare binding meetings",
-        Some(CRITICISM_AND_SELF_CRITICISM) => "Declare criticism and self criticism",
-        Some(CLOSED_CELLS) => "Declare closed cells",
-        Some(LABOUR_ARISTOCRACY_THESIS) => "Declare the labour aristocracy thesis",
-        Some(OPPRESSED_NATIONS) => "Declare oppressed nations",
-        Some(GENDER_STRAND) => "Declare the gender strand",
-        Some(WORKPLACE_COMMITTEES) => "Declare workplace committees",
-        Some(WAGE_DEMANDS) => "Declare wage demands",
-        Some(THIRTY_FOR_FORTY) => "Declare thirty for forty",
-        _ => "Declare a doctrine node",
+        Some(SOCIAL_INVESTIGATION) => "Take up Social investigation",
+        Some(FROM_THE_MASSES_TO_THE_MASSES) => "Take up From the masses to the masses",
+        Some(SERVE_THE_PEOPLE) => "Take up Serve the people",
+        Some(BINDING_MEETINGS) => "Take up Binding meetings",
+        Some(CRITICISM_AND_SELF_CRITICISM) => "Take up Criticism and self criticism",
+        Some(CLOSED_CELLS) => "Take up Closed cells",
+        Some(LABOUR_ARISTOCRACY_THESIS) => "Take up the Labour aristocracy thesis",
+        Some(OPPRESSED_NATIONS) => "Take up Oppressed nations",
+        Some(GENDER_STRAND) => "Take up the Gender strand",
+        Some(WORKPLACE_COMMITTEES) => "Take up Workplace committees",
+        Some(WAGE_DEMANDS) => "Take up Wage demands",
+        Some(THIRTY_FOR_FORTY) => "Take up Thirty for forty",
+        _ => "Take up a line",
     }
 }
 
@@ -349,13 +380,13 @@ pub(super) fn study_terms(view: &OrganizerView, choice: OrganizerChoice) -> Opti
 /// takes each period, and what it grants.
 pub(super) fn declaration_terms(choice: OrganizerChoice) -> String {
     declared_node(choice).map_or_else(
-        || "This names no node of the doctrine tree".into(),
+        || "This names no line we know".into(),
         |node| {
             format!(
-                "Cost to adopt · {} of our own organizer hours\nUpkeep · {} a period, before the period's act\nGrants · {}",
+                "Cost to take up · {} of our own organizer hours\nUpkeep · {} a period, before the period's act\nWhat it lets us do · {}",
                 cost_words(node.cost),
                 cost_words(node.upkeep),
-                grants(&node)
+                lets_us(&node)
             )
         },
     )
@@ -407,11 +438,11 @@ fn blocked_words(
     let held = |id: &&TreeNodeId| notice.held.iter().any(|row| row.node == **id);
     match why {
         OrganizerRefusal::DoctrineRequirementMissing => format!(
-            "declare {} first",
+            "take up {} first",
             names(node.requires.iter().filter(|id| !held(id)))
         ),
         OrganizerRefusal::DoctrineExcluded => {
-            format!("{} excludes it", names(node.excludes.iter().filter(held)))
+            format!("{} shuts it out", names(node.excludes.iter().filter(held)))
         }
         OrganizerRefusal::DoctrineFundsShort => format!(
             "it costs {}, and we have no account of our own to pay it from",
@@ -434,14 +465,14 @@ pub(super) fn standing_words(view: &OrganizerView, node: &TreeNode) -> String {
     let words = match standing(view, node) {
         Standing::Held(period) => format!("held since period {period}"),
         Standing::CanDeclare => studied.as_ref().map_or_else(
-            || "can declare".into(),
-            |_| "can declare · next period pays the rest".into(),
+            || "ours to take up now".into(),
+            |_| "ours to take up · next period pays the rest".into(),
         ),
         Standing::CanStudy => format!(
-            "can study · a period puts in {} after upkeep",
+            "ours to study · a period puts in {}",
             hours(notice.hours_after_upkeep())
         ),
-        Standing::Blocked(why) => format!("blocked · {}", blocked_words(notice, node, why)),
+        Standing::Blocked(why) => format!("shut · {}", blocked_words(notice, node, why)),
         Standing::NotPlayed => "not held".into(),
     };
     match studied {
@@ -451,26 +482,38 @@ pub(super) fn standing_words(view: &OrganizerView, node: &TreeNode) -> String {
 }
 
 /// What a node asks and gives, a line each.
-pub(super) fn node_terms(node: &TreeNode) -> [String; 5] {
+pub(super) fn node_terms(node: &TreeNode) -> [String; 6] {
     [
         format!("Requires · {}", names(&node.requires)),
         format!("Excludes · {}", names(&node.excludes)),
-        format!("Cost to adopt · {}", cost_words(node.cost)),
+        format!("Cost to take up · {}", cost_words(node.cost)),
         format!("Upkeep · {} a period", cost_words(node.upkeep)),
-        format!("Grants · {}", grants(node)),
+        format!("What it lets us do · {}", lets_us(node)),
+        format!("In the tree, and not played yet · {}", unplayed(node)),
     ]
 }
 
-/// What a node opens to us.
-pub(super) fn grants(node: &TreeNode) -> String {
-    let grants: Vec<String> = node.grants.iter().map(grant_words).collect();
+/// What the tree gives a node that nothing in the game asks for yet: [`lets_us`] tells the rest.
+fn unplayed(node: &TreeNode) -> String {
+    let played = |practice| matches!(practice, PracticeId::Agitate | PracticeId::Strike);
+    let grants: Vec<String> = node
+        .grants
+        .iter()
+        .filter(|grant| match grant {
+            NodeGrant::OpensPractice(practice) | NodeGrant::ValidTarget { practice, .. } => {
+                !played(*practice)
+            }
+            NodeGrant::SetsTag(_) => true,
+        })
+        .map(grant_words)
+        .collect();
     grants.join("; ")
 }
 
 /// What a node takes, on one line.
 pub(super) fn price(node: &TreeNode) -> String {
     format!(
-        "{} to adopt · {} a period",
+        "{} to take up · then {} a period",
         cost_words(node.cost),
         cost_words(node.upkeep)
     )
@@ -492,9 +535,9 @@ pub(super) fn line_words(view: &OrganizerView) -> String {
         return NOT_PLAYED.into();
     };
     let held = match notice.held.len() {
-        0 => "We have declared no node.".to_owned(),
-        1 => "We hold 1 node.".to_owned(),
-        count => format!("We hold {count} nodes."),
+        0 => "We hold no line yet.".to_owned(),
+        1 => "We hold 1 line.".to_owned(),
+        count => format!("We hold {count} lines."),
     };
     let catalog = practice_contract::doctrine_tree_catalog();
     let mut study = String::new();

@@ -519,7 +519,7 @@ fn spawn_hud(commands: &mut Commands) {
                     Node::default(),
                 ));
                 bar.spawn((
-                    label("Opening campaign", 13.0, theme::PAPER),
+                    label("Opening your game", 13.0, theme::PAPER),
                     Node {
                         width: px(160),
                         flex_shrink: 0.0,
@@ -830,11 +830,7 @@ fn spawn_full_view_route(panel: &mut ChildSpawnerCommands) {
     ));
     panel.spawn(row()).with_children(|bar| {
         button(bar, "Full view [K]", ObserverCommand::Perspective);
-        button(
-            bar,
-            "Observer Campaigns",
-            ObserverCommand::ObserverCampaigns,
-        );
+        button(bar, "Games to watch", ObserverCommand::ObserverCampaigns);
     });
 }
 

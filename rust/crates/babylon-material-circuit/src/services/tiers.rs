@@ -120,6 +120,7 @@ fn household_seat(
             limit: None,
             need_budget,
             wants_posted: wants_at,
+            dearest: rungs.iter().map(|r| r.dearest).collect(),
         },
         orders: rungs.iter().map(|r| r.order_id).collect(),
     }))
@@ -138,6 +139,7 @@ fn business_seat(request: &Request, cash: i128, limit: Option<Currency>) -> Seat
             limit,
             need_budget: None,
             wants_posted: None,
+            dearest: Vec::new(),
         },
         orders: vec![request.order_id],
     }
@@ -517,6 +519,7 @@ mod tests {
             floor: Currency::from_micro_units(0),
             tier: None,
             most: None,
+            one_household: None,
         }
     }
 

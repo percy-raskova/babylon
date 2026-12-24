@@ -217,6 +217,12 @@ pub struct MarketClearingPolicy {
     /// square root of the posted price and the price, and no more than twice its posted cost. The bid still has no
     /// limit price, so a short market's price rises as far as the shortage goes, and a want outbids a need. `false` lets a want bid all the money its reserve leaves, and keeps bytes.
     pub households_budget_each_want: bool,
+    /// A limit on what one unit costs a household (ADR407): an account of many households bids as they do, so no
+    /// rung of its bid buys at a price over what one of its households spends on the whole good: for a need what
+    /// a household's ask of a period costs at the posted price, for a want twice that, and never under the posted
+    /// price. What it does not spend stays its own. `false` lets the account put the budgets of all its households
+    /// on one unit, and keeps bytes.
+    pub households_limit_each_unit: bool,
     /// Public debt (ADR362, PER-393 step 2): each account the terms name keeps a debt book, borrows the idle cash
     /// of its place's businesses when short, and pays its creditors or City PD's force first by its order. Needs
     /// budgets that follow receipts or spend idle cash. `None` keeps bytes.

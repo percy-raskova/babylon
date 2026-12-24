@@ -8,7 +8,7 @@ use babylon_persistence::ArchiveSubjectKind;
 
 use super::access;
 use crate::human_numbers;
-use crate::production::business_name;
+use crate::production;
 use crate::ui::dossier_compose::{DossierSegment, DossierTone};
 use crate::wiki::card::{CardKindId, CardOutcome, CardRequest, CardSpec};
 
@@ -116,7 +116,7 @@ fn named(
         rows.push(vec![access::segment(
             format!(
                 "  {}, {}",
-                business_name(&row.name),
+                production::business_name(&row.name),
                 human_numbers::money(amount(row))
             ),
             DossierTone::BoneDim,

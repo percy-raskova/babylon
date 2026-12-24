@@ -8,7 +8,9 @@ use super::doctrine;
 use super::scene::OrganizerSubject;
 use super::ui::{self, OrganizerAction, Scope};
 use super::workspace::{self, AGITATE_AT_WORKPLACE};
-use super::{organize_sites, presentation, strike_sites, OrganizerClient, OrganizerInspector};
+use super::{
+    organize_sites, presentation, strike_sites, tenants, OrganizerClient, OrganizerInspector,
+};
 use crate::observer::{ObserverSession, SessionPhase};
 use crate::observer_io::ObserverSet;
 use crate::observer_theme as theme;
@@ -33,10 +35,18 @@ pub(super) enum Step {
     Call,
     /// Find a workplace of the county to organize at.
     Organize,
+    /// Call a rent strike where the tenants' committee is large enough.
+    Tenants,
 }
 
 impl Step {
-    const ALL: [Self; 4] = [Self::Line, Self::Agitate, Self::Call, Self::Organize];
+    const ALL: [Self; 5] = [
+        Self::Line,
+        Self::Agitate,
+        Self::Call,
+        Self::Organize,
+        Self::Tenants,
+    ];
 
     const fn caption(self) -> &'static str {
         match self {
@@ -44,6 +54,7 @@ impl Step {
             Self::Agitate => "Plan to agitate",
             Self::Call => "See where a strike would win",
             Self::Organize => "See where to organize",
+            Self::Tenants => "See the tenants' committee",
         }
     }
 
@@ -53,6 +64,7 @@ impl Step {
             Self::Agitate => OrganizerAction::Choose(AGITATE_AT_WORKPLACE),
             Self::Call => OrganizerAction::Inspect(OrganizerInspector::StrikeSites),
             Self::Organize => OrganizerAction::Inspect(OrganizerInspector::OrganizeSites),
+            Self::Tenants => OrganizerAction::Inspect(OrganizerInspector::Tenants),
         }
     }
 }
@@ -181,6 +193,8 @@ pub(super) fn of(client: &OrganizerClient, session: &ObserverSession) -> Option<
         OrganizerChoice::DeclareDoctrine { .. }
             | OrganizerChoice::Agitate { .. }
             | OrganizerChoice::CallStrike { .. }
+            | OrganizerChoice::MeetTenants { .. }
+            | OrganizerChoice::CallRentStrike { .. }
     ) && workspace::reviewable(client, session, client.choice())
     {
         // The plan is carried from period to period, so agitation picked long ago hides nothing it has opened.
@@ -191,6 +205,17 @@ pub(super) fn of(client: &OrganizerClient, session: &ObserverSession) -> Option<
                 return Some(NextMove {
                     words: format!(
                         "{} The plan picked now is to agitate again: confirm it, or change it.",
+                        next.words
+                    ),
+                    ..next
+                });
+            }
+        }
+        if matches!(client.choice(), OrganizerChoice::MeetTenants { .. }) {
+            if let Some(next) = tenants_move(view) {
+                return Some(NextMove {
+                    words: format!(
+                        "{} The plan picked now is to meet tenants again: confirm it, or change it.",
                         next.words
                     ),
                     ..next
@@ -220,6 +245,14 @@ pub(super) fn offers(
         && of(client, session).is_some_and(|next| next.step == Some(Step::Agitate))
 }
 
+/// The move a tenants' committee opens once it is large enough to leave its landlord short.
+fn tenants_move(view: &OrganizerView) -> Option<NextMove> {
+    Some(NextMove {
+        words: tenants::ready_committee(view)?,
+        step: Some(Step::Tenants),
+    })
+}
+
 fn from_view(view: &OrganizerView) -> Option<NextMove> {
     let notice = view.doctrine.as_ref()?;
     let agitation = view.agitation?;
@@ -231,6 +264,9 @@ fn from_view(view: &OrganizerView) -> Option<NextMove> {
             words: "Our strike call stands. Each household decides whether to stop, and we learn it when the period closes. Meanwhile, look into the workplace we could strike next.".into(),
             step: Some(Step::Organize),
         });
+    }
+    if let Some(next) = tenants_move(view) {
+        return Some(next);
     }
     Some(if !agitates {
         line_move(

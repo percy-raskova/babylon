@@ -34,7 +34,7 @@ use postgres::Row;
 use postgres::{GenericClient, NoTls};
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
-use std::sync::Mutex;
+use std::sync::{Mutex, PoisonError};
 use uuid::Uuid;
 
 fn hex(bytes: &[u8; 32]) -> String {
@@ -634,7 +634,85 @@ pub struct OrganizerDossierProducer {
     config: Config,
     foundation: EconomicAdmissionOwner,
     cold_foundation: Mutex<Option<(CampaignId, CampaignFoundation)>>,
+    closed: Mutex<Option<ClosedPeriodPages>>,
 }
+
+/// What the organizer's pages of one closed period are written from, and no more of its world.
+#[derive(Clone, Debug)]
+struct OrganizerPageSource {
+    config: OrganizerConfig,
+    journal: OrganizerPeriodJournal,
+    encounters: Vec<CityPdEncounter>,
+    county_session: Option<(CountyReviewConfig, SessionRecord)>,
+}
+
+impl OrganizerPageSource {
+    /// None where the campaign has no organizer.
+    fn of(register: &MaterialWorldRegister) -> Result<Option<Self>, SemanticArchiveError> {
+        if register.organizer_state().is_none() {
+            return Ok(None);
+        }
+        Ok(Some(Self {
+            config: register
+                .organizer_config()
+                .ok_or(SemanticArchiveError::StoredPageMismatch)?
+                .clone(),
+            journal: register
+                .organizer_journal()
+                .ok_or(SemanticArchiveError::StoredPageMismatch)?
+                .clone(),
+            encounters: crate::organizer_runtime::encounter::projections(register)
+                .map_err(archive_register_error)?,
+            county_session: register.county_review().and_then(|county| {
+                let session = county.state().last_session.clone()?;
+                Some((county.config().clone(), session))
+            }),
+        }))
+    }
+}
+
+/// A period the running game has just closed, as its own pages read it (ADR465 R4). The game hands it to the
+/// Archive's writer, which then reads no world again. It counts only for the receipt with the same content.
+#[derive(Clone, Debug)]
+pub(crate) struct ClosedPeriodPages {
+    tick: u64,
+    content_hash: [u8; 32],
+    source: Option<OrganizerPageSource>,
+}
+
+impl ClosedPeriodPages {
+    pub(crate) fn of(
+        tick: u64,
+        content_hash: [u8; 32],
+        register: &MaterialWorldRegister,
+    ) -> Result<Self, SemanticArchiveError> {
+        Ok(Self {
+            tick,
+            content_hash,
+            source: OrganizerPageSource::of(register)?,
+        })
+    }
+
+    /// A period without pages, for the tests of who gets it.
+    #[cfg(test)]
+    pub(crate) const fn without_pages(tick: u64, content_hash: [u8; 32]) -> Self {
+        Self {
+            tick,
+            content_hash,
+            source: None,
+        }
+    }
+
+    pub(crate) const fn tick(&self) -> u64 {
+        self.tick
+    }
+
+    /// Whether this is the very period the receipt was written for.
+    pub(crate) fn matches(&self, receipt: &PendingArchiveReceipt) -> bool {
+        self.tick == receipt.resolve_tick() && &self.content_hash == receipt.tick_content_hash()
+    }
+}
+
 impl OrganizerDossierProducer {
     /// Bind the writer connection used by the existing Archive worker.
     #[must_use]
@@ -643,6 +721,7 @@ impl OrganizerDossierProducer {
             config: config.clone(),
             foundation: EconomicAdmissionOwner::default(),
             cold_foundation: Mutex::new(None),
+            closed: Mutex::new(None),
         }
     }
 
@@ -655,7 +734,44 @@ impl OrganizerDossierProducer {
             config: config.clone(),
             foundation: EconomicAdmissionOwner::default(),
             cold_foundation: Mutex::new(Some((campaign, foundation))),
+            closed: Mutex::new(None),
         }
+    }
+
+    /// Whether a period read from the database left its founding here.
+    #[cfg(test)]
+    pub(crate) fn holds_a_founding(&self) -> bool {
+        self.foundation.holds_any()
+    }
+
+    /// Take in the period the game has just closed, for the receipt that waits for its pages.
+    pub(crate) fn hand(&self, closed: ClosedPeriodPages) {
+        *self.closed.lock().unwrap_or_else(PoisonError::into_inner) = Some(closed);
+    }
+
+    /// Give back the founding and the period handed in. A receipt without its period reads the founding again.
+    pub(crate) fn let_go(&self) {
+        self.foundation.let_go();
+        let founding = self
+            .cold_foundation
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take();
+        let closed = self
+            .closed
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take();
+        drop((founding, closed));
+    }
+
+    /// The period handed in for this receipt, if it is the same one.
+    fn closed_for(&self, receipt: &PendingArchiveReceipt) -> Option<ClosedPeriodPages> {
+        self.closed
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+            .filter(|closed| closed.matches(receipt))
     }
 }
 
@@ -708,11 +824,19 @@ impl ArchiveDossierProducer for OrganizerDossierProducer {
             .read_only(true)
             .start()
             .map_err(|e| archive::database("begin organizer Archive read", &e))?;
-        let captured = capture_organizer_pages(&mut transaction, campaign, receipt, page_budget)?;
+        let closed = self.closed_for(receipt);
+        let captured = if let Some(closed) = &closed {
+            capture_handed_pages(&mut transaction, campaign, receipt, page_budget, closed)?
+        } else {
+            capture_organizer_pages(&mut transaction, campaign, receipt, page_budget)?
+        };
         transaction
             .commit()
             .map_err(|e| archive::database("finish organizer Archive capture", &e))?;
         drop(client);
+        if let Some(closed) = closed {
+            return captured.render(closed.source.as_ref());
+        }
         let campaign = CampaignId::from_uuid(campaign);
         let candidate = self
             .foundation
@@ -757,13 +881,9 @@ pub(crate) fn capture_organizer_pages(
     receipt: &PendingArchiveReceipt,
     page_budget: usize,
 ) -> Result<CapturedOrganizerPages, SemanticArchiveError> {
-    let tick = i64::try_from(receipt.resolve_tick())
-        .map_err(|_| SemanticArchiveError::InvalidVerifiedTick)?;
-    let subjects = client.query("SELECT s.actor_id,s.subject_kind,s.subject_id,s.title FROM babylon_state.organizer_subject_v1 s WHERE campaign_id=$1 AND NOT EXISTS(SELECT 1 FROM babylon_meta.archive_page_revision_v2 p WHERE p.campaign_id=s.campaign_id AND p.subject_kind=s.subject_kind AND p.subject_id=s.subject_id AND p.effective_tick=$2) ORDER BY subject_kind,subject_id", &[&campaign,&tick]).map_err(|e|archive::database("read organizer report subjects",&e))?;
-    let register = if subjects.is_empty() || page_budget == 0 {
-        None
-    } else {
-        Some(
+    let mut captured = capture_waiting_pages(client, campaign, receipt, page_budget)?;
+    if captured.waits_for_pages() {
+        captured.register = Some(
             crate::material_runtime::capture_archive_organizer_register(
                 client,
                 CampaignId::from_uuid(campaign),
@@ -771,65 +891,104 @@ pub(crate) fn capture_organizer_pages(
             )
             .map_err(archive_register_error)?
             .ok_or(SemanticArchiveError::StoredPageMismatch)?,
-        )
-    };
+        );
+    }
+    Ok(captured)
+}
+
+/// The pages the receipt still waits for, for a period the game handed over. Their subjects are stored rows, so
+/// they are checked against the campaign's own as they are when the whole period is read.
+fn capture_handed_pages(
+    client: &mut impl GenericClient,
+    campaign: Uuid,
+    receipt: &PendingArchiveReceipt,
+    page_budget: usize,
+    closed: &ClosedPeriodPages,
+) -> Result<CapturedOrganizerPages, SemanticArchiveError> {
+    let captured = capture_waiting_pages(client, campaign, receipt, page_budget)?;
+    if let Some(source) = closed
+        .source
+        .as_ref()
+        .filter(|_| captured.waits_for_pages())
+    {
+        validate_subjects(client, CampaignId::from_uuid(campaign), &source.config)
+            .map_err(archive_register_error)?;
+    }
+    Ok(captured)
+}
+
+/// The pages the receipt still waits for, without the world they are written from.
+fn capture_waiting_pages(
+    client: &mut impl GenericClient,
+    campaign: Uuid,
+    receipt: &PendingArchiveReceipt,
+    page_budget: usize,
+) -> Result<CapturedOrganizerPages, SemanticArchiveError> {
+    let tick = i64::try_from(receipt.resolve_tick())
+        .map_err(|_| SemanticArchiveError::InvalidVerifiedTick)?;
+    let subjects = client.query("SELECT s.actor_id,s.subject_kind,s.subject_id,s.title FROM babylon_state.organizer_subject_v1 s WHERE campaign_id=$1 AND NOT EXISTS(SELECT 1 FROM babylon_meta.archive_page_revision_v2 p WHERE p.campaign_id=s.campaign_id AND p.subject_kind=s.subject_kind AND p.subject_id=s.subject_id AND p.effective_tick=$2) ORDER BY subject_kind,subject_id", &[&campaign,&tick]).map_err(|e|archive::database("read organizer report subjects",&e))?;
     Ok(CapturedOrganizerPages {
         tick: receipt.resolve_tick(),
         content_hash: *receipt.tick_content_hash(),
         page_budget,
         subjects,
-        register,
+        register: None,
     })
 }
 
 impl CapturedOrganizerPages {
+    /// Whether there is any page to write, and room for one.
+    const fn waits_for_pages(&self) -> bool {
+        !self.subjects.is_empty() && self.page_budget != 0
+    }
+
+    pub(crate) fn admit_and_render(
+        mut self,
+        cached: Option<ArchiveFoundationCandidate>,
+    ) -> Result<(ArchiveProducerOutcome, Option<EconomicContentHandle>), SemanticArchiveError> {
+        let Some(captured) = self.register.take() else {
+            return Ok((self.none_written(self.subjects.len())?, None));
+        };
+        let (register, admitted) = captured.admit(cached).map_err(archive_register_error)?;
+        let source = OrganizerPageSource::of(&register)?;
+        drop(register);
+        Ok((self.render(source.as_ref())?, Some(admitted)))
+    }
+
+    fn none_written(
+        &self,
+        remaining: usize,
+    ) -> Result<ArchiveProducerOutcome, SemanticArchiveError> {
+        let batch = ArchiveDirtyBatch::try_new(self.tick, self.content_hash, Vec::new())?;
+        Ok(ArchiveProducerOutcome::new(batch, remaining))
+    }
+
     #[allow(
         clippy::too_many_lines,
         reason = "one ordered render joins every retained organizer evidence family into its page batch"
     )]
-    pub(crate) fn admit_and_render(
+    fn render(
         self,
-        cached: Option<ArchiveFoundationCandidate>,
-    ) -> Result<(ArchiveProducerOutcome, Option<EconomicContentHandle>), SemanticArchiveError> {
+        source: Option<&OrganizerPageSource>,
+    ) -> Result<ArchiveProducerOutcome, SemanticArchiveError> {
+        if !self.waits_for_pages() {
+            return self.none_written(self.subjects.len());
+        }
+        let Some(source) = source else {
+            return self.none_written(0);
+        };
+        let _render_timing = Timing::start(Stage::ArchiveOrganizerRendering, self.tick);
         let receipt = PendingArchiveReceipt::try_new(self.tick, self.content_hash)?;
         let page_budget = self.page_budget;
-        let Some(captured) = self.register else {
-            return Ok((
-                ArchiveProducerOutcome::new(
-                    ArchiveDirtyBatch::try_new(
-                        receipt.resolve_tick(),
-                        *receipt.tick_content_hash(),
-                        Vec::new(),
-                    )?,
-                    self.subjects.len(),
-                ),
-                None,
-            ));
-        };
-        let (register, admitted) = captured.admit(cached).map_err(archive_register_error)?;
-        let _render_timing = Timing::start(Stage::ArchiveOrganizerRendering, self.tick);
         let subjects = self.subjects;
-        if register.organizer_state().is_none() {
-            return Ok((
-                ArchiveProducerOutcome::new(
-                    ArchiveDirtyBatch::try_new(
-                        receipt.resolve_tick(),
-                        *receipt.tick_content_hash(),
-                        Vec::new(),
-                    )?,
-                    0,
-                ),
-                Some(admitted),
-            ));
-        }
         let total = subjects.len();
         let mut pages = Vec::new();
-        let journal = register
-            .organizer_journal()
-            .ok_or(SemanticArchiveError::StoredPageMismatch)?;
-        let config = register
-            .organizer_config()
-            .ok_or(SemanticArchiveError::StoredPageMismatch)?;
+        let OrganizerPageSource {
+            config,
+            journal,
+            encounters,
+            county_session,
+        } = source;
         let mut observations = report_rows(config, journal).collect::<Vec<_>>();
         observations.sort_by_key(|row| (row.acquired_period, row.observation_id));
         let mut receipts = journal
@@ -850,8 +1009,6 @@ impl CapturedOrganizerPages {
             .flat_map(|entries| entries.collection_receipts.iter())
             .map(|row| (row.practice.receipt_id, row))
             .collect();
-        let encounters = crate::organizer_runtime::encounter::projections(&register)
-            .map_err(archive_register_error)?;
         for row in subjects.into_iter().take(page_budget) {
             let actor: String = row.get(0);
             let kind: String = row.get(1);
@@ -884,15 +1041,8 @@ impl CapturedOrganizerPages {
                             .map(|row| PageEvidence::Hearing(config.controlled_actor_id, row)),
                     );
                     signals.extend(
-                        register
-                            .county_review()
-                            .and_then(|county| {
-                                county
-                                    .state()
-                                    .last_session
-                                    .as_ref()
-                                    .map(|session| (county.config(), session))
-                            })
+                        county_session
+                            .as_ref()
                             .filter(|(_, session)| session.period == self.tick)
                             .map(|(county_config, session)| {
                                 PageEvidence::CountySession(
@@ -927,16 +1077,13 @@ impl CapturedOrganizerPages {
             )?);
         }
         let remaining = total.saturating_sub(pages.len());
-        Ok((
-            ArchiveProducerOutcome::new(
-                ArchiveDirtyBatch::try_new(
-                    receipt.resolve_tick(),
-                    *receipt.tick_content_hash(),
-                    pages,
-                )?,
-                remaining,
-            ),
-            Some(admitted),
+        Ok(ArchiveProducerOutcome::new(
+            ArchiveDirtyBatch::try_new(
+                receipt.resolve_tick(),
+                *receipt.tick_content_hash(),
+                pages,
+            )?,
+            remaining,
         ))
     }
 }

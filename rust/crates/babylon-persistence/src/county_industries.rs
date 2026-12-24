@@ -215,7 +215,7 @@ mod tests {
 
     #[test]
     fn a_county_with_none_has_an_empty_list() {
-        assert!(county("15005").is_empty());
+        assert_eq!(county("15005"), []);
     }
 
     #[test]

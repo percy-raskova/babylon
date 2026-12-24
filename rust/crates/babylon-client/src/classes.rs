@@ -14,6 +14,7 @@ mod labels;
 mod living;
 pub(crate) mod mapping;
 mod plugin;
+mod ropes;
 pub(crate) mod scene;
 pub(crate) mod standing;
 mod survival;

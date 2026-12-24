@@ -1,0 +1,128 @@
+ADR432_losing_a_home_lasts:
+  status: accepted
+  date: '2026-12-24'
+  title: A household put out of its home finds money and saves before it rents again, stays with others, in a shelter or outside until then, and carries a record that half the county's homes are closed to
+  issue: PER-426
+  evidence_class: Designed (the figures of the [homes.without] table, each with its source or its three grounds)
+  authority:
+    - >-
+      Director, 2026-12-24, on the design's two calls: "Build it with both
+      picks". (1) Losing a home shuts someone out of steady work only after a
+      year without one, 13 periods, which is how the class rules read it. (2)
+      The player beats the record one landlord at a time, through a won rent
+      strike; Michigan's law waits for the elections part.
+    - >-
+      Director, 2026-12-24, on the lumpenproletariat: "The lumpen is excluded
+      from waged labor and the labor market itself because they, for whatever
+      reasons, whether it's criminalization or homelessness or general life
+      instability".
+    - >-
+      ADR315 and its design of 2026-11-20, approved: a household without a home
+      loses 20 hours for each period without one. It was never built.
+  context: |
+    After ADR430 and ADR431 a household put out rented again a period later:
+    everyone removed before the last of 54 periods did. An eviction cost a
+    household one period and nothing after it.
+
+    Landlords also filed on too many tenants, about 110,000 a year in Wayne
+    against about 58,000 by the published rate (23.5 for every 100 renting
+    households a year, 2014 to 2018). They filed on whoever was behind as the
+    period opened, before a tenant could pay on the seven-day demand that
+    Michigan's law puts first.
+  decision: |
+    R1. THE DEMAND COMES FIRST. A landlord that files demands the rent as the
+    period opens. Who pays in it owes nothing more. Who still owes at its close
+    has a case, and the court orders the household out a period later.
+
+    R2. MONEY, THEN SAVING, THEN A HOME. A household without a home finds money
+    again as one behind on its rent does (ADR430: half a period, fewer as work
+    goes). Then it saves two periods' rent from the half of its money a tenant
+    hands over at most: a period for most, two for the poorest. Then it looks.
+
+    R3. PAY THAT CARRIES NO RENT. Pay is spread around a group's mean. The part
+    of a group whose pay does not carry the least rent asked waits until rents
+    fall or its pay rises. The spread is one figure for every group until each
+    trade has its own.
+
+    R4. THE RECORD. A household the officers put out, a tenant or an owner, has
+    a record for seven years, 91 periods. Of every landlord's homes 49 in 100
+    are closed to it. A filing alone is no record.
+
+    R5. OTHER TENANTS MOVE. Of tenants without a record 23.4 in 100 move in a
+    year, within their landlord's homes, open and closed alike. Without them the
+    open homes fill with people who have a record and nobody else ever leaves
+    one, which the paper sketch of the design had growing without end.
+
+    R6. WHERE THEY STAY. With family or friends first. Each period 3.4 in 100 of
+    those must leave. They and the people outside take the beds that are free in
+    the shelters, and whoever finds none is outside. The shelters have room for
+    the households counted in them.
+
+    R7. WHAT IT COSTS. A household loses 20 hours for each period without a
+    home. They come out of the time its people have after work, so there is less
+    for the home, for organizing and for aid.
+
+    R8. HOW LONG. Each group carries its households without a home by the
+    periods they have been without one, the last for a year and more. The ages
+    are the fewest that must have waited so long: whoever finds a home is taken
+    from those who waited longest.
+
+    R9. THE OPENING. The people counted without a home in Wayne open the game
+    without one: 1,904 in shelters, 224 outside and 16,600 staying with others.
+    Nobody opens with a record, because no count of them was found, and the wait
+    of the first ones starts at the opening. About half of them lost their home
+    to something the game doesn't cause, such as jail, illness or a family that
+    breaks up. They find one and nobody takes their place, so the county opens
+    with that many more homes standing empty.
+
+    R10. A WON RENT STRIKE. A landlord that gives way also opens all its homes
+    to people with a record.
+
+    R11. TAKING PEOPLE IN. The organization's members can take in households
+    that sleep outside, then those in shelters: ten hours each, from the
+    organizer's contact hours and the hours the members have for contacts. They
+    stay until they find a home, counted apart as staying with members.
+
+    R12. WHAT IS SHOWN. "Tenants and landlords" counts the people without a
+    home, where they stay, how many lost and found one, how many were refused
+    and how many have waited a year. It says why the count falls at first: only
+    evictions and foreclosures add to it here.
+  consequences: |
+    TO FILL
+  for_other_records:
+    - >-
+      Class rules: household/a-year-without-a-home, those shut out of steady
+      work by it, and household/eviction-record, kept apart from a criminal
+      record.
+    - >-
+      Street economy (ADR490): household/outside, household/in-shelters and
+      household/refused-a-home.
+    - >-
+      Social ties (ADR500): household/staying-with-members and
+      household/staying-with-others.
+  left_for_later: |
+    Loss of the home for other reasons, such as jail, illness and a family that
+    breaks up; a trade's own spread of pay; a share closed by kind of landlord;
+    a bigger deposit for a record; a lawyer in court and a clinic that clears a
+    record; Michigan's Senate Bill 374, which would seal one after three years;
+    homes outside Wayne.
+  alternatives_rejected:
+    - >-
+      Open with only the usual share of homes standing empty. The people the
+      count opens with filled 4,400 of them in seven periods, too few stood
+      empty, and what landlords asked rose by a hundredth every period.
+    - >-
+      Shut out of work the 11 in 100 workers who lose their job when they are
+      put out (Desmond and Gershenson, Milwaukee). The larger study, of New York
+      and Chicago (Collinson and others), found no clear effect on having work.
+      The Director picked the year.
+    - >-
+      Count a filing as a record. Landlords in one study treat it as one, but a
+      removal is the figure the county's court is measured by here.
+    - >-
+      Give each household its own record and wait. The game holds groups; the
+      counts by age carry what the other rules read.
+  related:
+    - ADR315_homes_rent_and_nation
+    - ADR430_wayne_has_landlords_tenants_and_evictions
+    - ADR431_wayne_owners_have_loans_and_can_lose_their_homes

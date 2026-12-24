@@ -9,6 +9,7 @@
 mod book;
 mod owners;
 mod payments;
+mod waiting;
 
 pub use book::{
     apportion as apportion_homes, Book as HomesBook, Decided as LandlordDecided, Door as HomesDoor,
@@ -21,3 +22,7 @@ pub use owners::{
 };
 pub(crate) use payments::settle;
 pub use payments::{HousingPayment, HousingPaymentKind};
+pub(crate) use waiting::without_a_home;
+pub use waiting::{
+    AfterTerms as HomesAfterTerms, Waiting as HomesWaiting, SAVE_STEPS, SPREAD_AT, WAIT_STEPS,
+};

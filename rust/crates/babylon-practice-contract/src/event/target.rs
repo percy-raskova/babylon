@@ -75,7 +75,8 @@ impl<'a> OrganizerActParties<'a> {
             | OrganizerChoice::ReviewContact(_)
             | OrganizerChoice::MeetTenants { .. }
             | OrganizerChoice::MeetOwners { .. }
-            | OrganizerChoice::StandAtDoors { .. } => EventTarget::Households,
+            | OrganizerChoice::StandAtDoors { .. }
+            | OrganizerChoice::TakeIn => EventTarget::Households,
             OrganizerChoice::CallRentStrike { landlord }
             | OrganizerChoice::EndRentStrike { landlord } => {
                 EventTarget::Actor(EventActor::Organization(landlord))

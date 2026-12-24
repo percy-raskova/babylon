@@ -89,6 +89,11 @@ decisions:
     status: accepted
     date: '2026-12-24'
     file: ADR431_wayne_owners_have_loans_and_can_lose_their_homes.yaml
+  ADR432_losing_a_home_lasts:
+    title: A household put out of its home finds money and saves before it rents again, stays with others, in a shelter or outside until then, and carries a record that half the county's homes are closed to
+    status: accepted
+    date: '2026-12-24'
+    file: ADR432_losing_a_home_lasts.yaml
   ADR465_the_game_plays_on_a_sixteen_gigabyte_computer:
     title: The whole game plays on a computer with 16 GB of memory, so each part holds what it needs only while it works, and only one part at a time reads the world again
     status: accepted

@@ -113,6 +113,7 @@ fn time_service_opening(input: u64) -> (MaterialCatalog, MaterialCircuitState) {
             unit_id: crate::unit(2),
             hours_per_unmet_unit: 5,
         }],
+        hours_without_a_home: 0,
     };
     economy.household_time = HouseholdTimeAccounting::Modeled(HouseholdTimeBook::default());
     let mut catalog = catalog.into_definition();

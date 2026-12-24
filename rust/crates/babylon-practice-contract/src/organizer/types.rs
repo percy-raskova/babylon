@@ -31,7 +31,7 @@ use super::{
 };
 use super::{
     OrganizerCountyLandlord, OrganizerCountyLender, OrganizerDoorTerms, OrganizerLandlord,
-    OrganizerLender, OrganizerTenantAct,
+    OrganizerLender, OrganizerTenantAct, OrganizerWithoutHomes,
 };
 use crate::county_review::{ContactPreview, PositionKey};
 use crate::{EngagementBook, OrganizerEngagementRecord};
@@ -551,6 +551,9 @@ pub enum OrganizerChoice {
     StandAtDoors {
         at: u64,
     },
+    /// Take in households that sleep outside or in a shelter, with the hours the members have for contacts: they
+    /// stay with members until they find a home of their own (ADR432).
+    TakeIn,
     /// Fight an engagement at the hex `site` with a hand sealed from the movement's deck (Contact,
     /// the combat card duel; the Director's ruling of 2026-12-17).
     Engage(OrganizerEngagement),
@@ -735,6 +738,8 @@ pub enum OrganizerRefusal {
     NobodyBehind,
     /// Nobody there is about to be put out (ADR431).
     NoDoorsToHold,
+    /// Nobody of the county is outside or in a shelter (ADR432).
+    NobodyToTakeIn,
     /// No home of that landlord is in the tenants' committee, so nobody would withhold rent.
     NoOrganizedTenants,
     /// A rent strike already stands at that landlord.
@@ -908,6 +913,8 @@ pub enum OrganizerOutcome {
     OwnersMet,
     /// The organizer stood at the doors with the members who gave hours (ADR431).
     DoorsHeld,
+    /// The members took in households without a home (ADR432).
+    TakenIn,
     RentStrikeCalled,
     RentStrikeEnded,
 }
@@ -1060,6 +1067,9 @@ pub struct OrganizerState {
     /// What the public sees of the county's home loans as the period closed (ADR431).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lender: Option<OrganizerLender>,
+    /// The county's households without a home as the period closed (ADR432).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub without_homes: Option<OrganizerWithoutHomes>,
 }
 
 /// Exact evidence produced by one resolved organizer period.
@@ -1350,6 +1360,9 @@ pub struct OrganizerView {
     pub county_doors: Option<OrganizerDoorTerms>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lender: Option<OrganizerLender>,
+    /// The county's households without a home as the last period closed (ADR432).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub without_homes: Option<OrganizerWithoutHomes>,
     /// The cuts of pay at the close (ADR323, PF4). Absent until the world that moves pay discloses them from the
     /// period that closed.
     #[serde(default, skip_serializing_if = "Option::is_none")]

@@ -72,6 +72,7 @@ mod table_room;
 mod tenants;
 pub(crate) mod wiki_facts;
 mod withdraw;
+mod without_homes;
 mod workspace;
 pub(crate) use board::Overlay as OrganizerOverlay;
 pub(crate) use ui::SceneRoot as OrganizerSceneRegion;
@@ -209,6 +210,7 @@ pub(crate) mod tests {
             county_doors: None,
             landlords: Vec::new(),
             lender: None,
+            without_homes: None,
             investigated_workplaces: Vec::new(),
             organizing_demands: Vec::new(),
             county_forecast: Vec::new(),

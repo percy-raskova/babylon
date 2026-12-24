@@ -54,6 +54,7 @@ pub(super) fn choice(value: OrganizerChoice) -> &'static str {
         OrganizerChoice::MeetTenants { .. } => "Meet a landlord's tenants",
         OrganizerChoice::MeetOwners { .. } => "Meet owners behind on their loans",
         OrganizerChoice::StandAtDoors { .. } => "Stand at the doors",
+        OrganizerChoice::TakeIn => "Take in people without a home",
         OrganizerChoice::CallRentStrike { .. } => "Call a rent strike",
         OrganizerChoice::EndRentStrike { .. } => "End the rent strike",
         OrganizerChoice::DeclareDoctrine { .. } => super::doctrine::label(value),
@@ -207,6 +208,9 @@ pub(super) fn flavor(view: &OrganizerView, choice: OrganizerChoice) -> &'static 
         OrganizerChoice::StandAtDoors { .. } => {
             "Go with the members to the homes the court's officers come to; outnumbered, they leave."
         }
+        OrganizerChoice::TakeIn => {
+            "Members give a room to households that sleep outside or in a shelter, until they find a home."
+        }
         OrganizerChoice::CallRentStrike { .. } => {
             "The committee stops paying rent together until the landlord gives way or the court rules."
         }
@@ -268,6 +272,7 @@ pub(super) fn refusal(value: OrganizerRefusal) -> &'static str {
         | OrganizerRefusal::NotACountyLandlord
         | OrganizerRefusal::NobodyBehind
         | OrganizerRefusal::NoDoorsToHold
+        | OrganizerRefusal::NobodyToTakeIn
         | OrganizerRefusal::NoOrganizedTenants
         | OrganizerRefusal::RentStrikeStands
         | OrganizerRefusal::NoRentStrike => super::tenants::refusal_words(value),
@@ -654,6 +659,7 @@ fn practice_hours(view: &OrganizerView, choice: OrganizerChoice) -> u64 {
         | OrganizerChoice::MeetTenants { .. }
         | OrganizerChoice::MeetOwners { .. }
         | OrganizerChoice::StandAtDoors { .. }
+        | OrganizerChoice::TakeIn
         | OrganizerChoice::CallRentStrike { .. }
         | OrganizerChoice::ResumeStanding
         | OrganizerChoice::ReviewContact(_)
@@ -1182,6 +1188,7 @@ pub(super) fn approach(view: &OrganizerView, choice: OrganizerChoice) -> String 
         OrganizerChoice::MeetTenants { landlord } => format!("{hours} organizer-hours\nWith the tenants of {} · our organizer alone\nHomes join the tenants' committee; with some in it, a rent strike may be called there\n{displacement}\nHappens in period {resolves}", super::tenants::landlord_name(view, landlord)),
         OrganizerChoice::MeetOwners { .. } => format!("{hours} organizer-hours\nWith owners who are behind on their loans · our organizer alone\nHomes join the owners' committee, and its people come when we stand at the doors\n{displacement}\nHappens in period {resolves}"),
         OrganizerChoice::StandAtDoors { at } => format!("{hours} organizer-hours, and the hours our members have for contacts\n{}\nEach home where we outnumber the officers stays with the people in it for now; they can be sent again\n{displacement}\nThe officers come in the period after {resolves}", super::owners::doors_terms(view, at)),
+        OrganizerChoice::TakeIn => format!("{hours} organizer-hours, and the hours our members have for contacts\n{}\nThose outside come first; they stay until they find a home\n{displacement}\nThey move in in the period after {resolves}", super::without_homes::terms(view)),
         OrganizerChoice::CallRentStrike { landlord } => format!("{hours} organizer-hours\nAt {}\n{}\nThe rent is put aside, not lost; the strike stands until the landlord gives way, the court rules or we end it\n{displacement}\nHappens in period {resolves}", super::tenants::landlord_name(view, landlord), super::tenants::strike_terms(view, landlord)),
         OrganizerChoice::EndRentStrike { landlord } => format!("{hours} organizer-hours\nEnd the rent strike at {}\nThe rent put aside goes to the landlord\nHappens in period {resolves}", super::tenants::landlord_name(view, landlord)),
         OrganizerChoice::Agitate { site } => format!("{}\nReadiness rises there and next door, and fades each period\n{displacement}\nHappens in period {resolves}", agitation(view, site, &hours)),
@@ -1287,6 +1294,7 @@ fn aid_stage_order(outcome: OrganizerOutcome) -> u8 {
         | OrganizerOutcome::TenantsMet
         | OrganizerOutcome::OwnersMet
         | OrganizerOutcome::DoorsHeld
+        | OrganizerOutcome::TakenIn
         | OrganizerOutcome::RentStrikeCalled
         | OrganizerOutcome::RentStrikeEnded
         | OrganizerOutcome::AgitationHeld
@@ -1341,6 +1349,7 @@ fn aid_commitment_summary(rows: &[&DispatchPractice]) -> String {
             | OrganizerOutcome::TenantsMet
             | OrganizerOutcome::OwnersMet
             | OrganizerOutcome::DoorsHeld
+            | OrganizerOutcome::TakenIn
             | OrganizerOutcome::RentStrikeCalled
             | OrganizerOutcome::RentStrikeEnded
             | OrganizerOutcome::AgitationHeld
@@ -1804,6 +1813,7 @@ fn preview_routine(preview: &OrganizerPreview) -> &'static str {
         | OrganizerChoice::MeetTenants { .. }
         | OrganizerChoice::MeetOwners { .. }
         | OrganizerChoice::StandAtDoors { .. }
+        | OrganizerChoice::TakeIn
         | OrganizerChoice::CallRentStrike { .. }
         | OrganizerChoice::CallStrike { .. }
             if preview.replaces_standing_work =>
@@ -1828,6 +1838,7 @@ fn preview_routine(preview: &OrganizerPreview) -> &'static str {
         | OrganizerChoice::MeetTenants { .. }
         | OrganizerChoice::MeetOwners { .. }
         | OrganizerChoice::StandAtDoors { .. }
+        | OrganizerChoice::TakeIn
         | OrganizerChoice::CallRentStrike { .. }
         | OrganizerChoice::CallStrike { .. } => "Our neighborhood routine stays paused.",
         OrganizerChoice::WithdrawStrike
@@ -1868,6 +1879,7 @@ fn append_preview_result(text: &mut String, client: &OrganizerClient, preview: &
                 | OrganizerChoice::MeetTenants { .. }
                 | OrganizerChoice::MeetOwners { .. }
                 | OrganizerChoice::StandAtDoors { .. }
+                | OrganizerChoice::TakeIn
                 | OrganizerChoice::CallRentStrike { .. }
                 | OrganizerChoice::EndRentStrike { .. }
                 | OrganizerChoice::WithdrawStrike
@@ -1985,6 +1997,7 @@ pub(super) fn outcome(value: OrganizerOutcome) -> &'static str {
         OrganizerOutcome::TenantsMet => "The tenants met: homes join their committee next period",
         OrganizerOutcome::OwnersMet => "Owners met: homes join their committee next period",
         OrganizerOutcome::DoorsHeld => "We stand at the doors when the officers come",
+        OrganizerOutcome::TakenIn => "Members make room: people without a home move in next period",
         OrganizerOutcome::RentStrikeCalled => {
             "Rent strike called: the committee withholds its rent from the next collection"
         }
@@ -3727,6 +3740,7 @@ mod tests {
             county_doors: None,
             landlords: Vec::new(),
             lender: None,
+            without_homes: None,
             investigated_workplaces: Vec::new(),
             organizing_demands: Vec::new(),
             county_forecast: Vec::new(),

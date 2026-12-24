@@ -45,7 +45,7 @@ use super::{
 use super::{
     OrganizationBrought, OrganizationContract, OrganizerMemberContactHours,
     OrganizerMemberContacts, OrganizerOrganizationTerms, OrganizerOrganizingDemand,
-    OrganizerStrikeCall, OrganizerTenantActKind, ORGANIZING_DEMAND_STEPS,
+    OrganizerStrikeCall, ORGANIZING_DEMAND_STEPS,
 };
 use crate::{
     AgendaItemId, AssignedWorkObservation, BenefitKind, CausalEvent, Detention,
@@ -1070,8 +1070,8 @@ fn members_contacts_at(
     }))
 }
 
-/// Where the organization stands at doors this period (ADR431), the hours the member slices offer go there and
-/// none to their workplaces: each workplace's givers in one row, and the hours of them all on the act.
+/// Where the organization stands at doors this period (ADR431) or its members take people in (ADR432), the hours
+/// the member slices offer go there and none to their workplaces: each workplace's givers in one row, and the hours of them all on the act.
 fn stand_at_doors(
     config: &OrganizerConfig,
     state: &mut OrganizerState,
@@ -1081,7 +1081,7 @@ fn stand_at_doors(
     let Some(act) = state
         .tenant_act
         .as_mut()
-        .filter(|act| act.kind == OrganizerTenantActKind::Doors)
+        .filter(|act| act.kind.takes_members())
     else {
         return Ok((offers, Vec::new()));
     };

@@ -91,12 +91,27 @@ pub(super) fn wire(
                 hours_per_basis: provisioning,
             },
             unmet_burdens: burdens,
+            hours_without_a_home: hours_without_a_home(builder, household),
         });
     }
     builder.opening.policies.household_time_policy = policies;
     builder.opening.policies.household_time =
         HouseholdTimeAccounting::Modeled(HouseholdTimeBook::default());
     Ok(())
+}
+
+/// The hours a household of the group loses in a period without a home: none away from the county with homes.
+fn hours_without_a_home(builder: &Builder<'_>, household: &EconomicHouseholdSeed) -> u64 {
+    let Some(homes) = &builder.policy.homes else {
+        return 0;
+    };
+    let here = EconomicLocation::domestic_county(homes.county)
+        .is_ok_and(|county| county == household.location);
+    if here && household.kind == HouseholdKind::Ordinary {
+        homes.without.hours_lost
+    } else {
+        0
+    }
 }
 
 fn eligibility(

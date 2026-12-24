@@ -14,6 +14,7 @@ fn landlord(organized: u64, striking: u64) -> OrganizerLandlord {
         ordered: 1,
         evicted: 1,
         stopped: 0,
+        closed_to_a_record: 23,
         organized,
         striking,
         strike_periods: u64::from(striking > 0),

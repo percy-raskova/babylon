@@ -679,6 +679,7 @@ fn the_dispatch_tells_how_a_rent_strike_went_and_whom_landlords_put_out() {
         ordered: 1,
         evicted: 600,
         stopped: 0,
+        closed_to_a_record: 23,
         organized: 40,
         striking,
         strike_periods: u64::from(striking > 0),

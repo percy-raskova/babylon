@@ -375,6 +375,9 @@ fn benefit_text(view: &OrganizerView, choice: &PracticeChoice) -> String {
         PossibleBenefit::DoorsHeld => {
             "Where we outnumber the officers, a household keeps its home for now.".into()
         }
+        PossibleBenefit::TakenIn => {
+            "Fewer households sleep outside or in shelters, and they know who took them in.".into()
+        }
         PossibleBenefit::RentStrike => {
             "A landlord that cannot pay its lender without this rent gives way and cuts it.".into()
         }

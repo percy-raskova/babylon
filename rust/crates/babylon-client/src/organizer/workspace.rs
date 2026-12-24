@@ -203,6 +203,7 @@ pub(super) enum PossibleBenefit {
     OwnersCommittee,
     /// The court's officers are outnumbered at some doors (ADR431).
     DoorsHeld,
+    TakenIn,
     RentStrike,
     RentStrikeEnd,
     Agitation,
@@ -355,6 +356,7 @@ fn captured_parties<'a>(
         | OrganizerChoice::MeetTenants { .. }
         | OrganizerChoice::MeetOwners { .. }
         | OrganizerChoice::StandAtDoors { .. }
+        | OrganizerChoice::TakeIn
         | OrganizerChoice::CallRentStrike { .. }
         | OrganizerChoice::EndRentStrike { .. }
         | OrganizerChoice::ReviewContact(_)
@@ -420,6 +422,7 @@ fn possible_benefit(view: &OrganizerView, choice: OrganizerChoice) -> PossibleBe
         OrganizerChoice::MeetTenants { .. } => PossibleBenefit::TenantCommittee,
         OrganizerChoice::MeetOwners { .. } => PossibleBenefit::OwnersCommittee,
         OrganizerChoice::StandAtDoors { .. } => PossibleBenefit::DoorsHeld,
+        OrganizerChoice::TakeIn => PossibleBenefit::TakenIn,
         OrganizerChoice::CallRentStrike { .. } => PossibleBenefit::RentStrike,
         OrganizerChoice::EndRentStrike { .. } => PossibleBenefit::RentStrikeEnd,
         OrganizerChoice::Inquiry(_) => PossibleBenefit::Report {
@@ -472,6 +475,7 @@ fn practice<'a>(
         | OrganizerChoice::MeetTenants { .. }
         | OrganizerChoice::MeetOwners { .. }
         | OrganizerChoice::StandAtDoors { .. }
+        | OrganizerChoice::TakeIn
         | OrganizerChoice::CallRentStrike { .. }
         | OrganizerChoice::ResumeStanding
         | OrganizerChoice::ReviewContact(_)

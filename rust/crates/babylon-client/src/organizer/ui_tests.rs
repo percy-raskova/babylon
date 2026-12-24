@@ -2761,6 +2761,7 @@ fn navigation_view() -> OrganizerView {
         county_doors: None,
         landlords: Vec::new(),
         lender: None,
+        without_homes: None,
         investigated_workplaces: Vec::new(),
         organizing_demands: Vec::new(),
         county_forecast: Vec::new(),

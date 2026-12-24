@@ -29,7 +29,6 @@ use super::OrganizerRefusal;
 use super::OrganizerReport;
 use super::OrganizerState;
 use super::OrganizerStrikeCall;
-use super::OrganizerTenantActKind;
 use super::OrganizerWorkplaceFacts;
 use super::ResolvedOrganizerPeriod;
 
@@ -299,6 +298,14 @@ pub(super) fn intent_for_authorized_commitment(
             PracticeId::Organize,
             PracticeTargetTag::SocialClass,
             super::tenants::target(b"babylon.organizer-doors.v1", at),
+            vec![],
+        ),
+        // Members and the people they take in come together as at a door (ADR432). The act names nobody else: the
+        // county's households without a home have no one landlord.
+        OrganizerChoice::TakeIn => (
+            PracticeId::Organize,
+            PracticeTargetTag::SocialClass,
+            super::tenants::target(b"babylon.organizer-take-in.v1", 0),
             vec![],
         ),
         OrganizerChoice::CallRentStrike { landlord } => (
@@ -671,6 +678,7 @@ fn single_actor_outcome(choice: OrganizerChoice) -> Option<OrganizerOutcome> {
         OrganizerChoice::MeetTenants { .. } => Some(OrganizerOutcome::TenantsMet),
         OrganizerChoice::MeetOwners { .. } => Some(OrganizerOutcome::OwnersMet),
         OrganizerChoice::StandAtDoors { .. } => Some(OrganizerOutcome::DoorsHeld),
+        OrganizerChoice::TakeIn => Some(OrganizerOutcome::TakenIn),
         OrganizerChoice::CallRentStrike { .. } => Some(OrganizerOutcome::RentStrikeCalled),
         OrganizerChoice::Inquiry(OrganizerInquiry::Workplace(_)) => {
             Some(OrganizerOutcome::WorkplaceInvestigated)
@@ -698,6 +706,7 @@ pub(crate) fn partner_for_choice(
         | OrganizerChoice::MeetTenants { .. }
         | OrganizerChoice::MeetOwners { .. }
         | OrganizerChoice::StandAtDoors { .. }
+        | OrganizerChoice::TakeIn
         | OrganizerChoice::CallRentStrike { .. }
         | OrganizerChoice::EndRentStrike { .. }
         | OrganizerChoice::DeclareDoctrine { .. }
@@ -1150,7 +1159,7 @@ pub fn resolve_organizer_practice_with_time(
             }
             next.tenant_act = super::tenants::tenant_act(choice);
             if let Some(act) = &mut next.tenant_act {
-                if act.kind == OrganizerTenantActKind::Doors {
+                if act.kind.takes_members() {
                     act.hours = required;
                 }
             }
@@ -1382,6 +1391,7 @@ fn execute_practice(
         | OrganizerChoice::MeetTenants { .. }
         | OrganizerChoice::MeetOwners { .. }
         | OrganizerChoice::StandAtDoors { .. }
+        | OrganizerChoice::TakeIn
         | OrganizerChoice::CallRentStrike { .. }
         | OrganizerChoice::EndRentStrike { .. }
         | OrganizerChoice::DeclareDoctrine { .. }

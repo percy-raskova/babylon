@@ -627,6 +627,7 @@ pub(crate) fn aid_opening(routed: bool) -> Materials {
                 unit_id: units(),
                 hours_per_unmet_unit: 5,
             }],
+            hours_without_a_home: 0,
         })
         .collect();
     economy.household_time = HouseholdTimeAccounting::Modeled(HouseholdTimeBook::default());

@@ -328,6 +328,7 @@ fn time_policies() -> Vec<HouseholdTimePolicy> {
                     hours_per_unmet_unit: 20,
                 }]
             },
+            hours_without_a_home: 0,
         })
         .collect()
 }

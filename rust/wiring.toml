@@ -915,6 +915,14 @@ consumer = "rust/crates/babylon-client/src/organizer/owners.rs::append_reading"
 effect = "Owners pay their home loans, fall behind, are foreclosed on and put out; the organization meets those who are behind and stands at the doors the officers come to, a tenant's or an owner's (ADR431)."
 
 [[subsystem]]
+id = "feature/people-without-a-home"
+kind = "feature"
+status = "live"
+producer = "rust/crates/babylon-material-circuit/src/housing/waiting.rs::wait_a_period"
+consumer = "rust/crates/babylon-client/src/organizer/without_homes.rs::figures"
+effect = "A household put out finds money, saves and looks among the landlords who take someone with a record; until then it stays with others, in a shelter or outside and loses hours, and the organization's members can take it in (ADR432)."
+
+[[subsystem]]
 id = "feature/pay-cut-news"
 kind = "feature"
 status = "live"

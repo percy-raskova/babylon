@@ -16,6 +16,7 @@ use super::loans::{
     self, Market, EARNS, EQUITY, EQUITY_BEFORE, LATE, LOAN_COUNTS, LOAN_MONEY, MARKET_COUNTS,
     PRICE, REDEEMING, STAKE_COUNTS, WORTH,
 };
+use super::waiting::{self, AFTER_COUNTS, LOOKING, PRICED_OUT, SPREAD, WAIT_COUNTS};
 use crate::company_graph;
 use crate::material_staffing::{
     self, MaterialStaffingError, StaffingComposition, StaffingEffectContext, StaffingNodeBinding,
@@ -66,7 +67,7 @@ pub const UNHOUSED: &str = "household/unhoused";
 pub const SHARE: &str = "holders/share";
 
 /// Whole-number fields of a landlord, in declaration order.
-pub const LANDLORD_COUNTS: [&str; 20] = [
+pub const LANDLORD_COUNTS: [&str; 22] = [
     "landlord/county-fips",
     "landlord/company",
     "landlord/homes",
@@ -87,6 +88,8 @@ pub const LANDLORD_COUNTS: [&str; 20] = [
     "landlord/stood-empty",
     "landlord/bought",
     "landlord/homes-for-sale",
+    "landlord/closed-to-a-record-bps",
+    "landlord/open-empty",
 ];
 /// How the last rent strike ended: 0 none this period, 1 won, 2 lost in court, 3 ended by the tenants.
 pub const STRIKE_END: &str = "landlord/strike-end";
@@ -378,6 +381,7 @@ fn terms(graph: &impl GraphSubstrate) -> Result<Terms> {
         meeting_homes: meeting_homes?,
         officer_hours: officer_hours?,
         neighbor_hours: neighbor_hours?,
+        after: waiting::terms(graph, court)?,
     })
 }
 
@@ -399,6 +403,11 @@ fn validate_fields(context: StaffingEffectContext<'_>) -> Result<()> {
         .chain(COURT_COUNTS)
         .chain(MARKET_COUNTS)
         .chain([STRIKE_END, OWNED_HOMES, UNHOUSED])
+        .chain(AFTER_COUNTS)
+        .chain(SPREAD)
+        .chain(LOOKING)
+        .chain(PRICED_OUT)
+        .chain(WAIT_COUNTS)
         .chain(STAKE_COUNTS)
     {
         declared(field, BslType::Int, false)?;
@@ -524,6 +533,7 @@ impl Homes {
             landlords: Vec::with_capacity(tenancies.len()),
             owners: HomeOwners::default(),
             door: None,
+            taking_in: 0,
         };
         let mut groups: Vec<NodeId> = Vec::new();
         let mut places = Vec::with_capacity(tenancies.len());
@@ -539,6 +549,7 @@ impl Homes {
                         households: 0,
                         owned: node_count(graph, household, OWNED_HOMES)?,
                         unhoused: node_count(graph, household, UNHOUSED)?,
+                        waiting: waiting::read(graph, household)?,
                         out_of_work: (0, 0),
                         wages: 0,
                     });
@@ -549,38 +560,11 @@ impl Homes {
             let name = node_name(context, node)?;
             let scope = context.resolver.scenario_scope();
             places.push(read_place(graph, context, node, tenancy)?);
-            let count = |field| node_count(graph, node, field);
-            let money = |field| node_money(graph, node, field);
             book.landlords.push(Landlord {
-                account: landlord_account(scope, &name),
-                strike_account: strike_account(scope, &name),
                 lender: lenders.get(&node).copied(),
                 owners: owners.remove(&node).unwrap_or_default(),
                 tenants,
-                homes: count("landlord/homes")?,
-                asking: money("landlord/asking-rent")?,
-                sitting: money("landlord/sitting-rent")?,
-                floor: money("landlord/floor-rent")?,
-                mortgage: money("landlord/mortgage-due")?,
-                reserve: money("landlord/reserve")?,
-                missed: count("landlord/missed")?,
-                receiver: count("landlord/receiver")? > 0,
-                strike_periods: count("landlord/strike-periods")?,
-                decided: LandlordDecided {
-                    files: count("landlord/files")? > 0,
-                    gives_way: count("landlord/gives-way")? > 0,
-                    buys: count("landlord/buys")? > 0,
-                },
-                cash: 0,
-                collected: 0,
-                taken: 0,
-                new_filings: 0,
-                new_orders: 0,
-                evicted: 0,
-                turned_away: 0,
-                stood_empty: 0,
-                bought: 0,
-                strike_end: StrikeEnd::None,
+                ..read_landlord(graph, node, (scope, &name))?
             });
         }
         out_of_work(graph, context, composition, &mut book.groups)?;
@@ -611,6 +595,10 @@ impl Homes {
     /// owners, called a rent strike or ended one, or stands at the doors the officers come to in this one. An act
     /// at a landlord the graph does not hold changes nothing.
     fn tenants_act(&mut self, act: OrganizerTenantAct) {
+        if act.kind == OrganizerTenantActKind::TakenIn {
+            self.book.taking_in = act.hours;
+            return;
+        }
         let reached = self.book.terms.meeting_homes;
         let lends = self
             .market
@@ -641,7 +629,7 @@ impl Homes {
             OrganizerTenantActKind::Met => landlord.organize(reached),
             OrganizerTenantActKind::Called => landlord.call_strike(),
             OrganizerTenantActKind::Ended => landlord.end_strike(),
-            OrganizerTenantActKind::Doors => {}
+            OrganizerTenantActKind::Doors | OrganizerTenantActKind::TakenIn => {}
         }
     }
 
@@ -660,7 +648,8 @@ impl Homes {
                 Some(_) => homes.lender()?,
                 None => None,
             };
-            world.read_landlords(homes.landlords(config), lender);
+            let without = waiting::without_homes(&homes.book);
+            world.read_landlords(homes.landlords(config), lender, without);
         }
         Ok(())
     }
@@ -681,6 +670,7 @@ impl Homes {
                 ordered: row.new_orders,
                 evicted: row.evicted,
                 stopped: row.tenants.iter().map(|tenancy| tenancy.stopped).sum(),
+                closed_to_a_record: row.homes - row.open_homes(),
                 organized: row.tenants.iter().map(|tenancy| tenancy.committee).sum(),
                 striking: row.striking(),
                 strike_periods: row.strike_periods,
@@ -767,6 +757,7 @@ impl Homes {
             let at = WriteTarget::Node(*node);
             writes.push(count(at.clone(), OWNED_HOMES, group.owned)?);
             writes.push(count(at, UNHOUSED, group.unhoused)?);
+            waiting::write(&group.waiting, *node, &mut writes)?;
         }
         self.loan_writes(&mut writes)?;
         let (for_sale, price) = self.for_sale();
@@ -793,6 +784,8 @@ impl Homes {
                 landlord.stood_empty,
                 landlord.bought,
                 for_sale,
+                landlord.closed_bps,
+                landlord.open_empty,
             ];
             for (field, value) in LANDLORD_COUNTS.into_iter().zip(counts) {
                 writes.push(count(at.clone(), field, value)?);
@@ -851,6 +844,50 @@ impl Homes {
     }
 }
 
+/// A landlord's own figures on its node, with its accounts in the scenario's `scope` under its `name`. The caller
+/// joins its lender, its owners and its tenants to it.
+fn read_landlord(
+    graph: &impl GraphSubstrate,
+    node: NodeId,
+    (scope, name): (&str, &str),
+) -> Result<Landlord> {
+    let count = |field| node_count(graph, node, field);
+    let money = |field| node_money(graph, node, field);
+    Ok(Landlord {
+        account: landlord_account(scope, name),
+        strike_account: strike_account(scope, name),
+        lender: None,
+        owners: Vec::new(),
+        tenants: Vec::new(),
+        homes: count("landlord/homes")?,
+        asking: money("landlord/asking-rent")?,
+        sitting: money("landlord/sitting-rent")?,
+        floor: money("landlord/floor-rent")?,
+        mortgage: money("landlord/mortgage-due")?,
+        reserve: money("landlord/reserve")?,
+        missed: count("landlord/missed")?,
+        receiver: count("landlord/receiver")? > 0,
+        strike_periods: count("landlord/strike-periods")?,
+        decided: LandlordDecided {
+            files: count("landlord/files")? > 0,
+            gives_way: count("landlord/gives-way")? > 0,
+            buys: count("landlord/buys")? > 0,
+        },
+        cash: 0,
+        collected: 0,
+        taken: 0,
+        new_filings: 0,
+        new_orders: 0,
+        evicted: 0,
+        turned_away: 0,
+        stood_empty: 0,
+        bought: 0,
+        closed_bps: count("landlord/closed-to-a-record-bps")?,
+        open_empty: count("landlord/open-empty")?,
+        strike_end: StrikeEnd::None,
+    })
+}
+
 fn read_tenancy(
     graph: &impl GraphSubstrate,
     tenancy: HyperedgeId,
@@ -883,6 +920,8 @@ fn read_tenancy(
         evicted: 0,
         moved_in: 0,
         stopped: 0,
+        demanded: 0,
+        owed_demanded: 0,
     })
 }
 

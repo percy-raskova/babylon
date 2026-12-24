@@ -923,6 +923,8 @@ fn outcome_without_its_act(receipt: &OrganizerReceipt) -> bool {
             && !matches!(receipt.choice, OrganizerChoice::MeetOwners { .. }))
         || (receipt.outcome == OrganizerOutcome::DoorsHeld
             && !matches!(receipt.choice, OrganizerChoice::StandAtDoors { .. }))
+        || (receipt.outcome == OrganizerOutcome::TakenIn
+            && receipt.choice != OrganizerChoice::TakeIn)
         || (receipt.outcome == OrganizerOutcome::RentStrikeCalled
             && !matches!(receipt.choice, OrganizerChoice::CallRentStrike { .. }))
         || (receipt.outcome == OrganizerOutcome::RentStrikeEnded
@@ -1014,6 +1016,7 @@ pub fn initial_organizer_state(config: &OrganizerConfig) -> Result<OrganizerStat
         tenant_act: None,
         landlords: vec![],
         lender: None,
+        without_homes: None,
     })
 }
 
@@ -1348,6 +1351,7 @@ pub fn organizer_view(
         county_lender: config.county_lender.clone(),
         county_doors: config.county_doors,
         lender: state.lender.clone(),
+        without_homes: state.without_homes,
         investigated_workplaces: state
             .organization
             .as_ref()
@@ -1418,6 +1422,7 @@ pub(super) fn required_hours(
         | OrganizerChoice::MeetTenants { .. }
         | OrganizerChoice::MeetOwners { .. }
         | OrganizerChoice::StandAtDoors { .. }
+        | OrganizerChoice::TakeIn
         | OrganizerChoice::CallRentStrike { .. }
         | OrganizerChoice::OrganizeAt { .. } => config.contact_hours,
         OrganizerChoice::Hold if state.standing.authorized => config.contact_hours,
@@ -1577,6 +1582,7 @@ const fn replaces_standing_work(choice: OrganizerChoice) -> bool {
             | OrganizerChoice::MeetTenants { .. }
             | OrganizerChoice::MeetOwners { .. }
             | OrganizerChoice::StandAtDoors { .. }
+            | OrganizerChoice::TakeIn
             | OrganizerChoice::CallRentStrike { .. }
             | OrganizerChoice::LocalAid
             | OrganizerChoice::RemoteAid

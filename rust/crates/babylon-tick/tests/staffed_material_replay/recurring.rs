@@ -203,6 +203,7 @@ fn household_time_session() -> Session {
             unit_id: crate::unit(2),
             hours_per_unmet_unit: 4,
         }],
+        hours_without_a_home: 0,
     }];
     economy.household_time = HouseholdTimeAccounting::Modeled(HouseholdTimeBook::default());
     session_with_material(Materials { catalog, state })

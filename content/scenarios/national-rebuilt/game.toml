@@ -194,6 +194,41 @@ long_redeem_periods = 13
 mostly_owed_bps = 6667
 law_source = "Observed: more than 120 days late before a lender may start (12 CFR 1024.41), notice for four weeks (MCL 600.3208), six months to buy the home back or a year where two thirds or less of the loan is still owed (MCL 600.3240), taken up to whole periods of 28 days"
 
+# What losing a home does afterwards (ADR432, carrying out the Director's picks of 24 December 2026).
+[homes.without]
+# Designed (Amendment AO): half of every landlord's homes are closed to a household that officers put out of one, for as
+# long as its record lasts. (1) Gameplay: people put out wait, and a won rent strike opens that landlord's homes.
+# (2) Realism: 49 per cent of 54 landlords in one online study refuse anyone with a record; no measured share for large
+# companies was found. (3) Effort: a share by kind of landlord needs that study.
+closed_bps = 4900
+record_periods = 91
+record_source = "Observed: screening companies may report an eviction for seven years (National Consumer Law Center, Salt in the Wound, 2022, on the Fair Credit Reporting Act), 91 periods of 28 days; no Michigan law that seals one was found"
+moves_bps = 2340
+moves_source = "Observed: 23.4 per cent of renters in the Detroit area had moved in within the year (Redfin on the American Community Survey, 2023)"
+shelter_bps = 340
+shelter_source = "Observed: an eviction raised the use of shelters by 3.4 points over the year after it (Collinson and others, on New York and Chicago). Designed: read by the period, of those still without a home, because the wait here is a few periods"
+# Designed, as the Director approved on 2026-11-20 (homes design, "A household without a home"): the hours the engine
+# takes for a person's food that went unmet. They come out of the time its people have left after work.
+hours_lost = 20
+# Designed (Amendment AO): ten hours of the members' time take in one household. (1) Gameplay: one organizer alone takes
+# in nobody, and a score of members a few households a period. (2) Realism: an evening or two to find each household and
+# move it in; living together costs nothing yet. (3) Effort: a room each member can spare needs each member's own home.
+host_hours = 10
+# Where two periods of rent come to 30, 40, 50, 60, 80, 100 and 150 hundredths of a group's mean money.
+spread_bps = [5, 73, 355, 995, 3218, 5695, 9088]
+spread_source = "Derived: a lognormal spread of 0.35 around the group's mean money, between the narrower spread of pay inside one trade and the wider one of the whole Detroit area (Occupational Employment and Wage Statistics, May 2023). Designed: one spread for every group until each trade has its own"
+# People, whole. They stay with others, in shelters or outside, and are not among the households of the home counts above.
+staying = 16600
+sheltered = 1904
+outside = 224
+# Half of them lost their home to something the game doesn't cause yet, such as jail, illness or a family that breaks up.
+# They find one and nobody takes their place, so the county opens with that many more homes standing empty than the
+# share above: without them its rents rose by a hundredth every period from the first.
+other_causes_bps = 5000
+other_causes_source = "Derived: evictions alone keep between 3,400 and 4,400 of Wayne's households without a home (the paper sketch of the design of 24 December 2026 and the first periods played), of the 7,865 counted"
+groups_bps = { earning-lower-paid-half = 5300, no-earner-nonowner = 4700 }
+count_source = "Observed: 1,904 people in shelters and 224 outside on one night (Detroit, Hamtramck and Highland Park in 2026, the rest of Wayne in 2024; point-in-time counts). Derived: 16,600 people doubled up, the lower of two national rates applied to Wayne; no count of Wayne was found. Observed: 53 per cent of adults in shelters had wages on the books in the year (Meyer and others, Becker Friedman Institute), which sets the split by group"
+
 # The other ways fuel and ore may go (ADR470). The game counts coal, ore, oil and gas as one good, the output of a
 # minute of extraction, which goes as dry bulk. Without this it had only the railways, barges and ore docks: northern
 # Alaska's oil could not leave its county though the reference holds the pipeline to Valdez and the tankers beyond,

@@ -41,6 +41,9 @@ pub struct OrganizerCountyLender {
 pub struct OrganizerDoorTerms {
     pub officer_hours: u64,
     pub neighbor_hours: u64,
+    /// The hours it takes to take in one household without a home (ADR432); none where nobody can be.
+    #[serde(default, skip_serializing_if = "none")]
+    pub host_hours: u64,
 }
 
 impl OrganizerDoorTerms {
@@ -50,6 +53,15 @@ impl OrganizerDoorTerms {
         hours.saturating_add(organized.saturating_mul(self.neighbor_hours))
             / self.officer_hours.saturating_add(1)
     }
+
+    /// The households that `hours` take in.
+    #[must_use]
+    pub const fn taken_in(self, hours: u64) -> u64 {
+        match hours.checked_div(self.host_hours) {
+            Some(households) => households,
+            None => 0,
+        }
+    }
 }
 
 /// What the organization did at a landlord's homes in the period that closed. The next period's rent is
@@ -57,10 +69,11 @@ impl OrganizerDoorTerms {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct OrganizerTenantAct {
-    /// The landlord, or the lenders where the act is with owners.
+    /// The landlord, or the lenders where the act is with owners; zero where members take people in, which is
+    /// nobody's homes.
     pub landlord: u64,
     pub kind: OrganizerTenantActKind,
-    /// The hours the organizer and the members gave standing at the doors; none for another act, and not written.
+    /// The hours the organizer and the members gave at the doors or to take people in; none for another act, and not written.
     #[serde(default, skip_serializing_if = "none")]
     pub hours: u64,
 }
@@ -84,6 +97,16 @@ pub enum OrganizerTenantActKind {
     Ended,
     /// The organizer and the members stood at the doors the court's officers came to.
     Doors,
+    /// The members took in households without a home (ADR432).
+    TakenIn,
+}
+
+impl OrganizerTenantActKind {
+    /// Whether the members give their contact hours to the act.
+    #[must_use]
+    pub const fn takes_members(self) -> bool {
+        matches!(self, Self::Doors | Self::TakenIn)
+    }
 }
 
 /// How a rent strike ended in the period that closed.
@@ -116,6 +139,9 @@ pub struct OrganizerLandlord {
     /// Homes the officers left because people stood at the doors (ADR431); not written where there are none.
     #[serde(default, skip_serializing_if = "none")]
     pub stopped: u64,
+    /// Of its homes, those it lets to nobody with a record of a removal (ADR432); not written where there are none.
+    #[serde(default, skip_serializing_if = "none")]
+    pub closed_to_a_record: u64,
     /// Homes in the tenants' committee, and homes withholding their rent.
     pub organized: u64,
     pub striking: u64,
@@ -167,12 +193,45 @@ pub struct OrganizerLender {
     pub owed_micros: i128,
 }
 
+/// What the public can count of the county's households without a home of their own as a period closed (ADR432):
+/// those who found one or were put out of one in it, where the rest stay, and how long they have waited.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OrganizerWithoutHomes {
+    /// Staying with family and friends, with members who took them in, in shelters and outside.
+    pub with_others: u64,
+    pub with_members: u64,
+    pub in_shelters: u64,
+    pub outside: u64,
+    /// Of all of them, those without a home for a year or more, and those whose pay carries no rent asked.
+    pub a_year: u64,
+    pub priced_out: u64,
+    /// Put out in the period, housed in it, and refused every empty home they had the money for.
+    pub put_out: u64,
+    pub housed: u64,
+    pub refused: u64,
+    /// The county's households with a record of a removal, with a home now or without.
+    pub on_record: u64,
+}
+
+impl OrganizerWithoutHomes {
+    /// All of them.
+    #[must_use]
+    pub const fn all(self) -> u64 {
+        self.with_others
+            .saturating_add(self.with_members)
+            .saturating_add(self.in_shelters)
+            .saturating_add(self.outside)
+    }
+}
+
 /// The landlord an act names and what the act does there; none for every other choice.
 #[must_use]
 pub const fn tenant_act(choice: OrganizerChoice) -> Option<OrganizerTenantAct> {
     let (landlord, kind) = match choice {
         OrganizerChoice::MeetOwners { lender } => (lender, OrganizerTenantActKind::Met),
         OrganizerChoice::StandAtDoors { at } => (at, OrganizerTenantActKind::Doors),
+        OrganizerChoice::TakeIn => (0, OrganizerTenantActKind::TakenIn),
         OrganizerChoice::MeetTenants { landlord } => (landlord, OrganizerTenantActKind::Met),
         OrganizerChoice::CallRentStrike { landlord } => (landlord, OrganizerTenantActKind::Called),
         OrganizerChoice::EndRentStrike { landlord } => (landlord, OrganizerTenantActKind::Ended),
@@ -202,6 +261,9 @@ pub(super) fn refusal(
     choice: OrganizerChoice,
 ) -> Option<OrganizerRefusal> {
     let act = tenant_act(choice)?;
+    if act.kind == OrganizerTenantActKind::TakenIn {
+        return host_refusal(config.county_doors, state.without_homes);
+    }
     if let Some(row) = &config.county_lender {
         if row.lender == act.landlord {
             return lender_refusal(state.lender.as_ref(), act.kind);
@@ -222,6 +284,21 @@ pub(super) fn refusal(
     tenant_refusal(known, act.kind)
 }
 
+/// The refusal of taking people in, from what it takes in the county and what is known of its households without a
+/// home: none are told of before the first period closes.
+#[must_use]
+pub fn host_refusal(
+    terms: Option<OrganizerDoorTerms>,
+    known: Option<OrganizerWithoutHomes>,
+) -> Option<OrganizerRefusal> {
+    if terms.is_none_or(|terms| terms.host_hours == 0) {
+        return Some(OrganizerRefusal::TenantsUnavailable);
+    }
+    known
+        .is_none_or(|row| row.in_shelters == 0 && row.outside == 0)
+        .then_some(OrganizerRefusal::NobodyToTakeIn)
+}
+
 /// The refusal of an act with owners from what is known of the county's home loans: a meeting needs owners who are
 /// behind, and the doors need homes that wait for the officers or will while the act stands.
 #[must_use]
@@ -237,9 +314,9 @@ pub fn lender_refusal(
         OrganizerTenantActKind::Doors => {
             (!any(|row| row.leaving)).then_some(OrganizerRefusal::NoDoorsToHold)
         }
-        OrganizerTenantActKind::Called | OrganizerTenantActKind::Ended => {
-            Some(OrganizerRefusal::NotACountyLandlord)
-        }
+        OrganizerTenantActKind::Called
+        | OrganizerTenantActKind::Ended
+        | OrganizerTenantActKind::TakenIn => Some(OrganizerRefusal::NotACountyLandlord),
     }
 }
 
@@ -252,6 +329,7 @@ pub fn tenant_refusal(
     let striking = known.is_some_and(|row| row.striking > 0);
     match kind {
         OrganizerTenantActKind::Met => None,
+        OrganizerTenantActKind::TakenIn => Some(OrganizerRefusal::NotACountyLandlord),
         OrganizerTenantActKind::Called if striking => Some(OrganizerRefusal::RentStrikeStands),
         OrganizerTenantActKind::Called => known
             .is_none_or(|row| row.organized == 0)
@@ -319,8 +397,12 @@ pub(super) fn validate_pair(
                 && row.organized <= row.let_homes
         });
     let act = state.tenant_act.is_none_or(|act| {
-        (captured(act.landlord) || lends(act.landlord))
-            && (act.hours == 0 || act.kind == OrganizerTenantActKind::Doors)
+        let at = if act.kind == OrganizerTenantActKind::TakenIn {
+            act.landlord == 0
+        } else {
+            captured(act.landlord) || lends(act.landlord)
+        };
+        at && (act.hours == 0 || act.kind.takes_members())
     });
     let lender = state
         .lender

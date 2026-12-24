@@ -152,6 +152,7 @@ fn say(live: &Session, period: u64) {
             count(graph, node, "landlord/missed"), count(graph, node, "landlord/files"),
         );
     }
+    say_waiting(live);
     say_owners(live);
     for tenancy in graph.hyperedges(homes::TENANCY) {
         let members = graph.members_of(tenancy).expect("members");
@@ -175,6 +176,41 @@ fn say(live: &Session, period: u64) {
                 );
             }
         }
+    }
+}
+
+/// Each group's households without a home: how long they have waited, who can rent and where they stay.
+fn say_waiting(live: &Session) {
+    let graph = live.graph_session().graph();
+    let open: i64 = graph
+        .nodes(homes::LANDLORD)
+        .into_iter()
+        .map(|node| count(graph, node, "landlord/open-empty"))
+        .sum();
+    println!("WAIT empty homes open to a record {open}");
+    for node in graph.nodes("HOUSEHOLD") {
+        if graph.node_attribute(node, homes::UNHOUSED).is_err() {
+            continue;
+        }
+        let read = |field: &str| count(graph, node, field);
+        let (looking, priced_out) = (homes::LOOKING.map(read), homes::PRICED_OUT.map(read));
+        let without = read(homes::UNHOUSED);
+        assert_eq!(
+            looking.iter().chain(&priced_out).sum::<i64>(),
+            without,
+            "every household without a home waits once"
+        );
+        let [priced_bps, saving, saved, hosted, shelter, outside, record, others, year, found, refused] =
+            homes::WAIT_COUNTS.map(read);
+        assert_eq!(
+            others + hosted + shelter + outside,
+            without,
+            "and stays somewhere"
+        );
+        println!(
+            "  {} without {without} looking {looking:?} priced out {priced_out:?} ({priced_bps} bps) saving {saving} {saved} hosted {hosted} shelter {shelter} outside {outside} record {record} a year {year} found {found} refused {refused}",
+            name(live, node),
+        );
     }
 }
 
@@ -378,9 +414,14 @@ fn organized_tenants_beat_a_landlord_that_owes_a_lender() {
         if row.strike_end == Some(OrganizerRentStrikeEnd::Won) {
             assert!(called && row.striking == 0 && row.withheld_micros == 0);
             assert!(row.sitting_rent_micros < 780_000_000, "the rent is cut");
+            assert_eq!(row.closed_to_a_record, 0, "it takes anyone from now on");
             return;
         }
         assert_eq!(row.strike_end, None);
+        assert!(
+            row.closed_to_a_record > 0,
+            "half its homes are closed to a record"
+        );
     }
     panic!("the landlord outlasted its tenants");
 }
@@ -407,4 +448,25 @@ fn people_at_the_doors_send_the_officers_away() {
         }
     }
     panic!("the officers were never sent away");
+}
+
+#[test]
+#[ignore = "ADR432: members take people in on the real tick, three periods at about a minute each"]
+fn members_take_in_people_without_a_home() {
+    let mut live = session(SESSION);
+    let without = |live: &Session| {
+        let state = live.material().organizer_state().expect("the organizer");
+        state
+            .without_homes
+            .expect("the county's people are counted")
+    };
+    step(&mut live, None);
+    let before = without(&live);
+    assert!(before.in_shelters + before.outside > 0);
+    // The act is ordered in one period, and the people move in as the next one opens.
+    step(&mut live, Some(OrganizerChoice::TakeIn));
+    step(&mut live, None);
+    let state = live.material().organizer_state().expect("the organizer");
+    println!("TAKEN IN {:?} {:?}", state.tenant_act, without(&live));
+    assert!(without(&live).with_members > 0, "someone has a room");
 }

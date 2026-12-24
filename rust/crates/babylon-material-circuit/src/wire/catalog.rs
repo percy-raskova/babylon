@@ -770,5 +770,29 @@ fn append_tails(
         append_shares(out, catalog)?;
     }
     append_mechanization(out, catalog)?;
-    append_public_debt(out, catalog)
+    append_public_debt(out, catalog)?;
+    append_hours_without_a_home(out, catalog)
+}
+
+/// The hours a household without a home loses (ADR432), of the groups that lose any: nothing where none does.
+fn append_hours_without_a_home(
+    out: &mut Vec<u8>,
+    catalog: &MaterialCatalogDefinition,
+) -> Result<(), MaterialCircuitError> {
+    let rows: Vec<_> = catalog
+        .household_time_policy
+        .iter()
+        .filter(|row| row.hours_without_a_home > 0)
+        .collect();
+    if rows.is_empty() {
+        return Ok(());
+    }
+    out.extend_from_slice(b"hours-without-a-home/v1");
+    let count = u32::try_from(rows.len()).map_err(|_| MaterialCircuitError::WireLimit)?;
+    out.extend_from_slice(&count.to_be_bytes());
+    for row in rows {
+        out.extend_from_slice(&row.principal_id.as_bytes());
+        out.extend_from_slice(&row.hours_without_a_home.to_be_bytes());
+    }
+    Ok(())
 }

@@ -1,4 +1,5 @@
 use super::super::book::{Book, Decided, Door, DoorAt, Group, Landlord, StrikeEnd, Tenancy, Terms};
+use super::super::waiting::{AfterTerms, Waiting};
 use super::{LoanTerms, Loans, Owners, LATE_STEPS, REDEEM_STEPS};
 use crate::{
     AccountId, CompanyId, FinalDemandPrincipalId, HousingPayment, HousingPaymentKind,
@@ -28,12 +29,14 @@ fn book() -> Book {
             meeting_homes: 12,
             officer_hours: 4,
             neighbor_hours: 2,
+            after: AfterTerms::default(),
         },
         groups: vec![Group {
             principal: OWNERS,
             households: 1_000,
             owned: 1_000,
             unhoused: 0,
+            waiting: Waiting::default(),
             out_of_work: (0, 1_000),
             wages: i128::from(u64::MAX),
         }],
@@ -62,6 +65,8 @@ fn book() -> Book {
             turned_away: 0,
             stood_empty: 0,
             bought: 0,
+            closed_bps: 0,
+            open_empty: 0,
             strike_end: StrikeEnd::None,
         }],
         owners: Owners {
@@ -86,6 +91,7 @@ fn book() -> Book {
             }],
         },
         door: None,
+        taking_in: 0,
     }
 }
 

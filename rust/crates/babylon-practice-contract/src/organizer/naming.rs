@@ -173,6 +173,7 @@ fn named_members(
         | (OrganizerChoice::MeetTenants { .. }, OrganizerOutcome::TenantsMet)
         | (OrganizerChoice::MeetOwners { .. }, OrganizerOutcome::OwnersMet)
         | (OrganizerChoice::StandAtDoors { .. }, OrganizerOutcome::DoorsHeld)
+        | (OrganizerChoice::TakeIn, OrganizerOutcome::TakenIn)
         | (OrganizerChoice::CallRentStrike { .. }, OrganizerOutcome::RentStrikeCalled) => {
             return Ok(BTreeSet::from([roster.organizer().id]));
         }

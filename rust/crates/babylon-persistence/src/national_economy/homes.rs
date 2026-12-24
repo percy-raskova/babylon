@@ -8,9 +8,9 @@
 
 use super::companies::{CompanyBand, CompanyCapture};
 use super::identity::NATIONAL_SCENARIO_ID;
-use super::policy::{GameHomeLoans, GameOwnedHomes};
+use super::policy::{GameHomeLoans, GameOwnedHomes, GameWithoutHomes};
 use super::{GameHomesPolicy, NationalOpeningError};
-use crate::economic_catalog::EconomicOpening;
+use crate::economic_catalog::{EconomicHouseholdSeed, EconomicOpening};
 use crate::national_household_allocation::HouseholdBudgetKey;
 use babylon_bsl::scenario_seed::{HyperedgeSeed, MemberSeed, NodeSeed, SeedAttribute, SeedValue};
 use babylon_graph::stable_element::StableElementKey;
@@ -19,14 +19,17 @@ use babylon_kernel::economic_identity::EconomicFunction;
 use babylon_kernel::economic_location::EconomicLocation;
 use babylon_material_circuit::{
     self as engine, AccountId, CashAccount, CompanyId, FinalDemandPrincipalId, HomeLoanTerms,
-    HomeLoans, HomeOwners, HomeStake, HomesTerms, InstitutionLocation, OrganizationAccountId,
+    HomeLoans, HomeOwners, HomeStake, HomesTerms, HomesWaiting, InstitutionLocation,
+    OrganizationAccountId,
 };
-use babylon_practice_contract::{OrganizerCountyLandlord, OrganizerCountyLender};
+use babylon_practice_contract::{
+    OrganizerCountyLandlord, OrganizerCountyLender, OrganizerDoorTerms,
+};
 use babylon_tick::homes::{
-    self, COURT_COUNTS, EARNS, EQUITY, EQUITY_BEFORE, HOLDERS, HOME_LOAN, HOME_MARKET,
-    HOUSING_COURT, LANDLORD, LANDLORD_COUNTS, LANDLORD_MONEY, LATE, LOAN_COUNTS, LOAN_MONEY,
-    MARKET_COUNTS, MORTGAGE, OWNED_HOMES, PRICE, REDEEMING, SHARE, STAKE_COUNTS, STRIKE_END,
-    TENANCY, TENANCY_COUNTS, TENANCY_MONEY, UNHOUSED, WORTH,
+    self, AFTER_COUNTS, COURT_COUNTS, EARNS, EQUITY, EQUITY_BEFORE, HOLDERS, HOME_LOAN,
+    HOME_MARKET, HOUSING_COURT, LANDLORD, LANDLORD_COUNTS, LANDLORD_MONEY, LATE, LOAN_COUNTS,
+    LOAN_MONEY, MARKET_COUNTS, MORTGAGE, OWNED_HOMES, PRICE, REDEEMING, SHARE, SPREAD,
+    STAKE_COUNTS, STRIKE_END, TENANCY, TENANCY_COUNTS, TENANCY_MONEY, UNHOUSED, WORTH,
 };
 use std::collections::BTreeMap;
 use std::result::Result as StdResult;
@@ -51,6 +54,8 @@ pub struct LandlordOpening {
     pub rent: Currency,
     pub mortgage: Currency,
     pub cash: Currency,
+    /// Of its homes, those closed to anyone with a record of a removal, in basis points.
+    pub closed_bps: u64,
 }
 
 /// A county's homes as the game opens.
@@ -61,6 +66,8 @@ pub struct HomesOpening {
     pub floor_rent: Currency,
     /// Each group's households that own their home.
     pub owned: BTreeMap<FinalDemandPrincipalId, u64>,
+    /// Each group's households without a home.
+    pub waiting: BTreeMap<FinalDemandPrincipalId, HomesWaiting>,
     pub landlords: Vec<LandlordOpening>,
     /// The owner groups of the landlords and their shares.
     pub owners: Vec<(FinalDemandPrincipalId, u64)>,
@@ -132,6 +139,7 @@ pub(super) fn wire(
         .key
         .id();
     let (mut renters, mut owners, mut owned) = (Vec::new(), Vec::new(), BTreeMap::new());
+    let mut waiting = BTreeMap::new();
     let mut borrowers = Vec::new();
     let mut used = 0;
     for household in opening
@@ -146,9 +154,13 @@ pub(super) fn wire(
             continue;
         };
         used += 1;
-        let rented = bps(household.households, *rent)?;
+        // The home counts are of households with a home: those without one are not in them.
+        let without = without_a_home(&policy.without, key.label(), household)?;
+        let homed = household.households - without.all();
+        waiting.insert(household.principal_id, without);
+        let rented = bps(homed, *rent)?;
         renters.push((household.principal_id, rented));
-        let own = household.households - rented;
+        let own = homed - rented;
         owned.insert(household.principal_id, own);
         if let Some(loans) = policy.owned.loans.get(key.label()) {
             borrowers.push(borrow(&policy.owned, *loans, household.principal_id, own)?);
@@ -160,7 +172,11 @@ pub(super) fn wire(
     if used != policy.renters_bps.len() || owners.is_empty() {
         return Err(NationalOpeningError::Policy);
     }
-    let mut landlords = landlords(policy, &renters)?;
+    let mut terms = policy.terms;
+    terms.after.beds = waiting.values().map(|row| row.shelter).sum();
+    let without: u64 = waiting.values().map(HomesWaiting::all).sum();
+    let will_house = bps(without, policy.without.other_causes_bps)?;
+    let mut landlords = landlords(policy, &renters, will_house)?;
     fund(opening, &owners, &mut landlords)?;
     for landlord in &landlords {
         for (account, cash) in [
@@ -186,15 +202,45 @@ pub(super) fn wire(
             .as_str()
             .parse()
             .map_err(|_| NationalOpeningError::Identity)?,
-        terms: policy.terms,
+        terms,
         floor_rent: policy.floor_rent,
         owned,
+        waiting,
         landlords,
         owners,
         lender,
         market: market(policy)?,
         loans: borrowers,
     }))
+}
+
+/// A group's households without a home as the game opens: its share of the people counted, in households of the
+/// group's own size. How long they have waited isn't counted, so the wait starts at the opening.
+fn without_a_home(
+    policy: &GameWithoutHomes,
+    label: &str,
+    group: &EconomicHouseholdSeed,
+) -> Result<HomesWaiting> {
+    let part = policy.groups_bps.get(label).copied().unwrap_or(0);
+    let households = |people: u64| -> Result<u64> {
+        let count = u128::from(bps(people, part)?) * u128::from(group.households)
+            / u128::from(group.persons.max(1));
+        u64::try_from(count).map_err(|_| NationalOpeningError::Arithmetic)
+    };
+    let (shelter, outside) = (households(policy.sheltered)?, households(policy.outside)?);
+    let mut waiting = HomesWaiting {
+        shelter,
+        outside,
+        ..HomesWaiting::default()
+    };
+    waiting.since[0] = households(policy.staying)? + shelter + outside;
+    // Half of those without money find it in a period and then save for one, so a steady wait has one in three
+    // saving; without it nobody would find a home in the first two periods.
+    waiting.saving[0] = waiting.since[0] / 3;
+    if waiting.all() > group.households {
+        return Err(NationalOpeningError::Policy);
+    }
+    Ok(waiting)
 }
 
 /// What a home costs, and how long a rent it has been worth as the game opens.
@@ -268,6 +314,16 @@ fn market_name(county: &str) -> String {
     format!("home-market-{county}")
 }
 
+/// What it takes to hold a door in the county and to take a household in; none where it keeps no homes.
+#[must_use]
+pub fn county_doors(policy: Option<&GameHomesPolicy>) -> Option<OrganizerDoorTerms> {
+    policy.map(|homes| OrganizerDoorTerms {
+        officer_hours: homes.terms.officer_hours,
+        neighbor_hours: homes.terms.neighbor_hours,
+        host_hours: homes.terms.after.host_hours,
+    })
+}
+
 /// The lenders the county's owners owe, for the organization's record.
 #[must_use]
 pub fn county_lender(policy: Option<&GameHomesPolicy>) -> Option<OrganizerCountyLender> {
@@ -325,10 +381,12 @@ fn strike_account(name: &str) -> OrganizationAccountId {
     homes::strike_account(NATIONAL_SCENARIO_ID, name)
 }
 
-/// Every landlord, the named ones first: each lets its homes to the groups in proportion to their renters.
+/// Every landlord, the named ones first: each lets its homes to the groups in proportion to their renters. The pools
+/// also hold the homes that the `will_house` households without one, whom nobody replaces, are going to take.
 fn landlords(
     policy: &GameHomesPolicy,
     renters: &[(FinalDemandPrincipalId, u64)],
+    will_house: u64,
 ) -> Result<Vec<LandlordOpening>> {
     let to_let = 10_000 - policy.empty_bps;
     let mut left: Vec<u64> = renters.iter().map(|(_, homes)| *homes).collect();
@@ -356,6 +414,7 @@ fn landlords(
             rent,
             mortgage: Currency::from_micro_units(if mortgaged { mortgage } else { 0 }),
             cash: Currency::from_micro_units(cash),
+            closed_bps: policy.without.closed_bps,
         });
         Ok::<_, NationalOpeningError>(())
     };
@@ -393,7 +452,9 @@ fn landlords(
     }
     for (row, let_to) in policy.pools.iter().zip(pooled) {
         let let_homes: u64 = let_to.iter().sum();
-        let homes = u64::try_from(u128::from(let_homes) * 10_000 / u128::from(to_let))
+        // Those who find a home and are never replaced leave as many empty as before.
+        let lived_in = let_homes + bps(will_house, row.share_bps)?;
+        let homes = u64::try_from(u128::from(lived_in) * 10_000 / u128::from(to_let))
             .map_err(|_| NationalOpeningError::Arithmetic)?;
         add(
             &row.key,
@@ -477,7 +538,14 @@ impl HomesOpening {
             stake.behind,
             stake.under_water,
         ];
-        let mut attributes = vec![integer(OWNED_HOMES, *owned)?, integer(UNHOUSED, 0)?];
+        let waiting = self.waiting.get(&principal).copied().unwrap_or_default();
+        let mut attributes = vec![
+            integer(OWNED_HOMES, *owned)?,
+            integer(UNHOUSED, waiting.all())?,
+        ];
+        for (field, value) in homes::waiting::figures(&waiting) {
+            attributes.push(integer(field, value)?);
+        }
         for (field, value) in STAKE_COUNTS.into_iter().zip(homes) {
             attributes.push(integer(field, value)?);
         }
@@ -530,12 +598,21 @@ impl HomesOpening {
             terms.officer_hours,
             terms.neighbor_hours,
         ];
+        let after = [
+            terms.after.record_periods,
+            terms.after.moves_bps,
+            terms.after.beds,
+            terms.after.shelter_bps,
+            terms.after.host_hours,
+        ];
         let mut nodes = vec![NodeSeed {
             local_name: COURT_NODE.to_owned(),
             node_type: HOUSING_COURT.to_owned(),
             attributes: COURT_COUNTS
                 .into_iter()
                 .zip(figures)
+                .chain(AFTER_COUNTS.into_iter().zip(after))
+                .chain(SPREAD.into_iter().zip(terms.after.spread_bps))
                 .map(|(field, value)| integer(field, value))
                 .collect::<Result<_>>()?,
         }];
@@ -551,6 +628,11 @@ impl HomesOpening {
                         "landlord/homes" => row.homes,
                         "landlord/let" => let_homes,
                         "landlord/empty" => row.homes - let_homes,
+                        "landlord/closed-to-a-record-bps" => row.closed_bps,
+                        "landlord/open-empty" => {
+                            let empty = row.homes - let_homes;
+                            empty - bps(empty, row.closed_bps)?
+                        }
                         _ => 0,
                     };
                     integer(field, value)

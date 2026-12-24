@@ -28,6 +28,10 @@
   ; What its place's market shows it: homes lenders hold for sale, the price of a home, and what the rent it asks,
   ; past its floor, has made a home worth since the opening.
   (deffield landlord/homes-for-sale int extensive)
+  ; Of its homes, those it lets to nobody with a record of a removal, and its empty homes that anybody can rent
+  ; (ADR432). A won rent strike makes the first zero.
+  (deffield landlord/closed-to-a-record-bps int intensive)
+  (deffield landlord/open-empty int extensive)
   (deffield landlord/home-price currency intensive)
   (deffield landlord/home-worth currency intensive)
   ; How a rent strike ended this period: 0 none ended, 1 won, 2 lost in court, 3 ended by the tenants.
@@ -60,6 +64,48 @@
   (deffield holders/share int extensive :member NodeType/HOUSEHOLD)
   (deffield household/owned-homes int extensive)
   (deffield household/unhoused int extensive)
+  ; Its households without a home (ADR432): those who will rent once they have the money, by the periods they have
+  ; been without one, the last for a year and more; and those whose pay carries no rent asked, by the same periods.
+  (deffield household/looking-1 int extensive)
+  (deffield household/looking-2 int extensive)
+  (deffield household/looking-3 int extensive)
+  (deffield household/looking-4 int extensive)
+  (deffield household/looking-5 int extensive)
+  (deffield household/looking-6 int extensive)
+  (deffield household/looking-7 int extensive)
+  (deffield household/looking-8 int extensive)
+  (deffield household/looking-9 int extensive)
+  (deffield household/looking-10 int extensive)
+  (deffield household/looking-11 int extensive)
+  (deffield household/looking-12 int extensive)
+  (deffield household/looking-13 int extensive)
+  (deffield household/priced-out-1 int extensive)
+  (deffield household/priced-out-2 int extensive)
+  (deffield household/priced-out-3 int extensive)
+  (deffield household/priced-out-4 int extensive)
+  (deffield household/priced-out-5 int extensive)
+  (deffield household/priced-out-6 int extensive)
+  (deffield household/priced-out-7 int extensive)
+  (deffield household/priced-out-8 int extensive)
+  (deffield household/priced-out-9 int extensive)
+  (deffield household/priced-out-10 int extensive)
+  (deffield household/priced-out-11 int extensive)
+  (deffield household/priced-out-12 int extensive)
+  (deffield household/priced-out-13 int extensive)
+  ; The share of the group whose pay carries no rent, those who have saved for one period and for two, where they
+  ; stay, and the group's households put out within the time a record lasts, with a home now or without.
+  (deffield household/priced-out-bps int intensive)
+  (deffield household/saving-1 int extensive)
+  (deffield household/saving-2 int extensive)
+  (deffield household/staying-with-members int extensive)
+  (deffield household/in-shelters int extensive)
+  (deffield household/outside int extensive)
+  (deffield household/eviction-record int extensive)
+  ; Read by other systems: those staying with others, those a year without a home, and what the period did.
+  (deffield household/staying-with-others int extensive)
+  (deffield household/a-year-without-a-home int extensive)
+  (deffield household/found-a-home int extensive)
+  (deffield household/refused-a-home int extensive)
   ; What a group has in the homes it owns (ADR431): its homes paid off, paying a loan and behind on one, those that owe
   ; more than their price, and the price of its homes less what is owed on each, now and a period before.
   (deffield household/homes-paid-off int extensive)
@@ -78,6 +124,23 @@
   (deffield housing-court/meeting-homes int intensive)
   (deffield housing-court/officer-hours int intensive)
   (deffield housing-court/neighbor-hours int intensive)
+  ; What losing a home does (ADR432): the periods a record lasts, the share of tenants who move in a year, the
+  ; households the shelters hold, and of those staying with others how many go to one in a period.
+  (deffield housing-court/record-periods int intensive)
+  (deffield housing-court/moves-bps int intensive)
+  (deffield housing-court/shelter-households int extensive)
+  (deffield housing-court/shelter-bps int intensive)
+  ; The hours it takes an organization's members to take one in.
+  (deffield housing-court/host-hours int intensive)
+  ; Of a group paid wages, those whose pay carries no rent where two rents come to this many hundredths of its mean
+  ; money.
+  (deffield housing-court/priced-out-at-30 int intensive)
+  (deffield housing-court/priced-out-at-40 int intensive)
+  (deffield housing-court/priced-out-at-50 int intensive)
+  (deffield housing-court/priced-out-at-60 int intensive)
+  (deffield housing-court/priced-out-at-80 int intensive)
+  (deffield housing-court/priced-out-at-100 int intensive)
+  (deffield housing-court/priced-out-at-150 int intensive)
   ; The homes people own (ADR431). A HOME_MARKET is a place's: what a home costs there, what one earns a landlord,
   ; and the figures of its loans and its law, seeded from the scenario's [homes.owned] table.
   (deffield home-market/county-fips int extensive)

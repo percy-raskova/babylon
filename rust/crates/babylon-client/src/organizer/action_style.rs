@@ -12,6 +12,7 @@ pub(super) fn choice(choice: OrganizerChoice) -> ColorToken {
         | OrganizerChoice::MeetTenants { .. }
         | OrganizerChoice::MeetOwners { .. }
         | OrganizerChoice::StandAtDoors { .. }
+        | OrganizerChoice::TakeIn
         | OrganizerChoice::CallRentStrike { .. }
         | OrganizerChoice::Agitate { .. }
         | OrganizerChoice::Engage(_)
@@ -50,7 +51,9 @@ pub(super) const fn glyph(choice: OrganizerChoice) -> Glyph {
         OrganizerChoice::Canvass { .. } | OrganizerChoice::StandAtDoors { .. } => Glyph::Door,
         OrganizerChoice::MoveBill { .. } => Glyph::Scroll,
         OrganizerChoice::InviteToHearing(_) => Glyph::Microphone,
-        OrganizerChoice::MeetTenants { .. } | OrganizerChoice::MeetOwners { .. } => Glyph::House,
+        OrganizerChoice::MeetTenants { .. }
+        | OrganizerChoice::MeetOwners { .. }
+        | OrganizerChoice::TakeIn => Glyph::House,
         OrganizerChoice::CallStrike { .. } | OrganizerChoice::CallRentStrike { .. } => {
             Glyph::BrokenGear
         }

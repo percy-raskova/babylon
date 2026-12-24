@@ -3,7 +3,9 @@
 use super::NationalGamePolicyError as Error;
 use babylon_kernel::currency::Currency;
 use babylon_kernel::geography::CountyGeoid;
-use babylon_material_circuit::{HomeLoanTerms, HomesTerms, LATE_STEPS, REDEEM_STEPS};
+use babylon_material_circuit::{
+    HomeLoanTerms, HomesAfterTerms, HomesTerms, LATE_STEPS, REDEEM_STEPS, SPREAD_AT,
+};
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -31,6 +33,28 @@ pub struct GameHomesPolicy {
     pub pools: Vec<GameLandlordPool>,
     /// The homes people own.
     pub owned: GameOwnedHomes,
+    /// The people without a home.
+    pub without: GameWithoutHomes,
+}
+
+/// The people without a home of their own as the game opens (ADR432), and whom landlords refuse.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GameWithoutHomes {
+    /// Of each landlord's homes, those closed to anyone with a record of a removal, in basis points.
+    pub closed_bps: u64,
+    /// The figures of a record and of the wait. The shelters hold the households that open in them.
+    pub terms: HomesAfterTerms,
+    /// The hours a household without a home loses in a period.
+    pub hours_lost: u64,
+    /// People staying with others, in shelters and outside.
+    pub staying: u64,
+    pub sheltered: u64,
+    pub outside: u64,
+    /// Of them, those who lost their home to something the game doesn't cause, in basis points: they find one and
+    /// nobody takes their place.
+    pub other_causes_bps: u64,
+    /// Of them, the share in each household group, in basis points, by the group's budget label.
+    pub groups_bps: BTreeMap<String, u64>,
 }
 
 /// The homes people own as the game opens (ADR431): what one costs, and the loans on them.
@@ -111,6 +135,74 @@ pub(super) struct RawHomes {
     landlord: Vec<RawLandlord>,
     pool: Vec<RawPool>,
     owned: RawOwned,
+    without: RawWithout,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawWithout {
+    closed_bps: u64,
+    record_periods: u64,
+    record_source: String,
+    moves_bps: u64,
+    moves_source: String,
+    shelter_bps: u64,
+    shelter_source: String,
+    host_hours: u64,
+    hours_lost: u64,
+    spread_bps: [u64; SPREAD_AT.len()],
+    spread_source: String,
+    staying: u64,
+    sheltered: u64,
+    outside: u64,
+    other_causes_bps: u64,
+    other_causes_source: String,
+    groups_bps: BTreeMap<String, u64>,
+    count_source: String,
+}
+
+impl RawWithout {
+    /// The table admitted: every share a part of a whole, and the spread never falling as rents rise.
+    fn admit(self) -> Option<GameWithoutHomes> {
+        let sources = [
+            &self.record_source,
+            &self.moves_source,
+            &self.shelter_source,
+            &self.spread_source,
+            &self.other_causes_source,
+            &self.count_source,
+        ];
+        let shares = [
+            self.closed_bps,
+            self.moves_bps,
+            self.shelter_bps,
+            self.other_causes_bps,
+        ];
+        let sound = sources.into_iter().all(|text| !text.trim().is_empty())
+            && shares.into_iter().all(|share| share <= 10_000)
+            && self.record_periods > 0
+            && self.host_hours > 0
+            && self.spread_bps.is_sorted()
+            && self.spread_bps.iter().all(|share| *share <= 10_000)
+            && self.groups_bps.values().sum::<u64>() == 10_000;
+        sound.then_some(GameWithoutHomes {
+            closed_bps: self.closed_bps,
+            terms: HomesAfterTerms {
+                record_periods: self.record_periods,
+                moves_bps: self.moves_bps,
+                beds: 0,
+                shelter_bps: self.shelter_bps,
+                host_hours: self.host_hours,
+                spread_bps: self.spread_bps,
+            },
+            hours_lost: self.hours_lost,
+            staying: self.staying,
+            sheltered: self.sheltered,
+            outside: self.outside,
+            other_causes_bps: self.other_causes_bps,
+            groups_bps: self.groups_bps,
+        })
+    }
 }
 
 #[derive(Deserialize)]
@@ -215,6 +307,31 @@ fn dollars(amount: u64) -> Currency {
     Currency::from_micro_units(i128::from(amount) * 1_000_000)
 }
 
+impl From<RawLandlord> for GameLandlord {
+    fn from(row: RawLandlord) -> Self {
+        Self {
+            key: row.key,
+            label: row.label,
+            company: row.company,
+            mortgaged: row.mortgaged,
+            homes: row.homes,
+            rent: dollars(row.rent_usd),
+        }
+    }
+}
+
+impl From<RawPool> for GameLandlordPool {
+    fn from(row: RawPool) -> Self {
+        Self {
+            key: row.key,
+            label: row.label,
+            company: row.company,
+            mortgaged: row.mortgaged,
+            share_bps: row.share_bps,
+        }
+    }
+}
+
 impl RawHomes {
     /// The table admitted: its figures in range, its shares whole, its landlords' keys apart.
     pub(super) fn admit(self) -> Result<GameHomesPolicy, Error> {
@@ -267,9 +384,11 @@ impl RawHomes {
             return Err(refused());
         }
         let owned = self.owned.admit().ok_or_else(refused)?;
+        let without = self.without.admit().ok_or_else(refused)?;
         if !owned
             .loans
             .keys()
+            .chain(without.groups_bps.keys())
             .all(|label| self.renters_bps.contains_key(label))
         {
             return Err(refused());
@@ -293,30 +412,11 @@ impl RawHomes {
                 meeting_homes: self.meeting_homes,
                 officer_hours: self.officer_hours,
                 neighbor_hours: self.neighbor_hours,
+                after: without.terms,
             },
-            landlords: self
-                .landlord
-                .into_iter()
-                .map(|row| GameLandlord {
-                    key: row.key,
-                    label: row.label,
-                    company: row.company,
-                    mortgaged: row.mortgaged,
-                    homes: row.homes,
-                    rent: dollars(row.rent_usd),
-                })
-                .collect(),
-            pools: self
-                .pool
-                .into_iter()
-                .map(|row| GameLandlordPool {
-                    key: row.key,
-                    label: row.label,
-                    company: row.company,
-                    mortgaged: row.mortgaged,
-                    share_bps: row.share_bps,
-                })
-                .collect(),
+            without,
+            landlords: self.landlord.into_iter().map(GameLandlord::from).collect(),
+            pools: self.pool.into_iter().map(GameLandlordPool::from).collect(),
         })
     }
 }
@@ -369,6 +469,25 @@ redeem_periods = 7
 long_redeem_periods = 13
 mostly_owed_bps = 6667
 law_source = "a source"
+[without]
+closed_bps = 4900
+record_periods = 91
+record_source = "a source"
+moves_bps = 2340
+moves_source = "a source"
+shelter_bps = 340
+shelter_source = "a source"
+host_hours = 10
+hours_lost = 20
+spread_bps = [5, 73, 355, 995, 3218, 5695, 9088]
+spread_source = "a source"
+staying = 16600
+sheltered = 1904
+outside = 224
+other_causes_bps = 5000
+other_causes_source = "a source"
+groups_bps = { earning-owner = 10000 }
+count_source = "a source"
 "#;
 
     fn admitted(table: &str) -> Result<GameHomesPolicy, Error> {
@@ -408,6 +527,13 @@ law_source = "a source"
             ("soonest = 1,", "soonest = 313,"),
             ("late_periods = 5", "late_periods = 7"),
             ("law_source = \"a source\"", "law_source = \"\""),
+            // A group without homes here, a spread that falls as rents rise.
+            (
+                "groups_bps = { earning-owner",
+                "groups_bps = { earning-tenant",
+            ),
+            ("[5, 73, 355", "[5, 73, 35"),
+            ("record_periods = 91", "record_periods = 0"),
             (
                 "evidence_class = \"Designed\"",
                 "evidence_class = \"Observed\"",

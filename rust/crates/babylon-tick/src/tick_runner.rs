@@ -2213,6 +2213,7 @@ impl PublicAct {
             | OrganizerChoice::MeetTenants { .. }
             | OrganizerChoice::MeetOwners { .. }
             | OrganizerChoice::StandAtDoors { .. }
+            | OrganizerChoice::TakeIn
             | OrganizerChoice::CallRentStrike { .. }
             | OrganizerChoice::EndRentStrike { .. }
             | OrganizerChoice::DeclareDoctrine { .. }

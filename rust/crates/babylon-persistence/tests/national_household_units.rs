@@ -16,7 +16,7 @@ use babylon_material_circuit::{
 use babylon_persistence::economic_catalog;
 use babylon_persistence::economic_catalog::{
     CapturedEconomicCatalog, CommodityLabel, CompiledEconomicOpening, EconomicCatalogInput,
-    EconomicOpening, ModRules, SourceArtifact, SourceArtifactKind,
+    EconomicOpening, EconomicSourceView, ModRules, SourceArtifact, SourceArtifactKind,
 };
 use babylon_persistence::identity::CampaignId;
 use babylon_persistence::national_economy;
@@ -3465,6 +3465,39 @@ fn a_strike_moves_its_suppliers_and_buyers_on_the_tick() {
 /// The country a new national game plays, as the runs on the tick read it. `BABYLON_TICK_BILLS` (`on` or `off`)
 /// sets bills between businesses (PER-393) for a measuring run; unset, the game's own setting stands. `BABYLON_TICK_MODS`
 /// names a mods folder whose figures the game takes (ADR460).
+/// Every account that a payout of profit in the played country leaves or reaches has a country in the accounts of
+/// value against price (ADR461), so that no period's reading is refused for one.
+#[test]
+#[ignore = "compiles the played country once"]
+fn every_payer_and_owner_of_profit_has_a_country() {
+    let game = captured_game();
+    let opening = game.opening();
+    let EconomicSourceView::National {
+        value: Some(value), ..
+    } = game.view().sources
+    else {
+        panic!("the game keeps the accounts");
+    };
+    let owned = opening
+        .institutions
+        .ownership
+        .iter()
+        .flat_map(|row| [AccountId::Site(row.issuer_site_id), row.beneficiary]);
+    let paid = opening.policies.company_payouts.iter().flat_map(|row| {
+        let owners = row.claims.iter().map(|(owner, _)| *owner);
+        owners.chain([AccountId::Company(row.company)])
+    });
+    let accounts: BTreeSet<_> = owned.chain(paid).collect();
+    assert!(accounts
+        .iter()
+        .any(|account| matches!(account, AccountId::Company(_))));
+    let unplaced: Vec<_> = accounts
+        .iter()
+        .filter(|account| !value.countries.contains_key(account))
+        .collect();
+    assert_eq!(unplaced, Vec::<&AccountId>::new());
+}
+
 fn captured_game() -> CapturedEconomicCatalog {
     captured_from(&game_defines())
 }

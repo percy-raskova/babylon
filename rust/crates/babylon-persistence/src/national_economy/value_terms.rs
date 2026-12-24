@@ -83,7 +83,7 @@ impl World {
 pub struct ValueOpening {
     /// Every workplace that sells.
     pub terms: BTreeMap<SiteId, ValueTerms>,
-    /// The country of every workplace, household and institution; none inside for the United States.
+    /// The country of every workplace, household, institution and company; none inside for the United States.
     pub countries: BTreeMap<AccountId, Option<EconomicLocation>>,
     /// Who holds every country abroad. The United States is held by its own owners.
     pub holders: BTreeMap<ForeignCounterpart, Holder>,
@@ -161,12 +161,26 @@ fn people(opening: &EconomicOpening) -> BTreeMap<Option<EconomicLocation>, u64> 
     people
 }
 
-/// The country each workplace, household and institution of the opening is accounted in.
+/// The country each workplace, household, institution and company of the opening is accounted in. A company stands
+/// where its workplaces do: in the United States when any of them is there.
 fn countries(opening: &EconomicOpening) -> BTreeMap<AccountId, Option<EconomicLocation>> {
-    let sites = opening
+    let sites: BTreeMap<_, _> = opening
         .sites
         .iter()
-        .map(|site| (AccountId::Site(site.site_id), country(site.location)));
+        .map(|site| (AccountId::Site(site.site_id), country(site.location)))
+        .collect();
+    let mut companies = BTreeMap::new();
+    for claim in &opening.institutions.ownership {
+        if let (AccountId::Company(_), Some(&place)) = (
+            claim.beneficiary,
+            sites.get(&AccountId::Site(claim.issuer_site_id)),
+        ) {
+            // None, the United States, sorts first.
+            let stands: &mut Option<EconomicLocation> =
+                companies.entry(claim.beneficiary).or_insert(place);
+            *stands = place.min(*stands);
+        }
+    }
     let homes = opening.households.iter().map(|home| {
         let account = AccountId::Household(home.principal_id);
         (account, country(home.location))
@@ -176,7 +190,12 @@ fn countries(opening: &EconomicOpening) -> BTreeMap<AccountId, Option<EconomicLo
         .locations
         .iter()
         .map(|row| (row.account, country(row.location)));
-    sites.chain(homes).chain(institutions).collect()
+    companies
+        .into_iter()
+        .chain(sites)
+        .chain(homes)
+        .chain(institutions)
+        .collect()
 }
 
 /// Whether what the trade sells is used as it is made, so that no buyer takes its cost on in a good.

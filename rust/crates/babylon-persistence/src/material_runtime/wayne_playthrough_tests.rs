@@ -1369,7 +1369,43 @@ fn own_call_choice(
     None
 }
 
+/// A newcomer who reads Where to strike sees an ask that is sure to win where members work, and makes people ready
+/// for it rather than ask for less.
+fn readied_for_a_sure_win(
+    view: &OrganizerView,
+    previews: &[(
+        String,
+        OrganizerChoice,
+        OrganizerAllocation,
+        Result<OrganizerPreview, String>,
+    )],
+) -> Option<(OrganizerChoice, OrganizerAllocation, &'static str)> {
+    view.strike_forecast
+        .iter()
+        .any(|row| row.asks.iter().any(|ask| sure_win(ask).is_some()))
+        .then(|| open(previews, "agitate-workplace"))
+        .flatten()
+        .map(|(choice, allocation)| {
+            (
+                choice,
+                allocation,
+                "newcomer: agitate until readiness allows the ask that is sure to win",
+            )
+        })
+}
+
 impl Player {
+    /// The county workplace the policy investigates next, if any.
+    fn investigates_next(&self, view: &OrganizerView) -> Option<OrganizerStrikeTerms> {
+        if self.policy == NEWCOMER {
+            first_on_the_list(view)
+        } else if view.investigated_workplaces.len() < INVESTIGATE {
+            next_to_investigate(view)
+        } else {
+            None
+        }
+    }
+
     /// Pick the period's choice: the line's next node when it can be declared, then the strike, then
     /// agitation at the workplace while readiness is low, then the base loop.
     #[allow(
@@ -1442,20 +1478,9 @@ impl Player {
                     return (choice, OrganizerAllocation::None, why);
                 }
             }
-            // A newcomer who reads Where to strike sees an ask that is sure to win where members work, and makes people
-            // ready for it rather than ask for less.
-            if self.policy == NEWCOMER
-                && view
-                    .strike_forecast
-                    .iter()
-                    .any(|row| row.asks.iter().any(|ask| sure_win(ask).is_some()))
-            {
-                if let Some((choice, allocation)) = open(previews, "agitate-workplace") {
-                    return (
-                        choice,
-                        allocation,
-                        "newcomer: agitate until readiness allows the ask that is sure to win",
-                    );
+            if self.policy == NEWCOMER {
+                if let Some(picked) = readied_for_a_sure_win(view, previews) {
+                    return picked;
                 }
             }
             // ADR360 R6: call where a slice the organization invited elsewhere has joined, the largest ask open.
@@ -1468,13 +1493,7 @@ impl Player {
                     );
                 }
             }
-            let next = if self.policy == NEWCOMER {
-                first_on_the_list(view)
-            } else if view.investigated_workplaces.len() < INVESTIGATE {
-                next_to_investigate(view)
-            } else {
-                None
-            };
+            let next = self.investigates_next(view);
             if let Some(next) = next {
                 if let Some((choice, allocation)) =
                     open(previews, &format!("investigate@{}", short(&next.site_id)))

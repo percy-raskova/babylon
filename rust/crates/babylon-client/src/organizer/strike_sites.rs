@@ -534,6 +534,16 @@ pub(super) fn won_news(view: &OrganizerView) -> Vec<String> {
         .collect()
 }
 
+/// Whether we won a contract at `workplace` that no longer runs, and none runs there now.
+pub(super) fn contract_ended(view: &OrganizerView, workplace: OrganizerStrikeTerms) -> bool {
+    let mut there = view
+        .won_contracts
+        .iter()
+        .filter(|contract| contract.workplace() == workplace)
+        .peekable();
+    there.peek().is_some() && there.all(|contract| contract.last_period < view.period)
+}
+
 /// How the standing call goes, for the period's news: what is asked, and what stoppages there have cost the
 /// employer of what makes it give way, where the view carries a forecast there.
 pub(super) fn standing_news(view: &OrganizerView) -> Option<String> {

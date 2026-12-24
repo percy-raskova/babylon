@@ -7,6 +7,7 @@
 
 use super::observer;
 use super::saved_readings::{wire, Frame, FrameReadings, Index, Records, SavedReadings};
+use super::view_parts::{self, PARTS};
 use super::{ObserverEconomyError, ObserverEconomyReader, ObserverMaterialCursor};
 use super::{ObserverEconomySnapshot, ObserverVisibility};
 use crate::identity::CampaignId;
@@ -23,9 +24,8 @@ use std::io::{
 };
 use std::path::{Path, PathBuf};
 use uuid::Uuid;
-use zstd::{Decoder, Encoder};
 
-const MAGIC: &[u8] = b"babylon.full-view.v1\n";
+const MAGIC: &[u8] = b"babylon.full-view.v2\n";
 /// The most bytes that stand before the packed view.
 const HEADER_LIMIT: u64 = 4096;
 const SUFFIX: &str = "view";
@@ -36,7 +36,7 @@ const WANTED: &str = "wanted";
 /// Follows the campaign in the name of the file that a game holds locked while it makes the view of the period it
 /// closes.
 const MAKING: &str = "making";
-/// Designed: this level packs a national view to about a sixth in three seconds.
+/// Designed: the index is small, and packs little better at a higher level.
 const LEVEL: i32 = 3;
 /// Designed: how many campaigns keep a saved view, about 120 MB each.
 const CAMPAIGNS_KEPT: usize = 4;
@@ -106,8 +106,8 @@ pub struct SavedView {
 }
 
 /// What `SavedViews` writes of a period.
-pub(super) struct Reading<'a> {
-    pub(super) snapshot: &'a ObserverEconomySnapshot,
+pub(super) struct Reading {
+    pub(super) snapshot: ObserverEconomySnapshot,
     pub(super) evidence: Option<ProductionEvidenceDigest>,
     pub(super) readings: Option<FrameReadings>,
 }
@@ -258,13 +258,13 @@ impl SavedViews {
     }
 
     /// Save the view, in place of the campaign's earlier ones.
-    fn save(&self, campaign: CampaignId, view: &Reading<'_>) -> IoResult<()> {
+    fn save(&self, campaign: CampaignId, view: Reading) -> IoResult<()> {
         self.stand(self.stage(campaign, view)?)
     }
 
     /// Write the view beside the ones that stand.
-    pub(super) fn stage(&self, campaign: CampaignId, view: &Reading<'_>) -> IoResult<Staged> {
-        let snapshot = view.snapshot;
+    pub(super) fn stage(&self, campaign: CampaignId, view: Reading) -> IoResult<Staged> {
+        let snapshot = &view.snapshot;
         let header = serde_json::to_vec(&Header {
             identity: Identity {
                 layout: self.layout(),
@@ -342,6 +342,7 @@ impl SavedViews {
         let mut bytes = Vec::new();
         file.read_to_end(&mut bytes)?;
         let (sealed, seal) = bytes.split_last_chunk::<32>().ok_or_else(malformed)?;
+        // Nothing that the file says is used before its digest is checked.
         if content_digest::sha256_of(sealed) != *seal {
             return Err(malformed());
         }
@@ -354,17 +355,14 @@ impl SavedViews {
         if header.identity != *identity {
             return Ok(None);
         }
-        let (sealed_before_foot, foot) = sealed.split_last_chunk::<24>().ok_or_else(malformed)?;
-        let [readings, index, close] = *foot.as_chunks::<8>().0 else {
-            return Err(malformed());
-        };
-        let place = |bytes| usize::try_from(u64::from_be_bytes(bytes)).map_err(|_| malformed());
-        let (readings, index, close) = (place(readings)?, place(index)?, place(close)?);
-        let start = MAGIC.len() + end + 1;
-        let view = sealed_before_foot
-            .get(start..readings)
-            .ok_or_else(malformed)?;
-        let index = sealed_before_foot.get(index..close).ok_or_else(malformed)?;
+        let (sealed_before_foot, foot) = sealed.split_last_chunk::<FOOT>().ok_or_else(malformed)?;
+        let mut places = [0; PLACES];
+        for (place, bytes) in places.iter_mut().zip(foot.as_chunks::<8>().0) {
+            *place = usize::try_from(u64::from_be_bytes(*bytes)).map_err(|_| malformed())?;
+        }
+        let [rest, shipments, events, readings, index, close] = places;
+        let between = |from, to| sealed_before_foot.get(from..to).ok_or_else(malformed);
+        let index = between(index, close)?;
         let index: Index = serde_json::from_slice(&zstd::decode_all(index)?)?;
         let frame = frame(
             campaign,
@@ -374,7 +372,11 @@ impl SavedViews {
         )
         .ok_or_else(malformed)?;
         Ok(Some(SavedView {
-            snapshot: serde_json::from_reader(BufReader::new(Decoder::new(view)?))?,
+            snapshot: view_parts::read([
+                between(rest, shipments)?,
+                between(shipments, events)?,
+                between(events, readings)?,
+            ])?,
             evidence: header.evidence,
             readings: SavedReadings::over(file, index, frame),
         }))
@@ -395,9 +397,14 @@ fn frame(
     })
 }
 
-/// The file: the header, the packed view, the packed readings, their index, where each of the last two starts and the
-/// index ends, and last the digest of it all, which `seal` adds.
-fn write(path: &Path, header: &[u8], view: &Reading<'_>) -> IoResult<()> {
+/// What a file says at its end: where each part of the view starts, then the readings and their index, and where the
+/// index ends.
+const PLACES: usize = PARTS + 3;
+const FOOT: usize = PLACES * 8;
+
+/// The file: the header, the packed parts of the view, the packed readings, their index, the places of all these, and
+/// last the digest of it all, which `seal` adds.
+fn write(path: &Path, header: &[u8], view: Reading) -> IoResult<()> {
     let mut options = OpenOptions::new();
     options.write(true).create_new(true);
     #[cfg(unix)]
@@ -409,9 +416,11 @@ fn write(path: &Path, header: &[u8], view: &Reading<'_>) -> IoResult<()> {
     file.write_all(MAGIC)?;
     file.write_all(header)?;
     file.write_all(b"\n")?;
-    let mut packed = Encoder::new(file, LEVEL)?;
-    serde_json::to_writer(BufWriter::new(&mut packed), view.snapshot)?;
-    let mut file = packed.finish()?;
+    let mut places = Vec::with_capacity(PLACES);
+    for part in view_parts::write(view.snapshot)? {
+        places.push(file.stream_position()?);
+        file.write_all(&part)?;
+    }
     let readings = file.stream_position()?;
     let mut records = Records::after(file, readings)?;
     if let Some(rows) = &view.readings {
@@ -420,7 +429,8 @@ fn write(path: &Path, header: &[u8], view: &Reading<'_>) -> IoResult<()> {
     let (mut file, index_at, index) = records.finish();
     file.write_all(&zstd::bulk::compress(&serde_json::to_vec(&index)?, LEVEL)?)?;
     let close = file.stream_position()?;
-    for place in [readings, index_at, close] {
+    places.extend([readings, index_at, close]);
+    for place in places {
         file.write_all(&place.to_be_bytes())?;
     }
     file.flush()
@@ -485,8 +495,8 @@ impl ObserverEconomyReader {
         views
             .save(
                 campaign,
-                &Reading {
-                    snapshot: &snapshot,
+                Reading {
+                    snapshot,
                     evidence,
                     readings: Some(readings),
                 },
@@ -608,11 +618,11 @@ mod tests {
 
     fn save(views: &SavedViews, campaign: CampaignId, snapshot: &ObserverEconomySnapshot) {
         let reading = Reading {
-            snapshot,
+            snapshot: snapshot.clone(),
             evidence: None,
             readings: None,
         };
-        views.save(campaign, &reading).expect("a view saves");
+        views.save(campaign, reading).expect("a view saves");
     }
 
     fn identity(snapshot: &ObserverEconomySnapshot) -> Identity {
@@ -719,11 +729,11 @@ mod tests {
         let next = view(campaign, 4);
         let stage = || {
             let reading = Reading {
-                snapshot: &next,
+                snapshot: next.clone(),
                 evidence: None,
                 readings: None,
             };
-            views.stage(campaign, &reading).expect("a view is written")
+            views.stage(campaign, reading).expect("a view is written")
         };
         drop(stage());
         assert!(views.holds(campaign, 3) && !views.holds(campaign, 4));

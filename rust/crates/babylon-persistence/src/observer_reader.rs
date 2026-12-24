@@ -10,6 +10,7 @@ mod saved_readings;
 mod saved_view;
 mod site_procurement;
 mod tiers;
+mod view_parts;
 pub use bills::{AllBillsReading, BillStanding, SiteBillsReading};
 pub(crate) use closing_view::{ClosedView, ClosingPeriod, GameViews, ViewFounding};
 pub use household::HouseholdPeriodReport;

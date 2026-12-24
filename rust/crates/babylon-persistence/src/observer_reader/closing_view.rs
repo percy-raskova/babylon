@@ -170,8 +170,8 @@ impl ClosedView {
         views
             .stage(
                 campaign,
-                &Reading {
-                    snapshot: &self.snapshot,
+                Reading {
+                    snapshot: self.snapshot,
                     evidence,
                     readings: Some(self.readings),
                 },

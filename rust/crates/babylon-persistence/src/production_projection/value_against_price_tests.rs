@@ -1,6 +1,10 @@
-use super::*;
-use babylon_kernel::economic_location::ForeignCounterpart;
+use super::ProductionProjectionError;
+use super::ProductionValueAgainstPrice;
+use babylon_kernel::economic_location::{EconomicLocation, ForeignCounterpart};
+use babylon_material_circuit::{FinalDemandPrincipalId, SiteId};
 use babylon_tick::value_accounts::ValueAgainstPricePage;
+use babylon_tick::value_price::LabourAndMoney;
+use std::collections::BTreeMap;
 
 fn member(hours: u64, money: i128) -> LabourAndMoney {
     LabourAndMoney {
@@ -44,7 +48,8 @@ fn page() -> (
 #[test]
 fn counties_are_one_country_and_the_world_makes_one_rate() {
     let (page, sites, homes) = page();
-    let read = by_place(&page, &sites, &homes).expect("the accounts add up");
+    let read =
+        ProductionValueAgainstPrice::by_place(&page, &sites, &homes).expect("the accounts add up");
     let row = |at: usize| {
         let row = &read.places[at];
         (
@@ -66,7 +71,8 @@ fn counties_are_one_country_and_the_world_makes_one_rate() {
 #[test]
 fn what_one_country_gets_in_labour_the_others_give() {
     let (page, sites, homes) = page();
-    let read = by_place(&page, &sites, &homes).expect("the accounts add up");
+    let read =
+        ProductionValueAgainstPrice::by_place(&page, &sites, &homes).expect("the accounts add up");
     let rows = read.sides().expect("the rate stands");
     let hours: Vec<_> = rows
         .iter()
@@ -84,7 +90,7 @@ fn an_unplaced_workplace_refuses_the_accounts() {
     let (page, mut sites, homes) = page();
     sites.pop_first();
     assert_eq!(
-        by_place(&page, &sites, &homes),
+        ProductionValueAgainstPrice::by_place(&page, &sites, &homes),
         Err(ProductionProjectionError::State)
     );
 }

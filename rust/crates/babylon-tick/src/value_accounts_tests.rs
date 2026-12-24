@@ -1,4 +1,5 @@
-use super::{read, ValueAccountsError, ValueReceipts, ValueTerms};
+use super::{ValueAccountsError, ValueReceipts, ValueTerms};
+use crate::value_accounts;
 use crate::value_price::LabourAndMoney;
 use babylon_kernel::currency::Currency;
 use babylon_material_circuit::{
@@ -173,7 +174,7 @@ fn member(hours: u64, money_micros: i128) -> LabourAndMoney {
 
 #[test]
 fn a_workplace_gives_the_hours_it_worked_and_gets_its_wages_and_what_it_earned() {
-    let page = read(&receipts(&books()), &terms()).expect("the books read");
+    let page = value_accounts::read(&receipts(&books()), &terms()).expect("the books read");
     // 40 of the 50 hours were worked. The mill's cost of supplies goes on into its price and counts nowhere.
     assert_eq!(page.workplaces[&site(MILL)], member(40, 1_200));
     // The bank makes no hour, and what it used up is paid out of its share: all that it sold for.
@@ -182,7 +183,7 @@ fn a_workplace_gives_the_hours_it_worked_and_gets_its_wages_and_what_it_earned()
 
 #[test]
 fn homes_give_their_unpaid_hours_at_a_price_of_zero_and_a_place_without_a_price_is_left_out() {
-    let page = read(&receipts(&books()), &terms()).expect("the books read");
+    let page = value_accounts::read(&receipts(&books()), &terms()).expect("the books read");
     assert_eq!(page.homes[&home(BANK)], member(60, 0));
     assert_eq!(page.homes.len(), 3, "the school's worker keeps a home too");
     assert!(!page.workplaces.contains_key(&site(SCHOOL)));
@@ -193,7 +194,7 @@ fn homes_give_their_unpaid_hours_at_a_price_of_zero_and_a_place_without_a_price_
 
 #[test]
 fn what_homes_give_is_exactly_what_workplaces_get() {
-    let page = read(&receipts(&books()), &terms()).expect("the books read");
+    let page = value_accounts::read(&receipts(&books()), &terms()).expect("the books read");
     let melt = page.melt.expect("a world that works and earns");
     let balance = |rows: Vec<&LabourAndMoney>| {
         rows.into_iter()
@@ -215,8 +216,11 @@ fn what_homes_give_is_exactly_what_workplaces_get() {
 fn a_dearer_supply_changes_nothing_where_the_price_passes_it_on() {
     let mut dearer = books();
     dearer.income[0] = sold(MILL, 3_000, 2_300);
-    let before = read(&receipts(&books()), &terms()).expect("the books read");
-    assert_eq!(read(&receipts(&dearer), &terms()), Ok(before));
+    let before = value_accounts::read(&receipts(&books()), &terms()).expect("the books read");
+    assert_eq!(
+        value_accounts::read(&receipts(&dearer), &terms()),
+        Ok(before)
+    );
 }
 
 #[test]
@@ -224,7 +228,7 @@ fn a_statement_that_does_not_add_up_is_refused_by_its_workplace() {
     let mut wrong = books();
     wrong.income[1].statement.cost_of_goods_sold = money(-1);
     assert_eq!(
-        read(&receipts(&wrong), &terms()),
+        value_accounts::read(&receipts(&wrong), &terms()),
         Err(ValueAccountsError::Statement(site(BANK)))
     );
 }

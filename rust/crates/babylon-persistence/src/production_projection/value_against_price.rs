@@ -6,7 +6,9 @@ use babylon_kernel::economic_location::EconomicLocation;
 use babylon_kernel::opposition::Sides;
 use babylon_material_circuit::{FinalDemandPrincipalId, SiteId};
 use babylon_tick::material_world::MaterialTickReceipts;
-use babylon_tick::value_accounts::{self, ValueReceipts, ValueTerms};
+use babylon_tick::value_accounts::{
+    self, ValueAccountsError, ValueAgainstPricePage, ValueReceipts, ValueTerms,
+};
 use babylon_tick::value_price::{LabourAndMoney, Melt};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -50,6 +52,46 @@ impl ProductionPlaceValue {
 }
 
 impl ProductionValueAgainstPrice {
+    /// The page's workplaces and homes, added up by country.
+    fn by_place(
+        page: &ValueAgainstPricePage,
+        site_place: &BTreeMap<SiteId, EconomicLocation>,
+        home_place: &BTreeMap<FinalDemandPrincipalId, EconomicLocation>,
+    ) -> Result<Self> {
+        let mut places = BTreeMap::<Option<EconomicLocation>, ProductionPlaceValue>::new();
+        let overflow = ProductionProjectionError::Arithmetic;
+        for (site, member) in &page.workplaces {
+            let location = *site_place
+                .get(site)
+                .ok_or(ProductionProjectionError::State)?;
+            let row = places.entry(country(location)).or_default();
+            row.workplace_micro_hours = row
+                .workplace_micro_hours
+                .checked_add(member.micro_hours)
+                .ok_or(overflow)?;
+            row.money_micro_units = row
+                .money_micro_units
+                .checked_add(member.money_micros)
+                .ok_or(overflow)?;
+        }
+        for (home, member) in &page.homes {
+            let location = *home_place
+                .get(home)
+                .ok_or(ProductionProjectionError::State)?;
+            let row = places.entry(country(location)).or_default();
+            row.home_micro_hours = row
+                .home_micro_hours
+                .checked_add(member.micro_hours)
+                .ok_or(overflow)?;
+        }
+        Ok(Self {
+            places: places
+                .into_iter()
+                .map(|(place, row)| ProductionPlaceValue { place, ..row })
+                .collect(),
+        })
+    }
+
     /// The money an hour of labour stands for, the world over, unpaid hours included. None where nothing was
     /// worked or earned.
     #[must_use]
@@ -103,50 +145,10 @@ pub(super) fn project(
         terms,
     )
     .map_err(|error| match error {
-        value_accounts::ValueAccountsError::Arithmetic => ProductionProjectionError::Arithmetic,
-        value_accounts::ValueAccountsError::Statement(_) => ProductionProjectionError::State,
+        ValueAccountsError::Arithmetic => ProductionProjectionError::Arithmetic,
+        ValueAccountsError::Statement(_) => ProductionProjectionError::State,
     })?;
-    by_place(&page, site_place, home_place)
-}
-
-/// The page's workplaces and homes, added up by country.
-fn by_place(
-    page: &value_accounts::ValueAgainstPricePage,
-    site_place: &BTreeMap<SiteId, EconomicLocation>,
-    home_place: &BTreeMap<FinalDemandPrincipalId, EconomicLocation>,
-) -> Result<ProductionValueAgainstPrice> {
-    let mut places = BTreeMap::<Option<EconomicLocation>, ProductionPlaceValue>::new();
-    let overflow = ProductionProjectionError::Arithmetic;
-    for (site, member) in &page.workplaces {
-        let location = *site_place
-            .get(site)
-            .ok_or(ProductionProjectionError::State)?;
-        let row = places.entry(country(location)).or_default();
-        row.workplace_micro_hours = row
-            .workplace_micro_hours
-            .checked_add(member.micro_hours)
-            .ok_or(overflow)?;
-        row.money_micro_units = row
-            .money_micro_units
-            .checked_add(member.money_micros)
-            .ok_or(overflow)?;
-    }
-    for (home, member) in &page.homes {
-        let location = *home_place
-            .get(home)
-            .ok_or(ProductionProjectionError::State)?;
-        let row = places.entry(country(location)).or_default();
-        row.home_micro_hours = row
-            .home_micro_hours
-            .checked_add(member.micro_hours)
-            .ok_or(overflow)?;
-    }
-    Ok(ProductionValueAgainstPrice {
-        places: places
-            .into_iter()
-            .map(|(place, row)| ProductionPlaceValue { place, ..row })
-            .collect(),
-    })
+    ProductionValueAgainstPrice::by_place(&page, site_place, home_place)
 }
 
 #[cfg(test)]

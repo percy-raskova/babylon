@@ -153,9 +153,10 @@ impl NationalSources {
                 class_hypergraph: policy.class_hypergraph,
                 abroad_politics: policy.abroad_politics.clone(),
                 detail: opening.detail,
-                value_terms: policy.value_accounts.as_ref().map(|accounts| {
-                    crate::national_economy::value_terms(&opening.opening, accounts)
-                }),
+                value_terms: policy
+                    .value_accounts
+                    .as_ref()
+                    .map(|accounts| accounts.terms(&opening.opening)),
                 counties,
                 cohorts,
                 pay,

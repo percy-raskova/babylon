@@ -9,7 +9,7 @@ use babylon_kernel::economic_identity::EconomicFunction;
 use babylon_kernel::economic_location::{EconomicLocation, ForeignCounterpart};
 use babylon_material_circuit::{AccountId, FinalDemandPrincipalId, MaterialCircuitState, SiteId};
 use babylon_persistence::economic_catalog::EconomicOpening;
-use babylon_persistence::national_economy::{value_terms, GameValueAccounts};
+use babylon_persistence::national_economy::GameValueAccounts;
 use babylon_tick::labour_access;
 use babylon_tick::material_replay::MaterialReplaySession;
 use babylon_tick::value_accounts::{self, ValueAgainstPricePage, ValueReceipts, ValueTerms};
@@ -65,7 +65,7 @@ fn hours_of(member: &LabourAndMoney) -> f64 {
 impl ValueFacts {
     pub fn read(opening: &EconomicOpening, accounts: &GameValueAccounts) -> Self {
         Self {
-            terms: value_terms(opening, accounts),
+            terms: accounts.terms(opening),
             sites: opening
                 .sites
                 .iter()

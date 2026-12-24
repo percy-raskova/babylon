@@ -10,6 +10,7 @@ use babylon_material_circuit::HouseholdTimeBasis;
 use babylon_material_circuit::HouseholdTimeBook;
 use babylon_material_circuit::HouseholdTimeCommitment;
 use babylon_material_circuit::HouseholdTimePolicy;
+use babylon_material_circuit::HouseholdTimeReceipt;
 use babylon_material_circuit::HouseholdUnmetTimeBurden;
 use babylon_material_circuit::LaborCompensation;
 use babylon_material_circuit::MaterialCatalog;
@@ -129,7 +130,7 @@ fn surveyed_unpaid_hours_leave_every_household_the_time_it_had_to_give() {
                 after.contribution_available_hours, before.contribution_available_hours,
                 "food {food}, day {day}"
             );
-            let met = |row: &babylon_material_circuit::HouseholdTimeReceipt| {
+            let met = |row: &HouseholdTimeReceipt| {
                 row.protected_unresolved_hours == 0 && row.unpaid_unresolved_hours == 0
             };
             assert_eq!(met(&after), met(&before), "food {food}, day {day}");

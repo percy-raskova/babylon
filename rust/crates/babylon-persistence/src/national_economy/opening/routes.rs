@@ -657,12 +657,13 @@ fn add_route_stages(
 #[cfg(test)]
 mod tests {
     use super::{handled_room, Network};
-    use crate::national_transport::{national_transport_reference, CargoClass, TransportMode};
+    use crate::national_transport::{self, CargoClass, TransportMode};
     use babylon_kernel::economic_location::EconomicLocation;
 
     /// The kinds of link goods take from one place to another, in order.
     fn way(by_cost: bool, from: &str, to: &str) -> Vec<TransportMode> {
-        let reference = national_transport_reference().expect("the captured reference");
+        let reference =
+            national_transport::national_transport_reference().expect("the captured reference");
         let mut network = Network::new(reference, by_cost).expect("a network");
         let place = |text: &str| -> EconomicLocation { text.parse().expect("a place") };
         network

@@ -30,7 +30,7 @@ ADR405_goods_go_the_way_that_costs_least:
     shops moved their orders to makers abroad, and the lane could not carry them.
     In a 52-period game Maui ordered 9.8 million days of food from Mexico and
     received 48 thousand, while Mexico had 4,600 million unsold. Once hunger kills
-    (ADR393) nobody could take Maui's or Honolulu's end for a story.
+    (ADR393), Maui and Honolulu starve of it.
   decision: |
     R1. Under the adjusted economy the way from a maker to a buyer is the one whose
     links' `cost_micros_per_tonne` sum to the least, and of equals the one with the
@@ -55,14 +55,32 @@ ADR405_goods_go_the_way_that_costs_least:
 
     R6. Every other world counts links as before and keeps its bytes.
   measured: |
-    Two games on the shop rule (ADR409), alike but for this record, with nobody
-    acting. After 15 turns jobs at home are 163.9 million in both. Kalawao's
-    homes, which went without nearly nine tenths of their food from turn 13 on
-    the old ways, are fed until turn 18, and Maui and Honolulu are fed
-    throughout. At turn 30 Puerto Rico has 1.45 million people at work,
-    1.39 million at the opening. The whole 52 turns, and what it does to the part of
-    each region's hours that goes to others (ADR386), are written here once
-    both games have closed.
+    Two games of 52 periods on the shop rule (ADR409) with nobody acting, alike
+    but for this record: goods by the fewest links, and by the least cost.
+
+    Puerto Rico ends with 31 thousand people at work by links and 1.38
+    million by cost (1.39 million at the opening). By links 93 in 100 of the food
+    its people need goes unmet at the end; by cost none does. The Virgin
+    Islands end with 2 thousand at work and 38 thousand. At home 156.8 million
+    people work at the end by links and 157.9 million by cost. The worst 13
+    periods at home are 2.4 in 100 down and 2.3, against a limit of 15.
+
+    The part of each region's hours that goes to others (ADR386), in points of
+    100, averaged over periods 16 to 30 and over 40 to 52, by links and then by cost:
+    Sub-Saharan Africa 39.2 and 42.2, then 23.7 and 15.1, so its change
+    turns round; Mexico 41.0 and 38.6, then 41.1 and 37.8, lower all
+    through; Russia 45.4 and 45.6, then 45.8 and 48.7; China 45.7 and 47.0,
+    then 39.7 and 40.8; India 59.0 and 59.4, then 55.3 and 56.9; Latin America
+    40.1 and 40.1, then 37.2 and 36.9; the rest of Asia 42.8 and 41.8, then
+    35.0 and 33.3; West Asia and North Africa 47.7 and 48.4, then 49.1 and
+    49.7. Three games alike but for their session's name differ by up to 3.5 for
+    Africa, 5.0 for the rest of Asia and 2.1 for Russia over periods 40 to 52.
+
+    Three very small places still end hungry. Everything their shops order
+    comes; what their people lack is money. Kalawao (67 people) goes without
+    from period 33 by cost and from period 4 by links, Nantucket from period 19 both
+    ways, and the North Slope of Alaska from period 12 by cost alone. They are
+    looked at apart from this record.
   alternatives_rejected:
     - >-
       Ships first, then roads, then planes, as a written order: the reference

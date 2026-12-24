@@ -2,18 +2,11 @@
 
 <!-- vale off -->
 
-This file lists every settled design ruling, one line each, with its source and
-date. Before you propose a design, or ask the Director a question, search this
-file for the topic (`rg -i '<topic>' ai/decisions/LEDGER.md`), then read the
-record it points to, then check git history for an earlier implementation
-(section 4). Bring the Director only what this file and history leave open. If
-two lines here disagree, the later one governs unless a line says otherwise;
-say which two you found.
-
-Keep it current: add a line in the same PR that records a new ruling. A ruling
-with an ADR needs no hand-written line; section 5 is generated from
-`ai/decisions/index.yaml` by `mise run decisions:ledger`, and
-`mise run check:decisions-ledger` fails in CI when it is stale.
+**Frozen on 2026-12-24. Add nothing here.** Every row of sections 1 to 1.2 is a
+file of its own in `ai/decisions/rulings/`, and `python3 tools/decisions.py
+about <topic>` answers from those files and the ADRs. This file stays as it was
+until the old records move, for the links that name it. Section 4, on deleted
+code, is still the place to look.
 
 ## 1. Rulings recorded outside an ADR
 

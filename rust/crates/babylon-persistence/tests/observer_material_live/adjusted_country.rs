@@ -4,7 +4,8 @@
 //!
 //! Each close is committed by `advance_and_commit`, so the register, the receipts of format 23 and
 //! the period's lookup are written as a campaign writes them; each reopening reads them back and
-//! must reach the same tick, world hash and register. The run takes about a quarter of an hour, so
+//! must reach the same tick, world hash and register. The bills between businesses (ADR398) are then read
+//! back through the full observer, as the workplace and county pages read them. The run tak about a quarter of an hour, so
 //! the test is ignored and belongs to the `adjusted_country` live focus of
 //! `tools/run_rust_postgres.sh`, which is local only.
 use super::support::DisposableTarget;
@@ -13,6 +14,7 @@ use babylon_kernel::replay::{ReplaySeed, ReplaySessionId};
 use babylon_persistence::economic_catalog::{self, CapturedEconomicCatalog};
 use babylon_persistence::identity::CampaignId;
 use babylon_persistence::material_runtime::{DurableMaterialRuntime, MaterialRuntimeFoundation};
+use babylon_persistence::observer_reader::{ObserverEconomyReader, ObserverVisibility};
 use postgres::NoTls;
 use std::time::Instant;
 use uuid::Uuid;
@@ -65,10 +67,51 @@ fn stored_sizes(target: &DisposableTarget, tick: u64) -> (i32, i32, i32) {
     (row.get(0), row.get(1), row.get(2))
 }
 
+/// What the workplace and county pages show of the bills at a committed close: the country's sum is what
+/// the register holds, and the largest debtor's own page names makers that sold to it for the same sum.
+fn check_bills(target: &mut DisposableTarget, tick: u64) {
+    super::install_reader_role(&target.writer).expect("reader grants");
+    super::provision_observer_role(&target.writer).expect("observer grants");
+    let config = target.login("babylon_observer", "billsobserver");
+    let observer = ObserverEconomyReader::connect(&config, ObserverVisibility::FullObserver)
+        .expect("the full observer target is bounded");
+    let mut cursor = None;
+    let payments = observer
+        .committed_economic_payments_with_cursor(campaign(), tick, &mut cursor)
+        .expect("the committed close");
+    let cursor = cursor.as_ref().expect("the full observer's cursor");
+    let foundation = cursor
+        .admission_handle()
+        .expect("the admitted catalog")
+        .digest();
+    let hash = *payments.source.identity.tick_content_hash().as_bytes();
+    let all = cursor
+        .all_bills_for_frame(campaign(), tick, foundation, hash)
+        .expect("the country's bills");
+    assert!(
+        all.sold_micros > 0 && all.owed_micros > 0,
+        "businesses bought on bills in the period: {all:?}"
+    );
+    let debtor = all.largest.first().expect("a business that owes");
+    let own = cursor
+        .site_bills_for_frame(campaign(), tick, debtor.site_id, foundation, hash)
+        .expect("the largest debtor's own page");
+    let owed: i128 = own
+        .owes
+        .iter()
+        .map(|row| row.due_micros + row.overdue_micros)
+        .sum();
+    assert_eq!(owed, debtor.due_micros + debtor.overdue_micros);
+    println!(
+        "ADJUSTED DB BILLS {tick}: {} businesses owe {} micro-dollars to {}, {} sold on bills in the period",
+        all.debtors, all.owed_micros, all.creditors, all.sold_micros
+    );
+}
+
 #[test]
 #[ignore = "requires the task-owned disposable PostgreSQL runtime; about a quarter of an hour"]
 fn the_adjusted_country_is_created_played_and_reopened() {
-    let target = DisposableTarget::create();
+    let mut target = DisposableTarget::create();
     let started = Instant::now();
     let foundation = foundation();
     let digest = foundation.digest();
@@ -117,5 +160,7 @@ fn the_adjusted_country_is_created_played_and_reopened() {
             started.elapsed()
         );
     }
+    drop(runtime);
+    check_bills(&mut target, PERIODS);
     println!("ADJUSTED DB PASS: {PERIODS} periods created, committed and reopened");
 }

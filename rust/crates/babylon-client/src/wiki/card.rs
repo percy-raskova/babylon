@@ -255,6 +255,7 @@ mod tests {
         "business-income",
         "business-cash-flow",
         "business-accounts",
+        "business-bills",
         "business-sites",
         "business-stock",
         "business-cover",

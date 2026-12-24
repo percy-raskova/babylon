@@ -1000,12 +1000,10 @@ effect = "When the period before was read in the session, each class hull breath
 [[subsystem]]
 id = "feature/credit-bills"
 kind = "feature"
-status = "off"
-producer = "rust/crates/babylon-persistence/src/national_economy/opening/templates.rs::bills_between_businesses"
-consumer = "rust/crates/babylon-persistence/src/national_economy/opening/templates.rs::bills"
-effect = "Businesses trade on bills of credit between them."
-reason = "game.toml sets [credit] bills = false; balance with it on is unverified."
-tracking = "PER-393"
+status = "live"
+producer = "rust/crates/babylon-material-circuit/src/financial/bills.rs::settle"
+consumer = "rust/crates/babylon-client/src/wiki/cards/business_bills.rs::render"
+effect = "A business short of cash buys its materials on a bill, pays it before its next payroll, and leaves its maker with the loss if it cannot; every workplace's page lists the bills it owes and is owed."
 
 [[subsystem]]
 id = "feature/dossier-investigate"

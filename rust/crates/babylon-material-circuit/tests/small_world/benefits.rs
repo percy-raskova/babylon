@@ -3,10 +3,10 @@
 
 use super::support::{self, Fund, Push, Snapshot, World, LAID_OFF, NO_EARNER, UTILITY};
 use babylon_material_circuit::{
-    self as engine, AccountId, CircuitAccounting, FoodAidClaim, LaborCapacityRow, LayoffRecord,
-    MaterialCatalog, MaterialCircuitError, MaterialCircuitState, MaterialCircuitTransition,
-    MonetaryCircuit, PeriodCloseInputs, PublicProgram, PublicProgramKey, PublicProgramTerms,
-    PublicSpendingRule, PublicTransferTreatment, StaffingMemberBinding, TaxReceipt,
+    self as engine, AccountId, CircuitAccounting, FoodAidClaim, LayoffRecord, MaterialCatalog,
+    MaterialCircuitError, MaterialCircuitState, MaterialCircuitTransition, MonetaryCircuit,
+    PeriodCloseInputs, PublicProgram, PublicProgramKey, PublicProgramTerms, PublicSpendingRule,
+    PublicTransferTreatment, StaffingMemberBinding, TaxReceipt,
 };
 
 /// The benefits world with the fund's per-person benefit alone: no after-layoff program, which the

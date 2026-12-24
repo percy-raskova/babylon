@@ -991,7 +991,7 @@ fn menu_saved_games(panel: &mut ChildSpawnerCommands) {
     ));
     scoped_button(
         panel,
-        "Reopen current campaign [R]",
+        "Reopen the game you left  [R]",
         ObserverCommand::ReopenCampaign,
         true,
     );

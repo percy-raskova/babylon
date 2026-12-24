@@ -60,9 +60,10 @@ ADR471_a_government_abroad_pays_its_own_prices_and_borrows_at_home:
     businesses' operating income, with the share of output it is solved for
     and where that share is published. Africa south of the Sahara has the one
     row. The rate is not a published rate.
-    It was solved in the game, with nobody acting, over 52 periods: at 47% the
-    region's taxes came to 15.3 of every 100 dollars of its wages and profits,
-    and at 50% to 16.5, so 48.2% gives the published 15.8. It has to be solved
+    It was solved in the game, with nobody acting, over 52 periods and with G5
+    in. At 46.6% the region's taxes came to 16.1 of every 100 dollars of its
+    wages and profits, at 48.2% to 16.5 and at 50% to 17.2. A straight line
+    through the three gives the published 15.8 at 45.8%. It has to be solved
     again when the region's profits change much.
 
     G4. A YEAR OF TAXES. What an account may owe is two periods of its
@@ -82,34 +83,53 @@ ADR471_a_government_abroad_pays_its_own_prices_and_borrows_at_home:
     and relief there is still won.
   measured: |
     2026-12-24, the class game of round three (e14ec4b42), nobody acting, 52
-    periods, the same dice. Public work is each government's hours over the 52
-    periods against its first period's.
+    periods, the same dice. Public work is each government's hours over the
+    periods against its first period's. The first three games are without G5.
 
-    | | Before | One period's taxes | A year of taxes |
-    |---|---|---|---|
-    | Africa's rate | the country's | 50% | 50% |
-    | Public work abroad | 90.7% | 96.4% | 97.3% |
-    | Africa south of the Sahara | 50% | 91% | 93% |
-    | Latin America and the Caribbean | 87% | 79% | 79% |
-    | Mexico | 96% | 97% | 97% |
-    | The other nine, the lowest | 98% | 98% | 99.7% |
-    | Worst part of its food a region went without | 27% | none | none |
-    | At work in the country, period 52 | 158.3 million | 156.9 | 156.2 |
-    | At work abroad, period 52 | 3,187 million | 3,094 | 3,098 |
-    | Worst 13 periods for jobs in the country | -2.1% | -2.4% | -2.6% |
-    | Breaks | none | none | none |
+    | | Before | One period's taxes | A year of taxes | A year, and G5 |
+    |---|---|---|---|---|
+    | Africa's rate | the country's | 50% | 50% | 46.6% |
+    | Public work abroad | 90.7% | 96.4% | 97.3% | 95.9% |
+    | Africa south of the Sahara | 50% | 91% | 93% | 82% |
+    | Latin America and the Caribbean | 87% | 79% | 79% | 87% |
+    | Worst part of its food a region went without | 27% | none | none | none |
+    | At work in the country, period 52, millions | 158.3 | 156.9 | 156.2 | 158.6 |
+    | At work abroad, period 52, millions | 3,187 | 3,094 | 3,098 | 3,144 |
+    | At work abroad, the average, millions | 3,247 | | 3,153 | 3,198 |
+    | Support to households abroad, thousand million dollars a period | 928 | | 18 | 206 |
+    | Worst 13 periods for jobs in the country | -2.1% | -2.4% | -2.6% | -2.2% |
+    | Breaks | none | none | none | none |
 
-    At 47%, with a year of taxes, public work abroad holds 96.3% and Africa's
-    86%. The year of taxes holds more public work, so it stays.
+    The year of taxes holds more public work than one period's, so it stays.
 
-    What it costs. The inflated budgets had left about 600 to 1,200 thousand
-    million dollars a period over, and each region paid them out to its
-    households as support. That money bought more goods than their wages could,
-    some of them from this country. Without it 89 million fewer people work
-    abroad at period 52, 2.8%, and 2 million fewer at home, 1.3%; nobody goes
-    short of food for it. Latin America's government keeps less public work
-    than before, 79% against 87%, because its taxes fall short of its costs by
-    more than two periods of them.
+    What it costs, region by region: people at work, the average of the 52
+    periods in millions, against the support its households lost as a part of
+    their wages.
+
+    | Region | Before | A year, no G5 | With G5 | Change | Support lost |
+    |---|---|---|---|---|---|
+    | Canada | 17.6 | 15.8 | 17.4 | -1.6% | 0.7% |
+    | China | 579.1 | 562.7 | 567.0 | -2.1% | 13.1% |
+    | European Union | 189.9 | 169.1 | 191.3 | 0.8% | 0.8% |
+    | India | 602.2 | 584.0 | 582.6 | -3.2% | 27.2% |
+    | Japan | 51.9 | 46.9 | 52.4 | 1.0% | 0.9% |
+    | Latin America and the Caribbean | 211.6 | 205.9 | 207.4 | -2.0% | 9.2% |
+    | Mexico | 53.3 | 52.0 | 52.5 | -1.5% | 12.2% |
+    | Rest of Asia and the Pacific | 593.3 | 585.7 | 588.4 | -0.8% | 10.4% |
+    | Rest of Europe | 64.9 | 58.6 | 61.7 | -4.9% | 2.8% |
+    | Russia | 59.3 | 57.8 | 58.9 | -0.7% | 10.1% |
+    | Africa south of the Sahara | 547.4 | 544.5 | 546.8 | -0.1% | 3.5% |
+    | West Asia and North Africa | 276.6 | 270.0 | 271.6 | -1.8% | 19.1% |
+
+    The inflated budgets had left hundreds of thousand millions of dollars a
+    period over, and each region paid them out to its households as support.
+    That money bought more goods than their wages could. Most of it is gone,
+    and with it 49 million jobs abroad on average, 1.5%. The country keeps its
+    own: 158.6 million at work at period 52 against 158.3. Nobody goes short
+    of food for it. About a fifth of the old support comes back with G5, paid
+    out of taxes the governments did collect. The rest of Europe is the one
+    region that loses more jobs than its lost support explains, and why isn't
+    traced.
   left_out: |
     - DEBT OWED ABROAD. In the real world these governments owe much of their
       debt to lenders in the rich countries, and what they pay on it is a

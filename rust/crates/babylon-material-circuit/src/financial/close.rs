@@ -1,7 +1,7 @@
 use super::bills::Owing;
 use super::cut;
 use super::debt;
-use super::follow::{self, RowOffer};
+use super::follow::{self, KeptBack, RowOffer};
 use super::programs;
 use super::CapitalContributionReceipt;
 use super::DebtBook;
@@ -82,13 +82,13 @@ fn kept_back(
     book: &DebtBook,
     rows: &[PublicAllocation],
     free: Currency,
-) -> Result<follow::KeptBack> {
+) -> Result<KeptBack> {
     let kept = if passes_on && book.owed()? == super::zero() {
         standing_of(rows)?
     } else {
         free
     };
-    Ok(follow::KeptBack { free, kept })
+    Ok(KeptBack { free, kept })
 }
 
 /// The cap of each row of one account (ADR381): an operating grant to a workplace is capped at what the

@@ -4,18 +4,16 @@
 //! A market policy that sets `equipment_from_any_maker` binds no order to a maker for longer than one pass of
 //! sending. At each close the units a maker did not send are withdrawn, and each process's new order goes to
 //! one of the makers its site has a supply way to: the cheapest whose spare stock covers the order, else the
-//! one with the most spare stock. Where the policy also sets `equipment_soonest_maker_first` (PER-388), a maker
-//! whose machines come sooner and that has any to spare comes before a cheaper one, and what a maker made in the
-//! period just closed counts as its to spare beside its stock: a maker that works to order holds none, and turning
-//! from it would leave it paying its people for machines nobody asked for. Every number is whole.
+//! one with the most spare stock. Where the policy also sets `equipment_soonest_maker_first` (ADR465), a new order
+//! goes to the makers whose machines come soonest, whatever they hold, and only an order one of them did not send
+//! turns to a later maker with stock. Every number is whole.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::{ProductiveEquipment, Result};
 use crate::{
     CircuitAccounting, GoodId, MaterialCatalog, MaterialCircuitError, MaterialCircuitState,
-    MoneyTransferReceipt, OrderId, OutboundOrderId, ProcessOutput, ProductionReceipt, SiteId,
-    SupplierTransport, UnitId,
+    MoneyTransferReceipt, OrderId, OutboundOrderId, ProcessId, SiteId, SupplierTransport, UnitId,
 };
 use babylon_kernel::currency::Currency;
 
@@ -34,7 +32,8 @@ pub(crate) fn asked_for(catalog: &MaterialCatalog) -> bool {
 /// to what was sent and the money reserved for the rest returns to the buyer. An order of which nothing was
 /// sent leaves no row. An order paid at delivery has no money reserved for its unsent units and only shrinks.
 /// Where the buyer advanced a part of the price, the maker pays the advance of the unsent units back as far as
-/// its cash pays, and the units whose advance it cannot pay back stay on order with it.
+/// its cash pays, and the units whose advance it cannot pay back stay on order with it. Answers the processes
+/// whose order was not sent whole.
 ///
 /// # Errors
 /// `OrderInvariant` for an order sent beyond what was ordered; the book's refusals.
@@ -42,22 +41,28 @@ pub(crate) fn withdraw_unsent(
     content: &ProductiveEquipment,
     state: &mut MaterialCircuitState,
     transfers: &mut Vec<MoneyTransferReceipt>,
-) -> Result<()> {
+) -> Result<BTreeSet<ProcessId>> {
+    let mut unsent_of = BTreeSet::new();
     let Some(last) = state.period.checked_sub(1) else {
-        return Ok(());
+        return Ok(unsent_of);
     };
-    let standing: BTreeSet<OrderId> = content
+    let standing: BTreeMap<OrderId, ProcessId> = content
         .investment_policies
         .iter()
-        .map(|policy| super::equipment_purchase_order_id(last, policy.process_id))
+        .map(|policy| {
+            (
+                super::equipment_purchase_order_id(last, policy.process_id),
+                policy.process_id,
+            )
+        })
         .collect();
     let CircuitAccounting::Monetary(economy) = &mut state.accounting else {
         return Err(MaterialCircuitError::EquipmentInvariant);
     };
     for order in &mut state.orders {
-        if !standing.contains(&order.order_id) {
+        let Some(&process) = standing.get(&order.order_id) else {
             continue;
-        }
+        };
         let unsent = order
             .ordered
             .checked_sub(order.shipped)
@@ -65,6 +70,7 @@ pub(crate) fn withdraw_unsent(
         if unsent == 0 {
             continue;
         }
+        unsent_of.insert(process);
         let id = OutboundOrderId::Delivery(order.order_id);
         // The money reserved for units not sent: all of them, or none for an order paid at delivery.
         let reserved = economy
@@ -86,7 +92,7 @@ pub(crate) fn withdraw_unsent(
         }
     }
     state.orders.retain(|order| order.ordered > 0);
-    Ok(())
+    Ok(unsent_of)
 }
 
 /// The makers each buyer may choose, and what each maker has to spare.
@@ -95,13 +101,12 @@ pub(crate) struct Makers {
     /// where the market policy sets `equipment_soonest_maker_first`, by the periods the way takes, else 0 for all;
     /// then the cheapest first and the lower site id on a tie. The buyer itself is never one.
     ways: BTreeMap<Product, Vec<(u32, Currency, SiteId)>>,
-    /// By maker's product, its stock, and where the soonest maker comes first what it made in the period just
-    /// closed, less the units asked of it and not sent. It may be under zero.
+    /// By maker's product, its stock less the units asked of it and not sent. It may be under zero.
     spare: BTreeMap<Product, i128>,
 }
 
 impl Makers {
-    /// Read the ways, the stocks, what `made` says each maker made in the period just closed and the standing orders.
+    /// Read the ways, the stocks and the standing orders.
     ///
     /// # Errors
     /// `OrderInvariant` for an order sent beyond what was ordered; `Arithmetic` on overflow.
@@ -110,7 +115,6 @@ impl Makers {
         state: &MaterialCircuitState,
         content: &ProductiveEquipment,
         offers: &BTreeMap<Product, Currency>,
-        made: &[ProductionReceipt],
     ) -> Result<Self> {
         let goods: BTreeSet<(GoodId, UnitId)> = content
             .definitions
@@ -154,9 +158,6 @@ impl Makers {
                 )?;
             }
         }
-        if soonest_first {
-            count_made(&mut spare, &catalog.process_outputs, &goods, made)?;
-        }
         for order in &state.orders {
             if goods.contains(&(order.good_id, order.unit_id)) {
                 let unsent = order
@@ -177,15 +178,18 @@ impl Makers {
     /// `reckon` gives the units the buyer orders at a price, with whatever else the caller keeps of the
     /// reckoning. The makers whose ways take the same periods are read together, the soonest first. Of them the
     /// cheapest whose spare stock covers the units gets the order; where none covers them, the one with the most
-    /// spare stock, the cheaper then the lower site id on a tie. Only where none of them has any does the buyer
-    /// turn to the next; where no maker has any, the one with the least asked of it beyond its stock gets it. What
-    /// a maker cannot send is withdrawn and asked again at the next close.
+    /// spare stock, the cheaper then the lower site id on a tie. A new order goes no further: the soonest makers
+    /// are asked whatever they hold, so that they make it. Where it is asked `again`, because a maker did not send
+    /// the last whole, and none of the soonest has any, the buyer turns to the next; where no maker has any, the one
+    /// with the least asked of it beyond its stock gets it. What a maker cannot send is withdrawn and asked again at
+    /// the next close.
     ///
     /// # Errors
     /// `EquipmentInvariant` for a buyer with no maker to choose; the refusals of `reckon`.
     pub(crate) fn choose<T>(
         &self,
         want: Product,
+        again: bool,
         mut reckon: impl FnMut(Currency) -> Result<(u64, T)>,
     ) -> Result<(SiteId, Currency, T)> {
         let makers = self
@@ -208,7 +212,7 @@ impl Makers {
                     most = Some((spare, maker, price));
                 }
             }
-            if most.is_some_and(|(best, _, _)| best > 0) {
+            if !again || most.is_some_and(|(best, _, _)| best > 0) {
                 break;
             }
         }
@@ -231,29 +235,6 @@ impl Makers {
     }
 }
 
-/// What each maker made of the machines in `goods` in the period just closed comes on its spare stock.
-fn count_made(
-    spare: &mut BTreeMap<Product, i128>,
-    outputs: &[ProcessOutput],
-    goods: &BTreeSet<(GoodId, UnitId)>,
-    made: &[ProductionReceipt],
-) -> Result<()> {
-    for row in made {
-        let Ok(index) = outputs.binary_search_by_key(&row.process_id, |output| output.process_id)
-        else {
-            continue;
-        };
-        let output = &outputs[index];
-        if goods.contains(&(output.good_id, output.unit_id)) {
-            let units = i128::from(row.produced_batches)
-                .checked_mul(i128::from(output.quantity_per_batch))
-                .ok_or(MaterialCircuitError::Arithmetic)?;
-            add(spare, (row.site_id, output.good_id, output.unit_id), units)?;
-        }
-    }
-    Ok(())
-}
-
 fn add(map: &mut BTreeMap<Product, i128>, key: Product, value: i128) -> Result<()> {
     let sum = map.entry(key).or_default();
     *sum = sum
@@ -264,12 +245,10 @@ fn add(map: &mut BTreeMap<Product, i128>, key: Product, value: i128) -> Result<(
 
 #[cfg(test)]
 mod tests {
-    use super::{count_made, Makers, Product};
-    use crate::{
-        GoodId, MaterialCircuitError, ProcessId, ProcessOutput, ProductionReceipt, SiteId, UnitId,
-    };
+    use super::{Makers, Product};
+    use crate::{GoodId, MaterialCircuitError, SiteId, UnitId};
     use babylon_kernel::currency::Currency;
-    use std::collections::{BTreeMap, BTreeSet};
+    use std::collections::BTreeMap;
 
     fn site(byte: u8) -> SiteId {
         SiteId::from_bytes([byte; 32])
@@ -317,7 +296,7 @@ mod tests {
     #[test]
     fn the_cheapest_maker_that_covers_the_order_gets_it() {
         let chosen = makers(&[(2, 30, 5), (3, 20, 1), (4, 25, 2)])
-            .choose(product(1), TWO_UNITS)
+            .choose(product(1), true, TWO_UNITS)
             .expect("a maker is chosen");
         assert_eq!((chosen.0, chosen.1), (site(4), price(25)));
     }
@@ -325,7 +304,7 @@ mod tests {
     #[test]
     fn the_lower_site_gets_it_at_one_price() {
         let chosen = makers(&[(3, 20, 2), (2, 20, 2)])
-            .choose(product(1), TWO_UNITS)
+            .choose(product(1), true, TWO_UNITS)
             .expect("a maker is chosen");
         assert_eq!(chosen.0, site(2));
     }
@@ -333,7 +312,7 @@ mod tests {
     #[test]
     fn where_none_covers_it_the_shortest_queue_gets_it() {
         let chosen = makers(&[(2, 20, -4), (3, 30, -1), (4, 25, -1)])
-            .choose(product(1), TWO_UNITS)
+            .choose(product(1), true, TWO_UNITS)
             .expect("a maker is chosen");
         assert_eq!((chosen.0, chosen.1), (site(4), price(25)));
     }
@@ -342,7 +321,7 @@ mod tests {
     fn the_soonest_maker_that_covers_the_order_gets_it_though_dearer() {
         let own = makers_of(&[(2, 30, 2), (3, 20, 5)], Some(2));
         let chosen = own
-            .choose(product(1), TWO_UNITS)
+            .choose(product(1), true, TWO_UNITS)
             .expect("a maker is chosen");
         assert_eq!((chosen.0, chosen.1), (site(2), price(30)));
         assert_eq!(own.first_price(product(1)), Some(price(30)));
@@ -352,58 +331,35 @@ mod tests {
     fn a_soonest_maker_with_any_stock_is_asked_before_a_later_one_that_covers_the_order() {
         let mut makers = makers_of(&[(2, 30, 1), (3, 25, 5), (4, 20, 2)], Some(2));
         let first = makers
-            .choose(product(1), TWO_UNITS)
+            .choose(product(1), true, TWO_UNITS)
             .expect("a maker is chosen");
         assert_eq!((first.0, first.1), (site(2), price(30)));
         // The next buyer finds its stock spoken for, and turns to the cheapest of the others that covers it.
         makers.take(product(2), 2).expect("the units are taken");
         let next = makers
-            .choose(product(1), TWO_UNITS)
+            .choose(product(1), true, TWO_UNITS)
             .expect("a maker is chosen");
         assert_eq!((next.0, next.1), (site(4), price(20)));
     }
 
     #[test]
-    fn a_maker_that_sold_out_is_asked_for_what_it_made_in_the_period() {
-        let mut makers = makers_of(&[(2, 30, 0), (3, 20, 5)], Some(2));
-        let first = makers
-            .choose(product(1), TWO_UNITS)
+    fn a_new_order_goes_to_the_soonest_maker_whatever_it_holds() {
+        let makers = makers_of(&[(2, 30, 0), (3, 20, 5)], Some(2));
+        let new = makers
+            .choose(product(1), false, TWO_UNITS)
             .expect("a maker is chosen");
-        assert_eq!(first.0, site(3));
-        let (_, good_id, unit_id) = product(1);
-        let process = |byte: u8| ProcessId::from_bytes([byte; 32]);
-        let output = |byte: u8, good_id: GoodId| ProcessOutput {
-            process_id: process(byte),
-            site_id: site(2),
-            good_id,
-            unit_id,
-            quantity_per_batch: 2,
-        };
-        let ran = |byte: u8, produced_batches: u64| ProductionReceipt {
-            process_id: process(byte),
-            site_id: site(2),
-            planned_batches: 4,
-            produced_batches,
-        };
-        // The near maker ran one batch of two machines, and one of another good that does not count.
-        count_made(
-            &mut makers.spare,
-            &[output(1, good_id), output(2, GoodId::from_bytes([9; 32]))],
-            &BTreeSet::from([(good_id, unit_id)]),
-            &[ran(1, 1), ran(2, 1)],
-        )
-        .expect("the counts fit");
-        assert_eq!(makers.spare.get(&product(2)), Some(&2));
-        let next = makers
-            .choose(product(1), TWO_UNITS)
+        assert_eq!((new.0, new.1), (site(2), price(30)));
+        // What it did not send is asked of the next, which has stock.
+        let again = makers
+            .choose(product(1), true, TWO_UNITS)
             .expect("a maker is chosen");
-        assert_eq!((next.0, next.1), (site(2), price(30)));
+        assert_eq!((again.0, again.1), (site(3), price(20)));
     }
 
     #[test]
     fn where_no_maker_near_or_far_has_stock_the_shortest_queue_gets_it() {
         let chosen = makers_of(&[(2, 10, -3), (3, 25, 0), (4, 20, -1)], Some(2))
-            .choose(product(1), TWO_UNITS)
+            .choose(product(1), true, TWO_UNITS)
             .expect("a maker is chosen");
         assert_eq!((chosen.0, chosen.1), (site(3), price(25)));
     }
@@ -412,7 +368,7 @@ mod tests {
     fn the_units_are_reckoned_at_each_makers_price() {
         // Sixty buys three at 20 and two at 30: the cheaper maker cannot cover three, the dearer covers two.
         let chosen = makers(&[(2, 20, 2), (3, 30, 2)])
-            .choose(product(1), |at| {
+            .choose(product(1), true, |at| {
                 let units = u64::try_from(60 / at.micro_units()).expect("a small number");
                 Ok((units, units))
             })
@@ -425,14 +381,14 @@ mod tests {
         let mut makers = makers(&[(2, 20, 2), (3, 30, 2)]);
         makers.take(product(2), 2).expect("the units are taken");
         let chosen = makers
-            .choose(product(1), TWO_UNITS)
+            .choose(product(1), true, TWO_UNITS)
             .expect("a maker is chosen");
         assert_eq!(chosen.0, site(3));
     }
 
     #[test]
     fn a_buyer_with_no_way_is_refused() {
-        let chosen = makers(&[(2, 20, 2)]).choose(product(9), TWO_UNITS);
+        let chosen = makers(&[(2, 20, 2)]).choose(product(9), true, TWO_UNITS);
         assert_eq!(chosen.err(), Some(MaterialCircuitError::EquipmentInvariant));
     }
 }

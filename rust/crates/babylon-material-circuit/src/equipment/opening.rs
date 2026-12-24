@@ -101,7 +101,7 @@ impl Opening {
                 BTreeMap::new()
             },
             makers: if super::makers::asked_for(catalog) {
-                Some(Makers::read(catalog, state, content, &offers, &[])?)
+                Some(Makers::read(catalog, state, content, &offers)?)
             } else {
                 None
             },
@@ -144,7 +144,7 @@ impl Opening {
             Ok((units, units))
         };
         if let Some(makers) = &mut self.makers {
-            let chosen = makers.choose(want, reckon)?;
+            let chosen = makers.choose(want, false, reckon)?;
             makers.take((chosen.0, want.1, want.2), chosen.2)?;
             return Ok(chosen);
         }

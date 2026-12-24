@@ -14,7 +14,7 @@ use crate::valuation::CostClose;
 use crate::{
     AccountId, CircuitAccounting, EquipmentPosition, MaterialCatalog, MonetaryBook,
     MoneyTransferReceipt, OrderAccessMode, OrderId, OrderRow, OutboundOrderId, ProcessOutput,
-    ProductionDemandPolicy, ProductionReceipt, PurchaseEscrow,
+    ProductionDemandPolicy, PurchaseEscrow,
 };
 use babylon_kernel::currency::Currency;
 
@@ -98,6 +98,8 @@ struct Evidence {
     /// The makers a buyer may choose, where any maker with stock may fill an order (PER-379); else none, and
     /// the order goes to the maker of the policy.
     makers: Option<Makers>,
+    /// The processes whose last order its maker did not send whole: they ask again.
+    unsent: BTreeSet<ProcessId>,
     /// Whether the policy's most machines is not read (PER-379): the plan and the replacement target set the aim.
     without_ceiling: bool,
     /// Whether a process at its equipment's bound that sold what it made aims past its plan (PER-379).
@@ -220,7 +222,6 @@ impl Evidence {
         content: &ProductiveEquipment,
         position: &EquipmentPosition,
         withdrawn: &BTreeSet<OrderId>,
-        made: &[ProductionReceipt],
     ) -> Result<Self> {
         let stock: InventoryLedger = state
             .inventory
@@ -261,6 +262,7 @@ impl Evidence {
                 BTreeMap::new()
             },
             makers: None,
+            unsent: BTreeSet::new(),
             without_ceiling: catalog
                 .market_clearing
                 .as_ref()
@@ -276,7 +278,7 @@ impl Evidence {
             },
         };
         if super::makers::asked_for(catalog) {
-            result.makers = Some(Makers::read(catalog, state, content, &result.offers, made)?);
+            result.makers = Some(Makers::read(catalog, state, content, &result.offers)?);
         }
         for pending in &position.pending {
             add(&mut result.pending, pending.process_id, pending.units)?;
@@ -438,7 +440,7 @@ pub(crate) fn plan_needs(
         _ => BTreeSet::new(),
     };
     let position = super::position(state);
-    let mut evidence = Evidence::new(catalog, state, content, position, &withdrawn, &[])?;
+    let mut evidence = Evidence::new(catalog, state, content, position, &withdrawn)?;
     for p in &content.investment_policies {
         let (b, d) = content.definition(p.process_id)?;
         let planned = evidence
@@ -547,7 +549,8 @@ fn decision(
         Ok((admitted, (expansion, admitted)))
     };
     let (supplier, price, (expansion, admitted)) = if let Some(makers) = &mut evidence.makers {
-        let chosen = makers.choose((b.site_id, machine.0, machine.1), reckon)?;
+        let again = evidence.unsent.contains(&p.process_id);
+        let chosen = makers.choose((b.site_id, machine.0, machine.1), again, reckon)?;
         makers.take((chosen.0, machine.0, machine.1), chosen.2 .1)?;
         chosen
     } else {
@@ -590,18 +593,10 @@ fn decision(
     row.validate()?;
     Ok(row)
 }
-/// What the equipment decision reads of the production of the period it closes.
-#[derive(Clone, Copy)]
-pub(crate) struct ClosedProduction<'a> {
-    pub(crate) costs: &'a CostClose,
-    /// What each process ran.
-    pub(crate) made: &'a [ProductionReceipt],
-}
-
 pub(crate) fn invest(
     catalog: &MaterialCatalog,
     state: &mut MaterialCircuitState,
-    closed: ClosedProduction<'_>,
+    costs: &CostClose,
     transfers: &mut Vec<MoneyTransferReceipt>,
     portfolios: &CompanyInvestment,
 ) -> Result<Vec<InvestmentReceipt>> {
@@ -613,18 +608,14 @@ pub(crate) fn invest(
     if content.investment_policies.is_empty() {
         return Ok(vec![]);
     }
-    if super::makers::asked_for(catalog) {
-        super::makers::withdraw_unsent(content, state, transfers)?;
-    }
+    let unsent = if super::makers::asked_for(catalog) {
+        super::makers::withdraw_unsent(content, state, transfers)?
+    } else {
+        BTreeSet::new()
+    };
     let mut position = super::position(state).clone();
-    let mut evidence = Evidence::new(
-        catalog,
-        state,
-        content,
-        &position,
-        &BTreeSet::new(),
-        closed.made,
-    )?;
+    let mut evidence = Evidence::new(catalog, state, content, &position, &BTreeSet::new())?;
+    evidence.unsent = unsent;
     let CircuitAccounting::Monetary(m) = &mut state.accounting else {
         return Err(MaterialCircuitError::EquipmentInvariant);
     };
@@ -638,7 +629,7 @@ pub(crate) fn invest(
             p,
             &mut evidence,
             &m.book,
-            closed.costs,
+            costs,
             portfolios,
         )?;
         if row.admitted_units > 0 {

@@ -461,13 +461,14 @@ market_clearing:
   PER388_equipment_soonest_maker_first: >-
     one asking and no stored field; read only where any maker with stock may fill an equipment order (PER-379).
     Where it is set, the makers a buyer may choose are ordered by the periods the way to them takes, the sum of its
-    stages' travel periods and 0 for a local way, then by the price they post, then by site id. A maker's spare stock
-    is its stock and what it made in the period just closed, which it can make again, less the units asked of it and not sent; at
-    the opening, before any period has closed, it is its stock less those. The makers of the fewest periods are read first: the cheapest whose spare stock covers the order gets it, else the one with the
+    stages' travel periods and 0 for a local way, then by the price they post, then by site id. The makers of the
+    fewest periods are read first: the cheapest whose spare stock covers the order gets it, else the one with the
     most spare stock where it has any, else the makers of the next periods are read the same way; where no maker has
-    any, the one with the most, which is none or less, gets it. A machine is reckoned at the first maker's price
-    before one is chosen. So a buyer empties its own place's stock before it turns to makers a road reaches, and
-    theirs before it turns overseas. A catalog that sets
+    any, the one with the most, which is none or less, gets it. The makers of later periods are read only for a
+    process whose last order its maker did not send whole; a new order goes to those of the fewest periods, whatever
+    they hold. A machine is reckoned at the first maker's price
+    before one is chosen. So a buyer asks its own place's makers first, and only what they did not send of makers a
+    road reaches, then of those overseas. A catalog that sets
     the flag writes u16 51 after version 50 where that is written, else after every version before it, and before
     every other version, then the bytes the same catalog writes without it. A catalog that does not set the flag
     orders the makers by price, then site id

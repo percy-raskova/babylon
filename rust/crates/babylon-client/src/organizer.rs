@@ -23,6 +23,7 @@ pub(crate) mod event_page;
 mod events;
 mod evidence;
 mod hearing;
+pub(crate) mod land;
 mod meeting;
 mod meeting_cards;
 mod membership;
@@ -210,6 +211,7 @@ pub(crate) mod tests {
             organizing_demands: Vec::new(),
             county_forecast: Vec::new(),
             won_contracts: Vec::new(),
+            common_land: None,
             pay_cuts: None,
             prison_work: None,
         };
@@ -548,6 +550,7 @@ pub(crate) mod tests {
             government: None,
             abroad: None,
             prisons: None,
+            land: None,
             engagement: None,
             body: OrganizerBodyDisclosure::Unavailable,
             body_scope: body_scope(),
@@ -1074,6 +1077,7 @@ pub(crate) mod tests {
                     government: None,
                     abroad: None,
                     prisons: None,
+                    land: None,
                     engagement: None,
                     body: OrganizerBodyDisclosure::Unavailable,
                     body_scope: body_scope(),
@@ -1210,6 +1214,7 @@ pub(crate) mod tests {
                         government: None,
                         abroad: None,
                         prisons: None,
+                        land: None,
                         engagement: None,
                         body: OrganizerBodyDisclosure::Unavailable,
                         body_scope: body_scope(),

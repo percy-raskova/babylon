@@ -1155,6 +1155,7 @@ pub fn resolve_organizer_practice_with_time(
         receipt.outcome = OrganizerOutcome::MembersSent;
     } else if let OrganizerChoice::SendToPrison { work } = choice {
         next.prison_work = work;
+        next.members_on_common_land = false;
         receipt.outcome = OrganizerOutcome::MembersSent;
     } else if required > super::contract::committed_hours(config, config.controlled_actor_id)? {
         // A saved practice can lose eligibility between periods; no invented

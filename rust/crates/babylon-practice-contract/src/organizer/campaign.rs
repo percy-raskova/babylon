@@ -46,9 +46,9 @@ use serde::{Deserialize, Serialize};
 
 use super::nonnegative_decimal_i128;
 use super::{
-    OrganizerChoice, OrganizerConfig, OrganizerError, OrganizerMemberContacts, OrganizerOutcome,
-    OrganizerPeriodJournalEntries, OrganizerReceipt, OrganizerRefusal, OrganizerState,
-    OrganizerStrikeTerms,
+    OrganizerChoice, OrganizerCommonLand, OrganizerConfig, OrganizerError, OrganizerMemberContacts,
+    OrganizerOutcome, OrganizerPeriodJournal, OrganizerPeriodJournalEntries, OrganizerReceipt,
+    OrganizerRefusal, OrganizerState, OrganizerStrikeTerms,
 };
 use crate::{
     CountyDebtOrder, CountyGovernmentTerms, EnactingAct, EventId, FloorStep, GovernmentError,
@@ -403,14 +403,15 @@ impl OrganizerProgramme {
     }
 }
 
-/// Where the members' contact hours go (design B.6): to their workplaces, or to doors in the home
-/// district. Never both.
+/// Where the members' contact hours go: to their workplaces, to doors in the home district for a campaign
+/// (design B.6), or to common land (ADR441). Never to two of them.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum OrganizerMemberHours {
     #[default]
     Workplaces,
     Doors,
+    CommonLand,
 }
 
 /// A member of the roster filed for a seat: the seat, the member, the road, the period the filing
@@ -620,11 +621,15 @@ fn standing<'a>(
         })
 }
 
-/// Whether the members' contact hours go to doors in `period`: a campaign stands and its order
-/// sends them there.
-pub(super) fn members_at_doors(config: &OrganizerConfig, state: &OrganizerState) -> bool {
-    standing(config, state, state.period)
-        .is_some_and(|campaign| campaign.members_to == OrganizerMemberHours::Doors)
+/// Where the members' contact hours go in the state's period: to common land while the order that sent them there
+/// stands, else to doors while a campaign's order sends them there, else to their workplaces.
+pub(super) fn members_go(config: &OrganizerConfig, state: &OrganizerState) -> OrganizerMemberHours {
+    if state.members_on_common_land {
+        return OrganizerMemberHours::CommonLand;
+    }
+    standing(config, state, state.period).map_or(OrganizerMemberHours::Workplaces, |campaign| {
+        campaign.members_to
+    })
 }
 
 /// Whether the roster holds a member slice that can give contact hours (ADR363 R2): the campaign
@@ -637,6 +642,22 @@ pub(super) fn has_members_to_send(config: &OrganizerConfig, state: &OrganizerSta
         && config.strike.is_some()
         && config.dues.is_some()
         && book.roster.members().any(|member| member.slice.is_some())
+}
+
+/// What the organization knows of its members' work on common land, where they can tend some (ADR441).
+pub(super) fn common_land(
+    config: &OrganizerConfig,
+    state: &OrganizerState,
+    journal: &OrganizerPeriodJournal,
+) -> Option<OrganizerCommonLand> {
+    config
+        .organization
+        .filter(|terms| terms.common_land_hours > 0)?;
+    Some(OrganizerCommonLand {
+        ordered: state.members_on_common_land,
+        hours: journal.common_land_hours(),
+        members: has_members_to_send(config, state),
+    })
 }
 
 /// The organizer hours an act of the campaign costs: a contact's hours for every act but the
@@ -661,6 +682,9 @@ pub(super) fn refusal(
     period: u64,
 ) -> Option<OrganizerRefusal> {
     act_hours(config, choice)?;
+    if let Some(admitted) = common_land_order(config, state, choice) {
+        return admitted.err();
+    }
     let (Some(terms), Some(book)) = (&config.election, &state.election) else {
         return Some(OrganizerRefusal::CampaignUnavailable);
     };
@@ -692,6 +716,33 @@ pub(super) fn refusal(
             };
             act_refusal(config, state, terms, campaign, choice, period)
         }
+    }
+}
+
+/// Whether an order that sends the members to common land, or brings them back from it, is admitted (ADR441); it
+/// needs no campaign. `None` for every other choice.
+fn common_land_order(
+    config: &OrganizerConfig,
+    state: &OrganizerState,
+    choice: OrganizerChoice,
+) -> Option<Result<(), OrganizerRefusal>> {
+    let OrganizerChoice::SendMembers { to } = choice else {
+        return None;
+    };
+    let common_land = config
+        .organization
+        .is_some_and(|terms| terms.common_land_hours > 0);
+    match to {
+        OrganizerMemberHours::CommonLand if !common_land => {
+            Some(Err(OrganizerRefusal::InvalidCommand))
+        }
+        OrganizerMemberHours::CommonLand => Some(if has_members_to_send(config, state) {
+            Ok(())
+        } else {
+            Err(OrganizerRefusal::NoMemberToName)
+        }),
+        OrganizerMemberHours::Workplaces if state.members_on_common_land => Some(Ok(())),
+        OrganizerMemberHours::Workplaces | OrganizerMemberHours::Doors => None,
     }
 }
 
@@ -890,8 +941,19 @@ pub(super) fn send_members(
     to: OrganizerMemberHours,
     period: u64,
 ) -> Result<(), OrganizerError> {
-    standing_mut(config, next, period)?.members_to = to;
     next.prison_work = None;
+    let from_land = next.members_on_common_land;
+    next.members_on_common_land = to == OrganizerMemberHours::CommonLand;
+    let campaign = if next.members_on_common_land {
+        OrganizerMemberHours::Workplaces
+    } else {
+        to
+    };
+    // An order about common land stands without a campaign; one that stands forgets its doors.
+    if (from_land || next.members_on_common_land) && standing(config, next, period).is_none() {
+        return Ok(());
+    }
+    standing_mut(config, next, period)?.members_to = campaign;
     Ok(())
 }
 
@@ -907,11 +969,11 @@ pub(super) fn record_member_contacts(
     }
     let period = state.period;
     let campaign = standing_mut(config, state, period)?;
-    for row in contacts {
-        // The hours given at a prison carry no programme (ADR452).
-        if row.at_prison.is_some() {
-            continue;
-        }
+    // The hours given at a prison or on common land carry no programme (ADR452, ADR441).
+    for row in contacts
+        .iter()
+        .filter(|row| !row.on_common_land && row.at_prison.is_none())
+    {
         if row.at_doors {
             campaign.doors = campaign
                 .doors

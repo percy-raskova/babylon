@@ -22,8 +22,8 @@ use super::{
 };
 use super::{
     OrganizationBook, OrganizationContract, OrganizerMeetingNotice, OrganizerMeetingOrder,
-    OrganizerMeetingReceipt, OrganizerOrganizationTerms, OrganizerOrganizingDemand,
-    OrganizerStateNodeUse,
+    OrganizerMeetingReceipt, OrganizerMemberContacts, OrganizerOrganizationTerms,
+    OrganizerOrganizingDemand, OrganizerStateNodeUse,
 };
 use super::{
     OrganizerBill, OrganizerCampaignPayment, OrganizerElectionBook, OrganizerElectionTerms,
@@ -1039,6 +1039,9 @@ pub struct OrganizerState {
     /// reserves the State spent against it (Contact). Absent until the first engagement.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub engagement: Option<EngagementBook>,
+    /// Whether the members' contact hours go to common land, by the standing order that sent them (ADR441).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub members_on_common_land: bool,
     /// What the organization did at a landlord's homes in the period that closed, which the next collection of
     /// rent reads (ADR430).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1182,6 +1185,18 @@ impl OrganizerPeriodJournal {
     #[must_use]
     pub const fn empty() -> Self {
         Self { periods: vec![] }
+    }
+
+    /// The hours the members gave to common land in the latest period (ADR441); none where they gave none there.
+    #[must_use]
+    pub fn common_land_hours(&self) -> u64 {
+        let meeting = self.latest().and_then(|last| last.meeting.as_ref());
+        meeting
+            .iter()
+            .flat_map(|meeting| &meeting.member_contacts)
+            .filter(|made| made.on_common_land)
+            .filter_map(OrganizerMemberContacts::hours_given)
+            .sum()
     }
 
     /// Append one resolved period, refusing to rewrite an existing period.
@@ -1337,6 +1352,21 @@ pub struct OrganizerView {
     /// period that closed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pay_cuts: Option<OrganizerPayCuts>,
+    /// The members' work on common land, present exactly where the campaign's members can tend some (ADR441).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub common_land: Option<OrganizerCommonLand>,
+}
+
+/// The organization's own knowledge of its members' work on common land (ADR441).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OrganizerCommonLand {
+    /// Whether the order that sends the members there stands.
+    pub ordered: bool,
+    /// The hours they gave it in the period that closed.
+    pub hours: u64,
+    /// Whether the roster holds a member who can go.
+    pub members: bool,
 }
 
 impl OrganizerView {

@@ -344,6 +344,7 @@ mod tests {
             households_reached: 3,
             at_doors: false,
             at_prison: None,
+            on_common_land: false,
         }];
         let uses = member_contact_uses(101, &contacts);
         assert_eq!(

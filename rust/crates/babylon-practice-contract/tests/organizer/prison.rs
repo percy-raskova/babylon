@@ -3,9 +3,9 @@
 
 use babylon_practice_contract as practice_contract;
 use practice_contract::{
-    OrganizationWorkplace, OrganizerChoice, OrganizerConfig, OrganizerError, OrganizerOutcome,
-    OrganizerPeriodJournal, OrganizerPrisonHours, OrganizerPrisonTerms, OrganizerPrisonWork,
-    OrganizerRefusal, OrganizerState, ResolvedOrganizerPeriod,
+    OrganizationWorkplace, OrganizerChoice, OrganizerConfig, OrganizerError, OrganizerMemberHours,
+    OrganizerOutcome, OrganizerPeriodJournal, OrganizerPrisonHours, OrganizerPrisonTerms,
+    OrganizerPrisonWork, OrganizerRefusal, OrganizerState, ResolvedOrganizerPeriod,
 };
 
 use super::{agitation, growth, slices};
@@ -102,6 +102,45 @@ fn the_members_hours_go_to_a_prison_until_they_are_called_back() {
     assert_eq!(met.member_contacts[0].at_prison, None);
     practice_contract::validate_organizer_journal(&config, &nine.state, &journal)
         .expect("the state and its evidence validate together");
+}
+
+/// The members' hours go one way at a time: an order to common land ends the one to a prison, and the other way round.
+#[test]
+fn an_order_to_a_prison_and_one_to_common_land_end_each_other() {
+    let mut config = config();
+    config
+        .organization
+        .as_mut()
+        .expect("the terms")
+        .common_land_hours = 20;
+    let (five, mut journal) = growth::joined(&config);
+    let facts = growth::both(40);
+    let workplace = OrganizationWorkplace {
+        pools: &growth::POOLS,
+        slices: &facts,
+        strike_pay: &[],
+    };
+    let next = |state: &OrganizerState, journal: &mut OrganizerPeriodJournal, choice| {
+        let choice = slices::choose(&config, state, choice);
+        slices::period_at(&config, state, journal, Some(&choice), &workplace)
+    };
+    let to_land = OrganizerChoice::SendMembers {
+        to: OrganizerMemberHours::CommonLand,
+    };
+    let to_prison = send(3, OrganizerPrisonHours::Study);
+
+    let mut state = five.state;
+    for (choice, at_prison) in [(to_prison, true), (to_land, false), (to_prison, true)] {
+        let period = next(&state, &mut journal, choice);
+        state = period.state;
+        assert_eq!(state.prison_work.is_some(), at_prison);
+        assert_eq!(state.members_on_common_land, !at_prison);
+        let met = period.journal.meeting.as_ref().expect("met");
+        assert_eq!(met.member_contacts[0].at_prison.is_some(), at_prison);
+        assert_eq!(met.member_contacts[0].on_common_land, !at_prison);
+        practice_contract::validate_organizer_journal(&config, &state, &journal)
+            .expect("the state and its evidence validate together");
+    }
 }
 
 #[test]

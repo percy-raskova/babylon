@@ -522,7 +522,43 @@ pub(in crate::production_projection) fn received_stock(
                 .ok_or(ProductionProjectionError::Arithmetic)?;
         }
     }
+    // Food grown on common land joins the stock at the same point, before the household uses any (ADR441).
+    for row in &receipt.common_harvests {
+        let key = (row.household, row.good_id, row.unit_id);
+        let sum = received.entry(key).or_default();
+        *sum = sum
+            .checked_add(row.quantity)
+            .ok_or(ProductionProjectionError::Arithmetic)?;
+    }
     Ok(received)
+}
+
+#[cfg(test)]
+mod received_stock_tests {
+    use super::*;
+    use crate::test_support;
+    use babylon_material_circuit::CommonHarvestReceipt;
+
+    /// Food from common land joins a household's stock before it eats, as what it bought does (ADR441).
+    #[test]
+    fn what_common_land_grew_is_received() {
+        let key: Key = (
+            FinalDemandPrincipalId::from_bytes([1; 32]),
+            GoodId::from_bytes([2; 32]),
+            UnitId::from_bytes([3; 32]),
+        );
+        let mut receipts = test_support::material_receipts(4);
+        receipts.common_harvests = vec![CommonHarvestReceipt {
+            period: 4,
+            household: key.0,
+            good_id: key.1,
+            unit_id: key.2,
+            quantity: 12,
+            hours: 130,
+        }];
+        let received = received_stock(&receipts, &BTreeMap::from([(key, 5)]));
+        assert_eq!(received, Ok(BTreeMap::from([(key, 12)])));
+    }
 }
 
 #[cfg(test)]

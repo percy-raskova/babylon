@@ -3,7 +3,7 @@ use crate::national_economy::companies::CompanyPolicy;
 use crate::national_economy::grain::NationalGrainError;
 use crate::national_economy::grain::NationalGrainPolicy;
 
-use super::{admission, GameHomesPolicy};
+use super::{admission, GameHomesPolicy, GameLand};
 use babylon_practice_contract::OrganizerSharingBasis;
 use babylon_practice_contract::{BodyTerms, CountyElectionCalendar, PartyTerms};
 
@@ -117,6 +117,8 @@ pub struct NationalGamePolicy {
     /// Who holds the regions abroad and what their movements open with (`[abroad.politics]`, ADR392). `None` when
     /// absent: every region is held by its own owners, no movement is open, and none breaks away.
     pub abroad_politics: Option<GameAbroadPolitics>,
+    /// Each place's farmland and what working it does (`[land]`, ADR440). `None` when absent: no soil wears.
+    pub land: Option<GameLand>,
     /// The jails and prisons (`[prisons]`, ADR450). `None` when absent: nobody is held.
     pub prisons: Option<GamePrisons>,
     /// Credit between accounts (`[credit]`, PER-393); every instrument off when absent.

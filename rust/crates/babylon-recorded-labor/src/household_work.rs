@@ -1,5 +1,5 @@
 //! Household hours that leave the book without a good: observations of an agency and the organizer's
-//! cash collection. Both read the view of one period.
+//! cash collection; and the members' work on common land, whose hours stay in the food. All read the view of one period.
 use crate::book::{Frame, Result};
 use crate::model::{
     LaborDisposition, LaborNode, LaborReceiptFamily, ReceiptRef, RecordedLaborError,
@@ -63,4 +63,25 @@ pub fn collections(frame: &mut Frame, view: &PeriodView<'_>) -> Result<()> {
         ReceiptRef::new(LaborReceiptFamily::Collections, 0),
     )?;
     frame.release_basis(basis)
+}
+
+/// The members' work on common land is in the food it grew, which each household takes into its stock (ADR441).
+///
+/// # Errors
+/// A harvest of another period, or an arithmetic overflow: `RecordedLaborError`.
+pub fn common_harvests(frame: &mut Frame, view: &PeriodView<'_>) -> Result<()> {
+    for (ordinal, row) in view.receipts.common_harvests.iter().enumerate() {
+        if row.period != view.period {
+            return Err(RecordedLaborError::ReceiptMismatch("common harvests"));
+        }
+        let stock = LaborNode::household(row.household, row.good_id, row.unit_id);
+        let basis = frame.direct(
+            LaborNode::common_land(row.good_id, row.unit_id),
+            stock,
+            row.hours,
+            ReceiptRef::new(LaborReceiptFamily::CommonHarvests, ordinal),
+        )?;
+        frame.credit(stock, row.quantity, basis)?;
+    }
+    Ok(())
 }

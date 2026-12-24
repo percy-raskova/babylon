@@ -270,6 +270,7 @@ fn idle_view<'a>(
             household_services: &[],
             household_wants: &[],
             household_consumption: &[],
+            common_harvests: Vec::new(),
         },
     }
 }

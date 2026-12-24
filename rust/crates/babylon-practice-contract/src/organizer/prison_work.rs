@@ -99,7 +99,11 @@ pub(super) fn validate_state(
     state: &OrganizerState,
 ) -> Result<(), OrganizerError> {
     match state.prison_work {
-        Some(work) if !names_a_prison(config, work) || state.period == 0 => {
+        Some(work)
+            if !names_a_prison(config, work)
+                || state.period == 0
+                || state.members_on_common_land =>
+        {
             Err(OrganizerError::InvalidState)
         }
         _ => Ok(()),

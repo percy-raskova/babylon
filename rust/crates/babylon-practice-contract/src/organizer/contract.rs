@@ -1010,6 +1010,7 @@ pub fn initial_organizer_state(config: &OrganizerConfig) -> Result<OrganizerStat
         election: super::campaign::opening_book(config),
         prison_work: None,
         engagement: None,
+        members_on_common_land: false,
         tenant_act: None,
         landlords: vec![],
     })
@@ -1358,6 +1359,7 @@ pub fn organizer_view(
             .as_ref()
             .map_or_else(Vec::new, |book| book.contracts.clone()),
         pay_cuts: None,
+        common_land: super::campaign::common_land(config, state, journal),
         total_observation_count,
         observations,
         total_receipt_count,

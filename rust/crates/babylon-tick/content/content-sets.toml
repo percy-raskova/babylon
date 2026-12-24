@@ -176,65 +176,6 @@ rules     = []
 consumers = ["rust/crates/babylon-tick/tests/edge_write_lane_e2e.rs"]
 
 [[set]]
-id        = "metabolism/ceiling"
-scenario  = "scenarios/metabolism-ceiling-conformance.bscn"
-prelude   = []
-rules     = ["rules/metabolism.bsl"]
-consumers = ["rust/crates/babylon-tick/tests/metabolism_ceiling_conformance.rs"]
-
-[[set]]
-id        = "metabolism/ceiling-suppression"
-scenario  = "scenarios/metabolism-ceiling-suppression-conformance.bscn"
-prelude   = []
-rules     = ["rules/metabolism.bsl"]
-consumers = ["rust/crates/babylon-tick/tests/metabolism_ceiling_suppression_conformance.rs"]
-
-[[set]]
-id        = "metabolism/conformance"
-scenario  = "scenarios/metabolism-conformance.bscn"
-prelude   = []
-rules     = ["rules/metabolism.bsl"]
-consumers = ["rust/crates/babylon-tick/tests/metabolism_conformance.rs"]
-
-[[set]]
-id        = "metabolism/entropy-high"
-scenario  = "scenarios/metabolism-entropy-high-conformance.bscn"
-prelude   = []
-rules     = ["rules/metabolism.bsl"]
-consumers = [
-    "rust/crates/babylon-tick/tests/metabolism_entropy_high_conformance.rs",
-    "rust/crates/babylon-tick/tests/support_smoke_conformance.rs",
-]
-
-[[set]]
-id        = "metabolism/entropy-low"
-scenario  = "scenarios/metabolism-entropy-low-conformance.bscn"
-prelude   = []
-rules     = ["rules/metabolism.bsl"]
-consumers = ["rust/crates/babylon-tick/tests/metabolism_entropy_low_conformance.rs"]
-
-[[set]]
-id        = "metabolism/extreme-damage"
-scenario  = "scenarios/metabolism-extreme-damage-conformance.bscn"
-prelude   = []
-rules     = ["rules/metabolism.bsl"]
-consumers = ["rust/crates/babylon-tick/tests/metabolism_extreme_damage_conformance.rs"]
-
-[[set]]
-id        = "metabolism/ratcheted-ceiling"
-scenario  = "scenarios/metabolism-ratcheted-ceiling-conformance.bscn"
-prelude   = []
-rules     = ["rules/metabolism.bsl"]
-consumers = ["rust/crates/babylon-tick/tests/metabolism_ratcheted_ceiling_conformance.rs"]
-
-[[set]]
-id        = "metabolism/rounding-divergence"
-scenario  = "scenarios/metabolism-rounding-divergence-conformance.bscn"
-prelude   = []
-rules     = ["rules/metabolism.bsl"]
-consumers = ["rust/crates/babylon-tick/tests/metabolism_rounding_divergence_conformance.rs"]
-
-[[set]]
 id        = "organization/practice-contract"
 scenario  = "scenarios/organization-practice-contract.bscn"
 prelude   = ["declarations/organization-practice.bscn"]

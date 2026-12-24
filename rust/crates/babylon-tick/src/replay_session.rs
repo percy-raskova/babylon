@@ -975,6 +975,7 @@ impl<G: GraphSubstrate + CanonicalState + AllocatorState + DetachedCopy> ReplayT
                         || STANDING_FIELDS.contains(&field.as_str())
                         || crate::labour_access::ENGINE_FIELDS.contains(&field.as_str())
                         || crate::prisons::ENGINE_FIELDS.contains(&field.as_str())
+                        || crate::farmland::ENGINE_FIELDS.contains(&field.as_str())
                     {
                         return Err(ReplayTickError::MaterialBase(
                             MaterialBaseError::StaffingFieldOwner {

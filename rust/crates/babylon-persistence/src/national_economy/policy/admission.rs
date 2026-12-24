@@ -2,6 +2,7 @@ use super::builder_keys::{
     self, RawFund, RawHandling, RawKeys, RawLuxuryScale, RawMapBasis, RawOpeningCustom,
     RawPlaceGrant, RawProgram, RawWant,
 };
+use super::land::RawLand;
 use super::{
     GameAbroadPolitics, GameCargoWays, GameCommodity, GameCreditPolicy, GameDependencyProfile,
     GameEquipmentPolicy, GameFinancialPolicy, GameFreightPolicy, GameGoodsWay,
@@ -91,6 +92,7 @@ struct RawPolicy {
     equipment_ways: Option<RawEquipmentWays>,
     class_hypergraph: Option<RawClassHypergraph>,
     abroad: Option<RawAbroad>,
+    land: Option<RawLand>,
     freight: Option<RawFreight>,
     prisons: Option<RawPrisons>,
     credit: Option<RawCredit>,
@@ -1227,8 +1229,7 @@ pub(super) fn parse(source: &str) -> Result<NationalGamePolicy, Error> {
     let trades = trade_set(raw.schema_version);
     let (wages, freight) = (wages(&raw, trades)?, freight(&raw, trades)?);
     let (county_review, county_government) = county_and_aid(&mut raw)?;
-    let homes = homes(&mut raw)?;
-    let households = households(&raw.households, trades)?;
+    let (homes, households) = (homes(&mut raw)?, households(&raw.households, trades)?);
     let mut commodities = commodities(raw.commodity, trades)?;
     let crossing_services = crossing_services(&mut raw.markets, trades, &commodities)?;
     let recipes = recipes(raw.process, &commodities, trades)?;
@@ -1310,6 +1311,7 @@ pub(super) fn parse(source: &str) -> Result<NationalGamePolicy, Error> {
         periphery_technique,
         abroad_ownership: abroad_ownership(raw.abroad.as_mut(), trades)?,
         abroad_politics: abroad_politics(raw.abroad.as_mut())?,
+        land: admit_optional(raw.land, RawLand::admit)?,
         prisons: raw.prisons.take().map(prisons).transpose()?,
         credit: admit_credit(raw.credit)?,
         freight,
@@ -1800,6 +1802,11 @@ fn household_time(
 }
 
 fn validate_globals(raw: &RawPolicy) -> Result<(), Error> {
+    let politics = |abroad: &RawAbroad| abroad.politics.is_some();
+    if raw.land.is_some() && !raw.abroad.as_ref().is_some_and(politics) {
+        // The farmland stands only beside the politics abroad (ADR440).
+        return Err(Error::Profile("land without abroad.politics".to_owned()));
+    }
     if raw.evidence_class != "Designed" {
         return Err(Error::Evidence);
     }

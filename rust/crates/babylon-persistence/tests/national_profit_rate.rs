@@ -135,6 +135,7 @@ fn advance(
                 household_services: &receipts.household_services,
                 household_wants: &receipts.household_wants,
                 household_consumption: &receipts.household_consumption,
+                common_harvests: receipts.common_harvests.clone(),
             },
         },
         money_transfers: &receipts.money_transfers,

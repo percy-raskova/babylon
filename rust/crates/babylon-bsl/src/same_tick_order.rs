@@ -1619,14 +1619,12 @@ mod tests {
         include_str!("../../babylon-tick/content/rules/control-ratio.bsl");
     const DISPOSSESSION_BSL: &str =
         include_str!("../../babylon-tick/content/rules/dispossession.bsl");
-    const METABOLISM_BSL: &str = include_str!("../../babylon-tick/content/rules/metabolism.bsl");
     const VITALITY_ATTRITION_BSL: &str =
         include_str!("../../babylon-tick/content/rules/vitality-attrition.bsl");
     const AUDITED_SOLO_PACKS: &[(&str, &str)] = &[
         ("decomposition", DECOMPOSITION_BSL),
         ("control-ratio", CONTROL_RATIO_BSL),
         ("dispossession", DISPOSSESSION_BSL),
-        ("metabolism", METABOLISM_BSL),
         ("vitality-attrition", VITALITY_ATTRITION_BSL),
     ];
     const GOVERNED_DISPOSITION_PACKS: &[&str] = &[DECOMPOSITION_BSL];
@@ -1765,8 +1763,8 @@ mod tests {
     fn refusal_2_inventory_over_the_whole_landed_corpus() {
         assert_eq!(
             AUDITED_SOLO_PACKS.len(),
-            5,
-            "five landed rule-bearing packs are auditable as solo content sets"
+            4,
+            "four landed rule-bearing packs are auditable as solo content sets"
         );
 
         let mut got: Vec<(&str, String)> = Vec::new();

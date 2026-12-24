@@ -77,6 +77,11 @@ meta:
   # stamps, ADR405 = goods go the way that costs least (PER-405).
   # ADR460-464 = Volume 2 in play (PER-370), claimed 2026-12-23.
 decisions:
+  ADR461_labour_in_hours_against_labour_in_money:
+    title: Each close reads the hours every workplace and home worked against the hours its money stands for, and homes work the hours that time surveys count
+    status: accepted
+    date: '2026-12-24'
+    file: ADR461_labour_in_hours_against_labour_in_money.yaml
   ADR460_each_trade_keeps_the_stocks_its_trade_keeps:
     title: Each trade holds the supplies and the finished goods its trade holds in fact, and no workplace holds less supplies than the next period uses
     status: accepted

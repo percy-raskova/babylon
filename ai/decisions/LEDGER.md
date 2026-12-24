@@ -177,6 +177,7 @@ see how much.
 
 | ADR | Date | Status | Ruling | Later ADRs that supersede it in whole or part |
 | --- | --- | --- | --- | --- |
+| [ADR461](ADR461_labour_in_hours_against_labour_in_money.yaml) | 2026-12-24 | accepted | Each close reads the hours every workplace and home worked against the hours its money stands for, and homes work the hours that time surveys count |  |
 | [ADR460](ADR460_each_trade_keeps_the_stocks_its_trade_keeps.yaml) | 2026-12-23 | accepted | Each trade holds the supplies and the finished goods its trade holds in fact, and no workplace holds less supplies than the next period uses |  |
 | [ADR420](ADR420_one_ontology_for_actors_acts_and_contradictions.yaml) | 2026-12-23 | accepted | Two kinds of actor, organizations and groups, act through one record that memory, the database and the cards share; a business acts through its owner, and contradictions are measured inside organizations too |  |
 | [ADR411](ADR411_a_line_opens_only_when_it_has_work_to_do.yaml) | 2026-12-24 | accepted | A line of the doctrine tree that changes nothing yet is shown as not open and costs nothing, and each such line has written down what it is to do and where that comes from |  |

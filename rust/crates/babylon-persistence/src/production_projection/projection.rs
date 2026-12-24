@@ -9,7 +9,7 @@ use super::{
 
 use super::material_balance::CompletedMaterialBalance;
 use super::prices::ProductionGoodsPriceAccount;
-use crate::economic_catalog::EconomicProjectionView;
+use crate::economic_catalog::{EconomicProjectionView, EconomicSourceView};
 use crate::production_observation::{
     ProductionFinalDemandAccount, ProductionFreight, ProductionFreightCapacityAccount,
     ProductionFreightOrderDefinition, ProductionMerchantHandlingAccount, ProductionPhysicalEdge,
@@ -25,6 +25,7 @@ use crate::michigan_economy;
 use crate::michigan_material::MichiganDeliveryPreset;
 #[cfg(test)]
 use crate::michigan_material::MichiganMaterialCatalog;
+use crate::ProductionValueAgainstPrice;
 use babylon_material_circuit::{MaterialCatalog, MaterialCircuitError, MaterialCircuitState};
 use diagnostics::Stage;
 use history::OrderHistory;
@@ -198,6 +199,7 @@ pub(crate) fn project_economic_current(
         project_freight(&metadata, catalog, state)
     })?;
     let (physical_edges, road_source) = physical_context(&metadata);
+    let value_against_price = value_against_price(&view, done)?;
     Ok(ProductionSnapshot {
         scenario_label: view.preset_id.to_owned(),
         duration: view.duration,
@@ -224,8 +226,37 @@ pub(crate) fn project_economic_current(
         national_observed_contexts: vec![],
         process_attributions: vec![],
         workplace_causes,
+        value_against_price,
         provenance: provenance(&view),
     })
+}
+
+/// Hours given against money got over the closed period, where the scenario says how much of each trade's hours
+/// makes value.
+fn value_against_price(
+    view: &EconomicProjectionView<'_>,
+    done: Option<&MaterialTickReceipts>,
+) -> Result<Option<ProductionValueAgainstPrice>> {
+    let EconomicSourceView::National {
+        value_terms: Some(terms),
+        ..
+    } = view.sources
+    else {
+        return Ok(None);
+    };
+    let sites = view.opening.sites.iter();
+    let homes = view.opening.households.iter();
+    done.map(|receipts| {
+        super::value_against_price::project(
+            receipts,
+            terms,
+            &sites.map(|site| (site.site_id, site.location)).collect(),
+            &homes
+                .map(|home| (home.principal_id, home.location))
+                .collect(),
+        )
+    })
+    .transpose()
 }
 
 pub(crate) fn project_freight(

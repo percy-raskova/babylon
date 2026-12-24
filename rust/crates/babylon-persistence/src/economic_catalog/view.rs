@@ -15,6 +15,9 @@ use crate::national_transport::NationalTransportReference;
 use crate::world_reference::WorldReference;
 
 use babylon_kernel::clock::CampaignDuration;
+use babylon_material_circuit::SiteId;
+use babylon_tick::value_accounts::ValueTerms;
+use std::collections::BTreeMap;
 
 /// Source observations retain their native missingness and scope. A control
 /// importer never lends its Michigan identities to a national or foreign actor.
@@ -35,6 +38,8 @@ pub enum EconomicSourceView<'a> {
         ages: Option<&'a NationalAgeReference>,
         world: &'a WorldReference,
         transport: &'a NationalTransportReference,
+        /// How much of each workplace's hours makes value (ADR461); none where the scenario keeps no accounts of it.
+        value_terms: Option<&'a BTreeMap<SiteId, ValueTerms>>,
     },
 }
 

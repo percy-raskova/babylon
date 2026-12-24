@@ -219,7 +219,7 @@ source = "The ILO's averages for Southern Asia (164), South-Eastern Asia and the
 # Public provision sells nothing and has no row.
 [value_accounts]
 evidence_class = "Designed"
-making_bps = { business_services = 4740, capital_goods = 10000, construction_housing = 8183, consumer_goods = 10000, distribution_transport = 10000, energy_utilities = 10000, extraction = 10000, food = 10000, household_services = 10000, leisure_hospitality = 10000, manufacturing = 10000 }
+making_bps = { business_services = 7586, capital_goods = 10000, construction_housing = 8183, consumer_goods = 10000, distribution_transport = 10000, energy_utilities = 10000, extraction = 10000, food = 10000, household_services = 10000, leisure_hospitality = 10000, manufacturing = 10000 }
 
 [economy_adjustment]
 enabled = true

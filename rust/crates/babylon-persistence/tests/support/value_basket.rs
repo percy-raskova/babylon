@@ -233,7 +233,7 @@ impl Basket {
             row.abroad += hours(micro_hours) - hours(part.basis.recorded_micro_hours);
         }
         self.book = Some(part.closing);
-        let across = self.across(after, receipts, &whole);
+        let across = self.across((&open.state, after), receipts, &whole);
         Ok((rows, across))
     }
 }
@@ -277,18 +277,48 @@ fn places(opening: &EconomicOpening) -> BTreeMap<AccountId, String> {
 impl Basket {
     fn across(
         &self,
-        after: &MaterialCircuitState,
+        (before, after): (&MaterialCircuitState, &MaterialCircuitState),
         receipts: &MaterialTickReceipts,
         whole: &FoldedPeriod,
     ) -> Across {
         let lots: BTreeMap<_, _> = after.freight.iter().map(|lot| (lot.lot_id, lot)).collect();
-        let mut settled = BTreeMap::<OutboundOrderId, f64>::new();
+        // A delivery is paid for as it arrives, periods after it was sent, so its money is read by its order.
+        let deliveries: BTreeMap<_, _> = before
+            .orders
+            .iter()
+            .chain(&after.orders)
+            .map(|row| (row.order_id, (row.supplier_site_id, row.buyer_site_id)))
+            .collect();
+        let services: BTreeMap<_, _> = receipts
+            .service_performance
+            .iter()
+            .map(|row| (row.order_id, (row.provider_site_id, row.buyer)))
+            .collect();
         let mut across = Across::new();
         for row in &receipts.money_transfers {
             match (row.purpose, row.debit.location, row.credit.location) {
                 (MoneyTransferPurpose::DeliverySettlement(order), _, _) => {
-                    *settled.entry(order).or_default() +=
-                        real(row.credit.delta.micro_units()) / 1e6;
+                    let paid = real(row.credit.delta.micro_units()) / 1e6;
+                    let sides = match order {
+                        OutboundOrderId::Delivery(id) => deliveries
+                            .get(&id)
+                            .map(|&(from, to)| (from, AccountId::Site(to), true)),
+                        OutboundOrderId::Service(id) => {
+                            services.get(&id).map(|&(from, to)| (from, to, false))
+                        }
+                        OutboundOrderId::LocalFinalDemand(_) => None,
+                    };
+                    let Some((from, to, goods)) = sides else {
+                        continue;
+                    };
+                    if let Some(pair) = self.pair(AccountId::Site(from), to) {
+                        let crossing = across.entry(pair).or_default();
+                        if goods {
+                            crossing.goods.1 += paid;
+                        } else {
+                            crossing.services.1 += paid;
+                        }
+                    }
                 }
                 (
                     MoneyTransferPurpose::Cash(CashTransferPurpose::OwnershipDistribution),
@@ -316,13 +346,7 @@ impl Basket {
                         AccountId::Site(lot.source_site_id),
                         AccountId::Site(lot.destination_site_id),
                     ) {
-                        let paid = settled
-                            .get(&OutboundOrderId::Delivery(sent.order_id))
-                            .copied()
-                            .unwrap_or(0.0);
-                        let crossing = across.entry(pair).or_default();
-                        crossing.goods.0 += held;
-                        crossing.goods.1 += paid;
+                        across.entry(pair).or_default().goods.0 += held;
                     }
                 }
                 LaborReceiptFamily::ServicePerformance => {
@@ -330,13 +354,7 @@ impl Basket {
                     if let Some(pair) =
                         self.pair(AccountId::Site(done.provider_site_id), done.buyer)
                     {
-                        let paid = settled
-                            .get(&OutboundOrderId::Service(done.order_id))
-                            .copied()
-                            .unwrap_or(0.0);
-                        let crossing = across.entry(pair).or_default();
-                        crossing.services.0 += held;
-                        crossing.services.1 += paid;
+                        across.entry(pair).or_default().services.0 += held;
                     }
                 }
                 _ => {}

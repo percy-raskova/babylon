@@ -23,7 +23,10 @@ ADR461_labour_in_hours_against_labour_in_money:
       Director, 2026-12-24 07:48Z, on value against price as described: "soubfs
       good i approve".
     - ADR420 R7 to R10, K8 and K9, which say what the two amounts are, what the rate is made of and which trades make value.
-    - ADR270 (a household's day) and ADR322 H2 (a shop keeps its hours in the goods it carries).
+    - ADR270 (a household's day).
+    - >-
+      ADR322 H2, the Director's pick of 2026-11-23: a shop keeps its hours in
+      the goods it carries; lending, renting out and guarding store nothing.
   context: |
     The Python engine converted hours to money and back. It went out in
     November and nothing in the live game did it since: every stock's hours
@@ -58,7 +61,24 @@ ADR461_labour_in_hours_against_labour_in_money:
     included, kept as its two sums. There is one, because the game has one
     currency.
 
-    R5. NOTHING IS STORED AND NO RULE READS IT. The accounts are read from the
+    R5. ONE SET OF SHARES. The part of a trade's hours that makes value is
+    ADR322 H2's: business services 7,586 of 10,000 (lending, renting out and
+    guarding left out), building with real estate 8,183, every other selling
+    trade whole. Marx's whole line would also leave out law, accounts,
+    advertising, consulting and head offices (business services 4,740); a mod
+    can set it in `[value_accounts]`.
+
+    R6. WHICH MELT. The ledger's settled one: new money over living hours, each
+    period. Kliman and Freeman's is the total price over the hours in it, those
+    carried over in inputs at the rates of the periods they were bought in
+    included. Inputs stand at the prices paid for them in both (TSSI), so on
+    neither is a machine's cost worked out again. The long game prints both.
+
+    R7. WHAT THE CLIENT GETS. The country's reading of a closed period holds a
+    row a country: hours made in workplaces, hours unpaid at home, and money.
+    The world's rate is taken from the rows together.
+
+    R8. NOTHING IS STORED AND NO RULE READS IT. The accounts are read from the
     receipts of the period that closed.
   consequences: |
     TO FILL
@@ -70,7 +90,8 @@ ADR461_labour_in_hours_against_labour_in_money:
       (surveyed_unpaid_hours_leave_every_household_the_time_it_had_to_give).
     - >-
       babylon-persistence: national_game_policy.rs (the surveys, their
-      refusals, the parts of the trades that make value).
+      refusals, the parts of the trades that make value),
+      value_against_price_tests.rs (the rows by country).
   related:
     - ADR270_household_time_and_material_organizer
     - ADR322_whose_hours

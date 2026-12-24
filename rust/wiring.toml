@@ -1161,3 +1161,13 @@ status = "live"
 producer = "rust/crates/babylon-persistence/src/national_economy/policy/game.rs::GameStocksByTrade"
 consumer = "rust/crates/babylon-client/src/wiki/cards/business_cover.rs::stock_cover_lines"
 effect = "Each trade holds the supplies and finished goods its trade holds in fact (ADR460), so a stoppage reaches some customers sooner than others; the workplace's page says how long it and its customers last."
+
+[[subsystem]]
+id = "feature/value-against-price"
+kind = "feature"
+status = "test-only"
+producer = "rust/crates/babylon-persistence/src/production_projection/value_against_price.rs::ProductionValueAgainstPrice"
+effect = "Each country's hours of work, unpaid work at home included, against the hours its money stands for (ADR461). It is in the client's reading of each closed period."
+reason = "The screen that shows it is being designed; until then only the long game prints it."
+tracking = "PER-425"
+target = "0.6.0"

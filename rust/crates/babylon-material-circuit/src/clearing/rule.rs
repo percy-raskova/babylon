@@ -106,6 +106,12 @@ pub struct MarketClearingPolicy {
     /// of failing the test; a service's idle provider likewise counts for nothing. `false` reads a good's first
     /// restocking row alone, fails on an idle supplier, and keeps bytes.
     pub restart_reads_every_supplier: bool,
+    /// The restart's test counts what buyers have on order with the workplace and it has not sent, beyond the stock
+    /// it holds, as it counts what its markets turned away (ADR380 R4). A maker of machines sells by order and has no
+    /// market of the period, so without it such a maker was never found to have a buyer. Its test of inputs counts a
+    /// supplier that lacks nothing but buyers for what all its machines could make, not for its plan alone, which
+    /// follows what it sold (ADR380 R5). `false` keeps bytes.
+    pub restart_counts_orders_and_idle_machines: bool,
     /// The restart prices an input nobody offers at nothing (PER-370): a batch's cost counts an input that has no
     /// restocking row and no offer anywhere (a resource deposit) as free, so a maker that draws on one is tested
     /// for restart like every other. `false` leaves such a maker untested and keeps bytes.

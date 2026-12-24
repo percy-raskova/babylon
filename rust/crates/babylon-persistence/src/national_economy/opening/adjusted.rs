@@ -53,6 +53,7 @@ pub fn adjust_market_clearing(policy: &mut MarketClearingPolicy) {
     policy.restock_moves_to_other_makers = true;
     policy.public_budgets_spend_idle_cash = true;
     policy.restart_reads_every_supplier = true;
+    policy.restart_counts_orders_and_idle_machines = true;
     policy.restart_prices_unoffered_input_free = true;
     policy.owners_put_in_wages = true;
     policy.equipment_on_order_at_opening = true;

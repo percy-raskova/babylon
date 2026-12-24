@@ -672,6 +672,7 @@ mod tests {
             restock_moves_to_other_makers: false,
             public_budgets_spend_idle_cash: false,
             restart_reads_every_supplier: false,
+            restart_counts_orders_and_idle_machines: false,
             restart_prices_unoffered_input_free: false,
             owners_put_in_wages: false,
             equipment_on_order_at_opening: false,
@@ -1005,6 +1006,23 @@ mod tests {
         order.adjustments = rules.to_vec();
         definition.market_clearing = Some(order);
         definition
+    }
+
+    #[test]
+    fn a_restart_that_counts_orders_writes_version_fifty_four() {
+        let quiet = MaterialCatalog::try_new(asking(&[])).expect("valid");
+        let mut definition = asking(&[]);
+        definition
+            .market_clearing
+            .as_mut()
+            .expect("a policy")
+            .restart_counts_orders_and_idle_machines = true;
+        let counting = MaterialCatalog::try_new(definition).expect("valid");
+        let plain = crate::wire::catalog_bytes(&quiet).expect("bytes");
+        let bytes = crate::wire::catalog_bytes(&counting).expect("bytes");
+        let head = crate::wire::MATERIAL_CATALOG_DOMAIN_BYTES.len() + 1;
+        assert_eq!(bytes[head..head + 2], 54_u16.to_be_bytes());
+        assert_eq!(&bytes[head + 2..], &plain[head..]);
     }
 
     #[test]

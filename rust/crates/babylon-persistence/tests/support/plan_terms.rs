@@ -648,10 +648,12 @@ struct Shelves {
 }
 
 /// Who runs short of a stored supply, at home and abroad (ADR460): every process with a plan, against its stock
-/// on hand with the freight whose stage arrives by the period.
+/// on hand with the freight whose stage arrives by the period. Each short workplace of a dependency has a line of
+/// its own, with its place, its trade and the supply that leaves the most undone.
 fn shelf_lines(circuit: &CircuitFacts, plan: &PlanFacts, open: &PlanOpen) -> Vec<String> {
     let asked = asked_of_resources(plan, open);
     let mut by: BTreeMap<&'static str, Shelves> = BTreeMap::new();
+    let mut places = Vec::new();
     for process in &plan.processes {
         let hours = process.labor.map_or(0, |(_, per)| {
             u128::from(wanted_batches(open, process.id)) * u128::from(per)
@@ -669,10 +671,17 @@ fn shelf_lines(circuit: &CircuitFacts, plan: &PlanFacts, open: &PlanOpen) -> Vec
                 let key = (process.site, *good, *unit);
                 let need = asked.goods.get(&key).copied().unwrap_or(0);
                 let there = open.supply.get(&key).copied().unwrap_or(0);
-                (need > there).then(|| (hours * (need - there) / need, *good))
+                (need > there).then(|| (hours * (need - there) / need, *good, need, there))
             })
             .max();
-        if let Some((cut, good)) = worst {
+        if let Some((cut, good, need, there)) = worst {
+            if let Some(place) = circuit.dependency(process.site) {
+                places.push(format!(
+                    "PLAN-TERMS {} SHORT AT {place}: {there} of the {need} {} its plan uses; hours planned {hours}, left without it {cut}",
+                    open.period,
+                    circuit.good(good)
+                ));
+            }
             shelves.short += 1;
             shelves.cut += cut;
             *shelves.by_good.entry(good).or_default() += cut;
@@ -690,6 +699,7 @@ fn shelf_lines(circuit: &CircuitFacts, plan: &PlanFacts, open: &PlanOpen) -> Vec
             }
             text
         })
+        .chain(places)
         .collect()
 }
 

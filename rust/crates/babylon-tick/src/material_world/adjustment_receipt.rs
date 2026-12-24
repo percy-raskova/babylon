@@ -134,6 +134,13 @@ fn put_product(out: &mut Vec<u8>, site: SiteId, good: GoodId, unit: UnitId) {
     out.extend_from_slice(&unit.as_bytes());
 }
 
+fn put_jail(out: &mut Vec<u8>, row: &JailReceipt) {
+    out.extend_from_slice(&row.principal_id.as_bytes());
+    for persons in [row.taken, row.looking, row.idle, row.home] {
+        out.extend_from_slice(&persons.to_be_bytes());
+    }
+}
+
 fn put_fields(row: &AdjustmentReceipt, out: &mut Vec<u8>) {
     if let Some((parties, tag, amount)) = claim_fields(row) {
         put_claim(out, parties, tag, amount);
@@ -233,12 +240,7 @@ fn put_fields(row: &AdjustmentReceipt, out: &mut Vec<u8>) {
         }
         // Written by `claim_fields` before the match.
         AdjustmentReceipt::Bill(_) | AdjustmentReceipt::PublicDebt(_) => {}
-        AdjustmentReceipt::Jail(r) => {
-            out.extend_from_slice(&r.principal_id.as_bytes());
-            for persons in [r.taken, r.looking, r.idle, r.home] {
-                out.extend_from_slice(&persons.to_be_bytes());
-            }
-        }
+        AdjustmentReceipt::Jail(r) => put_jail(out, r),
     }
 }
 
@@ -781,15 +783,19 @@ mod tests {
                 advance_per_unit: Currency::from_micro_units(50),
             }),
             public_debt_row(),
-            AdjustmentReceipt::Jail(JailReceipt {
-                period: 5,
-                principal_id: FinalDemandPrincipalId::from_bytes([15; 32]),
-                taken: 7,
-                looking: 2,
-                idle: 1,
-                home: 3,
-            }),
+            jail_row(),
         ]
+    }
+
+    fn jail_row() -> AdjustmentReceipt {
+        AdjustmentReceipt::Jail(JailReceipt {
+            period: 5,
+            principal_id: FinalDemandPrincipalId::from_bytes([15; 32]),
+            taken: 7,
+            looking: 2,
+            idle: 1,
+            home: 3,
+        })
     }
 
     fn public_debt_row() -> AdjustmentReceipt {

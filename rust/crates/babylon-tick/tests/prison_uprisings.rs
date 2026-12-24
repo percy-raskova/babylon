@@ -75,6 +75,37 @@ const QUIET: Prison = Prison {
     away: 0,
 };
 
+/// What a period leaves, nothing yet.
+const NOTHING_YET: [&str; 27] = [
+    "taken",
+    "taken-street",
+    "leaving",
+    "sent",
+    "elsewhere",
+    "arrived",
+    "released",
+    "moved",
+    "moved-members",
+    "in-transit",
+    "in-transit-members",
+    "rises-from",
+    "rose-with",
+    "outside-hours",
+    "force-hours",
+    "freed",
+    "dead",
+    "deaths",
+    "out",
+    "lost",
+    "state-had",
+    "state-out",
+    "state-lost",
+    "home",
+    "home-lost",
+    "first-gone",
+    "first-back",
+];
+
 struct World(ReplayTickSession<HypergraphStore>, ReplaySessionId);
 
 impl World {
@@ -103,39 +134,12 @@ impl World {
                 ("officers-open", row.officers),
                 ("held-open", 1_200),
                 ("year-dollars", 0),
-                ("taken", 0),
-                ("taken-street", 0),
-                ("leaving", 0),
-                ("sent", 0),
-                ("elsewhere", 0),
-                ("arrived", 0),
-                ("released", 0),
-                ("moved", 0),
-                ("moved-members", 0),
-                ("in-transit", 0),
-                ("in-transit-members", 0),
                 ("standing", row.standing),
                 ("since", row.since),
-                ("rises-from", 0),
-                ("rose-with", 0),
-                ("outside-hours", 0),
-                ("force-hours", 0),
-                ("freed", 0),
-                ("dead", 0),
-                ("deaths", 0),
                 ("held-street", row.held_street),
-                ("out", 0),
-                ("lost", 0),
-                ("state-had", 0),
-                ("state-out", 0),
-                ("state-lost", 0),
                 ("away", row.away),
-                ("home", 0),
-                ("home-lost", 0),
                 ("first-held", if row.kind == JAIL { row.held } else { 0 }),
-                ("first-gone", 0),
                 ("first-away", row.away),
-                ("first-back", 0),
                 ("public-hours", row.paid),
                 ("public-hours-open", 100),
                 ("street-hours", row.street),
@@ -167,7 +171,10 @@ impl World {
                 ("hold-bps", 5_000),
                 ("hold-periods", 1),
                 ("terms-periods", 13),
-            ] {
+            ]
+            .into_iter()
+            .chain(NOTHING_YET.map(|field| (field, 0)))
+            {
                 write!(scenario, " (prison/{field} {value})").expect("a string");
             }
             scenario.push(')');

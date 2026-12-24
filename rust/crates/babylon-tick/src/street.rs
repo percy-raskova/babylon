@@ -114,7 +114,7 @@ impl<E: Into<HomesError>> From<E> for StreetError {
 
 mod away;
 pub use away::GROUP_AWAY;
-use away::{Away, Counted, Doors, Home};
+use away::{Away, Counted, Doors};
 
 type Result<T> = StdResult<T, StreetError>;
 
@@ -271,19 +271,7 @@ impl Street {
             Some(doors) => {
                 let of = book_groups.iter().map(|row| row.principal);
                 let work = homes::out_of_work(graph, context, composition, of)?;
-                let mut homes = Vec::with_capacity(groups.len());
-                for ((row, member), (looking, workforce)) in
-                    book_groups.iter().zip(&groups).zip(work)
-                {
-                    let (hours, away) = away::standing(graph, trade, *member)?;
-                    homes.push(Home {
-                        principal: row.principal,
-                        looking,
-                        workforce,
-                        hours,
-                        away,
-                    });
-                }
+                let homes = away::homes(graph, trade, &book_groups, &groups, &work)?;
                 let mut away = away::share(doors, &homes);
                 Counted::read(graph, &principals, state, county).leave(doors, &mut away.moved);
                 away

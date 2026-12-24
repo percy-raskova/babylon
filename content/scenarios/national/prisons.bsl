@@ -3,8 +3,8 @@
 ; than four prisoners a guard, and whose end was one test, half organized or genocide. The Director, 2026-12-23, on how
 ; an uprising ends: "Inside and outside". Half organized inside holds the prison, and winning also takes support outside.
 ;
-; Each jail and prison is a workplace that a public agency holds, one PRISON node. People held stay in their class and
-; in their household group; the node counts how many of them it holds. The Director's survival rule (2026-12-17) is
+; Each jail and prison is a workplace that a public agency holds, one PRISON node. People held leave their
+; household and their work until they come home (ADR493); the node counts how many of them it holds. The Director's survival rule (2026-12-17) is
 ; read in persons: the people held rise once rising together carries more of them through than serving time quietly.
 ; With each other, that is the organized over the people the officers can hold by force, four an officer (the old
 ; pack's `carceral/control-capacity`). Going along, it is the part of what they need that the officers on duty can

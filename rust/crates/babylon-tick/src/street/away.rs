@@ -15,7 +15,7 @@ use crate::prisons;
 use babylon_bsl::types::BslType;
 use babylon_graph::substrate::{GraphSubstrate, HyperedgeId, NodeId};
 use babylon_material_circuit::{
-    apportion_homes, FinalDemandPrincipalId, JailedHousehold, MaterialCircuitState,
+    apportion_homes, FinalDemandPrincipalId, JailedHousehold, MaterialCircuitState, StreetGroup,
 };
 use std::collections::BTreeMap;
 
@@ -247,19 +247,31 @@ impl Counted {
     }
 }
 
-/// A group's hours in the street and people away, as the last period left them.
-pub(super) fn standing(
+/// Each group as the last period left it: `work` is its people looking for work and its whole workforce.
+pub(super) fn homes(
     graph: &impl GraphSubstrate,
     trade: HyperedgeId,
-    member: NodeId,
-) -> Result<(u64, u64)> {
-    let read = |field: &str| -> Result<u64> {
-        let value = graph
-            .membership_attribute(trade, member, field)
-            .map_err(HomesError::from)?;
-        Ok(homes::whole(value, field)?)
-    };
-    Ok((read(super::GROUP_HOURS)?, read(GROUP_AWAY)?))
+    groups: &[StreetGroup],
+    members: &[NodeId],
+    work: &[(u64, u64)],
+) -> Result<Vec<Home>> {
+    let mut rows = Vec::with_capacity(groups.len());
+    for ((group, member), (looking, workforce)) in groups.iter().zip(members).zip(work) {
+        let read = |field: &str| -> Result<u64> {
+            let value = graph
+                .membership_attribute(trade, *member, field)
+                .map_err(HomesError::from)?;
+            Ok(homes::whole(value, field)?)
+        };
+        rows.push(Home {
+            principal: group.principal,
+            looking: *looking,
+            workforce: *workforce,
+            hours: read(super::GROUP_HOURS)?,
+            away: read(GROUP_AWAY)?,
+        });
+    }
+    Ok(rows)
 }
 
 pub(super) fn validate(context: StaffingEffectContext<'_>) -> Result<()> {

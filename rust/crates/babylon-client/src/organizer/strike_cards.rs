@@ -26,7 +26,8 @@ use babylon_interface::theme::{
 };
 use babylon_persistence::runtime_session::OrganizerView;
 use babylon_practice_contract::{
-    OrganizerChoice, OrganizerStrikeAskForecast, OrganizerStrikeForecast, OrganizerStrikeTerms,
+    OrganizationContract, OrganizerChoice, OrganizerStrikeAskForecast, OrganizerStrikeForecast,
+    OrganizerStrikeTerms,
 };
 use bevy::prelude::*;
 use std::cmp::Reverse;
@@ -72,6 +73,8 @@ pub(super) enum Chance {
     Loses,
     /// The view carries no forecast there.
     Unknown,
+    /// We won there, and the contract still holds, so no call goes there.
+    Won,
 }
 
 /// How far the strike gets toward what makes the employer give in, in millionths of the way.
@@ -110,7 +113,7 @@ impl Prospect {
     pub(super) fn words(&self) -> String {
         let mut words = vec![self.name.clone(), self.verdict.clone()];
         words.extend(self.lines.iter().map(|(_, line)| line.clone()));
-        if self.chance != Chance::Unknown {
+        if matches!(self.chance, Chance::Wins | Chance::Loses) {
             words.push(format!("filled {}%", self.reach.percent()));
         }
         words.join("\n")
@@ -159,12 +162,18 @@ fn verdict(chance: Chance, ask: &OrganizerStrikeAskForecast) -> String {
     match chance {
         Chance::Wins => format!("Can win {raise} more pay"),
         Chance::Loses | Chance::Unknown => "Can't win now".into(),
+        Chance::Won => "Already won".into(),
     }
 }
 
 /// What the forecast says of a strike at the workplace of `row`, with its verdict.
-pub(super) fn verdict_at(row: &OrganizerStrikeForecast) -> Option<(Chance, String)> {
-    told_ask(row).map(|(ask, chance)| (chance, verdict(chance, ask)))
+pub(super) fn verdict_at(
+    view: &OrganizerView,
+    row: &OrganizerStrikeForecast,
+) -> Option<(Chance, String)> {
+    let (ask, chance) = told_ask(row)?;
+    let chance = strike_sites::contract_at(view, row.workplace).map_or(chance, |_| Chance::Won);
+    Some((chance, verdict(chance, ask)))
 }
 
 /// Who would walk out for the ask the card tells.
@@ -268,6 +277,33 @@ fn unknown(view: &OrganizerView) -> &'static str {
     }
 }
 
+/// A place where we won a raise: what it is, and until when no call goes there.
+fn won(
+    workplace: Option<OrganizerStrikeTerms>,
+    name: String,
+    contract: &OrganizationContract,
+) -> Prospect {
+    Prospect {
+        workplace,
+        name,
+        chance: Chance::Won,
+        steps: 0,
+        reach: Reach(0),
+        wins_after: None,
+        stock: 0,
+        verdict: "Already won".into(),
+        lines: vec![(
+            Glyph::Barricade,
+            format!(
+                "We won {} more an hour there. The contract holds through period {}, and we can't call again before it ends.",
+                human_numbers::money(contract.rise_micros_per_hour),
+                contract.last_period
+            ),
+        )],
+        asks: Vec::new(),
+    }
+}
+
 fn prospect(view: &OrganizerView, workplace: Option<OrganizerStrikeTerms>) -> Prospect {
     let row = strike_sites::forecast_at(view, workplace);
     let name = strike_sites::workplace_name(view, workplace);
@@ -286,6 +322,9 @@ fn prospect(view: &OrganizerView, workplace: Option<OrganizerStrikeTerms>) -> Pr
             asks,
         };
     };
+    if let Some(contract) = strike_sites::contract_at(view, row.workplace) {
+        return won(workplace, name, contract);
+    }
     let wins_after = (chance == Chance::Wins).then_some(ask.wins_after).flatten();
     let mut lines = vec![(
         Glyph::People,
@@ -365,6 +404,7 @@ fn lead(view: &OrganizerView, prospects: &[Prospect]) -> String {
             "Play out a period, and this shows where a strike could win.".into()
         }
         Chance::Unknown => "There's no forecast of a strike this period.".into(),
+        Chance::Won => format!("We've won wherever our members work.{elsewhere}"),
         Chance::Wins | Chance::Loses if best.reach == Reach(0) => {
             format!("Nobody would walk out for us yet.{elsewhere}")
         }
@@ -492,7 +532,7 @@ fn face(sheet: &mut ChildSpawnerCommands, theme: Theme, prospect: &Prospect) {
                 .with_child(ui::text(line, 14.0, theme::PRINT));
         });
     }
-    if prospect.chance != Chance::Unknown {
+    if matches!(prospect.chance, Chance::Wins | Chance::Loses) {
         sheet.spawn(lay_out::gauge(&theme, prospect.reach.percent()));
     }
 }

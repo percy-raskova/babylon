@@ -218,6 +218,7 @@ pub(super) fn known_win(view: &OrganizerView) -> Option<String> {
     view.county_forecast
         .iter()
         .filter(|row| investigated(view, row.workplace).is_some())
+        .filter(|row| super::strike_sites::contract_at(view, row.workplace).is_none())
         .filter_map(|row| Some((super::strike_sites::most_won(row)?.0, row.workplace)))
         .max_by_key(|(steps, _)| *steps)
         .map(|(_, workplace)| workplace_name(view, workplace))
@@ -265,7 +266,7 @@ pub(super) fn places(view: &OrganizerView) -> Vec<Place> {
                 disclosed,
                 known: forecast_at(view, row.workplace)
                     .filter(|_| disclosed)
-                    .and_then(strike_cards::verdict_at),
+                    .and_then(|row| strike_cards::verdict_at(view, row)),
             }
         })
         .collect()

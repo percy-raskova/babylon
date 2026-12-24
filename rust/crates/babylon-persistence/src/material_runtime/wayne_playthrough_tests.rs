@@ -1207,6 +1207,13 @@ fn next_to_investigate(view: &OrganizerView) -> Option<OrganizerStrikeTerms> {
         .or_else(|| open.first().copied())
 }
 
+/// Whether the contract we won at `workplace` holds in the next period, so that no call goes there.
+fn already_won(view: &OrganizerView, workplace: OrganizerStrikeTerms) -> bool {
+    view.won_contracts
+        .iter()
+        .any(|contract| contract.workplace() == workplace && contract.covers(view.period + 1))
+}
+
 /// The county workplace a newcomer investigates next: the first Where to organize lists of those not yet known, by
 /// what its employer takes for each dollar of wages (ADR406 R5), until one is known where an ask is sure to win.
 fn first_on_the_list(view: &OrganizerView) -> Option<OrganizerStrikeTerms> {
@@ -1219,10 +1226,9 @@ fn first_on_the_list(view: &OrganizerView) -> Option<OrganizerStrikeTerms> {
         .county_forecast
         .iter()
         .partition(|row| investigated(row.workplace));
-    if known
-        .iter()
-        .any(|row| row.asks.iter().any(|ask| ask.wins_after.is_some()))
-    {
+    if known.iter().any(|row| {
+        !already_won(view, row.workplace) && row.asks.iter().any(|ask| ask.wins_after.is_some())
+    }) {
         return None;
     }
     unknown
@@ -1371,6 +1377,7 @@ fn readied_for_a_sure_win(
 ) -> Option<(OrganizerChoice, OrganizerAllocation, &'static str)> {
     view.strike_forecast
         .iter()
+        .filter(|row| !already_won(view, row.workplace))
         .any(|row| row.asks.iter().any(|ask| ask.wins_after.is_some()))
         .then(|| open(previews, "agitate-workplace"))
         .flatten()

@@ -1,12 +1,15 @@
-## v0.6.0 (2026-12-23)
+## v0.6.0 (2026-12-24)
 
 ### What is new in play
 
 - The news says who cut pay in the county, how many people it hit and from what rate
   to what. A cut where our members work leads, with what a strike call there would win.
-- Businesses put their surplus into machines that need fewer hours, where that makes
-  their goods cheaper at the wage they pay. The class screen shows the rate of profit
-  of the world, the country, the county and abroad, and the jobs machines took.
+- A shop that is short sells what pays it the most, and its last few goods cost what a
+  household can pay, not what a whole country can.
+- Aid that keeps a household fed counts as that, however dear a shortage makes food.
+- People in Puerto Rico and four other colonies get the food aid and the pensions they
+  are paid in fact, and their workplaces can order from outside when a maker is short.
+- The first turns say what is at stake and what to do next.
 - A region abroad can break away, over what happens inside it. The news says why it
   left and what that does to jobs, prices and imperial rent at home, and a board, The
   world abroad, shows how near each region is.

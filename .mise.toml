@@ -183,6 +183,10 @@ run = "uv run python tools/adr_catalog.py"
 description = "Build and validate a temporary ADR catalog"
 run = "uv run --frozen python tools/adr_catalog.py check"
 
+[tasks.decisions]
+description = "Ask what was decided, by whom and in which words (about, said, show, pending, new, check)"
+run = "python3 tools/decisions.py"
+
 [tasks."decisions:ledger"]
 description = "Regenerate the ADR table in ai/decisions/LEDGER.md from the ADR index"
 run = "uv run --frozen python tools/decisions_ledger.py"

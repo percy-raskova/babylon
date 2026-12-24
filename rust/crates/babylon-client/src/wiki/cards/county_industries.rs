@@ -57,7 +57,7 @@ fn outcome(industries: &[CountyIndustry]) -> CardOutcome {
 
 /// Pure composition: where the figures come from, then a line an industry.
 fn compose(industries: &[CountyIndustry]) -> Vec<Vec<DossierSegment>> {
-    let source = vec![access::segment(SOURCE.to_owned(), DossierTone::Dim)];
+    let source = vec![access::segment(SOURCE.to_owned(), DossierTone::BoneDim)];
     std::iter::once(source)
         .chain(industries.iter().map(|industry| {
             vec![

@@ -204,9 +204,9 @@ ADR420_one_ontology_for_actors_acts_and_contradictions:
         `maintenance` and `installation` hours). At home they are the unpaid
         hours done (`HouseholdTimeReceipt::unpaid_allocated_hours`, ADR270).
         They are kept in micro-hours, so that no part is rounded.
-      - Pole B, price: the hours that the member's money stands for. A workplace's
-        money is its new money: the wages it accrued plus its operating
-        income, which is sales less what its books say the goods cost. Inputs
+      - Pole B, price: the hours that the member's money stands for. A
+        workplace's money is its new money: the wages it accrued plus its
+        operating income, which is sales less what its books say the goods cost. Inputs
         and worn machines are in that cost at the price paid for them, and
         unsold goods stand at cost. The part of its trade that makes no
         value adds the same part of what it used up, since those supplies pass
@@ -235,8 +235,8 @@ ADR420_one_ontology_for_actors_acts_and_contradictions:
       - The smaller line of R9 is, inside one country and over its trades,
         half of the sum of |b - a| less half of |the sum of b - a|: the hours
         that prices move from trade to trade there.
-      - Inputs are in neither pole of a trade that makes value. What was paid for them passes
-        into value and into price as one amount, so the difference is the same
+      - Inputs are in neither pole of a trade that makes value. What was paid
+        for them passes into value and into price as one amount, so the difference is the same
         with them or without. Turning them into hours at an earlier period's
         MELT is a figure of its own. With it, total price equals the MELT
         times total value only while the MELT stands still, so the two totals
@@ -264,10 +264,13 @@ ADR420_one_ontology_for_actors_acts_and_contradictions:
         in the first world buys b / a times what one buys in the third, and
         the balance is (r1 - r3) / (r1 + r3).
       - Which countries are which is read from the books each period, as
-        ADR334 V8 has it: first world where an hour's pay bought more than
-        the world's average hour did over the last thirteen periods, third
-        world otherwise. One odd period does not move a country. No rule reads
-        it.
+        ADR334 V8 has it, over the last thirteen periods and without the
+        opening one: first world where an hour's pay buys more than halfway
+        from the least any country's buys to the most, third world otherwise.
+        No rule reads it. In a test game this put the US, Canada, Japan, the
+        EU and the rest of Europe on one side from the second period on, and
+        everybody else on the other. The world's average as the line put
+        Africa south of the Sahara in the first world.
       - HOW IT TIES TO K8. They are related and are not one number. For a
         country, with P what its workplaces got beyond wages, W its wages, M
         the MELT, H the hours that made value at its workplaces and U its
@@ -275,8 +278,8 @@ ADR420_one_ontology_for_actors_acts_and_contradictions:
           value against price (b - a, in hours)
             = rent - U + (A - H) + P / M + (W / M - B).
         So it is the rent, less what homes gave, plus the hours on the clock
-        that made no value (idle, or in the part of a trade that takes a share), plus the
-        hours that profits stand for, plus the hours that wages stand for
+        that made no value (idle, or in the part of a trade that takes a
+        share), plus the hours that profits stand for, plus the hours that wages stand for
         beyond those in the goods they bought. The first sums to zero over the
         world. Rent does not: workers as a whole get back less than they give,
         and what is missing is the surplus. So a difference between the two is

@@ -4,7 +4,7 @@ use super::builder_keys::{
 };
 use super::{
     GameCommodity, GameCreditPolicy, GameDependencyProfile, GameEquipmentPolicy,
-    GameFinancialPolicy, GameHouseholdLifecyclePolicy, GameHouseholdPolicy,
+    GameFinancialPolicy, GameFreight, GameHouseholdLifecyclePolicy, GameHouseholdPolicy,
     GameHouseholdTimePolicy, GameJourneyTiming, GameMachines, GameMarketPolicy, GameMechanization,
     GameNeed, GameOwnershipClaim, GamePeripheryTechnique, GamePrice, GameProcurement, GameProfile,
     GameProfileWage, GamePublicDebt, GameRecipe, GameServiceReach, GameWages,
@@ -86,6 +86,7 @@ struct RawPolicy {
     equipment_ways: Option<RawEquipmentWays>,
     class_hypergraph: Option<RawClassHypergraph>,
     abroad: Option<RawAbroad>,
+    freight: Option<BTreeMap<String, RawFreight>>,
     credit: Option<RawCredit>,
     economy_adjustment: Option<RawEconomyAdjustment>,
     mechanization: Option<RawMechanization>,
@@ -814,6 +815,62 @@ fn member_dues_bps(raw: Option<&RawEconomyAdjustment>) -> Option<u16> {
         .map(|_| MEMBER_DUES_BPS)
 }
 
+/// A row of `[freight]` as written: the class of cargo is its key.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawFreight {
+    also_by: Vec<String>,
+    last_leg: Option<String>,
+}
+
+fn cargo_class(name: &str) -> Option<CargoClass> {
+    match name {
+        "general" => Some(CargoClass::General),
+        "dry_bulk" => Some(CargoClass::DryBulk),
+        "crude_oil" => Some(CargoClass::CrudeOil),
+        "refined_liquid" => Some(CargoClass::RefinedLiquid),
+        _ => None,
+    }
+}
+
+/// The other ways of each class of cargo: admitted under schema 8 only, each class once and never its own
+/// other way.
+fn freight(
+    raw: Option<BTreeMap<String, RawFreight>>,
+    trades: TradeSet,
+) -> Result<BTreeMap<CargoClass, GameFreight>, Error> {
+    let fail = || Error::Profile("freight".to_owned());
+    let Some(raw) = raw else {
+        return Ok(BTreeMap::new());
+    };
+    if trades != TradeSet::Twelve {
+        return Err(fail());
+    }
+    raw.into_iter()
+        .map(|(key, row)| {
+            let class = cargo_class(&key).ok_or_else(fail)?;
+            let mut also_by = BTreeSet::new();
+            for name in &row.also_by {
+                let other = cargo_class(name).ok_or_else(fail)?;
+                if other == class || !also_by.insert(other) {
+                    return Err(fail());
+                }
+            }
+            let last_leg = match row.last_leg.as_deref() {
+                None => None,
+                Some(name) => {
+                    let other = cargo_class(name).ok_or_else(fail)?;
+                    if other == class || also_by.contains(&other) {
+                        return Err(fail());
+                    }
+                    Some(other)
+                }
+            };
+            Ok((class, GameFreight { also_by, last_leg }))
+        })
+        .collect()
+}
+
 /// Whether the adjusted economy is asked for: the table is admitted under schema 8 only.
 fn economy_adjustment(raw: Option<&RawEconomyAdjustment>, trades: TradeSet) -> Result<bool, Error> {
     let Some(raw) = raw else {
@@ -1043,6 +1100,7 @@ pub(super) fn parse(source: &str) -> Result<NationalGamePolicy, Error> {
         periphery_technique,
         abroad_ownership: abroad_ownership(raw.abroad.as_mut(), trades)?,
         credit: admit_credit(raw.credit)?,
+        freight: freight(raw.freight.take(), trades)?,
         economy_adjustment: economy_adjustment(raw.economy_adjustment.as_ref(), trades)?,
         mechanization: mechanization(raw.mechanization.take(), raw.economy_adjustment.as_ref())?,
         pay_fight_weighings: pay_fight_weighings(raw.economy_adjustment.as_ref()),
@@ -1637,11 +1695,7 @@ fn commodity(key: &str, raw: RawCommodity) -> Result<GameCommodity, Error> {
     }
     let cargo = match raw.cargo_class.as_deref() {
         None => None,
-        Some("general") => Some(CargoClass::General),
-        Some("dry_bulk") => Some(CargoClass::DryBulk),
-        Some("crude_oil") => Some(CargoClass::CrudeOil),
-        Some("refined_liquid") => Some(CargoClass::RefinedLiquid),
-        _ => return Err(fail()),
+        Some(name) => Some(cargo_class(name).ok_or_else(fail)?),
     };
     if cargo.is_some() != (matches!(kind, CommodityKind::Storable { .. }) && price.is_some()) {
         return Err(fail());

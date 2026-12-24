@@ -24,7 +24,7 @@ use babylon_practice_contract::OrganizerGiftConsent;
 use babylon_practice_contract::OrganizerHearingDelegation;
 use babylon_practice_contract::OrganizerHearingMandate;
 use babylon_practice_contract::OrganizerPartnerPolicy;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Formatter;
 use std::fmt::Result as FmtResult;
 
@@ -117,6 +117,9 @@ pub struct NationalGamePolicy {
     /// adjustment rules of ADR314, plans from spare money and the mends of PER-370, PER-378 and PER-379.
     /// Off when absent; admitted under schema 8 only.
     pub economy_adjustment: bool,
+    /// The other ways a class of cargo may go (`[freight]`, ADR406), by class; empty when absent. Admitted
+    /// under schema 8 only.
+    pub freight: BTreeMap<CargoClass, GameFreight>,
     /// Mechanization on reinvestment (PER-388), an experiment switch: `Some` exactly where `[economy_adjustment]
     /// mechanize_on_reinvest = true` and the side file's `[mechanization]` table are both written; absent in the
     /// shipped game. The opening derives each trade's range from it.
@@ -134,6 +137,16 @@ pub struct NationalGamePolicy {
     pub member_dues_bps: Option<u16>,
     pub counterparts: BTreeMap<ForeignCounterpart, GameProfile>,
     pub dependency: GameDependencyProfile,
+}
+
+/// The other ways one class of cargo may go (ADR406).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct GameFreight {
+    /// The classes whose links carry it too, as an oil pipeline carries what a mine gives.
+    pub also_by: BTreeSet<CargoClass>,
+    /// The class it goes as into a place that none of those links reaches, as fuel goes by plane to a town with no
+    /// road, pipe or berth for it; `None` leaves such a place without.
+    pub last_leg: Option<CargoClass>,
 }
 
 /// Credit between accounts (`[credit]`, PER-393): each instrument is an experiment switch, off when absent, and none

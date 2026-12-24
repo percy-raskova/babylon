@@ -73,7 +73,8 @@ meta:
   # ADR409 = where a short shop's hands go (all mainline).
   # ADR420-424 = the game ontology (PER-425), claimed 2026-12-23.
   # ADR395 = the dependencies' ways out when a maker is short, ADR403 = their food aid and pensions, ADR404 = food
-  # stamps, ADR405 = goods go the way that costs least (PER-405).
+  # stamps, ADR405 = goods go the way that costs least,
+  # ADR406 = fuel by pipeline and to every place (PER-405).
 decisions:
   ADR409_a_shop_short_of_hands_uses_them_where_they_pay:
     title: In the adjusted economy a shop short of hands or room uses them on what brings in the most for each hour or each gram, until all its products pay the same
@@ -90,6 +91,11 @@ decisions:
     status: accepted
     date: '2026-12-23'
     file: ADR408_aid_is_weighed_at_what_the_goods_cost_to_supply.yaml
+  ADR406_fuel_goes_by_pipe_and_reaches_every_place:
+    title: Fuel and ore go by pipeline and tanker as well as by rail and barge, and into a place none of those reaches they go as ordinary freight
+    status: accepted
+    date: '2026-12-24'
+    file: ADR406_fuel_goes_by_pipe_and_reaches_every_place.yaml
   ADR405_goods_go_the_way_that_costs_least:
     title: In the adjusted economy goods go the way that costs least a tonne, so they take a ship before a plane and fly only where no ship or road goes
     status: accepted

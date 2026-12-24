@@ -1994,6 +1994,34 @@ fn the_economy_adjustment_setting_is_off_unless_the_defines_turn_it_on() {
     }
 }
 
+/// ADR406: the other ways a class of cargo may go are the scenario's to write; a class unknown, named twice or named
+/// as its own other way refuses.
+#[test]
+fn the_other_ways_of_a_class_of_cargo_are_the_scenarios_to_write() {
+    let written = |table: &str| format!("{TWELVE}\n[freight.dry_bulk]\n{table}\n");
+    assert!(NationalGamePolicy::parse(TWELVE)
+        .expect("national policy")
+        .freight
+        .is_empty());
+    let policy = NationalGamePolicy::parse(&written(
+        "also_by = [\"crude_oil\"]\nlast_leg = \"general\"",
+    ))
+    .expect("the other ways parse");
+    assert_eq!(policy.freight.len(), 1);
+    for refused in [
+        "also_by = [\"by_mule\"]",
+        "also_by = [\"dry_bulk\"]",
+        "also_by = [\"crude_oil\", \"crude_oil\"]",
+        "also_by = [\"general\"]\nlast_leg = \"general\"",
+        "also_by = []\nlast_leg = \"dry_bulk\"",
+    ] {
+        expect_error_on(
+            &written(refused),
+            NationalGamePolicyError::Profile("freight".to_owned()),
+        );
+    }
+}
+
 const MECHANIZATION: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/../../../content/scenarios/national-rebuilt/mechanization.toml"

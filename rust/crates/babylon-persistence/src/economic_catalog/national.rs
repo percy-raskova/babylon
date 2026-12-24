@@ -23,6 +23,7 @@ use babylon_bsl::scenario_seed::GraphSeed;
 use babylon_graph::hypergraph_store::HypergraphStore;
 use babylon_kernel::currency::Currency;
 use babylon_kernel::economic_identity::TradeSet;
+use babylon_kernel::economic_location::ForeignCounterpart;
 use babylon_material_circuit::{FinalDemandPrincipalId, SiteId};
 use std::collections::BTreeMap;
 use std::result::Result as StdResult;

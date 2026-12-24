@@ -288,31 +288,25 @@ fn figures(row: &RegionAbroad, period: u64, full: bool) -> Vec<String> {
     lines
 }
 
-/// Who died of hunger in a region (ADR393), and why nobody did where nobody did.
+/// Who died of hunger in a region (ADR393). Its poorest go first, so some can die where there is enough for everyone.
 fn hunger(standing: RegionStanding) -> String {
     let meals = 100 - in_a_hundred(standing.food_short_bps, 10_000).min(100);
     let worst = format!("Its worst-off households had {meals} of every 100 meals they needed");
+    let dead = match standing.starved {
+        1 => "1 person there".to_owned(),
+        dead => format!("{} people there", human_numbers::grouped(u128::from(dead))),
+    };
     match (standing.starved, standing.food_short_bps) {
-        (0, 0) => "They had all the food they needed, so nobody died of hunger.".to_owned(),
-        (0, short) if short <= BARE_BPS => {
-            format!("{worst}. Nobody died of hunger, because people can live on half.")
-        }
-        (0, _) => {
-            format!(
-                "{worst}. Nobody has died of hunger yet: it takes two periods on less than half."
-            )
-        }
-        (1, _) => format!("1 person there died of hunger. {worst}."),
-        (dead, _) => format!(
-            "{} people there died of hunger. {worst}.",
-            human_numbers::grouped(u128::from(dead))
+        (0, 0) => "There was food enough for everyone, and nobody died of hunger.".to_owned(),
+        (0, _) => format!(
+            "{worst}. Nobody died of hunger: a body lasts for weeks on too little, and the poorest go first."
         ),
+        (_, 0) => format!(
+            "{dead} died of hunger, though there was food enough for everyone. The poorest get too little of it."
+        ),
+        _ => format!("{dead} died of hunger. {worst}, and the poorest of them had the least."),
     }
 }
-
-/// The part of its food, in basis points, that a household can go without and bury nobody: its people share down to
-/// half (ADR393).
-const BARE_BPS: u64 = 5_000;
 
 /// Of every 100 hours a movement needs to take its region, those it has: its region changes hands past 100.
 /// `None` where nobody pays police there, or where no hour of the region's work comes back to it.

@@ -251,7 +251,7 @@ kind = "rule-file"
 status = "live"
 producer = "content/scenarios/national/hunger.bsl"
 consumer = "rust/crates/babylon-persistence/src/economic_catalog/preset.rs::national/hunger.bsl"
-effect = "Persons who got no food two periods running die. The map's food reading and the household page say how many (ADR393)."
+effect = "A class shares its food unevenly, and its poorest die when their days of hunger run out. The map's food reading and the household page say how many (ADR393)."
 reason = "In the roster with [class_hypergraph] on, which the shipped Wayne game sets."
 tracking = "PER-405"
 

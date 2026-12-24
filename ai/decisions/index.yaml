@@ -135,11 +135,11 @@ decisions:
     status: accepted
     date: '2026-12-23'
     file: ADR395_a_dependency_buys_outside_when_its_own_maker_is_short.yaml
-  ADR393_hunger_kills_those_who_go_without_twice:
-    title: The persons of a household who get no food in two periods running die of hunger, a count with no rate
+  ADR393_hunger_kills_a_class_from_its_poorest_up:
+    title: A class shares its food unevenly, its poorest ranks fall under what a starved body burns, and those whose days run out die
     status: accepted
-    date: '2026-12-23'
-    file: ADR393_hunger_kills_those_who_go_without_twice.yaml
+    date: '2026-12-24'
+    file: ADR393_hunger_kills_a_class_from_its_poorest_up.yaml
   ADR394_the_labour_aristocracy_breaks_up_in_the_open:
     title: Each period the labour aristocracy's losses in persons and in imperial rent are written on its class, where a player and a rule can read them
     status: accepted

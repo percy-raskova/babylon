@@ -1870,6 +1870,45 @@ fn a_region_s_own_tax_rate_is_read_with_its_source() {
     }
 }
 
+/// ADR393 H2: a region's spread of food comes with the published part of its people who are undernourished, one row a
+/// region, and the wider the more of them there are. The scenario without the table has none.
+#[test]
+fn a_region_s_spread_of_food_is_read_with_the_share_it_comes_from() {
+    let policy = NationalGamePolicy::parse(&format!("{TWELVE}\n{ABROAD}"))
+        .expect("the defines and the table admit");
+    let spreads = &policy.abroad_food_spread_bps;
+    assert_eq!(spreads.len(), 5);
+    assert_eq!(
+        spreads.iter().max_by_key(|(_, spread)| **spread),
+        Some((&ForeignCounterpart::SubSaharanAfrica, &2_650))
+    );
+    let alone = NationalGamePolicy::parse(TWELVE).expect("the rebuilt defines admit");
+    assert!(alone.abroad_food_spread_bps.is_empty());
+    let table = |rows: &str| format!("{TWELVE}\n{rows}");
+    let row = |region: &str, undernourished: u32, spread: u32| {
+        format!(
+            "[[abroad.food]]\nregion = \"{region}\"\nevidence_class = \"Derived\"\n\
+             undernourished_bps = {undernourished}\nspread_bps = {spread}\n"
+        )
+    };
+    let once = row("mexico", 300, 900);
+    let read = NationalGamePolicy::parse(&table(&once)).expect("a region's row admits");
+    assert_eq!(
+        read.abroad_food_spread_bps,
+        BTreeMap::from([(ForeignCounterpart::Mexico, 900)])
+    );
+    for refused in [
+        format!("{once}{once}"),
+        row("nowhere", 300, 900),
+        row("mexico", 0, 900),
+        row("mexico", 300, 0),
+        row("mexico", 300, 10_000),
+        once.replace("Derived", "Observed"),
+    ] {
+        expect_error_on(&table(&refused), profile("abroad.food"));
+    }
+}
+
 /// One demand row of the side file's table, as text.
 fn demand_row(place: &str, product: &str, units: u64) -> String {
     format!("[[opening_custom.demand]]\nplace = \"{place}\"\nproduct = \"{product}\"\nunits = {units}\n")

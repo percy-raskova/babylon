@@ -10,10 +10,11 @@ use babylon_persistence::economic_catalog::{
     self, CapturedEconomicCatalog, EconomicCatalogError, ModRules, SourceArtifactKind,
 };
 use babylon_persistence::identity::CampaignId;
+use babylon_tick::hunger;
 use babylon_tick::labour_access;
 use babylon_tick::material_replay::MaterialReplaySession;
 use babylon_tick::replay_session::ReplayCommitDisposition;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use uuid::Uuid;
 
 type Live = MaterialReplaySession<HypergraphStore>;
@@ -63,6 +64,16 @@ fn advance(live: &mut Live) {
 /// The graph holds a whole number as a binary64; printing it to no decimals gives its exact digits.
 fn whole(value: f64) -> u64 {
     format!("{value:.0}").parse().expect("a whole number")
+}
+
+/// How unevenly each household that opens with a figure of its own shares its food (ADR393 H2).
+fn spreads_of_food(live: &Live) -> BTreeSet<u64> {
+    let graph = live.graph_session().graph();
+    let homes = graph.nodes("HOUSEHOLD").into_iter();
+    homes
+        .filter_map(|node| graph.node_attribute(node, hunger::FOOD_SPREAD).ok())
+        .map(whole)
+        .collect()
 }
 
 /// One field of each region's node, by region.
@@ -231,6 +242,11 @@ fn a_region_sends_only_what_a_rule_leaves_from_the_period_it_acts() {
     let mods = ModRules::from_files(vec![("abroad.bsl".into(), MOD.into())])
         .expect("the mod file reads as rules");
     let mut live = session(&mods);
+    assert_eq!(
+        spreads_of_food(&live),
+        BTreeSet::from([1_110, 1_150, 1_580, 1_655, 2_650]),
+        "the households of the five regions whose undernourished are published"
+    );
     advance(&mut live);
     let before = an_open_world(&live);
     advance(&mut live);

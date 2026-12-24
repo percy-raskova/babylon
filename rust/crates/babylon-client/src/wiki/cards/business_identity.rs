@@ -73,11 +73,7 @@ fn render(request: &CardRequest) -> CardOutcome {
     let Some(site) = request.workplace_site else {
         return CardOutcome::Missing(NO_BOUND_SITE.to_owned());
     };
-    let reader = match access::economy_reader(request.visibility) {
-        Ok(reader) => reader,
-        Err(error) => return CardOutcome::Refused(error.to_string()),
-    };
-    let snapshot = match reader.snapshot(request.campaign, request.tick) {
+    let snapshot = match access::committed_snapshot(request) {
         Ok(snapshot) => snapshot,
         Err(error) => return CardOutcome::Refused(error.to_string()),
     };

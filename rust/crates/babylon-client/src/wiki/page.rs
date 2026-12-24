@@ -524,11 +524,12 @@ fn drive_wiki_page(
         return;
     }
     let read_request = request.clone();
-    let cursor = observation
+    let held = observation
         .filter(|_| request.visibility == ObserverVisibility::FullObserver)
-        .and_then(|observation| observation.full_cursor(request.campaign));
+        .and_then(|observation| observation.full_evidence(request.campaign))
+        .map(|(reader, cursor)| access::Evidence { reader, cursor });
     let task = AsyncComputeTaskPool::get()
-        .spawn(async move { access::over_one_cursor(cursor, || fetch_page(read_request)) });
+        .spawn(async move { access::over_one_reading(held, || fetch_page(read_request)) });
     *fetch = WikiFetchState::InFlight {
         target,
         request,

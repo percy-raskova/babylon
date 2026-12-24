@@ -10,7 +10,7 @@ pub use crate::organizer_runtime::{
     OrganizerAidFoodPreview, OrganizerAidFunding, OrganizerAidOrdinaryOffer, OrganizerAidPending,
     OrganizerAidResolution, OrganizerAidRouteStage, OrganizerAidTime, OrganizerAidTransfer,
     OrganizerAidTransportPreview, OrganizerBodyDisclosure, OrganizerBodyPart, OrganizerBodyScope,
-    OrganizerBodySource, OrganizerCollectionPreview, OrganizerEngagementOffer,
+    OrganizerBodySource, OrganizerCollectionPreview, OrganizerEngagementOffer, OrganizerFight,
     OrganizerFoodDelivery, OrganizerMaterialAidPreview, OrganizerSnapshot, RegionAbroad,
     RegionHolder, RegionLoss, RegionStanding, CITY_PD_ENCOUNTER_SCHEMA_VERSION,
 };

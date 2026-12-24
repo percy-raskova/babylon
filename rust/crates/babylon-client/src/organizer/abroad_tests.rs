@@ -3,6 +3,7 @@
 use super::super::{tests, ActionButton, OrganizerAction};
 use crate::navigation::support;
 use crate::observer::ObserverSession;
+use crate::organizer::abroad::Hold;
 use crate::organizer::{abroad, OrganizerClient, OrganizerInspector};
 use babylon_kernel::economic_location::{EconomicLocation, ForeignCounterpart};
 use babylon_persistence::runtime_session::{
@@ -47,6 +48,12 @@ fn region(region: ForeignCounterpart, tonnes: u64, loss: Option<(u64, u64)>) -> 
     }
 }
 
+/// The region held by its own owners.
+fn owned(mut row: RegionAbroad) -> RegionAbroad {
+    row.standing.holder = RegionHolder::OwnOwners;
+    row
+}
+
 /// The region broken away by its own movement, or by what else tipped it.
 fn broken(mut row: RegionAbroad, cause: BreakCause) -> RegionAbroad {
     row.standing.holder = RegionHolder::WorkingPeople;
@@ -83,13 +90,9 @@ fn the_period_a_region_breaks_away_names_it_and_what_changed_at_home() {
     );
     assert_eq!(
         abroad::news(&page).expect("news"),
-        "MEXICO IS BREAKING AWAY. It sent this country 115,000 tonnes in this period, from 230,000 tonnes in the last.\n\
-         SUB-SAHARAN AFRICA HAS BROKEN AWAY. It sent this country 280,000 tonnes last period and nothing in this one.\n\
-         2 of 3 regions abroad have broken away. At home, since period 13:\n\
-         People at work in the counties · 151,250,000, from 160,000,000\n\
-         What a person paid for the needed goods they got · $260.55, from $212.10\n\
-         People who went without a good they need · 31,000,000, from 9,400,000\n\
-         Imperial rent, in hours of labour abroad · 420,000,000, from 780,000,000"
+        "MEXICO IS BREAKING AWAY and sends us less.\n\
+         SUB-SAHARAN AFRICA HAS BROKEN AWAY and sends us nothing now. Since the first break, 8,750,000 fewer people \
+         in this country have work."
     );
 }
 
@@ -98,15 +101,15 @@ fn the_news_says_why_a_region_broke_away() {
     for (cause, words) in [
         (
             BreakCause::Movement,
-            "Their movement grew until the police their rulers pay could not hold it down.",
+            "their movement outgrew the police its rulers pay for.",
         ),
         (
             BreakCause::RevolutionsAbroad,
-            "The revolutions before it carried them: without the people those sent, the police would have held.",
+            "with the help of people whom earlier revolutions sent.",
         ),
         (
             BreakCause::Instability,
-            "Their rulers' taxes no longer paid for the police of the period before, and those would have held.",
+            "its rulers' taxes no longer paid for enough police.",
         ),
     ] {
         let page = page(
@@ -118,29 +121,46 @@ fn the_news_says_why_a_region_broke_away() {
         );
         let news = abroad::news(&page).expect("news");
         assert!(
-            news.starts_with(&format!(
-                "INDIA HAS BROKEN AWAY. Its working people hold it now. Of every 100 hours they worked, 47 went to \
-                 others. {words} It sent this country 280,000 tonnes last period and nothing in this one.\n"
-            )),
+            news.starts_with(
+                "INDIA HAS BROKEN AWAY and sends us nothing now. Its working people hold it now"
+            ) && news.contains(words),
             "{news}"
         );
     }
 }
 
 #[test]
-fn later_periods_keep_the_change_at_home_in_the_news_without_the_headline() {
-    let page = page(
-        20,
-        vec![region(
-            ForeignCounterpart::SubSaharanAfrica,
-            0,
-            Some((14, 280_000)),
-        )],
+fn later_periods_say_in_a_sentence_who_is_away_and_how_work_has_gone() {
+    let africa = region(ForeignCounterpart::SubSaharanAfrica, 0, Some((14, 280_000)));
+    assert_eq!(
+        abroad::news(&page(20, vec![africa])).expect("news"),
+        "Sub-Saharan Africa broke away in period 14. Since the break, 8,750,000 fewer people in this country have work."
     );
-    let news = abroad::news(&page).expect("news");
+    let asia = region(
+        ForeignCounterpart::RemainingAsiaPacific,
+        0,
+        Some((17, 240_000)),
+    );
+    let mexico = region(ForeignCounterpart::Mexico, 230_000, None);
+    let news = abroad::news(&page(20, vec![mexico, africa, asia])).expect("news");
     assert!(
-        news.starts_with("1 of 1 regions abroad has broken away. At home, since period 13:"),
+        news.starts_with(
+            "2 of the 3 regions that can break away have done it, the rest of Asia and the Pacific last. Since the first break,"
+        ),
         "{news}"
+    );
+}
+
+#[test]
+fn no_loss_of_work_is_claimed_where_no_fewer_people_have_it() {
+    let mut page = page(
+        20,
+        vec![region(ForeignCounterpart::India, 0, Some((14, 280_000)))],
+    );
+    page.home.at_work = BEFORE.at_work;
+    assert_eq!(
+        abroad::news(&page).as_deref(),
+        Some("India broke away in period 14.")
     );
 }
 
@@ -168,7 +188,8 @@ fn the_board_opens_the_reading_where_the_world_counts_the_regions() {
     let mut app = fixture(Some(page(
         3,
         vec![
-            region(ForeignCounterpart::Canada, 250_000, None),
+            owned(region(ForeignCounterpart::Canada, 250_000, None)),
+            region(ForeignCounterpart::Mexico, 230_000, None),
             region(ForeignCounterpart::India, 0, Some((3, 260_000))),
         ],
     )));
@@ -181,21 +202,86 @@ fn the_board_opens_the_reading_where_the_world_counts_the_regions() {
         OrganizerInspector::Abroad
     );
     let world = app.world();
-    let text = abroad::reading(
+    let (client, session) = (
         world.resource::<OrganizerClient>(),
         world.resource::<ObserverSession>(),
-        None,
     );
-    assert!(text.starts_with(abroad::QUESTION), "{text}");
+    let text = abroad::reading(client, session, None);
     for line in [
-        "GOODS SENT TO THIS COUNTRY IN PERIOD 3",
-        "Canada · 250,000 tonnes",
-        "India · nothing · broke away in period 3, sent 260,000 tonnes before",
-        "HOW PEOPLE THERE LIVED\nCanada · of every 100 hours they worked, 47 went to others · of every $100 of goods they needed, they went without $23\n",
-        "HELD BY RULERS ON A CUT OF WHAT LEAVES\nCanada\nIndia\n",
+        "AT HOME, SINCE THE FIRST BROKE AWAY",
         "People at work in the counties · 151,250,000, from 160,000,000",
         "WHERE HOUSEHOLDS TURN",
     ] {
         assert!(text.contains(line), "{line} is in:\n{text}");
     }
+    let shown = abroad::shown(client, session, None).expect("a live page");
+    assert!(shown.lead.starts_with("India broke away in period 3."));
+    let held = &shown.cards[0];
+    assert_eq!(held.name, "Mexico");
+    assert_eq!(held.hold, Hold::Held);
+    assert_eq!(
+        held.lines,
+        [
+            "It sent us 230,000 tonnes.",
+            "47 of every 100 hours worked there go to others."
+        ],
+        "a movement's strength is told in the full view alone"
+    );
+    assert_eq!(shown.cards[1].hold, Hold::Shut, "no movement of its own");
+    assert_eq!(
+        shown.others,
+        "Held by their own owners, so none of them breaks away: Canada."
+    );
+    for told in shown.cards.iter().flat_map(|card| &card.figures) {
+        assert!(!told.contains("police"), "{told}");
+    }
+}
+
+#[test]
+fn needs_that_were_met_are_told_as_met() {
+    let mut row = region(ForeignCounterpart::Mexico, 230_000, None);
+    row.standing.needs_unmet_bps = 0;
+    let met = abroad::card(&row, 3, false).figures;
+    assert_eq!(met[2], "Its people got all the goods they needed.");
+    row.standing.needs_unmet_bps = 40;
+    let nearly = abroad::card(&row, 3, false).figures;
+    assert_eq!(
+        nearly[2],
+        "Its people went without less than $1 of every $100 of goods they needed."
+    );
+}
+
+#[test]
+fn the_full_view_tells_how_near_a_movement_is_to_winning() {
+    let row = region(ForeignCounterpart::Mexico, 230_000, None);
+    let full = abroad::card(&row, 3, true);
+    assert_eq!(
+        full.lines[1],
+        "Its movement has 37 of every 100 hours it needs to win."
+    );
+    assert_eq!(
+        full.figures,
+        [
+            "It sent us 230,000 tonnes in period 3.",
+            "Of every 100 hours people there worked, 47 went to others.",
+            "Of every $100 of goods they needed, they went without $23.",
+            "For every 100 hours of police, its movement has 20. It wins past 53.",
+            "Of every 100 hours the movement has, 25 come from revolutions abroad.",
+        ]
+    );
+    let free = abroad::card(
+        &broken(
+            region(ForeignCounterpart::Mexico, 0, Some((14, 230_000))),
+            BreakCause::Movement,
+        ),
+        14,
+        true,
+    );
+    assert_eq!(free.hold, Hold::Free);
+    assert_eq!(free.lines[1], "It broke away in period 14.");
+    assert!(
+        !free.figures.iter().any(|told| told.contains("others")),
+        "the hours taken under its old rulers aren't told as today's: {:?}",
+        free.figures
+    );
 }

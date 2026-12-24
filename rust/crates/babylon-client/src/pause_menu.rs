@@ -44,6 +44,9 @@ const HINTS: [(&str, &str); 5] = [
     ("Q", "Quit game"),
 ];
 
+/// What the status line says while the game waits: there is no save to make.
+const SAVED: &str = "Every finished period is already saved, so you can stop here.";
+
 /// The root of the pause dialog.
 #[derive(Component)]
 struct PauseDialog;
@@ -120,7 +123,7 @@ fn spawn_dialog(
     }
     commands
         .entity(slots.status)
-        .insert((PauseStatus, Text::new(sentence.as_str())));
+        .insert((PauseStatus, Text::new(status_words(sentence))));
     // A dialog's root is a UI root. It takes no camera component: a root with none is drawn by
     // the camera that carries `IsDefaultUiCamera`, the client's own UI camera.
     commands.entity(slots.root).insert((
@@ -141,9 +144,18 @@ fn close_requested(
     }
 }
 
-/// Writes the status sentence under the list.
+/// The status sentence, or that the finished turns are saved while it is empty.
+fn status_words(sentence: String) -> String {
+    if sentence.is_empty() {
+        SAVED.into()
+    } else {
+        sentence
+    }
+}
+
+/// Writes the status line under the list.
 fn paint_status(standing: Standing, mut status: Query<&mut Text, With<PauseStatus>>) {
-    let sentence = standing.sentence();
+    let sentence = status_words(standing.sentence());
     for mut text in &mut status {
         text.set_if_neq(Text::new(sentence.as_str()));
     }
@@ -396,7 +408,7 @@ mod tests {
             .filter(|(entity, _)| *entity != other)
             .map(|(_, text)| text.0.clone())
             .collect();
-        assert_eq!(own, [String::new()], "the dialog's own line is painted");
+        assert_eq!(own, [SAVED], "the dialog's own line is painted");
     }
 
     #[test]
@@ -424,7 +436,7 @@ mod tests {
             ]
         );
         assert_eq!(unavailable(&mut app), [false; 4]);
-        assert_eq!(status(&mut app), "");
+        assert_eq!(status(&mut app), SAVED);
     }
 
     #[test]

@@ -5,9 +5,10 @@
 use super::super::super::{tests, ActionButton, OrganizerAction, TextPart};
 use crate::navigation::{support, GodMode, Perspective};
 use crate::observer::ObserverSession;
+use crate::organizer::strike_cards::Prospect;
 use crate::organizer::workspace::DispatchDestination;
 use crate::organizer::{
-    organize_sites, pay_cuts, presentation, strike_sites, workspace, OrganizerClient,
+    organize_sites, pay_cuts, presentation, strike_cards, strike_sites, workspace, OrganizerClient,
     OrganizerInspector,
 };
 use babylon_persistence::runtime_session::{OrganizerChoice, OrganizerStrikeNotice};
@@ -260,33 +261,161 @@ fn the_board_opens_where_to_strike_with_the_forecast_at_each_workplace_of_our_me
         "the player's view paints the known reading"
     );
     assert!(
-        body.starts_with("Where do we call a stoppage, and would it win?\n"),
-        "the reading opens with its question: {body}"
+        body.starts_with("The figures behind the cards, for a call put in period 3\n"),
+        "the reading says what it holds: {body}"
     );
     assert_lines(
         &body,
         &[
             "Fixture workplace · our workplace",
             "No ask wins here now. Where to organize lists the county's other workplaces.",
-            "W, the strikers' pay · $1,000.00 a period: 40 hours on the rolls at $25.00 an hour",
-            "L, the employer's loss · $380.00 a period with every waged hour there withheld",
-            "L against W · the employer loses $0.38 for each $1 of pay the strikers give up",
-            "Ask 2.5% (1 step) · the employer gives way after 3 periods of full stoppage · hours are withheld there 1 period with no strike pay, 2 periods with our fund · LOSES",
-            "  Household group 1, deciding as one · 40 hours a period · out 1 period with no strike pay, 2 periods with our fund",
-            "  Hours withheld each period, with our fund · 40 · 40",
-            "  The employer's count at each close · $380.00 · $760.00",
+            "The strikers' pay · $1,000.00 a period: 40 hours on the rolls at $25.00 an hour",
+            "The employer's loss · $380.00 a period with everyone paid there out; the employer loses $0.38 for each $1 of pay the strikers give up",
+            "Ask 2.5% · the employer gives way past $1,040.00 of losses: 3 periods with everyone out · the strikers hold out 2 periods with our fund, 1 period without · LOSES",
             "Another workplace of our members (site 15151515)",
             "The most a call wins here · 10% after 2 periods",
-            "L against W · the employer loses $3.00 for each $1 of pay the strikers give up",
-            "Ask 10% (4 steps) · the employer gives way after 2 periods of full stoppage · hours are withheld there 2 periods with no strike pay, 3 periods with our fund · WINS after 2 periods",
-            "  The employer's count at each close · $3,125.00 · $6,125.00 · $9,125.00",
-            "3. A period with every waged hour there withheld costs the employer its usual profit and the wear of its machines, which age whether or not anyone runs them. Where owners or their unpaid family work there too they keep working, and the employer loses the part of that profit and wear that the waged hours make, by hours on the rolls. A maker with finished goods on hand sells from them until they run out, and keeps the profit on what it sells. A period with only some hours withheld is struck too, and what it costs the employer is not known: the forecast counts it both ways, as what a full stoppage costs and as nothing.",
-            "5. It looks one year ahead, the year the households and the employer count within.",
+            "Ask 10% · the employer gives way past $4,160.00 of losses: 2 periods with everyone out · the strikers hold out 3 periods with our fund, 2 periods without · WINS after 2 periods",
         ],
     );
+    let at = |name: &str| body.find(name).expect("the reading lists the workplace");
     assert!(
-        !body.contains("RULES · FULL VIEW") && !body.contains("Read from ·"),
-        "the known view shows the forecast without its inputs: {body}"
+        at("Another workplace") < at("Fixture workplace"),
+        "the best chance leads: {body}"
+    );
+    assert!(
+        !body.contains("RULES · FULL VIEW")
+            && !body.contains("Read from ·")
+            && !body.contains("premises")
+            && !body.contains("Household group"),
+        "the known view keeps to the figures behind the cards: {body}"
+    );
+}
+
+/// The words of the board's cards, a card to a string.
+fn cards(app: &App) -> (String, Vec<String>) {
+    let shown = strike_cards::shown(
+        app.world().resource::<OrganizerClient>(),
+        app.world().resource::<ObserverSession>(),
+    )
+    .expect("the live view offers a call");
+    let cards = shown.prospects.iter().map(Prospect::words).collect();
+    (shown.lead, cards)
+}
+
+#[test]
+fn the_board_leads_with_the_best_chance_and_says_why() {
+    let app = both();
+    let (lead, told) = cards(&app);
+    assert_eq!(
+        lead,
+        "Best chance: Another workplace of our members (site 15151515). The forecast has a strike there winning 10% more pay in 2 periods."
+    );
+    assert_eq!(
+        told,
+        [
+            "Another workplace of our members (site 15151515)\nCan win 10% more pay\nAsk for 10%, and everyone paid there walks out.\nThey hold out 3 periods, 1 of them on our strike fund. Winning takes 2.\nIt costs the employer $9,125. They can take $4,160.\nfilled 100% to 100%",
+            "Fixture workplace\nCan't win now\nAsk for 2.5%, and everyone paid there walks out.\nThey hold out 2 periods, 1 of them on our strike fund. With everyone out, winning takes 3.\nIt costs the employer $760. They can take $1,040.\nfilled 73% to 73%",
+        ]
+    );
+}
+
+#[test]
+fn a_board_with_no_win_says_so_and_promises_nothing() {
+    let app = fixture(Some(notice(None)), Vec::new(), vec![losing()]);
+    assert_eq!(
+        cards(&app).0,
+        "A strike now would lose: the employer can take more than it would cost them."
+    );
+
+    let mut idle = losing();
+    for ask in &mut idle.asks {
+        (ask.struck_with_fund, ask.struck_without_fund) = (0, 0);
+        for period in &mut ask.periods {
+            period.withheld_hours = 0;
+            (
+                period.count_if_no_profit_micros,
+                period.count_if_full_only_micros,
+            ) = (0, 0);
+        }
+    }
+    let app = fixture(Some(notice(None)), Vec::new(), vec![idle]);
+    let (lead, told) = cards(&app);
+    assert_eq!(lead, "Nobody would walk out for us yet.");
+    assert_eq!(
+        told,
+        ["Fixture workplace\nCan't win now\nNobody there would walk out, whatever we ask.\nThe employer can take $1,040 of losses.\nfilled 0% to 0%"]
+    );
+}
+
+#[test]
+fn a_part_stoppage_is_told_as_a_maybe_from_the_least_to_the_most() {
+    let app = fixture(
+        Some(notice(None)),
+        vec![ELSEWHERE],
+        vec![losing(), part_stoppage()],
+    );
+    let (lead, told) = cards(&app);
+    assert_eq!(
+        lead,
+        "Best chance: Another workplace of our members (site 15151515). The forecast can't say whether a strike there would win."
+    );
+    assert_eq!(
+        told[0],
+        "Another workplace of our members (site 15151515)\nMight win 20%\nAsk for 20%, and 25% of the work there stops.\nThey hold out 13 periods, all on our strike fund. With everyone out, winning takes 3.\nIt costs the employer between $0 and $13,000. They can take $2,600.\nfilled 0% to 100%"
+    );
+}
+
+/// The forecast counts what the employer sells from stock (ADR406 R3); the card says how long that lasts, and of two
+/// places that win the one with less leads.
+#[test]
+fn a_card_tells_the_stock_and_the_least_of_it_leads() {
+    let line = |stock: Option<u64>| {
+        let mut forecast = winning();
+        forecast.finished_goods_bps = stock;
+        let app = fixture(
+            Some(notice(None)),
+            vec![ELSEWHERE],
+            vec![losing(), forecast],
+        );
+        cards(&app).1[0]
+            .lines()
+            .find(|line| line.contains("stock"))
+            .map(str::to_owned)
+    };
+    assert_eq!(line(None), None, "it makes nothing it can hold");
+    for (bps, told) in [
+        (99, "It has no finished stock to sell from."),
+        (300, "Its stock covers less than 0.1 periods of sales."),
+        (10_000, "Its stock covers 1 period of sales."),
+        (14_400, "Its stock covers 1.4 periods of sales."),
+    ] {
+        assert_eq!(line(Some(bps)).as_deref(), Some(told));
+    }
+
+    let mut ours = winning();
+    ours.workplace = OWN;
+    ours.finished_goods_bps = Some(9_000);
+    let mut theirs = winning();
+    theirs.finished_goods_bps = Some(1_000);
+    let app = fixture(Some(notice(None)), vec![ELSEWHERE], vec![ours, theirs]);
+    assert!(
+        cards(&app).1[0].starts_with("Another workplace"),
+        "the least stock leads"
+    );
+}
+
+#[test]
+fn a_workplace_with_no_forecast_comes_last_and_says_why() {
+    let app = fixture(Some(notice(None)), vec![ELSEWHERE], vec![losing()]);
+    let (_, told) = cards(&app);
+    assert_eq!(
+        told[1],
+        "Another workplace of our members (site 15151515)\nNot known\nNobody there was paid a wage last period, so there's no forecast."
+    );
+    let app = fixture(Some(notice(None)), Vec::new(), Vec::new());
+    assert_eq!(
+        cards(&app).0,
+        "There's no forecast of a strike this period."
     );
 }
 
@@ -479,6 +608,8 @@ fn the_full_view_adds_what_each_figure_is_read_from_and_the_rules() {
             "Read from · the mean profit of 13 unstruck periods; stoppages there have cost the employer $0.00 within the year",
             "Read from · the mean profit of 1 unstruck period; stoppages there have cost the employer $125.00 within the year",
             "Ask 10% (4 steps) · the employer gives way after 2 periods of full stoppage · hours are withheld there 2 periods with no strike pay, 3 periods with our fund · WINS after 2 periods · a year of the ask: $4,160.00",
+            "3. A period with every waged hour there withheld costs the employer its usual profit and the wear of its machines, which age whether or not anyone runs them. Where owners or their unpaid family work there too they keep working, and the employer loses the part of that profit and wear that the waged hours make, by hours on the rolls. A maker with finished goods on hand sells from them until they run out, and keeps the profit on what it sells. A period with only some hours withheld is struck too, and what it costs the employer is not known: the forecast counts it both ways, as what a full stoppage costs and as nothing.",
+            "  Household group 1, deciding as one · 40 hours a period · out 1 period with no strike pay, 2 periods with our fund",
             "  Hours withheld each period, with our fund · 50 · 50 · 50 · 0 · 0 · 0 · 0 · 0 · 0 · 0 · 0 · 0 · 0",
             "RULES · FULL VIEW",
         ],
@@ -552,23 +683,23 @@ fn a_part_stoppage_shows_who_stops_and_the_employers_count_both_ways() {
         vec![ELSEWHERE],
         vec![losing(), part_stoppage()],
     );
-    let body = known(&app);
     assert_lines(
-        &body,
+        &known(&app),
         &[
             "No ask is sure to win here now. One may, by how a part stoppage goes.",
-            "Ask 20% (8 steps) · the employer gives way after 3 periods of full stoppage · hours are withheld there 0 periods with no strike pay, 13 periods with our fund · WINS after 3 periods if a part stoppage makes no profit; LOSES if it makes the usual profit",
+            "Ask 20% · the employer gives way past $2,600.00 of losses: 3 periods with everyone out · the strikers hold out 13 periods with our fund, 0 periods without · WINS after 3 periods if a part stoppage makes no profit; LOSES if it makes the usual profit",
+        ],
+    );
+    assert_lines(
+        &reading(&app, Perspective::FullObserver, GodMode::On),
+        &[
+            "Ask 20% (8 steps) · the employer gives way after 3 periods of full stoppage · hours are withheld there 0 periods with no strike pay, 13 periods with our fund · WINS after 3 periods if a part stoppage makes no profit; LOSES if it makes the usual profit · a year of the ask: $2,600.00",
             "  Our members, 1 household of household group 1 · 10 hours a period · out 0 periods with no strike pay, 13 periods with our fund",
-            "  1 other decider there, 30 hours a period, never stops",
+            "  The rest of household group 1 · 30 hours a period · out 0 periods with no strike pay, 0 periods with our fund",
             "  Hours withheld each period, with our fund · 10 · 10 · 10 · 10 · 10 · 10 · 10 · 10 · 10 · 10 · 10 · 10 · 10",
             "  The employer's count at each close, if a part stoppage makes no profit · $1,000.00 · $2,000.00 · $3,000.00 · $4,000.00 · $5,000.00 · $6,000.00 · $7,000.00 · $8,000.00 · $9,000.00 · $10,000.00 · $11,000.00 · $12,000.00 · $13,000.00",
             "  The employer's count at each close, if a part stoppage makes the usual profit · $0.00 · $0.00 · $0.00 · $0.00 · $0.00 · $0.00 · $0.00 · $0.00 · $0.00 · $0.00 · $0.00 · $0.00 · $0.00",
         ],
-    );
-    // The full view names every decider, the rest of the group too.
-    assert_lines(
-        &reading(&app, Perspective::FullObserver, GodMode::On),
-        &["  The rest of household group 1 · 30 hours a period · out 0 periods with no strike pay, 0 periods with our fund"],
     );
 }
 
@@ -576,7 +707,7 @@ fn a_part_stoppage_shows_who_stops_and_the_employers_count_both_ways() {
 fn a_row_drafts_a_call_at_the_workplace_picked_and_the_card_names_it() {
     let mut app = both();
     act(&mut app, SITES);
-    let shown = strike_sites::shown_calls(app.world_mut());
+    let shown = strike_cards::shown_calls(app.world_mut());
     for workplace in [None, Some(ELSEWHERE)] {
         for steps in [1, 4, babylon_practice_contract::ORGANIZER_MAX_ASKED_STEPS] {
             assert!(shown.contains(&call(steps, workplace)), "{shown:?}");
@@ -625,7 +756,7 @@ fn a_row_drafts_the_most_that_a_call_wins_there() {
         &known(&app),
         &["The most a call wins here · 7.5% after 2 periods"],
     );
-    let shown = strike_sites::shown_calls(app.world_mut());
+    let shown = strike_cards::shown_calls(app.world_mut());
     assert!(shown.contains(&call(3, Some(ELSEWHERE))), "{shown:?}");
     assert!(
         !shown.contains(&call(3, None)),
@@ -705,7 +836,7 @@ fn a_campaign_that_offers_no_call_has_nowhere_to_strike() {
         known(&app),
         "This campaign offers no call of a stoppage, so there is nowhere to strike."
     );
-    assert_eq!(strike_sites::shown_calls(app.world_mut()), Vec::new());
+    assert_eq!(strike_cards::shown_calls(app.world_mut()), Vec::new());
 }
 
 #[test]

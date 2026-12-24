@@ -2,14 +2,14 @@
 //!
 //! One arm of [`decide`] is one row of the table in
 //! `docs/superpowers/plans/2026-11-29-client-state-tree.md`, in the table's
-//! order. The three interface tour intents follow it; `docs/agents/client-interface.md`
+//! order. The three interface tour intents and the two of the map's level follow it; `docs/agents/client-interface.md`
 //! records them. An intent that no arm allows is refused: the function returns `None`.
 
 use super::god_mode::GodMode;
 use super::intent::Navigate;
 use super::place::Place;
 use super::snapshot::NavigationSnapshot;
-use super::state::{Launch, Overlay, Popover, Screen, TitleMenu};
+use super::state::{Launch, MapLevel, Overlay, Popover, Screen, TitleMenu};
 
 /// The next state values of one allowed transition. A field left `None` stays as Bevy leaves it.
 ///
@@ -24,6 +24,7 @@ pub(super) struct Move {
     pub(super) overlay: Option<Overlay>,
     pub(super) popover: Option<Popover>,
     pub(super) place: Option<Place>,
+    pub(super) map_level: Option<MapLevel>,
     /// Whether the session is keyed to the other view.
     pub(super) switch_view: bool,
 }
@@ -51,6 +52,7 @@ impl Move {
             overlay: None,
             popover: None,
             place: None,
+            map_level: None,
             switch_view: false,
         }
     }
@@ -70,6 +72,13 @@ impl Move {
     const fn place(place: Place) -> Self {
         Self {
             place: Some(place),
+            ..Self::stay()
+        }
+    }
+
+    const fn map_level(level: MapLevel) -> Self {
+        Self {
+            map_level: Some(level),
             ..Self::stay()
         }
     }
@@ -212,6 +221,7 @@ pub(super) fn decide(
             Screen::InGame => Some(Move::place(place)),
             Screen::Warning | Screen::Intro | Screen::Title => None,
         },
+        Navigate::OpenState(_) | Navigate::CloseState => map_level(position, intent),
         Navigate::TogglePopover(_)
         | Navigate::ClosePopover
         | Navigate::ReplayInterfaceTour
@@ -232,6 +242,19 @@ const fn switch_view(session: SessionFacts) -> Option<Move> {
         switch_view: true,
         ..Move::stay()
     })
+}
+
+/// The map's level rows. A state opens over the live world, over the country or from another state,
+/// in any workspace: a county chosen elsewhere opens its state on the map. Only an open state closes.
+fn map_level(position: NavigationSnapshot, intent: Navigate) -> Option<Move> {
+    if !position.world_takes_input() {
+        return None;
+    }
+    match (intent, position.map_level()?) {
+        (Navigate::OpenState(state), _) => Some(Move::map_level(MapLevel::State(state))),
+        (Navigate::CloseState, MapLevel::State(_)) => Some(Move::map_level(MapLevel::Country)),
+        _ => None,
+    }
 }
 
 /// The popover rows. The organizer's interface tour is a popover of the live world, and

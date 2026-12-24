@@ -14,16 +14,16 @@ use crate::atlas::CountyAtlas;
 use crate::campaign_browser::ComparisonPanel;
 use crate::decision_surface::{DeclaredSurface, SurfaceId};
 use crate::map::CountyMapScope;
-use crate::map::{HoveredCounty, SelectedCounty};
+use crate::map::{HoveredCounty, SelectedCounty, UsState};
 use crate::map_economy_lens;
 use crate::map_economy_lens::MapLensProjection;
 use crate::map_economy_lens::WorkforceMetric;
 use crate::map_economy_lens::{
     CountyLensReading, EconomyMetric, MapLens, MaterialLensKind, ScopeTransition,
 };
-use crate::navigation::Workspace;
 use crate::navigation::{
-    Navigation, NavigationSnapshot, Overlay, Place, Popover, PopoverKind, Screen, TitleMenu,
+    MapLevel, Navigation, NavigationSnapshot, Overlay, Place, Popover, PopoverKind, Screen,
+    TitleMenu, Workspace,
 };
 use crate::observer::ObserverSession;
 use crate::observer::Perspective;
@@ -61,6 +61,9 @@ use bevy::input::mouse::MouseWheel;
 use bevy::picking::hover::HoverMap;
 use bevy::text::LineBreak;
 use bevy::ui::UiSystems;
+
+#[path = "map_trail.rs"]
+mod trail;
 
 pub(crate) const OBSERVER_PANEL_BOTTOM: f32 = 56.0;
 
@@ -251,6 +254,12 @@ pub enum ObserverCommand {
     NetworkSector(NetworkSector),
     /// Open the class hypergraph's workspace; the Classes plugin admits it as the G key.
     Classes,
+    /// Open this state on the World map.
+    OpenState(UsState),
+    /// Open the state of the selected county on the World map.
+    OpenSelectedState,
+    /// Close the state open on the World map and show the whole country.
+    WholeCountry,
 }
 
 #[derive(Component, Clone, Copy)]
@@ -1153,6 +1162,7 @@ fn spawn_shell(
     ));
     spawn_hud(&mut commands);
     spawn_inspector(&mut commands);
+    trail::spawn(&mut commands);
     spawn_footer(&mut commands);
     spawn_drawers(&mut commands);
     spawn_menu(&mut commands);
@@ -1161,7 +1171,7 @@ fn spawn_shell(
         Node {
             position_type: PositionType::Absolute,
             left: px(30),
-            top: px(120),
+            top: px(164),
             ..default()
         },
         ZIndex(5),
@@ -1354,6 +1364,8 @@ fn button_visible(
             map && !at.shows_dossier() && !at.shows_history()
         }
         ObserverCommand::Disclosure(PopoverKind::LensPicker) => map_lenses,
+        ObserverCommand::WholeCountry => map && at.map_level().and_then(MapLevel::state).is_some(),
+        ObserverCommand::OpenSelectedState => map && at.map_level() == Some(MapLevel::Country),
         _ => true,
     }
 }
@@ -1872,6 +1884,7 @@ pub(crate) struct KeyboardContext<'w> {
     keys: Res<'w, ButtonInput<KeyCode>>,
     claimed: Res<'w, ObserverKeyboardClaim>,
     scope: Option<Res<'w, CountyMapScope>>,
+    atlas: Option<Res<'w, CountyAtlas>>,
     selected: ResMut<'w, SelectedCounty>,
 }
 
@@ -1885,6 +1898,7 @@ pub(crate) fn keyboard(
         keys,
         claimed,
         scope,
+        atlas,
         mut selected,
     } = context;
     if covered_by_splash(position.snapshot()) || position.comparing() || position.touring() {
@@ -1899,12 +1913,20 @@ pub(crate) fn keyboard(
         return;
     }
     if world_live && keys.just_pressed(KeyCode::Escape) && !claimed.claimed(KeyCode::Escape) {
-        commands.write(
-            position
+        commands.write(position
                 .popover()
                 .and_then(PopoverKind::of)
-                .map_or(ObserverCommand::Menu, ObserverCommand::Disclosure),
-        );
+                // On the map Escape first leaves the open state for the country.
+                .map_or(
+                    if position.workspace() == Some(Workspace::Map)
+                        && position.open_state().is_some()
+                    {
+                        ObserverCommand::WholeCountry
+                    } else {
+                        ObserverCommand::Menu
+                    },
+                    ObserverCommand::Disclosure,
+                ));
         return;
     }
     if !world_live {
@@ -1930,14 +1952,22 @@ pub(crate) fn keyboard(
     if claimed.blocks_world_shortcuts() {
         return;
     }
-    if position.workspace() == Some(Workspace::Map)
-        && !claimed.claimed(KeyCode::ArrowLeft)
+    if position.workspace() != Some(Workspace::Map) {
+        return;
+    }
+    if keys.just_pressed(KeyCode::KeyO)
+        && !claimed.claimed(KeyCode::KeyO)
+        && position.open_state().is_none()
+    {
+        commands.write(ObserverCommand::OpenSelectedState);
+    }
+    if !claimed.claimed(KeyCode::ArrowLeft)
         && (keys.just_pressed(KeyCode::ArrowLeft) || keys.just_pressed(KeyCode::ArrowRight))
     {
-        if let Some(next) = scope
-            .as_ref()
-            .and_then(|scope| scope.adjacent(selected.0, keys.just_pressed(KeyCode::ArrowRight)))
-        {
+        let forward = keys.just_pressed(KeyCode::ArrowRight);
+        if let Some(next) = scope.as_ref().zip(atlas).and_then(|(scope, atlas)| {
+            scope.adjacent(&atlas, position.open_state(), selected.0, forward)
+        }) {
             selected.0 = Some(next);
         }
     }
@@ -2217,7 +2247,10 @@ fn repaint(
             ObserverText::Source => lens_source(&ui.lens, &lens),
             ObserverText::Developments => world_developments(installed, county.as_ref().map(|county| county.fips), organizer.as_deref(), &state),
             ObserverText::Production => installed.and_then(|snapshot| snapshot.production.as_ref())
-                .map_or_else(|| "We have no reading of what is made and traded here.".into(), |production|
+                .map_or_else(|| {
+                    let missing = "We have no reading of what is made and traded here.";
+                    if position.perspective() == Perspective::PlayerKnowledge { format!("{missing} {}", crate::observer_controls::FULL_VIEW_KEY) } else { missing.into() }
+                }, |production|
                     county_circuit_intro(production, county.as_ref().map(|county| county.fips))),
         };
         text.set_if_neq(Text::new(value));
@@ -2490,6 +2523,7 @@ impl Plugin for ObserverShellPlugin {
                     repaint,
                     paint_pending_status.after(repaint),
                     paint_menu_pages,
+                    trail::paint,
                     paint_buttons,
                     paint_view_controls,
                     show_observer_chrome,
@@ -4608,7 +4642,14 @@ pub(crate) mod tests {
         .init_resource::<ObserverKeyboardClaim>()
         .add_message::<ObserverCommand>()
         .add_systems(Update, keyboard);
-        for at in crate::navigation::support::positions() {
+        let michigan = MapLevel::State(UsState::of_county("26163").expect("a state"));
+        let in_a_state = NavigationSnapshot::in_game().with_map_level(michigan);
+        for at in crate::navigation::support::positions().into_iter().chain([
+            in_a_state,
+            in_a_state.at(Place::CLASSES),
+            NavigationSnapshot::in_game_with_popover(PopoverKind::LensPicker)
+                .with_map_level(michigan),
+        ]) {
             crate::navigation::support::place_at(&mut app, at);
             app.world_mut()
                 .resource_mut::<ButtonInput<KeyCode>>()
@@ -4621,12 +4662,13 @@ pub(crate) mod tests {
                 .collect();
             // Only the live world answers Escape here: the pause menu is its own handler, and
             // every cover and menu is a position where this keyboard says nothing.
-            let expected = if at == NavigationSnapshot::in_game() {
+            let expected = if at == in_a_state {
+                // On the map the open state closes first.
+                vec![ObserverCommand::WholeCountry]
+            } else if let Some(kind) = at.popover().and_then(PopoverKind::of) {
+                vec![ObserverCommand::Disclosure(kind)]
+            } else if at.world_clear() {
                 vec![ObserverCommand::Menu]
-            } else if at == NavigationSnapshot::in_game_with_popover(PopoverKind::TimeControls) {
-                vec![ObserverCommand::Disclosure(PopoverKind::TimeControls)]
-            } else if at == NavigationSnapshot::in_game_with_popover(PopoverKind::LensPicker) {
-                vec![ObserverCommand::Disclosure(PopoverKind::LensPicker)]
             } else {
                 Vec::new()
             };

@@ -4,8 +4,7 @@ use babylon_persistence::identity::CampaignId;
 use bevy::prelude::*;
 
 use crate::map_economy_lens::MapLens;
-use crate::navigation::PopoverKind;
-use crate::navigation::Workspace;
+use crate::navigation::{MapLevel, PopoverKind, Workspace};
 use crate::observer::{ObserverSession, Perspective};
 use crate::observer_map3d::MapOrbit;
 use crate::observer_ui::{NetworkSector, RoadLayer};
@@ -73,6 +72,7 @@ pub(crate) enum ArchiveVisit {
 pub(crate) struct Route {
     pub(crate) period: ViewedPeriod,
     pub(crate) primary: Option<Workspace>,
+    pub(crate) map_level: Option<MapLevel>,
     pub(crate) county: Option<String>,
     pub(crate) organizer: Option<OrganizerRoute>,
     pub(crate) production: Option<ProductionRoute>,

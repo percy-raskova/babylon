@@ -4,9 +4,8 @@ use super::CountySlab;
 use super::{MapGeometry, MapOrbit, ObserverMapCamera};
 use crate::atlas::CountyAtlas;
 use crate::map::CountyMapScope;
-use crate::map::{HoveredCounty, SelectedCounty};
-use crate::navigation::support;
-use crate::navigation::Place;
+use crate::map::{HoveredCounty, SelectedCounty, UsState};
+use crate::navigation::{support, MapLevel, Place};
 use crate::observer::ObserverSession;
 use crate::observer::Perspective;
 use crate::observer_io::ObserverSet;
@@ -265,8 +264,8 @@ fn organizer_camera_frames_admitted_wayne_and_restores_map_orbit() {
     let remote = app.world().resource::<MapOrbit>().clone();
     assert_ne!(remote.rig.target, overview.rig.target);
     assert!(
-        remote.organizer_extent.expect("one county").x
-            < overview.organizer_extent.expect("two counties").x
+        remote.framed_extent.expect("one county").x
+            < overview.framed_extent.expect("two counties").x
     );
     app.update();
     assert_eq!(
@@ -341,4 +340,101 @@ fn the_map_camera_stays_on_behind_the_comparison_page() {
     support::show(&mut app, Place::MAP);
     app.update();
     assert!(active(&mut app));
+}
+
+/// The map with a window, at the country level.
+fn map_scene(counties: &[&str]) -> App {
+    use crate::observer_ui::ObserverViewport;
+    use bevy::window::PrimaryWindow;
+    let mut app = scene(counties.iter().map(|county| (*county).to_owned()).collect());
+    app.insert_resource(ObserverViewport(Some(Rect::from_corners(
+        Vec2::ZERO,
+        Vec2::new(900.0, 600.0),
+    ))))
+    .add_systems(
+        Update,
+        (
+            super::level::keep_selection_in_the_open_state.in_set(ObserverSet::Input),
+            super::level::name_the_land
+                .after(scene::setup_map)
+                .before(ObserverSet::Paint),
+            super::sync_camera.after(ObserverSet::Paint),
+        ),
+    );
+    support::open(&mut app, Place::MAP);
+    app.world_mut().spawn((Window::default(), PrimaryWindow));
+    app.update();
+    app
+}
+
+fn open_state(app: &mut App, county: &str) -> UsState {
+    let state = UsState::of_county(county).expect("a state");
+    let target = support::position(app).with_map_level(MapLevel::State(state));
+    support::put_at(app, target);
+    app.update();
+    state
+}
+
+fn names(app: &mut App) -> Vec<String> {
+    let world = app.world_mut();
+    let mut names: Vec<_> = world
+        .query_filtered::<&Text, With<super::level::LevelName>>()
+        .iter(world)
+        .map(|text| text.0.clone())
+        .collect();
+    names.sort_unstable();
+    names
+}
+
+#[test]
+fn an_open_state_fills_the_view_and_the_country_comes_back_whole() {
+    let mut app = map_scene(&["17031", "26161", "26163", "39095"]);
+    let country = app.world().resource::<MapOrbit>().clone();
+    assert_eq!(names(&mut app), ["Illinois", "Michigan", "Ohio"]);
+    open_state(&mut app, "26163");
+    let state = app.world().resource::<MapOrbit>().clone();
+    assert!(state.fitted_distance < country.fitted_distance * 0.6);
+    let (target, _, _) = super::wayne_focus(
+        app.world().resource::<CountyAtlas>(),
+        app.world().resource::<CountyMapScope>(),
+        app.world().resource::<MapGeometry>(),
+    )
+    .expect("Wayne is admitted");
+    assert!(
+        state.rig.target.distance(target) < 120.0,
+        "the state's land is in the middle"
+    );
+    assert_eq!(names(&mut app), ["Washtenaw", "Wayne"]);
+    app.world_mut().resource_mut::<MapOrbit>().rig.distance *= 0.5;
+    app.update();
+    assert!(
+        app.world().resource::<MapOrbit>().rig.distance < state.rig.distance * 0.6,
+        "the camera is framed once, and then the player's"
+    );
+    let back = support::position(&app).with_map_level(MapLevel::Country);
+    support::put_at(&mut app, back);
+    app.update();
+    assert!(*app.world().resource::<MapOrbit>() == country);
+    assert_eq!(names(&mut app), ["Illinois", "Michigan", "Ohio"]);
+}
+
+#[test]
+fn the_open_state_and_the_selected_county_keep_together() {
+    let mut app = map_scene(&["17031", "26161", "26163", "39095"]);
+    let county = |app: &App, fips| app.world().resource::<CountyAtlas>().index_of_fips(fips);
+    let wayne = county(&app, "26163");
+    app.world_mut().resource_mut::<SelectedCounty>().0 = wayne;
+    let michigan = open_state(&mut app, "26163");
+    assert_eq!(app.world().resource::<SelectedCounty>().0, wayne, "inside");
+    open_state(&mut app, "39095");
+    assert_eq!(app.world().resource::<SelectedCounty>().0, None, "let go");
+    app.world_mut().resource_mut::<SelectedCounty>().0 = wayne;
+    app.update();
+    app.update();
+    assert_eq!(
+        support::position(&app).map_level(),
+        Some(MapLevel::State(michigan)),
+        "a county selected elsewhere opens its own state"
+    );
+    assert_eq!(app.world().resource::<SelectedCounty>().0, wayne);
 }

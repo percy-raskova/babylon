@@ -3,10 +3,12 @@
 use bevy::prelude::*;
 
 use super::intent::{Navigate, PopoverKind, TitlePage};
+use super::place::Place;
 use super::reducer::NavigationRefusals;
 use super::snapshot::NavigationSnapshot as At;
-use super::state::{Launch, Popover, TitleMenu};
+use super::state::{Launch, MapLevel, Popover, TitleMenu};
 use super::support;
+use crate::map::UsState;
 use crate::observer::ObserverSession;
 
 /// One row of the table: where it starts, the intent, and where it ends.
@@ -31,7 +33,59 @@ fn rows() -> Vec<Row> {
     let mut rows = title_rows();
     rows.extend(game_rows());
     rows.extend(interface_tour_rows());
+    rows.extend(map_level_rows());
     rows
+}
+
+fn state(county: &str) -> UsState {
+    UsState::of_county(county).expect("a state")
+}
+
+/// The game with this state open on the map.
+fn in_state(county: &str) -> At {
+    At::in_game().with_map_level(MapLevel::State(state(county)))
+}
+
+/// The rows of the map's level.
+fn map_level_rows() -> Vec<Row> {
+    vec![
+        row(
+            "OpenState over the country",
+            At::in_game(),
+            Navigate::OpenState(state("26163")),
+            in_state("26163"),
+        ),
+        row(
+            "OpenState from another state",
+            in_state("39095"),
+            Navigate::OpenState(state("26163")),
+            in_state("26163"),
+        ),
+        row(
+            "OpenState in another workspace",
+            At::in_game_at(Place::ORGANIZER),
+            Navigate::OpenState(state("26163")),
+            in_state("26163").at(Place::ORGANIZER),
+        ),
+        row(
+            "CloseState",
+            in_state("26163"),
+            Navigate::CloseState,
+            At::in_game(),
+        ),
+        row(
+            "Show keeps the open state",
+            in_state("26163"),
+            Navigate::Show(Place::CLASSES),
+            in_state("26163").at(Place::CLASSES),
+        ),
+        row(
+            "TogglePause keeps the open state",
+            in_state("26163"),
+            Navigate::TogglePause,
+            At::pause_menu().with_map_level(MapLevel::State(state("26163"))),
+        ),
+    ]
 }
 
 /// The rows of the organizer's interface tour.
@@ -326,6 +380,14 @@ fn refused_cases() -> Vec<(Navigate, At)> {
             At::in_game_with_popover(PopoverKind::LensPicker),
         ),
         (Navigate::CloseInterfaceTour, At::pause_menu()),
+        (Navigate::OpenState(state("26163")), At::title_home()),
+        (Navigate::OpenState(state("26163")), At::pause_menu()),
+        (Navigate::OpenState(state("26163")), At::interface_tour()),
+        (Navigate::CloseState, At::in_game()),
+        (
+            Navigate::CloseState,
+            At::pause_menu().with_map_level(MapLevel::State(state("26163"))),
+        ),
     ]
 }
 

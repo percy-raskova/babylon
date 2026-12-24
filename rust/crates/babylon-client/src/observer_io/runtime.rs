@@ -32,7 +32,7 @@ use crate::navigation::{Navigate, Navigation, Place, Reach, Screen};
 use crate::observer_ui::{ObserverCommand, ObserverFeedback, ObserverFrame, ObserverUiState};
 
 use crate::atlas::CountyAtlas;
-use crate::map::SelectedCounty;
+use crate::map::{SelectedCounty, UsState};
 use crate::map_economy_lens::{CycleDirection, MapLens, ScopeTransition};
 use crate::observer_audio::ObserverAudioSettings;
 use crate::observer_controls;
@@ -1050,6 +1050,16 @@ pub(crate) struct CommandContext<'w> {
     feedback: ResMut<'w, ObserverFeedback>,
     time: Res<'w, Time>,
     navigate: MessageWriter<'w, Navigate>,
+    atlas: Option<Res<'w, CountyAtlas>>,
+    selected: Option<Res<'w, SelectedCounty>>,
+}
+
+impl CommandContext<'_> {
+    /// The state of the selected county.
+    fn selected_state(&self) -> Option<UsState> {
+        let county = self.selected.as_ref()?.0?;
+        UsState::of_county(self.atlas.as_ref()?.county(county)?.fips)
+    }
 }
 
 pub(crate) fn handle_commands(
@@ -1145,6 +1155,9 @@ pub(crate) fn handle_commands(
                 | ObserverCommand::Disclosure(_)
                 | ObserverCommand::Evidence
                 | ObserverCommand::EconomicDetails
+                | ObserverCommand::OpenState(_)
+                | ObserverCommand::OpenSelectedState
+                | ObserverCommand::WholeCountry
         ) {
             if let Some(navigation) = navigation.as_deref_mut() {
                 navigation.accepted();
@@ -1245,6 +1258,9 @@ pub(crate) fn apply_command(
             state.inspect_tick(tick);
             refresh.bump();
         }
+        ObserverCommand::OpenState(_)
+        | ObserverCommand::OpenSelectedState
+        | ObserverCommand::WholeCountry => move_map_level(command, context),
         command
             if command == ObserverCommand::ReopenCampaign || campaign_preset(command).is_some() =>
         {
@@ -1335,6 +1351,19 @@ fn show_road_layer(ui: &mut ObserverUiState, layer: RoadLayer) {
     ui.road_layer = layer;
     if ui.lens == MapLens::Money {
         ui.lens = MapLens::Relationships;
+    }
+}
+
+/// Opens a state on the map, or closes the one that is open.
+fn move_map_level(command: ObserverCommand, context: &mut CommandContext) {
+    let intent = match command {
+        ObserverCommand::OpenState(state) => Some(Navigate::OpenState(state)),
+        ObserverCommand::OpenSelectedState => context.selected_state().map(Navigate::OpenState),
+        // The whole country already shows when no state is open.
+        _ => context.position.open_state().map(|_| Navigate::CloseState),
+    };
+    if let Some(intent) = intent {
+        context.navigate.write(intent);
     }
 }
 

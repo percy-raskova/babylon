@@ -346,6 +346,7 @@ Screen                          replaces OpeningStage and splash_visible
 └─ InGame
    ├─ Overlay                   None · PauseMenu · Settings
    │  └─ Popover                None · TimeControls · LensPicker · InterfaceTour (exists while Overlay is None)
+   ├─ MapLevel                  Country · State(one state); how close the World map stands (ADR520)
    └─ Workspace                 built at stage 3; replaced PrimaryView
       ├─ Map
       │  ├─ MapRail             Inspector · Dossier · History; built at stage 3
@@ -359,6 +360,12 @@ Screen                          replaces OpeningStage and splash_visible
          └─ ClassesRail         Closed · History
 Perspective                     FullObserver · PlayerKnowledge; a root state, built at stage 3
 ```
+
+`MapLevel` stands beside `Workspace` and not under `Map`, because the open state outlives a visit to
+another workspace. `Navigation::open_state()` gives it. A control sends
+`ObserverCommand::OpenState`, `OpenSelectedState` or `WholeCountry`, and the command handler asks the
+reducer and records the way back. The open state holds the selected county: code that selects a
+county sends nothing, because `map_level.rs` opens the state of a county selected outside the open one.
 
 The wiki page is not a workspace. It is a panel that shows with `MapRail::Dossier` (ruling R1
 of stage 3). A link that opens a wiki page from another workspace asks the reducer for

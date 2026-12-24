@@ -503,7 +503,7 @@ fn comparison_cards(pair: &mut ChildSpawnerCommands) {
 }
 
 /// Every board of the organization: the way in to its line, its strikes, its campaigns and the county.
-const BOARDS: [(&str, OrganizerInspector); 17] = [
+const BOARDS: [(&str, OrganizerInspector); 18] = [
     (super::doctrine::TITLE, OrganizerInspector::Doctrine),
     ("Wayne hearing", OrganizerInspector::Hearing),
     (super::meeting::TITLE, OrganizerInspector::Meeting),
@@ -520,6 +520,7 @@ const BOARDS: [(&str, OrganizerInspector); 17] = [
     (super::government::TITLE, OrganizerInspector::Government),
     (super::election_notice::TITLE, OrganizerInspector::Election),
     (super::abroad::TITLE, OrganizerInspector::Abroad),
+    (super::nations::TITLE, OrganizerInspector::Nations),
     ("County ledger", OrganizerInspector::CountyLedger),
     ("Household roster", OrganizerInspector::CountyRoster),
     ("County session", OrganizerInspector::CountySession),

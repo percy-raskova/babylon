@@ -36,7 +36,7 @@ use crate::{
 use crate::adjustment::{GoodsOfferReceipt, HiringBound, RestingPriceReceipt, StopRound};
 use crate::clearing::MarketTable;
 use crate::custom::SharedCustom;
-use crate::financial::{FinancialClose, FoodAidClaim};
+use crate::financial::{FinancialClose, FoodAidClaim, PreferenceClaim, ProgramClaims};
 use crate::inventory;
 use crate::inventory::InventoryLedger;
 use crate::orders::OrderedHours;
@@ -1791,7 +1791,7 @@ pub(crate) fn close_funded_production(
     money_transfers: &mut Vec<MoneyTransferReceipt>,
     wage_accruals: &mut Vec<WageAccrualReceipt>,
     agency_inputs: &[AgencyAttendanceInput],
-    food_aid: &[FoodAidClaim],
+    claims: ProgramClaims<'_>,
     collection_donor: Option<FinalDemandPrincipalId>,
     orders: Option<&PeriodOrders>,
     homes: Option<&HomesBook>,
@@ -1810,7 +1810,7 @@ pub(crate) fn close_funded_production(
     } else {
         Vec::new()
     };
-    let finance = FinancialClose::opening(catalog, state, costs, money_transfers, food_aid)?;
+    let finance = FinancialClose::opening(catalog, state, costs, money_transfers, claims)?;
     if let Some(orders) = orders {
         ordered.extend(crate::orders::pay_at_opening(
             state,
@@ -1983,7 +1983,7 @@ fn close_support_parts(
     portfolios: &mut CompanyInvestment,
     orders: Option<&PeriodOrders>,
 ) -> Result<SupportClose, MaterialCircuitError> {
-    let (aid_inputs, collection_inputs, agency_inputs, food_aid, homes, limits) = support;
+    let (aid_inputs, collection_inputs, agency_inputs, claims, homes, limits) = support;
     crate::agency_attendance::validate_input(catalog, opening, agency_inputs)?;
     let close = begin_close(catalog, opening)?;
     let (mut state, mut costs) = (close.state, close.costs);
@@ -2001,7 +2001,7 @@ fn close_support_parts(
         &mut money_transfers,
         &mut wage_accruals,
         agency_inputs,
-        food_aid,
+        claims,
         collection_inputs.first().map(|row| row.donor),
         orders,
         homes,
@@ -2123,7 +2123,14 @@ pub fn close_material_period_with_portfolios(
     close_with_rules(
         catalog,
         opening,
-        (aid_inputs, collection_inputs, agency_inputs, &[], None, &[]),
+        (
+            aid_inputs,
+            collection_inputs,
+            agency_inputs,
+            ProgramClaims::default(),
+            None,
+            &[],
+        ),
         (previous, selections),
         None,
         None,
@@ -2144,7 +2151,7 @@ pub fn close_material_period_with_standing(
     close_with_rules(
         catalog,
         opening,
-        (&[], &[], &[], &[], None, &[]),
+        PeriodCloseInputs::none().support(),
         (None, &[]),
         Some(standing),
         None,
@@ -2169,7 +2176,7 @@ pub fn close_material_period_with_orders(
     let mut closed = close_with_rules(
         catalog,
         opening,
-        (&[], &[], &[], &[], None, &[]),
+        PeriodCloseInputs::none().support(),
         (None, &[]),
         standing,
         Some(orders),
@@ -2198,6 +2205,8 @@ pub struct PeriodCloseInputs<'a> {
     pub standing: Option<&'a WorkplaceStanding>,
     /// The food aid the rule decided for the period (ADR404).
     pub food_aid: &'a [FoodAidClaim],
+    /// Whom the preference takes from and pays this period (ADR480).
+    pub preference: &'a [PreferenceClaim],
     /// The shared corridors that carry less than their installed supply this period, each with its grams.
     pub limits: &'a [SharedCapacitySupply],
 }
@@ -2215,6 +2224,7 @@ impl PeriodCloseInputs<'_> {
             homes: None,
             standing: None,
             food_aid: &[],
+            preference: &[],
             limits: &[],
         }
     }
@@ -2226,7 +2236,10 @@ impl<'a> PeriodCloseInputs<'a> {
             self.aid,
             self.collections,
             self.agency,
-            self.food_aid,
+            ProgramClaims {
+                food_aid: self.food_aid,
+                preference: self.preference,
+            },
             self.homes,
             self.limits,
         )
@@ -2295,7 +2308,7 @@ type SupportInputs<'a> = (
     &'a [AidResolveInput],
     &'a [CollectionResolveInput],
     &'a [AgencyAttendanceInput],
-    &'a [FoodAidClaim],
+    ProgramClaims<'a>,
     Option<&'a HomesBook>,
     &'a [SharedCapacitySupply],
 );
@@ -2451,6 +2464,7 @@ fn close_with_rules(
         investment,
         public_budgets: close.funded.finance.public_budgets,
         public_programs: close.funded.finance.programs,
+        preference_takings: close.funded.finance.preference,
         taxes: close.funded.finance.taxes,
         distributions: close.funded.finance.distributions,
         company_distributions: close.funded.finance.company_distributions,

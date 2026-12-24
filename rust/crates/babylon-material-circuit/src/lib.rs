@@ -97,11 +97,11 @@ pub use financial::{
     CompanyDistributionReceipt, CompanyPayoutPolicy, ContributionId, DebtBook, DebtClaim,
     DebtMemory, DebtOrder, DebtPeriod, DistributionPolicy, DistributionReceipt,
     FinancialInstitutions, FoodAidClaim, InstitutionLocation, LayoffRecord, OwnershipClaim,
-    PublicAllocation, PublicBudget, PublicBudgetReceipt, PublicDebtBorrower, PublicDebtEvent,
-    PublicDebtReceipt, PublicDebtTerms, PublicProgram, PublicProgramKey, PublicProgramReceipt,
-    PublicProgramTerms, PublicSpendingRule, PublicTransferTreatment, TaxBasis, TaxPolicy,
-    TaxReceipt, DEBT_YEAR_PERIODS, MAX_LAYOFF_HALF_PERIODS, MAX_LAYOFF_PERIODS,
-    MAX_PROGRAM_SHARE_BPS,
+    PreferenceClaim, PreferenceTaking, PublicAllocation, PublicBudget, PublicBudgetReceipt,
+    PublicDebtBorrower, PublicDebtEvent, PublicDebtReceipt, PublicDebtTerms, PublicProgram,
+    PublicProgramKey, PublicProgramReceipt, PublicProgramTerms, PublicSpendingRule,
+    PublicTransferTreatment, TaxBasis, TaxPolicy, TaxReceipt, DEBT_YEAR_PERIODS,
+    MAX_LAYOFF_HALF_PERIODS, MAX_LAYOFF_PERIODS, MAX_PROGRAM_SHARE_BPS,
 };
 pub use household_time::{
     consume_household_contributions, HouseholdContributionReceipt, HouseholdContributionUse,

@@ -222,7 +222,7 @@ fn validate_programs(state: &MaterialCircuitState, f: &FinancialInstitutions) ->
     let mut keys = BTreeSet::new();
     let mut after_layoff = BTreeSet::new();
     let mut recipients = 0_usize;
-    let mut food_aid = false;
+    let (mut food_aid, mut preference) = (false, false);
     for program in &f.programs {
         let in_proportion = f.public_budgets.iter().any(|b| {
             b.public_account == program.payer && b.rule == PublicSpendingRule::CashInProportion
@@ -232,7 +232,10 @@ fn validate_programs(state: &MaterialCircuitState, f: &FinancialInstitutions) ->
         if !keys.insert(&program.key)
             || !in_proportion
             || program.recipients.is_empty()
-                != matches!(program.terms, PublicProgramTerms::FoodAid { .. })
+                != matches!(
+                    program.terms,
+                    PublicProgramTerms::FoodAid { .. } | PublicProgramTerms::Preference
+                )
             || program.recipients.iter().any(|r| !seen.insert(*r))
             || program
                 .recipients
@@ -271,6 +274,11 @@ fn validate_programs(state: &MaterialCircuitState, f: &FinancialInstitutions) ->
                     return Err(invalid);
                 }
                 food_aid = true;
+            }
+            PublicProgramTerms::Preference => {
+                if std::mem::replace(&mut preference, true) {
+                    return Err(invalid);
+                }
             }
             PublicProgramTerms::AfterLayoff {
                 wage_share_bps,

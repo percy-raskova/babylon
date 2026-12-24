@@ -228,6 +228,14 @@ consumer = "rust/crates/babylon-persistence/src/economic_catalog/preset.rs::nati
 effect = "What a landlord asks for an empty home, what its tenants pay, whether it files on those behind and whether it gives way to a rent strike (ADR430)."
 
 [[subsystem]]
+id = "rule/national/nations"
+kind = "rule-file"
+status = "live"
+producer = "content/scenarios/national/nations.bsl"
+consumer = "rust/crates/babylon-persistence/src/economic_catalog/preset.rs::national/nations.bsl"
+effect = "Which hours count as national liberation, by what they are spent against, and how much of the relief owed to oppressed nations the settler program takes (ADR480)."
+
+[[subsystem]]
 id = "rule/national/class-theory"
 kind = "rule-file"
 status = "live"
@@ -905,6 +913,22 @@ status = "live"
 producer = "rust/crates/babylon-practice-contract/src/organizer/tenants.rs::tenant_act"
 consumer = "rust/crates/babylon-client/src/organizer/tenants.rs::reading"
 effect = "The organization meets a landlord's tenants, calls a rent strike and ends one, from a page that names who owns, who is behind and who was put out (ADR430)."
+
+[[subsystem]]
+id = "feature/settler-program"
+kind = "feature"
+status = "live"
+producer = "rust/crates/babylon-material-circuit/src/financial/preference.rs::redirect"
+consumer = "rust/crates/babylon-tick/src/material_replay.rs::Nations"
+effect = "Once a region abroad breaks away and imperial rent falls, a growing part of the relief owed to Wayne's oppressed nations and migrants is paid to its Settler nation, with no new money, and each nation's node records what was taken and paid (ADR480)."
+
+[[subsystem]]
+id = "feature/nations-of-wayne"
+kind = "feature"
+status = "live"
+producer = "rust/crates/babylon-persistence/src/organizer_runtime/nations.rs::read"
+consumer = "rust/crates/babylon-client/src/organizer/nations.rs::reading"
+effect = "A board says who lives in Wayne by nation, whose hours went against those who hold power over them, and whom the settler program takes from and pays; the period's news tells the program as it becomes law and as it ends (ADR480)."
 
 [[subsystem]]
 id = "feature/pay-cut-news"

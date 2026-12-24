@@ -420,6 +420,30 @@ pub const GOVERNED_RULE_ATTRIBUTIONS: &[GovernedRuleAttribution] = &[
     },
     governed_attribution("metabolism/biocapacity-update", RuleRole::Mechanic),
     GovernedRuleAttribution {
+        rule_id: "nation/insofar-as",
+        role: RuleRole::Mechanic,
+        evidence: EvidenceClass::Designed,
+        owner: "Director",
+        date: "2026-12-24",
+        adr: "ADR480",
+    },
+    GovernedRuleAttribution {
+        rule_id: "nation/period",
+        role: RuleRole::Mechanic,
+        evidence: EvidenceClass::Derived,
+        owner: "Director",
+        date: "2026-12-24",
+        adr: "ADR480",
+    },
+    GovernedRuleAttribution {
+        rule_id: "nation/settler-program",
+        role: RuleRole::Mechanic,
+        evidence: EvidenceClass::Designed,
+        owner: "Director",
+        date: "2026-12-24",
+        adr: "ADR480",
+    },
+    GovernedRuleAttribution {
         rule_id: "organizer/organizer-practice",
         role: RuleRole::Intent,
         evidence: EvidenceClass::Designed,
@@ -1878,13 +1902,13 @@ mod tests {
 
     #[test]
     fn governed_attribution_rows_carry_the_required_provenance() {
-        assert_eq!(GOVERNED_RULE_ATTRIBUTIONS.len(), 37);
+        assert_eq!(GOVERNED_RULE_ATTRIBUTIONS.len(), 40);
         assert_eq!(
             GOVERNED_RULE_ATTRIBUTIONS
                 .iter()
                 .filter(|row| row.role == RuleRole::Mechanic)
                 .count(),
-            31
+            34
         );
         assert_eq!(
             GOVERNED_RULE_ATTRIBUTIONS
@@ -1918,6 +1942,10 @@ mod tests {
                 "company/portfolio-investment" => (EvidenceClass::Designed, "2026-11-14", "ADR297"),
                 "g4-workforce-staffing" => (EvidenceClass::Designed, "2026-09-05", "ADR255"),
                 "homes/period" => (EvidenceClass::Derived, "2026-12-23", "ADR430"),
+                "nation/insofar-as" | "nation/settler-program" => {
+                    (EvidenceClass::Designed, "2026-12-24", "ADR480")
+                }
+                "nation/period" => (EvidenceClass::Derived, "2026-12-24", "ADR480"),
                 "landlord/asking-rent"
                 | "landlord/files"
                 | "landlord/gives-way"

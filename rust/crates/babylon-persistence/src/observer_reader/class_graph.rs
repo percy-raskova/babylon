@@ -14,6 +14,7 @@
 //! kind and units never measured are millionths. An amount that is not a nonnegative integer
 //! refuses the whole reading instead of rounding.
 
+use super::capital_bodies::{self, CapitalReading, StoredCapital};
 use super::{ObserverEconomyError, ObserverEconomyReader};
 use crate::economic_catalog::EconomicProjectionView;
 use crate::economic_content::EconomicContentHandle;
@@ -299,6 +300,9 @@ pub struct CountyClassGraph {
     pub other_owners: Option<OtherOwners>,
     /// In class order, then in target order.
     pub links: Vec<ClassLink>,
+    /// The rate of profit of the world, the country, abroad and the home county, whatever the county
+    /// (ADR396); `None` for a period kept before the capital bodies were seeded.
+    pub capital: Option<Box<CapitalReading>>,
 }
 
 /// The least count of units over which a sum is a public statistic.
@@ -364,6 +368,9 @@ pub struct PublicClassGraph {
     pub withheld_owners: u64,
     /// In class order, then in target order, between nodes the reading shows.
     pub links: Vec<PublicClassLink>,
+    /// The rate of profit of the world, the country, abroad and the home county (ADR396): sums over
+    /// whole economies, which name no workplace.
+    pub capital: Option<Box<CapitalReading>>,
 }
 
 /// One stored membership: the member's local name, its `f64` fields as stored bits, and its
@@ -402,6 +409,9 @@ pub struct StoredClassGraph {
     /// Each class body of the county that the orientation weighed on, by its local name, with
     /// those fields alone; empty for a period kept before it did.
     pub bodies: BTreeMap<String, StoredBody>,
+    /// The capital bodies of the period, whatever the county; empty for a period kept before they were
+    /// seeded.
+    pub capital: StoredCapital,
 }
 
 /// The orientation's figures on one class body: its `f64` fields as stored bits and its money
@@ -412,9 +422,9 @@ pub struct StoredBody {
     pub money: BTreeMap<String, i128>,
 }
 
-type Reading<T> = Result<T, ObserverEconomyError>;
+pub(super) type Reading<T> = Result<T, ObserverEconomyError>;
 
-const REFUSED: ObserverEconomyError = ObserverEconomyError::InvalidProjection;
+pub(super) const REFUSED: ObserverEconomyError = ObserverEconomyError::InvalidProjection;
 
 const RELATION: &str = "class/relation";
 const COUNTY_FIPS: &str = "class/county-fips";
@@ -465,7 +475,7 @@ const UNIT_EXPONENT: u64 = 1075;
 ///
 /// The integer is rebuilt from the significand and the exponent, so no float is cast. A sign
 /// bit, a fraction, a subnormal, an infinity, a `NaN` and a value of 2^64 or more are refused.
-fn exact_integer(bits: u64) -> Reading<u64> {
+pub(super) fn exact_integer(bits: u64) -> Reading<u64> {
     let exponent = (bits >> FRACTION_BITS) & 0x7ff;
     let fraction = bits & ((1 << FRACTION_BITS) - 1);
     if bits >> 63 != 0 || exponent == 0x7ff {
@@ -987,6 +997,7 @@ pub fn aggregate(
             })
         },
         links,
+        capital: capital_bodies::read(&stored.capital)?.map(Box::new),
     })
 }
 
@@ -1075,6 +1086,7 @@ pub fn aggregate_public(
             companies
         },
         links,
+        capital: capital_bodies::read(&stored.capital)?.map(Box::new),
     })
 }
 
@@ -1277,7 +1289,10 @@ impl<'g> KeptGraph<'g> {
         let found = self.typed(&names, CLASS)?;
         if found.is_empty() {
             return if self.has_classes() {
-                Ok(StoredClassGraph::default())
+                Ok(StoredClassGraph {
+                    capital: self.capital(),
+                    ..StoredClassGraph::default()
+                })
             } else {
                 Err(ObserverEconomyError::ClassHypergraphNotCaptured)
             };
@@ -1310,7 +1325,25 @@ impl<'g> KeptGraph<'g> {
             owners,
             rents,
             bodies,
+            capital: self.capital(),
         })
+    }
+
+    /// The fields of every capital body of the period, each name without its prefix.
+    fn capital(&self) -> StoredCapital {
+        let mut found = StoredCapital::new();
+        for (local_name, qname, bits) in self.graph.rows().node_f64() {
+            if let (Some(body), Some(field)) = (
+                local_name.strip_prefix(capital_bodies::PREFIX),
+                qname.strip_prefix("capital-body/"),
+            ) {
+                found
+                    .entry(body.to_owned())
+                    .or_default()
+                    .insert(field.to_owned(), *bits);
+            }
+        }
+        found
     }
 }
 

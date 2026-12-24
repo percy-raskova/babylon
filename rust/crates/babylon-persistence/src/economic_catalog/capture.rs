@@ -863,6 +863,10 @@ mod tests {
         by_hand.extend_from_slice(include_bytes!(
             "../../../../../content/scenarios/national-rebuilt/game.toml"
         ));
+        by_hand.push(b'\n');
+        by_hand.extend_from_slice(include_bytes!(
+            "../../../../../content/scenarios/national-rebuilt/mechanization.toml"
+        ));
         assert_eq!(defines, by_hand);
         let mut country = super::super::preset::national_catalog_input_for(&by_hand)
             .expect("the defines by hand parse");
@@ -888,35 +892,32 @@ mod tests {
             CampaignDuration::Continuous
         );
     }
-    /// PER-388: the game's captured input does not read the mechanization side file; its bytes and digest are
-    /// today's. The experiment's input is the game's with the switch and the side file appended, and only it asks
-    /// for mechanization.
+    /// PER-388, ADR396: the game's businesses mechanize on the terms of `mechanization.toml`. The experiment's input
+    /// is the game's with the switch off and the terms gone, and every other source is the game's.
     #[test]
-    fn the_national_game_captures_todays_bytes() {
+    fn the_national_game_mechanizes_and_captures_todays_bytes() {
         let kind = SourceArtifactKind::NationalGamePolicy;
         let game = super::super::preset::national_game_catalog_input();
         let defines = source(&game, kind).expect("the game's defines");
         assert_eq!(
             crate::michigan_economy::digest_hex(&content_digest::sha256_of(defines)),
-            "04df6bfad9e23d266c4a401fc56bedac1b5f243f54a138f268cf4a4c4ec5bec1"
+            "563181f77c5b540ff083219100dcbc97fedae3bae667e20240d044d264b78efb"
         );
         let policy = NationalGamePolicy::from_captured_bytes(defines).expect("the defines parse");
-        assert_eq!(policy.mechanization, None);
-        let mechanized = super::super::preset::national_mechanized_game_catalog_input()
-            .expect("the experiment's input");
-        let with = source(&mechanized, kind).expect("the experiment's defines");
-        let mut by_hand = defines.to_vec();
-        by_hand.extend_from_slice(b"mechanize_on_reinvest = true\n\n");
-        by_hand.extend_from_slice(include_bytes!(
-            "../../../../../content/scenarios/national-rebuilt/mechanization.toml"
-        ));
-        assert_eq!(with, by_hand);
-        let policy = NationalGamePolicy::from_captured_bytes(with).expect("the experiment parses");
         assert!(policy.economy_adjustment);
         assert!(policy.mechanization.is_some());
-        for (shipped, experiment) in game.sources.iter().zip(&mechanized.sources) {
-            if shipped.kind() != kind {
-                assert_eq!(shipped, experiment, "{:?}", shipped.kind());
+        let without = super::super::preset::national_unmechanized_game_catalog_input()
+            .expect("the experiment's input");
+        let policy = NationalGamePolicy::from_captured_bytes(
+            source(&without, kind).expect("the experiment's defines"),
+        )
+        .expect("the experiment parses");
+        assert!(policy.economy_adjustment);
+        assert_eq!(policy.mechanization, None);
+        assert_eq!(without.duration, game.duration);
+        for (played, experiment) in game.sources.iter().zip(&without.sources) {
+            if played.kind() != kind {
+                assert_eq!(played, experiment, "{:?}", played.kind());
             }
         }
     }
@@ -1014,19 +1015,18 @@ mod tests {
             "the switch changes nothing else of the policy"
         );
     }
-    /// PER-388: the experiment's country opens with the switch, a range for every process of a private trade
+    /// PER-388, ADR396: the game's country opens with the switch, a range for every process of a private trade
     /// with machines, each a tenth of the hours and 2% of a unit's cost a step, to a quarter of the hours in
     /// thirteen steps, and a row for each of their industries holding its fleet at the opening. No industry has
     /// opened a step and no process stands off its catalog technique.
     #[test]
-    fn the_mechanized_country_opens_with_a_range_for_each_trade_with_machines() {
+    fn the_game_opens_with_a_range_for_each_trade_with_machines() {
         use crate::economic_catalog::CatalogCapacity;
         use babylon_material_circuit::RollingProcessSupply;
-        let input = super::super::preset::national_mechanized_game_catalog_input()
-            .expect("the experiment's input");
+        let input = super::super::preset::national_game_catalog_input();
         let campaign = CampaignId::from_uuid(Uuid::from_u128(0x0026_1631_7036));
         let captured = CapturedEconomicCatalog::capture_national_campaign(input, campaign)
-            .expect("the mechanized country captures");
+            .expect("the game's country captures");
         let opening = captured.view().opening;
         let policy = opening.market_clearing.as_ref().expect("the market policy");
         assert!(policy.mechanize_on_reinvest);

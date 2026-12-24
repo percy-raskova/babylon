@@ -98,11 +98,11 @@ fn committed_reading(
     )
 }
 
-/// What the page says of technique: no campaign a player can start switches mechanization on (PER-392), so the
-/// tendency of the rate of profit to fall (Capital III, ch. 13) has no cause in play.
+/// What the page says of technique: a step is the site's own (PER-388), paid from its surplus, beside the
+/// company's decision.
 const TECHNIQUE_NOTE: &str =
-    "New machines work the way the old ones did. Businesses do not replace workers with \
-machines in this version, so mechanization cannot push the rate of profit down yet.";
+    "Each site can also put its own profit into machines that need fewer hours, where they make its goods for \
+less at the wage it pays. Its page shows the step under why work changed.";
 
 fn describe(
     company: &str,

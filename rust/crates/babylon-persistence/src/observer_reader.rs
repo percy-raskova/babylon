@@ -1,5 +1,6 @@
 //! Separate read-only economic observer and per-signal granted preview capabilities.
 
+mod capital_bodies;
 mod class_graph;
 mod company_decision;
 mod government;
@@ -13,6 +14,7 @@ pub use site_procurement::{
 };
 mod counties;
 
+pub use capital_bodies::{CapitalBody, CapitalRates, CapitalReading, StoredCapital};
 pub use class_graph::{
     ClassLink, ClassLinkTarget, ClassNode, ClassOrientation, ClassRelation, ClassSurvival,
     CountyClassGraph, MovementStanding, OtherOwners, OwnerNode, OwnersAggregate, PublicClassGraph,

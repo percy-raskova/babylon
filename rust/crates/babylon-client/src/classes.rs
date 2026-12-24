@@ -6,13 +6,15 @@
 //! tendrils, webs and breath that `visuals` maps from the reading's figures and `living`
 //! draws. `labels` names each node, or says why no graph shows. `drawn` holds the labels
 //! back until the renderer has drawn the parts for the first time. `tooltip` gives each label
-//! the tooltip of its node, and a class the way to its wiki page.
+//! the tooltip of its node, and a class the way to its wiki page. `profit` shows the
+//! rate of profit, what moves it and the jobs machines took.
 
 mod drawn;
 mod labels;
 mod living;
 pub(crate) mod mapping;
 mod plugin;
+pub(crate) mod profit;
 pub(crate) mod scene;
 mod survival;
 mod tooltip;

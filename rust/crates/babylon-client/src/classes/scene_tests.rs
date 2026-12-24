@@ -25,6 +25,7 @@ use crate::classes::living::{FlowParticle, TendrilSegment, WebThread};
 use crate::classes::mapping::fixture;
 use crate::classes::mapping::ClassScene;
 use crate::classes::mapping::{FlowKind, FlowMedium};
+use crate::classes::profit::ProfitPanel;
 use crate::classes::scene;
 use crate::classes::visuals::{self, FlowScale, HOURS_RADIUS as FLOW_RADIUS, MONEY_RADIUS};
 use crate::classes::{support, ClassesScene};
@@ -587,6 +588,24 @@ fn the_keys_steer_the_camera_only_in_the_workspace_and_home_returns_to_the_fit()
     app.update();
     let after = *app.world().resource::<ClassesOrbit>();
     assert_eq!(after.rig.yaw.to_bits(), before.rig.yaw.to_bits());
+}
+
+#[test]
+fn the_profit_panel_stands_across_from_the_plates_title() {
+    let mut app = app_reading(wayne);
+    let world = app.world_mut();
+    let panels: Vec<Node> = world
+        .query_filtered::<&Node, With<ProfitPanel>>()
+        .iter(world)
+        .cloned()
+        .collect();
+    let [panel] = panels.as_slice() else {
+        panic!("one profit panel, not {}", panels.len());
+    };
+    // The title and its key of inks hold the upper left corner.
+    assert_eq!(panel.left, Val::Auto);
+    assert!(matches!(panel.right, Val::Px(inset) if inset > 0.0));
+    assert!(matches!(panel.top, Val::Px(inset) if inset > 0.0));
 }
 
 #[test]

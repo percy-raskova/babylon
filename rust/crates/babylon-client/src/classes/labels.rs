@@ -12,6 +12,8 @@
 //! ([`SceneNote`]): the way to what the arrows show, what the known-only view's public reading
 //! withholds, and the classes no household stands in, which have no node and no label.
 //!
+//! The rate of profit stands in the upper left corner ([`profit`]) where the reading holds one.
+//!
 //! The labels wait until the renderer has drawn the parts of the scene for the first time
 //! ([`PartsDrawn`]). Then a label shows only where it covers no label placed before it:
 //! the classes come first, then the larger node before the smaller ([`uncluttered`]). The
@@ -38,11 +40,12 @@ use bevy::window::PrimaryWindow;
 
 use super::drawn::{self, PartsDrawn};
 use super::mapping::{ClassScene, FlowEnd, FlowMedium, SceneNode};
+use super::profit;
 use super::scene::{self, ClassSceneModel, ClassesCamera};
 use super::survival;
 use super::tooltip::Tip;
 use super::visuals;
-use crate::class_graph::read::ClassGraphReading;
+use crate::class_graph::read::{ClassGraph, ClassGraphReading};
 use crate::class_layout::{LayoutPositions, NodeKind};
 use crate::decision_surface::SurfaceId;
 use crate::kit_surface::KitSurface;
@@ -400,6 +403,10 @@ fn fill(
             if let Some(scene) = scene {
                 spawn_title(&mut commands, root, scene, theme, fonts);
                 spawn_note(&mut commands, root, scene, theme, fonts);
+            }
+            if let Some(capital) = content.reading.graph().and_then(ClassGraph::capital) {
+                let panel = profit::spawn(&mut commands, root, capital, theme, fonts);
+                commands.entity(panel).insert(OverlayPart);
             }
         }
     }

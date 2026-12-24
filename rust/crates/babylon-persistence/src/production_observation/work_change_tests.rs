@@ -11,7 +11,8 @@ use crate::production_observation::{
 use crate::{
     CompletedHouseholdBalance, ProductionHiringCut, ProductionHiringLimit,
     ProductionHouseholdAccount, ProductionHouseholdKind, ProductionInputShort, ProductionPlanFall,
-    ProductionServiceFall, ProductionStopCause, ProductionWorkplaceCause,
+    ProductionServiceFall, ProductionStopCause, ProductionTechniqueStage, ProductionTechniqueStep,
+    ProductionWorkplaceCause,
 };
 
 fn opening() -> ProductionSnapshot {
@@ -260,4 +261,39 @@ fn a_view_with_no_committed_staffing_says_so() {
         super::work_change_lines(&opening(), WorkChangeScope::Country),
         vec!["No committed staffing in this view: the foundation, or a period that published none here."]
     );
+}
+
+#[test]
+fn a_workplace_that_puts_in_machines_says_what_a_batch_takes_and_the_country_counts_it() {
+    let step = |stage, hours_before, hours_after| ProductionTechniqueStep {
+        process_id: "process".to_owned(),
+        stage,
+        hours_before,
+        hours_after,
+    };
+    let mut snapshot = country();
+    snapshot.workplace_causes[0] = ProductionWorkplaceCause {
+        site_id: "aa".to_owned(),
+        techniques: vec![
+            step(ProductionTechniqueStage::PaidFor, 1_090, 981),
+            step(ProductionTechniqueStage::InUse, 1_212, 1_090),
+        ],
+        ..ProductionWorkplaceCause::default()
+    };
+    snapshot.workplace_causes[1] = ProductionWorkplaceCause {
+        site_id: "bb".to_owned(),
+        techniques: vec![step(ProductionTechniqueStage::CameIn, 100, 90)],
+        ..ProductionWorkplaceCause::default()
+    };
+    let lines = super::work_change_lines(&snapshot, WorkChangeScope::Country);
+    assert_eq!(
+        lines[3..6],
+        [
+            "Machines in place of workers: 1 workplaces chose machines that need fewer hours, 1 got theirs, and 1 that already use them let people go.",
+            "The workplaces that let the most go:",
+            "  Wayne: mill (Manufacturing, county 26163): 1,000 at work at the open, 600 at the close (-40.0%); chose machines that make a batch in 981 hours in place of 1,090, and waits for them; its machines make a batch in 1,090 hours that took 1,212 at the start.",
+        ]
+    );
+    assert!(lines[6]
+        .ends_with("its new machines are in, and make a batch in 90 hours in place of 100."));
 }

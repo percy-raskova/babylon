@@ -7,6 +7,9 @@ mod land;
 #[path = "policy/game.rs"]
 mod game;
 
+mod homes;
+
+pub use homes::{GameHomesPolicy, GameLandlord, GameLandlordPool};
 pub use land::{GameLand, GameLandPlace};
 
 pub use game::{

@@ -220,6 +220,14 @@ consumer = "rust/crates/babylon-persistence/src/economic_catalog/preset.rs::nati
 effect = "The county review session after City PD (hearings, county pay)."
 
 [[subsystem]]
+id = "rule/national/homes"
+kind = "rule-file"
+status = "live"
+producer = "content/scenarios/national/homes.bsl"
+consumer = "rust/crates/babylon-persistence/src/economic_catalog/preset.rs::national/homes.bsl"
+effect = "What a landlord asks for an empty home, what its tenants pay, whether it files on those behind and whether it gives way to a rent strike (ADR430)."
+
+[[subsystem]]
 id = "rule/national/class-theory"
 kind = "rule-file"
 status = "live"
@@ -666,6 +674,14 @@ consumer = "rust/crates/babylon-tick/src/causal_events.rs::county_debt_period_ev
 effect = "The county's debt payments, skips and unpaid force (ADR362)."
 
 [[subsystem]]
+id = "event/homes_period_events"
+kind = "event"
+status = "live"
+producer = "rust/crates/babylon-tick/src/homes_period_events.rs::homes_period_events"
+consumer = "rust/crates/babylon-tick/src/causal_events.rs::homes_period_events"
+effect = "Each landlord's act on the event page: whom it filed on, whom the court's officers put out, how a rent strike ended (ADR430)."
+
+[[subsystem]]
 id = "event/pay_step_events"
 kind = "event"
 status = "live"
@@ -872,6 +888,22 @@ status = "live"
 producer = "rust/crates/babylon-tick/src/material_world/pay_fight.rs::contract_dates"
 consumer = "rust/crates/babylon-tick/src/material_replay.rs::contract_dates"
 effect = "A won contract runs 58 periods (PF11): until its last period a call at its workplace is refused ('Our contract covers that workplace') and the employer does not cut pay there; unasked, it renews as it stands."
+
+[[subsystem]]
+id = "feature/homes-and-rent"
+kind = "feature"
+status = "live"
+producer = "rust/crates/babylon-material-circuit/src/housing/payments.rs::settle"
+consumer = "rust/crates/babylon-tick/src/material_replay.rs::Homes"
+effect = "Wayne's tenants pay rent out of each period's wages; those who cannot are filed on, ordered out and removed, and a household without a home goes without (ADR430)."
+
+[[subsystem]]
+id = "feature/tenants-and-landlords"
+kind = "feature"
+status = "live"
+producer = "rust/crates/babylon-practice-contract/src/organizer/tenants.rs::tenant_act"
+consumer = "rust/crates/babylon-client/src/organizer/tenants.rs::reading"
+effect = "The organization meets a landlord's tenants, calls a rent strike and ends one, from a page that names who owns, who is behind and who was put out (ADR430)."
 
 [[subsystem]]
 id = "feature/pay-cut-news"

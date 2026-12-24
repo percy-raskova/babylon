@@ -72,7 +72,12 @@ impl<'a> OrganizerActParties<'a> {
             }
             OrganizerChoice::Agitate { .. }
             | OrganizerChoice::Canvass { .. }
-            | OrganizerChoice::ReviewContact(_) => EventTarget::Households,
+            | OrganizerChoice::ReviewContact(_)
+            | OrganizerChoice::MeetTenants { .. } => EventTarget::Households,
+            OrganizerChoice::CallRentStrike { landlord }
+            | OrganizerChoice::EndRentStrike { landlord } => {
+                EventTarget::Actor(EventActor::Organization(landlord))
+            }
             OrganizerChoice::Engage(_) => agency(self.city_pd),
             OrganizerChoice::FileCandidacy { .. } | OrganizerChoice::MoveBill { .. } => {
                 agency(self.county_administration)

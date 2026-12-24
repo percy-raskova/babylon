@@ -512,6 +512,7 @@ const BOARDS: [(&str, OrganizerInspector); 17] = [
         super::organize_sites::TITLE,
         OrganizerInspector::OrganizeSites,
     ),
+    (super::tenants::TITLE, OrganizerInspector::Tenants),
     (super::contact::TITLE, OrganizerInspector::Contact),
     (super::detention::TITLE, OrganizerInspector::Detention),
     (super::campaign::TITLE, OrganizerInspector::Campaign),
@@ -999,6 +1000,7 @@ pub(super) fn install(app: &mut App) {
     super::processing_feedback::install(app);
     super::strike_cards::install(app);
     super::organize_cards::install(app);
+    super::tenants::install(app);
     super::meeting_cards::install(app);
     super::campaign_cards::install(app);
     super::government::install(app);

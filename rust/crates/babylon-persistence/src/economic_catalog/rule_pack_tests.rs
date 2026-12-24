@@ -49,7 +49,7 @@ const MOD_REGION_RULE: &str = r#"(rule mod-test/shut-two
 "#;
 
 fn shipped() -> Vec<u8> {
-    preset::national_county_review_rules(NationalGraph::Companies, ClassTheory::LEFT)
+    preset::national_county_review_rules(NationalGraph::Companies, ClassTheory::Left)
 }
 
 fn with(added: &str) -> Vec<u8> {
@@ -179,7 +179,11 @@ fn an_added_intrinsic_is_refused() {
 fn a_mod_is_admitted_beside_a_shipped_intrinsic() {
     let shipped = preset::national_county_review_rules(
         NationalGraph::Companies,
-        ClassTheory::of(true, true, false),
+        ClassTheory::Included {
+            abroad: true,
+            land: false,
+            homes: false,
+        },
     );
     assert!(std::str::from_utf8(&shipped)
         .expect("the shipped rules are text")
@@ -203,7 +207,11 @@ fn a_mod_may_change_what_a_region_abroad_keeps() {
     // The shipped rules sum over the regions abroad (ADR392), so the check has to know how many can stand.
     let shipped = preset::national_county_review_rules(
         NationalGraph::Companies,
-        ClassTheory::of(true, true, false),
+        ClassTheory::Included {
+            abroad: true,
+            land: false,
+            homes: false,
+        },
     );
     let declarations =
         std::str::from_utf8(preset::CLASS_STRUCTURE).expect("the declarations are text");
@@ -217,7 +225,11 @@ fn a_mod_may_change_what_a_region_abroad_keeps() {
 fn a_mod_may_change_the_soil_of_a_place() {
     let shipped = preset::national_county_review_rules(
         NationalGraph::Companies,
-        ClassTheory::of(true, true, true),
+        ClassTheory::Included {
+            abroad: true,
+            land: true,
+            homes: false,
+        },
     );
     let declarations =
         std::str::from_utf8(preset::CLASS_STRUCTURE).expect("the declarations are text");

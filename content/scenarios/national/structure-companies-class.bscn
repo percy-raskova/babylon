@@ -221,6 +221,7 @@
   ; Those who were held as the game opened: the Census counted them where they were held, so they leave that count as
   ; they leave. Here, and of a jail's county's people in state prison; those left, and those gone in the last period.
   (deffield household/held-county int extensive)
+  (deffield household/held-state int extensive)
   (deffield prison/first-held int extensive)
   (deffield prison/first-gone int extensive)
   (deffield prison/first-away int extensive)

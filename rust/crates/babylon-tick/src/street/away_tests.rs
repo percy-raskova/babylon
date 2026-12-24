@@ -107,7 +107,7 @@ fn the_openings_people_leave_the_place_they_were_counted_in() {
     };
     let counted = Counted {
         county: Some(residents(1, 900)),
-        prisons: vec![(residents(8, 5_000), 300), (residents(9, 5_000), 100)],
+        state: vec![residents(8, 3_000), residents(9, 1_000)],
     };
     let doors = Doors {
         first_gone: 150,

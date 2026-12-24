@@ -163,10 +163,9 @@ pub(super) fn share(doors: Doors, homes: &[Home]) -> Away {
 /// It counted them among those who live in no household. They leave that count as they leave the jail or the prison, so
 /// that nobody is counted there and at home.
 pub(super) struct Counted {
-    /// The county's residents who live in no household, and those of each county where the State holds a prison, with
-    /// the people it holds there.
+    /// The residents of the county who live in no household, and those of the other places of its state.
     county: Option<Residents>,
-    prisons: Vec<(Residents, u64)>,
+    state: Vec<Residents>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -176,31 +175,39 @@ struct Residents {
 }
 
 impl Counted {
+    /// `accounts` are the household accounts by their nodes.
     pub fn read(
         graph: &impl GraphSubstrate,
-        context: StaffingEffectContext<'_>,
         accounts: &BTreeMap<NodeId, FinalDemandPrincipalId>,
         state: &MaterialCircuitState,
         county: u64,
-    ) -> Result<Self> {
-        let residents = residents(graph, accounts, state)?;
-        let mut prisons = Vec::new();
-        for node in graph.nodes(prisons::PRISON) {
-            let read = |field| {
-                material_staffing::read_stock(graph, node, field, &context)
-                    .map_err(HomesError::from)
-            };
-            if read(prisons::KIND)? != prisons::STATE_PRISON {
+    ) -> Self {
+        let held = |node, field| graph.node_attribute(node, field).ok();
+        let is = |value: Option<f64>, code: u64| {
+            value.is_some_and(|value| homes::whole(value, "a place's code") == Ok(code))
+        };
+        let mut counted = Self {
+            county: None,
+            state: Vec::new(),
+        };
+        for (node, principal) in accounts {
+            let Some(position) = state
+                .household_lifecycle()
+                .and_then(|life| life.position(*principal))
+            else {
                 continue;
-            }
-            if let Some(row) = residents.get(&read(prisons::COUNTY)?) {
-                prisons.push((*row, read("prison/held")?));
+            };
+            let residents = Residents {
+                principal: *principal,
+                adults: position.ages.age_18_64,
+            };
+            if is(held(*node, prisons::HELD_COUNTY), county) {
+                counted.county = Some(residents);
+            } else if is(held(*node, prisons::HELD_STATE), county / 1_000) {
+                counted.state.push(residents);
             }
         }
-        Ok(Self {
-            county: residents.get(&county).copied(),
-            prisons,
-        })
+        counted
     }
 
     /// Take those who left out of the residents they were counted among.
@@ -209,11 +216,11 @@ impl Counted {
         if let Some(row) = self.county {
             gone.entry(row.principal).or_insert((0, row.adults)).0 += doors.first_gone;
         }
-        let held: Vec<_> = self.prisons.iter().map(|(_, held)| *held).collect();
-        for ((row, _), left) in self
-            .prisons
+        let adults: Vec<_> = self.state.iter().map(|row| row.adults).collect();
+        for (row, left) in self
+            .state
             .iter()
-            .zip(apportion_homes(doors.first_back, &held))
+            .zip(apportion_homes(doors.first_back, &adults))
         {
             gone.entry(row.principal).or_insert((0, row.adults)).0 += left;
         }
@@ -238,34 +245,6 @@ impl Counted {
         }
         moved.sort_by_key(|row| row.principal_id);
     }
-}
-
-/// The adults of each county who live in no household, where a jail or a prison stands.
-fn residents(
-    graph: &impl GraphSubstrate,
-    accounts: &BTreeMap<NodeId, FinalDemandPrincipalId>,
-    state: &MaterialCircuitState,
-) -> Result<BTreeMap<u64, Residents>> {
-    let mut counties = BTreeMap::new();
-    for (node, principal) in accounts {
-        let adults = state
-            .household_lifecycle()
-            .and_then(|life| life.position(*principal))
-            .map(|position| position.ages.age_18_64);
-        let (Ok(county), Some(adults)) =
-            (graph.node_attribute(*node, prisons::HELD_COUNTY), adults)
-        else {
-            continue;
-        };
-        counties.insert(
-            homes::whole(county, prisons::HELD_COUNTY)?,
-            Residents {
-                principal: *principal,
-                adults,
-            },
-        );
-    }
-    Ok(counties)
 }
 
 /// A group's hours in the street and people away, as the last period left them.

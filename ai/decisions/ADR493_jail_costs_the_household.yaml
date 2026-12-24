@@ -66,9 +66,11 @@ ADR493_jail_costs_the_household:
     J8. COUNTED ONCE. The Census counts people in jail and prison where they
     are held, among those who live in no household, and the game's people open
     from it. So those who were held as the game opened leave that count when
-    they leave the jail or the prison, in the county where they were held, and
-    then join a household. They had no job to leave. Whoever is taken in play
-    is in the jail's count alone.
+    they leave the jail or the prison, and then join a household. Those of the
+    jail leave the county's own count. Those of state prison leave the counts
+    of the state's other places by their size, since the game holds most
+    counties in groups and not each prison's county apart. They had no job to
+    leave. Whoever is taken in play is in the jail's count alone.
   consequences: |
     FIGURES
   left_for_later: |

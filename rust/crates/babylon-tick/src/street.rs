@@ -285,8 +285,7 @@ impl Street {
                     });
                 }
                 let mut away = away::share(doors, &homes);
-                Counted::read(graph, context, &principals, state, county)?
-                    .leave(doors, &mut away.moved);
+                Counted::read(graph, &principals, state, county).leave(doors, &mut away.moved);
                 away
             }
             None => Away::default(),

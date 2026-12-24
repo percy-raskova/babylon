@@ -157,8 +157,9 @@ fn fields(
     Some(fields)
 }
 
-/// The county that a household account's people are held in, on the account of those who live in no household in a county
-/// with a jail or a prison: the Census counted the people held among them (ADR493).
+/// Whose people the Census counted those in jail and prison among (ADR493): the account of the people of a jail's county
+/// who live in no household, and those of the State's other counties. The game holds most counties in groups, each at its
+/// largest place, so a prison's own county may have no account; the State's accounts share its people by their size.
 pub(super) fn household(
     household: &EconomicHouseholdSeed,
     sources: &NationalSources,
@@ -167,17 +168,27 @@ pub(super) fn household(
     else {
         return Ok(None);
     };
-    let geoid = county.geoid();
-    let code = geoid.as_str();
-    if household.kind != HouseholdKind::CollectiveResidence
-        || !held.places.iter().any(|row| row.county.as_str() == code)
-    {
+    if household.kind != HouseholdKind::CollectiveResidence {
         return Ok(None);
     }
-    let code = code
-        .parse()
-        .map_err(|_| EconomicCatalogError::Opening("a prison"))?;
-    graph::attribute(prisons::HELD_COUNTY, code).map(Some)
+    let bad = |_| EconomicCatalogError::Opening("a prison");
+    let county: u64 = county.geoid().as_str().parse().map_err(bad)?;
+    let mut place = None;
+    for row in &held.places {
+        let stands: u64 = row.county.as_str().parse().map_err(bad)?;
+        match row.kind {
+            GamePrisonKind::Jail { .. } if stands == county => {
+                return graph::attribute(prisons::HELD_COUNTY, county).map(Some);
+            }
+            GamePrisonKind::StatePrison { .. } if stands / 1_000 == county / 1_000 => {
+                place = Some(county / 1_000);
+            }
+            _ => {}
+        }
+    }
+    place
+        .map(|state| graph::attribute(prisons::HELD_STATE, state))
+        .transpose()
 }
 
 /// One node for each jail and prison the defines hold, its code its place in their order.

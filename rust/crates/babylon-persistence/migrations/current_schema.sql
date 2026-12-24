@@ -1120,6 +1120,25 @@ CREATE TABLE babylon_state.organizer_subject_v1 (
     title TEXT NOT NULL CHECK (octet_length(title) BETWEEN 1 AND 4096),
     PRIMARY KEY (campaign_id,actor_id,subject_kind,subject_id)
 );
+-- Every organization and State apparatus of a campaign under the one id its acts carry
+-- (ADR420), written with the founding and checked against it whenever the campaign opens.
+CREATE TABLE babylon_state.actor_v1 (
+    campaign_id UUID NOT NULL REFERENCES babylon_state.campaign(campaign_id) ON DELETE CASCADE,
+    actor_id TEXT NOT NULL CHECK (actor_id ~ '^[1-9][0-9]{0,19}$'),
+    actor_kind TEXT NOT NULL CHECK (actor_kind IN ('organization','state_apparatus')),
+    name TEXT NOT NULL CHECK (octet_length(name) BETWEEN 1 AND 4096),
+    PRIMARY KEY (campaign_id,actor_id)
+);
+-- Every workplace an act of the campaign can be done to: the organization's own and the others of
+-- its county, by its site and its unit of hours.
+CREATE TABLE babylon_state.workplace_v1 (
+    campaign_id UUID NOT NULL REFERENCES babylon_state.campaign(campaign_id) ON DELETE CASCADE,
+    site_id BYTEA NOT NULL CHECK (octet_length(site_id)=32),
+    unit_id BYTEA NOT NULL CHECK (octet_length(unit_id)=32),
+    name TEXT NOT NULL CHECK (octet_length(name) BETWEEN 1 AND 4096),
+    PRIMARY KEY (campaign_id,site_id,unit_id)
+);
+REVOKE ALL ON babylon_state.actor_v1, babylon_state.workplace_v1 FROM PUBLIC;
 CREATE TABLE babylon_state.organizer_observation_v1 (
     campaign_id UUID NOT NULL REFERENCES babylon_state.campaign(campaign_id) ON DELETE CASCADE,
     observation_id BYTEA NOT NULL CHECK (octet_length(observation_id)=32),

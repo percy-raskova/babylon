@@ -13,8 +13,8 @@ use crate::organizer::{
 };
 use babylon_persistence::runtime_session::{OrganizerChoice, OrganizerStrikeNotice};
 use babylon_practice_contract::{
-    OrganizationContract, OrganizerCountyWorkplace, OrganizerPayCut, OrganizerPayCuts,
-    OrganizerRefusal, OrganizerStrikeAskForecast, OrganizerStrikeCall,
+    OrganizationContract, OrganizerAgitationNotice, OrganizerCountyWorkplace, OrganizerPayCut,
+    OrganizerPayCuts, OrganizerRefusal, OrganizerStrikeAskForecast, OrganizerStrikeCall,
     OrganizerStrikeDeciderForecast, OrganizerStrikeForecast, OrganizerStrikePeriodForecast,
     OrganizerStrikeTerms,
 };
@@ -315,6 +315,49 @@ fn the_board_leads_with_the_best_chance_and_says_why() {
             "Fixture workplace\nCan't win now\nAsk for 2.5%, and everyone paid there walks out.\nThey hold out 2 periods, 1 of them on our strike fund. With everyone out, winning takes 3.\nIt costs the employer $760. They can take $1,040.\nfilled 73%",
         ]
     );
+}
+
+/// Playing to a first strike, the board said "Can win 20%" while the one ask people were ready for would lose.
+#[test]
+fn a_win_people_are_not_ready_to_ask_for_sends_us_to_agitate() {
+    let ready = |steps: u32| {
+        let mut wins_at_ten = winning();
+        wins_at_ten.asks[0].wins_after = None;
+        let mut app = fixture(
+            Some(notice(None)),
+            vec![ELSEWHERE],
+            vec![losing(), wins_at_ten],
+        );
+        app.world_mut()
+            .resource_mut::<OrganizerClient>()
+            .view
+            .as_mut()
+            .expect("fixture status")
+            .agitation = Some(OrganizerAgitationNotice {
+            workplace_cell: 11,
+            neighbourhood_cell: 12,
+            agitation_hours: 2,
+            workplace_readiness: steps + 1,
+            workplace_readiness_after_fade: steps,
+            neighbourhood_readiness: 0,
+        });
+        let (lead, told) = cards(&app);
+        (lead, told[0].clone())
+    };
+    let (lead, card) = ready(3);
+    assert_eq!(
+        lead,
+        "Best chance: Another workplace of our members (site 15151515). A strike there would win, but people aren't ready to ask for enough yet."
+    );
+    assert!(
+        card.contains(
+            "People there are ready to ask for 7.5%. Winning takes 10%, so agitate first."
+        ),
+        "{card}"
+    );
+    let (lead, card) = ready(4);
+    assert!(lead.contains("winning 10% more pay"), "{lead}");
+    assert!(!card.contains("ready to ask"), "{card}");
 }
 
 #[test]

@@ -12,7 +12,7 @@ use babylon_kernel::content_digest;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    CausalEvent, EventActor, EventCause, EventCost, EventError, EventId, EventKind,
+    CausalEvent, EventActor, EventCause, EventCost, EventError, EventId, EventKind, EventTarget,
     LawJurisdiction, LawRow, LawStatus, RollCall, SeatVote,
 };
 
@@ -194,7 +194,7 @@ fn county_act(
         actor: Some(EventActor::StateApparatus(actor)),
         cell: None,
         practice: None,
-        target: None,
+        target: Some(EventTarget::Actor(EventActor::StateApparatus(actor))),
         site: None,
         causes: vec![EventCause::Decision(digest)],
         draws: vec![],

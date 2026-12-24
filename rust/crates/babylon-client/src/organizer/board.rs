@@ -998,7 +998,8 @@ pub(super) fn install(app: &mut App) {
     super::processing_feedback::install(app);
     super::strike_cards::install(app);
     super::organize_cards::install(app);
-    super::campaign::install(app);
+    super::meeting_cards::install(app);
+    super::campaign_cards::install(app);
     super::government::install(app);
     super::government_read::install(app);
     app.add_systems(

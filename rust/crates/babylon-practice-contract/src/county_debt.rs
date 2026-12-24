@@ -10,7 +10,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::{CausalEvent, EventActor, EventCause, EventCost, EventError, EventKind};
+use crate::{CausalEvent, EventActor, EventCause, EventCost, EventError, EventKind, EventTarget};
 
 /// What a skipped payment writes.
 pub const PUBLIC_DEBT_SKIP: &str = "public_debt_skip";
@@ -225,7 +225,7 @@ fn act(actor: u64, period: u64, ordinal: u32, digest: [u8; 32], writes: &str) ->
         actor: Some(EventActor::StateApparatus(actor)),
         cell: None,
         practice: None,
-        target: None,
+        target: Some(EventTarget::Actor(EventActor::StateApparatus(actor))),
         site: None,
         causes: vec![EventCause::Decision(digest)],
         draws: vec![],

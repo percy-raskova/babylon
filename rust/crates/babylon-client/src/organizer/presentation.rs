@@ -89,6 +89,13 @@ pub(super) fn choice_at(view: Option<&OrganizerView>, value: OrganizerChoice) ->
         let place = super::strike_sites::workplace_name(view, workplace);
         return format!("{} at {place}", choice_in(Some(view), value));
     }
+    if let (Some(view), Some(act)) = (view, babylon_practice_contract::tenant_act(value)) {
+        let name = super::tenants::landlord_name(view, act.landlord);
+        return match value {
+            OrganizerChoice::MeetTenants { .. } => format!("Meet the tenants of {name}"),
+            _ => format!("{} at {name}", choice_in(Some(view), value)),
+        };
+    }
     let place = view.zip(babylon_practice_contract::county_act_workplace(value));
     let Some((view, workplace)) = place else {
         return choice_in(view, value).into();
@@ -549,31 +556,72 @@ pub(super) fn situation(view: &OrganizerView, subject_id: u64, period: u64) -> S
     )
 }
 
+/// The visits our organizers make while no plan takes their place, and whether they stand.
 pub(super) fn context(view: &OrganizerView) -> String {
-    let concern = if view.positions.is_empty() {
-        "No current concern recorded.".into()
-    } else {
-        view.positions
-            .iter()
-            .map(|position| position.concern.as_str())
-            .collect::<Vec<_>>()
-            .join(" ")
-    };
-    let routine = if view.standing.authorized {
-        format!("authorized · {} hours", view.contact_hours)
-    } else {
-        match view.standing.paused_reason {
-            Some(OrganizerPauseReason::InsufficientCommittedTime) => {
-                "paused · insufficient time".into()
-            }
-            Some(OrganizerPauseReason::InsufficientAvailableTime) => {
-                "paused · household time unavailable".into()
-            }
-            Some(OrganizerPauseReason::Explicit) => "paused by your ruling".into(),
-            None => "awaiting authorization".into(),
+    let group = partner(view, view.standing.partner_actor_id);
+    if view.standing.authorized {
+        return format!(
+            "Each period we visit {group}, for {}. A plan we confirm takes the place of the visit for that period. They decide for themselves whether to take part.",
+            organizer_hours(view.contact_hours)
+        );
+    }
+    match view.standing.paused_reason {
+        Some(OrganizerPauseReason::Explicit) => {
+            format!("Our visits to {group} are paused, because we stopped them.")
         }
+        Some(OrganizerPauseReason::InsufficientCommittedTime) => format!(
+            "Our visits to {group} are paused: they take {}, and we have {} a period.",
+            organizer_hours(view.contact_hours),
+            crate::observer_ui::grouped(view.available_hours)
+        ),
+        Some(OrganizerPauseReason::InsufficientAvailableTime) => {
+            format!("Our visits to {group} are paused: the households have no time to give.")
+        }
+        None => format!("We haven't started visiting {group}."),
+    }
+}
+
+fn organizer_hours(hours: u64) -> String {
+    let unit = if hours == 1 {
+        "organizer-hour"
+    } else {
+        "organizer-hours"
     };
-    format!("Contributor concerns (background): {concern}\nCurrent neighborhood routine: {routine}\nPartners choose whether to participate.")
+    format!("{} {unit}", crate::observer_ui::grouped(hours))
+}
+
+/// Who gives our hours, how many of them `period` used, and what they want and object to.
+fn whose_hours(view: &OrganizerView, period: u64) -> String {
+    let mut text = String::new();
+    for position in &view.positions {
+        let used: u64 = view
+            .receipts
+            .iter()
+            .filter(|receipt| receipt.period == period)
+            .flat_map(|receipt| &receipt.time_use)
+            .filter(|time| time.contributor_id == position.contributor_id)
+            .map(|time| time.hours)
+            .sum();
+        let _ = write!(
+            text,
+            "{}\nGives {} a period. Period {period} used {}.",
+            position.label,
+            organizer_hours(position.promised_hours),
+            crate::observer_ui::grouped(used)
+        );
+        for (name, words) in [
+            ("They want", &position.concern),
+            ("They object", &position.objection),
+            ("We talk about it again", &position.review_condition),
+        ] {
+            if !words.is_empty() {
+                let _ = write!(text, "\n{name}: {words}");
+            }
+        }
+        text.push_str("\n\n");
+    }
+    text.push_str("An objection doesn't stop us, because the last word is yours. Nobody gives more hours than they promised.");
+    text
 }
 
 /// The hours an act of agitation at `site` costs and the readiness standing there (PER-56). A campaign
@@ -1426,25 +1474,6 @@ pub(super) fn encounter_history(
     text
 }
 
-pub(super) fn means(view: &OrganizerView) -> String {
-    let standing = if view.standing.authorized {
-        "AUTHORIZED"
-    } else {
-        match view.standing.paused_reason {
-            Some(OrganizerPauseReason::Explicit) => "PAUSED BY YOUR RULING",
-            Some(OrganizerPauseReason::InsufficientCommittedTime) => {
-                "PAUSED · INSUFFICIENT COMMITTED TIME"
-            }
-            Some(OrganizerPauseReason::InsufficientAvailableTime) => {
-                "PAUSED · HOUSEHOLD TIME UNAVAILABLE"
-            }
-            None => "AWAITING AUTHORIZATION",
-        }
-    };
-    format!("CURRENT ORGANIZATION · committed period {}\n{}\n{} organizer-hours committed for practice\n\nSTANDING WORK · {standing}\n{}\nOne scoped contact practice: {} hours. A special commitment replaces it for one period. Hold continues it; Pause is a separate ruling.\n\nPeople, organizational time, and contact terms are Designed scenario content. Organizer-hours are not industrial jobs or wages.",
-        view.period, view.organization_label, crate::observer_ui::grouped(view.available_hours), partner(view, view.standing.partner_actor_id), crate::observer_ui::grouped(view.contact_hours))
-}
-
 fn resolving_review(client: &OrganizerClient) -> String {
     let period = client
         .commitment
@@ -1943,7 +1972,7 @@ pub(super) fn outcome(value: OrganizerOutcome) -> &'static str {
             "Call put to everyone who works there; each household decides whether to stop"
         }
         OrganizerOutcome::StrikeWithdrawn => "Call withdrawn",
-        OrganizerOutcome::TenantsMet => "The tenants met: homes join their committee",
+        OrganizerOutcome::TenantsMet => "The tenants met: homes join their committee next period",
         OrganizerOutcome::RentStrikeCalled => {
             "Rent strike called: the committee withholds its rent from the next collection"
         }
@@ -2139,23 +2168,7 @@ pub(super) fn inspector(
             }
             ("Relationships and cooperation".into(), text)
         }
-        OrganizerInspector::Direction => {
-            let mut text = means(view);
-            text.push_str("\n\nCURRENT DIRECTION AND DISAGREEMENTS\nThe commitments below describe the current organization; the usage receipt is filtered to the inspected period. You make the organization's final ruling. A recorded objection is neither a veto nor universal agreement. Participants' committed time limits what can be carried out.\n\n");
-            for position in &view.positions {
-                let used: u64 = view
-                    .receipts
-                    .iter()
-                    .filter(|receipt| receipt.period == period)
-                    .flat_map(|receipt| &receipt.time_use)
-                    .filter(|time| time.contributor_id == position.contributor_id)
-                    .map(|time| time.hours)
-                    .sum();
-                let _ = writeln!(text, "{} · {} hours committed; {used} used in period {period}\nConcern: {}\nPreserved objection: {}\nReview when: {}\n", position.label, position.promised_hours, position.concern, position.objection, position.review_condition);
-            }
-            text.push_str("Compare these commitments with the receipts. A production recovery does not settle unanswered income or participation questions. No score certifies political correctness.");
-            ("Direction and disagreements".into(), text)
-        }
+        OrganizerInspector::Direction => ("Our routine".into(), whose_hours(view, period)),
         OrganizerInspector::Receipts => {
             let visible = view
                 .receipts
@@ -4118,13 +4131,15 @@ mod tests {
         assert!(renewed.contains("IN SCOPE AT CURRENT PERIOD"));
         assert!(renewed.contains("periods 4–6"));
         assert!(renewed.contains("current committed period"));
-        assert!(means(
-            client
-                .view
-                .as_ref()
-                .expect("the fixture set the optional field before this read")
-        )
-        .contains("CURRENT ORGANIZATION · committed period 5"));
+        let view = client
+            .view
+            .as_mut()
+            .expect("the fixture set the optional field before this read");
+        view.standing.authorized = true;
+        assert!(context(view).starts_with("Each period we visit "));
+        view.standing.authorized = false;
+        view.standing.paused_reason = Some(OrganizerPauseReason::Explicit);
+        assert!(context(view).ends_with(" are paused, because we stopped them."));
     }
 
     #[test]

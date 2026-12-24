@@ -63,7 +63,7 @@ fn observe_commands(
     seen.0.extend(events.read().copied());
 }
 
-pub(super) fn admitted_scene_fixture() -> (App, Option<OrganizerDraft>) {
+pub(in crate::organizer) fn admitted_scene_fixture() -> (App, Option<OrganizerDraft>) {
     use babylon_persistence::runtime_session::{
         OrganizerBodySource, OrganizerObservation, OrganizerReport,
     };

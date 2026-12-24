@@ -258,6 +258,8 @@ pub(crate) fn button(
     label: &str,
     action: OrganizerAction,
 ) -> Entity {
+    #[cfg(test)]
+    super::button_words::hold(label, action);
     parent
         .spawn((
             ui::block(super::action_style::accent(action)),
@@ -2582,7 +2584,7 @@ mod native_capture_tests;
 
 #[cfg(test)]
 #[path = "closing_report_tests.rs"]
-mod closing_report_tests;
+pub(super) mod closing_report_tests;
 #[cfg(test)]
 #[path = "historical_status_tests.rs"]
 mod historical_status_tests;

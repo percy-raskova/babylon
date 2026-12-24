@@ -52,6 +52,8 @@ ADR399_the_full_view_is_saved_as_each_period_closes:
     opened again without its view. The process still takes its turn under
     ADR465, one rebuild at a time and none while a turn is played. A process
     that cannot save a view lets go of its lock, which ends the wait.
+    Nobody saves a view of a game's opening, so before the first period
+    closes the window reads the save at once.
 
     A player may order the next turn as soon as the view shows the last one.
     The journal's process then drops its work and its memory (ADR465 R5), and

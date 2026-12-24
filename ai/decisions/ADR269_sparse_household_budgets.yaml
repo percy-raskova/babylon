@@ -150,6 +150,19 @@ ADR269_sparse_household_budgets:
         stored CHECK, and the row and fact limits are unchanged. The measured
         basis: 118846978 graph state, 9133422 resolver manifest, 6307912 captured
         sources, 7197 environment and 254 other bytes.
+
+        What fills the graph state, in bytes, by node or hyperedge type: WORKFORCE
+        68683085, SOCIAL_CLASS 27569867, CLASS and CLASS_BODY 15486604, BUSINESS
+        and OWNERS 5924205, the prisons' PRISON 64008, farmland's LAND 50414, and
+        all the rest 1068795. Before farmland and the prisons the graph foundation
+        measured 134067933 bytes. Founding a game took 53 to 55 seconds of
+        processor time and a peak of 2.36 GB of memory with or without the two.
+
+        Three parts could be left out or worked out again, and this change leaves
+        them alone: 90465439 bytes of the graph are rows whose value is zero; the
+        counts of people employed and in reserve stand on both SOCIAL_CLASS and
+        WORKFORCE, and the first of the two takes 20110908; and the resolver
+        manifest repeats every node's and hyperedge's name and type.
   verification:
     - rust/crates/babylon-persistence/src/national_household_allocation/tests.rs
     - rust/crates/babylon-material-circuit/tests/support/household_budget_cases.rs

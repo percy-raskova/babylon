@@ -1,8 +1,9 @@
 //! Φ, the sign of imperial rent: a horned iron Φ with fire behind it.
 //!
 //! It is an instrument. The iron's own circle is every hour worked, and it is always one size. The area of the light
-//! is what the pay is worth in hours, on the same scale: what burns past the iron is Φ, and where people are paid less
-//! than they work the light is caught inside it. The iron cracks red with the share of Φ that is lost.
+//! is what the pay is worth in hours at the world's average pay, on the same scale: what burns past the iron is Φ, and
+//! where people are paid less than they work the light is caught inside it. The iron cracks red with the share of Φ
+//! that is lost.
 //!
 //! It alone may glow (ADR413). A number in words always stands beside it, because the light is read at a glance and
 //! not to a figure.
@@ -68,7 +69,7 @@ const SETTLES: f32 = 0.45;
 pub struct ImperialRent {
     /// V: every hour worked, on the clock and at home.
     pub worked: u64,
-    /// W: what the pay is worth, in hours at the world's average.
+    /// W: what the pay is worth, in hours at the world's average pay. The class rules give it.
     pub worth: u64,
     /// The Φ that burns brightest: in the county, what the campaign opened with.
     pub brightest: u64,
@@ -83,7 +84,8 @@ impl ImperialRent {
         i128::from(self.worth) - i128::from(self.worked)
     }
 
-    /// The light of the reading. With no hours there is nothing to scale it by, so the iron stands cold.
+    /// The light of the reading. With no hours there is nothing to scale it by, so the iron stands
+    /// cold. Where the hours are not known, the screen draws no sign at all.
     fn light(&self) -> Light {
         if self.worked == 0 || self.worth == 0 {
             return Light::OUT;

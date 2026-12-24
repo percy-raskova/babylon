@@ -26,7 +26,7 @@ ADR413_imperial_rent_has_a_sign_that_burns:
     I1. One sign, wherever imperial rent is shown. It is an iron Φ with a sheet of
     fire behind it, and every part is a number: the iron's own circle, always one
     size, is V, every hour worked on the clock and at home; the area of the light
-    is W, what the pay is worth in hours at the world's average, on the same scale;
+    is W, what the pay is worth in hours at the world's average pay, on the same scale;
     what burns past the iron is Φ, W less V. Where people get less than they work
     the light is caught inside the ring.
 
@@ -37,7 +37,9 @@ ADR413_imperial_rent_has_a_sign_that_burns:
 
     I3. A number in words always stands beside it. The light is drawn at no more
     than four times the ring, so that it stays in its picture, and the number goes
-    on. With no hours read, the iron stands cold and unlit.
+    on. Where the hours are not known, as in a save from before the class rules, no
+    sign is drawn: an unlit one would read as none. Where the class rules give W and
+    Φ, the screen takes both from them and works out neither.
 
     I4. No Φ with a number goes on a screen of the game until the class rules read
     pay at the world's average. The gallery's `rent` page shows the sign with

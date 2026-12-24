@@ -207,11 +207,12 @@ pins them.
 
 **Φ, the sign of imperial rent.** `imperial_rent(ImperialRent { worked, worth, brightest, lost }, side)`
 in `kit/imperial_rent.rs` is the one sign of imperial rent, wherever it is shown (ADR413). Give it
-the hours worked (V), the hours the pay is worth at the world's average (W), the Φ that burns
+the hours worked (V), the hours the pay is worth at the world's average pay (W), the Φ that burns
 brightest and the share of Φ lost, and change the `ImperialRent` component to move it. `side` is the
 whole picture with its glow: the iron is seven eighths of it high, and it reads down to 48 pixels.
-Write the number in words beside it. With no hours it stands cold, which is how "not known yet"
-looks. Until the class rules read pay at the world's average, no Φ goes on a screen of the game.
+Write the number in words beside it. Take W and Φ from the class rules' reading and work out
+neither, so that the sign and the class line agree. Where the reading has no hours, draw no sign.
+Until the class rules are in, no Φ goes on a screen of the game.
 Φ alone may glow, have depth and move by itself. Give nothing else that look.
 
 **Tables.** A board whose cards lie on the table takes the whole window: `organizer/table_room.rs`

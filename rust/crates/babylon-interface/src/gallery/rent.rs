@@ -90,7 +90,7 @@ pub(super) fn spawn(commands: &mut Commands, theme: Theme, fonts: &InterfaceFont
                 for side in SMALL {
                     small.spawn(kit::imperial_rent(FLOWS, side));
                 }
-                for (reading, words) in [(CAUGHT, "Where it takes"), (EMPTY, "Not known")] {
+                for (reading, words) in [(CAUGHT, "Where it takes"), (EMPTY, "No hours")] {
                     told(small, (&theme, fonts), (reading, 160.0), words);
                 }
                 for side in &SMALL[1..] {

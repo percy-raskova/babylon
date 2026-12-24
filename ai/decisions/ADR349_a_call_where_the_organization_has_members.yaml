@@ -122,8 +122,15 @@ ADR349_a_call_where_the_organization_has_members:
     the employer's take there is what a union reads (PF16). It is shown in
     the known view for those workplaces and is not computed for any other.
     The full view (god mode) adds the inputs and rules each figure comes
-    from: the unstruck periods counted, the employer's count so far, the
-    year of each ask, and the PF5 and PF7 tests in words.
+    from: the unstruck periods counted, the employer's count so far, and
+    the PF5 and PF7 tests in words. Amended 2026-12-24: the known view
+    leads with a card for each workplace, best chance first, that says who
+    walks out, how long they hold out and how much of the year of the ask
+    the stoppage costs the employer, as the least and the most the
+    forecast reads. Under the cards it gives the figures of the asks the
+    cards' buttons draft. Who decides, each period's hours and counts, and
+    the premises are in the full view; the rules stand in boxes over the
+    cards. A card says what the forecast says and never that a call wins.
 
     R7. HOW IT REACHES THE ORGANIZER. The register holds the pay fight's
     book and the state as the period opens. A member slice's hours need its
@@ -268,6 +275,13 @@ ADR349_a_call_where_the_organization_has_members:
     hours are all nothing is dropped. Its bytes move to
     babylon.pay-fight-book.v4. No new number: thirteen is YEAR_PERIODS, the
     horizon L already reads (ADR323).
+
+    R12. AMENDMENT, 2026-12-24. THE ORDER OF THE CARDS. "Where to strike" puts
+    the workplaces where a call wins first, then those where one may, then the
+    rest. Among those of the first two it puts the one with the least finished
+    stock first (ADR406 R3 counts what the employer sells from it), by whole
+    periods of sales, then the biggest raise.
+
   lead_readings_for_the_director_to_check:
     - >-
       A workplace run by its owners (found 2026-12-13). The economy places
@@ -392,9 +406,8 @@ ADR349_a_call_where_the_organization_has_members:
     forecast shows each decider's periods out, the struck periods, each
     period's hours withheld and the employer's count over the year both
     ways premise 3 leaves open, and the win each way. The view carries
-    them, and "Where to strike" shows them: in the known view the deciders
-    who stop and the periods up to the last with hours withheld, in the
-    full view every decider and every period.
+    them, and "Where to strike" shows them in the full view: every decider
+    and every period. The known view told them too until 2026-12-24 (R6).
 
     R10, 2026-12-13: the organization's book keeps where its whole member
     groups are paid a wage as the period opens (whole_member_workplaces,

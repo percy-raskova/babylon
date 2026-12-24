@@ -16,7 +16,7 @@ use babylon_persistence::runtime_session::{
     AbroadPage, CityPdEncounter, CountyReviewProjection, OrganizerAidPending,
     OrganizerAidResolution, OrganizerBodyDisclosure, OrganizerBodyScope, OrganizerBodySource,
     OrganizerChoice, OrganizerCollectionPreview, OrganizerCollectionResolution, OrganizerCommand,
-    OrganizerCommitment, OrganizerEngagementOffer, OrganizerKnownAidPartner,
+    OrganizerCommitment, OrganizerEngagementOffer, OrganizerFight, OrganizerKnownAidPartner,
     OrganizerMaterialAidPreview, OrganizerPreview, OrganizerRefusal, OrganizerSnapshot,
     OrganizerView, RuntimeSessionRequest, RuntimeSessionScope, CITY_PD_ENCOUNTER_SCHEMA_VERSION,
     RUNTIME_SESSION_PROTOCOL_VERSION,
@@ -273,6 +273,8 @@ pub(crate) struct OrganizerClient {
     pub aid: Vec<OrganizerMaterialAidPreview>,
     pub pending_aid: Vec<OrganizerAidPending>,
     pub aid_resolutions: Vec<OrganizerAidResolution>,
+    /// How the fights our receipts name ended.
+    pub(super) fights: Vec<OrganizerFight>,
     pub collection: Option<OrganizerCollectionPreview>,
     pub collection_resolutions: Vec<OrganizerCollectionResolution>,
     /// The county as the player sees it this period, absent for a campaign with no county review.
@@ -873,6 +875,7 @@ impl OrganizerClient {
         self.aid = snapshot.aid;
         self.pending_aid = snapshot.pending_aid;
         self.aid_resolutions = snapshot.aid_resolutions;
+        self.fights = snapshot.fights;
         self.install_body(context, snapshot.body, snapshot.body_scope);
         self.view = Some(snapshot.view);
         self.commitment = snapshot.pending;
@@ -1172,6 +1175,8 @@ impl Plugin for OrganizerPlugin {
         super::events::install(app);
         super::interface_tour::install(app);
         super::tooltip::install(app);
+        super::strike_cards::install_tips(app);
+        super::abroad_cards::install_tips(app);
         super::contact_tips::install(app);
         super::doctrine_tips::install(app);
     }

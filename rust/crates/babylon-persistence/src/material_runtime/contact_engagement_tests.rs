@@ -11,6 +11,7 @@ use babylon_practice_contract::{
 use super::city_pd_detention_tests::{self as detention, TERMS};
 use super::city_pd_witness_tests as fixture;
 use super::city_pd_witness_tests::Session;
+use crate::organizer_runtime::{self, OrganizerFight};
 use babylon_tick::material_world::EngagementOffer;
 
 fn session(name: &str) -> Session {
@@ -24,6 +25,24 @@ fn session(name: &str) -> Session {
     let register =
         detention::without_doctrine(&foundation, &detention::register_with(&foundation, pd));
     fixture::controlled_session(foundation, register, None)
+}
+
+/// The fights the organizer's page tells of.
+fn told(session: &Session) -> Vec<OrganizerFight> {
+    let register = session.material();
+    let (config, state, journal) = (
+        register.organizer_config().expect("config"),
+        register.organizer_state().expect("state"),
+        register.organizer_journal().expect("journal"),
+    );
+    let view = babylon_practice_contract::organizer_view(
+        config,
+        state,
+        journal,
+        config.controlled_actor_id,
+    )
+    .expect("the organizer's view");
+    organizer_runtime::fight_history(journal, &view)
 }
 
 fn site(session: &Session) -> u64 {
@@ -120,6 +139,15 @@ fn an_engagement_is_fought_posted_back_and_its_captives_held() {
         .expect("the journal keeps the fight");
     let result = record.result().expect("the engine fights it to the end");
     assert_ne!(result.outcome, EngagementOutcome::Aborted);
+    assert_eq!(
+        told(&session),
+        [OrganizerFight {
+            period: 2,
+            site: record.site,
+            result: result.clone(),
+        }],
+        "the organizer is told how it ended"
+    );
     let state = register.organizer_state().expect("state");
     let book = state.engagement.as_ref().expect("the engagement book");
     assert_eq!(book.fought, vec![2]);
@@ -186,6 +214,7 @@ fn a_stale_deck_refuses_the_engagement_and_nothing_is_fought() {
         .expect("the refusal is kept");
     assert!(record.result().is_none());
     assert!(record.refusal.is_some());
+    assert_eq!(told(&session), [], "no fight, so no news of one");
     assert!(register
         .organizer_state()
         .and_then(|state| state.engagement.as_ref())

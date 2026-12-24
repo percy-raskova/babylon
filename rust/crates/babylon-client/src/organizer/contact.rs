@@ -11,12 +11,13 @@ use super::ui::OrganizerAction;
 use super::{OrganizerClient, OrganizerInspector};
 use crate::observer::ObserverSession;
 use babylon_persistence::runtime_session::{
-    OrganizerChoice, OrganizerEngagementOffer, OrganizerView,
+    OrganizerChoice, OrganizerEngagementOffer, OrganizerFight, OrganizerView,
 };
 use babylon_practice_contract::{
-    EngagementAct, EngagementCard, EngagementLane, EngagementOutcome, EngagementProgress,
-    EngagementResult, EngagementSide, EngagementStatus, EngagementWord, OrganizerEngagement,
-    ENGAGEMENT_HAND_MAX, ENGAGEMENT_PASS, ENGAGEMENT_PLAY_MAX, ENGAGEMENT_UNUSED,
+    EngagementAct, EngagementCard, EngagementCardKind, EngagementFate, EngagementLane,
+    EngagementOutcome, EngagementProgress, EngagementResult, EngagementSide, EngagementStatus,
+    EngagementWord, OrganizerEngagement, ENGAGEMENT_HAND_MAX, ENGAGEMENT_PASS, ENGAGEMENT_PLAY_MAX,
+    ENGAGEMENT_UNUSED,
 };
 use std::fmt::Write as _;
 
@@ -358,6 +359,82 @@ pub(super) fn outcome_lines(result: &EngagementResult) -> String {
     text
 }
 
+/// How a fight ended, for the period's news: who held the street, how the county reads it, and what each side lost.
+/// `place` is where, as [`site_name`] names it.
+pub(super) fn fight_news(place: &str, fight: &OrganizerFight) -> String {
+    let place = place.to_lowercase();
+    let result = &fight.result;
+    let mut news = match result.outcome {
+        EngagementOutcome::Clean | EngagementOutcome::Costly => {
+            format!("WE HELD THE STREET. The fight was {place}.")
+        }
+        EngagementOutcome::Blown => {
+            format!("THE STATE HELD THE STREET. The fight was {place}.")
+        }
+        EngagementOutcome::Aborted => {
+            format!("NO FIGHT. We refused battle {place}.")
+        }
+    };
+    if result.outcome != EngagementOutcome::Aborted {
+        news.push_str(match result.word {
+            EngagementWord::Won => " The county reads the fight our way.",
+            EngagementWord::Even => " Neither side's story of the fight carries.",
+            EngagementWord::Lost => " The county reads the fight the State's way.",
+        });
+    }
+    if result.came_through() {
+        news.push_str(" Our members' households can count on what we provide.");
+    }
+    let fate = |fate| {
+        result
+            .lost
+            .iter()
+            .filter(|loss| loss.fate == Some(fate))
+            .count()
+    };
+    let were = |count: usize, what: &str| match count {
+        0 => None,
+        1 => Some(format!("1 of us was {what}")),
+        count => Some(format!("{count} of us were {what}")),
+    };
+    let people: Vec<_> = [
+        were(fate(EngagementFate::Killed), "killed"),
+        were(fate(EngagementFate::Captured), "taken"),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    if !people.is_empty() {
+        let _ = write!(news, " {}.", people.join(" and "));
+    }
+    let left = |kind| {
+        result
+            .lost
+            .iter()
+            .filter(|loss| loss.card.kind == kind)
+            .count()
+    };
+    if left(EngagementCardKind::Organizer) > 0 {
+        news.push_str(" Our organizer got away.");
+    }
+    let materiel = left(EngagementCardKind::Captured);
+    if materiel > 0 {
+        let _ = write!(
+            news,
+            " The State took back {} of its materiel.",
+            counted(materiel, "piece")
+        );
+    }
+    if !result.captured.is_empty() {
+        let _ = write!(
+            news,
+            " We took {} of the State's materiel.",
+            counted(result.captured.len(), "piece")
+        );
+    }
+    news
+}
+
 fn append_fight(
     text: &mut String,
     table: &ContactTable,
@@ -613,6 +690,7 @@ pub(super) fn dealt(period: u64, site: u64) -> OrganizerEngagementOffer {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use babylon_practice_contract::EngagementLoss;
 
     fn offer() -> OrganizerEngagementOffer {
         dealt(4, 9)
@@ -635,6 +713,71 @@ mod tests {
         next.period = 5;
         table.follow(Some(&next));
         assert_eq!(table.hand, Vec::<u8>::new());
+    }
+
+    /// The news of a fight says first who held the street, then how the county reads it and what it cost.
+    #[test]
+    fn the_news_of_a_fight_says_who_held_the_street() {
+        let news = |outcome, word| {
+            fight_news(
+                "At our workplace",
+                &OrganizerFight {
+                    period: 3,
+                    site: 1,
+                    result: finished(outcome, word),
+                },
+            )
+        };
+        assert_eq!(
+            news(EngagementOutcome::Clean, EngagementWord::Won),
+            "WE HELD THE STREET. The fight was at our workplace. The county reads the fight our way. Our members' households can count on what we provide."
+        );
+        assert_eq!(
+            news(EngagementOutcome::Costly, EngagementWord::Lost),
+            "WE HELD THE STREET. The fight was at our workplace. The county reads the fight the State's way."
+        );
+        assert_eq!(
+            news(EngagementOutcome::Blown, EngagementWord::Even),
+            "THE STATE HELD THE STREET. The fight was at our workplace. Neither side's story of the fight carries."
+        );
+        assert_eq!(
+            news(EngagementOutcome::Aborted, EngagementWord::Even),
+            "NO FIGHT. We refused battle at our workplace."
+        );
+
+        let card = offer().deck[0];
+        let mut result = finished(EngagementOutcome::Blown, EngagementWord::Even);
+        result.lost = [
+            (EngagementCardKind::Supporter, Some(EngagementFate::Killed)),
+            (EngagementCardKind::Cadre, Some(EngagementFate::Captured)),
+            (
+                EngagementCardKind::Supporter,
+                Some(EngagementFate::Captured),
+            ),
+            (EngagementCardKind::Organizer, None),
+            (EngagementCardKind::Captured, None),
+            (EngagementCardKind::Readiness, None),
+        ]
+        .map(|(kind, fate)| EngagementLoss {
+            card: EngagementCard { kind, ..card },
+            fate,
+            draw: None,
+        })
+        .into();
+        let news = fight_news(
+            "At our workplace",
+            &OrganizerFight {
+                period: 3,
+                site: 1,
+                result,
+            },
+        );
+        assert!(
+            news.ends_with(
+                "1 of us was killed and 2 of us were taken. Our organizer got away. The State took back 1 piece of its materiel."
+            ),
+            "{news}"
+        );
     }
 
     #[test]

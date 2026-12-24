@@ -1,0 +1,104 @@
+ADR405_goods_go_the_way_that_costs_least:
+  status: accepted
+  date: '2026-12-24'
+  title: In the adjusted economy goods go the way that costs least a tonne, so they take a ship before a plane and fly only where no ship or road goes
+  issue: PER-405
+  evidence_class: Derived (it reads a figure the transport reference already holds)
+  authority:
+    - >-
+      Director, 2026-12-17: "focusing on wiring what already exists before we
+      expand new systems". The cost of carrying a tonne has stood on every link
+      of the reference since it was captured, and nothing read it.
+    - >-
+      ADR343: an economy that is good enough for a game keeps every region at
+      work.
+    - >-
+      ADR263: older orders are sent before new ones, and both share the room of
+      a lane. That order stays.
+  context: |
+    The opening gave each buyer and maker the way with the fewest links. A
+    plane and a ship between the same two places are one link each, so they tied,
+    and the airport stood first in the list. Four in five of the ways by
+    which goods come to a county from abroad flew, and so did every good bound for
+    Hawaii, though the reference has lanes by sea from Los Angeles to Honolulu
+    and to Kahului. A lane by air is made for 100 tonnes a period, or a
+    thousand between the great airports; one by sea, for 100,000 (or a million
+    from abroad).
+
+    The rooms were then widened to what the opening's own orders ask. That hid the
+    fault while every maker had stock. When a place's own makers ran short its
+    shops moved their orders to makers abroad, and the lane could not carry them.
+    In a 52-period game Maui ordered 9.8 million days of food from Mexico and
+    received 48 thousand, while Mexico had 4,600 million unsold. Once hunger kills
+    (ADR393), Maui and Honolulu starve of it.
+  decision: |
+    R1. Under the adjusted economy the way from a maker to a buyer is the one whose
+    links' `cost_micros_per_tonne` sum to the least, and of equals the one with the
+    fewest links. The reference's figures are Designed: 100 dollars a tonne by
+    sea at home and 150 from abroad, 120 on a trunk road, 1,500 to 2,000 by
+    air. No order of modes is written down.
+
+    R2. The nearest makers of a good are the ones it costs least to bring from,
+    since they are found on the same ways.
+
+    R3. Nobody is paid for the carrying yet. The cost chooses the way and is
+    no line of a price: the reference's own note on costs still holds.
+
+    R4. A lane's room counts what a buyer purchases of a good in all, from every
+    maker, and not only the part it buys from the maker at the lane's far end.
+    When a maker has nothing to sell, its part of the order moves to the
+    buyer's other makers, so any one of them may have to send the whole.
+
+    R5. A workplace that sells a good it also uses and does not make (Kalawao's
+    only shop is one) restocks it for its customers. Its orders were sized to its
+    own hands' use, a tenth of what it sold, and its shelf stood empty.
+
+    R6. Every other world counts links as before and keeps its bytes. A scenario may
+    write which it wants, `[freight] way = "least_cost"` or `"fewest_links"`.
+  measured: |
+    Two games of 52 periods on the shop rule (ADR409) with nobody acting, alike
+    but for this record: goods by the fewest links, and by the least cost.
+
+    Puerto Rico ends with 31 thousand people at work by links and 1.38
+    million by cost (1.39 million at the opening). By links 93 in 100 of the food
+    its people need goes unmet at the end; by cost none does. The Virgin
+    Islands end with 2 thousand at work and 38 thousand. At home 156.8 million
+    people work at the end by links and 157.9 million by cost. The worst 13
+    periods at home are 2.4 in 100 down and 2.3, against a limit of 15.
+
+    The part of each region's hours that goes to others (ADR386), in points of
+    100, averaged over periods 16 to 30 and over 40 to 52, by links and then by cost:
+    Sub-Saharan Africa 39.2 and 42.2, then 23.7 and 15.1, so its change
+    turns round; Mexico 41.0 and 38.6, then 41.1 and 37.8, lower all
+    through; Russia 45.4 and 45.6, then 45.8 and 48.7; China 45.7 and 47.0,
+    then 39.7 and 40.8; India 59.0 and 59.4, then 55.3 and 56.9; Latin America
+    40.1 and 40.1, then 37.2 and 36.9; the rest of Asia 42.8 and 41.8, then
+    35.0 and 33.3; West Asia and North Africa 47.7 and 48.4, then 49.1 and
+    49.7. Three games alike but for their session's name differ by up to 3.5 for
+    Africa, 5.0 for the rest of Asia and 2.1 for Russia over periods 40 to 52.
+
+    Three very small places still end hungry. Everything their shops order
+    comes; what their people lack is money. Kalawao (67 people) goes without
+    from period 33 by cost and from period 4 by links, Nantucket from period 19 both
+    ways, and the North Slope of Alaska from period 12 by cost alone. They are
+    looked at apart from this record.
+  alternatives_rejected:
+    - >-
+      Ships first, then roads, then planes, as a written order: the reference
+      holds the cost, and the cost says the same and also chooses between roads.
+    - >-
+      Send food ahead of machines on a full lane. Built and taken out: ADR263
+      already orders old commitments before new ones, and the lanes were full
+      because they were planes.
+    - >-
+      Wider lanes by air: a plane's room is what it is.
+  consequences: |
+    Goods from abroad are at sea for two periods where they flew in one.
+    Kalawao, the Island of Hawaii and most of Alaska still get their goods by
+    air for the last leg, since the reference has no port there. The United
+    States dependencies have no lane by sea at all, and no ore reaches them,
+    Hawaii or Alaska. That is the next record.
+  related:
+    - ADR263_recurring_national_economy
+    - ADR378_the_regions_abroad_trade_with_each_other_when_short
+    - ADR395_a_dependency_buys_outside_when_its_own_maker_is_short

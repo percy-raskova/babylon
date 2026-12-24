@@ -3,7 +3,7 @@ use super::{
     CatalogGeography, EconomicCatalogError, EconomicCatalogInput, SourceArtifact,
     SourceArtifactKind as Kind,
 };
-use crate::national_economy::NationalGamePolicy;
+use crate::national_economy::{GameAbroadPolitics, NationalGamePolicy};
 use babylon_kernel::clock::CampaignDuration;
 use babylon_kernel::economic_identity::TradeSet;
 
@@ -239,20 +239,30 @@ pub(super) fn company_structure(policy: Option<&NationalGamePolicy>) -> Vec<u8> 
 }
 const NATIONAL_STRUCTURE: &[u8] =
     include_bytes!("../../../../../content/scenarios/national/structure.bscn");
-/// Whether the national roster holds the theory rules on the class bodies.
+/// Whether the national roster holds the theory rules on the class bodies, and the rules on the regions abroad.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum ClassTheory {
     Left,
+    /// The theory rules on the class bodies.
     Included,
+    /// Those, and the rules by which a region abroad breaks away (ADR392).
+    AndAbroad,
 }
 
 impl ClassTheory {
-    /// Included exactly when the class hypergraph of ADR342 is on, since only then the bodies stand.
     pub(super) fn of_policy(policy: Option<&NationalGamePolicy>) -> Self {
-        if policy.is_some_and(|policy| policy.class_hypergraph) {
-            Self::Included
-        } else {
-            Self::Left
+        policy.map_or(Self::Left, |policy| {
+            Self::of(policy.class_hypergraph, policy.abroad_politics.as_ref())
+        })
+    }
+
+    /// Included exactly when the class hypergraph of ADR342 is on, since only then the bodies stand, and with the
+    /// regions' rules exactly when the defines give the regions a politics: a world without one may hold no region.
+    pub(super) const fn of(class_hypergraph: bool, politics: Option<&GameAbroadPolitics>) -> Self {
+        match (class_hypergraph, politics) {
+            (false, _) => Self::Left,
+            (true, None) => Self::Included,
+            (true, Some(_)) => Self::AndAbroad,
         }
     }
 }
@@ -260,6 +270,11 @@ impl ClassTheory {
 /// The theory rules on the class bodies, in the roster exactly when the class hypergraph is on.
 pub(super) const CLASS_THEORY: &[u8] =
     include_bytes!("../../../../../content/scenarios/national/class-theory.bsl");
+
+/// The rules by which a region abroad breaks away (ADR392), in the roster where the defines give the regions a
+/// politics.
+pub(super) const LABOUR_ACCESS: &[u8] =
+    include_bytes!("../../../../../content/scenarios/national/labour-access.bsl");
 
 /// The material rules: the period, the companies' portfolio choice on the company graph, and the theory
 /// rules on the class bodies when `classes` includes them (the class hypergraph of ADR342, declared only on the company
@@ -272,9 +287,13 @@ pub(super) fn national_material_rules(graph: NationalGraph, classes: ClassTheory
         rules.extend_from_slice(include_bytes!(
             "../../../../../content/scenarios/national/company-portfolio.bsl"
         ));
-        if classes == ClassTheory::Included {
+        if classes != ClassTheory::Left {
             rules.push(b'\n');
             rules.extend_from_slice(CLASS_THEORY);
+        }
+        if classes == ClassTheory::AndAbroad {
+            rules.push(b'\n');
+            rules.extend_from_slice(LABOUR_ACCESS);
         }
     }
     rules

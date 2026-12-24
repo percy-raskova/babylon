@@ -48,7 +48,7 @@ use babylon_practice_contract::{
 use babylon_tick::material_staffing::EMPLOYED_POPULATION;
 use babylon_tick::material_world::{self, CityPdRegister, MaterialTickReceipts};
 use postgres::Config;
-use serde_json::{json, Value};
+use serde_json::{json, Map, Value};
 use uuid::Uuid;
 
 use super::DurableMaterialRuntime;
@@ -425,6 +425,52 @@ fn people_by_economy(runtime: &DurableMaterialRuntime) -> Value {
     )
 }
 
+/// Where the persons who sell labour power stand after the close, by orientation corner (ADR366): the country's,
+/// and Wayne's own.
+fn persons_by_corner(runtime: &DurableMaterialRuntime) -> Value {
+    const CORNERS: [&str; 5] = ["unread", "liberal", "revolutionary", "fascist", "stranded"];
+    let graph = runtime.session().graph_session().graph();
+    let wayne: f64 = WAYNE.parse().expect("the county's number");
+    let mut places = [[0.0; CORNERS.len()]; 2];
+    for class in GraphSubstrate::hyperedges(graph, "CLASS") {
+        let of_class =
+            |field| GraphSubstrate::hyperedge_attribute(graph, class, field).unwrap_or(f64::NAN);
+        // The proletariat and the labour aristocracy: the later relations sell no labour power.
+        if of_class("class/relation") > 1.0 {
+            continue;
+        }
+        let in_wayne = of_class("class/county-fips").total_cmp(&wayne).is_eq();
+        for member in GraphSubstrate::members_of(graph, class).unwrap_or_default() {
+            let read = |field| GraphSubstrate::membership_attribute(graph, class, member, field);
+            let (Ok(persons), Ok(without)) = (read("class/persons"), read("class/without")) else {
+                continue;
+            };
+            for (field, count) in [
+                ("class/corner", persons - without),
+                ("class/corner-without", without),
+            ] {
+                let code = read(field).unwrap_or(0.0);
+                let at = (0_u8..5)
+                    .find(|at| f64::from(*at).total_cmp(&code).is_eq())
+                    .map_or(0, usize::from);
+                places[0][at] += count;
+                if in_wayne {
+                    places[1][at] += count;
+                }
+            }
+        }
+    }
+    let named = |persons: [f64; CORNERS.len()]| -> Value {
+        CORNERS
+            .iter()
+            .zip(persons)
+            .map(|(corner, persons)| ((*corner).to_owned(), json!(persons.round())))
+            .collect::<Map<_, _>>()
+            .into()
+    };
+    json!({"country": named(places[0]), "wayne": named(places[1])})
+}
+
 /// Where each account of the opening operates, by economy; an account the opening does not place is the
 /// counties', as the world reading (`tests/support/world_reading.rs`) reads it.
 struct Economies {
@@ -504,8 +550,8 @@ fn world_record(economies: &Economies, receipts: &MaterialTickReceipts) -> Value
         }
     }
     json!({
-        "hours": hours.iter().map(|(economy, hours)| ((*economy).to_owned(), json!(hours.to_string()))).collect::<serde_json::Map<_, _>>(),
-        "wages_micros": wages.iter().map(|(economy, wages)| ((*economy).to_owned(), json!(wages.to_string()))).collect::<serde_json::Map<_, _>>(),
+        "hours": hours.iter().map(|(economy, hours)| ((*economy).to_owned(), json!(hours.to_string()))).collect::<Map<_, _>>(),
+        "wages_micros": wages.iter().map(|(economy, wages)| ((*economy).to_owned(), json!(wages.to_string()))).collect::<Map<_, _>>(),
         "owner_payouts_across": payouts.iter().map(|((from, to), paid)| json!([from, to, paid.to_string()])).collect::<Vec<_>>(),
         "shortage_prices": shortage_prices(receipts),
     })
@@ -578,7 +624,7 @@ fn shortage_prices(receipts: &MaterialTickReceipts) -> Value {
                 "bidders": row.bidders,
                 "served": row.served_bidders,
                 "took_micros": took(kinds).to_string(),
-                "paid_micros": kinds.iter().map(|(kind, paid)| ((*kind).to_owned(), json!(paid.to_string()))).collect::<serde_json::Map<_, _>>(),
+                "paid_micros": kinds.iter().map(|(kind, paid)| ((*kind).to_owned(), json!(paid.to_string()))).collect::<Map<_, _>>(),
             })
         })
         .collect();
@@ -1746,6 +1792,8 @@ fn wayne_playthrough() {
             "organization_cash_close": organization_cash(&runtime),
             "people_close": people_at_work(&runtime, workplace_site),
             "people_by_economy_close": people_by_economy(&runtime),
+            "corners_close": persons_by_corner(&runtime),
+            "abroad": serde_json::to_value(&snapshot.abroad).unwrap_or(Value::Null),
             "world_close": world,
             "money_close": total_money(&runtime),
             "recruit_close": recruit_record(&runtime),
@@ -1768,6 +1816,7 @@ fn wayne_playthrough() {
     if let Ok(snapshot) = runtime.organizer_snapshot() {
         let last = json!({
             "kind": "final",
+            "abroad": serde_json::to_value(&snapshot.abroad).unwrap_or(Value::Null),
             "snapshot": view_record(&snapshot),
             "organization_cash": organization_cash(&runtime),
             "people": people_at_work(&runtime, workplace_site),

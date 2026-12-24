@@ -112,6 +112,10 @@ ADR343_the_economy_is_good_enough_for_a_game:
     amended limits and failed under the old ones. The one-turn figure is
     the period-3 dip, which criterion 3's recovery follows (35% to 41% of
     the fall regained by period 7).
+
+    G7. AMENDMENT, 2026-12-23. Criterion 2's limits hold until a region
+    abroad breaks away (ADR392 B11, the Director's "Slower breaks"). The
+    turns from then on are measured and reported, and fail nothing.
   consequences: |
     Economy work is judged against G1, not against a flat 260-period line.
     Work on a below-the-line item does not block milestone 1 and may go on

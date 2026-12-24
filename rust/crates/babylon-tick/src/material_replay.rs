@@ -8,7 +8,8 @@ pub(crate) mod portfolios;
 use crate::causal_events::ClosedPay;
 use crate::class_orientation::{self, ClassOrientationError, Movement, OrientationReceipts};
 use crate::class_reading::{self, ClassReadingError, ClassReceipts};
-use crate::class_wage_hours;
+use crate::class_wage_hours::{self, HouseholdWageHours};
+use crate::labour_access::{self, Closed, Home, LabourAccessError, RegionLife};
 use crate::material_staffing::{
     MaterialStaffingError, StaffingComposition, StaffingEffectContext, StaffingEffects,
 };
@@ -49,9 +50,9 @@ use babylon_kernel::clock::CampaignDuration;
 use babylon_kernel::content_digest;
 use babylon_material_circuit::{
     AgencyAttendanceInput, AidResolveInput, AidTransport, CircuitAccounting, ClosedMaterialPeriod,
-    FinalDemandPrincipalId, MaterialCatalog, MaterialCircuitError, MaterialCircuitTransition,
-    OrderReceipt, OrganizationAccountId, PayStepReceipt, PeriodCloseInputs, PeriodOrderError,
-    PeriodOrders, UnitId, WithheldReceipt,
+    CollectionResolveInput, FinalDemandPrincipalId, MaterialCatalog, MaterialCircuitError,
+    MaterialCircuitTransition, OrderReceipt, OrganizationAccountId, PayStepReceipt,
+    PeriodCloseInputs, PeriodOrderError, PeriodOrders, UnitId, WithheldReceipt,
 };
 use babylon_practice_contract::{
     CityPdRecordedOdds, OrderedPracticeActionBatch, OrganizerCommitment, PeriodEvents,
@@ -74,6 +75,8 @@ pub enum MaterialBaseError {
     /// The class orientation of ledger 1.2 refused the period's receipts or its hypergraph.
     ClassOrientation(ClassOrientationError),
     Company(CompanyGraphError),
+    /// The regions abroad and their lanes (ADR392).
+    LabourAccess(LabourAccessError),
     CompanyFieldOwner {
         rule_id: String,
         field: String,
@@ -127,6 +130,7 @@ pub(crate) struct MaterialBaseClose {
     pub(crate) world: PreparedMaterialWorld,
     pub(crate) staffing: StaffingEffects,
     pub(crate) company_writes: Vec<AuditReceipt>,
+    pub(crate) region_writes: Vec<AuditReceipt>,
     /// The class reading's audit receipts; empty unless the graph carries the class layer.
     pub(crate) class_writes: Vec<AuditReceipt>,
     /// The household pools with persons at the revolutionary corner this period (ADR368); empty
@@ -430,6 +434,37 @@ impl MaterialBaseInputs<'_> {
         Ok((effects, transition, Vec::new()))
     }
 
+    /// The voluntary collection that the organizer committed to, if any.
+    fn collection_inputs(&self) -> Result<Vec<CollectionResolveInput>, MaterialBaseError> {
+        match (
+            self.opening.organizer_config(),
+            self.opening.organizer_state(),
+        ) {
+            (Some(config), Some(organizer)) => {
+                Ok(crate::material_world::organizer_collection::input(
+                    self.catalog,
+                    config,
+                    organizer,
+                    self.commitment,
+                    self.opening.state(),
+                )?)
+            }
+            (None, None) if self.commitment.is_none() => Ok(vec![]),
+            _ => Err(MaterialWorldError::Wire.into()),
+        }
+    }
+
+    /// What the movement fielded in the closed period, where the campaign has one.
+    fn movement(&self, transition: &MaterialCircuitTransition) -> Option<Movement> {
+        Movement::read(
+            self.opening.organizer_state()?,
+            self.opening.organizer_journal(),
+            self.opening.city_pd(),
+            self.forces,
+            &withheld_of(transition),
+        )
+    }
+
     pub(crate) fn prepare(
         self,
         graph: &mut impl GraphSubstrate,
@@ -449,28 +484,15 @@ impl MaterialBaseInputs<'_> {
             )?;
             let aid_inputs = self.aid_inputs()?;
             let agency_inputs = self.agency_inputs(context.resolver)?;
-            let collection_inputs = match (
-                self.opening.organizer_config(),
-                self.opening.organizer_state(),
-            ) {
-                (Some(config), Some(organizer)) => {
-                    crate::material_world::organizer_collection::input(
-                        self.catalog,
-                        config,
-                        organizer,
-                        self.commitment,
-                        self.opening.state(),
-                    )?
-                }
-                (None, None) if self.commitment.is_none() => vec![],
-                _ => return Err(MaterialWorldError::Wire.into()),
-            };
+            let collection_inputs = self.collection_inputs()?;
             let previous = self.opening.company_portfolios();
             let selections = previous
                 .map(|register| portfolios::selections(graph, context, register))
                 .transpose()
                 .map_err(MaterialBaseError::Company)?
                 .unwrap_or_default();
+            let access = labour_access::read(graph, context, self.catalog)
+                .map_err(MaterialBaseError::LabourAccess)?;
             let closed = self.close(
                 &*graph,
                 context,
@@ -481,8 +503,11 @@ impl MaterialBaseInputs<'_> {
                     previous,
                     selections: &selections,
                     standing: None,
+                    limits: access.limits(),
                 },
             )?;
+            let shipped = labour_access::shipped(&access, self.opening.state(), &closed)
+                .map_err(MaterialBaseError::LabourAccess)?;
             let (effects, mut transition, pay_steps) = self.staff(graph, context, closed)?;
             transition.staffing_members = effects.member_receipts().to_vec();
             transition
@@ -490,26 +515,19 @@ impl MaterialBaseInputs<'_> {
                 .clone_from(&effects.attrition);
             // After payments and staffing close, the period's relations are read into the
             // class hypergraph (ADR342). Without the class layer this reads and writes nothing.
-            let (class_writes, class_hours, sanctuary, informants) = read_classes(
+            let home = Home::read(&access, self.opening.state(), &transition)
+                .map_err(MaterialBaseError::LabourAccess)?;
+            let (class_writes, class_hours, sanctuary, informants, wage_hours) = read_classes(
                 graph,
                 context,
                 composition,
                 self.catalog,
                 self.opening,
                 &transition,
-                self.opening
-                    .organizer_state()
-                    .and_then(|state| {
-                        Movement::read(
-                            state,
-                            self.opening.organizer_journal(),
-                            self.opening.city_pd(),
-                            self.forces,
-                            &withheld_of(&transition),
-                        )
-                    })
-                    .as_ref(),
+                self.movement(&transition).as_ref(),
             )?;
+            let lives = RegionLife::read(&access, self.opening.state(), &transition, &wage_hours)
+                .map_err(MaterialBaseError::LabourAccess)?;
             let world = self.opening.prepare_transition(
                 self.catalog,
                 transition,
@@ -527,10 +545,23 @@ impl MaterialBaseInputs<'_> {
                 .transpose()
                 .map_err(MaterialBaseError::Company)?
                 .unwrap_or_default();
+            let region_writes = labour_access::publish(
+                graph,
+                context,
+                &access,
+                &Closed {
+                    shipped: &shipped,
+                    lives: &lives,
+                    home,
+                },
+                world.register().completed_tick(),
+            )
+            .map_err(MaterialBaseError::LabourAccess)?;
             Ok(MaterialBaseClose {
                 world,
                 staffing: effects,
                 company_writes,
+                region_writes,
                 class_writes,
                 sanctuary,
                 informants,
@@ -552,12 +583,14 @@ fn withheld_of(transition: &MaterialCircuitTransition) -> Vec<WithheldReceipt> {
 }
 
 /// What the class reading of one closed period leaves: its audit receipts, the carried hours ledger,
-/// the household pools standing with the movement (ADR368) and those who would inform (ADR369).
+/// the household pools standing with the movement (ADR368), those who would inform (ADR369) and the hours each
+/// household's wages brought back.
 type ClassReadingClose = (
     Vec<AuditReceipt>,
     Option<ClassHoursRegister>,
     Vec<EngagementSanctuary>,
     Vec<EngagementInformant>,
+    HouseholdWageHours,
 );
 
 /// The class reading of one closed period, read from the transition's receipts and, for the
@@ -576,7 +609,15 @@ fn read_classes(
     // The ledger stands in the register exactly where the graph carries the class layer; without
     // either nothing is folded, read or oriented, so the period's bytes are unchanged.
     let ledger = match (class_reading::has_class_layer(graph), opening.class_hours()) {
-        (false, None) => return Ok((Vec::new(), None, Vec::new(), Vec::new())),
+        (false, None) => {
+            return Ok((
+                Vec::new(),
+                None,
+                Vec::new(),
+                Vec::new(),
+                HouseholdWageHours::new(),
+            ));
+        }
         (true, Some(ledger)) => ledger,
         _ => return Err(refused(ClassReadingError::Ledger)),
     };
@@ -623,7 +664,13 @@ fn read_classes(
     let informants = oriented.informants().to_vec();
     let mut receipts = read.into_audit_receipts();
     receipts.extend(oriented.into_audit_receipts());
-    Ok((receipts, Some(next), sanctuary, informants))
+    Ok((
+        receipts,
+        Some(next),
+        sanctuary,
+        informants,
+        reading.households,
+    ))
 }
 
 /// Closed errors at the material session boundary.

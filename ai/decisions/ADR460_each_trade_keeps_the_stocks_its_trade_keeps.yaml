@@ -103,11 +103,48 @@ ADR460_each_trade_keeps_the_stocks_its_trade_keeps:
     - >-
       Shops by the public figure for retail.
   measured: |
-    PENDING
+    The game on the real tick, with #1360 (ships) and #1363 (an order asks no
+    more than its own target leaves it) in, alike but for this table. Money is
+    exact at every close.
+
+    NOBODY ACTING, 52 periods, `adjusted/national-tick`. At work in the
+    counties at the end: 156.0 million, and 157.8 without the table. The worst
+    period lost 0.6 in 100 (0.7 without) and the worst thirteen 2.6 (2.6).
+    Both are inside the limits of ADR343 (6 and 15). A game before #1363 lost
+    17 in 100 of the goods makers' output in its 21st period with nobody
+    acting, and was refused at its 41st. With #1363 neither came back.
+
+    WHO OPENS A PERIOD SHORT OF A SUPPLY, by the hours of its plans, periods
+    3 to 52: goods makers 5.2 in 100 without the table and 4.1 with it, services
+    0.06 and 0.04, public workplaces 0.33 and 0.29, the
+    regions abroad 1.6 and 1.2. The dependencies, periods 3 to 16: 1.9 and 2.1.
+    So the least of R2 holds, by sea too.
+
+    A STRIKE of six periods at one employer, against the same game with none.
+    What the employer took in over the first three periods, from its shelf,
+    fell by 22 in 100 at a maker of materials (87 thousand people), 23 at a
+    maker of food (16 thousand) and 20 at a maker of consumer goods (13
+    thousand). It has less to sell, so it loses its profit sooner.
+
+    Its customers' output, the mean over them, period by period from the
+    strike's first:
+    - materials: without 0, 0, -6, -5, -1, -2, -2, 0, 0, 0, 0; with 0, -4, -5,
+      -6, -5, -2, -8, -2, -2, -1, -1.
+    - food: without 0, 0, -9, -5, -2, -3, -2, 0, 0, 0, 0; with 0, -1, -6, -1,
+      -4, -7, -8, -5, -4, -4, -4.
+    - consumer goods: without 0, 0, -11, -4, -2, -3, -2, 0, 0, -1, -1; with 0,
+      -2, -4, -4, -1, -1, 0, 0, -1, 0, -1.
+    No customers lose 5 in 100 sooner than before. The first losses come a
+    period sooner, the fall is spread out instead of coming all at once in the
+    third, and over the eleven periods it is twice as large for materials and
+    food and half as large for consumer goods, whose customers are mostly
+    services that now hold two periods. Every one is back within 5 in 100 by
+    the second period after the strike.
   consequences: |
-    A strike empties the struck maker's shelf in about half a period and then
-    runs down its customers'. Power, food, consumer goods, building and mining
-    customers have one period; makers of machines have two and a half.
+    A struck maker runs out of goods to sell sooner, and that is what moves an
+    employer (ADR349). Whom the strike starves next now depends on the trade:
+    power, food, consumer goods, building and mining hold one period, services
+    two, makers of machines two and a half.
   verification:
     - >-
       babylon-persistence: tests/national_game_policy.rs

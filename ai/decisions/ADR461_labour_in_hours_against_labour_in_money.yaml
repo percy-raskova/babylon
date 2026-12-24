@@ -134,6 +134,10 @@ ADR461_labour_in_hours_against_labour_in_money:
     and one third trade; for the US alone four fifths is profit.
   verification:
     - >-
+      babylon-persistence: tests/national_household_units.rs
+      (every_payer_and_owner_of_profit_has_a_country, on the played opening;
+      run by hand, for it compiles the country).
+    - >-
       babylon-tick: value_accounts_tests.rs, value_price_tests.rs.
     - >-
       babylon-material-circuit: household_time_cases.rs

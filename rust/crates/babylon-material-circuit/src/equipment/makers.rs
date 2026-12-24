@@ -167,8 +167,11 @@ impl Makers {
 
     /// The maker a buyer's order goes to and the price it posts, with what `reckon` answered at that price.
     /// `reckon` gives the units the buyer orders at a price, with whatever else the caller keeps of the
-    /// reckoning. The first maker, in the order the buyer turns to them, whose spare stock covers the units gets
-    /// the order; where none covers them, the maker with the most spare stock, the earlier on a tie.
+    /// reckoning. The makers whose ways take the same periods are read together, the soonest first. Of them the
+    /// cheapest whose spare stock covers the units gets the order; where none covers them, the one with the most
+    /// spare stock, the cheaper then the lower site id on a tie. Only where none of them has any does the buyer
+    /// turn to the next; where no maker has any, the one with the least asked of it beyond its stock gets it. What
+    /// a maker cannot send is withdrawn and asked again at the next close.
     ///
     /// # Errors
     /// `EquipmentInvariant` for a buyer with no maker to choose; the refusals of `reckon`.
@@ -182,18 +185,23 @@ impl Makers {
             .get(&want)
             .ok_or(MaterialCircuitError::EquipmentInvariant)?;
         let mut most: Option<(i128, SiteId, Currency)> = None;
-        for &(_, price, maker) in makers {
-            let spare = self
-                .spare
-                .get(&(maker, want.1, want.2))
-                .copied()
-                .unwrap_or(0);
-            let (units, kept) = reckon(price)?;
-            if spare >= i128::from(units) {
-                return Ok((maker, price, kept));
+        for group in makers.chunk_by(|one, next| one.0 == next.0) {
+            for &(_, price, maker) in group {
+                let spare = self
+                    .spare
+                    .get(&(maker, want.1, want.2))
+                    .copied()
+                    .unwrap_or(0);
+                let (units, kept) = reckon(price)?;
+                if spare >= i128::from(units) {
+                    return Ok((maker, price, kept));
+                }
+                if most.is_none_or(|(best, _, _)| spare > best) {
+                    most = Some((spare, maker, price));
+                }
             }
-            if most.is_none_or(|(best, _, _)| spare > best) {
-                most = Some((spare, maker, price));
+            if most.is_some_and(|(best, _, _)| best > 0) {
+                break;
             }
         }
         let (_, maker, price) = most.ok_or(MaterialCircuitError::EquipmentInvariant)?;
@@ -308,11 +316,26 @@ mod tests {
     }
 
     #[test]
-    fn a_buyer_whose_soonest_maker_is_short_turns_to_the_cheapest_of_the_next() {
-        let chosen = makers_of(&[(2, 10, 1), (3, 25, 5), (4, 20, 2)], Some(2))
+    fn a_soonest_maker_with_any_stock_is_asked_before_a_later_one_that_covers_the_order() {
+        let mut makers = makers_of(&[(2, 30, 1), (3, 25, 5), (4, 20, 2)], Some(2));
+        let first = makers
             .choose(product(1), TWO_UNITS)
             .expect("a maker is chosen");
-        assert_eq!((chosen.0, chosen.1), (site(4), price(20)));
+        assert_eq!((first.0, first.1), (site(2), price(30)));
+        // The next buyer finds its stock spoken for, and turns to the cheapest of the others that covers it.
+        makers.take(product(2), 2).expect("the units are taken");
+        let next = makers
+            .choose(product(1), TWO_UNITS)
+            .expect("a maker is chosen");
+        assert_eq!((next.0, next.1), (site(4), price(20)));
+    }
+
+    #[test]
+    fn where_no_maker_near_or_far_has_stock_the_shortest_queue_gets_it() {
+        let chosen = makers_of(&[(2, 10, -3), (3, 25, 0), (4, 20, -1)], Some(2))
+            .choose(product(1), TWO_UNITS)
+            .expect("a maker is chosen");
+        assert_eq!((chosen.0, chosen.1), (site(3), price(25)));
     }
 
     #[test]

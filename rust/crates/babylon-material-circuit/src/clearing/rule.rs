@@ -232,8 +232,8 @@ pub struct MarketClearingPolicy {
     pub hands_go_where_they_pay: bool,
     /// A buyer of machines turns first to the maker whose machines come soonest (PER-388): where any maker with stock
     /// may fill an equipment order (`equipment_from_any_maker`), the makers its site has a way to are ranked by the
-    /// periods the way takes, none for a maker in its own place, and only then by price. `false` ranks every maker
-    /// by its price alone, and keeps bytes.
+    /// periods the way takes, none for a maker in its own place, and only then by price, and it turns to a later one
+    /// only when no sooner one has any stock. `false` ranks every maker by its price alone, and keeps bytes.
     pub equipment_soonest_maker_first: bool,
     /// Public debt (ADR362, PER-393 step 2): each account the terms name keeps a debt book, borrows the idle cash
     /// of its place's businesses when short, and pays its creditors or City PD's force first by its order. Needs

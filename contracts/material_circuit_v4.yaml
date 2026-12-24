@@ -461,10 +461,12 @@ market_clearing:
   PER388_equipment_soonest_maker_first: >-
     one asking and no stored field; read only where any maker with stock may fill an equipment order (PER-379).
     Where it is set, the makers a buyer may choose are ordered by the periods the way to them takes, the sum of its
-    stages' travel periods and 0 for a local way, then by the price they post, then by site id. The order goes to
-    the first in that order whose spare stock covers it, else to the maker with the most spare stock, the earlier
-    in the order on a tie; and a machine is reckoned at the first maker's price before one is chosen. So a buyer
-    turns to its own place, then to makers a road reaches, and overseas when those are short. A catalog that sets
+    stages' travel periods and 0 for a local way, then by the price they post, then by site id. The makers of the
+    fewest periods are read first: the cheapest whose spare stock covers the order gets it, else the one with the
+    most spare stock where it has any, else the makers of the next periods are read the same way; where no maker has
+    any, the one with the most, which is none or less, gets it. A machine is reckoned at the first maker's price
+    before one is chosen. So a buyer empties its own place's stock before it turns to makers a road reaches, and
+    theirs before it turns overseas. A catalog that sets
     the flag writes u16 51 after version 50 where that is written, else after every version before it, and before
     every other version, then the bytes the same catalog writes without it. A catalog that does not set the flag
     orders the makers by price, then site id

@@ -6,6 +6,7 @@ use babylon_kernel::economic_location::ForeignCounterpart;
 use babylon_tick::class_orientation::LEANINGS;
 use babylon_tick::labour_access;
 use babylon_tick::material_replay::MaterialReplaySession;
+use babylon_tick::material_world::PERSON;
 
 #[allow(
     clippy::cast_precision_loss,
@@ -103,12 +104,24 @@ pub fn rent_line(live: &MaterialReplaySession<HypergraphStore>) -> String {
             }
         }
     }
+    let [mut looking_down, mut turned, mut won] = [0_u64; 3];
+    if let Some(memory) = live.material().class_hours() {
+        for group in memory.groups.values() {
+            looking_down += group.looking_down;
+            turned += group.turned;
+        }
+        for workplace in memory.workplaces.values() {
+            won += workplace.won.values().sum::<u64>() / PERSON;
+        }
+    }
     format!(
-        "RENT {} {:.1}m hours; {}; Wayne {}",
+        "RENT {} {:.1}m hours; {}; Wayne {}; lost ground in the country {}, {turned} of them for getting it back; \
+         came over for having nothing to lose {won}",
         live.completed_tick(),
         rent / 1e6,
         country.shown(),
-        wayne.shown()
+        wayne.shown(),
+        looking_down + turned,
     )
 }
 

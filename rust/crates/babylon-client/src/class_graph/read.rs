@@ -651,6 +651,7 @@ mod tests {
                 hours: 0,
                 income_micros: 0,
                 hours_commanded_micros: 0,
+                hours_given_micros: None,
                 imperial_rent_micros: None,
                 survival: None,
                 banded: None,

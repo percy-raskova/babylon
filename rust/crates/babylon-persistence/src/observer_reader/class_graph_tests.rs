@@ -236,6 +236,7 @@ fn stored() -> StoredClassGraph {
         ],
         owners: owner_edges,
         rents: BTreeMap::new(),
+        given: BTreeMap::new(),
         bodies: BTreeMap::new(),
     }
 }
@@ -270,6 +271,7 @@ fn a_class_node_sums_its_households_exactly() {
             hours: 500,
             income_micros: 7_000_000,
             hours_commanded_micros: 3_000_000,
+            hours_given_micros: None,
             imperial_rent_micros: None,
             survival: None,
             banded: None,
@@ -637,7 +639,7 @@ fn a_named_owner_takes_the_label_of_its_company_in_the_roster() {
     );
 }
 
-/// The stored imperial rent of each class body of Wayne, in hours.
+/// Stored hours of each class body of Wayne.
 fn rents(amounts: [f64; 6]) -> BTreeMap<String, u64> {
     ClassRelation::ALL
         .into_iter()
@@ -652,13 +654,25 @@ fn rents(amounts: [f64; 6]) -> BTreeMap<String, u64> {
 }
 
 #[test]
-fn a_class_node_reads_the_imperial_rent_of_its_body() {
+fn a_class_node_reads_the_imperial_rent_and_the_hours_given_of_its_body() {
     let mut rows = stored();
     rows.rents = rents([0.0, 7.0, 0.0, 0.0, 0.0, 0.0]);
+    rows.given = rents([5.0, 9.0, 0.0, 0.0, 0.0, 0.0]);
     let graph = super::aggregate(wayne(), &rows, &workplaces()).expect("the stored rows are whole");
     assert_eq!(
         graph.classes.map(|node| node.imperial_rent_micros),
         [Some(0), Some(7_000_000), Some(0), Some(0), Some(0), Some(0)]
+    );
+    assert_eq!(
+        graph.classes.map(|node| node.hours_given_micros),
+        [
+            Some(5_000_000),
+            Some(9_000_000),
+            Some(0),
+            Some(0),
+            Some(0),
+            Some(0)
+        ]
     );
 }
 

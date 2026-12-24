@@ -106,8 +106,12 @@ pub struct ClassNode {
     pub hours: u64,
     /// Income in millionths of the currency unit.
     pub income_micros: u64,
-    /// The hours that their wages command over the world, in millionths of an hour.
+    /// The hours that their wages command over the world, in millionths of an hour: what their pay buys at the
+    /// world's average pay of an hour given (ADR425).
     pub hours_commanded_micros: u64,
+    /// The hours its households gave for those wages, on the clock and at home, in millionths of an hour, as the
+    /// class reading stored them on the class's body (ADR425). `None` for a period kept before the bodies held them.
+    pub hours_given_micros: Option<u64>,
     /// The hours the class commands through wages past the hours it gives, in millionths of an
     /// hour, as `economics/class-fundamental-theorem` stored it on the class's body (ADR365).
     /// `None` for a period kept before the class bodies were seeded.
@@ -406,6 +410,8 @@ pub struct StoredClassGraph {
     /// The stored bits of `class-body/imperial-rent`, by the local name of each class body of
     /// the county; empty for a period kept before the class bodies were seeded.
     pub rents: BTreeMap<String, u64>,
+    /// The stored bits of `class-body/hours-given` in the same way.
+    pub given: BTreeMap<String, u64>,
     /// Each class body of the county that the orientation weighed on, by its local name, with
     /// those fields alone; empty for a period kept before it did.
     pub bodies: BTreeMap<String, StoredBody>,
@@ -438,6 +444,7 @@ const WORKFORCE_HOURS: &str = "workforce/hours";
 const WAGES: &str = "workforce/wages";
 const DISTRIBUTIONS: &str = "owners/distributions";
 const IMPERIAL_RENT: &str = "class-body/imperial-rent";
+const GIVEN: &str = "class-body/hours-given";
 const BODY_MOVEMENT: &str = "class-body/movement";
 /// The orientation's figures of a body: each field of [`SurvivalWeighing`] with its field of
 /// the period before, money first.
@@ -588,6 +595,7 @@ const fn empty_class(relation: ClassRelation) -> ClassNode {
         hours: 0,
         income_micros: 0,
         hours_commanded_micros: 0,
+        hours_given_micros: None,
         imperial_rent_micros: None,
         survival: None,
         banded: None,
@@ -606,28 +614,28 @@ fn body_name(county: CountyGeoid, relation: ClassRelation) -> String {
     format!("class-body-{}-{}", county.as_str(), relation.tag())
 }
 
-/// The imperial rent of each class from its body, or none at all for a period without bodies.
+/// One whole number of hours of each class from its body, in millionths, or none at all for a period without bodies.
 ///
-/// A county whose bodies stand at all holds one for each class: a missing body, or a rent that
+/// A county whose bodies stand at all holds one for each class: a missing body, or an amount that
 /// is not a nonnegative integer, refuses the reading.
-fn read_rents(
+fn body_hours(
     county: CountyGeoid,
-    rents: &BTreeMap<String, u64>,
-    nodes: &mut [ClassNode; 6],
-) -> Reading<()> {
-    if rents.is_empty() {
-        return Ok(());
+    stored: &BTreeMap<String, u64>,
+) -> Reading<Option<BTreeMap<&'static str, u64>>> {
+    if stored.is_empty() {
+        return Ok(None);
     }
-    if rents.len() != ClassRelation::ALL.len() {
+    if stored.len() != ClassRelation::ALL.len() {
         return Err(REFUSED);
     }
-    for node in nodes {
-        let bits = rents
-            .get(&body_name(county, node.relation))
-            .ok_or(REFUSED)?;
-        node.imperial_rent_micros = Some(micros(exact_integer(*bits)?)?);
-    }
-    Ok(())
+    ClassRelation::ALL
+        .into_iter()
+        .map(|relation| {
+            let bits = stored.get(&body_name(county, relation)).ok_or(REFUSED)?;
+            Ok((relation.tag(), micros(exact_integer(*bits)?)?))
+        })
+        .collect::<Reading<_>>()
+        .map(Some)
 }
 
 /// A body's money from its exact lane, or a refusal: absent, negative or past `u64`.
@@ -852,7 +860,17 @@ fn sums<'a>(
     workplaces: &BTreeMap<&str, (EconomicFunction, WorkplacePlacement)>,
 ) -> Reading<Sums<'a>> {
     let mut classes = read_classes(county, &stored.classes)?;
-    read_rents(county, &stored.rents, &mut classes.nodes)?;
+    let rents = body_hours(county, &stored.rents)?;
+    let given = body_hours(county, &stored.given)?;
+    for node in &mut classes.nodes {
+        let of = |hours: &Option<BTreeMap<&str, u64>>| {
+            hours
+                .as_ref()
+                .and_then(|hours| hours.get(node.relation.tag()).copied())
+        };
+        node.imperial_rent_micros = of(&rents);
+        node.hours_given_micros = of(&given);
+    }
     read_survivals(county, &stored.bodies, &mut classes.nodes)?;
     let groups = read_workforces(&stored.workforces, &classes.homes, workplaces)?;
     let owners = read_owners(&stored.owners, &classes.homes)?;
@@ -1285,14 +1303,17 @@ impl<'g> KeptGraph<'g> {
             .into_iter()
             .map(|relation| body_name(county, relation))
             .collect();
-        let rents = self
-            .graph
-            .rows()
-            .node_f64()
-            .iter()
-            .filter(|(local_name, qname, _)| qname == IMPERIAL_RENT && bodies.contains(local_name))
-            .map(|(local_name, _, bits)| (local_name.clone(), *bits))
-            .collect();
+        let of = |field: &str| {
+            self.graph
+                .rows()
+                .node_f64()
+                .iter()
+                .filter(|(local_name, qname, _)| qname == field && bodies.contains(local_name))
+                .map(|(local_name, _, bits)| (local_name.clone(), *bits))
+                .collect()
+        };
+        let rents = of(IMPERIAL_RENT);
+        let given = of(GIVEN);
         let bodies = self.weighed_bodies(&bodies);
         let workforces = self.holding("workforce", WORKFORCE, &homes);
         let owners = self.holding("owners", OWNERS, &homes);
@@ -1303,6 +1324,7 @@ impl<'g> KeptGraph<'g> {
             workforces,
             owners,
             rents,
+            given,
             bodies,
         })
     }

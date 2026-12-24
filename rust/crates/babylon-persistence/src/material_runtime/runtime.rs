@@ -2020,8 +2020,9 @@ pub(crate) struct StoredMaterialTick<'w> {
     pub(crate) sections: CheckpointSections,
     pub(crate) register: Cow<'w, MaterialWorldRegister>,
     pub(crate) events: Vec<StoredEvent>,
-    /// The receipts of the tick that name a fund (PER-403), from its admitted receipt family.
-    pub(crate) closed_fund: ClosedFundReceipts,
+    /// The receipts of the tick that name a fund (PER-403), from its admitted receipt family, where the
+    /// runtime keeps them.
+    pub(crate) closed_fund: Option<ClosedFundReceipts>,
     pub(super) lookup_identity: (usize, [u8; 32]),
     pub(crate) lookup_chain: [u8; 32],
     /// The SHA-256 of the observer history checkpoint stored with the period, which its
@@ -2589,7 +2590,8 @@ impl CapturedMaterialTick {
         let decoded_register = admitted.register;
         // Storage admission proved the immutable register, whether owned or
         // borrowed. Retain that owner while releasing the decoded receipt owners.
-        let closed_fund = ClosedFundReceipts::of(&admitted.receipts);
+        let closed_fund = ClosedFundReceipts::kept_by(&decoded_register)
+            .then(|| ClosedFundReceipts::of(&admitted.receipts));
         drop(admitted.receipts);
         drop(admitted.receipt_witness);
         if identity.resolve_tick() != tick || decoded_register.completed_tick() != tick {

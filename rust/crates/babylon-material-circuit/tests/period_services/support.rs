@@ -163,6 +163,7 @@ pub(crate) fn opening() -> (MaterialCatalog, MaterialCircuitState) {
                 quantity_per_batch: 1,
             },
         ],
+        storing_shares: vec![],
         labor_coefficients: (1..=3)
             .map(|n| LaborCoefficient {
                 process_id: process(n),

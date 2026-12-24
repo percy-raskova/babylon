@@ -315,6 +315,7 @@ fn definition(
             .collect(),
         process_outputs: process_outputs(figures),
         input_coefficients: input_coefficients(),
+        storing_shares: vec![],
         labor_coefficients: labor_coefficients(figures),
         commodities: commodities(),
         supplier_routes: supplier_routes(),

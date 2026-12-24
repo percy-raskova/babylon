@@ -289,6 +289,7 @@ pub(crate) fn materials() -> (MaterialCatalog, MaterialCircuitState) {
             .collect(),
         process_outputs: process_outputs(),
         input_coefficients: input_coefficients(),
+        storing_shares: vec![],
         labor_coefficients: labor_coefficients(),
         commodities: [0, 1, 2]
             .into_iter()

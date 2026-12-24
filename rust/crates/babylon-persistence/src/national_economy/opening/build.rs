@@ -436,6 +436,7 @@ impl<'a> Builder<'a> {
                 policies: CatalogPolicies {
                     company_portfolios: None,
                     company_payouts: vec![],
+                    storing_shares: vec![],
                     aid_mandates: Vec::new(),
                     household_time: HouseholdTimeAccounting::NotModeled,
                     household_time_policy: Vec::new(),

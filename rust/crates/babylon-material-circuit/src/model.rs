@@ -164,6 +164,20 @@ pub struct LaborCoefficient {
     pub quantity_per_batch: u64,
 }
 
+/// The part of a workplace's hours that goes into what it makes, where it is not all of them. The rest is given to
+/// lending, renting out or guarding, which store nothing (ADR322 H2, the Director's pick of 2026-11-23).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct StoringShare {
+    pub site_id: SiteId,
+    /// In ten-thousandths, below [`StoringShare::WHOLE_BPS`].
+    pub bps: u16,
+}
+
+impl StoringShare {
+    /// Every hour of a workplace.
+    pub const WHOLE_BPS: u16 = 10_000;
+}
+
 /// Exact on-hand inventory at one site.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub struct InventoryRow {

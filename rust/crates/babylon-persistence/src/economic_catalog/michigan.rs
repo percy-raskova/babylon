@@ -135,6 +135,7 @@ pub fn import_michigan_opening(catalog: &MichiganMaterialCatalog) -> Result<Econ
         policies: CatalogPolicies {
             company_portfolios: None,
             company_payouts: vec![],
+            storing_shares: vec![],
             aid_mandates: vec![],
             household_time: HouseholdTimeAccounting::NotModeled,
             household_time_policy: Vec::new(),

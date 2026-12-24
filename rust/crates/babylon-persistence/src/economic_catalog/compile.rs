@@ -54,6 +54,9 @@ impl EconomicOpening {
         catalog
             .company_payouts
             .clone_from(&self.policies.company_payouts);
+        catalog
+            .storing_shares
+            .clone_from(&self.policies.storing_shares);
         catalog.commodities.clone_from(&self.commodities);
         append_sites(self, &mut catalog, &mut state)?;
         append_households(self, &mut state)?;
@@ -83,6 +86,7 @@ fn empty_catalog() -> MaterialCatalogDefinition {
         site_logistics_nodes: vec![],
         process_outputs: vec![],
         input_coefficients: vec![],
+        storing_shares: vec![],
         labor_coefficients: vec![],
         commodities: vec![],
         supplier_routes: vec![],

@@ -25,6 +25,8 @@
 
 use std::collections::BTreeSet;
 
+use serde::{Deserialize, Serialize};
+
 use crate::{
     EventCost, NodeGrant, NodeTag, PracticeId, PracticeTargetTag, TreeCatalog, TreeHolding,
     TreeKind, TreeNode, TreeNodeId,
@@ -464,6 +466,68 @@ pub fn doctrine_opens(
         .iter()
         .any(|(base, _)| *base == practice)
         || available_practice_targets(catalog, holding).contains(&(practice, target))
+}
+
+/// The nodes that change nothing in play yet (ADR411 N1): no rule reads what they grant, and no node
+/// that a rule does read stands on them. A node leaves this list in the change that gives it work.
+pub const DOCTRINE_NOT_OPEN: [&str; 6] = [
+    SERVE_THE_PEOPLE,
+    BINDING_MEETINGS,
+    CRITICISM_AND_SELF_CRITICISM,
+    CLOSED_CELLS,
+    OPPRESSED_NATIONS,
+    GENDER_STRAND,
+];
+
+/// Which nodes of the doctrine tree a campaign plays. A campaign saved before the choice existed
+/// carries none and reads as the default, so its idle nodes stop costing it hours.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DoctrineLines {
+    /// The nodes that do something, or lead to one that does. A node of [`DOCTRINE_NOT_OPEN`] cannot
+    /// be declared, and one already held is kept and takes no upkeep.
+    #[default]
+    WithWork,
+    /// Every node of the tree, at its authored price.
+    Whole,
+}
+
+impl DoctrineLines {
+    /// Whether the campaign's organization can declare `node`, as far as the tree has work for it.
+    #[must_use]
+    pub fn opens(self, node: &TreeNodeId) -> bool {
+        match self {
+            Self::WithWork => !DOCTRINE_NOT_OPEN.contains(&node.as_str()),
+            Self::Whole => true,
+        }
+    }
+
+    /// The catalog as the campaign plays it: a node that is not open takes no upkeep. Its adoption
+    /// cost stays as authored, because a saved campaign's records are checked against it.
+    ///
+    /// # Panics
+    ///
+    /// Never: taking upkeep away from a valid catalog leaves it valid.
+    #[must_use]
+    pub fn catalog(self) -> TreeCatalog {
+        let nodes = doctrine_tree_catalog()
+            .nodes()
+            .cloned()
+            .map(|mut node| {
+                if !self.opens(&node.id) {
+                    node.upkeep = EventCost::default();
+                }
+                node
+            })
+            .collect();
+        TreeCatalog::new(nodes).expect("a catalog with less upkeep is still a catalog")
+    }
+
+    /// Whether this is the choice a saved campaign leaves unwritten.
+    #[must_use]
+    pub fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
 }
 
 #[cfg(test)]

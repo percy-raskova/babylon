@@ -31,6 +31,9 @@ mod detention;
 #[path = "organizer/doctrine.rs"]
 mod doctrine;
 
+#[path = "organizer/doctrine_open.rs"]
+mod doctrine_open;
+
 #[path = "organizer/doctrine_study.rs"]
 mod doctrine_study;
 

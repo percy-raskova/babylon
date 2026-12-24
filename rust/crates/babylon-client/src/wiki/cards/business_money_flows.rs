@@ -34,9 +34,6 @@ const NO_FLOWS: &str = "The committed period recorded no payment flows for the b
 /// The honest segment for the read's ranked, limited page.
 const RANKED_PAGE: &str = "Ranked page | this is the read's ranked page for the committed period.";
 
-/// The honest label when the read returns a group without a label.
-const UNNAMED_COUNTERPARTY: &str = "Counterparty unnamed";
-
 /// The card's complete declaration: one file, one registry line.
 pub const SPEC: CardSpec = CardSpec {
     kind: KIND,
@@ -115,7 +112,7 @@ pub(crate) fn compose(page: &FlowPage) -> Vec<Vec<DossierSegment>> {
 /// One returned counterparty row: its label, then the read's exact external
 /// inflow, external outflow, and net.
 fn flow_row(row: &FlowRow) -> Vec<DossierSegment> {
-    let label = row.label.as_deref().unwrap_or(UNNAMED_COUNTERPARTY);
+    let label = access::counterparty_words(row.label.as_deref());
     vec![
         DossierSegment {
             text: format!("{label}  "),

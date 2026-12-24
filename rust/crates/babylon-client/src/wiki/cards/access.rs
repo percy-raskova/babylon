@@ -54,6 +54,21 @@ pub(crate) fn economy_reader(
     }
 }
 
+/// Who stands on the other side of a payment or of labor passed on. The read names a company in words and any other
+/// account by its kind and code; the page says the kind.
+pub(crate) fn counterparty_words(label: Option<&str>) -> &str {
+    let Some(label) = label else {
+        return "Counterparty unnamed";
+    };
+    match label.split_once(':') {
+        Some(("site_cash", _)) => "A workplace no company owns",
+        Some(("household_cash", _)) => "A group of households",
+        Some(("public_cash", _)) => "A government",
+        Some(("organization_cash", _)) => "An organization",
+        _ => label,
+    }
+}
+
 /// The published period must be the exact committed observation the page
 /// shows: campaign, period, site, foundation and, when committed, the tick
 /// identity.
@@ -485,6 +500,27 @@ mod tests {
             statement: None,
             stocks: Vec::new(),
         }
+    }
+
+    #[test]
+    fn an_account_no_company_owns_is_named_by_its_kind_and_never_by_its_code() {
+        assert_eq!(
+            counterparty_words(Some("Food · National 1")),
+            "Food · National 1"
+        );
+        assert_eq!(
+            counterparty_words(Some("public_cash:0c9ae50b")),
+            "A government"
+        );
+        assert_eq!(
+            counterparty_words(Some("household_cash:85e6cef4")),
+            "A group of households"
+        );
+        assert_eq!(
+            counterparty_words(Some("site_cash:45879977")),
+            "A workplace no company owns"
+        );
+        assert_eq!(counterparty_words(None), "Counterparty unnamed");
     }
 
     #[test]

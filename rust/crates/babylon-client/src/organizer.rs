@@ -36,6 +36,7 @@ mod tooltip;
 
 mod board;
 mod campaign;
+mod campaign_cards;
 mod closing_report;
 mod contact;
 mod contact_table;
@@ -61,6 +62,7 @@ pub(crate) mod processing_feedback;
 mod reading_entry;
 pub(crate) mod resource_hud;
 mod rule_boxes;
+mod sheets;
 mod strike_cards;
 mod strike_fund;
 mod strike_sites;

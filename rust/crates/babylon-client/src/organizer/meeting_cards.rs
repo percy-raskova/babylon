@@ -5,29 +5,23 @@
 
 use super::meeting;
 use super::rule_boxes::{self, Rules};
+use super::sheets::{self, Ink, Sheet, FOUR_IN_A_ROW};
 use super::ui::{self, DetailControls, OrganizerAction};
-use super::{board, detention, membership, OrganizerClient, OrganizerInspector};
-use crate::decision_surface::{DeclaredSurface, SurfaceId};
+use super::{detention, membership, OrganizerClient, OrganizerInspector};
 use crate::human_numbers;
 use crate::observer::ObserverSession;
 use crate::observer_io::ObserverSet;
 use crate::observer_theme as theme;
 use crate::observer_ui::ObserverFontRole;
 use crate::tooltip;
-use babylon_interface::kit::card_table as lay_out;
 use babylon_interface::kit::{TooltipBodyRequested, TooltipSystems};
-use babylon_interface::theme::{
-    CardStock, ColorToken, Glyph, InterfaceFonts, PrintedStock, SheetLight, Theme,
-};
+use babylon_interface::theme::{CardStock, Glyph, InterfaceFonts, Theme};
 use babylon_persistence::runtime_session::{MeetingChoice, OrganizationMemberId, OrganizerView};
 use babylon_practice_contract::{
     DetentionAnswer, OrganizerDetentionNotice, OrganizerMeetingNotice,
 };
 use bevy::prelude::*;
 use std::collections::BTreeSet;
-
-/// The width of a card: four stand in a row.
-const WIDTH: f32 = 229.0;
 
 const RULE: &str = "meeting/rule/";
 
@@ -64,22 +58,13 @@ const RULES: &Rules = &[
     ),
 ];
 
-/// One card: its paper, its head, its lines and the answers under it.
-#[derive(Clone, Debug, PartialEq, Eq)]
-struct Card {
-    stock: CardStock,
-    name: String,
-    lines: Vec<(Glyph, String)>,
-    answers: Vec<(&'static str, OrganizerAction)>,
-}
-
 /// What the board shows.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Shown {
     lead: String,
     cost: String,
-    waiting: Vec<Card>,
-    people: Vec<Card>,
+    waiting: Vec<Sheet>,
+    people: Vec<Sheet>,
 }
 
 #[cfg(test)]
@@ -87,10 +72,7 @@ impl Shown {
     /// Every word of the board, a card to a line.
     pub(super) fn words(&self) -> String {
         let mut words = vec![self.lead.clone(), self.cost.clone()];
-        words.extend(self.waiting.iter().chain(&self.people).map(|card| {
-            let lines: Vec<_> = card.lines.iter().map(|(_, line)| line.as_str()).collect();
-            format!("{}: {}", card.name, lines.join(" "))
-        }));
+        words.extend(self.waiting.iter().chain(&self.people).map(Sheet::words));
         words.join("\n")
     }
 }
@@ -123,10 +105,8 @@ fn cost(notice: &OrganizerMeetingNotice) -> String {
 }
 
 /// The acts and then the detentions the next meeting takes up.
-fn waiting(view: &OrganizerView, notice: &OrganizerMeetingNotice) -> Vec<Card> {
-    let acts = notice.items.iter().map(|item| Card {
-        stock: CardStock::Index,
-        name: meeting::kind_words(item.kind).into(),
+fn waiting(view: &OrganizerView, notice: &OrganizerMeetingNotice) -> Vec<Sheet> {
+    let acts = notice.items.iter().map(|item| Sheet {
         lines: vec![
             (Glyph::People, item.member.party_name()),
             (
@@ -134,20 +114,21 @@ fn waiting(view: &OrganizerView, notice: &OrganizerMeetingNotice) -> Vec<Card> {
                 format!("The evidence is from period {}.", view.period),
             ),
         ],
-        answers: [MeetingChoice::Struggle, MeetingChoice::LetSlide]
+        acts: [MeetingChoice::Struggle, MeetingChoice::LetSlide]
             .map(|choice| {
                 (
-                    meeting::label(choice),
+                    meeting::label(choice).into(),
                     OrganizerAction::MeetingAnswer(item.id, choice),
                 )
             })
             .to_vec(),
+        ..Sheet::named(CardStock::Index, meeting::kind_words(item.kind))
     });
     let taken = meeting::unanswered(notice).map(taken_card);
     acts.chain(taken).collect()
 }
 
-fn taken_card(taken: &OrganizerDetentionNotice) -> Card {
+fn taken_card(taken: &OrganizerDetentionNotice) -> Sheet {
     let (support, answers) = if taken.no_support.is_some() {
         (detention::NO_SUPPORT.into(), Vec::new())
     } else {
@@ -159,16 +140,14 @@ fn taken_card(taken: &OrganizerDetentionNotice) -> Card {
             [DetentionAnswer::PaySupport, DetentionAnswer::Absorb]
                 .map(|answer| {
                     (
-                        meeting::support_label(answer),
+                        meeting::support_label(answer).into(),
                         OrganizerAction::DetentionAnswer(taken.member, answer),
                     )
                 })
                 .to_vec(),
         )
     };
-    Card {
-        stock: CardStock::Form,
-        name: taken.member.party_name(),
+    Sheet {
         lines: vec![
             (
                 Glyph::Cell,
@@ -179,13 +158,14 @@ fn taken_card(taken: &OrganizerDetentionNotice) -> Card {
             ),
             (Glyph::Coin, support),
         ],
-        answers,
+        acts: answers,
+        ..Sheet::named(CardStock::Form, taken.member.party_name())
     }
 }
 
 /// A membership card for each member the notice names: those at work in the order they joined, then the whole groups
 /// it names for a slide or a detention.
-fn people(view: &OrganizerView, notice: &OrganizerMeetingNotice) -> Vec<Card> {
+fn people(view: &OrganizerView, notice: &OrganizerMeetingNotice) -> Vec<Sheet> {
     let at_work = membership::by_joining(notice);
     let slices: BTreeSet<OrganizationMemberId> = at_work.iter().map(|row| row.member).collect();
     let whole: BTreeSet<OrganizationMemberId> = notice
@@ -196,7 +176,7 @@ fn people(view: &OrganizerView, notice: &OrganizerMeetingNotice) -> Vec<Card> {
         .chain(notice.detentions.iter().map(|taken| taken.member))
         .filter(|member| !slices.contains(member))
         .collect();
-    let mut cards: Vec<Card> = at_work
+    let mut cards: Vec<Sheet> = at_work
         .into_iter()
         .map(|row| {
             let mut lines = Vec::new();
@@ -228,7 +208,7 @@ fn person(
     mut lines: Vec<(Glyph, String)>,
     view: &OrganizerView,
     notice: &OrganizerMeetingNotice,
-) -> Card {
+) -> Sheet {
     if let Some(row) = notice.slides.iter().find(|row| row.member == member) {
         lines.push((
             Glyph::Scroll,
@@ -242,11 +222,10 @@ fn person(
     {
         lines.push((Glyph::Cell, "Held now.".into()));
     }
-    Card {
-        stock: CardStock::Ticket,
-        name: member.party_name(),
+    Sheet {
+        ink: Ink::Red,
         lines,
-        answers: Vec::new(),
+        ..Sheet::named(CardStock::Ticket, member.party_name())
     }
 }
 
@@ -310,58 +289,12 @@ fn lay_head(head: &mut ChildSpawnerCommands, shown: &Shown) {
     rule_boxes::headings(head, RULE, RULES);
     head.spawn(ui::text(&shown.cost, 14.0, theme::GRAY));
     if !shown.waiting.is_empty() {
-        lay_cards(head, &shown.waiting);
+        sheets::lay(head, FOUR_IN_A_ROW, &shown.waiting);
     }
     if !shown.people.is_empty() {
         head.spawn(ui::text("Our people", 19.0, theme::PAPER))
             .insert(ObserverFontRole::Display);
-        lay_cards(head, &shown.people);
-    }
-}
-
-fn lay_cards(head: &mut ChildSpawnerCommands, cards: &[Card]) {
-    head.spawn(ui::row()).with_children(|row| {
-        for card in cards {
-            row.spawn(lay_out::wide(lay_out::file(6.0), WIDTH))
-                .with_children(|place| lay_card(place, card));
-        }
-    });
-}
-
-fn lay_card(place: &mut ChildSpawnerCommands, card: &Card) {
-    place
-        .spawn((
-            lay_out::printed(lay_out::upright(lay_out::file(6.0), 120.0), card.stock),
-            PrintedStock {
-                stock: card.stock,
-                light: SheetLight::Lit,
-            },
-            Name::new(card.name.clone()),
-            DeclaredSurface::new(SurfaceId::OrganizerWorkspace),
-        ))
-        .with_children(|sheet| {
-            let ink = if card.stock == CardStock::Ticket {
-                theme::play(ColorToken::PrintRed)
-            } else {
-                theme::PRINT
-            };
-            sheet
-                .spawn(ui::text(&card.name, 17.0, ink))
-                .insert(ObserverFontRole::Display);
-            for (glyph, line) in &card.lines {
-                sheet.spawn(lay_out::rank(6.0)).with_children(|row| {
-                    row.spawn(board::glyph(*glyph, 20.0));
-                    row.spawn(lay_out::filling(lay_out::file(0.0)))
-                        .with_child(ui::text(line, 13.0, theme::PRINT));
-                });
-            }
-        });
-    if !card.answers.is_empty() {
-        place.spawn(ui::row()).with_children(|answers| {
-            for (label, action) in &card.answers {
-                ui::button(answers, label, *action);
-            }
-        });
+        sheets::lay(head, FOUR_IN_A_ROW, &shown.people);
     }
 }
 

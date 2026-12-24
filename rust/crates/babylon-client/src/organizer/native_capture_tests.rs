@@ -884,7 +884,7 @@ fn fixture_based_native_election_screens() {
         (
             OrganizerInspector::Campaign,
             "campaign",
-            &[0.0, 2400.0, 4400.0][..],
+            &[0.0, 560.0, 1700.0][..],
         ),
         (
             OrganizerInspector::Government,

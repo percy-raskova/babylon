@@ -39,7 +39,7 @@ use crate::custom::SharedCustom;
 use crate::financial::FinancialClose;
 use crate::inventory;
 use crate::inventory::InventoryLedger;
-use crate::orders::{share_harvests, OrderedHours};
+use crate::orders::OrderedHours;
 use crate::production;
 use crate::production::ServiceStageBooks;
 use crate::recurring::firms::Wanted;
@@ -2051,9 +2051,8 @@ fn close_support_parts(
         &dispatches,
         &outbound,
     )?;
-    funded
-        .orders
-        .extend(share_harvests(catalog, &mut state, orders)?);
+    let grown = crate::orders::share_harvests(catalog, &mut state, orders)?;
+    funded.orders.extend(grown);
     let (households, collections) = close_household_finance(
         MaterialContext {
             catalog,

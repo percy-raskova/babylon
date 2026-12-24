@@ -1176,6 +1176,7 @@ impl Plugin for OrganizerPlugin {
         super::interface_tour::install(app);
         super::tooltip::install(app);
         super::strike_cards::install_tips(app);
+        super::abroad_cards::install_tips(app);
         super::contact_tips::install(app);
         super::doctrine_tips::install(app);
     }

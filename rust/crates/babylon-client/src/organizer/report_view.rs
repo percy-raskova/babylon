@@ -69,6 +69,7 @@ pub(super) fn spawn(commands: &mut Commands) {
                 ui::spawn_notes(body);
                 crate::organizer::closing_report::spawn_head(body);
                 crate::organizer::strike_cards::spawn(body);
+                crate::organizer::abroad_cards::spawn(body);
                 body.spawn((
                     lay_out::upright(lay_out::file(0.0), 0.0),
                     ImageNode::default(),

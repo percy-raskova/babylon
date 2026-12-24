@@ -5,13 +5,16 @@
 //! what each region sent, and the counties' people at work, what a person paid for needed goods, how many went without and the classes'
 //! imperial rent, as the period closed and as each region's last open period closed. Where households stand is no
 //! public statistic, so the reading counts it from the class hypergraph, in the full view alone.
+//!
+//! The news says each thing in a sentence. The board leads with one, and `abroad_cards` lays a card for each region
+//! that can break away; the figures and the rules are told by the boxes over them (ADR410 L8, L10).
 use super::ui::OrganizerAction;
 use super::{closing_report, strike_fund, OrganizerClient, OrganizerInspector};
 use crate::class_graph::read::{ClassGraph, ClassGraphReading};
 use crate::human_numbers;
 use crate::observer::ObserverSession;
 use crate::observer_map3d::money_map;
-use babylon_kernel::economic_location::EconomicLocation;
+use babylon_kernel::economic_location::{EconomicLocation, ForeignCounterpart};
 use babylon_persistence::runtime_session::{
     AbroadPage, BreakCause, HomeMeasures, RegionAbroad, RegionHolder, RegionLoss, RegionStanding,
 };
@@ -48,10 +51,27 @@ pub(super) fn control_visible(
         .then(|| open.lists_boards() && has_entry(client, session))
 }
 
+/// A region in a sentence.
 fn name(row: &RegionAbroad) -> String {
     match row.region {
+        EconomicLocation::Foreign(ForeignCounterpart::EuropeanUnion) => "the European Union".into(),
+        EconomicLocation::Foreign(ForeignCounterpart::RemainingEurope) => {
+            "the rest of Europe".into()
+        }
+        EconomicLocation::Foreign(ForeignCounterpart::RemainingAsiaPacific) => {
+            "the rest of Asia and the Pacific".into()
+        }
         EconomicLocation::Foreign(region) => money_map::region_name(region).to_owned(),
         other => other.to_string(),
+    }
+}
+
+/// A region at the head of a card or a sentence.
+fn title(row: &RegionAbroad) -> String {
+    let name = name(row);
+    match name.strip_prefix("the ") {
+        Some(rest) => format!("The {rest}"),
+        None => name,
     }
 }
 
@@ -75,25 +95,19 @@ fn hours_for_others(standing: RegionStanding) -> u128 {
 }
 
 /// Why the region broke away, for its news. Empty where nothing in it did: a card or a mod shut it.
-fn why(row: &RegionAbroad, loss: RegionLoss) -> String {
-    let Some(cause) = loss.cause else {
-        return String::new();
-    };
-    let tipped = match cause {
-        BreakCause::Movement => {
-            "Their movement grew until the police their rulers pay could not hold it down."
+const fn why(loss: RegionLoss) -> &'static str {
+    match loss.cause {
+        None => "",
+        Some(BreakCause::Movement) => {
+            " Its working people hold it now: their movement outgrew the police its rulers pay for."
         }
-        BreakCause::RevolutionsAbroad => {
-            "The revolutions before it carried them: without the people those sent, the police would have held."
+        Some(BreakCause::RevolutionsAbroad) => {
+            " Its working people hold it now, with the help of people whom earlier revolutions sent."
         }
-        BreakCause::Instability => {
-            "Their rulers' taxes no longer paid for the police of the period before, and those would have held."
+        Some(BreakCause::Instability) => {
+            " Its working people hold it now: its rulers' taxes no longer paid for enough police."
         }
-    };
-    format!(
-        " Its working people hold it now. Of every 100 hours they worked, {} went to others. {tipped}",
-        hours_for_others(row.standing)
-    )
+    }
 }
 
 /// The regions with a limit, each with it, the earliest first.
@@ -143,119 +157,275 @@ fn home_lines(before: HomeMeasures, now: HomeMeasures) -> [String; 4] {
     ]
 }
 
-/// The period's news from abroad: each region that broke away in the period, and while any is away, what has
-/// changed at home since the first. None while every region is open.
+/// The names in a sentence: "India", "India and Mexico", "China, India and Mexico".
+fn listed(names: &[String]) -> String {
+    match names {
+        [] => String::new(),
+        [one] => one.clone(),
+        [first @ .., last] => format!("{} and {last}", first.join(", ")),
+    }
+}
+
+/// Which region is away, or how many of those that can break away are.
+fn away(page: &AbroadPage) -> String {
+    match losses(page).as_slice() {
+        [] => String::new(),
+        [(row, loss)] => format!("{} broke away in period {}.", title(row), loss.since),
+        [.., (row, _)] => format!(
+            "{} of the {} regions that can break away have done it, {} last.",
+            losses(page).len(),
+            page.regions.iter().filter(|row| fights(row)).count(),
+            name(row)
+        ),
+    }
+}
+
+/// How many people fewer have work at home than before the first region broke away, or nothing where no fewer do.
+/// It says when, and never that the break did all of it.
+fn work_since(page: &AbroadPage, first: RegionLoss) -> String {
+    match first.home.at_work.checked_sub(page.home.at_work) {
+        None | Some(0) => String::new(),
+        Some(fewer) => format!(
+            " Since the {}, {} fewer people in this country have work.",
+            if losses(page).len() == 1 {
+                "break"
+            } else {
+                "first break"
+            },
+            human_numbers::grouped(fewer.into())
+        ),
+    }
+}
+
+/// The period's news from abroad: each region that broke away in the period, or those that stay away, and how work
+/// at home has gone since. The board holds the other figures. None while every region is open.
 pub(super) fn news(page: &AbroadPage) -> Option<String> {
     let losses = losses(page);
     let (_, first) = losses.first()?;
     let mut news = String::new();
-    for (row, loss) in losses.iter().filter(|(_, loss)| loss.since == page.period) {
-        let region = name(row);
+    let mut fresh = losses
+        .iter()
+        .filter(|(_, loss)| loss.since == page.period)
+        .peekable();
+    if fresh.peek().is_none() {
+        news.push_str(&away(page));
+    }
+    for (at, (row, loss)) in fresh.enumerate() {
+        if at > 0 {
+            news.push('\n');
+        }
+        let region = name(row).to_uppercase();
         let _ = if row.shipped_grams == 0 {
-            writeln!(
+            write!(
                 news,
-                "{} HAS BROKEN AWAY.{} It sent this country {} last period and nothing in this one.",
-                region.to_uppercase(),
-                why(row, *loss),
-                tonnes(loss.open_grams)
+                "{region} HAS BROKEN AWAY and sends us nothing now.{}",
+                why(*loss)
             )
         } else {
-            writeln!(
+            write!(
                 news,
-                "{} IS BREAKING AWAY.{} It sent this country {} in this period, from {} in the last.",
-                region.to_uppercase(),
-                why(row, *loss),
-                tonnes(row.shipped_grams),
-                tonnes(loss.open_grams)
+                "{region} IS BREAKING AWAY and sends us less.{}",
+                why(*loss)
             )
         };
     }
-    let count = losses.len();
-    let _ = write!(
-        news,
-        "{count} of {} regions abroad {} broken away. At home, since period {}:",
-        page.regions.len(),
-        if count == 1 { "has" } else { "have" },
-        first.since.saturating_sub(1)
-    );
-    for line in home_lines(first.home, page.home) {
-        let _ = write!(news, "\n{line}");
-    }
+    news.push_str(&work_since(page, *first));
     Some(news)
 }
 
-fn region_line(row: &RegionAbroad) -> String {
-    let sent = if row.shipped_grams == 0 {
-        "nothing".to_owned()
+/// The figures behind a region's card: what it sent, how its people lived and, in the full view of a region that
+/// rulers on a cut hold, what its movement fields against the police and what it needs to win.
+fn figures(row: &RegionAbroad, period: u64, full: bool) -> Vec<String> {
+    let standing = row.standing;
+    let mut lines = vec![if row.shipped_grams == 0 {
+        format!("It sent us nothing in period {period}.")
     } else {
-        tonnes(row.shipped_grams)
-    };
-    match row.loss {
-        Some(loss) => format!(
-            "{} · {sent} · broke away in period {}, sent {} before",
-            name(row),
-            loss.since,
+        format!(
+            "It sent us {} in period {period}.",
+            tonnes(row.shipped_grams)
+        )
+    }];
+    if let Some(loss) = row.loss {
+        lines.push(format!(
+            "It sent us {} in the period before it broke away.",
             tonnes(loss.open_grams)
+        ));
+    }
+    if standing.hours_given == 0 {
+        return lines;
+    }
+    lines.push(format!(
+        "Of every 100 hours people there worked, {} went to others.",
+        hours_for_others(standing)
+    ));
+    lines.push(format!(
+        "Of every $100 of goods they needed, they went without ${}.",
+        in_a_hundred(standing.needs_unmet_bps, 10_000)
+    ));
+    if full && standing.holder == RegionHolder::RulersOnACut {
+        lines.push(format!(
+            "For every 100 hours of police, its movement has {}. It wins past {}.",
+            in_a_hundred(standing.movement_hours, standing.police_hours),
+            in_a_hundred(standing.hours_back, standing.hours_given).min(100)
+        ));
+        if standing.aid_hours > 0 {
+            lines.push(format!(
+                "Of every 100 hours the movement has, {} come from revolutions abroad.",
+                in_a_hundred(standing.aid_hours, standing.movement_hours)
+            ));
+        }
+    }
+    lines
+}
+
+/// Of every 100 hours a movement needs to take its region, those it has: its region changes hands past 100.
+/// `None` where nobody pays police there, or where no hour of the region's work comes back to it.
+fn strength(standing: RegionStanding) -> Option<u128> {
+    let back = standing.hours_back.min(standing.hours_given);
+    (u128::from(standing.movement_hours) * u128::from(standing.hours_given) * 100)
+        .checked_div(u128::from(standing.police_hours) * u128::from(back))
+}
+
+/// How a region stands, for the look of its card.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Hold {
+    /// Rulers on a cut hold it.
+    Held,
+    /// Its working people hold it.
+    Free,
+    /// Its goods are shut out, though nobody there changed who holds it.
+    Shut,
+}
+
+/// What one card of the board says, and what the box over it tells.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct RegionCard {
+    pub(super) region: EconomicLocation,
+    pub(super) name: String,
+    pub(super) hold: Hold,
+    pub(super) lines: [String; 2],
+    pub(super) figures: Vec<String>,
+}
+
+/// The board above its reading: one sentence, a card for each region that can break away or has, and the rest.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct Shown {
+    pub(super) lead: String,
+    pub(super) cards: Vec<RegionCard>,
+    pub(super) others: String,
+}
+
+/// The regions that can break away or have.
+fn fights(row: &RegionAbroad) -> bool {
+    row.loss.is_some() || row.standing.holder != RegionHolder::OwnOwners
+}
+
+pub(super) fn card(row: &RegionAbroad, period: u64, full: bool) -> RegionCard {
+    let standing = row.standing;
+    let sent = if row.shipped_grams == 0 {
+        "It sends us nothing.".to_owned()
+    } else {
+        format!("It sent us {}.", tonnes(row.shipped_grams))
+    };
+    let second = match (row.loss, strength(standing)) {
+        (Some(loss), _) => format!("It broke away in period {}.", loss.since),
+        (None, Some(has)) if full => {
+            format!("Its movement has {has} of every 100 hours it needs to win.")
+        }
+        _ if standing.hours_given > 0 => format!(
+            "{} of every 100 hours worked there go to others.",
+            hours_for_others(standing)
         ),
-        None => format!("{} · {sent}", name(row)),
+        _ => "How people there lived is not known yet.".to_owned(),
+    };
+    RegionCard {
+        region: row.region,
+        name: title(row),
+        hold: match (row.loss, standing.holder) {
+            (None, _) => Hold::Held,
+            (Some(_), RegionHolder::WorkingPeople) => Hold::Free,
+            (Some(_), _) => Hold::Shut,
+        },
+        lines: [sent, second],
+        figures: figures(row, period, full),
     }
 }
 
-/// How a region's people lived in the period: the hours they worked for others and what they needed and did not get.
-fn life_line(row: &RegionAbroad) -> Option<String> {
-    let standing = row.standing;
-    (standing.hours_given > 0).then(|| {
-        format!(
-            "{} · of every 100 hours they worked, {} went to others · of every $100 of goods they needed, they went without ${}",
-            name(row),
-            hours_for_others(standing),
-            in_a_hundred(standing.needs_unmet_bps, 10_000)
-        )
+fn lead(page: &AbroadPage, full: bool) -> String {
+    let losses = losses(page);
+    let Some((_, first)) = losses.first() else {
+        let nearest = page
+            .regions
+            .iter()
+            .filter(|row| full && fights(row))
+            .filter_map(|row| Some((strength(row.standing)?, row)))
+            .max_by_key(|(has, _)| *has);
+        return nearest.map_or_else(
+            || "No region has broken away yet, so their goods still come here.".into(),
+            |(_, row)| {
+                format!(
+                    "No region has broken away yet. The movement in {} is the closest to winning.",
+                    name(row)
+                )
+            },
+        );
+    };
+    format!("{}{}", away(page), work_since(page, *first))
+}
+
+/// What the board shows above its reading, where it has a page to read.
+pub(super) fn shown(
+    client: &OrganizerClient,
+    session: &ObserverSession,
+    classes: Option<&ClassGraphReading>,
+) -> Option<Shown> {
+    strike_fund::live_view(client, session)?;
+    let page = page_at(client, session.viewed_tick)?;
+    let full = matches!(
+        classes.and_then(|reading| reading.graph_at(page.period)),
+        Some(ClassGraph::Full(_))
+    );
+    let (fighting, others): (Vec<_>, Vec<_>) = page.regions.iter().partition(|row| fights(row));
+    let others: Vec<_> = others.into_iter().map(name).collect();
+    Some(Shown {
+        lead: lead(page, full),
+        cards: fighting
+            .into_iter()
+            .map(|row| card(row, page.period, full))
+            .collect(),
+        others: if others.is_empty() {
+            String::new()
+        } else {
+            format!(
+                "Held by their own owners, so none of them breaks away: {}.",
+                listed(&others)
+            )
+        },
     })
 }
 
-/// Where a region that rulers on a cut hold stands: in the full view, what its movement fields against its police
-/// and what it needs to break away.
-fn standing_line(row: &RegionAbroad, full: bool) -> Option<String> {
-    let standing = row.standing;
-    if standing.holder != RegionHolder::RulersOnACut || standing.hours_given == 0 {
-        return None;
-    }
-    let mut line = name(row);
-    if full {
-        let _ = write!(
-            line,
-            " · for every 100 hours of police its movement fields {}, and breaks away past {}",
-            in_a_hundred(standing.movement_hours, standing.police_hours),
-            in_a_hundred(standing.hours_back, standing.hours_given).min(100)
-        );
-        if standing.aid_hours > 0 {
-            let _ = write!(
-                line,
-                " · {} of its hours in 100 come from revolutions abroad",
-                in_a_hundred(standing.aid_hours, standing.movement_hours)
-            );
-        }
-    }
-    Some(line)
-}
-
-/// The two sections on the regions' people: how they lived, and which of them rulers on a cut hold.
-fn append_people(text: &mut String, page: &AbroadPage, full: bool) {
-    let section = |text: &mut String, title: &str, lines: Vec<String>| {
-        if !lines.is_empty() {
-            let _ = writeln!(text, "\n{title}\n{}", lines.join("\n"));
-        }
-    };
-    let lives = page.regions.iter().filter_map(life_line).collect();
-    section(text, "HOW PEOPLE THERE LIVED", lives);
-    let held = page
-        .regions
-        .iter()
-        .filter_map(|row| standing_line(row, full))
-        .collect();
-    section(text, "HELD BY RULERS ON A CUT OF WHAT LEAVES", held);
-}
+/// The rules of the board, each told by the box over its name.
+pub(super) const RULES: [(&str, &[&str]); 3] = [
+    (
+        "What imperial rent is",
+        &["It's the labour from abroad that wages here command past the hours worked here."],
+    ),
+    (
+        "How a region breaks away",
+        &[
+            "A region breaks away once its people live better with their own movement than by going along.",
+            "Two parts settle it: the movement's hours against the hours of the police, and the hours that wages bring back against the hours worked. Once the first part is the larger, the region changes hands.",
+            "A movement that wins sends its people to the ones still fighting.",
+        ],
+    ),
+    (
+        "What it does here",
+        &[
+            "The region's goods stop, shops and workplaces run short, and the order has less to pay people here with.",
+            "A household that loses that pay does not turn to us by itself. It turns to fascism or is left stranded, unless a movement has shown that it keeps people alive.",
+        ],
+    ),
+];
 
 /// The body of the reading. `classes` is the class hypergraph the reading asked for when it opened.
 pub(super) fn reading(
@@ -269,29 +439,20 @@ pub(super) fn reading(
     let Some(page) = page_at(client, session.viewed_tick) else {
         return "This campaign's world counts no goods from abroad by region.".into();
     };
-    let mut text = format!(
-        "{QUESTION}\n\nGOODS SENT TO THIS COUNTRY IN PERIOD {}\n",
-        page.period
-    );
-    for row in &page.regions {
-        let _ = writeln!(text, "{}", region_line(row));
-    }
     let graph = classes.and_then(|reading| reading.graph_at(page.period));
-    let full = matches!(graph, Some(ClassGraph::Full(_)));
-    append_people(&mut text, page, full);
-    text.push('\n');
+    let mut text = String::new();
     if let Some((_, first)) = losses(page).first() {
         let _ = writeln!(
-                text,
-                "AT HOME, SINCE THE FIRST BROKE AWAY\nEach figure is period {}'s, against period {}'s, the last before the break. Other things moved in that time too.",
-                page.period,
-                first.since.saturating_sub(1)
-            );
+            text,
+            "AT HOME, SINCE THE FIRST BROKE AWAY\nPeriod {} against period {}, the last before the break. Other things moved in that time too.",
+            page.period,
+            first.since.saturating_sub(1)
+        );
         for line in home_lines(first.home, page.home) {
             let _ = writeln!(text, "{line}");
         }
     } else {
-        text.push_str("AT HOME\nNo region has broken away.\n");
+        text.push_str("AT HOME\n");
         for line in home_lines(page.home, page.home) {
             let _ = writeln!(text, "{}", line.trim_end_matches(", as before"));
         }
@@ -314,6 +475,5 @@ pub(super) fn reading(
             );
         }
     }
-    text.push_str("\nImperial rent is the labour from abroad that wages here command past the hours worked here. A region breaks away once its people live better with their own movement than by going along. Two parts settle it: the movement's hours against the hours of the police, and the hours that wages bring back against the hours worked. Once the first part is the larger, the region changes hands. A movement that wins sends its people to the ones still fighting. When a region breaks away its goods stop, shops and workplaces run short, and the order has less to pay people here with. A household that loses that pay does not turn to us by itself. It turns to fascism or is left stranded, unless a movement has shown that it keeps people alive.");
     text
 }

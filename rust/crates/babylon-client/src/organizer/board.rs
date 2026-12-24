@@ -988,6 +988,7 @@ pub(super) fn install(app: &mut App) {
     super::table_room::install(app);
     super::contact_table::install(app);
     super::doctrine_table::install(app);
+    super::abroad_cards::install(app);
     super::processing_feedback::install(app);
     super::strike_cards::install(app);
     super::organize_sites::install(app);

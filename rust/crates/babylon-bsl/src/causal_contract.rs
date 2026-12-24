@@ -323,6 +323,12 @@ pub const GOVERNED_RULE_ATTRIBUTIONS: &[GovernedRuleAttribution] = &[
         date: "2026-12-23",
         adr: "ADR394",
     },
+    governed_attribution("decomposition/p01-la-census", RuleRole::Mechanic),
+    governed_attribution("decomposition/p02-superwage-warning", RuleRole::Mechanic),
+    governed_attribution("decomposition/p03-trigger", RuleRole::Mechanic),
+    governed_attribution("decomposition/p04-enforcer-intake", RuleRole::Mechanic),
+    governed_attribution("decomposition/p05-ip-intake", RuleRole::Mechanic),
+    governed_attribution("decomposition/p06-la-deactivate", RuleRole::Mechanic),
     governed_attribution("dispossession/territory-transfer", RuleRole::Mechanic),
     GovernedRuleAttribution {
         rule_id: "economics/class-fundamental-theorem",
@@ -1854,13 +1860,13 @@ mod tests {
 
     #[test]
     fn governed_attribution_rows_carry_the_required_provenance() {
-        assert_eq!(GOVERNED_RULE_ATTRIBUTIONS.len(), 27);
+        assert_eq!(GOVERNED_RULE_ATTRIBUTIONS.len(), 33);
         assert_eq!(
             GOVERNED_RULE_ATTRIBUTIONS
                 .iter()
                 .filter(|row| row.role == RuleRole::Mechanic)
                 .count(),
-            21
+            27
         );
         assert_eq!(
             GOVERNED_RULE_ATTRIBUTIONS

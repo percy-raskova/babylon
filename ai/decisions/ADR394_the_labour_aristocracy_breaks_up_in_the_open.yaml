@@ -25,8 +25,9 @@ ADR394_the_labour_aristocracy_breaks_up_in_the_open:
     period before. It writes the persons and the imperial rent that the class
     lost, each zero where it grew.
 
-    B2. No share, threshold or delay is set. The Designed 15 and 85 leave the
-    game with the pack.
+    B2. No share, threshold or delay is set. The Designed 15 and 85 never
+    reach the game. The pack stays in the tests beside `control-ratio.bsl`,
+    which one test runs it with, and both leave when prisons are built.
 
     B3. The player reads "Breaking up: 8,860 fewer persons than the period
     before, and 1,200 fewer hours of imperial rent" on the class's page. Where

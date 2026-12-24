@@ -294,7 +294,14 @@ ADR392_a_rule_cuts_a_region_off:
     money is made or lost, and no claim is struck out: a rule that sets the
     field back to 0 pays the owners again. Owners inside the region keep
     their part; who owns there after a revolution is the region's inside
-    (B9). Nothing here cuts what the region buys. This reads the Director's
+    (B9). Nothing here cuts what the region buys: a region that left goes on
+    buying from makers here unless its government chooses otherwise. That
+    choice is settled as an act of a state, never automatic: the design of
+    2026-11-28 that the Director approved as written (ADR334 V9, X18) gives
+    any state "a tariff or an embargo on the country's goods", and one held
+    by its working people "delink (sell less abroad, keep its own market)".
+    No government abroad can act so in the game yet; it is for the cards.
+    This reads the Director's
     2026-12-23 ruling; it was put to the Director on 2026-12-24 as a reading,
     and the Director can overrule it.
 

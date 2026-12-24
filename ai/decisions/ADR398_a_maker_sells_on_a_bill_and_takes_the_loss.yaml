@@ -69,37 +69,34 @@ ADR398_a_maker_sells_on_a_bill_and_takes_the_loss:
       repay. Panics belong to bank credit, which the design has approved as a
       later step.
   measured: |
-    52 periods on the real tick with nobody acting, under ADR343's three
-    session names, without and with bills. People at work in the counties at
-    the end, millions, from an opening of 161.3.
+    On the economy the game ships with (the limits on a last unit's price,
+    ADR407 and ADR408; the dependencies' suppliers and aid, ADR395 and ADR403;
+    the shop that uses its hands where they pay, ADR409): 52 periods on the
+    real tick with nobody acting, under `adjusted/tick-read`, without and
+    with bills. People at work in the counties, millions, from an opening of
+    161.3: 157.6 at the end without and 158.2 with. ADR343's limits:
 
-      session          without   with
-      national-tick      151.4  155.5
-      tick-read          154.9  155.9
-      tick-third         155.2  154.4
+                          without   with   limit
+      worst period           -0.7   -0.7     -6%
+      worst 13 periods       -2.3   -2.4    -15%
+      end                    -2.3   -1.9
 
-    Credit leaves the country about where it was, 1.4 million better on
-    average. ADR343's limits, the three sessions in that order:
+    Businesses drew 2.1 thousand million dollars of bills in a period on
+    average and 12 in the largest, and no bill was written off.
 
-                              without              with            limit
-      worst period      -2.7  -1.9  -1.6   -2.0  -2.4  -2.5      -6%
-      worst 13 periods  -6.3  -2.7  -3.2   -3.3  -3.4  -3.3     -15%
-      first 26, lowest  -4.8  -0.8  -2.1   -2.2  -2.9  -2.7     -15%
+    STRIKE_PLACE
+    Before those rules, under ADR343's three session names, the counties
+    ended with 151.4, 154.9 and 155.2 million at work without bills and
+    155.5, 155.9 and 154.4 with, all inside the limits; write-offs came in
+    seven periods, at most six bills each, all small. Bills are about even
+    for the economy, a little better on average. With the price limits alone
+    one session ended with 155.1 without and 156.2 with.
 
-    People at work abroad end 1% to 3% above the opening both ways. In the
-    first session businesses drew 1.8 thousand million dollars of bills in a
-    period on average and 12 in the largest, against about 195 of goods made.
-    About 32 businesses owed at a close. Write-offs came in seven periods, at
-    most six bills each, all of them small.
-
-    One dip belongs to the games with bills. In the second and third session
-    services fall by an eighth in period 12 and come back over the next
-    periods. About ten extraction processes of the counties have one supplier
-    of power. In period 11 its market is short, they are outbid, and they get
-    none, so raw materials run short and hospitality, which holds almost no
-    stock of them, stands still. The second session without bills has the
-    same shortage at half the size. No unpaid bill is behind it. That bills
-    leave the other buyers more cash to bid with is inferred, not measured.
+    Work in the dependencies falls by about nine tenths, with bills and
+    without, from about period 25. Freight reaches them only by air, with
+    room for a thousand tonnes a period, and dry bulk has no route, so Puerto
+    Rico's largest power plant stops when its own mine is short. That is a
+    fault of the freight map and not of the bills.
 
     The opening and first close reconcile for all 8,691 workplaces and 121
     companies with the bills on their sheets.
@@ -111,6 +108,6 @@ ADR398_a_maker_sells_on_a_bill_and_takes_the_loss:
     A new game's captured rules change, so the digest of the national game's
     defines moves. A saved game keeps the rules that it was founded with.
 
-    The other four parts that join the game with this one (rent that breaks
-    away, mechanization, pay cuts and the older rules) change what businesses
-    invest and owe, so the comparison above is measured again with them in.
+    A business whose bill is written off keeps its machines, its stock and its
+    workers. Nothing takes them over or sells them, so bills do not clear away
+    machines that stand idle.

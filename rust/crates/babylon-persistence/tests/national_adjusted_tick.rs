@@ -111,7 +111,7 @@ fn people(live: &MaterialReplaySession<HypergraphStore>) -> (u64, u64) {
     (whole(employed), whole(reserve))
 }
 
-/// The periods the run closes: `BABYLON_TICK_PERIODS`, or one quarter.
+/// The periods the run closes: `BABYLON_TICK_PERIODS`, or one quarter. `BABYLON_TICK_SESSION` names its session.
 fn periods() -> u64 {
     std::env::var("BABYLON_TICK_PERIODS").map_or(PERIODS, |text| {
         text.parse()
@@ -372,7 +372,8 @@ fn close(
 #[ignore = "PER-371 step 6: the adjusted country on the real tick, about 45 seconds a period"]
 fn the_adjusted_country_runs_its_periods_on_the_tick() {
     let started = Instant::now();
-    let (mut live, domestic) = session_and_domestic_sites(PLAIN_SESSION);
+    let name = std::env::var("BABYLON_TICK_SESSION").unwrap_or_else(|_| PLAIN_SESSION.to_owned());
+    let (mut live, domestic) = session_and_domestic_sites(&name);
     // A run longer than the campaign plays on past its final period, as the player may (ADR370).
     if live
         .duration()

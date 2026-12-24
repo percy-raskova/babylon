@@ -31,6 +31,19 @@ struct Amount(ResourceChip);
 #[derive(Component)]
 struct Period(ResourceChip);
 
+/// What a chip shows for a figure the world has not disclosed: never a zero.
+const UNKNOWN: &str = "Not known yet";
+const WHEN_A_PERIOD_CLOSES: &str = "we learn it when a period closes";
+
+/// The time a balance is of.
+fn as_of(period: u64) -> String {
+    if period == 0 {
+        "to begin with".into()
+    } else {
+        format!("when period {period} closed")
+    }
+}
+
 impl ResourceChip {
     fn label(self) -> &'static str {
         match self {
@@ -59,43 +72,37 @@ impl ResourceChip {
     fn reading(self, means: Option<ResourceSummary>, viewed_period: u64) -> (String, String) {
         let Some(means) = means else {
             return (
-                "Unavailable".into(),
+                UNKNOWN.into(),
                 if self == Self::HouseholdTime {
-                    "closed-period reading unavailable · next period unknown".into()
+                    WHEN_A_PERIOD_CLOSES.into()
                 } else {
-                    format!("P{viewed_period} · current disclosure unavailable")
+                    format!("period {viewed_period} is not read yet")
                 },
             );
         };
         match self {
             Self::Cash => (
-                means.cash_micros.map_or_else(
-                    || "Unavailable".into(),
-                    crate::human_numbers::currency_to_cent,
-                ),
-                format!("P{} committed", means.period),
+                means
+                    .cash_micros
+                    .map_or_else(|| UNKNOWN.into(), crate::human_numbers::currency_to_cent),
+                as_of(means.period),
             ),
             Self::OrganizerHours => (
                 format!(
-                    "{} h pledged",
+                    "{} h promised",
                     crate::observer_ui::grouped(means.organizer_hours)
                 ),
-                format!("P{} committed", means.period),
+                means.standing_hours.map_or_else(
+                    || "each period, to our work outside".into(),
+                    |hours| format!("of our {} a period", crate::observer_ui::grouped(hours)),
+                ),
             ),
             Self::HouseholdTime => means.shared_time.map_or_else(
-                || {
-                    (
-                        "Unavailable".into(),
-                        "closed-period reading unavailable · next period unknown".into(),
-                    )
-                },
+                || (UNKNOWN.into(), WHEN_A_PERIOD_CLOSES.into()),
                 |(period, hours)| {
                     (
-                        format!(
-                            "{} h remaining · closed P{period}",
-                            crate::observer_ui::grouped(hours)
-                        ),
-                        "next period unknown".into(),
+                        format!("{} h left", crate::observer_ui::grouped(hours)),
+                        format!("when period {period} closed"),
                     )
                 },
             ),
@@ -154,7 +161,7 @@ pub(crate) fn spawn(parent: &mut ChildSpawnerCommands) -> Entity {
                         ))
                         .with_children(|text| {
                             text.spawn((
-                                TextSpan::new("Unavailable"),
+                                TextSpan::new(UNKNOWN),
                                 Amount(chip),
                                 TextFont {
                                     font_size: FontSize::Px(AMOUNT),
@@ -267,12 +274,12 @@ mod tests {
             ResourceChip::HouseholdTime,
         ] {
             let (amount, caption) = chip.reading(means, session.viewed_tick);
-            assert_eq!(amount, "Unavailable", "missing {chip:?} is never zero");
-            assert!(caption.contains("unavailable"), "{chip:?}: {caption}");
+            assert_eq!(amount, UNKNOWN, "missing {chip:?} is never zero");
+            assert!(!caption.is_empty(), "{chip:?} says when it is known");
         }
         let (_, caption) = ResourceChip::HouseholdTime.reading(None, 2);
         assert!(
-            caption.contains("next period unknown"),
+            caption.contains("when a period closes"),
             "household hours are a dated reading"
         );
     }
@@ -283,6 +290,7 @@ mod tests {
             period: 3,
             cash_micros: Some(i128::MIN),
             organizer_hours: u64::MAX,
+            standing_hours: Some(8),
             standing_authorized: true,
             shared_time: Some((3, u64::MAX)),
         };
@@ -293,13 +301,16 @@ mod tests {
         );
         let (hours, _) = ResourceChip::OrganizerHours.reading(Some(means), 3);
         assert_eq!(
-            hours, "18,446,744,073,709,551,615 h pledged",
+            hours, "18,446,744,073,709,551,615 h promised",
             "exact organizer pledge"
         );
         let (household, period) = ResourceChip::HouseholdTime.reading(Some(means), 3);
-        assert!(household.contains("closed P3"), "closed period is explicit");
+        assert!(
+            household.ends_with("h left"),
+            "what was left of it: {household}"
+        );
         assert_eq!(
-            period, "next period unknown",
+            period, "when period 3 closed",
             "reading is never a future allowance"
         );
     }

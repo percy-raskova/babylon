@@ -269,7 +269,7 @@ fn only_a_new_admitted_current_city_pd_notice_pauses_play() {
         assert_eq!(session.playing, case != "new", "{case}");
         if case == "new" {
             assert!(
-                client.message.contains("City PD") && client.message.contains("paused"),
+                client.message.contains("City PD") && client.message.contains("Play stopped"),
                 "readable development reason: {}",
                 client.message
             );
@@ -374,8 +374,9 @@ fn new_national_developments_pause_with_short_feedback_and_retain_full_dated_fac
             .expect("admitted factual status");
         assert!(!session.playing, "new P{period} development pauses Play");
         assert!(
-            client.message.contains(&format!("P{period} dispatch"))
-                && client.message.contains("Read"),
+            client
+                .message
+                .contains(&format!("The news of period {period}")),
             "dated acknowledgement points to existing reading: {}",
             client.message
         );

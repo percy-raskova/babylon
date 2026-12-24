@@ -8,8 +8,12 @@
 //! money its reserve leaves: the posted cost of what it asks at the posted price, growing as the square root of
 //! the price, to twice that at four times the posted price and beyond. So a want still outbids a need where
 //! there is little, and a market a little short takes little more. Every number is whole.
+//!
+//! An account stands for many households, and those budgets are theirs together. A policy that sets
+//! `households_limit_each_unit` (ADR407) keeps them from being put on one unit: no unit costs the account more than
+//! one of its households spends on the whole good.
 
-use crate::{MaterialCatalog, MaterialCircuitError};
+use crate::{HouseholdCohort, MaterialCatalog, MaterialCircuitError};
 use babylon_kernel::currency::Currency;
 
 /// Whether the catalog's market policy asks for a budget for each need.
@@ -26,6 +30,57 @@ pub(crate) fn asked_for_wants(catalog: &MaterialCatalog) -> bool {
         .market_clearing
         .as_ref()
         .is_some_and(|policy| policy.households_budget_each_want)
+}
+
+/// What an account asks of a product in a period, and the households that ask it: what one of them can spend on a
+/// unit of it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct OneHousehold {
+    asked: u64,
+    households: u64,
+}
+
+impl OneHousehold {
+    /// One household of the account that asks `asked` units in a period, or one resident of a collective
+    /// residence, which holds no household. `None` where the policy sets no limit on a unit (ADR407).
+    pub(crate) fn of(
+        catalog: &MaterialCatalog,
+        asked: u64,
+        cohort: &HouseholdCohort,
+    ) -> Option<Self> {
+        let households = if cohort.households > 0 {
+            cohort.households
+        } else {
+            cohort.persons.max(1)
+        };
+        catalog
+            .market_clearing
+            .as_ref()
+            .is_some_and(|policy| policy.households_limit_each_unit)
+            .then_some(Self { asked, households })
+    }
+
+    /// The most a unit may cost it for its need: its ask of the period at the posted price, and at least that
+    /// price.
+    ///
+    /// # Errors
+    /// `Arithmetic` on overflow.
+    pub(crate) fn for_a_need(self, posted: Currency) -> Result<Currency, MaterialCircuitError> {
+        let share = of_ask(self.asked, posted)?.micro_units() / i128::from(self.households);
+        Ok(Currency::from_micro_units(share.max(posted.micro_units())))
+    }
+
+    /// The most a unit may cost it for a want: twice what a need's may, as a want's budget is twice a need's.
+    ///
+    /// # Errors
+    /// `Arithmetic` on overflow.
+    pub(crate) fn for_a_want(self, posted: Currency) -> Result<Currency, MaterialCircuitError> {
+        self.for_a_need(posted)?
+            .micro_units()
+            .checked_mul(2)
+            .map(Currency::from_micro_units)
+            .ok_or(MaterialCircuitError::Arithmetic)
+    }
 }
 
 /// The posted cost of `wanted` units at `quote`.
@@ -85,11 +140,29 @@ pub(crate) fn purse_of_need(
 
 #[cfg(test)]
 mod tests {
-    use super::{of_ask, purse_of_need};
+    use super::{of_ask, purse_of_need, OneHousehold};
     use babylon_kernel::currency::Currency;
 
     fn money(micros: i128) -> Currency {
         Currency::from_micro_units(micros)
+    }
+
+    #[test]
+    fn a_unit_costs_no_more_than_one_household_has_for_the_good() {
+        // Three households ask 84 units at 4 each: 28 of them, 112, each.
+        let one = OneHousehold {
+            asked: 84,
+            households: 3,
+        };
+        assert_eq!(one.for_a_need(money(4)), Ok(money(112)));
+        assert_eq!(one.for_a_want(money(4)), Ok(money(224)));
+        // Where not every household asks a unit, the one that does still pays its price.
+        let some = OneHousehold {
+            asked: 1,
+            households: 3,
+        };
+        assert_eq!(some.for_a_need(money(4)), Ok(money(4)));
+        assert_eq!(some.for_a_want(money(4)), Ok(money(8)));
     }
 
     #[test]

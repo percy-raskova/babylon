@@ -49,6 +49,7 @@ mod election_notice;
 mod government;
 mod government_read;
 mod government_words;
+mod next_move;
 mod organize_sites;
 mod organizing_demand;
 mod pay_cuts;
@@ -1295,7 +1296,7 @@ pub(crate) mod tests {
         assert_eq!(client.commitment, Some(accepted));
         assert_eq!(command.choice, OrganizerChoice::Collect);
         assert_eq!(command.expected_period, period);
-        assert!(presentation::review(&client, false, false, false).contains("no standing fallback"));
+        assert!(presentation::review(&client, false, false, false).contains("whatever comes of it"));
         assert!(!client.available(&session));
         assert!(session.begin_advance().is_some());
         let (mut historical, mut session) = ready();

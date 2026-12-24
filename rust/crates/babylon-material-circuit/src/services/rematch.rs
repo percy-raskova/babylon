@@ -194,6 +194,7 @@ pub(super) fn rematch(
                 floor: request.floor,
                 tier: None,
                 most: None,
+                one_household: None,
             };
             receipts.push(admission::book_order(
                 state,

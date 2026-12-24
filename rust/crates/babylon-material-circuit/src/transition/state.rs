@@ -1335,14 +1335,15 @@ pub(crate) struct AidResolve<'a> {
 }
 
 pub(crate) fn dispatch_and_replenish(
-    catalog: &MaterialCatalog,
-    state: &mut MaterialCircuitState,
+    context: MaterialContext<'_>,
     dispatches: &mut Vec<RoutedDispatchReceipt>,
     household_demand: &mut [HouseholdDemandReceipt],
     money_transfers: &mut Vec<MoneyTransferReceipt>,
     books: (&mut CostClose, &mut MarketTable, &[BillReceipt]),
     aid: AidResolve<'_>,
+    limits: &[SharedCapacitySupply],
 ) -> Result<(OutboundReceipts, Vec<ProcurementReceipt>), MaterialCircuitError> {
+    let MaterialContext { catalog, state } = context;
     // The bills are what the open did to them: a business whose debt was written off buys nothing on terms.
     let (costs, markets, settled) = books;
     let AidResolve {
@@ -1384,14 +1385,14 @@ pub(crate) fn dispatch_and_replenish(
         )?;
     }
     crate::payments::settle_deliveries(state, money_transfers)?;
+    let shut = crate::recurring::closed_ways::read(catalog, state, limits);
     let (new_orders, procurement, sizings, mut terms) = crate::recurring::firms::replenish(
         catalog,
         state,
         &outbound.local_transfers,
         money_transfers,
-        costs,
-        markets,
-        settled,
+        (costs, markets, settled),
+        &shut,
     )?;
     outbound.restock_sizings = sizings;
     let mut aid = crate::aid::prepare(
@@ -2019,8 +2020,10 @@ fn close_support_parts(
         places,
     )?;
     let (mut outbound, procurement) = dispatch_and_replenish(
-        catalog,
-        &mut state,
+        MaterialContext {
+            catalog,
+            state: &mut state,
+        },
         &mut dispatches,
         &mut funded.household_demand,
         &mut money_transfers,
@@ -2031,6 +2034,7 @@ fn close_support_parts(
             receipts: &mut aid_receipts,
             agency: funded.agency.as_ref(),
         },
+        limits,
     )?;
     if let Some(sale) = funded.household_sale.take() {
         let mut fulfillments = sale.fulfillments;

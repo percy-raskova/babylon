@@ -280,45 +280,67 @@ def test_the_game_s_wages_name_the_periphery() -> None:
     }
 
 
-def test_a_stoppage_that_moves_and_fades_passes_criterion_four() -> None:
+def _swinging_pair() -> tuple[check.StrikeRun, check.StrikeRun]:
+    """The fixture's pair, where the goods its buyers get swing by 5% and its suppliers' output by 10%."""
     on = check.load_strike(FIXTURES / "strike_on.txt")
     off = check.load_strike(FIXTURES / "strike_off.txt")
+    for run in (on, off):
+        for period, row in run.periods.items():
+            goods, output = (100_000, 10_000) if period % 2 else (105_000, 11_000)
+            row["groups"]["buyers"]["bought_its_goods"] = goods
+            row["groups"]["suppliers"]["made"] = output
+    return on, off
+
+
+def _at_strike(run: check.StrikeRun, group: str, figure: str, share: float) -> None:
+    """Leave `share` of a group's figure at the second struck close."""
+    figures = run.periods[7]["groups"][group]
+    figures[figure] = round(figures[figure] * share)
+
+
+def test_a_stoppage_that_moves_and_fades_passes_criterion_four() -> None:
+    on, off = _swinging_pair()
     assert on.chosen == off.chosen == "ade115d9"
     assert on.periods[6]["struck"] is True
     assert on.periods[6]["groups"]["buyers"]["made"] == 400
+    _at_strike(on, "buyers", "bought_its_goods", 0.7)
+    _at_strike(on, "suppliers", "made", 0.6)
     row = check.criterion_4(on, off)
     assert row.status == check.PASS, row.measured
     assert row.detail["struck"] == [6, 7, 8]
+    assert row.detail["swing"]["buyers"] == pytest.approx(0.05)
+    assert "its buyers' output falls" in row.measured
 
 
-def test_a_stoppage_whose_effect_lingers_fails_criterion_four(tmp_path: Path) -> None:
-    lingering = (
-        (FIXTURES / "strike_on.txt")
-        .read_text()
-        .replace("made=700 employed=70", "made=500 employed=70")
-    )
-    path = tmp_path / "on.log"
-    path.write_text(lingering)
-    row = check.criterion_4(check.load_strike(path), check.load_strike(FIXTURES / "strike_off.txt"))
-    assert row.status == check.FAIL
+@pytest.mark.parametrize(("goods", "output"), [(0.92, 0.6), (0.7, 0.92), (1.3, 0.6)])
+def test_a_move_no_larger_than_the_normal_swing_fails_criterion_four(
+    goods: float, output: float
+) -> None:
+    on, off = _swinging_pair()
+    _at_strike(on, "buyers", "bought_its_goods", goods)
+    _at_strike(on, "suppliers", "made", output)
+    row = check.criterion_4(on, off)
+    assert row.status == check.FAIL, row.measured
 
 
 @pytest.mark.parametrize(
-    ("group", "swing", "status"),
+    ("group", "figure", "factors", "status"),
     [
-        ("suppliers", (1.1, 0.92, 1.0, 1.0), check.PASS),
-        ("suppliers", (1.1, 1.1, 1.0, 1.02), check.FAIL),
-        ("buyers", (1.1, 0.92, 1.0, 1.0), check.FAIL),
+        ("suppliers", "made", (1.2, 0.8, 1.0, 1.0), check.PASS),
+        ("suppliers", "made", (1.2, 1.2, 1.1, 1.0), check.FAIL),
+        ("buyers", "bought_its_goods", (1.04, 0.96, 1.0, 1.0), check.PASS),
+        ("buyers", "bought_its_goods", (1.1, 0.9, 1.0, 1.0), check.FAIL),
     ],
 )
-def test_suppliers_fade_over_the_window_and_buyers_at_each_close(
-    group: str, swing: tuple[float, ...], status: str
+def test_the_effect_fades_when_both_are_back_inside_their_normal_swing(
+    group: str, figure: str, factors: tuple[float, ...], status: str
 ) -> None:
-    on = check.load_strike(FIXTURES / "strike_on.txt")
-    off = check.load_strike(FIXTURES / "strike_off.txt")
-    for period, factor in zip(sorted(on.periods)[-check.FADE_WINDOW :], swing, strict=True):
-        made = off.periods[period]["groups"][group]["made"]
-        on.periods[period]["groups"][group]["made"] = round(made * factor)
+    on, off = _swinging_pair()
+    _at_strike(on, "buyers", "bought_its_goods", 0.7)
+    _at_strike(on, "suppliers", "made", 0.6)
+    for period, factor in zip(sorted(on.periods)[-check.FADE_WINDOW :], factors, strict=True):
+        before = off.periods[period]["groups"][group][figure]
+        on.periods[period]["groups"][group][figure] = round(before * factor)
     row = check.criterion_4(on, off)
     assert row.status == status, row.measured
 

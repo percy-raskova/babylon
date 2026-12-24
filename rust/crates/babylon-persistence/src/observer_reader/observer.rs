@@ -156,10 +156,13 @@ pub struct CommittedMaterialObservation {
     pub production_evidence: ProductionEvidenceDigest,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ReceiptPurpose {
     Observation,
     Publication,
+    /// Publish a period from the cursor that this process has just read it with, not from a second reading. The
+    /// publication's transaction still binds what it writes to the period as the save has it then.
+    PublicationAsRead,
 }
 
 /// A capability whose visibility is fixed when its separate credential is admitted.
@@ -468,6 +471,14 @@ impl ObserverEconomyReader {
         if expected_tick == 0 {
             return Err(ObserverEconomyError::TickAbsent);
         }
+        if purpose == ReceiptPurpose::PublicationAsRead {
+            if let Some((cursor, read)) = cursor.as_ref().and_then(|cursor| {
+                Some((cursor, cursor.receipts_as_read(campaign, expected_tick)?))
+            }) {
+                let (admission, receipts) = read?;
+                return project(cursor, &admission, receipts);
+            }
+        }
         let mut cursor_candidate = cursor.clone();
         let tick = i64::try_from(expected_tick).map_err(|_| ObserverEconomyError::TickAbsent)?;
         let mut config = self.config.clone();
@@ -511,7 +522,7 @@ impl ObserverEconomyReader {
             expected,
             &mut cursor_candidate,
             match purpose {
-                ReceiptPurpose::Publication => Some(&config),
+                ReceiptPurpose::Publication | ReceiptPurpose::PublicationAsRead => Some(&config),
                 ReceiptPurpose::Observation => None,
             },
         )?;

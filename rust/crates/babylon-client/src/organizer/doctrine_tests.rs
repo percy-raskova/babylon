@@ -766,9 +766,10 @@ fn forecast(site: u8, wins_after: Option<u32>) -> OrganizerStrikeForecast {
         hours: 40,
         strikers_pay_micros: 1_000_000_000,
         lost_profit_micros: 380_000_000,
+        lost_usual_profit_micros: 380_000_000,
+        finished_goods_bps: None,
         unstruck_periods: 13,
         employer_count_micros: 0,
-        stock_cover_millis: None,
         asks: vec![OrganizerStrikeAskForecast {
             asked_steps: 1,
             year_of_ask_micros: 0,
@@ -818,8 +819,9 @@ fn a_call_that_cannot_win_at_our_workplace_sends_us_to_the_countys_others() {
         unknown
             .words
             .contains("Investigate the county's other workplaces")
-            && !unknown.words.contains("The mill"),
-        "what we have not investigated is not told: {}",
+            && unknown.words.contains("Start with The mill.")
+            && !unknown.words.contains("would win at"),
+        "we are told where to look first, and not what a call there would do: {}",
         unknown.words
     );
     let known = told(None, true);

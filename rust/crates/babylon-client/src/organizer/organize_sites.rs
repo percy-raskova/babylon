@@ -24,6 +24,7 @@ use babylon_practice_contract::{
     OrganizerStrikeForecast, OrganizerStrikeTerms,
 };
 use bevy::prelude::*;
+use std::cmp::Ordering;
 use std::fmt::Write as _;
 
 /// The title of the reading, and the label of the board's control that opens it.
@@ -139,11 +140,57 @@ fn known_to_us(view: &OrganizerView, workplace: OrganizerStrikeTerms) -> bool {
 }
 
 /// The county's workplaces as the reading lists them: those we know, then those that cut pay at the close, then
-/// every other as the campaign lists it.
+/// every other by what its employer takes for each dollar of wages, the most first (ADR406 R5). That order is what
+/// any reader of its published books could tell; what a call there would do stays unknown until we investigate.
 fn known_first(view: &OrganizerView) -> Vec<&OrganizerCountyWorkplace> {
+    let rank = |row: &OrganizerCountyWorkplace| {
+        if known_to_us(view, row.workplace) {
+            0
+        } else if super::pay_cuts::board_line(view, Some(row.workplace)).is_some() {
+            1
+        } else {
+            2
+        }
+    };
     let mut rows = super::pay_cuts::cuts_first(view);
-    rows.sort_by_key(|row| !known_to_us(view, row.workplace));
+    rows.sort_by(|a, b| {
+        rank(a).cmp(&rank(b)).then_with(|| {
+            if rank(a) < 2 {
+                Ordering::Equal
+            } else {
+                takes_the_most(view, a.workplace, b.workplace)
+            }
+        })
+    });
     rows
+}
+
+/// Orders two workplaces by what the employer takes for each dollar of wages, the most first; one whose books show
+/// no wages comes last.
+fn takes_the_most(
+    view: &OrganizerView,
+    a: OrganizerStrikeTerms,
+    b: OrganizerStrikeTerms,
+) -> Ordering {
+    let books = |workplace| {
+        forecast_at(view, workplace)
+            .filter(|row| row.strikers_pay_micros > 0)
+            .map(|row| (row.lost_usual_profit_micros, row.strikers_pay_micros))
+    };
+    match (books(a), books(b)) {
+        (Some((profit, pay)), Some((other_profit, other_pay))) => other_profit
+            .saturating_mul(pay)
+            .cmp(&profit.saturating_mul(other_pay)),
+        (one, other) => other.is_some().cmp(&one.is_some()),
+    }
+}
+
+/// The workplace of the county to investigate next, by the order the reading lists them in.
+pub(super) fn first_to_investigate(view: &OrganizerView) -> Option<String> {
+    known_first(view)
+        .into_iter()
+        .find(|row| investigated(view, row.workplace).is_none())
+        .map(|row| workplace_name(view, row.workplace))
 }
 
 /// The forecast of a call at `workplace` the view carries: as a place we may call, or as another
@@ -192,11 +239,13 @@ fn append_forecast(
     };
     let _ = write!(
         text,
-        "\nW, the strikers' pay · {} a period: {} hours on the rolls at {} an hour\nL, the employer's loss · {} a period with every waged hour there withheld\nL against W · {}",
+        "\nW, the strikers' pay · {} a period: {} hours on the rolls at {} an hour\nL, the employer's loss · {} a period with every waged hour there withheld{}\nIts finished goods on hand · {}\nL against W · {}",
         human_numbers::currency_to_cent(row.strikers_pay_micros),
         human_numbers::grouped(u128::from(row.hours)),
         human_numbers::currency(row.rate_micros_per_hour),
         human_numbers::currency_to_cent(row.lost_profit_micros),
+        super::strike_sites::wear_words(row),
+        super::strike_sites::stock_words(row),
         super::strike_sites::loss_per_dollar(row),
     );
     for ask in &row.asks {
@@ -288,6 +337,11 @@ pub(super) fn reading(
         (true, false) => ", those we know first",
         (false, true) => ", those that cut pay at the close first",
         (false, false) => "",
+    });
+    text.push_str(if known || cut {
+        ", then those whose published books show the employer taking the most for each dollar of wages"
+    } else {
+        ", those whose published books show the employer taking the most for each dollar of wages first"
     });
     for row in rows {
         append_workplace(&mut text, view, row.workplace, shown);

@@ -41,7 +41,8 @@ const RULES: [(&str, &[&str]); 3] = [
         &[
             "The employer gives in once strikes there have cost them more within a year than the raise would cost them in a year.",
             "When only some of the people there stop, the forecast can't know what it costs the employer. It shows the least and the most.",
-            "An employer with finished goods in stock can go on selling while people are out, so a strike there takes longer to hurt.",
+            "An employer with finished goods in stock goes on selling them while people are out, so a strike there takes longer to hurt. The forecast counts that.",
+            "Machines wear out while they stand idle, and that costs the employer too.",
         ],
     ),
     (
@@ -65,7 +66,7 @@ const RULES: [(&str, &[&str]); 3] = [
 pub(super) enum Chance {
     /// It wins, whatever a part stoppage costs the employer.
     Wins,
-    /// It wins or not by what a part stoppage costs the employer, or by how long its stock lasts.
+    /// It wins or not by what a part stoppage costs the employer.
     May,
     /// It wins neither way.
     Loses,
@@ -102,8 +103,6 @@ pub(super) struct Prospect {
     wins_after: Option<u32>,
     /// The periods its finished stock covers, to the nearest whole one.
     stock: u64,
-    /// The forecast wins, but the employer could sell from stock until the strikers go back.
-    stock_outlasts: bool,
     verdict: String,
     /// Who walks out, how long they hold out, and what the employer can take.
     lines: Vec<(Glyph, String)>,
@@ -266,30 +265,20 @@ fn employer(ask: &OrganizerStrikeAskForecast) -> String {
     }
 }
 
-/// Whether the employer's stock, sold before the strike costs anything, would leave too few of the strikers'
-/// periods out for the call to win. The forecast counts every struck period as one with no profit (ADR349 R12).
-fn outlasts(cover_millis: u64, after: u32, ask: &OrganizerStrikeAskForecast) -> bool {
-    let left = u64::from(ask.struck_with_fund.saturating_sub(after)) * 1_000;
-    cover_millis > left
-}
-
-/// How long the employer could go on selling from stock.
-fn stock_words(cover_millis: u64, stock_outlasts: bool) -> String {
-    let tenths = cover_millis.saturating_add(50) / 100;
-    if cover_millis == 0 {
+/// How long the employer could go on selling from stock (ADR406 R3).
+fn stock_words(bps: u64) -> String {
+    // Under a hundredth of a period reads as nothing, as in the reading.
+    if bps < 100 {
         return "It has no finished stock to sell from.".into();
     }
+    let tenths = bps.saturating_add(500) / 1_000;
     let covers = match (tenths / 10, tenths % 10) {
         (0, 0) => "less than 0.1 periods".into(),
         (1, 0) => "1 period".into(),
         (whole, 0) => format!("{} periods", human_numbers::grouped(whole.into())),
         (whole, part) => format!("{}.{part} periods", human_numbers::grouped(whole.into())),
     };
-    if stock_outlasts {
-        format!("Its stock covers {covers} of sales, so it could sell on until we go back.")
-    } else {
-        format!("Its stock covers {covers} of sales.")
-    }
+    format!("Its stock covers {covers} of sales.")
 }
 
 fn unknown(view: &OrganizerView) -> &'static str {
@@ -315,7 +304,6 @@ fn prospect(view: &OrganizerView, workplace: Option<OrganizerStrikeTerms>) -> Pr
             reach: Reach { least: 0, most: 0 },
             wins_after: None,
             stock: 0,
-            stock_outlasts: false,
             verdict: "Not known".into(),
             lines: vec![(Glyph::Lens, unknown(view).into())],
             asks,
@@ -324,11 +312,6 @@ fn prospect(view: &OrganizerView, workplace: Option<OrganizerStrikeTerms>) -> Pr
     let wins_after = (chance == Chance::Wins)
         .then(|| ask.wins_after.max(ask.wins_after_full_only))
         .flatten();
-    let stock_outlasts = row
-        .stock_cover_millis
-        .zip(wins_after)
-        .is_some_and(|(cover, after)| outlasts(cover, after, ask));
-    let chance = if stock_outlasts { Chance::May } else { chance };
     let raise = presentation::asked_percent(ask.asked_steps);
     let mut lines = vec![(
         Glyph::People,
@@ -337,8 +320,8 @@ fn prospect(view: &OrganizerView, workplace: Option<OrganizerStrikeTerms>) -> Pr
     if ask.struck_with_fund > 0 {
         lines.push((Glyph::Tin, hold_out(ask, wins_after)));
     }
-    if let Some(cover) = row.stock_cover_millis {
-        lines.push((Glyph::Crate, stock_words(cover, stock_outlasts)));
+    if let Some(cover) = row.finished_goods_bps {
+        lines.push((Glyph::Crate, stock_words(cover)));
     }
     // The bar under the lines draws this one.
     lines.push((Glyph::Factory, employer(ask)));
@@ -349,8 +332,7 @@ fn prospect(view: &OrganizerView, workplace: Option<OrganizerStrikeTerms>) -> Pr
         steps: ask.asked_steps,
         reach: reach(ask),
         wins_after,
-        stock: row.stock_cover_millis.unwrap_or(0).saturating_add(500) / 1_000,
-        stock_outlasts,
+        stock: row.finished_goods_bps.unwrap_or(0).saturating_add(5_000) / 10_000,
         verdict: match chance {
             Chance::Wins => format!("Can win {raise} more pay"),
             Chance::May => format!("Might win {raise}"),
@@ -406,10 +388,6 @@ fn lead(view: &OrganizerView, prospects: &[Prospect]) -> String {
             best.name,
             presentation::asked_percent(best.steps),
             strike_sites::periods(after)
-        ),
-        (Chance::May, _) if best.stock_outlasts => format!(
-            "Best chance: {}. The forecast has a strike winning there, unless the employer sells from stock until we go back.",
-            best.name
         ),
         (Chance::May | Chance::Wins, _) => format!(
             "Best chance: {}. The forecast can't say whether a strike there would win.",

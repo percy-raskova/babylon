@@ -36,7 +36,7 @@ use babylon_kernel::replay::{ReplaySeed, ReplaySessionId};
 use babylon_material_circuit::{
     AccountId, CashTransferPurpose, CircuitAccounting, FinalDemandPrincipalId, GoodId,
     MarketClearingReceipt, MarketMoment, MoneyLocation, MoneyTransferPurpose,
-    OrganizationAccountId, SiteId, UnitId,
+    OrganizationAccountId, SiteId, StockCover, UnitId,
 };
 use babylon_practice_contract::{
     OrderedPracticeActionBatch, OrganizerAidKind, OrganizerAllocation, OrganizerChoice,
@@ -66,6 +66,9 @@ const WAYNE: &str = "26163";
 const STRIKE_PATIENCE: u64 = 6;
 /// The county workplaces the player investigates before it picks one to organize at (ADR360 R7).
 const INVESTIGATE: usize = 3;
+/// The policy of a newcomer who does what the screens say: it investigates in the order Where to organize lists the
+/// county's workplaces, organizes where an ask is sure to win, and calls that ask.
+const NEWCOMER: &str = "newcomer";
 /// The readiness the workplace hex holds after the next fade at which the player organizes rather than
 /// agitates (ADR360 R4): enough to reach four households at once.
 const ORGANIZE_READINESS: u32 = 4;
@@ -852,6 +855,9 @@ fn wayne_ranking(
             state: material.state(),
             site_id: site.site_id,
             unit_id: site.unit_id,
+            // The ranking reads the state alone, which holds no receipt of a period's wear.
+            wear: Currency::from_micro_units(0),
+            stock: StockCover::default(),
             fund: None,
             shares: &[],
         };
@@ -1212,6 +1218,38 @@ fn next_to_investigate(view: &OrganizerView) -> Option<OrganizerStrikeTerms> {
         .or_else(|| open.first().copied())
 }
 
+/// The county workplace a newcomer investigates next: the first Where to organize lists of those not yet known, by
+/// what its employer takes for each dollar of wages (ADR406 R5), until one is known where an ask is sure to win.
+fn first_on_the_list(view: &OrganizerView) -> Option<OrganizerStrikeTerms> {
+    let investigated = |workplace: OrganizerStrikeTerms| {
+        view.investigated_workplaces
+            .iter()
+            .any(|row| row.workplace == workplace)
+    };
+    let (known, unknown): (Vec<_>, Vec<_>) = view
+        .county_forecast
+        .iter()
+        .partition(|row| investigated(row.workplace));
+    if known
+        .iter()
+        .any(|row| row.asks.iter().any(|ask| sure_win(ask).is_some()))
+    {
+        return None;
+    }
+    unknown
+        .into_iter()
+        .filter(|row| row.strikers_pay_micros > 0)
+        .max_by(|a, b| {
+            a.lost_usual_profit_micros
+                .saturating_mul(b.strikers_pay_micros)
+                .cmp(
+                    &b.lost_usual_profit_micros
+                        .saturating_mul(a.strikers_pay_micros),
+                )
+        })
+        .map(|row| row.workplace)
+}
+
 /// Where the player organizes: the investigated workplace whose known forecast is best (R7).
 fn organize_target(view: &OrganizerView) -> Option<OrganizerStrikeTerms> {
     view.investigated_workplaces
@@ -1223,8 +1261,34 @@ fn organize_target(view: &OrganizerView) -> Option<OrganizerStrikeTerms> {
         .map(|(workplace, _)| workplace)
 }
 
-/// What the run records of the county each period: the workplaces investigated, the target, its forecast, and
-/// the roster's member shares by workplace.
+/// Each workplace's forecast in the view, our own among them: L over W, and each ask that wins one way or the other,
+/// with the period it wins after where a part stoppage makes no profit and where it makes the usual profit.
+fn forecasts(view: &OrganizerView) -> Vec<Value> {
+    view.strike_forecast
+        .iter()
+        .chain(&view.county_forecast)
+        .map(|row| {
+            let label = view
+                .county_workplaces
+                .iter()
+                .find(|place| place.workplace == row.workplace)
+                .map_or("ours", |place| place.label.as_str());
+            json!({
+                "site": short(&row.workplace.site_id),
+                "label": label,
+                "hours": row.hours,
+                "lost": row.lost_profit_micros.to_string(),
+                "finished_goods_bps": row.finished_goods_bps,
+                "strikers_pay": row.strikers_pay_micros.to_string(),
+                "wins": row.asks.iter().filter(|ask| ask.wins_after.or(ask.wins_after_full_only).is_some())
+                    .map(|ask| json!([ask.asked_steps, ask.wins_after, ask.wins_after_full_only])).collect::<Vec<_>>(),
+            })
+        })
+        .collect()
+}
+
+/// What the run records of the county each period: the workplaces investigated, the target, its forecast, every
+/// workplace's forecast, and the roster's member shares by workplace.
 fn county_record(runtime: &DurableMaterialRuntime, snapshot: &OrganizerSnapshot) -> Value {
     let view = &snapshot.view;
     let target = organize_target(view);
@@ -1261,6 +1325,7 @@ fn county_record(runtime: &DurableMaterialRuntime, snapshot: &OrganizerSnapshot)
         "target": target.map(|workplace| short(&workplace.site_id)),
         "target_label": target.and_then(|workplace| view.county_workplaces.iter().find(|row| row.workplace == workplace)).map(|row| row.label.clone()),
         "target_forecast": target_forecast,
+        "forecasts": forecasts(view),
         "other_strike_workplaces": view.other_strike_workplaces.iter().map(|terms| short(&terms.site_id)).collect::<Vec<_>>(),
         "slices_by_site": by_site.iter().map(|(site, (slices, households))| json!({"site": site, "slices": slices, "households": households})).collect::<Vec<_>>(),
         "readiness_after_fade": view.agitation.map(|notice| notice.workplace_readiness_after_fade),
@@ -1304,7 +1369,43 @@ fn own_call_choice(
     None
 }
 
+/// A newcomer who reads Where to strike sees an ask that is sure to win where members work, and makes people ready
+/// for it rather than ask for less.
+fn readied_for_a_sure_win(
+    view: &OrganizerView,
+    previews: &[(
+        String,
+        OrganizerChoice,
+        OrganizerAllocation,
+        Result<OrganizerPreview, String>,
+    )],
+) -> Option<(OrganizerChoice, OrganizerAllocation, &'static str)> {
+    view.strike_forecast
+        .iter()
+        .any(|row| row.asks.iter().any(|ask| sure_win(ask).is_some()))
+        .then(|| open(previews, "agitate-workplace"))
+        .flatten()
+        .map(|(choice, allocation)| {
+            (
+                choice,
+                allocation,
+                "newcomer: agitate until readiness allows the ask that is sure to win",
+            )
+        })
+}
+
 impl Player {
+    /// The county workplace the policy investigates next, if any.
+    fn investigates_next(&self, view: &OrganizerView) -> Option<OrganizerStrikeTerms> {
+        if self.policy == NEWCOMER {
+            first_on_the_list(view)
+        } else if view.investigated_workplaces.len() < INVESTIGATE {
+            next_to_investigate(view)
+        } else {
+            None
+        }
+    }
+
     /// Pick the period's choice: the line's next node when it can be declared, then the strike, then
     /// agitation at the workplace while readiness is low, then the base loop.
     #[allow(
@@ -1377,6 +1478,11 @@ impl Player {
                     return (choice, OrganizerAllocation::None, why);
                 }
             }
+            if self.policy == NEWCOMER {
+                if let Some(picked) = readied_for_a_sure_win(view, previews) {
+                    return picked;
+                }
+            }
             // ADR360 R6: call where a slice the organization invited elsewhere has joined, the largest ask open.
             for workplace in &view.other_strike_workplaces {
                 if let Some(choice) = largest_open_call(previews, Some(*workplace)) {
@@ -1387,13 +1493,12 @@ impl Player {
                     );
                 }
             }
-            if view.investigated_workplaces.len() < INVESTIGATE {
-                if let Some(next) = next_to_investigate(view) {
-                    if let Some((choice, allocation)) =
-                        open(previews, &format!("investigate@{}", short(&next.site_id)))
-                    {
-                        return (choice, allocation, "investigate a county workplace");
-                    }
+            let next = self.investigates_next(view);
+            if let Some(next) = next {
+                if let Some((choice, allocation)) =
+                    open(previews, &format!("investigate@{}", short(&next.site_id)))
+                {
+                    return (choice, allocation, "investigate a county workplace");
                 }
             }
             if let Some(target) = organize_target(view) {

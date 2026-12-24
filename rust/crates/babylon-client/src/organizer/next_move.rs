@@ -256,7 +256,13 @@ fn from_view(view: &OrganizerView) -> Option<NextMove> {
         )
     } else if strike_sites::none_wins(view) && !view.county_workplaces.is_empty() {
         let words = organize_sites::known_win(view).map_or_else(
-            || "We can call a strike, but the forecast shows none winning where our members work now. Investigate the county's other workplaces to find one where it would.".into(),
+            || {
+                let first = organize_sites::first_to_investigate(view)
+                    .map_or_else(String::new, |place| format!(" Start with {place}."));
+                format!(
+                    "We can call a strike, but the forecast shows none winning where our members work now. Investigate the county's other workplaces to find one where it would.{first}"
+                )
+            },
             |place| {
                 format!(
                     "A strike would win at {place}, but none of our members work there yet. Organize there, and we can call it."

@@ -276,18 +276,11 @@ ADR349_a_call_where_the_organization_has_members:
     babylon.pay-fight-book.v4. No new number: thirteen is YEAR_PERIODS, the
     horizon L already reads (ADR323).
 
-    R12. AMENDMENT, 2026-12-24. WHAT THE EMPLOYER CAN SELL FROM STOCK.
-    Premise 3 has a fully struck period make the workplace no profit. An
-    employer with finished goods in stock goes on selling them while its
-    people are out, so its first struck periods can cost it nothing. The
-    forecast row therefore carries how long the workplace's finished stock
-    would meet what was wanted of it in the period that closed, sent or
-    still waiting, from that period's production plan. Of several goods the
-    one that runs out first is told; a workplace that makes only services
-    keeps no stock and has none. No weighing reads it and the forecast of
-    each ask is unchanged. "Where to strike" shows it, puts the workplace
-    with the least stock first among those where a call wins, and calls a
-    win a maybe where the stock would leave the strikers too few periods.
+    R12. AMENDMENT, 2026-12-24. THE ORDER OF THE CARDS. "Where to strike" puts
+    the workplaces where a call wins first, then those where one may, then the
+    rest. Among those of the first two it puts the one with the least finished
+    stock first (ADR406 R3 counts what the employer sells from it), by whole
+    periods of sales, then the biggest raise.
 
   lead_readings_for_the_director_to_check:
     - >-

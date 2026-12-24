@@ -111,9 +111,10 @@ fn losing() -> OrganizerStrikeForecast {
         hours: 40,
         strikers_pay_micros: 1_000_000_000,
         lost_profit_micros: 380_000_000,
+        lost_usual_profit_micros: 380_000_000,
+        finished_goods_bps: None,
         unstruck_periods: 13,
         employer_count_micros: 0,
-        stock_cover_millis: None,
         asks: vec![
             ask(1, Some(3), (1, 2), None, FOOD_PLANT),
             ask(4, Some(11), (2, 4), None, FOOD_PLANT),
@@ -130,9 +131,10 @@ fn winning() -> OrganizerStrikeForecast {
         hours: 50,
         strikers_pay_micros: 1_000_000_000,
         lost_profit_micros: 3_000_000_000,
+        lost_usual_profit_micros: 3_000_000_000,
+        finished_goods_bps: None,
         unstruck_periods: 1,
         employer_count_micros: 125_000_000,
-        stock_cover_millis: None,
         asks: vec![
             ask(1, Some(1), (1, 2), Some(1), OTHER_PLANT),
             ask(4, Some(2), (2, 3), Some(2), OTHER_PLANT),
@@ -363,55 +365,38 @@ fn a_part_stoppage_is_told_as_a_maybe_from_the_least_to_the_most() {
     );
 }
 
-/// An employer sells from stock while its people are out, so a call that wins only just may not, and a workplace
-/// with less in stock leads.
+/// The forecast counts what the employer sells from stock (ADR406 R3); the card says how long that lasts, and of two
+/// places that win the one with less leads.
 #[test]
-fn stock_to_sell_from_makes_a_win_a_maybe_and_ranks_the_places() {
-    let app = |cover: Option<u64>| {
+fn a_card_tells_the_stock_and_the_least_of_it_leads() {
+    let line = |stock: Option<u64>| {
         let mut forecast = winning();
-        forecast.stock_cover_millis = cover;
-        fixture(
+        forecast.finished_goods_bps = stock;
+        let app = fixture(
             Some(notice(None)),
             vec![ELSEWHERE],
             vec![losing(), forecast],
-        )
-    };
-    let stock = |cover| {
-        let (lead, told) = cards(&app(Some(cover)));
-        let line = told[0]
+        );
+        cards(&app).1[0]
             .lines()
-            .find(|line| line.contains("stock") && !line.contains("fund"))
-            .expect("the card tells the stock")
-            .to_owned();
-        (lead, told[0].lines().nth(1).map(str::to_owned), line)
+            .find(|line| line.contains("stock"))
+            .map(str::to_owned)
     };
-    let (_, verdict, line) = stock(0);
-    assert_eq!(verdict.as_deref(), Some("Can win 10% more pay"));
-    assert_eq!(line, "It has no finished stock to sell from.");
-    // Out for 3 periods, and 2 of them win: one period of stock is as much as the call can bear.
-    let (_, verdict, line) = stock(1_000);
-    assert_eq!(verdict.as_deref(), Some("Can win 10% more pay"));
-    assert_eq!(line, "Its stock covers 1 period of sales.");
-    let (lead, verdict, line) = stock(1_440);
-    assert_eq!(verdict.as_deref(), Some("Might win 10%"));
-    assert_eq!(
-        line,
-        "Its stock covers 1.4 periods of sales, so it could sell on until we go back."
-    );
-    assert_eq!(
-        lead,
-        "Best chance: Another workplace of our members (site 15151515). The forecast has a strike winning there, unless the employer sells from stock until we go back."
-    );
-    assert_lines(
-        &known(&app(Some(1_440))),
-        &["Finished stock · 1.440 periods of what was wanted of it last period"],
-    );
+    assert_eq!(line(None), None, "it makes nothing it can hold");
+    for (bps, told) in [
+        (99, "It has no finished stock to sell from."),
+        (300, "Its stock covers less than 0.1 periods of sales."),
+        (10_000, "Its stock covers 1 period of sales."),
+        (14_400, "Its stock covers 1.4 periods of sales."),
+    ] {
+        assert_eq!(line(Some(bps)).as_deref(), Some(told));
+    }
 
     let mut ours = winning();
     ours.workplace = OWN;
-    ours.stock_cover_millis = Some(900);
+    ours.finished_goods_bps = Some(9_000);
     let mut theirs = winning();
-    theirs.stock_cover_millis = Some(100);
+    theirs.finished_goods_bps = Some(1_000);
     let app = fixture(Some(notice(None)), vec![ELSEWHERE], vec![ours, theirs]);
     assert!(
         cards(&app).1[0].starts_with("Another workplace"),
@@ -623,7 +608,7 @@ fn the_full_view_adds_what_each_figure_is_read_from_and_the_rules() {
             "Read from · the mean profit of 13 unstruck periods; stoppages there have cost the employer $0.00 within the year",
             "Read from · the mean profit of 1 unstruck period; stoppages there have cost the employer $125.00 within the year",
             "Ask 10% (4 steps) · the employer gives way after 2 periods of full stoppage · hours are withheld there 2 periods with no strike pay, 3 periods with our fund · WINS after 2 periods · a year of the ask: $4,160.00",
-            "3. A period with every waged hour there withheld makes the workplace no profit. Where owners or their unpaid family work there too they keep working, and such a period makes the usual profit less the part the waged hours make of it, by hours on the rolls: the employer's loss is the waged part of that fall, as the employer counts a struck period. A period with only some hours withheld is struck too, and what it costs the employer is not known: the forecast counts it both ways, as what a full stoppage costs (no profit) and as the usual profit.",
+            "3. A period with every waged hour there withheld costs the employer its usual profit and the wear of its machines, which age whether or not anyone runs them. Where owners or their unpaid family work there too they keep working, and the employer loses the part of that profit and wear that the waged hours make, by hours on the rolls. A maker with finished goods on hand sells from them until they run out, and keeps the profit on what it sells. A period with only some hours withheld is struck too, and what it costs the employer is not known: the forecast counts it both ways, as what a full stoppage costs and as nothing.",
             "  Household group 1, deciding as one · 40 hours a period · out 1 period with no strike pay, 2 periods with our fund",
             "  Hours withheld each period, with our fund · 50 · 50 · 50 · 0 · 0 · 0 · 0 · 0 · 0 · 0 · 0 · 0 · 0",
             "RULES · FULL VIEW",
@@ -652,9 +637,10 @@ fn part_stoppage() -> OrganizerStrikeForecast {
         hours: 40,
         strikers_pay_micros: 1_000_000_000,
         lost_profit_micros: lost,
+        lost_usual_profit_micros: lost,
+        finished_goods_bps: None,
         unstruck_periods: 13,
         employer_count_micros: 0,
-        stock_cover_millis: None,
         asks: vec![OrganizerStrikeAskForecast {
             asked_steps: 8,
             year_of_ask_micros: 2_600_000_000,
@@ -851,4 +837,31 @@ fn a_campaign_that_offers_no_call_has_nowhere_to_strike() {
         "This campaign offers no call of a stoppage, so there is nowhere to strike."
     );
     assert_eq!(strike_cards::shown_calls(app.world_mut()), Vec::new());
+}
+
+#[test]
+fn an_employer_s_finished_goods_are_told_in_periods_of_its_sales() {
+    let told = |finished_goods_bps| {
+        strike_sites::stock_words(&OrganizerStrikeForecast {
+            finished_goods_bps,
+            ..losing()
+        })
+    };
+    assert!(told(None).starts_with("none. It makes nothing it can hold"));
+    assert!(told(Some(12)).starts_with("none. A stoppage costs it"));
+    assert!(told(Some(20_450)).starts_with("2.04 periods of its sales."));
+}
+
+#[test]
+fn the_wear_of_idle_machines_is_told_as_a_part_of_the_loss() {
+    let row = OrganizerStrikeForecast {
+        lost_profit_micros: 380_000_000,
+        lost_usual_profit_micros: 300_000_000,
+        ..losing()
+    };
+    assert_eq!(
+        strike_sites::wear_words(&row),
+        ", $80.00 of it the wear of machines left idle"
+    );
+    assert_eq!(strike_sites::wear_words(&losing()), "");
 }

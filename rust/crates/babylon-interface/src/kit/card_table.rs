@@ -132,6 +132,16 @@ pub fn pinned(node: Node, inset: f32) -> Node {
     }
 }
 
+/// `node`, in the lower right corner of what it stands on, `inset` pixels in from its edges.
+#[must_use]
+pub fn pinned_low(node: Node, inset: f32) -> Node {
+    Node {
+        top: Val::Auto,
+        bottom: Val::Px(inset),
+        ..pinned(node, inset)
+    }
+}
+
 /// `node`, scrolling up and down, with room for a card to lift at its edges.
 #[must_use]
 pub fn scrolling(node: Node) -> Node {

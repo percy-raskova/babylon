@@ -133,8 +133,13 @@ ADR420_one_ontology_for_actors_acts_and_contradictions:
 
     R10. SELLING AND FINANCE TAKE A SHARE OF VALUE AND MAKE NONE. This is
     Claude's reading of Marx (Capital II ch. 6; III ch. 17 and 19), told to
-    the Director, whose approval was general and did not name it. Whether a
-    trade makes value is one yes or no a trade, in the scenario's data file.
+    the Director, whose approval was general and did not name it. How much of
+    a trade's hours makes value is one figure a trade, in basis points, in the
+    scenario's data file: a trade that mixes engineers with bankers is not
+    put whole on either side. The first figures: business services 4,740,
+    building with real estate 8,183, every other trade that sells 10,000. They
+    come from US jobs by industry (QCEW 2024 and OEWS May 2023), sorted by
+    Claude, and are used for every country.
     It agrees with the Director's pick of 2026-11-23 (ADR322 H2): lending,
     renting out and guarding store nothing, and "a shop keeps its hours in the
     food, since it carries it".
@@ -193,19 +198,19 @@ ADR420_one_ontology_for_actors_acts_and_contradictions:
       - Who gives a pair: every workplace that sells, and every household pool
         for the work done at home. A workplace is not an actor (R1), and its
         owner answers for it. A pool is a group.
-      - Pole A, value: hours that make value. At a workplace of a trade that
-        makes value they are the hours worked in the period, idle hours left
+      - Pole A, value: hours that make value. At a workplace they are its
+        trade's part (R10) of the hours worked in the period, idle hours left
         out and working owners counted in (`production`, `handling`,
         `maintenance` and `installation` hours). At home they are the unpaid
         hours done (`HouseholdTimeReceipt::unpaid_allocated_hours`, ADR270).
-        At a workplace of a trade that takes a share there are none.
-      - Pole B, price: the hours that the member's money stands for. A maker's
+        They are kept in micro-hours, so that no part is rounded.
+      - Pole B, price: the hours that the member's money stands for. A workplace's
         money is its new money: the wages it accrued plus its operating
         income, which is sales less what its books say the goods cost. Inputs
         and worn machines are in that cost at the price paid for them, and
-        unsold goods stand at cost. A taker's money is that and what it used
-        up besides, since a taker's supplies pass into no good and are paid
-        out of its share. A home's money is zero.
+        unsold goods stand at cost. The part of its trade that makes no
+        value adds the same part of what it used up, since those supplies pass
+        into no good and are paid out of its share. A home's money is zero.
       - The MELT is the sum of that money over the sum of those hours, in the
         same period, unpaid hours included. There is one for the world,
         because the game has one currency. It is kept as its two sums, never
@@ -230,7 +235,7 @@ ADR420_one_ontology_for_actors_acts_and_contradictions:
       - The smaller line of R9 is, inside one country and over its trades,
         half of the sum of |b - a| less half of |the sum of b - a|: the hours
         that prices move from trade to trade there.
-      - Inputs are in neither pole of a maker. What was paid for them passes
+      - Inputs are in neither pole of a trade that makes value. What was paid for them passes
         into value and into price as one amount, so the difference is the same
         with them or without. Turning them into hours at an earlier period's
         MELT is a figure of its own. With it, total price equals the MELT
@@ -259,8 +264,10 @@ ADR420_one_ontology_for_actors_acts_and_contradictions:
         in the first world buys b / a times what one buys in the third, and
         the balance is (r1 - r3) / (r1 + r3).
       - Which countries are which is read from the books each period, as
-        ADR334 V8 has it: first world where an hour's pay buys more than the
-        world's average hour does, third world otherwise. No rule reads it.
+        ADR334 V8 has it: first world where an hour's pay bought more than
+        the world's average hour did over the last thirteen periods, third
+        world otherwise. One odd period does not move a country. No rule reads
+        it.
       - HOW IT TIES TO K8. They are related and are not one number. For a
         country, with P what its workplaces got beyond wages, W its wages, M
         the MELT, H the hours that made value at its workplaces and U its
@@ -268,7 +275,7 @@ ADR420_one_ontology_for_actors_acts_and_contradictions:
           value against price (b - a, in hours)
             = rent - U + (A - H) + P / M + (W / M - B).
         So it is the rent, less what homes gave, plus the hours on the clock
-        that made no value (idle, or in a trade that takes a share), plus the
+        that made no value (idle, or in the part of a trade that takes a share), plus the
         hours that profits stand for, plus the hours that wages stand for
         beyond those in the goods they bought. The first sums to zero over the
         world. Rent does not: workers as a whole get back less than they give,
@@ -367,9 +374,11 @@ ADR420_one_ontology_for_actors_acts_and_contradictions:
       a game.
   open:
     - >-
-      The yes or no for the mixed trades (R10): transport with wholesale and
-      retail, building with real estate, health and education, restaurants,
-      and business services with software and engineering in them.
+      The parts Claude judged (R10): consulting, head offices, call centres
+      and travel agents take a share; software, research, publishing, telecoms
+      and cleaning make value; an agency's temporary workers count as the
+      trades they are sent to. Judged the other way, business services runs
+      from 2,090 to 6,260. Shops count in full, by ADR322 H2.
     - >-
       The hours stored in goods count every trade's work today. ADR322 H2 says
       that lending, renting out and guarding store nothing. Taking them out

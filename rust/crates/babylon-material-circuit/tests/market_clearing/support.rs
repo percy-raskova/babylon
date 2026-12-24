@@ -190,6 +190,8 @@ pub(crate) struct Fixture {
     pub want_budget: bool,
     /// No unit costs an account more than one of its households spends on the good (ADR407).
     pub unit_limit: bool,
+    /// A merchant short of hands uses them where they pay the most (ADR409).
+    pub hands_pay: bool,
     /// The households of each account.
     pub homes: u64,
     /// The retailer plans its handling with room (PER-370).
@@ -231,6 +233,7 @@ impl Fixture {
             need_budget: false,
             want_budget: false,
             unit_limit: false,
+            hands_pay: false,
             homes: 1,
             plan_room: false,
             plan_held_back: false,
@@ -371,6 +374,7 @@ impl Fixture {
                     equipment_fund_counts_savings: false,
                     households_budget_each_want: self.want_budget,
                     households_limit_each_unit: self.unit_limit,
+                    hands_go_where_they_pay: self.hands_pay,
                     public_debt: None,
                     household_shares: Vec::new(),
                     seller_reaches: Vec::new(),

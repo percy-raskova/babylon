@@ -250,7 +250,7 @@ fn selected_hover_and_disabled_states_keep_selection_and_explain_pending_authori
         })
         .expect("selection and availability marker");
     assert!(
-        marker.contains("OUR PLAN") && marker.contains("The period is playing out"),
+        marker.contains("OUR PLAN") && marker.contains("One moment"),
         "the pending reason stays visible beside selection: {marker}"
     );
 }

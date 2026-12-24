@@ -107,6 +107,9 @@ def test_a_live_database_test_that_changes_runs_its_own_shard() -> None:
             f"{persistence}/src/archive_revision/worker/live_tests/revisions.rs",
         ]
     ) == ["runtime", "archive", "organizer"]
+    assert ci_scope.live_shards([f"{persistence}/src/runtime/live_tests/city_pd_atomic.rs"]) == [
+        "city_pd_atomic"
+    ]
     assert ci_scope.live_shards([f"{persistence}/src/archive_revision/worker.rs"]) == []
     root = Path(__file__).resolve().parents[3]
     for source in ci_scope.LIVE_TEST_SHARDS:

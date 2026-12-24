@@ -210,10 +210,10 @@ shelter_source = "Observed: an eviction raised the use of shelters by 3.4 points
 # Designed, as the Director approved on 2026-11-20 (homes design, "A household without a home"): the hours the engine
 # takes for a person's food that went unmet. They come out of the time its people have left after work.
 hours_lost = 20
-# Designed (Amendment AO): ten hours of the members' time take in one household. (1) Gameplay: one organizer alone takes
-# in nobody, and a score of members a few households a period. (2) Realism: an evening or two to find each household and
-# move it in; living together costs nothing yet. (3) Effort: a room each member can spare needs each member's own home.
-host_hours = 10
+# Designed (Amendment AO): two hours take in one household. (1) Gameplay: the organizer alone takes in one a period, and every
+# two members who give their hour take in one more. (2) Realism: an evening to find a household and move it in;
+# living together costs nothing yet. (3) Effort: a room each member can spare needs each member's own home.
+host_hours = 2
 # Where two periods of rent come to 30, 40, 50, 60, 80, 100 and 150 hundredths of a group's mean money.
 spread_bps = [5, 73, 355, 995, 3218, 5695, 9088]
 spread_source = "Derived: a lognormal spread of 0.35 around the group's mean money, between the narrower spread of pay inside one trade and the wider one of the whole Detroit area (Occupational Employment and Wage Statistics, May 2023). Designed: one spread for every group until each trade has its own"

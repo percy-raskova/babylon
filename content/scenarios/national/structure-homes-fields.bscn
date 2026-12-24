@@ -64,8 +64,9 @@
   (deffield holders/share int extensive :member NodeType/HOUSEHOLD)
   (deffield household/owned-homes int extensive)
   (deffield household/unhoused int extensive)
-  ; Its households without a home (ADR432): those who will rent once they have the money, by the periods they have
-  ; been without one, the last for a year and more; and those whose pay carries no rent asked, by the same periods.
+  ; Its households without a home (ADR432): those who will rent once they have the money, by how many closes
+  ; running found them without one, the last for a year of 13 and more; and those whose pay carries no rent asked,
+  ; by the same closes.
   (deffield household/looking-1 int extensive)
   (deffield household/looking-2 int extensive)
   (deffield household/looking-3 int extensive)

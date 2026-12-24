@@ -465,8 +465,9 @@ fn members_take_in_people_without_a_home() {
     assert!(before.in_shelters + before.outside > 0);
     // The act is ordered in one period, and the people move in as the next one opens.
     step(&mut live, Some(OrganizerChoice::TakeIn));
-    step(&mut live, None);
     let state = live.material().organizer_state().expect("the organizer");
-    println!("TAKEN IN {:?} {:?}", state.tenant_act, without(&live));
+    println!("TAKE IN {:?}", state.tenant_act);
+    step(&mut live, None);
+    println!("TAKEN IN {:?}", without(&live));
     assert!(without(&live).with_members > 0, "someone has a room");
 }

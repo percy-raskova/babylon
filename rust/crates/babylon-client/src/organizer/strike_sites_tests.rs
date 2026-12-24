@@ -679,7 +679,7 @@ fn the_dispatch_tells_how_a_rent_strike_went_and_whom_landlords_put_out() {
         ordered: 1,
         evicted: 600,
         stopped: 0,
-        closed_to_a_record: 23,
+        closed_to_a_record: if strike_end.is_some() { 0 } else { 23 },
         organized: 40,
         striking,
         strike_periods: u64::from(striking > 0),
@@ -711,7 +711,7 @@ fn the_dispatch_tells_how_a_rent_strike_went_and_whom_landlords_put_out() {
     assert_lines(
         &text,
         &[
-            "THE TENANTS WON at Linwood: the landlord gave way, and the rent is now $702 a period.",
+            "THE TENANTS WON at Linwood: the landlord gave way. The rent is now $702 a period, and people with an eviction on record can rent there.",
             "RENT STRIKE at Dexter: 40 homes are withholding their rent, $28,080 so far.",
             "EVICTIONS in the county: the court's officers put 1,200 households out, and landlords filed to evict from 1,400 homes.",
         ],

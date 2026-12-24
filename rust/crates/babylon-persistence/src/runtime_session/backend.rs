@@ -337,8 +337,8 @@ fn national_catalog(
     }
 }
 
-/// The mod rules a new national game adds: the `.bsl` files of the mods folder, read once here. The
-/// other presets read no mods folder.
+/// The rules and figures a new national game takes from the mods folder, read once here. The other
+/// presets read no mods folder.
 fn new_game_mods(
     preset: RuntimeSessionPreset,
     mods_path: Option<&Path>,
@@ -365,6 +365,12 @@ fn new_foundation(
     for file in mods.files() {
         eprintln!(
             "New national game adds the rules of mod file {}",
+            file.name()
+        );
+    }
+    for file in mods.figures() {
+        eprintln!(
+            "New national game takes the figures of mod file {}",
             file.name()
         );
     }

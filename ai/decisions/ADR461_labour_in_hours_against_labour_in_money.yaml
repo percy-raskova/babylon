@@ -1,0 +1,137 @@
+ADR461_labour_in_hours_against_labour_in_money:
+  status: accepted
+  date: '2026-12-24'
+  title: Each close reads the hours every workplace and home worked against the hours its money stands for, and homes work the hours that time surveys count
+  issue: PER-425
+  evidence_class: Derived (unpaid hours from published time surveys) and Designed (the split of a mixed trade, from US jobs sorted by hand)
+  authority:
+    - >-
+      Director, 2026-12-24 07:38Z: "we need that melt in there for 0.6.0
+      because like that, like if you think about it, that is a contradiction.
+      The contradiction between labor and hours versus labor and money, and the
+      price of money and commodities and values and everything."
+    - >-
+      Director, 2026-12-24 07:46Z, on counting paid work alone: "Making it only
+      for things that are paid kind of dismisses the whole theory we have of
+      the reproductive labor and how that's appropriated and all that. And
+      that's part of what this is supposed to show, so I disagree with that."
+    - >-
+      Director, 2026-12-24 07:46Z: "that is the imperial rent. The differential
+      in labor hours that can be purchased between the first and the third
+      world. That's the entire point of what we're doing here."
+    - >-
+      Director, 2026-12-24 07:48Z, on value against price as described: "soubfs
+      good i approve".
+    - ADR420 R7 to R10, K8 and K9, which say what the two amounts are, what the rate is made of and which trades make value.
+    - ADR270 (a household's day).
+    - >-
+      ADR322 H2, the Director's pick of 2026-11-23: a shop keeps its hours in
+      the goods it carries; lending, renting out and guarding store nothing.
+  context: |
+    The Python engine converted hours to money and back. It went out in
+    November and nothing in the live game did it since: every stock's hours
+    are counted (ADR322) and every business keeps books in money, and the two
+    never met.
+
+    ADR270 already gave each household unpaid work, 64 hours a period whatever
+    the country and however many people it holds. That is 26 hours an adult in
+    the US against about 90 in the surveys, and the same figure stood for
+    India.
+  decision: |
+    R1. UNPAID WORK FROM SURVEYS. `[unpaid_work]` in the game's data file has
+    one row for each country and region: the minutes a day a person spends on
+    unpaid work at home and on caring, whom the survey asked, its years and
+    its source. The hours of a period stand on each adult of the household and
+    no longer on the household.
+
+    R2. A LONGER DAY BY THE SAME HOURS. What a survey adds to the work it adds
+    to the day, so every household has left the free time and the hours for an
+    organization that it had, whatever its size. A household short of food
+    still works the extra hours it worked before. People in a collective
+    residence keep the old hours: no survey asked them.
+
+    R3. THE TWO AMOUNTS. At each close every workplace that sells gives the
+    hours worked in it, idle ones out, by the part of its trade's hours that
+    makes value; it gets its new money, which is the wages it accrued and its
+    operating income, with what it used up in the part that makes no value.
+    Every home gives its unpaid hours and gets nothing. Public provision, which
+    no price pays for, is left out.
+
+    R4. THE RATE is the world's new money over the world's hours, homes
+    included, kept as its two sums. There is one, because the game has one
+    currency.
+
+    R5. ONE SET OF SHARES. The part of a trade's hours that makes value is
+    ADR322 H2's: business services 7,586 of 10,000 (lending, renting out and
+    guarding left out), building with real estate 8,183, every other selling
+    trade whole. Marx's whole line would also leave out law, accounts,
+    advertising, consulting and head offices (business services 4,740); a mod
+    can set it in `[value_accounts]`.
+
+    R6. WHICH MELT. The ledger's settled one: new money over living hours, each
+    period. Kliman and Freeman's is the total price over the hours in it, those
+    carried over in inputs at the rates of the periods they were bought in
+    included. Inputs stand at the prices paid for them in both (TSSI), so on
+    neither is a machine's cost worked out again. The long game prints both.
+    The accounts keep the ledger's, because only on it does the world balance:
+    what some get in labour, others gave.
+
+    R7. WHAT THE CLIENT GETS. The country's reading of a closed period holds a
+    row a country: hours made in workplaces, hours unpaid at home, money, and
+    profit from other countries less profit to them. The world's rate is taken
+    from the rows together.
+
+    R8. THE GAIN HAS THREE NAMED PARTS. Profit from abroad; trade, the hours in
+    what came in less those in what went out; and the rest, a country's own
+    work selling for more of the world's money than its hours. Each sums to
+    zero over the world. They are not measured alike: profit is money at the
+    world's average, which counts unpaid work, and trade is the hours recorded
+    in the goods, which doesn't. Hours in what crossed a border are read from
+    the class layer's ledger, which the campaign keeps for its last two periods
+    only, so for now the long game prints trade and the rest, and the client
+    gets profit.
+
+    R9. WHO STANDS WHERE IS DATA. The Director's split of 28 November 2026: the
+    regions held by rulers on a cut are the third world (`[abroad.politics]`),
+    China and Russia are rivals on neither side (`rivals`), every other country
+    is of the first. A region leaves the third world only when it breaks away.
+    No cutoff is tried, because one can be tuned to the answer: "more profit
+    from abroad a person than the world's average" would have put the European
+    Union, Japan and the rest of Europe among the rivals, the United States'
+    own profit being in the average.
+
+    R10. NOTHING IS STORED AND NO RULE READS IT. The accounts are read from the
+    receipts of the period that closed.
+  consequences: |
+    Play is the same. One game of 52 periods with the surveyed hours and one
+    without read alike in all 21,726 lines but the accounts themselves.
+
+    An hour stands for $11.65 at period 2 and $12.88 at period 52. Kliman and
+    Freeman's rate runs 8.6 in 100 under it at the start, 1.0 at the end, and
+    the first region's break at period 47 doesn't move them apart.
+
+    In the hours that an hour's pay buys, the first world gets 1.60 times what
+    the third does over periods 2 to 13 and 1.33 over 40 to 52; at the world's
+    rate it is 3.21 and 3.27. For the US an hour's pay is worth 2.70 hours and
+    buys 0.68: 54 in 100 of the difference is services priced at US wages, 17
+    goods, nearly all made at home, and 29 pay taxed or saved. A dollar of
+    goods from the third world holds 2.5 times the labour of a dollar sold to
+    it, but imports are 5.5 in 100 of US pay.
+
+    Of what the first world gains from the third, about two thirds is profit
+    and one third trade; for the US alone four fifths is profit.
+  verification:
+    - >-
+      babylon-tick: value_accounts_tests.rs, value_price_tests.rs.
+    - >-
+      babylon-material-circuit: household_time_cases.rs
+      (surveyed_unpaid_hours_leave_every_household_the_time_it_had_to_give).
+    - >-
+      babylon-persistence: national_game_policy.rs (the surveys, their
+      refusals, the parts of the trades that make value),
+      value_against_price_tests.rs (the rows by country).
+  related:
+    - ADR270_household_time_and_material_organizer
+    - ADR322_whose_hours
+    - ADR365_class_bodies_and_the_fundamental_theorem_in_hours
+    - ADR420_one_ontology_for_actors_acts_and_contradictions

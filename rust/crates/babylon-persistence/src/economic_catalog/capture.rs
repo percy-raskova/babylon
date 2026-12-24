@@ -189,8 +189,9 @@ impl CapturedEconomicCatalog {
     }
 
     /// Capture a playable national campaign whose rule pack adds a modder's rules after the
-    /// shipped ones. The captured catalog holds the composed bytes, so reopening and replay run
-    /// these rules whatever the mods folder holds later.
+    /// shipped ones, and whose defines add a modder's figures after the game's (ADR460). The captured
+    /// catalog holds the composed bytes, so reopening and replay run these whatever the mods folder
+    /// holds later.
     /// # Errors
     /// As [`Self::capture_national_campaign`], and [`EconomicCatalogError::RulePack`] when an added
     /// rule invokes a native operation or the BSL checker or governance tables refuse it.
@@ -203,7 +204,7 @@ impl CapturedEconomicCatalog {
     }
 
     fn capture_national(
-        input: EconomicCatalogInput,
+        mut input: EconomicCatalogInput,
         campaign: CampaignId,
         opponent: NationalOpponent,
         mods: &ModRules,
@@ -211,6 +212,7 @@ impl CapturedEconomicCatalog {
         if input.organizer.is_some() || input.city_pd.is_some() || input.county_review.is_some() {
             return Err(EconomicCatalogError::Identity);
         }
+        add_mod_figures(&mut input, mods)?;
         let mut catalog = Self::capture(input, None)?;
         let CapturedSources::National(national) = &catalog.sources else {
             return Err(EconomicCatalogError::Identity);
@@ -265,7 +267,7 @@ impl CapturedEconomicCatalog {
                 super::preset::national_county_review_rules(graph, national.class_theory()),
             );
         }
-        if !mods.is_empty() {
+        if !mods.files().is_empty() {
             let pack = mods.compose(catalog.input.sources[index].bytes());
             catalog.input.sources[index] = SourceArtifact::capture(SourceArtifactKind::Rules, pack);
             super::national::admit_rule_pack(&catalog.input, graph, national.class_theory())
@@ -765,6 +767,25 @@ impl CapturedEconomicCatalog {
     }
 }
 
+/// Put a modder's figures after the game's defines, before anything is read from them.
+fn add_mod_figures(input: &mut EconomicCatalogInput, mods: &ModRules) -> Result<()> {
+    const POLICY: SourceArtifactKind = SourceArtifactKind::NationalGamePolicy;
+    if mods.figures().is_empty() {
+        return Ok(());
+    }
+    let refused = || EconomicCatalogError::Source(POLICY);
+    let source = input
+        .sources
+        .iter_mut()
+        .find(|row| row.kind() == POLICY)
+        .ok_or_else(refused)?;
+    let defines = mods
+        .compose_figures(source.bytes())
+        .map_err(|_| refused())?;
+    *source = SourceArtifact::capture(POLICY, defines);
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -898,7 +919,7 @@ mod tests {
         let defines = source(&game, kind).expect("the game's defines");
         assert_eq!(
             crate::michigan_economy::digest_hex(&content_digest::sha256_of(defines)),
-            "7281d775ae757457a50ee0d1e7b3293005c7fccfe553830456b3354b6214be08"
+            "eaa47b5a32429b439c92065ddb028a8a04b8d602c9899b07ca99a17691b5724f"
         );
         let policy = NationalGamePolicy::from_captured_bytes(defines).expect("the defines parse");
         assert_eq!(policy.mechanization, None);

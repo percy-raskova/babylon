@@ -2696,3 +2696,214 @@ fn the_neighbourhoods_district_is_one_of_the_commissions_seats() {
         "a game may write no district: its organizer then does not campaign"
     );
 }
+
+/// ADR461: an adult's unpaid hours at home are what the surveys find, by place, and a game without the table keeps
+/// one figure for every household.
+#[test]
+fn unpaid_work_at_home_is_what_the_surveys_find_in_each_place() {
+    let defines = game_defines();
+    let policy = NationalGamePolicy::parse(&defines).expect("the game's policy");
+    let work = policy
+        .household_time
+        .unpaid_work
+        .expect("the game's surveys");
+    let hours = |region| work.hours_at(EconomicLocation::Foreign(region));
+    // 191 minutes a day over 28 days, whole hours.
+    assert_eq!(work.at_home, 89);
+    // 168 minutes, given by the 59 in 100 who are adults and counted over the 80 in 100 the game holds adult.
+    assert_eq!(hours(ForeignCounterpart::SubSaharanAfrica), Some(57));
+    assert_eq!(hours(ForeignCounterpart::India), Some(84));
+    assert_eq!(hours(ForeignCounterpart::Mexico), Some(104));
+    for region in ForeignCounterpart::ALL {
+        assert!(hours(region).is_some_and(|hours| (50..=110).contains(&hours)));
+    }
+
+    let start = defines.find("[unpaid_work]\n").expect("the table");
+    let end = start
+        + defines[start..]
+            .find("\n[value_accounts]")
+            .expect("the next table");
+    let without = format!("{}{}", &defines[..start], &defines[end..]);
+    let policy = NationalGamePolicy::parse(&without).expect("the table is not required");
+    assert_eq!(policy.household_time.unpaid_work, None);
+}
+
+#[test]
+fn unpaid_work_refuses_a_place_twice_or_missing_a_figure_out_of_bounds_and_a_survey_not_named() {
+    let defines = game_defines();
+    let refused = NationalGamePolicyError::Profile("unpaid_work".to_owned());
+    for (old, new) in [
+        ("place = \"japan\"\nminutes", "place = \"china\"\nminutes"),
+        (
+            "place = \"japan\"\nminutes",
+            "place = \"atlantis\"\nminutes",
+        ),
+        ("minutes_per_day = 130\n", "minutes_per_day = 0\n"),
+        ("minutes_per_day = 130\n", "minutes_per_day = 1440\n"),
+        ("adults_bps = 8880\n", "adults_bps = 10001\n"),
+        ("adults_bps = 8880\n", ""),
+        (
+            "minutes_per_day = 191\n",
+            "minutes_per_day = 191\nadults_bps = 8000\n",
+        ),
+        ("years = \"2021\"", "years = \" \""),
+    ] {
+        assert_eq!(
+            NationalGamePolicy::parse(&replace_once(&defines, old, new)),
+            Err(refused.clone()),
+            "{old:?} became {new:?}"
+        );
+    }
+}
+
+/// ADR461: every trade that sells says how much of its hours makes value, and public provision, which sells nothing,
+/// has no row.
+#[test]
+fn every_trade_that_sells_says_how_much_of_its_hours_makes_value() {
+    let defines = game_defines();
+    let policy = NationalGamePolicy::parse(&defines).expect("the game's policy");
+    let accounts = policy.value_accounts.expect("the game's accounts");
+    assert_eq!(
+        accounts.making_bps[&EconomicFunction::BusinessServices],
+        7_586
+    );
+    assert_eq!(
+        accounts.making_bps[&EconomicFunction::DistributionTransport],
+        10_000
+    );
+    assert!(!accounts
+        .making_bps
+        .contains_key(&EconomicFunction::PublicProvisioning));
+    assert_eq!(
+        Vec::from_iter(&accounts.rivals),
+        [&ForeignCounterpart::China, &ForeignCounterpart::Russia]
+    );
+    let refused = NationalGamePolicyError::Profile("value_accounts".to_owned());
+    for (old, new) in [
+        (
+            "making_bps = { business_services = 7586, ",
+            "making_bps = { ",
+        ),
+        (
+            "making_bps = { business_services = 7586, ",
+            "making_bps = { business_services = 10001, ",
+        ),
+        (
+            "making_bps = { business_services = 7586, ",
+            "making_bps = { public_provisioning = 0, business_services = 7586, ",
+        ),
+        (
+            "rivals = [\"china\", \"russia\"]",
+            "rivals = [\"china\", \"china\"]",
+        ),
+        (
+            "rivals = [\"china\", \"russia\"]",
+            "rivals = [\"china\", \"ruritania\"]",
+        ),
+        // Rulers on a cut hold India, so it can't also be a rival.
+        (
+            "rivals = [\"china\", \"russia\"]",
+            "rivals = [\"china\", \"india\"]",
+        ),
+    ] {
+        assert_eq!(
+            NationalGamePolicy::parse(&replace_once(&defines, old, new)),
+            Err(refused.clone()),
+            "{old:?} became {new:?}"
+        );
+    }
+}
+
+/// The game's defines, and its `[stocks_by_trade]` table (ADR460) from its header to the end of its block.
+fn defines_with_stocks_table() -> (String, String) {
+    let defines = game_defines();
+    let start = defines
+        .find("[stocks_by_trade]\n")
+        .expect("the game gives its stocks");
+    let end = defines[start..]
+        .find("\n\n")
+        .expect("another table follows the stocks")
+        + 1;
+    let table = defines[start..start + end].to_owned();
+    (defines, table)
+}
+
+/// ADR460: a trade orders up to the period a delivery takes and what it holds at a close, never less than the
+/// two periods every trade had, and keeps of its own product what its trade does.
+#[test]
+fn each_trade_keeps_the_stocks_its_trade_keeps_and_no_less_than_two_periods_of_supplies() {
+    let (defines, table) = defines_with_stocks_table();
+    let policy = NationalGamePolicy::parse(&defines).expect("the game's policy");
+    for trade in TradeSet::Twelve.functions() {
+        assert!(
+            policy.supplies_target_bps(*trade) >= 20_000,
+            "{trade:?} would run dry in a period when nothing has gone wrong"
+        );
+    }
+    let supplies = |trade| policy.supplies_target_bps(trade);
+    assert_eq!(supplies(EconomicFunction::Food), 20_000);
+    assert_eq!(supplies(EconomicFunction::Manufacturing), 23_557);
+    assert_eq!(supplies(EconomicFunction::CapitalGoods), 34_079);
+    let finished = |trade| policy.finished_stock_bps(trade);
+    assert_eq!(finished(EconomicFunction::ConsumerGoods), 4_737);
+    assert_eq!(finished(EconomicFunction::Manufacturing), 6_338);
+    assert_eq!(policy.shop_target_bps(), 20_000);
+
+    // Without the table every trade keeps what it did: two periods of supplies and one of its product.
+    let without = replace_once(&defines, &table, "");
+    let policy = NationalGamePolicy::parse(&without).expect("the table is not required");
+    assert_eq!(policy.stocks_by_trade, None);
+    for trade in TradeSet::Twelve.functions() {
+        assert_eq!(policy.supplies_target_bps(*trade), 20_000);
+        assert_eq!(policy.finished_stock_bps(*trade), 10_000);
+    }
+}
+
+#[test]
+fn the_stocks_by_trade_refuse_a_trade_out_of_place_and_a_figure_out_of_bounds() {
+    let (defines, table) = defines_with_stocks_table();
+    let refused = NationalGamePolicyError::Profile("stocks_by_trade".to_owned());
+    for (old, new) in [
+        // Under a period on hand a trade would stop with nothing wrong; over a year is no stock.
+        (
+            "supplies_bps = { business_services = 20366",
+            "supplies_bps = { business_services = 9999",
+        ),
+        (
+            "supplies_bps = { business_services = 20366",
+            "supplies_bps = { business_services = 130001",
+        ),
+        // A trade missing, one that keeps no table of its own, and one no country has.
+        (
+            "supplies_bps = { business_services = 20366, ",
+            "supplies_bps = { ",
+        ),
+        (
+            "supplies_bps = { ",
+            "supplies_bps = { distribution_transport = 10000, ",
+        ),
+        ("supplies_bps = { ", "supplies_bps = { smuggling = 10000, "),
+        // Finished goods are for makers of a stored good.
+        (
+            "finished_bps = { ",
+            "finished_bps = { business_services = 10000, ",
+        ),
+        (
+            "finished_bps = { capital_goods = 5764",
+            "finished_bps = { capital_goods = 0",
+        ),
+    ] {
+        expect_error_on(&replace_once(&defines, old, new), refused.clone());
+    }
+    let undated = replace_once(
+        &table,
+        "evidence_class = \"Derived\"",
+        "evidence_class = \"Observed\"",
+    );
+    expect_error_on(
+        &replace_once(&defines, &table, &undated),
+        NationalGamePolicyError::Evidence,
+    );
+    // The older country's defines keep one pace for every trade.
+    expect_error_on(&format!("{SOURCE}\n{table}"), refused);
+}

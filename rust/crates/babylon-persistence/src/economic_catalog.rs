@@ -12,6 +12,7 @@ mod error;
 mod foundation;
 mod graph;
 mod michigan;
+mod mod_figures;
 mod model;
 mod mods;
 #[cfg(test)]
@@ -32,6 +33,7 @@ mod session;
 mod sources;
 mod view;
 
+pub use mod_figures::{ModFigures, MOD_FIGURES_EXTENSION};
 pub use model::{
     CatalogAccounting, CatalogCapacity, CatalogGeography, CatalogLogistics, CatalogMaintenance,
     CatalogOpeningOrders, CatalogPolicies, CommodityAmount, CommodityLabel, EconomicCatalogInput,

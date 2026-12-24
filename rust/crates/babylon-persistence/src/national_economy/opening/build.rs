@@ -312,6 +312,9 @@ impl<'a> Builder<'a> {
         routes::finish(&mut builder)?;
         household_time::wire(&mut builder, time_controls)?;
         sort_principals(&mut builder);
+        if let Some(accounts) = &policy.value_accounts {
+            builder.opening.policies.storing_shares = accounts.storing_shares(&builder.opening);
+        }
         wire_wants(&mut builder)?;
         builder
             .opening
@@ -592,6 +595,12 @@ impl<'a> Builder<'a> {
 
 pub(in crate::national_economy) fn quantity(a: u64, b: u64) -> Result<u64> {
     a.checked_mul(b).ok_or(NationalOpeningError::Arithmetic)
+}
+
+/// `quantity x bps / 10,000`, rounded up.
+pub(in crate::national_economy) fn stock_for(quantity: u64, bps: u64) -> Result<u64> {
+    crate::national_economy::policy::stock_for(quantity, bps)
+        .ok_or(NationalOpeningError::Arithmetic)
 }
 
 pub(in crate::national_economy) fn amount(quantity: u64, price: Currency) -> Result<Currency> {

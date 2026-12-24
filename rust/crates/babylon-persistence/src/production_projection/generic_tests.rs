@@ -92,6 +92,7 @@ fn native_source_view_keeps_foreign_scope_and_suppressed_jobs_without_michigan_l
     view.sources = EconomicSourceView::National {
         ages: None,
         pay: None,
+        value: None,
         counties: crate::national_counties::national_county_reference()
             .expect("the county reference fixture loads"),
         cohorts,

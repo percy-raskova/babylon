@@ -1,16 +1,19 @@
 //! A modder's rule joins the captured national rule pack, runs in the live tick, and replays from
-//! the captured bytes; a rule the checker or the governance tables refuse never captures.
+//! the captured bytes; a rule the checker or the governance tables refuse never captures. A modder's figures join
+//! the captured defines the same way (ADR460).
 use babylon_bsl::structural_verbs::CollectingSink;
 use babylon_graph::hypergraph_store::HypergraphStore;
 use babylon_graph::substrate::GraphSubstrate;
+use babylon_kernel::economic_identity::EconomicFunction;
 use babylon_kernel::replay::{ReplaySeed, ReplaySessionId};
 use babylon_persistence::economic_catalog::{
-    CapturedEconomicCatalog, EconomicCatalogError, ModRules, RulePackReason,
+    self, CapturedEconomicCatalog, EconomicCatalogError, EconomicOpening, ModRules, RulePackReason,
     SourceArtifactKind as Kind,
 };
 use babylon_persistence::identity::CampaignId;
 use babylon_tick::material_replay::MaterialReplaySession;
 use babylon_tick::replay_session::ReplayCommitDisposition;
+use std::collections::BTreeMap;
 use uuid::Uuid;
 #[path = "fixtures/national_capture.rs"]
 mod national_capture;
@@ -172,4 +175,61 @@ fn a_mod_rule_with_an_ungoverned_effect_is_refused_with_its_file() {
             && message.contains("organization-period.bsl"),
         "the message names the rule and its file: {message}"
     );
+}
+
+/// What the workplaces of each trade hold as the country opens, in the goods' own units together.
+fn opening_shelves(opening: &EconomicOpening) -> BTreeMap<EconomicFunction, u128> {
+    let mut shelves = BTreeMap::new();
+    for site in &opening.sites {
+        let held = shelves.entry(site.function).or_default();
+        for stock in &site.opening_stock {
+            *held += u128::from(stock.amount.quantity);
+        }
+    }
+    shelves
+}
+
+#[test]
+fn a_mods_figures_open_the_game_and_reopen_from_the_captured_bytes() {
+    let capture = |mods: &ModRules| {
+        CapturedEconomicCatalog::capture_national_campaign_with_mods(
+            economic_catalog::national_game_catalog_input(),
+            campaign(),
+            mods,
+        )
+        .expect("the game captures")
+    };
+    let text = "[stocks_by_trade]\n\
+                supplies_bps = { food = 30000 }\n\
+                finished_bps = { food = 9000 }\n";
+    let file = ("full-larders.toml".to_owned(), text.as_bytes().to_vec());
+    let mods = ModRules::from_files(vec![file]).expect("the figures read");
+    let shipped = capture(&ModRules::none());
+    let modded = capture(&mods);
+
+    let defines = |catalog: &CapturedEconomicCatalog| {
+        catalog
+            .source(Kind::NationalGamePolicy)
+            .expect("the captured defines")
+            .to_vec()
+    };
+    assert!(
+        defines(&modded).starts_with(&defines(&shipped)),
+        "the game's own defines stand, and the mod's figures follow them"
+    );
+    let before = opening_shelves(shipped.opening());
+    let after = opening_shelves(modded.opening());
+    for (trade, held) in &before {
+        let modded = after[trade];
+        if *trade == EconomicFunction::Food {
+            assert!(modded > *held, "food keeps more: {modded} against {held}");
+        } else {
+            assert_eq!(modded, *held, "{trade:?} keeps what it kept");
+        }
+    }
+
+    // No mods folder takes part in the reopening.
+    let reopened = CapturedEconomicCatalog::decode(modded.canonical_bytes(), modded.digest())
+        .expect("the captured catalog reopens");
+    assert_eq!(opening_shelves(reopened.opening()), after);
 }

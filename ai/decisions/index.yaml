@@ -77,12 +77,23 @@ meta:
   # stamps, ADR405 = goods go the way that costs least,
   # ADR470 = fuel by pipeline and to every place (PER-405).
   # ADR465 = the whole game on a computer with 16 GB of memory (mainline).
+  # ADR460-464 = Volume 2 in play (PER-370), claimed 2026-12-23.
 decisions:
   ADR465_the_game_plays_on_a_sixteen_gigabyte_computer:
     title: The whole game plays on a computer with 16 GB of memory, so each part holds what it needs only while it works, and only one part at a time reads the world again
     status: accepted
     date: '2026-12-24'
     file: ADR465_the_game_plays_on_a_sixteen_gigabyte_computer.yaml
+  ADR461_labour_in_hours_against_labour_in_money:
+    title: Each close reads the hours every workplace and home worked against the hours its money stands for, and homes work the hours that time surveys count
+    status: accepted
+    date: '2026-12-24'
+    file: ADR461_labour_in_hours_against_labour_in_money.yaml
+  ADR460_each_trade_keeps_the_stocks_its_trade_keeps:
+    title: Each trade holds the supplies and the finished goods its trade holds in fact, and no workplace holds less supplies than the next period uses
+    status: accepted
+    date: '2026-12-23'
+    file: ADR460_each_trade_keeps_the_stocks_its_trade_keeps.yaml
   ADR406_a_stoppage_leaves_the_machines_to_wear:
     title: The forecast of a strike counts the wear of idle machines and the goods the employer still sells from stock, and the county's workplaces are listed by what their books show
     status: accepted

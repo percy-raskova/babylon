@@ -162,7 +162,7 @@ pub(super) fn aid_food_report(view: &OrganizerView, aid: &OrganizerMaterialAidPr
                 observer_ui::grouped(required)
             )
         }
-        _ => "No food report available.".into(),
+        _ => "We don't know how much food they have.".into(),
     }
 }
 
@@ -212,31 +212,34 @@ pub(super) fn headline(facts: &OrganizerPartnerFacts) -> String {
             required,
             ..
         } => format!(
-            "Opening pantry: {} parcels on hand, {} required",
+            "They have {} parcels of food, and need {}",
             observer_ui::grouped(*opening_stock),
             observer_ui::grouped(*required)
         ),
         OrganizerPartnerFacts::FoodProvision {
             consumed, required, ..
         } => format!(
-            "Food consumed: {} of {} parcels required",
+            "They ate {} of the {} parcels they needed",
             observer_ui::grouped(*consumed),
             observer_ui::grouped(*required)
         ),
         OrganizerPartnerFacts::EssentialServices { services } => services.first().map_or_else(
-            || "Shared service requirements".to_owned(),
+            || "The services they need".to_owned(),
             |s| {
-                format!(
-                    "{}: {} {} unmet",
-                    s.commodity.label,
-                    observer_ui::grouped(s.unmet),
-                    s.commodity.unit_label
-                )
+                if s.unmet == 0 {
+                    format!("{}: they had all they needed", s.commodity.label)
+                } else {
+                    format!(
+                        "{}: short of {}",
+                        s.commodity.label,
+                        amount_of(s.unmet, &s.commodity.unit_label)
+                    )
+                }
             },
         ),
         OrganizerPartnerFacts::ParticipationTime { remaining, .. } => {
             format!(
-                "{} household hours remained at close",
+                "They had {} hours left over",
                 observer_ui::grouped(*remaining)
             )
         }
@@ -254,9 +257,8 @@ pub(super) fn plain(facts: &OrganizerPartnerFacts) -> String {
             required,
             opening_stock,
         } => format!(
-            "they have {} {} of food and need {}.",
-            observer_ui::grouped(*opening_stock),
-            commodity.unit_label,
+            "they have {}, and need {}.",
+            amount_of(*opening_stock, &commodity.unit_label),
             observer_ui::grouped(*required)
         ),
         FoodProvision {
@@ -269,9 +271,8 @@ pub(super) fn plain(facts: &OrganizerPartnerFacts) -> String {
                 "they had all the food they needed.".to_owned()
             } else {
                 format!(
-                    "they went short of {} {} of the {} they needed.",
-                    observer_ui::grouped(*unmet),
-                    commodity.unit_label,
+                    "they went short of {}, out of the {} they needed.",
+                    amount_of(*unmet, &commodity.unit_label),
                     observer_ui::grouped(*required)
                 )
             }
@@ -303,24 +304,45 @@ pub(super) fn detail(facts: &OrganizerPartnerFacts) -> String {
     };
     match facts {
         OpeningAssessment { commodity, required, opening_stock } => format!(
-            "They had {} {} in the house, and need {} a period.",
-            observer_ui::grouped(*opening_stock),commodity.unit_label,observer_ui::grouped(*required)
+            "They had {} in the house, and need {} a period.",
+            amount_of(*opening_stock, &commodity.unit_label),
+            observer_ui::grouped(*required)
         ),
-        FoodProvision { commodity,required,consumed,unmet,closing,purchased,settled_micros } => format!(
-            "They went {} {} short on food: they ate {} of the {} they needed, and had {} left. They bought {} for {}.",
-            observer_ui::grouped(*unmet), commodity.unit_label, observer_ui::grouped(*consumed),
-            observer_ui::grouped(*required),observer_ui::grouped(*closing),observer_ui::grouped(*purchased),
-            human_numbers::money(*settled_micros)
-        ),
+        FoodProvision { commodity,required,consumed,unmet,closing,purchased,settled_micros } => {
+            let fed = if *unmet == 0 {
+                format!(
+                    "They ate all they needed, {},",
+                    amount_of(*required, &commodity.unit_label)
+                )
+            } else {
+                format!(
+                    "They went short of {}: they ate {} of the {} they needed,",
+                    amount_of(*unmet, &commodity.unit_label),
+                    observer_ui::grouped(*consumed),
+                    observer_ui::grouped(*required)
+                )
+            };
+            format!(
+                "{fed} and had {} left. They bought {} for {}.",
+                observer_ui::grouped(*closing),
+                observer_ui::grouped(*purchased),
+                human_numbers::money(*settled_micros)
+            )
+        }
         EssentialServices { services } => services.iter().map(|service| format!(
-            "{}: they went {} {} short. They needed {}; {} were provided, and they used {}. {} were left over, and {} ran out. They paid {} and got {} back.",
-            service.commodity.label,observer_ui::grouped(service.unmet),service.commodity.unit_label,
+            "{}: they went {}. They needed {}; {} were provided, and they used {}. {} were left over, and {} ran out. They paid {} and got {} back.",
+            service.commodity.label,
+            if service.unmet == 0 {
+                "short of nothing".to_owned()
+            } else {
+                format!("short of {}", amount_of(service.unmet, &service.commodity.unit_label))
+            },
             observer_ui::grouped(service.required),observer_ui::grouped(service.performed),observer_ui::grouped(service.satisfied),
             observer_ui::grouped(service.unused),observer_ui::grouped(service.expired),
             human_numbers::money(service.settled_micros),human_numbers::money(service.refunded_micros)
         )).collect::<Vec<_>>().join("\n"),
         ParticipationTime { attended,protected,unpaid,contributed,remaining,.. } => format!(
-            "They have {} hours left in a period. They spend {} at work, keep {} for themselves, spend {} on unpaid work at home and give {} to others.",
+            "They had {} hours left over. They spent {} at work, kept {} for themselves, spent {} on unpaid work at home and gave {} to others.",
             observer_ui::grouped(*remaining),observer_ui::grouped(*attended),observer_ui::grouped(*protected),
             observer_ui::grouped(*unpaid),observer_ui::grouped(*contributed)
         ),

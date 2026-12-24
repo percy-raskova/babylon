@@ -488,7 +488,10 @@ mod tests {
                 (t.group.kind == MapSymbol::FoodShortage).then(|| (e, s.label.clone()))
             })
             .expect("a deficit at the household residence");
-        assert!(label.contains("2 of 6") && label.contains("P3"), "{label}");
+        assert!(
+            label.contains("2 of the 6") && label.contains("Period 3"),
+            "{label}"
+        );
         world.trigger(ObserverKeyboardActivate {
             entity: marker,
             context: Some(context.clone()),
@@ -612,7 +615,7 @@ mod tests {
         assert!(
             copy.contains("Macomb County, MI · household food")
                 && copy.contains("5 households")
-                && copy.contains("b2b2b2b2"),
+                && copy.contains("The worst off: 5 households"),
             "{copy}"
         );
         assert!(!copy.contains("c3c3c3c3"), "{copy}");
@@ -762,7 +765,7 @@ mod tests {
         assert!(world
             .query::<&Text>()
             .iter(world)
-            .any(|t| t.0.contains("4 consumed · 2 unmet")));
+            .any(|t| t.0.contains("ate 4 and went without 2")));
         {
             let mut frame = world.resource_mut::<ObserverFrame>();
             let rows = &mut frame
@@ -780,10 +783,9 @@ mod tests {
         }
         app.update();
         let world = app.world_mut();
-        assert!(world
-            .query::<&Text>()
-            .iter(world)
-            .any(|t| t.0.contains("no unmet food need recorded")));
+        assert!(world.query::<&Text>().iter(world).any(|t| t
+            .0
+            .contains("nobody here is known to have gone without food")));
         {
             let mut frame = world.resource_mut::<ObserverFrame>();
             frame
@@ -801,7 +803,7 @@ mod tests {
         assert!(world
             .query::<&Text>()
             .iter(world)
-            .any(|t| t.0.contains("no household food reading")));
+            .any(|t| t.0.contains("we don't know how households here ate")));
     }
 
     #[test]

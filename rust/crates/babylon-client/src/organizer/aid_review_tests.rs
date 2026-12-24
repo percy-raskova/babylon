@@ -162,7 +162,7 @@ fn aid_cards_show_what_each_partner_shared_before_choosing_a_gift() {
     }
     app.update();
     assert!(panel_has_visible_text(&mut app, false,
-        "Who: With Cook Independent Solidarity Partners\nNo food report available.\nDone: when period 4 closes · by freight, which can be late or lost"));
+        "Who: With Cook Independent Solidarity Partners\nWe don't know how much food they have.\nDone: when period 4 closes · by freight, which can be late or lost"));
     app.world_mut()
         .resource_mut::<ObserverSession>()
         .viewed_tick = 1;
@@ -422,7 +422,7 @@ fn aid_review_names_captured_terms_and_routine_after_selection_changes() {
             for term in [
                 label,
                 "We can send up to 8, of 1,000 grams each.",
-                "We have $0.00012. We can give up to $0.00001.",
+                "We have $0.00012, and can give up to $0.00001 of it.",
                 "Sending takes them 2 hours for each",
                 "3 organizer-hours",
                 "They've said they'd take food",
@@ -440,12 +440,12 @@ fn aid_review_names_captured_terms_and_routine_after_selection_changes() {
                 "{review}"
             );
             assert!(
-                review.contains(if active {
+                gift.contains(if active {
                     "Our neighborhood work waits this once"
                 } else {
                     "neighborhood routine stays paused"
                 }),
-                "{review}"
+                "{gift}"
             );
             assert!(!review.contains("card above"), "{review}");
             assert_eq!(

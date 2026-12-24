@@ -200,7 +200,7 @@ fn hearing_marker(scope: &Scope, anchors: &CountyAnchors) -> Option<PartnerMarke
             scope.session.viewed_tick,
             Destination::Detail(DispatchDestination::Inspector(OrganizerInspector::Hearing)),
         ),
-        name: format!("{kind} · P{period}"),
+        name: format!("{kind} · period {period}"),
         county_name: String::new(),
         symbol: MapSymbol::Hearing,
         anchor: anchors.county_position(county)?,

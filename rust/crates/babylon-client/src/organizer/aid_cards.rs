@@ -146,22 +146,22 @@ fn food(gift: Gift, terms: &OrganizerMaterialAidPreview) -> Sheet {
 
 /// The money: who pays, the most we may give, and when they can spend it.
 fn money(gift: Gift, terms: &OrganizerMaterialAidPreview) -> Sheet {
+    let most = human_numbers::money(terms.maximum_cash_micros);
     let pays = match terms.funding {
         OrganizerAidFunding::Unavailable => "There's no money for it.".into(),
         OrganizerAidFunding::Mandated => {
-            "Another group pays, and we don't know how much it has.".into()
+            format!("Another group pays up to {most}, and we don't know how much it has.")
         }
         OrganizerAidFunding::Organization { cash_micros } => {
-            format!("We have {}.", human_numbers::money(cash_micros))
+            let ours = human_numbers::money(cash_micros);
+            if cash_micros < terms.maximum_cash_micros {
+                format!("We have {ours}, and that's the most we can give.")
+            } else {
+                format!("We have {ours}, and can give up to {most} of it.")
+            }
         }
     };
-    let mut lines = vec![(
-        Glyph::Coin,
-        format!(
-            "{pays} We can give up to {}.",
-            human_numbers::money(terms.maximum_cash_micros)
-        ),
-    )];
+    let mut lines = vec![(Glyph::Coin, pays)];
     lines.push(match terms.cash_receiving_consent {
         OrganizerGiftConsent::Refuse => (Glyph::Lock, "They won't take money.".into()),
         OrganizerGiftConsent::Accept => (

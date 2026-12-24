@@ -439,14 +439,20 @@ pub(super) fn report_origin(item: &OrganizerObservation) -> &'static str {
 }
 
 pub(super) fn report_caption(item: &OrganizerObservation) -> String {
+    let when = if item.observed_period == item.acquired_period {
+        format!("period {}", item.observed_period)
+    } else {
+        format!(
+            "seen in period {}, heard in period {}",
+            item.observed_period, item.acquired_period
+        )
+    };
     format!(
-        "{} · seen in period {}, heard in period {} · {}",
+        "{} · {when} · {}",
         match &item.report {
             OrganizerReport::Partner { facts, .. } => super::partner_copy::headline(facts),
             other => report_kind(other).to_owned(),
         },
-        item.observed_period,
-        item.acquired_period,
         report_origin(item)
     )
 }
@@ -456,19 +462,27 @@ pub(super) fn observation(
     item: &OrganizerObservation,
     current_period: u64,
 ) -> String {
+    let when = if item.observed_period == item.acquired_period {
+        format!("It's from period {}.", item.observed_period)
+    } else {
+        format!(
+            "They saw it in period {}, and we heard in period {}.",
+            item.observed_period, item.acquired_period
+        )
+    };
     let mut text = format!(
-        "{}\n\nIt comes from {}. They saw it in period {}, and we heard in period {}.\n{}.\nIt's about {}.",
+        "{}\n\nIt comes from {}. {when}\n{}.",
         report(&item.report),
         partner(view, item.source_actor_id),
-        item.observed_period,
-        item.acquired_period,
         report_origin(item),
-        if matches!(item.report, OrganizerReport::Partner { .. }) {
-            partner(view, item.subject_id)
-        } else {
-            &view.workplace_label
-        },
     );
+    let of_others = matches!(item.report, OrganizerReport::Partner { .. })
+        && item.subject_id != item.source_actor_id;
+    if of_others {
+        let _ = write!(text, "\nIt's about {}.", partner(view, item.subject_id));
+    } else if !matches!(item.report, OrganizerReport::Partner { .. }) {
+        let _ = write!(text, "\nIt's about {}.", view.workplace_label);
+    }
     if let OrganizerReport::Partner { facts, .. } = &item.report {
         let prior = super::partner_copy::prior(view, item, current_period, facts);
         if let Some((r, previous)) = prior {
@@ -1665,6 +1679,14 @@ pub(super) fn closing_report(client: &OrganizerClient, session: &ObserverSession
     text
 }
 
+/// Whether the plan is a gift, whose cards say what it is and what comes after (`aid_cards`).
+const fn gives_help(choice: OrganizerChoice) -> bool {
+    matches!(
+        choice,
+        OrganizerChoice::LocalAid | OrganizerChoice::RemoteAid
+    )
+}
+
 fn preview_review(client: &OrganizerClient, preview: &OrganizerPreview) -> String {
     let mut text = choice_at(client.view.as_ref(), preview.choice);
     if let OrganizerAllocation::Collection { target_cash_micros } = preview.allocation {
@@ -1674,7 +1696,8 @@ fn preview_review(client: &OrganizerClient, preview: &OrganizerPreview) -> Strin
             crate::human_numbers::money(target_cash_micros)
         );
     }
-    if let Some(view) = &client.view {
+    let gift = gives_help(preview.choice);
+    if let Some(view) = client.view.as_ref().filter(|_| !gift) {
         let _ = write!(text, "\n{}", flavor(view, preview.choice));
     }
     if let Some(view) = client
@@ -1736,14 +1759,12 @@ fn preview_review(client: &OrganizerClient, preview: &OrganizerPreview) -> Strin
             );
         }
     }
-    let _ = write!(text, "\n{}", preview_routine(preview));
-    if matches!(
-        preview.choice,
-        OrganizerChoice::LocalAid | OrganizerChoice::RemoteAid
-    ) {
+    if gift {
         text.push_str(
-            "\nNothing is set aside yet: no money, no food, no room on the road and no hours. Help doesn't oblige them to agree with us.",
+            "\nNothing is set aside yet: no money, no food, no room on the road and no hours.",
         );
+    } else {
+        let _ = write!(text, "\n{}", preview_routine(preview));
     }
     if preview.choice == OrganizerChoice::Reinforce {
         let _ = write!(text, "\n{REINFORCE_CONSEQUENCE}");
@@ -1840,6 +1861,8 @@ fn append_preview_result(text: &mut String, client: &OrganizerClient, preview: &
         } else if !matches!(
             preview.choice,
             OrganizerChoice::PauseStanding
+                | OrganizerChoice::LocalAid
+                | OrganizerChoice::RemoteAid
                 | OrganizerChoice::ReviewContact(_)
                 | OrganizerChoice::Agitate { .. }
                 | OrganizerChoice::DeclareDoctrine { .. }
@@ -2059,7 +2082,10 @@ fn evidence_inspector(
             report_count(client.evidence_ids(period).len())
         );
     } else if period == view.period {
-        let _ = write!(text, "\nThis list has the newest {} of the {} we've had up to period {}. The rest are in the Archive.", view.observations.len(), report_count(usize::try_from(view.total_observation_count).unwrap_or(usize::MAX)), view.period);
+        let had = usize::try_from(view.total_observation_count).unwrap_or(usize::MAX);
+        if had > view.observations.len() {
+            let _ = write!(text, "\nThis list has the newest {} of the {} we've had up to period {}. The rest are in the Archive.", view.observations.len(), report_count(had), view.period);
+        }
     } else {
         text.push_str("\nThe Archive has each group's and workplace's reports up to this period.");
     }
@@ -3198,7 +3224,7 @@ mod tests {
         for told in [
             "Up to 2 parcels of food and $0.00001 go to Northern relief association.",
             "The people who give it have 12, need 4 and can spare 8.",
-            "We can give up to $0.00001.",
+            "can give up to $0.00001 of it.",
             "Food like it sells for $0.000025 a parcel. A gift has no price.",
             "We don't know yet how many they have.",
             "It gets there in period 3 at the earliest, and it may be late.",
@@ -3210,7 +3236,6 @@ mod tests {
         assert!(plan.contains(
             "Nothing is set aside yet: no money, no food, no room on the road and no hours"
         ));
-        assert!(plan.contains("Help doesn't oblige them to agree with us"));
     }
 
     #[test]
@@ -3304,10 +3329,7 @@ mod tests {
         }
         assert!(!text.contains("own needs, cash and time"), "{text}");
         let review = review(&client, false, false, false);
-        assert!(
-            review.contains("They decide for themselves whether to take part"),
-            "{review}"
-        );
+        assert!(review.contains("Nothing is set aside yet"), "{review}");
     }
 
     #[test]

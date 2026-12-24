@@ -348,7 +348,7 @@ pub(super) fn paint_neighbors(scope: Scope, mut captions: Query<(&NeighborCaptio
             )
             .and_then(|id| scope.client.lawful_evidence(id, scope.session.viewed_tick));
         text.set_if_neq(Text::new(report.map_or_else(
-            || "No further report in this view".into(),
+            || "There's no other report this way.".into(),
             presentation::report_caption,
         )));
     }

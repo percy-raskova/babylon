@@ -543,7 +543,7 @@ fn private_payers_review_the_same_basket_with_identical_terms_and_controls() {
             painted.contains("Up to $3.00 goes to"),
             "{painted}"
         );
-        assert!(painted.contains("Another group pays, and we don't know how much it has"), "{painted}");
+        assert!(painted.contains("and we don't know how much it has"), "{painted}");
         assert!(confirmation_enabled(&app));
         let world = app.world_mut();
         let mut controls = world.query::<(&ActionButton, &Node, &UiGlobalTransform)>();

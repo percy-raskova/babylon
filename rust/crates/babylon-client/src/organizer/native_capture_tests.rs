@@ -939,6 +939,7 @@ fn fixture_based_native_election_screens() {
                 households: 2,
                 joined_period: 1,
             }],
+            left: Vec::new(),
         });
     });
 }
@@ -1013,6 +1014,7 @@ fn fixture_based_native_meeting_cards() {
                 households: 12,
                 joined_period: 1,
             }],
+            left: Vec::new(),
         });
     });
 }

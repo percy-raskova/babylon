@@ -181,6 +181,7 @@ fn fixture_with_slices(strike: Option<OrganizerStrikeNotice>) -> App {
             detentions: Vec::new(),
             cold: Vec::new(),
             slices: vec![slice(1, 3), slice(2, 34)],
+            left: Vec::new(),
         });
     }
     app.update();

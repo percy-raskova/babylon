@@ -11,7 +11,9 @@ use crate::organizer::{
     organize_cards, organize_sites, pay_cuts, presentation, strike_cards, strike_sites, tenants,
     workspace, OrganizerClient, OrganizerInspector,
 };
-use babylon_persistence::runtime_session::{OrganizerChoice, OrganizerStrikeNotice};
+use babylon_persistence::runtime_session::{
+    OrganizerChoice, OrganizerStrikeNotice, RuntimeSessionRequest,
+};
 use babylon_practice_contract::{
     OrganizationContract, OrganizerAgitationNotice, OrganizerCountyLandlord,
     OrganizerCountyWorkplace, OrganizerLandlord, OrganizerPayCut, OrganizerPayCuts,
@@ -994,4 +996,29 @@ fn the_wear_of_idle_machines_is_told_as_a_part_of_the_loss() {
         ", $80.00 of it the wear of machines left idle"
     );
     assert_eq!(strike_sites::wear_words(&losing()), "");
+}
+
+#[test]
+fn a_plan_to_call_leaves_when_our_call_stands() {
+    for (call_stands, plan) in [
+        (true, OrganizerChoice::Hold),
+        (false, call(4, Some(ELSEWHERE))),
+    ] {
+        let (mut client, mut session, request, mut snapshot) =
+            crate::organizer::tests::status_fixture();
+        let RuntimeSessionRequest::OrganizerStatus { request_id, .. } = request else {
+            panic!("the fixture asks for the status");
+        };
+        client.draft.as_mut().expect("fixture draft").choice = call(4, Some(ELSEWHERE));
+        snapshot.view.strike = Some(notice(call_stands.then_some(OrganizerStrikeCall {
+            asked_steps: 4,
+            called_period: 3,
+            workplace: Some(ELSEWHERE),
+            line: None,
+        })));
+        client
+            .status(request_id, snapshot, &mut session)
+            .expect("the status is admitted");
+        assert_eq!(client.choice(), plan, "{call_stands}");
+    }
 }

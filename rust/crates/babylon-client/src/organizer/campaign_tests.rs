@@ -253,6 +253,7 @@ pub(crate) fn fixture(page: Option<CountyGovernmentPage>) -> App {
                 households: 2,
                 joined_period: 1,
             }],
+            left: Vec::new(),
         });
     }
     app.update();

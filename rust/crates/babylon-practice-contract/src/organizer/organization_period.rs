@@ -1174,18 +1174,24 @@ impl Weighing<'_> {
     }
 
     /// The rise of each contract the organization won, on the decider's own hours, one benefit
-    /// for each period of the last year the won rate held (ADR348 R5).
+    /// for each period of `within` the contract covers (ADR348 R5): of the last year, what it
+    /// brought; of the coming one, what it is signed to bring. A contract that has ended counts
+    /// no period past its last.
     fn contract_rises(
         &self,
         member: OrganizationMemberId,
         household: [u8; 32],
         slice: Option<&MemberSlice>,
+        within: Range<u64>,
     ) -> Result<Vec<MembershipBenefit>, OrganizerError> {
         let mut rises = Vec::new();
         for contract in &self.book.contracts {
-            let first = contract
-                .from_period
-                .max(self.period.saturating_sub(TICKS_PER_YEAR));
+            let first = contract.from_period.max(within.start);
+            let end = contract
+                .last_period
+                .checked_add(1)
+                .ok_or(OrganizerError::Arithmetic)?
+                .min(within.end);
             rises.extend(self.rise_benefits(
                 household,
                 slice,
@@ -1193,7 +1199,7 @@ impl Weighing<'_> {
                     site_id: contract.site_id,
                     unit_id: contract.unit_id,
                     micros_per_hour: contract.rise_micros_per_hour,
-                    periods: first..self.period,
+                    periods: first..end,
                     kind: BenefitKind::ContractRise,
                 },
                 |held| contract_rise_receipt(self.config, member, contract, held),
@@ -1262,6 +1268,83 @@ impl Weighing<'_> {
         )
     }
 
+    /// What a standing call or a demand asks for a slice over the coming year. While a call stands
+    /// at its workplace the rise it asks is what membership would bring it, whether it weighs
+    /// joining or staying (ADR348 R10); before any call, the steps an organizing demand standing
+    /// there asks are (ADR363 R1).
+    fn coming_rises(
+        &self,
+        member: OrganizationMemberId,
+        household: [u8; 32],
+        slice: &MemberSlice,
+        (asked_rise, demand_step): (Option<i128>, Option<i128>),
+    ) -> Result<Vec<MembershipBenefit>, OrganizerError> {
+        if let Some(rise) = asked_rise {
+            return self.asked_rises(member, household, slice, rise);
+        }
+        let demanded = self
+            .demands
+            .iter()
+            .any(|at| (at.site_id, at.unit_id) == (slice.site_id, slice.unit_id));
+        let Some(step) = demand_step.filter(|_| demanded) else {
+            return Ok(Vec::new());
+        };
+        let rise = step
+            .checked_mul(i128::from(ORGANIZING_DEMAND_STEPS))
+            .ok_or(OrganizerError::Arithmetic)?;
+        self.demanded_rises(member, household, slice, rise)
+    }
+
+    /// The raise the organization has won and signed at a member slice's workplace, over the
+    /// periods of the coming year its contract runs: what membership brings it for as long as the
+    /// contract does (ADR348 R10, amended 2026-12-24). The slice counted the same raise while the
+    /// call only asked for it.
+    fn signed_rises(
+        &self,
+        member: OrganizationMemberId,
+        household: [u8; 32],
+        slice: &MemberSlice,
+    ) -> Result<Vec<MembershipBenefit>, OrganizerError> {
+        let year_end = self
+            .period
+            .checked_add(TICKS_PER_YEAR)
+            .ok_or(OrganizerError::Arithmetic)?;
+        self.contract_rises(member, household, Some(slice), self.period..year_end)
+    }
+
+    /// The digest of a decider's own decision, the root of a join's or a leave's outcome.
+    fn decision_receipt(
+        &self,
+        member: OrganizationMemberId,
+        household: [u8; 32],
+        slice: Option<MemberSlice>,
+        decision: MembershipDecision,
+    ) -> Result<[u8; 32], OrganizerError> {
+        let organization = self.config.controlled_actor_id;
+        match slice {
+            None => contract::identity(
+                b"babylon.org-membership-decision.v1",
+                &(
+                    self.config.campaign_id,
+                    organization,
+                    household,
+                    self.period,
+                    decision,
+                ),
+            ),
+            Some(_) => contract::identity(
+                b"babylon.org-membership-decision.slice.v1",
+                &(
+                    self.config.campaign_id,
+                    organization,
+                    member,
+                    self.period,
+                    decision,
+                ),
+            ),
+        }
+    }
+
     /// One decider's row, or none when no receipt of the period shows it: without its receipts
     /// nothing decides for it. A decider is a whole group (`slice` none) or a slice of one.
     fn row(
@@ -1308,30 +1391,21 @@ impl Weighing<'_> {
                 .filter(|row| row.member == member)
                 .map(|row| row.benefit),
         );
-        benefits.extend(self.contract_rises(member, household, slice.as_ref())?);
+        let last_year = self.period.saturating_sub(TICKS_PER_YEAR)..self.period;
+        benefits.extend(self.contract_rises(member, household, slice.as_ref(), last_year)?);
         let standing = HouseholdStanding {
             household,
             pay_per_period_micros: pay,
             // No receipt yet shows a household taking work the organization's people stopped.
             struck_work_taken: None,
         };
-        // While a call stands at a slice's workplace, the rise it asks is what membership would
-        // bring the slice, whether it weighs joining or staying (ADR348 R10).
         let mut offered: Vec<MembershipBenefit> = offered.into_iter().collect();
-        if let (Some(rise), Some(slice)) = (asked_rise, slice.as_ref()) {
-            offered.extend(self.asked_rises(member, household, slice, rise)?);
-        }
-        // Before any call, the steps an organizing demand standing there asks are (ADR363 R1).
-        if let (None, Some(step), Some(slice)) = (asked_rise, demand_step, slice.as_ref()) {
-            let demanded = self
-                .demands
-                .iter()
-                .any(|at| (at.site_id, at.unit_id) == (slice.site_id, slice.unit_id));
-            if demanded {
-                let rise = step
-                    .checked_mul(i128::from(ORGANIZING_DEMAND_STEPS))
-                    .ok_or(OrganizerError::Arithmetic)?;
-                offered.extend(self.demanded_rises(member, household, slice, rise)?);
+        if let Some(slice) = slice.as_ref() {
+            let asks = (asked_rise, demand_step);
+            offered.extend(self.coming_rises(member, household, slice, asks)?);
+            // An invited slice is paid a won raise whether it joins or not.
+            if invited_by.is_none() {
+                offered.extend(self.signed_rises(member, household, slice)?);
             }
         }
         let decision = match invited_by {
@@ -1341,28 +1415,7 @@ impl Weighing<'_> {
             None => crate::weigh_staying(self.dues, &standing, &offered, &benefits, self.period),
         }
         .map_err(|_| OrganizerError::InvalidState)?;
-        let decision_receipt = match slice {
-            None => contract::identity(
-                b"babylon.org-membership-decision.v1",
-                &(
-                    self.config.campaign_id,
-                    organization,
-                    household,
-                    self.period,
-                    decision,
-                ),
-            )?,
-            Some(_) => contract::identity(
-                b"babylon.org-membership-decision.slice.v1",
-                &(
-                    self.config.campaign_id,
-                    organization,
-                    member,
-                    self.period,
-                    decision,
-                ),
-            )?,
-        };
+        let decision_receipt = self.decision_receipt(member, household, slice, decision)?;
         Ok(Some(OrganizerMembershipRow {
             household,
             slice,

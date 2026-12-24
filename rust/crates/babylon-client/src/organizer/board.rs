@@ -317,8 +317,8 @@ pub(super) fn subject_reading(scope: &Scope) -> String {
             || "No contributor statement available in this period.".into(),
             |position| {
                 format!(
-                    "{} · {}\n{}",
-                    position.label, position.concern, position.objection
+                    "Our members promise {} hours of their own time a period. What their households need comes first.",
+                    crate::observer_ui::grouped(position.promised_hours)
                 )
             },
         ),

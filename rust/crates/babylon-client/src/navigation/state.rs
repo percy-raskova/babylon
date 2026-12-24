@@ -190,6 +190,8 @@ pub enum OrganizerInspector {
     /// The jails and prisons: who is held, where an uprising stands, and the order that sends our members' hours there
     /// (ADR450, ADR452).
     Prisons,
+    /// Every jail and prison, one by one: what the reading of the jails and prisons leaves behind a tap.
+    PrisonRoll,
     /// Contact: the card table of an engagement with the State at the street, where the
     /// organizer loads a hand, plays it out against the State's dice or leaves it to the engine.
     Contact,

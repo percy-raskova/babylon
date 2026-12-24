@@ -1940,6 +1940,7 @@ const fn plain_title(open: OrganizerInspector) -> &'static str {
         OrganizerInspector::ClosingReport => super::closing_report::TITLE,
         OrganizerInspector::StrikeFund => super::strike_fund::TITLE,
         OrganizerInspector::Prisons => super::prisons::TITLE,
+        OrganizerInspector::PrisonRoll => super::prisons::ROLL_TITLE,
         OrganizerInspector::StrikeSites => super::strike_sites::TITLE,
         OrganizerInspector::OrganizeSites => super::organize_sites::TITLE,
         OrganizerInspector::Detention => super::detention::TITLE,
@@ -2155,7 +2156,10 @@ pub(super) fn inspector_text(
         inspector_body = super::strike_fund::reading(client, session);
     }
     if open == OrganizerInspector::Prisons {
-        inspector_body = super::prisons::reading(client, session, view_shown, god_mode);
+        inspector_body = super::prisons::reading(client, session);
+    }
+    if open == OrganizerInspector::PrisonRoll {
+        inspector_body = super::prisons::roll(client, session, view_shown, god_mode);
     }
     if open == OrganizerInspector::StrikeSites {
         inspector_body = super::strike_sites::reading(client, session, view_shown, god_mode);

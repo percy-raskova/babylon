@@ -232,6 +232,7 @@ const fn stock(board: OrganizerInspector) -> Option<CardStock> {
         | OrganizerInspector::Detention
         | OrganizerInspector::Government
         | OrganizerInspector::Prisons
+        | OrganizerInspector::PrisonRoll
         | OrganizerInspector::Election => Some(CardStock::Form),
         _ => None,
     }

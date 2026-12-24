@@ -10,6 +10,7 @@ mod action_style;
 mod amount_editor;
 mod archive_nav;
 mod draft;
+mod prison_tips;
 mod prisons;
 
 mod county;

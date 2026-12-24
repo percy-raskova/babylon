@@ -1,19 +1,24 @@
 //! The jails and prisons (ADR450 to ADR452): who is held where, where an uprising stands, and the order that sends the
 //! members' hours to the people held in one place or to their families.
 //!
-//! The reading and the period's news read one page of the organizer's snapshot, `PrisonsPage`. Who is held, the
-//! officers and an uprising are public. How many are organized inside is not: the reading shows it in the full view
-//! alone, and at the place where our own members work.
+//! Two pages and the period's news read one page of the organizer's snapshot, `PrisonsPage`. The first says in a
+//! sentence how things stand and shows the few places that need a decision; the second, behind a button, lists every
+//! place. Who is held, the officers and an uprising are public. How many are organized inside is not, and neither is
+//! how the people held stand against the guards: both pages show them in the full view alone, and at the place where
+//! our own members work.
 use super::campaign::Control;
+use super::prison_tips::Told;
 #[cfg(test)]
 use super::ui::ActionButton;
 use super::ui::{self, DetailControls, OrganizerAction};
 use super::{strike_fund, OrganizerClient, OrganizerInspector};
 use crate::human_numbers;
-use crate::navigation::{GodMode, Perspective};
+use crate::navigation::{GodMode, Navigation, Perspective};
 use crate::observer::ObserverSession;
 use crate::observer_io::ObserverSet;
 use crate::observer_theme as theme;
+use crate::observer_ui::ObserverFontRole;
+use babylon_kernel::opposition::{Pole, Reading, Share, Sides};
 use babylon_persistence::runtime_session::{OrganizerView, PrisonRow, PrisonStanding, PrisonsPage};
 use babylon_practice_contract::{
     OrganizerChoice, OrganizerPrisonHours, OrganizerPrisonNotice, OrganizerPrisonWork,
@@ -26,12 +31,8 @@ use std::fmt::Write as _;
 /// The title of the reading, and the label of the board's control that opens it.
 pub(super) const TITLE: &str = "Jails and prisons";
 
-/// The decision question the reading answers (UI-10).
-pub(super) const QUESTION: &str =
-    "Who is held, who stands with them, and where do our members' hours do the most?";
-
-/// What the rules say, in the reader's words (ADR450, ADR451).
-const HOW: &str = "Public money fills the jails: the police it pays take people in, more of them where more are out of work. The same money pays the officers. Where it falls short, the officers still at work can hold fewer people by force and deliver less of what everyone inside needs, and the people held do better standing together than serving time quietly. When the organized pass that point, they rise, often too few to hold what they take. Where our members give their hours, people inside have a line to the outside and wait until half are organized.\nHalf of the people held have to be organized to hold the place. To win, people outside must give more hours than the State needs to end it by force. Then the State settles: people go home until the officers can serve those who stay. Otherwise the State takes the place back, people die, and the organized are moved to other prisons, where they organize again.";
+/// The title of the second page, and the label of the button that opens it.
+pub(super) const ROLL_TITLE: &str = "Every jail and prison";
 
 /// The page the client holds, where it is `period`'s.
 pub(super) fn page_at(client: &OrganizerClient, period: u64) -> Option<&PrisonsPage> {
@@ -56,8 +57,14 @@ pub(super) fn control_visible(
         OrganizerAction::Inspect(OrganizerInspector::Prisons) => {
             Some(open.lists_boards() && has_entry(client, session))
         }
+        OrganizerAction::Inspect(OrganizerInspector::PrisonRoll) => {
+            Some(open == OrganizerInspector::Prisons && has_entry(client, session))
+        }
         OrganizerAction::Choose(OrganizerChoice::SendToPrison { .. })
-            if open == OrganizerInspector::Prisons =>
+            if matches!(
+                open,
+                OrganizerInspector::Prisons | OrganizerInspector::PrisonRoll
+            ) =>
         {
             Some(has_entry(client, session))
         }
@@ -116,18 +123,22 @@ fn for_each_officer(row: &PrisonRow) -> String {
         )
 }
 
+/// The people held for each officer at work, in thousandths, to sort by.
+fn crowding(row: &PrisonRow) -> u128 {
+    (u128::from(row.held) * 1_000)
+        .checked_div(row.officers.into())
+        .unwrap_or(u128::MAX)
+}
+
 /// The rows as the reading and its controls list them: an uprising or its end first, then the most people held for
 /// each officer.
 fn ordered(page: &PrisonsPage) -> Vec<&PrisonRow> {
     let mut rows: Vec<_> = page.prisons.iter().collect();
     rows.sort_by_key(|row| {
-        let crowding = (u128::from(row.held) * 1_000)
-            .checked_div(row.officers.into())
-            .unwrap_or(u128::MAX);
         (
             row.standing != PrisonStanding::Risen,
             row.standing == PrisonStanding::Quiet,
-            Reverse(crowding),
+            Reverse(crowding(row)),
             row.prison,
         )
     });
@@ -216,140 +227,260 @@ pub(super) fn news(page: &PrisonsPage, notice: Option<&OrganizerPrisonNotice>) -
     lines
 }
 
-fn place_lines(text: &mut String, row: &PrisonRow, name: &str, inside: bool) {
+/// A share in whole parts of a hundred.
+fn in_a_hundred(share: Share) -> String {
+    let parts = share.part().checked_mul(100).map_or_else(
+        || share.part() / (share.whole() / 100),
+        |hundreds| hundreds / share.whole(),
+    );
+    if parts == 0 && share.part() > 0 {
+        "under 1 in 100".into()
+    } else {
+        format!("{parts} in 100")
+    }
+}
+
+/// Prisoners against guards over `places`: which side leads, and by how much (ADR361, ADR451 B8). None where nobody
+/// is on either side.
+fn against_guards(places: impl IntoIterator<Item = Sides>) -> Option<String> {
+    let reading = Reading::of(places).ok()??;
+    let side = match reading.leading() {
+        Some(Pole::A) => "The guards lead",
+        Some(Pole::B) => "The prisoners lead",
+        None => return Some("Prisoners and guards are level".into()),
+    };
+    Some(format!("{side}, by {}", in_a_hundred(reading.balance())))
+}
+
+/// What the player's own members learn at the place where they work, and the full view everywhere.
+fn inside(row: &PrisonRow) -> String {
+    let organizing = row.organizing;
+    let organized = count(organizing.members);
+    let mut text = if row.standing == PrisonStanding::Risen {
+        format!(
+            "{organized} are organized, and it takes {} to hold it.",
+            count(organizing.holds_from)
+        )
+    } else if organizing.rises_from == 0 {
+        format!("{organized} are organized. With every post filled, no number would rise.")
+    } else {
+        format!(
+            "{organized} are organized. They can rise from {} and hold it from {}.",
+            count(organizing.rises_from),
+            count(organizing.holds_from)
+        )
+    };
     let _ = write!(
         text,
-        "\n{name} · {} held, {} · {} of {} posts filled",
-        count(row.held),
-        for_each_officer(row),
-        count(row.officers),
-        count(row.posts)
+        " {} families stand with them.",
+        count(organizing.families)
     );
-    let came = if row.jail {
-        format!("{} taken in", count(row.taken))
-    } else {
-        format!("{} came", count(row.arrived))
-    };
-    let _ = write!(text, " · {came}, {} went home", count(row.released));
+    if let Some(lead) = against_guards([row.sides()]) {
+        let _ = write!(text, " {lead}.");
+    }
+    text
+}
+
+/// Where an uprising at the place stands or how the last one ended, in a line or two. None where there was none.
+fn rising(row: &PrisonRow) -> Option<String> {
     match row.standing {
-        PrisonStanding::Quiet => {}
+        PrisonStanding::Quiet => None,
         PrisonStanding::Risen => {
-            let _ = write!(
-                text,
-                "\n   Held by its people since period {}; {} rose",
-                row.since,
-                count(row.rose_with)
-            );
+            let mut text = format!("Held by its people since period {}.", row.since);
+            if row.force_hours > 0 {
+                let _ = write!(
+                    text,
+                    " People outside gave {} hours, and it takes more than {} to win.",
+                    count(row.outside_hours),
+                    count(row.force_hours)
+                );
+            }
+            Some(text)
         }
-        PrisonStanding::Settled => {
-            let _ = write!(
-                text,
-                "\n   Settled in period {}, and the searches stop while it holds",
-                row.since
-            );
+        PrisonStanding::Settled => Some(format!("Settled in period {}.", row.since)),
+        PrisonStanding::Retaken => Some(format!(
+            "Taken back by the State in period {}, {} killed.",
+            row.since,
+            count(row.dead)
+        )),
+    }
+}
+
+/// Which places a page lists.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Listed {
+    /// The few that need a decision.
+    Pressing,
+    Every,
+}
+
+/// The most places the first page lists.
+const PRESSING: usize = 4;
+
+/// The rows a page lists: every one, or the place where our members work, then the uprisings that stand, then the
+/// most people for each officer.
+fn listed(page: &PrisonsPage, ours: Option<u16>, listed: Listed) -> Vec<&PrisonRow> {
+    let mut rows = ordered(page);
+    if listed == Listed::Pressing {
+        rows.sort_by_key(|row| {
+            (
+                Some(row.prison) != ours,
+                row.standing != PrisonStanding::Risen,
+                Reverse(crowding(row)),
+                row.prison,
+            )
+        });
+        rows.truncate(PRESSING);
+    }
+    rows
+}
+
+/// How things stand in one sentence: the uprisings, then our members' work, then how many are held.
+fn lead(page: &PrisonsPage, notice: Option<&OrganizerPrisonNotice>) -> String {
+    let risen: Vec<_> = page
+        .prisons
+        .iter()
+        .filter(|row| row.standing == PrisonStanding::Risen)
+        .collect();
+    match risen.as_slice() {
+        [] => {}
+        [row] => {
+            return format!(
+                "The people held at {} have risen and hold it.",
+                name(notice, row.prison)
+            )
         }
-        PrisonStanding::Retaken => {
-            let _ = write!(
-                text,
-                "\n   Taken back by the State in period {}, {} killed; those who lived went to other prisons",
-                row.since,
-                count(row.dead)
-            );
+        rows => {
+            return format!(
+                "The people held in {} places have risen and hold them.",
+                rows.len()
+            )
         }
     }
-    if row.force_hours > 0 {
-        let _ = write!(
-            text,
-            "\n   Hours given by people outside · {}, against {} of force to end it",
-            count(row.outside_hours),
-            count(row.force_hours)
-        );
-    }
-    if inside {
-        let organizing = row.organizing;
-        let rises = if organizing.rises_from == 0 {
-            "with every post's work done, no number would rise".to_owned()
-        } else {
-            format!("they rise from {}", count(organizing.rises_from))
-        };
-        let _ = write!(
-            text,
-            "\n   Organized inside · {}; {rises}; half, to hold it, is {}\n   Families organized with them · {}",
-            count(organizing.members),
-            count(organizing.holds_from),
-            count(organizing.families)
-        );
-        let given = row.study_hours.saturating_add(row.family_hours);
-        if given > 0 {
-            let _ = write!(
-                text,
-                "\n   Our members' hours there last period · {}",
-                count(given)
-            );
-        }
-    }
+    let work = notice.and_then(|notice| notice.work);
+    work.map_or_else(
+        || {
+            "No jail or prison is held by its people, and none of our members works with them."
+                .into()
+        },
+        |work| {
+            format!(
+                "Our members work with {}.",
+                order_words(work, &name(notice, work.prison))
+            )
+        },
+    )
 }
 
 fn order_words(work: OrganizerPrisonWork, name: &str) -> String {
     match work.to {
-        OrganizerPrisonHours::Study => format!("study with the people held at {name}"),
+        OrganizerPrisonHours::Study => format!("the people held at {name}"),
         OrganizerPrisonHours::Families => format!("the families of the people held at {name}"),
     }
 }
 
-/// The body of the reading.
-pub(super) fn reading(
+const PAST: &str = "The jails and prisons are read at the live period. Return Live to read them.";
+const NONE_HELD: &str = "This campaign's world holds no jail and no prison.";
+
+/// The words over the first page: how things stand, and how many are held. What the rules are is told by its box.
+pub(super) fn reading(client: &OrganizerClient, session: &ObserverSession) -> String {
+    let Some(view) = strike_fund::live_view(client, session) else {
+        return PAST.into();
+    };
+    let Some(page) = page_at(client, session.viewed_tick) else {
+        return NONE_HELD.into();
+    };
+    let sum = |of: fn(&PrisonRow) -> u64| count(page.prisons.iter().map(of).sum());
+    format!(
+        "{}\n\n{} people are held in {} places. {} officers are at work, for {} posts.",
+        lead(page, view.prison_work.as_ref()),
+        sum(|row| row.held),
+        page.prisons.len(),
+        sum(|row| row.officers),
+        sum(|row| row.posts)
+    )
+}
+
+/// The words over the second page: the order of its list, and in the full view how the prisoners stand against the
+/// guards over every place.
+pub(super) fn roll(
     client: &OrganizerClient,
     session: &ObserverSession,
     view_shown: Perspective,
     god_mode: GodMode,
 ) -> String {
-    let Some(view) = strike_fund::live_view(client, session) else {
-        return "The jails and prisons are read at the live period. Return Live to read them."
-            .into();
-    };
+    if strike_fund::live_view(client, session).is_none() {
+        return PAST.into();
+    }
     let Some(page) = page_at(client, session.viewed_tick) else {
-        return "This campaign's world holds no jail and no prison.".into();
+        return NONE_HELD.into();
     };
-    let notice = view.prison_work.as_ref();
-    let work = notice.and_then(|notice| notice.work);
-    let full = god_mode == GodMode::On && view_shown == Perspective::FullObserver;
-    let sum = |of: fn(&PrisonRow) -> u64| count(page.prisons.iter().map(of).sum());
-    let mut text = format!(
-        "{QUESTION}\n\nHELD IN PERIOD {}\n{} people in {} places · {} officers at work for {} posts",
-        page.period,
-        sum(|row| row.held),
-        page.prisons.len(),
-        sum(|row| row.officers),
-        sum(|row| row.posts)
-    );
-    text.push_str("\n\nOUR MEMBERS' HOURS\n");
-    text.push_str(&work.map_or_else(
-        || "They go to their workplaces or to doors, not to a prison.".to_owned(),
-        |work| {
-            format!(
-                "They go to {} until we change the order.",
-                order_words(work, &name(notice, work.prison))
-            )
-        },
-    ));
-    text.push_str("\n\nEVERY PLACE, UPRISINGS FIRST, THEN THE MOST PEOPLE FOR EACH OFFICER");
-    for row in ordered(page) {
-        let ours = work.is_some_and(|work| work.prison == row.prison);
-        place_lines(&mut text, row, &name(notice, row.prison), full || ours);
+    let mut text =
+        "Uprisings come first, then the places with the most people for each officer.".to_owned();
+    if full_view(view_shown, god_mode) {
+        let sides = || page.prisons.iter().map(PrisonRow::sides);
+        if let (Some(lead), Ok(Some(reading))) = (against_guards(sides()), Reading::of(sides())) {
+            let _ = write!(
+                text,
+                "\n\nPrisoners against guards, over every place: {lead}. The gap is {}.",
+                in_a_hundred(reading.gap())
+            );
+        }
     }
-    if !full {
-        text.push_str(
-            "\n\nHow many are organized inside is known only where our own members work.",
-        );
-    }
-    let _ = write!(text, "\n\nHOW IT GOES\n{HOW}");
-    text.push_str("\n\nOUR ORDERS\nAn order stands until we change it and takes no organizer's hours. Each one below is drafted for review; nothing is sent until the review.");
     text
 }
 
-/// The reading's controls: the order that calls the members back, then the two orders for each place.
-fn controls(client: &OrganizerClient, session: &ObserverSession) -> Vec<Control> {
+fn full_view(view_shown: Perspective, god_mode: GodMode) -> bool {
+    god_mode == GodMode::On && view_shown == Perspective::FullObserver
+}
+
+/// One piece of a page's list, from the top down.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Piece {
+    /// A place's name.
+    Place(String),
+    /// A line about it.
+    Words(String),
+    /// Orders side by side.
+    Orders(Vec<(String, OrganizerChoice)>),
+}
+
+/// What is said of one place under its name.
+fn place_words(row: &PrisonRow, inside_known: bool, shown: Listed) -> Vec<String> {
+    let mut held = format!("{} held, {}.", count(row.held), for_each_officer(row));
+    if shown == Listed::Every {
+        let came = if row.jail { row.taken } else { row.arrived };
+        let _ = write!(
+            held,
+            " {} of {} posts are filled. {} came in and {} went home.",
+            count(row.officers),
+            count(row.posts),
+            count(came),
+            count(row.released)
+        );
+    }
+    let mut words: Vec<_> = rising(row).into_iter().collect();
+    words.push(held);
+    if inside_known {
+        words.push(inside(row));
+        let given = row.study_hours.saturating_add(row.family_hours);
+        if given > 0 {
+            words.push(format!(
+                "Our members gave {} hours there last period.",
+                count(given)
+            ));
+        }
+    }
+    words
+}
+
+/// A page's list: the order that calls the members back, then each place with what is known of it and its two orders.
+fn pieces(
+    client: &OrganizerClient,
+    session: &ObserverSession,
+    shown: Listed,
+    full: bool,
+) -> Vec<Piece> {
     let (Some(view), Some(page)) = (
         strike_fund::live_view(client, session),
         page_at(client, session.viewed_tick),
@@ -358,113 +489,147 @@ fn controls(client: &OrganizerClient, session: &ObserverSession) -> Vec<Control>
     };
     let notice = view.prison_work.as_ref();
     let standing = notice.and_then(|notice| notice.work);
-    let act = |label: String, choice| Control::act(label, choice, refusal(view, choice));
-    let mut controls = Vec::new();
+    let order = |label: String, choice| {
+        (
+            Control::act(label, choice, refusal(view, choice)).label,
+            choice,
+        )
+    };
+    let mut pieces = Vec::new();
     if standing.is_some() {
-        controls.push(act(
-            "Bring the members back to their workplaces".into(),
+        pieces.push(Piece::Orders(vec![order(
+            "Bring our members back".into(),
             OrganizerChoice::SendToPrison { work: None },
-        ));
+        )]));
     }
-    for row in ordered(page) {
-        controls.push(Control::line(name(notice, row.prison)));
-        for (to, words) in [
+    let ours = standing.map(|work| work.prison);
+    for row in listed(page, ours, shown) {
+        pieces.push(Piece::Place(name(notice, row.prison)));
+        pieces.extend(
+            place_words(row, full || ours == Some(row.prison), shown)
+                .into_iter()
+                .map(Piece::Words),
+        );
+        let orders = [
             (OrganizerPrisonHours::Study, "Study with the people held"),
             (OrganizerPrisonHours::Families, "Work with their families"),
-        ] {
+        ]
+        .map(|(to, words)| {
             let work = OrganizerPrisonWork {
                 prison: row.prison,
                 to,
             };
             let label = if standing == Some(work) {
-                format!("{words} · the order that stands")
+                format!("{words} · our members do this now")
             } else {
                 words.to_owned()
             };
-            controls.push(act(
-                label,
-                OrganizerChoice::SendToPrison { work: Some(work) },
-            ));
-        }
+            order(label, OrganizerChoice::SendToPrison { work: Some(work) })
+        });
+        pieces.push(Piece::Orders(orders.into()));
     }
-    controls
+    pieces
 }
 
-/// The panel that holds the reading's controls.
-#[derive(Component, Default)]
+/// The list of one of the two pages.
+#[derive(Component)]
 pub(super) struct PrisonRows {
-    shown: Option<Vec<Control>>,
+    page: Listed,
+    shown: Option<Vec<Piece>>,
 }
 
-/// The panel of controls, empty until a view and a page are held.
+/// The two pages' lists, empty until a view and a page are held, and under the first the way to the second and to the
+/// rules.
 pub(super) fn spawn_rows(body: &mut ChildSpawnerCommands) {
-    body.spawn((
-        ui::column(),
-        DetailControls(OrganizerInspector::Prisons),
-        PrisonRows::default(),
-    ));
+    for (inspector, page) in [
+        (OrganizerInspector::Prisons, Listed::Pressing),
+        (OrganizerInspector::PrisonRoll, Listed::Every),
+    ] {
+        body.spawn((
+            ui::column(),
+            DetailControls(inspector),
+            PrisonRows { page, shown: None },
+        ));
+    }
+    body.spawn((ui::column(), DetailControls(OrganizerInspector::Prisons)))
+        .with_children(|foot| {
+            foot.spawn(ui::row()).with_children(|row| {
+                ui::button(
+                    row,
+                    ROLL_TITLE,
+                    OrganizerAction::Inspect(OrganizerInspector::PrisonRoll),
+                );
+            });
+            foot.spawn(ui::row()).with_children(|row| {
+                for told in Told::ALL {
+                    row.spawn((ui::text(told.heading(), 14.0, theme::YELLOW), told.anchor()));
+                }
+            });
+        });
 }
 
-/// Lays each place's orders side by side under its name.
-fn spawn_controls(commands: &mut Commands, panel: Entity, controls: Vec<Control>) {
+fn spawn_pieces(commands: &mut Commands, panel: Entity, pieces: &[Piece]) {
     commands
         .entity(panel)
         .despawn_related::<Children>()
         .with_children(|panel| {
-            let mut controls = controls.into_iter().peekable();
-            while let Some(control) = controls.next() {
-                let Some(choice) = control.choice else {
-                    panel.spawn(ui::text(control.label, 15.0, theme::PAPER));
-                    continue;
-                };
-                let mut orders = vec![(control.label, choice)];
-                while let Some(Control {
-                    label,
-                    choice: Some(choice),
-                    ..
-                }) = controls.next_if(|next| next.choice.is_some())
-                {
-                    orders.push((label, choice));
-                }
-                panel.spawn(ui::row()).with_children(|row| {
-                    for (label, choice) in orders {
-                        ui::button(row, &label, OrganizerAction::Choose(choice));
+            for piece in pieces {
+                match piece {
+                    Piece::Place(name) => {
+                        panel
+                            .spawn(ui::text(name, 18.0, theme::PAPER))
+                            .insert(ObserverFontRole::Display);
                     }
-                });
+                    Piece::Words(words) => {
+                        panel.spawn(ui::text(words, 14.0, theme::PAPER));
+                    }
+                    Piece::Orders(orders) => {
+                        panel.spawn(ui::row()).with_children(|row| {
+                            for (label, choice) in orders {
+                                ui::button(row, label, OrganizerAction::Choose(*choice));
+                            }
+                        });
+                    }
+                }
             }
         });
 }
 
-/// Rebuilds the controls when what they would say changes. Drafting an order changes the draft and not the page, so it
+/// Rebuilds a list when what it would say changes. Drafting an order changes the draft and not the page, so it
 /// rebuilds nothing and the pressed control keeps focus.
 pub(super) fn sync_rows(
     client: Res<OrganizerClient>,
     session: Res<ObserverSession>,
+    position: Navigation,
     mut panels: Query<(Entity, &mut PrisonRows)>,
     mut commands: Commands,
 ) {
-    let shown = controls(&client, &session);
+    let full = full_view(position.perspective(), position.god_mode());
     for (panel, mut rows) in &mut panels {
+        let shown = pieces(&client, &session, rows.page, full);
         if rows.shown.as_ref() == Some(&shown) {
             continue;
         }
-        rows.shown = Some(shown.clone());
-        spawn_controls(&mut commands, panel, shown.clone());
+        spawn_pieces(&mut commands, panel, &shown);
+        rows.shown = Some(shown);
     }
 }
 
-/// Registers the controls' rebuild.
+/// Registers the lists' rebuild.
 pub(super) fn install(app: &mut App) {
     app.add_systems(Update, sync_rows.in_set(ObserverSet::Paint));
 }
 
-/// The orders the reading's controls hold, for a test to press.
+/// The words of one page's list, a line each, and the orders it holds, for a test to read and press.
 #[cfg(test)]
-pub(super) fn shown_acts(world: &mut World) -> Vec<OrganizerChoice> {
+pub(super) fn shown(world: &mut World, every: bool) -> (Vec<String>, Vec<OrganizerChoice>) {
     let mut stack: Vec<Entity> = world
-        .query_filtered::<Entity, With<PrisonRows>>()
+        .query::<(Entity, &PrisonRows)>()
         .iter(world)
+        .filter(|(_, rows)| (rows.page == Listed::Every) == every)
+        .map(|(entity, _)| entity)
         .collect();
+    let mut words = Vec::new();
     let mut acts = Vec::new();
     while let Some(entity) = stack.pop() {
         if let Some(ActionButton(OrganizerAction::Choose(choice))) =
@@ -472,9 +637,12 @@ pub(super) fn shown_acts(world: &mut World) -> Vec<OrganizerChoice> {
         {
             acts.push(*choice);
         }
+        if let Some(text) = world.get::<Text>(entity) {
+            words.push(text.0.clone());
+        }
         if let Some(children) = world.get::<Children>(entity) {
-            stack.extend(children.iter());
+            stack.extend(children.iter().rev());
         }
     }
-    acts
+    (words, acts)
 }

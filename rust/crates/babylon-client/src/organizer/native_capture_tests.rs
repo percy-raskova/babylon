@@ -962,9 +962,20 @@ fn fixture_based_native_prisons_board() {
         ),
         Step::Inspector(OrganizerInspector::Prisons),
     ]);
-    for (index, y) in [0.0, 700.0, 1400.0, 2800.0].iter().enumerate() {
+    for (index, y) in [0.0, 500.0].iter().enumerate() {
         steps.push_back(Step::Scroll(*y));
         steps.push_back(Step::Capture(format!("{label}-prisons-{}", index + 1)));
+    }
+    steps.extend([
+        Step::Organizer(
+            OrganizerAction::Inspect(OrganizerInspector::PrisonRoll),
+            Activation::Pointer,
+        ),
+        Step::Inspector(OrganizerInspector::PrisonRoll),
+    ]);
+    for (index, y) in [0.0, 700.0].iter().enumerate() {
+        steps.push_back(Step::Scroll(*y));
+        steps.push_back(Step::Capture(format!("{label}-every-place-{}", index + 1)));
     }
     steps.push_back(Step::Unchanged);
     run_capture_with(steps, &["26"], |client| {

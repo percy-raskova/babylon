@@ -44,7 +44,9 @@ pub(super) fn has_entry(
         OrganizerInspector::Government => Some(government::has_entry(client, session)),
         OrganizerInspector::Election => Some(election_notice::has_entry(client, session)),
         OrganizerInspector::Contact => Some(contact::has_entry(client, session)),
-        OrganizerInspector::Prisons => Some(prisons::has_entry(client, session)),
+        OrganizerInspector::Prisons | OrganizerInspector::PrisonRoll => {
+            Some(prisons::has_entry(client, session))
+        }
         _ => None,
     }
 }
@@ -66,6 +68,7 @@ pub(super) const fn has_own_control(action: OrganizerAction) -> bool {
                 | OrganizerInspector::Election
                 | OrganizerInspector::Contact
                 | OrganizerInspector::Prisons
+                | OrganizerInspector::PrisonRoll
         )
     )
 }
@@ -83,6 +86,7 @@ pub(super) const fn closes_on_choice(reading: OrganizerInspector) -> bool {
             | OrganizerInspector::Campaign
             | OrganizerInspector::Government
             | OrganizerInspector::Prisons
+            | OrganizerInspector::PrisonRoll
             | OrganizerInspector::CountyRoster
             | OrganizerInspector::Contact
     )

@@ -13,6 +13,7 @@ use babylon_practice_contract::{
 use bevy::prelude::*;
 
 const PRISONS: OrganizerAction = OrganizerAction::Inspect(OrganizerInspector::Prisons);
+const ROLL: OrganizerAction = OrganizerAction::Inspect(OrganizerInspector::PrisonRoll);
 
 /// The county's jail as it opens, and a state prison with a third of its posts empty.
 fn row(prison: u16, standing: PrisonStanding, since: u64) -> PrisonRow {
@@ -195,17 +196,31 @@ fn two_places() -> PrisonsPage {
     }
 }
 
-fn offered(app: &mut App) -> bool {
+fn offered(app: &mut App, action: OrganizerAction) -> bool {
     let world = app.world_mut();
     world
         .query::<(&ActionButton, &Node)>()
         .iter(world)
-        .any(|(button, node)| button.0 == PRISONS && node.display != Display::None)
+        .any(|(button, node)| button.0 == action && node.display != Display::None)
 }
 
-fn reading(app: &App, view: Perspective, god_mode: GodMode) -> String {
+fn open(app: &mut App, action: OrganizerAction) {
+    app.world_mut().write_message(action);
+    app.update();
+    app.update();
+}
+
+fn reading(app: &App) -> String {
     let world = app.world();
     prisons::reading(
+        world.resource::<OrganizerClient>(),
+        world.resource::<ObserverSession>(),
+    )
+}
+
+fn roll(app: &App, view: Perspective, god_mode: GodMode) -> String {
+    let world = app.world();
+    prisons::roll(
         world.resource::<OrganizerClient>(),
         world.resource::<ObserverSession>(),
         view,
@@ -213,64 +228,139 @@ fn reading(app: &App, view: Perspective, god_mode: GodMode) -> String {
     )
 }
 
+fn work(prison: u16, to: OrganizerPrisonHours) -> OrganizerPrisonWork {
+    OrganizerPrisonWork { prison, to }
+}
+
 #[test]
-fn the_board_opens_the_reading_where_the_world_holds_a_prison() {
+fn the_board_opens_the_reading_and_the_reading_opens_the_list_of_every_place() {
     let mut app = fixture(None, None);
-    assert!(!offered(&mut app));
+    assert!(!offered(&mut app, PRISONS));
     let mut app = fixture(Some(two_places()), None);
-    assert!(offered(&mut app));
-    app.world_mut().write_message(PRISONS);
-    app.update();
-    app.update();
+    assert!(offered(&mut app, PRISONS));
+    assert!(!offered(&mut app, ROLL));
+    open(&mut app, PRISONS);
     assert_eq!(
         support::position(&app).inspector(),
         OrganizerInspector::Prisons
     );
-    let text = reading(&app, Perspective::PlayerKnowledge, GodMode::Off);
-    assert!(text.starts_with(prisons::QUESTION), "{text}");
-    for line in [
-        "HELD IN PERIOD 3\n2,681 people in 2 places · 870 officers at work for 1,105 posts",
-        "They go to their workplaces or to doors, not to a prison.",
-        "North Prison · 1,200 held, 10.0 for each officer · 120 of 180 posts filled · 40 came, 30 \
-         went home\n   Held by its people since period 3; 640 rose\n   Hours given by people outside · 1,300, \
-         against 1,280 of force to end it\nWayne County Jail · 1,481 held",
-        "153 taken in",
-        "How many are organized inside is known only where our own members work.",
-    ] {
-        assert!(text.contains(line), "{line} is in:\n{text}");
-    }
-    assert!(!text.contains("Organized inside"), "{text}");
+    assert!(offered(&mut app, ROLL));
+    open(&mut app, ROLL);
+    assert_eq!(
+        support::position(&app).inspector(),
+        OrganizerInspector::PrisonRoll
+    );
 }
 
 #[test]
-fn the_organized_are_counted_where_our_members_work_and_in_the_full_view() {
+fn the_reading_leads_with_one_sentence() {
+    let app = fixture(Some(two_places()), None);
+    assert_eq!(
+        reading(&app),
+        "The people held at North Prison have risen and hold it.\n\n2,681 people are held in 2 places. 870 \
+         officers are at work, for 1,105 posts."
+    );
+    let mut quiet = two_places();
+    quiet.prisons[1].standing = PrisonStanding::Quiet;
+    let app = fixture(Some(quiet.clone()), None);
+    assert!(reading(&app).starts_with(
+        "No jail or prison is held by its people, and none of our members works with them.\n\n"
+    ));
+    let app = fixture(Some(quiet), Some(work(1, OrganizerPrisonHours::Families)));
+    assert!(reading(&app).starts_with(
+        "Our members work with the families of the people held at Wayne County Jail.\n\n"
+    ));
+}
+
+#[test]
+fn a_place_says_how_it_stands_and_withholds_what_only_members_there_would_know() {
+    let mut app = fixture(Some(two_places()), None);
+    support::view(&mut app, Perspective::PlayerKnowledge);
+    app.update();
+    let (words, _) = prisons::shown(app.world_mut(), true);
+    for line in [
+        "Held by its people since period 3. People outside gave 1,300 hours, and it takes more than 1,280 to win.",
+        "1,200 held, 10.0 for each officer. 120 of 180 posts are filled. 40 came in and 30 went home.",
+        "1,481 held, 1.9 for each officer. 750 of 925 posts are filled. 153 came in and 30 went home.",
+    ] {
+        assert!(words.iter().any(|words| words == line), "{line} is in {words:?}");
+    }
+    assert!(
+        !words.iter().any(|words| words.contains("organized")),
+        "{words:?}"
+    );
+
     let mut page = two_places();
     page.prisons[0].family_hours = 14;
-    let app = fixture(
-        Some(page),
-        Some(OrganizerPrisonWork {
-            prison: 1,
-            to: OrganizerPrisonHours::Families,
-        }),
+    let mut app = fixture(Some(page), Some(work(1, OrganizerPrisonHours::Families)));
+    support::view(&mut app, Perspective::PlayerKnowledge);
+    app.update();
+    let (words, _) = prisons::shown(app.world_mut(), true);
+    let known: Vec<_> = words
+        .iter()
+        .filter(|words| words.contains("are organized"))
+        .collect();
+    assert_eq!(
+        known,
+        ["640 are organized. They can rise from 321 and hold it from 600. 25 families stand with them. The \
+          prisoners lead, by 33 in 100."]
     );
-    let known = reading(&app, Perspective::PlayerKnowledge, GodMode::Off);
+    assert!(words.contains(&"Our members gave 14 hours there last period.".to_owned()));
+}
+
+#[test]
+fn prisoners_against_guards_is_measured_over_every_place_in_the_full_view_alone() {
+    let mut page = two_places();
+    page.prisons[0].organizing.members = 100;
+    let app = fixture(Some(page), None);
+    // The jail: 320 against 100. The risen prison: 599 against 640.
+    let full = roll(&app, Perspective::FullObserver, GodMode::On);
     assert!(
-        known.contains("They go to the families of the people held at Wayne County Jail until we change the order."),
-        "{known}"
+        full.ends_with(
+            "Prisoners against guards, over every place: The guards lead, by 10 in 100. The gap is 15 in 100."
+        ),
+        "{full}"
     );
-    assert_eq!(known.matches("Organized inside").count(), 1, "{known}");
-    assert!(
-        known.contains("Organized inside · 640; they rise from 321; half, to hold it, is 600\n   Families organized with them · 25\n   Our members' hours there last period · 14"),
-        "{known}"
+    for (view, god_mode) in [
+        (Perspective::PlayerKnowledge, GodMode::On),
+        (Perspective::FullObserver, GodMode::Off),
+    ] {
+        assert!(!roll(&app, view, god_mode).contains("guards"));
+    }
+}
+
+#[test]
+fn the_first_page_lists_our_place_then_the_uprisings_then_the_most_crowded() {
+    let mut rows: Vec<_> = (1..=8)
+        .map(|prison| row(prison, PrisonStanding::Quiet, 0))
+        .collect();
+    rows[4].standing = PrisonStanding::Risen;
+    rows[6].officers = 60;
+    let page = PrisonsPage {
+        period: 3,
+        prisons: rows,
+    };
+    let mut app = fixture(Some(page), Some(work(1, OrganizerPrisonHours::Study)));
+    let (words, acts) = prisons::shown(app.world_mut(), false);
+    let places: Vec<_> = words
+        .iter()
+        .filter(|words| {
+            words.starts_with("Prison ") || words.ends_with("Prison") || words.ends_with("Jail")
+        })
+        .map(String::as_str)
+        .collect();
+    assert_eq!(
+        places,
+        ["Wayne County Jail", "Prison 5", "Prison 7", "North Prison"]
     );
-    let full = reading(&app, Perspective::FullObserver, GodMode::On);
-    assert_eq!(full.matches("Organized inside").count(), 2, "{full}");
+    assert_eq!(acts.len(), 9);
+    assert_eq!(prisons::shown(app.world_mut(), true).1.len(), 17);
 }
 
 #[test]
 fn the_rows_draft_an_order_for_each_place_and_call_the_members_back() {
     let send = |prison, to| OrganizerChoice::SendToPrison {
-        work: Some(OrganizerPrisonWork { prison, to }),
+        work: Some(work(prison, to)),
     };
     let every = [
         send(1, OrganizerPrisonHours::Study),
@@ -279,17 +369,16 @@ fn the_rows_draft_an_order_for_each_place_and_call_the_members_back() {
         send(2, OrganizerPrisonHours::Families),
     ];
     let mut app = fixture(Some(two_places()), None);
-    let shown = prisons::shown_acts(app.world_mut());
-    assert_eq!(shown.len(), every.len());
-    assert!(every.iter().all(|act| shown.contains(act)), "{shown:?}");
+    for page in [false, true] {
+        let (_, shown) = prisons::shown(app.world_mut(), page);
+        assert_eq!(shown.len(), every.len());
+        assert!(every.iter().all(|act| shown.contains(act)), "{shown:?}");
+    }
     let mut app = fixture(
         Some(two_places()),
-        Some(OrganizerPrisonWork {
-            prison: 1,
-            to: OrganizerPrisonHours::Study,
-        }),
+        Some(work(1, OrganizerPrisonHours::Study)),
     );
-    let shown = prisons::shown_acts(app.world_mut());
-    assert!(shown.contains(&OrganizerChoice::SendToPrison { work: None }));
+    let (_, shown) = prisons::shown(app.world_mut(), false);
+    assert_eq!(shown[0], OrganizerChoice::SendToPrison { work: None });
     assert_eq!(shown.len(), every.len() + 1);
 }

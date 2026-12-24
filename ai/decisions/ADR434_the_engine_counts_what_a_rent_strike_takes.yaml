@@ -1,0 +1,82 @@
+ADR434_the_engine_counts_what_a_rent_strike_takes:
+  status: accepted
+  date: '2026-12-24'
+  title: The engine counts how many homes a rent strike takes to win, by playing it out, and the home screen says whose tenants to meet from the first turns
+  issue: PER-426
+  evidence_class: Derived (from the landlords' own rules and the figures of ADR430)
+  authority:
+    - >-
+      ADR430 (H19 of ADR315): "A landlord gives way to a rent strike when what
+      it has in hand no longer covers what it must pay its lender next."
+    - >-
+      ADR410 L11, the home screen opens on what is at stake and the most useful
+      thing to do next.
+  context: |
+    The screens worked out for themselves how many homes would beat a
+    landlord: the homes that must pay for it to meet its lender, taken from
+    those that pay. That sum leaves out the two periods of mortgage a landlord
+    keeps in hand and the three periods the court lets a strike stand. At the
+    Linwood Avenue Apartments it said about 10 homes, where 24 are needed by
+    the third period. A strike of 10 is lost in court.
+
+    And the home screen spoke of tenants only once a committee was that large.
+    Nothing led a newcomer to meet tenants in the first place, though it needs
+    no line taken up and wins sooner than any strike at a workplace.
+  decision: |
+    R1. The engine gives the count with each landlord's public row
+    (`homes_to_win`), for those whose tenants the organization can meet. For a
+    landlord with no strike standing it takes a copy of the county's whole
+    book as the period closed, puts n homes in the committee, calls the strike
+    and plays the periods by the same steps that settle a real one. At each
+    period's end the scenario's loaded landlord rules decide, on a graph that
+    holds the landlords alone. The count is the smallest n that ends with the
+    landlord giving way, and there is none where the court would rule first. A
+    mod that changes a landlord's rule or the court's figures changes the
+    count.
+
+    R2. The count is as things stand. In the trial every household group has
+    the money, the wages and the people out of work of the period that closed,
+    each period again. Tenants fall behind and catch up, empty homes fill and
+    the court empties others, as they do in the game. A count can move before
+    a strike is called, so the words say "as things stand".
+
+    R3. The screens read that count and work out no other. A committee is the
+    next move once it holds that many homes.
+
+    R4. From the first period's close the home screen says whose tenants to
+    meet, on a line of its own under the next move, with a control that opens
+    the landlords. It names the landlord whose committee lacks the fewest
+    homes. It stands beside the other first steps and never in their place.
+  consequences: |
+    As the first period closes, the homes a strike takes of those let: the
+    Seven Mile flats 17 of 34, Linwood Avenue 22 of 45, West Vernor 31 of 60,
+    Livernois Avenue 33 of 68, Dexter Avenue 40 of 91, Fort Street 74 of 152,
+    Michigan Avenue 106 of 228 and Joy Road 183 of 380. Mack Avenue and the
+    Conant Street houses owe no lender, and no strike beats them. A meeting
+    brings 12 homes, so the first two take two meetings.
+
+    On the real tick, with one meeting set to bring the whole committee: at
+    Linwood the count says 24 when the strike is called in the third period. A
+    strike of 24 is won in the seventh, and one of 23 is lost in court.
+    At the Seven Mile flats it says 18, and a strike of 18 is won: $740
+    becomes $666.
+
+    The count changes nobody's work, pay or rent: 162,590,189 people are at
+    work in the counties after the first period, as without it.
+  alternatives_rejected:
+    - >-
+      Play the strike with that landlord's homes alone, and nobody moving in.
+      It was built so first and said 20 at Linwood. On the real tick a strike
+      of 20 was lost: three empty homes filled, and their rent carried the
+      landlord to the court's ruling.
+    - >-
+      Put the reserve and the court's periods into the screen's sum. It would
+      be a second copy of the rule, wrong again as soon as a rule or a mod
+      changes.
+    - >-
+      Give the landlord's cash and let the player work it out. What it has in
+      hand is not on any public register, and the sum is not a choice.
+  related:
+    - ADR430_wayne_has_landlords_tenants_and_evictions
+    - ADR433_rent_is_on_its_way_when_the_game_opens
+    - ADR410_the_game_is_played_on_the_organizers_table

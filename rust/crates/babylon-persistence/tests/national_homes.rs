@@ -14,7 +14,9 @@ use babylon_kernel::replay::{ReplaySeed, ReplaySessionId};
 use babylon_material_circuit::{
     AccountId, CashTransferPurpose, CircuitAccounting, MoneyTransferPurpose,
 };
-use babylon_persistence::economic_catalog::{self, CapturedEconomicCatalog};
+use babylon_persistence::economic_catalog::{
+    self, CapturedEconomicCatalog, SourceArtifact, SourceArtifactKind,
+};
 use babylon_persistence::identity::CampaignId;
 use babylon_practice_contract::{
     OrganizerAllocation, OrganizerChoice, OrganizerCommand, OrganizerLandlord,
@@ -356,6 +358,97 @@ fn waynes_tenants_pay_rent_and_its_landlords_keep_books() {
         14,
         "the organization reads every landlord"
     );
+    // From the first close on, the count of homes that beats a landlord is there for every one that owes a lender
+    // (ADR434), and it is more than its lender's need alone would ask, since it keeps money in hand.
+    for row in &state.landlords {
+        println!("TO WIN {} {row:?}", row.landlord);
+    }
+    let linwood = seen(&live, landlord(&live, "Linwood Avenue Apartments")).expect("it is read");
+    let spare = i128::from(linwood.let_homes - linwood.behind)
+        - linwood.mortgage_due_micros / linwood.sitting_rent_micros;
+    let needed = linwood.homes_to_win.expect("a strike can beat it");
+    assert!(i128::from(needed) > spare && needed <= linwood.let_homes);
+}
+
+/// The game's country with one meeting bringing `homes` homes into a tenants' committee.
+fn country_with_meetings_of(homes: u64) -> CapturedEconomicCatalog {
+    let mut input = economic_catalog::national_game_catalog_input();
+    for source in &mut input.sources {
+        if source.kind() == SourceArtifactKind::NationalGamePolicy {
+            let text = String::from_utf8_lossy(source.bytes()).into_owned();
+            assert!(
+                text.contains("meeting_homes = 12"),
+                "the game's file holds the figure"
+            );
+            let changed = text.replace("meeting_homes = 12", &format!("meeting_homes = {homes}"));
+            *source = SourceArtifact::capture(source.kind(), changed.into_bytes());
+        }
+    }
+    CapturedEconomicCatalog::capture_national_campaign(
+        input,
+        CampaignId::from_uuid(Uuid::from_u128(0x0026_1631_7036)),
+    )
+    .expect("the national campaign")
+}
+
+/// One meeting has brought `homes` of a landlord's homes into the committee on the real tick: the game, the landlord
+/// and the count that stands there.
+fn organized(label: &str, homes: u64) -> (Session, u64, u64) {
+    let mut live = found(country_with_meetings_of(homes), SESSION);
+    let landlord = landlord(&live, label);
+    step(&mut live, Some(OrganizerChoice::MeetTenants { landlord }));
+    step(&mut live, None);
+    let row = seen(&live, landlord).expect("the landlord is read");
+    assert_eq!(row.organized, homes, "one meeting brought them all in");
+    let needed = row.homes_to_win.expect("a strike can beat it");
+    println!("COUNT {needed} {row:?}");
+    (live, landlord, needed)
+}
+
+/// Plays a rent strike of `homes` at a landlord's on the real tick, and gives the count that stood when it was called and
+/// how it ended.
+fn strike_of(label: &str, homes: u64) -> (u64, OrganizerRentStrikeEnd) {
+    let (mut live, landlord, needed) = organized(label, homes);
+    step(
+        &mut live,
+        Some(OrganizerChoice::CallRentStrike { landlord }),
+    );
+    for _ in 0..6 {
+        step(&mut live, None);
+        let row = seen(&live, landlord).expect("the landlord is read");
+        println!("STRIKE OF {homes} {row:?}");
+        if let Some(end) = row.strike_end {
+            return (needed, end);
+        }
+    }
+    panic!("a strike ends within the court's periods");
+}
+
+const LINWOOD: &str = "Linwood Avenue Apartments";
+const SEVEN_MILE: &str = "The owner of the Seven Mile flats";
+
+#[test]
+#[ignore = "ADR434: a rent strike at the count on the real tick, about ten periods"]
+fn a_rent_strike_at_the_count_wins_on_the_real_tick() {
+    let (_, _, needed) = organized(LINWOOD, 12);
+    let end = strike_of(LINWOOD, needed);
+    assert_eq!(end, (needed, OrganizerRentStrikeEnd::Won));
+}
+
+#[test]
+#[ignore = "ADR434: a rent strike at the count of another landlord on the real tick, about ten periods"]
+fn a_rent_strike_at_the_smallest_count_wins_on_the_real_tick() {
+    let (_, _, needed) = organized(SEVEN_MILE, 12);
+    let end = strike_of(SEVEN_MILE, needed);
+    assert_eq!(end, (needed, OrganizerRentStrikeEnd::Won));
+}
+
+#[test]
+#[ignore = "ADR434: a rent strike one home under the count on the real tick, about ten periods"]
+fn a_rent_strike_one_home_under_the_count_loses_on_the_real_tick() {
+    let (_, _, needed) = organized(LINWOOD, 12);
+    let end = strike_of(LINWOOD, needed - 1);
+    assert_eq!(end, (needed, OrganizerRentStrikeEnd::Lost));
 }
 
 #[test]

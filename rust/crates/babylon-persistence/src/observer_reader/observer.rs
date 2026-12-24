@@ -119,6 +119,8 @@ pub enum ObserverEconomyError {
     RecordedLabor(RecordedLaborError),
     ProductionHistoryUnavailable,
     Reference,
+    /// The saved full view of the period cannot be written, or is damaged (ADR399).
+    SavedView,
     /// The frame cannot build the god-mode tier page (ADR347 A).
     Tier(TierError),
     /// The frame cannot build the county's government page (ADR364).
@@ -661,6 +663,23 @@ impl ObserverEconomyReader {
     /// # Errors
     /// Refuses authority, malformed identities, unknown presets or invalid clocks.
     pub fn campaigns(&self) -> Result<Vec<CampaignSummary>, ObserverEconomyError> {
+        self.with_catalog(|transaction| {
+            let mut presets: Vec<_> = MICHIGAN_CONTENT_PRESETS.iter().map(|p| p.id()).collect();
+            presets.push("national-world");
+            transaction
+                .query(CAMPAIGN_CATALOG_SQL, &[&presets])
+                .map_err(|_| ObserverEconomyError::Database)?
+                .iter()
+                .map(campaign_summary)
+                .collect()
+        })
+    }
+
+    /// One read of the catalog's rows, on a connection of its own whose authority is rechecked.
+    pub(super) fn with_catalog<T>(
+        &self,
+        read: impl FnOnce(&mut Transaction<'_>) -> Result<T, ObserverEconomyError>,
+    ) -> Result<T, ObserverEconomyError> {
         let mut config = self.config.clone();
         config
             .connect_timeout(crate::postgres_catalog::CATALOG_CONNECT_TIMEOUT)
@@ -676,15 +695,7 @@ impl ObserverEconomyReader {
             .read_only(true)
             .start()
             .map_err(|_| ObserverEconomyError::Database)?;
-        let mut presets: Vec<_> = MICHIGAN_CONTENT_PRESETS.iter().map(|p| p.id()).collect();
-        presets.push("national-world");
-        let rows = transaction
-            .query(CAMPAIGN_CATALOG_SQL, &[&presets])
-            .map_err(|_| ObserverEconomyError::Database)?;
-        let result = rows
-            .iter()
-            .map(campaign_summary)
-            .collect::<Result<Vec<_>, _>>()?;
+        let result = read(&mut transaction)?;
         transaction
             .commit()
             .map_err(|_| ObserverEconomyError::Database)?;

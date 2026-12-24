@@ -82,7 +82,7 @@ pub(super) fn rebuild_rows(
             let cursor = cache
                 .as_deref()
                 .ok_or(ObserverEconomyError::ProductionHistoryUnavailable)?
-                .full_cursor_for_frame(
+                .full_evidence_for_frame(
                     &observation.state,
                     &observation.frame,
                     &context,
@@ -220,6 +220,7 @@ fn summary(order: &SiteProcurementOrder) -> String {
             awaiting_dispatch,
             in_transit,
             lost,
+            cancelled,
         } => {
             let waiting = count(awaiting_dispatch);
             let transit = count(in_transit);
@@ -229,6 +230,11 @@ fn summary(order: &SiteProcurementOrder) -> String {
                 "\nDelivered {delivered} · awaiting dispatch {waiting}\nIn transit {transit} · freight loss {lost}"
             )
             .expect("writing to a String is infallible");
+            if cancelled > 0 {
+                let cancelled = count(cancelled);
+                write!(lines, "\nCancelled, money returned {cancelled}")
+                    .expect("writing to a String is infallible");
+            }
         }
         CommodityOutcome::Service { expired } => {
             let expired = count(expired);

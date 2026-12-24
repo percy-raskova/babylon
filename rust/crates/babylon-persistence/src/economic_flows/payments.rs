@@ -25,6 +25,16 @@ pub(crate) fn project(
     })
 }
 
+/// Validate the same monetary evidence and keep every account's settlements.
+pub(crate) fn settlements(
+    receipts: &MaterialTickReceipts,
+    foundation: &EconomicContentAdmission,
+    previous: &MaterialWorldRegister,
+    current: &MaterialWorldRegister,
+) -> FlowResult<Vec<Settlement>> {
+    project_for(receipts, foundation, previous, current, None).map(|(_, settlements)| settlements)
+}
+
 /// Validate the same monetary evidence, retaining only the requested account's counterparties.
 pub(crate) fn account_settlements(
     receipts: &MaterialTickReceipts,

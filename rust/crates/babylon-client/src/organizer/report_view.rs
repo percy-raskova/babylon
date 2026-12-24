@@ -95,7 +95,7 @@ pub(super) fn spawn(commands: &mut Commands) {
                         ui::button(controls, "Report Archive", OrganizerAction::ArchiveReport);
                         ui::button(
                             controls,
-                            "Prepare aid from this report",
+                            "Plan help from this report",
                             OrganizerAction::DraftFromReport,
                         );
                         neighbor(controls, ReportDirection::Previous);
@@ -103,12 +103,12 @@ pub(super) fn spawn(commands: &mut Commands) {
                         controls.spawn(ui::row()).with_children(|buttons| {
                             ui::button(
                                 buttons,
-                                "Keep report in draft",
+                                "Keep it in my notes",
                                 OrganizerAction::KeepEvidence,
                             );
                             ui::button(
                                 buttons,
-                                "Remove saved reference",
+                                "Take it out of my notes",
                                 OrganizerAction::RemoveReference,
                             );
                         });

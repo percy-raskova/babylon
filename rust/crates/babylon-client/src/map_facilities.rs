@@ -505,13 +505,15 @@ mod tests {
             .collect::<Vec<_>>()
             .join("\n");
         assert!(
-            text.contains("4 consumed")
-                && text.contains("0 purchased")
-                && text.contains("1 received"),
+            text.contains("ate 4 and went without 2")
+                && text.contains("0 bought")
+                && text.contains("1 came in"),
             "{text}"
         );
         assert!(
-            text.contains("c3c3c3c3") && text.contains("Open household receipt"),
+            text.contains("The worst off: 3 households, 6 people, who went without 2.")
+                && text.contains("Open household receipt")
+                && !text.contains("c3c3c3c3"),
             "{text}"
         );
         assert!(

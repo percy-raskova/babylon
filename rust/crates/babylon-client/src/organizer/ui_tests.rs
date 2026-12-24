@@ -1052,7 +1052,7 @@ fn historical_inspectors_hide_current_totals_pending_and_later_reports() {
         OrganizerReceipt,
     };
     let (mut app, _) = reference_fixture();
-    press_named(&mut app, "Keep report in draft");
+    press_named(&mut app, "Keep it in my notes");
     press_named(&mut app, "Back");
     {
         let mut client = app.world_mut().resource_mut::<OrganizerClient>();
@@ -3244,7 +3244,7 @@ fn decision_footer_advances_through_the_existing_transport_and_refuses_held_hist
 #[test]
 fn draft_reference_controls_preserve_selection_history_and_nonexecuting_notes() {
     let (mut app, before) = reference_fixture();
-    press_named(&mut app, "Keep report in draft");
+    press_named(&mut app, "Keep it in my notes");
     let saved = app
         .world()
         .resource::<OrganizerClient>()
@@ -3279,7 +3279,7 @@ fn draft_reference_controls_preserve_selection_history_and_nonexecuting_notes() 
     inspect_period(&mut app, 3);
     app.update();
     assert!(painted_text(&mut app, true).contains("777 kg"));
-    press_named(&mut app, "Remove saved reference");
+    press_named(&mut app, "Take it out of my notes");
     let client = app.world().resource::<OrganizerClient>();
     assert_eq!(client.draft.as_ref(), Some(&before));
     assert!(client.pending.is_none());
@@ -3290,7 +3290,7 @@ fn draft_reference_controls_preserve_selection_history_and_nonexecuting_notes() 
 #[test]
 fn evicted_draft_reference_stays_saved_and_routes_to_earned_archive() {
     let (mut app, _) = reference_fixture();
-    press_named(&mut app, "Keep report in draft");
+    press_named(&mut app, "Keep it in my notes");
     press_named(&mut app, "Back");
     let retained = app.world().resource::<OrganizerClient>().draft.clone();
     let period = app.world().resource::<ObserverSession>().viewed_tick;
@@ -3336,7 +3336,7 @@ fn evicted_draft_reference_stays_saved_and_routes_to_earned_archive() {
 fn draft_references_cannot_reopen_hidden_foreign_or_missing_observations() {
     for fault in 0..4 {
         let (mut app, _) = reference_fixture();
-        press_named(&mut app, "Keep report in draft");
+        press_named(&mut app, "Keep it in my notes");
         press_named(&mut app, "Back");
         {
             let mut client = app.world_mut().resource_mut::<OrganizerClient>();
@@ -3363,10 +3363,10 @@ fn draft_references_cannot_reopen_hidden_foreign_or_missing_observations() {
         assert!(text.contains("You can't read this saved report from the period you're looking at"));
         assert!(!text.contains("777 kg"));
         let retained = app.world().resource::<OrganizerClient>().draft.clone();
-        press_named(&mut app, "Keep report in draft");
+        press_named(&mut app, "Keep it in my notes");
         assert_eq!(app.world().resource::<OrganizerClient>().draft, retained);
         assert!(app.world().resource::<OrganizerClient>().outbox.is_none());
-        press_named(&mut app, "Remove saved reference");
+        press_named(&mut app, "Take it out of my notes");
     }
 }
 

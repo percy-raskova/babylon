@@ -3,11 +3,10 @@ use babylon_kernel::currency::Currency;
 use babylon_persistence::runtime_session::OrganizerAllocation;
 use babylon_persistence::runtime_session::OrganizerBodyDisclosure;
 use babylon_persistence::runtime_session::{
-    OrganizerAidOption, OrganizerAidRouteStage, OrganizerChoice, OrganizerCollectionOutcome,
-    OrganizerCollectionResolution, OrganizerCommitment, OrganizerGiftConsent, OrganizerInquiry,
-    OrganizerMaterialAidPreview, OrganizerObservation, OrganizerOutcome, OrganizerPartnerFacts,
-    OrganizerPartnerResponse, OrganizerPauseReason, OrganizerPreview, OrganizerRefusal,
-    OrganizerReport, OrganizerView,
+    OrganizerAidOption, OrganizerChoice, OrganizerCollectionOutcome, OrganizerCollectionResolution,
+    OrganizerCommitment, OrganizerGiftConsent, OrganizerInquiry, OrganizerMaterialAidPreview,
+    OrganizerObservation, OrganizerOutcome, OrganizerPartnerFacts, OrganizerPartnerResponse,
+    OrganizerPauseReason, OrganizerPreview, OrganizerRefusal, OrganizerReport, OrganizerView,
 };
 use babylon_practice_contract::OrganizerStrikeTerms;
 use std::fmt::Write as _;
@@ -1009,34 +1008,6 @@ fn collection_review_terms(client: &OrganizerClient) -> String {
         "{asking}\n{keeping} We have {} now, and nothing is set aside until the period closes.",
         crate::human_numbers::money(terms.organization_cash_micros)
     )
-}
-
-/// One leg of the road a gift takes, and the room on it.
-pub(super) fn leg(stage: &OrganizerAidRouteStage) -> String {
-    let lost = f64::from(stage.loss_ppm) / 10_000.0;
-    let mut text = format!(
-        "Leg {}: it leaves in period {}, takes {}, and about {lost}% of it gets lost.",
-        stage.stage_index + 1,
-        stage.departure_period,
-        if stage.travel_periods == 1 {
-            "a period".into()
-        } else {
-            format!("{} periods", stage.travel_periods)
-        }
-    );
-    for capacity in &stage.capacities {
-        match capacity.remaining_grams {
-            Some(grams) => {
-                let _ = write!(
-                    text,
-                    " That road has room for {} grams more, and businesses' freight wants it too.",
-                    crate::observer_ui::grouped(grams)
-                );
-            }
-            None => text.push_str(" We don't know yet how much room that road will have."),
-        }
-    }
-    text
 }
 
 /// "1 hour", or "8 hours".
@@ -3218,6 +3189,15 @@ mod tests {
     }
 
     #[test]
+    fn a_gift_too_heavy_for_the_road_says_how_much_of_it_fits() {
+        let text = aid_board(&aid_plan(aid_preview(), 5, 0));
+        assert!(
+            text.contains("The road has room for only 4,000 grams of it."),
+            "{text}"
+        );
+    }
+
+    #[test]
     fn aid_terms_distinguish_gift_sale_past_time_and_uncertain_shared_route() {
         let client = aid_plan(aid_preview(), 2, 10);
         let text = aid_board(&client);
@@ -3228,7 +3208,7 @@ mod tests {
             "Food like it sells for $0.000025 a parcel. A gift has no price.",
             "We don't know yet how many they have.",
             "It gets there in period 3 at the earliest, and it may be late.",
-            "room for 4,000 grams more, and businesses' freight wants it too",
+            "There's room for it on the road now, but businesses' freight can still take it.",
         ] {
             assert!(text.contains(told), "{told}: {text}");
         }

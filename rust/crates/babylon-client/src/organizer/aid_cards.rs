@@ -202,21 +202,54 @@ fn recipient(
         OrganizerGiftConsent::Accept => (Glyph::People, "They've said they'd take food.".into()),
         OrganizerGiftConsent::Refuse => (Glyph::Lock, "They've said they won't take food.".into()),
     });
-    match terms.food.as_ref().map(|food| &food.transport) {
+    match terms.food.as_ref().map(|food| (food, &food.transport)) {
         None => {}
-        Some(OrganizerAidTransportPreview::Local) => lines.push((
+        Some((_, OrganizerAidTransportPreview::Local)) => lines.push((
             Glyph::Hourglass,
             format!(
                 "It can reach them in period {}, if there's food to spare and there are hours for it.",
                 gift.period
             ),
         )),
-        Some(OrganizerAidTransportPreview::Routed { stages, .. }) => {
+        Some((food, OrganizerAidTransportPreview::Routed { stages, .. })) => {
             lines.push((Glyph::Hourglass, arrival(stages)));
-            lines.extend(stages.iter().map(|stage| (Glyph::Crate, presentation::leg(stage))));
+            let load = gift.food.saturating_mul(food.grams_per_unit);
+            lines.push((Glyph::Crate, road(stages, load)));
         }
     }
     card(gift, to.to_owned(), lines)
+}
+
+/// The road a gift of `load` grams takes: how much of it gets lost, and whether there is room for it.
+fn road(stages: &[OrganizerAidRouteStage], load: u64) -> String {
+    let whole = stages.iter().fold(1.0, |left, stage| {
+        left * (1.0 - f64::from(stage.loss_ppm) / 1_000_000.0)
+    });
+    let tenths = ((1.0 - whole) * 1_000.0).round() / 10.0;
+    let lost = if tenths > 0.0 {
+        format!("About {tenths}% of what we send gets lost on the way. ")
+    } else {
+        String::new()
+    };
+    let room = stages
+        .iter()
+        .flat_map(|stage| &stage.capacities)
+        .map(|capacity| capacity.remaining_grams)
+        .try_fold(None, |least: Option<u64>, room| {
+            room.map(|room| Some(least.map_or(room, |least| least.min(room))))
+        });
+    let room = match room {
+        None => "We don't know yet how much room the road will have.".to_owned(),
+        Some(Some(room)) if room < load => format!(
+            "The road has room for only {} grams of it.",
+            crate::observer_ui::grouped(room)
+        ),
+        Some(_) => {
+            "There's room for it on the road now, but businesses' freight can still take it."
+                .to_owned()
+        }
+    };
+    format!("{lost}{room}")
 }
 
 fn arrival(stages: &[OrganizerAidRouteStage]) -> String {

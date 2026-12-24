@@ -1,7 +1,7 @@
 //! Source-compatible directed paths, finite shared pools and coarse game journeys.
 use super::{Builder, NationalOpeningError, Result};
 use crate::economic_catalog::CatalogCapacity;
-use crate::national_economy::GameFreight;
+use crate::national_economy::{GameCargoWays, GameGoodsWay};
 use crate::national_transport::{CargoClass, NationalTransportReference};
 use babylon_kernel::economic_identity::TradeSet;
 use babylon_kernel::economic_location::EconomicLocation;
@@ -31,24 +31,24 @@ pub(super) struct Network<'a> {
     incoming: Vec<Vec<usize>>,
     /// What a tonne costs over each link (`cost_micros_per_tonne` of its service).
     costs: Vec<u64>,
-    /// The other ways each class of cargo may go (`[freight]`).
-    ways: BTreeMap<CargoClass, GameFreight>,
+    /// The other ways each class of cargo may go (`[freight.cargo]`).
+    ways: BTreeMap<CargoClass, GameCargoWays>,
     trees: BTreeMap<(EconomicLocation, CargoClass), PathTree>,
 }
 impl<'a> Network<'a> {
-    /// The network of a scenario. Under the adjusted economy goods go the way that costs least a tonne, so that a
-    /// ship is taken before a plane; else the way of the fewest links, of any kind.
+    /// The network of a scenario. Where goods go by cost (`[freight] way`) they take the way that costs least a
+    /// tonne, so that a ship is taken before a plane; else the way of the fewest links, of any kind.
     pub(super) fn of(builder: &Builder<'a>) -> Result<Self> {
         Self::new(
             builder.transport,
-            builder.policy.economy_adjustment,
-            builder.policy.freight.clone(),
+            builder.policy.freight.way == GameGoodsWay::LeastCost,
+            builder.policy.freight.cargo.clone(),
         )
     }
     fn new(
         source: &'a NationalTransportReference,
         by_cost: bool,
-        ways: BTreeMap<CargoClass, GameFreight>,
+        ways: BTreeMap<CargoClass, GameCargoWays>,
     ) -> Result<Self> {
         let nodes: BTreeMap<_, _> = source
             .nodes()
@@ -668,7 +668,7 @@ fn add_route_stages(
 #[cfg(test)]
 mod tests {
     use super::{handled_room, Network};
-    use crate::national_economy::GameFreight;
+    use crate::national_economy::GameCargoWays;
     use crate::national_transport::{self, CargoClass, TransportMode};
     use babylon_kernel::economic_location::EconomicLocation;
     use std::collections::{BTreeMap, BTreeSet};
@@ -712,7 +712,7 @@ mod tests {
     fn fuel(other_ways: bool, from: &str, to: &str) -> Option<Vec<TransportMode>> {
         let reference =
             national_transport::national_transport_reference().expect("the captured reference");
-        let ways = GameFreight {
+        let ways = GameCargoWays {
             also_by: BTreeSet::from([CargoClass::CrudeOil, CargoClass::RefinedLiquid]),
             last_leg: Some(CargoClass::General),
         };

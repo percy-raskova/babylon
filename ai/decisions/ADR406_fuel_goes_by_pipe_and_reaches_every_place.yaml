@@ -37,7 +37,7 @@ ADR406_fuel_goes_by_pipe_and_reaches_every_place:
     map, and it starved the people of all three places.
   decision: |
     R1. A scenario may write, for a class of cargo, the other classes whose links
-    carry it too (`[freight.<class>] also_by`), and the class it goes as into a
+    carry it too (`[freight.cargo.<class>] also_by`), and the class it goes as into a
     place that none of those links reaches (`last_leg`). Absent, every class keeps
     to its own links, so every other world keeps its bytes.
 

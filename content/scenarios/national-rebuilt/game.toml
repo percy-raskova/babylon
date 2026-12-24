@@ -85,7 +85,7 @@ qualifying_petition_source = "MCL 168.544f: 900 to 1,500 signatures for a distri
 # `also_by`: the pipelines and tankers of the transport reference carry it too.
 # `last_leg`: into a place that none of those reaches it goes as ordinary freight, by road, ship or plane, as fuel is
 # flown to towns in Alaska that no road or barge reaches. It takes no plane to a place that has another way.
-[freight.dry_bulk]
+[freight.cargo.dry_bulk]
 also_by = ["crude_oil", "refined_liquid"]
 last_leg = "general"
 

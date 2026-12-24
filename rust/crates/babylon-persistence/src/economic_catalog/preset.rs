@@ -3,7 +3,7 @@ use super::{
     CatalogGeography, EconomicCatalogError, EconomicCatalogInput, SourceArtifact,
     SourceArtifactKind as Kind,
 };
-use crate::national_economy::NationalGamePolicy;
+use crate::national_economy::{GameAbroadPolitics, NationalGamePolicy};
 use babylon_kernel::clock::CampaignDuration;
 use babylon_kernel::economic_identity::TradeSet;
 
@@ -369,7 +369,7 @@ pub(super) fn capture_company_graph(input: &mut EconomicCatalogInput) {
     if matches(Kind::GraphDeclarations, NATIONAL_STRUCTURE)
         && matches(
             Kind::Rules,
-            &national_material_rules(NationalGraph::OperatingSites, ClassTheory::LEFT),
+            &national_material_rules(NationalGraph::OperatingSites, ClassTheory::Left),
         )
     {
         for source in &mut input.sources {

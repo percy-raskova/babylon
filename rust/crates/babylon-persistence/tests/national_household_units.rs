@@ -1165,11 +1165,11 @@ fn the_country_s_sizes() {
     assert_eq!(sizes.members, 21052);
     assert_eq!(sizes.employment_terms, 21052);
     assert_eq!(sizes.member_labor_rows, 21052);
-    assert_eq!(sizes.offers_goods, 2123);
-    assert_eq!(sizes.offers_services, 4999);
-    assert_eq!(sizes.market_rows_at_most, 9245);
+    assert_eq!(sizes.offers_goods, 2117);
+    assert_eq!(sizes.offers_services, 4994);
+    assert_eq!(sizes.market_rows_at_most, 9228);
     assert_eq!(sizes.members_outside_their_place, 0);
-    assert_eq!(sizes.seeker_rows, 67461);
+    assert_eq!(sizes.seeker_rows, 67451);
     assert_eq!(sizes.members_with_seekers, 67499);
 }
 
@@ -1820,10 +1820,10 @@ fn every_pool_has_a_member_for_each_household_of_its_place() {
     for pool in bench.members() {
         total += pool.members.len();
     }
-    assert_eq!(total, 67_509);
+    assert_eq!(total, 67_499);
     let rows = country_seekers::seeker_rows(catalog.opening(), bench.places(), Wages::Default)
         .expect("the seekers' rows build");
-    assert_eq!(rows.members.len(), 67_509 - 21_062);
+    assert_eq!(rows.members.len(), 67_499 - 21_052);
     assert_eq!(rows.terms.len(), rows.members.len());
     assert_eq!(rows.hours.len(), rows.members.len());
 }
@@ -2573,9 +2573,9 @@ fn the_twelve_trades_sizes() {
     assert_eq!(sizes.members, 23271);
     assert_eq!(sizes.employment_terms, 23271);
     assert_eq!(sizes.member_labor_rows, 23271);
-    assert_eq!(sizes.offers_goods, 4792);
-    assert_eq!(sizes.offers_services, 5914);
-    assert_eq!(sizes.market_rows_at_most, 15498);
+    assert_eq!(sizes.offers_goods, 4784);
+    assert_eq!(sizes.offers_services, 5908);
+    assert_eq!(sizes.market_rows_at_most, 15476);
     assert_eq!(sizes.members_outside_their_place, 0);
     assert_eq!(sizes.seeker_rows, 94404);
     assert_eq!(sizes.members_with_seekers, 94404);
@@ -4974,7 +4974,7 @@ fn a_table_that_does_not_fit_the_opening_is_refused() {
 const DEALT_OPENING_CATALOG_DIGEST: &str =
     "a604b5b0131bc670143fd78cfea9718e48388d1f03dfbb4d90b1012c4b3105cc";
 const DEALT_OPENING_FOUNDATION_DIGEST: &str =
-    "7a3f4183f02339ff2ab21a08ecdfea0f01b0a4230fbda73933156773c55b4cb8";
+    "dcc968ed5f68d11db2a2c65fed9796d5ca6e4eee8a5078fe21712c0adb4ff599";
 
 /// Task 13, step 1: a side file with no demand row compiles every byte of Task 12's opening, catalog and state.
 #[test]

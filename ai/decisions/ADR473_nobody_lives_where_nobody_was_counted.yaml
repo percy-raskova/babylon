@@ -39,8 +39,8 @@ ADR473_nobody_lives_where_nobody_was_counted:
     dependency.
   consequences: |
     Five dependencies hold households in place of six. The rebuilt scenario's
-    figures were written again by its builder, and only the setting and its
-    note changed. The recorded openings lose the rows of the place.
+    census was taken again and its figures written again by its builder: only
+    the setting and its note changed, and no figure the game reads. The recorded openings lose the rows of the place.
   related:
     - ADR075_data_constitution
     - ADR393_hunger_kills_a_class_from_its_poorest_up

@@ -3849,7 +3849,7 @@ fn no_household_crosses() {
 }
 
 const CROSSING_SERVICE_INPUTS: usize = 25_198;
-const CROSSING_CONNECTIONS: usize = 34_472;
+const CROSSING_CONNECTIONS: usize = 34_467;
 
 #[test]
 fn crossing_rows_fit_their_bounds() {

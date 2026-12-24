@@ -1,6 +1,6 @@
 //! The rules play the games the first table played.
 //!
-//! The rules were worked out in a page, `rules.js`, and `games/games.txt` holds 29 games as that
+//! The rules were worked out in a page, `rules.js`, and `games/games.txt` holds 30 games as that
 //! page played them: each choice, and a digest of the whole game after it. The same seeds and the
 //! same choices must give the same games here.
 
@@ -235,7 +235,7 @@ fn the_same_seeds_and_choices_give_the_same_games() {
             at + 1
         );
     }
-    assert_eq!(played, 29);
+    assert_eq!(played, 30);
     let missing: Vec<_> = CardId::ALL
         .iter()
         .map(|card| card.key())

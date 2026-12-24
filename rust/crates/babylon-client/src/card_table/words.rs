@@ -222,9 +222,8 @@ pub(super) fn changes(before: &Game, after: &Game) -> Vec<String> {
     lines
 }
 
-/// What the boss weighs when a group walks out: what the walkout costs, what the raise costs, and
-/// what comes of it.
-pub(super) fn weighed(weighs: Weighs) -> [String; 3] {
+/// What settles a strike: what the strikers bring, what it is held against, and what comes of it.
+pub(super) fn weighed(target: Target, weighs: Weighs) -> [String; 3] {
     let parts: Vec<String> = [
         (weighs.members, "member", "members"),
         (weighs.programs, "program", "programs"),
@@ -240,22 +239,28 @@ pub(super) fn weighed(weighs: Weighs) -> [String; 3] {
     } else {
         String::new()
     };
-    [
-        format!(
-            "The walkout costs the boss {}: {}{crossing}.",
-            weighs.walkout(),
-            parts.join(", ")
-        ),
-        format!("The raise costs {}.", weighs.raise),
-        if weighs.gives_in() {
-            "It's enough. The boss gives in.".to_owned()
-        } else {
-            format!(
-                "It isn't enough yet: {} short, and you'd lose.",
-                weighs.raise - weighs.walkout()
-            )
-        },
-    ]
+    let brings = format!("{}: {}{crossing}.", weighs.brings(), parts.join(", "));
+    let (brings, against, won) = if let Target::Tie(tie) = target {
+        let (top, below) = tie.ends();
+        (
+            format!("The {} hold back {brings}", below.low()),
+            format!("The {} can go without {}.", top.low(), weighs.needs - 1),
+            "It's enough. They give in.",
+        )
+    } else {
+        (
+            format!("The walkout costs the boss {brings}"),
+            format!("The raise costs {}.", weighs.needs),
+            "It's enough. The boss gives in.",
+        )
+    };
+    let so = if weighs.gives_in() {
+        won.to_owned()
+    } else {
+        let short = weighs.needs - weighs.brings();
+        format!("It isn't enough yet: {short} short, and you'd lose.")
+    };
+    [brings, against, so]
 }
 
 /// The lines of a group: what each side pulls with, part by part.

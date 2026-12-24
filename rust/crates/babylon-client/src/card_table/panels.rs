@@ -179,17 +179,14 @@ fn print_situation(commands: &mut Commands, root: Entity, table: &Table, printer
 
 /// What would come of a card at a target.
 struct Comes {
-    /// What the boss weighs, if it is a walkout.
+    /// What settles it, if it is a strike.
     weighs: Option<Weighs>,
     /// What would change, in words.
     changes: Vec<String>,
 }
 
 fn comes_of(table: &Table, (number, id): (u16, CardId), aim: Target) -> Comes {
-    let weighs = match (id, aim) {
-        (CardId::Walkout, Target::Group(group)) => Some(table.game.weighs(group)),
-        _ => None,
-    };
+    let weighs = table.game.weighs(id, aim);
     let won = weighs.is_none_or(Weighs::gives_in);
     let changes = table
         .game
@@ -214,7 +211,7 @@ fn print_aimed(
         printer.line(on, TypeStyle::BodySmStrong, ColorToken::Print, &odds);
     }
     if let Some(weighs) = comes.weighs {
-        let [walkout, raise, so] = words::weighed(weighs);
+        let [walkout, raise, so] = words::weighed(aim, weighs);
         printer.line(on, TypeStyle::BodySm, ColorToken::Print, &walkout);
         printer.line(on, TypeStyle::BodySm, ColorToken::Print, &raise);
         printer.line(on, TypeStyle::BodySmStrong, ColorToken::Print, &so);

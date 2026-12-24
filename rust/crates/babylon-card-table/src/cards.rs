@@ -173,8 +173,8 @@ cards! {
         "A strike ties people to each other. They hear you only once they've studied too. The empire pays for a won raise, so it also gives them a reason to go along. If they live off other workers, it comes out of those workers and sets the two against each other. Lose, and a member walks unless a program feeds them.";
     /// A rent strike, or one against two-tier pay.
     Refuse "refuse" Mobilize "Refuse to pay" cost(1, 0, 1), Tie,
-        "One lives off the other: win, and it's fair trade, with $2 and 2 members with the ones below.",
-        "A rent strike, or a strike against two-tier pay. You need a member with the ones below. It takes the order's hold off the ones on top.";
+        "One lives off the other. Once the ones below hold back more than the ones on top can go without, it's fair trade, with $2 and 2 members below.",
+        "A rent strike, or a strike against two-tier pay. You need a member with the ones below. The more the order pays the ones on top, the longer they can go without.";
     /// Ties two groups together.
     March "march" Mobilize "Side by side" cost(2, 0, 1), Tie,
         "Fair trade becomes solidarity, and it's proof to both. You need members on both sides.",
@@ -213,7 +213,7 @@ cards! {
         "Meet in kitchens for a while. The State keeps the pages, and gets back to one of them each turn.";
     /// Shows the odds in one group for good.
     Ask "ask" Investigate "Ask around" hours(0), Group,
-        "You know them for good: a walkout costs their boss 1 more, and other fights go 15% better.",
+        "You know them for good: a strike there counts for 1 more, and running the fascists out goes 15% better.",
         "You learn where stopping work hurts most. You also see the odds of a fight there.";
     /// Calls the fascists' step off.
     Inside "inside" Investigate "On the inside" hours(1), Nowhere,
@@ -258,7 +258,7 @@ fn unless(allowed: bool, why: &str) -> Verdict {
     }
 }
 
-/// What a boss weighs when a group walks out: what the walkout costs against what the raise does.
+/// What settles a strike: what the strikers bring, against what makes the other side give in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Weighs {
     /// Our members, who stay out.
@@ -271,21 +271,21 @@ pub struct Weighs {
     pub known: u8,
     /// Those who would cross the line: all that pulls them to the fascists.
     pub crossing: u8,
-    /// What the raise would cost the boss.
-    pub raise: u8,
+    /// How much of that it takes.
+    pub needs: u8,
 }
 
 impl Weighs {
-    /// What the walkout would cost the boss.
+    /// What the strikers bring.
     #[must_use]
-    pub const fn walkout(self) -> u8 {
+    pub const fn brings(self) -> u8 {
         (self.members + self.programs + self.beside + self.known).saturating_sub(self.crossing)
     }
 
-    /// Whether the boss gives the raise.
+    /// Whether the other side gives in.
     #[must_use]
     pub const fn gives_in(self) -> bool {
-        self.walkout() >= self.raise
+        self.brings() >= self.needs
     }
 }
 
@@ -347,7 +347,7 @@ impl CardId {
     /// Whether it can be lost.
     #[must_use]
     pub const fn rolls(self) -> bool {
-        matches!(self, Self::Refuse | Self::RunOut)
+        matches!(self, Self::RunOut)
     }
 
     /// What it costs at `target`.
@@ -371,47 +371,40 @@ impl Game {
         self.numbers.hall > 0 && self.board.at(group).recruits >= self.numbers.hall
     }
 
-    /// What the boss of a group weighs when they walk out: nothing here is rolled.
+    /// What settles a strike: a walkout, or a group that refuses to pay. Nothing here is rolled.
     #[must_use]
-    pub fn weighs(&self, group: Group) -> Weighs {
+    pub fn weighs(&self, card: CardId, target: Target) -> Option<Weighs> {
+        let (group, needs) = match (card, target) {
+            // The boss gives in once the walkout costs as much as the raise.
+            (CardId::Walkout, Target::Group(group)) => {
+                (group, self.board.at(group).pay + self.numbers.raise_costs)
+            }
+            // The ones on top give in once more is held back than they can go without.
+            (CardId::Refuse, Target::Tie(tie)) => {
+                let (top, below) = tie.ends();
+                (below, self.board.at(top).pay + 1)
+            }
+            _ => return None,
+        };
         let state = self.board.at(group);
         let pull = self.board.pull(group);
-        Weighs {
+        Some(Weighs {
             members: state.members,
             programs: state.programs,
             beside: self.board.count(group, TieKind::Solidarity) + pull.assembly,
             known: u8::from(state.known),
             crossing: pull.fash(),
-            raise: state.pay + self.numbers.raise_costs,
-        }
-    }
-
-    /// The odds that a fight there is won, in percent.
-    fn strike_odds(&self, group: Group) -> u8 {
-        let state = self.board.at(group);
-        let pull = self.board.pull(group);
-        let ties = self.board.count(group, TieKind::Solidarity) + pull.assembly;
-        percent(
-            45 + 15 * i32::from(state.members)
-                + 10 * i32::from(state.programs)
-                + 10 * i32::from(ties)
-                + if state.known { 15 } else { 0 }
-                - 10 * i32::from(pull.fash()),
-        )
+            needs,
+        })
     }
 
     /// The odds of a card at `target`, in percent; 100 for one that can't be lost.
     #[must_use]
     pub fn odds(&self, card: CardId, target: Target) -> u8 {
+        if let Some(weighs) = self.weighs(card, target) {
+            return if weighs.gives_in() { 100 } else { 0 };
+        }
         match (card, target) {
-            (CardId::Walkout, Target::Group(group)) => {
-                if self.weighs(group).gives_in() {
-                    100
-                } else {
-                    0
-                }
-            }
-            (CardId::Refuse, Target::Tie(tie)) => self.strike_odds(tie.ends().1),
             (CardId::RunOut, Target::Group(group)) => {
                 let state = self.board.at(group);
                 percent(
@@ -430,8 +423,7 @@ impl Game {
         match target {
             _ if !card.rolls() => true,
             Target::Group(group) => self.board.at(group).known,
-            Target::Tie(tie) => self.board.at(tie.ends().1).known,
-            Target::Nowhere => true,
+            Target::Tie(_) | Target::Nowhere => true,
         }
     }
 

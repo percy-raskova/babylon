@@ -1,7 +1,7 @@
 //! Two of the Director's rulings, held through whole games.
 
 use babylon_card_table::bots::{Bot, Player};
-use babylon_card_table::{CardId, Game, Hand, Move, Setup, Target};
+use babylon_card_table::{CardId, Game, Hand, Move, Setup};
 
 /// Plays a bot's games choice by choice and hands each choice over with the game before and after.
 fn watch(bot: Bot, count: u32, mut check: impl FnMut(&Game, Move, &Game)) {
@@ -42,32 +42,34 @@ fn the_file_never_shrinks_and_cold_pages_come_back() {
     assert!(sent_cold > 20 && came_back > 20, "{sent_cold}, {came_back}");
 }
 
-/// 24 December 2026: a strike costs the employer what the walkout stops, and luck decides none.
+/// 24 December 2026: a strike costs the employer what the walkout stops, and luck decides none. A rent
+/// strike has no roll either: it is won once the landlord can go without no longer (ADR430).
 #[test]
-fn a_walkout_ends_the_way_the_boss_weighs_it() {
-    let (mut won, mut lost) = (0, 0);
+fn a_strike_ends_the_way_it_is_weighed() {
+    let mut fought = std::collections::BTreeMap::new();
     watch(Bot::Random, 200, |before, choice, after| {
-        let Move::Play(number, Target::Group(group)) = choice else {
+        let Move::Play(number, target) = choice else {
             return;
         };
-        let card = before.hand.iter().find(|card| card.number == number);
-        if card.is_none_or(|card| card.id != CardId::Walkout) {
+        let held = before.hand.iter().find(|card| card.number == number);
+        let card = held.expect("a played card is in hand").id;
+        let Some(weighs) = before.weighs(card, target) else {
+            assert!(!matches!(card, CardId::Walkout | CardId::Refuse));
             return;
-        }
-        let weighs = before.weighs(group);
-        assert_eq!(weighs.gives_in(), weighs.walkout() >= weighs.raise);
-        // A raise brings $3, and a lost walkout brings nothing.
+        };
+        let wins = weighs.brings() >= weighs.needs;
+        // A strike that is won brings money, and a lost one brings nothing.
         if before.money < before.numbers.max_money {
-            let paid = after.money > before.money;
-            assert_eq!(weighs.gives_in(), paid, "{weighs:?}");
+            assert_eq!(wins, after.money > before.money, "{weighs:?}");
         }
-        if weighs.gives_in() {
-            won += 1;
-        } else {
-            lost += 1;
-        }
-        let again = before.preview(number, Target::Group(group), weighs.gives_in());
+        let again = before.preview(number, target, wins);
         assert_eq!(again.expect("it is in hand").board, after.board);
+        *fought.entry((card, wins)).or_insert(0) += 1;
     });
-    assert!(won > 5 && lost > 5, "{won} won, {lost} lost");
+    for card in [CardId::Walkout, CardId::Refuse] {
+        for wins in [true, false] {
+            let count = fought.get(&(card, wins)).copied().unwrap_or(0);
+            assert!(count > 5, "{card:?}, won {wins}: {count}");
+        }
+    }
 }

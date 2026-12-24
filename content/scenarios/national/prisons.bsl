@@ -16,13 +16,13 @@
 (intrinsic floor :params (real) :returns int :cost 5)
 
 ; What each jail and prison opens the period with. Officers are the posts filled at the opening, by the part of that
-; time's public hours that is still paid for. The police find people the same way: by their paid hours, among more or
-; fewer people out of work. It also carries the fields that a mod may write into the period as they stand: a field that
+; time's public hours that is still paid for. The police find people the same way, by their paid hours. The part of them
+; who were out of work rises and falls with the number who are, and the rest does not. It also carries the fields that a mod may write into the period as they stand: a field that
 ; two rules write needs one that always sets it first.
 (rule control-ratio/prison-p1-doors
   :role mechanic
   :evidence designed
-  :material-basis "Public money pays the hours of the police and of the officers. The police's hours fill the jails from among the people out of work, a jail sends part of its people on to prison, and a prison lets people go as their terms end."
+  :material-basis "Public money pays the hours of the police and of the officers. The police's hours fill the jails, more so where more people are out of work, a jail sends part of its people on to prison, and a prison lets people go as their terms end."
   :fuel 512
   (bindings
     (binding held :field prison/held)
@@ -43,7 +43,9 @@
     (binding workless :field prison/workless)
     (binding workless-open :field prison/workless-open)
     (binding paid-for :expr (if (> paid-open 0) (/ paid paid-open) (- 1 0c)))
-    (binding met :expr (if (> workless-open 0) (/ workless workless-open) (- 1 0c)))
+    (binding workless-bps :field prison/workless-bps)
+    (binding more :expr (if (> workless-open 0) (/ workless workless-open) (- 1 0c)))
+    (binding met :expr (/ (+ (- 10000 workless-bps) (* workless-bps more)) 10000))
     (binding leaving :expr (if (= standing 1) 0 (floor (/ (+ (* held leave-bps) 5000) 10000))))
     (binding sent :expr (floor (/ (+ (* leaving sent-bps) 5000) 10000))))
   (when #t)

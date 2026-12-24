@@ -145,6 +145,7 @@
   (deffield prison/leave-bps int intensive)
   (deffield prison/sent-bps int intensive)
   (deffield prison/elsewhere-bps int intensive)
+  (deffield prison/workless-bps int intensive)
   (deffield prison/share-from int intensive)
   (deffield prison/share-to int intensive)
   (deffield prison/visited-bps int intensive)

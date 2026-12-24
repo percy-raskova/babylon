@@ -287,7 +287,7 @@ pub(super) fn national_material_rules(graph: NationalGraph, classes: ClassTheory
         rules.extend_from_slice(include_bytes!(
             "../../../../../content/scenarios/national/company-portfolio.bsl"
         ));
-        if classes == ClassTheory::Included {
+        if classes != ClassTheory::Left {
             rules.push(b'\n');
             rules.extend_from_slice(CLASS_THEORY);
         }

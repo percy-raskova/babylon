@@ -45,6 +45,8 @@ struct Prison {
     share: (u64, u64),
     /// Of those who come in from outside, the organized, in 10,000.
     organized_bps: u64,
+    /// The people out of work, of 500 in the first period.
+    workless: u64,
 }
 
 const QUIET: Prison = Prison {
@@ -62,6 +64,7 @@ const QUIET: Prison = Prison {
     intake: 0,
     share: (0, 0),
     organized_bps: 0,
+    workless: 500,
 };
 
 struct World(ReplayTickSession<HypergraphStore>, ReplaySessionId);
@@ -113,7 +116,7 @@ impl World {
                 ("deaths", 0),
                 ("public-hours", row.paid),
                 ("public-hours-open", 100),
-                ("workless", 500),
+                ("workless", row.workless),
                 ("workless-open", 500),
                 ("study-hours", row.study_hours),
                 ("family-hours", row.family_hours),
@@ -124,6 +127,7 @@ impl World {
                 ("share-from", row.share.0),
                 ("share-to", row.share.1),
                 ("organized-bps", row.organized_bps),
+                ("workless-bps", 2_900),
                 ("visited-bps", 3_100),
                 ("death-bps", 226),
                 ("post-hours", 160),
@@ -281,6 +285,22 @@ fn less_public_money_leaves_fewer_officers_and_fewer_arrests() {
     world.close(1);
     assert_eq!(world.read("officers"), [96]);
     assert_eq!(world.read("taken"), [80]);
+}
+
+/// The part of the people arrested who were out of work follows the number who are; the rest does not.
+#[test]
+fn arrests_rise_and_fall_with_the_people_out_of_work_for_their_part_alone() {
+    for (workless, taken) in [(0, 71), (500, 100), (1_500, 158)] {
+        let jail = Prison {
+            kind: JAIL,
+            intake: 100,
+            workless,
+            ..QUIET
+        };
+        let mut world = World::open("prison/workless", &[jail]);
+        world.close(1);
+        assert_eq!(world.read("taken"), [taken], "{workless} out of work");
+    }
 }
 
 /// The people held rise once the organized among them, over those the officers can hold by force, pass the part of

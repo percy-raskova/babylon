@@ -77,6 +77,7 @@ fn fields(
         ("prison/share-from", share_from),
         ("prison/share-to", share_to),
         ("prison/organized-bps", prices.organized_bps.into()),
+        ("prison/workless-bps", prices.workless_bps.into()),
         ("prison/visited-bps", prices.visited_bps.into()),
         ("prison/death-bps", prices.death_bps.into()),
         ("prison/post-hours", prices.post_hours.into()),

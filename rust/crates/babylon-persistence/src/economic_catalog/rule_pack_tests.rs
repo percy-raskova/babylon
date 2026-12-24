@@ -157,6 +157,25 @@ const MOD_PRISON_RULE: &str = r#"(rule mod-test/armed-officers
   (effects (update-node self prison/control-capacity (set 6))))
 "#;
 
+/// The game's captured rules hold the class theory and the prisons, and a world without a prison the class theory alone.
+#[test]
+fn the_game_keeps_its_class_theory_beside_its_prisons() {
+    let holds = |pack: &[u8], rule: &str| {
+        std::str::from_utf8(pack)
+            .expect("the rules are text")
+            .contains(&format!("(rule {rule}\n"))
+    };
+    let theory = "economics/class-fundamental-theorem";
+    let prisons = "control-ratio/prison-p1-doors";
+    let rules = |classes| preset::national_material_rules(NationalGraph::Companies, classes);
+    let both = rules(ClassTheory::AndPrisons);
+    assert!(holds(&both, theory) && holds(&both, prisons));
+    let classes = rules(ClassTheory::Included);
+    assert!(holds(&classes, theory) && !holds(&classes, prisons));
+    let none = rules(ClassTheory::Left);
+    assert!(!holds(&none, theory) && !holds(&none, prisons));
+}
+
 #[test]
 fn a_mod_may_change_the_prisons_of_the_game() {
     let shipped =

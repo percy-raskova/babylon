@@ -16,6 +16,8 @@
 #   posts, 150 to 200 of them empty: Bridge Michigan, 2019-09-24.
 #   People in state prison who had a visit in the past month, 31%: Bureau of Justice Statistics survey of 2004, in
 #   Prison Policy Initiative, "Separation by Bars and Miles", 2015.
+#   People in jail who were not employed in the month before their arrest, 29.0%: Bureau of Justice Statistics, "Profile
+#   of Jail Inmates, 2002", table 1. That part of the arrests follows the number out of work, and the rest does not.
 #
 # Derived, since no public table gives them by prison: `posts` and `officers` share the state's by each prison's staff,
 # and `held` shares the 32,411 by staff times people held for each officer. The jail takes in what it needs to stay as
@@ -52,6 +54,7 @@ hold_bps = 5000
 hold_periods = 2
 terms_periods = 13
 organized_bps = 200
+workless_bps = 2900
 visited_bps = 3100
 death_bps = 226
 

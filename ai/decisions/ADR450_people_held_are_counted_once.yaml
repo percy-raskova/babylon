@@ -53,10 +53,12 @@ ADR450_people_held_are_counted_once:
     A4. WHO PAYS. Public money. The engine measures the hours of public work
     paid for in the last period, in the county for the jail and in the state for
     the prisons, beside those of the first period. As that part falls, so do the
-    officers at work and the hours of the police who make arrests. The people
-    the police meet are those out of work, so arrests also rise and fall with
-    unemployment. The same measure decides both, so a county that goes broke
-    arrests fewer people and holds the ones it has with fewer officers.
+    officers at work and the hours of the police who make arrests. The same
+    measure decides both, so a county that goes broke arrests fewer people and
+    holds the ones it has with fewer officers. Of the people in jail, 29.0% were
+    out of work in the month before their arrest (Bureau of Justice Statistics,
+    2002): that part of the arrests rises and falls with the number out of work,
+    and the rest does not.
 
     A5. THE COUNTS. Observed: the people in state prison, those who came and
     left in 2025, the officers' posts and the empty ones, each prison's staff

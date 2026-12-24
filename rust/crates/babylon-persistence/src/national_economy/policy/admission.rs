@@ -942,7 +942,7 @@ struct RawMechanization {
     floor_hours_bps: u16,
 }
 
-/// The `[freight]` table as written (ADR405, ADR465).
+/// The `[freight]` table as written (ADR405, ADR470).
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RawFreight {

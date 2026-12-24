@@ -1,4 +1,4 @@
-ADR465_fuel_goes_by_pipe_and_reaches_every_place:
+ADR470_fuel_goes_by_pipe_and_reaches_every_place:
   status: accepted
   date: '2026-12-24'
   title: Fuel and ore go by pipeline and tanker as well as by rail and barge, and into a place none of those reaches they go as ordinary freight

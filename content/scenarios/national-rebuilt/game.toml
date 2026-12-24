@@ -88,7 +88,7 @@ opening_lines_source = "Wikipedia, Wayne County Commission (read 16 December 202
 qualifying_petition_signatures = 900
 qualifying_petition_source = "MCL 168.544f: 900 to 1,500 signatures for a district of 100,000 to 199,999 people, the statute's minimum; MCL 168.590 allows no fee in place of a qualifying petition without party affiliation"
 
-# The other ways fuel and ore may go (ADR465). The game counts coal, ore, oil and gas as one good, the output of a
+# The other ways fuel and ore may go (ADR470). The game counts coal, ore, oil and gas as one good, the output of a
 # minute of extraction, which goes as dry bulk. Without this it had only the railways, barges and ore docks: northern
 # Alaska's oil could not leave its county though the reference holds the pipeline to Valdez and the tankers beyond,
 # and no fuel at all could reach 44 places, where every trade stopped once its opening stock was used.

@@ -1995,7 +1995,7 @@ fn the_economy_adjustment_setting_is_off_unless_the_defines_turn_it_on() {
     }
 }
 
-/// ADR465: the other ways a class of cargo may go are the scenario's to write; a class unknown, named twice or named
+/// ADR470: the other ways a class of cargo may go are the scenario's to write; a class unknown, named twice or named
 /// as its own other way refuses.
 #[test]
 fn the_other_ways_of_a_class_of_cargo_are_the_scenarios_to_write() {

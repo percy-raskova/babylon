@@ -5,7 +5,9 @@ use super::{
 };
 use crate::national_economy::NationalGamePolicy;
 
-use super::{collection_preview, material_preview, AbroadPage, OrganizerCollectionPreview};
+use super::{
+    collection_preview, material_preview, AbroadPage, OrganizerCollectionPreview, PeopleThere,
+};
 
 use babylon_practice_contract::{
     CountyReviewProjection, OrganizerCommand, OrganizerCommitment, OrganizerPreview, OrganizerView,
@@ -135,6 +137,11 @@ pub struct OrganizerSnapshot {
     /// a world whose graph holds no region, and on a disclosure made from a register alone, which has no graph.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub abroad: Option<AbroadPage>,
+    /// The people at each workplace of the county where the organization may organize, and whom the transfer from
+    /// abroad misses there (ADR425). Absent on the wire where there is none: before the first close, for a world
+    /// without the class layer, and on a disclosure made from a register alone, which has no graph.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub people_there: Vec<PeopleThere>,
     /// The engagement the next period would deal at the organization's workplace (Contact).
     /// Absent where the campaign has no agitation terms, and on a disclosure made from a register
     /// alone, which has no replay identity to key the dice with.
@@ -400,6 +407,7 @@ pub(crate) fn captured_organizer_snapshot(
         county_review: super::county_review::projection(catalog, register, journal)?,
         government: None,
         abroad: None,
+        people_there: Vec::new(),
         engagement: None,
         view,
         pending,
@@ -869,6 +877,15 @@ impl DurableMaterialRuntime {
         )?;
         snapshot.body_scope.source = Some(source);
         snapshot.abroad = super::abroad::read(graph_session.graph(), snapshot.view.period)?;
+        if snapshot.view.period > 0 {
+            snapshot.people_there = super::people_there::read(
+                graph_session.graph(),
+                graph_session.stable_resolver(),
+                self.session().labor(),
+                register.class_hours(),
+                &snapshot.view.county_workplaces,
+            )?;
+        }
         if let Some(terms) = register
             .organizer_config()
             .and_then(|config| config.agitation)

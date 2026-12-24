@@ -24,8 +24,8 @@
 //! below it and no more than they gave for the rest, so nobody's gain hides another's loss.
 
 use babylon_material_circuit::{
-    AccountId, FinalDemandPrincipalId, HouseholdTimeReceipt, MemberLaborUseReceipt, SiteId,
-    TradeTerms, WageAccrualReceipt,
+    AccountId, FinalDemandPrincipalId, HouseholdTimeReceipt, LaborCompensation,
+    MemberLaborUseReceipt, SiteId, TradeTerms, WageAccrualReceipt,
 };
 use babylon_recorded_labor::MICROS_PER_HOUR;
 use std::collections::{BTreeMap, BTreeSet};
@@ -96,7 +96,7 @@ impl WorkReading {
 /// What one household group gave and got over the period.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct HouseholdReading {
-    /// Hours on the clock.
+    /// Hours on the clock for a wage.
     pub clock: u64,
     /// Those of them worked by people who live off the transfer.
     pub clock_over: u64,
@@ -113,15 +113,27 @@ pub struct HouseholdReading {
 pub struct TransferReading {
     /// Each household group's work at each workplace where it was on the clock or paid.
     pub work: BTreeMap<(SiteId, FinalDemandPrincipalId), WorkReading>,
-    /// Each household group that was on the clock.
+    /// Each household group that was on the clock for a wage.
     pub households: BTreeMap<FinalDemandPrincipalId, HouseholdReading>,
+    /// The micro-hours that each household group's people who work for themselves gave, at home included.
+    pub for_themselves: BTreeMap<FinalDemandPrincipalId, u128>,
 }
 
-/// A household's hours on the clock and at home, and its wages of the period at one workplace.
+/// A household's hours on the clock and its wages of the period at one workplace.
 #[derive(Clone, Copy, Default)]
 struct Paid {
+    /// The hours of its people who work for a wage.
     hours: u64,
+    /// The hours of its people who work for themselves, or unpaid for their family's business.
+    own: u64,
     wages: u64,
+}
+
+impl Paid {
+    /// All of its hours on the clock.
+    fn clock(self) -> Option<u64> {
+        self.hours.checked_add(self.own)
+    }
 }
 
 /// What the world pays for the labour that goes with its paid work, on the average: all the wages of a period and all
@@ -156,7 +168,8 @@ pub fn read(
     let average = purchasable(&paid, &at_home, receipts.broken_away);
     let mut clocks = BTreeMap::<FinalDemandPrincipalId, u64>::new();
     for ((_, household), row) in &paid {
-        add(clocks.entry(*household).or_default(), row.hours)?;
+        let clock = row.clock().ok_or(TransferError::Arithmetic)?;
+        add(clocks.entry(*household).or_default(), clock)?;
     }
     let mut reading = TransferReading::default();
     for ((site, household), row) in paid {
@@ -170,6 +183,10 @@ pub fn read(
                 .broken_away
                 .contains(&AccountId::Household(household)),
         };
+        if row.own > 0 {
+            let given = line.given(row.own).ok_or(TransferError::Arithmetic)?;
+            *reading.for_themselves.entry(household).or_default() += given;
+        }
         let spread = spreads.get(&site).copied().unwrap_or_default();
         let (work, gain) = line.split(row, spread).ok_or(TransferError::Arithmetic)?;
         reading
@@ -200,7 +217,7 @@ fn purchasable(
     for ((_, household), row) in paid {
         if !apart(*household) {
             average.wages += u128::from(row.wages);
-            average.hours += u128::from(row.hours);
+            average.hours += u128::from(row.hours) + u128::from(row.own);
         }
     }
     average.hours += at_home
@@ -211,15 +228,20 @@ fn purchasable(
     (average.wages > 0 && average.hours > 0).then_some(average)
 }
 
-/// Each household's attended hours and wages at each workplace. An agency's paid visit stands at no workplace, so its
+/// Each household's attended hours and wages at each workplace. People who work for themselves have no wage to set
+/// against the line: they live off their business, and what it leaves them is profit (ADR425 C2.1). An agency's paid visit stands at no workplace, so its
 /// hours and its wage are both left out.
 fn paid_work(
     receipts: &TransferReceipts<'_>,
 ) -> Result<BTreeMap<(SiteId, FinalDemandPrincipalId), Paid>, TransferError> {
     let mut paid = BTreeMap::<_, Paid>::new();
     for row in receipts.labor_use {
-        let row_hours = &mut paid.entry((row.site_id, row.payee)).or_default().hours;
-        add(row_hours, row.attended_hours)?;
+        let paid = paid.entry((row.site_id, row.payee)).or_default();
+        let hours = match row.compensation {
+            LaborCompensation::Wage(_) => &mut paid.hours,
+            LaborCompensation::WorkingOwner | LaborCompensation::UnpaidFamily => &mut paid.own,
+        };
+        add(hours, row.attended_hours)?;
     }
     for row in receipts.wages {
         if let (AccountId::Site(site), AccountId::Household(payee)) = (row.employer, row.payee) {

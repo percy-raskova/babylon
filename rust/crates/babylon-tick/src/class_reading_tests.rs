@@ -635,6 +635,9 @@ impl Period {
     fn with_the_transfer(&self) -> TransferReading {
         let mut reading = TransferReading::default();
         for row in &self.labor {
+            if !matches!(row.compensation, LaborCompensation::Wage(_)) {
+                continue;
+            }
             let key = (row.site_id, row.payee);
             let (over, all) = self.over.get(&key).copied().unwrap_or((0, 1));
             let part = |total: u64, times: u64| {
@@ -1070,6 +1073,7 @@ fn a_place_that_cannot_obey_the_rule_of_thirds_has_no_lumpen() {
 
 const PROLETARIAT: usize = 0;
 const ARISTOCRACY: usize = 1;
+const OWNERSHIP: usize = 4;
 /// One hour in the ledger's micro-hours.
 const HOUR: u128 = 1_000_000;
 
@@ -1105,8 +1109,40 @@ fn one_workplace_splits_its_people_at_the_line() {
     assert_eq!(stake.distributions, 3_000_000_000);
     assert_eq!(
         stake.at_work,
-        BTreeMap::from([(site(), Crew { people: 5, over: 2 })])
+        BTreeMap::from([(
+            site(),
+            Crew {
+                people: 5,
+                over: 2,
+                own: 0
+            }
+        )])
     );
+}
+
+#[test]
+fn people_who_work_for_themselves_stand_with_the_owners_and_not_with_the_workers() {
+    let mut fixture = Fixture::new(Layer::Class);
+    let mut period = Period::first();
+    for row in &mut period.labor {
+        if row.payee == principal("home-a") {
+            row.compensation = LaborCompensation::WorkingOwner;
+        }
+    }
+    period
+        .wages
+        .retain(|row| row.payee != AccountId::Household(principal("home-a")));
+    let effects = fixture.read(&period).expect("a well-formed period is read");
+    assert_eq!(fixture.class(PROLETARIAT, "home-a"), [0.0, 0.0, 0.0]);
+    assert_eq!(fixture.class(ARISTOCRACY, "home-a"), [0.0, 0.0, 0.0]);
+    assert_eq!(
+        fixture.class(OWNERSHIP, "home-a"),
+        [5.0, 800.0, 3_000_000_000.0]
+    );
+    assert_eq!(fixture.workforce("home-a", "workforce/employed"), 5.0);
+    assert_eq!(fixture.workforce("home-a", "workforce/left-out"), 0.0);
+    let crew = effects.stakes()[&fixture.node("home-a")].at_work[&site()];
+    assert_eq!((crew.people, crew.own, crew.left_out()), (5, 5, 0));
 }
 
 #[test]

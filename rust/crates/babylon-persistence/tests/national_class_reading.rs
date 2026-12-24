@@ -8,7 +8,7 @@ use babylon_kernel::currency::Currency;
 use babylon_kernel::economic_location::EconomicLocation;
 use babylon_kernel::replay::{ReplaySeed, ReplaySessionId};
 use babylon_material_circuit::{
-    AccountId, CircuitAccounting, FinalDemandPrincipalId, StaffingMemberReceipt,
+    AccountId, CircuitAccounting, FinalDemandPrincipalId, LaborCompensation, StaffingMemberReceipt,
 };
 use babylon_persistence::economic_catalog::{self, CapturedEconomicCatalog};
 use babylon_persistence::identity::CampaignId;
@@ -251,7 +251,8 @@ fn assert_conserved(
     assert_wage_selling(live, receipts);
 }
 
-/// Every employed person, wage and hour on the clock of a place stands in one wage-selling relation.
+/// Every wage of a place stands in one wage-selling relation. Every employed person and hour on the clock stands there
+/// too, or with the owners where they work for themselves (ADR425 C2.1).
 fn assert_wage_selling(
     live: &MaterialReplaySession<HypergraphStore>,
     receipts: &MaterialTickReceipts,
@@ -290,10 +291,17 @@ fn assert_wage_selling(
     println!("class reading period {period}: {attended} hours on the clock in places");
     let wage_selling =
         |field| total(graph, "CLASS", field, Some(0)).0 + total(graph, "CLASS", field, Some(1)).0;
+    let owners = |field| total(graph, "CLASS", field, Some(4)).0;
+    let for_themselves: u128 = working_for_themselves(receipts, &moves).values().sum();
     assert_eq!(
-        wage_selling("class/persons"),
+        owners("class/persons"),
+        for_themselves,
+        "period {period}: the owners' persons are those who work for themselves"
+    );
+    assert_eq!(
+        wage_selling("class/persons") + for_themselves,
         employed,
-        "period {period}: every employed person of a place is proletarian or labour aristocrat"
+        "period {period}: every other employed person of a place is proletarian or labour aristocrat"
     );
     assert_eq!(
         wage_selling("class/income"),
@@ -301,16 +309,40 @@ fn assert_wage_selling(
         "period {period}: the wage-selling relations carry every wage of a place"
     );
     assert_eq!(
-        wage_selling("class/hours"),
+        wage_selling("class/hours") + owners("class/hours"),
         attended,
-        "period {period}: the wage-selling relations carry every hour on the clock"
+        "period {period}: the two carry every hour on the clock"
     );
-    assert_bribe(live);
+    assert_bribe(live, receipts);
+}
+
+/// Each household's persons who work for themselves, or unpaid for their family's business, as the period closed.
+fn working_for_themselves(
+    receipts: &MaterialTickReceipts,
+    moves: &PlaceMoves,
+) -> BTreeMap<FinalDemandPrincipalId, u128> {
+    let members: BTreeSet<_> = receipts
+        .member_labor_use
+        .iter()
+        .filter(|row| !matches!(row.compensation, LaborCompensation::Wage(_)))
+        .map(|row| row.member_id)
+        .collect();
+    let mut persons = BTreeMap::new();
+    for row in &receipts.staffing_members {
+        if members.contains(&row.member.member_id()) {
+            *persons.entry(row.member.household_id()).or_default() +=
+                u128::from(closing(moves, row).0);
+        }
+    }
+    persons
 }
 
 /// Each household's persons at work by its line, from its workforce cells: those left out of the transfer, and those
-/// who live off it (ADR425).
-fn at_work_by_line(live: &MaterialReplaySession<HypergraphStore>) -> BTreeMap<NodeId, [u128; 2]> {
+/// who live off it (ADR425). Those who work for themselves are on neither side.
+fn at_work_by_line(
+    live: &MaterialReplaySession<HypergraphStore>,
+    receipts: &MaterialTickReceipts,
+) -> BTreeMap<NodeId, [u128; 2]> {
     let graph = live.graph_session().graph();
     let mut persons: BTreeMap<NodeId, [u128; 2]> = BTreeMap::new();
     for hyperedge in graph.hyperedges("WORKFORCE") {
@@ -328,16 +360,30 @@ fn at_work_by_line(live: &MaterialReplaySession<HypergraphStore>) -> BTreeMap<No
             row[1] += over;
         }
     }
+    let resolver = live.graph_session().stable_resolver();
+    let for_themselves = working_for_themselves(receipts, &moves(receipts));
+    for home in live.labor().households() {
+        let own = for_themselves.get(&home.principal()).copied().unwrap_or(0);
+        if own > 0 {
+            let StableElementKey::Node { local_name, .. } = home.subject() else {
+                panic!("a household is a node");
+            };
+            let node = resolver
+                .node_handle_by_local_name(local_name)
+                .expect("the household's node");
+            persons.entry(node).or_default()[1] -= own;
+        }
+    }
     persons
 }
 
 /// Each wage-selling membership holds exactly the persons that its household's workforce cells put on that side of
 /// the line, the other relations command no hours, and every membership's persons lean one way each. The ten-trade
 /// world keeps no accounts of labour in money, so nobody there lives off the transfer; the game's own test asks for it.
-fn assert_bribe(live: &MaterialReplaySession<HypergraphStore>) {
+fn assert_bribe(live: &MaterialReplaySession<HypergraphStore>, receipts: &MaterialTickReceipts) {
     let graph = live.graph_session().graph();
     let period = live.completed_tick();
-    let expected = at_work_by_line(live);
+    let expected = at_work_by_line(live, receipts);
     let mut read: BTreeMap<NodeId, [u128; 2]> = BTreeMap::new();
     let mut commanded = 0_u128;
     for hyperedge in graph.hyperedges("CLASS") {

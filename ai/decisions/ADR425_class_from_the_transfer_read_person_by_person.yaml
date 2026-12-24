@@ -55,8 +55,8 @@ ADR425_class_from_the_transfer_read_person_by_person:
         pay per hour > (all wages / all hours given, on the clock and at home)
         x (hours on the clock + hours at home) / hours on the clock.
     Pay at the line or below it is proletarian. Nobody sets the line. It opens
-    near $13 an hour, with 80 in 100 US workers and 89 in 100 of Wayne's above
-    it.
+    near $14 an hour, with 89 in 100 US wage workers and 96 in 100 of Wayne's
+    above it.
 
     C1.1 WHAT IT MEASURES. What some workers get beyond their own hours is
     what the others get short of theirs, and over the world the two come to
@@ -79,6 +79,14 @@ ADR425_class_from_the_transfer_read_person_by_person:
     data (`pay_by_trade`) and whose level is the workplace's own wages. No
     money moves. The class of a sum is not the sum of the classes, so the
     reading is taken on the parts and only counts of people are added.
+
+    C2.1 WHO WORKS FOR THEMSELVES has no wage to set against the line. Sixteen
+    million people in the country do, and unpaid family in their businesses.
+    They live off a business, so they stand with the owners and not with the
+    workers ("PB is more about like owning an enterprise", Director,
+    2026-12-24 13:57Z): they are the persons of the `OWNERSHIP` class. They
+    have their business to lose, so meeting them does not win them. Their
+    hours stay in the average of C1, since they are hours given.
 
     C3. WHOSE LABOUR THE AVERAGE HOLDS. The average of C1 is taken over the
     labour that the country's pay can still buy: everyone's but that of the
@@ -128,6 +136,13 @@ ADR425_class_from_the_transfer_read_person_by_person:
     person in each of the last twenty-six periods and who looks down or has
     taken the offer; for each workplace, a year of the people met there and
     those won. The class layer no longer carries a ledger of hours in stocks.
+
+    C10. THE PLAYER FINDS THEM. Where to organize says at each workplace of
+    the county how many people work there and how many of them the transfer
+    misses, and names the workplace with the most. That is public: it follows
+    from the workplace's average wage and the published spread of its trade.
+    Whom our members met there in the last year and how many came over stand
+    beside it, since the organization knows its own meetings.
   consequences: |
     Superseded where they differ: ADR366 R1.1, R3 and R4 (the corners, the
     pooled household and the fund that had to cover all of it) and the class

@@ -42,8 +42,8 @@ use babylon_graph::substrate::{GraphError, GraphSubstrate, HyperedgeId, NodeId};
 use babylon_kernel::currency::Currency;
 use babylon_material_circuit::{
     AccountId, AdjustmentReceipt, CompanyDistributionReceipt, CompanyId, FinalDemandPrincipalId,
-    HouseholdLifecycleReceipt, MemberLaborUseReceipt, PublicBudgetReceipt, SiteId,
-    StaffingMemberId, StaffingMemberReceipt, WageAccrualReceipt,
+    HouseholdLifecycleReceipt, LaborCompensation, MemberLaborUseReceipt, PublicBudgetReceipt,
+    SiteId, StaffingMemberId, StaffingMemberReceipt, WageAccrualReceipt,
 };
 use babylon_practice_contract::{
     Band, BandGroup, BandPlace, CountyReviewError, GroupKind, OpeningCrew,
@@ -135,7 +135,7 @@ impl From<EvalError> for ClassReadingError {
 /// stand at their workplaces, as the class orientation reads them.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct HouseholdStake {
-    /// Its hours on the clock.
+    /// Its hours on the clock for a wage.
     pub clock: u64,
     /// Those of them worked by people who live off the transfer.
     pub clock_over: u64,
@@ -156,13 +156,22 @@ pub struct Crew {
     pub people: u64,
     /// Those who live off the transfer.
     pub over: u64,
+    /// Those who work for themselves, or unpaid for their family's business: they live off a business and not off a
+    /// wage.
+    pub own: u64,
 }
 
 impl Crew {
-    /// Those whom the transfer misses.
+    /// Those who work for a wage.
+    #[must_use]
+    pub const fn waged(self) -> u64 {
+        self.people.saturating_sub(self.own)
+    }
+
+    /// Those who work for a wage and whom the transfer misses.
     #[must_use]
     pub const fn left_out(self) -> u64 {
-        self.people.saturating_sub(self.over)
+        self.waged().saturating_sub(self.over)
     }
 }
 
@@ -402,6 +411,8 @@ impl Relation {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 struct Cell {
     employed: u64,
+    /// Those of them who work for themselves, or unpaid for their family's business.
+    own: u64,
     reserve: u64,
     hours: u64,
     wages: u64,
@@ -413,7 +424,8 @@ impl Cell {
     fn crew(self) -> Crew {
         Crew {
             people: self.employed,
-            over: self.read.living_off_it(self.employed),
+            over: self.read.living_off_it(self.employed - self.own),
+            own: self.own,
         }
     }
 
@@ -438,6 +450,12 @@ struct Amounts {
     owners: BTreeMap<(NodeId, NodeId), u64>,
     reserve: BTreeMap<NodeId, u64>,
     distributions: BTreeMap<NodeId, u64>,
+    /// Each household's people who work for themselves, or unpaid for their family's business.
+    own: BTreeMap<NodeId, u64>,
+    /// The hours those people were on the clock.
+    own_hours: BTreeMap<NodeId, u64>,
+    /// The micro-hours those people gave, at home included.
+    own_given: BTreeMap<NodeId, u128>,
     transfers: BTreeMap<NodeId, u64>,
     residents: BTreeMap<NodeId, Residents>,
     /// Each household's staffing members, with their closing people at work and in reserve.
@@ -498,6 +516,12 @@ impl Amounts {
         // the moves left them.
         let moves =
             PlaceMoves::new(receipts.adjustments).map_err(|_| ClassReadingError::Arithmetic)?;
+        let for_themselves: BTreeSet<_> = receipts
+            .member_labor_use
+            .iter()
+            .filter(|row| !matches!(row.compensation, LaborCompensation::Wage(_)))
+            .map(|row| row.member_id)
+            .collect();
         for row in receipts.staffing_members {
             let (employed, looking) = moves
                 .closing(row)
@@ -508,6 +532,10 @@ impl Amounts {
                 .entry((site(row.site_id)?, household))
                 .or_default();
             add(&mut cell.employed, employed)?;
+            if for_themselves.contains(&row.member.member_id()) {
+                add(&mut cell.own, employed)?;
+                add(amounts.own.entry(household).or_default(), employed)?;
+            }
             add(&mut cell.reserve, looking)?;
             add(amounts.reserve.entry(household).or_default(), looking)?;
             let crew = amounts
@@ -524,11 +552,16 @@ impl Amounts {
         for row in receipts.member_labor_use {
             // Hours on the clock, worked or idle (ADR322 H4): the attended hours. Unattended
             // hours were planned but never funded, so no one stood on the clock for them.
+            let household = home(row.payee)?;
             let cell = amounts
                 .workforce
-                .entry((site(row.site_id)?, home(row.payee)?))
+                .entry((site(row.site_id)?, household))
                 .or_default();
             add(&mut cell.hours, row.attended_hours)?;
+            if !matches!(row.compensation, LaborCompensation::Wage(_)) {
+                let hours = amounts.own_hours.entry(household).or_default();
+                add(hours, row.attended_hours)?;
+            }
         }
         for row in receipts.wage_accruals {
             // A wage from a workplace to a household is a workforce relation; any other wage
@@ -543,6 +576,18 @@ impl Amounts {
                 add(&mut cell.wages, micro_units(row.amount)?)?;
             }
         }
+        amounts.read_money_without_work(graph, context, receipts, &home)?;
+        Ok(amounts)
+    }
+
+    /// What owners were paid out of their companies' profit, and what the State paid each household.
+    fn read_money_without_work(
+        &mut self,
+        graph: &impl GraphSubstrate,
+        context: StaffingEffectContext<'_>,
+        receipts: ClassReceipts<'_>,
+        home: &impl Fn(FinalDemandPrincipalId) -> Result<NodeId, ClassReadingError>,
+    ) -> Result<(), ClassReadingError> {
         let mut companies = BTreeMap::new();
         for row in receipts.company_distributions {
             let AccountId::Household(beneficiary) = row.beneficiary else {
@@ -551,21 +596,18 @@ impl Amounts {
             let household = home(beneficiary)?;
             let company = company_node(graph, context, &mut companies, row.company)?;
             let paid = micro_units(row.paid)?;
-            add(
-                amounts.owners.entry((company, household)).or_default(),
-                paid,
-            )?;
-            add(amounts.distributions.entry(household).or_default(), paid)?;
+            add(self.owners.entry((company, household)).or_default(), paid)?;
+            add(self.distributions.entry(household).or_default(), paid)?;
         }
         for row in receipts.public_budgets {
             if let AccountId::Household(recipient) = row.recipient {
                 add(
-                    amounts.transfers.entry(home(recipient)?).or_default(),
+                    self.transfers.entry(home(recipient)?).or_default(),
                     micro_units(row.paid)?,
                 )?;
             }
         }
-        Ok(amounts)
+        Ok(())
     }
 
     /// Who lives off the transfer, by household and by workplace.
@@ -577,6 +619,9 @@ impl Amounts {
     ) -> Result<(), ClassReadingError> {
         for (principal, read) in &transfer.households {
             self.transfer.insert(home(*principal)?, *read);
+        }
+        for (principal, given) in &transfer.for_themselves {
+            self.own_given.insert(home(*principal)?, *given);
         }
         for ((workplace, principal), read) in &transfer.work {
             let key = (site(*workplace)?, home(*principal)?);
@@ -1009,9 +1054,7 @@ fn plan(
             {
                 writes.push(write(hyperedge, household, field, value)?);
             }
-            let given = sellers
-                .get(&household)
-                .map_or(Ok(0), |seller| seller.given_in(relation))?;
+            let given = given_in(relation, household, &amounts, &sellers)?;
             totals.add(values[0], given, values[3])?;
         }
         writes.extend(body_writes(graph, context, hyperedge, relation, &totals)?);
@@ -1019,6 +1062,7 @@ fn plan(
     for (relation, amounts, family) in [
         (Relation::LabourReserve, &amounts.reserve, "LABOUR_RESERVE"),
         (Relation::Ownership, &amounts.distributions, "OWNERSHIP"),
+        (Relation::Ownership, &amounts.own, "OWNERSHIP"),
         (
             Relation::PublicRevenue,
             &amounts.transfers,
@@ -1142,7 +1186,12 @@ fn class_amounts(
     match relation {
         Relation::LabourReserve => [read(&amounts.reserve), 0, 0, 0],
         Relation::Lumpen => [read(lumpen), 0, 0, 0],
-        Relation::Ownership => [0, 0, read(&amounts.distributions), 0],
+        Relation::Ownership => [
+            read(&amounts.own),
+            read(&amounts.own_hours),
+            read(&amounts.distributions),
+            0,
+        ],
         Relation::PublicRevenue => [0, 0, read(&amounts.transfers), 0],
         Relation::Proletariat | Relation::LabourAristocracy => {
             let index = usize::from(relation == Relation::LabourAristocracy);
@@ -1151,6 +1200,27 @@ fn class_amounts(
                 .map_or([0; 4], |seller| seller.by_relation[index])
         }
     }
+}
+
+/// The whole hours a household gave in `relation`, on the clock and at home with it.
+fn given_in(
+    relation: Relation,
+    household: NodeId,
+    amounts: &Amounts,
+    sellers: &BTreeMap<NodeId, Seller>,
+) -> Result<u64, ClassReadingError> {
+    if relation == Relation::Ownership {
+        return whole_hours(
+            amounts
+                .own_given
+                .get(&household)
+                .copied()
+                .unwrap_or_default(),
+        );
+    }
+    sellers
+        .get(&household)
+        .map_or(Ok(0), |seller| seller.given_in(relation))
 }
 
 /// The two wage-selling relations, in the order of `wage_sellers`' amounts.

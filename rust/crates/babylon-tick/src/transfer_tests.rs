@@ -1,6 +1,6 @@
 use super::{TransferReading, TransferReceipts};
 use crate::value_accounts::tests::{self as accounts, HOUR};
-use babylon_material_circuit::{AccountId, TradeTerms};
+use babylon_material_circuit::{AccountId, LaborCompensation, TradeTerms};
 use std::collections::BTreeSet;
 
 const OFFICE: u8 = 1;
@@ -106,4 +106,37 @@ fn a_small_workplace_reads_the_nearest_whole_person() {
     assert_eq!(work.living_off_it(2), 0);
     assert_eq!(work.living_off_it(3), 1);
     assert_eq!(work.living_off_it(5), 1);
+}
+
+#[test]
+fn people_who_work_for_themselves_are_not_set_against_the_line() {
+    // The field's people work for themselves, so no wage of theirs is there to read. Their hours stay in the average:
+    // 3,000 for the 120 hours given puts the line at 3,000 / 120 x 60 / 50, 30 an hour.
+    let mut field = accounts::day(FIELD);
+    field.compensation = LaborCompensation::WorkingOwner;
+    let mut wage = accounts::wage(OFFICE);
+    wage.amount = accounts::money(3_000);
+    let keys = [OFFICE, FIELD];
+    let reading = super::read(
+        &TransferReceipts {
+            labor_use: &[accounts::day(OFFICE), field],
+            wages: &[wage],
+            household_time: &keys.map(|key| accounts::unpaid(key, 10)),
+            broken_away: &BTreeSet::new(),
+        },
+        &[],
+    )
+    .expect("the period reads");
+    assert_eq!(
+        reading.households[&accounts::home(OFFICE)].gain,
+        3_000 - 30 * 50
+    );
+    assert!(!reading.households.contains_key(&accounts::home(FIELD)));
+    let work = reading.work[&(accounts::site(FIELD), accounts::home(FIELD))];
+    assert_eq!((work.under.hours, work.over.hours), (0, 0));
+    assert_eq!(
+        reading.for_themselves[&accounts::home(FIELD)],
+        60 * u128::from(HOUR),
+        "the ten hours at home count"
+    );
 }

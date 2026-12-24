@@ -503,7 +503,14 @@ fn stakes(fixture: &Fixture) -> BTreeMap<NodeId, HouseholdStake> {
         clock: 40,
         clock_over: 40 * over / people,
         gain,
-        at_work: BTreeMap::from([(site, Crew { people, over })]),
+        at_work: BTreeMap::from([(
+            site,
+            Crew {
+                people,
+                over,
+                own: 0,
+            },
+        )]),
         ..HouseholdStake::default()
     };
     BTreeMap::from([

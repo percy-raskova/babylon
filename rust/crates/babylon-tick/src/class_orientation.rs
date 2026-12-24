@@ -523,8 +523,9 @@ struct GroupPeople {
 
 impl GroupPeople {
     /// Read a group's memberships. Those in the labour aristocracy live off the transfer and those in the proletariat
-    /// do not. Of the people looking for work, the part that the transfer reaches is the part it reaches of the
-    /// group's people at work, since that is the work they left and look for. The lumpen have none of it.
+    /// do not. Those who work for themselves have their business to lose, whatever it paid this period. Of the people
+    /// looking for work, the part that the transfer reaches is the part it reaches of the group's people at work for a
+    /// wage, since that is the work they left and look for. The lumpen have none of it.
     fn read(
         graph: &impl GraphSubstrate,
         context: StaffingEffectContext<'_>,
@@ -534,7 +535,7 @@ impl GroupPeople {
     ) -> Result<Self, ClassOrientationError> {
         let crews = stake.at_work.values();
         let (over, at_work) = crews.fold((0_u128, 0_u128), |(over, all), crew| {
-            (over + u128::from(crew.over), all + u128::from(crew.people))
+            (over + u128::from(crew.over), all + u128::from(crew.waged()))
         });
         let reaches = Part {
             part: over,
@@ -554,7 +555,7 @@ impl GroupPeople {
             let relation = class_reading::relation(graph, context, *hyperedge)
                 .map_err(ClassOrientationError::Body)?;
             let holding = match relation {
-                Relation::LabourAristocracy => persons,
+                Relation::LabourAristocracy | Relation::Ownership => persons,
                 Relation::LabourReserve => reaches.nearest(persons),
                 _ => 0,
             };
@@ -587,18 +588,19 @@ impl GroupPeople {
     }
 }
 
-/// The part of a group's people living off the transfer whom the movement's members met at work in the last year: at
+/// The part of a group's people with something to lose at work, by the transfer or a business of their own, whom the movement's members met at work in the last year: at
 /// each workplace, those met over those who work there.
 fn met_part(stake: &HouseholdStake, memory: &ClassHoursRegister, workers: &Workers) -> Part {
     let (mut met, mut all) = (0_u128, 0_u128);
     for (site, crew) in &stake.at_work {
-        all += u128::from(crew.over);
+        let holding = crew.over.saturating_add(crew.own);
+        all += u128::from(holding);
         if let (Some(place), Some(workers)) = (memory.workplaces.get(site), workers.get(site)) {
             let there = Part {
                 part: u128::from(place.met_in_a_year()),
                 whole: u128::from((*workers).max(1)),
             };
-            met += u128::from(there.of(crew.over.saturating_mul(PERSON)));
+            met += u128::from(there.of(holding.saturating_mul(PERSON)));
         }
     }
     Part {

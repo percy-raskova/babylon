@@ -22,7 +22,7 @@ use babylon_persistence::runtime_session::{OrganizerChoice, OrganizerGiftConsent
 pub(crate) fn world_reports(client: &OrganizerClient, session: &ObserverSession) -> Option<String> {
     workspace::resources(client, session)?;
     let view = client.view.as_ref()?;
-    let mut text = String::from("Earned reports · open Evidence to read");
+    let mut text = String::from("Earned reports");
     let mut reports: Vec<_> = view
         .observations
         .iter()
@@ -43,37 +43,39 @@ pub(crate) fn world_reports(client: &OrganizerClient, session: &ObserverSession)
     if reports.is_empty() {
         text.push_str("\nNo acquired report is available here. Open the known subject in the Archive for earlier evidence.");
     }
-    for item in reports.iter().rev().take(2) {
+    for item in reports.iter().rev().take(3) {
         let _ = write!(
             text,
-            "\n{}\n{}\nSource: {}",
-            presentation::report_caption(item),
-            presentation::report(&item.report),
-            presentation::partner(view, item.source_actor_id)
+            "\n\n{} (Period {})",
+            presentation::report_news(
+                presentation::partner(view, item.source_actor_id),
+                &item.report
+            ),
+            item.observed_period
         );
     }
     text.push_str(
-        "\nEach report covers the facts its named source shared. The wider production circuit remains undisclosed.",
+        "\n\nEvidence holds their figures. The rest of what is made and moved here is not known to us.",
     );
     Some(text)
 }
 
 pub(super) fn availability(term: ChoiceAvailability) -> String {
     match term {
-        ChoiceAvailability::Reviewable => "Available to review".into(),
-        ChoiceAvailability::Historical => "History · return live to decide".into(),
+        ChoiceAvailability::Reviewable => "Ready to do".into(),
+        ChoiceAvailability::Historical => "This is the past · go back to now to decide".into(),
         ChoiceAvailability::Complete => "Campaign complete".into(),
-        ChoiceAvailability::Busy => "Awaiting committed state".into(),
+        ChoiceAvailability::Busy => "The period is playing out".into(),
         ChoiceAvailability::Accepted { resolves_period } => {
-            format!("Ruling accepted for P{resolves_period}")
+            format!("Set for period {resolves_period}")
         }
         ChoiceAvailability::Refused(reason) => presentation::refusal(reason).into(),
-        ChoiceAvailability::MissingTerms => "Terms unavailable · refresh the situation".into(),
+        ChoiceAvailability::MissingTerms => "We do not know the terms yet".into(),
         ChoiceAvailability::PendingAid {
             admitted_period,
             dispatch_period,
         } => format!("Route pending · admitted P{admitted_period}, dispatch P{dispatch_period}"),
-        ChoiceAvailability::PeriodOverflow => "Resolution period unavailable".into(),
+        ChoiceAvailability::PeriodOverflow => "The game has no period after this one".into(),
     }
 }
 
@@ -91,7 +93,7 @@ fn aid_card_terms(view: &OrganizerView, choice: &PracticeChoice) -> Option<Strin
     let aid = choice.aid?;
     let name = choice
         .partner
-        .map_or("Partner attribution unavailable", |p| p.label);
+        .map_or("someone we have not named", |p| p.label);
     let hours = aid
         .food
         .as_ref()
@@ -99,37 +101,38 @@ fn aid_card_terms(view: &OrganizerView, choice: &PracticeChoice) -> Option<Strin
     let route = aid
         .food
         .as_ref()
-        .map_or("food terms unavailable", |f| match f.transport {
-            OrganizerAidTransportPreview::Local => "local handoff",
-            OrganizerAidTransportPreview::Routed { .. } => "freight · delay and loss possible",
+        .map_or("no word yet on the food", |f| match f.transport {
+            OrganizerAidTransportPreview::Local => "handed over nearby",
+            OrganizerAidTransportPreview::Routed { .. } => "by freight, which can be late or lost",
         });
     let parcels = super::partner_copy::parcel_label(food_quantity);
     if matches!(choice.availability, ChoiceAvailability::PendingAid { .. }) {
         return Some(format!(
-            "Cost: {} {parcels} + {} · unsubmitted draft\nPartner: {name}\nTiming: {route} · earlier support still open\nRoutine: current authorization retained\nOutcome: review blocked until the earlier route closes",
+            "Cost: {} {parcels} + {}\nWho: With {name}\nDone: {route} · what we sent before is still on its way\nRoutine: Our neighborhood work goes on\nWhat it may bring: we can send more once the last one is in",
             crate::observer_ui::grouped(food_quantity),
             crate::human_numbers::currency(cash_micros)
         ));
     }
     let cash = if aid.cash_receiving_consent == OrganizerGiftConsent::Refuse {
-        "cash receiving refused"
+        "they take no cash"
     } else {
-        "cash assessed at close"
+        "the cash settles when the period closes"
     };
     let routine = if choice.routine == RoutineEffect::RemainsPaused {
-        "Routine stays paused."
+        "Our routine stays paused"
     } else {
-        "Displaces routine once."
+        "Our neighborhood work waits this once"
     };
-    let timing = choice
-        .resolves_period
-        .map_or_else(|| "unknown".into(), |period| format!("P{period}"));
-    let mut partner = format!("Partner: {name}");
+    let timing = choice.resolves_period.map_or_else(
+        || "unknown".into(),
+        |period| format!("when period {period} closes"),
+    );
+    let mut partner = format!("Who: With {name}");
     if let Some(report) = aid_food_report(view, choice) {
         let _ = write!(partner, "\n{report}");
     }
     Some(format!(
-        "Cost: {} {parcels} + {}; up to {} fulfillment h + {} possible coordination h\n{partner}\nTiming: {timing} · {route}\nRoutine: {routine}\nOutcome: {cash}; delivery and participation remain independent",
+        "Cost: {} {parcels} + {}; up to {} hours to deliver it, and {} more if they work with us\n{partner}\nDone: {timing} · {route}\nRoutine: {routine}\nWhat it may bring: {cash}; whether it arrives, and whether they join in, are not ours to decide",
         crate::observer_ui::grouped(food_quantity),
         crate::human_numbers::currency(cash_micros),
         hours.map_or_else(|| "unknown".into(), crate::observer_ui::grouped),
@@ -165,18 +168,18 @@ pub(super) fn review_reason(
         return String::new();
     };
     let saving = if !client.draft_writable {
-        "Draft saving unavailable; these amounts remain unsubmitted."
+        "Your plan cannot be saved now, and it is not confirmed."
     } else if client.draft_dirty {
-        "Draft changes awaiting save; these amounts remain unsubmitted."
+        "Saving your plan. It is not confirmed."
     } else {
-        "Amounts are a saved, unsubmitted draft."
+        "Your plan is saved. It is not confirmed."
     };
     match selected.availability {
         ChoiceAvailability::PendingAid {
             admitted_period,
             dispatch_period,
         } => format!(
-            "Review blocked on this route: earlier support is open (admitted P{admitted_period}, dispatch P{dispatch_period}). {saving}"
+            "We cannot send more yet: what we set in period {admitted_period} is still on its way (it leaves in period {dispatch_period}). {saving}"
         ),
         ChoiceAvailability::Reviewable => super::amount_editor::allocation(client)
             .err()
@@ -187,7 +190,16 @@ pub(super) fn review_reason(
 
 /// What a declaration that only studies its node next period gains.
 const DOCTRINE_STUDY_BENEFIT: &str =
-    "The hours go toward the node and are kept; we hold it once they are all paid.";
+    "The hours go toward it and are kept. We hold it once they are all paid.";
+
+/// Whom an act at a place reaches: it names no party, so the card names the place.
+fn whom_it_reaches(view: &OrganizerView, choice: OrganizerChoice) -> &'static str {
+    match workspace::placed(view, choice) {
+        workspace::AGITATE_AT_WORKPLACE => "Everyone at our workplace",
+        workspace::AGITATE_IN_NEIGHBOURHOOD => "Everyone in our neighbourhood",
+        _ => "Whoever is there",
+    }
+}
 
 pub(super) fn terms(view: &OrganizerView, choice: &PracticeChoice) -> String {
     if let Some(terms) = aid_card_terms(view, choice) {
@@ -199,14 +211,14 @@ pub(super) fn terms(view: &OrganizerView, choice: &PracticeChoice) -> String {
             PossibleBenefit::Agitation | PossibleBenefit::Engagement
         ) =>
         {
-            "No named party; the act addresses a hex".into()
+            whom_it_reaches(view, choice.choice).into()
         }
         _ if matches!(
             choice.benefit,
             PossibleBenefit::Doctrine | PossibleBenefit::DoctrineStudy
         ) =>
         {
-            "Our own organization alone".into()
+            "Our own organization, alone".into()
         }
         (_, _, Some(contact)) => format!("Reach a household at {contact}"),
         (Some(target), Some(partner), None) if partner.subject != Some(target.subject) => {
@@ -232,19 +244,19 @@ pub(super) fn terms(view: &OrganizerView, choice: &PracticeChoice) -> String {
         },
     );
     let routine = match choice.routine {
-        RoutineEffect::ReplacesOnce => "Replaces neighborhood work once",
+        RoutineEffect::ReplacesOnce => "Our neighborhood work waits this once",
         RoutineEffect::RemainsPaused => "Neighborhood work stays paused",
-        RoutineEffect::Continues => "Continues neighborhood work",
+        RoutineEffect::Continues => "This is our neighborhood work",
         RoutineEffect::Pauses => "Pauses neighborhood work",
         RoutineEffect::Resumes => "Resumes neighborhood work",
     };
     let benefit = benefit_text(view, choice);
     let resolution = choice.resolves_period.map_or_else(
-        || "Resolution unknown".into(),
-        |period| format!("Resolves P{period}"),
+        || "Not known".into(),
+        |period| format!("When period {period} closes"),
     );
     format!(
-        "Cost: {cost}\nPartner: {parties}\nTiming: {resolution}\nRoutine: {routine}\nOutcome: {benefit}"
+        "Cost: {cost}\nWho: {parties}\nDone: {resolution}\nRoutine: {routine}\nWhat it may bring: {benefit}"
     )
 }
 
@@ -254,14 +266,14 @@ fn benefit_text(view: &OrganizerView, choice: &PracticeChoice) -> String {
     match choice.benefit {
         PossibleBenefit::Report {
             observed_period: Some(period),
-        } => format!("P{period} report if the partner participates."),
+        } => format!("What they saw in period {period}, if they take part."),
         PossibleBenefit::Report {
             observed_period: None,
-        } => "No completed-period report yet.".into(),
+        } => "Nothing to report until a period closes.".into(),
         PossibleBenefit::WorkplaceContact => {
-            "May renew report sharing if the committee participates.".into()
+            "They may go on sharing reports with us, if they take part.".into()
         }
-        PossibleBenefit::NeighborhoodContact => "Contact if the group participates.".into(),
+        PossibleBenefit::NeighborhoodContact => "We stay in touch with them, if they take part.".into(),
         PossibleBenefit::Collection => choice.collection.map_or_else(
             || "Collection terms unknown.".into(),
             |row| {
@@ -304,12 +316,12 @@ fn benefit_text(view: &OrganizerView, choice: &PracticeChoice) -> String {
             "The households there ready to act with us are invited; those that join make it a place to call.".into()
         }
         PossibleBenefit::Doctrine => {
-            "We hold the node from next period; it opens what it grants and takes its upkeep."
+            "We hold it from next period, and it takes its hours each period after."
                 .into()
         }
         PossibleBenefit::DoctrineStudy => DOCTRINE_STUDY_BENEFIT.into(),
         PossibleBenefit::Agitation => format!(
-            "{}. It rises at this hex and next door, and fades each period; a ready workplace reaches further and can back a call.",
+            "{}. It rises here and next door, and fades each period. A ready workplace can back a strike call.",
             readiness(view, choice.choice)
         ),
         PossibleBenefit::Engagement => {
@@ -348,12 +360,10 @@ pub(super) fn compact_terms(view: &OrganizerView, choice: &PracticeChoice) -> St
     }
     // A choice names the parties it has: one with no partner, or no target, says nothing of it.
     let parties: Vec<_> = [
-        choice
-            .target
-            .map(|target| format!("Target: {}", target.label)),
+        choice.target.map(|target| format!("At: {}", target.label)),
         choice
             .partner
-            .map(|partner| format!("Partner: {}", partner.label)),
+            .map(|partner| format!("With: {}", partner.label)),
     ]
     .into_iter()
     .flatten()
@@ -419,6 +429,12 @@ pub(super) struct Bulletin {
 }
 
 impl Bulletin {
+    /// Tells one thing that happened, in a paragraph of its own.
+    fn tell(&mut self, news: &str) {
+        self.copy.push_str(news);
+        self.copy.push_str("\n\n");
+    }
+
     fn link(&mut self, session: &ObserverSession, period: u64, caption: String, dest: Destination) {
         let link = (caption, DatedLink::new(session, period, dest));
         if !self.links.contains(&link) {
@@ -428,11 +444,10 @@ impl Bulletin {
 
     fn encounters(&mut self, session: &ObserverSession, period: u64, rows: &DispatchRows) {
         for row in &rows.encounters {
-            let _ = writeln!(
-                self.copy,
-                "CITY PD VISIT · PERIOD {}\nA public venue check-in records City PD visiting {}. Organizer presence and police knowledge remain unknown.",
-                row.encounter.resolve_period, row.subject.label
-            );
+            self.tell(&format!(
+                "CITY PD VISIT. A public venue check-in puts City PD at {}. Whether one of us was there, and what they know, is not known to us.",
+                row.subject.label
+            ));
             self.link(
                 session,
                 period,
@@ -483,7 +498,7 @@ impl Bulletin {
                         format!("{} granted", crate::observer_ui::grouped(granted_quantity))
                     }
                 };
-                let _ = writeln!(self.copy, "{moved} units dispatched · {status}");
+                self.tell(&format!("{moved} units of food dispatched: {status}."));
             }
             self.link(
                 session,
@@ -503,16 +518,13 @@ impl Bulletin {
                     continue;
                 }
             }
-            let _ = writeln!(
-                self.copy,
-                "{} · report observed P{}, acquired P{}\n{} · {}\n{}",
-                row.source.label,
-                observation.observed_period,
-                observation.acquired_period,
-                presentation::report_kind(&observation.report),
-                presentation::report_origin(observation),
-                presentation::report(&observation.report)
-            );
+            // One sentence, dated where it is of an earlier period. The button under the news opens the report
+            // itself, with its figures and where it comes from.
+            let mut news = presentation::report_news(row.source.label, &observation.report);
+            if observation.observed_period != period {
+                let _ = write!(news, " (Period {})", observation.observed_period);
+            }
+            self.tell(&news);
             self.link(
                 session,
                 period,
@@ -554,7 +566,7 @@ fn arrival_warning(client: &OrganizerClient, period: u64) -> Option<String> {
         |at| format!("Earliest possible arrival P{at}. Delay or loss can change the outcome."),
     );
     Some(format!(
-        "Food is in transit from P{}. {window} Coordination on arrival can compete with routine hours. Open Direction / routine to review Pause.",
+        "Food is in transit from P{}. {window} Coordination on arrival can compete with routine hours. Open Our routine to review Pause.",
         pending.dispatch_period
     ))
 }
@@ -563,7 +575,7 @@ pub(super) fn bulletin(scope: &Scope) -> Bulletin {
     let Some(dispatch) = workspace::dispatch(&scope.client, scope.session.viewed_tick) else {
         return Bulletin {
             heading: "Period dispatch".into(),
-            copy: "Awaiting the period record.".into(),
+            copy: "Reading the news…".into(),
             ..Bulletin::default()
         };
     };
@@ -579,23 +591,19 @@ pub(super) fn bulletin(scope: &Scope) -> Bulletin {
         .view
         .as_ref()
         .filter(|view| view.period == dispatch.period);
-    for news in live.map(super::strike_sites::won_news).unwrap_or_default() {
-        let _ = writeln!(bulletin.copy, "{news}");
+    for news in &live.map(super::strike_sites::won_news).unwrap_or_default() {
+        bulletin.tell(news);
     }
     let pay_cuts = live.map(super::pay_cuts::news).unwrap_or_default();
     for news in &pay_cuts.ours {
-        let _ = writeln!(bulletin.copy, "{news}");
+        bulletin.tell(news);
     }
-    let _ = writeln!(
-        bulletin.copy,
-        "{}",
-        presentation::dispatch_practices(&dispatch)
-    );
+    bulletin.tell(&presentation::dispatch_practices(&dispatch));
     if let Some(news) = live.and_then(super::strike_sites::standing_news) {
-        let _ = writeln!(bulletin.copy, "{news}");
+        bulletin.tell(&news);
     }
     for news in &pay_cuts.others {
-        let _ = writeln!(bulletin.copy, "{news}");
+        bulletin.tell(news);
     }
     for (caption, board) in pay_cuts.boards {
         bulletin.link(
@@ -614,10 +622,10 @@ pub(super) fn bulletin(scope: &Scope) -> Bulletin {
     });
     let support = super::developments::current_support(unlinked, dispatch.period);
     if !support.is_empty() {
-        let _ = writeln!(bulletin.copy, "{support}");
+        bulletin.tell(&support);
     }
     if let Some(warning) = arrival_warning(&scope.client, dispatch.period) {
-        let _ = writeln!(bulletin.copy, "{warning}");
+        bulletin.tell(&warning);
         bulletin.link(
             &scope.session,
             dispatch.period,
@@ -703,9 +711,9 @@ pub(super) fn unavailable_message(
         .as_ref()
         .is_some_and(|pending| pending.kind == RequestKind::Submit)
     {
-        "Waiting for durable acceptance of this ruling. Refresh its status after the response."
+        "The plan is being set. Wait a moment."
     } else if client.commitment.is_some() {
-        "A ruling is already accepted for this period. Advance or inspect its status."
+        "The plan for this period is set. Advance, or take it back."
     } else if matches!(action, OrganizerAction::Choose(OrganizerChoice::Collect))
         || client.choice() == OrganizerChoice::Collect
     {

@@ -1,0 +1,108 @@
+ADR410_the_game_is_played_on_the_organizers_table:
+  status: accepted
+  date: '2026-12-23'
+  title: Every screen is one table under one lamp, and each kind of card is made of its own material
+  issue: PER-372
+  evidence_class: Design (no rule of the game, no number and no claim changes)
+  authority:
+    - >-
+      Director, 2026-12-23: "making sure everything's unified, making sure that
+      these cards have, like, distinct visual identities. Start making it
+      really feel like a game. And you have my permission if, like, an ADR
+      tells you to use a particular style or something. You have my permission
+      to do whatever you want. Just make it look and feel like a game."
+    - ADR350 (UI-05, UI-06) for the theme and the kit, ADR353 for tooltips.
+  context: |
+    The player met three looks in one game. The title and the pause menu came
+    from the kit, in black, crimson and chrome. The organizer's board had its
+    own paper and rust. The map, the history and the readings had flat blue
+    panels. Five painters gave a button five different colours under the
+    pointer, and two of them wrote its state as a word after its name. Contact,
+    the game's card fight, was a page of text with a "Next card" button.
+  decision: |
+    L1. The game is played on the organizers' table: charcoal wood, bone paper,
+    arterial red and brass lamplight, the colours of the game's own
+    illustrations. The map lies on that table too. It is printed, cut and
+    stamped, never glossy. This replaces
+    the play theme's near-black red field and silver chrome, and the client's
+    own blue panels.
+
+    L2. The look is held in one place. `tokens.json` holds every colour, and
+    the client's named colours are constants made from its tokens. The kit
+    draws the plates, the blocks, the sheets and the cards. A screen says what
+    a control is for and how it stands (ready, chosen, next, shut), and the kit
+    decides how that looks. No screen paints a button.
+
+    L3. A control is a block that stands proud of its plate. It lifts under the
+    pointer, goes down when it is pressed, stays down while it is the choice
+    made, and lies flat and faded while it is shut. The height says the state,
+    so no state is told by colour alone and none is written out as a word.
+
+    L4. Each kind of card is made of its own material. Our cards in Contact are
+    torn handbills. The State's are punched and clipped case forms, typed. A
+    period's work is drawn up on notched tickets. On the page of all we can
+    do, what we go to find out is an index card, what goes before a body of the
+    State is a swallow-tailed bill, what goes to the street is a handbill, a
+    line we study is a stapled pamphlet with a red spine, and the rest of the
+    work is a ticket. A report that reached us is a cutting, and
+    what the State and the county keep is read on their own forms. A
+    kind is told by its outline and its paper before a word of it is read. A
+    later kind takes one of these or brings its own.
+
+    L5. A card's strength stays a word. A stroke of ink beside the word grows
+    heavier with it. It is never a figure, and nothing counts strokes.
+
+    L6. A card moves, and sounds, as what it is. We throw ours down by hand, and they go a
+    little too far. The State's are fed in at one speed and stop dead. The
+    motion is drawing only: it changes no order and no result, and the
+    reduced-motion setting puts everything in place at once.
+
+    L7. The pictures are cut from the game's own illustrations by a script that
+    is kept with them, with the glyphs and the sheets. No picture shows a real
+    person and none claims that something happened.
+
+    L8. A screen shows what is going on. A rule of the game is told by a box
+    over the thing it rules, never by a paragraph on the page, and the page
+    keeps in sight only what cannot be undone. The box says all that the
+    paragraph said.
+
+    L9. The classes of a county are drawn as an anatomy plate: one body, in
+    printer's inks on aged paper, with a contour around each part and its name
+    on a slip beside it. The hours run in red and the money in gold. The size
+    of a part, the width of a vessel and the beads in it are the figures of the
+    period, as they were, and the plate adds nothing of its own. What the
+    reading withholds is absent from the plate and named in its note. The
+    figures of a part are on its slip, under the pointer.
+
+    L10. News is told in sentences. The dispatch and the county's panel say
+    what happened, who did it and what came of it, one sentence for each thing,
+    and the figures that prove it stay on the board that holds them, one press
+    away. A ruling under review is read on the card of its own practice.
+
+    L11. The game speaks as the organization would. The home screen opens on
+    what is at stake and the next move that is open to us, with the way to make
+    it. The next move says what a thing opens, never what it will bring, and it
+    chooses no line for the player. A button says what the player does, a card
+    says what it lets us do, and a figure we do not have is "not known yet",
+    never a zero. What the tree gives and no act uses yet is named as that. The
+    names of the middle of the plate stand at its sides, each with a ruled line
+    to its part. The cuts of pay in the county are told by how many
+    workplaces and people they hit and by the one that weighs most, in place of
+    the three that ADR400 R3 names, and Where to organize still states every
+    one.
+  alternatives_rejected:
+    - >-
+      Keep the near-black red field with silver chrome: it belonged to no
+      picture in the game, and the board's paper and the map's blue could not
+      be brought to it.
+    - >-
+      Tell the kinds of card apart by a coloured border on one frame: at a
+      glance, and to a player who does not tell red from green, they are one
+      kind.
+    - >-
+      New illustrations for the cards: the game already has them, and cuts from
+      the same pictures make the cards and the screens one place.
+  consequences: |
+    A screen that is still laid out by hand takes the palette, the plates and
+    the blocks at once. It moves onto the kit's own layouts, and its rules move
+    into boxes, later and screen by screen. The observer's palette stays cold: it is another person's desk.

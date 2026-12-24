@@ -5,12 +5,14 @@
 //! keeps the difference. The rule is one pure function over exact integers.
 
 pub(crate) mod budget;
+pub(crate) mod hands;
 mod ladder;
 mod limit;
 mod rule;
 mod supply;
 mod table;
 
+pub(crate) use budget::OneHousehold;
 pub(crate) use ladder::one_rung;
 pub use ladder::{clear_ladder_market, BidRung, LadderBid, LadderOutcome};
 #[cfg(test)]

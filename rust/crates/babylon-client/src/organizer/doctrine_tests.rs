@@ -5,15 +5,23 @@
 use super::super::super::{self as ui, tests, ActionButton, OrganizerAction, TextPart};
 use crate::navigation::{support, GodMode, Perspective};
 use crate::observer::ObserverSession;
-use crate::organizer::{doctrine, OrganizerClient, OrganizerInspector};
+use crate::organizer::doctrine_table::{Pamphlet, StateSide};
+use crate::organizer::next_move::{NextMove, Step};
+use crate::organizer::workspace::{self, AGITATE_AT_WORKPLACE};
+use crate::organizer::{
+    doctrine, doctrine_table, next_move, table_room, OrganizerClient, OrganizerInspector,
+};
+use babylon_interface::theme::{InterfaceThemePlugin, PrintedStock, SheetLight};
 use babylon_persistence::runtime_session::{
-    OrganizerAllocation, OrganizerChoice, OrganizerRefusal, RuntimeSessionRequest,
+    OrganizerAllocation, OrganizerChoice, OrganizerRefusal, OrganizerStrikeNotice,
+    RuntimeSessionRequest,
 };
 use babylon_practice_contract::{
-    DoctrineAdoption, DoctrineStudy, OrganizerDoctrineNotice, OrganizerStateNodeUse, TreeKind,
-    TreeNodeId, BINDING_MEETINGS, CRITICISM_AND_SELF_CRITICISM, DETAIN_KNOWN_ORGANIZERS,
-    FROM_THE_MASSES_TO_THE_MASSES, LABOUR_ARISTOCRACY_THESIS, OBSERVE_PUBLIC_ACTIVITY,
-    SERVE_THE_PEOPLE, SOCIAL_INVESTIGATION, WAGE_DEMANDS, WORKPLACE_COMMITTEES,
+    DoctrineAdoption, DoctrineStudy, OrganizerAgitationNotice, OrganizerDoctrineNotice,
+    OrganizerStateNodeUse, OrganizerStrikeCall, TreeKind, TreeNodeId, BINDING_MEETINGS,
+    CRITICISM_AND_SELF_CRITICISM, DETAIN_KNOWN_ORGANIZERS, FROM_THE_MASSES_TO_THE_MASSES,
+    LABOUR_ARISTOCRACY_THESIS, OBSERVE_PUBLIC_ACTIVITY, SERVE_THE_PEOPLE, SOCIAL_INVESTIGATION,
+    WAGE_DEMANDS, WORKPLACE_COMMITTEES,
 };
 use bevy::prelude::*;
 
@@ -100,7 +108,7 @@ fn the_board_opens_the_reading_with_its_question() {
     let body = painted(&mut app, |part| matches!(part, TextPart::InspectorBody));
     assert!(
         body.starts_with(
-            "Which line do we declare, and what can the police do to us now, as far as we know?\n"
+            "Which line do we take up, and what can the police do to us now, as far as we know?\n"
         ),
         "the reading opens with its question: {body}"
     );
@@ -123,11 +131,11 @@ fn the_four_trunks_show_every_node_as_not_held_with_what_it_asks_and_grants() {
             "1 · Binding meetings · not held",
             "2 · Criticism and self criticism · not held",
             "3 · Closed cells · not held",
-            "ANTI-IMPERIALIST LINE · excludes trade-union economism\n",
+            "ANTI-IMPERIALIST LINE · shuts out trade-union economism\n",
             "1 · Labour aristocracy thesis · not held",
             "2 · Oppressed nations · not held",
             "3 · Gender strand · not held",
-            "TRADE-UNION ECONOMISM · excludes the anti-imperialist line\n",
+            "TRADE-UNION ECONOMISM · shuts out the anti-imperialist line\n",
             "1 · Workplace committees · not held",
             "2 · Wage demands · not held",
             "3 · Thirty for forty · not held",
@@ -142,9 +150,10 @@ fn the_four_trunks_show_every_node_as_not_held_with_what_it_asks_and_grants() {
             "3 · Serve the people · not held",
             "   Requires · From the masses to the masses",
             "   Excludes · nothing",
-            "   Cost to adopt · 8 hours and $200.00",
+            "   Cost to take up · 8 hours and $200.00",
             "   Upkeep · 2 hours a period",
-            "   Grants · base area",
+            "   What it lets us do · Opens nothing new yet.",
+            "   In the tree, and not played yet · base area",
         ],
     );
     assert_in_order(
@@ -153,7 +162,8 @@ fn the_four_trunks_show_every_node_as_not_held_with_what_it_asks_and_grants() {
             "1 · Workplace committees · not held",
             "   Requires · nothing",
             "   Excludes · Labour aristocracy thesis",
-            "   Grants · opens Strike; Strike may aim at a labor process; ",
+            "   What it lets us do · We can call a strike, as a trade union does.",
+            "   In the tree, and not played yet · core workplace",
         ],
     );
 }
@@ -281,16 +291,16 @@ fn a_played_tree_reads_each_node_as_held_open_or_blocked_with_the_reason() {
         &body,
         &[
             "OUR LINE · read at period 3",
-            "We hold 1 node. Upkeep takes 1 of our 8 hours a period. Declaring a node is this period's ruling",
-            "1 · Social investigation · can declare",
-            "2 · From the masses to the masses · blocked · declare Social investigation first",
-            "1 · Binding meetings · can declare",
-            "2 · Criticism and self criticism · blocked · declare Binding meetings first",
-            "1 · Labour aristocracy thesis · blocked · Workplace committees excludes it",
-            "2 · Oppressed nations · blocked · declare Labour aristocracy thesis first",
+            "We hold 1 line. Upkeep takes 1 of our 8 hours a period. Taking up a line is a period's work",
+            "1 · Social investigation · ours to take up now",
+            "2 · From the masses to the masses · shut · take up Social investigation first",
+            "1 · Binding meetings · ours to take up now",
+            "2 · Criticism and self criticism · shut · take up Binding meetings first",
+            "1 · Labour aristocracy thesis · shut · Workplace committees shuts it out",
+            "2 · Oppressed nations · shut · take up Labour aristocracy thesis first",
             "1 · Workplace committees · held since period 2",
-            "2 · Wage demands · can declare",
-            "3 · Thirty for forty · blocked · declare Wage demands first",
+            "2 · Wage demands · ours to take up now",
+            "3 · Thirty for forty · shut · take up Wage demands first",
         ],
     );
     assert!(!body.contains("· not held"), "{body}");
@@ -301,7 +311,7 @@ fn a_played_tree_reads_each_node_as_held_open_or_blocked_with_the_reason() {
     let body = reading(&app, GodMode::Off);
     assert!(
         body.contains(
-            "2 · Criticism and self criticism · can study · a period puts in 7 hours after upkeep"
+            "2 · Criticism and self criticism · ours to study · a period puts in 7 hours"
         ),
         "{body}"
     );
@@ -309,7 +319,7 @@ fn a_played_tree_reads_each_node_as_held_open_or_blocked_with_the_reason() {
     let app = playing(&[(BINDING_MEETINGS, 2)], 8);
     let body = reading(&app, GodMode::Off);
     assert!(
-        body.contains("2 · Criticism and self criticism · blocked · upkeep takes all 8 of our standing hours a period, so none are left to study it"),
+        body.contains("2 · Criticism and self criticism · shut · upkeep takes all 8 of our standing hours a period, so none are left to study it"),
         "{body}"
     );
     // Money: the fixture's organization has no account of its own, and the page says so.
@@ -322,10 +332,10 @@ fn a_played_tree_reads_each_node_as_held_open_or_blocked_with_the_reason() {
     );
     let body = reading(&app, GodMode::Off);
     assert!(
-        body.contains("3 · Serve the people · blocked · it costs $200.00, and we have no account of our own to pay it from"),
+        body.contains("3 · Serve the people · shut · it costs $200.00, and we have no account of our own to pay it from"),
         "{body}"
     );
-    assert!(body.contains("We hold 2 nodes."), "{body}");
+    assert!(body.contains("We hold 2 lines."), "{body}");
 }
 
 #[test]
@@ -342,9 +352,9 @@ fn a_node_in_study_reads_its_hours_and_what_the_next_declaration_pays() {
     assert_in_order(
         &body,
         &[
-            "We hold 2 nodes. Studying criticism and self criticism: 7 of 8 hours. Studying from the masses to the masses: 2 of 8 hours.",
-            "2 · From the masses to the masses · can study · a period puts in 5 hours after upkeep · studied 2 of 8 hours",
-            "2 · Criticism and self criticism · can declare · next period pays the rest · studied 7 of 8 hours",
+            "We hold 2 lines. Studying criticism and self criticism: 7 of 8 hours. Studying from the masses to the masses: 2 of 8 hours.",
+            "2 · From the masses to the masses · ours to study · a period puts in 5 hours · studied 2 of 8 hours",
+            "2 · Criticism and self criticism · ours to take up · next period pays the rest · studied 7 of 8 hours",
         ],
     );
     let client = app.world().resource::<OrganizerClient>();
@@ -378,7 +388,7 @@ fn a_node_in_study_reads_its_hours_and_what_the_next_declaration_pays() {
     let app = playing_studying(&[], 0, &[(CRITICISM_AND_SELF_CRITICISM, 7)]);
     let body = reading(&app, GodMode::Off);
     assert!(
-        body.contains("2 · Criticism and self criticism · blocked · declare Binding meetings first · studied 7 of 8 hours"),
+        body.contains("2 · Criticism and self criticism · shut · take up Binding meetings first · studied 7 of 8 hours"),
         "{body}"
     );
 }
@@ -446,13 +456,13 @@ fn a_declaration_is_drafted_on_the_reading_then_reviewed_and_confirmed() {
     app.world_mut().write_message(DOCTRINE);
     app.update();
     app.update();
-    tests::press_named(&mut app, "Declare wage demands");
+    tests::press_named(&mut app, "Wage demands");
     assert_eq!(
         app.world().resource::<OrganizerClient>().choice(),
         declare(WAGE_DEMANDS)
     );
     assert!(app.world().resource::<OrganizerClient>().outbox.is_none());
-    tests::press_named(&mut app, "Review choice");
+    tests::press_named(&mut app, "Look over the plan");
     let client = app.world().resource::<OrganizerClient>();
     assert!(
         matches!(
@@ -484,8 +494,8 @@ fn a_declaration_is_drafted_on_the_reading_then_reviewed_and_confirmed() {
         });
     app.update();
     let review = tests::painted_text(&mut app, false);
-    assert!(review.contains("Declare wage demands"), "{review}");
-    tests::press_named(&mut app, "Confirm ruling");
+    assert!(review.contains("Take up Wage demands"), "{review}");
+    tests::press_named(&mut app, "Confirm the plan");
     let client = app.world().resource::<OrganizerClient>();
     assert!(
         matches!(
@@ -495,4 +505,237 @@ fn a_declaration_is_drafted_on_the_reading_then_reviewed_and_confirmed() {
         ),
         "confirming submits the declaration as the period's ruling"
     );
+}
+
+/// `app` with the table laid, open at the doctrine page.
+fn laid(mut app: App) -> App {
+    app.add_plugins(InterfaceThemePlugin::headless());
+    table_room::install(&mut app);
+    doctrine_table::install(&mut app);
+    app.world_mut().write_message(DOCTRINE);
+    for _ in 0..3 {
+        app.update();
+    }
+    app
+}
+
+/// Every word under the table's entities of `Of`.
+fn words_under<Of: Component>(app: &mut App) -> Vec<String> {
+    let world = app.world_mut();
+    let found: Vec<Entity> = world
+        .query_filtered::<Entity, With<Of>>()
+        .iter(world)
+        .collect();
+    let mut children = world.query::<&Children>();
+    let children = children.query(world);
+    found
+        .into_iter()
+        .flat_map(|entity| {
+            children
+                .iter_descendants_depth_first(entity)
+                .collect::<Vec<_>>()
+        })
+        .filter_map(|part| world.get::<Text>(part).map(|text| text.0.clone()))
+        .collect()
+}
+
+#[test]
+fn the_table_lays_every_node_as_it_stands_and_shades_what_we_cannot_take_up() {
+    let mut app = laid(playing(&[(WORKPLACE_COMMITTEES, 2)], 1));
+    let words = words_under::<Pamphlet>(&mut app).join("\n");
+    assert_in_order(
+        &words,
+        &[
+            "Social investigation",
+            "Ours to take up now",
+            "4 hours to take up · then 1 hour a period",
+            "Labour aristocracy thesis",
+            "Shut · Workplace committees shuts it out",
+            "Workplace committees",
+            "Held since period 2",
+            "HELD",
+        ],
+    );
+    assert_eq!(words.matches("HELD").count(), 1, "{words}");
+    let world = app.world_mut();
+    let light = |world: &mut World, slug: &str| {
+        world
+            .query::<(&ActionButton, &PrintedStock)>()
+            .iter(world)
+            .find_map(|(button, printed)| {
+                (button.0 == OrganizerAction::Choose(declare(slug))).then_some(printed.light)
+            })
+    };
+    assert_eq!(light(world, WAGE_DEMANDS), Some(SheetLight::Lit));
+    assert_eq!(light(world, WORKPLACE_COMMITTEES), Some(SheetLight::Lit));
+    assert_eq!(
+        light(world, LABOUR_ARISTOCRACY_THESIS),
+        Some(SheetLight::Shaded)
+    );
+}
+
+#[test]
+fn the_states_files_lie_face_down_until_they_are_used_on_us() {
+    let mut app = laid(fixture(vec![used(OBSERVE_PUBLIC_ACTIVITY, 2)]));
+    let words = words_under::<StateSide>(&mut app).join("\n");
+    assert_in_order(
+        &words,
+        &[
+            "THE STATE · CITY PD",
+            "1 · Observe public activity\nUsed on us since period 2",
+            "2 · Not known to us",
+            "6 · Not known to us",
+        ],
+    );
+    assert_eq!(words.matches("Not known to us").count(), 5, "{words}");
+    for hidden in [
+        "Detain",
+        "Watch the workplace",
+        "Informant",
+        "Fusion",
+        "Federal",
+    ] {
+        assert!(!words.contains(hidden), "{hidden:?} leaks: {words}");
+    }
+}
+
+/// The next move the home screen names for `app` once its campaign plays agitation and the strike,
+/// with `readiness` left at our workplace after the fade.
+fn next(app: &mut App, readiness: u32, call: Option<OrganizerStrikeCall>) -> NextMove {
+    {
+        let mut client = app.world_mut().resource_mut::<OrganizerClient>();
+        let view = client.view.as_mut().expect("fixture status");
+        view.agitation = Some(OrganizerAgitationNotice {
+            workplace_cell: 11,
+            neighbourhood_cell: 12,
+            agitation_hours: 6,
+            workplace_readiness: readiness,
+            workplace_readiness_after_fade: readiness,
+            neighbourhood_readiness: 0,
+        });
+        view.strike = Some(OrganizerStrikeNotice {
+            call,
+            pay: None,
+            fund: None,
+        });
+    }
+    next_move::of(
+        app.world().resource::<OrganizerClient>(),
+        app.world().resource::<ObserverSession>(),
+    )
+    .expect("a campaign with a tree, agitation and strikes has a next move")
+}
+
+#[test]
+fn a_first_turn_is_told_which_lines_lead_to_agitation() {
+    let told = next(&mut playing(&[], 0), 0, None);
+    assert_eq!(told.step, Some(Step::Line));
+    assert!(
+        told.words
+            .contains("start with Social investigation or Workplace committees."),
+        "both lead to agitation, and neither opens it itself: {}",
+        told.words
+    );
+}
+
+#[test]
+fn a_way_that_a_held_line_shuts_is_not_offered() {
+    let told = next(&mut playing(&[(LABOUR_ARISTOCRACY_THESIS, 1)], 1), 0, None);
+    assert_eq!(told.step, Some(Step::Line));
+    assert!(
+        told.words.contains("Social investigation"),
+        "{}",
+        told.words
+    );
+    assert!(
+        !told.words.contains("Workplace committees"),
+        "{}",
+        told.words
+    );
+}
+
+#[test]
+fn agitation_comes_before_the_call_and_the_call_needs_its_own_line() {
+    let masses = [
+        (SOCIAL_INVESTIGATION, 1),
+        (FROM_THE_MASSES_TO_THE_MASSES, 2),
+    ];
+    assert_eq!(
+        next(&mut playing(&masses, 2), 0, None).step,
+        Some(Step::Agitate)
+    );
+    let told = next(&mut playing(&masses, 2), 3, None);
+    assert_eq!(
+        told.step,
+        Some(Step::Line),
+        "ready people still need a line"
+    );
+    assert!(
+        told.words.contains("Workplace committees"),
+        "{}",
+        told.words
+    );
+    let both = [
+        (SOCIAL_INVESTIGATION, 1),
+        (FROM_THE_MASSES_TO_THE_MASSES, 2),
+        (LABOUR_ARISTOCRACY_THESIS, 3),
+    ];
+    let told = next(&mut playing(&both, 3), 2, None);
+    assert_eq!(told.step, Some(Step::Call));
+    assert!(
+        told.words.contains("up to 5% more pay"),
+        "two steps are ready, and a step is 2.5%: {}",
+        told.words
+    );
+}
+
+#[test]
+fn a_campaign_without_a_tree_names_no_next_move() {
+    let app = fixture(Vec::new());
+    assert_eq!(
+        next_move::of(
+            app.world().resource::<OrganizerClient>(),
+            app.world().resource::<ObserverSession>(),
+        ),
+        None
+    );
+}
+
+#[test]
+fn the_home_screens_control_drafts_the_agitation_it_names() {
+    let masses = [
+        (SOCIAL_INVESTIGATION, 1),
+        (FROM_THE_MASSES_TO_THE_MASSES, 2),
+    ];
+    let mut app = playing(&masses, 2);
+    assert_eq!(next(&mut app, 0, None).step, Some(Step::Agitate));
+    app.update();
+    app.update();
+    let client = app.world().resource::<OrganizerClient>();
+    let here = workspace::sited(
+        client.view.as_ref().expect("fixture status"),
+        AGITATE_AT_WORKPLACE,
+    );
+    let agitate = OrganizerAction::Choose(here);
+    let client = app.world().resource::<OrganizerClient>();
+    let session = app.world().resource::<ObserverSession>();
+    assert!(
+        ui::enabled(agitate, client, session),
+        "the act is open to us"
+    );
+    assert!(
+        next_move::offers(here, client, session),
+        "the home screen offers it"
+    );
+    app.world_mut().write_message(agitate);
+    app.update();
+    app.update();
+    let client = app.world().resource::<OrganizerClient>();
+    assert!(
+        matches!(client.choice(), OrganizerChoice::Agitate { .. }),
+        "the control drafts the act: {:?}",
+        client.choice()
+    );
+    let told = next(&mut app, 0, None);
+    assert_eq!(told.step, None, "a picked plan is looked over next");
 }

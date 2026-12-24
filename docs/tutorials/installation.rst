@@ -96,8 +96,8 @@ warning, then watch or skip the production card to reach the Liberty start menu.
 Choose **Continue** to enter the campaign the launcher prepared or reopened.
 Each period advances four weeks in one simulation tick.
 
-**New Game** starts the Wayne organizer campaign. **Observer Campaigns** offers
-alternative scenarios. **Load Game** opens saved campaigns or compares the same
+**New Game** starts the Wayne organizer campaign. **Games to watch** offers
+alternative scenarios. **Load game** opens saved campaigns or compares the same
 committed period using each campaign's saved parameters. **Settings** controls
 audio, interface size, and reduced motion.
 

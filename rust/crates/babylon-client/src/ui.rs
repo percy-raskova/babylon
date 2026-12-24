@@ -4,6 +4,8 @@ pub mod dossier_card;
 pub mod dossier_compose;
 pub(crate) mod dossier_navigation;
 
+pub(crate) mod block;
+mod plate;
 mod pressable;
 
 /// The tri-state UI interaction component the observer shell observes.
@@ -15,6 +17,10 @@ mod pressable;
 /// follow-up rather than a rename: the replacement has no single tri-state
 /// equivalent for the hover/press painting these systems do.
 pub(crate) use bevy::ui::DeprecatedInteraction as Interaction;
+pub(crate) use block::{block, Block, BlockLabel, Stand};
+#[cfg(test)]
+pub(crate) use plate::solid as solid_plate;
+pub(crate) use plate::{glass, plate, sheet};
 pub(crate) use pressable::pressable;
 #[cfg(test)]
 pub(crate) use pressable::primary_click;

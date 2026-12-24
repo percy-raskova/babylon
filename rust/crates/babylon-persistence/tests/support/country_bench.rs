@@ -249,8 +249,12 @@ impl Parts {
     pub const FUND_COUNTS_SAVINGS: Self = Self(134_217_728);
     /// Part 29, a household's bid for a want spends at most the posted cost of what it asks (ADR389).
     pub const WANT_BUDGET: Self = Self(268_435_456);
+    /// Part 30, no unit costs a household account more than one of its households has for the product (ADR407).
+    pub const UNIT_LIMIT: Self = Self(536_870_912);
+    /// Part 31, a merchant short of hands uses them where they pay the most (ADR409).
+    pub const HANDS_PAY: Self = Self(1_073_741_824);
     /// The rules after the twelfth, each with the suffix it adds to a set's name.
-    const LATEST: [(Self, &'static str); 17] = [
+    const LATEST: [(Self, &'static str); 19] = [
         (Self::RESTART_SUPPLIERS, "-every-supplier"),
         (Self::RESTART_UNOFFERED, "-unoffered-free"),
         (Self::OWNER_WAGES, "-owner-wages"),
@@ -268,6 +272,8 @@ impl Parts {
         (Self::NO_PAYOUT_CAP, "-no-payout-cap"),
         (Self::FUND_COUNTS_SAVINGS, "-fund-counts-savings"),
         (Self::WANT_BUDGET, "-want-budget"),
+        (Self::UNIT_LIMIT, "-unit-limit"),
+        (Self::HANDS_PAY, "-hands-pay"),
     ];
 
     /// Both sets of rules.

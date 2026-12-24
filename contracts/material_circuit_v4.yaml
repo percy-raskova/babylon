@@ -432,6 +432,32 @@ market_clearing:
     is as before. A catalog that sets the flag writes u16 48 after version 47 where that is written, else after
     every version before it, and before every other version, then the bytes the same catalog writes without it.
     A catalog that does not set the flag lets a want's rung spend what is left of the purse
+  PER370_households_limit_each_unit: >-
+    one asking and no stored field (ADR407). Where it is set, each rung of a household account's bid, at
+    households' goods, utilities and local services alike, has a dearest price: over it the rung buys nothing and
+    holds its money as one its budget does not fill does. With W the account's whole need or want of the product
+    in the period (the row's quantity, before any stock at home and before it is dealt over the sellers), N its
+    households (its persons where it is a collective residence) and q the seller's posted price, the dearest price
+    of a need is max(q, floor(W x q / N)) and that of a want is twice as much. So no unit costs an account more
+    than one of its households has for the whole product, and P3 and P4 price the market as they do bids with a
+    limit. What the bid asks at the posted price is as before. A catalog that sets the flag writes u16 49 after
+    version 48 where that is written, else after every version before it, and before every other version, then the
+    bytes the same catalog writes without it. A catalog that does not set the flag lets an account of many
+    households put all their budgets on one unit
+  PER370_hands_go_where_they_pay: >-
+    one asking and no stored field (ADR409). Where it is set, two things follow. Where merchants sell households'
+    goods, each merchant reads, as the period's sales open, the bids its buyers would make for every product it
+    offers. If what they can pay for at the posted prices takes more grams than it has room for, one price per gram
+    is put over every posted price, the least at which what is still bought fits; then the same for hours. A price
+    counts for a unit by the hours of its block or by its grams, and is cut to whole micro-units. The units each
+    product sells so are kept: while a product is on sale, the hours and the room of what is kept for the products
+    still to come are not offered to it. The price a product sells at, and what each bid buys and pays, are found by
+    P3 and P4 as before. A merchant with hours and room for everything keeps nothing, and a seller that is no
+    merchant offers its stock as before. And at households' goods, utilities and local services alike, of the units
+    a household account's bid buys at one seller, its need's rung takes what it wants first, then each want's in
+    their order. A catalog that sets the flag writes u16 50 after version 49 where that is written, else after every
+    version before it, and before every other version, then the bytes the same catalog writes without it. A catalog
+    that does not set the flag lets the first products of the order of paying take a merchant's whole hours and room
   PER370_equipment_fund_before_payout: >-
     one asking and no stored field. At the close, after the taxes and the collections and before a workplace
     pays its owners, each workplace with an equipment policy sets aside a fund: min(its net income of the

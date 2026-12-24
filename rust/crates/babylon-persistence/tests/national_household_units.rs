@@ -6,6 +6,7 @@ use babylon_graph::stable_element::StableElementKey;
 use babylon_kernel::currency::Currency;
 use babylon_kernel::economic_location::EconomicLocation;
 use babylon_kernel::replay::{ReplaySeed, ReplaySessionId};
+use babylon_material_circuit::PublicProgramTerms;
 use babylon_material_circuit::{
     self as engine, AccountId, AdjustmentReceipt, CircuitAccounting, EmploymentTerms,
     FinalDemandPrincipalId, GoodId, LaborCompensation, MaterialCircuitState,
@@ -3521,11 +3522,13 @@ fn adjusted_parts() -> Parts {
         .and(Parts::NO_PAYOUT_CAP)
         .and(Parts::FUND_COUNTS_SAVINGS)
         .and(Parts::WANT_BUDGET)
+        .and(Parts::UNIT_LIMIT)
+        .and(Parts::HANDS_PAY)
 }
 
 /// PER-371: with the setting on, the opening's market policy is the one the bench builds for the mended country
 /// with parts 1, 2, 3, 4, 5, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24,
-/// 25, 26, 27, 28 and 29, and its supply ways are those of
+/// 25, 26, 27, 28, 29, 30 and 31, and its supply ways are those of
 /// `[equipment_ways] makers = 3`.
 #[test]
 fn the_setting_asks_what_the_mended_bench_asks() {
@@ -3535,7 +3538,7 @@ fn the_setting_asks_what_the_mended_bench_asks() {
     let set = RuleSet::CountryMended(adjusted_parts());
     assert_eq!(
         set.name(),
-        "country-mended-parts-1-2-3-4-no-ceiling-advance-need-budget-fund-moves-idle-cash-every-supplier-unoffered-free-owner-wages-on-order-plan-room-held-back-ahead-shared-margin-hours-worked-workplaces-first-employers-move-pay-gap-in-parts-restart-in-part-grants-cover-needs-no-payout-cap-fund-counts-savings-want-budget"
+        "country-mended-parts-1-2-3-4-no-ceiling-advance-need-budget-fund-moves-idle-cash-every-supplier-unoffered-free-owner-wages-on-order-plan-room-held-back-ahead-shared-margin-hours-worked-workplaces-first-employers-move-pay-gap-in-parts-restart-in-part-grants-cover-needs-no-payout-cap-fund-counts-savings-want-budget-unit-limit-hands-pay"
     );
     let bench = country_rules::market_policy(ways, set)
         .expect("the bench builds its policy")
@@ -3556,11 +3559,14 @@ fn the_setting_asks_what_the_mended_bench_asks() {
         .collect();
     let mut own = adjusted.logistics.supplier_routes.clone();
     own.retain(|way| {
-        // The ways between two regions abroad are ADR378's.
+        // The ways between two regions abroad are ADR378's, and the added ways into a dependency ADR395's.
         let (from, to) = (places[&way.supplier_site_id], places[&way.buyer_site_id]);
         from == to
-            || !matches!(from, EconomicLocation::Foreign(_))
-            || !matches!(to, EconomicLocation::Foreign(_))
+            || match to {
+                EconomicLocation::County(_) => true,
+                EconomicLocation::Foreign(_) => !matches!(from, EconomicLocation::Foreign(_)),
+                EconomicLocation::Dependency(_) => ways.logistics.supplier_routes.contains(way),
+            }
     });
     assert!(
         own == ways.logistics.supplier_routes,
@@ -3662,6 +3668,146 @@ fn a_buyer_abroad_can_order_from_every_region() {
         trading += usize::from(ways.own);
     }
     assert!(trading > 500, "{trading} buyers of a good abroad");
+}
+
+/// ADR403: the country's fund owes each dependency's working household a thirteenth of its yearly food aid and
+/// pensions a period, less the fractions of a micro a person, and opens holding its reserve of what it owes.
+/// The Minor Outlying Islands have no program, and no region abroad is paid.
+#[test]
+fn the_fund_owes_the_dependencies_their_food_aid_and_pensions() {
+    let game = captured_game();
+    let opening = game.opening();
+    let households: BTreeMap<_, _> = opening
+        .households
+        .iter()
+        .map(|household| (household.principal_id, household))
+        .collect();
+    let program = |key: &str| {
+        opening
+            .institutions
+            .programs
+            .iter()
+            .find(|program| program.key.as_str() == key)
+            .unwrap_or_else(|| panic!("the program {key}"))
+    };
+    let dollars = |key: &str| -> BTreeMap<&str, i128> {
+        let program = program(key);
+        assert_eq!(program.payer, national_economy::fund_account());
+        assert_eq!(
+            program.terms,
+            PublicProgramTerms::PerPersonOwn { share_bps: 10_000 }
+        );
+        program
+            .recipients
+            .iter()
+            .zip(&program.own_amounts)
+            .map(|(id, own)| {
+                let household = households[id];
+                let EconomicLocation::Dependency(place) = household.location else {
+                    panic!("{key} pays {}", household.location);
+                };
+                let year = own.micro_units() * i128::from(household.persons) * 13;
+                (place.m49(), (year + 500_000) / 1_000_000)
+            })
+            .collect()
+    };
+    // Rounding a person's amount down to the micro loses at most 13 micros a person a year.
+    for (key, expected) in [
+        (
+            "dependency_food_aid",
+            [
+                ("016", 11_739_000),
+                ("316", 144_566_172),
+                ("580", 34_812_000),
+                ("630", 2_922_936_000),
+                ("850", 64_867_548),
+            ],
+        ),
+        (
+            "dependency_pensions",
+            [
+                ("016", 84_000_000),
+                ("316", 354_000_000),
+                ("580", 55_000_000),
+                ("630", 12_769_000_000),
+                ("850", 440_000_000),
+            ],
+        ),
+    ] {
+        let paid = dollars(key);
+        println!("{key}: {paid:?}");
+        assert_eq!(paid.len(), expected.len());
+        for (place, sum) in expected {
+            assert!(
+                (sum - 50..=sum).contains(&paid[place]),
+                "{key} {place}: {}",
+                paid[place]
+            );
+        }
+    }
+}
+
+/// ADR395: under the setting a buyer in a dependency that takes a stored good from its own place can also order
+/// it from three makers in the counties and one in every region abroad, a unit each, and asks no more in all.
+#[test]
+fn a_buyer_in_a_dependency_can_order_from_the_counties_and_the_regions() {
+    #[derive(Default)]
+    struct Ways {
+        asked: u64,
+        own: u64,
+        counties: Vec<u64>,
+        regions: BTreeMap<EconomicLocation, u64>,
+    }
+    let ways = |opening: &EconomicOpening| {
+        let places: BTreeMap<SiteId, EconomicLocation> = opening
+            .sites
+            .iter()
+            .map(|site| (site.site_id, site.location))
+            .collect();
+        let mut found: BTreeMap<_, Ways> = BTreeMap::new();
+        for row in &opening.policies.replenishment {
+            let at = places[&row.buyer_site_id];
+            if !matches!(at, EconomicLocation::Dependency(_)) {
+                continue;
+            }
+            let ways = found
+                .entry((row.buyer_site_id, row.good_id, row.unit_id))
+                .or_default();
+            ways.asked += row.maximum_purchase;
+            match places[&row.supplier_site_id] {
+                from if from == at => ways.own += row.maximum_purchase,
+                EconomicLocation::County(_) => ways.counties.push(row.maximum_purchase),
+                from @ EconomicLocation::Foreign(_) => {
+                    *ways.regions.entry(from).or_default() += row.maximum_purchase;
+                }
+                other @ EconomicLocation::Dependency(_) => {
+                    panic!("a dependency buys from {other:?}")
+                }
+            }
+        }
+        found
+    };
+    let with = ways(captured_with_adjustment(Adjustment::On).opening());
+    let without = ways(captured_with_adjustment(Adjustment::Off).opening());
+    let mut reached = 0;
+    for (key, ways) in &with {
+        let Some(before) = without.get(key).filter(|before| before.own > 0) else {
+            continue;
+        };
+        assert_eq!(ways.asked, before.asked, "a buyer asks no more in all");
+        assert!(before.counties.is_empty() && before.regions.is_empty());
+        assert!(ways.counties.iter().all(|&units| units <= 2));
+        assert!(
+            ways.counties.len() <= 6,
+            "three makers for each of two needs"
+        );
+        assert!(ways.regions.values().all(|&units| units <= 2));
+        reached += usize::from(ways.counties.len() >= 3 && ways.regions.len() == 12);
+    }
+    assert!(
+        reached > 100,
+        "{reached} buyers of a good in the dependencies"
+    );
 }
 
 /// The money of a compiled opening: every account's cash and every reserve.
@@ -3807,7 +3953,10 @@ fn the_setting_writes_the_seekers_the_bench_makes() {
                 && member.reserve == 0
                 && member.member.labor_force() == 0));
     }
-    assert!(adjusted.sites == ways.sites, "the sites are the same");
+    for (with, without) in adjusted.sites.iter().zip(&ways.sites) {
+        assert_eq!(with, without, "the sites are the same");
+    }
+    assert_eq!(adjusted.sites.len(), ways.sites.len());
     assert!(
         adjusted.households == ways.households,
         "the households are the same"
@@ -3947,7 +4096,9 @@ fn the_mended_country_counts_the_parts_asked_for() {
             "27" => Parts::NO_PAYOUT_CAP,
             "28" => Parts::FUND_COUNTS_SAVINGS,
             "29" => Parts::WANT_BUDGET,
-            other => panic!("COUNT_PARTS names {other}, which is not one of 1 to 29"),
+            "30" => Parts::UNIT_LIMIT,
+            "31" => Parts::HANDS_PAY,
+            other => panic!("COUNT_PARTS names {other}, which is not one of 1 to 31"),
         });
     }
     let periods = std::env::var("COUNT_PERIODS").map_or(13, |text| {
@@ -5105,6 +5256,20 @@ fn record_national_opening_demand() {
 
 /// The same record for the country a new national game plays, with its economy abroad and its rules: the
 /// table that paces its shops and services is the demand of the world it opens.
+///
+/// To record: change the rules, the numbers or the programs first, then run it alone from `rust/`, in the
+/// background. It takes no database, and a round takes about 45 seconds:
+///
+/// ```text
+/// cargo test --release -p babylon-persistence --test national_household_units --locked -- \
+///     --ignored --exact --nocapture record_game_opening_demand > record.log
+/// ```
+///
+/// It has settled when `grep 'still:' record.log` ends on two rounds that say `still: true` and the test passes:
+/// it then writes the file itself, and prints its new hash for `GAME_DEMAND_TEXT_SHA256`. It is running away, and is
+/// to be stopped, when the units of `grep 'scope .* foreign' record.log` keep growing round by round: abroad an
+/// hour's work makes as much as is asked, so more money there buys more at a lower price without end (ADR407 tells
+/// of a record that did). Money that the first period pays out, a program's among it, is counted by itself.
 #[test]
 #[ignore = "writes content/scenarios/national-rebuilt/opening-game.toml; run once, by name"]
 fn record_game_opening_demand() {

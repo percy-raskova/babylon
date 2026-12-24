@@ -239,7 +239,7 @@ fn native_resource_headers_keep_long_current_values_visible_across_views() {
                 "physical hours stay grouped in {view:?}"
             );
             assert!(
-                text.contains("closed P3") && text.contains("next period unknown"),
+                text.contains("when period 3 closed"),
                 "past supply never becomes future capacity"
             );
         }

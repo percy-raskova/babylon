@@ -31,7 +31,12 @@ struct StartPage(GalleryPage);
 struct TourRunning(bool);
 
 /// The keys that open a page, in the order of `GalleryPage::ALL`.
-const PAGE_KEYS: [KeyCode; 3] = [KeyCode::Digit1, KeyCode::Digit2, KeyCode::Digit3];
+const PAGE_KEYS: [KeyCode; 4] = [
+    KeyCode::Digit1,
+    KeyCode::Digit2,
+    KeyCode::Digit3,
+    KeyCode::Digit4,
+];
 
 /// Adds the camera and the first page.
 #[expect(
@@ -76,7 +81,7 @@ fn handle_input(
     }
 }
 
-/// `1`, `2` and `3` open a page; `D` swaps the dialog on the dialogs page.
+/// `1` to `4` open a page; `D` swaps the dialog on the dialogs page.
 /// With a tour running the system does not run: the tour owns the input.
 #[expect(
     clippy::needless_pass_by_value,

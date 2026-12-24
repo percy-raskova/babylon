@@ -1799,6 +1799,7 @@ mod tests {
         }
 
         /// The catalog: `count` merchants, each handling one good at one hour a unit.
+        #[allow(clippy::too_many_lines, reason = "a fixture builds its whole catalog")]
         fn catalog(count: u32) -> MaterialCatalog {
             let sites: Vec<SiteId> = (1..=count).map(workplace).collect();
             MaterialCatalog::try_new(MaterialCatalogDefinition {
@@ -1886,6 +1887,8 @@ mod tests {
                     payouts_without_period_cap: false,
                     equipment_fund_counts_savings: false,
                     households_budget_each_want: false,
+                    households_limit_each_unit: false,
+                    hands_go_where_they_pay: false,
                     public_debt: None,
                     household_shares: Vec::new(),
                     seller_reaches: Vec::new(),

@@ -34,7 +34,7 @@ pub(super) fn choice(value: OrganizerChoice) -> &'static str {
         OrganizerChoice::OrganizeAt { .. } => "Organize at a workplace of the county",
         super::workspace::AGITATE_AT_WORKPLACE => "Agitate at the workplace",
         super::workspace::AGITATE_IN_NEIGHBOURHOOD => "Agitate in the neighbourhood",
-        OrganizerChoice::Agitate { .. } => "Agitate at a hex",
+        OrganizerChoice::Agitate { .. } => "Agitate nearby",
         OrganizerChoice::Engage(_) => "Meet the State in the street",
         OrganizerChoice::Collect => "Collect a voluntary contribution",
         OrganizerChoice::LocalAid => "Organize local aid",
@@ -109,7 +109,7 @@ pub(super) fn flavor(view: &OrganizerView, choice: OrganizerChoice) -> &'static 
             "Fight a duel at the street with the cards we have loaded; the State plays its own, at recorded odds."
         }
         OrganizerChoice::DeclareDoctrine { .. } => {
-            "Declare a line, or study it over periods: it changes which acts we have, and takes upkeep each period."
+            "Take up a line, or study it over periods. It changes what we can do, and takes hours each period."
         }
         OrganizerChoice::DeclareCampaign { .. } => {
             "Declare a campaign for the county's Commission and the bills we pledge."
@@ -149,19 +149,19 @@ pub(super) fn flavor(view: &OrganizerView, choice: OrganizerChoice) -> &'static 
 pub(super) fn refusal(value: OrganizerRefusal) -> &'static str {
     match value {
         OrganizerRefusal::WrongCampaign => {
-            "The campaign changed. Refresh and review this ruling again."
+            "Another game was opened. Look over the plan again."
         }
         OrganizerRefusal::WrongAuthority => {
-            "This ruling is outside the organization's current authority."
+            "This is not ours to decide."
         }
         OrganizerRefusal::StalePeriod => {
-            "The period changed. Refresh and review this ruling again."
+            "A period has passed. Look over the plan again."
         }
         OrganizerRefusal::ContentChanged | OrganizerRefusal::ResourceContractChanged => {
-            "The campaign's action terms changed. Reopen and review again."
+            "The rules of this game changed. Open it again, then look over the plan."
         }
         OrganizerRefusal::InsufficientCommittedTime => {
-            "The organization has insufficient committed time for this practice."
+            "We do not have the hours for this."
         }
         OrganizerRefusal::CollectionUnavailable => {
             "No captured collection mandate is offered here."
@@ -181,10 +181,10 @@ pub(super) fn refusal(value: OrganizerRefusal) -> &'static str {
         OrganizerRefusal::HouseholdTimeAlreadySpent => {
             "Those household hours were already committed to a resolved period."
         }
-        OrganizerRefusal::StandingWorkPaused => "Standing work is already paused.",
-        OrganizerRefusal::StandingWorkAlreadyActive => "Standing work is already authorized.",
+        OrganizerRefusal::StandingWorkPaused => "Our routine is already paused.",
+        OrganizerRefusal::StandingWorkAlreadyActive => "Our routine is already running.",
         OrganizerRefusal::InvalidCommand => {
-            "This ruling is unavailable under the current action contract."
+            "We cannot do this in this game."
         }
         OrganizerRefusal::StrikeUnavailable => {
             "This campaign does not weigh the pay fight; no call can be made."
@@ -215,18 +215,18 @@ pub(super) fn refusal(value: OrganizerRefusal) -> &'static str {
             "Not ready: the workplace needs more agitation before this call."
         }
         OrganizerRefusal::DoctrineUnavailable => {
-            "This campaign does not play the doctrine tree; no node can be declared."
+            "This game has no doctrine to take up."
         }
-        OrganizerRefusal::DoctrineAlreadyHeld => "We already hold this node.",
+        OrganizerRefusal::DoctrineAlreadyHeld => "We already hold this line.",
         OrganizerRefusal::DoctrineRequirementMissing => {
-            "We do not hold a node this one requires. Declare that one first."
+            "We have to take up the one before it first."
         }
-        OrganizerRefusal::DoctrineExcluded => "A node we hold excludes this one.",
+        OrganizerRefusal::DoctrineExcluded => "A line we hold shuts this one out.",
         OrganizerRefusal::DoctrineFundsShort => {
-            "This node costs money, and we have no account of our own to pay it from."
+            "This line costs money, and we have no account of our own to pay it from."
         }
         OrganizerRefusal::DoctrineLineMissing => {
-            "Our declared line does not open this act. Declare a node that opens it first, in Doctrine and the State."
+            "Shut until we take up a line that opens it. Doctrine and the State shows which."
         }
         OrganizerRefusal::CampaignUnavailable => {
             "No election is left to run in: the county holds none in this campaign."
@@ -280,6 +280,41 @@ pub(super) fn report(value: &OrganizerReport) -> String {
             "Maintenance service received: {} enabled batches; {} used; {} expired. These are consumer records, not the provider's private accounts.", crate::observer_ui::grouped(*enabled_batches), crate::observer_ui::grouped(*consumed_batches), crate::observer_ui::grouped(*expired_batches)
         ),
     }
+}
+
+/// What a report comes to, in one plain sentence that names who sent it. [`report`] holds its figures.
+pub(super) fn report_news(source: &str, value: &OrganizerReport) -> String {
+    let grouped = crate::observer_ui::grouped;
+    let news = match value {
+        OrganizerReport::Partner { facts, .. } => super::partner_copy::plain(facts),
+        OrganizerReport::ReducedWork {
+            previous_labor_hours,
+            performed_labor_hours,
+        } => format!(
+            "work fell to {} labor-hours from {}.",
+            grouped(*performed_labor_hours),
+            grouped(*previous_labor_hours)
+        ),
+        OrganizerReport::Work {
+            performed_labor_hours,
+            output_kg,
+            ..
+        } => format!(
+            "{} labor-hours of work made {} kg.",
+            grouped(*performed_labor_hours),
+            grouped(*output_kg)
+        ),
+        OrganizerReport::Maintenance {
+            enabled_batches,
+            consumed_batches,
+            ..
+        } => format!(
+            "{} of the {} batches of maintenance received were used.",
+            grouped(*consumed_batches),
+            grouped(*enabled_batches)
+        ),
+    };
+    format!("{source}: {news}")
 }
 
 pub(super) fn report_kind(value: &OrganizerReport) -> &'static str {
@@ -374,7 +409,7 @@ pub(super) fn situation(view: &OrganizerView, subject_id: u64, period: u64) -> S
             if subject_id != view.workplace_id {
                 format!("{} · No report from this partner is available at period {period}.",partner(view,subject_id))
             } else if period == 0 {
-                "No completed-period report exists yet. An inquiry now still costs time; it cannot obtain that report.".into()
+                "No period has closed yet, so there is nothing for them to report. Asking now still costs the hours.".into()
             } else if period != view.period {
                 "Open Cited workplace Archive to review earned reports at the inspected period.".into()
             } else if view.total_observation_count > 0 {
@@ -455,7 +490,7 @@ fn agitation(view: &OrganizerView, site: u64, hours: &str) -> String {
             notice.neighbourhood_readiness
         )
     } else {
-        format!("At a hex next to the organization's own\n{workplace}")
+        format!("Next door to our own workplace\n{workplace}")
     };
     format!("{hours} organizer-hours\n{place}")
 }
@@ -702,9 +737,9 @@ fn approach_terms(
     }
     text.push_str(&aid_terms(preview));
     text.push_str(if view.standing.authorized {
-        " Replaces neighborhood work once when admitted."
+        " Our neighborhood work waits this once."
     } else {
-        " The neighborhood routine remains paused."
+        " Our neighborhood routine stays paused."
     });
     text
 }
@@ -961,58 +996,60 @@ pub(super) fn approach(view: &OrganizerView, choice: OrganizerChoice) -> String 
         .checked_add(1)
         .map_or_else(|| "unavailable".into(), |period| period.to_string());
     let displacement = if view.standing.authorized {
-        "Replaces neighborhood work once"
+        "Our neighborhood work waits this once"
     } else {
-        "Neighborhood routine stays paused"
+        "Our neighborhood routine stays paused"
     };
     match choice {
         OrganizerChoice::InviteToHearing(offer) => format!("{}\n{displacement}\nHearing in period {resolves} · {hours} organizer-hours", super::hearing::terms(offer)),
-        OrganizerChoice::ReviewContact(_) => format!("{hours} organizer-hours\n{displacement}\nResolves period {resolves} · the county's session records who was reached"),
-        OrganizerChoice::Collect => "Captured collection terms require the current runtime snapshot.".into(),
+        OrganizerChoice::ReviewContact(_) => format!("{hours} organizer-hours\n{displacement}\nHappens in period {resolves} · the county's session records who was reached"),
+        OrganizerChoice::Collect => "Reading what they offer…".into(),
         OrganizerChoice::LocalAid | OrganizerChoice::RemoteAid =>
-            "Gift delivery and later mutual-aid practice require separate evidence. Review the captured material terms before admission.".into(),
-        OrganizerChoice::Inquiry(OrganizerInquiry::Workplace(workplace)) => format!("{hours} organizer-hours\nTarget: {} · the organizer alone, no partner\nWhat a call there would cost the employer and the strikers becomes known to us\n{displacement}\nResolves period {resolves}", super::organize_sites::workplace_name(view, workplace)),
+            "A gift arriving and the aid work that follows are counted apart. Look over the plan to see what goes where.".into(),
+        OrganizerChoice::Inquiry(OrganizerInquiry::Workplace(workplace)) => format!("{hours} organizer-hours\nAt {} · our organizer alone\nWhat a call there would cost the employer and the strikers becomes known to us\n{displacement}\nHappens in period {resolves}", super::organize_sites::workplace_name(view, workplace)),
         OrganizerChoice::Inquiry(_) => {
             let report = if view.period == 0 {
-                "No completed-period report exists yet".into()
+                "No period has closed yet, so there is nothing for them to report".into()
             } else {
-                format!("Report requested: period {}", view.period)
+                format!("We ask for their report on period {}", view.period)
             };
-            format!("{hours} organizer-hours\nTarget: {} · Partner: {}\n{report}\n{displacement}\nResolves period {resolves} · partner decides", view.workplace_label, view.workplace_partner_label)
+            format!("{hours} organizer-hours\nAt {} · with {}\n{report}\n{displacement}\nHappens in period {resolves} · they decide whether to take part", view.workplace_label, view.workplace_partner_label)
         }
         OrganizerChoice::Reinforce => {
-            let disclosure = if view.public_workplace_contact { "\nA completed contact is publicly recorded at the workplace desk" } else { "" };
-            format!("{hours} organizer-hours\nTarget: {} · Partner: {}\n{REINFORCE_PURPOSE}\n{REINFORCE_CONSEQUENCE}{disclosure}\n{displacement}\nResolves period {resolves} · partner decides", view.workplace_label, view.workplace_partner_label)
+            let disclosure = if view.public_workplace_contact { "\nA meeting we hold there goes in the workplace desk's public record" } else { "" };
+            format!("{hours} organizer-hours\nAt {} · with {}\n{REINFORCE_PURPOSE}\n{REINFORCE_CONSEQUENCE}{disclosure}\n{displacement}\nHappens in period {resolves} · they decide whether to take part", view.workplace_label, view.workplace_partner_label)
         },
         OrganizerChoice::OrganizeAt { workplace } => {
-            let disclosure = if view.public_workplace_contact { "\nA completed contact is publicly recorded at the workplace desk" } else { "" };
-            format!("{hours} organizer-hours\nTarget: {} · the households paid there\nThose ready to act with us, as readiness stands at our workplace, are invited to join; once members work there, a call may be put there{disclosure}\n{displacement}\nResolves period {resolves}", super::organize_sites::workplace_name(view, workplace))
+            let disclosure = if view.public_workplace_contact { "\nA meeting we hold there goes in the workplace desk's public record" } else { "" };
+            format!("{hours} organizer-hours\nAt {} · the households paid there\nThose ready to act with us, as readiness stands at our workplace, are invited to join; once members work there, a call may be put there{disclosure}\n{displacement}\nHappens in period {resolves}", super::organize_sites::workplace_name(view, workplace))
         }
-        OrganizerChoice::Agitate { site } => format!("{}\nReadiness rises there and next door, and fades each period\n{displacement}\nResolves period {resolves}", agitation(view, site, &hours)),
-        OrganizerChoice::Engage(engagement) => format!("{hours} organizer-hours\n{} · against City PD\n{}\n{displacement}\nResolves period {resolves}", super::contact::site_name(view, engagement.site), super::contact::hand_line(&engagement)),
-        OrganizerChoice::DeclareDoctrine { .. } => format!("{}{}\n{displacement}\nResolves period {resolves}", super::doctrine::declaration_terms(choice), super::doctrine::study_terms(view, choice).map(|terms| format!("\n{terms}")).unwrap_or_default()),
-        OrganizerChoice::DeclareCampaign { .. } | OrganizerChoice::FileCandidacy { .. } | OrganizerChoice::Canvass { .. } | OrganizerChoice::MoveBill { .. } => format!("{hours} organizer-hours\n{displacement}\nResolves period {resolves}"),
-        OrganizerChoice::SendMembers { .. } => format!("A standing order; no organizer-hours\nResolves period {resolves}"),
+        OrganizerChoice::Agitate { site } => format!("{}\nReadiness rises there and next door, and fades each period\n{displacement}\nHappens in period {resolves}", agitation(view, site, &hours)),
+        OrganizerChoice::Engage(engagement) => format!("{hours} organizer-hours\n{} · against City PD\n{}\n{displacement}\nHappens in period {resolves}", super::contact::site_name(view, engagement.site), super::contact::hand_line(&engagement)),
+        OrganizerChoice::DeclareDoctrine { .. } => format!("{}{}\n{displacement}\nHappens in period {resolves}", super::doctrine::declaration_terms(choice), super::doctrine::study_terms(view, choice).map(|terms| format!("\n{terms}")).unwrap_or_default()),
+        OrganizerChoice::DeclareCampaign { .. } | OrganizerChoice::FileCandidacy { .. } | OrganizerChoice::Canvass { .. } | OrganizerChoice::MoveBill { .. } => format!("{hours} organizer-hours\n{displacement}\nHappens in period {resolves}"),
+        OrganizerChoice::SendMembers { .. } => format!("A standing order; no organizer-hours\nHappens in period {resolves}"),
         OrganizerChoice::Hold => {
             let routine = if view.standing.authorized {
-                "Attempt the saved contact practice\nYour routine stays authorized"
+                "Visit them as we do each period\nOur routine goes on"
             } else {
-                "No neighborhood practice will run\nYour routine stays paused"
+                "We make no visits\nOur routine stays paused"
             };
-            format!("{hours} organizer-hours · neighborhood group\n{routine}\nResolves period {resolves}")
+            format!("{hours} organizer-hours · neighborhood group\n{routine}\nHappens in period {resolves}")
         }
-        OrganizerChoice::PauseStanding => format!("{hours} organizer-hours\nStop the saved neighborhood routine\nStays paused until explicitly resumed\nResolves period {resolves}"),
-        OrganizerChoice::ResumeStanding => format!("{hours} organizer-hours · neighborhood group\nAuthorize and attempt the saved routine\nContinues afterward while eligible\nResolves period {resolves} · partner decides"),
-        OrganizerChoice::CallStrike { asked_steps, workplace } => format!("{hours} organizer-hours\nTarget: {} · everyone who works there\n{}\nEach household decides whether to stop; the call stands until withdrawn or won\n{displacement}\nResolves period {resolves}", super::strike_sites::workplace_name(view, workplace), asked(view, asked_steps, workplace)),
-        OrganizerChoice::WithdrawStrike => format!("{hours} organizer-hours\nWithdraw the call at {}\nWhoever stopped goes back\nResolves period {resolves}", super::strike_sites::workplace_name(view, view.strike.and_then(|notice| notice.call).and_then(|call| call.workplace))),
+        OrganizerChoice::PauseStanding => format!("{hours} organizer-hours\nStop our neighborhood routine\nIt stays paused until we start it again\nHappens in period {resolves}"),
+        OrganizerChoice::ResumeStanding => format!("{hours} organizer-hours · neighborhood group\nStart our routine again\nIt goes on from then\nHappens in period {resolves} · they decide whether to take part"),
+        OrganizerChoice::CallStrike { asked_steps, workplace } => format!("{hours} organizer-hours\nAt {} · everyone who works there\n{}\nEach household decides whether to stop; the call stands until withdrawn or won\n{displacement}\nHappens in period {resolves}", super::strike_sites::workplace_name(view, workplace), asked(view, asked_steps, workplace)),
+        OrganizerChoice::WithdrawStrike => format!("{hours} organizer-hours\nWithdraw the call at {}\nWhoever stopped goes back\nHappens in period {resolves}", super::strike_sites::workplace_name(view, view.strike.and_then(|notice| notice.call).and_then(|call| call.workplace))),
     }
 }
 
+/// What our practices of the period came to, as the period's news tells it: a line for each. The
+/// receipts hold the parties and the amounts.
 pub(super) fn dispatch_practices(dispatch: &PeriodDispatch) -> String {
     if dispatch.current.practices.is_empty() {
         let period = dispatch.period;
         return if period == 0 {
-            "Opening period · No practice completed at period 0.".into()
+            "The game has just begun.".into()
         } else {
             format!("No receipt from this period is included in the recent window. Open Our practice Archive to review period {period}.")
         };
@@ -1187,54 +1224,58 @@ fn aid_commitment_summary(rows: &[&DispatchPractice]) -> String {
     text
 }
 
-fn practice_summary(row: &DispatchPractice) -> String {
+/// What a practice came to.
+fn practice_result(row: &DispatchPractice) -> String {
     let receipt = row.receipt;
-    let origin = if receipt.commitment_id.is_some() {
-        "accepted ruling"
-    } else {
-        "saved routine"
-    };
-    if matches!(receipt.choice, OrganizerChoice::InviteToHearing(_)) {
-        return format!(
-            "Period {} · {origin}\n{}\n{}. Read Wayne hearing for attendance, authority and minutes.",
-            receipt.period,
-            choice(receipt.choice),
-            outcome(receipt.outcome)
-        );
-    }
-    if matches!(receipt.choice, OrganizerChoice::ReviewContact(_)) {
-        return format!(
-            "Period {} · {origin}\n{}\n{}",
-            receipt.period,
-            choice(receipt.choice),
-            outcome(receipt.outcome)
-        );
-    }
-    if receipt.choice == OrganizerChoice::Collect {
-        let actual = row.collection;
-        return actual.map_or_else(
-            || format!("Period {} · {origin}\nCollection ruling resolved. Open Our practice Archive for the actual cash and shared-time result.", receipt.period),
-            |row| format!("Period {} · {origin}\n{}\n{}", receipt.period, choice(receipt.choice), collection_result(row)),
-        );
-    }
-    let participant = row
-        .partner
-        .map_or("Partner participation", |partner| partner.label);
-    let result = if receipt.contact_product_id.is_some() {
-        "Contact recorded; agreement can renew next period".into()
+    if receipt.contact_product_id.is_some() {
+        "We met, and our agreement can renew next period".into()
     } else if receipt.observation_ids.is_empty() {
         outcome(receipt.outcome).into()
     } else {
         let count = receipt.observation_ids.len();
         let noun = if count == 1 { "report" } else { "reports" };
-        format!("{} · {count} {noun} acquired", outcome(receipt.outcome))
+        format!("{} · {count} {noun} came in", outcome(receipt.outcome))
+    }
+}
+
+fn practice_summary(row: &DispatchPractice) -> String {
+    let receipt = row.receipt;
+    // A routine that ran by itself is told apart from the same work ruled for this period.
+    let did = if receipt.commitment_id.is_none() && receipt.standing_work {
+        "Your routine ran"
+    } else {
+        choice(receipt.choice)
     };
+    match receipt.choice {
+        OrganizerChoice::InviteToHearing(_) => {
+            return format!(
+                "{did}: {}. Read Wayne hearing for attendance, authority and minutes.",
+                outcome(receipt.outcome)
+            )
+        }
+        OrganizerChoice::ReviewContact(_) => {
+            return format!("{did}: {}", outcome(receipt.outcome));
+        }
+        OrganizerChoice::Collect => {
+            return row.collection.map_or_else(
+                || "Collection ruling resolved. Open Our practice Archive for the actual cash and shared-time result.".to_owned(),
+                |row| format!("{did}: {}", collection_result(row)),
+            )
+        }
+        _ => {}
+    }
+    let took_part = row.partner.map_or_else(String::new, |partner| {
+        let answered = response(receipt.partner_response);
+        let joined = match receipt.partner_response {
+            OrganizerPartnerResponse::Participated | OrganizerPartnerResponse::Refused => " ",
+            _ => ": ",
+        };
+        format!(" {}{joined}{answered}.", partner.label)
+    });
     format!(
-        "Period {} · {origin}\n{} · {} organizer-hours spent\n{participant}: {}\n{result}",
-        receipt.period,
-        choice(receipt.choice),
+        "{did}: {} organizer-hours.{took_part} {}.",
         receipt.hours_spent,
-        response(receipt.partner_response),
+        practice_result(row)
     )
 }
 
@@ -1297,19 +1338,19 @@ fn resolving_review(client: &OrganizerClient) -> String {
                 .as_ref()
                 .is_some_and(|view| view.standing.authorized)
             {
-                "The authorized neighborhood routine is being resolved.".into()
+                "Our neighborhood routine is under way.".into()
             } else {
-                "No standing routine is authorized for this period.".into()
+                "We have no routine this period.".into()
             }
         },
         |value| {
             format!(
-                "{} · your accepted ruling remains fixed.",
+                "{} · the plan is set.",
                 choice_in(client.view.as_ref(), value.command.choice)
             )
         },
     );
-    format!("RESOLVING · period {period}\n{practice}\nNo outcome is credited until the period commits. Partner response and evidence are reported separately.")
+    format!("PLAYING OUT · period {period}\n{practice}\nWe learn what came of it when the period closes.")
 }
 
 fn accepted_aid_review(client: &OrganizerClient, commitment: &OrganizerCommitment) -> String {
@@ -1364,9 +1405,9 @@ fn accepted_collection_review(
         .as_ref()
         .map_or("Neighborhood routine status unavailable.", |view| {
             if view.standing.authorized {
-                "Replaces neighborhood work once; no standing fallback."
+                "Our neighborhood work waits this once, whatever comes of it."
             } else {
-                "The neighborhood routine remains paused; no standing fallback."
+                "Our neighborhood routine stays paused."
             }
         });
     let selected = match commitment.command.allocation {
@@ -1375,7 +1416,7 @@ fn accepted_collection_review(
         }
         _ => "unavailable".into(),
     };
-    format!("ACCEPTED · collection resolution period {}\nSelected contribution target {selected}.\n{terms}. Protected needs and fixed shared time are checked at close.\n{routine} Actual full, partial or refused payment appears after Advance. Later aid needs its own ruling.", commitment.resolves_period)
+    format!("SET FOR PERIOD {}\nSelected contribution target {selected}.\n{terms}. Protected needs and fixed shared time are checked at close.\n{routine} Actual full, partial or refused payment appears after Advance. Later aid needs its own ruling.", commitment.resolves_period)
 }
 
 pub(super) fn review(
@@ -1400,13 +1441,13 @@ pub(super) fn review(
         let advance = client.view.as_ref().map_or_else(
             || "Waiting for the current organization before advancing.".into(),
             |view| if view.standing.authorized {
-                format!("Without a confirmed ruling, Advance attempts neighborhood contact for {} organizer-hours.", view.contact_hours)
+                format!("With no plan set, Advance runs our neighborhood routine, for {} organizer-hours.", view.contact_hours)
             } else {
-                "The routine is paused. Without a confirmed ruling, Advance runs no organizational practice.".into()
+                "Our routine is paused. With no plan set, we do nothing in the next period.".into()
             },
         );
         return format!(
-            "DRAFT · {}\nReview the choice, then Confirm. {advance}",
+            "{}\nLook over the plan, then confirm it. {advance}",
             choice_in(client.view.as_ref(), client.choice())
         );
     };
@@ -1469,10 +1510,7 @@ pub(super) fn closing_report(client: &OrganizerClient, session: &ObserverSession
 }
 
 fn preview_review(client: &OrganizerClient, preview: &OrganizerPreview) -> String {
-    let mut text = format!(
-        "REVIEW · {}",
-        choice_in(client.view.as_ref(), preview.choice)
-    );
+    let mut text = choice_in(client.view.as_ref(), preview.choice).to_string();
     if let OrganizerAllocation::Collection { target_cash_micros } = preview.allocation {
         let _ = write!(
             text,
@@ -1488,7 +1526,7 @@ fn preview_review(client: &OrganizerClient, preview: &OrganizerPreview) -> Strin
     {
         let _ = write!(
             text,
-            "\nTarget: {} · Partner: {}",
+            "\nAt {} · with {}",
             view.workplace_label, view.workplace_partner_label
         );
     }
@@ -1606,7 +1644,7 @@ fn preview_routine(preview: &OrganizerPreview) -> &'static str {
         | OrganizerChoice::CallStrike { .. }
             if preview.replaces_standing_work =>
         {
-            "Replaces neighborhood work once; later work remains subject to eligibility."
+            "Our neighborhood work waits this once."
         }
         OrganizerChoice::Collect
         | OrganizerChoice::LocalAid
@@ -1623,17 +1661,13 @@ fn preview_routine(preview: &OrganizerPreview) -> &'static str {
         | OrganizerChoice::FileCandidacy { .. }
         | OrganizerChoice::Canvass { .. }
         | OrganizerChoice::MoveBill { .. }
-        | OrganizerChoice::CallStrike { .. } => "The neighborhood routine remains paused.",
+        | OrganizerChoice::CallStrike { .. } => "Our neighborhood routine stays paused.",
         OrganizerChoice::WithdrawStrike | OrganizerChoice::SendMembers { .. } => {
-            "Keeps the saved routine as it stands."
+            "Our routine goes on as it is."
         }
-        OrganizerChoice::PauseStanding => {
-            "Pauses the saved routine until you explicitly resume it."
-        }
-        OrganizerChoice::ResumeStanding => {
-            "Authorizes and performs the saved routine; continues afterward while eligible."
-        }
-        OrganizerChoice::Hold => "Keeps the saved routine; does not resume a paused routine.",
+        OrganizerChoice::PauseStanding => "Our routine stops until we start it again.",
+        OrganizerChoice::ResumeStanding => "Our routine starts again now and goes on from then.",
+        OrganizerChoice::Hold => "Our routine goes on as it is. If it is paused, it stays paused.",
     }
 }
 
@@ -1643,11 +1677,11 @@ fn append_preview_result(text: &mut String, client: &OrganizerClient, preview: &
     } else {
         if matches!(preview.choice, OrganizerChoice::Inquiry(_)) {
             if preview.current_period == 0 {
-                let _ = write!(text, "\nNo completed-period report exists. An admitted inquiry still spends {} organizer-hours.", crate::observer_ui::grouped(preview.required_hours));
+                let _ = write!(text, "\nNo period has closed yet, so there is nothing for them to report. Asking now still spends {} organizer-hours.", crate::observer_ui::grouped(preview.required_hours));
             } else {
                 let _ = write!(
                     text,
-                    "\nReport requested: period {}. No report is guaranteed.",
+                    "\nWe ask for their report on period {}. They may not give one.",
                     preview.current_period
                 );
             }
@@ -1665,7 +1699,7 @@ fn append_preview_result(text: &mut String, client: &OrganizerClient, preview: &
                 | OrganizerChoice::CallStrike { .. }
                 | OrganizerChoice::WithdrawStrike
         ) {
-            text.push_str("\nPartner participation is independent.");
+            text.push_str("\nThey decide for themselves whether to take part.");
         }
     }
     let terms_unavailable = match preview.choice {
@@ -1686,13 +1720,13 @@ fn append_preview_result(text: &mut String, client: &OrganizerClient, preview: &
             preview.choice,
             OrganizerChoice::LocalAid | OrganizerChoice::RemoteAid
         ) {
-            "Scheduled material resolution"
+            "The goods are due to move in"
         } else {
-            "Resolves"
+            "It happens in"
         };
         let _ = write!(
             text,
-            "\n{resolution} period {} · Confirm sets the ruling; Advance shows the actual result.",
+            "\n{resolution} period {}. Confirm sets the plan, and Advance plays the period out.",
             preview.resolves_period
         );
     }
@@ -1709,7 +1743,7 @@ fn accepted_review(client: &OrganizerClient, commitment: &OrganizerCommitment) -
         return accepted_collection_review(client, commitment);
     }
     let mut text = format!(
-        "ACCEPTED · resolves period {}\n{}",
+        "SET FOR PERIOD {}\n{}",
         commitment.resolves_period,
         choice_in(client.view.as_ref(), commitment.command.choice)
     );
@@ -1720,21 +1754,21 @@ fn accepted_review(client: &OrganizerClient, commitment: &OrganizerCommitment) -
         ) {
             let _ = write!(
                 text,
-                "\nTarget: {} · Partner: {}",
+                "\nAt {} · with {}",
                 view.workplace_label, view.workplace_partner_label
             );
         }
         let hours = crate::observer_ui::grouped(practice_hours(view, commitment.command.choice));
         let _ = write!(
             text,
-            " · {hours} of {} organizer-hours committed",
+            " · {hours} of {} organizer-hours",
             crate::observer_ui::grouped(view.available_hours)
         );
     }
     if commitment.command.choice == OrganizerChoice::Reinforce {
         let _ = write!(text, "\n{REINFORCE_PURPOSE}\n{REINFORCE_CONSEQUENCE}");
     }
-    text.push_str("\nRuling fixed. Advance to resolve; partners decide their participation.");
+    text.push_str("\nThe plan is set. Advance, and it happens. The people we work with decide for themselves whether to take part.");
     text
 }
 
@@ -1750,10 +1784,10 @@ pub(super) fn outcome(value: OrganizerOutcome) -> &'static str {
         OrganizerOutcome::CollectionRefused => {
             "Collection refused; original ruling resolved without standing fallback"
         }
-        OrganizerOutcome::EvidenceObtained => "Evidence obtained",
-        OrganizerOutcome::EvidenceWithheld => "No report obtained",
-        OrganizerOutcome::ContactCompleted => "Mutual contact completed",
-        OrganizerOutcome::ContactUncompleted => "Contact attempt uncompleted",
+        OrganizerOutcome::EvidenceObtained => "We got a report",
+        OrganizerOutcome::EvidenceWithheld => "We got no report",
+        OrganizerOutcome::ContactCompleted => "We met",
+        OrganizerOutcome::ContactUncompleted => "We did not reach them",
         OrganizerOutcome::AidScheduled => "Support committed; awaiting material resolution",
         OrganizerOutcome::AidAwaitingSupport => "Support remains in transit",
         OrganizerOutcome::NoQualifyingSupport => "Support did not qualify joint work",
@@ -1764,9 +1798,9 @@ pub(super) fn outcome(value: OrganizerOutcome) -> &'static str {
         OrganizerOutcome::AidPracticeUncompleted => {
             "Mutual-aid practice uncompleted; this does not revoke a delivered gift"
         }
-        OrganizerOutcome::InsufficientTime => "Insufficient committed time",
-        OrganizerOutcome::StandingPaused => "Standing work paused",
-        OrganizerOutcome::StandingResumed => "Standing work resumed",
+        OrganizerOutcome::InsufficientTime => "We did not have the hours",
+        OrganizerOutcome::StandingPaused => "Our routine is paused",
+        OrganizerOutcome::StandingResumed => "Our routine is running again",
         OrganizerOutcome::StrikeCalled => {
             "Call put to everyone who works there; each household decides whether to stop"
         }
@@ -1779,15 +1813,15 @@ pub(super) fn outcome(value: OrganizerOutcome) -> &'static str {
         }
         OrganizerOutcome::AgitationHeld => "Agitation held: readiness rises here and next door",
         OrganizerOutcome::Engaged => "The engagement was fought; the journal keeps every play",
-        OrganizerOutcome::DoctrineDeclared => "Declared: we hold the node from this period",
+        OrganizerOutcome::DoctrineDeclared => "The line is ours from this period",
         OrganizerOutcome::DoctrineStudied => {
-            "Studied: the hours went toward the node and are kept; we do not hold it yet"
+            "Studied: the hours went toward the line and are kept, and we do not hold it yet"
         }
         OrganizerOutcome::DoctrineNotDeclared => {
-            "Not declared: a node this one requires lapsed first"
+            "Not taken up: we lost a line that this one stands on"
         }
         OrganizerOutcome::DoctrineFundsShort => {
-            "Not declared: our account could not pay the node's price this period; the hours studied are kept"
+            "Not taken up: our account could not pay its price this period. The hours studied are kept"
         }
         OrganizerOutcome::CampaignDeclared => "Campaign declared: our programme is pledged",
         OrganizerOutcome::CandidacyFiled => "Filed: our member stands for the seat; the fee is owed",
@@ -1820,7 +1854,7 @@ fn evidence_inspector(
     let id = client.selected_evidence_id(period);
     let item = id.and_then(|id| client.lawful_evidence(id, period));
     let title = item.map_or_else(
-        || "Acquired reports".into(),
+        || "Reports we have".into(),
         |item| {
             let ids = client.evidence_ids(period);
             let index = ids
@@ -1903,8 +1937,8 @@ const fn plain_title(open: OrganizerInspector) -> &'static str {
         OrganizerInspector::Government => super::government::TITLE,
         OrganizerInspector::Election => super::election_notice::TITLE,
         OrganizerInspector::Contact => super::contact::TITLE,
-        OrganizerInspector::Practices => "All practices",
-        OrganizerInspector::Review => "Review the ruling",
+        OrganizerInspector::Practices => "Everything we can do",
+        OrganizerInspector::Review => "Look over the plan",
         OrganizerInspector::Notes => "Personal notes",
         _ => "",
     }
@@ -2174,7 +2208,7 @@ mod tests {
     #[test]
     fn agitation_and_its_refusals_are_named_in_plain_words() {
         let act = OrganizerChoice::Agitate { site: 7 };
-        assert_eq!(choice(act), "Agitate at a hex");
+        assert_eq!(choice(act), "Agitate nearby");
         assert_eq!(
             outcome(OrganizerOutcome::AgitationHeld),
             "Agitation held: readiness rises here and next door"
@@ -2246,7 +2280,7 @@ mod tests {
             choice_in(Some(&view), neighbourhood),
             "Agitate in the neighbourhood"
         );
-        assert_eq!(choice_in(None, workplace), "Agitate at a hex");
+        assert_eq!(choice_in(None, workplace), "Agitate nearby");
         let card = approach(&view, workplace);
         assert!(
             card.starts_with(
@@ -3014,7 +3048,7 @@ mod tests {
             assert!(!text.contains("own needs, cash and time"), "{text}");
         }
         assert!(
-            review.contains("Partner participation is independent"),
+            review.contains("They decide for themselves whether to take part"),
             "{review}"
         );
     }
@@ -3378,13 +3412,10 @@ mod tests {
                     .choice = choice;
                 let practice = review(&client, false, false, false);
                 assert!(
-                    practice.contains(&format!("{hours} of 16 organizer-hours committed")),
+                    practice.contains(&format!("{hours} of 16 organizer-hours")),
                     "{practice}"
                 );
-                assert!(
-                    practice.contains("ACCEPTED · resolves period 6"),
-                    "{practice}"
-                );
+                assert!(practice.contains("SET FOR PERIOD 6"), "{practice}");
             }
         }
     }
@@ -3392,10 +3423,10 @@ mod tests {
     #[test]
     fn workplace_publication_is_disclosed_only_for_the_captured_route() {
         let mut view = view();
-        assert!(!approach(&view, OrganizerChoice::Reinforce).contains("publicly recorded"));
+        assert!(!approach(&view, OrganizerChoice::Reinforce).contains("public record"));
         view.public_workplace_contact = true;
-        assert!(approach(&view, OrganizerChoice::Reinforce).contains("publicly recorded"));
-        assert!(!approach(&view, OrganizerChoice::Hold).contains("publicly recorded"));
+        assert!(approach(&view, OrganizerChoice::Reinforce).contains("public record"));
+        assert!(!approach(&view, OrganizerChoice::Hold).contains("public record"));
     }
 
     /// ADR341 D3: after its final period the campaign returns the world state. The closing report
@@ -3534,17 +3565,14 @@ mod tests {
     fn opening_inquiry_discloses_missing_report_and_cost_before_confirmation() {
         let client = inquiry_client(0);
         let review = review(&client, false, false, false);
-        assert!(
-            review.contains("No completed-period report exists"),
-            "{review}"
-        );
+        assert!(review.contains("No period has closed yet"), "{review}");
         assert!(
             review.contains("still spends 12 organizer-hours"),
             "{review}"
         );
-        assert!(review.contains("Resolves period 1"), "{review}");
+        assert!(review.contains("It happens in period 1"), "{review}");
         assert!(
-            review.contains("Replaces neighborhood work once"),
+            review.contains("Our neighborhood work waits this once"),
             "{review}"
         );
         let card = approach(
@@ -3557,7 +3585,7 @@ mod tests {
                 .expect("the fixture client carries its preview")
                 .choice,
         );
-        assert!(card.contains("No completed-period report"), "{card}");
+        assert!(card.contains("No period has closed yet"), "{card}");
     }
 
     /// The Director's ruling of 2026-12-09: a call's card states what it asks as a share of the rate and, where
@@ -3733,10 +3761,13 @@ mod tests {
     fn inquiry_names_the_completed_report_period_separately_from_resolution() {
         let client = inquiry_client(5);
         let review = review(&client, false, false, false);
-        assert!(review.contains("Report requested: period 5"), "{review}");
-        assert!(review.contains("Resolves period 6"), "{review}");
         assert!(
-            review.contains("Partner participation is independent"),
+            review.contains("We ask for their report on period 5"),
+            "{review}"
+        );
+        assert!(review.contains("It happens in period 6"), "{review}");
+        assert!(
+            review.contains("They decide for themselves whether to take part"),
             "{review}"
         );
         let card = approach(
@@ -3749,8 +3780,11 @@ mod tests {
                 .expect("the fixture client carries its preview")
                 .choice,
         );
-        assert!(card.contains("Report requested: period 5"), "{card}");
-        assert!(card.contains("Resolves period 6"), "{card}");
+        assert!(
+            card.contains("We ask for their report on period 5"),
+            "{card}"
+        );
+        assert!(card.contains("Happens in period 6"), "{card}");
     }
 
     #[test]
@@ -3830,19 +3864,24 @@ mod tests {
         view.receipts.push(receipt);
 
         let first = aftermath(&OrganizerClient::default(), &view, 1);
-        assert!(first.contains("Period 1 · accepted ruling"), "{first}");
-        assert!(first.contains("12 organizer-hours spent"), "{first}");
         assert!(
-            first.contains("Fixture workplace contacts: participated"),
+            first.starts_with("Ask about work and output: 12 organizer-hours."),
             "{first}"
         );
-        assert!(first.contains("No report obtained"), "{first}");
+        assert!(
+            first.contains("Fixture workplace contacts participated"),
+            "{first}"
+        );
+        assert!(first.contains("We got no report"), "{first}");
         assert!(!first.contains("withheld"), "{first}");
         assert!(!first.contains("Contact recorded"), "{first}");
         let second = aftermath(&OrganizerClient::default(), &view, 2);
-        assert!(second.contains("Period 2 · saved routine"), "{second}");
         assert!(
-            second.contains("Contact recorded; agreement can renew next period"),
+            second.starts_with("Your routine ran: 8 organizer-hours."),
+            "{second}"
+        );
+        assert!(
+            second.contains("We met, and our agreement can renew next period"),
             "{second}"
         );
         assert!(!second.contains("99 organizer-hours"), "{second}");
@@ -3855,11 +3894,14 @@ mod tests {
             !missing_current.contains("Contact recorded"),
             "a previous period's contact is not the current result: {missing_current}"
         );
-        assert!(aftermath(&OrganizerClient::default(), &view, 0).contains("No practice completed"));
+        assert!(
+            aftermath(&OrganizerClient::default(), &view, 0).contains("The game has just begun")
+        );
 
         // An explicit Hold still performs standing work, but its origin is an accepted ruling.
         view.receipts[1].commitment_id = Some([4; 32]);
-        assert!(aftermath(&OrganizerClient::default(), &view, 2).contains("accepted ruling"));
+        assert!(aftermath(&OrganizerClient::default(), &view, 2)
+            .starts_with("Keep current routine: 8 organizer-hours."));
     }
 
     #[test]
@@ -3939,17 +3981,9 @@ mod tests {
         use babylon_persistence::runtime_session::OrganizerPreview;
 
         for (choice, hours, explanation) in [
-            (
-                OrganizerChoice::PauseStanding,
-                0,
-                "until you explicitly resume",
-            ),
-            (
-                OrganizerChoice::ResumeStanding,
-                8,
-                "performs the saved routine",
-            ),
-            (OrganizerChoice::Hold, 0, "does not resume a paused routine"),
+            (OrganizerChoice::PauseStanding, 0, "until we start it again"),
+            (OrganizerChoice::ResumeStanding, 8, "starts again now"),
+            (OrganizerChoice::Hold, 0, "If it is paused, it stays paused"),
         ] {
             let client = OrganizerClient {
                 view: Some(view()),
@@ -3970,7 +4004,7 @@ mod tests {
             let text = review(&client, false, false, false);
             assert!(text.contains(explanation), "{text}");
             assert!(text.contains(&format!("Cost: {hours} of 16 organizer-hours")));
-            assert!(text.contains("Resolves period 6"));
+            assert!(text.contains("It happens in period 6"));
             assert!(!text.contains("preserves the explicit standing-work authorization"));
         }
     }

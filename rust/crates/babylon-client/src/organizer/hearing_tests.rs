@@ -117,16 +117,13 @@ fn open_hearing_inspector(app: &mut App) {
 
 /// Reviews and confirms the joint-minutes invitation, checking the queued requests.
 fn review_and_confirm_invitation(app: &mut App) {
-    tests::press_named(
-        app,
-        "Organize · Project power / Population\nInvite with joint minutes",
-    );
+    tests::press_named(app, "Invite with joint minutes");
     assert_eq!(
         app.world().resource::<OrganizerClient>().choice(),
         OrganizerChoice::InviteToHearing(OrganizerHearingOffer::JointMinutes),
     );
     assert!(app.world().resource::<OrganizerClient>().outbox.is_none());
-    tests::press_named(app, "Review choice");
+    tests::press_named(app, "Look over the plan");
     let client = app.world().resource::<OrganizerClient>();
     assert!(matches!(
         &client.outbox,
@@ -156,7 +153,7 @@ fn review_and_confirm_invitation(app: &mut App) {
     app.update();
     assert!(tests::painted_text(app, false)
         .contains("Cost to issue the invitation: 3 of 16 organizer-hours"));
-    tests::press_named(app, "Confirm ruling");
+    tests::press_named(app, "Confirm the plan");
     let client = app.world().resource::<OrganizerClient>();
     assert!(matches!(
         &client.outbox,
@@ -200,17 +197,17 @@ fn assert_hearing_updates(
     closed_review: &OrganizerView,
 ) {
     assert!(client::hearing_update(None, view)
-        .is_some_and(|text| text.starts_with("Invitation window")));
+        .is_some_and(|text| text.starts_with("A hearing is coming")));
     assert!(client::hearing_update(Some(view), view).is_none());
     assert!(client::hearing_update(Some(view), closed_hearing)
-        .is_some_and(|text| text.starts_with("Wayne hearing minutes")));
+        .is_some_and(|text| text.starts_with("The minutes of the Wayne hearing")));
     assert!(client::hearing_update(Some(closed_hearing), closed_hearing).is_none());
     // Install P2 with its actual committed testimony and without a future report.
     let mut committed_p2 = closed_review.clone();
     committed_p2.period = 2;
     committed_p2.hearing_review = None;
     assert!(client::hearing_update(Some(&committed_p2), closed_review)
-        .is_some_and(|text| text.starts_with("The county review report")));
+        .is_some_and(|text| text.starts_with("The county review is in")));
     assert!(client::hearing_update(Some(closed_review), closed_review).is_none());
 }
 

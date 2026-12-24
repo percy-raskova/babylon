@@ -17,8 +17,8 @@ use babylon_persistence::runtime_session::{
     OrganizerBodyDisclosure, OrganizerBodyScope, OrganizerBodySource, OrganizerChoice,
     OrganizerCollectionPreview, OrganizerCollectionResolution, OrganizerCommand,
     OrganizerCommitment, OrganizerEngagementOffer, OrganizerKnownAidPartner,
-    OrganizerMaterialAidPreview, OrganizerPreview, OrganizerSnapshot, OrganizerView,
-    RuntimeSessionRequest, RuntimeSessionScope, CITY_PD_ENCOUNTER_SCHEMA_VERSION,
+    OrganizerMaterialAidPreview, OrganizerPreview, OrganizerRefusal, OrganizerSnapshot,
+    OrganizerView, RuntimeSessionRequest, RuntimeSessionScope, CITY_PD_ENCOUNTER_SCHEMA_VERSION,
     RUNTIME_SESSION_PROTOCOL_VERSION,
 };
 
@@ -193,21 +193,21 @@ pub(super) fn hearing_update(
         if review.period == view.period
             && previous.is_none_or(|last| last.hearing_review.as_ref() != Some(review))
         {
-            return Some("The county review report arrived. Read it on Wayne hearing.");
+            return Some("The county review is in. Read it on Wayne hearing.");
         }
     }
     if let Some(receipt) = &view.hearing_receipt {
         if receipt.period == view.period
             && previous.is_none_or(|last| last.hearing_receipt.as_ref() != Some(receipt))
         {
-            return Some("Wayne hearing minutes arrived. Read them on Wayne hearing.");
+            return Some("The minutes of the Wayne hearing are in. Read them on Wayne hearing.");
         }
     }
     let hearing = super::hearing::invitation(view)?;
     if previous.and_then(super::hearing::invitation) == Some(hearing) {
         return None;
     }
-    Some("Invitation window open. Read the Wayne hearing notice before advancing.")
+    Some("A hearing is coming in Wayne County, and we can still send an invitation. Read the notice first.")
 }
 
 /// The clause a change in how the county's money stands against the roll adds to the notice.
@@ -401,13 +401,13 @@ impl OrganizerClient {
         self.reset();
         self.campaign = Some(campaign);
         self.status_due = true;
-        self.message = "Opening the organization's committed situation…".into();
+        self.message = "Reading where we stand…".into();
     }
 
     pub(crate) fn committed(&mut self) {
         self.clear_review();
         self.status_due = true;
-        self.message = "Period committed. Reading its practice receipts…".into();
+        self.message = "The period has closed. Reading what happened…".into();
     }
 
     pub(crate) fn require_status(&mut self, session: &mut ObserverSession) {
@@ -430,6 +430,18 @@ impl OrganizerClient {
             self.clear_review();
             self.message =
                 "Inspection changed. Return Live and review the selected approach again.".into();
+        }
+    }
+
+    /// A plan to take up a line that we hold by now is over, so the routine is the plan again.
+    fn drop_a_plan_for_a_held_line(&mut self) {
+        let choice = self.choice();
+        let over = self.view.as_ref().is_some_and(|view| {
+            super::doctrine::refusal(view, choice) == Some(OrganizerRefusal::DoctrineAlreadyHeld)
+        });
+        if let Some(draft) = self.draft.as_mut().filter(|_| over) {
+            draft.choice = OrganizerChoice::Hold;
+            self.draft_dirty = true;
         }
     }
 
@@ -860,6 +872,7 @@ impl OrganizerClient {
         self.install_body(context, snapshot.body, snapshot.body_scope);
         self.view = Some(snapshot.view);
         self.commitment = snapshot.pending;
+        self.drop_a_plan_for_a_held_line();
         self.status_due = false;
         session.set_organizer_control_pending(false);
         // The fixed footer renders acknowledgement. Keep the message line for
@@ -875,7 +888,7 @@ impl OrganizerClient {
             } else if development.is_some() {
                 let _ = write!(
                     self.message,
-                    " · P{} dispatch updated. Read the period dispatch.",
+                    " · The news of period {} is in.",
                     session.durable_tick
                 );
             }
@@ -888,10 +901,7 @@ impl OrganizerClient {
             self.message = hearing_notice;
         } else if development.is_some() {
             session.pause_playback();
-            self.message = format!(
-                "P{} dispatch updated. Read the period dispatch.",
-                session.durable_tick
-            );
+            self.message = format!("The news of period {} is in.", session.durable_tick);
         } else if self.draft_writable {
             self.message.clear();
         }
@@ -971,7 +981,7 @@ impl OrganizerClient {
     fn pause_for_city_pd_notice(&mut self, session: &mut ObserverSession) {
         session.pause_playback();
         self.message = format!(
-            "Play paused: new City PD notice in period {}. Read the period dispatch or Archive.",
+            "Play stopped: City PD was seen in period {}. The news below says where.",
             session.durable_tick
         );
     }
@@ -1158,6 +1168,8 @@ impl Plugin for OrganizerPlugin {
         super::events::install(app);
         super::interface_tour::install(app);
         super::tooltip::install(app);
+        super::contact_tips::install(app);
+        super::doctrine_tips::install(app);
     }
 }
 

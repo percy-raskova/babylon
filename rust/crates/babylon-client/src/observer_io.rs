@@ -342,7 +342,7 @@ pub(crate) mod tests {
             .resource::<OperationProgress>()
             .caption()
             .expect("the fixture call `caption` succeeds for the authored inputs")
-            .starts_with("Period 4 · Preparing commitments · "));
+            .starts_with("Period 4 · Everyone sets their plans · "));
         assert!(requests.try_recv().is_err());
     }
 
@@ -377,7 +377,7 @@ pub(crate) mod tests {
                 .resource::<OperationProgress>()
                 .caption()
                 .expect("the fixture call `caption` succeeds for the authored inputs")
-                .contains("Preparing commitments"));
+                .contains("Everyone sets their plans"));
             if transport_loss {
                 replies
                     .send(Err("transport lost".into()))

@@ -1,26 +1,24 @@
 //! Practice disclosure and pointer-state contracts through actual organizer controls.
 
 use super::tests;
-use super::{ActionButton, DetailControls, OrganizerAction, TextPart};
+use super::{ActionButton, OrganizerAction, TextPart};
 use crate::navigation::{support, Place};
 use crate::observer::ObserverSession;
-use crate::observer_theme as theme;
+use crate::organizer::board::PracticeTicket;
 use crate::organizer::{workspace, OrganizerClient, OrganizerInspector};
-use crate::ui::Interaction;
+use crate::ui::{Interaction, Stand};
+use babylon_interface::theme::{ColorToken, PrintedStock};
 use babylon_persistence::runtime_session::{OrganizerChoice, OrganizerInquiry};
 use bevy::prelude::*;
 
 fn practice_button(app: &mut App, choice: OrganizerChoice) -> Entity {
     let world = app.world_mut();
     world
-        .query::<(Entity, &ActionButton, &ChildOf)>()
+        .query::<(Entity, &ActionButton)>()
         .iter(world)
-        .find_map(|(entity, button, parent)| {
-            (button.0 == OrganizerAction::Choose(choice)
-                && world
-                    .get::<DetailControls>(parent.parent())
-                    .is_some_and(|section| section.0 == OrganizerInspector::Practices))
-            .then_some(entity)
+        .find_map(|(entity, button)| {
+            (button.0 == OrganizerAction::Choose(choice) && tests::listed(world, entity))
+                .then_some(entity)
         })
         .expect("the all-practices list exposes this choice")
 }
@@ -162,7 +160,7 @@ fn all_practices_expands_only_selected_details_and_keeps_unavailable_choices_ine
     for (part, text) in world.query::<(&TextPart, &Text)>().iter(world) {
         if let TextPart::Approach(choice) = part {
             if *choice == inquiry {
-                expanded += usize::from(text.0.contains("Details · selected draft"));
+                expanded += usize::from(text.0.contains("More on our plan"));
                 assert!(
                     text.0.contains("Fixture workplace contacts"),
                     "selected details retain the captured partner"
@@ -170,7 +168,7 @@ fn all_practices_expands_only_selected_details_and_keeps_unavailable_choices_ine
             } else {
                 compact += 1;
                 assert!(
-                    !text.0.contains("Details ·"),
+                    !text.0.contains("More on our plan"),
                     "unselected practices do not produce walls of explanation"
                 );
                 assert!(
@@ -213,34 +211,30 @@ fn selected_hover_and_disabled_states_keep_selection_and_explain_pending_authori
     app.update();
     let choice = app.world().resource::<OrganizerClient>().choice();
     let button = practice_button(&mut app, choice);
-    let selected_color = app
-        .world()
-        .get::<BackgroundColor>(button)
-        .expect("selected surface")
-        .0;
+    let stand = |app: &App| {
+        app.world()
+            .get::<PracticeTicket>(button)
+            .expect("a practice is a ticket")
+            .0
+    };
+    assert_eq!(stand(&app), Stand::Chosen);
     *app.world_mut()
         .get_mut::<Interaction>(button)
         .expect("pointer state") = Interaction::Hovered;
     app.update();
-    assert_ne!(
-        app.world()
-            .get::<BackgroundColor>(button)
-            .expect("hover surface")
-            .0,
-        selected_color,
-        "hover is visible without changing which draft is selected"
+    assert_eq!(
+        stand(&app),
+        Stand::Chosen,
+        "hover does not change which draft is selected"
     );
     app.world_mut()
         .resource_mut::<ObserverSession>()
         .set_organizer_control_pending(true);
     app.update();
     assert_eq!(
-        app.world()
-            .get::<BackgroundColor>(button)
-            .expect("disabled surface")
-            .0,
-        theme::INK,
-        "pending authority uses the disabled surface even for a hovered selected choice"
+        stand(&app),
+        Stand::Shut,
+        "pending authority shuts even a hovered selected choice"
     );
     assert_eq!(
         app.world().resource::<OrganizerClient>().choice(),
@@ -256,7 +250,7 @@ fn selected_hover_and_disabled_states_keep_selection_and_explain_pending_authori
         })
         .expect("selection and availability marker");
     assert!(
-        marker.contains("SELECTED DRAFT") && marker.contains("Awaiting committed state"),
+        marker.contains("OUR PLAN") && marker.contains("The period is playing out"),
         "the pending reason stays visible beside selection: {marker}"
     );
 }
@@ -302,10 +296,25 @@ fn composite(foreground: Color, background: Color) -> Color {
     )
 }
 
+/// The darkest paper a practice is printed on, the ticket's, as it lies in the shade of the chosen one.
+fn darkest_paper() -> Color {
+    let paper = Color::srgb_u8(216, 196, 156).to_linear();
+    let shade = crate::observer_theme::play(ColorToken::Chrome1).to_linear();
+    Color::linear_rgb(
+        paper.red * shade.red,
+        paper.green * shade.green,
+        paper.blue * shade.blue,
+    )
+}
+
 fn painted_background(world: &World, entity: Entity) -> Color {
     let mut layers = Vec::new();
     let mut current = entity;
     loop {
+        if world.get::<PrintedStock>(current).is_some() {
+            layers.push(darkest_paper());
+            break;
+        }
         if let Some(background) = world.get::<BackgroundColor>(current) {
             layers.push(background.0);
             if background.0.to_linear().alpha >= 1.0 {

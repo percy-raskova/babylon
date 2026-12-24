@@ -47,8 +47,8 @@ Choose **Continue** on the warning, then watch or skip the production card to
 reach the start menu. **New Game** starts the main game: Wayne in the national
 world. **Continue** reopens your last game, and stays
 closed until you have one.
-**Load Game** lists saves with **Open** and **Compare**
-controls. **Michigan · organizer control** and **Observer Campaigns** are smaller
+**Load game** lists saves with **Open** and **Compare**
+controls. **New game · organize across Michigan** and **Games to watch** are smaller
 worlds for study, and **A test economy** is the smallest.
 
 A new game takes about a minute to open. An interface tour opens the first time
@@ -57,11 +57,11 @@ and can be replayed from Settings.
 ## Your first turns
 
 1. Read the period's news in the panel at the lower right. Scroll it to reach
-   the boards. **All practices** lists the same boards first.
+   the boards. **Everything we can do** lists the same boards first.
 2. Open **Doctrine and the State** and declare the line that your organization
    follows. The line decides what your organization can do.
-3. Choose one practice for the period. **Review choice** shows its terms, then
-   **Confirm ruling** submits it. A draft submits nothing.
+3. Choose one practice for the period. **Look over the plan** shows its terms, then
+   **Confirm the plan** submits it. A draft submits nothing.
 4. Press Enter to advance four weeks. The news says what happened.
 5. Open **Where to organize** to see the county's workplaces and what a call would
    win at each. Draft a contact at one, and keep at it for some periods.
@@ -98,10 +98,10 @@ The start menu plays its own theme until you enter the campaign.
 | [ / ] | During play: previous / next committed period |
 | Escape | During play: return to the start menu |
 | N on the title home page | New Game: Wayne organizer campaign |
-| N / D in Observer Campaigns | New standard / delayed-delivery observer campaign |
+| N / D in Games to watch | New standard / delayed-delivery observer campaign |
 | Q | Quit from the menu |
 
-**Observer Campaigns** separates **Regional proofs**, **Statewide Michigan**, and
+**Games to watch** separates **Regional proofs**, **Statewide Michigan**, and
 **Wayne maintenance**. Statewide offers baseline, freight constraint, packaging
 shortage, and both constraints. Wayne maintenance offers baseline, labor
 shortage, parts shortage, and both constraints.

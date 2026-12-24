@@ -814,6 +814,8 @@ fn want_opening() -> (MaterialCatalog, MaterialCircuitState) {
         payouts_without_period_cap: false,
         equipment_fund_counts_savings: false,
         households_budget_each_want: false,
+        households_limit_each_unit: false,
+        hands_go_where_they_pay: false,
         public_debt: None,
         household_shares: Vec::new(),
         seller_reaches: Vec::new(),

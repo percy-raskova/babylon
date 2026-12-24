@@ -2,21 +2,21 @@ Play the Wayne organizer loop
 =============================
 
 Acknowledge Babylon's opening warning, then watch or skip the production card.
-Choose **New Game · Wayne in the national world** on the Liberty start menu.
+Choose **New game · organize in Wayne County** on the Liberty start menu.
 This creates a national campaign and opens the Wayne organizer workspace.
 
 Wayne's households and workplaces share production, trade and freight with
 other counties and foreign counterparts. A sourcing policy does not guarantee
 that commodities arrive or that a payment settles. The separately labeled
 Michigan organizer control does not offer household aid or collection.
-Choose **Load Game** to return to a saved campaign later. **Continue** enters
+Choose **Load game** to return to a saved campaign later. **Continue** enters
 the campaign already prepared or reopened by the launcher.
 
 During play, choose **Menu** or press Escape to open the campaign menu.
 Choose **Resume campaign** or press Escape to return to the same view.
 
 **Settings** opens the presentation and sound controls. Escape returns from
-Settings to the campaign menu. Choose **Main menu** to reach **Load Game**
+Settings to the campaign menu. Choose **Main menu** to reach **Load game**
 or **New Game**. **Quit game** closes the game.
 Babylon saves completed periods automatically.
 
@@ -48,7 +48,7 @@ The header names your collective and shows three resource readings:
 * **Organizer-hours** shows the organization's available hours for the current
   period. Each choice shows its captured cost separately.
 * **Household time** shows remaining hours in a named closed period. Its caption
-  says that next-period capacity is unknown.
+  names that period, and the next one is not known.
 
 An unavailable reading means that the current observation does not disclose it.
 It does not mean zero. Selecting a draft or asking for a review reserves no cash
@@ -84,9 +84,9 @@ summaries. Selecting a practice returns you to the decision and any amount
 controls that apply to it. Read the displayed reason when a control is unavailable.
 
 For a first decision, read the three resource chips and the selected subject's
-situation. Select **Keep current routine**, then **Review choice**. Check the
+situation. Select **Keep current routine**, then **Look over the plan**. Check the
 actual cost, resolving period, routine replacement and warnings before choosing
-**Confirm ruling**. The interface calls the ruling accepted only after the
+**Confirm the plan**. The card says **Set for period** only after the
 runtime acknowledges its durable commitment. Choose **Advance one period** at
 the far right of the header to resolve it, then read **Last period** and
 **Practice history**. Review, Confirm and Advance are separate actions.
@@ -94,7 +94,7 @@ the far right of the header to resolve it, then read **Last period** and
 The authorized routine also runs when you advance without a specific ruling.
 A specific inquiry or workplace contact replaces it for one period. Afterward,
 the saved routine resumes if eligible. To change the routine itself, open
-**Direction / routine**. **Pause routine** selects a separate ruling and
+**Our routine**. **Pause routine** selects a separate ruling and
 returns you to the decision for review. Confirming it pauses the routine from
 the resolving period until you explicitly resume it.
 
@@ -102,14 +102,14 @@ the resolving period until you explicitly resume it.
 
 .. vale write-good.TooWordy = NO
 
-To resume it, open **Direction / routine** and select
-**Authorize / resume routine**.
+To resume it, open **Our routine** and select
+**Start our routine again**.
 
 .. vale write-good.TooWordy = YES
 
 Review the cost and confirm the ruling. Resumption attempts the routine for
 the reviewed contact cost during the resolving period.
-**Refresh committed situation** is also inside **Direction / routine**.
+**Read where we stand again** is also inside **Our routine**.
 
 Respond to the workplace
 ------------------------
@@ -174,7 +174,7 @@ revoke delivered food. Compare these choices with inquiry, workplace contact
 and retaining the routine: each uses time that can
 serve another practice.
 
-Use **Relationships** and **Direction / routine** to inspect existing
+Use **Relationships** and **Our routine** to inspect existing
 agreements, participant promises, concerns, objections and review conditions.
 Your ruling decides your organization's direction. Partners control their
 participation. Read their recorded response separately from the evidence obtained.
@@ -228,11 +228,11 @@ Reach a household:
 #. Press **Reach a household here (N)** for the position you choose. The roster closes and the
    choice is drafted. On a past period the buttons are off and the roster says why. Choose
    **Return Live** first.
-#. Choose **Review choice**. The review costs two organizer hours, names the period the contact
+#. Choose **Look over the plan**. The review costs two organizer hours, names the period the contact
    lands in and the period the preview is worked from, and says one of these: a place is open and
    whose unit it would take; no place is open; nobody is left to reach; the position is no longer on
    the roster; or a reached household here would not ask.
-#. Choose **Confirm ruling**, then **Advance one period**.
+#. Choose **Confirm the plan**, then **Advance one period**.
 
 The contact is carried out when the next period closes, like every practice. Open **County session**
 after the close. It gives the money for relief, the units payable and kept back, and **What this

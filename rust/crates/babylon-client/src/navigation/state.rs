@@ -229,7 +229,7 @@ impl OrganizerInspector {
         !matches!(self, Self::Closed | Self::History)
     }
 
-    /// Whether the organizer's boards can be opened from here: from the board itself, and from All practices,
+    /// Whether the organizer's boards can be opened from here: from the board itself, and from Everything we can do,
     /// which lists them first.
     #[must_use]
     pub const fn lists_boards(self) -> bool {

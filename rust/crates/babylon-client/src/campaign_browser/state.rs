@@ -14,7 +14,7 @@ use std::io::Write;
 
 use std::path::{Path, PathBuf};
 
-use crate::navigation::{Navigate, Navigation, TitleMenu};
+use crate::navigation::{Launch, Navigate, Navigation, TitleMenu};
 
 use babylon_persistence::identity::CampaignId;
 use babylon_persistence::observer_reader::{
@@ -46,7 +46,9 @@ use crate::observer_focus::{
 
 use crate::observer_io::{ObserverSet, RuntimePipe, LAUNCHER_REQUIRED};
 
+use crate::observer_progress::OperationProgress;
 use crate::observer_theme as theme;
+use crate::observer_title;
 
 use crate::map_economy_lens::MapLens;
 use crate::observer_controls;
@@ -55,8 +57,9 @@ use crate::observer_ui::{
 };
 use crate::production::ProductionNavigation;
 use crate::ui;
-use crate::ui::Interaction;
+use crate::ui::{Block, Interaction, Stand};
 use crate::workforce;
+use babylon_interface::theme::ColorToken;
 use babylon_persistence::production_observation::ProductionProcess;
 use bevy::tasks;
 use bevy::text::LineBreak;
@@ -229,18 +232,15 @@ pub(crate) fn button(
 ) {
     parent
         .spawn((
-            ui::pressable(),
+            ui::block(ColorToken::Chrome3),
             BrowserButton(command),
             ObserverFocusTarget::action(None),
             Node {
-                padding: UiRect::axes(px(10), px(8)),
-                border: UiRect::all(px(2)),
-                border_radius: BorderRadius::ZERO,
+                align_items: AlignItems::Center,
+                padding: UiRect::axes(px(12), px(8)),
                 flex_shrink: 0.0,
                 ..default()
             },
-            BackgroundColor(theme::PANEL),
-            BorderColor::all(theme::PAPER),
             DeclaredSurface::new(SurfaceId::ObserverShell),
         ))
         .with_child(text(label, 13.0, theme::PAPER));
@@ -365,12 +365,9 @@ pub(crate) fn setup(mut commands: Commands, menu: Query<Entity, With<ObserverCam
                 row_gap: px(10),
                 flex_direction: FlexDirection::Column,
                 overflow: Overflow::clip(),
-                border: UiRect::all(px(2)),
-                border_radius: BorderRadius::ZERO,
                 ..default()
             },
-            BackgroundColor(theme::INK),
-            BorderColor::all(theme::YELLOW),
+            ui::plate(),
             ZIndex(21),
             Visibility::Hidden,
             ComparisonPanel,
@@ -1061,6 +1058,7 @@ pub(crate) struct BrowserPaintScope {
     comparison_section: ComparisonSection,
     comparison_target: Option<CampaignId>,
     selected_site: Option<String>,
+    opening: String,
 }
 
 #[derive(SystemParam)]
@@ -1071,6 +1069,7 @@ pub(crate) struct BrowserPaintInput<'w> {
     browser: Res<'w, CampaignBrowserState>,
     frame: Res<'w, ObserverFrame>,
     navigation: Option<Res<'w, ProductionNavigation>>,
+    progress: Option<Res<'w, OperationProgress>>,
 }
 
 pub(crate) fn scoped_comparison_text(
@@ -1106,6 +1105,29 @@ pub(crate) fn scoped_comparison_text(
     }
 }
 
+/// The words of the saved games page: the save it shows, and what the page is doing. `opening` says that a
+/// game is being opened, and wins over the page's own status.
+fn saved_games_text(browser: &CampaignBrowserState, opening: &str) -> String {
+    let status = if opening.is_empty() {
+        browser.status.as_str()
+    } else {
+        opening
+    };
+    browser.selection().map_or_else(
+        || status.to_owned(),
+        |(index, selected)| {
+            format!(
+                "{} / {} | {}\n{}\nAt period {}\n{status}",
+                index + 1,
+                browser.catalog.len(),
+                selected.label,
+                selected.id,
+                selected.durable_tick,
+            )
+        },
+    )
+}
+
 pub(crate) fn paint(
     input: BrowserPaintInput,
     mut previous: Local<BrowserPaintScope>,
@@ -1121,6 +1143,7 @@ pub(crate) fn paint(
         browser,
         frame,
         navigation,
+        progress,
     } = input;
     let valid = browser
         .context
@@ -1145,21 +1168,21 @@ pub(crate) fn paint(
             }
         }
     }
-    if browser.is_changed() || context_changed || previous.catalog_visible != catalog_visible {
-        let value = if !catalog_visible {
-            String::new()
-        } else if let Some((index, selected)) = browser.selection() {
-            format!(
-                "{} / {} | {}\n{}\nCommitted period {}\n{}",
-                index + 1,
-                browser.catalog.len(),
-                selected.label,
-                selected.id,
-                selected.durable_tick,
-                browser.status
-            )
+    // A saved game takes a while to open, and this page stays up until it has.
+    let opening = if catalog_visible && position.launch() == Some(Launch::Pending) {
+        observer_title::status_sentence(&position, &session, progress.as_deref())
+    } else {
+        String::new()
+    };
+    if browser.is_changed()
+        || context_changed
+        || previous.catalog_visible != catalog_visible
+        || previous.opening != opening
+    {
+        let value = if catalog_visible {
+            saved_games_text(&browser, &opening)
         } else {
-            browser.status.clone()
+            String::new()
         };
         for mut text in &mut catalog_text {
             if text.0 != value {
@@ -1201,6 +1224,7 @@ pub(crate) fn paint(
     previous.comparison_section = browser.comparison_section;
     previous.comparison_target = browser.comparison_target;
     previous.selected_site = selected_site.map(str::to_owned);
+    previous.opening = opening;
 }
 
 #[derive(QueryData)]
@@ -1208,8 +1232,7 @@ pub(crate) fn paint(
 pub(crate) struct BrowserButtonAppearance {
     command: &'static BrowserButton,
     interaction: Ref<'static, Interaction>,
-    background: &'static mut BackgroundColor,
-    border: &'static mut BorderColor,
+    block: &'static mut Block,
 }
 
 pub(crate) fn paint_buttons(
@@ -1236,20 +1259,16 @@ pub(crate) fn paint_buttons(
             _ => false,
         };
         let selected = matches!(button.command.0, CampaignBrowserCommand::ComparisonSection(section) if section == browser.comparison_section);
-        let background = if !disabled && (*button.interaction == Interaction::Pressed || selected) {
-            theme::BLUE
+        let stand = if disabled {
+            Stand::Shut
+        } else if selected {
+            Stand::Chosen
         } else {
-            theme::PANEL
+            Stand::Ready
         };
-        let border = if disabled {
-            theme::GRAY
-        } else if *button.interaction == Interaction::None && !selected {
-            theme::PAPER
-        } else {
-            theme::YELLOW
-        };
-        button.background.set_if_neq(BackgroundColor(background));
-        button.border.set_if_neq(BorderColor::all(border));
+        button
+            .block
+            .set_if_neq(Block::new(ColorToken::Chrome3).standing(stand));
     }
 }
 
@@ -2886,6 +2905,28 @@ mod tests {
     }
 
     #[test]
+    fn the_saved_games_say_that_the_picked_game_is_opening() {
+        let (mut app, _) = ready_catalog_handoff_app();
+        app.init_resource::<ObserverUiState>()
+            .init_resource::<ObserverFrame>()
+            .add_systems(PostUpdate, paint);
+        let text = app.world_mut().spawn((Text::new(""), CatalogText)).id();
+        tree_catalog_app(
+            &mut app,
+            NavigationSnapshot::title(TitleMenu::SavedGames, Launch::Idle),
+        );
+        app.world_mut().write_message(CampaignBrowserCommand::Open);
+        for _ in 0..3 {
+            app.update();
+        }
+        let shown = &app.world().get::<Text>(text).expect("the page's text").0;
+        assert!(
+            shown.contains("Starting your game"),
+            "the page waits in words: {shown}"
+        );
+    }
+
+    #[test]
     fn compare_after_open_keeps_the_title_visible_until_campaign_admission() {
         AsyncComputeTaskPool::get_or_init(|| TaskPoolBuilder::new().num_threads(1).build());
         let (mut app, _) = ready_catalog_handoff_app();
@@ -2897,8 +2938,7 @@ mod tests {
                 BrowserButton(CampaignBrowserCommand::Compare),
                 ObserverFocusTarget::action(None),
                 Interaction::Hovered,
-                BackgroundColor(theme::PANEL),
-                BorderColor::all(theme::PAPER),
+                Block::new(ColorToken::Chrome3),
             ))
             .id();
         app.update();
@@ -2937,10 +2977,11 @@ mod tests {
                 .available
         );
         assert_eq!(
-            *app.world()
-                .get::<BorderColor>(compare)
-                .expect("the fixture world holds the addressed component"),
-            BorderColor::all(theme::GRAY)
+            app.world()
+                .get::<Block>(compare)
+                .expect("the control is a block")
+                .stand,
+            Stand::Shut
         );
     }
 
@@ -3058,8 +3099,7 @@ mod tests {
                 BrowserButton(CampaignBrowserCommand::Open),
                 ObserverFocusTarget::action(None),
                 Interaction::Hovered,
-                BackgroundColor(theme::PANEL),
-                BorderColor::all(theme::PAPER),
+                Block::new(ColorToken::Chrome3),
             ))
             .id();
         app.update();
@@ -3070,10 +3110,11 @@ mod tests {
                 .available
         );
         assert_eq!(
-            *app.world()
-                .get::<BorderColor>(button)
-                .expect("the fixture world holds the addressed component"),
-            BorderColor::all(theme::YELLOW)
+            app.world()
+                .get::<Block>(button)
+                .expect("the control is a block")
+                .stand,
+            Stand::Ready
         );
         app.world_mut()
             .resource_mut::<ObserverSession>()
@@ -3087,10 +3128,11 @@ mod tests {
                 .available
         );
         assert_eq!(
-            *app.world()
-                .get::<BorderColor>(button)
-                .expect("the fixture world holds the addressed component"),
-            BorderColor::all(theme::YELLOW)
+            app.world()
+                .get::<Block>(button)
+                .expect("the control is a block")
+                .stand,
+            Stand::Ready
         );
         assert_eq!(
             *app.world()

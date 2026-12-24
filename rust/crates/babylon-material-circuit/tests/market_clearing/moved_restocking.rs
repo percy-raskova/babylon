@@ -281,7 +281,8 @@ fn a_row_that_purchases_nothing_holds_back_no_maker_farther_away() {
 
 #[test]
 fn a_near_maker_s_full_row_passes_the_rest_to_a_farther_one() {
-    // The third row's own target leaves it room for 10 units; the rest of what moves goes to the second.
+    // The third row's own target is 11, one unit is on its way from the second maker, so it buys 10 in all; the rest
+    // of what moves goes to the second.
     let makers = [(0, 98, 1), (1000, 1, 2), (1000, 1, 1)];
     let (catalog, mut state) = by_periods(&makers, 1_000_000).build();
     let CircuitAccounting::Monetary(economy) = &mut state.accounting else {
@@ -291,7 +292,7 @@ fn a_near_maker_s_full_row_passes_the_rest_to_a_farther_one() {
     recurring.replenishment[2].target_stock = 11;
     let closed = babylon_material_circuit::advance_material_circuit(&catalog, &state)
         .expect("the fixture period closes");
-    assert_eq!(rows(&closed), vec![(98, 0), (89, 89), (11, 11)]);
+    assert_eq!(rows(&closed), vec![(98, 0), (90, 90), (10, 10)]);
 }
 
 #[test]
@@ -305,6 +306,10 @@ fn a_maker_that_no_row_names_is_asked_over_the_buyer_s_way_to_it() {
     let (opening, closed) = close(&fixture);
     assert_eq!(rows(&closed), vec![(100, 10), (45, 20), (45, 30), (40, 40)]);
     assert_eq!(total(&opening), total(&closed.state));
+    // Nobody's row held a market of the three, and each sold at the price it posts.
+    assert!(closed.procurement[1..]
+        .iter()
+        .all(|row| row.unit_price == support::dollars(PRICE)));
     let target = closed.procurement[0].target_stock;
     let expected: Vec<_> = closed.procurement[1..]
         .iter()

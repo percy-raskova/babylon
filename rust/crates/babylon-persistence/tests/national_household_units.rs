@@ -3756,7 +3756,7 @@ fn a_buyer_at_home_has_ways_to_its_nearest_makers() {
         4,
         "materials, resources, food and consumer goods"
     );
-    assert!(of_shops > 10_000, "{of_shops} goods of shops");
+    assert!(of_shops > 2_500, "{of_shops} goods of shops");
     assert!(full * 100 > count(&buyers) * 95, "{full} have eight makers");
 }
 

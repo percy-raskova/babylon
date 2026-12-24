@@ -328,15 +328,9 @@ pub(in crate::production_projection) fn offer_index(
     Ok(result)
 }
 
-/// Whether a procurement receipt that no restocking row stands for is one of a way beside the buyer's rows
-/// (ADR392 B13): the policy asks what moved of the soonest makers, the catalog gives the buyer the way, and its
-/// sizing row says that all it asked had moved, to the largest target of the buyer's own rows of the good.
-fn asked_beside_the_rows(
-    catalog: &MaterialCatalog,
-    row: &ProcurementReceipt,
-    own_target: Option<u64>,
-    sizing: Option<&RestockSizingReceipt>,
-) -> bool {
+/// Whether restocking may ask the maker of a receipt over a supply way that no row of the buyer stands for (ADR392
+/// B13): the policy asks what moved of the soonest makers, and the catalog gives the buyer the way.
+pub(super) fn has_way_beside(catalog: &MaterialCatalog, row: &ProcurementReceipt) -> bool {
     let key = (
         row.buyer_site_id,
         row.supplier_site_id,
@@ -346,22 +340,30 @@ fn asked_beside_the_rows(
     let asked_for = catalog.market_clearing.as_ref().is_some_and(|policy| {
         policy.restock_moves_to_other_makers && policy.restock_soonest_maker_first
     });
-    let has_way = catalog
-        .supplier_routes
-        .binary_search_by_key(&key, |way| {
-            (
-                way.buyer_site_id,
-                way.supplier_site_id,
-                way.good_id,
-                way.unit_id,
-            )
-        })
-        .is_ok();
+    asked_for
+        && catalog
+            .supplier_routes
+            .binary_search_by_key(&key, |way| {
+                (
+                    way.buyer_site_id,
+                    way.supplier_site_id,
+                    way.good_id,
+                    way.unit_id,
+                )
+            })
+            .is_ok()
+}
+
+/// Whether a procurement receipt of a way beside the buyer's rows holds what its decision used: its sizing row says
+/// that all it asked had moved, to the largest target of the buyer's own rows of the good.
+pub(super) fn asked_beside_the_rows(
+    row: &ProcurementReceipt,
+    own_target: Option<u64>,
+    sizing: Option<&RestockSizingReceipt>,
+) -> bool {
     let held = row.on_hand.checked_add(row.outstanding_inbound);
     let room = held.map(|held| row.target_stock.saturating_sub(held));
-    asked_for
-        && has_way
-        && own_target == Some(row.target_stock)
+    own_target == Some(row.target_stock)
         && row.desired_quantity > 0
         && room.is_some_and(|room| row.desired_quantity <= room)
         && sizing.is_some_and(|sizing| {
@@ -426,7 +428,7 @@ pub(in crate::production_projection) fn admit_firms(
             Some(policy) => sized_as_decided(row, policy, sizing),
             None => {
                 let own = targets.get(&(key.0, key.2, key.3)).copied();
-                asked_beside_the_rows(catalog, row, own, sizing)
+                has_way_beside(catalog, row) && asked_beside_the_rows(row, own, sizing)
             }
         };
         if row.period != prior.period

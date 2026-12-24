@@ -2832,6 +2832,10 @@ mod tests {
             let third = workplace(3);
             stock_of_b(&mut transition, third, 1);
             let mut definition = catalog.into_definition();
+            definition.site_logistics_nodes.push(SiteLogisticsNode {
+                site_id: third,
+                node_id: LogisticsNodeId::from_bytes(third.as_bytes()),
+            });
             definition.supplier_routes.push(SupplierRoute {
                 buyer_site_id: workplace(1),
                 supplier_site_id: third,

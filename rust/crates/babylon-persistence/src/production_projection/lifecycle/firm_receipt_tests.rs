@@ -163,6 +163,34 @@ fn a_row_sold_units_pays_what_its_market_cleared_at() {
     );
 }
 
+#[test]
+fn a_receipt_beside_the_rows_asked_only_what_moved_to_the_buyers_own_target() {
+    // The buyer holds 10, 5 are on the way, and its own rows of the good aim at 80: 65 units of room.
+    let asked = |row: &ProcurementReceipt, own, sizing: Option<&RestockSizingReceipt>| {
+        period::asked_beside_the_rows(row, own, sizing)
+    };
+    let row = receipt(80, 65, 20);
+    let moved = sizing(80, 0, 65);
+    assert!(asked(&row, Some(80), Some(&moved)));
+    // No sizing row, no row of the buyer's own, another target, or an ask that did not all move.
+    assert!(!asked(&row, Some(80), None));
+    assert!(!asked(&row, None, Some(&moved)));
+    assert!(!asked(&row, Some(90), Some(&moved)));
+    assert!(!asked(&row, Some(80), Some(&sizing(80, 0, 64))));
+    assert!(!asked(&row, Some(80), Some(&sizing(80, 65, 65))));
+    // More than the target leaves, or nothing at all.
+    assert!(!asked(
+        &receipt(80, 66, 0),
+        Some(80),
+        Some(&sizing(80, 0, 66))
+    ));
+    assert!(!asked(
+        &receipt(80, 0, 0),
+        Some(80),
+        Some(&sizing(80, 0, 0))
+    ));
+}
+
 /// The fixture's opening and the receipts of its first close.
 fn closed() -> (MaterialCatalog, MaterialCircuitState, MaterialTickReceipts) {
     let (catalog, state) = recurring_fixture::materials();

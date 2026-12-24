@@ -173,13 +173,21 @@ fn posted_price(
     state: &MaterialCircuitState,
     policy: &ReplenishmentPolicy,
 ) -> Result<Currency, MaterialCircuitError> {
+    let seller = (policy.supplier_site_id, policy.good_id, policy.unit_id);
+    price_of(state, seller)?.ok_or(MaterialCircuitError::PurchaseInvariant)
+}
+
+/// The price a maker posts for its product; `None` where it posts none.
+pub(super) fn price_of(
+    state: &MaterialCircuitState,
+    seller: StockKey,
+) -> Result<Option<Currency>, MaterialCircuitError> {
     let (_, recurring) = economy_of(state)?;
-    let offer_key = (policy.supplier_site_id, policy.good_id, policy.unit_id);
-    let index = recurring
+    Ok(recurring
         .offers
-        .binary_search_by_key(&offer_key, |row| (row.site_id, row.good_id, row.unit_id))
-        .map_err(|_| MaterialCircuitError::PurchaseInvariant)?;
-    Ok(recurring.offers[index].unit_price)
+        .binary_search_by_key(&seller, |row| (row.site_id, row.good_id, row.unit_id))
+        .ok()
+        .map(|index| recurring.offers[index].unit_price))
 }
 
 /// The buyer's cash above the policy's floor and what it owes on bills (ADR398).
@@ -265,9 +273,10 @@ fn deal(gap: u64, caps: &[u64]) -> Result<Vec<u64>, MaterialCircuitError> {
         .collect()
 }
 
-/// The shared order of every buyer with more than one row of a good, from the state at the start
+/// The shared order of every buyer with `fewest` rows of a good or more, from the state at the start
 /// of the pass: the gap is the largest target of its rows less its stock and what is inbound.
 fn share_orders(
+    fewest: usize,
     policies: &[ReplenishmentPolicy],
     on_hand: &StockLedger,
     pending: &StockLedger,
@@ -281,7 +290,7 @@ fn share_orders(
     }
     let mut shared = BTreeMap::new();
     for (key, mut rows) in groups {
-        if rows.len() < 2 {
+        if rows.len() < fewest {
             continue;
         }
         rows.sort_by_key(|&index| (policies[index].supplier_site_id, index));
@@ -491,6 +500,32 @@ impl<'a> Market<'a> {
     pub(super) const fn catalog(&self) -> &'a MaterialCatalog {
         self.catalog
     }
+
+    /// Hold the market of a seller that no restocking row names, before it sells over a way beside the rows: nobody
+    /// bids in it, so it stands at the posted price.
+    pub(super) fn hold_without_bids(
+        &mut self,
+        period: u64,
+        seller: StockKey,
+        quote: Currency,
+    ) -> Result<(), MaterialCircuitError> {
+        let moment = MarketMoment::Restocking;
+        if self.table.has_row(moment, seller.0, seller.1, seller.2) {
+            return Ok(());
+        }
+        let supply = self.offer.supply(seller.0, seller.1, seller.2, 1)?;
+        let outcome = crate::clearing::clear_market(supply, quote, &[])?;
+        self.table.record(
+            period,
+            moment,
+            seller,
+            quote,
+            supply,
+            0,
+            &outcome,
+            Vec::new(),
+        )
+    }
 }
 
 /// Bills between businesses (PER-393): the maker of one market deals what it may extend on terms over its bidders
@@ -697,7 +732,10 @@ pub(crate) fn replenish(
         .as_ref()
         .is_some_and(|rule| rule.restock_by_shares)
     {
-        share_orders(&policies, &on_hand, &pending)?
+        // A buyer with one row shares its order with nobody, unless what its maker does not send may go on to the
+        // makers of its ways (`moved`).
+        let fewest = if moved::soonest_first(catalog) { 1 } else { 2 };
+        share_orders(fewest, &policies, &on_hand, &pending)?
     } else {
         BTreeMap::new()
     };

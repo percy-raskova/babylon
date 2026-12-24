@@ -64,6 +64,43 @@ struct Ways {
     beside: Vec<(ReplenishmentPolicy, u32)>,
 }
 
+/// The posted price and the units left of each maker that a buyer still short has a way to and whose market nobody's
+/// row held: it stands at its posted price. None where the policy does not ask for the soonest maker first.
+fn makers_nobody_restocks_from(
+    state: &MaterialCircuitState,
+    wanting: &BTreeMap<StockKey, Wanting>,
+    moving: &Moving,
+    market: &Market<'_>,
+) -> Result<BTreeMap<StockKey, (Currency, u64)>> {
+    let mut makers = BTreeMap::new();
+    if !soonest_first(market.catalog()) {
+        return Ok(makers);
+    }
+    let mut read = BTreeSet::new();
+    for way in &market.catalog().supplier_routes {
+        let seller = (way.supplier_site_id, way.good_id, way.unit_id);
+        if moving.held.contains(&seller)
+            || !wanting.contains_key(&(way.buyer_site_id, way.good_id, way.unit_id))
+            || !read.insert(seller)
+        {
+            continue;
+        }
+        let units = market.offer.supply(seller.0, seller.1, seller.2, 1)?;
+        if let Some(quote) = firms::price_of(state, seller)?.filter(|_| units > 0) {
+            makers.insert(seller, (quote, units));
+        }
+    }
+    Ok(makers)
+}
+
+/// Whether the catalog's market policy asks the soonest maker first.
+pub(super) fn soonest_first(catalog: &MaterialCatalog) -> bool {
+    catalog
+        .market_clearing
+        .as_ref()
+        .is_some_and(|policy| policy.restock_soonest_maker_first)
+}
+
 impl Ways {
     fn read(
         catalog: &MaterialCatalog,
@@ -73,11 +110,7 @@ impl Ways {
         shut: &BTreeSet<SupplierKey>,
     ) -> Self {
         let mut ways = Self::default();
-        let asked = catalog
-            .market_clearing
-            .as_ref()
-            .is_some_and(|policy| policy.restock_soonest_maker_first);
-        if !asked {
+        if !soonest_first(catalog) {
             return ways;
         }
         for way in &catalog.supplier_routes {
@@ -132,10 +165,13 @@ pub(super) struct Moving {
     rows: BTreeMap<usize, (usize, u64)>,
     /// The posted price of each maker's product whose market sold at it.
     open: BTreeMap<StockKey, Currency>,
+    /// The makers' products whose market was held.
+    held: BTreeSet<StockKey>,
 }
 
 impl Moving {
     pub(super) fn note_market(&mut self, seller: StockKey, quote: Currency, price: Currency) {
+        self.held.insert(seller);
         if price == quote {
             self.open.insert(seller, quote);
         }
@@ -264,6 +300,7 @@ struct Pass {
 
 impl Pass {
     fn read(
+        state: &MaterialCircuitState,
         policies: &mut Vec<ReplenishmentPolicy>,
         accepted: &Accepted<'_>,
         moving: &Moving,
@@ -300,6 +337,13 @@ impl Pass {
                 wanting.insert(key, Wanting { unmet, rows });
             }
         }
+        let mut quotes = moving.open.clone();
+        for (seller, (quote, units)) in
+            makers_nobody_restocks_from(state, &wanting, moving, market)?
+        {
+            quotes.insert(seller, quote);
+            left.insert(seller, units);
+        }
         let own = policies.len();
         let ways = Ways::read(market.catalog(), policies, &wanting, &left, shut);
         let mut periods = ways.periods;
@@ -321,7 +365,7 @@ impl Pass {
             left,
             periods,
             own,
-            quotes: moving.open.clone(),
+            quotes,
             spent: BTreeMap::new(),
             moved: BTreeMap::new(),
             room,
@@ -464,10 +508,10 @@ pub(super) fn move_unmet(
     let Some(mut moving) = accepted.moving.take() else {
         return Ok(());
     };
-    let mut pass = Pass::read(policies, accepted, &moving, market, (on_hand, shut))?;
+    let mut pass = Pass::read(state, policies, accepted, &moving, market, (on_hand, shut))?;
     // A round that is not the last either ends a maker, fills a row or sells every ask, so the makers and the rows
     // bound the rounds.
-    for _ in 0..=moving.open.len().saturating_add(pass.room.len()) {
+    for _ in 0..=pass.quotes.len().saturating_add(pass.room.len()) {
         if !pass.round(state, &accepted.owing, policies)? {
             break;
         }
@@ -516,6 +560,9 @@ pub(super) fn move_unmet(
         receipt.admitted_quantity += units;
         let (id, price) = (receipt.order_id, receipt.unit_price);
         let seller = (policy.supplier_site_id, policy.good_id, policy.unit_id);
+        if index >= pass.own {
+            market.hold_without_bids(state.period, seller, price)?;
+        }
         market.offer.take(seller.0, seller.1, seller.2, units)?;
         market
             .table

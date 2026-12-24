@@ -28,19 +28,7 @@ pub(crate) fn actor_id(name: &str) -> Result<u64, MichiganDefinesError> {
         scenario: MICHIGAN_COHORT_SCENARIO.to_owned(),
         local_name: name.to_owned(),
     };
-    let bytes = key
-        .canonical_bytes()
-        .map_err(|_| MichiganDefinesError::Canonical)?;
-    let digest = content_digest::sha256_of(&bytes);
-    let id = u64::from_be_bytes(
-        digest[..8]
-            .try_into()
-            .map_err(|_| MichiganDefinesError::Canonical)?,
-    );
-    if id == 0 {
-        return Err(MichiganDefinesError::Canonical);
-    }
-    Ok(id)
+    crate::campaign_names::actor_id_of(&key).ok_or(MichiganDefinesError::Canonical)
 }
 fn authority(campaign: CampaignId, actor: u64) -> [u8; 16] {
     let mut bytes = b"babylon.organizer-input-authority.v1\0".to_vec();
@@ -137,6 +125,7 @@ pub(crate) fn config(
         participants,
         time_binding: OrganizerTimeBindingMode::FixedTimeControl,
         county_workplaces: Vec::new(),
+        county_landlords: Vec::new(),
         inquiry_hours: d.inquiry_hours,
         contact_hours: d.contact_hours,
         partner_response_hours: d.partner_response_hours,

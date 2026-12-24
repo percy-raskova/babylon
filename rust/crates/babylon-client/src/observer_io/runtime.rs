@@ -47,7 +47,9 @@ use crate::ui::dossier_card::{
 use babylon_kernel::clock::CampaignDuration;
 use babylon_persistence::identity::CampaignId;
 use babylon_persistence::observer_reader::ObserverEconomyError;
-use babylon_persistence::observer_reader::ObserverMaterialCursor;
+use babylon_persistence::observer_reader::{
+    FrameEvidence, ObserverMaterialCursor, SavedReadings, SavedView, SavedViews,
+};
 use babylon_persistence::runtime_session::OrganizerCommitment;
 use babylon_persistence::runtime_session::OrganizerSnapshot;
 use babylon_persistence::runtime_session::RuntimeSessionErrorCode;
@@ -60,12 +62,21 @@ use qualification::Configuration;
 use qualification::NativeAudit;
 use qualification::Work;
 use std::path::PathBuf;
+use std::thread;
 use std::thread::Builder;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 use uuid::Uuid;
 
 pub(crate) const LAUNCHER_REQUIRED: &str =
     "This window has no launcher connection. Close it and start Babylon through its launcher.";
+
+/// Designed: how long the full view waits for the running game to save it before it reads the save itself. The game
+/// rebuilds one thing at a time and rests while a turn is played (ADR465), so the wait can take minutes.
+const SAVED_VIEW_PATIENCE: Duration = Duration::from_secs(600);
+const SAVED_VIEW_POLL: Duration = Duration::from_millis(100);
+/// Designed: how long nobody may keep the views before the full view stops waiting. The process that keeps them starts
+/// over where a turn begins while it works, and is back within a second.
+const SAVED_VIEW_KEEPER_GAP: Duration = Duration::from_secs(3);
 
 // Allows the bounded 120-second storage statement to finish before recovery cleanup.
 pub(crate) const SHUTDOWN_TIMEOUT_SECS: f64 = 150.0;
@@ -130,19 +141,29 @@ pub(crate) struct ObservationRead {
 enum ReadCursor {
     KnownPreview,
     Returned(Option<Box<ObserverMaterialCursor>>),
+    /// The period was read from its saved view, which leaves its readings and no evidence of its own.
+    Saved(Box<SavedReadings>),
 }
 
 impl ReadCursor {
     fn into_material(self) -> Option<ObserverMaterialCursor> {
         match self {
             Self::Returned(cursor) => cursor.map(|cursor| *cursor),
-            Self::KnownPreview => None,
+            Self::KnownPreview | Self::Saved(_) => None,
         }
     }
 
     fn install(self, cache: &mut ObservationCache) {
-        if let Self::Returned(cursor) = self {
-            cache.cursor = cursor.map(|cursor| *cursor);
+        match self {
+            Self::KnownPreview => {}
+            Self::Returned(cursor) => {
+                cache.cursor = cursor.map(|cursor| *cursor);
+                cache.saved = None;
+            }
+            Self::Saved(readings) => {
+                cache.cursor = None;
+                cache.saved = Some(*readings);
+            }
         }
     }
 }
@@ -198,6 +219,7 @@ impl ObservationCacheKey {
 pub(crate) struct ObservationCache {
     key: Option<ObservationCacheKey>,
     cursor: Option<ObserverMaterialCursor>,
+    saved: Option<SavedReadings>,
     full_reader: Option<ObserverEconomyReader>,
 }
 
@@ -206,6 +228,14 @@ impl ObservationCache {
     /// Each supplemental reader rechecks its database role, campaign and foundation.
     pub(crate) fn full_reader(&self) -> Option<ObserverEconomyReader> {
         self.full_reader.clone()
+    }
+
+    /// Share what was saved beside the full view of `campaign`, for a reader that checks the period it is of.
+    pub(crate) fn saved_readings(&self, campaign: CampaignId) -> Option<SavedReadings> {
+        self.key
+            .as_ref()
+            .filter(|key| key.campaign == campaign && key.perspective == Perspective::FullObserver)
+            .and(self.saved.clone())
     }
 
     /// Share the full view's evidence of `campaign`, with the reader that owns what it points to, for a reader that
@@ -224,14 +254,14 @@ impl ObservationCache {
     ///
     /// The view decides, not the kind of campaign: an organizer campaign reaches the full view
     /// only in god mode, which the navigation table and `observer_controls` enforce.
-    pub(crate) fn full_cursor_for_frame(
+    pub(crate) fn full_evidence_for_frame(
         &self,
         session: &ObserverSession,
         frame: &ObserverFrame,
         request: &ObservationContext,
         foundation: [u8; 32],
         tick_hash: [u8; 32],
-    ) -> Result<&ObserverMaterialCursor, ObserverEconomyError> {
+    ) -> Result<FrameEvidence<'_>, ObserverEconomyError> {
         if session.context().perspective != Perspective::FullObserver
             || request.perspective != Perspective::FullObserver
         {
@@ -264,8 +294,18 @@ impl ObservationCache {
         {
             return Err(ObserverEconomyError::SourceChanged);
         }
-        self.cursor
+        self.saved
             .as_ref()
+            .filter(|saved| {
+                saved.are_of(
+                    request.campaign,
+                    snapshot.resolve_tick,
+                    foundation,
+                    tick_hash,
+                )
+            })
+            .map(FrameEvidence::Saved)
+            .or_else(|| self.cursor.as_ref().map(FrameEvidence::Cursor))
             .ok_or(ObserverEconomyError::ProductionHistoryUnavailable)
     }
 
@@ -1450,6 +1490,78 @@ pub(crate) fn apply_presentation_command(
     }
 }
 
+/// Where a request may find its frame saved. A qualified run audits the evidence itself, which a saved view does not
+/// hold.
+fn views_for(requested: &ObservationContext, qualified: bool) -> Option<SavedViews> {
+    (!qualified && requested.perspective == Perspective::FullObserver)
+        .then(SavedViews::of_player)
+        .flatten()
+}
+
+/// The saved full view of the period. The newest period's is on its way while the game that is running saves one for
+/// each period it closes, and waiting for it spares this process the books of the whole country.
+async fn saved_view(
+    reader: &ObserverEconomyReader,
+    views: &SavedViews,
+    requested: &ObservationContext,
+    newest: bool,
+) -> Option<SavedView> {
+    let started = Instant::now();
+    let mut asked = None;
+    let mut last_kept = started;
+    loop {
+        // Asked first: a view saved just before its keeper stopped still counts.
+        if views.is_kept() {
+            last_kept = Instant::now();
+        }
+        let kept = newest
+            && last_kept.elapsed() < SAVED_VIEW_KEEPER_GAP
+            && started.elapsed() < SAVED_VIEW_PATIENCE;
+        match reader.saved_view(views, requested.campaign, requested.tick) {
+            Ok(Some(view)) => return Some(view),
+            Ok(None) if kept => asked = asked.or_else(|| views.want(requested.campaign)),
+            Ok(None) => return None,
+            Err(error) => {
+                bevy::log::warn!(reason = %error, "saved full view refused; reading the save itself");
+                return None;
+            }
+        }
+        thread::sleep(SAVED_VIEW_POLL);
+        // A reading that the player has moved on from is dropped here.
+        tasks::futures_lite::future::yield_now().await;
+    }
+}
+
+async fn read_saved_frame(
+    reader: &Result<ObserverEconomyReader, ObserverEconomyError>,
+    views: Option<SavedViews>,
+    requested: &ObservationContext,
+    newest: bool,
+) -> Option<ObservationRead> {
+    let started = Instant::now();
+    let view = saved_view(reader.as_ref().ok()?, &views?, requested, newest).await?;
+    let presentation_read_elapsed_ns = qualification::elapsed(started).ok()?;
+    bevy::log::info!(target: "babylon_client::timing",
+        stage = "saved_full_view_read",
+        campaign = %requested.campaign.as_uuid(),
+        tick = requested.tick,
+        generation = requested.generation,
+        elapsed_us = started.elapsed().as_micros(),
+        "observer read completed");
+    Some(ObservationRead {
+        result: Ok(ObservationOutput::Frame {
+            prepared: Box::new(PreparedObservation {
+                snapshot: view.snapshot,
+                evidence: Ok(view.evidence),
+            }),
+            source: FrameSource::Ordinary {
+                presentation_read_elapsed_ns,
+            },
+        }),
+        cursor: ReadCursor::Saved(Box::new(view.readings)),
+    })
+}
+
 fn read_frame(
     reader: Result<ObserverEconomyReader, ObserverEconomyError>,
     audit_work: Option<Work>,
@@ -1610,12 +1722,10 @@ pub(crate) fn start_observation(
     let ordinary_close = qualification
         .as_ref()
         .is_some_and(|audit| audit.live_known_close(&state));
-    if !ordinary_close && qualification::awaiting_archive(&state, qualification.is_some()) {
-        return;
-    }
-    if qualification
-        .as_ref()
-        .is_some_and(|audit| audit.awaiting_recovery_status())
+    if (!ordinary_close && qualification::awaiting_archive(&state, qualification.is_some()))
+        || qualification
+            .as_ref()
+            .is_some_and(|audit| audit.awaiting_recovery_status())
     {
         return;
     }
@@ -1654,8 +1764,14 @@ pub(crate) fn start_observation(
     } else {
         ReadCursor::Returned(cache.cursor.take().map(Box::new))
     };
-    let task = AsyncComputeTaskPool::get()
-        .spawn(async move { read_frame(reader, audit_work, requested, cursor) });
+    let views = views_for(&requested, qualified);
+    let newest = requested.tick == state.durable_tick;
+    let task = AsyncComputeTaskPool::get().spawn(async move {
+        match read_saved_frame(&reader, views, &requested, newest).await {
+            Some(read) => read,
+            None => read_frame(reader, audit_work, requested, cursor),
+        }
+    });
     pending.0 = Some((context, task));
 }
 

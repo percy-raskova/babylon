@@ -1,0 +1,121 @@
+ADR399_the_full_view_is_saved_as_each_period_closes:
+  status: accepted
+  date: '2026-12-24'
+  title: The running game saves the full view of each period as it closes, and the window opens that copy where it would have read the whole country's books again
+  issue: PER-393
+  evidence_class: Designed (how many campaigns keep a copy, and how long the window waits for one, are design numbers)
+  authority:
+    - >-
+      Director, 2026-12-17, on the build to play: enough gameplay to be
+      engaging and good mechanics, played on the Director's own computer.
+    - >-
+      Director, 2026-12-17: "you're the principal agent driving everything."
+    - ADR390 for the package that the game ships as.
+  context: |
+    The full view shows the whole country's economy. To open it the window
+    read the campaign's founding and the last two periods from the save, proved
+    each against its digest, and projected every workplace, household and
+    order. That took most of a minute and more than five gigabytes in the
+    window alone, and every page that asked more of the period kept the books
+    in memory or read them again. The process that publishes the money journal
+    does the same reading for each period that closes, beside the window.
+  decision: |
+    R1. ONE READING. The journal's process saves the finished full view of a
+    campaign's newest period to a file, before the period's journal and from
+    the same reading of the period. The window opens that file. The journal's
+    own transaction still compares the period with the save before it commits.
+
+    R2. WHAT IS SAVED. The view itself, the digest of its evidence, and what
+    the pages of a workplace, a company, a county and a household ask of the
+    period beyond the view. The window keeps the file open and reads one
+    subject at a time, so it does not hold the books.
+
+    R3. A COPY, NEVER A SOURCE. The file names the campaign, the period, the
+    founding, the period's digest and envelope, the version of the
+    disclosure, of the save and of the game. The window compares all of them
+    with the save, and the whole file with its own digest, and reads the save
+    itself where anything differs or the file is missing. Nothing in the
+    engine reads it. Deleting it loses nothing.
+
+    R4. WHERE. `babylon/full-view` in the desktop's folder for files that a
+    program can make again (`XDG_CACHE_HOME`, else `~/.cache`), readable by
+    the player alone. A campaign keeps its newest period, and the folder the
+    four campaigns played last.
+
+    R5. WAITING. While the journal's process runs it holds a lock beside the
+    files, which the system releases with the process. A window that asks for
+    the newest period and finds no file waits for it as long as the lock is
+    held, at most ten minutes, and then reads the save itself. While it waits
+    it holds a lock that names the campaign, and the journal's process then
+    saves that campaign's newest view before the rest of its work: several
+    periods may be waiting for their journals, or the game may have been
+    opened again without its view. The process still takes its turn under
+    ADR465, one rebuild at a time and none while a turn is played. A process
+    that cannot save a view lets go of its lock, which ends the wait.
+
+    A player may order the next turn as soon as the view shows the last one.
+    The journal's process then drops its work and its memory (ADR465 R5), and
+    writes the journals of such turns when the player rests, oldest first.
+
+    R6. UNITS THAT NOBODY SENT. A period's sale takes what was paid for and
+    not sent off the order and returns the money. The orders list of a
+    workplace refused to open in such a period. It says how much was cancelled
+    now. A period's list is still refused where units are gone and no money
+    came back.
+
+    R7. QUALIFIED RUNS audit the evidence itself, so they read the save.
+
+    R8. GOODS ON THE MAP. The scene looks up the route of a shipment only when
+    both its ends are among the businesses the scene shows. It looked up all
+    of the country's, which froze the window for a minute.
+  alternatives_rejected:
+    - >-
+      Keep the view in the database: a new table in every save, which the
+      save's census and version then have to carry, for bytes that the save
+      already implies.
+    - >-
+      Check less when the window reads: the proof takes about a third of the
+      wait and little of the memory.
+    - >-
+      Let the window hold the books between periods: that is the seven
+      gigabytes this removes.
+    - >-
+      Save every period: a year of play would take six gigabytes of disk. An
+      earlier period's full view still reads the save, as before.
+    - >-
+      Write the journal first: the view would come a minute and a half later,
+      and the pages that need the journal say that it is being written.
+  consequences: |
+    The window that stays in the full view gets a turn's figures about two
+    minutes after the turn closes on the computer below: the Archive's pages
+    go first, then the reading. The normal view is not affected. A view takes
+    110 to 160 megabytes of disk for each of four campaigns.
+  verification: |
+    On a computer with 4 cores and 16 GB and no graphics card, in the game's
+    own window, in a national game, without City PD's model.
+
+                                            before    after
+      the switch to the full view, seconds
+        turn 2                                           9
+        turn 5                                           9
+        turn 8                                     7 to 10
+        opened again without a saved view               73
+      the window alone, GB                     7.0     4.8
+      the whole game's worst, GB
+        each turn ordered at once, turns 6 to 8       11.7
+
+    ADR465 has the game's memory while the journals are written.
+
+    Before this record the switch took 48 to 78 seconds, by the version, and
+    the window then drew nothing for another 65. In a save of 52 turns made by
+    an earlier version of the game, reading a saved view took 5.3 seconds and
+    0.95 GB at turn 2 and 3.6 seconds and 1.04 GB at turn 49, where reading
+    the save took 71 at both and up to 6.0 GB. This version refuses that save,
+    so its window has not been opened at turn 50.
+    saved_view::tests hold R2 to R5, a newer version's among them. The live
+    test money_journal_retains_thirteen_periods holds the saved view to the
+    one read from the save.
+  related:
+    - ADR387_a_saved_game_loads_in_time_that_does_not_grow_with_it
+    - ADR390_babylon_ships_as_a_debian_package
+    - ADR465_the_game_plays_on_a_sixteen_gigabyte_computer

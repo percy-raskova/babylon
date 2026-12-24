@@ -5,29 +5,23 @@
 
 use super::organize_sites::{self, Place};
 use super::rule_boxes::{self, Rules};
+use super::sheets::{self, Ink, Sheet, FOUR_IN_A_ROW};
 use super::strike_cards::Chance;
 #[cfg(test)]
 use super::ui::ActionButton;
 use super::ui::{self, DetailControls, OrganizerAction};
-use super::{board, strike_fund, OrganizerClient, OrganizerInspector};
-use crate::decision_surface::{DeclaredSurface, SurfaceId};
+use super::{strike_fund, OrganizerClient, OrganizerInspector};
 use crate::navigation::Navigation;
 use crate::observer::ObserverSession;
 use crate::observer_io::ObserverSet;
 use crate::observer_theme as theme;
 use crate::observer_ui::ObserverFontRole;
 use crate::tooltip;
-use babylon_interface::kit::card_table as lay_out;
 use babylon_interface::kit::{TooltipBodyRequested, TooltipSystems};
-use babylon_interface::theme::{
-    CardStock, ColorToken, Glyph, InterfaceFonts, PrintedStock, SheetLight, Theme,
-};
+use babylon_interface::theme::{CardStock, Glyph, InterfaceFonts, SheetLight, Theme};
 use babylon_persistence::runtime_session::OrganizerView;
-use babylon_practice_contract::{OrganizerChoice, OrganizerInquiry, OrganizerStrikeTerms};
+use babylon_practice_contract::{OrganizerChoice, OrganizerInquiry};
 use bevy::prelude::*;
-
-/// The width of a card: four stand in a row.
-const WIDTH: f32 = 229.0;
 
 const RULE: &str = "organize/rule/";
 
@@ -63,22 +57,12 @@ const RULES: &Rules = &[
     ),
 ];
 
-/// A workplace of the county, as its card shows it.
-#[derive(Clone, Debug, PartialEq, Eq)]
-struct Card {
-    workplace: OrganizerStrikeTerms,
-    name: String,
-    /// What a strike there would do, where we know.
-    chance: Option<Chance>,
-    lines: Vec<(Glyph, String)>,
-}
-
 /// What the board shows.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Shown {
     lead: String,
     cost: String,
-    cards: Vec<Card>,
+    cards: Vec<Sheet>,
 }
 
 #[cfg(test)]
@@ -86,10 +70,7 @@ impl Shown {
     /// Every word of the board, a card to a line.
     pub(super) fn words(&self) -> String {
         let mut words = vec![self.lead.clone(), self.cost.clone()];
-        words.extend(self.cards.iter().map(|card| {
-            let lines: Vec<_> = card.lines.iter().map(|(_, line)| line.as_str()).collect();
-            format!("{}: {}", card.name, lines.join(" "))
-        }));
+        words.extend(self.cards.iter().map(Sheet::words));
         words.join("\n")
     }
 }
@@ -105,7 +86,7 @@ fn short<'a>(places: &[Place], name: &'a str) -> &'a str {
     }
 }
 
-fn card(view: &OrganizerView, places: &[Place], place: &Place) -> Card {
+fn card(view: &OrganizerView, places: &[Place], place: &Place) -> Sheet {
     let mut lines = Vec::new();
     if let Some(members) = place.members {
         lines.push((Glyph::People, organize_sites::with_us(members)));
@@ -124,11 +105,35 @@ fn card(view: &OrganizerView, places: &[Place], place: &Place) -> Card {
     if let Some(demand) = super::organizing_demand::card_line(view, place.workplace) {
         lines.push((Glyph::Megaphone, demand));
     }
-    Card {
-        workplace: place.workplace,
-        name: short(places, &place.name).into(),
-        chance: place.known.as_ref().map(|(chance, _)| *chance),
+    let chance = place.known.as_ref().map(|(chance, _)| *chance);
+    let choose = |choice| OrganizerAction::Choose(choice);
+    Sheet {
+        light: if chance.is_some() {
+            SheetLight::Lit
+        } else {
+            SheetLight::Shaded
+        },
+        ink: if chance == Some(Chance::Wins) {
+            Ink::Red
+        } else {
+            Ink::Black
+        },
         lines,
+        acts: vec![
+            (
+                "Investigate".into(),
+                choose(OrganizerChoice::Inquiry(OrganizerInquiry::Workplace(
+                    place.workplace,
+                ))),
+            ),
+            (
+                "Organize here".into(),
+                choose(OrganizerChoice::OrganizeAt {
+                    workplace: place.workplace,
+                }),
+            ),
+        ],
+        ..Sheet::named(CardStock::Index, short(places, &place.name))
     }
 }
 
@@ -210,72 +215,7 @@ fn lay_head(head: &mut ChildSpawnerCommands, shown: &Shown) {
         .insert(ObserverFontRole::Display);
     rule_boxes::headings(head, RULE, RULES);
     head.spawn(ui::text(&shown.cost, 14.0, theme::GRAY));
-    head.spawn(ui::row()).with_children(|cards| {
-        for card in &shown.cards {
-            lay_card(cards, card);
-        }
-    });
-}
-
-/// One workplace, with the two acts that can be drafted there under it.
-fn lay_card(cards: &mut ChildSpawnerCommands, card: &Card) {
-    let light = if card.chance.is_some() {
-        SheetLight::Lit
-    } else {
-        SheetLight::Shaded
-    };
-    cards
-        .spawn(lay_out::wide(lay_out::file(6.0), WIDTH))
-        .with_children(|place| {
-            place
-                .spawn((
-                    lay_out::printed(
-                        lay_out::upright(lay_out::file(6.0), 120.0),
-                        CardStock::Index,
-                    ),
-                    PrintedStock {
-                        stock: CardStock::Index,
-                        light,
-                    },
-                    Name::new(card.name.clone()),
-                    DeclaredSurface::new(SurfaceId::OrganizerWorkspace),
-                ))
-                .with_children(|sheet| face(sheet, card));
-            place.spawn(ui::row()).with_children(|acts| {
-                ui::button(
-                    acts,
-                    "Investigate",
-                    OrganizerAction::Choose(OrganizerChoice::Inquiry(OrganizerInquiry::Workplace(
-                        card.workplace,
-                    ))),
-                );
-                ui::button(
-                    acts,
-                    "Organize here",
-                    OrganizerAction::Choose(OrganizerChoice::OrganizeAt {
-                        workplace: card.workplace,
-                    }),
-                );
-            });
-        });
-}
-
-fn face(sheet: &mut ChildSpawnerCommands, card: &Card) {
-    let ink = if card.chance == Some(Chance::Wins) {
-        theme::play(ColorToken::PrintRed)
-    } else {
-        theme::PRINT
-    };
-    sheet
-        .spawn(ui::text(&card.name, 17.0, ink))
-        .insert(ObserverFontRole::Display);
-    for (glyph, line) in &card.lines {
-        sheet.spawn(lay_out::rank(6.0)).with_children(|row| {
-            row.spawn(board::glyph(*glyph, 20.0));
-            row.spawn(lay_out::filling(lay_out::file(0.0)))
-                .with_child(ui::text(line, 13.0, theme::PRINT));
-        });
-    }
+    sheets::lay(head, FOUR_IN_A_ROW, &shown.cards);
 }
 
 fn fill_bodies(

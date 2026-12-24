@@ -7,6 +7,7 @@ use super::{
     MaterialRuntimeError, MaterialRuntimeFoundation, NoTls, StoredMaterialTick,
     StoredTickReadSource,
 };
+use crate::campaign_names::CampaignNames;
 use crate::history_checkpoint;
 use crate::history_checkpoint::HistoryCheckpoint;
 use crate::production_projection::history::OrderHistory;
@@ -26,6 +27,7 @@ struct CapturedOpen {
     marker: Option<Row>,
     checkpoint: Option<CapturedRuntimeCheckpoint>,
     history: Option<Vec<u8>>,
+    names: CampaignNames,
 }
 
 impl CapturedOpen {
@@ -72,6 +74,7 @@ impl CapturedOpen {
             marker,
             checkpoint,
             history,
+            names: crate::campaign_names::capture(transaction, campaign)?,
         })
     }
 }
@@ -109,6 +112,7 @@ pub(super) fn restore<C>(
     {
         return Err(MaterialRuntimeError::FoundationMismatch);
     }
+    crate::campaign_names::validate(&captured.names, &foundation)?;
     let digest = foundation.digest();
     let lookup = OpeningRegister::from_opening(&foundation.register).map_err(Error::State)?;
     let initial_lookup_chain = material_storage::initial_lookup_chain(&lookup)?;
@@ -141,7 +145,7 @@ pub(super) fn restore<C>(
     )?;
     let tail_envelope_digest = stored.as_ref().map(|tick| tick.envelope.digest());
     // The restored tail's own receipts: the fund's figures of the period that closed survive a reopening.
-    let closed_fund = stored.as_ref().map(|tick| tick.closed_fund.clone());
+    let closed_fund = stored.as_ref().and_then(|tick| tick.closed_fund.clone());
     let body_attribution = crate::organizer_runtime::opening_body_attribution(&foundation);
     let mut session = foundation.into_session()?;
     if captured.continued {

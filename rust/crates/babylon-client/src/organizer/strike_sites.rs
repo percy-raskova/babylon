@@ -79,6 +79,13 @@ pub(super) fn control_visible(
     }
 }
 
+/// Whether a call of ours stands: we hold one demand at a time.
+pub(super) fn call_stands(view: &OrganizerView) -> bool {
+    view.strike
+        .as_ref()
+        .is_some_and(|strike| strike.call.is_some())
+}
+
 /// The first bytes of a workplace's site, in hex: the view names no workplace but our own.
 pub(super) fn site_words(terms: OrganizerStrikeTerms) -> String {
     terms.site_id[..4]
@@ -340,6 +347,55 @@ pub(super) fn most_won(row: &OrganizerStrikeForecast) -> Option<(u16, u32)> {
         .max_by_key(|(steps, _)| *steps)
 }
 
+/// The raise people are ready to ask for in the next period, in steps: a unit of readiness for each (PER-56). None
+/// where the campaign has no agitation terms, which asks no readiness of a call.
+pub(super) fn ready_steps(view: &OrganizerView) -> Option<u16> {
+    view.agitation.map(|notice| {
+        u16::try_from(notice.workplace_readiness_after_fade)
+            .unwrap_or(ORGANIZER_MAX_ASKED_STEPS)
+            .min(ORGANIZER_MAX_ASKED_STEPS)
+    })
+}
+
+/// What people are ready to ask for, in a sentence.
+pub(super) fn ready_words(view: &OrganizerView) -> String {
+    match ready_steps(view) {
+        None | Some(0) => "People there aren't ready to ask for a raise yet.".into(),
+        Some(steps) => format!(
+            "People there are ready to ask for {}.",
+            super::presentation::asked_percent(steps)
+        ),
+    }
+}
+
+/// The least ask that wins at a workplace, in steps, where people aren't ready to ask for that much yet.
+pub(super) fn out_of_reach(view: &OrganizerView, row: &OrganizerStrikeForecast) -> Option<u16> {
+    let ready = ready_steps(view)?;
+    row.asks
+        .iter()
+        .filter(|ask| ask.wins_after.is_some())
+        .map(|ask| ask.asked_steps)
+        .min()
+        .filter(|least| *least > ready)
+}
+
+/// The workplace where a call takes the least to win, and what it takes, where a call could win but people aren't
+/// ready to ask for enough at any of them.
+pub(super) fn waits_for_readiness(view: &OrganizerView) -> Option<(&OrganizerStrikeForecast, u16)> {
+    let wins: Vec<_> = view
+        .strike_forecast
+        .iter()
+        .filter(|row| contract_at(view, row.workplace).is_none() && most_won(row).is_some())
+        .collect();
+    let short: Vec<_> = wins
+        .iter()
+        .filter_map(|row| Some((*row, out_of_reach(view, row)?)))
+        .collect();
+    (short.len() == wins.len())
+        .then(|| short.into_iter().min_by_key(|(_, least)| *least))
+        .flatten()
+}
+
 /// The asks a workplace's controls draft, the least first: the three every place has, and the most that the
 /// forecast has a call win there, so what the reading says can be won can be called.
 pub(super) fn offered_asks(row: Option<&OrganizerStrikeForecast>) -> Vec<u16> {
@@ -483,6 +539,16 @@ pub(super) fn won_news(view: &OrganizerView) -> Vec<String> {
             )
         })
         .collect()
+}
+
+/// Whether we won a contract at `workplace` that no longer runs, and none runs there now.
+pub(super) fn contract_ended(view: &OrganizerView, workplace: OrganizerStrikeTerms) -> bool {
+    let mut there = view
+        .won_contracts
+        .iter()
+        .filter(|contract| contract.workplace() == workplace)
+        .peekable();
+    there.peek().is_some() && there.all(|contract| contract.last_period < view.period)
 }
 
 /// How the standing call goes, for the period's news: what is asked, and what stoppages there have cost the

@@ -1,6 +1,8 @@
 //! Bounded recovery, a live commit wakeup, and graceful shutdown on the actual worker binary.
 use babylon_persistence::identity::CampaignId;
 use babylon_persistence::material_runtime::DurableMaterialRuntime;
+use babylon_persistence::money_journal::MoneyJournalWriter;
+use babylon_persistence::observer_reader::{ObserverEconomyReader, ObserverVisibility, SavedViews};
 use postgres::{Client, Config};
 use serde_json::Value;
 use std::io::Write as _;
@@ -109,8 +111,10 @@ pub(super) fn recover_and_follow(
     assert_eq!(report["campaign"], campaign.as_uuid().to_string());
     let missing: bool = database.query_one("SELECT NOT EXISTS (SELECT 1 FROM public.v_observer_money_journal_period_v1 WHERE campaign_id=$1 AND resolve_tick=10)", &[campaign.as_uuid()]).expect("inspect batch bound").get(0);
     assert!(missing);
+    let cache = std::env::temp_dir().join(format!("babylon-full-view-{}", std::process::id()));
     let mut worker = Worker(
         command(writer, observer)
+            .env("XDG_CACHE_HOME", &cache)
             .args(["watch-database", "--session-stdin"])
             .stdin(Stdio::piped())
             .spawn()
@@ -118,7 +122,20 @@ pub(super) fn recover_and_follow(
     );
     worker.wait_for_period(database, campaign, 10);
     check_publication_wakeup(&mut worker, database, runtime, observer, campaign);
+    let views = SavedViews::at(cache.join("babylon/full-view"));
+    assert!(views.is_kept(), "a client waits while the watcher runs");
+    super::saved_view::reads_as_the_save_does(&views, observer, campaign, 15);
     worker.finish();
+    // The watcher wrote this period's journal from the reading that made its view. A second reading finds the same.
+    let reader = ObserverEconomyReader::connect(observer, ObserverVisibility::FullObserver)
+        .expect("confined observer");
+    let verified = MoneyJournalWriter::connect(writer)
+        .expect("journal writer")
+        .publish(&reader, campaign, 15)
+        .expect("the journal is what the save gives");
+    assert!(!verified.changed);
+    assert!(!views.is_kept(), "nobody waits for a watcher that stopped");
+    std::fs::remove_dir_all(&cache).expect("remove the test's own views");
     let total: i64 = database
         .query_one(
             "SELECT count(*) FROM public.v_observer_money_journal_period_v1 WHERE campaign_id=$1",

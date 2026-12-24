@@ -18,7 +18,6 @@ use babylon_kernel::clock::CampaignDuration;
 use babylon_persistence::runtime_session::{OrganizerChoice, OrganizerView};
 use babylon_practice_contract::{
     OrganizerDoctrineNotice, PracticeId, PracticeTargetTag, TreeCatalog, TreeNode, TreeNodeId,
-    ORGANIZER_MAX_ASKED_STEPS,
 };
 use bevy::prelude::*;
 use std::collections::BTreeSet;
@@ -227,14 +226,10 @@ fn from_view(view: &OrganizerView) -> Option<NextMove> {
     view.strike.as_ref()?;
     let agitates = notice.opens(AGITATION.0, AGITATION.1);
     let calls = notice.opens(CALL.0, CALL.1);
-    if view
-        .strike
-        .as_ref()
-        .is_some_and(|strike| strike.call.is_some())
-    {
+    if strike_sites::call_stands(view) {
         return Some(NextMove {
-            words: "Our strike call stands. Each household decides whether to stop, and we learn it when the period closes.".into(),
-            step: Some(Step::Call),
+            words: "Our strike call stands. Each household decides whether to stop, and we learn it when the period closes. Meanwhile, look into the workplace we could strike next.".into(),
+            step: Some(Step::Organize),
         });
     }
     Some(if !agitates {
@@ -273,10 +268,18 @@ fn from_view(view: &OrganizerView) -> Option<NextMove> {
             words,
             step: Some(Step::Organize),
         }
+    } else if let Some((row, least)) = strike_sites::waits_for_readiness(view) {
+        NextMove {
+            words: format!(
+                "A strike would win at {} if we ask for {}. {} Agitate, and we can call it.",
+                strike_sites::workplace_name(view, Some(row.workplace)),
+                presentation::asked_percent(least),
+                strike_sites::ready_words(view)
+            ),
+            step: Some(Step::Agitate),
+        }
     } else {
-        let asked = u16::try_from(agitation.workplace_readiness_after_fade)
-            .unwrap_or(ORGANIZER_MAX_ASKED_STEPS)
-            .min(ORGANIZER_MAX_ASKED_STEPS);
+        let asked = strike_sites::ready_steps(view)?;
         NextMove {
             words: format!(
                 "We can call a strike. People are ready enough for us to ask for up to {} more pay.",

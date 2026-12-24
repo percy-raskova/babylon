@@ -2,7 +2,8 @@
 use super::{storage, JournalError, MoneyJournalWriter};
 use crate::identity::CampaignId;
 use crate::observer_reader::{
-    self, ObserverEconomyError, ObserverEconomyReader, ObserverMaterialCursor, ObserverVisibility,
+    self, Keeper, ObserverEconomyError, ObserverEconomyReader, ObserverMaterialCursor,
+    ObserverVisibility, SavedViews,
 };
 use crate::rebuild_turn::{self, RebuildTurn};
 use crate::ARCHIVE_WAKEUP_CHANNEL;
@@ -14,7 +15,9 @@ use std::time::Duration;
 use uuid::Uuid;
 
 const BATCH_SIZE: i64 = 8;
-const PENDING: &str = "SELECT t.campaign_id,t.resolve_tick
+const PENDING: &str = "SELECT t.campaign_id,t.resolve_tick,
+    NOT EXISTS (SELECT 1 FROM public.v_committed_tick_status_v1 l
+        WHERE l.campaign_id=t.campaign_id AND l.resolve_tick>t.resolve_tick) AS newest
     FROM public.v_committed_tick_status_v1 t
     JOIN public.v_material_campaign_identity_v2 f USING (campaign_id)
     WHERE t.envelope_layout_version=4 AND t.resolve_tick>0
@@ -70,6 +73,12 @@ pub struct JournalQueue<'a> {
     /// stored and never changes, and each try rebuilds the whole of it before it refuses.
     set_aside: BTreeSet<Uuid>,
     cursor: Option<ObserverMaterialCursor>,
+    /// Where the newest period's finished full view is kept for the client (ADR399).
+    views: Option<SavedViews>,
+    /// Tells the client to wait for the view of a period just closed. Let go while views cannot be saved.
+    keeper: Option<Keeper>,
+    /// Drops the work in hand and its memory once a turn begins (ADR465).
+    give_way: Option<fn()>,
 }
 
 impl<'a> JournalQueue<'a> {
@@ -99,7 +108,79 @@ impl<'a> JournalQueue<'a> {
             after: None,
             set_aside: BTreeSet::new(),
             cursor: None,
+            views: None,
+            keeper: None,
+            give_way: None,
         })
+    }
+
+    /// Keep each campaign's newest full view in `views` for the client.
+    #[must_use]
+    pub fn keeping_views(mut self, views: Option<SavedViews>) -> Self {
+        self.keeper = views.as_ref().and_then(SavedViews::keep);
+        self.views = views;
+        self
+    }
+
+    /// Leave the computer to each turn that is played: start nothing beside one however many follow each other, and
+    /// call `drop_everything` when one begins while a period is being read or written. It should end or replace the
+    /// process, which is what gives all of the memory back at once. The database takes back an unfinished journal.
+    #[must_use]
+    pub const fn giving_way(mut self, drop_everything: fn()) -> Self {
+        self.give_way = Some(drop_everything);
+        self
+    }
+
+    /// Save the full view of the period. The client that waits for it reads the save itself where that fails, so
+    /// a failure ends its wait.
+    fn save_view(&mut self, views: &SavedViews, campaign: CampaignId, period: u64) {
+        let saved = self
+            .observer
+            .save_view(views, campaign, period, &mut self.cursor);
+        if let Err(cause) = saved {
+            self.keeper = None;
+            eprintln!(
+                "full view of {} period {period}: {cause}",
+                campaign.as_uuid()
+            );
+        } else if self.keeper.is_none() {
+            self.keeper = views.keep();
+        }
+    }
+
+    /// Save the full view that a client waits for, where the campaign's newest period has none: a game opened
+    /// again, by a newer version or without its saved view, or one with several periods still to publish.
+    /// Returns whether it had one to save.
+    /// # Errors
+    /// Refuses a restricted reader and a failed discovery.
+    pub fn save_wanted_view(&mut self) -> Result<bool, ObserverEconomyError> {
+        if self.wanted_view()?.is_none() {
+            return Ok(false);
+        }
+        let _turn = self.take_turn();
+        self.save_wanted_in_turn()
+    }
+
+    /// The same for a caller whose turn it is. A turn may have closed while it waited, so it looks again.
+    fn save_wanted_in_turn(&mut self) -> Result<bool, ObserverEconomyError> {
+        let Some((views, campaign, period)) = self.wanted_view()? else {
+            return Ok(false);
+        };
+        self.save_view(&views, campaign, period);
+        Ok(true)
+    }
+
+    /// The full view that a client waits for and nobody has saved.
+    fn wanted_view(&self) -> Result<Option<(SavedViews, CampaignId, u64)>, ObserverEconomyError> {
+        // Without a keeper of its own nobody waits for this process.
+        let Some(views) = self.keeper.as_ref().and(self.views.as_ref()) else {
+            return Ok(None);
+        };
+        let Some(campaign) = views.wanted() else {
+            return Ok(None);
+        };
+        let period = self.observer.newest_unsaved(views, campaign)?;
+        Ok(period.map(|period| (views.clone(), campaign, period)))
     }
 
     /// Publish at most eight uncovered periods. Zero ends this pass; the next call
@@ -137,9 +218,32 @@ impl<'a> JournalQueue<'a> {
             let period = u64::try_from(stored).map_err(|_| Discovery(JournalError::Range))?;
             let campaign = CampaignId::from_uuid(id);
             let _turn = self.take_turn();
+            self.save_wanted_in_turn()
+                .map_err(|e| Discovery(JournalError::Observer(e)))?;
+            // Going on from the books of another period is quicker than starting over, but holds both at once (ADR465).
+            if self
+                .cursor
+                .as_ref()
+                .is_some_and(|read| read.completed_tick() != period)
+            {
+                self.cursor = None;
+            }
+            let newest: bool = row
+                .try_get(2)
+                .map_err(|_| Discovery(JournalError::Projection))?;
+            // The journal below reads the period from the same cursor.
+            if let Some(views) = self.views.clone().filter(|_| newest) {
+                if self
+                    .observer
+                    .newest_unsaved(&views, campaign)
+                    .is_ok_and(|unsaved| unsaved == Some(period))
+                {
+                    self.save_view(&views, campaign, period);
+                }
+            }
             if let Err(cause) =
                 self.writer
-                    .publish_with_cursor(self.observer, campaign, period, &mut self.cursor)
+                    .publish_as_read(self.observer, campaign, period, &mut self.cursor)
             {
                 self.after = Some((id, i64::MAX));
                 if founded_by_another_version(&cause) {
@@ -160,7 +264,7 @@ impl<'a> JournalQueue<'a> {
     /// what runs meanwhile finds the memory free.
     fn take_turn(&mut self) -> Option<RebuildTurn> {
         let observer = self.observer;
-        RebuildTurn::at_rest(&observer.config, || self.let_go())
+        RebuildTurn::at_rest(&observer.config, self.give_way, || self.let_go())
     }
 
     /// Give back the founding and the history of the last published period: several gigabytes that nothing

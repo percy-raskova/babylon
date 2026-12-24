@@ -198,7 +198,8 @@ after a control's name, and do not write a control's `BackgroundColor` or `Borde
 or pamphlet. ADR410 gives each kind of card its stock. `print_face`, `print_strip` and `print_back` in
 `kit/card_face.rs` print a card on the node that keeps its place. `CardMotion` moves the drawing
 and never the place, so the pointer and the layout do not feel it. It triggers `CardCue` when a card
-lands, and the client plays the sound. `kit/card_table.rs` lays cards out. `PrintedStock` stretches
+lands, and the client plays the sound. `kit/card_table.rs` lays cards out, and its `gauge` prints a
+bar on one: how far something gets toward a mark, at least and at most. `PrintedStock` stretches
 a sheet over a panel of any size, and `CardStock::panel_margins` keeps the words clear of what is
 printed at its edges. The sheets, the glyphs
 and the sounds are made by `design/bevy-assets/cards/make_cards.py`, and `cards.toml` beside it

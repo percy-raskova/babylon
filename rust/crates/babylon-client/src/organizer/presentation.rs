@@ -1260,6 +1260,9 @@ fn practice_result(row: &DispatchPractice) -> String {
 
 fn practice_summary(row: &DispatchPractice) -> String {
     let receipt = row.receipt;
+    if let Some((place, fight)) = row.fight {
+        return super::contact::fight_news(place, fight);
+    }
     // A routine that ran by itself is told apart from the same work ruled for this period.
     let did = if receipt.commitment_id.is_none() && receipt.standing_work {
         "Your routine ran"

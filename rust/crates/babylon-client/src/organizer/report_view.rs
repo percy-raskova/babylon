@@ -73,6 +73,7 @@ pub(super) fn spawn(commands: &mut Commands) {
                 crate::organizer::abroad_cards::spawn(body);
                 crate::organizer::meeting_cards::spawn(body);
                 crate::organizer::campaign_cards::spawn(body);
+                crate::organizer::fund_cards::spawn(body);
                 body.spawn((
                     lay_out::upright(lay_out::file(0.0), 0.0),
                     ImageNode::default(),

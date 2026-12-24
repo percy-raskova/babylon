@@ -20,9 +20,9 @@ ADR466_a_buyer_of_machines_asks_the_makers_near_it_first_and_others_for_what_the
     that had none, and the buyers' own makers could have filled almost none
     of those.
   decision: |
-    R1. In the adjusted economy a process that buys its machines abroad has a
-    way to the makers of every region a route reaches, and one at home to its
-    eight nearest makers, three before.
+    R1. In the adjusted economy a process outside the counties has a way to
+    the makers of machines of every region a route reaches, and one in the
+    counties to its eight nearest makers at home, three before.
 
     R2. A new order goes to the makers whose machines come soonest, read by
     the periods the way to them takes, none for a maker in its own place
@@ -35,13 +35,26 @@ ADR466_a_buyer_of_machines_asks_the_makers_near_it_first_and_others_for_what_the
     a period.
 
     A way whose corridor a rule holds shut, as when a region breaks away
-    (ADR392 A3), is no way for a buyer that has another. 1,131 processes at
-    home were dealt a maker abroad, most in a region that can leave; they
-    now have ways to every region's makers, and turn to those still open.
+    (ADR392 A3), is no way for a buyer that has another.
 
     R3. Each of these ways has room for the largest cohort of machines its
     buyer opened with, as the way to its dealt maker had.
+
+    R4. A process in the counties whose own maker is abroad keeps to it while
+    the way to it is open, and turns to the makers at home when the way is
+    shut (`others_only_while_shut`, catalog version 53). 2,228 processes at
+    home were dealt a maker abroad, 1,131 of them in a region that can leave,
+    and had no other: after the break they asked it for machines every period
+    and got none. They get no way to a second region. The machines of the
+    periphery are part of what its labour gives the counties, and another
+    region's in their place would soften the loss that the ruling of 17
+    December makes half of what brings the crisis home ("a combination of
+    losing access to peripheral labor + an organized domestic resistance").
+    What the makers at home cannot make stays unmade.
   measured: |
+    These figures are of R1 to R3 with ways for the counties' buyers to every
+    region's makers, before R4.
+
     The country on the tick, session adjusted/national-tick, 52 periods, the
     0.6.0 round with rent (01873be74), without and with this rule. No
     mechanization, no bills.
@@ -102,14 +115,25 @@ ADR466_a_buyer_of_machines_asks_the_makers_near_it_first_and_others_for_what_the
       Split an order between makers: a second order for a process needs its
       own number, receipt and line in every book that reads one order a
       process. R2 sends what a place's makers have first without it.
+    - >-
+      Give a buyer at home whose own maker is abroad a way to every region's
+      makers, as this record first did: it takes the loss of the periphery's
+      machines away (R4). A second maker abroad stays a trial until the
+      Director rules on it.
+    - >-
+      Let such a buyer ask the makers at home at any time: they are nearer
+      than its own, so its orders would leave the periphery before any region
+      did.
   consequences: |
     The catalog's bytes and the opening's change for the adjusted economy.
     Without the adjusted economy they stay as they were. Machines take more
-    ways: 70,828 of 144,840 in the opening, under the limit of 262,144.
+    ways: 61,916 of 137,508 in the opening, under the limit of 262,144.
   verification:
     - babylon-material-circuit src/equipment/makers.rs
     - babylon-material-circuit src/catalog.rs the_soonest_maker_first_writes_version_fifty_one
-    - babylon-persistence tests/national_household_units.rs a_buyer_of_machines_has_ways_to_every_region_or_to_its_nearest_makers
+    - babylon-material-circuit tests/equipment_orders/any_maker.rs a_buyer_that_keeps_to_its_own_maker_asks_the_other_only_while_its_way_is_shut
+    - babylon-material-circuit src/catalog.rs keeping_to_one_s_own_maker_writes_version_fifty_three_and_a_tail_of_processes
+    - babylon-persistence tests/national_household_units.rs a_buyer_of_machines_has_ways_to_every_region_or_to_its_nearest_makers_at_home
   related:
     - ADR392_a_rule_cuts_a_region_off
     - ADR378_the_regions_abroad_trade_with_each_other_when_short

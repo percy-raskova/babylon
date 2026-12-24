@@ -10,13 +10,14 @@ use babylon_material_circuit::PublicProgramTerms;
 use babylon_material_circuit::{
     self as engine, AccountId, AdjustmentReceipt, CircuitAccounting, EmploymentTerms,
     FinalDemandPrincipalId, GoodId, LaborCompensation, MaterialCircuitState,
-    MemberLaborCapacityRow, OutboundOrderId, PoolMembers, PublicSpendingRule, RestartTest, SiteId,
-    StaffingMemberState, StopHold, TaxBasis, TaxPolicy, UnitId, MAX_STAFFING_MEMBERS,
+    MemberLaborCapacityRow, OutboundOrderId, PoolMembers, PublicSpendingRule, RestartTest,
+    RollingProcessSupply, SiteId, StaffingMemberState, StopHold, TaxBasis, TaxPolicy, UnitId,
+    MAX_STAFFING_MEMBERS,
 };
 use babylon_persistence::economic_catalog;
 use babylon_persistence::economic_catalog::{
-    CapturedEconomicCatalog, CommodityLabel, CompiledEconomicOpening, EconomicCatalogInput,
-    EconomicOpening, SourceArtifact, SourceArtifactKind,
+    CapturedEconomicCatalog, CatalogCapacity, CommodityLabel, CompiledEconomicOpening,
+    EconomicCatalogInput, EconomicOpening, SourceArtifact, SourceArtifactKind,
 };
 use babylon_persistence::identity::CampaignId;
 use babylon_persistence::national_economy;
@@ -3589,18 +3590,16 @@ fn the_setting_asks_what_the_mended_bench_asks() {
     let mut own = adjusted.logistics.supplier_routes.clone();
     own.retain(|way| {
         // The ways between two regions abroad are ADR378's, the added ways into a dependency ADR395's, and those
-        // of a home buyer to the makers of machines in every other region ADR466's.
+        // to makers at home of a home buyer whose own maker of machines is abroad ADR466's.
         let (from, to) = (places[&way.supplier_site_id], places[&way.buyer_site_id]);
-        from == to
-            || match to {
-                EconomicLocation::County(_) => {
-                    way.good_id != machine
-                        || !matches!(from, EconomicLocation::Foreign(_))
-                        || ways.logistics.supplier_routes.contains(way)
-                }
-                EconomicLocation::Foreign(_) => !matches!(from, EconomicLocation::Foreign(_)),
-                EconomicLocation::Dependency(_) => ways.logistics.supplier_routes.contains(way),
+        match to {
+            EconomicLocation::County(_) => {
+                way.good_id != machine || ways.logistics.supplier_routes.contains(way)
             }
+            _ if from == to => true,
+            EconomicLocation::Foreign(_) => !matches!(from, EconomicLocation::Foreign(_)),
+            EconomicLocation::Dependency(_) => ways.logistics.supplier_routes.contains(way),
+        }
     });
     assert!(
         own == ways.logistics.supplier_routes,
@@ -4226,11 +4225,13 @@ fn equipment_ways_add_supply_ways_and_nothing_else() {
     );
 }
 
-/// In the played country a process that buys its machines abroad has a way to the maker of every region a route
-/// reaches, and one that buys at home to its nearest makers, so an order goes where the machines stand (PER-388).
+/// In the played country a process outside the counties has a way to the maker of machines of every region a route
+/// reaches, and one in the counties to its nearest makers at home, so an order goes where the machines stand
+/// (PER-388). One in the counties whose own maker is abroad has a way to no other region, and its policy keeps it to
+/// that maker while the way is open (ADR466 R4).
 #[test]
 #[ignore = "compiles the played country once"]
-fn a_buyer_of_machines_has_ways_to_every_region_or_to_its_nearest_makers() {
+fn a_buyer_of_machines_has_ways_to_every_region_or_to_its_nearest_makers_at_home() {
     let game = captured_game();
     let opening = game.opening();
     let machine = opening
@@ -4258,7 +4259,27 @@ fn a_buyer_of_machines_has_ways_to_every_region_or_to_its_nearest_makers() {
         .copied()
         .filter(|site| abroad(site))
         .collect();
-    let (mut at_home, mut elsewhere) = (0_usize, 0_usize);
+    let CatalogCapacity::Rolling(RollingProcessSupply::Equipment(equipment)) = &opening.capacity
+    else {
+        panic!("the played country runs on machines");
+    };
+    let site_of: BTreeMap<_, _> = equipment
+        .bindings
+        .iter()
+        .map(|row| (row.process_id, row.site_id))
+        .collect();
+    let own: BTreeMap<_, _> = equipment
+        .investment_policies
+        .iter()
+        .map(|row| {
+            (
+                site_of[&row.process_id],
+                (row.supplier_site_id, row.others_only_while_shut),
+            )
+        })
+        .collect();
+    let most = usize::from(national_economy::ADJUSTED_EQUIPMENT_MAKERS);
+    let (mut at_home, mut kept, mut elsewhere) = (0_usize, 0_usize, 0_usize);
     for (buyer, makers) in &ways {
         assert!(!makers.contains(buyer), "no buyer is its own maker");
         if abroad(buyer) {
@@ -4269,18 +4290,33 @@ fn a_buyer_of_machines_has_ways_to_every_region_or_to_its_nearest_makers() {
                 others,
                 "a buyer abroad reaches the maker of every region"
             );
-        } else if !makers.iter().any(abroad) {
-            at_home += 1;
-            assert!(makers.len() <= usize::from(national_economy::ADJUSTED_EQUIPMENT_MAKERS));
+            assert!(!own[buyer].1, "a buyer abroad is kept to no maker");
+        } else if matches!(place[buyer], EconomicLocation::County(_)) {
+            let (maker, others_only_while_shut) = own[buyer];
+            assert_eq!(
+                others_only_while_shut,
+                abroad(&maker),
+                "at home the buyers whose own maker is abroad are kept to it, and no other"
+            );
+            let far: Vec<_> = makers.iter().filter(|site| abroad(site)).collect();
+            if others_only_while_shut {
+                kept += 1;
+                assert_eq!(far, [&maker], "it has a way to no other region");
+                assert!(makers.len() > 1, "makers at home stand in for it");
+            } else {
+                at_home += 1;
+                assert!(far.is_empty(), "a buyer dealt a maker at home buys at home");
+            }
+            assert!(makers.len() <= most);
         }
     }
     println!(
-        "MACHINE WAYS: {} ways of {} in the opening; {at_home} buyers at home only, {elsewhere} abroad, {} regions with a maker",
+        "MACHINE WAYS: {} ways of {} in the opening; {at_home} buyers at home only, {kept} at home with a maker abroad, {elsewhere} abroad, {} regions with a maker",
         ways.values().map(BTreeSet::len).sum::<usize>(),
         opening.logistics.supplier_routes.len(),
         regions.len(),
     );
-    assert!(at_home > 0 && elsewhere > 0);
+    assert!(at_home > 0 && kept > 0 && elsewhere > 0);
 }
 
 /// Equipment paid at delivery (PER-379) beside the mend.

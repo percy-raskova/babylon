@@ -329,6 +329,7 @@ fn installation_choice_pledged_stock_does_not_suppress_a_real_replacement_purcha
             maximum_purchase_per_period: 1,
             expansion_earnings_fraction_bps: 0,
             cash_floor: crate::money(0),
+            others_only_while_shut: false,
         });
     });
     let closed = babylon_material_circuit::advance_material_circuit(&catalog, &state)

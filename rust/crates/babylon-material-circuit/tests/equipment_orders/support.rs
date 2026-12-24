@@ -90,6 +90,8 @@ pub struct Maker {
     reason = "one flag a rule, as the market policy has them"
 )]
 pub struct Rules {
+    /// The buyer keeps to its dealt maker while the way to it is open.
+    pub others_only_while_shut: bool,
     pub free_cash: bool,
     pub any_maker: bool,
     /// A new order goes to the makers whose machines come soonest (ADR466).
@@ -234,6 +236,7 @@ impl World {
                 maximum_purchase_per_period: self.maximum_purchase,
                 expansion_earnings_fraction_bps: 10_000,
                 cash_floor: money(self.equipment_floor),
+                others_only_while_shut: self.rules.others_only_while_shut,
             }],
         }
     }

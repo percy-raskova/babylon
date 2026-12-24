@@ -1023,6 +1023,7 @@ fn policies(
         .is_some_and(|dealt| dealt.get(&actor.site_id) == Some(&supplier))
         && matches!(actor.location, EconomicLocation::County(_))
         && !sourcing.abroad.contains(&process);
+    let mut others_only_while_shut = false;
     if let Some(ways) = sourcing.ways.as_mut() {
         let locations = sourcing
             .providers
@@ -1031,6 +1032,11 @@ fn policies(
         let near = (locations, cargo);
         makers.extend(if was_dealt {
             ways.beside(builder, sourcing.network, near, actor, supplier)?
+        } else if matches!(actor.location, EconomicLocation::County(_)) {
+            // The makers at home stand in for the one abroad once its region is cut off, and for no other reason.
+            let at_home = ways.for_a_shut_way(builder, sourcing.network, near, actor, supplier)?;
+            others_only_while_shut = !at_home.is_empty();
+            at_home
         } else {
             ways.abroad(builder, sourcing.network, near, actor, supplier)?
         });
@@ -1062,6 +1068,7 @@ fn policies(
         maximum_purchase_per_period: cap,
         expansion_earnings_fraction_bps: builder.policy.equipment.expansion_earnings_fraction_bps,
         cash_floor: markets::payroll(builder, actor.site_id)?,
+        others_only_while_shut,
     });
     Ok(())
 }

@@ -736,6 +736,7 @@ mod tests {
             maximum_purchase_per_period: 1,
             expansion_earnings_fraction_bps: 10_000,
             cash_floor: Currency::from_micro_units(0),
+            others_only_while_shut: false,
         }
     }
 

@@ -473,6 +473,15 @@ market_clearing:
     the flag writes u16 51 after version 50 where that is written, else after every version before it, and before
     every other version, then the bytes the same catalog writes without it. A catalog that does not set the flag
     orders the makers by price, then site id
+  PER388_others_only_while_shut: >-
+    a mark of an equipment policy (InvestmentPolicy.others_only_while_shut), kept in the catalog; read only where any
+    maker with stock may fill an equipment order (PER-379). The buyer has its policy's own maker alone while the way
+    to it is among those it may use. While that way passes a corridor a rule holds at nothing (ADR392 A3), read where
+    PER388_equipment_soonest_maker_first is set, the buyer's other makers are read as for any buyer; where every way
+    is shut, the ways are read as if none were. A catalog with a policy so marked writes u16 53 after version 51 where
+    that is written, else after every version before it, and before every other version, then the bytes the same
+    catalog writes without the marks, then the count of the marked policies as u32 and each one's process id, in
+    process order. Version 52 is the same rule for goods (ADR392 B13)
   PER370_equipment_fund_before_payout: >-
     one asking and no stored field. At the close, after the taxes and the collections and before a workplace
     pays its owners, each workplace with an equipment policy sets aside a fund: min(its net income of the
@@ -1750,7 +1759,8 @@ productive_equipment:
     installation_policies: [process_id, target_tag_u8, target_units_u64,
                             maximum_started_units_per_period, maximum_hours_per_period]
     investment_policies: [process_id, supplier_site_id, replacement_target_units, maximum_installed_units,
-                          maximum_purchase_per_period, expansion_earnings_fraction_bps_u16, cash_floor]
+                          maximum_purchase_per_period, expansion_earnings_fraction_bps_u16, cash_floor,
+                          others_only_while_shut (in the catalog, the tail of version 53)]
   asset_tag_u8: {installation: 0, installed: 1}
   installation_target_tag_u8: {fixed_units: 1, production_plan: 2}
   installation_target_payload: Fixed uses target units; production plan uses explicit replacement units.

@@ -51,7 +51,10 @@ ADR510_offices_care_and_leisure_buy_no_ore:
     - Peak memory 6.06 GB before and 5.90 GB after. A turn took 65.2 and 63.0 seconds on average.
     - At work at home in period 52: 159.1 million before and 157.8 million after. From period 13 on the change costs
       1.07 million jobs on average, 0.7 in 100. The first pair, to period 47, gave 1.06 million, so it is not chance.
-      The gap is under 0.4 million up to period 20 and opens after that. Which trades lose the jobs is being traced.
+      The gap is under 0.4 million up to period 20 and opens after that. In periods 29 to 36 the three
+      trades of R1 lose all of it: household services 133 of 185 million hours a period, business services 39 and
+      leisure 21, with small gains elsewhere. Pay an hour in household services is 5 in 100 lower by then. Why is not
+      shown yet: short fuel at the power supplier and slower pay both fit.
     - Worst single period -0.58 in 100 before and -0.51 after. Worst 13 periods -2.38 and -3.10, where the limit is
       15.
     - The first region abroad breaks away in period 38 before and 34 after.

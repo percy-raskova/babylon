@@ -487,16 +487,20 @@ fn production_rule_pack_selection_filters_before_applying_the_bsl_bound() {
     assert_eq!(bounded_rule_pack_paths(paths), vec![late_rule]);
 }
 
+/// Where the rules of the scenario `name` stand.
+fn scenario_dir(name: &str) -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../../content/scenarios")
+        .join(name)
+}
+
 #[test]
 fn every_production_rule_identity_is_governed_independently_of_its_content() {
     let rules_dir = concat!(env!("CARGO_MANIFEST_DIR"), "/content/rules");
     let paths = std::fs::read_dir(rules_dir)
         .unwrap_or_else(|error| panic!("cannot read {rules_dir}: {error}"))
         .map(|entry| entry.expect("production rule directory entry").path());
-    let michigan =
-        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../content/scenarios/michigan");
-    let national =
-        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../content/scenarios/national");
+    let (michigan, national) = (scenario_dir("michigan"), scenario_dir("national"));
     let files = bounded_rule_pack_paths(paths.chain([
         michigan.join("material-cycle.bsl"),
         michigan.join("organizer-cycle.bsl"),

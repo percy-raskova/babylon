@@ -479,6 +479,11 @@ pub enum GameProgramTerms {
         wage_share_bps: u16,
         half_periods: u16,
     },
+    /// What the rule `vitality/food-stamps` decides each period (ADR404). It may leave out a person without
+    /// work for more than `jobless_periods` periods.
+    DecidedByRule {
+        jobless_periods: u16,
+    },
     /// Each dependency named is owed this sum a year, dealt over the people it opens with (ADR403).
     YearlyByDependency {
         a_year: BTreeMap<UsDependency, Currency>,
@@ -491,6 +496,8 @@ pub enum GameProgramRecipients {
     NoEarnerAtOpening,
     EarningOrResidenceAtOpening,
     CollectiveResidenceAtOpening,
+    /// Whoever the program's rule names, period by period: none at the opening.
+    NamedByRule,
     /// The working household of each dependency the program's terms name.
     DependencyAtOpening,
 }

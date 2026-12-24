@@ -6,6 +6,7 @@ use super::CapitalContributionReceipt;
 use super::DebtBook;
 use super::DebtPeriod;
 use super::DistributionReceipt;
+use super::FoodAidClaim;
 use super::PublicAllocation;
 use super::PublicBudgetReceipt;
 use super::PublicDebtReceipt;
@@ -101,6 +102,7 @@ impl FinancialClose {
         state: &mut MaterialCircuitState,
         costs: &mut CostClose,
         movements: &mut Vec<MoneyTransferReceipt>,
+        food_aid: &[FoodAidClaim],
     ) -> Result<Self> {
         let mut result = Self {
             public_budgets: vec![],
@@ -112,7 +114,7 @@ impl FinancialClose {
             debt: vec![],
         };
         result.contribute(state, costs, movements)?;
-        result.public_funding(catalog, state, costs, movements)?;
+        result.public_funding(catalog, state, costs, movements, food_aid)?;
         Ok(result)
     }
     fn contribute(
@@ -171,10 +173,13 @@ impl FinancialClose {
         state: &mut MaterialCircuitState,
         costs: &mut CostClose,
         movements: &mut Vec<MoneyTransferReceipt>,
+        food_aid: &[FoodAidClaim],
     ) -> Result<()> {
         // What the programs owe is read from the state as the period opens, before any payment.
         let dues = match &state.accounting {
-            CircuitAccounting::Monetary(e) => programs::program_dues(state, &e.financial.programs)?,
+            CircuitAccounting::Monetary(e) => {
+                programs::program_dues(state, &e.financial.programs, food_aid)?
+            }
             CircuitAccounting::PhysicalControl => return Ok(()),
         };
         let period = state.period;

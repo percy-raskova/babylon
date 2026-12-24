@@ -101,6 +101,11 @@ decisions:
     status: accepted
     date: '2026-12-24'
     file: ADR405_goods_go_the_way_that_costs_least.yaml
+  ADR404_food_stamps_go_on_when_the_benefit_ends:
+    title: The country's fund pays food stamps to a county's household whose income does not cover its needs, and a BSL rule decides who and how much
+    status: accepted
+    date: '2026-12-23'
+    file: ADR404_food_stamps_go_on_when_the_benefit_ends.yaml
   ADR403_the_country_pays_its_dependencies_food_aid_and_pensions:
     title: The country's fund pays the people of five United States dependencies the food aid and the Social Security they are paid in fact
     status: accepted

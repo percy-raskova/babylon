@@ -221,6 +221,20 @@ pub enum PublicProgramTerms {
     /// For each person of the recipient's cohort, the recipient's own amount (`PublicProgram::own_amounts`)
     /// times `share_bps / 10_000`, rounded down (tag 3). The amounts are fixed; the share may change.
     PerPersonOwn { share_bps: u32 },
+    /// What a rule decided for this period, household by household (tag 4): each close is given the claims
+    /// (`FoodAidClaim`), so the program names no recipients. A person jobless for more than `jobless_periods`
+    /// periods is one the rule may leave out (ADR404).
+    FoodAid { jobless_periods: u16 },
+}
+/// The food aid a rule decided that one household account is owed this period (ADR404).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FoodAidClaim {
+    /// The household account.
+    pub recipient: FinalDemandPrincipalId,
+    /// The persons it covers, above 0.
+    pub covered_persons: u64,
+    /// What it is owed, above 0.
+    pub due: Currency,
 }
 /// The most a tag-3 share may be: ten times the amounts.
 pub const MAX_PROGRAM_SHARE_BPS: u32 = 100_000;
@@ -235,9 +249,9 @@ pub struct PublicProgram {
     pub rank: u32,
     /// Its kind is fixed; its figures may change.
     pub terms: PublicProgramTerms,
-    /// May change. Each is the principal of a household account.
+    /// May change. Each is the principal of a household account. Empty under tag 4 and no other.
     pub recipients: Vec<FinalDemandPrincipalId>,
-    /// Under tag 3 one amount a person for each recipient, in the recipients' order; empty under tags 1 and 2.
+    /// Under tag 3 one amount a person for each recipient, in the recipients' order; empty under every other.
     /// Each amount is fixed for its recipient: a change of recipients adds or removes a recipient with its amount.
     pub own_amounts: Vec<Currency>,
 }

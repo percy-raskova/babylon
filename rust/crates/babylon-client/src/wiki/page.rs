@@ -3179,7 +3179,7 @@ mod tests {
             "thirteen cards share one absence, and it is said once:\n{shown}"
         );
         assert_eq!(
-            count_of(&lines, "The same holds for 11 other cards on this page."),
+            count_of(&lines, "The same holds for 12 other cards on this page."),
             1,
             "the page says how many cards the one line stands for:\n{shown}"
         );

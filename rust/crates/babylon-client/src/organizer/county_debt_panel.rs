@@ -85,8 +85,8 @@ fn readings_lines(text: &mut String, then: &CountyDebtReadings, now: &CountyDebt
         text,
         &format!(
             "  Arrears · {} → {} · {}",
-            human_numbers::currency_to_cent(then.arrears_micros),
-            human_numbers::currency_to_cent(now.arrears_micros),
+            human_numbers::money(then.arrears_micros),
+            human_numbers::money(now.arrears_micros),
             change(then.arrears_micros, now.arrears_micros)
         ),
     );
@@ -99,7 +99,7 @@ fn choice(body: &CountyDebtChoiceBody) -> String {
         &mut text,
         &format!(
             "Owes · {} · protected · {}",
-            human_numbers::currency_to_cent(body.owed_micros),
+            human_numbers::money(body.owed_micros),
             order_words(body.before)
         ),
     );
@@ -157,9 +157,9 @@ fn payment(body: &CountyDebtFundingBody) -> String {
         &mut text,
         &format!(
             "Debt service · paid {} of {} due · arrears now {}",
-            human_numbers::currency_to_cent(body.service_paid_micros),
-            human_numbers::currency_to_cent(body.service_due_micros),
-            human_numbers::currency_to_cent(body.arrears_micros)
+            human_numbers::money(body.service_paid_micros),
+            human_numbers::money(body.service_due_micros),
+            human_numbers::money(body.arrears_micros)
         ),
     );
     if body.skipped() {
@@ -173,8 +173,8 @@ fn payment(body: &CountyDebtFundingBody) -> String {
         &mut text,
         &format!(
             "City PD's force · paid {} of {}",
-            human_numbers::currency_to_cent(body.force_paid_micros),
-            human_numbers::currency_to_cent(body.force_asked_micros)
+            human_numbers::money(body.force_paid_micros),
+            human_numbers::money(body.force_asked_micros)
         ),
     );
     line(

@@ -321,13 +321,18 @@ const WAY_IN_BORDER: Color = palette::DIM;
 
 const CARD_SURFACE: SurfaceId = SurfaceId::CountyDossier;
 
+/// The faintest words. The chrome's own grey is for lines and borders: words in it can't be read.
+fn faint_words() -> Color {
+    palette::BONE.with_alpha(0.55)
+}
+
 pub(crate) fn tone_color(tone: DossierTone) -> Color {
     match tone {
         DossierTone::Bone => palette::BONE,
         DossierTone::BoneDim => palette::BONE.with_alpha(0.7),
         DossierTone::Gold => palette::GOLD,
         DossierTone::Crimson => palette::CRIMSON,
-        DossierTone::Dim => palette::DIM,
+        DossierTone::Dim => faint_words(),
     }
 }
 
@@ -1765,6 +1770,10 @@ fn paint_zones(
                 let rows = page.map_or_else(Vec::new, |page| {
                     page.signals
                         .iter()
+                        .filter(|signal| {
+                            presentation.signal_detail() != SignalDetailLevel::Collapsed
+                                || signal.label() != dossier_compose::COUNTY_CODE
+                        })
                         .map(|signal| {
                             dossier_compose::retained_signal_segments(
                                 signal,
@@ -2159,17 +2168,18 @@ fn polish_observer_card(
         if surface.id != CARD_SURFACE {
             continue;
         }
-        let next = if color.0 == palette::DIM || color.0 == palette::BONE.with_alpha(0.7) {
-            theme::GRAY
-        } else if color.0 == palette::BONE {
-            theme::PAPER
-        } else if color.0 == palette::GOLD {
-            theme::YELLOW
-        } else if color.0 == palette::CRIMSON {
-            theme::RED
-        } else {
-            color.0
-        };
+        let next =
+            if [palette::DIM, faint_words(), palette::BONE.with_alpha(0.7)].contains(&color.0) {
+                theme::GRAY
+            } else if color.0 == palette::BONE {
+                theme::PAPER
+            } else if color.0 == palette::GOLD {
+                theme::YELLOW
+            } else if color.0 == palette::CRIMSON {
+                theme::RED
+            } else {
+                color.0
+            };
         if color.0 != next {
             color.0 = next;
         }

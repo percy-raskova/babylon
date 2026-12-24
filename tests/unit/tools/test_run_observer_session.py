@@ -610,8 +610,6 @@ def test_local_auto_publication_uses_separate_credentials_and_reaps_its_child(
     writer, reader = launcher.child_environments(
         {
             "BABYLON_RUNTIME_DSN": "owner",
-            "BABYLON_REOPEN_CAMPAIGN": "untrusted ambient campaign",
-            "BABYLON_NEW_CAMPAIGN": "untrusted ambient campaign",
             "PGPASSWORD": "unwanted",
         },
         launcher.ReaderCredentials("observer", "known"),
@@ -637,16 +635,8 @@ def test_local_auto_publication_uses_separate_credentials_and_reaps_its_child(
         "watch-database",
         "--session-stdin",
     ]
-    assert worker.options["env"].get("BABYLON_REOPEN_CAMPAIGN") == (
-        str(CAMPAIGN) if preset is None else None
-    )
-    assert worker.options["env"].get("BABYLON_NEW_CAMPAIGN") == (
-        str(CAMPAIGN) if preset in launcher.HOUSEHOLD_LOCATIONS else None
-    )
-    assert "BABYLON_NEW_CAMPAIGN" not in runtime.options["env"]
-    assert "BABYLON_NEW_CAMPAIGN" not in client.options["env"]
-    assert "BABYLON_REOPEN_CAMPAIGN" not in runtime.options["env"]
-    assert "BABYLON_REOPEN_CAMPAIGN" not in client.options["env"]
+    for child in children:
+        assert child.options["env"]["MIMALLOC_PURGE_DELAY"] == "0", "freed memory goes back at once"
     assert worker.options["env"]["BABYLON_RUNTIME_DSN"] == "owner"
     assert worker.options["env"]["BABYLON_OBSERVER_DSN"] == "observer"
     assert (

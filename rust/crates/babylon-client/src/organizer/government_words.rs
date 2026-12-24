@@ -133,7 +133,7 @@ pub(super) fn value_words(value: &LawValue) -> String {
             .map(|step| {
                 format!(
                     "{} an hour from period {}",
-                    human_numbers::currency_to_cent(step.hourly_micros),
+                    human_numbers::money(step.hourly_micros),
                     step.from_period
                 )
             })
@@ -157,7 +157,7 @@ pub(super) fn value_words(value: &LawValue) -> String {
             .map(|step| {
                 format!(
                     "{} a unit a period from period {}",
-                    human_numbers::currency_to_cent(step.unit_micros),
+                    human_numbers::money(step.unit_micros),
                     step.from_period
                 )
             })
@@ -171,7 +171,7 @@ pub(super) fn bill_words(bill: OrganizerBill) -> String {
     match bill {
         OrganizerBill::CountyPayFloor(rate) => format!(
             "a pay floor for the county's own workers of {} an hour",
-            human_numbers::currency_to_cent(rate.hourly_micros)
+            human_numbers::money(rate.hourly_micros)
         ),
         OrganizerBill::OrderWhenShort(order) => format!(
             "when the county is short, it pays {} first",
@@ -179,39 +179,31 @@ pub(super) fn bill_words(bill: OrganizerBill) -> String {
         ),
         OrganizerBill::PrivatePayFloor(rate) => format!(
             "a pay floor for the employers in the county of {} an hour",
-            human_numbers::currency_to_cent(rate.hourly_micros)
+            human_numbers::money(rate.hourly_micros)
         ),
         OrganizerBill::CountyRelief(unit) => format!(
             "county relief of {} a unit a period",
-            human_numbers::currency_to_cent(unit.unit_micros)
+            human_numbers::money(unit.unit_micros)
         ),
     }
 }
 
-/// The first four bytes of an identity.
-fn short(bytes: [u8; 32]) -> String {
+/// A row of law by its name: its government, its lever and the period it starts in.
+fn row_name(row: &LawRow) -> String {
     format!(
-        "{:02x}{:02x}{:02x}{:02x}",
-        bytes[0], bytes[1], bytes[2], bytes[3]
-    )
-}
-
-/// A row of law by its name: its government, its lever and its identity.
-fn row_name(row: &LawRow, id: LawRowId) -> String {
-    format!(
-        "{}'s row on {} (row {})",
+        "{}'s row on {} (from period {})",
         jurisdiction_words(row.jurisdiction),
         lever_words(row.lever),
-        short(id.0)
+        row.effective.from
     )
 }
 
-/// The row of `page`'s law named `id`, by its name; an identity the page lists no row for is
-/// named by its bytes alone.
+/// The row of `page`'s law named `id`, by its name; one the page does not list is
+/// said to be so.
 fn named_row(page: &CountyGovernmentPage, id: LawRowId) -> String {
     page.law.iter().find(|line| line.id == id).map_or_else(
-        || format!("row {}, which this page does not list", short(id.0)),
-        |line| row_name(&line.row, line.id),
+        || "a law this page does not list".into(),
+        |line| row_name(&line.row),
     )
 }
 
@@ -233,7 +225,7 @@ fn status_words(page: &CountyGovernmentPage, line: &LawLine) -> String {
 
 fn enacting_words(act: &EnactingAct) -> String {
     match act {
-        EnactingAct::Event(id) => format!("enacted by the body's vote (event {})", short(id.0)),
+        EnactingAct::Event(_) => "enacted by the body's vote".into(),
         EnactingAct::Observed(source) => format!("Observed: {source}"),
     }
 }
@@ -691,7 +683,7 @@ pub(super) fn election_law(text: &mut String, page: &CountyGovernmentPage) {
 }
 
 fn ledger_words(ledger: &CountyLedgerPage) -> String {
-    let money = human_numbers::currency_to_cent;
+    let money = human_numbers::money;
     let mut text = format!(
         "Cash · {} · spending limit {}",
         money(ledger.cash_micros),
@@ -768,7 +760,7 @@ pub(super) fn book(
                     "\nWe stand for seat {} · {} · naming {} · filed in period {}",
                     candidacy.seat,
                     road_words(candidacy.road),
-                    super::meeting::member_words(candidacy.member),
+                    candidacy.member.party_name(),
                     candidacy.filed_period
                 );
             }

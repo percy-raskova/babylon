@@ -39,7 +39,11 @@ pub(super) fn peer_label(
         }
         .into();
     };
-    if let Some(name) = label.filter(|&name| name != key) {
+    let label = label.filter(|&name| name != key);
+    if let Some((place, what)) = label.and_then(|words| words.split_once('|')) {
+        return account_words(key, place, what, atlas);
+    }
+    if let Some(name) = label {
         return name.into();
     }
     if group == FlowGroup::Industry {
@@ -47,19 +51,30 @@ pub(super) fn peer_label(
             return function.label().into();
         }
     }
-    if let Some((kind, id)) = key.split_once(':') {
-        let kind = match kind {
-            "household_cash" => "Household",
-            "site_cash" => "Operating site",
-            "public_cash" => "Public account",
-            "organization_cash" => "Organization",
-            "company" => "Company",
-            other => other,
-        };
-        let short: String = id.chars().take(8).collect();
-        return format!("{kind} · {short}");
+    if key.contains(':') {
+        return account_words(key, "", "", atlas);
     }
     key.into()
+}
+
+/// What an account is: whose money it holds, and where. The journal tells an account's kind in its
+/// key and gives its place and its trade or company, and no other name, so households of one
+/// county read alike, as they are.
+fn account_words(key: &str, place: &str, what: &str, atlas: &CountyAtlas) -> String {
+    let holder = match key.split_once(':').map(|(kind, _)| kind) {
+        Some("household_cash") => "Households".to_owned(),
+        Some("site_cash" | "company_cash") if !what.is_empty() => what.to_owned(),
+        Some("site_cash") => "A workplace".to_owned(),
+        Some("public_cash") => "Public money".to_owned(),
+        Some("organization_cash") => "An organization".to_owned(),
+        Some("company" | "company_cash") => "A company".to_owned(),
+        _ => "An account".to_owned(),
+    };
+    if place.is_empty() {
+        holder
+    } else {
+        format!("{holder}, {}", rail::location(Some(place), atlas))
+    }
 }
 
 pub(super) fn controls(rail: &mut ChildSpawnerCommands, view: &MoneyView, scope: &Scope) {

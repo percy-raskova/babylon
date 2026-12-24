@@ -75,7 +75,9 @@ impl AmountField {
             return Some((micros / MICROS).to_string());
         }
         // A captured fractional amount is visible and fails whole-dollar editing until replaced.
-        Some(crate::human_numbers::currency(micros).replace(['$', ','], ""))
+        // It stays exact, because this text is read back as the amount.
+        let text = format!("{}.{:06}", micros / MICROS, (micros % MICROS).abs());
+        Some(text.trim_end_matches('0').to_owned())
     }
     fn initial(self, client: &OrganizerClient) -> NoteEditor {
         let text = self.initial_text(client).unwrap_or_default();

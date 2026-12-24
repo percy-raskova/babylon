@@ -510,7 +510,7 @@ mod tests {
                     assert!(children
                         .iter()
                         .filter_map(|child| world.get::<Text>(child))
-                        .any(|text| text.0.contains("Macomb") && text.0.contains("26099")));
+                        .any(|text| text.0.contains("Macomb County, Michigan")));
                     (entity, focus.available)
                 })
                 .collect();

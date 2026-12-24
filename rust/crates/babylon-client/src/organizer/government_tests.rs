@@ -117,7 +117,7 @@ fn the_board_opens_the_government_with_the_law_its_status_and_the_row_that_preem
     assert_eq!(body, reading(&app));
     assert!(body.starts_with(government::QUESTION), "{body}");
     assert!(
-        body.contains("the county (26163) · a pay floor for the employers in the county · $30.00 an hour from period 2 · PREEMPTED: void, by Michigan's row on no local labour rule for private employers (row "),
+        body.contains("the county (26163) · a pay floor for the employers in the county · $30.00 an hour from period 2 · PREEMPTED: void, by Michigan's row on no local labour rule for private employers (from period "),
         "a preempted row names the row above that voids it: {body}"
     );
     assert!(
@@ -155,8 +155,8 @@ fn a_seat_opens_the_county_s_ledger_and_our_seat_s_vote() {
     campaign_tests::assert_lines(
         &body,
         &[
-            "Cash · $5,000.00 · spending limit $9,000.00",
-            "Wayne General · $2,000.00 · paid before relief",
+            "Cash · $5,000 · spending limit $9,000",
+            "Wayne General · $2,000 · paid before relief",
             "  Seat 1 · us · aye",
             "1 aye · 14 nays · FAILED",
         ],

@@ -18,7 +18,7 @@ fn per_cent(bps: u32) -> String {
 
 /// The ledger's lines.
 pub(super) fn lines(ledger: &CountyDebtLedger) -> String {
-    let money = human_numbers::currency_to_cent;
+    let money = human_numbers::money;
     let mut text = String::from("COUNTY DEBT");
     let _ = write!(
         text,

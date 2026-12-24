@@ -9,12 +9,14 @@ use postgres::{Client, Config, NoTls};
 use super::{ArchiveDriverEvent, ArchiveDriverFailure};
 use crate::archive;
 use crate::identity::CampaignId;
+use crate::rebuild_turn::RebuildTurn;
 use crate::ArchiveKnowledge;
 use crate::ArchiveProducerOutcome;
 use crate::PendingArchiveReceipt;
 use crate::{
-    ArchiveWorker, ArchiveWorkerCancellation, CompositeArchiveDossierProducer,
-    PostgresFailureClass, SemanticArchiveError, ARCHIVE_WAKEUP_CHANNEL,
+    ArchiveWorker, ArchiveWorkerCancellation, ArchiveWorkerSweepReport,
+    CompositeArchiveDossierProducer, PostgresFailureClass, SemanticArchiveError,
+    ARCHIVE_WAKEUP_CHANNEL,
 };
 use postgres::Notification;
 use uuid::Uuid;
@@ -145,6 +147,7 @@ fn request_id(event: &ArchiveDriverEvent) -> Option<u64> {
 struct DriverState {
     listener: Option<Client>,
     producer: Option<CompositeArchiveDossierProducer>,
+    turn: Option<RebuildTurn>,
     dirty: bool,
     retry_at: Option<Instant>,
     backoff: Duration,
@@ -157,6 +160,7 @@ impl DriverState {
         Self {
             listener: None,
             producer: None,
+            turn: None,
             dirty: true,
             retry_at: None,
             backoff: WAIT,
@@ -251,7 +255,7 @@ pub(super) fn run(
 }
 
 // The ordered worker alone decides whether a receipt requires production.
-// Successful admission survives retries; failed admission never becomes authority.
+// Admission survives while receipts wait; failed admission never becomes authority.
 pub(super) fn sweep_with_factory<P: crate::ArchiveDossierProducer, T>(
     owner: &RefCell<Option<P>>,
     cancellation: &ArchiveWorkerCancellation,
@@ -311,13 +315,31 @@ fn maintain(
         }
     }
     let owner = RefCell::new(state.producer.take());
+    let turn = RefCell::new(state.turn.take());
     let result = sweep_with_factory(
         &owner,
         cancellation,
-        || crate::captured_archive_producer(config, campaign),
+        || {
+            // The sweep keeps no transaction open while it waits here.
+            let taken = RebuildTurn::wait(&bounded_config(config), || !cancellation.is_stopped());
+            *turn.borrow_mut() = taken;
+            cancellation.check()?;
+            crate::captured_archive_producer(config, campaign)
+        },
         |producer| worker.sweep_cancellable(campaign, producer, cancellation),
     );
-    state.producer = owner.into_inner();
+    // The admitted founding holds a gigabyte and a half that nothing reads between turns, so it stays only
+    // while receipts still wait. The producer is given back before the turn is.
+    if result
+        .as_ref()
+        .is_ok_and(ArchiveWorkerSweepReport::has_pending_work)
+    {
+        state.producer = owner.into_inner();
+        state.turn = turn.into_inner();
+    } else {
+        drop(owner);
+        drop(turn);
+    }
     match result {
         Ok(report) => {
             state.outbox.push(ArchiveDriverEvent::Progress {

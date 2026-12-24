@@ -48,13 +48,19 @@ impl WorkChangeScope<'_> {
     }
 }
 
-/// People at work at one workplace or kind of work: at the open, at the close, hired and let go.
+/// People at work at one workplace or kind of work: at the open, at the close, and every way the count moved
+/// between them.
 #[derive(Clone, Copy, Default)]
 struct People {
     open: u64,
     close: u64,
+    /// Taken on from the people looking for work at the workplace itself.
     hired: u64,
+    /// Taken on from the people looking for work at other workplaces of the place, once those had no work for them.
+    arrived: u64,
     let_go: u64,
+    /// At work at the open and gone from the living before the staffing decision.
+    died: u64,
 }
 
 impl People {
@@ -63,7 +69,9 @@ impl People {
             self.open = self.open.saturating_add(done.opening_employed);
             self.close = self.close.saturating_add(account.employed);
             self.hired = self.hired.saturating_add(done.hires);
+            self.arrived = self.arrived.saturating_add(done.arrived);
             self.let_go = self.let_go.saturating_add(done.separations);
+            self.died = self.died.saturating_add(done.employed_removed);
         }
     }
 
@@ -94,6 +102,28 @@ fn change(from: u64, to: u64) -> Option<String> {
     let sign = if tenths < 0 { "-" } else { "+" };
     let size = tenths.unsigned_abs();
     Some(format!("{sign}{}.{}%", size / 10, size % 10))
+}
+
+/// How the count at the open became the count at the close: every flow that is not zero, so that they add up.
+fn flows(people: People) -> String {
+    let told: Vec<String> = [
+        (people.hired, "hired where they were looking for work"),
+        (
+            people.arrived,
+            "hired by another workplace in the same county",
+        ),
+        (people.let_go, "let go"),
+        (people.died, "died"),
+    ]
+    .into_iter()
+    .filter(|(count, _)| *count > 0)
+    .map(|(count, what)| format!("{} {what}", grouped(count)))
+    .collect();
+    if told.is_empty() {
+        "nobody hired or let go".to_owned()
+    } else {
+        told.join(", ")
+    }
 }
 
 fn moved(people: People) -> String {
@@ -358,9 +388,6 @@ fn workplace_lines(
     }
     for (id, people) in losers.iter().take(WORKPLACES) {
         let site = sites[id];
-        let place = site
-            .county_geoid()
-            .map_or_else(String::new, |geoid| format!(", county {geoid}"));
         let words = causes
             .get(id)
             .map(|cause| cause_words(cause))
@@ -370,12 +397,14 @@ fn workplace_lines(
         } else {
             words.join("; ")
         };
-        lines.push(format!(
-            "  {} ({}{place}): {}; {why}.",
-            site.name,
-            kind_of(site),
-            moved(*people)
-        ));
+        // The game's own names say the trade already: "Wayne County: Food (private)".
+        let kind = kind_of(site);
+        let name = if site.name.contains(&format!(": {kind} (")) {
+            site.name.clone()
+        } else {
+            format!("{} ({kind})", site.name)
+        };
+        lines.push(format!("  {name}: {}; {why}.", moved(*people)));
     }
     lines
 }
@@ -460,12 +489,7 @@ pub fn work_change_lines(
         rules.add(cause);
     }
     let mut lines = vec![
-        format!(
-            "{}; hired {}, let go {}.",
-            moved(total),
-            grouped(total.hired),
-            grouped(total.let_go)
-        ),
+        format!("{}: {}.", moved(total), flows(total)),
         kinds_line(&sites, &by_site),
         rules.line(),
     ];

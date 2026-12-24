@@ -708,6 +708,8 @@ pub(super) enum DispatchCoverage {
 #[derive(Debug)]
 pub(super) struct DispatchPractice<'a> {
     pub receipt: &'a OrganizerReceipt,
+    /// What we did, by name, with the workplace of the county where we did it.
+    pub did: String,
     pub partner: Option<NamedPartner<'a>>,
     pub collection: Option<&'a OrganizerCollectionResolution>,
     pub aid: Option<&'a OrganizerAidResolution>,
@@ -793,6 +795,7 @@ fn collect_practices<'a>(
         }
         let row = DispatchPractice {
             receipt,
+            did: presentation::choice_at(Some(view), receipt.choice),
             partner: receipt
                 .partner_actor_id
                 .map(|actor| known_partner(view, actor)),

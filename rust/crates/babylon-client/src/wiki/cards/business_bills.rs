@@ -77,7 +77,7 @@ pub(crate) fn compose(reading: &SiteBillsReading) -> Vec<Vec<DossierSegment>> {
         rows.push(vec![
             access::segment(format!("{heading}  "), DossierTone::Gold),
             access::segment(
-                human_numbers::currency_to_dollar(side.iter().map(standing).sum()),
+                human_numbers::money(side.iter().map(standing).sum()),
                 DossierTone::Bone,
             ),
         ]);
@@ -87,7 +87,7 @@ pub(crate) fn compose(reading: &SiteBillsReading) -> Vec<Vec<DossierSegment>> {
                 format!(
                     "  and {} more, {}",
                     rest.len(),
-                    human_numbers::currency_to_dollar(rest.iter().map(standing).sum())
+                    human_numbers::money(rest.iter().map(standing).sum())
                 ),
                 DossierTone::Dim,
             )]);
@@ -118,7 +118,7 @@ fn standing_row(row: &BillStanding) -> Vec<DossierSegment> {
         if micros != 0 {
             segments.push(access::segment(" | ".to_owned(), DossierTone::Gold));
             segments.push(access::segment(
-                format!("{} {words}", human_numbers::currency_to_dollar(micros)),
+                format!("{} {words}", human_numbers::money(micros)),
                 tone,
             ));
         }
@@ -156,10 +156,10 @@ mod tests {
         assert_eq!(
             text(&compose(&reading)),
             [
-                "It owes its makers  $50",
-                "  Wayne County: Materials | $40 due next period | $10 late",
-                "Its buyers owe it  $0",
-                "  Oakland County: Food | $7 written off this period",
+                "It owes its makers  $50.00",
+                "  Wayne County: Materials | $40.00 due next period | $10.00 late",
+                "Its buyers owe it  $0.00",
+                "  Oakland County: Food | $7.00 written off this period",
             ]
         );
     }
@@ -172,7 +172,7 @@ mod tests {
         };
         let rows = text(&compose(&reading));
         assert_eq!(rows.len(), NAMED + 2);
-        assert_eq!(rows[NAMED + 1], "  and 2 more, $2");
+        assert_eq!(rows[NAMED + 1], "  and 2 more, $2.00");
     }
 
     #[test]

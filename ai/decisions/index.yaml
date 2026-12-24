@@ -155,6 +155,11 @@ decisions:
     status: accepted
     date: '2026-12-23'
     file: ADR410_the_game_is_played_on_the_organizers_table.yaml
+  ADR411_a_line_opens_only_when_it_has_work_to_do:
+    title: A line of the doctrine tree that changes nothing yet is shown as not open and costs nothing, and each such line has written down what it is to do and where that comes from
+    status: accepted
+    date: '2026-12-24'
+    file: ADR411_a_line_opens_only_when_it_has_work_to_do.yaml
   ADR389_a_want_pays_at_most_twice_its_posted_cost:
     title: In the adjusted economy what a household spends on a comfort or a luxury grows as it gets dear, to twice its posted cost at most, so a market a little short is a little dear and does not take its buyers' spare money
     status: accepted

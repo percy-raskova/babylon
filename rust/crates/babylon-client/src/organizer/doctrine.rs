@@ -21,11 +21,11 @@ use crate::navigation::{GodMode, Perspective};
 use crate::observer::ObserverSession;
 use babylon_persistence::runtime_session::{OrganizerChoice, OrganizerRefusal, OrganizerView};
 use babylon_practice_contract::{
-    self as practice_contract, EventCost, NodeGrant, OrganizerDoctrineNotice, PracticeId,
-    PracticeTargetTag, TreeCatalog, TreeNode, TreeNodeId, BINDING_MEETINGS, CLOSED_CELLS,
-    CRITICISM_AND_SELF_CRITICISM, DOCTRINE_BASE_PRACTICES, FROM_THE_MASSES_TO_THE_MASSES,
-    GENDER_STRAND, LABOUR_ARISTOCRACY_THESIS, OPPRESSED_NATIONS, SERVE_THE_PEOPLE,
-    SOCIAL_INVESTIGATION, THIRTY_FOR_FORTY, WAGE_DEMANDS, WORKPLACE_COMMITTEES,
+    self as practice_contract, DoctrineLines, EventCost, NodeGrant, OrganizerDoctrineNotice,
+    PracticeId, PracticeTargetTag, TreeCatalog, TreeNode, TreeNodeId, BINDING_MEETINGS,
+    CLOSED_CELLS, CRITICISM_AND_SELF_CRITICISM, DOCTRINE_BASE_PRACTICES,
+    FROM_THE_MASSES_TO_THE_MASSES, GENDER_STRAND, LABOUR_ARISTOCRACY_THESIS, OPPRESSED_NATIONS,
+    SERVE_THE_PEOPLE, SOCIAL_INVESTIGATION, THIRTY_FOR_FORTY, WAGE_DEMANDS, WORKPLACE_COMMITTEES,
 };
 use std::fmt::Write as _;
 
@@ -81,10 +81,11 @@ pub(super) const HOW_TO_DECLARE: [&str; 5] = [
 ];
 
 /// What holding a node does.
-pub(super) const WHAT_A_LINE_DOES: [&str; 3] = [
+pub(super) const WHAT_A_LINE_DOES: [&str; 4] = [
     "The anti-imperialist line and trade-union economism exclude each other: holding one shuts the other.",
     "A line changes what we can do, never a number.",
     "Agitation and the strike each need a line that opens them.",
+    "A line that is not open yet changes nothing in the game so far, so we cannot take it up and it costs nothing.",
 ];
 
 /// What a node takes, and what happens when it is not paid.
@@ -170,6 +171,11 @@ pub(super) fn opens(node: &TreeNode, act: PracticeId) -> bool {
     node.grants.contains(&NodeGrant::OpensPractice(act))
 }
 
+/// Whether the game has work for `node` yet, or for a node it leads to (ADR411 N1).
+pub(super) fn is_open(node: &TreeNode) -> bool {
+    DoctrineLines::default().opens(&node.id)
+}
+
 /// What holding `node` lets us do, as the game plays it today. The game asks the tree only whether a line opens
 /// agitation or the strike, and which line a strike is called on. A node that opens neither says so, and says
 /// where it leads.
@@ -184,6 +190,9 @@ pub(super) fn lets_us(node: &TreeNode) -> String {
     if opens(node, PracticeId::Agitate) {
         return "We can agitate, at the workplace and in the neighbourhood. It makes people ready for a strike."
             .into();
+    }
+    if !is_open(node) {
+        return "It changes nothing in the game so far.".into();
     }
     let catalog = practice_contract::doctrine_tree_catalog();
     let next = catalog
@@ -331,12 +340,24 @@ pub(super) fn label(choice: OrganizerChoice) -> &'static str {
 /// leaves, where the view carries our holding, and its whole cost where it does not.
 pub(super) fn declaration_hours(view: &OrganizerView, choice: OrganizerChoice) -> Option<u64> {
     let node = declared_node(choice)?;
+    if not_open(view, choice) {
+        return Some(0);
+    }
     Some(view.doctrine.as_ref().map_or(node.cost.hours, |notice| {
         notice
             .hours_owed(node.identity())
             .unwrap_or(node.cost.hours)
             .min(notice.hours_after_upkeep())
     }))
+}
+
+/// Whether `choice` declares a node that is not open and that we do not hold. The page never drafts one:
+/// it is an order that a saved game carries (ADR411 N2).
+pub(super) fn not_open(view: &OrganizerView, choice: OrganizerChoice) -> bool {
+    let (Some(notice), Some(node)) = (view.doctrine.as_ref(), declared_node(choice)) else {
+        return false;
+    };
+    !notice.lines.opens(&node.id)
 }
 
 /// Whether the declaration `choice` makes would only study its node next period: the view carries
@@ -472,10 +493,14 @@ pub(super) fn standing_words(view: &OrganizerView, node: &TreeNode) -> String {
             "ours to study · a period puts in {}",
             hours(notice.hours_after_upkeep())
         ),
+        Standing::Blocked(OrganizerRefusal::DoctrineNotOpen) => "not open yet".into(),
         Standing::Blocked(why) => format!("shut · {}", blocked_words(notice, node, why)),
         Standing::NotPlayed => "not held".into(),
     };
     match studied {
+        Some(studied) if !notice.lines.opens(&node.id) => {
+            format!("{words} · the {studied} we studied are kept")
+        }
         Some(studied) => format!("{words} · studied {studied}"),
         None => words,
     }
@@ -486,8 +511,16 @@ pub(super) fn node_terms(node: &TreeNode) -> [String; 6] {
     [
         format!("Requires · {}", names(&node.requires)),
         format!("Excludes · {}", names(&node.excludes)),
-        format!("Cost to take up · {}", cost_words(node.cost)),
-        format!("Upkeep · {} a period", cost_words(node.upkeep)),
+        if is_open(node) {
+            format!("Cost to take up · {}", cost_words(node.cost))
+        } else {
+            "Cost to take up · nothing, because it is not open yet".into()
+        },
+        if is_open(node) {
+            format!("Upkeep · {} a period", cost_words(node.upkeep))
+        } else {
+            "Upkeep · nothing until it opens".into()
+        },
         format!("What it lets us do · {}", lets_us(node)),
         format!("In the tree, and not played yet · {}", unplayed(node)),
     ]
@@ -512,6 +545,9 @@ fn unplayed(node: &TreeNode) -> String {
 
 /// What a node takes, on one line.
 pub(super) fn price(node: &TreeNode) -> String {
+    if !is_open(node) {
+        return "Costs nothing until it opens".into();
+    }
     format!(
         "{} to take up · then {} a period",
         cost_words(node.cost),
@@ -542,7 +578,10 @@ pub(super) fn line_words(view: &OrganizerView) -> String {
     let catalog = practice_contract::doctrine_tree_catalog();
     let mut study = String::new();
     for row in &notice.studying {
-        if let Some(node) = catalog.get(&row.node) {
+        if let Some(node) = catalog
+            .get(&row.node)
+            .filter(|node| notice.lines.opens(&node.id))
+        {
             let _ = write!(
                 study,
                 " Studying {}: {} of {}.",

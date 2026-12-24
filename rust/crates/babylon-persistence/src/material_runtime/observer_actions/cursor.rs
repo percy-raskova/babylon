@@ -69,8 +69,7 @@ pub(in crate::material_runtime) fn reconstruct(
             choice: receipt.choice,
         };
         // Only the original admitted command can reconstruct this consumed input.
-        if let Ok(commitment) = babylon_practice_contract::admit_organizer(config, prior, &command)
-        {
+        if let Ok(commitment) = babylon_practice_contract::admit_accepted(config, prior, &command) {
             if Some(commitment.commitment_id) == receipt.commitment_id
                 && accepted.replace(commitment).is_some()
             {

@@ -4,14 +4,14 @@
 use super::{agitation, aid, support};
 use babylon_practice_contract::OrganizerInquiry;
 use babylon_practice_contract::{
-    DoctrineAdoption, DoctrineBook, EventActor, EventCause, EventCost, OrganizerActParties,
-    OrganizerChoice, OrganizerConfig, OrganizerDoctrineNotice, OrganizerDoctrinePayment,
-    OrganizerDoctrineTerms, OrganizerError, OrganizerHearingMandate, OrganizerHearingOffer,
-    OrganizerOutcome, OrganizerPeriodJournal, OrganizerRefusal, OrganizerState,
-    OrganizerStrikeTerms, OrganizerTimeUse, PracticeId, PracticeTargetTag, ResolvedOrganizerPeriod,
-    StrikeLine, TreeKind, TreeNodeId, BINDING_MEETINGS, CLOSED_CELLS, CRITICISM_AND_SELF_CRITICISM,
-    DOCTRINE_ADOPTION_CELL, FROM_THE_MASSES_TO_THE_MASSES, LABOUR_ARISTOCRACY_THESIS,
-    SERVE_THE_PEOPLE, SOCIAL_INVESTIGATION, WORKPLACE_COMMITTEES,
+    DoctrineAdoption, DoctrineBook, DoctrineLines, EventActor, EventCause, EventCost,
+    OrganizerActParties, OrganizerChoice, OrganizerConfig, OrganizerDoctrineNotice,
+    OrganizerDoctrinePayment, OrganizerDoctrineTerms, OrganizerError, OrganizerHearingMandate,
+    OrganizerHearingOffer, OrganizerOutcome, OrganizerPeriodJournal, OrganizerRefusal,
+    OrganizerState, OrganizerStrikeTerms, OrganizerTimeUse, PracticeId, PracticeTargetTag,
+    ResolvedOrganizerPeriod, StrikeLine, TreeKind, TreeNodeId, BINDING_MEETINGS, CLOSED_CELLS,
+    CRITICISM_AND_SELF_CRITICISM, DOCTRINE_ADOPTION_CELL, FROM_THE_MASSES_TO_THE_MASSES,
+    LABOUR_ARISTOCRACY_THESIS, SERVE_THE_PEOPLE, SOCIAL_INVESTIGATION, WORKPLACE_COMMITTEES,
 };
 use serde_json::Value;
 
@@ -28,14 +28,17 @@ pub(super) fn declare(slug: &str) -> OrganizerChoice {
     }
 }
 
-/// The household-bound campaign with agitation terms, a strike site and the doctrine tree.
+/// The household-bound campaign with agitation terms, a strike site and the whole doctrine tree: the
+/// nodes that are not open yet cost what they are authored to cost, so every price has a test.
 pub(super) fn declaring() -> OrganizerConfig {
     let mut config = agitation::agitating();
     config.strike = Some(OrganizerStrikeTerms {
         site_id: [21; 32],
         unit_id: [22; 32],
     });
-    config.doctrine = Some(OrganizerDoctrineTerms {});
+    config.doctrine = Some(OrganizerDoctrineTerms {
+        lines: DoctrineLines::Whole,
+    });
     babylon_practice_contract::validate_organizer_config(&config)
         .expect("the doctrine terms are valid");
     config
@@ -110,6 +113,7 @@ fn a_campaign_with_doctrine_terms_opens_an_empty_book_and_one_without_keeps_none
             hours_available: BODY_HOURS,
             organization_account_id: Some(account(&config)),
             studying: vec![],
+            lines: DoctrineLines::Whole,
         })
     );
 
@@ -200,6 +204,7 @@ fn declaring_a_root_spends_its_hours_and_dates_the_adoption() {
             hours_available: BODY_HOURS,
             organization_account_id: Some(account(&config)),
             studying: vec![],
+            lines: DoctrineLines::Whole,
         })
     );
     let bytes = babylon_practice_contract::encode_organizer_state(&resolved.state)
@@ -305,7 +310,9 @@ fn a_node_that_costs_money_is_admitted_only_where_the_organization_has_an_accoun
     );
     // The household-bound campaign with no collection mandate: its organization keeps no account.
     let mut without = support::captured_household_config();
-    without.doctrine = Some(OrganizerDoctrineTerms {});
+    without.doctrine = Some(OrganizerDoctrineTerms {
+        lines: DoctrineLines::Whole,
+    });
     babylon_practice_contract::validate_organizer_config(&without)
         .expect("the doctrine terms are valid without an account");
     assert_eq!(without.collection, None);
@@ -322,6 +329,7 @@ fn a_node_that_costs_money_is_admitted_only_where_the_organization_has_an_accoun
         hours_available: BODY_HOURS,
         organization_account_id: None,
         studying: vec![],
+        lines: DoctrineLines::Whole,
     };
     assert_eq!(
         notice.declaration_refusal(id(SERVE_THE_PEOPLE).identity(TreeKind::Doctrine)),
@@ -832,7 +840,9 @@ fn a_call_is_stamped_with_the_line_that_opened_the_strike() {
         site_id: [21; 32],
         unit_id: [22; 32],
     });
-    config.doctrine = Some(OrganizerDoctrineTerms {});
+    config.doctrine = Some(OrganizerDoctrineTerms {
+        lines: DoctrineLines::Whole,
+    });
     babylon_practice_contract::validate_organizer_config(&config)
         .expect("the doctrine terms are valid");
     let call = OrganizerChoice::CallStrike {
@@ -990,7 +1000,9 @@ pub(super) fn hearing_and_doctrine() -> OrganizerConfig {
         OrganizerHearingMandate::SpeakOnly,
         OrganizerHearingMandate::Settle(OrganizerHearingOffer::JointMinutes),
     );
-    config.doctrine = Some(OrganizerDoctrineTerms {});
+    config.doctrine = Some(OrganizerDoctrineTerms {
+        lines: DoctrineLines::Whole,
+    });
     let body = config
         .participants
         .iter_mut()

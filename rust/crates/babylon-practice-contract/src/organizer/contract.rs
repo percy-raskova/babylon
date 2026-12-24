@@ -5,6 +5,7 @@ use super::OrganizerChoice;
 use super::OrganizerCommand;
 use super::OrganizerCommitment;
 use super::OrganizerConfig;
+use super::OrganizerDoctrineTerms;
 use super::OrganizerError;
 use super::OrganizerHearingNotice;
 use super::OrganizerHearingResponse;
@@ -30,6 +31,7 @@ use super::ORGANIZER_MAX_ASKED_STEPS;
 use super::ORGANIZER_RECENT_OBSERVATIONS;
 use super::ORGANIZER_RECENT_RECEIPTS;
 use super::ORGANIZER_SCHEMA_VERSION;
+use crate::DoctrineLines;
 use babylon_kernel::geography::CountyGeoid;
 use serde::Serialize;
 
@@ -1698,6 +1700,33 @@ pub fn admit_organizer(
     };
     validate_organizer_commitment(&commitment)?;
     Ok(commitment)
+}
+
+/// Admit again, as its period resolves or as a saved campaign is read, the command an accepted order
+/// carries. A saved campaign can hold
+/// an order that an earlier build accepted for a doctrine node that is not open (ADR411 N1): it is
+/// admitted on the whole tree's terms, so the campaign goes on, and the order then declares nothing.
+///
+/// # Errors
+///
+/// Returns every [`admit_organizer`] fault.
+pub fn admit_accepted(
+    config: &OrganizerConfig,
+    state: &OrganizerState,
+    command: &OrganizerCommand,
+) -> Result<OrganizerCommitment, OrganizerError> {
+    match admit_organizer(config, state, command) {
+        Err(OrganizerError::Refused(OrganizerRefusal::DoctrineNotOpen)) => {
+            let whole = OrganizerConfig {
+                doctrine: Some(OrganizerDoctrineTerms {
+                    lines: DoctrineLines::Whole,
+                }),
+                ..config.clone()
+            };
+            admit_organizer(&whole, state, command)
+        }
+        admitted => admitted,
+    }
 }
 
 /// Verify the immutable input identity without re-admitting it against a later

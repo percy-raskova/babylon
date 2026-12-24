@@ -1,0 +1,124 @@
+ADR411_a_line_opens_only_when_it_has_work_to_do:
+  status: accepted
+  date: '2026-12-24'
+  title: A line of the doctrine tree that changes nothing yet is shown as not open and costs nothing, and each such line has written down what it is to do and where that comes from
+  issue: PER-386
+  evidence_class: Design (no number of the tree changes; N4 to N7 record work that is not built)
+  authority:
+    - >-
+      Director, 2026-12-17: "focusing on wiring what already exists before we
+      expand new systems."
+    - >-
+      Director, 2026-12-08 (PER-386, Q2): a declared line is what counts, and a
+      node of the tree opens acts or targets.
+    - >-
+      Director, 2026-12-18 (LEDGER, Department III): "Keep as Babylon's own".
+    - ADR410 L11, which says that what the tree gives and no act uses is named as that.
+  context: |
+    The tree holds twelve nodes. Four of them change what the player can do:
+    From the masses to the masses, Labour aristocracy thesis, Workplace
+    committees and Thirty for forty open agitation or a strike. Eight open
+    nothing. Two of those eight lead to a node that does: Social investigation
+    stands before From the masses to the masses, and Wage demands before Thirty for
+    forty. The other six took hours, two of them took dollars as well, and all
+    six took more hours every period, for nothing. A player who reads the tree
+    as written can spend the first periods on them.
+
+    What most of the eight should do has been written down already, in rulings
+    and in designs that run, and it was never joined to the tree. This record
+    says which, and it keeps apart what is ruled, what is designed and what is
+    only proposed.
+  decision: |
+    N1. A node that has no work in play is not open. It stays on its branch,
+    with its name, what it stands on and what it excludes, and it says "not open
+    yet". It cannot be studied or taken up, and it costs nothing. The six are
+    Serve the people, Binding meetings, Criticism and self-criticism, Closed
+    cells, Oppressed nations and Gender strand. The authored prices stay in the
+    tree and in every record, and they count again from the period a node opens.
+    Social investigation and Wage demands keep their prices, because each is the
+    way to a node that has work. A node opens in the change that gives it its
+    work, and never before.
+
+    N2. A saved game that holds one of the six keeps it and stops paying for
+    it. Hours already studied are kept. An order that a save made for one of
+    them, and that has not been carried out, is read as it was given, and
+    its period spends nothing on it and says so. No save is refused for having
+    chosen what the game once sold.
+
+    N3. Which nodes are open is part of the terms the organizer is played
+    with, so a study can play the whole tree. A save made before this record
+    names no such term, and it is played with the six shut.
+
+    N4. Next, because their rules are written and only the line is missing:
+
+      Binding meetings (existing design: PER-401's rule in
+      `organization_meeting.rs`, and ADR423). While we hold it, work that a
+      member does without a decision of the meeting or a promise the meeting
+      accepted is a liberal act, and the next meeting has it to take up. The
+      live meeting hands that rule an empty set of lines and no organizing
+      acts, so it never fires. It is to be handed both.
+
+      Closed cells (existing design: the same rule, PER-386 and PER-401;
+      ruling: Director 2026-08-11, Q20, secrecy follows from line and practice
+      and is never a dial). While we hold it, a member who told a contact what
+      then stood in a public record talked loosely, and the meeting has that to
+      take up. It is to be handed the lines and those records.
+
+      Both are built on the locals and the splits of ADR423 and ADR424, once
+      those are in. Neither gives a local a power of its own.
+
+      Criticism and self-criticism (existing design: the slides of ADR424 S1;
+      proposed: that a meeting may take up again an item it let slide, and clear
+      it for the same hours) follows on the same ground.
+
+    N5. Oppressed nations (existing design: ADR392 B5, movements abroad, and
+      ADR420 R3; ruling: ADR367 R1.3, an alliance is a front and never puts another
+      nation's organization on our roster) waits for the rent work. The target it already
+      names, organizing with another organization, is then a movement abroad.
+      Nations at home wait for ADR367 to be built.
+
+    N6. Proposed, and not to be built on this record:
+
+      Social investigation (existing design: ADR360 R7 and ADR363 R1, where one
+      inquiry covers one workplace; proposed: an inquiry into a class, which
+      covers every workplace of the county where that class works).
+
+      Serve the people (existing design: ADR366 R3 and R6.6, and the standing
+      orders of ADR176; proposed: aid to a neighbourhood as a standing order, to
+      the households that went without).
+
+      Wage demands (existing design: ADR323 PF12, that pay follows prices;
+      proposed: a call that asks for it, as a term of the contract that is won).
+      It keeps its price and its place meanwhile.
+
+      The Director's rule is to join what exists before adding to it, and the
+      cards come after her playtest. Each of these goes to her before it is built.
+
+    N7. Gender strand means unpaid work at home. The ruling of 2026-12-18 (LEDGER)
+      settles it: Department III stays as Babylon's own category, credited to
+      Leopoldina Fortunati and Silvia Federici, and it returns as hours outside
+      the value accounts, never in variable capital and never turned into
+      money. ADR107 has Federici and Maria Mies in the canon, and ADR065 leaves
+      out the "gender aristocracy" frame. ADR270 already keeps a household's
+      hours, unpaid provisioning with them, and it assigns no gender to them and
+      does not hold that sex determines who does that work. The strand keeps to
+      that. It stays shut until Department III returns.
+  alternatives_rejected:
+    - >-
+      Take the six out of the tree: the tree is the whole of the argument, and
+      a branch that ends early says less than one that says where it goes.
+    - >-
+      Keep the six on sale with a line that says they open nothing yet: that is
+      what ADR410 did, and it is still a price for nothing.
+    - >-
+      Set the authored prices to nothing: every saved record of study and
+      adoption is checked against those prices, so old games would not load.
+    - >-
+      Pay back hours and dollars that a saved game spent on the six: those
+      periods happened, and the books of the household and of the organization hold them.
+  consequences: |
+    A new player has six nodes to choose among, and each of them does something or
+    leads to one that does. Three of the tree's branches stop short until N4, N5 and
+    N7 are done.
+    A test keeps the list honest: no open node may stand on a shut one, and the six keep their
+    authored prices.

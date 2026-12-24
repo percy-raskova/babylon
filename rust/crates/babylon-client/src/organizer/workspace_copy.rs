@@ -278,14 +278,13 @@ pub(super) fn terms(view: &OrganizerView, choice: &PracticeChoice) -> String {
     let cost = choice.hours.map_or_else(
         || "Hours unknown".into(),
         |hours| {
-            let hours = crate::observer_ui::grouped(hours);
+            let counted = crate::observer_ui::grouped(hours);
             match choice.hour_use {
-                HourUse::Organizer => format!(
-                    "{hours} of {} organizer-hours",
-                    crate::observer_ui::grouped(choice.available_hours)
-                ),
-                HourUse::SharedMaterial => format!("{hours} shared material hours"),
-                HourUse::LaterCoordination => format!("{hours} later coordination hours"),
+                HourUse::Organizer => {
+                    super::presentation::cost(choice.choice, hours, choice.available_hours)
+                }
+                HourUse::SharedMaterial => format!("{counted} shared material hours"),
+                HourUse::LaterCoordination => format!("{counted} later coordination hours"),
             }
         },
     );

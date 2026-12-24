@@ -80,6 +80,10 @@ pub(super) fn choice_in(view: Option<&OrganizerView>, value: OrganizerChoice) ->
 
 /// A choice's name in a sentence that has room for the place: an act at one workplace of the county names it.
 pub(super) fn choice_at(view: Option<&OrganizerView>, value: OrganizerChoice) -> String {
+    if let (Some(view), OrganizerChoice::CallStrike { workplace, .. }) = (view, value) {
+        let place = super::strike_sites::workplace_name(view, workplace);
+        return format!("{} at {place}", choice_in(Some(view), value));
+    }
     let place = view.zip(babylon_practice_contract::county_act_workplace(value));
     let Some((view, workplace)) = place else {
         return choice_in(view, value).into();
@@ -90,6 +94,30 @@ pub(super) fn choice_at(view: Option<&OrganizerView>, value: OrganizerChoice) ->
     };
     let name = super::organize_sites::workplace_name(view, workplace);
     format!("{act} at {name}")
+}
+
+/// Whether an act is at our own workplace, with its committee: an act at one workplace of the county names that
+/// one, and our organizer does it alone.
+fn with_the_committee(choice: OrganizerChoice) -> bool {
+    matches!(
+        choice,
+        OrganizerChoice::Inquiry(_) | OrganizerChoice::Reinforce
+    ) && babylon_practice_contract::county_act_workplace(choice).is_none()
+}
+
+/// What an act costs of the organizer's hours: a line draws on the hours that the lines we hold leave free, and
+/// every other act on the hours we promised to work outside, which the head of the screen shows too.
+pub(super) fn cost(choice: OrganizerChoice, hours: u64, available: u64) -> String {
+    let kind = if matches!(choice, OrganizerChoice::DeclareDoctrine { .. }) {
+        "free"
+    } else {
+        "promised"
+    };
+    format!(
+        "{} of our {} {kind} organizer-hours",
+        crate::observer_ui::grouped(hours),
+        crate::observer_ui::grouped(available)
+    )
 }
 
 /// A choice's heading: its verb and cell over the specific act, or the act alone for a
@@ -1558,8 +1586,10 @@ fn preview_review(client: &OrganizerClient, preview: &OrganizerPreview) -> Strin
     if let Some(view) = &client.view {
         let _ = write!(text, "\n{}", flavor(view, preview.choice));
     }
-    if let (OrganizerChoice::Inquiry(_) | OrganizerChoice::Reinforce, Some(view)) =
-        (preview.choice, &client.view)
+    if let Some(view) = client
+        .view
+        .as_ref()
+        .filter(|_| with_the_committee(preview.choice))
     {
         let _ = write!(
             text,
@@ -1614,9 +1644,12 @@ fn preview_review(client: &OrganizerClient, preview: &OrganizerPreview) -> Strin
         _ => {
             let _ = write!(
                 text,
-                "\nCost: {} of {} organizer-hours",
-                crate::observer_ui::grouped(preview.required_hours),
-                crate::observer_ui::grouped(preview.available_hours)
+                "\nCost: {}",
+                cost(
+                    preview.choice,
+                    preview.required_hours,
+                    preview.available_hours
+                )
             );
         }
     }
@@ -1786,22 +1819,25 @@ fn accepted_review(client: &OrganizerClient, commitment: &OrganizerCommitment) -
         choice_at(client.view.as_ref(), commitment.command.choice)
     );
     if let Some(view) = &client.view {
-        if matches!(
-            commitment.command.choice,
-            OrganizerChoice::Inquiry(_) | OrganizerChoice::Reinforce
-        ) {
+        if with_the_committee(commitment.command.choice) {
             let _ = write!(
                 text,
                 "\nAt {} · with {}",
                 view.workplace_label, view.workplace_partner_label
             );
         }
-        let hours = crate::observer_ui::grouped(practice_hours(view, commitment.command.choice));
-        let _ = write!(
-            text,
-            " · {hours} of {} organizer-hours",
-            crate::observer_ui::grouped(view.available_hours)
-        );
+        let choice = commitment.command.choice;
+        let hours = practice_hours(view, choice);
+        // The view holds the hours promised to work outside, which a line doesn't draw on.
+        let _ = if matches!(choice, OrganizerChoice::DeclareDoctrine { .. }) {
+            write!(
+                text,
+                " · {} organizer-hours",
+                crate::observer_ui::grouped(hours)
+            )
+        } else {
+            write!(text, " · {}", cost(choice, hours, view.available_hours))
+        };
     }
     if commitment.command.choice == OrganizerChoice::Reinforce {
         let _ = write!(text, "\n{REINFORCE_PURPOSE}\n{REINFORCE_CONSEQUENCE}");

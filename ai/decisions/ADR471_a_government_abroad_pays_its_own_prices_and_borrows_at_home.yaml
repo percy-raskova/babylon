@@ -1,0 +1,101 @@
+ADR471_a_government_abroad_pays_its_own_prices_and_borrows_at_home:
+  status: accepted
+  date: '2026-12-24'
+  title: A government abroad opens with a budget at its own region's prices, borrows from its own businesses when it is short, and can hold a year of taxes against its debt
+  issue: PER-405
+  evidence_class: >-
+    G1 Derived from the opening's own prices; G2 what ADR362 R2 already says;
+    G3 a rate Derived from a published share; G4 Designed
+  authority:
+    - >-
+      ADR362 R2 (Director, 2026-12-15, "Merge both when green"): "every
+      account that keeps a book borrows from its own place's businesses, at
+      home and abroad alike".
+    - >-
+      PER-380 ruling, 2026-12-03 (coordinator under delegation): a public
+      budget follows its receipts, and a deficit is covered by public debt.
+    - >-
+      ADR343 criterion 6 (Director, 2026-12-04 and 05): the periphery
+      survives.
+    - >-
+      Coordinator, 2026-12-24, told to the Director, who can overrule it: all
+      three steps in one change, the African rate recorded as solved from the
+      published share, and the bound read from a year of taxes.
+  context: |
+    The twelve governments abroad opened spending 3,231 thousand million
+    dollars a period and taxed 1,500 in period 1 and 2,000 to 2,700 after it.
+    Their savings were gone by period 28, and then public jobs were cut.
+
+    Most of that gap was a mistake. A public workplace's opening grant is its
+    pay, its inputs and the wear of its machines, less its fees. The compiler
+    counted the inputs of a workplace abroad at the country's prices, while the
+    sellers it buys from post their own region's lower prices (O5, schema 8).
+    It already corrected the workplace's cash for that and not its grant. At
+    their own prices the twelve open at 1,927. In play public workplaces asked
+    for about 1,700 to 1,900 from period 4 on, since a grant covers only what
+    a workplace lacks (ADR381). The rest went to households as support until
+    the savings ran out.
+
+    Africa south of the Sahara is a second fault. A tax on wages comes after
+    needs (ADR313 O8), and a household there spends its whole wage on needs,
+    so the wage tax collects next to nothing. Its government took about 10 of
+    every 100 dollars of wages and profits. Its real governments take 15.8.
+  decision: |
+    G1. OWN PRICES. The opening grant of a public workplace in a region abroad
+    counts each input at the average of what the sellers it buys from post,
+    weighed by the most it may take from each. Workplaces in the counties and
+    the dependencies keep the scenario's prices. No household's opening money
+    moves, so the opening isn't recorded again (ADR407).
+
+    G2. EACH REGION BORROWS AT HOME. Every region's government keeps a debt
+    book on Wayne County's terms (ADR362 R3 and R4: the rate, the step for a
+    skip, the highest rate). It opens owing nothing, and its lenders are the
+    region's own businesses, every site but its public workplaces, out of
+    their cash above their payroll floor. An account with a book pays its rows
+    and keeps or repays with what is left; it doesn't pay it out as support.
+    A region chooses no order: it pays its creditors first, and it has no
+    police row of its own. This stands until banks lend.
+
+    G3. AFRICA'S OWN RATE. `[[abroad.tax]]` gives a region its own rate on its
+    businesses' operating income, with the share of output it is solved for
+    and where that share is published. Africa south of the Sahara has the one
+    row. The rate is not a published rate.
+    RATE_TEXT
+
+    G4. A YEAR OF TAXES. What an account may owe is two periods of its
+    receipts at the average of the last 13 periods that closed, or of as many
+    as there are. ADR362 R3 read the last period alone, so an account could
+    borrow least in the very period its taxes fell. This holds for every book,
+    Wayne County's as well. A book now keeps the receipts of its last 13
+    periods.
+  measured: |
+    MEASURED_TEXT
+  left_out: |
+    - DEBT OWED ABROAD. In the real world these governments owe much of their
+      debt to lenders in the rich countries, and what they pay on it is a
+      large part of imperial rent. Here every region owes only its own
+      businesses, so no rent leaves this way, and the game understates imperial rent by
+      that much. It belongs to banks, after 0.6.0.
+    - OPENING DEBT. The regions open owing nothing, and real ones don't.
+    - DEFICITS AS LARGE AS THE REAL ONES. The bound is two periods of taxes;
+      real governments owe far more.
+    - The published share of 15.8 is the unweighted average of 39 countries
+      and counts North Africa's.
+  alternatives_rejected:
+    - >-
+      Own prices alone: played for 52 periods. Six regions cut public jobs,
+      because the inflated budgets had also been feeding sales and taxes, and
+      Africa south of the Sahara broke away at period 48.
+    - >-
+      Lenders abroad, or the businesses of the United States: that is imperial
+      rent, and it needs banks to carry it.
+    - >-
+      A wage tax in Africa that comes before needs: it would take food from
+      people to pay for public work.
+    - >-
+      Record the opening again with the smaller support counted: ADR407 tried
+      that for another change, and it overshot abroad.
+  consequences: |
+    Breaks abroad come later, because movements there are weaker, so the police
+    abroad have to be set again to hold the Director's "Slower breaks" (ADR392).
+    The two changes merge together.

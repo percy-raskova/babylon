@@ -144,7 +144,7 @@ fn ending_a_household_exhausts_actual_members_and_an_elder_can_still_work() {
         .next(no_death, 1, 1)
         .expect("valid four-week population close");
     assert_eq!(
-        crate::reconcile_resident_workforce(&[r], &[(pool, live.clone())])
+        crate::reconcile_resident_workforce(&[r], &[], &[(pool, live.clone())])
             .expect("receipted force fits its opening residents"),
         []
     );
@@ -153,7 +153,7 @@ fn ending_a_household_exhausts_actual_members_and_an_elder_can_still_work() {
         .expect("valid four-week population close");
     assert_eq!(r.closing_households, 0);
     assert_eq!(r.closing.eligible().expect("living eligible count fits"), 0);
-    let loss = crate::reconcile_resident_workforce(&[r], &[(pool, live)])
+    let loss = crate::reconcile_resident_workforce(&[r], &[], &[(pool, live)])
         .expect("receipted force fits its opening residents");
     assert_eq!((loss[0].employed_removed, loss[0].reserve_removed), (1, 0));
     assert!(StaffingMemberState::try_new(
@@ -516,4 +516,105 @@ fn rebase_gives_every_row_of_a_shared_need_the_same_cap() {
         .map(|row| (row.target_closing_stock, row.maximum_purchase))
         .collect();
     assert_eq!(caps, vec![(8, 24), (8, 24)]);
+}
+
+const HOME: FinalDemandPrincipalId = FinalDemandPrincipalId::from_bytes([7; 32]);
+
+fn jailed(taken: u64, looking: u64, home: u64) -> super::JailedHousehold {
+    super::JailedHousehold {
+        principal_id: HOME,
+        taken,
+        looking,
+        idle: 0,
+        home,
+    }
+}
+
+/// People taken to jail leave their account, and those who come home are its people again; the account still holds as
+/// the years pass and each group turns 65.
+#[test]
+fn people_go_to_jail_and_come_home_as_the_years_pass() {
+    let rates = HouseholdLifecycleRates {
+        births_per_million_working_age_per_period: 1_000,
+        deaths_per_million_per_period: [10, 20, 300, 4_000],
+    };
+    let ages = ResidentAges {
+        under_16: 900,
+        age_16_17: 100,
+        age_18_64: 3_000,
+        age_65_plus: 800,
+    };
+    let mut book = HouseholdLifecycleBook::new(rates, vec![(HOME, ages)]).expect("an account");
+    let position = &mut book.positions[0];
+    for period in 1..=800 {
+        let mut row = position.next(rates, period, 1_000).expect("a close");
+        let before = row.closing;
+        // More are taken than come home at first, then more come home.
+        let (taken, home) = if period % 200 < 100 { (6, 2) } else { (2, 6) };
+        let moved = super::close::move_jailed(position, &mut row, &jailed(taken, 1, home))
+            .unwrap_or_else(|error| panic!("period {period}: {error:?}"));
+        assert_eq!((moved.taken, moved.home), (taken, home));
+        assert_eq!(row.closing.age_18_64 + taken, before.age_18_64 + home);
+        assert_eq!(row.before_jail().expect("people before jail"), before);
+        assert_eq!(row.closing_households, 1_000, "their homes stay");
+    }
+}
+
+/// Of ten taken, the three who looked for work leave the people looking and seven leave their jobs; the four who come
+/// home look for work.
+#[test]
+fn jail_takes_people_out_of_their_jobs_and_brings_them_home_without() {
+    use crate::{StaffingMemberBinding, StaffingMemberId, StaffingMemberState, StaffingPoolId};
+    let binding = |id| {
+        StaffingMemberBinding::from_living_force(
+            StaffingMemberId::from_bytes([id; 32]),
+            HOME,
+            "county:26163".parse().expect("a county"),
+            60,
+        )
+    };
+    let pool = StaffingPoolId::from_bytes([4; 32]);
+    let members = [
+        (
+            pool,
+            StaffingMemberState::try_new(binding(1), 50, 10).expect("a member"),
+        ),
+        (
+            pool,
+            StaffingMemberState::try_new(binding(2), 40, 20).expect("a member"),
+        ),
+    ];
+    let rates = HouseholdLifecycleRates {
+        births_per_million_working_age_per_period: 0,
+        deaths_per_million_per_period: [0; 4],
+    };
+    let ages = ResidentAges {
+        age_18_64: 120,
+        ..ResidentAges::default()
+    };
+    let close = |moved| {
+        let mut book = HouseholdLifecycleBook::new(rates, vec![(HOME, ages)]).expect("an account");
+        let mut row = book.positions[0].next(rates, 1, 50).expect("a close");
+        let jail = super::close::move_jailed(&mut book.positions[0], &mut row, &moved)
+            .expect("they are moved");
+        let rows = crate::reconcile_resident_workforce(&[row], &[jail], &members)
+            .expect("the workforce follows");
+        rows.iter().fold((0, 0), |sum, row| {
+            row.validate().expect("a sound row");
+            let count = |people| i64::try_from(people).expect("a few people");
+            (
+                sum.0 + row.employed_removed,
+                sum.1 + count(row.reserve_removed) - count(row.reserve_returned),
+            )
+        })
+    };
+    assert_eq!(close(jailed(10, 3, 4)), (7, 3 - 4));
+    // Where fewer look for work than were taken without work, the others are taken from their jobs.
+    assert_eq!(close(jailed(60, 40, 0)), (30, 30));
+    // Those who were held already had no place in the workforce to leave.
+    let held = super::JailedHousehold {
+        idle: 8,
+        ..jailed(10, 1, 0)
+    };
+    assert_eq!(close(held), (1, 1));
 }

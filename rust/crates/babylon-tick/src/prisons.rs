@@ -54,6 +54,9 @@ pub const POLICING: &str = "prison/policing";
 pub const STUDY_HOURS: &str = "prison/study-hours";
 /// The hours they gave to the families outside.
 pub const FAMILY_HOURS: &str = "prison/family-hours";
+/// On the account of the people who live in no household in a county with a jail or a prison: that county. The Census
+/// counted the people held there among them (ADR493).
+pub const HELD_COUNTY: &str = "household/held-county";
 /// The fields that only the engine writes.
 pub const ENGINE_FIELDS: [&str; 7] = [
     PUBLIC_HOURS,

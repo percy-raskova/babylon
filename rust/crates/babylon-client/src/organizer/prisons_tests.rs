@@ -28,6 +28,8 @@ fn row(prison: u16, standing: PrisonStanding, since: u64) -> PrisonRow {
         officers: if jail { 750 } else { 120 },
         taken: if jail { 153 } else { 0 },
         taken_street: if jail { 74 } else { 0 },
+        in_prison: if jail { 4_079 } else { 0 },
+        home: if jail { 155 } else { 0 },
         policing: None,
         arrived: if jail { 0 } else { 40 },
         released: 30,

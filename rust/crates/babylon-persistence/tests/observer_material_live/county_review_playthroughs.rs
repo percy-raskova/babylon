@@ -1677,6 +1677,7 @@ fn wage_county() -> (CountyReviewConfig, CountyPeriodFacts) {
         opening_seeking: 0,
         left_at_work: 0,
         left_seeking: 0,
+        came_home: 0,
         hires: 0,
         separations: 0,
         closing_at_work: 1,

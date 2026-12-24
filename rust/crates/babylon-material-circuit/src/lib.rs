@@ -8,8 +8,8 @@ mod accounts;
 mod adjustment;
 pub use adjustment::{
     workplace_rates, AdjustmentReceipt, AdjustmentRule, AdvanceReturnReceipt,
-    DeliveryPaymentReceipt, GoodsOfferReceipt, HiringBoundReceipt, HiringLimit, OwnerSpareReceipt,
-    PayStepCause, PayStepReceipt, PlaceMoveReceipt, RestartReceipt, RestartTest,
+    DeliveryPaymentReceipt, GoodsOfferReceipt, HiringBoundReceipt, HiringLimit, JailReceipt,
+    OwnerSpareReceipt, PayStepCause, PayStepReceipt, PlaceMoveReceipt, RestartReceipt, RestartTest,
     RestingPriceReceipt, RestingPriceToCostReceipt, RestockSizingReceipt, StopHold, StopReceipt,
     WorkplaceStanding, WorkplaceStandingRow, PAY_STEP_BPS, RESTART_QUIET_PERIODS,
 };
@@ -35,8 +35,9 @@ mod financial;
 mod household_lifecycle;
 mod household_time;
 pub use household_lifecycle::{
-    reconcile_resident_workforce, HouseholdLifecycleBook, HouseholdLifecyclePosition,
-    HouseholdLifecycleRates, HouseholdLifecycleReceipt, ResidentAges, ResidentWorkforceAttrition,
+    jail_rows, reconcile_resident_workforce, HouseholdLifecycleBook, HouseholdLifecyclePosition,
+    HouseholdLifecycleRates, HouseholdLifecycleReceipt, JailedHousehold, ResidentAges,
+    ResidentWorkforceAttrition,
 };
 mod housing;
 pub use housing::{

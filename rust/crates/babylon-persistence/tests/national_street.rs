@@ -7,7 +7,7 @@ use babylon_graph::hypergraph_store::HypergraphStore;
 use babylon_graph::stable_element::StableElementKey;
 use babylon_graph::substrate::{GraphSubstrate, NodeId};
 use babylon_kernel::replay::{ReplaySeed, ReplaySessionId};
-use babylon_material_circuit::{CashTransferPurpose, MoneyTransferPurpose};
+use babylon_material_circuit::{AdjustmentReceipt, CashTransferPurpose, MoneyTransferPurpose};
 use babylon_persistence::economic_catalog::{self, CapturedEconomicCatalog};
 use babylon_persistence::identity::CampaignId;
 use babylon_tick::food_stamps;
@@ -16,6 +16,7 @@ use babylon_tick::material_world::{self, MaterialTickReceipts, PlaceMoves};
 use babylon_tick::prisons;
 use babylon_tick::replay_session::ReplayCommitDisposition;
 use babylon_tick::street;
+use std::collections::BTreeSet;
 use std::fmt::Write as _;
 use std::time::Instant;
 use uuid::Uuid;
@@ -136,6 +137,65 @@ fn arrests(live: &Session) -> String {
     assert!(on_the_street <= taken, "{on_the_street} of {taken}");
     assert!(known > 0.0, "the jail knows its county's street");
     format!("took {taken} street {on_the_street} held {held} hours {hours} of {known}")
+}
+
+/// Jail takes people out of their households and brings them home (ADR493): everyone the jail counts as taken or home in
+/// the period is one group's in the receipts, and everyone the groups have away is in jail or prison.
+fn away_from_home(live: &Session, receipts: &MaterialTickReceipts) -> String {
+    let graph = live.graph_session().graph();
+    let jail = graph
+        .nodes(prisons::PRISON)
+        .into_iter()
+        .find(|node| graph.node_attribute(*node, prisons::KIND).ok() == Some(1.0))
+        .expect("the county's jail");
+    let of = |field| graph.node_attribute(jail, field).expect("a jail's figure");
+    let trade = graph.hyperedges(street::TRADE)[0];
+    let away: f64 = graph
+        .members_of(trade)
+        .expect("members")
+        .into_iter()
+        .filter_map(|member| {
+            graph
+                .membership_attribute(trade, member, street::GROUP_AWAY)
+                .ok()
+        })
+        .sum();
+    assert_eq!(away, of("prison/held") + of("prison/away"));
+    let (mut taken, mut looking, mut home, mut counted) = (0_u32, 0_u32, 0_u32, 0_u32);
+    for row in &receipts.adjustments {
+        if let AdjustmentReceipt::Jail(row) = row {
+            let count = |people| u32::try_from(people).expect("a few people");
+            taken += count(row.taken - row.idle);
+            counted += count(row.idle);
+            looking += count(row.looking);
+            home += count(row.home);
+        }
+    }
+    assert_eq!(f64::from(taken), of("prison/taken"));
+    assert_eq!(f64::from(home), of("prison/home"));
+    assert_eq!(
+        f64::from(counted),
+        of("prison/first-gone") + of("prison/first-back")
+    );
+    let (mut jobs, mut idle, mut back) = (0, 0, 0);
+    let county = "county:26163";
+    let live_there: BTreeSet<_> = receipts
+        .staffing_members
+        .iter()
+        .filter(|row| row.member.residence().to_string() == county)
+        .map(|row| row.member.member_id())
+        .collect();
+    for row in &receipts.resident_workforce_attrition {
+        if live_there.contains(&row.member_id) {
+            jobs += row.employed_removed;
+            idle += row.reserve_removed;
+            back += row.reserve_returned;
+        }
+    }
+    format!(
+        "away {away:.0} for the street {:.0} taken {taken} looking {looking} home {home} of the opening {counted}; Wayne's workforce: {jobs} left work, {idle} left looking, {back} back looking",
+        of("prison/held-street")
+    )
 }
 
 fn read(live: &Session) -> Reading {
@@ -266,6 +326,7 @@ fn waynes_people_who_go_short_turn_to_the_street() {
         let reading = read(&live);
         say(&reading, period);
         holds_together(&reading, &receipts);
+        println!("  home {}", away_from_home(&live, &receipts));
         // The rules have read nothing before the first period closes, so nobody is on the street in it.
         assert_eq!(reading.sold > 0, period > 1);
         assert_eq!(reading.hours > 0.0, period > 1);

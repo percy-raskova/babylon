@@ -81,6 +81,11 @@ meta:
   # ADR450-459 = jails and prisons, claimed 2026-12-23.
   # ADR490 to ADR499 = crime and the street economy (PER-427), claimed 2026-12-24.
 decisions:
+  ADR493_jail_costs_the_household:
+    title: "Jail costs the household: whoever is taken is gone from its people, its pay, its care and its street money until they come home, and the rent stays"
+    status: accepted
+    date: '2026-12-24'
+    file: ADR493_jail_costs_the_household.yaml
   ADR492_policing_the_street_is_a_vote:
     title: "How the police go after the street is a policy with a name that the county's board can vote: sweeps, only reported thefts, or no jail for selling or stealing"
     status: accepted

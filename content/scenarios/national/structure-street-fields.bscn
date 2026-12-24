@@ -23,6 +23,8 @@
   ; 1 lives where the trade is, 2 lives there and runs it, 3 supplies it from outside.
   (deffield street-trade/part int intensive :member NodeType/HOUSEHOLD)
   (deffield street-trade/hours int extensive :member NodeType/HOUSEHOLD)
+  ; Its people in jail or prison (ADR493): they are gone from its people and its work.
+  (deffield street-trade/away int extensive :member NodeType/HOUSEHOLD)
   (deffield street-trade/spent currency extensive :member NodeType/HOUSEHOLD)
   (deffield street-trade/earned currency extensive :member NodeType/HOUSEHOLD)
   (deffield street-trade/took currency extensive :member NodeType/HOUSEHOLD)

@@ -734,6 +734,7 @@ fn demographic_loss_and_hiring_reconcile_against_the_same_opening() {
 fn removed(removed: (u64, u64)) -> MemberChanges {
     MemberChanges {
         removed,
+        returned: 0,
         moved: (0, 0),
     }
 }
@@ -756,6 +757,7 @@ fn a_pool_s_account_closes_after_the_moves_its_event_was_decided_before() {
     let event = [1, 4, 5, 0, 0, 0, 5, 1, 0, 5, 4, 200];
     let moved = MemberChanges {
         removed: (0, 0),
+        returned: 0,
         moved: (3, 1),
     };
     assert_eq!(
@@ -771,6 +773,7 @@ fn a_pool_s_account_closes_after_the_moves_its_event_was_decided_before() {
     for forged in [(2, 1), (3, 0), (9, 1)] {
         let forged = MemberChanges {
             removed: (0, 0),
+            returned: 0,
             moved: forged,
         };
         assert_eq!(

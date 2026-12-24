@@ -59,6 +59,9 @@ pub struct PrisonRow {
     pub taken: u64,
     /// Those taken in for selling or taking on the street (ADR491).
     pub taken_street: u64,
+    /// Of a jail's county: its people in state prison, and those who came home from jail or prison (ADR493).
+    pub in_prison: u64,
+    pub home: u64,
     /// Those who came from another jail or prison, those who went home, and those whom the last settlement let go.
     pub arrived: u64,
     pub released: u64,
@@ -142,6 +145,8 @@ fn row(graph: &impl GraphSubstrate, node: NodeId) -> Result<PrisonRow> {
         officers: read("prison/officers")?,
         taken: read("prison/taken")?,
         taken_street: read("prison/taken-street")?,
+        in_prison: read("prison/away")?,
+        home: read("prison/home")?,
         policing: match read(prisons::POLICING)? {
             0 => None,
             1 => Some(StreetPolicing::Sweeps),
@@ -213,6 +218,8 @@ mod tests {
             officers: 80,
             taken: 0,
             taken_street: 0,
+            in_prison: 0,
+            home: 0,
             policing: None,
             arrived: 0,
             released: 0,

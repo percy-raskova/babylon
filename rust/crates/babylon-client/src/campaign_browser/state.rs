@@ -1482,6 +1482,7 @@ mod tests {
             opening_reserve: 10 - opening_employed,
             employed_removed: 0,
             reserve_removed: 0,
+            reserve_returned: 0,
             previous_unretained_hours: 0,
             current_unretained_hours: 0,
             retained_hours: employed * 40,

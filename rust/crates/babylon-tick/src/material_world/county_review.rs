@@ -542,15 +542,19 @@ fn crew_facts(
             {
                 return Err(E::Receipt);
             }
-            let (left_at_work, left_seeking) =
-                removed.map_or((0, 0), |r| (r.employed_removed, r.reserve_removed));
+            let (left_at_work, left_seeking, came_home) = removed.map_or((0, 0, 0), |r| {
+                (r.employed_removed, r.reserve_removed, r.reserve_returned)
+            });
             Ok(CrewPeriodFacts {
                 crew: at,
                 accrued_wages_micros: wages,
                 opening_at_work: checked_add(row.opening_employed, left_at_work)?,
-                opening_seeking: checked_add(row.opening_reserve, left_seeking)?,
+                opening_seeking: checked_add(row.opening_reserve, left_seeking)?
+                    .checked_sub(came_home)
+                    .ok_or(E::Receipt)?,
                 left_at_work,
                 left_seeking,
+                came_home,
                 hires: row.hires,
                 separations: row.separations,
                 closing_at_work: row.closing_employed,
@@ -567,6 +571,7 @@ fn crew_facts(
                 opening_seeking: seeking,
                 left_at_work: 0,
                 left_seeking: 0,
+                came_home: 0,
                 hires: 0,
                 separations: 0,
                 closing_at_work: at_work,

@@ -3083,6 +3083,7 @@ fn validate_workforce_joins(
         &transition.household_lifecycle,
         &transition.staffing_members,
         &transition.resident_workforce_attrition,
+        &transition.adjustments,
     )?;
     let withheld = super::order_receipt::validate_join(
         &super::order_receipt::withheld_of(&transition.orders)?,
@@ -3807,6 +3808,7 @@ pub fn decode_material_receipts(bytes: &[u8]) -> Result<MaterialTickReceipts, Ma
         &result.household_lifecycle,
         &result.staffing_members,
         &result.resident_workforce_attrition,
+        &result.adjustments,
     )?;
     super::order_receipt::validate_family(&result.withheld, resolve_tick)?;
     super::order_receipt::validate_rates(&result.rates, resolve_tick)?;

@@ -173,6 +173,42 @@ impl HouseholdLifecyclePosition {
         self.schedule(period, UNTIL_65[2], first[1])?;
         Ok(ages)
     }
+    /// `taken` adults go to jail and `home` adults come back as `period` ends, after its births, deaths and birthdays.
+    /// Those who come back are as old as the adults of the account.
+    pub(super) fn jail(&mut self, period: u64, taken: u64, home: u64) -> Result<()> {
+        const ADULTS: usize = 2;
+        let mut left = [0; 4];
+        left[ADULTS] = taken;
+        let ages = self.ages;
+        self.dated_survivors(period, ages, left)?;
+        self.birthdays.retain(|(_, count)| *count > 0);
+        let staying = ages.age_18_64.checked_sub(taken).ok_or(INVALID)?;
+        self.ages.age_18_64 = staying
+            .checked_add(home)
+            .ok_or(MaterialCircuitError::Arithmetic)?;
+        let span = BAND_PERIODS[ADULTS];
+        if home == 0 || period >= span.into() {
+            return self.schedule(period, UNTIL_65[ADULTS] / 2, home);
+        }
+        let dated = self
+            .birthdays
+            .iter()
+            .filter(|(due, _)| band(*due - period) == ADULTS)
+            .map(|(_, count)| count)
+            .sum::<u64>();
+        let mixed = self.ages.age_18_64.checked_sub(dated).ok_or(INVALID)?;
+        // The opening's adults grow until as many of them would still be under 65 now as live there.
+        loop {
+            let under_65 = original_due_later(self.initial[ADULTS], span, period);
+            let Some(short) = mixed.checked_sub(under_65).filter(|short| *short > 0) else {
+                return Ok(());
+            };
+            self.initial[ADULTS] = self.initial[ADULTS]
+                .checked_add(short)
+                .ok_or(MaterialCircuitError::Arithmetic)?;
+        }
+    }
+
     pub(super) fn next(
         &mut self,
         rates: HouseholdLifecycleRates,
@@ -220,6 +256,7 @@ impl HouseholdLifecyclePosition {
             reached_65: ages[2],
             opening_households: households,
             closing_households: households.min(closing.persons()?),
+            from_jail: 0,
         };
         row.validate()?;
         self.previous = opening;

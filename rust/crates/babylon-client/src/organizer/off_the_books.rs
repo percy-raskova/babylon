@@ -81,16 +81,19 @@ fn figures(street: &OrganizerStreet) -> String {
 }
 
 /// What the police made of it: the people taken to the county's jail, those of them for selling or stealing, and the
-/// policy the police go by from here on (ADR491, ADR492).
+/// policy the police go by from here on (ADR491, ADR492); then who is away from their household, and who came home
+/// (ADR493).
 pub(super) fn arrests(jail: &PrisonRow) -> String {
     let policy = jail.policing.map_or(
         "jail for selling and for stealing, as before. The county's board can change it.",
         words::policing_words,
     );
     format!(
-        "\n\nTAKEN TO JAIL · {}\nFor selling or stealing · {}\nHow the police go about it · {policy}",
+        "\n\nTAKEN TO JAIL · {}\nFor selling or stealing · {}\nHow the police go about it · {policy}\n\nAWAY FROM HOME, IN JAIL OR PRISON · {}\nCame home, looking for work · {}\nWhoever is taken is gone from their household: no pay, no care, no hours. The rent stays.",
         human_numbers::grouped(u128::from(jail.taken)),
         human_numbers::grouped(u128::from(jail.taken_street)),
+        human_numbers::grouped(u128::from(jail.held) + u128::from(jail.in_prison)),
+        human_numbers::grouped(u128::from(jail.home)),
     )
 }
 

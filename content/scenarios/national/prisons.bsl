@@ -112,6 +112,9 @@
         0))
     (binding arrived :expr (if (= standing 1) 0 bound))
     (binding arrived-members :expr (if (= standing 1) 0 bound-members))
+    (binding for-street :field prison/held-street)
+    (binding taken-street :field prison/taken-street)
+    (binding first :field prison/first-held)
     (binding staying :expr (if (> held 0) (/ (- held leaving) held) (- 0 0c))))
   (when #t)
   (effects
@@ -122,6 +125,9 @@
     (update-node self prison/held (set (+ (- held leaving) (+ taken arrived))))
     (update-node self prison/members
       (set (+ (floor (* members staying)) (+ arrived-members (floor (/ (* taken organized-bps) 10000))))))
+    (update-node self prison/first-held (set (floor (* first staying))))
+    (update-node self prison/first-gone (set (- first (floor (* first staying)))))
+    (update-node self prison/held-street (set (+ (floor (* for-street staying)) taken-street)))
     (update-node self prison/families (set (floor (* families staying))))))
 
 ; Organizing. A member's hours and the hours of study sent from outside win people over, recruit-hours each, among
@@ -283,3 +289,73 @@
       (update-node self prison/moved-members (set (+ moved-members (- members dead))))
       (update-node self prison/held (set (- held members)))
       (update-node self prison/members (set 0)))))
+
+; What the period's doors and uprisings leave for the households outside (ADR493): how many went home from here, by the
+; end of a term or a settlement, and how many the State killed. No more can be held for the street than are held, and no
+; more can be left of those held as the game opened.
+(rule control-ratio/prison-p6-gone
+  :role mechanic
+  :evidence derived
+  :material-basis "Whoever leaves a jail or a prison goes on to another one, goes home or is dead."
+  :fuel 256
+  (bindings
+    (binding period :tick)
+    (binding kind :field prison/kind)
+    (binding held :field prison/held)
+    (binding moved :field prison/moved)
+    (binding for-street :field prison/held-street)
+    (binding first :field prison/first-held)
+    (binding first-gone :field prison/first-gone)
+    (binding standing :field prison/standing)
+    (binding since :field prison/since)
+    (binding released :field prison/released)
+    (binding freed :field prison/freed)
+    (binding dead :field prison/dead)
+    (binding out :expr (+ released (if (and (= standing 2) (= since period)) freed 0)))
+    (binding lost :expr (if (and (= standing 3) (= since period)) dead 0)))
+  (when #t)
+  (effects
+    (update-node self prison/held-street (set (if (> for-street held) held for-street)))
+    (update-node self prison/first-held (set (if (> first held) held first)))
+    (update-node self prison/first-gone
+      (set (if (> first held) (+ first-gone (- first held)) first-gone)))
+    (update-node self prison/out (set out))
+    (update-node self prison/lost (set lost))
+    (update-node self prison/state-had (set (if (= kind 2) (+ (+ held moved) (+ out lost)) moved)))
+    (update-node self prison/state-out (set (if (= kind 2) out 0)))
+    (update-node self prison/state-lost (set (if (= kind 2) lost 0)))))
+
+; A county's people in state prison (ADR493). The jail keeps their number: those it sends on join them, and each period
+; as large a part of them goes home or is killed as of everyone the State holds or has on the way. No record gives whose
+; term ends when, so nobody's county makes their term longer. From it and from the jail's own doors comes how many of the
+; county's people come home. Those who were in state prison as the game opened are counted apart, since the Census counted
+; them where they were held.
+(rule control-ratio/prison-p7-home
+  :role mechanic
+  :evidence derived
+  :material-basis "Someone taken to jail or prison is gone from their household and their work until they come home."
+  :fuel 512
+  (bindings
+    (binding kind :field prison/kind)
+    (binding sent :field prison/sent)
+    (binding moved :field prison/moved)
+    (binding out :field prison/out)
+    (binding lost :field prison/lost)
+    (binding away :field prison/away)
+    (binding first :field prison/first-away)
+    (binding there :expr (fold sum (nodes NodeType/PRISON) (field-of it prison/state-had)))
+    (binding out-there :expr (fold sum (nodes NodeType/PRISON) (field-of it prison/state-out)))
+    (binding lost-there :expr (fold sum (nodes NodeType/PRISON) (field-of it prison/state-lost)))
+    (binding ours :expr (+ away (+ sent moved)))
+    (binding out-part :expr (if (> there 0) (/ out-there there) (- 0 0c)))
+    (binding lost-part :expr (if (> there 0) (/ lost-there there) (- 0 0c)))
+    (binding back :expr (floor (* ours out-part)))
+    (binding killed :expr (floor (* ours lost-part)))
+    (binding first-back :expr (floor (* first (+ out-part lost-part)))))
+  (when (= kind 1))
+  (effects
+    (update-node self prison/first-back (set first-back))
+    (update-node self prison/first-away (set (- first first-back)))
+    (update-node self prison/away (set (- ours (+ back killed))))
+    (update-node self prison/home (set (+ out back)))
+    (update-node self prison/home-lost (set (+ lost killed)))))

@@ -475,6 +475,7 @@ impl MaterialBaseInputs<'_> {
             closed.closing_period(),
             &requests,
             closed.household_lifecycle(),
+            &closed.jail(),
         )?;
         let transition = closed.finish_with_workforce(
             self.catalog,

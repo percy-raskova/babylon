@@ -12,8 +12,8 @@ use babylon_kernel::currency::Currency;
 use babylon_kernel::economic_location::EconomicLocation;
 use babylon_material_circuit::FinalDemandPrincipalId;
 use babylon_tick::street::{
-    COUNTY, EVIDENCE, FIGURES, GOES_SHORT, GROUP_HOURS, GROUP_MONEY, HOURS, HOURS_KNOWN, HOUR_PAY,
-    LIVES, MONEY, PART, RUNS, SPENDING, STREET, SUPPLIES, TRADE,
+    COUNTY, EVIDENCE, FIGURES, GOES_SHORT, GROUP_AWAY, GROUP_HOURS, GROUP_MONEY, HOURS,
+    HOURS_KNOWN, HOUR_PAY, LIVES, MONEY, PART, RUNS, SPENDING, STREET, SUPPLIES, TRADE,
 };
 use std::collections::BTreeMap;
 use std::result::Result as StdResult;
@@ -155,7 +155,11 @@ impl StreetOpening {
             .copied()
             .chain([(self.supplier, SUPPLIES)])
         {
-            let mut attributes = vec![integer(PART, part)?, nothing(GROUP_HOURS)];
+            let mut attributes = vec![
+                integer(PART, part)?,
+                nothing(GROUP_HOURS),
+                nothing(GROUP_AWAY),
+            ];
             attributes.extend(GROUP_MONEY.into_iter().map(no_money));
             members.push(MemberSeed {
                 local_name: home(principal).ok_or(NationalOpeningError::Identity)?,

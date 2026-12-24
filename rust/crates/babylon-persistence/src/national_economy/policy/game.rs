@@ -340,6 +340,10 @@ pub struct GamePrisonPrices {
     pub drug_bps: u16,
     /// The part held for property, whose arrests follow them too.
     pub theft_bps: u16,
+    /// The part of the people taken who were looking for work; the others had a job (ADR493).
+    pub looking_bps: u16,
+    /// The hours a period that someone in jail for the street would have given it.
+    pub month_hours: u16,
     /// The part of the people held whose family still visits.
     pub visited_bps: u16,
     /// The part of those who rose who die when the State retakes a prison.

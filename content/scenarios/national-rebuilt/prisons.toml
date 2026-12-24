@@ -18,11 +18,18 @@
 #   Prison Policy Initiative, "Separation by Bars and Miles", 2015.
 #   People in jail for drugs, 25%, and for property, 24%: Bureau of Justice Statistics, "Profile of Jail Inmates, 2002".
 #   That part of the arrests follows the hours people put into the street (ADR491), and the rest does not.
+#   People taken to jail who had no job in the month before, 29%: the same profile (ADR493).
 #
 # Derived, since no public table gives them by prison: `posts` and `officers` share the state's by each prison's staff,
 # and `held` shares the 32,411 by staff times people held for each officer. The jail takes in what it needs to stay as
 # full as it was: 1,481 x 28 / 271 = 153 people a period. Of those who leave it, 1,047 / 13 go on to prison: 52.62%.
 # For each of them 6.945 come from every other county's court and from parole: (5,377 + 2,941 - 1,047) / 1,047.
+#
+# People from the jail's own county in state prison at the opening are not published by county of the sentence here, so
+# they are derived: of everyone sent, 1 in 7.945 is the county's, so 1 in 7.945 of those held, 4,079.
+#
+# Designed for play (Amendment AO, ADR493): someone in jail for selling or taking would have given it a full month's hours,
+# 160, as a job takes. Nobody counts those hours.
 #
 # Designed for play (Amendment AO, ADR451). The first four are the game's own prices: a member gives 2 hours a period
 # (`member_assignment_hours`), a person takes 4 to win over (`contact_hours` with `partner_response_hours`), breaking up
@@ -56,6 +63,8 @@ terms_periods = 13
 organized_bps = 200
 drug_bps = 2500
 theft_bps = 2400
+looking_bps = 2900
+month_hours = 160
 visited_bps = 3100
 death_bps = 226
 

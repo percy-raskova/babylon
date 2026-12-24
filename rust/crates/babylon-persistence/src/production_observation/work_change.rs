@@ -59,7 +59,7 @@ struct People {
     /// Taken on from the people looking for work at other workplaces of the place, once those had no work for them.
     arrived: u64,
     let_go: u64,
-    /// At work at the open and gone from the living before the staffing decision.
+    /// At work at the open and gone from their household, dead or taken to jail, before the staffing decision.
     died: u64,
 }
 
@@ -113,7 +113,7 @@ fn flows(people: People) -> String {
             "hired by another workplace in the same county",
         ),
         (people.let_go, "let go"),
-        (people.died, "died"),
+        (people.died, "died or were taken to jail"),
     ]
     .into_iter()
     .filter(|(count, _)| *count > 0)

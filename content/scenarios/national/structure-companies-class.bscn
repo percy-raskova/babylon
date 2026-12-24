@@ -205,6 +205,26 @@
   (deffield prison/freed int extensive)
   (deffield prison/dead int extensive)
   (deffield prison/deaths int extensive)
+  ; What it comes to for the households outside (ADR493): those held here for selling or taking, those who went home from
+  ; here and those the State killed here, in the last period. A jail also carries how many of its county's people are in
+  ; state prison, how many of them and of its own came home, and how many were killed.
+  (deffield prison/held-street int extensive)
+  (deffield prison/out int extensive)
+  (deffield prison/lost int extensive)
+  ; The same of the State's prisons alone, with everyone they had or had on the way.
+  (deffield prison/state-had int extensive)
+  (deffield prison/state-out int extensive)
+  (deffield prison/state-lost int extensive)
+  (deffield prison/away int extensive)
+  (deffield prison/home int extensive)
+  (deffield prison/home-lost int extensive)
+  ; Those who were held as the game opened: the Census counted them where they were held, so they leave that count as
+  ; they leave. Here, and of a jail's county's people in state prison; those left, and those gone in the last period.
+  (deffield household/held-county int extensive)
+  (deffield prison/first-held int extensive)
+  (deffield prison/first-gone int extensive)
+  (deffield prison/first-away int extensive)
+  (deffield prison/first-back int extensive)
   ; What the engine measures at each close: the hours of public work paid for in the prison's county or state, now and at
   ; the first close; the hours people there put into the street, now and those that go with the arrests of the opening;
   ; and the hours the organization sent here, for study and for families.
@@ -224,6 +244,8 @@
   (deffield prison/elsewhere-bps int intensive)
   (deffield prison/drug-bps int intensive)
   (deffield prison/theft-bps int intensive)
+  (deffield prison/looking-bps int intensive)
+  (deffield prison/month-hours int intensive)
   (deffield prison/share-from int intensive)
   (deffield prison/share-to int intensive)
   (deffield prison/visited-bps int intensive)

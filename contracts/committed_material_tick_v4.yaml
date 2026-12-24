@@ -758,6 +758,13 @@ opening_records_receipts:
       9: advance_return
       10: delivery_payment
       11: restock_sizing
+      15: jail
+    jail: Household 32, taken u64, looking u64, idle u64, home u64. The adults of one household account who were taken
+      to jail or prison at the close, those of them who were looking for work, those in no work at all, and those who
+      came home (ADR493). Its home less its taken is exactly what the account's household_lifecycle row leaves of its
+      adults once births, deaths and birthdays are counted, and an account without such a row leaves nothing. The
+      fourth count of a resident_workforce_attrition row is signed: the people who left those looking for work, or,
+      below zero, the people come home who joined them.
     advance_return: Order 32, maker 32, buyer 32, units u64, advance per unit i128. The money under the
       identity of the order's return in the period, reserved from the maker's cash and settled to the buyer,
       is each exactly the units at the advance of one.

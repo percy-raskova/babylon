@@ -49,6 +49,9 @@ struct Prison {
     street: u64,
     /// How the police go after the street (ADR492).
     policing: u64,
+    /// Those held for selling or taking, and the county's people in state prison (ADR493).
+    held_street: u64,
+    away: u64,
 }
 
 const QUIET: Prison = Prison {
@@ -68,6 +71,8 @@ const QUIET: Prison = Prison {
     organized_bps: 0,
     street: 500,
     policing: 0,
+    held_street: 0,
+    away: 0,
 };
 
 struct World(ReplayTickSession<HypergraphStore>, ReplaySessionId);
@@ -118,6 +123,19 @@ impl World {
                 ("freed", 0),
                 ("dead", 0),
                 ("deaths", 0),
+                ("held-street", row.held_street),
+                ("out", 0),
+                ("lost", 0),
+                ("state-had", 0),
+                ("state-out", 0),
+                ("state-lost", 0),
+                ("away", row.away),
+                ("home", 0),
+                ("home-lost", 0),
+                ("first-held", if row.kind == JAIL { row.held } else { 0 }),
+                ("first-gone", 0),
+                ("first-away", row.away),
+                ("first-back", 0),
                 ("public-hours", row.paid),
                 ("public-hours-open", 100),
                 ("street-hours", row.street),
@@ -134,6 +152,8 @@ impl World {
                 ("organized-bps", row.organized_bps),
                 ("drug-bps", 2_500),
                 ("theft-bps", 2_400),
+                ("looking-bps", 2_900),
+                ("month-hours", 160),
                 ("visited-bps", 3_100),
                 ("death-bps", 226),
                 ("post-hours", 160),
@@ -394,6 +414,52 @@ fn a_line_to_the_outside_lets_people_wait_until_they_can_hold_the_prison() {
     assert_eq!(world.read("rises-from"), [361, 600, 600, 600]);
 }
 
+/// The people a county has in jail and in prison are its own stock (ADR493): everyone taken joins it, everyone who comes
+/// home leaves it, and in the end as large a part of them goes home as of everyone the State holds.
+#[test]
+fn a_countys_people_away_are_counted_until_they_come_home() {
+    let jail = Prison {
+        kind: JAIL,
+        held: 1_480,
+        held_street: 725,
+        away: 300,
+        leave_bps: 1_033,
+        intake: 153,
+        officers: 160,
+        ..QUIET
+    };
+    let prison = Prison {
+        held: 2_400,
+        leave_bps: 1_000,
+        share: (0, 10_000),
+        ..QUIET
+    };
+    let mut world = World::open("prison/away", &[jail, prison]);
+    for period in 1..=20 {
+        let before = world.read("held")[0] + world.read("away")[0];
+        let first = world.read("first-held")[0] + world.read("first-away")[0];
+        world.close(period);
+        let one = |field| world.read(field)[0];
+        assert_eq!(
+            one("held") + one("away"),
+            before + one("taken") - one("home") - one("home-lost"),
+            "period {period}"
+        );
+        assert!(one("home") > one("released"), "some come home from prison");
+        assert_eq!(
+            one("first-held") + one("first-away"),
+            first - one("first-gone") - one("first-back"),
+            "those of the opening leave once"
+        );
+        assert!(one("first-held") <= one("held") && one("first-away") <= one("away"));
+        assert!(one("held-street") <= one("held"));
+    }
+    assert_eq!(world.read("home-lost"), [0, 0]);
+    // 49 in 100 of those taken are taken for the street, so about that part of the jail stays theirs.
+    let part = world.read("held-street")[0] * 100 / world.read("held")[0];
+    assert!((46..=50).contains(&part), "{part}");
+}
+
 /// Fewer than half organized cannot hold the prison: the State retakes it in the next period, people die, and those
 /// who were organized are moved, which carries what they know to the other prisons.
 #[test]
@@ -415,10 +481,12 @@ fn a_prison_that_cannot_be_held_is_retaken() {
     let dead = world.read("deaths")[0];
     let moved = world.read("moved")[0];
     assert!((3..=13).contains(&dead), "{dead}");
+    assert_eq!(world.read("lost"), [dead, 0]);
     assert_eq!(world.read("held")[0], 1_200 - dead - moved);
     assert_eq!(world.read("members")[0], 0);
     world.close(2);
     assert_eq!(world.sum("held") + world.sum("deaths"), 2_400);
+    assert_eq!(world.sum("lost"), 0, "they are dead once");
     assert_eq!(world.sum("moved"), 0);
     let arrived = world.read("arrived");
     assert_eq!(arrived, [moved / 10, moved - moved / 10]);

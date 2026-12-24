@@ -1,0 +1,93 @@
+ADR493_jail_costs_the_household:
+  status: accepted
+  date: '2026-12-24'
+  title: "Jail costs the household: whoever is taken is gone from its people, its pay, its care and its street money until they come home, and the rent stays"
+  issue: PER-427
+  evidence_class: Derived (whose people the taken are); Observed (how many had work); Designed (the month's hours)
+  authority:
+    - >-
+      Director, 2026-12-24, on the design ("Build with both picks"), under
+      which street money feeds the people who go short.
+    - >-
+      Director, 2026-12-23, on the prisons' design, that everyone held is
+      counted once (ADR450).
+    - >-
+      Director, 2026-12-24: people "have trouble finding a job", "whether it's
+      criminalization or homelessness or general life instability".
+  context: |
+    ADR450 counts who is held and says that people held stay in their class and
+    their household group. Nothing took them out of work: someone in jail still
+    brought home a wage, ate at home and gave hours of care, so an arrest cost
+    nobody anything.
+  decision: |
+    J1. GONE FROM HOME. Whoever is taken leaves the residents of a household
+    group as the period closes, and whoever comes home joins them. What a group
+    needs to eat, the hours of care it can give and the people who can work are
+    all read from its residents, so they follow without a rule of their own.
+    Homes are counted apart from people, so the home stays and so does its
+    whole rent. An arrest can end in going short, in an eviction or in both, by
+    the rules that already stand for those.
+
+    J2. GONE FROM WORK. 71% of the people in local jails in 2002 had a job in
+    the month before their arrest and 29% did not (Bureau of Justice
+    Statistics, "Profile of Jail Inmates, 2002"). The 29% leave the people
+    looking for work and the others leave their jobs. Whoever comes home looks
+    for work: nobody kept the job open.
+
+    J3. WHOSE PEOPLE. No record says which household group an arrest falls on.
+    The arrests for selling and for taking are shared over the county's groups
+    by the hours each put into the street, and the others by each group's
+    workforce. Those who come home are shared by the people each group has
+    away. The engine shares them in whole persons, so that the jail's count and
+    the households' counts are the same people.
+
+    J4. STATE PRISON. The jail keeps how many of its county's people are in
+    state prison: those it sends on join them, and as large a part of them goes
+    home each period, or is killed, as of everyone the State holds. At the
+    opening they are the county's part of everyone sent to prison, 1 in 7.945
+    of 32,411, which is 4,079.
+
+    J5. NO STREET MONEY. What the people in jail for selling or taking would
+    have brought home is lost to their group: a month's 160 hours each at the
+    street's pay, first out of what the group would have sold and then out of
+    what it would have taken. Nobody else sells it for them. The 160 are
+    Designed (Amendment AO). (1) Gameplay: jail has to be felt by those who
+    live on street money. (2) Realism: a job takes as many. (3) Effort: nobody
+    counts those hours.
+
+    J6. A PERIOD LATE. A period's hours of work are settled before it opens,
+    so whoever is taken in a period is gone from the next. The same goes for
+    whoever comes home.
+
+    J7. SHOWN. A household group's page says how many were taken and how many
+    came home, and how many of its jobs that emptied. The board's page Living
+    off the books says how many of the county's people are away and that the
+    rent stays.
+    J8. COUNTED ONCE. The Census counts people in jail and prison where they
+    are held, among those who live in no household, and the game's people open
+    from it. So those who were held as the game opened leave that count when
+    they leave the jail or the prison, in the county where they were held, and
+    then join a household. They had no job to leave. Whoever is taken in play
+    is in the jail's count alone.
+  consequences: |
+    FIGURES
+  left_for_later: |
+    A record that hiring reads, with the class rules. What the county spends on
+    the food of the people it holds, which its accounts do not show. Where the
+    people in state prison for selling or taking are counted, only those in
+    jail lose their group street money. Counties without a street economy have
+    no jail in the game yet.
+  alternatives_rejected:
+    - >-
+      Keep the people in their household and mark them as held. Every rule that
+      reads people would have to know the mark, and one that forgot it would
+      count them twice.
+    - >-
+      Share the arrests by class or by nation. No count of the game's own says
+      so, and the policing policy (ADR492) already decides whom the police go
+      after.
+  related:
+    - ADR450_people_held_are_counted_once
+    - ADR490_people_who_go_short_turn_to_the_street
+    - ADR491_arrests_follow_the_street
+    - ADR492_policing_the_street_is_a_vote

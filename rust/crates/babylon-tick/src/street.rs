@@ -112,6 +112,10 @@ impl<E: Into<HomesError>> From<E> for StreetError {
     }
 }
 
+mod away;
+pub use away::GROUP_AWAY;
+use away::{Away, Counted, Doors, Home};
+
 type Result<T> = StdResult<T, StreetError>;
 
 /// A place's street economy as the period opened, with where each figure stands on the graph.
@@ -121,6 +125,8 @@ pub struct Street {
     trade: HyperedgeId,
     /// The household node of each group of the book.
     groups: Vec<NodeId>,
+    /// Each group's people in jail or prison once the period closes (ADR493); empty where no jail stands.
+    away: Vec<u64>,
     hour_pay: i128,
     stolen_pay_bps: u64,
 }
@@ -142,6 +148,7 @@ fn validate_fields(context: StaffingEffectContext<'_>) -> Result<()> {
     for field in [PART, GROUP_HOURS] {
         homes::declared(context, field, &BslType::Int, true)?;
     }
+    away::validate(context)?;
     for field in GROUP_MONEY {
         homes::declared(context, field, &BslType::Currency, true)?;
     }
@@ -246,6 +253,7 @@ impl Street {
                 homes: homes::node_count(graph, member, "household/households")?,
                 short: dollars(graph, member, GOES_SHORT)?,
                 spends: dollars(graph, member, SPENDING)?,
+                jailed: 0,
                 spent: 0,
                 earned: 0,
                 took: 0,
@@ -257,6 +265,35 @@ impl Street {
         let [sellers_bps, runners_bps, selling_bps, taken_bps, shops_bps, stolen_pay_bps] =
             FIGURES.map(figure);
         let shops = shops(catalog, state, &book_groups)?;
+        let hour_pay = homes::node_money(graph, node, HOUR_PAY)?;
+        let county = homes::node_count(graph, node, COUNTY)?;
+        let away = match Doors::read(graph, context, county)? {
+            Some(doors) => {
+                let of = book_groups.iter().map(|row| row.principal);
+                let work = homes::out_of_work(graph, context, composition, of)?;
+                let mut homes = Vec::with_capacity(groups.len());
+                for ((row, member), (looking, workforce)) in
+                    book_groups.iter().zip(&groups).zip(work)
+                {
+                    let (hours, away) = away::standing(graph, trade, *member)?;
+                    homes.push(Home {
+                        principal: row.principal,
+                        looking,
+                        workforce,
+                        hours,
+                        away,
+                    });
+                }
+                let mut away = away::share(doors, &homes);
+                Counted::read(graph, context, &principals, state, county)?
+                    .leave(doors, &mut away.moved);
+                away
+            }
+            None => Away::default(),
+        };
+        for (row, hours) in book_groups.iter_mut().zip(&away.hours) {
+            row.jailed = i128::from(*hours) * hour_pay;
+        }
         Ok(Some(Self {
             book: Book {
                 terms: Terms {
@@ -270,6 +307,7 @@ impl Street {
                 runners: runners.ok_or(HomesError::Missing("who runs the street trade"))?,
                 supplier: supplier.ok_or(HomesError::Missing("the street trade's supplier"))?,
                 shops,
+                jailed: away.moved,
                 to_runners: 0,
                 to_supplier: 0,
                 from_shops: 0,
@@ -277,7 +315,8 @@ impl Street {
             node,
             trade,
             groups,
-            hour_pay: homes::node_money(graph, node, HOUR_PAY)?,
+            away: away.counts,
+            hour_pay,
             stolen_pay_bps: stolen_pay_bps?,
         }))
     }
@@ -339,13 +378,15 @@ impl Street {
     fn moved(&self, seen: &OrganizerStreet) -> Result<Vec<PendingWrite>> {
         let book = &self.book;
         let mut writes = Vec::new();
-        for (row, node) in book.groups.iter().zip(&self.groups) {
+        for (at, (row, node)) in book.groups.iter().zip(&self.groups).enumerate() {
+            let away = self.away.get(at).copied().unwrap_or(0);
             let at = WriteTarget::Membership {
                 hyperedge: self.trade,
                 member: *node,
             };
             let worked = self.hours(row.earned + row.took)?;
             writes.push(homes::count(at.clone(), GROUP_HOURS, worked)?);
+            writes.push(homes::count(at.clone(), GROUP_AWAY, away)?);
             let sums = [row.spent, row.earned, row.took, row.robbed];
             for (field, value) in GROUP_MONEY.into_iter().zip(sums) {
                 writes.push(homes::money(at.clone(), field, value));

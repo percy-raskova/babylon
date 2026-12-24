@@ -145,6 +145,17 @@ impl HouseholdLifecycleBook {
             .map(|i| &self.positions[i])
     }
 }
+/// The adults of one household account that a rule took to jail, and those it let come home (ADR493).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct JailedHousehold {
+    pub principal_id: FinalDemandPrincipalId,
+    pub taken: u64,
+    /// Those of the taken who were looking for work, and those in no work at all, who were held already and counted
+    /// where they were held (ADR493 J8). The others were at work.
+    pub looking: u64,
+    pub idle: u64,
+    pub home: u64,
+}
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HouseholdLifecycleReceipt {
     pub principal_id: FinalDemandPrincipalId,
@@ -158,9 +169,23 @@ pub struct HouseholdLifecycleReceipt {
     pub reached_65: u64,
     pub opening_households: u64,
     pub closing_households: u64,
+    /// The adults who came home from jail or prison less those who were taken (ADR493), at the end of the period. The
+    /// period's `AdjustmentReceipt::Jail` rows hold both counts.
+    pub from_jail: i64,
 }
 impl HouseholdLifecycleReceipt {
-    /// Independently reconcile all five flows in whole persons against both openings.
+    /// The people who live there as the period ends, before anyone is taken to jail or comes home.
+    /// # Errors
+    /// Refuses a count of adults past its range.
+    pub fn before_jail(&self) -> Result<ResidentAges> {
+        let mut ages = self.closing;
+        ages.age_18_64 = ages
+            .age_18_64
+            .checked_add_signed(self.from_jail.checked_neg().ok_or(INVALID)?)
+            .ok_or(INVALID)?;
+        Ok(ages)
+    }
+    /// Independently reconcile all six flows in whole persons against both openings.
     /// # Errors
     /// Refuses overspending an opening age band, nonconservation, and impossible occupied-household counts.
     pub fn validate(&self) -> Result<()> {
@@ -176,13 +201,14 @@ impl HouseholdLifecycleReceipt {
             self.reached_18,
             self.reached_65,
         ];
+        let closing = self.before_jail()?.array();
         let departures = [self.reached_16, self.reached_18, self.reached_65, 0];
         for i in 0..4 {
             if self.opening.array()[i]
                 .checked_sub(self.deaths.array()[i])
                 .and_then(|n| n.checked_sub(departures[i]))
                 .and_then(|n| n.checked_add(arrivals[i]))
-                != Some(self.closing.array()[i])
+                != Some(closing[i])
             {
                 return Err(INVALID);
             }

@@ -194,7 +194,7 @@ pub fn apply_place_staffing(
         composition::read_opening(graph, context, composition, closed.closing_period(), |_| {
             false
         })?;
-    let attrition = opening.apply_resident_attrition(lifecycle)?;
+    let attrition = opening.apply_resident_attrition(lifecycle, &closed.jail())?;
     let members = pool_members(&opening)?;
     let placed = closed
         .staff_in_places_under_contracts(

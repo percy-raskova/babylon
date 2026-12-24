@@ -782,7 +782,7 @@ fn attrition(
             flat.push((held.pool_id, member.clone()));
         }
     }
-    let rows = engine::reconcile_resident_workforce(lifecycle, &flat).map_err(&failed)?;
+    let rows = engine::reconcile_resident_workforce(lifecycle, &[], &flat).map_err(&failed)?;
     let by_member: BTreeMap<_, _> = rows.iter().map(|row| (row.member_id, row)).collect();
     let mut pools = Vec::with_capacity(members.len());
     let mut kept = Vec::with_capacity(members.len());

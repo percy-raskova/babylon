@@ -297,6 +297,9 @@ fn household_fields(
     if let Some(street) = &sources.street {
         fields.extend(street.household(household.principal_id));
     }
+    if sources.class_hypergraph {
+        fields.extend(super::prisons::household(household, sources)?);
+    }
     Ok(fields)
 }
 

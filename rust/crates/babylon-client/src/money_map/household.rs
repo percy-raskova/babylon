@@ -198,8 +198,17 @@ fn population(report: &HouseholdPeriodReport) -> String {
     .into_iter()
     .map(u128::from)
     .sum();
+    let jail = if p.taken_to_jail == 0 && p.came_home == 0 {
+        String::new()
+    } else {
+        format!(
+            "Taken to jail: {} · came home from jail or prison: {}\n",
+            observer_ui::grouped(p.taken_to_jail),
+            observer_ui::grouped(p.came_home)
+        )
+    };
     format!(
-        "Residents · opening → closing\nD · under 18: {} → {}\nP · ages 18–64: {} → {}\nD′ · age 65+: {} → {}\nOccupied households: {} → {}\n{} births · {} deaths\nTurned 16: {} · 18: {} · 65: {}\n{source}",
+        "Residents · opening → closing\nD · under 18: {} → {}\nP · ages 18–64: {} → {}\nD′ · age 65+: {} → {}\nOccupied households: {} → {}\n{} births · {} deaths\nTurned 16: {} · 18: {} · 65: {}\n{jail}{source}",
         under_18(opening.under_16, opening.age_16_17),
         under_18(closing.under_16, closing.age_16_17),
         observer_ui::grouped(opening.age_18_64),
@@ -333,18 +342,18 @@ fn support_and_time(report: &HouseholdPeriodReport) -> String {
         text.push_str("Household time was not recorded in this period.");
     }
     if !report.workforce_attrition.is_empty() {
-        let (employed, reserve) =
-            report
-                .workforce_attrition
-                .iter()
-                .fold((0_u128, 0_u128), |(e, r), row| {
-                    (
-                        e + u128::from(row.employed_removed),
-                        r + u128::from(row.reserve_removed),
-                    )
-                });
-        write!(text, "\nWorkforce members removed to stay within the living 16+ population: {} employed · {} reserve.",
-            human_numbers::grouped(employed), human_numbers::grouped(reserve)).expect("String write");
+        let (employed, reserve, home) = report.workforce_attrition.iter().fold(
+            (0_u128, 0_u128, 0_u128),
+            |(e, r, home), row| {
+                (
+                    e + u128::from(row.employed_removed),
+                    r + u128::from(row.reserve_removed),
+                    home + u128::from(row.reserve_returned),
+                )
+            },
+        );
+        write!(text, "\nGone from the workforce by death or jail: {} who had work · {} who looked for it. More came home to look for work than left it: {}.",
+            human_numbers::grouped(employed), human_numbers::grouped(reserve), human_numbers::grouped(home)).expect("String write");
     }
     text
 }

@@ -263,15 +263,16 @@ impl<'a> StaffingWitnesses<'a> {
                 .is_some()
     }
 
+    /// The residents who left work, who left the reserve, and who came home from jail into it.
     fn population_removals(
         &mut self,
         pool: &StaffingNodeBinding,
         binding: &StaffingMemberNodeBinding,
         opening: (u64, u64),
-    ) -> Result<(u64, u64)> {
+    ) -> Result<(u64, u64, u64)> {
         let member = binding.member();
         let Some(loss) = self.attrition.remove(&member.member_id()) else {
-            return Ok((0, 0));
+            return Ok((0, 0, 0));
         };
         if !self.has_lifecycle(member.household_id())
             || loss.principal_id != member.household_id()
@@ -282,7 +283,11 @@ impl<'a> StaffingWitnesses<'a> {
         }
         loss.validate()
             .map_err(|_| ProductionProjectionError::History)?;
-        Ok((loss.employed_removed, loss.reserve_removed))
+        Ok((
+            loss.employed_removed,
+            loss.reserve_removed,
+            loss.reserve_returned,
+        ))
     }
 
     fn project_member(
@@ -356,13 +361,14 @@ impl<'a> StaffingWitnesses<'a> {
         {
             return Err(ProductionProjectionError::State);
         }
-        let (employed_removed, reserve_removed) =
+        let (employed_removed, reserve_removed, reserve_returned) =
             self.population_removals(pool, binding, (opening_employed, opening_reserve))?;
         let staffed_employed = opening_employed
             .checked_sub(employed_removed)
             .ok_or(ProductionProjectionError::History)?;
         let staffed_reserve = opening_reserve
             .checked_sub(reserve_removed)
+            .and_then(|n| n.checked_add(reserve_returned))
             .ok_or(ProductionProjectionError::History)?;
         let row = self
             .receipts
@@ -421,6 +427,7 @@ impl<'a> StaffingWitnesses<'a> {
             opening_reserve,
             employed_removed,
             reserve_removed,
+            reserve_returned,
             hires: row.hires,
             separations: row.separations,
             arrived,

@@ -6,10 +6,10 @@ use babylon_kernel::currency::Currency;
 use babylon_material_circuit::{
     AccountId, AdjustmentReceipt, AdvanceReturnReceipt, BillEvent, BillReceipt,
     DeliveryPaymentReceipt, FinalDemandPrincipalId, GoodId, GoodsOfferReceipt, HiringBoundReceipt,
-    HiringLimit, OrderId, OwnerSpareReceipt, PlaceMoveReceipt, PublicAccountId, PublicDebtEvent,
-    PublicDebtReceipt, RestartReceipt, RestartTest, RestingPriceReceipt, RestingPriceToCostReceipt,
-    RestockSizingReceipt, SiteId, StaffingMemberId, StaffingMemberReceipt, StaffingPoolId,
-    StopHold, StopReceipt, UnitId,
+    HiringLimit, JailReceipt, OrderId, OwnerSpareReceipt, PlaceMoveReceipt, PublicAccountId,
+    PublicDebtEvent, PublicDebtReceipt, RestartReceipt, RestartTest, RestingPriceReceipt,
+    RestingPriceToCostReceipt, RestockSizingReceipt, SiteId, StaffingMemberId,
+    StaffingMemberReceipt, StaffingPoolId, StopHold, StopReceipt, UnitId,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::result::Result as StdResult;
@@ -40,6 +40,7 @@ fn period_of(row: &AdjustmentReceipt) -> u64 {
         AdjustmentReceipt::RestockSizing(r) => r.period,
         AdjustmentReceipt::Bill(r) => r.period,
         AdjustmentReceipt::PublicDebt(r) => r.period,
+        AdjustmentReceipt::Jail(r) => r.period,
     }
 }
 
@@ -80,6 +81,9 @@ fn rule(row: &AdjustmentReceipt, tick: u64) -> Result<()> {
         }
         AdjustmentReceipt::Bill(r) => r.amount.micro_units() > 0 && r.creditor != r.debtor,
         AdjustmentReceipt::PublicDebt(r) => r.amount.micro_units() > 0,
+        AdjustmentReceipt::Jail(r) => {
+            r.taken.max(r.home) > 0 && r.looking.saturating_add(r.idle) <= r.taken
+        }
     };
     if lawful && Some(period_of(row)) == period {
         Ok(())
@@ -229,6 +233,12 @@ fn put_fields(row: &AdjustmentReceipt, out: &mut Vec<u8>) {
         }
         // Written by `claim_fields` before the match.
         AdjustmentReceipt::Bill(_) | AdjustmentReceipt::PublicDebt(_) => {}
+        AdjustmentReceipt::Jail(r) => {
+            out.extend_from_slice(&r.principal_id.as_bytes());
+            for persons in [r.taken, r.looking, r.idle, r.home] {
+                out.extend_from_slice(&persons.to_be_bytes());
+            }
+        }
     }
 }
 
@@ -247,6 +257,8 @@ const fn kind(row: &AdjustmentReceipt) -> u8 {
         AdjustmentReceipt::RestockSizing(_) => 11,
         AdjustmentReceipt::Bill(_) => 12,
         AdjustmentReceipt::PublicDebt(_) => 13,
+        // 14 is hunger's (ADR393).
+        AdjustmentReceipt::Jail(_) => 15,
     }
 }
 
@@ -491,6 +503,14 @@ pub(super) fn decode(cursor: &mut ReceiptCursor<'_>, tick: u64) -> Result<Adjust
                 PublicDebtEvent::of_tag(tag).ok_or(MaterialWorldError::Wire)?
             },
             amount: money(cursor)?,
+        }),
+        15 => AdjustmentReceipt::Jail(JailReceipt {
+            period,
+            principal_id: FinalDemandPrincipalId::from_bytes(cursor.take()?),
+            taken: cursor.u64()?,
+            looking: cursor.u64()?,
+            idle: cursor.u64()?,
+            home: cursor.u64()?,
         }),
         _ => return Err(MaterialWorldError::Wire),
     };
@@ -761,6 +781,14 @@ mod tests {
                 advance_per_unit: Currency::from_micro_units(50),
             }),
             public_debt_row(),
+            AdjustmentReceipt::Jail(JailReceipt {
+                period: 5,
+                principal_id: FinalDemandPrincipalId::from_bytes([15; 32]),
+                taken: 7,
+                looking: 2,
+                idle: 1,
+                home: 3,
+            }),
         ]
     }
 

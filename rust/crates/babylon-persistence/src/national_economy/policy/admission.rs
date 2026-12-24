@@ -708,6 +708,7 @@ fn prisons(raw: RawPrisons) -> Result<GamePrisons, Error> {
         prices.recruit_hours,
         prices.search_hours,
         prices.shift_hours,
+        prices.month_hours,
         prices.control_capacity,
         prices.hold_bps,
         prices.hold_periods,
@@ -719,6 +720,7 @@ fn prisons(raw: RawPrisons) -> Result<GamePrisons, Error> {
             prices.hold_bps,
             prices.organized_bps,
             prices.drug_bps.saturating_add(prices.theft_bps),
+            prices.looking_bps,
             prices.visited_bps,
             prices.death_bps,
         ]

@@ -9,7 +9,7 @@
 
 use crate::valuation::CostClose;
 use crate::{
-    AccountId, CashTransferPurpose, CircuitAccounting, FinalDemandPrincipalId,
+    AccountId, CashTransferPurpose, CircuitAccounting, FinalDemandPrincipalId, JailedHousehold,
     MaterialCircuitError, MaterialCircuitState, MoneyTransferReceipt, SiteId,
 };
 use babylon_kernel::currency::Currency;
@@ -45,6 +45,8 @@ pub struct Group {
     pub short: i128,
     /// What it would spend on drugs, in micro-units.
     pub spends: i128,
+    /// What its people in jail for the street would have brought home, in micro-units (ADR493).
+    pub jailed: i128,
     /// What it did spend, what its people earned by selling, what they took and what was taken from it.
     pub spent: i128,
     pub earned: i128,
@@ -63,6 +65,8 @@ pub struct Book {
     pub supplier: FinalDemandPrincipalId,
     /// The place's shops, each with its weight among them.
     pub shops: Vec<(SiteId, u64)>,
+    /// The people of its groups who go to jail or come home as the period ends (ADR493), in the order of the accounts.
+    pub jailed: Vec<JailedHousehold>,
     // What the period did.
     pub to_runners: i128,
     pub to_supplier: i128,
@@ -127,10 +131,12 @@ impl Book {
             && terms.selling_bps <= 10_000
             && terms.taken_bps <= 10_000
             && terms.shops_bps <= 10_000
-            && self
-                .groups
-                .iter()
-                .all(|row| row.short >= 0 && row.spends >= 0 && row.principal != self.supplier)
+            && self.groups.iter().all(|row| {
+                row.short >= 0
+                    && row.spends >= 0
+                    && row.jailed >= 0
+                    && row.principal != self.supplier
+            })
             && self.runners != self.supplier;
         if sound {
             Ok(())
@@ -160,8 +166,8 @@ impl Book {
         Ok(payments)
     }
 
-    /// People who go short sell: as much as covers the part of what they lack that selling can, and no more than
-    /// buyers have money for.
+    /// People who go short sell: as much as covers the part of what they lack that selling can, less what those in jail
+    /// would have sold, and no more than buyers have money for.
     fn sell(&mut self, purses: &mut [i128], payments: &mut Payments) -> Result<()> {
         let offers: Vec<i128> = self
             .groups
@@ -172,7 +178,8 @@ impl Book {
         let offered = sum(offers.iter().copied())?;
         let mut lacks = Vec::with_capacity(self.groups.len());
         for row in &self.groups {
-            lacks.push(part_of(row.short, self.terms.selling_bps.into(), BPS)?);
+            let sells = part_of(row.short, self.terms.selling_bps.into(), BPS)?;
+            lacks.push((sells - row.jailed).max(0));
         }
         let room = part_of(offered, self.terms.sellers_bps.into(), BPS)?;
         let sold = room.min(sum(lacks.iter().copied())?);
@@ -213,7 +220,10 @@ impl Book {
         let mut wants = Vec::with_capacity(self.groups.len());
         for row in &self.groups {
             let left = (row.short - row.earned).max(0);
-            wants.push(part_of(left, self.terms.taken_bps.into(), BPS)?);
+            // What people in jail would have brought home is first what they would have sold.
+            let sells = part_of(row.short, self.terms.selling_bps.into(), BPS)?;
+            let inside = (row.jailed - sells).max(0);
+            wants.push((part_of(left, self.terms.taken_bps.into(), BPS)? - inside).max(0));
         }
         let wanted = sum(wants.iter().copied())?;
         let from_shops = part_of(wanted, self.terms.shops_bps.into(), BPS)?;

@@ -269,7 +269,7 @@ kind = "rule-file"
 status = "live"
 producer = "content/scenarios/national/prisons.bsl"
 consumer = "rust/crates/babylon-persistence/src/economic_catalog/preset.rs::national/prisons.bsl"
-effect = "Wayne County's jail and Michigan's 26 state prisons take people in, send them on and let them go, everyone counted once. The people held rise once the organized among them, over those the officers can hold by force, pass the part of their needs that the officers still meet; half of them hold the prison, and winning also takes support outside (ADR450, ADR451)."
+effect = "Wayne County's jail and Michigan's 26 state prisons take people in, send them on and let them go, everyone counted once. The people held rise once the organized among them, over those the officers can hold by force, pass the part of their needs that the officers still meet; half of them hold the prison, and winning also takes support outside (ADR450, ADR451). They also count the county's people who are away and who comes home, and whoever is taken is gone from their household and their work (ADR493)."
 
 [[subsystem]]
 id = "rule/michigan/material-cycle"

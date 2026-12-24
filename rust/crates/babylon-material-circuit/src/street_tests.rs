@@ -15,6 +15,7 @@ fn group(principal: FinalDemandPrincipalId, homes: u64, short: i128, spends: i12
         homes,
         short: short * DOLLAR,
         spends: spends * DOLLAR,
+        jailed: 0,
         spent: 0,
         earned: 0,
         took: 0,
@@ -36,6 +37,7 @@ fn street(short: i128) -> Book {
         runners: RUNNERS,
         supplier: SUPPLIER,
         shops: vec![(SHOP, 1)],
+        jailed: Vec::new(),
         to_runners: 0,
         to_supplier: 0,
         from_shops: 0,
@@ -189,4 +191,23 @@ fn a_sale_and_a_theft_between_the_same_two_are_two_payments() {
     let between = |kind| payments[&(kind, AccountId::Household(PAID), AccountId::Household(POOR))];
     assert_eq!(between(Kind::Sale), 200 * DOLLAR);
     assert_eq!(between(Kind::Theft), 67_500_000);
+}
+
+/// What the people in jail would have brought home is lost: first what they would have sold, then what they would have
+/// taken. Nobody sells it for them.
+#[test]
+fn what_people_in_jail_would_have_brought_home_is_lost() {
+    let mut free = street(80);
+    play(&mut free, &money());
+    let mut inside = street(80);
+    inside.groups[0].jailed = 30 * DOLLAR;
+    play(&mut inside, &money());
+    assert_eq!(inside.groups[0].earned, free.groups[0].earned - 30 * DOLLAR);
+    // $30 more is lacked, and a fifth of what is lacked is taken.
+    assert_eq!(inside.groups[0].took, 6 * DOLLAR);
+    inside = street(80);
+    inside.groups[0].jailed = 90 * DOLLAR;
+    play(&mut inside, &money());
+    assert_eq!(inside.groups[0].earned, 0);
+    assert_eq!(inside.groups[0].took, 6 * DOLLAR, "$16 less $10");
 }

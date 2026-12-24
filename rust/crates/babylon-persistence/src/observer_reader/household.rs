@@ -14,10 +14,10 @@ use crate::observer_material::{self, ObserverFrameClose};
 use babylon_graph::stable_element::StableElementKey;
 use babylon_kernel::economic_location::EconomicLocation;
 use babylon_material_circuit::{
-    AccountId, CashTransferPurpose, CircuitAccounting, FinalDemandPrincipalId, GoodId,
-    HouseholdContributionReceipt, HouseholdLifecycleReceipt, HouseholdStock, HouseholdTimeReceipt,
-    MoneyLocation, MoneyTransferPurpose, OutboundOrderId, PublicTransferTreatment, ResidentAges,
-    UnitId,
+    AccountId, AdjustmentReceipt, CashTransferPurpose, CircuitAccounting, FinalDemandPrincipalId,
+    GoodId, HouseholdContributionReceipt, HouseholdLifecycleReceipt, HouseholdStock,
+    HouseholdTimeReceipt, MoneyLocation, MoneyTransferPurpose, OutboundOrderId,
+    PublicTransferTreatment, ResidentAges, UnitId,
 };
 use babylon_tick::material_world::MaterialTickReceipts;
 use serde::{Deserialize, Serialize};
@@ -88,6 +88,9 @@ pub struct HouseholdPopulationReport {
     pub reached_16: u64,
     pub reached_18: u64,
     pub reached_65: u64,
+    /// Those taken to jail and those who came home from jail or prison as the period closed (ADR493).
+    pub taken_to_jail: u64,
+    pub came_home: u64,
 }
 
 /// Accrued claims and settled payments in nominal currency micros.
@@ -187,6 +190,8 @@ pub struct HouseholdWorkforceRemoval {
     pub opening_reserve: u64,
     pub employed_removed: u64,
     pub reserve_removed: u64,
+    /// People who came home from jail and look for work here (ADR493).
+    pub reserve_returned: u64,
 }
 
 impl ObserverEconomyReader {
@@ -306,7 +311,7 @@ fn read_household(
         .household_lifecycle
         .iter()
         .find(|r| r.principal_id == id)
-        .map(HouseholdPopulationReport::from);
+        .map(|flow| population(flow, &rows.adjustments));
     let hours = rows.household_time.iter().find(|r| r.principal_id == id);
     let contribution_used = contributions
         .iter()
@@ -345,6 +350,7 @@ fn read_household(
             opening_reserve: r.opening_reserve,
             employed_removed: r.employed_removed,
             reserve_removed: r.reserve_removed,
+            reserve_returned: r.reserve_returned,
         })
         .collect();
     Ok(HouseholdPeriodReport {
@@ -516,19 +522,26 @@ fn cash(
     })
 }
 
-impl From<&HouseholdLifecycleReceipt> for HouseholdPopulationReport {
-    fn from(flow: &HouseholdLifecycleReceipt) -> Self {
-        Self {
-            opening: (&flow.opening).into(),
-            closing: (&flow.closing).into(),
-            opening_households: flow.opening_households,
-            closing_households: flow.closing_households,
-            births: flow.births,
-            deaths: (&flow.deaths).into(),
-            reached_16: flow.reached_16,
-            reached_18: flow.reached_18,
-            reached_65: flow.reached_65,
-        }
+fn population(
+    flow: &HouseholdLifecycleReceipt,
+    adjustments: &[AdjustmentReceipt],
+) -> HouseholdPopulationReport {
+    let jail = adjustments.iter().find_map(|row| match row {
+        AdjustmentReceipt::Jail(row) if row.principal_id == flow.principal_id => Some(row),
+        _ => None,
+    });
+    HouseholdPopulationReport {
+        opening: (&flow.opening).into(),
+        closing: (&flow.closing).into(),
+        opening_households: flow.opening_households,
+        closing_households: flow.closing_households,
+        births: flow.births,
+        deaths: (&flow.deaths).into(),
+        reached_16: flow.reached_16,
+        reached_18: flow.reached_18,
+        reached_65: flow.reached_65,
+        taken_to_jail: jail.map_or(0, |row| row.taken.saturating_sub(row.idle)),
+        came_home: jail.map_or(0, |row| row.home),
     }
 }
 

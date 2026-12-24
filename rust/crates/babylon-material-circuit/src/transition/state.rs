@@ -17,6 +17,7 @@ use crate::CompanyBasisMovement;
 use crate::CompanyPortfolioRegister;
 use crate::CompanyPortfolioSelection;
 use crate::HouseholdLifecycleReceipt;
+use crate::JailReceipt;
 
 use crate::agency_attendance::PendingAgency;
 use crate::valuation::CostClose;
@@ -682,6 +683,11 @@ impl ClosedMaterialPeriod {
     #[must_use]
     pub fn household_lifecycle(&self) -> &[HouseholdLifecycleReceipt] {
         &self.transition.household_lifecycle
+    }
+    /// The adults who went to jail or came home as the period ended (ADR493), by household account.
+    #[must_use]
+    pub fn jail(&self) -> Vec<JailReceipt> {
+        crate::household_lifecycle::jail_rows(&self.transition.adjustments)
     }
 
     /// The interval whose arrivals, production and dispatch have completed.
@@ -2222,7 +2228,7 @@ pub struct PeriodCloseInputs<'a> {
     pub selections: &'a [CompanyPortfolioSelection],
     /// The homes of a place and their landlords as the period opens (ADR430); the close collects the rent.
     pub homes: Option<&'a HomesBook>,
-    /// The street economy of a place, with what its people lack and spend (ADR490).
+    /// The street economy of a place, with what its people lack and spend (ADR490) and who goes to jail (ADR493).
     pub street: Option<&'a StreetBook>,
     /// What the stop rule remembered before this close: `Some` exactly when the catalog asks for the rule.
     pub standing: Option<&'a WorkplaceStanding>,
@@ -2348,6 +2354,7 @@ fn close_with_rules(
     orders: Option<&PeriodOrders>,
 ) -> Result<ClosedMaterialPeriod, MaterialCircuitError> {
     let (previous, selections) = company;
+    let jailed = support.4 .1.map_or(&[][..], |street| &street.jailed);
     let mut portfolios = CompanyInvestment::prepare(catalog, opening, previous, selections)?;
     let mut close = close_support_parts(catalog, opening, support, &mut portfolios, orders)?;
     let next_period = following_period(&close.state)?;
@@ -2393,7 +2400,8 @@ fn close_with_rules(
         &mut close.outbound,
         &mut close.dispatches,
     )?;
-    let household_lifecycle = crate::household_lifecycle::close(catalog, &mut close.state)?;
+    let (household_lifecycle, jail) =
+        crate::household_lifecycle::close(catalog, &mut close.state, jailed)?;
     let tiers = close.funded.services.tier_receipts(close.state.period)?;
     let opened_custom = close.funded.services.custom().clone();
     let mut bound = plans.bound;
@@ -2467,6 +2475,8 @@ fn close_with_rules(
             .copied()
             .map(AdjustmentReceipt::PublicDebt),
     );
+    // Who went to jail and who came home, in the order of the household accounts (ADR493).
+    adjustments.extend(jail.into_iter().map(AdjustmentReceipt::Jail));
     let mut transition = MaterialCircuitTransition {
         household_lifecycle,
         resident_workforce_attrition: Vec::new(),

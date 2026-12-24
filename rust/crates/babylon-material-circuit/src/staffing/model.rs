@@ -118,6 +118,14 @@ impl StaffingPoolBinding {
             ..self.clone()
         })
     }
+    /// The same place with `force` people, whether some left it or came home to it (ADR493).
+    #[must_use]
+    pub fn with_people(&self, force: u64) -> Self {
+        Self {
+            labor_force: force,
+            ..self.clone()
+        }
+    }
     #[must_use]
     pub const fn pool_id(&self) -> StaffingPoolId {
         self.pool_id

@@ -985,8 +985,7 @@ mod tests {
                 "a save this build cannot read",
                 unreadable,
                 NavigationSnapshot::title_home(),
-                "We could not open this saved game. An earlier version of Babylon may have made it. \
-                 The save is unchanged. Load another, or start a new game.",
+                "This save won't open. It may be from an older version.",
             ),
             (
                 "closed",

@@ -400,11 +400,9 @@ impl Standing<'_> {
     }
 }
 
-/// What the title says of a saved game that this build cannot read. Opening only reads, so the save
-/// stays as it was.
-const SAVE_NOT_OPENED: &str =
-    "We could not open this saved game. An earlier version of Babylon may \
-    have made it. The save is unchanged. Load another, or start a new game.";
+/// What the title says of a saved game that this build cannot read. It has one line to say it in: the
+/// keys stand right under it.
+const SAVE_NOT_OPENED: &str = "This save won't open. It may be from an older version.";
 
 /// The sentence under the title's controls: why the game is waiting, or nothing.
 ///

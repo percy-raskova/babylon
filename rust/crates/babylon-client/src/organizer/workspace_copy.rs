@@ -533,7 +533,11 @@ impl Bulletin {
             self.link(
                 session,
                 period,
-                format!("Report · {}", row.source.label),
+                format!(
+                    "{} · {}",
+                    presentation::report_topic(&observation.report),
+                    row.source.label
+                ),
                 Destination::Detail(row.destination),
             );
         }

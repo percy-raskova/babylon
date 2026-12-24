@@ -1,7 +1,8 @@
 //! Bounded recovery, a live commit wakeup, and graceful shutdown on the actual worker binary.
 use babylon_persistence::identity::CampaignId;
 use babylon_persistence::material_runtime::DurableMaterialRuntime;
-use babylon_persistence::observer_reader::SavedViews;
+use babylon_persistence::money_journal::MoneyJournalWriter;
+use babylon_persistence::observer_reader::{ObserverEconomyReader, ObserverVisibility, SavedViews};
 use postgres::{Client, Config};
 use serde_json::Value;
 use std::io::Write as _;
@@ -125,6 +126,14 @@ pub(super) fn recover_and_follow(
     assert!(views.is_kept(), "a client waits while the watcher runs");
     super::saved_view::reads_as_the_save_does(&views, observer, campaign, 15);
     worker.finish();
+    // The watcher wrote this period's journal from the reading that made its view. A second reading finds the same.
+    let reader = ObserverEconomyReader::connect(observer, ObserverVisibility::FullObserver)
+        .expect("confined observer");
+    let verified = MoneyJournalWriter::connect(writer)
+        .expect("journal writer")
+        .publish(&reader, campaign, 15)
+        .expect("the journal is what the save gives");
+    assert!(!verified.changed);
     assert!(!views.is_kept(), "nobody waits for a watcher that stopped");
     std::fs::remove_dir_all(&cache).expect("remove the test's own views");
     let total: i64 = database

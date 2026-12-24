@@ -277,16 +277,17 @@ impl CostClose {
         Ok(())
     }
     /// A site's net income of the period as its statement books it: its sales less its consumed costs, with
-    /// its other incomes and less its taxes and other outlays. Never under zero.
+    /// its other incomes and less its taxes and other outlays. A debt its makers wrote off is a gain in the book and
+    /// no surplus: nothing came in (ADR398). Never under zero.
     pub(crate) fn period_surplus(&self, site: SiteId) -> Result<Currency> {
         let Some(a) = &self.active else {
             return Ok(super::zero());
         };
-        Ok(a.income
+        let statement = a
+            .income
             .get(&AccountId::Site(site))
-            .ok_or(MaterialCircuitError::ValuationInvariant)?
-            .net_income()?
-            .max(super::zero()))
+            .ok_or(MaterialCircuitError::ValuationInvariant)?;
+        Ok(super::sub(statement.net_income()?, statement.gift_income)?.max(super::zero()))
     }
 
     /// Sets aside a workplace's fund for equipment at this close (PER-370). The fund stays in the workplace's

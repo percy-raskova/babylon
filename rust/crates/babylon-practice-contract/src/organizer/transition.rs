@@ -96,7 +96,7 @@ fn practice_intent_with_origin(
     standing_origin: bool,
 ) -> Result<PracticeIntent, OrganizerError> {
     super::contract::validate_organizer_pair(config, state)?;
-    if super::contract::admit_organizer(config, state, &commitment.command)? != *commitment {
+    if super::contract::admit_accepted(config, state, &commitment.command)? != *commitment {
         return Err(OrganizerError::InvalidCommitment);
     }
     intent_for_authorized_commitment(config, state.period, commitment, standing_origin)
@@ -1025,7 +1025,7 @@ pub fn resolve_organizer_practice_with_time(
     let routine = routine_commitment(config, opening)?;
     let commitment = accepted.unwrap_or(&routine);
     if let Some(accepted) = accepted {
-        if super::contract::admit_organizer(config, opening, &accepted.command)? != *accepted {
+        if super::contract::admit_accepted(config, opening, &accepted.command)? != *accepted {
             return Err(OrganizerError::InvalidCommitment);
         }
     }

@@ -1934,14 +1934,13 @@ fn review_approach(
         return false;
     }
     let Some(command) = client.make_command(session, client.choice()) else {
-        client.message = "Current terms do not support the selected request.".into();
+        client.message = "We can’t do that as things stand.".into();
         return false;
     };
     client.queue(session, RequestKind::Preview, Some(command));
     client.return_focus = focus.get();
     reach.inspect(OrganizerInspector::Review);
-    client.message =
-        "Checking the next-period commitment against current authority and time…".into();
+    client.message = "Checking that we have the hours and the say for this…".into();
     true
 }
 

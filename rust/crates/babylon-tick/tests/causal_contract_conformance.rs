@@ -25,6 +25,7 @@ use babylon_tick::class_orientation;
 use babylon_tick::class_reading;
 use babylon_tick::company_graph;
 use babylon_tick::homes;
+use babylon_tick::labour_access;
 use babylon_tick::material_staffing::STAFFING_COMPOSITION_ID;
 use babylon_tick::ContentRuleSource;
 use babylon_tick::TickReport;
@@ -502,6 +503,7 @@ fn every_production_rule_identity_is_governed_independently_of_its_content() {
         national.join("company-portfolio.bsl"),
         national.join("class-theory.bsl"),
         national.join("homes.bsl"),
+        national.join("labour-access.bsl"),
     ]));
 
     let mut parsed_rule_count = 0_usize;
@@ -557,13 +559,14 @@ fn every_production_rule_identity_is_governed_independently_of_its_content() {
     for native in [
         STAFFING_COMPOSITION_ID,
         company_graph::EVIDENCE_RULE,
+        labour_access::EVIDENCE_RULE,
         class_reading::CLASS_READING_ID,
         class_orientation::CLASS_ORIENTATION_ID,
         homes::HOMES_ID,
     ] {
         assert!(
             production_ids.insert(native.to_owned()),
-            "the native step {native} duplicates a production BSL rule ID"
+            "the native identity {native} duplicates a production BSL rule ID"
         );
     }
     let fixture_effects = restricted_effects_of(CHOICE_FIXTURE);

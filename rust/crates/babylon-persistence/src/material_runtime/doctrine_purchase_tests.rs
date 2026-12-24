@@ -15,8 +15,9 @@ use babylon_material_circuit::{
     OrganizationPaymentOrder, PublicAccountId,
 };
 use babylon_practice_contract::{
-    EventKind, EventPractice, OrganizerChoice, OrganizerConfig, OrganizerOutcome, PeriodEvents,
-    TreeKind, TreeNodeId, FROM_THE_MASSES_TO_THE_MASSES, SERVE_THE_PEOPLE, SOCIAL_INVESTIGATION,
+    DoctrineLines, EventKind, EventPractice, OrganizerChoice, OrganizerConfig,
+    OrganizerDoctrineTerms, OrganizerOutcome, PeriodEvents, TreeKind, TreeNodeId,
+    FROM_THE_MASSES_TO_THE_MASSES, SERVE_THE_PEOPLE, SOCIAL_INVESTIGATION,
 };
 use babylon_tick::material_world::{
     self, ClassHoursRegister, MaterialTickReceipts, MaterialWorldRegister,
@@ -41,9 +42,15 @@ enum Dues {
     Off,
 }
 
+/// The nodes with a price in money have no work in play yet (ADR411 N1), so these tests play the whole
+/// tree.
+const WHOLE_TREE: OrganizerDoctrineTerms = OrganizerDoctrineTerms {
+    lines: DoctrineLines::Whole,
+};
+
 /// The game's opening with `micros` more in the organization's account, moved from the county's
-/// public account as a gift, the organizer's own body given `MORE_HOURS` more a period, and the
-/// members' dues as `dues` says.
+/// public account as a gift, the organizer's own body given `MORE_HOURS` more a period, the
+/// whole tree in play, and the members' dues as `dues` says.
 fn opening(
     foundation: &MaterialRuntimeFoundation,
     micros: i128,
@@ -111,6 +118,7 @@ fn opening(
     if dues == Dues::Off {
         config.dues = None;
     }
+    config.doctrine = Some(WHOLE_TREE);
     let organizer =
         babylon_practice_contract::initial_organizer_state(&config).expect("the opening organizer");
     let resolver = foundation.graph.stable_resolver();

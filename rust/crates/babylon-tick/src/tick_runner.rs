@@ -2543,6 +2543,7 @@ where
             audit_receipts.extend_from_slice(close.staffing.audit_receipts());
             committed_events.extend_from_slice(close.staffing.committed_events());
             audit_receipts.extend(close.company_writes);
+            audit_receipts.extend(close.region_writes);
             audit_receipts.extend(close.class_writes);
             sanctuary = close.sanctuary;
             informants = close.informants;

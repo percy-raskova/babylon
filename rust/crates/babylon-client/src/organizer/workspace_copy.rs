@@ -152,7 +152,7 @@ fn aid_food_report(view: &OrganizerView, choice: &PracticeChoice) -> Option<Stri
         .then(|| super::partner_copy::aid_food_report(view, aid))
 }
 
-/// Explain a blocked selected route beside its Review control.
+/// Why the plan as it stands cannot be looked over and confirmed, beside the control that does it.
 pub(super) fn review_reason(
     client: &OrganizerClient,
     comparison: Option<&ChoiceComparison>,
@@ -184,7 +184,12 @@ pub(super) fn review_reason(
         ChoiceAvailability::Reviewable => super::amount_editor::allocation(client)
             .err()
             .unwrap_or_default(),
-        blocked => format!("Review unavailable: {}. {saving}", availability(blocked)),
+        // A set plan is not held up: its card says the period it is set for.
+        ChoiceAvailability::Accepted { .. } | ChoiceAvailability::Busy => String::new(),
+        blocked => format!(
+            "We cannot confirm this now: {}. {saving}",
+            availability(blocked).trim_end_matches('.')
+        ),
     }
 }
 
@@ -192,34 +197,44 @@ pub(super) fn review_reason(
 const DOCTRINE_STUDY_BENEFIT: &str =
     "The hours go toward it and are kept. We hold it once they are all paid.";
 
-/// Whom an act at a place reaches: it names no party, so the card names the place.
-fn whom_it_reaches(view: &OrganizerView, choice: OrganizerChoice) -> &'static str {
-    match workspace::placed(view, choice) {
-        workspace::AGITATE_AT_WORKPLACE => "Everyone at our workplace",
-        workspace::AGITATE_IN_NEIGHBOURHOOD => "Everyone in our neighbourhood",
-        _ => "Whoever is there",
+/// Whom an act that names no party reaches: the people of its place, or our own organization alone.
+fn whom_it_reaches(view: &OrganizerView, choice: OrganizerChoice) -> Option<String> {
+    if let Some(workplace) = babylon_practice_contract::county_act_workplace(choice) {
+        return Some(format!(
+            "The people at {}",
+            super::organize_sites::workplace_name(view, workplace)
+        ));
     }
+    Some(match workspace::placed(view, choice) {
+        workspace::AGITATE_AT_WORKPLACE
+        | OrganizerChoice::CallStrike {
+            workplace: None, ..
+        } => "Everyone at our workplace".into(),
+        OrganizerChoice::CallStrike { workplace, .. } => format!(
+            "Everyone at {}",
+            super::strike_sites::workplace_name(view, workplace)
+        ),
+        workspace::AGITATE_IN_NEIGHBOURHOOD | OrganizerChoice::Canvass { .. } => {
+            "Everyone in our neighbourhood".into()
+        }
+        OrganizerChoice::Agitate { .. } | OrganizerChoice::Engage(_) => "Whoever is there".into(),
+        OrganizerChoice::WithdrawStrike
+        | OrganizerChoice::DeclareDoctrine { .. }
+        | OrganizerChoice::DeclareCampaign { .. }
+        | OrganizerChoice::FileCandidacy { .. }
+        | OrganizerChoice::SendMembers { .. }
+        | OrganizerChoice::MoveBill { .. } => "Our own organization, alone".into(),
+        _ => return None,
+    })
 }
 
 pub(super) fn terms(view: &OrganizerView, choice: &PracticeChoice) -> String {
     if let Some(terms) = aid_card_terms(view, choice) {
         return terms;
     }
+    let reached = whom_it_reaches(view, choice.choice);
     let parties = match (choice.target, choice.partner, &choice.contact) {
-        _ if matches!(
-            choice.benefit,
-            PossibleBenefit::Agitation | PossibleBenefit::Engagement
-        ) =>
-        {
-            whom_it_reaches(view, choice.choice).into()
-        }
-        _ if matches!(
-            choice.benefit,
-            PossibleBenefit::Doctrine | PossibleBenefit::DoctrineStudy
-        ) =>
-        {
-            "Our own organization, alone".into()
-        }
+        _ if reached.is_some() => reached.unwrap_or_default(),
         (_, _, Some(contact)) => format!("Reach a household at {contact}"),
         (Some(target), Some(partner), None) if partner.subject != Some(target.subject) => {
             format!("At {} · with {}", target.label, partner.label)
@@ -227,7 +242,7 @@ pub(super) fn terms(view: &OrganizerView, choice: &PracticeChoice) -> String {
         (Some(target), Some(_), None) => format!("With {}", target.label),
         (Some(target), None, None) => format!("From {}", target.label),
         (None, Some(partner), None) => format!("With {}", partner.label),
-        _ => "Party attribution unavailable".into(),
+        _ => "Not known".into(),
     };
     let cost = choice.hours.map_or_else(
         || "Hours unknown".into(),
@@ -329,6 +344,9 @@ fn benefit_text(view: &OrganizerView, choice: &PracticeChoice) -> String {
                 .into()
         }
         PossibleBenefit::DoctrineStudy => DOCTRINE_STUDY_BENEFIT.into(),
+        PossibleBenefit::DoctrineNotOpen => {
+            "Nothing: this line is not open yet, so we spend nothing on it.".into()
+        }
         PossibleBenefit::Agitation => format!(
             "{}. It rises here and next door, and fades each period. A ready workplace can back a strike call.",
             readiness(view, choice.choice)
@@ -544,7 +562,11 @@ impl Bulletin {
             self.link(
                 session,
                 period,
-                format!("Read {}", presentation::report_caption(observation)),
+                format!(
+                    "{} · {}",
+                    presentation::report_topic(&observation.report),
+                    row.source.label
+                ),
                 Destination::Detail(row.destination),
             );
         }
@@ -587,6 +609,21 @@ fn arrival_warning(client: &OrganizerClient, period: u64) -> Option<String> {
     ))
 }
 
+/// The region that broke away this period, with the way to what its loss does at home.
+fn tell_abroad(scope: &Scope, period: u64, bulletin: &mut Bulletin) {
+    let page = super::abroad::page_at(&scope.client, period);
+    let Some(news) = page.and_then(super::abroad::news) else {
+        return;
+    };
+    bulletin.tell(&news);
+    bulletin.link(
+        &scope.session,
+        period,
+        "Read what the loss does here".into(),
+        Destination::Detail(DispatchDestination::Inspector(OrganizerInspector::Abroad)),
+    );
+}
+
 pub(super) fn bulletin(scope: &Scope) -> Bulletin {
     let Some(dispatch) = workspace::dispatch(&scope.client, scope.session.viewed_tick) else {
         return Bulletin {
@@ -612,6 +649,7 @@ pub(super) fn bulletin(scope: &Scope) -> Bulletin {
     bulletin.tell_all(&homes.strikes);
     let pay_cuts = live.map(super::pay_cuts::news).unwrap_or_default();
     bulletin.tell_all(&pay_cuts.ours);
+    tell_abroad(scope, dispatch.period, &mut bulletin);
     bulletin.tell(&presentation::dispatch_practices(&dispatch));
     if let Some(news) = live.and_then(super::strike_sites::standing_news) {
         bulletin.tell(&news);

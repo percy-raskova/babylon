@@ -1,6 +1,11 @@
 //! Wayne's homes on the real tick (ADR430): the game's country is stepped as a campaign steps it, and each
 //! period's rent, arrears, evictions and landlords' books are read back from the graph and held to add up.
-//! `BABYLON_TICK_PERIODS` lengthens the run; each period prints one line for the county and one a landlord.
+//! `BABYLON_TICK_PERIODS` lengthens the run and `BABYLON_TICK_SESSION` names its session, so it plays the same game as
+//! the other long runs. Each period prints the counties' people at work, the county's homes, its landlords and the
+//! regions abroad.
+#[path = "support/region_politics.rs"]
+mod region_politics;
+
 use babylon_bsl::structural_verbs::CollectingSink;
 use babylon_graph::hypergraph_store::HypergraphStore;
 use babylon_graph::stable_element::StableElementKey;
@@ -17,7 +22,7 @@ use babylon_practice_contract::{
 };
 use babylon_tick::homes;
 use babylon_tick::material_replay::MaterialReplaySession;
-use babylon_tick::material_world;
+use babylon_tick::material_world::{self, MaterialTickReceipts, PlaceMoves};
 use babylon_tick::replay_session::ReplayCommitDisposition;
 use std::collections::BTreeMap;
 use std::time::Instant;
@@ -28,14 +33,17 @@ const PERIODS: u64 = 1;
 
 type Session = MaterialReplaySession<HypergraphStore>;
 
-fn session() -> Session {
+/// The session's name unless the run gives its own.
+const SESSION: &str = "adjusted/national-homes";
+
+fn session(name: &str) -> Session {
     CapturedEconomicCatalog::capture_national_campaign(
         economic_catalog::national_game_catalog_input(),
         CampaignId::from_uuid(Uuid::from_u128(0x0026_1631_7036)),
     )
     .expect("the national campaign")
     .create_foundation(
-        ReplaySessionId::try_from("adjusted/national-homes").expect("session identity"),
+        ReplaySessionId::try_from(name).expect("session identity"),
         ReplaySeed::new(319),
     )
     .expect("the country builds the foundation")
@@ -225,8 +233,25 @@ fn step(live: &mut Session, choice: Option<OrganizerChoice>) {
     })
     .expect("the period commits");
     assert!(moved["rent"] > 0, "rent is paid every period");
-    println!("  moved {moved:?} in {:?}", started.elapsed());
+    println!(
+        "JOBS p{} {} at work in the counties, in {:?}",
+        live.completed_tick(),
+        counties_at_work(&receipts),
+        started.elapsed()
+    );
+    println!("  moved {moved:?}");
     holds_together(live);
+}
+
+/// The people at work who live in the counties, as the period closed.
+fn counties_at_work(receipts: &MaterialTickReceipts) -> u64 {
+    let moves = PlaceMoves::new(&receipts.adjustments).expect("the period's moves");
+    receipts
+        .staffing_members
+        .iter()
+        .filter(|row| row.member.residence().to_string().starts_with("county:"))
+        .map(|row| moves.closing(row).expect("a member's close").0)
+        .sum()
 }
 
 /// The landlord whose tenants the organization organizes in the strike's play.
@@ -248,7 +273,8 @@ fn seen(live: &Session, landlord: u64) -> Option<&OrganizerLandlord> {
 
 #[test]
 fn waynes_tenants_pay_rent_and_its_landlords_keep_books() {
-    let mut live = session();
+    let name = std::env::var("BABYLON_TICK_SESSION").unwrap_or_else(|_| SESSION.to_owned());
+    let mut live = session(&name);
     holds_together(&live);
     say(&live, 0);
     let periods = std::env::var("BABYLON_TICK_PERIODS")
@@ -256,6 +282,10 @@ fn waynes_tenants_pay_rent_and_its_landlords_keep_books() {
     for period in 1..=periods {
         step(&mut live, None);
         say(&live, period);
+        println!("{}", region_politics::rent_line(&live));
+        for line in region_politics::lines(&live) {
+            println!("{line}");
+        }
     }
     let state = live.material().organizer_state().expect("the organizer");
     assert_eq!(
@@ -268,7 +298,7 @@ fn waynes_tenants_pay_rent_and_its_landlords_keep_books() {
 #[test]
 #[ignore = "ADR430: a rent strike on the real tick, seven periods at about a minute each"]
 fn organized_tenants_beat_a_landlord_that_owes_a_lender() {
-    let mut live = session();
+    let mut live = session(SESSION);
     let landlord = landlord(&live, "Linwood Avenue Apartments");
     let mut called = false;
     for period in 1..=10 {

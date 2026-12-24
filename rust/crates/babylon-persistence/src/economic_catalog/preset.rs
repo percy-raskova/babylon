@@ -3,7 +3,7 @@ use super::{
     CatalogGeography, EconomicCatalogError, EconomicCatalogInput, SourceArtifact,
     SourceArtifactKind as Kind,
 };
-use crate::national_economy::NationalGamePolicy;
+use crate::national_economy::{GameAbroadPolitics, NationalGamePolicy};
 use babylon_kernel::clock::CampaignDuration;
 use babylon_kernel::economic_identity::TradeSet;
 
@@ -247,22 +247,42 @@ pub(super) fn company_structure(policy: Option<&NationalGamePolicy>) -> Vec<u8> 
 }
 const NATIONAL_STRUCTURE: &[u8] =
     include_bytes!("../../../../../content/scenarios/national/structure.bscn");
-/// Whether the national roster holds the theory rules on the class bodies.
+/// Whether the national roster holds the theory rules on the class bodies, and the rules on the regions abroad.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum ClassTheory {
     Left,
-    Included,
-    /// The theory rules and the landlords' own (ADR430), which read the class layer's graph.
-    WithHomes,
+    /// The theory rules on the class bodies, with the rules by which a region abroad breaks away (ADR392) and the landlords' own (ADR430), each where
+    /// the defines ask for it.
+    Included {
+        abroad: bool,
+        homes: bool,
+    },
 }
 
 impl ClassTheory {
-    /// Included exactly when the class hypergraph of ADR342 is on, since only then the bodies stand.
     pub(super) fn of_policy(policy: Option<&NationalGamePolicy>) -> Self {
-        if policy.is_some_and(|policy| policy.homes.is_some()) {
-            Self::WithHomes
-        } else if policy.is_some_and(|policy| policy.class_hypergraph) {
-            Self::Included
+        policy.map_or(Self::Left, |policy| {
+            Self::of(
+                policy.class_hypergraph,
+                policy.abroad_politics.as_ref(),
+                policy.homes.is_some(),
+            )
+        })
+    }
+
+    /// Included exactly when the class hypergraph of ADR342 is on, since only then the bodies stand; with the
+    /// regions' rules exactly when the defines give the regions a politics, since a world without one may hold no
+    /// region; and with the landlords' exactly when they write `[homes]`.
+    pub(super) const fn of(
+        class_hypergraph: bool,
+        politics: Option<&GameAbroadPolitics>,
+        homes: bool,
+    ) -> Self {
+        if class_hypergraph {
+            Self::Included {
+                abroad: politics.is_some(),
+                homes,
+            }
         } else {
             Self::Left
         }
@@ -273,6 +293,10 @@ impl ClassTheory {
 pub(super) const CLASS_THEORY: &[u8] =
     include_bytes!("../../../../../content/scenarios/national/class-theory.bsl");
 
+/// The rules by which a region abroad breaks away (ADR392), in the roster where the defines give the regions a
+/// politics.
+pub(super) const LABOUR_ACCESS: &[u8] =
+    include_bytes!("../../../../../content/scenarios/national/labour-access.bsl");
 /// The landlords' rules (ADR430), in the roster exactly when the policy writes `[homes]`.
 const HOMES_RULES: &[u8] = include_bytes!("../../../../../content/scenarios/national/homes.bsl");
 
@@ -287,13 +311,16 @@ pub(super) fn national_material_rules(graph: NationalGraph, classes: ClassTheory
         rules.extend_from_slice(include_bytes!(
             "../../../../../content/scenarios/national/company-portfolio.bsl"
         ));
-        if classes != ClassTheory::Left {
-            rules.push(b'\n');
-            rules.extend_from_slice(CLASS_THEORY);
-        }
-        if classes == ClassTheory::WithHomes {
-            rules.push(b'\n');
-            rules.extend_from_slice(HOMES_RULES);
+        if let ClassTheory::Included { abroad, homes } = classes {
+            let parts = [
+                (true, CLASS_THEORY),
+                (abroad, LABOUR_ACCESS),
+                (homes, HOMES_RULES),
+            ];
+            for (_, part) in parts.iter().filter(|(asked, _)| *asked) {
+                rules.push(b'\n');
+                rules.extend_from_slice(part);
+            }
         }
     }
     rules

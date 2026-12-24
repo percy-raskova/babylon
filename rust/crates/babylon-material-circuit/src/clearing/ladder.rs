@@ -30,6 +30,9 @@ pub struct LadderBid {
     /// The dearest price at which each rung still buys (ADR407), one for each rung: what one household of the
     /// account can spend on the product. Empty, or `None` for a rung, where nothing but its money stops it.
     pub dearest: Vec<Option<Currency>>,
+    /// Whether the units the bid buys fill its rungs in their order, the need before the wants (ADR409). `false`
+    /// leaves each rung the units its own money bought.
+    pub need_first: bool,
 }
 
 /// The price of a market and what each rung of each bid gets at it.
@@ -97,7 +100,7 @@ impl Budget {
 }
 
 /// A bid read in micro-units, its limit read against the quote.
-struct Reading {
+pub(super) struct Reading {
     rungs: Vec<RungReading>,
     purse: i128,
     limit: Option<i128>,
@@ -154,7 +157,10 @@ impl Reading {
     }
 }
 
-fn read_bids(quote: i128, bids: &[LadderBid]) -> Result<Vec<Reading>, MaterialCircuitError> {
+pub(super) fn read_bids(
+    quote: i128,
+    bids: &[LadderBid],
+) -> Result<Vec<Reading>, MaterialCircuitError> {
     bids.iter()
         .map(|bid| {
             let purse = bid.purse.micro_units();
@@ -198,7 +204,7 @@ fn read_bids(quote: i128, bids: &[LadderBid]) -> Result<Vec<Reading>, MaterialCi
         .collect()
 }
 
-fn demand(readings: &[Reading], p: i128) -> Result<u128, MaterialCircuitError> {
+pub(super) fn demand(readings: &[Reading], p: i128) -> Result<u128, MaterialCircuitError> {
     readings.iter().try_fold(0_u128, |sum, reading| {
         sum.checked_add(u128::from(reading.total_at(p)?))
             .ok_or(MaterialCircuitError::Arithmetic)
@@ -263,6 +269,16 @@ fn share_step(
         .collect())
 }
 
+/// Gives the units a bid bought to its rungs in their order, each up to what it wants. The units came to at most
+/// what the rungs want together, so all of them are placed.
+fn fill_in_order(rungs: &[BidRung], bought: &mut [u64]) {
+    let mut left = bought.iter().sum::<u64>();
+    for (rung, units) in rungs.iter().zip(bought) {
+        *units = rung.wanted.min(left);
+        left -= *units;
+    }
+}
+
 /// What these bids, read against `quote`, could pay for at another price `p`.
 ///
 /// # Errors
@@ -293,6 +309,7 @@ pub(crate) fn one_rung(bids: &[rule::MarketBid]) -> Vec<LadderBid> {
             need_budget: None,
             wants_posted: None,
             dearest: Vec::new(),
+            need_first: false,
         })
         .collect()
 }
@@ -318,10 +335,17 @@ pub fn clear_ladder_market(
     let readings = read_bids(quote_micro, bids)?;
     let at_quote = demand(&readings, quote_micro)?;
     let demand_at_quote = u64::try_from(at_quote).map_err(|_| MaterialCircuitError::Arithmetic)?;
-    let sold_at = |price: i128, quantities: Vec<Vec<u64>>| LadderOutcome {
-        price: Currency::from_micro_units(price),
-        quantities,
-        demand_at_quote,
+    let sold_at = |price: i128, mut quantities: Vec<Vec<u64>>| {
+        for (bid, bought) in bids.iter().zip(&mut quantities) {
+            if bid.need_first {
+                fill_in_order(&bid.rungs, bought);
+            }
+        }
+        LadderOutcome {
+            price: Currency::from_micro_units(price),
+            quantities,
+            demand_at_quote,
+        }
     };
     if at_quote <= u128::from(supply) {
         return Ok(sold_at(quote_micro, rungs_at_all(&readings, quote_micro)?));
@@ -380,6 +404,7 @@ mod tests {
             need_budget: None,
             wants_posted: None,
             dearest: Vec::new(),
+            need_first: false,
         }
     }
 

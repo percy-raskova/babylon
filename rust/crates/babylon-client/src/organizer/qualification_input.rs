@@ -4773,6 +4773,7 @@ mod tests {
         let fresh = babylon_persistence::runtime_session::OrganizerSnapshot {
             county_review: None,
             government: None,
+            abroad: None,
             engagement: None,
             body: OrganizerBodyDisclosure::Unavailable,
             body_scope: super::super::tests::body_scope(),
@@ -4785,6 +4786,7 @@ mod tests {
             aid: client.aid.clone(),
             pending_aid: client.pending_aid.clone(),
             aid_resolutions: client.aid_resolutions.clone(),
+            fights: client.fights.clone(),
             city_pd_encounters: client.city_pd_encounters.clone(),
             collection: client.collection.clone(),
             collection_resolutions: client.collection_resolutions.clone(),

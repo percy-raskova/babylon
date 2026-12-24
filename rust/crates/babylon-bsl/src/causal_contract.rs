@@ -346,11 +346,38 @@ pub const GOVERNED_RULE_ATTRIBUTIONS: &[GovernedRuleAttribution] = &[
         date: "2026-12-23",
         adr: "ADR430",
     },
-    governed_attribution("imperial-rent/r00-tick-reset", RuleRole::Mechanic),
-    governed_attribution("imperial-rent/r01-extraction", RuleRole::Mechanic),
-    governed_attribution("imperial-rent/r02-extraction-credit", RuleRole::Mechanic),
-    governed_attribution("imperial-rent/r03-tribute", RuleRole::Mechanic),
-    governed_attribution("imperial-rent/r04-tribute-credit", RuleRole::Mechanic),
+    GovernedRuleAttribution {
+        rule_id: "imperial-rent/abroad-p1-solidarity",
+        role: RuleRole::Mechanic,
+        evidence: EvidenceClass::Designed,
+        owner: "Director",
+        date: "2026-12-23",
+        adr: "ADR392",
+    },
+    GovernedRuleAttribution {
+        rule_id: "imperial-rent/abroad-p2-movement",
+        role: RuleRole::Mechanic,
+        evidence: EvidenceClass::Designed,
+        owner: "Director",
+        date: "2026-12-23",
+        adr: "ADR392",
+    },
+    GovernedRuleAttribution {
+        rule_id: "imperial-rent/labour-access",
+        role: RuleRole::Mechanic,
+        evidence: EvidenceClass::Designed,
+        owner: "Director",
+        date: "2026-12-23",
+        adr: "ADR392",
+    },
+    GovernedRuleAttribution {
+        rule_id: "imperial-rent/shipped",
+        role: RuleRole::Mechanic,
+        evidence: EvidenceClass::Derived,
+        owner: "Director",
+        date: "2026-12-17",
+        adr: "ADR392",
+    },
     GovernedRuleAttribution {
         rule_id: "landlord/asking-rent",
         role: RuleRole::Mechanic,
@@ -1835,13 +1862,13 @@ mod tests {
 
     #[test]
     fn governed_attribution_rows_carry_the_required_provenance() {
-        assert_eq!(GOVERNED_RULE_ATTRIBUTIONS.len(), 36);
+        assert_eq!(GOVERNED_RULE_ATTRIBUTIONS.len(), 35);
         assert_eq!(
             GOVERNED_RULE_ATTRIBUTIONS
                 .iter()
                 .filter(|row| row.role == RuleRole::Mechanic)
                 .count(),
-            30
+            29
         );
         assert_eq!(
             GOVERNED_RULE_ATTRIBUTIONS
@@ -1876,6 +1903,12 @@ mod tests {
                 | "landlord/files"
                 | "landlord/gives-way"
                 | "landlord/sitting-rent" => (EvidenceClass::Designed, "2026-12-23", "ADR430"),
+                "imperial-rent/abroad-p1-solidarity"
+                | "imperial-rent/abroad-p2-movement"
+                | "imperial-rent/labour-access" => {
+                    (EvidenceClass::Designed, "2026-12-23", "ADR392")
+                }
+                "imperial-rent/shipped" => (EvidenceClass::Derived, "2026-12-17", "ADR392"),
                 "material/period" => (EvidenceClass::Designed, "2026-09-12", "ADR261"),
                 "organizer/organizer-practice" | "organizer/organizer-products" => {
                     (EvidenceClass::Designed, "2026-09-13", "ADR262")

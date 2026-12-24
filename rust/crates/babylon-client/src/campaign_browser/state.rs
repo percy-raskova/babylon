@@ -1,6 +1,6 @@
 //! Leaf implementation for the parent module; public paths stay on the parent.
 
-use super::aggregate;
+use super::{aggregate, saves};
 
 use crate::workforce::StaffingIdentity;
 
@@ -13,6 +13,8 @@ use std::fs::{self, OpenOptions};
 use std::io::Write;
 
 use std::path::{Path, PathBuf};
+
+use std::time::SystemTime;
 
 use crate::navigation::{Launch, Navigate, Navigation, TitleMenu};
 
@@ -35,7 +37,7 @@ use bevy::tasks::{AsyncComputeTaskPool, Task};
 
 use crate::decision_surface::{DeclaredSurface, SurfaceId};
 
-use crate::observer::{ObservationContext, ObserverSession, Perspective};
+use crate::observer::{ObservationContext, ObserverSession, Perspective, SessionPhase};
 
 use crate::observer_controls::ControlAvailability;
 
@@ -75,6 +77,8 @@ pub enum CampaignBrowserCommand {
     ComparisonSection(ComparisonSection),
     CloseComparison,
     Refresh,
+    /// A row of the list, from the top: it chooses the game there, and opens the one already chosen.
+    Save(usize),
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -103,6 +107,8 @@ pub(crate) struct CampaignBrowserState {
     catalog_task: Option<CatalogTask>,
     comparison_task: Option<ComparisonTask>,
     catalog: Vec<CampaignSummary>,
+    /// When we last planned in each game of `catalog`, in its order.
+    planned: Vec<Option<SystemTime>>,
     selected: Option<String>,
     comparison: Option<ObserverEconomySnapshot>,
     comparison_target: Option<CampaignId>,
@@ -124,7 +130,41 @@ impl CampaignBrowserState {
         self.selection().map(|(_, entry)| entry)
     }
 
+    /// A list of `catalog` with its last game chosen.
+    #[cfg(test)]
+    pub(super) fn with_saves(catalog: Vec<CampaignSummary>) -> Self {
+        Self {
+            selected: catalog.last().map(|save| save.id.clone()),
+            catalog,
+            menu_was_open: true,
+            ..default()
+        }
+    }
+
+    /// Whether the list is on the screen.
+    pub(super) const fn shown(&self) -> bool {
+        self.menu_was_open
+    }
+
+    /// The place of the chosen game in the list.
+    pub(super) fn chosen(&self) -> Option<usize> {
+        self.selection().map(|(index, _)| index)
+    }
+
+    /// The saved game at `index`, with when we last planned in it.
+    pub(super) fn save(&self, index: usize) -> Option<(&CampaignSummary, Option<SystemTime>)> {
+        let planned = self.planned.get(index).copied().flatten();
+        self.catalog.get(index).map(|save| (save, planned))
+    }
+
+    /// Takes the games the database holds, the one we planned in last first.
     fn install_catalog(&mut self, catalog: Vec<CampaignSummary>, active: CampaignId) {
+        let mut dated: Vec<_> = catalog
+            .into_iter()
+            .map(|save| (saves::planned_at(&save.id), save))
+            .collect();
+        dated.sort_by(|(a, _), (b, _)| b.cmp(a));
+        let (planned, catalog): (Vec<_>, Vec<_>) = dated.into_iter().unzip();
         if self.selected.is_none() {
             let active = active.as_uuid().to_string();
             self.selected = catalog
@@ -134,10 +174,11 @@ impl CampaignBrowserState {
                 .map(|entry| entry.id.clone());
         }
         self.catalog = catalog;
+        self.planned = planned;
         self.status = if self.catalog.is_empty() {
-            "No committed material campaigns are available.".into()
+            "No saved games yet.".into()
         } else if self.selected_campaign().is_none() {
-            "Selected campaign unavailable; choose another save.".into()
+            "The game you chose is gone. Choose another.".into()
         } else {
             String::new()
         };
@@ -154,7 +195,15 @@ impl CampaignBrowserState {
             (true, None) => length - 1,
             (false, None) => 0,
         };
-        self.selected = Some(self.catalog[index].id.clone());
+        self.choose(index);
+    }
+
+    /// Chooses the game at `index` of the list, where there is one.
+    fn choose(&mut self, index: usize) {
+        let Some(save) = self.catalog.get(index) else {
+            return;
+        };
+        self.selected = Some(save.id.clone());
         self.comparison_task = None;
         self.comparison = None;
         self.comparison_target = None;
@@ -167,12 +216,15 @@ impl CampaignBrowserState {
             .as_ref()
             .is_some_and(|previous| previous.campaign != context.campaign)
         {
-            self.selected = None;
+            // The game that is opening stays the chosen one, so the list does not point at another.
+            let opening = context.campaign.as_uuid().to_string();
+            self.selected.take_if(|chosen| *chosen != opening);
         }
         self.context = Some(context);
         self.catalog_task = None;
         self.comparison_task = None;
         self.catalog.clear();
+        self.planned.clear();
         self.comparison = None;
         self.comparison_target = None;
         self.comparison_section = ComparisonSection::default();
@@ -198,7 +250,7 @@ impl CampaignBrowserState {
 }
 
 #[derive(Component, Clone, Copy)]
-pub(crate) struct BrowserButton(CampaignBrowserCommand);
+pub(crate) struct BrowserButton(pub(super) CampaignBrowserCommand);
 
 #[derive(Component)]
 pub(crate) struct CatalogText;
@@ -235,15 +287,20 @@ pub(crate) fn button(
             ui::block(ColorToken::Chrome3),
             BrowserButton(command),
             ObserverFocusTarget::action(None),
-            Node {
-                align_items: AlignItems::Center,
-                padding: UiRect::axes(px(12), px(8)),
-                flex_shrink: 0.0,
-                ..default()
-            },
+            button_place(),
             DeclaredSurface::new(SurfaceId::ObserverShell),
         ))
         .with_child(text(label, 13.0, theme::PAPER));
+}
+
+/// The room a button of this page takes: a row of the list and the controls under it alike.
+pub(super) fn button_place() -> Node {
+    Node {
+        align_items: AlignItems::Center,
+        padding: UiRect::axes(px(12), px(8)),
+        flex_shrink: 0.0,
+        ..default()
+    }
 }
 
 pub(crate) fn comparison_controls(panel: &mut ChildSpawnerCommands) {
@@ -314,18 +371,9 @@ pub(crate) fn comparison_controls(panel: &mut ChildSpawnerCommands) {
 pub(crate) fn setup(mut commands: Commands, menu: Query<Entity, With<ObserverCampaignCatalog>>) {
     if let Ok(menu) = menu.single() {
         commands.entity(menu).with_children(|panel| {
-            panel
-                .spawn((
-                    text("SAVED CAMPAIGNS", 19.0, theme::YELLOW),
-                    Node {
-                        flex_shrink: 0.0,
-                        min_width: px(0),
-                        ..default()
-                    },
-                ))
-                .insert(ObserverFontRole::Display);
+            panel.spawn(saves::list_place()).with_children(saves::rows);
             panel.spawn((
-                text("Loading campaign catalog...", 13.0, theme::PAPER),
+                text("Looking for saved games…", 13.0, theme::PAPER),
                 CatalogText,
                 ObserverFocusTarget::reading(None),
                 Node {
@@ -345,9 +393,9 @@ pub(crate) fn setup(mut commands: Commands, menu: Query<Entity, With<ObserverCam
                     ..default()
                 })
                 .with_children(|row| {
-                    button(row, "<  [Left]", CampaignBrowserCommand::Previous);
-                    button(row, ">  [Right]", CampaignBrowserCommand::Next);
-                    button(row, "Open selected", CampaignBrowserCommand::Open);
+                    button(row, "Up", CampaignBrowserCommand::Previous);
+                    button(row, "Down", CampaignBrowserCommand::Next);
+                    button(row, "Open  [Enter]", CampaignBrowserCommand::Open);
                     button(row, "Compare  [X]", CampaignBrowserCommand::Compare);
                     button(row, "Refresh", CampaignBrowserCommand::Refresh);
                 });
@@ -429,6 +477,8 @@ pub(crate) fn input(
         for (key, command) in [
             (KeyCode::ArrowLeft, CampaignBrowserCommand::Previous),
             (KeyCode::ArrowRight, CampaignBrowserCommand::Next),
+            (KeyCode::ArrowUp, CampaignBrowserCommand::Previous),
+            (KeyCode::ArrowDown, CampaignBrowserCommand::Next),
             (KeyCode::Enter, CampaignBrowserCommand::Open),
             (KeyCode::KeyX, CampaignBrowserCommand::Compare),
         ] {
@@ -510,6 +560,12 @@ pub(crate) fn sync_focus_targets(
                     CampaignBrowserCommand::Previous | CampaignBrowserCommand::Next => {
                         browser.context.as_ref() == Some(&context) && browser.catalog.len() > 1
                     }
+                    CampaignBrowserCommand::Save(row) => {
+                        browser.context.as_ref() == Some(&context)
+                            && browser
+                                .save(saves::index_at(row, browser.chosen()))
+                                .is_some()
+                    }
                     CampaignBrowserCommand::Open => {
                         browser.context.as_ref() == Some(&context)
                             && browser.selected_campaign().is_some()
@@ -562,7 +618,7 @@ pub(crate) fn request_catalog(browser: &mut CampaignBrowserState, session: &Obse
                 .map_err(|error| error.to_string())
         }),
     ));
-    browser.status = "Loading campaign catalog...".into();
+    browser.status = "Looking for saved games…".into();
 }
 
 pub(crate) fn comparison_availability(session: &ObserverSession) -> ControlAvailability {
@@ -593,6 +649,16 @@ pub(crate) fn commands(
         match command {
             CampaignBrowserCommand::Previous | CampaignBrowserCommand::Next => {
                 browser.step_selection(matches!(command, CampaignBrowserCommand::Previous));
+            }
+            CampaignBrowserCommand::Save(row) => {
+                let index = saves::index_at(*row, browser.chosen());
+                if browser.chosen() == Some(index) {
+                    if open_selected_campaign(&mut browser, &mut session, pipe.as_deref()) {
+                        navigate.write(Navigate::BeginLaunch);
+                    }
+                } else {
+                    browser.choose(index);
+                }
             }
             CampaignBrowserCommand::Open => {
                 if open_selected_campaign(&mut browser, &mut session, pipe.as_deref()) {
@@ -1117,12 +1183,11 @@ fn saved_games_text(browser: &CampaignBrowserState, opening: &str) -> String {
         || status.to_owned(),
         |(index, selected)| {
             format!(
-                "{} / {} | {}\n{}\nAt period {}\n{status}",
+                "{} · {} · {} of {}\n{status}",
+                saves::name(selected),
+                saves::progress(selected),
                 index + 1,
                 browser.catalog.len(),
-                selected.label,
-                selected.id,
-                selected.durable_tick,
             )
         },
     )
@@ -1168,8 +1233,11 @@ pub(crate) fn paint(
             }
         }
     }
-    // A saved game takes a while to open, and this page stays up until it has.
-    let opening = if catalog_visible && position.launch() == Some(Launch::Pending) {
+    // A saved game takes a while to open, and this page stays up until it has. One that does not open says
+    // so beside its own name.
+    let refused = session.phase == SessionPhase::Failed
+        && browser.selected.as_deref() == Some(session.campaign.as_uuid().to_string().as_str());
+    let opening = if catalog_visible && (position.launch() == Some(Launch::Pending) || refused) {
         observer_title::status_sentence(&position, &session, progress.as_deref())
     } else {
         String::new()
@@ -1258,7 +1326,15 @@ pub(crate) fn paint_buttons(
             }
             _ => false,
         };
-        let selected = matches!(button.command.0, CampaignBrowserCommand::ComparisonSection(section) if section == browser.comparison_section);
+        let selected = match button.command.0 {
+            CampaignBrowserCommand::ComparisonSection(section) => {
+                section == browser.comparison_section
+            }
+            CampaignBrowserCommand::Save(row) => {
+                browser.chosen() == Some(saves::index_at(row, browser.chosen()))
+            }
+            _ => false,
+        };
         let stand = if disabled {
             Stand::Shut
         } else if selected {
@@ -1266,9 +1342,12 @@ pub(crate) fn paint_buttons(
         } else {
             Stand::Ready
         };
-        button
-            .block
-            .set_if_neq(Block::new(ColorToken::Chrome3).standing(stand));
+        // The chosen game of the list is read at a glance: it is the one that opens.
+        let accent = match (button.command.0, stand) {
+            (CampaignBrowserCommand::Save(_), Stand::Chosen) => ColorToken::Gold,
+            _ => ColorToken::Chrome3,
+        };
+        button.block.set_if_neq(Block::new(accent).standing(stand));
     }
 }
 
@@ -1362,7 +1441,10 @@ impl Plugin for CampaignBrowserPlugin {
                     .chain()
                     .in_set(ObserverSet::Install),
             )
-            .add_systems(Update, (paint, paint_buttons).in_set(ObserverSet::Paint));
+            .add_systems(
+                Update,
+                (paint, paint_buttons, saves::paint, saves::follow).in_set(ObserverSet::Paint),
+            );
     }
 }
 
@@ -3367,7 +3449,10 @@ mod tests {
             reading.contains("Freight"),
             "refresh substituted a different campaign: {reading}"
         );
-        assert!(reading.contains(&Uuid::from_u128(50).to_string()));
+        assert_eq!(
+            app.world().resource::<CampaignBrowserState>().selected,
+            Some(Uuid::from_u128(50).to_string())
+        );
     }
 
     #[test]
@@ -3415,7 +3500,7 @@ mod tests {
             .expect("the fixture world holds the addressed component")
             .0;
         assert!(
-            reading.contains("Selected campaign unavailable"),
+            reading.contains("The game you chose is gone"),
             "removed selection silently changed: {reading}"
         );
         let mut buttons = app
@@ -3860,6 +3945,74 @@ mod tests {
             };
             assert_eq!(support::position(&app), expected, "Close at {}", row.label);
             assert_eq!(support::refusals(&app), 0, "{}", row.label);
+        }
+    }
+
+    #[test]
+    fn a_game_that_does_not_open_says_so_beside_its_own_name_alone() {
+        let (mut app, _) = browser_walk_app(NavigationSnapshot::title(
+            TitleMenu::SavedGames,
+            Launch::Idle,
+        ));
+        app.world_mut()
+            .resource_mut::<ObserverSession>()
+            .fail("It will not open.".into());
+        app.update();
+        let words = |app: &mut App| {
+            let world = app.world_mut();
+            world
+                .query_filtered::<&Text, With<CatalogText>>()
+                .single(world)
+                .expect("one list")
+                .0
+                .clone()
+        };
+        assert!(!words(&mut app).contains("It will not open."));
+        let active = app
+            .world()
+            .resource::<ObserverSession>()
+            .campaign
+            .as_uuid()
+            .to_string();
+        {
+            let mut browser = app.world_mut().resource_mut::<CampaignBrowserState>();
+            browser.catalog[0].id.clone_from(&active);
+            browser.selected = Some(active);
+        }
+        app.update();
+        assert!(words(&mut app).contains("It will not open."));
+    }
+
+    #[test]
+    fn the_game_that_is_opening_stays_the_chosen_one() {
+        let (mut browser, _, second) = two_campaigns();
+        browser.selected = Some(second.clone());
+        let opening =
+            |id| ObserverSession::new(CampaignId::from_uuid(Uuid::from_u128(id))).context();
+        browser.invalidate(opening(3));
+        assert_eq!(browser.selected, Some(second));
+        browser.invalidate(opening(9));
+        assert_eq!(browser.selected, None);
+    }
+
+    #[test]
+    fn a_press_on_a_row_chooses_the_game_there_and_not_past_the_end() {
+        let (mut app, second) = browser_walk_app(NavigationSnapshot::title(
+            TitleMenu::SavedGames,
+            Launch::Idle,
+        ));
+        for row in [1, 5] {
+            app.world_mut()
+                .write_message(CampaignBrowserCommand::Save(row));
+            for _ in 0..3 {
+                app.update();
+            }
+            let browser = app.world().resource::<CampaignBrowserState>();
+            assert_eq!(
+                browser.selected.as_deref(),
+                Some(second.as_str()),
+                "row {row}"
+            );
         }
     }
 

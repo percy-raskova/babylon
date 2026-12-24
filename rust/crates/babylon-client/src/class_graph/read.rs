@@ -405,13 +405,17 @@ fn read(reader: Option<ObserverEconomyReader>, key: &ClassGraphKey) -> Answer {
     }
 }
 
-/// Whether a page that reads the class hypergraph shows: the Classes workspace, or the closing
-/// report of a completed campaign, whose verdict counts where the county's persons survive.
+/// Whether a page that reads the class hypergraph shows: the Classes workspace, the reading of the
+/// world abroad, or the closing report of a completed campaign, whose verdict counts where the
+/// county's persons survive.
 fn asks_for_classes(session: &ObserverSession, position: &Navigation) -> bool {
     position.workspace() == Some(Workspace::Classes)
         || (position.workspace() == Some(Workspace::Organizer)
-            && position.inspector() == OrganizerInspector::ClosingReport
-            && session.phase == SessionPhase::Complete)
+            && match position.inspector() {
+                OrganizerInspector::Abroad => true,
+                OrganizerInspector::ClosingReport => session.phase == SessionPhase::Complete,
+                _ => false,
+            })
 }
 
 /// Whether the organizing home shows in an organizer campaign's own view: the class hypergraph is

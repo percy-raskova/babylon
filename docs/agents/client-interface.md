@@ -198,7 +198,8 @@ after a control's name, and do not write a control's `BackgroundColor` or `Borde
 or pamphlet. ADR410 gives each kind of card its stock. `print_face`, `print_strip` and `print_back` in
 `kit/card_face.rs` print a card on the node that keeps its place. `CardMotion` moves the drawing
 and never the place, so the pointer and the layout do not feel it. It triggers `CardCue` when a card
-lands, and the client plays the sound. `kit/card_table.rs` lays cards out. `PrintedStock` stretches
+lands, and the client plays the sound. `kit/card_table.rs` lays cards out, and its `gauge` prints a
+bar on one: how far something gets toward a mark, at least and at most. `PrintedStock` stretches
 a sheet over a panel of any size, and `CardStock::panel_margins` keeps the words clear of what is
 printed at its edges. The sheets, the glyphs
 and the sounds are made by `design/bevy-assets/cards/make_cards.py`, and `cards.toml` beside it
@@ -511,8 +512,9 @@ Stage 3 built `Workspace`, its three rails and `Perspective`. These points say h
   The board's "Doctrine and the State" button opens it at the live period. It answers "Which
   line do we declare, and what can the police do to us now, as far as we know?". It draws the
   practice contract's doctrine catalog: four trunks of three nodes, each with what it requires,
-  excludes, costs and grants. The engine keeps no doctrine holding yet, so every node is not
-  held and the page has no act to declare one. It lists the six nodes of the State's tree in
+  excludes, costs and grants. In a game that plays the tree the page studies a node or takes it
+  up. A node with no work in play is "not open yet" and costs nothing (ADR411 N1,
+  `DOCTRINE_NOT_OPEN`): the change that gives it its work takes it off that list. It lists the six nodes of the State's tree in
   line order and names a node only when the organizer view says City PD has used it on the
   organization. The client receives no holding of the State, so the full view keeps that rule
   and says so (UI-09). Its word in the control protocol is `"Doctrine"`.

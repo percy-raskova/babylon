@@ -21,6 +21,7 @@
 use std::collections::BTreeMap;
 
 use super::Result;
+use crate::financial::credit::Owing;
 use crate::valuation::CostClose;
 use crate::{AccountId, CircuitAccounting, MaterialCatalog, MaterialCircuitState};
 use babylon_kernel::currency::Currency;
@@ -82,9 +83,12 @@ pub(crate) fn set_aside(
     } else {
         BTreeMap::new()
     };
+    // What a workplace owes on bills is its makers' (ADR398): it saves none of it.
+    let owing = Owing::of(&economy.financial.bills)?;
     for (site, plan) in super::investment::plan_needs(catalog, state)? {
         let income = costs.period_surplus(site)?.micro_units();
         let cash = economy.book.cash(AccountId::Site(site))?.micro_units();
+        let cash = owing.after_bills(site, cash);
         let floor = plan.floor.micro_units();
         let machines = if counts_savings {
             let need = needs.get(&site).copied().unwrap_or(0);

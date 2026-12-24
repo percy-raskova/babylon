@@ -58,6 +58,7 @@ pub(crate) enum RenderMode {
     OrganizerGovernment,
     OrganizerElection,
     OrganizerContact,
+    OrganizerAbroad,
 }
 
 impl RenderMode {
@@ -93,6 +94,7 @@ impl RenderMode {
             Self::OrganizerCountySession => "organizer-county-session",
             Self::OrganizerClosingReport => "organizer-closing-report",
             Self::OrganizerStrikeFund => "organizer-strike-fund",
+            Self::OrganizerAbroad => "organizer-abroad",
             Self::OrganizerStrikeSites => "organizer-strike-sites",
             Self::OrganizerOrganizeSites => "organizer-organize-sites",
             Self::OrganizerTenants => "organizer-tenants",
@@ -258,6 +260,7 @@ fn sample_frames(
                     OrganizerInspector::FoodRun => RenderMode::OrganizerFoodRun,
                     OrganizerInspector::ClosingReport => RenderMode::OrganizerClosingReport,
                     OrganizerInspector::StrikeFund => RenderMode::OrganizerStrikeFund,
+                    OrganizerInspector::Abroad => RenderMode::OrganizerAbroad,
                     OrganizerInspector::StrikeSites => RenderMode::OrganizerStrikeSites,
                     OrganizerInspector::OrganizeSites => RenderMode::OrganizerOrganizeSites,
                     OrganizerInspector::Tenants => RenderMode::OrganizerTenants,

@@ -3,10 +3,10 @@ use super::MaterialWorldError;
 use super::ReceiptCursor;
 use babylon_kernel::currency::Currency;
 use babylon_material_circuit::{
-    AccountId, AidOutcome, AidReceipt, CashTransferPurpose, CircuitAccounting, CollectionOutcome,
-    CollectionReceipt, FinalDemandPrincipalId, HouseholdTimeAccounting, HouseholdTimeReceipt,
-    IncomeReceipt, MaterialCircuitState, MoneyLocation, MoneyTransferPurpose, MoneyTransferReceipt,
-    OrganizationAccountId, UnitId,
+    AccountId, AdjustmentReceipt, AidOutcome, AidReceipt, BillEvent, CashTransferPurpose,
+    CircuitAccounting, CollectionOutcome, CollectionReceipt, FinalDemandPrincipalId,
+    HouseholdTimeAccounting, HouseholdTimeReceipt, IncomeReceipt, MaterialCircuitState,
+    MoneyLocation, MoneyTransferPurpose, MoneyTransferReceipt, OrganizationAccountId, UnitId,
 };
 use std::collections::BTreeMap;
 use std::result::Result as StdResult;
@@ -74,12 +74,25 @@ pub(super) fn decode(cursor: &mut ReceiptCursor<'_>, period: u64) -> Result<Coll
     }
     Ok(row)
 }
+/// Whether the cost book posts a payment as a gift: mutual aid, an organization's payment (PER-385) and the rent a
+/// strike's tenants pool and take back (ADR430).
+const fn is_gift(purpose: MoneyTransferPurpose) -> bool {
+    matches!(
+        purpose,
+        MoneyTransferPurpose::Cash(
+            CashTransferPurpose::MutualAid
+                | CashTransferPurpose::OrganizationPayment
+                | CashTransferPurpose::RentWithheld
+                | CashTransferPurpose::RentReturned
+        )
+    )
+}
 pub(super) fn validate(
     rows: &[CollectionReceipt],
     money: &[MoneyTransferReceipt],
     time: &[HouseholdTimeReceipt],
     income: &[IncomeReceipt],
-    aid: &[AidReceipt],
+    (aid, adjustments): (&[AidReceipt], &[AdjustmentReceipt]),
     period: u64,
 ) -> Result<()> {
     if rows.len() > 1 {
@@ -124,19 +137,7 @@ pub(super) fn validate(
     }
     // Full gift statement joins, including independent actual aid grants.
     let mut expected = BTreeMap::<AccountId, (i128, i128)>::new();
-    // Every purpose the cost book posts as a gift: mutual aid, an organization's payment (PER-385) and the rent
-    // a strike's tenants pool and take back (ADR430).
-    for movement in money.iter().filter(|row| {
-        matches!(
-            row.purpose,
-            MoneyTransferPurpose::Cash(
-                CashTransferPurpose::MutualAid
-                    | CashTransferPurpose::OrganizationPayment
-                    | CashTransferPurpose::RentWithheld
-                    | CashTransferPurpose::RentReturned
-            )
-        )
-    }) {
+    for movement in money.iter().filter(|row| is_gift(row.purpose)) {
         let (MoneyLocation::Cash(sender), MoneyLocation::Cash(recipient)) =
             (movement.debit.location, movement.credit.location)
         else {
@@ -173,6 +174,7 @@ pub(super) fn validate(
             0,
         )?;
     }
+    add_written_off(&mut expected, adjustments)?;
     for row in income {
         let (received, spent) = expected.remove(&row.account).unwrap_or_default();
         if row.statement.gift_income.micro_units() != received
@@ -183,6 +185,23 @@ pub(super) fn validate(
     }
     if !expected.is_empty() {
         return Err(MaterialWorldError::Wire);
+    }
+    Ok(())
+}
+/// A bill written off is a maker's loss and its buyer's gain in the same lines (ADR398).
+fn add_written_off(
+    expected: &mut BTreeMap<AccountId, (i128, i128)>,
+    adjustments: &[AdjustmentReceipt],
+) -> Result<()> {
+    for row in adjustments {
+        let AdjustmentReceipt::Bill(bill) = row else {
+            continue;
+        };
+        if bill.event == BillEvent::WrittenOff {
+            let amount = bill.amount.micro_units();
+            add(expected, AccountId::Site(bill.creditor), 0, amount)?;
+            add(expected, AccountId::Site(bill.debtor), amount, 0)?;
+        }
     }
     Ok(())
 }

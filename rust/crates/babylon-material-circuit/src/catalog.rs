@@ -2152,7 +2152,8 @@ mod tests {
 
     #[test]
     fn a_storing_share_is_below_whole_at_a_placed_site_and_named_once() {
-        let refused = |rows: &[(u8, u16)]| MaterialCatalog::try_new(storing(rows)).unwrap_err();
+        let refused =
+            |rows: &[(u8, u16)]| MaterialCatalog::try_new(storing(rows)).expect_err("refused");
         assert_eq!(
             refused(&[(1, 10_000)]),
             MaterialCircuitError::ProcessInvariant

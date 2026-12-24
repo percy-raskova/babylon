@@ -49,13 +49,13 @@ fn render(request: &CardRequest) -> CardOutcome {
     let Some(site) = request.workplace_site else {
         return CardOutcome::Missing(NO_BOUND_SITE.to_owned());
     };
-    match access::committed_snapshot(request) {
-        Ok(snapshot) if snapshot_identity_matches(&snapshot, request) => {
-            inventory_outcome(bound_site_inventory(&snapshot, site))
+    access::with_committed_snapshot(request, |snapshot| {
+        if snapshot_identity_matches(snapshot, request) {
+            inventory_outcome(bound_site_inventory(snapshot, site))
+        } else {
+            CardOutcome::Refused(SOURCE_CHANGED.to_owned())
         }
-        Ok(_) => CardOutcome::Refused(SOURCE_CHANGED.to_owned()),
-        Err(error) => CardOutcome::Refused(error.to_string()),
-    }
+    })
 }
 
 /// The returned snapshot must be the exact committed observation the page

@@ -392,10 +392,15 @@ impl WikiReadIdentity<'_> {
         Some(request)
     }
 
+    /// The committed observation the session shows now.
+    fn committed_snapshot(&self) -> Option<&ObserverEconomySnapshot> {
+        self.frame.as_ref()?.for_session(self.session.as_ref()?)
+    }
+
     /// The request of the page of `target` before the class reading joins it.
     fn asked(&self, target: &WikiPageTarget) -> Option<CardRequest> {
         let session = self.session.as_ref()?;
-        let snapshot = self.frame.as_ref()?.for_session(session)?;
+        let snapshot = self.committed_snapshot()?;
         let mut request = page_request(target, self.campaign.0, session, snapshot)?;
         if let Some(organizer) = self.organizer.as_ref() {
             request.known = wiki_facts::known(organizer, session, &request.subject, request.tick);
@@ -524,12 +529,21 @@ fn drive_wiki_page(
         return;
     }
     let read_request = request.clone();
-    let held = observation
+    // The page starts from what the client already read of this period: reading the country again takes most of a
+    // minute. Each card still checks that what it is handed is of the period the page asks for.
+    let (reader, cursor) = observation
         .filter(|_| request.visibility == ObserverVisibility::FullObserver)
         .and_then(|observation| observation.full_evidence(request.campaign))
-        .map(|(reader, cursor)| access::Evidence { reader, cursor });
-    let task = AsyncComputeTaskPool::get()
-        .spawn(async move { access::over_one_reading(held, || fetch_page(read_request)) });
+        .unzip();
+    let snapshot = identity.committed_snapshot().cloned();
+    let task = AsyncComputeTaskPool::get().spawn(async move {
+        let held = access::PageReads {
+            reader,
+            cursor,
+            snapshot,
+        };
+        access::over_one_reading(held, || fetch_page(read_request))
+    });
     *fetch = WikiFetchState::InFlight {
         target,
         request,

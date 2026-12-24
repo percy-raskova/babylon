@@ -2,15 +2,15 @@
 
 use babylon_persistence::runtime_session::{
     CityPdEncounter, OrganizerAidKind, OrganizerAidResolution, OrganizerChoice,
-    OrganizerCollectionPreview, OrganizerCollectionResolution, OrganizerGiftConsent,
-    OrganizerInquiry, OrganizerMaterialAidPreview, OrganizerObservation, OrganizerReceipt,
-    OrganizerRefusal, OrganizerView,
+    OrganizerCollectionPreview, OrganizerCollectionResolution, OrganizerFight,
+    OrganizerGiftConsent, OrganizerInquiry, OrganizerMaterialAidPreview, OrganizerObservation,
+    OrganizerReceipt, OrganizerRefusal, OrganizerView,
 };
 
 use crate::observer::{ObserverSession, SessionPhase};
 
 use super::scene::OrganizerSubject;
-use super::{presentation, OrganizerClient, OrganizerInspector};
+use super::{contact, presentation, OrganizerClient, OrganizerInspector};
 
 /// Current disclosed means; absence never stands for a zero balance.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -711,6 +711,8 @@ pub(super) struct DispatchPractice<'a> {
     pub partner: Option<NamedPartner<'a>>,
     pub collection: Option<&'a OrganizerCollectionResolution>,
     pub aid: Option<&'a OrganizerAidResolution>,
+    /// How the fight this receipt names ended, and where it was fought.
+    pub fight: Option<(&'static str, &'a OrganizerFight)>,
     pub destination: DispatchDestination,
 }
 
@@ -805,6 +807,14 @@ fn collect_practices<'a>(
                     && row.support.period == receipt.period
                     && Some(row.pending.original_commitment_id) == receipt.commitment_id
             }),
+            fight: client
+                .fights
+                .iter()
+                .find(|fight| {
+                    matches!(receipt.choice, OrganizerChoice::Engage(_))
+                        && fight.period == receipt.period
+                })
+                .map(|fight| (contact::site_name(view, fight.site), fight)),
             destination: DispatchDestination::Inspector(OrganizerInspector::Receipts),
         };
         if receipt.period == period {

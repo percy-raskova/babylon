@@ -115,6 +115,15 @@ fn investigated(view: &OrganizerView, workplace: OrganizerStrikeTerms) -> Option
         .map(|row| row.period)
 }
 
+/// Whether `choice` is an investigation that the period just closed carried out.
+pub(super) fn just_investigated(view: &OrganizerView, choice: OrganizerChoice) -> bool {
+    matches!(
+        choice,
+        OrganizerChoice::Inquiry(OrganizerInquiry::Workplace(workplace))
+            if investigated(view, workplace) == Some(view.period)
+    )
+}
+
 /// The households of our member shares at `workplace`, as the meeting notice lists them, or
 /// `None` where it lists none there.
 pub(super) fn members_at(view: &OrganizerView, workplace: OrganizerStrikeTerms) -> Option<u128> {

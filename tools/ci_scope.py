@@ -152,7 +152,14 @@ def main() -> None:
             "city_pd_history",
             "city_pd_nonwitness",
         ]
-    outputs = {**plan, "plan": json.dumps(plan), "pg-matrix": json.dumps({"focus": focus})}
+    # A merge has its pull request's tree, which ran every test but the slow ones: here those run too.
+    every_rust_test = full or event_name == "push"
+    outputs = {
+        **plan,
+        "every-rust-test": every_rust_test,
+        "plan": json.dumps(plan),
+        "pg-matrix": json.dumps({"focus": focus}),
+    }
     with Path(os.environ["GITHUB_OUTPUT"]).open("a") as output:
         for key, value in outputs.items():
             output.write(f"{key}={json.dumps(value) if isinstance(value, bool) else value}\n")

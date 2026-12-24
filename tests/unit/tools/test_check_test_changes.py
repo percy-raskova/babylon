@@ -152,10 +152,10 @@ def test_a_setting_shows_its_old_and_new_value_and_one_more_row_moves_no_other()
 
 def test_a_target_that_no_longer_runs_on_a_pull_request() -> None:
     path = "tools/rust_test_report.py"
-    text = 'DEV_INTEGRATION_TARGETS: Final = {"a": ("one", "two")}\n'
-    assert starts(Change(path, path, text, text.replace(', "two"', ","))) == [
-        "- `a:two` (no longer runs on a pull request):"
-    ]
+    one = 'SLOW_TARGETS: Final = {"a": {"one": "20 s: a year"}}\n'
+    two = one.replace("}}", ', "two": "30 s: two years"}}')
+    assert starts(Change(path, path, one, two)) == ["- `a:two` (no longer runs on a pull request):"]
+    assert starts(Change(path, path, two, one)) == []
 
 
 def test_only_a_reason_on_its_own_line_explains_a_change() -> None:

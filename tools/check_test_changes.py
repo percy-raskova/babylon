@@ -259,10 +259,10 @@ def moved_settings(before: str, after: str) -> list[str]:
     ]
 
 
-def _lane_targets(text: str) -> set[str]:
+def _slow_targets(text: str) -> set[str]:
     for node in ast.walk(ast.parse(text)) if text else ():
         targets = node.targets if isinstance(node, ast.Assign) else [getattr(node, "target", None)]
-        if any(getattr(target, "id", "") == "DEV_INTEGRATION_TARGETS" for target in targets):
+        if any(getattr(target, "id", "") == "SLOW_TARGETS" for target in targets):
             return {
                 f"{package}:{name}"
                 for package, names in ast.literal_eval(node.value).items()  # type: ignore[attr-defined]
@@ -356,9 +356,9 @@ def findings(changes: list[Change]) -> list[Finding]:
                     )
                 )
         if change.old == _LANES:
-            gone = _lane_targets(change.before) - _lane_targets(change.after)
+            slow = _slow_targets(change.after) - _slow_targets(change.before)
             found += [
-                Finding(f"- `{name}` (no longer runs on a pull request):") for name in sorted(gone)
+                Finding(f"- `{name}` (no longer runs on a pull request):") for name in sorted(slow)
             ]
     return found
 

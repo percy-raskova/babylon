@@ -29,44 +29,22 @@ MAX_LOG_TAIL_LINES: Final = 80
 MAX_SLOW_TESTS: Final = 20
 MAX_SUMMARY_FAILURES: Final = 20
 
-# Other workspace packages retain every integration target. These three packages
-# dominate integration linking; dev keeps their current cross-crate boundaries
-# and inexpensive source contracts. Full local/release runs select everything.
-DEV_INTEGRATION_TARGETS: Final = {
-    "babylon-tick": (
-        "tick_goldens",
-        "causal_contract_conformance",
-        "replay_session",
-        "staffed_material_replay",
-        "organizer_replay",
-        "organizer_aid_replay",
-        "organizer_aid_renewal",
-        "probability_projection_contract",
-    ),
-    "babylon-persistence": (
-        "persistence_semantic_vectors",
-        "material_runtime",
-        "foundation_content",
-        "runtime_foundation_checkpoint_contract",
-        "postgres_catalog_contract",
-        "reader_role_contract",
-        "archive_semantic_contract",
-        "archive_worker_contract",
-        "archive_page_vectors",
-        "michigan_material",
-        "national_trade_accounting",
-        "national_aid_accounting",
-        "statewide_material",
-        "spatial_reference_installer_contract",
-        # The shipped world's pins (PER-420): a change to the shipped content or
-        # defines must re-pin these in the same PR, so every PR runs them.
-        "shipped_world_bytes",
-        "national_class_reading",
-        "national_household_units",
-        "national_twelve_trades",
-        "national_opening_census",
-    ),
-    "babylon-client": ("decision_surface_contract", "dynamic_linking_fence"),
+# A pull request runs every test target but these, each with its reason. A new target needs no entry here: it runs.
+# They run when a change lands on dev, and every night. The seconds are one core's on a cloud machine, for all the
+# tests of the target, measured on 2026-12-24.
+SLOW_TARGETS: Final = {
+    "babylon-persistence": {
+        "national_labour_access": "353 s: seven periods of the real country",
+        "national_county_government": "204 s: the real country to an election",
+        "simulation_experiment_long": "76 s: a long experiment",
+        "national_homes": "67 s: a rent strike on the real country",
+        "national_county_review": "48 s: a review session on the real country",
+        "national_world_reading": "47 s: five openings of the real country",
+        "national_city_pd_live": "41 s: City PD on the real country",
+        "national_standing_electorate": "41 s: the electorate of the real country",
+        "national_mod_rules": "25 s: two mods on the real country",
+        "national_company_replay": "20 s: companies on the real country",
+    },
 }
 
 EXIT_CLASSES: Final = {
@@ -546,7 +524,7 @@ def _integration_names(package: dict[str, Any]) -> set[str]:
 
 
 def dev_target_arguments(metadata: object) -> list[str]:
-    """Select one Cargo union, refusing missing required package/target pairs."""
+    """Select every target but the slow ones in one Cargo union, refusing a slow one that is gone."""
     if not isinstance(metadata, dict):
         raise ValueError("dev Rust selection: metadata must be an object")
     packages, members = metadata.get("packages"), metadata.get("workspace_members")
@@ -574,20 +552,27 @@ def dev_target_arguments(metadata: object) -> list[str]:
     if seen_members != set(members):
         raise ValueError("dev Rust selection: metadata omits a workspace member")
 
-    selected: set[str] = set()
-    for package, names in by_name.items():
-        if package not in DEV_INTEGRATION_TARGETS:
-            selected.update(names)
-    for package, required in DEV_INTEGRATION_TARGETS.items():
+    selected: set[str] = set().union(*by_name.values())
+    for package, slow in SLOW_TARGETS.items():
         if package not in by_name:
-            raise ValueError(f"dev Rust selection: required workspace package {package} is missing")
-        missing = set(required) - by_name[package]
-        if missing:
+            raise ValueError(f"dev Rust selection: workspace package {package} is missing")
+        gone = set(slow) - by_name[package]
+        if gone:
             raise ValueError(
-                f"dev Rust selection: required targets missing from {package}: "
-                f"{', '.join(sorted(missing))}"
+                f"dev Rust selection: slow targets missing from {package}: {', '.join(sorted(gone))}"
             )
-        selected.update(required)
+        # Cargo selects a target by its name alone, so a slow one may share it with no other package.
+        shared = {
+            name
+            for name in slow
+            for other, names in by_name.items()
+            if other != package and name in names
+        }
+        if shared:
+            raise ValueError(
+                f"dev Rust selection: slow targets share a name: {', '.join(sorted(shared))}"
+            )
+        selected -= set(slow)
     return ["--lib", "--bins", *(part for name in sorted(selected) for part in ("--test", name))]
 
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 import sys
 import xml.etree.ElementTree as ET
@@ -294,9 +295,9 @@ def _dev_metadata() -> dict[str, object]:
         {
             "id": name,
             "name": name,
-            "targets": [{"kind": ["test"], "name": target} for target in targets],
+            "targets": [{"kind": ["test"], "name": target} for target in [*slow, "new_rule"]],
         }
-        for name, targets in rust_test_report.DEV_INTEGRATION_TARGETS.items()
+        for name, slow in rust_test_report.SLOW_TARGETS.items()
     ]
     packages.extend(
         [
@@ -322,61 +323,38 @@ def _dev_metadata() -> dict[str, object]:
     }
 
 
-def test_dev_selection_keeps_light_contracts_and_current_heavy_seams() -> None:
-    """Adding a light contract includes it without expanding the heavy test estate."""
-    metadata = _dev_metadata()
-    metadata["packages"][0]["targets"].append({"kind": ["test"], "name": "heavy_matrix"})
-
-    arguments = rust_test_report.dev_target_arguments(metadata)
+def test_dev_selection_runs_every_target_but_the_slow_ones() -> None:
+    """A new target runs on a pull request without an entry anywhere."""
+    arguments = rust_test_report.dev_target_arguments(_dev_metadata())
 
     assert arguments[:2] == ["--lib", "--bins"]
     assert set(arguments[2::2]) == {"--test"}
-    names = arguments[3::2]
-    assert names == sorted(set(names))
-    assert {
-        "canonical_vectors",
-        "new_contract",
-        "material_runtime",
-        "michigan_material",
-        "national_trade_accounting",
-        "national_aid_accounting",
-        "statewide_material",
-        "staffed_material_replay",
-        "organizer_replay",
-        "organizer_aid_replay",
-        "organizer_aid_renewal",
-        "decision_surface_contract",
-        "dynamic_linking_fence",
-        "postgres_catalog_contract",
-        "archive_page_vectors",
-        "spatial_reference_installer_contract",
-        "shipped_world_bytes",
-        "national_class_reading",
-        "national_household_units",
-        "national_twelve_trades",
-        "national_opening_census",
-    } <= set(names)
-    assert {"heavy_matrix", "external_test", "babylon_rtd"}.isdisjoint(names)
+    assert arguments[3::2] == ["canonical_vectors", "new_contract", "new_rule"]
 
 
-@pytest.mark.parametrize(
-    "fault", ["required_package", "required_target", "member", "kind", "wildcard"]
-)
+def test_every_slow_target_exists_and_says_how_long_it_takes() -> None:
+    crates = Path(__file__).parents[3] / "rust" / "crates"
+    for package, slow in rust_test_report.SLOW_TARGETS.items():
+        for name, reason in slow.items():
+            assert (crates / package / "tests" / f"{name}.rs").is_file(), name
+            assert re.match(r"\d+ s: \w", reason), name
+
+
+@pytest.mark.parametrize("fault", ["package", "target", "shared", "member", "kind", "wildcard"])
 def test_dev_selection_refuses_incomplete_metadata(fault: str) -> None:
-    """A missing gate contract must fail selection rather than silently reduce coverage."""
+    """A stale exception or a broken probe must fail the selection, never quietly change what runs."""
     metadata = _dev_metadata()
-    if fault == "required_package":
-        metadata["workspace_members"].remove("babylon-client")
-    elif fault == "required_target":
-        package = next(p for p in metadata["packages"] if p["name"] == "babylon-client")
-        package["targets"] = [t for t in package["targets"] if t["name"] != "dynamic_linking_fence"]
-        metadata["packages"][-2]["targets"].append(
-            {"kind": ["test"], "name": "dynamic_linking_fence"}
-        )
+    slow = metadata["packages"][0]["targets"]
+    if fault == "package":
+        metadata["workspace_members"].remove("babylon-persistence")
+    elif fault == "target":
+        del slow[0]
+    elif fault == "shared":
+        metadata["packages"][-2]["targets"].append(slow[0])
     elif fault == "member":
         metadata["workspace_members"].append("missing-member")
     elif fault == "kind":
-        metadata["packages"][0]["targets"][0]["kind"] = "test"
+        slow[0]["kind"] = "test"
     else:
         metadata["packages"][-2]["targets"].append({"kind": ["test"], "name": "*"})
 

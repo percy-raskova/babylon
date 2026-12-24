@@ -1,6 +1,8 @@
 name: CI
 
-# Dev validates changed executable inputs and a real PostgreSQL smoke.
+# A pull request to dev validates its changed inputs: every Rust test but the slow
+# ones (SLOW_TARGETS in tools/rust_test_report.py) and a real PostgreSQL smoke.
+# The push that lands it on dev runs the slow ones too.
 # Main PRs, manual runs and the nightly caller (nightly-full-suite.yml, a
 # schedule event) execute the full native and database suites.
 # The final gate fails on missing, failed, or unexpectedly skipped jobs.
@@ -29,7 +31,7 @@ jobs:
       rust: ${{ steps.scope.outputs.rust }}
       python: ${{ steps.scope.outputs.python }}
       postgres: ${{ steps.scope.outputs.postgres }}
-      full: ${{ steps.scope.outputs.full }}
+      every-rust-test: ${{ steps.scope.outputs.every-rust-test }}
       plan: ${{ steps.scope.outputs.plan }}
       pg-matrix: ${{ steps.scope.outputs.pg-matrix }}
     steps:
@@ -171,9 +173,9 @@ jobs:
       # (mise run rust:lint), so this job runs only the tests and Rustdoc.
       - name: Rust validation
         env:
-          FULL_QUALIFICATION: ${{ needs.scope.outputs.full }}
+          EVERY_RUST_TEST: ${{ needs.scope.outputs.every-rust-test }}
         run: |
-          if [ "$FULL_QUALIFICATION" = true ]; then
+          if [ "$EVERY_RUST_TEST" = true ]; then
             mise run ci:rust-tests
           else
             mise run rust:check-tests -- --dev

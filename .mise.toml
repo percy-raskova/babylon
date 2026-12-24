@@ -1044,8 +1044,8 @@ run = "echo \"Current: $SOUNDFONT\" && ls -lh \"$SOUNDFONT\""
 # =============================================================================
 
 [tasks."rust:check-no-docs"]
-description = "Canonical Rust gate: rust:lint (format, BSL sentinels, all-target Clippy), then rust:check-tests (one reported test pass and doctests). Full workspace tests by default; --dev selects the inexpensive suites and current integration boundaries. Sequential; no documentation generation."
-usage = 'flag "--dev" help="Select dev integration contracts; full workspace tests are the default"'
+description = "Canonical Rust gate: rust:lint (format, BSL sentinels, all-target Clippy), then rust:check-tests (one reported test pass and doctests). Full workspace tests by default; --dev leaves out the slow targets (SLOW_TARGETS). Sequential; no documentation generation."
+usage = 'flag "--dev" help="Leave out the slow targets; every test is the default"'
 dir = "rust"
 run = """
 set -e
@@ -1076,8 +1076,8 @@ exit "$status"
 """
 
 [tasks."rust:check-tests"]
-description = "Rust test leg of rust:check-no-docs: one reported nextest pass and the doctests. Full workspace tests by default; --dev selects the inexpensive suites and current integration boundaries."
-usage = 'flag "--dev" help="Select dev integration contracts; full workspace tests are the default"'
+description = "Rust test leg of rust:check-no-docs: one reported nextest pass and the doctests. Full workspace tests by default; --dev leaves out the slow targets (SLOW_TARGETS)."
+usage = 'flag "--dev" help="Leave out the slow targets; every test is the default"'
 dir = "rust"
 run = """
 set -e

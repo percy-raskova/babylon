@@ -16,21 +16,21 @@ const STANDING_HOURS: u64 = 8;
 
 /// The body's household hours a period: more than the body's standing hours, so the standing hours
 /// bind.
-const HOUSEHOLD_HOURS: u64 = 40;
+pub(super) const HOUSEHOLD_HOURS: u64 = 40;
 
 /// Closed cells' money price, in micros: 100 dollars.
 const CLOSED_CELLS_PRICE: i128 = 100_000_000;
 
 /// A campaign played period by period from its opening, keeping the whole journal.
-struct Campaign {
-    config: OrganizerConfig,
-    state: OrganizerState,
-    journal: OrganizerPeriodJournal,
+pub(super) struct Campaign {
+    pub(super) config: OrganizerConfig,
+    pub(super) state: OrganizerState,
+    pub(super) journal: OrganizerPeriodJournal,
 }
 
 impl Campaign {
     /// The doctrine campaign with the organizer body shaped as the national campaign's.
-    fn open() -> Self {
+    pub(super) fn open() -> Self {
         let mut config = doctrine::declaring();
         config.participants[0].available_hours = STANDING_HOURS;
         config.participants[0].commitments[0].hours = STANDING_HOURS;
@@ -50,7 +50,7 @@ impl Campaign {
 
     /// Resolve the next period with `choice`, the body's household giving `household` hours and the
     /// organization's account able to pay `funds_micros`; check the evidence and keep it.
-    fn play_with(
+    pub(super) fn play_with(
         &mut self,
         choice: Option<OrganizerChoice>,
         household: u64,
@@ -97,11 +97,11 @@ impl Campaign {
         resolved.journal
     }
 
-    fn play(&mut self, choice: OrganizerChoice) -> OrganizerPeriodJournalEntries {
+    pub(super) fn play(&mut self, choice: OrganizerChoice) -> OrganizerPeriodJournalEntries {
         self.play_with(Some(choice), HOUSEHOLD_HOURS, 0)
     }
 
-    fn refusal(&self, choice: OrganizerChoice) -> Option<OrganizerRefusal> {
+    pub(super) fn refusal(&self, choice: OrganizerChoice) -> Option<OrganizerRefusal> {
         babylon_practice_contract::preview_organizer(
             &self.config,
             &self.state,
@@ -113,7 +113,7 @@ impl Campaign {
 }
 
 /// The period's one receipt: its outcome and the hours it paid.
-fn paid(entries: &OrganizerPeriodJournalEntries) -> (OrganizerOutcome, u64) {
+pub(super) fn paid(entries: &OrganizerPeriodJournalEntries) -> (OrganizerOutcome, u64) {
     let receipt = &entries.receipts[0];
     (receipt.outcome, receipt.hours_spent)
 }

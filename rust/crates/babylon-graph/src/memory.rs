@@ -127,6 +127,39 @@ impl AllocatorState for MemoryGraph {
             next_hyperedge: self.next_hyperedge_id,
         }
     }
+
+    fn renumber_hyperedges(&mut self) -> Result<Vec<HyperedgeId>, GraphError> {
+        let mut former: Vec<HyperedgeId> = self.hyperedges.keys().copied().collect();
+        former.sort_unstable();
+        let numbers: HashMap<HyperedgeId, HyperedgeId> = (0..)
+            .map(HyperedgeId)
+            .zip(&former)
+            .map(|(new, old)| (*old, new))
+            .collect();
+        let count = u64::try_from(former.len()).map_err(|_| GraphError {
+            message: "hyperedge count exceeds u64".to_owned(),
+        })?;
+        let hyperedges = std::mem::take(&mut self.hyperedges);
+        self.next_hyperedge_id = count;
+        self.hyperedges = hyperedges
+            .into_iter()
+            .map(|(id, row)| (numbers[&id], row))
+            .collect();
+        self.hyperedge_attributes = std::mem::take(&mut self.hyperedge_attributes)
+            .into_iter()
+            .map(|((id, name), value)| ((numbers[&id], name), value))
+            .collect();
+        self.membership_attributes = std::mem::take(&mut self.membership_attributes)
+            .into_iter()
+            .map(|((id, member, name), value)| ((numbers[&id], member, name), value))
+            .collect();
+        self.membership_currency_attributes =
+            std::mem::take(&mut self.membership_currency_attributes)
+                .into_iter()
+                .map(|((id, member, name), value)| ((numbers[&id], member, name), value))
+                .collect();
+        Ok(former)
+    }
 }
 
 impl DetachedCopy for MemoryGraph {

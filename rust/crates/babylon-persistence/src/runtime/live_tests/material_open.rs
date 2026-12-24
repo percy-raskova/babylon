@@ -457,3 +457,76 @@ fn a_tampered_membership_digest_refuses_the_reopen() {
     );
     database.cleanup();
 }
+
+/// A campaign whose rules make and cut ties is closed and opened again after every period, and ends
+/// as the same campaign that was never closed (ADR501 S7).
+#[test]
+#[ignore = "requires the task-owned disposable PostgreSQL runtime"]
+fn a_campaign_whose_ties_change_plays_on_after_every_reopening() {
+    let base = super::validated_base_config();
+    let template = super::validated_template_name();
+    let campaign = CampaignId::from_uuid(Uuid::from_u128(0x501_0a01));
+    let database = |label| TestDatabase::create_from_template(&base, &template, label);
+    let (straight_database, closed_database) = (database("tiesstraight"), database("tiesclosed"));
+    let begin = |database: &TestDatabase| {
+        let foundation = MichiganContentPreset::FourWeekStandard
+            .create_foundation_for_campaign(
+                &crate::test_support::catalog_whose_rules_change_ties(),
+                campaign,
+            )
+            .expect("the catalog admits the rule and the room it declares");
+        let digest = foundation.digest();
+        let runtime = DurableMaterialRuntime::create(&database.config(&base), campaign, foundation)
+            .expect("the test database creates the fixture campaign");
+        (runtime, digest)
+    };
+    let play = |runtime: &mut DurableMaterialRuntime, period: u64| {
+        let session = runtime.session().graph_session().session_identity().clone();
+        let actions =
+            OrderedPracticeActionBatch::empty(session, period).expect("the empty batch constructs");
+        runtime
+            .advance_and_commit(&mut CollectingSink::default(), &actions)
+            .expect("the period advances and commits");
+    };
+    let graph = |runtime: &DurableMaterialRuntime| {
+        runtime
+            .session()
+            .graph_session()
+            .stable_graph_state()
+            .expect("the session has a stable graph state")
+    };
+
+    let (mut straight, _) = begin(&straight_database);
+    let (mut closed, digest) = begin(&closed_database);
+    for period in 1..=4_u64 {
+        play(&mut straight, period);
+        play(&mut closed, period);
+        drop(closed);
+        closed = DurableMaterialRuntime::open(&closed_database.config(&base), campaign, digest)
+            .expect("the committed campaign reopens");
+
+        let held = graph(&closed);
+        assert_eq!(held.canonical_bytes(), graph(&straight).canonical_bytes());
+        let made: Vec<&str> = held
+            .rows()
+            .hyperedges()
+            .iter()
+            .map(|(name, _, _)| name.as_str())
+            .filter(|name| name.starts_with("made-") || *name == "membership-proof")
+            .collect();
+        assert_eq!(made, [format!("made-{period:010}-000000").as_str()]);
+        let pairs = held.rows().edges().len();
+        assert_eq!(pairs, usize::from(period % 2 == 1), "in period {period}");
+        assert_eq!(
+            closed.session().current_world_hash().expect("a world hash"),
+            straight
+                .session()
+                .current_world_hash()
+                .expect("a world hash"),
+        );
+        assert_eq!(closed.tail().copied(), straight.tail().copied());
+    }
+    drop((closed, straight));
+    closed_database.cleanup();
+    straight_database.cleanup();
+}

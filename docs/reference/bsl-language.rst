@@ -4787,7 +4787,10 @@ AST — a property implementations should exercise as a round-trip property test
    * - ``str``
      - UTF-8 bytes after escape processing, NFC
 
-**Form tags** are the form's head symbol verbatim (``rule``, ``bindings``,
+**Form tags** are the form's head verbatim. For a ``<field-init>``, ``(<qname>
+<expr>)``, that is the field's qualified name (ADR501, D230). It holds a ``/``
+between two names, which no head symbol does, so it cannot be taken for one. For
+every other form it is the head symbol (``rule``, ``bindings``,
 ``binding``, ``when``, ``effects``, ``and``, ``or``, ``not``, ``<``, ``<=``,
 ``>``, ``>=``, ``=``, ``!=``, ``+``, ``-``, ``*``, ``/``, ``if``, ``fold``,
 ``exists``, ``forall``, ``nodes``, ``edges``, ``neighbors``, ``hyperedges``,
@@ -10194,11 +10197,15 @@ consequences are the ordinary kind of review item.
        takes the whole tie. (5) **Lasting names.** A tie over several members
        that a rule makes is named ``made-<tick>-<n>``, by the tick that made it
        and its place among that tick's; a scenario's own ties keep their local
-       names. **Owed:** a saved campaign restores only the ties its scenario
-       opened with, so ``ReplayTickSession`` refuses content whose rules make
-       or cut ties, and no shipped rule does. A member list is fixed in the
-       source text, so a rule cannot yet make a tie over whoever a query
-       finds.
+       names, and none of them may begin with ``made-``. (6) **Order.** Queries
+       list ties over several members with the opening's first, in the
+       scenario's order, and then the made ones, in the order they were made. A
+       campaign loaded from a checkpoint lists them the same way. (7) **The
+       fixed form** of §5 takes a ``<field-init>``, tagged with its field. It
+       refused one before, so no byte or digest of existing content moves.
+       **Owed:** a member list is fixed in the source text, so a rule cannot yet
+       make a tie over whoever a query finds. No shipped rule makes or cuts a
+       tie.
 
 Authoring idioms (non-normative)
 -----------------------------------

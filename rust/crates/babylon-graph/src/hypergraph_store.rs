@@ -146,6 +146,23 @@ impl AllocatorState for HypergraphStore {
             next_hyperedge: self.next_hyperedge_id,
         }
     }
+
+    fn renumber_hyperedges(&mut self) -> Result<Vec<HyperedgeId>, GraphError> {
+        let ties = self.group_ties();
+        let former = ties.iter().map(|tie| tie.id).collect();
+        self.replace_group_ties(&ties)?;
+        Ok(former)
+    }
+}
+
+/// One hyperedge with all it carries but its number.
+struct GroupTie {
+    /// The number it had.
+    id: HyperedgeId,
+    hyperedge_type: String,
+    members: Vec<NodeId>,
+    fields: Vec<(String, f64)>,
+    payloads: Vec<(NodeId, MembershipPayload)>,
 }
 
 impl DetachedCopy for HypergraphStore {
@@ -167,6 +184,138 @@ impl HypergraphStore {
     #[must_use]
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Every hyperedge with all it carries, by ascending number.
+    fn group_ties(&self) -> Vec<GroupTie> {
+        let mut fields: HashMap<HyperedgeId, Vec<(String, f64)>> = HashMap::new();
+        for ((id, name), value) in &self.hyperedge_attributes {
+            fields.entry(*id).or_default().push((name.clone(), *value));
+        }
+        let mut ties: Vec<GroupTie> = self
+            .all_hyperedges()
+            .into_iter()
+            .map(|(id, hyperedge_type, members)| {
+                let listed = self
+                    .inner
+                    .members_with_data(&hyperedge_key(id))
+                    .unwrap_or_default();
+                let payloads = listed
+                    .into_iter()
+                    .filter(|(_, payload)| !payload.is_empty())
+                    .filter_map(|(key, payload)| {
+                        self.node_keys
+                            .get(&key)
+                            .map(|member| (*member, payload.clone()))
+                    })
+                    .collect();
+                GroupTie {
+                    id,
+                    hyperedge_type,
+                    members,
+                    fields: fields.remove(&id).unwrap_or_default(),
+                    payloads,
+                }
+            })
+            .collect();
+        ties.sort_unstable_by_key(|tie| tie.id);
+        ties
+    }
+
+    /// Hold `ties` and no other hyperedge, numbered from zero in the order given. A fresh hyperedge
+    /// half is built beside the old one, so a refusal changes nothing and the cost is one pass.
+    fn replace_group_ties(&mut self, ties: &[GroupTie]) -> Result<(), GraphError> {
+        let mut fresh = Self {
+            nodes: self.nodes.clone(),
+            node_keys: self.node_keys.clone(),
+            ..Self::default()
+        };
+        for key in self.node_keys.keys() {
+            fresh.inner.add_node(key, ());
+        }
+        for tie in ties {
+            let id = fresh.add_hyperedge(&tie.hyperedge_type, &tie.members)?;
+            for (name, value) in &tie.fields {
+                fresh.update_hyperedge_attribute(id, name, *value)?;
+            }
+            for (member, payload) in &tie.payloads {
+                fresh
+                    .inner
+                    .set_member_data(&hyperedge_key(id), &node_key(*member), payload.clone())
+                    .map_err(|error| GraphError {
+                        message: format!("membership values of {id:?}: {error}"),
+                    })?;
+            }
+        }
+        self.inner = fresh.inner;
+        self.hyperedge_keys = fresh.hyperedge_keys;
+        self.hyperedge_type_index = fresh.hyperedge_type_index;
+        self.hyperedge_attributes = fresh.hyperedge_attributes;
+        self.next_hyperedge_id = fresh.next_hyperedge_id;
+        Ok(())
+    }
+
+    /// Restore a checkpoint whose ties are not the ones the scenario opened with, for content whose
+    /// rules make or cut ties (ADR501). `opening` names the graph this store holds. Returns the
+    /// names of the ties that now stand.
+    ///
+    /// The groups must be the opening's. A tie over several members takes its place by its name:
+    /// first the opening's that still stand, in the opening's order, then the made ones in the order
+    /// of their names, which is the order they were made in.
+    ///
+    /// # Errors
+    /// Returns the first topology, stable-identity, or allocation refusal without changing the
+    /// store.
+    pub fn restore_changed_ties(
+        &mut self,
+        opening: &StableElementResolver,
+        state: &StableGraphState,
+    ) -> Result<StableElementResolver, StableIdentityError> {
+        opening.validate_topology(self)?;
+        let changed = |_: GraphError| StableIdentityError::TopologyChanged;
+        let source = state.rows();
+        let mut graph = self.clone();
+        graph.edges.clear();
+        graph.edge_attributes.clear();
+        for (edge_type, from, to, strength_bits) in source.edges() {
+            graph
+                .add_edge(
+                    edge_type,
+                    opening.node_handle_by_local_name(from)?,
+                    opening.node_handle_by_local_name(to)?,
+                    f64::from_bits(*strength_bits),
+                )
+                .map_err(changed)?;
+        }
+        let mut order: Vec<_> = source
+            .hyperedges()
+            .iter()
+            .map(|row| {
+                let place = opening.hyperedge_handle_by_local_name(&row.0).ok();
+                (place.is_none(), place, row)
+            })
+            .collect();
+        order.sort_unstable();
+        let mut ties = Vec::with_capacity(order.len());
+        let mut names = HashMap::with_capacity(order.len());
+        for (place, (_, _, (name, hyperedge_type, members))) in (0..).zip(order) {
+            names.insert(HyperedgeId(place), name.clone());
+            ties.push(GroupTie {
+                id: HyperedgeId(place),
+                hyperedge_type: hyperedge_type.clone(),
+                members: members
+                    .iter()
+                    .map(|member| opening.node_handle_by_local_name(member))
+                    .collect::<Result<_, _>>()?,
+                fields: Vec::new(),
+                payloads: Vec::new(),
+            });
+        }
+        graph.replace_group_ties(&ties).map_err(changed)?;
+        let resolver = opening.with_ties_named(&graph, &names)?;
+        graph.restore_stable_state(&resolver, state)?;
+        *self = graph;
+        Ok(resolver)
     }
 
     /// Replace every mutable numeric lane from one checkpoint-bound stable state.

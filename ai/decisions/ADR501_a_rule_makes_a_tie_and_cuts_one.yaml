@@ -50,10 +50,27 @@ ADR501_a_rule_makes_a_tie_and_cuts_one:
     place among that tick's. The same campaign makes the same names. A tie
     between two is named by its ends and its type.
 
-    S7. A saved campaign refuses content whose rules make or cut ties, when it
-    is prepared and not in the middle of a turn. A checkpoint restores only the
-    ties the scenario opened with, so a made tie would be lost on loading and a
-    cut one would come back.
+    S7. A saved campaign holds the ties that stand. A checkpoint already keeps
+    the whole graph, so where a rule can change ties, loading takes the ties
+    from it and not from the opening. A campaign saved in any turn plays on
+    exactly as if it had never been closed. Where no rule can change ties, a
+    checkpoint with other ties than the opening's is refused, as before.
+
+    S8. The numbers that ties are held under say nothing about what was cut. At
+    the end of a turn that made or cut one, they are given again from zero: the
+    opening's ties that still stand, in the opening's order, then the made ones
+    in the order they were made. Their names sort the same way, so a loaded
+    game gives the same numbers, and rules that add up over ties do it in the
+    same order.
+
+    S9. A campaign's identity stays bound to the names of its opening. The
+    news can name a tie that ended in the same turn. No scenario may give a tie
+    a name that begins with `made-`, because such names belong to the ties that
+    rules make.
+
+    S10. A field that a new tie starts with, `(solidarity/tension 0.5i)`, is
+    part of a rule's fixed form, under the field's own name. The fixed form
+    refused such a rule before, so no campaign could have held one.
   alternatives_rejected:
     - >-
       Counting ties at run time and dropping the proof of cost at load. The
@@ -66,15 +83,20 @@ ADR501_a_rule_makes_a_tie_and_cuts_one:
       acts would then look like one that works.
     - >-
       Letting the game run with such rules and losing the ties on loading.
+    - >-
+      Storing the numbers and the counter beside the graph. That is a new row in
+      every save, for something the names already say.
+    - >-
+      Binding the campaign's identity to the names that stand now. Every stored
+      turn would then carry another identity than the campaign it belongs to.
   consequences: |
     No rule in play changes: no shipped rule makes or cuts a tie, and no
     shipped scenario declares a ceiling. The player's ties (solidarity, living
     off another, grudges, kitchens, strikes) stand on this once the class rules
     are in.
 
-    Before any of them can ship, a saved campaign has to hold ties that
-    changed: the checkpoint rows, the names that a campaign seals once, and the
-    order of the ties after loading.
+    No stored form changes: no table, no column and no byte of a game whose
+    rules make no tie.
 
     A member list is fixed in the text of the rule. A tie over everyone who
     struck, or over whichever groups a kitchen feeds, needs a list drawn from a
@@ -85,6 +107,13 @@ ADR501_a_rule_makes_a_tie_and_cuts_one:
     60 makes and cuts each, with groups lost between, and after every one of
     them each standing tie holds at least one group that exists and no type is
     over its room.
+
+    rust/crates/babylon-tick/tests/ties_saved_and_loaded.rs saves a campaign in
+    each of seven turns, loads it from the bytes a checkpoint keeps, and plays
+    on beside the campaign that was never closed: the hashes, the news, the
+    graph and the numbers agree. Without S8 it fails.
+    a_campaign_whose_ties_change_plays_on_after_every_reopening does the same
+    through the real database, closing the game after every turn.
   related:
     - ADR316_attributed_membership_is_served
     - ADR198_program29_substrate_widening_charter

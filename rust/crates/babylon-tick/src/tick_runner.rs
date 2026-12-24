@@ -58,7 +58,7 @@ use babylon_graph::allocator_state::AllocatorState;
 
 use babylon_graph::hypergraph_store::HypergraphStore;
 
-use babylon_graph::stable_element::{StableElementKey, StableElementResolver};
+use babylon_graph::stable_element::{StableElementKey, StableElementResolver, StableIdentityError};
 
 use babylon_graph::state_hash::CanonicalState;
 
@@ -1868,6 +1868,7 @@ pub(crate) struct TickTransactionResult {
     report: TickReport,
     replay: Option<ReplayIdentityArtifacts>,
     material: Option<PreparedMaterialWorld>,
+    names: Option<StableElementResolver>,
 }
 
 pub(crate) struct TransactionPrelude {
@@ -1888,6 +1889,7 @@ pub(crate) struct ExecutedRules<G> {
     choice_receipts: Vec<ChoiceReceipt>,
     committed_events: Vec<CommittedEvent>,
     material: Option<PreparedMaterialWorld>,
+    names: Option<ChangedNames>,
 }
 
 pub(crate) enum TickTransactionError {
@@ -1920,17 +1922,53 @@ where
     B: PreparedEventBatchSink,
     H: FnMut(HashBoundary, &G) -> Result<[u8; 32], GraphError>,
 {
+    run_prepared_tick_named(
+        prepared,
+        graph,
+        sink,
+        rng_seed,
+        stable_resolver,
+        tick,
+        state_hash,
+    )
+    .map(|(report, _)| report)
+}
+
+/// Run one graph-only tick, and return the graph's names when it made or cut ties.
+pub(crate) fn run_prepared_tick_named<G, B, H>(
+    prepared: &PreparedRules,
+    graph: &mut G,
+    sink: &mut B,
+    rng_seed: RngSeedContext<'_>,
+    stable_resolver: &StableElementResolver,
+    tick: i64,
+    state_hash: H,
+) -> Result<(TickReport, Option<StableElementResolver>), String>
+where
+    G: GraphSubstrate + CanonicalState + AllocatorState + DetachedCopy,
+    B: PreparedEventBatchSink,
+    H: FnMut(HashBoundary, &G) -> Result<[u8; 32], GraphError>,
+{
     let identity: ExecutionIdentity<'_, ProductionReplayIdentityComposer> =
         ExecutionIdentity::Diagnostic {
             rng_seed,
             stable_resolver,
         };
     run_prepared_tick_transaction(prepared, graph, sink, &identity, tick, state_hash, None)
-        .map(|result| result.report)
+        .map(|result| (result.report, result.names))
         .map_err(|error| match error {
             TickTransactionError::Diagnostic(message) => message,
             TickTransactionError::Replay(replay) => replay.to_string(),
         })
+}
+
+/// One adjudicated replay tick.
+#[derive(Debug)]
+pub(crate) struct ReplayedTick {
+    pub(crate) report: IdentifiedTickReport,
+    pub(crate) material: Option<PreparedMaterialWorld>,
+    /// The graph's names, when the tick made or cut ties.
+    pub(crate) names: Option<StableElementResolver>,
 }
 
 pub(crate) fn run_prepared_replay_tick<G, C>(
@@ -1940,7 +1978,7 @@ pub(crate) fn run_prepared_replay_tick<G, C>(
     tick: i64,
     execution: ReplayExecutionInputs<'_, C>,
     material_base: Option<MaterialBaseInputs<'_>>,
-) -> Result<(IdentifiedTickReport, Option<PreparedMaterialWorld>), ReplayTickError>
+) -> Result<ReplayedTick, ReplayTickError>
 where
     G: GraphSubstrate + CanonicalState + AllocatorState + DetachedCopy,
     C: replay_session::ReplayIdentityComposer,
@@ -1962,10 +2000,11 @@ where
     let artifacts = result.replay.ok_or_else(|| ReplayTickError::Composer {
         message: "replay transaction returned no identity artifacts".to_owned(),
     })?;
-    Ok((
-        replay_session::identified_report(result.report, artifacts),
-        result.material,
-    ))
+    Ok(ReplayedTick {
+        report: replay_session::identified_report(result.report, artifacts),
+        material: result.material,
+        names: result.names,
+    })
 }
 
 pub(crate) fn run_prepared_tick_transaction<G, B, H, C>(
@@ -2403,23 +2442,38 @@ fn publish_member_contacts(
 /// the shape, and sealed again after each rule that does.
 pub(crate) struct LiveNames<'a> {
     opening: &'a StableElementResolver,
-    resealed: Option<StableElementResolver>,
+    changed: Option<ChangedNames>,
     tick: i64,
     made: u32,
 }
+
+/// The names of a tick whose rules made or cut ties.
+pub(crate) struct ChangedNames {
+    /// The ties that stand.
+    pub(crate) standing: StableElementResolver,
+    /// Every tie that stood at any time in the tick, for reading what its events say. It proves
+    /// nothing about a graph.
+    pub(crate) spoken: StableElementResolver,
+}
+
+/// How many ties over several members one tick may make: six digits name them in the order they
+/// were made, and a loaded game puts them back in the order of their names.
+const MOST_TIES_MADE_IN_A_TICK: u32 = 1_000_000;
 
 impl<'a> LiveNames<'a> {
     pub(crate) const fn new(opening: &'a StableElementResolver, tick: i64) -> Self {
         Self {
             opening,
-            resealed: None,
+            changed: None,
             tick,
             made: 0,
         }
     }
 
     pub(crate) fn resolver(&self) -> &StableElementResolver {
-        self.resealed.as_ref().unwrap_or(self.opening)
+        self.changed
+            .as_ref()
+            .map_or(self.opening, |changed| &changed.standing)
     }
 
     /// Name what `shape` made and seal the graph again. A tie over several members is named by the
@@ -2435,18 +2489,51 @@ impl<'a> LiveNames<'a> {
         }
         let mut made = Vec::with_capacity(shape.minted_hyperedges.len());
         for id in &shape.minted_hyperedges {
-            made.push((*id, format!("made-{:010}-{:06}", self.tick, self.made)));
-            self.made = self
-                .made
-                .checked_add(1)
-                .ok_or_else(|| "one tick made more ties than u32 counts".to_owned())?;
+            if self.made == MOST_TIES_MADE_IN_A_TICK {
+                return Err(format!(
+                    "one tick made more than {MOST_TIES_MADE_IN_A_TICK} ties over several members"
+                ));
+            }
+            made.push((*id, format!("{MADE_TIE}{:010}-{:06}", self.tick, self.made)));
+            self.made += 1;
         }
-        self.resealed =
-            Some(self.resolver().resealed(graph, &made).map_err(|error| {
-                format!("the ties left standing have no sound names: {error:?}")
-            })?);
+        let standing = self.resolver().resealed(graph, &made).map_err(unsound)?;
+        let mut spoken = match self.changed.take() {
+            Some(changed) => changed.spoken,
+            None => self.opening.clone(),
+        };
+        spoken.also_naming(&standing);
+        self.changed = Some(ChangedNames { standing, spoken });
         Ok(())
     }
+
+    /// End the tick: number the ties by their place, so that the graph holds the same numbers
+    /// whether it was played to here or loaded here, and seal it for the last time.
+    pub(crate) fn close<G: GraphSubstrate + CanonicalState + AllocatorState>(
+        self,
+        graph: &mut G,
+    ) -> Result<Option<ChangedNames>, String> {
+        let Some(mut changed) = self.changed else {
+            return Ok(None);
+        };
+        let former = graph.renumber_hyperedges().map_err(|error| error.message)?;
+        changed.standing = changed
+            .standing
+            .renumbered(graph, &former)
+            .map_err(unsound)?;
+        Ok(Some(changed))
+    }
+}
+
+/// How the name of a tie that a rule made begins. No scenario may name one of its own so.
+pub(crate) const MADE_TIE: &str = "made-";
+
+#[allow(
+    clippy::needless_pass_by_value,
+    reason = "the shape `map_err` passes an error in"
+)]
+fn unsound(error: StableIdentityError) -> String {
+    format!("the ties left standing have no sound names: {error:?}")
 }
 
 #[allow(
@@ -2520,7 +2607,7 @@ where
                     format!("material-cycle rule {id} requires one bound material host"),
                 )
             })?;
-            let resolver = identity.stable_resolver();
+            let resolver = names.resolver();
             let context = material_staffing::StaffingEffectContext {
                 types: &prepared.types,
                 enums: &prepared.enums,
@@ -2757,7 +2844,7 @@ where
                             config.clone(),
                             next,
                             journal,
-                            identity.stable_resolver(),
+                            names.resolver(),
                         )
                     } else {
                         candidate.set_organizer(
@@ -2765,7 +2852,7 @@ where
                             config.clone(),
                             next,
                             journal,
-                            identity.stable_resolver(),
+                            names.resolver(),
                         )
                     };
                     sealed.map_err(|error| {
@@ -2777,11 +2864,11 @@ where
                             catalog,
                             config,
                             commitment,
-                            identity.stable_resolver(),
+                            names.resolver(),
                         )
                         .map_err(|message| transaction_error(identity, message))?;
                     }
-                    publish_member_contacts(candidate, catalog, config, identity.stable_resolver())
+                    publish_member_contacts(candidate, catalog, config, names.resolver())
                         .map_err(|message| transaction_error(identity, message))?;
                     organizer_completed = true;
                     babylon_bsl::causal_contract::EffectSignature::OrganizerPractice
@@ -2829,7 +2916,7 @@ where
                         "City PD observation requires a material catalog".to_owned(),
                     )
                 })?,
-                identity.stable_resolver(),
+                names.resolver(),
                 opening_venue_sources.ok_or_else(|| {
                     transaction_error(
                         identity,
@@ -3029,7 +3116,7 @@ where
         let context = material_staffing::StaffingEffectContext {
             types: &prepared.types,
             enums: &prepared.enums,
-            resolver: identity.stable_resolver(),
+            resolver: names.resolver(),
         };
         crate::material_replay::portfolios::selections(&working_graph, context, register).map_err(
             |error| {
@@ -3055,6 +3142,9 @@ where
         .map_err(|error| transaction_error(identity, error))?;
     let fired =
         checked_fired_total(&per_rule_fired).map_err(|error| transaction_error(identity, error))?;
+    let names = names
+        .close(&mut working_graph)
+        .map_err(|error| transaction_error(identity, error))?;
     Ok(ExecutedRules {
         graph: working_graph,
         sink: working_sink,
@@ -3066,6 +3156,7 @@ where
         choice_receipts,
         committed_events,
         material,
+        names,
     })
 }
 
@@ -3133,6 +3224,7 @@ where
                     prepared,
                     prior,
                     result_graph: &executed.graph,
+                    names: executed.names.as_ref(),
                     report: &report,
                     events: &executed.sink.events,
                     action_outcomes: &action_outcomes,
@@ -3156,6 +3248,7 @@ where
         report,
         replay,
         material: executed.material,
+        names: executed.names.map(|names| names.standing),
     })
 }
 

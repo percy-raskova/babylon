@@ -34,6 +34,7 @@ use crate::replay_identity::{
     PreparedEnvironment, ReplayTickIdentityError, StableWorld, TickPayload, WorldRegisterManifest,
     WorldRegisterSet,
 };
+use crate::tick_runner::{self, ChangedNames, ReplayedTick};
 use crate::{EventRecord, PreparedRules, TickReport};
 use babylon_bsl::causal_contract;
 use babylon_bsl::causal_contract::EffectSignature;
@@ -635,7 +636,11 @@ pub struct ReplayTickSession<G> {
     seed: ReplaySeed,
     content: ContentDigest,
     reference: RefDigest,
+    /// The names of the opening, which the campaign's identity is bound to.
     resolver: StableElementResolver,
+    /// The names of the graph held, once a rule made or cut ties.
+    changed_names: Option<StableElementResolver>,
+    rules_change_ties: bool,
     register_manifest: WorldRegisterManifest,
     prepared_environment: PreparedEnvironment,
     material_state: MaterialState,
@@ -654,14 +659,12 @@ pub struct PreparedReplayTick<G> {
     material_state: MaterialState,
     events: Vec<EventRecord>,
     report: IdentifiedTickReport,
+    names: Option<StableElementResolver>,
 }
 
-/// A campaign cannot yet hold a tie its rules made: a checkpoint is restored over the ties the
-/// scenario opened with, so a made tie would be lost on loading and a cut one would come back. Until
-/// a checkpoint carries its own ties, such content is refused when the campaign is prepared and not
-/// in the middle of a turn (ADR501).
-fn refuse_rules_that_change_ties(prepared: &PreparedRules) -> Result<(), ReplayTickError> {
-    for (id, loaded) in &prepared.rules {
+/// Whether any rule makes or cuts ties, so a checkpoint may hold others than the opening's (ADR501).
+fn rules_change_ties(prepared: &PreparedRules) -> Result<bool, ReplayTickError> {
+    for (_, loaded) in &prepared.rules {
         let effects = causal_contract::effect_footprint(&loaded.rule).map_err(|error| {
             ReplayTickError::Preparation {
                 message: error.to_string(),
@@ -671,15 +674,29 @@ fn refuse_rules_that_change_ties(prepared: &PreparedRules) -> Result<(), ReplayT
             .iter()
             .any(|effect| matches!(effect, EffectSignature::Shape(_)))
         {
-            return Err(ReplayTickError::Preparation {
-                message: format!(
-                    "rule {id} makes or cuts ties, and a saved campaign cannot hold them yet: a \
-                     checkpoint restores only the ties the scenario opened with"
-                ),
-            });
+            return Ok(true);
         }
     }
-    Ok(())
+    Ok(false)
+}
+
+/// Refuse a scenario tie named as a rule's ties are: after it was cut, its name could come back on
+/// another tie.
+fn refuse_a_made_name(prepared: &PreparedRules) -> Result<(), ReplayTickError> {
+    match prepared
+        .hyperedge_content_ids
+        .values()
+        .find(|name| name.starts_with(tick_runner::MADE_TIE))
+    {
+        Some(name) => Err(ReplayTickError::Preparation {
+            message: format!(
+                "the scenario names a tie {name}, and names beginning with {} are kept for the \
+                 ties that rules make",
+                tick_runner::MADE_TIE
+            ),
+        }),
+        None => Ok(()),
+    }
 }
 
 trait ReplayPublicationAllocationGate {
@@ -816,7 +833,10 @@ impl<G: GraphSubstrate + CanonicalState + AllocatorState + DetachedCopy> ReplayT
         .map_err(|error| ReplayTickError::Preparation {
             message: error.to_string(),
         })?;
-        refuse_rules_that_change_ties(&prepared)?;
+        let rules_change_ties = rules_change_ties(&prepared)?;
+        if rules_change_ties {
+            refuse_a_made_name(&prepared)?;
+        }
         let resolver = StableElementResolver::seal(
             &graph,
             &prepared.scenario_scope,
@@ -839,6 +859,8 @@ impl<G: GraphSubstrate + CanonicalState + AllocatorState + DetachedCopy> ReplayT
             content,
             reference,
             resolver,
+            changed_names: None,
+            rules_change_ties,
             register_manifest,
             prepared_environment,
             material_state,
@@ -1092,7 +1114,8 @@ impl<G: GraphSubstrate + CanonicalState + AllocatorState + DetachedCopy> ReplayT
             seed: self.seed,
             content: &self.content,
             reference: self.reference,
-            resolver: &self.resolver,
+            resolver: self.changed_names.as_ref().unwrap_or(&self.resolver),
+            opening_names: &self.resolver,
             register_manifest: &self.register_manifest,
             prepared_environment: &self.prepared_environment,
             actions,
@@ -1101,7 +1124,11 @@ impl<G: GraphSubstrate + CanonicalState + AllocatorState + DetachedCopy> ReplayT
             material_state: &candidate_material,
             material_allocation: &ProductionMaterialAllocationGate,
         };
-        let (report, material) = crate::run_prepared_replay_tick(
+        let ReplayedTick {
+            report,
+            material,
+            names,
+        } = crate::run_prepared_replay_tick(
             &self.prepared,
             &mut candidate_graph,
             &mut candidate_sink,
@@ -1118,6 +1145,7 @@ impl<G: GraphSubstrate + CanonicalState + AllocatorState + DetachedCopy> ReplayT
                 material_state: candidate_material,
                 events: candidate_sink.events,
                 report,
+                names,
             },
             material,
         ))
@@ -1226,6 +1254,9 @@ impl<G: GraphSubstrate + CanonicalState + AllocatorState + DetachedCopy> ReplayT
         self.graph = prepared.graph;
         self.material_state = prepared.material_state;
         self.completed_tick = prepared.resolve_tick;
+        if prepared.names.is_some() {
+            self.changed_names = prepared.names;
+        }
         sink.events.extend(prepared.events);
         prepared.report
     }
@@ -1276,7 +1307,8 @@ impl<G: GraphSubstrate + CanonicalState + AllocatorState + DetachedCopy> ReplayT
             seed: self.seed,
             content: &self.content,
             reference: self.reference,
-            resolver: &self.resolver,
+            resolver: self.changed_names.as_ref().unwrap_or(&self.resolver),
+            opening_names: &self.resolver,
             register_manifest: &self.register_manifest,
             prepared_environment: &self.prepared_environment,
             actions,
@@ -1285,7 +1317,11 @@ impl<G: GraphSubstrate + CanonicalState + AllocatorState + DetachedCopy> ReplayT
             material_state: &candidate_material,
             material_allocation,
         };
-        let (identified, _) = crate::run_prepared_replay_tick(
+        let ReplayedTick {
+            report: identified,
+            names,
+            ..
+        } = crate::run_prepared_replay_tick(
             &self.prepared,
             &mut self.graph,
             sink,
@@ -1295,6 +1331,9 @@ impl<G: GraphSubstrate + CanonicalState + AllocatorState + DetachedCopy> ReplayT
         )?;
         self.material_state = candidate_material;
         self.completed_tick = next_tick;
+        if names.is_some() {
+            self.changed_names = names;
+        }
         Ok(identified)
     }
 
@@ -1322,7 +1361,8 @@ impl<G: GraphSubstrate + CanonicalState + AllocatorState + DetachedCopy> ReplayT
     /// Returns the first stable identity, topology, bound, or allocation
     /// refusal without mutating the replay session.
     pub fn stable_graph_state(&self) -> Result<StableGraphState, ReplayTickError> {
-        stable_state::encode_stable_graph_state(&self.graph, &self.resolver).map_err(Into::into)
+        stable_state::encode_stable_graph_state(&self.graph, self.stable_resolver())
+            .map_err(Into::into)
     }
 
     /// Project the current typed material rows through the captured graph and scope.
@@ -1341,7 +1381,7 @@ impl<G: GraphSubstrate + CanonicalState + AllocatorState + DetachedCopy> ReplayT
                     &self.prepared.scenario_scope,
                     &self.prepared.types,
                     &self.prepared.enums,
-                    &self.resolver,
+                    self.stable_resolver(),
                     &ProductionMaterialAllocationGate,
                 ),
             )
@@ -1382,16 +1422,17 @@ impl<G: GraphSubstrate + CanonicalState + AllocatorState + DetachedCopy> ReplayT
         self.reference
     }
 
-    /// Borrow the session-owned resolver-manifest bytes.
+    /// Borrow the resolver-manifest bytes of the opening. They belong to the campaign's identity, so
+    /// they stay the same when rules make or cut ties; the graph itself says which ties stand.
     #[must_use]
     pub fn resolver_manifest_bytes(&self) -> &[u8] {
         self.resolver.manifest().canonical_bytes()
     }
 
-    /// Borrow the sealed identity resolver belonging to this exact graph session.
+    /// Borrow the sealed identity resolver of the graph this session holds now.
     #[must_use]
-    pub const fn stable_resolver(&self) -> &StableElementResolver {
-        &self.resolver
+    pub fn stable_resolver(&self) -> &StableElementResolver {
+        self.changed_names.as_ref().unwrap_or(&self.resolver)
     }
 
     /// Borrow the session-owned register-manifest bytes.
@@ -1410,14 +1451,17 @@ impl<G: GraphSubstrate + CanonicalState + AllocatorState + DetachedCopy> ReplayT
 impl ReplayTickSession<HypergraphStore> {
     /// Restore one already-prepared session from a complete typed checkpoint.
     ///
-    /// Scenario and rule preparation still constructs the sealed topology and
+    /// Scenario and rule preparation still constructs the sealed groups and
     /// execution environment. This method replaces only checkpoint-owned graph
     /// values, material values, and the completed tick after reproducing the
-    /// exact graph, register, and aggregate material section bytes.
+    /// exact graph, register, and aggregate material section bytes. The ties are
+    /// the opening's too, unless a rule of the campaign can make or cut them:
+    /// then the checkpoint says which ones stand (ADR501).
     ///
     /// # Errors
     /// Returns the first tick, topology, material, or exact-section mismatch
-    /// without changing the live session.
+    /// without changing the live session. A session whose ties already changed
+    /// restores nothing: a checkpoint is laid over the opening.
     pub fn restore_full_checkpoint(
         &mut self,
         completed_tick: i64,
@@ -1429,8 +1473,14 @@ impl ReplayTickSession<HypergraphStore> {
             return Err(ReplayTickError::TickCounterOverflow);
         }
         let mut graph = self.graph.detached_copy();
-        graph.restore_stable_state(&self.resolver, graph_state)?;
-        let restored_graph = stable_state::encode_stable_graph_state(&graph, &self.resolver)?;
+        let changed_names = if self.rules_change_ties {
+            Some(graph.restore_changed_ties(&self.resolver, graph_state)?)
+        } else {
+            graph.restore_stable_state(&self.resolver, graph_state)?;
+            None
+        };
+        let resolver = changed_names.as_ref().unwrap_or(&self.resolver);
+        let restored_graph = stable_state::encode_stable_graph_state(&graph, resolver)?;
         if restored_graph.canonical_bytes() != graph_state.canonical_bytes() {
             return Err(ReplayTickError::CheckpointMismatch {
                 section: "stable graph",
@@ -1455,7 +1505,7 @@ impl ReplayTickSession<HypergraphStore> {
                     &self.prepared.scenario_scope,
                     &self.prepared.types,
                     &self.prepared.enums,
-                    &self.resolver,
+                    resolver,
                     &ProductionMaterialAllocationGate,
                 ),
             )
@@ -1466,6 +1516,7 @@ impl ReplayTickSession<HypergraphStore> {
             });
         }
         self.graph = graph;
+        self.changed_names = changed_names;
         self.material_state = material_state;
         self.completed_tick = completed_tick;
         Ok(())
@@ -1483,7 +1534,10 @@ pub(crate) struct ReplayExecutionInputs<'a, C> {
     pub(crate) seed: ReplaySeed,
     pub(crate) content: &'a ContentDigest,
     pub(crate) reference: RefDigest,
+    /// The names of the graph the tick starts from.
     pub(crate) resolver: &'a StableElementResolver,
+    /// The names of the campaign's opening, which its identity is bound to.
+    pub(crate) opening_names: &'a StableElementResolver,
     pub(crate) register_manifest: &'a WorldRegisterManifest,
     pub(crate) prepared_environment: &'a PreparedEnvironment,
     pub(crate) actions: &'a OrderedPracticeActionBatch,
@@ -1498,6 +1552,8 @@ pub(crate) struct ReplayIdentityInputs<'a, G, C> {
     pub(crate) prepared: &'a PreparedRules,
     pub(crate) prior: ReplayPriorIdentity,
     pub(crate) result_graph: &'a G,
+    /// The names of a tick that made or cut ties.
+    pub(crate) names: Option<&'a ChangedNames>,
     pub(crate) report: &'a TickReport,
     pub(crate) events: &'a [EventRecord],
     pub(crate) action_outcomes: &'a [OrganizerReceipt],
@@ -1654,8 +1710,12 @@ fn compose_replay_identity_with_retention<G: CanonicalState, C, R: SuccessfulEve
     inputs: ReplayIdentityInputs<'_, G, C>,
     retention: &R,
 ) -> Result<ReplayIdentityArtifacts, ReplayTickError> {
-    let result_graph =
-        stable_state::encode_stable_graph_state(inputs.result_graph, inputs.execution.resolver)?;
+    // What the tick said is read with every name it knew, what it left with the names that stand.
+    let (spoken, standing) = match inputs.names {
+        Some(names) => (&names.spoken, &names.standing),
+        None => (inputs.execution.resolver, inputs.execution.resolver),
+    };
+    let result_graph = stable_state::encode_stable_graph_state(inputs.result_graph, standing)?;
     let result_stable_graph_digest = result_graph.digest();
     let result_registers = replay_identity::encode_world_register_set(
         inputs.execution.register_manifest,
@@ -1667,11 +1727,11 @@ fn compose_replay_identity_with_retention<G: CanonicalState, C, R: SuccessfulEve
         inputs.prepared,
         inputs.report,
         inputs.action_outcomes,
-        inputs.execution.resolver,
+        spoken,
     )?;
     let successful_event_batch = SuccessfulEventBatch::try_from_committed_events(
         &inputs.report.committed_events,
-        inputs.execution.resolver,
+        spoken,
         retention,
         payload.event_section_digest(),
     )?;
@@ -1685,7 +1745,7 @@ fn compose_replay_identity_with_retention<G: CanonicalState, C, R: SuccessfulEve
                 &inputs.prepared.scenario_scope,
                 &inputs.prepared.types,
                 &inputs.prepared.enums,
-                inputs.execution.resolver,
+                standing,
                 inputs.execution.material_allocation,
             ),
         )
@@ -1694,7 +1754,7 @@ fn compose_replay_identity_with_retention<G: CanonicalState, C, R: SuccessfulEve
     let tick_content_hash = outer_preimage.digest();
     let action_batch_bytes = copy_action_bytes(inputs.execution.actions.canonical_bytes())?;
     let resolver_manifest_bytes = copy_report_bytes(
-        inputs.execution.resolver.manifest().canonical_bytes(),
+        inputs.execution.opening_names.manifest().canonical_bytes(),
         "identified resolver manifest bytes",
     )?;
     let prepared_environment_bytes = copy_report_bytes(
@@ -1722,7 +1782,7 @@ fn compose_replay_identity_with_retention<G: CanonicalState, C, R: SuccessfulEve
         reference_digest: inputs.execution.reference,
         payload,
         outer_preimage,
-        resolver_manifest_digest: inputs.execution.resolver.manifest().digest(),
+        resolver_manifest_digest: inputs.execution.opening_names.manifest().digest(),
         prepared_environment_digest: inputs.execution.prepared_environment.digest(),
         prior_stable_graph_digest: inputs.prior.stable_graph_digest,
         result_stable_graph_digest,
@@ -2449,6 +2509,7 @@ mod tests {
             content: &session.content,
             reference: session.reference,
             resolver: &session.resolver,
+            opening_names: &session.resolver,
             register_manifest: &session.register_manifest,
             prepared_environment: &session.prepared_environment,
             actions: &actions,
@@ -2976,6 +3037,7 @@ mod tests {
             content: &session.content,
             reference: session.reference,
             resolver: &session.resolver,
+            opening_names: &session.resolver,
             register_manifest: &session.register_manifest,
             prepared_environment: &session.prepared_environment,
             actions: &actions,

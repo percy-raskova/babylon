@@ -619,11 +619,6 @@ impl StableElementResolver {
         graph: &G,
         made: &[(HyperedgeId, String)],
     ) -> Result<Self, StableIdentityError> {
-        let node_names = self
-            .node_by_name
-            .iter()
-            .map(|(name, node)| (*node, name.clone()))
-            .collect();
         let standing: BTreeSet<HyperedgeId> = graph
             .all_hyperedges()
             .into_iter()
@@ -636,7 +631,65 @@ impl StableElementResolver {
             .chain(made.iter().cloned())
             .filter(|(id, _)| standing.contains(id))
             .collect();
-        Self::seal(graph, &self.scenario_scope, &node_names, &hyperedge_names)
+        self.with_ties_named(graph, &hyperedge_names)
+    }
+
+    /// Seal the graph again after its hyperedges were renumbered: `former` gives the number each
+    /// one had when this resolver was sealed, by its new number.
+    ///
+    /// # Errors
+    /// As [`Self::seal`], including a former number this resolver does not name.
+    pub fn renumbered<G: GraphSubstrate + CanonicalState>(
+        &self,
+        graph: &G,
+        former: &[HyperedgeId],
+    ) -> Result<Self, StableIdentityError> {
+        let names: HashMap<HyperedgeId, &String> = self
+            .hyperedge_by_name
+            .iter()
+            .map(|(name, id)| (*id, name))
+            .collect();
+        let hyperedge_names = (0..)
+            .map(HyperedgeId)
+            .zip(former)
+            .map(|(new, old)| {
+                names
+                    .get(old)
+                    .map(|name| (new, (*name).clone()))
+                    .ok_or(StableIdentityError::UnknownHyperedge { hyperedge: *old })
+            })
+            .collect::<Result<_, _>>()?;
+        self.with_ties_named(graph, &hyperedge_names)
+    }
+
+    /// Seal `graph` with this resolver's scope and node names and the hyperedge names given.
+    pub(crate) fn with_ties_named<G: GraphSubstrate + CanonicalState>(
+        &self,
+        graph: &G,
+        hyperedge_names: &HashMap<HyperedgeId, String>,
+    ) -> Result<Self, StableIdentityError> {
+        let node_names = self
+            .node_by_name
+            .iter()
+            .map(|(name, node)| (*node, name.clone()))
+            .collect();
+        Self::seal(graph, &self.scenario_scope, &node_names, hyperedge_names)
+    }
+
+    /// Also give the names of the ties `later` knows, so what a rule said about a tie can be read
+    /// after another rule of the same tick cut it. The result names things and proves nothing about
+    /// a graph: its manifest and its sealed names stay the ones it had.
+    pub fn also_naming(&mut self, later: &Self) {
+        for (id, key) in &later.hyperedge_by_handle {
+            self.hyperedge_by_handle
+                .entry(*id)
+                .or_insert_with(|| key.clone());
+        }
+        for edge in &later.sealed_topology.edges {
+            if !self.sealed_topology.edges.contains(edge) {
+                self.sealed_topology.edges.insert(edge.clone());
+            }
+        }
     }
 
     /// Resolve a runtime node to its stable authored identity.

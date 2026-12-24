@@ -58,6 +58,11 @@ ADR465_the_game_plays_on_a_sixteen_gigabyte_computer:
       Take the model out: the Director ordered it in.
     - >-
       Ask for a computer with 32 GB: the parts were holding what nothing read.
+    - >-
+      Refuse the large pages of memory that the system offers. With them it
+      fills gaps in what the engine gave back, 40 MB a minute at rest in the
+      window, which stays far under R1's target. Without them the engine
+      stays level, but a saved game opens in 55 seconds and not in 43.
   consequences: |
     After a turn the Archive's pages and then the economic records follow one
     after the other. Both are written in the background, as before, and the
@@ -92,6 +97,10 @@ ADR465_the_game_plays_on_a_sixteen_gigabyte_computer:
     that followed one another. City PD is asked as a turn begins, so its 2 GB
     come on top of the first row: about 9 GB, where it was about 15. It is
     never loaded in the other two.
+    With homes in the game (ADR430), the same measurement over turns 1 to 5
+    of a new national game: 11.7 GB at the most in play, 7.4 when a turn
+    begins while records are written, and 12.6 for a few seconds while the
+    records catch up at rest.
     archive_revision::worker::live_tests::rebuild_turns holds R5.
   related:
     - ADR387_a_saved_game_loads_in_time_that_does_not_grow_with_it

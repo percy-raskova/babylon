@@ -37,8 +37,8 @@
           "exact": "13234460390544143/250000"
         },
         "residual": {
-          "decimal": "30667003.904650000",
-          "exact": "613340078093/20000"
+          "decimal": "30667003.920558000",
+          "exact": "15333501960279/500000"
         }
       },
       "4": {
@@ -932,7 +932,7 @@
       "tools/national_opening_tiers.py": "ae12f3b66d5e2a956a7360a6f3d1aa24ea80d2067cdc5b40bd6442e5f513bdba",
       "tools/national_opening_units.py": "863228110bea3cc5e5abe23ec1530f8bfb66d7893676bf340b08bfe6a699fa18"
     },
-    "census_text_sha256": "c656ba398cc533dc5dce7b8b63731936f9af3fd2666bc129fd9ab325b6f8d901",
+    "census_text_sha256": "c04ae30cf1342d4906f9321f17716e0da6b732565419ac8bb859ddc4e5e679d9",
     "pay_sha256": "c88289b106d37a723ab0756e5127b1f71fa665e2b92ba50873d3bc5ed0f03267",
     "template_sha256": "dca4d7bed759ef29481c4639b9846c0b8c5f85625e027485a80ef57e9fcc757b"
   },
@@ -7048,8 +7048,8 @@
       ],
       "luxury_scale_bps": null,
       "money_per_person_micros": 1770993835,
-      "purchases_micros": 5512916570206883,
-      "purchases_written_micros": 5513157225339762,
+      "purchases_micros": 5512916570134812,
+      "purchases_written_micros": 5513157225347214,
       "rounds": 3,
       "sales_micros": 5513326345150792
     },
@@ -7078,8 +7078,8 @@
       ],
       "luxury_scale_bps": null,
       "money_per_person_micros": 1124914133,
-      "purchases_micros": 3813785392562022,
-      "purchases_written_micros": 3833261850293925,
+      "purchases_micros": 3813785392506653,
+      "purchases_written_micros": 3833261850294029,
       "rounds": 3,
       "sales_micros": 3814073928047097
     },
@@ -7107,7 +7107,7 @@
         685
       ],
       "luxury_scale_bps": null,
-      "money_per_person_micros": 2048669968,
+      "money_per_person_micros": 2048671951,
       "purchases_micros": 0,
       "purchases_written_micros": 0,
       "rounds": 3,
@@ -7138,8 +7138,8 @@
       ],
       "luxury_scale_bps": null,
       "money_per_person_micros": 1915715210,
-      "purchases_micros": 5858671642756797,
-      "purchases_written_micros": 5865600661072125,
+      "purchases_micros": 5858671642668617,
+      "purchases_written_micros": 5865600661072902,
       "rounds": 3,
       "sales_micros": 5859114979995690
     },
@@ -7168,8 +7168,8 @@
       ],
       "luxury_scale_bps": null,
       "money_per_person_micros": 795240108,
-      "purchases_micros": 3735713956651854,
-      "purchases_written_micros": 3763516986963460,
+      "purchases_micros": 3735713956592861,
+      "purchases_written_micros": 3763516986963560,
       "rounds": 3,
       "sales_micros": 3735996584454658
     },
@@ -7198,8 +7198,8 @@
       ],
       "luxury_scale_bps": null,
       "money_per_person_micros": 1912593357,
-      "purchases_micros": 6042451937694370,
-      "purchases_written_micros": 6043780312496081,
+      "purchases_micros": 6042451937607655,
+      "purchases_written_micros": 6043780312499041,
       "rounds": 3,
       "sales_micros": 6042909228604743
     },
@@ -7228,8 +7228,8 @@
       ],
       "luxury_scale_bps": null,
       "money_per_person_micros": 926382150,
-      "purchases_micros": 3346317440703582,
-      "purchases_written_micros": 3362869302557037,
+      "purchases_micros": 3346317440653010,
+      "purchases_written_micros": 3362869302557253,
       "rounds": 3,
       "sales_micros": 3346570629366105
     },
@@ -7258,8 +7258,8 @@
       ],
       "luxury_scale_bps": null,
       "money_per_person_micros": 922247776,
-      "purchases_micros": 3527336883678969,
-      "purchases_written_micros": 3529280990218952,
+      "purchases_micros": 3527336883627292,
+      "purchases_written_micros": 3529280990219907,
       "rounds": 3,
       "sales_micros": 3527603853645394
     },
@@ -7288,8 +7288,8 @@
       ],
       "luxury_scale_bps": null,
       "money_per_person_micros": 1059013362,
-      "purchases_micros": 4198712312615271,
-      "purchases_written_micros": 4172148914651034,
+      "purchases_micros": 4198712312552156,
+      "purchases_written_micros": 4172148914651156,
       "rounds": 3,
       "sales_micros": 4199029969176602
     },
@@ -7318,8 +7318,8 @@
       ],
       "luxury_scale_bps": null,
       "money_per_person_micros": 1384318874,
-      "purchases_micros": 4761903341815443,
-      "purchases_written_micros": 4765735326635749,
+      "purchases_micros": 4761903341745963,
+      "purchases_written_micros": 4765735326637255,
       "rounds": 3,
       "sales_micros": 4762263769362588
     },
@@ -7348,8 +7348,8 @@
       ],
       "luxury_scale_bps": null,
       "money_per_person_micros": 1185919294,
-      "purchases_micros": 4442870293439958,
-      "purchases_written_micros": 4446709380239830,
+      "purchases_micros": 4442870293375115,
+      "purchases_written_micros": 4446709380241201,
       "rounds": 3,
       "sales_micros": 4443206568000513
     },
@@ -7378,8 +7378,8 @@
       ],
       "luxury_scale_bps": null,
       "money_per_person_micros": 729126329,
-      "purchases_micros": 3875977299616650,
-      "purchases_written_micros": 3871309527844616,
+      "purchases_micros": 3875977299557929,
+      "purchases_written_micros": 3871309527844739,
       "rounds": 3,
       "sales_micros": 3876270541756783
     },
@@ -7408,8 +7408,8 @@
       ],
       "luxury_scale_bps": null,
       "money_per_person_micros": 992469747,
-      "purchases_micros": 3817186356941649,
-      "purchases_written_micros": 3801138087768651,
+      "purchases_micros": 3817186356882394,
+      "purchases_written_micros": 3801138087768873,
       "rounds": 3,
       "sales_micros": 3817475164615607
     }

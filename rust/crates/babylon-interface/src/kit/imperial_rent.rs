@@ -18,7 +18,7 @@ use bevy::prelude::{
     UiMaterialPlugin, Update, Val, Vec4, Without,
 };
 use bevy::render::render_resource::AsBindGroup;
-use bevy::shader::ShaderRef;
+use bevy::shader::{Shader, ShaderRef};
 use bevy::ui::ComputedNode;
 
 use super::card_motion::Motion;
@@ -309,8 +309,11 @@ fn burn(
     }
 }
 
-/// Embeds the sign and lights it, where the app draws: an app with no asset server keeps the bare node.
+/// Embeds the sign and lights it, where the app draws: an app with no asset server, or no shaders, keeps the bare node.
 pub(super) fn install(app: &mut App) {
+    if !app.world().contains_resource::<Assets<Shader>>() {
+        return;
+    }
     let Some(registry) = app.world().get_resource::<EmbeddedAssetRegistry>() else {
         return;
     };
@@ -332,7 +335,8 @@ pub(super) fn install(app: &mut App) {
 #[cfg(test)]
 mod tests {
     use bevy::asset::uuid::Uuid;
-    use bevy::asset::AssetId;
+    use bevy::asset::{AssetId, AssetPlugin};
+    use bevy::prelude::{App, Assets, MinimalPlugins};
     use bevy::shader::{Shader, ShaderCache, ShaderCacheSource, ShaderRef};
     use bevy::ui_render::prelude::UiMaterial;
 
@@ -364,6 +368,15 @@ mod tests {
         let light = county(180, 240, 0.73).light();
         assert!((light.bright - 60.0 / 220.0).abs() < 1e-6, "{light:?}");
         assert!((light.lost - 0.73).abs() < 1e-6, "{light:?}");
+    }
+
+    #[test]
+    fn an_app_that_draws_nothing_keeps_the_bare_node() {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default()));
+        super::install(&mut app);
+        assert!(!app.world().contains_resource::<Assets<Fire>>());
+        app.update();
     }
 
     #[test]

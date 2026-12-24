@@ -126,36 +126,33 @@ fn members_sent_to_common_land_feed_their_county_and_undo_wear_until_they_are_br
     let neighbors = county(&session);
     let to = |to| OrganizerChoice::SendMembers { to };
     play(&mut session, to(OrganizerMemberHours::CommonLand));
-    let mut grown = 0;
-    let mut fed = 0;
-    let mut hours = given(&session);
-    for _ in 0..3 {
-        let receipts = play(&mut session, OrganizerChoice::Hold);
-        // The engine reads the last period's hours, and the food of a rule's harvest is handed out at once.
-        assert_eq!(michigan(&session, farmland::COMMON_HOURS), hours);
-        println!(
-            "gave {hours} hours: {} units of food, {} tons and {} acres of Michigan's",
-            michigan(&session, farmland::COMMON_FOOD),
-            michigan(&session, farmland::TONS_KEPT),
-            michigan(&session, farmland::ACRES_KEPT),
-        );
-        assert!(receipts
-            .common_harvests
-            .iter()
-            .all(|row| neighbors.contains(&row.household)));
-        fed += receipts
-            .common_harvests
-            .iter()
-            .map(|row| row.quantity)
-            .sum::<u64>();
-        grown += michigan(&session, farmland::COMMON_FOOD);
-        assert_eq!(michigan(&session, farmland::ACRES_KEPT) > 0, hours > 0);
-        hours = given(&session);
-    }
-    assert!(grown > 0 && fed > 0, "grown {grown}, eaten {fed}");
+    let hours = given(&session);
+    assert_eq!(
+        hours,
+        20 * MEMBERS,
+        "a gardener's hours from each household"
+    );
+    // Brought back, they give nothing more. What they gave stands on the land for the next period's rule.
     play(&mut session, to(OrganizerMemberHours::Workplaces));
-    assert_eq!(given(&session), 0, "they are back at their workplaces");
-    play(&mut session, OrganizerChoice::Hold);
-    assert_eq!(michigan(&session, farmland::COMMON_HOURS), 0);
+    assert_eq!(given(&session), 0);
+    assert_eq!(michigan(&session, farmland::COMMON_HOURS), hours);
+    assert_eq!(michigan(&session, farmland::ACRES_KEPT), 0);
+    // The rule undoes wear and grows food, and the food is on the county's tables in the same period.
+    let receipts = play(&mut session, OrganizerChoice::Hold);
+    let [acres, tons, food] = [
+        farmland::ACRES_KEPT,
+        farmland::TONS_KEPT,
+        farmland::COMMON_FOOD,
+    ]
+    .map(|name| michigan(&session, name));
+    let harvest = &receipts.common_harvests;
+    println!("{hours} hours keep {acres} acres whole, {tons} tons of soil, and grow {food} units");
+    assert!(acres > 0 && tons > 0 && food > 0);
+    assert_eq!(harvest.iter().map(|row| row.quantity).sum::<u64>(), food);
+    assert_eq!(harvest.iter().map(|row| row.hours).sum::<u64>(), hours);
+    assert!(harvest.iter().all(|row| neighbors.contains(&row.household)));
+    // Nobody tended the land in the period after that.
+    let receipts = play(&mut session, OrganizerChoice::Hold);
+    assert!(receipts.common_harvests.is_empty());
     assert_eq!(michigan(&session, farmland::ACRES_KEPT), 0);
 }

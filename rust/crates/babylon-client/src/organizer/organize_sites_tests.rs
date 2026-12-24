@@ -12,8 +12,8 @@ use babylon_persistence::runtime_session::{OrganizerChoice, OrganizerStrikeNotic
 use babylon_practice_contract::{
     OrganizationMemberId, OrganizerCountyWorkplace, OrganizerInquiry,
     OrganizerInvestigatedWorkplace, OrganizerMeetingNotice, OrganizerOrganizingDemand,
-    OrganizerRefusal, OrganizerSliceNotice, OrganizerStrikeAskForecast, OrganizerStrikeForecast,
-    OrganizerStrikeTerms,
+    OrganizerPayCut, OrganizerPayCuts, OrganizerRefusal, OrganizerSliceNotice,
+    OrganizerStrikeAskForecast, OrganizerStrikeForecast, OrganizerStrikeTerms,
 };
 use bevy::prelude::*;
 
@@ -257,6 +257,39 @@ fn the_workplaces_we_do_not_know_are_listed_by_what_their_books_show() {
     assert_eq!(
         organize_sites::first_to_investigate(&view).as_deref(),
         Some(beside)
+    );
+}
+
+#[test]
+fn a_cut_in_pay_heads_the_list_and_leaves_the_next_move_where_the_books_point() {
+    let mut app = fixture(county());
+    {
+        let mut client = app.world_mut().resource_mut::<OrganizerClient>();
+        let view = client.view.as_mut().expect("fixture status");
+        view.investigated_workplaces.clear();
+        view.county_forecast = vec![forecast(THERE, 550, None), forecast(BESIDE, 1_130, Some(2))];
+        view.pay_cuts = Some(OrganizerPayCuts {
+            county: vec![OrganizerPayCut {
+                workplace: THERE,
+                old_rate_micros_per_hour: 20_000_000,
+                new_rate_micros_per_hour: 19_500_000,
+                opening_rate_micros_per_hour: 20_000_000,
+                workers: 40,
+            }],
+            ..OrganizerPayCuts::default()
+        });
+    }
+    let text = known(&app);
+    let place = |label: &str| text.find(label).expect("the workplace is listed");
+    assert!(
+        place("Wayne County: business_services (3)") < place("Wayne County: energy_utilities (5)"),
+        "the workplace that cut pay comes first: {text}"
+    );
+    let view = &app.world().resource::<OrganizerClient>().view;
+    let view = view.as_ref().expect("fixture status");
+    assert_eq!(
+        organize_sites::first_to_investigate(view).as_deref(),
+        Some("Wayne County: energy_utilities (5)")
     );
 }
 

@@ -185,11 +185,14 @@ fn takes_the_most(
     }
 }
 
-/// The workplace of the county to investigate next, by the order the reading lists them in.
+/// The workplace of the county to investigate next: of those we haven't, the one whose employer takes the most for
+/// each dollar of wages. A cut in pay is a reason to talk to people there, and it says nothing of what a call would
+/// do to the employer, so it does not move a workplace up here as it does in the list.
 pub(super) fn first_to_investigate(view: &OrganizerView) -> Option<String> {
     known_first(view)
         .into_iter()
-        .find(|row| investigated(view, row.workplace).is_none())
+        .filter(|row| investigated(view, row.workplace).is_none())
+        .min_by(|a, b| takes_the_most(view, a.workplace, b.workplace))
         .map(|row| workplace_name(view, row.workplace))
 }
 

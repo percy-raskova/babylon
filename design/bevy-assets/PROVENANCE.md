@@ -117,3 +117,10 @@ glyphs are drawn by program and use no outside art or font. The pictures on the 
 two-ink prints cut from Babylon's own illustrations. `cards/cards.toml` names the illustration each
 one is cut from and pins every file. `cards/card_sounds.py` makes the four card sounds from computed
 noise and tones. They use no recording and no sampled instrument. The project distributes them under `AGPL-3.0-or-later`.
+
+## The sign of imperial rent
+
+`imperial-rent/make_sign.py` forges every picture in `assets/imperial-rent` by program: a solid drawn
+from formulas, seen once, and computed noise. It uses no outside art or font. `sign.wesl` there is
+the shader that lights it. `imperial-rent/sign.toml` pins every picture. The project distributes them
+under `AGPL-3.0-or-later`.

@@ -189,6 +189,11 @@ decisions:
     status: accepted
     date: '2026-12-24'
     file: ADR412_a_member_goes_by_a_party_name.yaml
+  ADR413_imperial_rent_has_a_sign_that_burns:
+    title: Imperial rent is shown by one sign, a horned iron Φ with fire behind it, whose light, brightness and cracks are three of its numbers, and nothing else in the game may glow
+    status: accepted
+    date: '2026-12-24'
+    file: ADR413_imperial_rent_has_a_sign_that_burns.yaml
   ADR411_a_line_opens_only_when_it_has_work_to_do:
     title: A line of the doctrine tree that changes nothing yet is shown as not open and costs nothing, and each such line has written down what it is to do and where that comes from
     status: accepted

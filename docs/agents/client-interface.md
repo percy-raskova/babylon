@@ -205,6 +205,15 @@ printed at its edges. The sheets, the glyphs
 and the sounds are made by `design/bevy-assets/cards/make_cards.py`, and `cards.toml` beside it
 pins them.
 
+**Φ, the sign of imperial rent.** `imperial_rent(ImperialRent { worked, worth, brightest, lost }, side)`
+in `kit/imperial_rent.rs` is the one sign of imperial rent, wherever it is shown (ADR413). Give it
+the hours worked (V), the hours the pay is worth at the world's average (W), the Φ that burns
+brightest and the share of Φ lost, and change the `ImperialRent` component to move it. `side` is the
+whole picture with its glow: the iron is seven eighths of it high, and it reads down to 48 pixels.
+Write the number in words beside it. With no hours it stands cold, which is how "not known yet"
+looks. Until the class rules read pay at the world's average, no Φ goes on a screen of the game.
+Φ alone may glow, have depth and move by itself. Give nothing else that look.
+
 **Tables.** A board whose cards lie on the table takes the whole window: `organizer/table_room.rs`
 lays the wood and makes the room for Contact and for Doctrine. Add an inspector to `make_room` and
 call `table_room::boards` for the next one.
@@ -260,12 +269,14 @@ has a status line under its list: the entity `MenuDialogSlots.status`, marked `D
 caller writes its `Text`, and its wrapper takes no room while the text is empty.
 
 **Gallery.** From `rust/`, `cargo run -p babylon-interface --example gallery` shows the kit in
-one window and needs no database. It has four pages: `parts`, `menus`, `dialogs` and `cards`.
-`--page <name>` opens a page, and the keys `1` to `4` change the page. On `dialogs` the
+one window and needs no database. It has five pages: `parts`, `menus`, `dialogs`, `cards` and
+`rent`, which shows Φ in made-up readings.
+`--page <name>` opens a page, and the keys `1` to `5` change the page. On `dialogs` the
 `D` key changes between the menu dialog and the statement dialog. `--theme observer` opens the
 observer palette, and the `T` key changes the palette.
 
-`--tour` runs the tour of the opened page. The `cards` page holds no control and has no tour. The tour writes pointer and keyboard input inside
+`--tour` runs the tour of the opened page. The `cards` and `rent` pages hold no control
+and have no tour. The tour writes pointer and keyboard input inside
 the program and does not move the pointer of the desktop. It first prints the size of the
 page's content and the size of the window, and it fails when the content does not fit. At each
 step it prints the state that the real components report, and it exits with code 1 when a step

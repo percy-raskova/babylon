@@ -2,12 +2,19 @@
 
 use super::support::{self, TestDatabase};
 use crate::rebuild_turn::{PlayedTurn, RebuildTurn};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::thread;
 use std::time::Duration;
 
 /// Longer than one round of the lock's patience, so a waiter has asked again at least once.
 const STILL_WAITING: Duration = Duration::from_millis(1_500);
+
+static GAVE_WAY: AtomicUsize = AtomicUsize::new(0);
+
+fn give_way() {
+    GAVE_WAY.fetch_add(1, Ordering::SeqCst);
+}
 
 fn passes_only_after(taken: &Receiver<&'static str>, release: impl FnOnce()) -> &'static str {
     assert_eq!(
@@ -39,7 +46,7 @@ fn live_one_rebuild_runs_at_a_time_and_the_records_leave_a_played_turn_alone() {
     thread::scope(|scope| {
         let (tell, told) = mpsc::channel();
         let records = scope.spawn(move || {
-            let turn = RebuildTurn::at_rest(config, || {
+            let turn = RebuildTurn::at_rest(config, None, || {
                 tell.send("let go").expect("the test listens");
             });
             assert!(turn.is_some());
@@ -65,5 +72,25 @@ fn live_one_rebuild_runs_at_a_time_and_the_records_leave_a_played_turn_alone() {
         assert_eq!(passes_only_after(&told, || drop(records)), "archive");
         next.join().expect("the Archive's thread ends");
     });
+
+    let ended = RebuildTurn::at_rest(config, Some(give_way), || ()).expect("nothing runs");
+    drop(ended);
+    let played = PlayedTurn::begin(config).expect("a turn is played after a rebuild");
+    thread::sleep(STILL_WAITING);
+    assert_eq!(
+        GAVE_WAY.load(Ordering::SeqCst),
+        0,
+        "a rebuild that has ended has nothing to give"
+    );
+    drop(played);
+    let records = RebuildTurn::at_rest(config, Some(give_way), || ()).expect("nothing runs");
+    let played = PlayedTurn::begin(config).expect("a turn is played beside a rebuild");
+    thread::sleep(STILL_WAITING);
+    assert_eq!(
+        GAVE_WAY.load(Ordering::SeqCst),
+        1,
+        "the records give way once, to the turn that begins"
+    );
+    drop((records, played));
     database.cleanup();
 }

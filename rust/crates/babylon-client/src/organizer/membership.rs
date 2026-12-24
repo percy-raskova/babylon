@@ -6,7 +6,7 @@
 //! households the slices hold, and never counts a slice of thirty households as one.
 use crate::human_numbers;
 use babylon_practice_contract::{
-    OrganizerMeetingNotice, OrganizerSliceNotice, OrganizerStrikeTerms,
+    OrganizationMemberId, OrganizerMeetingNotice, OrganizerSliceNotice, OrganizerStrikeTerms,
 };
 use std::fmt::Write as _;
 
@@ -90,9 +90,9 @@ pub(super) fn brought(row: &OrganizerSliceNotice) -> Option<String> {
 const NAMED: usize = 3;
 
 /// Who a member is in the news: the name, and how many households came with it.
-fn newcomer(row: &OrganizerSliceNotice) -> String {
-    let name = row.member.party_name();
-    match row.households {
+fn called(member: OrganizationMemberId, households: u64) -> String {
+    let name = member.party_name();
+    match households {
         0 | 1 => name,
         households => format!(
             "{name} with {} more",
@@ -110,6 +110,57 @@ fn listed(names: &[String]) -> String {
     }
 }
 
+/// Some households at each workplace, and who they are, in the order they are met.
+#[derive(Default)]
+struct Places {
+    households: u128,
+    rows: Vec<(OrganizerStrikeTerms, Vec<String>)>,
+}
+
+impl Places {
+    fn add(&mut self, place: OrganizerStrikeTerms, member: OrganizationMemberId, households: u64) {
+        self.households += u128::from(households);
+        let name = called(member, households);
+        match self.rows.iter_mut().find(|(known, _)| *known == place) {
+            Some((_, names)) => names.push(name),
+            None => self.rows.push((place, vec![name])),
+        }
+    }
+
+    /// How many `did`, and who, by workplace. None where nobody did.
+    fn news(
+        self,
+        did: &str,
+        workplace_name: impl Fn(OrganizerStrikeTerms) -> String,
+    ) -> Option<String> {
+        if self.rows.is_empty() {
+            return None;
+        }
+        let mut news = format!(
+            "{} {did}.",
+            plural(self.households, "household", "households").to_uppercase()
+        );
+        for (workplace, mut names) in self.rows {
+            let others = names.len().saturating_sub(NAMED);
+            names.truncate(NAMED);
+            if others > 0 {
+                names.push(plural(
+                    u128::try_from(others).unwrap_or(u128::MAX),
+                    "other",
+                    "others",
+                ));
+            }
+            let _ = write!(
+                news,
+                " {} at {}.",
+                listed(&names),
+                workplace_name(workplace)
+            );
+        }
+        Some(news)
+    }
+}
+
 /// The news of the households that joined at the meeting of `period`: how many, and who, by
 /// workplace in the order the notice lists them. None in a period nobody joined.
 pub(super) fn joined_news(
@@ -117,51 +168,83 @@ pub(super) fn joined_news(
     period: u64,
     workplace_name: impl Fn(OrganizerStrikeTerms) -> String,
 ) -> Option<String> {
-    let mut places: Vec<(OrganizerStrikeTerms, Vec<&OrganizerSliceNotice>)> = Vec::new();
-    let mut households = 0_u128;
-    for row in notice
-        .slices
-        .iter()
-        .filter(|row| row.joined_period == period)
-    {
-        households += u128::from(row.households);
-        let workplace = workplace(row);
-        match places.iter_mut().find(|(place, _)| *place == workplace) {
-            Some((_, rows)) => rows.push(row),
-            None => places.push((workplace, vec![row])),
+    let mut places = Places::default();
+    for row in &notice.slices {
+        if row.joined_period == period {
+            places.add(workplace(row), row.member, row.households);
         }
     }
-    if places.is_empty() {
+    places.news("JOINED US", workplace_name)
+}
+
+/// The news of those who left at the period's meeting, and why where the meeting's receipt shows
+/// it: a member leaves once a year of its dues is more than we bring it (PF8), and `ended` says
+/// whether the contract we won at its workplace has run out. None in a period nobody left.
+pub(super) fn left_news(
+    notice: &OrganizerMeetingNotice,
+    ended: impl Fn(OrganizerStrikeTerms) -> bool,
+    workplace_name: impl Fn(OrganizerStrikeTerms) -> String,
+) -> Option<String> {
+    let mut places = Places::default();
+    let mut groups = Vec::new();
+    for row in &notice.left {
+        match row.slice {
+            Some(slice) => places.add(
+                OrganizerStrikeTerms {
+                    site_id: slice.site_id,
+                    unit_id: slice.unit_id,
+                },
+                row.member,
+                slice.households,
+            ),
+            None => groups.push(row.member.party_name()),
+        }
+    }
+    let mut told: Vec<String> = places.news("LEFT US", workplace_name).into_iter().collect();
+    if !groups.is_empty() {
+        told.push(format!(
+            "{} LEFT US. {}.",
+            plural(
+                u128::try_from(groups.len()).unwrap_or(u128::MAX),
+                "whole household group",
+                "whole household groups"
+            )
+            .to_uppercase(),
+            listed(&groups)
+        ));
+    }
+    if told.is_empty() {
         return None;
     }
-    let mut news = format!(
-        "{} JOINED US.",
-        plural(households, "household", "households").to_uppercase()
-    );
-    for (workplace, rows) in places {
-        let mut names: Vec<String> = rows.iter().take(NAMED).map(|row| newcomer(row)).collect();
-        if rows.len() > NAMED {
-            names.push(plural(
-                u128::try_from(rows.len() - NAMED).unwrap_or(u128::MAX),
-                "other",
-                "others",
-            ));
+    if notice
+        .left
+        .iter()
+        .all(|row| row.brought_micros < row.year_of_dues_micros)
+    {
+        let run_out = notice.left.iter().any(|row| {
+            row.slice.is_some_and(|slice| {
+                ended(OrganizerStrikeTerms {
+                    site_id: slice.site_id,
+                    unit_id: slice.unit_id,
+                })
+            })
+        });
+        if run_out {
+            told.push("The contract we won there has run out.".into());
         }
-        let _ = write!(
-            news,
-            " {} at {}.",
-            listed(&names),
-            workplace_name(workplace)
+        told.push(
+            "What we brought them in the last year is less than a year of their dues.".into(),
         );
     }
-    Some(news)
+    Some(told.join(" "))
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{brought, by_joining, joined_news, members, slice_households, strength};
+    use super::{brought, by_joining, joined_news, left_news, members, slice_households, strength};
     use babylon_practice_contract::{
-        OrganizationMemberId, OrganizerMeetingNotice, OrganizerSliceNotice,
+        MemberSlice, OrganizationMemberId, OrganizerLeaverNotice, OrganizerMeetingNotice,
+        OrganizerSliceNotice,
     };
 
     fn notice(member_count: u32, slices: &[u64]) -> OrganizerMeetingNotice {
@@ -186,6 +269,7 @@ mod tests {
                     joined_period: 4,
                 })
                 .collect(),
+            left: Vec::new(),
         }
     }
 
@@ -252,5 +336,43 @@ mod tests {
             ))
         );
         assert_eq!(joined_news(&roster, 5, name), None);
+    }
+
+    /// Five of our six members left the period after a won strike, and the news never said so.
+    #[test]
+    fn the_news_says_who_left_and_that_we_brought_them_less_than_their_dues() {
+        let leaver = |byte: u8, households: Option<u64>, brought_micros| OrganizerLeaverNotice {
+            member: OrganizationMemberId::from_bytes([byte; 32]),
+            slice: households.map(|households| MemberSlice {
+                site_id: [21; 32],
+                unit_id: [22; 32],
+                households,
+                invited_period: 3,
+            }),
+            year_of_dues_micros: 500,
+            brought_micros,
+        };
+        let name = |_| "Wayne County: Food".to_owned();
+        let mut roster = notice(1, &[]);
+        assert_eq!(left_news(&roster, |_| false, name), None);
+        roster.left = vec![leaver(1, Some(5), 0), leaver(2, Some(1), 499)];
+        let who = |byte: u8| OrganizationMemberId::from_bytes([byte; 32]).party_name();
+        assert_eq!(
+            left_news(&roster, |_| false, name),
+            Some(format!(
+                "6 HOUSEHOLDS LEFT US. {} with 4 more and {} at Wayne County: Food. What we brought them in the last year is less than a year of their dues.",
+                who(1),
+                who(2)
+            ))
+        );
+        assert!(left_news(&roster, |_| true, name)
+            .expect("they left")
+            .contains(" The contract we won there has run out. What we brought them"));
+        // One who left with its dues made good left for another reason, which the notice doesn't say.
+        roster.left = vec![leaver(3, None, 500)];
+        assert_eq!(
+            left_news(&roster, |_| false, name),
+            Some(format!("1 WHOLE HOUSEHOLD GROUP LEFT US. {}.", who(3)))
+        );
     }
 }

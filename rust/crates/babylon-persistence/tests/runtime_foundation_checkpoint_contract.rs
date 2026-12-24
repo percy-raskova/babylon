@@ -140,10 +140,7 @@ fn tick_zero_foundation_retains_every_exact_replay_source() {
             .expect("bounded exact content bundle");
     let foundation = CampaignFoundation::capture(&session, bundle).expect("tick-zero capture");
 
-    assert_eq!(
-        foundation.stable_graph_bytes(),
-        stable_graph.canonical_bytes()
-    );
+    assert_eq!(foundation.stable_graph_bytes(), stable_graph.stored_bytes());
     assert_eq!(
         foundation.world_register_bytes(),
         world_registers.canonical_bytes()
@@ -360,7 +357,7 @@ fn restart_root_is_one_exact_nine_section_full_checkpoint() {
     .concat();
     let reference_digest = report.reference_digest();
     let exact_section_bytes = [
-        report.result_stable_graph().canonical_bytes(),
+        report.result_stable_graph().stored_bytes(),
         report.result_registers().canonical_bytes(),
         report.resolver_manifest_bytes(),
         report.prepared_environment_bytes(),

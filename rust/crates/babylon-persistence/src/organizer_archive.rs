@@ -577,7 +577,7 @@ fn receipt_text(receipt: &OrganizerReceipt) -> String {
             "The hours went toward the node; the organization does not hold it yet"
         }
         OrganizerOutcome::DoctrineNotDeclared => {
-            "Nothing was declared; a node this one requires had lapsed"
+            "Nothing was declared; a node this one requires had lapsed, or the node is not open yet"
         }
         OrganizerOutcome::DoctrineFundsShort => {
             "Nothing was declared; the organization's account could not pay the node's price"

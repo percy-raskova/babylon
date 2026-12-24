@@ -4,8 +4,8 @@
 
 use babylon_practice_contract as practice_contract;
 use babylon_practice_contract::{
-    ColdContacts, Detention, DetentionAnswer, DetentionSupportBar, DoctrineBook, ForceKind,
-    OrganizationDetentions, OrganizationHouseholdFacts, OrganizationMemberId,
+    ColdContacts, Detention, DetentionAnswer, DetentionSupportBar, DoctrineBook, DoctrineLines,
+    ForceKind, OrganizationDetentions, OrganizationHouseholdFacts, OrganizationMemberId,
     OrganizationWorkplace, OrganizerChoice, OrganizerColdContactsNotice, OrganizerCommitment,
     OrganizerConfig, OrganizerDetentionAnswerBasis, OrganizerDetentionNotice,
     OrganizerDoctrineTerms, OrganizerError, OrganizerMaterialSupport, OrganizerMeetingOrder,
@@ -516,7 +516,9 @@ const SERVE_THE_PEOPLE_PRICE: i128 = 200_000_000;
 fn a_declaration_pays_before_the_meetings_support_so_the_same_money_is_not_spent_twice() {
     let mut config = organization::config();
     config.collection = aid::captured_collection().collection;
-    config.doctrine = Some(OrganizerDoctrineTerms {});
+    config.doctrine = Some(OrganizerDoctrineTerms {
+        lines: DoctrineLines::Whole,
+    });
     practice_contract::validate_organizer_config(&config)
         .expect("the campaign keeps an account and plays the tree");
     let (mut state, journal, _) = detained(&config, held(2));
@@ -821,7 +823,9 @@ fn declaring_and_supporting(
 ) {
     let mut config = organization::config();
     config.collection = aid::captured_collection().collection;
-    config.doctrine = Some(OrganizerDoctrineTerms {});
+    config.doctrine = Some(OrganizerDoctrineTerms {
+        lines: DoctrineLines::Whole,
+    });
     practice_contract::validate_organizer_config(&config)
         .expect("the campaign keeps an account and plays the tree");
     let (mut state, journal) = detained_by_forces(&config, began);

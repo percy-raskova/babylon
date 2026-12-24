@@ -183,7 +183,43 @@ ADR392_a_rule_cuts_a_region_off:
     can register there: pole A the hours of the order (its police), pole B
     the hours of the movement.
 
-    B10. @@MEASURED@@
+    B10. MEASURED, 2026-12-23, with nobody acting, 65 periods, on the economy
+    of ADR405, ADR407 and ADR409. Turns when the regions leave, the counties'
+    people at work in millions, and the worst 13 periods from the first break
+    on. Before it no game passes -3.0%.
+    - `police_bps` 200 (before ADR405): 27 to 33, 162.9 before the break and
+      104.7 in 52, -30.8% (adjusted/national-tick); 26 to 32, 164.3 and
+      109.1, -28.8% (adjusted/tick-read).
+    - `police_bps` 400 (before ADR405): 47 to 56, 159.0 and 108.7 in 65,
+      -28.6% (adjusted/national-tick); 43 to 55, 160.0 and 104.8 in 65,
+      -26.6% (adjusted/tick-read).
+    - `police_bps` 400 with ADR405, the shipped game: 34 (adjusted/tick-read);
+      after 46 (adjusted/tick-third).
+    Africa south of the Sahara leaves first in each: its government collects
+    the fewest hours of tax a person. The others follow over about ten turns,
+    most of them carried by the hours that earlier winners send. So the
+    number of police moves the fall and barely makes it smaller.
+    The hours of imperial rent fall from about 860 million a period to 130.
+    The workers who side with the order go from 138 million to 31 to 34, and
+    67 to 72 million stand with nobody: no movement at home reaches them. That
+    is the Director's cascade of 2026-12-17, with its second half missing.
+    With a movement at home (`national_elections_play.rs`, the larger party's
+    road, read before ADR407) the regions leave on the same turns. The
+    organization reaches 3,412 members in Wayne County, wins no primary, and
+    turns nobody: a household goes over only once the organization has come
+    through a police action and its aid covers what the household would lose
+    (ADR366), and this play's organizer gives no aid. So the loss abroad opens
+    the way, and the organizing at home has to be the kind that feeds people.
+    THE DICE. Two of every four draws are steady, one brings nobody and one
+    twice as many, so a movement can run ahead of the middle game by ten turns
+    or fall behind it. Replaying the measured lives of a game under other
+    draws puts the first break between 40 and 65 in most games at 400, and
+    before 40 in 3 to 22 of 100, by whose lives are read. 350 would centre it
+    nearer 45 and let one game in seven leave before 40.
+    With nobody acting every region goes in the end: a movement loses people
+    only to arrests, and what wages do not bring back wins more a period than
+    the police find, up to about 600. What would leave the end open is a
+    government that answers and can win people back, which is B9's next level.
 
     B11. THE JOB LIMITS HOLD UNTIL THE FIRST BREAK. ADR343 G6 (the worst turn
     6%, the worst 13 periods 15%, the first 26 within 15% of the opening)

@@ -105,8 +105,10 @@ ADR393_hunger_kills_a_class_from_its_poorest_up:
     - Leningrad: monthly deaths,
       https://dspace.spbu.ru/bitstream/11701/33489/1/294-323.pdf; rations by
       class, eajc.org; other counts of the dead, Carl Beck Papers 49
-    - Deaths of too little food in 2021: Global Burden of Disease,
-      protein-energy malnutrition, https://pmc.ncbi.nlm.nih.gov/articles/PMC11774684
+    - Deaths of nutritional deficiencies in 2021, Global Burden of Disease:
+      https://pmc.ncbi.nlm.nih.gov/articles/PMC11774684, table 1
+    - Deaths linked to child growth failure in 2023, Global Burden of Disease:
+      https://www.eurekalert.org/news-releases/1107932
   checks: |
     Two famines with published rations and deaths, through the same rule over
     the time each lasted, with a spread of 0.15 and a need of 2,250 kcal.
@@ -136,21 +138,31 @@ ADR393_hunger_kills_a_class_from_its_poorest_up:
     GAME_TEXT
   abroad: |
     Africa south of the Sahara loses people to hunger even when it gets all the
-    food it needs: the rule gives about 23,000 a period over its first year,
-    44,000 over its second and 61,000 over its third. The published count for
-    2021 is about 6,570 a period. Nothing is scaled to meet it. The difference
-    has known causes:
-    - The rule's ranks are persons who stay as poor as they began. In the
-      world people move in and out of the worst hunger, and few stay under the
-      floor for a year or more.
-    - The published count is of deaths whose certificate or survey names
-      malnutrition. Many who are starved die of an infection first and are
-      counted under it.
-    - One household account stands for a whole region.
-    When the lowest ranks are gone, about 0.15% of the region over three or four
-    years, nobody follows them while the region stays fed: the rule doesn't
-    make new poorest out of the living until a rank has recovered. So a long
-    game counts too many at first and too few later.
+    food it needs. By the rule's own sums that is about 23,000 a period over
+    its first year, 44,000 over its second, 61,000 over its third and 14,000 a
+    period over ten years. Two published counts for the same region, a period:
+
+    | | Deaths a period | What it counts |
+    |---|---|---|
+    | Global Burden of Disease 2021 | 6,570 | deaths put down to a nutritional deficiency, all ages (85,417 a year) |
+    | Global Burden of Disease 2023 | 47,500 | deaths of children under five linked to being underweight, wasted or stunted (618,000 a year) |
+
+    Hunger kills mostly through infection, and a death certificate names the
+    infection, so the first count is narrower than what the rule counts. The
+    second holds only small children, and counts milder hunger as well. Nothing
+    is scaled to meet either.
+
+    Where the rule's count comes from. Not from the food: the region gets all
+    it needs. It comes from the 0.24% of its people, 3 million, who eat less
+    than the floor by the agency's curve. That is the curve's far end, which no
+    survey measures well, so the count moves a lot with small changes: a floor
+    of 0.42 in place of 0.457 gives 7,700 in the first year, and a spread of
+    0.24 in place of 0.265 gives 6,700.
+
+    The rule also counts too many at first and too few later. Its ranks are
+    persons who stay as poor as they began, where in the world people move in
+    and out of the worst hunger. When the lowest ranks are gone, about 0.15% of
+    the region over four years, nobody follows them while the region stays fed.
   left_out: |
     - Moving away. No household moves between places in the game, and the homes
       work (PER-426) finds an evicted household another home in its own place.

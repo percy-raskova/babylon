@@ -1,6 +1,7 @@
 //! Native regressions measured with shipped fonts and the production viewport fit.
 
 use super::super::board::DecisionDeck;
+use super::super::next_move::{self, Step};
 use super::super::scene::OrganizerSubject;
 use super::SceneDetail;
 use super::TextPart;
@@ -14,6 +15,9 @@ use super::{tests, SceneRoot};
 use crate::navigation::Workspace;
 use crate::observer_ui::{ObserverFontRole, ObserverViewport};
 use babylon_interface::theme::PrintedGlyph;
+use babylon_practice_contract::{
+    DoctrineLines, OrganizerAgitationNotice, OrganizerDoctrineNotice, OrganizerStrikeNotice,
+};
 
 const FITS: [(UVec2, bool, f32); 4] = [
     (UVec2::new(1366, 768), false, 1.0),
@@ -372,4 +376,60 @@ fn the_county_entry_buttons_leave_the_period_dispatch_sixty_pixels_at_the_standa
         height >= 60.0,
         "the period dispatch keeps {height} px; it needs at least 60"
     );
+}
+
+/// A newcomer follows the next move, so at each fit the home panel shows its words and its button before anything is
+/// scrolled: the picture and the stakes come after them.
+#[test]
+fn the_next_moves_button_stands_in_view_before_the_panel_is_scrolled() {
+    for (viewport, larger, _) in FITS {
+        let mut app = tests::measured_board(viewport, 1.0, larger, false);
+        next_move::install(&mut app);
+        {
+            let mut client = app.world_mut().resource_mut::<OrganizerClient>();
+            let view = client.view.as_mut().expect("admitted organizer");
+            view.doctrine = Some(OrganizerDoctrineNotice {
+                held: Vec::new(),
+                upkeep_hours: 0,
+                hours_available: 8,
+                organization_account_id: None,
+                studying: Vec::new(),
+                lines: DoctrineLines::default(),
+            });
+            view.agitation = Some(OrganizerAgitationNotice {
+                workplace_cell: 11,
+                neighbourhood_cell: 12,
+                agitation_hours: 6,
+                workplace_readiness: 0,
+                workplace_readiness_after_fade: 0,
+                neighbourhood_readiness: 0,
+            });
+            view.strike = Some(OrganizerStrikeNotice {
+                call: None,
+                pay: None,
+                fund: None,
+            });
+        }
+        for _ in 0..4 {
+            app.update();
+        }
+        let world = app.world_mut();
+        let button = world
+            .query::<(Entity, &Step, &Node)>()
+            .iter(world)
+            .find_map(|(entity, step, node)| {
+                (*step == Step::Line && node.display == Display::Flex).then_some(entity)
+            })
+            .expect("a first turn is told to choose a line");
+        let region = world
+            .get::<ChildOf>(button)
+            .expect("the panel scrolls")
+            .parent();
+        let button = tests::workspace_rect(&app, button);
+        let region = tests::workspace_rect(&app, region);
+        assert!(
+            button.height() > 20.0 && button.min.y >= region.min.y && button.max.y <= region.max.y,
+            "{viewport:?}, larger {larger}: the button stands at {button:?} in a panel at {region:?}"
+        );
+    }
 }

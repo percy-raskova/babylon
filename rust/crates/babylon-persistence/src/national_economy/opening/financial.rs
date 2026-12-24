@@ -602,8 +602,12 @@ fn claims_among(
 type PricesPaid = BTreeMap<(SiteId, GoodId, UnitId), Vec<(u64, Currency)>>;
 
 /// The rows of `PricesPaid`, from the service and restocking rows as the markets left them. A seller that posts
-/// no price is left out.
+/// no price is left out. Sellers abroad post their own region's prices from schema 8 on, so an earlier schema has
+/// none.
 fn prices_paid_abroad(builder: &Builder<'_>) -> PricesPaid {
+    if builder.policy.trades != TradeSet::Twelve {
+        return PricesPaid::new();
+    }
     let policies = &builder.opening.policies;
     let services = policies.service_inputs.iter().map(|row| {
         (

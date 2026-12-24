@@ -49,7 +49,7 @@ movements_open = [
 [[abroad.tax]]
 region = "sub_saharan_africa"
 evidence_class = "Derived"
-operating_income_tax_bps = 4820
+operating_income_tax_bps = 4580
 share_of_output_bps = 1580
 share_source = "OECD, Revenue Statistics in Africa 2026: tax-to-GDP ratio, unweighted average of 39 African countries, 2024, 15.8 per cent (countries of North Africa among them)"
 

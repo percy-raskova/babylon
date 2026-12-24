@@ -16,10 +16,10 @@ use babylon_persistence::runtime_session::{
 };
 use babylon_practice_contract::{
     OrganizationContract, OrganizerAgitationNotice, OrganizerCountyLandlord,
-    OrganizerCountyWorkplace, OrganizerLandlord, OrganizerPayCut, OrganizerPayCuts,
-    OrganizerRefusal, OrganizerRentStrikeEnd, OrganizerStrikeAskForecast, OrganizerStrikeCall,
-    OrganizerStrikeDeciderForecast, OrganizerStrikeForecast, OrganizerStrikePeriodForecast,
-    OrganizerStrikeTerms,
+    OrganizerCountyWorkplace, OrganizerLandlord, OrganizerOutcome, OrganizerPartnerResponse,
+    OrganizerPayCut, OrganizerPayCuts, OrganizerReceipt, OrganizerRefusal, OrganizerRentStrikeEnd,
+    OrganizerStrikeAskForecast, OrganizerStrikeCall, OrganizerStrikeDeciderForecast,
+    OrganizerStrikeForecast, OrganizerStrikePeriodForecast, OrganizerStrikeTerms,
 };
 use bevy::prelude::*;
 
@@ -719,6 +719,42 @@ fn the_dispatch_tells_how_a_rent_strike_went_and_whom_landlords_put_out() {
     assert!(at("THE TENANTS WON") < at("EVICTIONS"), "{text}");
     let client = app.world().resource::<OrganizerClient>();
     let mut view = client.view.clone().expect("fixture status");
+    for (choice, named) in [
+        (
+            OrganizerChoice::MeetTenants { landlord: 7 },
+            "Meet the tenants of Linwood",
+        ),
+        (
+            OrganizerChoice::CallRentStrike { landlord: 8 },
+            "Call a rent strike at Dexter",
+        ),
+    ] {
+        assert_eq!(super::presentation::choice_at(Some(&view), choice), named);
+    }
+    // The period we met a landlord's tenants says how large their committee is and what would break the landlord.
+    view.landlords.truncate(1);
+    view.landlords[0].strike_end = None;
+    view.landlords[0].mortgage_due_micros = 36 * 702_000_000;
+    let period = view.period;
+    view.receipts = vec![OrganizerReceipt {
+        receipt_id: [3; 32],
+        commitment_id: Some([4; 32]),
+        actor_id: view.actor_id,
+        period,
+        choice: OrganizerChoice::MeetTenants { landlord: 7 },
+        standing_work: false,
+        outcome: OrganizerOutcome::TenantsMet,
+        hours_spent: 2,
+        partner_actor_id: None,
+        partner_response: OrganizerPartnerResponse::NotRequested,
+        observation_ids: vec![],
+        contact_product_id: None,
+        time_use: vec![],
+    }];
+    assert_eq!(
+        tenants::news(&view).strikes,
+        ["THE TENANTS' COMMITTEE at Linwood: 40 of 45 homes are in it, and this meeting's homes join next period. With 7 homes withholding, the rent no longer covers the landlord's mortgage."]
+    );
     view.landlords.clear();
     assert_eq!(tenants::news(&view), tenants::HomesNews::default());
 }

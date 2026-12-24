@@ -13,6 +13,7 @@ use postgres::Config;
 use serde::{Deserialize, Serialize};
 
 use crate::archive_driver::ArchiveDriver;
+use crate::organizer_archive::ClosedPeriodPages;
 use babylon_kernel::clock::CampaignDuration;
 use std::fmt::Formatter;
 use std::fmt::Result as FmtResult;
@@ -93,6 +94,10 @@ pub(crate) trait SessionBackend {
         expected: &RuntimeSessionTail,
         progress: &mut dyn FnMut(RuntimeAdvanceStage),
     ) -> Result<RuntimeSessionTail, RuntimeSessionErrorCode>;
+    /// What the pages of the period just closed are written from, once, for the Archive's writer.
+    fn closed_period(&mut self) -> Option<ClosedPeriodPages> {
+        None
+    }
     /// Record durably that play goes on past the final period, whose tail is `expected`.
     fn continue_campaign(
         &mut self,

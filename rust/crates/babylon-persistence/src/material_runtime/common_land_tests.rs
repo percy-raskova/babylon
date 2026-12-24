@@ -1,6 +1,6 @@
 //! Common land on the real tick of the national game (ADR441): members who hold their jobs in the organization's
 //! county are sent to it by the player's order, and the hours they give there grow food for the county's tables and
-//! undo wear on the state's fields. The organization opens with the members, which in play takes months of organizing.
+//! undo wear on the state's fields. The test brings the members in at once, which in play takes months of organizing.
 
 use babylon_bsl::structural_verbs::CollectingSink;
 use babylon_graph::substrate::GraphSubstrate;
@@ -9,27 +9,26 @@ use babylon_practice_contract::{
     MemberSlice, OrganizationMember, OrganizerChoice, OrganizerMemberHours,
 };
 use babylon_tick::farmland;
-use babylon_tick::material_world::{self, MaterialTickReceipts, MaterialWorldRegister};
+use babylon_tick::material_world::{self, MaterialTickReceipts};
 use babylon_tick::replay_session::ReplayCommitDisposition;
 use std::collections::BTreeSet;
 
 use super::city_pd_bail_tests as bail;
+use super::city_pd_detention_tests as detention;
 use super::city_pd_witness_tests::{self as fixture, Session};
-use super::MaterialRuntimeFoundation;
 
-/// The member households the organization opens with.
+/// The member households the test brings in.
 const MEMBERS: u64 = 100;
 
 /// Michigan, the state of the organization's county.
 const MICHIGAN: u64 = 26;
 
-/// The game's opening with `MEMBERS` households of one group in the organization, at the first of the county's
-/// workplaces that employs one.
-fn with_members(foundation: &MaterialRuntimeFoundation) -> MaterialWorldRegister {
-    let register = &foundation.register;
-    let config = register.organizer_config().expect("organizer").clone();
-    let mut state = register.organizer_state().expect("state").clone();
-    let CircuitAccounting::Monetary(economy) = &register.state().accounting else {
+/// Bring `MEMBERS` households of one group into the organization, at the first of the county's workplaces that
+/// employs one, as if they had joined in the period just closed.
+fn bring_members(session: &mut Session) {
+    let config = session.material().organizer_config().expect("organizer");
+    let period = session.material().completed_tick();
+    let CircuitAccounting::Monetary(economy) = &session.material().state().accounting else {
         panic!("the game keeps money");
     };
     let (household, slice) = config
@@ -44,24 +43,16 @@ fn with_members(foundation: &MaterialRuntimeFoundation) -> MaterialWorldRegister
                 site_id: place.site_id,
                 unit_id: place.unit_id,
                 households: MEMBERS,
-                invited_period: 0,
+                invited_period: period,
             };
             Some((job.payee.as_bytes(), slice))
         })
         .expect("a county workplace employs a group");
-    let member = OrganizationMember::slice_of(config.controlled_actor_id, household, slice, 0);
-    let book = state.organization.as_mut().expect("the book");
-    book.roster = book.roster.with_member(member).expect("the members join");
-    register
-        .clone()
-        .with_organizer_resolved(
-            &foundation.catalog,
-            config,
-            state,
-            register.organizer_journal().expect("journal").clone(),
-            foundation.graph.stable_resolver(),
-        )
-        .expect("the organizer binds with its members")
+    let actor = config.controlled_actor_id;
+    detention::join(
+        session,
+        OrganizationMember::slice_of(actor, household, slice, period),
+    );
 }
 
 /// Commit one period under `choice`; return its receipts.
@@ -129,8 +120,9 @@ fn county(session: &Session) -> BTreeSet<FinalDemandPrincipalId> {
 #[test]
 fn members_sent_to_common_land_feed_their_county_and_undo_wear_until_they_are_brought_back() {
     let foundation = bail::game_foundation("national-common-land");
-    let register = with_members(&foundation);
-    let mut session = fixture::controlled_session(foundation, register, None);
+    let mut session = foundation.into_session().expect("a typed session");
+    play(&mut session, OrganizerChoice::Hold);
+    bring_members(&mut session);
     let neighbors = county(&session);
     let to = |to| OrganizerChoice::SendMembers { to };
     play(&mut session, to(OrganizerMemberHours::CommonLand));
@@ -147,8 +139,15 @@ fn members_sent_to_common_land_feed_their_county_and_undo_wear_until_they_are_br
             michigan(&session, farmland::TONS_KEPT),
             michigan(&session, farmland::ACRES_KEPT),
         );
-        assert!(receipts.common_harvests.iter().all(|row| neighbors.contains(&row.household)));
-        fed += receipts.common_harvests.iter().map(|row| row.quantity).sum::<u64>();
+        assert!(receipts
+            .common_harvests
+            .iter()
+            .all(|row| neighbors.contains(&row.household)));
+        fed += receipts
+            .common_harvests
+            .iter()
+            .map(|row| row.quantity)
+            .sum::<u64>();
         grown += michigan(&session, farmland::COMMON_FOOD);
         assert_eq!(michigan(&session, farmland::ACRES_KEPT) > 0, hours > 0);
         hours = given(&session);

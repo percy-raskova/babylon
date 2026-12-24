@@ -1021,7 +1021,10 @@ fn format_24_carries_hours_withheld_after_the_families_of_format_23() {
     );
     let opening = MaterialReceiptFormat::OpeningRecords.widths();
     assert_eq!(&format.widths()[..opening.len()], opening);
-    assert_eq!(&format.widths()[opening.len()..], &[112, 100, 84, 102, 85, 112]);
+    assert_eq!(
+        &format.widths()[opening.len()..],
+        &[112, 100, 84, 102, 85, 112]
+    );
     assert!(format.carries_opening_records() && format.carries_lifecycle());
     assert!(format.carries_orders());
     assert!(!MaterialReceiptFormat::OpeningRecords.carries_orders());

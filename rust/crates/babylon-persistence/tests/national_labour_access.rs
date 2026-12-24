@@ -4,8 +4,9 @@
 use babylon_bsl::structural_verbs::CollectingSink;
 use babylon_graph::hypergraph_store::HypergraphStore;
 use babylon_graph::substrate::GraphSubstrate;
-use babylon_kernel::economic_location::ForeignCounterpart;
+use babylon_kernel::economic_location::{EconomicLocation, ForeignCounterpart};
 use babylon_kernel::replay::{ReplaySeed, ReplaySessionId};
+use babylon_material_circuit::{AccountId, CircuitAccounting, PublicAccountId, SiteId};
 use babylon_persistence::economic_catalog::{
     self, CapturedEconomicCatalog, EconomicCatalogError, ModRules, SourceArtifactKind,
 };
@@ -13,6 +14,7 @@ use babylon_persistence::identity::CampaignId;
 use babylon_tick::hunger;
 use babylon_tick::labour_access;
 use babylon_tick::material_replay::MaterialReplaySession;
+use babylon_tick::material_world::{self, MaterialTickReceipts};
 use babylon_tick::replay_session::ReplayCommitDisposition;
 use std::collections::{BTreeMap, BTreeSet};
 use uuid::Uuid;
@@ -42,7 +44,7 @@ fn capture(
     )
 }
 
-fn advance(live: &mut Live) {
+fn advance(live: &mut Live) -> MaterialTickReceipts {
     let actions = babylon_practice_contract::organizer_action_batch(
         live.material()
             .organizer_config()
@@ -55,10 +57,13 @@ fn advance(live: &mut Live) {
     )
     .expect("an ordinary organizer period");
     let tick = live.prepare_advance(&actions).expect("a closed period");
+    let receipts = material_world::decode_material_receipts(tick.material().receipt_bytes())
+        .expect("the period's receipts");
     live.commit_prepared_and_publish(&mut CollectingSink::default(), tick, |_, _| {
         Ok::<_, &str>(ReplayCommitDisposition::Committed)
     })
     .expect("the period publishes");
+    receipts
 }
 
 /// The graph holds a whole number as a binary64; printing it to no decimals gives its exact digits.
@@ -138,15 +143,17 @@ const MOD: &str = r#"(rule mod-test/shut-two
 "#;
 
 fn session(mods: &ModRules) -> Live {
-    capture(AS_SHIPPED, mods)
-        .expect("the game with a mod captures")
-        .create_foundation(
-            ReplaySessionId::try_from("labour/access").expect("a stable name"),
-            ReplaySeed::new(319),
-        )
-        .expect("the foundation")
-        .into_session()
-        .expect("a typed session")
+    opened(capture(AS_SHIPPED, mods).expect("the game with a mod captures"))
+}
+
+fn opened(game: CapturedEconomicCatalog) -> Live {
+    game.create_foundation(
+        ReplaySessionId::try_from("labour/access").expect("a stable name"),
+        ReplaySeed::new(319),
+    )
+    .expect("the foundation")
+    .into_session()
+    .expect("a typed session")
 }
 
 /// The first period, before the mod's limits act: every region sends goods, and the home measures are of the size they should be.
@@ -220,6 +227,42 @@ fn a_limited_region_keeps_its_last_open_period(
     }
 }
 
+/// Mexico's workplaces and the counties', by the game's opening.
+fn mexican_and_home_sites() -> [BTreeSet<SiteId>; 2] {
+    let captured = capture(AS_SHIPPED, &ModRules::default()).expect("the game captures");
+    let sites = |held: fn(&EconomicLocation) -> bool| {
+        captured
+            .opening()
+            .sites
+            .iter()
+            .filter(|site| held(&site.location))
+            .map(|site| site.site_id)
+            .collect()
+    };
+    [
+        sites(|at| *at == EconomicLocation::Foreign(ForeignCounterpart::Mexico)),
+        sites(|at| matches!(at, EconomicLocation::County(_))),
+    ]
+}
+
+/// What the counties' workplaces asked of Mexico's makers in a period, and what they were sold: the rows, those
+/// that asked for anything, and those sold anything.
+fn asked_of_mexico(
+    receipts: &MaterialTickReceipts,
+    [mexico, home]: &[BTreeSet<SiteId>; 2],
+) -> [usize; 3] {
+    let rows: Vec<_> = receipts
+        .procurement
+        .iter()
+        .filter(|row| mexico.contains(&row.supplier_site_id) && home.contains(&row.buyer_site_id))
+        .collect();
+    [
+        rows.len(),
+        rows.iter().filter(|row| row.desired_quantity > 0).count(),
+        rows.iter().filter(|row| row.admitted_quantity > 0).count(),
+    ]
+}
+
 /// Who holds a region, and the hours its people give, over the whole people.
 fn each_region_is_held_and_works(live: &Live) {
     let holders = read(live, labour_access::HOLDER);
@@ -234,6 +277,44 @@ fn each_region_is_held_and_works(live: &Live) {
     }
 }
 
+/// ADR471 G5: a government abroad that owes nothing holds no more than one period of its budget, beside what the
+/// period that closed brought in.
+fn no_government_hoards(live: &Live, abroad: &BTreeSet<PublicAccountId>) {
+    let CircuitAccounting::Monetary(economy) = &live.material().state().accounting else {
+        panic!("the game has money");
+    };
+    let mut free_of_debt = 0;
+    for book in &economy.financial.debt_books {
+        let account = book.public_account();
+        let owed = book.owed().expect("a sum of debts").micro_units();
+        if owed > 0 || !abroad.contains(&account) {
+            continue;
+        }
+        free_of_debt += 1;
+        let cash = economy.book.cash(AccountId::Public(account));
+        let held = cash.expect("its cash").micro_units() - book.receipts().micro_units();
+        let rows = economy.financial.public_allocations.iter();
+        let budget: i128 = rows
+            .filter(|row| row.public_account == account)
+            .map(|row| row.amount_per_period.micro_units())
+            .sum();
+        assert!(held <= budget, "{account:?} holds {held} beyond {budget}");
+    }
+    assert!(free_of_debt > 6, "{free_of_debt} owe nothing");
+}
+
+/// The governments that pass on what they don't need: the regions' twelve, and no county.
+fn governments_abroad(game: &CapturedEconomicCatalog) -> BTreeSet<PublicAccountId> {
+    let market = game.opening().market_clearing.as_ref();
+    let debt = market.and_then(|market| market.public_debt.as_ref());
+    let borrowers = &debt.expect("the game has public debt").borrowers;
+    assert_eq!(borrowers.len(), 13, "the regions and Wayne County");
+    let passing = borrowers.iter().filter(|row| row.passes_on);
+    let abroad: BTreeSet<_> = passing.map(|row| row.account).collect();
+    assert_eq!(abroad.len(), 12);
+    abroad
+}
+
 /// A mod shuts China and Mexico: each sends only what is left from the period it acts in, and keeps its last open
 /// period's measures. India's movement, which the mod grew, then outweighs its police: the region changes hands, sends
 /// nothing, and gives its hours to the movements that still fight.
@@ -241,15 +322,24 @@ fn each_region_is_held_and_works(live: &Live) {
 fn a_region_sends_only_what_a_rule_leaves_from_the_period_it_acts() {
     let mods = ModRules::from_files(vec![("abroad.bsl".into(), MOD.into())])
         .expect("the mod file reads as rules");
+    let sites = mexican_and_home_sites();
     let mut live = session(&mods);
     assert_eq!(
         spreads_of_food(&live),
         BTreeSet::from([1_110, 1_150, 1_580, 1_655, 2_650]),
         "the households of the five regions whose undernourished are published"
     );
-    advance(&mut live);
+    let [rows, asked, sold] = asked_of_mexico(&advance(&mut live), &sites);
+    assert!(
+        asked > 0 && sold > 0,
+        "{rows} rows, {asked} asked, {sold} sold"
+    );
     let before = an_open_world(&live);
-    advance(&mut live);
+    assert_eq!(
+        asked_of_mexico(&advance(&mut live), &sites),
+        [rows, 0, 0],
+        "nobody orders what the shut lane cannot carry"
+    );
     only_the_mods_regions_are_limited(&live, &before.0);
     a_limited_region_keeps_its_last_open_period(&live, &before);
     each_region_is_held_and_works(&live);
@@ -288,12 +378,16 @@ fn a_region_sends_only_what_a_rule_leaves_from_the_period_it_acts() {
 }
 
 /// Left to themselves the regions keep sending: at the opening no movement is near its police, and nothing in the
-/// first periods reads the calendar.
+/// first periods reads the calendar. Their governments pass on what they don't need.
 #[test]
 fn no_region_breaks_away_at_the_opening() {
-    let mut live = session(&ModRules::default());
-    for _ in 0..3 {
+    let game = capture(AS_SHIPPED, &ModRules::default()).expect("the game captures");
+    let abroad = governments_abroad(&game);
+    let mut live = opened(game);
+    advance(&mut live);
+    for _ in 0..2 {
         advance(&mut live);
+        no_government_hoards(&live, &abroad);
     }
     let limited = read(&live, labour_access::LIMITED);
     assert!(limited.values().all(|on| *on == 0), "{limited:?}");

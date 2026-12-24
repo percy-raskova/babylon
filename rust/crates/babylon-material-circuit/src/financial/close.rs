@@ -68,6 +68,29 @@ fn group_by_payer(
     grouped
 }
 
+/// What an account's standing rows ask for in one period.
+fn standing_of(rows: &[PublicAllocation]) -> Result<Currency> {
+    rows.iter()
+        .try_fold(super::zero(), |sum, r| super::add(sum, r.amount_per_period))
+}
+
+/// What an account with a debt book keeps of its free cash as it funds. What its grants leave repays what it owes
+/// (ADR362 R3). One that owes nothing and passes on keeps a period of its rows and passes the rest on, as an account
+/// without a book does (ADR471 G5).
+fn kept_back(
+    passes_on: bool,
+    book: &DebtBook,
+    rows: &[PublicAllocation],
+    free: Currency,
+) -> Result<follow::KeptBack> {
+    let kept = if passes_on && book.owed()? == super::zero() {
+        standing_of(rows)?
+    } else {
+        free
+    };
+    Ok(follow::KeptBack { free, kept })
+}
+
 /// The cap of each row of one account (ADR381): an operating grant to a workplace is capped at what the
 /// workplace's cash lacks of what it keeps, its floor, its need of a period and the price of the machines it
 /// lacks; every other row has no cap. A workplace without a payout policy keeps nothing, so its grant is capped at nothing.
@@ -236,25 +259,23 @@ impl FinancialClose {
             match budget.rule {
                 PublicSpendingRule::CappedInOrder if follows && debt.is_some() => {
                     let (terms, book) = debt.ok_or(MaterialCircuitError::FinancialInvariant)?;
-                    let lenders = terms
-                        .borrowers
-                        .iter()
-                        .find(|b| b.account == account)
-                        .map_or(&[][..], |b| b.lenders.as_slice());
+                    let borrower = terms.borrowers.iter().find(|b| b.account == account);
+                    let passes_on = borrower.is_some_and(|b| b.passes_on);
+                    let kept_back = Some(kept_back(passes_on, book, rows, free)?);
+                    let offers =
+                        follow::row_offers(budget.period_cap, rows, caps.as_deref(), kept_back)?;
+                    let lenders = borrower.map_or(&[][..], |b| b.lenders.as_slice());
                     let books = BookedFunding {
                         terms,
                         book,
                         lenders,
                         policies,
                     };
-                    // A book keeps what the grants leave: it repays from idle cash (ADR362 R3).
-                    let offers =
-                        follow::row_offers(budget.period_cap, rows, caps.as_deref(), false)?;
                     self.fund_with_book(&mut run, rows, &offers, free, books)?;
                 }
                 PublicSpendingRule::CappedInOrder if follows => {
                     let offers =
-                        follow::row_offers(budget.period_cap, rows, caps.as_deref(), true)?;
+                        follow::row_offers(budget.period_cap, rows, caps.as_deref(), None)?;
                     self.fund_from_receipts(&mut run, rows, &offers, free)?;
                 }
                 PublicSpendingRule::CappedInOrder => {
@@ -363,12 +384,7 @@ impl FinancialClose {
         book.force_asked = Currency::from_micro_units(force_asked);
         book.force_paid = Currency::from_micro_units(force_paid);
         debt::settle_service(&mut debt_run, book, terms, service_paid)?;
-        let standing = rows
-            .iter()
-            .try_fold(0_i128, |sum, r| {
-                sum.checked_add(r.amount_per_period.micro_units())
-            })
-            .ok_or(MaterialCircuitError::Arithmetic)?;
+        let standing = standing_of(rows)?.micro_units();
         debt::repay(&mut debt_run, book, free.micro_units() - spent, standing)?;
         book.last = DebtPeriod::of(
             book.account,

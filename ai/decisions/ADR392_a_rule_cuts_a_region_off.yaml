@@ -237,6 +237,32 @@ ADR392_a_rule_cuts_a_region_off:
     without failing them. A run in which no region leaves is judged whole, as
     before.
 
+    B12. ORDERS TURN AWAY FROM A SHUT REGION (2026-12-24). A region that a
+    rule holds at nothing still posts prices and holds stock. Restocking kept
+    selling every buyer its part of each order from there; dispatch could
+    send none of it, and the order was cancelled and refunded. The part was
+    lost at every close, no other maker was asked for it, and none planned
+    for it. Of about 4,000 to 4,300 buyers of each imported good, half have
+    one of the six as their maker abroad. A buyer that got less made less,
+    planned less and ordered less, so the fall fed itself.
+    A way that passes a lane held at nothing is now no way. Its row asks
+    nothing, and the buyer's other rows of the good share its part in
+    proportion to their own (`recurring/closed_ways.rs`, read again at every
+    close). It covers the restocking of storable goods. A lane that a rule
+    leaves open in part keeps the old behaviour for the part it cannot carry.
+    Orders of machines are not covered: 1,131 processes at home buy theirs
+    from one of the six alone and replace none once it leaves. Giving them
+    makers at home at the same time was tried and brought on a fuel shortage
+    and a collapse 17 turns later; it waits for the repair of how machines
+    are ordered (PER-388).
+    Measured with police cut so that all six leave by turn 14, nobody acting,
+    one game: people at work at home at turn 26 are 99.3 million without
+    this and 159.2 with it, against 162.9 where no region leaves; at turn 60
+    60.7 and 141.8. Nothing moves before the first break: at the shipped
+    police the people at work are the same number at every close through turn
+    47, and part at turn 48, when the first region leaves. The figures of B10
+    were read before it.
+
   alternatives_rejected:
     - >-
       Port the old pack's extraction and tribute: it moves wealth between
@@ -264,4 +290,5 @@ ADR392_a_rule_cuts_a_region_off:
     rule leaves from the period it acts; a region whose movement outweighs its
     police breaks away, changes hands and sends its hours to the five that
     still fight; left alone none breaks away at the opening; a politics that
-    cannot be played is refused at capture.
+    cannot be played is refused at capture; and nobody at home orders from a
+    region that is shut (B12), whose parts `recurring/closed_ways.rs` tests.

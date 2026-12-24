@@ -567,6 +567,7 @@ fn add_public_debt(
             babylon_material_circuit::PublicDebtBorrower {
                 account: public,
                 lenders,
+                passes_on: false,
             },
         ),
     }

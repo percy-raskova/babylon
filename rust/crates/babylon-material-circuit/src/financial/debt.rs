@@ -51,6 +51,9 @@ pub struct PublicDebtTerms {
 pub struct PublicDebtBorrower {
     pub account: PublicAccountId,
     pub lenders: Vec<SiteId>,
+    /// Whether, owing nothing, it passes what it holds beyond a period of its rows on to its household support
+    /// rows (ADR471 G5). A county pays each line its session wrote and no more (ADR381 R2), so it does not.
+    pub passes_on: bool,
 }
 
 /// Which of the two contested first-class claims a short account pays first (ADR362 R5).

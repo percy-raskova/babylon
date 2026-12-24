@@ -3,12 +3,14 @@ use std::collections::BTreeMap;
 use babylon_kernel::economic_location::EconomicLocation;
 use babylon_kernel::geography::CountyGeoid;
 use babylon_persistence::identity::CampaignId;
-use babylon_persistence::money_journal::{FlowAmounts, FlowRow};
+use babylon_persistence::money_journal::{
+    MoneyPurpose, MoneyReferenceKind, PaymentSide, PlacePayment,
+};
 use babylon_persistence::observer_reader::CountyBooks;
 use babylon_persistence::production_observation::{ProductionFreight, ProductionSite};
 use uuid::Uuid;
 
-use super::{BothWays, Gate, Ties, DRAWN};
+use super::{BothWays, Gate, People, Ties, Use, DRAWN};
 
 use crate::classes::ties;
 use crate::observer::ObserverSession;
@@ -22,20 +24,41 @@ const fn ways(out: u128, into: u128) -> BothWays {
     BothWays { out, into }
 }
 
-fn row(key: Option<&str>, inflow: &str, outflow: &str, internal: &str) -> FlowRow {
-    FlowRow {
-        key: key.map(str::to_owned),
-        label: None,
-        rank: Some(1),
-        groups: 1,
-        current: FlowAmounts {
-            inflow_micros: inflow.into(),
-            outflow_micros: outflow.into(),
-            internal_micros: internal.into(),
-            net_micros: "0".into(),
-        },
-        comparison: None,
-        net_change_micros: None,
+const fn paid(
+    side: PaymentSide,
+    end: Option<EconomicLocation>,
+    purpose: MoneyPurpose,
+    amount: u128,
+) -> PlacePayment {
+    PlacePayment {
+        side,
+        end,
+        purpose,
+        reference: None,
+        trade: None,
+        amount_micros: amount,
+    }
+}
+
+fn service(side: PaymentSide, end: &str, trade: &str, amount: u128) -> PlacePayment {
+    PlacePayment {
+        reference: Some(MoneyReferenceKind::Service),
+        trade: Some(trade.into()),
+        ..paid(
+            side,
+            Some(at(end)),
+            MoneyPurpose::DeliverySettlement,
+            amount,
+        )
+    }
+}
+
+const fn gate(end: Option<EconomicLocation>, money: BothWays, goods: BothWays) -> Gate {
+    Gate {
+        end,
+        money,
+        uses: Vec::new(),
+        goods,
     }
 }
 
@@ -44,79 +67,104 @@ fn web(gates: Vec<Gate>) -> Ties {
     Ties {
         place,
         books: CountyBooks::default(),
-        people: Vec::new(),
+        people: People::Awaited,
         inside: 0,
         gates,
     }
 }
 
 #[test]
-fn what_another_place_took_in_went_out_of_here_and_payments_at_home_are_no_gate() {
-    let rows = [
-        row(Some("county:26125"), "300", "200", "0"),
-        row(Some("county:26163"), "0", "0", "900"),
-        row(Some("foreign:canada"), "0", "7", "0"),
-        row(None, "50", "0", "0"),
-        row(Some("county:06037"), "0", "0", "0"),
-    ];
-    let (inside, crossed) = ties::money(&rows, at("county:26163")).expect("the money");
+fn money_is_told_by_its_other_end_and_by_what_it_was_for_and_payments_at_home_are_no_gate() {
+    let canada = Some(at("foreign:canada"));
+    let (inside, crossed) = ties::money(&[
+        paid(PaymentSide::Inside, None, MoneyPurpose::WagePayment, 900),
+        service(PaymentSide::In, "foreign:canada", "Business services", 40),
+        service(PaymentSide::In, "foreign:canada", "Food", 2),
+        paid(
+            PaymentSide::Out,
+            canada,
+            MoneyPurpose::DeliverySettlement,
+            7,
+        ),
+        paid(PaymentSide::In, canada, MoneyPurpose::DeliverySettlement, 1),
+        paid(
+            PaymentSide::Out,
+            None,
+            MoneyPurpose::OwnershipDistribution,
+            5,
+        ),
+    ]);
     assert_eq!(inside, 900);
+    let services = |trade: &str| Use::Services(Some(trade.into()));
     assert_eq!(
         crossed,
         BTreeMap::from([
-            (None, ways(50, 0)),
-            (Some(at("county:26125")), ways(300, 200)),
-            (Some(at("foreign:canada")), ways(0, 7)),
+            (None, BTreeMap::from([(Use::Profits, ways(5, 0))])),
+            (
+                canada,
+                BTreeMap::from([
+                    (services("Business services"), ways(0, 40)),
+                    (services("Food"), ways(0, 2)),
+                    (Use::Goods, ways(7, 1)),
+                ])
+            ),
         ])
+    );
+    let gates = ties::gates(crossed, &BTreeMap::new());
+    assert_eq!(gates[0].money, ways(7, 43));
+    assert_eq!(gates[0].uses[0].0, services("Business services"));
+    assert_eq!(gates[0].mostly(|ways| ways.into), Some(("services", true)));
+    assert_eq!(
+        gates[0].mostly(|ways| ways.out),
+        Some(("goods that arrived", true))
     );
 }
 
 #[test]
-fn a_row_of_no_known_place_or_amount_is_refused_and_not_left_out() {
-    let home = at("county:26163");
-    assert_eq!(
-        ties::money(&[row(Some("Detroit"), "1", "0", "0")], home),
-        None
-    );
-    assert_eq!(ties::money(&[row(None, "1.5", "0", "0")], home), None);
+fn a_use_is_named_only_where_it_takes_most_of_the_money() {
+    let end = Some(at("county:11001"));
+    let mixed = |taxes, rent| {
+        let (_, crossed) = ties::money(&[
+            paid(PaymentSide::Out, end, MoneyPurpose::Tax, taxes),
+            paid(PaymentSide::Out, end, MoneyPurpose::Rent, rent),
+        ]);
+        ties::gates(crossed, &BTreeMap::new())[0].mostly(|ways| ways.out)
+    };
+    assert_eq!(mixed(95, 5), Some(("taxes", true)));
+    assert_eq!(mixed(60, 40), Some(("taxes", false)));
+    assert_eq!(mixed(50, 50), None);
 }
 
 #[test]
 fn a_gate_holds_both_kinds_of_tie_and_the_most_money_comes_first() {
     let [oakland, canada, cook] = ["county:26125", "foreign:canada", "county:17031"].map(at);
+    let taxed = |ways| BTreeMap::from([(Use::Taxes, ways)]);
     let found = ties::gates(
-        &BTreeMap::from([(Some(canada), ways(1, 1)), (Some(oakland), ways(5, 0))]),
+        BTreeMap::from([
+            (Some(canada), taxed(ways(1, 1))),
+            (Some(oakland), taxed(ways(5, 0))),
+        ]),
         &BTreeMap::from([(oakland, ways(0, 3)), (cook, ways(9, 9))]),
     );
     assert_eq!(
         found,
         [
             Gate {
-                end: Some(oakland),
-                money: ways(5, 0),
-                goods: ways(0, 3),
+                uses: vec![(Use::Taxes, ways(5, 0))],
+                ..gate(Some(oakland), ways(5, 0), ways(0, 3))
             },
             Gate {
-                end: Some(canada),
-                money: ways(1, 1),
-                goods: ways(0, 0),
+                uses: vec![(Use::Taxes, ways(1, 1))],
+                ..gate(Some(canada), ways(1, 1), ways(0, 0))
             },
-            Gate {
-                end: Some(cook),
-                money: ways(0, 0),
-                goods: ways(9, 9),
-            },
+            gate(Some(cook), ways(0, 0), ways(9, 9)),
         ]
     );
 }
 
 #[test]
 fn the_plate_draws_the_heaviest_and_lists_the_rest() {
-    let gate = |money| Gate {
-        end: None,
-        money: ways(money, 0),
-        goods: ways(0, 0),
-    };
+    let gate = |money| gate(None, ways(money, 0), ways(0, 0));
     let drawn = web((0..12)
         .map(|at| gate(if at < 10 { 9 } else { 5 }))
         .collect());

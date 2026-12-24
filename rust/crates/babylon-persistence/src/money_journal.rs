@@ -19,6 +19,7 @@ mod labor_storage;
 mod labor_verification;
 mod model;
 mod payment_storage;
+mod place_payments;
 mod publication_watch;
 mod queue;
 mod site_blocks;
@@ -47,6 +48,7 @@ pub use model::{
     derive_movements, JournalError, MoneyEndpoint, MoneyLocationKind, MoneyMovement, MoneyPurpose,
     MoneyReference, MoneyReferenceKind, MoneyTotal, PublishReport,
 };
+pub use place_payments::{PaymentSide, PlacePayment};
 pub use publication_watch::JournalPublicationWatch;
 pub use queue::{JournalQueue, JournalQueueError};
 pub use statement_read::PublishedSitePeriod;

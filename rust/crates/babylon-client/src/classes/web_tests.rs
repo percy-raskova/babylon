@@ -9,7 +9,7 @@ use super::{Hung, WebOverlay, WebPart, WebRoot, WebTip, FRAME_GAP, LISTED};
 use crate::atlas::CountyAtlas;
 use crate::class_graph::read::{self, support as reading};
 use crate::classes::labels::TurnKey;
-use crate::classes::ties::{BothWays, Gate, Ties};
+use crate::classes::ties::{BothWays, Gate, People, Ties, Use};
 use crate::classes::ties_read::{self, TiesReading, WebCounty};
 use crate::classes::{support, web, ClassesCommand};
 use crate::navigation::{
@@ -28,6 +28,13 @@ fn gate(end: Option<&str>, money: u128) -> Gate {
             out: money,
             into: 0,
         },
+        uses: vec![(
+            Use::Services(Some("Business services".into())),
+            BothWays {
+                out: money,
+                into: 0,
+            },
+        )],
         goods: BothWays {
             out: 0,
             into: 2_500_000,
@@ -50,11 +57,11 @@ fn wayne() -> Ties {
     Ties {
         place: county("26163"),
         books: books(),
-        people: vec![
+        people: People::Here(vec![
             (ClassRelation::Proletariat, 900_000),
             (ClassRelation::LabourAristocracy, 0),
             (ClassRelation::LabourReserve, 100_000),
-        ],
+        ]),
         inside: 5_000_000,
         gates: vec![
             gate(None, 9_000_000),
@@ -150,6 +157,44 @@ fn a_box_reads_the_web_on_screen_and_says_when_a_part_left() {
     ] {
         assert!(said(&tip, web).starts_with("Not in this reading"));
     }
+}
+
+#[test]
+fn a_gate_says_what_its_money_is_for_and_why_goods_come_without_any() {
+    let ties = wayne();
+    let atlas = atlas();
+    let ring = web::around(&ties, &atlas);
+    let (canada, _) = ring
+        .iter()
+        .find(|(gate, _)| web::gate_name(&ties, gate, &atlas) == "Canada")
+        .expect("the gate");
+    let lines = web::glance(canada);
+    assert_eq!(lines, ["Money out $8, services", "Goods in 2 tonnes"]);
+    let words = said(&WebTip::Gate("foreign:canada".into()), Some(&ties));
+    assert!(
+        words.contains("For services (business services): $8 out"),
+        "{words}"
+    );
+    assert!(words.contains("paid for when they arrive"), "{words}");
+    let words = said(&WebTip::Gate(String::new()), Some(&ties));
+    assert!(words.contains("for all its workplaces"), "{words}");
+    let mut empty = canada.clone();
+    empty.money = BothWays::default();
+    empty.goods = BothWays::default();
+    assert_eq!(
+        web::glance(&empty),
+        ["No money either way", "No goods sent either way"]
+    );
+}
+
+#[test]
+fn a_web_without_its_people_yet_says_nothing_of_them() {
+    let mut ties = wayne();
+    ties.people = People::Awaited;
+    assert_eq!(web::people(&ties).len(), 0);
+    assert!(!said(&WebTip::Middle, Some(&ties)).contains("people"));
+    ties.people = People::Unread("The game keeps them for two turns.".into());
+    assert!(said(&WebTip::Middle, Some(&ties)).contains("for two turns"));
 }
 
 #[test]

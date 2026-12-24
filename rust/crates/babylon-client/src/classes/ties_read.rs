@@ -3,21 +3,20 @@
 //! It follows the loader pattern of rule UI-07: its key is one committed observation of one
 //! county, its result is the web or a named refusal, and no zero stands in for either. The full
 //! view alone reads it (UI-09). A county that shares its books opens as the place that holds
-//! them, with every county in it by name.
+//! them, with every county in it by name. The money and the goods show as soon as they are read;
+//! the people come after them, since who lives where is told only once the opening is checked.
 
 use babylon_kernel::economic_location::EconomicLocation;
 use babylon_kernel::geography::CountyGeoid;
-use babylon_persistence::money_journal::{
-    FlowGroup, FlowQuery, FlowRow, JournalError, PeriodWindow,
-};
+use babylon_persistence::money_journal::{JournalError, PlacePayment};
 use babylon_persistence::observer_reader::{
-    ClassRelation, CountyBooks, ObserverEconomyError, ObserverEconomyReader,
+    CountyBooks, ObserverEconomyError, ObserverEconomyReader, SavedReadings,
 };
 use babylon_persistence::production_observation::ProductionSnapshot;
 use bevy::prelude::*;
 use bevy::tasks::{self, IoTaskPool, Task, TaskPool};
 
-use super::ties::{self, Ties};
+use super::ties::{self, People, Ties};
 use crate::class_graph::read::{self, ClassGraphKey};
 use crate::navigation::{ClassesPlate, Navigation, Perspective, WorldLive};
 use crate::observer::ObserverSession;
@@ -25,10 +24,6 @@ use crate::observer_controls::FULL_VIEW_KEY;
 use crate::observer_io::{ObservationCache, ObserverSet};
 use crate::observer_ui::ObserverFrame;
 
-/// The rows of one page of ranked payments.
-const PAGE: usize = 20;
-/// The most pages one read asks for: twice the places the economy counts.
-const PAGES: u64 = 20;
 /// The wait before a read asks again for payments that are still being written down, in seconds.
 const RETRY: f64 = 3.0;
 
@@ -71,6 +66,9 @@ impl TiesRefusal {
             Self::Place(error) => {
                 format!("What went in and out this period was not read ({error}).")
             }
+            Self::Money(JournalError::DetailExpired) => {
+                "The game keeps who paid whom for a year of turns. This one is older.".into()
+            }
             Self::Money(error) => {
                 format!("The payments of this period were not read ({error}).")
             }
@@ -78,12 +76,12 @@ impl TiesRefusal {
     }
 }
 
-/// What a read brings back: everything but the goods, which the installed frame holds.
+/// What the first read brings back: everything but the goods, which the installed frame holds, and the people, whose
+/// read follows.
 pub(crate) struct Answered {
     place: CountyGeoid,
     books: CountyBooks,
-    people: Vec<(ClassRelation, u64)>,
-    payments: Vec<FlowRow>,
+    payments: Vec<PlacePayment>,
 }
 
 type Answer = Result<Answered, TiesRefusal>;
@@ -129,6 +127,14 @@ impl TiesReading {
         }
     }
 
+    /// Puts the people in the middle of the web that waits for them.
+    fn people_came(&mut self, people: People) {
+        if let Some(Ok(ties)) = &mut self.result {
+            ties.people = people;
+            self.revision += 1;
+        }
+    }
+
     fn turn_to(&mut self, key: Option<ClassGraphKey>, result: Option<Result<Ties, TiesRefusal>>) {
         self.key = key;
         self.result = result;
@@ -136,72 +142,81 @@ impl TiesReading {
     }
 }
 
-/// Every ranked row of the payments of `place` in the key's period.
-fn payments(
-    reader: &ObserverEconomyReader,
+/// The place that holds the county's figures, and its payments. The books come from what was saved beside the full
+/// view, where it holds them: the save itself answers only once the whole opening is checked again.
+fn read_place(
+    reader: Option<ObserverEconomyReader>,
+    saved: Option<SavedReadings>,
     key: &ClassGraphKey,
-    place: CountyGeoid,
-    hash: &str,
-) -> Result<Vec<FlowRow>, JournalError> {
-    let period = key.context.tick;
-    let mut rows = Vec::new();
-    for page in 0..PAGES {
-        let query = FlowQuery {
-            window: PeriodWindow {
-                first: period,
-                last: period,
-            },
-            comparison: None,
-            group: FlowGroup::Location,
-            peer: None,
-            focus_group: Some(FlowGroup::Location),
-            focus: Some(format!("county:{}", place.as_str())),
-            offset: page * PAGE as u64,
-            viewport_4269: None,
-        };
-        let found = reader.economic_payment_flows_for_frame(
-            key.context.campaign,
-            &query,
-            &key.foundation,
-            hash,
-        )?;
-        let last = found.groups.len() < PAGE;
-        rows.extend(found.groups);
-        if last {
-            return Ok(rows);
-        }
-    }
-    Err(JournalError::Range)
-}
-
-fn read_place(reader: Option<ObserverEconomyReader>, key: &ClassGraphKey) -> Answer {
-    let hash = key
-        .tick_hash
-        .as_deref()
-        .ok_or(TiesRefusal::Place(ObserverEconomyError::SourceChanged))?;
-    let reader = match reader {
-        Some(reader) => reader,
-        None => ObserverEconomyReader::from_observer_env().map_err(TiesRefusal::Place)?,
-    };
+) -> Answer {
+    let (reader, hash) = source(reader, key).map_err(TiesRefusal::Place)?;
     let (campaign, tick) = (key.context.campaign, key.context.tick);
-    let books = reader
-        .county_books_for_frame(campaign, tick, &key.foundation, hash)
+    let kept = saved
+        .map(|saved| saved.county_books())
+        .transpose()
         .map_err(TiesRefusal::Place)?;
+    let books = match kept.flatten() {
+        Some(books) => books,
+        None => reader
+            .county_books_for_frame(campaign, tick, &key.foundation, hash)
+            .map_err(TiesRefusal::Place)?,
+    };
     let place = books.place_of(key.county).ok_or(TiesRefusal::NotCounted)?;
-    let payments = payments(&reader, key, place, hash).map_err(TiesRefusal::Money)?;
-    let people = reader
-        .county_class_graph_for_frame(campaign, tick, place, &key.foundation, hash)
-        .map_err(TiesRefusal::Place)?
-        .classes
-        .iter()
-        .map(|class| (class.relation, class.persons))
-        .collect();
+    let home = EconomicLocation::domestic_county(place).map_err(|_| TiesRefusal::NotCounted)?;
+    let payments = reader
+        .place_payments_for_frame(campaign, tick, home, &key.foundation, hash)
+        .map_err(TiesRefusal::Money)?;
     Ok(Answered {
         place,
         books,
-        people,
         payments,
     })
+}
+
+/// The people of `place`, or the words that stand in for them.
+fn read_people(
+    reader: Option<ObserverEconomyReader>,
+    key: &ClassGraphKey,
+    place: CountyGeoid,
+) -> People {
+    let read = source(reader, key).and_then(|(reader, hash)| {
+        reader.county_class_graph_for_frame(
+            key.context.campaign,
+            key.context.tick,
+            place,
+            &key.foundation,
+            hash,
+        )
+    });
+    match read {
+        Ok(graph) => People::Here(
+            graph
+                .classes
+                .iter()
+                .map(|class| (class.relation, class.persons))
+                .collect(),
+        ),
+        Err(ObserverEconomyError::ClassHypergraphPeriodNotKept) => People::Unread(
+            "The game keeps who lives in a county for its two newest turns only.".into(),
+        ),
+        Err(error) => People::Unread(format!("Who lives here was not read ({error}).")),
+    }
+}
+
+/// The reader of the save, and the tick identity the read is bound to.
+fn source(
+    reader: Option<ObserverEconomyReader>,
+    key: &ClassGraphKey,
+) -> Result<(ObserverEconomyReader, &str), ObserverEconomyError> {
+    let hash = key
+        .tick_hash
+        .as_deref()
+        .ok_or(ObserverEconomyError::SourceChanged)?;
+    let reader = match reader {
+        Some(reader) => reader,
+        None => ObserverEconomyReader::from_observer_env()?,
+    };
+    Ok((reader, hash))
 }
 
 /// The web of an answer, with the goods of the installed frame.
@@ -212,25 +227,43 @@ fn web(
 ) -> Result<Ties, TiesRefusal> {
     let home =
         EconomicLocation::domestic_county(answered.place).map_err(|_| TiesRefusal::NotCounted)?;
-    let (inside, money) = ties::money(&answered.payments, home).ok_or(TiesRefusal::Unreadable)?;
+    let (inside, money) = ties::money(&answered.payments);
     Ok(Ties {
         place: answered.place,
         books: answered.books,
-        people: answered.people,
+        people: People::Awaited,
         inside,
-        gates: ties::gates(&money, &ties::goods(production, period, home)),
+        gates: ties::gates(money, &ties::goods(production, period, home)),
     })
 }
 
-struct Pending {
+struct Pending<T> {
     key: ClassGraphKey,
-    read: Task<Answer>,
+    read: Task<T>,
 }
 
-/// The one read in flight.
+impl<T: Send + 'static> Pending<T> {
+    fn start(key: &ClassGraphKey, read: impl FnOnce(&ClassGraphKey) -> T + Send + 'static) -> Self {
+        let asked = key.clone();
+        Self {
+            key: key.clone(),
+            read: IoTaskPool::get_or_init(TaskPool::default).spawn(async move { read(&asked) }),
+        }
+    }
+}
+
+/// The key and the answer of a finished read, which leaves `pending`.
+fn finished<T>(pending: &mut Option<Pending<T>>) -> Option<(ClassGraphKey, T)> {
+    let job = pending.as_mut()?;
+    let answer = tasks::block_on(tasks::futures_lite::future::poll_once(&mut job.read))?;
+    pending.take().map(|job| (job.key, answer))
+}
+
+/// The reads in flight: at most one of a web, and one of the people in the middle of it.
 #[derive(Resource, Default)]
 struct Worker {
-    pending: Option<Pending>,
+    pending: Option<Pending<Answer>>,
+    people: Option<Pending<People>>,
     /// When a read refused for payments not written down yet asks again.
     again: Option<f64>,
 }
@@ -290,43 +323,55 @@ fn follow(
         reading.turn_to(key, refused);
         worker.again = None;
     }
-    if let Some(job) = &mut worker.pending {
-        let Some(answer) = tasks::block_on(tasks::futures_lite::future::poll_once(&mut job.read))
-        else {
-            return;
-        };
-        let asked = worker.pending.take().map(|job| job.key);
-        if asked == reading.key {
+    if let Some((_, people)) =
+        finished(&mut worker.people).filter(|(asked, _)| reading.key.as_ref() == Some(asked))
+    {
+        reading.people_came(people);
+    }
+    let answered =
+        finished(&mut worker.pending).filter(|(asked, _)| reading.key.as_ref() == Some(asked));
+    match answered {
+        Some((_, Err(TiesRefusal::Money(JournalError::CoverageAbsent)))) => {
+            worker.again = Some(time.elapsed_secs_f64() + RETRY);
+        }
+        Some((asked, answer)) => {
             let production = frame
                 .for_session(&session)
                 .and_then(|installed| installed.production.as_ref());
-            if matches!(
-                answer,
-                Err(TiesRefusal::Money(JournalError::CoverageAbsent))
-            ) {
-                worker.again = Some(time.elapsed_secs_f64() + RETRY);
-            } else {
-                let result = answer.and_then(|answered| {
-                    let production = production.ok_or(TiesRefusal::Unreadable)?;
-                    web(answered, production, session.context().tick)
-                });
-                let key = reading.key.take();
-                reading.turn_to(key, Some(result));
-            }
+            let result = answer.and_then(|answered| {
+                let production = production.ok_or(TiesRefusal::Unreadable)?;
+                web(answered, production, session.context().tick)
+            });
+            reading.turn_to(Some(asked), Some(result));
         }
+        None => {}
     }
-    let waits = worker
-        .again
-        .is_some_and(|again| time.elapsed_secs_f64() < again);
-    if let (Some(key), None, false) = (&reading.key, &reading.result, waits) {
+    ask(
+        &reading,
+        &mut worker,
+        cache.as_deref(),
+        time.elapsed_secs_f64(),
+    );
+}
+
+/// Starts the read that the web on screen still waits for: the web itself, and then its people.
+fn ask(reading: &TiesReading, worker: &mut Worker, cache: Option<&ObservationCache>, now: f64) {
+    let Some(key) = &reading.key else { return };
+    let reader = cache.and_then(ObservationCache::full_reader);
+    let waits = worker.again.is_some_and(|again| now < again);
+    if reading.result.is_none() && worker.pending.is_none() && !waits {
         worker.again = None;
-        let reader = cache.as_deref().and_then(ObservationCache::full_reader);
-        let asked = key.clone();
-        worker.pending = Some(Pending {
-            key: key.clone(),
-            read: IoTaskPool::get_or_init(TaskPool::default)
-                .spawn(async move { read_place(reader, &asked) }),
-        });
+        let saved = cache.and_then(|cache| cache.saved_readings(key.context.campaign));
+        worker.pending = Some(Pending::start(key, move |key| {
+            read_place(reader, saved, key)
+        }));
+    } else if let (Some(ties), None) = (reading.ties(), &worker.people) {
+        if ties.people == People::Awaited {
+            let place = ties.place;
+            worker.people = Some(Pending::start(key, move |key| {
+                read_people(reader, key, place)
+            }));
+        }
     }
 }
 

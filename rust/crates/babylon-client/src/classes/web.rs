@@ -28,7 +28,7 @@ use bevy::window::PrimaryWindow;
 use super::labels;
 use super::scene::{self, ClassesCamera};
 use super::standing::{self, FRONT, PLATE_REACH};
-use super::ties::{BothWays, Gate, Ties};
+use super::ties::{BothWays, Gate, People, Ties, Use};
 use super::ties_read::{self, TiesReading, WebCounty};
 use super::{mapping, wells, ClassesCommand, ClassesScene};
 use crate::atlas::CountyAtlas;
@@ -126,7 +126,7 @@ fn around(ties: &Ties, atlas: &CountyAtlas) -> Vec<(Gate, f32)> {
     let (mut near, far): (Vec<_>, Vec<_>) = ties
         .drawn()
         .iter()
-        .map(|gate| (*gate, there(gate)))
+        .map(|gate| (gate.clone(), there(gate)))
         .partition(|(_, bearing)| bearing.is_some());
     near.sort_by(|(_, a), (_, b)| a.unwrap_or(0.0).total_cmp(&b.unwrap_or(0.0)));
     let count = near.len() + far.len();
@@ -216,17 +216,52 @@ fn weight(grams: u128) -> String {
     }
 }
 
-/// The two lines under the name of a gate.
-fn glance(gate: &Gate) -> [String; 2] {
-    let line = |kind: &str, ways: BothWays, words: fn(u128) -> String| {
-        format!("{kind} out {}, in {}", words(ways.out), words(ways.into))
-    };
-    let goods = if gate.goods.both() == 0 {
-        "No goods sent either way".to_owned()
-    } else {
-        line("Goods", gate.goods, weight)
-    };
-    [line("Money", gate.money, dollars), goods]
+/// The lines under the name of a gate: the money each way with what most of it is for, and the goods.
+fn glance(gate: &Gate) -> Vec<String> {
+    let mut lines: Vec<String> = [
+        ("out", (|ways: BothWays| ways.out) as fn(BothWays) -> u128),
+        ("in", |ways: BothWays| ways.into),
+    ]
+    .into_iter()
+    .filter(|(_, of)| of(gate.money) != 0)
+    .map(|(side, of)| {
+        let amount = dollars(of(gate.money));
+        match gate.mostly(of) {
+            Some((name, true)) => format!("Money {side} {amount}, {name}"),
+            Some((name, false)) => format!("Money {side} {amount}, mostly {name}"),
+            None => format!("Money {side} {amount}"),
+        }
+    })
+    .collect();
+    if lines.is_empty() {
+        lines.push("No money either way".to_owned());
+    }
+    lines.push(match gate.goods {
+        BothWays { out: 0, into: 0 } => "No goods sent either way".to_owned(),
+        BothWays { out, into: 0 } => format!("Goods out {}", weight(out)),
+        BothWays { out: 0, into } => format!("Goods in {}", weight(into)),
+        BothWays { out, into } => format!("Goods out {}, in {}", weight(out), weight(into)),
+    });
+    lines
+}
+
+/// Each use of a gate's money on a line of its own, the most first.
+fn uses(gate: &Gate) -> Vec<String> {
+    gate.uses
+        .iter()
+        .map(|(what, amount)| {
+            let name = match what {
+                Use::Services(Some(trade)) => format!("services ({})", trade.to_lowercase()),
+                other => other.name().to_owned(),
+            };
+            let sides: Vec<String> = [(amount.out, "out"), (amount.into, "in")]
+                .into_iter()
+                .filter(|(moved, _)| *moved != 0)
+                .map(|(moved, side)| format!("{} {side}", dollars(moved)))
+                .collect();
+            format!("For {name}: {}", sides.join(", "))
+        })
+        .collect()
 }
 
 /// What a box of this side of the plate stands for.
@@ -271,18 +306,26 @@ impl WebTip {
     }
 }
 
+/// Why goods and the money for them do not show together.
+const ON_ARRIVAL: &str =
+    "Goods are paid for when they arrive, a turn or more after they are sent. So they can come \
+     in while no money for them goes out yet. Services weigh nothing, so they show as money alone.";
+/// Who the gate is that leads to no one place.
+const COMPANIES: &str =
+    "Companies in many places are the accounts a company holds for all its workplaces together. \
+     Profits made here go in, and what its owners who live here draw comes out.";
 /// How the plate reads, one line for each thing drawn on it.
-const READING: [&str; 7] = [
+const READING: [&str; 9] = [
     "The balls in the middle are the people here, one for each class, as large as they are many.",
     "A gate at the rim leads to another place. Press its name to stand there.",
-    "The gates are the ten places that the most money goes to and comes from. The rest are in the \
-     list at the lower left.",
-    "Places in this country stand in the order of a compass, with north at the back, and close to \
-     where they lie when there's room. Regions abroad and companies stand in what is left.",
-    "A gold line is money and a teal line is goods sent. Each is as wide as what went both ways this \
-     turn, by dollars or by weight.",
-    "The game counts places, and most places are several counties with one set of books. Their \
-     figures can't be told apart, so the name says how many share them.",
+    "The gates are the ten places the most money goes to and comes from. The rest are in a list.",
+    "Places in this country stand by the compass, north at the back. Regions abroad and companies \
+     fill the rest.",
+    "A gold line is money and a teal line is goods sent, each as wide as what went both ways this \
+     turn.",
+    ON_ARRIVAL,
+    "Most places are several counties with one set of books, so their figures can't be told apart.",
+    COMPANIES,
     "Work isn't here: the game doesn't know yet who lives in one place and works in another.",
 ];
 
@@ -336,14 +379,14 @@ fn compose(tip: &WebTip, ties: Option<&Ties>, atlas: &CountyAtlas) -> Composed {
             .iter()
             .find(|gate| end_key(gate) == *end)
             .map_or_else(missing, |gate| {
-                let mut lines = glance(gate).to_vec();
+                let mut lines = uses(gate);
+                lines.extend(glance(gate).pop());
+                if gate.goods.both() != 0 {
+                    lines.push(ON_ARRIVAL.to_owned());
+                }
                 lines.extend(shared(ties.behind(gate), atlas));
                 if gate.end.is_none() {
-                    lines.push(
-                        "The accounts of companies with workplaces in many places. The game \
-                         doesn't say where the money goes from there."
-                            .to_owned(),
-                    );
+                    lines.push(COMPANIES.to_owned());
                 }
                 written(&gate_name(ties, gate, atlas), lines)
             }),
@@ -353,8 +396,11 @@ fn compose(tip: &WebTip, ties: Option<&Ties>, atlas: &CountyAtlas) -> Composed {
                 .iter()
                 .take(LISTED)
                 .map(|gate| {
-                    let [money, goods] = glance(gate);
-                    format!("{}. {money}. {goods}.", gate_name(ties, gate, atlas))
+                    format!(
+                        "{}. {}.",
+                        gate_name(ties, gate, atlas),
+                        glance(gate).join(". ")
+                    )
                 })
                 .collect();
             let more = listed.get(LISTED..).unwrap_or_default();
@@ -373,6 +419,7 @@ fn compose(tip: &WebTip, ties: Option<&Ties>, atlas: &CountyAtlas) -> Composed {
         WebTip::Middle => {
             let mut lines: Vec<String> = ties
                 .people
+                .classes()
                 .iter()
                 .filter(|(_, persons)| *persons != 0)
                 .map(|(class, persons)| {
@@ -383,6 +430,9 @@ fn compose(tip: &WebTip, ties: Option<&Ties>, atlas: &CountyAtlas) -> Composed {
                     )
                 })
                 .collect();
+            if let People::Unread(words) = &ties.people {
+                lines.push(words.clone());
+            }
             lines.push(format!(
                 "{} changed hands inside, and {} went in or out.",
                 dollars(ties.inside),
@@ -466,9 +516,9 @@ fn part(root: Entity, at: Transform) -> impl Bundle {
 
 /// The balls of the people: the class, where it stands and how large it is, the largest first.
 fn people(ties: &Ties) -> Vec<(ClassRelation, Vec2, f32)> {
-    let everyone: u64 = ties.people.iter().map(|(_, persons)| persons).sum();
-    let mut classes: Vec<(ClassRelation, u64)> = ties
-        .people
+    let classes = ties.people.classes();
+    let everyone: u64 = classes.iter().map(|(_, persons)| persons).sum();
+    let mut classes: Vec<(ClassRelation, u64)> = classes
         .iter()
         .copied()
         .filter(|(_, persons)| *persons != 0)
@@ -775,7 +825,10 @@ fn spawn_title(
             }
             for (ink, words) in [
                 (theme::FLOW_MONEY, "Money"),
-                (theme::FLOW_COMMODITIES, "Goods sent, by weight"),
+                (
+                    theme::FLOW_COMMODITIES,
+                    "Goods sent, by weight. They're paid for on arrival",
+                ),
             ] {
                 lines
                     .spawn((card_table::rank(SPACE_8), Pickable::IGNORE))
@@ -894,7 +947,15 @@ fn fill(
         look.slip(
             TypeStyle::Caption,
             ColorToken::Print,
-            &format!("{} changed hands inside", dollars(ties.inside)),
+            &format!(
+                "{} changed hands inside{}",
+                dollars(ties.inside),
+                match ties.people {
+                    People::Awaited => "\nReading who lives here…",
+                    People::Here(_) => "",
+                    People::Unread(_) => "\nWho lives here wasn't read",
+                }
+            ),
         ),
         TooltipAnchor(WebTip::Middle.key()),
         ChildOf(middle),

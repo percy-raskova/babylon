@@ -6,6 +6,7 @@
 
 use super::class_graph;
 use super::{ObserverEconomyError, ObserverEconomyReader};
+use crate::economic_content::EconomicContentHandle;
 use crate::identity::CampaignId;
 use crate::national_economy::grain::{
     CapturedCatchment, ContributionDestination, CountyContribution,
@@ -38,6 +39,13 @@ impl CountyBooks {
         Some(books)
     }
 
+    /// Each county with its place, in code order.
+    pub(super) fn rows(&self) -> impl Iterator<Item = (CountyGeoid, CountyGeoid)> + '_ {
+        self.place_of
+            .iter()
+            .map(|(county, place)| (*county, *place))
+    }
+
     /// The place that holds the county's figures; `None` for a county the opening does not count.
     #[must_use]
     pub fn place_of(&self, county: CountyGeoid) -> Option<CountyGeoid> {
@@ -49,6 +57,22 @@ impl CountyBooks {
     pub fn counties(&self, place: CountyGeoid) -> &[CountyGeoid] {
         self.places.get(&place).map_or(&[], Vec::as_slice)
     }
+}
+
+/// The books of the opening in `content`.
+pub(super) fn of_opening(
+    content: &EconomicContentHandle,
+) -> Result<CountyBooks, ObserverEconomyError> {
+    let witness = content
+        .foundation()
+        .graph_foundation()
+        .content_bundle()
+        .economic_catalog()
+        .and_then(|catalog| catalog.national_generation())
+        .ok_or(ObserverEconomyError::ScenarioMismatch)?;
+    rows(&witness.catchments, &witness.counties)
+        .and_then(CountyBooks::of)
+        .ok_or(ObserverEconomyError::InvalidProjection)
 }
 
 /// Each county with its place: itself where the opening counts it alone, else the hub of its group.
@@ -92,17 +116,7 @@ impl ObserverEconomyReader {
         self.with_statement_source(campaign, tick, |transaction, expected| {
             let frame = (campaign, tick, foundation, tick_hash);
             let (_, hash) = class_graph::authenticated_period(transaction, frame, expected)?;
-            let witness = expected
-                .foundation()
-                .graph_foundation()
-                .content_bundle()
-                .economic_catalog()
-                .and_then(|catalog| catalog.national_generation())
-                .ok_or(ObserverEconomyError::ScenarioMismatch)?;
-            let books = rows(&witness.catchments, &witness.counties)
-                .and_then(CountyBooks::of)
-                .ok_or(ObserverEconomyError::InvalidProjection)?;
-            Ok((books, Some(hash)))
+            Ok((of_opening(expected)?, Some(hash)))
         })
     }
 }

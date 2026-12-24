@@ -9,6 +9,7 @@ use babylon_persistence::ArchiveEvidenceClass;
 mod abroad;
 mod abroad_cards;
 mod action_style;
+mod aid_cards;
 mod amount_editor;
 mod archive_nav;
 mod draft;

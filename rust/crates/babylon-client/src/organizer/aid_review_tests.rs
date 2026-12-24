@@ -351,7 +351,7 @@ fn assert_aid_review_attribution_and_acceptance(app: &mut App, label: &str) {
         "{ambiguous}"
     );
     assert!(!ambiguous.contains(label), "{ambiguous}");
-    assert!(ambiguous.contains("cannot be confirmed"), "{ambiguous}");
+    assert!(ambiguous.contains("can't confirm it"), "{ambiguous}");
     assert!(!confirmation_enabled(app));
     app.world_mut()
         .resource_mut::<OrganizerClient>()
@@ -372,15 +372,18 @@ fn assert_aid_review_attribution_and_acceptance(app: &mut App, label: &str) {
     }
     app.update();
     let accepted = painted_text(app, false);
+    assert!(accepted.contains("THE PLAN IS SET"), "{accepted}");
+    let gift = aid_cards::painted(app.world_mut());
     assert!(
-        accepted.contains(label) && accepted.contains("up to 8 parcels of food"),
-        "{accepted}"
+        gift.contains(label) && gift.contains("We can send up to 8, of 1,000 grams each."),
+        "{gift}"
     );
     app.world_mut().resource_mut::<OrganizerClient>().aid[0].period = 2;
     app.update();
     let stale = painted_text(app, false);
     assert!(stale.contains("UNAVAILABLE"), "{stale}");
     assert!(!stale.contains(label), "{stale}");
+    assert_eq!(aid_cards::painted(app.world_mut()), "");
 }
 
 #[test]
@@ -415,18 +418,19 @@ fn aid_review_names_captured_terms_and_routine_after_selection_changes() {
                     OrganizerSubject::NeighborhoodGroup(93),
                 ));
             app.update();
-            let review = painted_text(&mut app, false);
+            let gift = aid_cards::painted(app.world_mut());
             for term in [
                 label,
-                "8 parcels of food",
-                "We can give up to $0.00001 in money",
-                "0.00012",
-                "Sending takes 2 hours",
+                "We can send up to 8, of 1,000 grams each.",
+                "We have $0.00012. We can give up to $0.00001.",
+                "Sending takes them 2 hours for each",
                 "3 organizer-hours",
+                "They've said they'd take food",
+                "whether they'll work with us",
             ] {
-                assert!(review.contains(term), "missing {term:?}: {review}");
+                assert!(gift.contains(term), "missing {term:?}: {gift}");
             }
-            assert!(review.contains("They've said they'd take food"), "{review}");
+            let review = painted_text(&mut app, false);
             assert!(
                 review.contains("The goods are due to move in period 4"),
                 "{review}"
@@ -441,11 +445,6 @@ fn aid_review_names_captured_terms_and_routine_after_selection_changes() {
                 } else {
                     "neighborhood routine stays paused"
                 }),
-                "{review}"
-            );
-            assert!(
-                review.contains("Food travels on its own")
-                    && review.contains("whether they'll work with us"),
                 "{review}"
             );
             assert!(!review.contains("card above"), "{review}");

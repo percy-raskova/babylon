@@ -1004,6 +1004,7 @@ pub(super) fn install(app: &mut App) {
     super::meeting_cards::install(app);
     super::campaign_cards::install(app);
     super::fund_cards::install(app);
+    super::aid_cards::install(app);
     super::government::install(app);
     super::government_read::install(app);
     app.add_systems(

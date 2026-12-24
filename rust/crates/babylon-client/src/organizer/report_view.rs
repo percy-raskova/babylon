@@ -59,6 +59,7 @@ pub(super) fn spawn(commands: &mut Commands) {
             crate::organizer::doctrine_table::spawn(panel);
             ui::spawn_scrolling_reading(panel, ReadingRegion::OrganizerInspector, |body| {
                 board::all_practices(body);
+                crate::organizer::aid_cards::spawn(body);
                 body.spawn((ui::column(), DetailControls(OrganizerInspector::Review)))
                     .with_children(|review| {
                         ruling_sheet(review);

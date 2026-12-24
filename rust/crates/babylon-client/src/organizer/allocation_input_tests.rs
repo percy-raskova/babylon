@@ -537,9 +537,10 @@ fn private_payers_review_the_same_basket_with_identical_terms_and_controls() {
         app.update();
         let review = painted_text(&mut app, false);
         let detail = painted_text(&mut app, true);
-        let painted = format!("{review}\n{detail}");
+        let gift = aid_cards::painted(app.world_mut());
+        let painted = format!("{gift}\n{review}\n{detail}");
         assert!(
-            painted.contains("This plan sends 0 parcels of food and $3.00"),
+            painted.contains("Up to $3.00 goes to"),
             "{painted}"
         );
         assert!(painted.contains("Another group pays, and we don't know how much it has"), "{painted}");

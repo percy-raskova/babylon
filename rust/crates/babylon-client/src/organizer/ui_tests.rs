@@ -1,5 +1,6 @@
 //! The organizer controls' tests: actions, focus, drafts and inspectors.
 
+use super::super::aid_cards;
 use super::super::draft::OrganizerDraft;
 use super::super::editor::NoteEditor;
 use crate::navigation::support;
@@ -210,14 +211,15 @@ fn reinforce_review_distinguishes_contact_purpose_from_contributor_concern() {
         "{review}"
     );
     assert!(
-        review.contains("contact the workplace partner") && review.contains("report sharing"),
+        review.contains("meet the people at the workplace")
+            && review.contains("share reports with us"),
         "{review}"
     );
-    assert!(review.contains("not household aid"), "{review}");
+    assert!(review.contains("gives households nothing"), "{review}");
     assert!(
-        review.contains("If contact is completed")
+        review.contains("If we meet them")
             && review.contains("can renew")
-            && review.contains("does not itself provide a report"),
+            && review.contains("meeting itself brings no report"),
         "{review}"
     );
     assert!(
@@ -260,12 +262,12 @@ fn reinforce_review_distinguishes_contact_purpose_from_contributor_concern() {
         "{accepted}"
     );
     assert!(
-        accepted.contains("contact the workplace partner")
-            && accepted.contains("not household aid"),
+        accepted.contains("meet the people at the workplace")
+            && accepted.contains("gives households nothing"),
         "{accepted}"
     );
     assert!(
-        accepted.contains("If contact is completed") && accepted.contains("can renew"),
+        accepted.contains("If we meet them") && accepted.contains("can renew"),
         "{accepted}"
     );
     assert!(accepted.contains("The plan is set. Advance"), "{accepted}");

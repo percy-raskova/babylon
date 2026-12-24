@@ -2265,7 +2265,14 @@ fn approach_text(
             "Reading what we can do…".into()
         };
     };
-    if choice == scope.client.choice() {
+    // The routine's own card says all there is to it: its approach only repeats the terms.
+    let routine = matches!(
+        choice,
+        OrganizerChoice::Hold | OrganizerChoice::PauseStanding | OrganizerChoice::ResumeStanding
+    );
+    if choice == scope.client.choice() && routine {
+        copy::terms(view, term)
+    } else if choice == scope.client.choice() {
         format!(
             "{}\n\nMore on our plan\n{}",
             copy::terms(view, term),

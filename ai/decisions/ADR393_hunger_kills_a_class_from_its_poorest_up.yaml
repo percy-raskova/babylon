@@ -135,7 +135,25 @@ ADR393_hunger_kills_a_class_from_its_poorest_up:
     | 20% | 65% | the third to fifth |
     | none | all | one in ten in the second, the rest in the third |
 
-    GAME_TEXT
+    In play. The class game over 72 periods, nobody acting, with a region's
+    lost orders placed again (#1372), more makers for the shops at home
+    (#1390) and the governments abroad of ADR471 before their G5. Nobody in
+    the 50 states or in the five inhabited dependencies starves. 157.6 million
+    people are at work at home in period 52 and 156.9 in period 72. No region
+    breaks away in that game, because the police abroad aren't set for ADR471
+    yet, so it doesn't show what a break does.
+
+    BREAK_TEXT
+
+    The one place at home that starves is the Minor Outlying Islands, 21 of 52
+    persons in periods 71 and 72. Nobody has counted residents there. The 50
+    the game opens with are a placeholder, and their economy never works: 19
+    of them open with a job, 6 still have one in period 12 and one in period
+    68. In fact the islands hold bases whose staff the government feeds. That
+    is a limit of the placeholder and not of the rule.
+
+    Abroad only Africa south of the Sahara loses people to hunger, 1.87
+    million over the 72 periods, none of them after period 43.
   abroad: |
     Africa south of the Sahara loses people to hunger even when it gets all
     the food it needs. In play that is about 23,000 a period over its first

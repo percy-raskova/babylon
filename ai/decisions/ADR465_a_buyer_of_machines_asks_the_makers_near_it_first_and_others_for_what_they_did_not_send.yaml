@@ -37,7 +37,28 @@ ADR465_a_buyer_of_machines_asks_the_makers_near_it_first_and_others_for_what_the
     R3. Each of these ways has room for the largest cohort of machines its
     buyer opened with, as the way to its dealt maker had.
   measured: |
-    OWED
+    The country on the tick, session adjusted/national-tick, 52 periods, the
+    0.6.0 round with rent (01873be74), without and with this rule. No
+    mechanization, no bills.
+
+    At work, millions   26        46        52        mean of 1 to 52
+    counties            162.3 162.2   158.0 158.4   150.8 153.6   161.7 161.7
+    regions abroad      3271 3265     3249 3187     3195 3039     3247 3226
+
+    Machines asked for beyond their makers' stock, abroad: 1,187 thousand
+    without and 33 thousand with at period 36, 929 and 30 at 42, 465 and 114
+    at 48. In the counties: 35 and 53, 31 and 56, 32 and 55, since a new order
+    waits a period at the nearest maker before it turns to another.
+    The worst period in the counties is -1.9 per cent against -2.5, the worst
+    13 periods -5.0 against -6.0.
+
+    Abroad the two games are level to period 36. After it the European
+    Union's makers of machines, who had 1.2 million orders standing without
+    the rule, have 30 to 55 thousand with it and 255 to 394 thousand machines
+    unsold, and close for periods 42 to 48. They had been building for a
+    shortage that asked again every period. The trade and transport of the
+    region shrink after them, from 35 million at work to 13 to 20. At period
+    52 the makers have orders for 251 thousand and 8 million at work again.
   alternatives_rejected:
     - >-
       Leave the lanes as they were: the pools between regions were sized for

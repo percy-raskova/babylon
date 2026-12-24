@@ -34,16 +34,17 @@ pub use value_terms::{ValueOpening, World};
 
 pub(crate) use policy::{refused_stock, StockTable};
 pub use policy::{
-    CashRow, DemandRow, GameAbroadPolitics, GameAidPolicy, GameCityPdPolicy, GameCommodity,
-    GameCountyGovernmentPolicy, GameCountyReviewPolicy, GameCreditPolicy, GameDependencyProfile,
-    GameDetentionPolicy, GameEquipmentPolicy, GameFinancialPolicy, GameForcePolicy, GameForces,
-    GameFundPolicy, GameGoodsWay, GameHandling, GameHouseholdLifecyclePolicy, GameHouseholdPolicy,
-    GameHouseholdSupportClaimant, GameHouseholdTimePolicy, GameJourneyTiming, GameLuxuryScale,
-    GameMachines, GameMapBasis, GameMarketPolicy, GameMechanization, GameNeed, GameOwnershipClaim,
-    GamePeripheryTechnique, GamePlaceGrant, GamePrice, GameProcurement, GameProfile,
-    GameProfileWage, GameProgram, GameProgramRecipients, GameProgramTerms, GamePublicDebt,
-    GameRecipe, GameServiceReach, GameStocksByTrade, GameUnpaidWork, GameValueAccounts, GameWages,
-    GameWant, InitialAgeDistribution, NationalGamePolicy, NationalGamePolicyError, OpeningCustom,
+    CashRow, DemandRow, GameAbroadPolitics, GameAidPolicy, GameCargoWays, GameCityPdPolicy,
+    GameCommodity, GameCountyGovernmentPolicy, GameCountyReviewPolicy, GameCreditPolicy,
+    GameDependencyProfile, GameDetentionPolicy, GameEquipmentPolicy, GameFinancialPolicy,
+    GameForcePolicy, GameForces, GameFreightPolicy, GameFundPolicy, GameGoodsWay, GameHandling,
+    GameHouseholdLifecyclePolicy, GameHouseholdPolicy, GameHouseholdSupportClaimant,
+    GameHouseholdTimePolicy, GameJourneyTiming, GameLuxuryScale, GameMachines, GameMapBasis,
+    GameMarketPolicy, GameMechanization, GameNeed, GameOwnershipClaim, GamePeripheryTechnique,
+    GamePlaceGrant, GamePrice, GameProcurement, GameProfile, GameProfileWage, GameProgram,
+    GameProgramRecipients, GameProgramTerms, GamePublicDebt, GameRecipe, GameServiceReach,
+    GameStocksByTrade, GameUnpaidWork, GameValueAccounts, GameWages, GameWant,
+    InitialAgeDistribution, NationalGamePolicy, NationalGamePolicyError, OpeningCustom,
     OwnershipIssuer, ResidentOpeningCounts, VenueLogReader, DEMAND_PRODUCTS,
     MAX_GAME_PROGRAM_SHARE_BPS, MAX_POLICY_BYTES, MAX_POLICY_BYTES_SCHEMA_8,
 };

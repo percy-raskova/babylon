@@ -61,6 +61,7 @@ pub(crate) mod observer_material;
 pub mod observer_reader;
 mod observer_tick_components;
 mod organizer_archive;
+mod rebuild_turn;
 pub mod recorded_labor;
 pub mod recorded_labor_report;
 mod reference_csv;

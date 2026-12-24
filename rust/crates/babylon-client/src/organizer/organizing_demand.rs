@@ -12,6 +12,19 @@ fn last_period(period: u64) -> u64 {
     period.saturating_add(babylon_kernel::clock::TICKS_PER_YEAR)
 }
 
+/// The demand that counts at `workplace` now, in one sentence, for its card.
+pub(super) fn card_line(view: &OrganizerView, workplace: OrganizerStrikeTerms) -> Option<String> {
+    view.organizing_demands
+        .iter()
+        .any(|row| row.workplace == workplace && view.period <= last_period(row.period))
+        .then(|| {
+            format!(
+                "We're asking for {} more pay there.",
+                super::presentation::asked_percent(ORGANIZING_DEMAND_STEPS)
+            )
+        })
+}
+
 /// The line that says where our demand stands at `workplace`: what it asks, the contact that declared it and
 /// the last period it counts, or what would declare one.
 pub(super) fn line(view: &OrganizerView, workplace: OrganizerStrikeTerms) -> String {

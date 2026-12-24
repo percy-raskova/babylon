@@ -111,8 +111,8 @@ fn rates(cut: &OrganizerPayCut) -> String {
         });
     format!(
         "from {} to {} an hour{fall}",
-        human_numbers::currency_to_cent(cut.old_rate_micros_per_hour),
-        human_numbers::currency_to_cent(cut.new_rate_micros_per_hour),
+        human_numbers::money(cut.old_rate_micros_per_hour),
+        human_numbers::money(cut.new_rate_micros_per_hour),
     )
 }
 
@@ -159,7 +159,7 @@ fn down_to(cut: &OrganizerPayCut) -> String {
     });
     format!(
         "down to {} an hour{fall}",
-        human_numbers::currency_to_cent(cut.new_rate_micros_per_hour),
+        human_numbers::money(cut.new_rate_micros_per_hour),
     )
 }
 
@@ -272,6 +272,21 @@ pub(super) fn cuts_first(view: &OrganizerView) -> Vec<&OrganizerCountyWorkplace>
     let mut rows: Vec<&OrganizerCountyWorkplace> = view.county_workplaces.iter().collect();
     rows.sort_by_key(|row| Reverse(hit(row.workplace)));
     rows
+}
+
+/// The cut at `workplace` in one sentence, for its card.
+pub(super) fn card_line(view: &OrganizerView, workplace: OrganizerStrikeTerms) -> Option<String> {
+    let cut = view
+        .pay_cuts
+        .as_ref()?
+        .county
+        .iter()
+        .find(|cut| named(view, cut.workplace) == Some(workplace))?;
+    Some(format!(
+        "It cut pay to {} an hour, for {}.",
+        human_numbers::money(cut.new_rate_micros_per_hour),
+        people(cut.workers)
+    ))
 }
 
 /// The line a board states under `workplace` where its employer cut pay at the close.

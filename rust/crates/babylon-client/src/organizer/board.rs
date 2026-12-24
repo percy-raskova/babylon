@@ -677,6 +677,7 @@ fn paint_cards(
                             ChoiceAvailability::Accepted { .. } if !ours => {
                                 "The other is set".to_owned()
                             }
+                            availability if ours => copy::plan_standing(availability, term.choice),
                             availability => copy::availability(availability),
                         };
                         format!("{status}   /   {standing}")
@@ -974,6 +975,11 @@ fn fit_scene(
     let Ok(deck) = decks.single() else {
         return;
     };
+    // Under an open page the deck has no size. The scene keeps its place until the deck is laid
+    // out again, or its list would stand over the plan for a frame on the way back.
+    if deck.size().y <= 0.0 {
+        return;
+    }
     // Keep the map and its relation reading above the actual comparison text.
     let bottom = px(deck.size().y * deck.inverse_scale_factor + 26.0);
     for mut scene in &mut scenes {
@@ -991,7 +997,7 @@ pub(super) fn install(app: &mut App) {
     super::abroad_cards::install(app);
     super::processing_feedback::install(app);
     super::strike_cards::install(app);
-    super::organize_sites::install(app);
+    super::organize_cards::install(app);
     super::campaign::install(app);
     super::government::install(app);
     super::government_read::install(app);

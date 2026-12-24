@@ -65,6 +65,53 @@ fn payment_locations_name_foreign_and_dependency_markets() {
     assert_eq!(rail::location(Some("foreign:canada"), atlas), "Canada");
     assert_eq!(rail::location(Some("dependency:630"), atlas), "Puerto Rico");
     assert_eq!(rail::location(None, atlas), "Location unreported");
+    assert_eq!(
+        rail::location(Some("county:26163"), atlas),
+        "Wayne County, Michigan"
+    );
+}
+
+#[test]
+fn an_account_says_what_it_is_and_where_and_no_code() {
+    let (app, _, mut scope, _) = interaction_fixture();
+    scope.group = FlowGroup::Account;
+    let atlas = app.world().resource::<CountyAtlas>();
+    let words = |kind: &str, label: Option<&str>| {
+        let key = format!("{kind}:{}", "3f".repeat(32));
+        super::grouping::peer_label(&scope, Some(&key), label.or(Some(&key)), atlas)
+    };
+    for (kind, label, expected) in [
+        (
+            "household_cash",
+            Some("county:26163|"),
+            "Households, Wayne County, Michigan",
+        ),
+        (
+            "site_cash",
+            Some("county:26163|Food"),
+            "Food, Wayne County, Michigan",
+        ),
+        ("site_cash", Some("|Food"), "Food"),
+        (
+            "public_cash",
+            Some("county:26163|"),
+            "Public money, Wayne County, Michigan",
+        ),
+        (
+            "site_cash",
+            Some("county:26163|Fuel · National 1"),
+            "Fuel · National 1, Wayne County, Michigan",
+        ),
+        (
+            "company_cash",
+            Some("|Fuel · National 1"),
+            "Fuel · National 1",
+        ),
+        ("household_cash", None, "Households"),
+        ("site_cash", None, "A workplace"),
+    ] {
+        assert_eq!(words(kind, label), expected);
+    }
 }
 
 use super::state::{
@@ -522,7 +569,7 @@ fn prior_period_change_uses_the_countys_sign_and_prior_only_rows_have_no_width()
     wayne.current.net_micros = "267567952828417".into();
     assert_eq!(
         compare::money_net(&wayne, 2),
-        "Net received\n-$267,567,952.828417"
+        "Net received\n-$267.6 million"
     );
     let rows = state::connections(&[prior_only]);
     assert_eq!(rows.len(), 1);

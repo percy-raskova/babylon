@@ -1,0 +1,52 @@
+ADR412_a_member_goes_by_a_party_name:
+  status: accepted
+  date: '2026-12-24'
+  title: A member of the organization goes by a party name made from its own identity, and the money map says what an account is and where
+  issue: PER-425
+  evidence_class: Design (a label; no number, rule or saved byte changes)
+  authority:
+    - >-
+      Director, 2026-12-23, on the look of the game: "Just make it look and feel
+      like a game."
+    - ADR420 K1 and K2, one name for every actor, which every reader uses.
+    - ADR348, which makes a member a household group or a slice of one.
+  context: |
+    The player organizes people, and every page called them "Member 1a2b3c4d".
+    ADR420's first step names organizations, State agencies and workplaces. A
+    member is none of those, and no source gives the people of a household group
+    a name, so a real one cannot be read from anywhere.
+
+    The money map had the same fault: an account with no company behind it was
+    "Household" and eight digits, though the journal holds its place and trade.
+  decision: |
+    P1. A member goes by a party name: a first name and a second name picked by
+    the member's own identity from two lists. It is a label the organization
+    gives, and it says nothing of who the people are. The first names suit
+    anyone, and the second names are plain things, so that no name suggests a
+    people, a country or a gender that the economy does not record.
+
+    P2. The name is a pure function of the identity (`party_name` in the practice
+    contract), so every reader gives a member the same one, and no save, hash or
+    draw changes for it. It can fill the name field of an actor's sheet as it is
+    when a member gets one. Two members may share a name, as people do.
+
+    P3. Where the count of people matters, the page says it beside the name,
+    because a name alone would read as one person: "30 households at" and the
+    workplace. The meeting lists our people at work this way, and a fight's card
+    for a member carries the name.
+
+    P4. The money map says what an account is and where, as in "Households,
+    Wayne County, Michigan". Counties go by name and state, not by their code.
+    Accounts of one kind, trade and county read alike, because the journal knows
+    nothing more of them.
+  alternatives_rejected:
+    - >-
+      Full names drawn from a census list: they would hint at a race, a nation or a
+      gender for people the economy has recorded none of.
+    - >-
+      A name saved in the roster: it changes every campaign's bytes for a label.
+    - >-
+      The workplace alone as the name: one workplace gives us many members, and a
+      detained member has to be told from the others.
+  consequences: |
+    Full view keeps the identities where it shows a decision's record.

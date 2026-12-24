@@ -5,7 +5,9 @@ use crate::economic_catalog::CapturedEconomicCatalog;
 use crate::national_economy::companies::{CompanyKey, CompanyTreasury};
 use crate::site_financial_statements::{self, SiteBalanceSheet};
 use babylon_kernel::currency::Currency;
-use babylon_material_circuit::{AccountId, CircuitAccounting, CompanyId, MaterialCircuitState};
+use babylon_material_circuit::{
+    AccountId, CircuitAccounting, CompanyId, MaterialCircuitState, SiteId,
+};
 use std::collections::BTreeMap;
 
 /// Project the authenticated founding legal books after the opening treasury sweep.
@@ -56,6 +58,7 @@ pub fn project_opening(
             *row = None;
         }
     }
+    let names = workplace_names(capture);
     let mut members: BTreeMap<CompanyId, Vec<(EliminatedMember, CompanyBalance)>> = BTreeMap::new();
     for member in &roster.members {
         let site = member.site;
@@ -77,6 +80,7 @@ pub fn project_opening(
         members.entry(company).or_default().push((
             EliminatedMember {
                 site,
+                name: names.get(&site).copied().ok_or(refusal)?.to_owned(),
                 cash: sheet.cash,
                 investment,
             },
@@ -175,4 +179,13 @@ fn consolidate(
         consolidated,
         members: rows,
     })
+}
+
+/// The name the opening gives each workplace: its county, its trade and who owns it.
+fn workplace_names(capture: &CapturedEconomicCatalog) -> BTreeMap<SiteId, &str> {
+    let sites = &capture.opening().sites;
+    sites
+        .iter()
+        .map(|seed| (seed.site_id, seed.label.as_str()))
+        .collect()
 }

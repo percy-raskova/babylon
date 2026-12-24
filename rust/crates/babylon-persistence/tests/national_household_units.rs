@@ -3778,10 +3778,6 @@ fn a_government_abroad_pays_its_own_prices_and_borrows_at_home() {
             .map(|row| row.amount_per_period.micro_units())
             .sum();
         let wear = grant + fees - pay - own;
-        println!(
-            "{}: grant {grant} fees {fees} pay {pay} inputs {own} wear {wear}",
-            site.location
-        );
         assert!(
             (0..=(pay + own) / 20).contains(&wear),
             "{}: {wear} of {} is left for wear",

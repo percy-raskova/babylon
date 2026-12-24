@@ -60,7 +60,10 @@ ADR471_a_government_abroad_pays_its_own_prices_and_borrows_at_home:
     businesses' operating income, with the share of output it is solved for
     and where that share is published. Africa south of the Sahara has the one
     row. The rate is not a published rate.
-    RATE_TEXT
+    It was solved in the game, with nobody acting, over 52 periods: at 47% the
+    region's taxes came to 15.3 of every 100 dollars of its wages and profits,
+    and at 50% to 16.5, so 48.2% gives the published 15.8. It has to be solved
+    again when the region's profits change much.
 
     G4. A YEAR OF TAXES. What an account may owe is two periods of its
     receipts at the average of the last 13 periods that closed, or of as many
@@ -69,13 +72,37 @@ ADR471_a_government_abroad_pays_its_own_prices_and_borrows_at_home:
     Wayne County's as well. A book now keeps the receipts of its last 13
     periods.
   measured: |
-    MEASURED_TEXT
+    2026-12-24, the class game of round three (e14ec4b42), nobody acting, 52
+    periods, the same dice. Public work is each government's hours over the 52
+    periods against its first period's.
+
+    | | Before | One period's taxes | A year of taxes |
+    |---|---|---|---|
+    | Africa's rate | the country's | 50% | 50% |
+    | Public work abroad | 90.7% | 96.4% | 97.3% |
+    | Africa south of the Sahara | 50% | 91% | 93% |
+    | Latin America and the Caribbean | 87% | 79% | 79% |
+    | Mexico | 96% | 97% | 97% |
+    | The other nine, the lowest | 98% | 98% | 99.7% |
+    | Worst part of its food a region went without | 27% | none | none |
+    | At work in the country, period 52 | 158.3 million | 156.9 | 156.2 |
+    | Worst 13 periods for jobs in the country | -2.1% | -2.4% | -2.6% |
+    | Breaks | none | none | none |
+
+    At 47%, with a year of taxes, public work abroad holds 96.3% and Africa's
+    86%. The year of taxes holds more public work, so it stays.
+
+    What it costs: Latin America's government keeps less public work than
+    before, 79% against 87%, because its budget no longer opens inflated and
+    its taxes fall short of its costs by more than two periods of them. And
+    about 2 million fewer people work in the country at period 52, 1.3%, since
+    the inflated budgets abroad had also bought more of what it makes.
   left_out: |
     - DEBT OWED ABROAD. In the real world these governments owe much of their
       debt to lenders in the rich countries, and what they pay on it is a
       large part of imperial rent. Here every region owes only its own
-      businesses, so no rent leaves this way, and the game understates imperial rent by
-      that much. It belongs to banks, after 0.6.0.
+      businesses, so no rent leaves this way, and the
+      game understates imperial rent by that much. It belongs to banks, after 0.6.0.
     - OPENING DEBT. The regions open owing nothing, and real ones don't.
     - DEFICITS AS LARGE AS THE REAL ONES. The bound is two periods of taxes;
       real governments owe far more.

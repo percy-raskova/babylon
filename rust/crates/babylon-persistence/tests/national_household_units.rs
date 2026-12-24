@@ -4787,9 +4787,9 @@ fn a_table_that_does_not_fit_the_opening_is_refused() {
 /// workplaces, written in words (PER-366), then moved both, and so did the name of its households' own business.
 /// Offices, care and leisure taking their fuel through the power supplier (ADR510) then moved both.
 const DEALT_OPENING_CATALOG_DIGEST: &str =
-    "3df05dd70050c3efaf32a94848299b856f06bee78a079f30b9aae3596096ac15";
+    "4a4be88a975c04657ed89ca206b79ceeb9668c196440091052cb68914c8c0f63";
 const DEALT_OPENING_FOUNDATION_DIGEST: &str =
-    "9eee41096896ab3a21849a28e11d7389db2aad7a10b77ebb0502473791710cb3";
+    "aed82218bdf952bf86b14ee3be7cb4d603f0b3a89991d880ed830ec9e28291f0";
 
 /// Task 13, step 1: a side file with no demand row compiles every byte of Task 12's opening, catalog and state.
 #[test]
@@ -4977,7 +4977,7 @@ const DEMAND_TEXT_SHA256: &str = "dd10e41201f73a7e453beff9234563e454900bb86d88a2
 
 /// The sha256 of the game's own side file's text, pinned as the rebuilt country's is.
 const GAME_DEMAND_TEXT_SHA256: &str =
-    "1e091a6957ede2f960be0cbba945e12af09eb13a3dce50ebbc199d3705c8acdf";
+    "ca2c81cae4138be26a4c9eeb6d7018a0876e1bbf505db7e612283e54f997e1b7";
 
 /// The side file of the country a new national game plays (ADR373).
 const OPENING_GAME: &[u8] =

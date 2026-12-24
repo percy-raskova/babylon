@@ -1079,7 +1079,11 @@ fn every_workplace_can_pay_for_its_first_period() {
     assert!(short.is_empty(), "workplaces short: {short:?}");
     assert_eq!(
         unplanned,
-        BTreeMap::from([("CapitalGoods".to_owned(), (1, 49))])
+        BTreeMap::from([
+            ("CapitalGoods".to_owned(), (1, 49)),
+            // One person in Kusilvak, Alaska, whose hours are fewer than a batch takes.
+            ("LeisureHospitality".to_owned(), (1, 1)),
+        ])
     );
 }
 
@@ -3501,13 +3505,13 @@ fn country_services_are_bought_across_the_country() {
     // Units of each service dealt out of state, units dealt to a provider at home, and units whose provider is
     // abroad (set aside from both sums; `crossing_rows_fit_their_bounds` holds those rows). They follow the numbers.
     for (key, pinned_out, pinned_dealt, pinned_abroad) in [
-        ("utility", 2_396_399_854_u64, 21_508_360_514_u64, 0_u64),
-        ("leisure", 57_146_865, 1_012_310_474, 0),
+        ("utility", 2_394_330_260_u64, 21_492_507_856_u64, 0_u64),
+        ("leisure", 57_088_005, 1_011_960_494, 0),
         (
             "business_services",
-            16_251_009_439,
-            118_128_841_493,
-            4_246_419_006,
+            16_252_783_882,
+            118_147_835_893,
+            4_247_101_810,
         ),
     ] {
         let (with, providers, without, all) = custom_of(catalog, &policy, key);
@@ -3845,8 +3849,8 @@ fn no_household_crosses() {
     println!("{checked} household rows of {CROSSING_KEY}");
 }
 
-const CROSSING_SERVICE_INPUTS: usize = 25_235;
-const CROSSING_CONNECTIONS: usize = 34_509;
+const CROSSING_SERVICE_INPUTS: usize = 25_212;
+const CROSSING_CONNECTIONS: usize = 34_486;
 
 #[test]
 fn crossing_rows_fit_their_bounds() {
@@ -4261,7 +4265,7 @@ fn the_dealing_of_goods_fits_its_bounds() {
     println!("restocking rows, supplier routes, route stages, memberships: {counts:?}; {pools} hundredths of a pool a stage on mean");
     assert!(counts.0 <= 262_144 && counts.1 <= 262_144);
     assert!(counts.2 <= 65_536 && counts.3 <= 262_144);
-    assert_eq!(counts, (57_508, 65_150, 9_546, 54_281));
+    assert_eq!(counts, (57_434, 65_076, 9_694, 55_062));
 }
 
 // ---- Task 14b: own prices, the shop's paid price and the refusal under cost ----

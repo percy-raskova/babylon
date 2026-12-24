@@ -227,6 +227,18 @@ class Settings:
     fuel_through_power: frozenset[str] = frozenset(
         {"business_services", "household_services", "leisure_hospitality"}
     )
+    # The smallest batch a trade may be written in (ADR510 R5). The engine rounds the batches a machine runs in
+    # a period up to a whole number, so a smaller batch takes away most of the trade's room to spare: at 20,000
+    # units in place of 50,000 the power supplier's fell from 31 in 100 to 2. These are the batches the game
+    # opened with before ADR510, so that a change of what trades buy does not also change their machines' room.
+    batch_floor: Mapping[str, int] = field(
+        default_factory=lambda: {
+            "business_services": 20_000,
+            "energy_utilities": 50_000,
+            "leisure_hospitality": 5_000,
+            "manufacturing": 5_000,
+        }
+    )
     # The design's figures, never solved.
     tier_sizes: tuple[Fraction, Fraction, Fraction] = (
         Fraction(2, 5),

@@ -731,18 +731,18 @@ output = "resources"
 output_units_per_batch = 10000
 
 [process.energy_utilities]
-inputs = { consumer_goods = 185, food = 2, materials = 102, resources = 3365 }
-labor_hours_per_batch = 109
+inputs = { consumer_goods = 462, food = 6, materials = 254, resources = 8413 }
+labor_hours_per_batch = 273
 margin_bps = 2812
 output = "utility"
-output_units_per_batch = 20000
+output_units_per_batch = 50000
 
 [process.manufacturing]
-inputs = { business_services = 1208, consumer_goods = 78, food = 71, household_services = 3, housing = 60, leisure = 20, resources = 80, utility = 178 }
-labor_hours_per_batch = 99
+inputs = { business_services = 3021, consumer_goods = 195, food = 177, household_services = 8, housing = 150, leisure = 50, resources = 200, utility = 445 }
+labor_hours_per_batch = 248
 margin_bps = 1455
 output = "materials"
-output_units_per_batch = 2000
+output_units_per_batch = 5000
 
 [process.capital_goods]
 inputs = { business_services = 77347, consumer_goods = 8410, household_services = 83, housing = 3468, leisure = 529, materials = 16904, resources = 507, utility = 3653 }
@@ -766,11 +766,11 @@ output = "household_services"
 output_units_per_batch = 800
 
 [process.business_services]
-inputs = { consumer_goods = 62, food = 2, materials = 40 }
-labor_hours_per_batch = 127
+inputs = { consumer_goods = 249, food = 10, materials = 160 }
+labor_hours_per_batch = 508
 margin_bps = 2484
 output = "business_services"
-output_units_per_batch = 5000
+output_units_per_batch = 20000
 
 [process.public_provisioning]
 inputs = { business_services = 1889, consumer_goods = 111, food = 87, housing = 186, materials = 72, resources = 24, utility = 250 }
@@ -786,11 +786,11 @@ output = "consumer_goods"
 output_units_per_batch = 10000
 
 [process.leisure_hospitality]
-inputs = { business_services = 612, consumer_goods = 13, food = 63, housing = 40, materials = 13, utility = 53 }
-labor_hours_per_batch = 111
+inputs = { business_services = 1531, consumer_goods = 33, food = 158, housing = 101, materials = 32, utility = 131 }
+labor_hours_per_batch = 277
 margin_bps = 467
 output = "leisure"
-output_units_per_batch = 2000
+output_units_per_batch = 5000
 
 [[household_needs]]
 basis = "persons"
@@ -922,8 +922,8 @@ participation_bps = 4500
 opening_employment_bps = 9000
 persons_per_household = 3
 wage_fraction_bps = 8333
-export_bps = { business_services = 1560, consumer_goods = 790, equipment = 0, food = 777, materials = 1193, resources = 1692 }
-function_weights_bps = [1506, 320, 674, 280, 1907, 70, 54, 228, 3831, 10, 435, 685]
+export_bps = { business_services = 1561, consumer_goods = 790, equipment = 0, food = 777, materials = 1194, resources = 1692 }
+function_weights_bps = [1506, 320, 674, 280, 1907, 70, 54, 228, 3830, 10, 436, 685]
 price_scale_bps = 10000
 
 [counterpart."mexico"]
@@ -932,7 +932,7 @@ opening_employment_bps = 9000
 persons_per_household = 3
 wage_fraction_bps = 2916
 export_bps = { business_services = 309, consumer_goods = 156, equipment = 0, food = 154, materials = 236, resources = 335 }
-function_weights_bps = [1611, 275, 670, 239, 1907, 69, 51, 227, 3843, 9, 414, 685]
+function_weights_bps = [1611, 275, 670, 239, 1907, 69, 51, 227, 3842, 9, 415, 685]
 price_scale_bps = 10000
 
 [counterpart."china"]
@@ -941,7 +941,7 @@ opening_employment_bps = 9000
 persons_per_household = 3
 wage_fraction_bps = 4166
 export_bps = { business_services = 31, consumer_goods = 16, equipment = 0, food = 15, materials = 24, resources = 34 }
-function_weights_bps = [1624, 256, 669, 220, 1907, 69, 50, 223, 3890, 9, 398, 685]
+function_weights_bps = [1624, 256, 669, 220, 1907, 69, 50, 224, 3889, 9, 398, 685]
 price_scale_bps = 10000
 
 [counterpart."russia"]
@@ -950,7 +950,7 @@ opening_employment_bps = 9000
 persons_per_household = 3
 wage_fraction_bps = 4583
 export_bps = { business_services = 350, consumer_goods = 177, equipment = 0, food = 174, materials = 267, resources = 379 }
-function_weights_bps = [1606, 275, 670, 238, 1907, 69, 50, 226, 3854, 9, 411, 685]
+function_weights_bps = [1606, 275, 670, 238, 1907, 69, 50, 226, 3853, 9, 412, 685]
 price_scale_bps = 10000
 
 [counterpart."india"]
@@ -959,7 +959,7 @@ opening_employment_bps = 9000
 persons_per_household = 3
 wage_fraction_bps = 2083
 export_bps = { business_services = 30, consumer_goods = 15, equipment = 0, food = 15, materials = 23, resources = 32 }
-function_weights_bps = [1625, 256, 669, 220, 1907, 69, 50, 224, 3888, 9, 398, 685]
+function_weights_bps = [1625, 256, 669, 220, 1907, 69, 50, 224, 3887, 9, 399, 685]
 price_scale_bps = 10000
 
 [counterpart."japan"]
@@ -968,7 +968,7 @@ opening_employment_bps = 9000
 persons_per_household = 3
 wage_fraction_bps = 9166
 export_bps = { business_services = 559, consumer_goods = 283, equipment = 0, food = 278, materials = 428, resources = 606 }
-function_weights_bps = [1581, 276, 671, 241, 1907, 69, 50, 225, 3877, 9, 409, 685]
+function_weights_bps = [1581, 276, 671, 241, 1907, 69, 50, 225, 3876, 9, 410, 685]
 price_scale_bps = 10000
 
 [counterpart."european_union"]
@@ -977,7 +977,7 @@ opening_employment_bps = 9000
 persons_per_household = 3
 wage_fraction_bps = 9166
 export_bps = { business_services = 150, consumer_goods = 76, equipment = 0, food = 75, materials = 115, resources = 163 }
-function_weights_bps = [1614, 260, 669, 224, 1907, 69, 50, 224, 3890, 9, 399, 685]
+function_weights_bps = [1614, 260, 669, 224, 1907, 69, 50, 224, 3889, 9, 400, 685]
 price_scale_bps = 10000
 
 [counterpart."remaining_europe"]
@@ -986,7 +986,7 @@ opening_employment_bps = 9000
 persons_per_household = 3
 wage_fraction_bps = 5833
 export_bps = { business_services = 359, consumer_goods = 182, equipment = 0, food = 179, materials = 275, resources = 390 }
-function_weights_bps = [1602, 274, 670, 236, 1907, 69, 50, 225, 3863, 9, 410, 685]
+function_weights_bps = [1602, 274, 670, 236, 1908, 69, 50, 225, 3862, 9, 410, 685]
 price_scale_bps = 10000
 
 [counterpart."latin_america_caribbean"]
@@ -995,7 +995,7 @@ opening_employment_bps = 9000
 persons_per_household = 3
 wage_fraction_bps = 2916
 export_bps = { business_services = 73, consumer_goods = 37, equipment = 0, food = 36, materials = 56, resources = 79 }
-function_weights_bps = [1623, 259, 669, 223, 1907, 69, 50, 224, 3882, 9, 400, 685]
+function_weights_bps = [1623, 259, 669, 223, 1907, 69, 50, 224, 3881, 9, 401, 685]
 price_scale_bps = 10000
 
 [counterpart."west_asia_north_africa"]
@@ -1004,7 +1004,7 @@ opening_employment_bps = 9000
 persons_per_household = 3
 wage_fraction_bps = 3333
 export_bps = { business_services = 65, consumer_goods = 33, equipment = 0, food = 33, materials = 50, resources = 71 }
-function_weights_bps = [1622, 259, 669, 222, 1907, 69, 50, 224, 3884, 9, 400, 685]
+function_weights_bps = [1622, 259, 669, 222, 1907, 69, 50, 224, 3883, 9, 401, 685]
 price_scale_bps = 10000
 
 [counterpart."sub_saharan_africa"]
@@ -1013,7 +1013,7 @@ opening_employment_bps = 9000
 persons_per_household = 3
 wage_fraction_bps = 1666
 export_bps = { business_services = 36, consumer_goods = 18, equipment = 0, food = 18, materials = 28, resources = 39 }
-function_weights_bps = [1624, 256, 669, 222, 1907, 69, 50, 224, 3886, 9, 399, 685]
+function_weights_bps = [1624, 256, 669, 222, 1907, 69, 50, 224, 3885, 9, 400, 685]
 price_scale_bps = 10000
 
 [counterpart."remaining_asia_pacific"]
@@ -1022,7 +1022,7 @@ opening_employment_bps = 9000
 persons_per_household = 3
 wage_fraction_bps = 3750
 export_bps = { business_services = 33, consumer_goods = 17, equipment = 0, food = 17, materials = 25, resources = 36 }
-function_weights_bps = [1624, 256, 669, 220, 1907, 69, 50, 224, 3889, 9, 398, 685]
+function_weights_bps = [1624, 256, 669, 220, 1907, 69, 50, 224, 3888, 9, 399, 685]
 price_scale_bps = 10000
 
 # Separate dependencies use source persons when available. The missing UM
@@ -1033,7 +1033,7 @@ opening_employment_bps = 9000
 persons_per_household = 3
 wage_fraction_bps = 10000
 export_bps = { business_services = 0, consumer_goods = 0, equipment = 0, food = 0, materials = 0, resources = 0 }
-function_weights_bps = [1626, 254, 669, 218, 1907, 69, 50, 223, 3894, 9, 396, 685]
+function_weights_bps = [1626, 254, 669, 219, 1907, 69, 50, 223, 3892, 9, 397, 685]
 price_scale_bps = 10000
 missing_population_game_persons = 50
 
@@ -1267,113 +1267,113 @@ evidence_class = "Designed"
 
 # Luxury scales: an account whose money passes its three tiers buys its luxuries again (call 20).
 [luxury_scale.by_account]
-"02013/at:no-earner-owner" = 24904
-"02016/at:earning-owner" = 10410
-"02016/at:no-earner-owner" = 30218
-"02060/at:no-earner-owner" = 12407
-"02068/at:earning-owner" = 14919
-"02068/at:no-earner-owner" = 24470
-"02164/at:earning-owner" = 11415
-"02185/at:no-earner-owner" = 11196
-"02230/at:no-earner-owner" = 12202
-"04013/below:no-earner-owner" = 11030
+"02013/at:no-earner-owner" = 24901
+"02016/at:earning-owner" = 10413
+"02016/at:no-earner-owner" = 30239
+"02060/at:no-earner-owner" = 12400
+"02068/at:earning-owner" = 14916
+"02068/at:no-earner-owner" = 24457
+"02164/at:earning-owner" = 11413
+"02185/at:no-earner-owner" = 11200
+"02230/at:no-earner-owner" = 12195
+"04013/below:no-earner-owner" = 11031
 "06037/at:no-earner-owner" = 10820
-"06059/at:no-earner-owner" = 12229
-"06073/at:no-earner-owner" = 12863
-"06075/at:earning-owner" = 23612
-"06075/at:no-earner-owner" = 34253
-"06085/below:earning-better-paid-forty" = 13970
-"06085/below:earning-owner" = 33497
+"06059/at:no-earner-owner" = 12232
+"06073/at:no-earner-owner" = 12862
+"06075/at:earning-owner" = 23621
+"06075/at:no-earner-owner" = 34267
+"06085/below:earning-better-paid-forty" = 13971
+"06085/below:earning-owner" = 33495
 "06085/below:no-earner-owner" = 36027
-"08031/above:earning-owner" = 11924
-"08031/above:no-earner-owner" = 14851
+"08031/above:earning-owner" = 11926
+"08031/above:no-earner-owner" = 14852
 "08031/below:earning-owner" = 11980
 "08031/below:no-earner-owner" = 18265
-"09110/above:earning-owner" = 11843
+"09110/above:earning-owner" = 11842
 "09110/above:no-earner-owner" = 12525
-"09190/below:earning-owner" = 20026
-"09190/below:no-earner-owner" = 35919
-"10003/below:earning-owner" = 12681
-"11001/at:earning-owner" = 12108
-"11001/at:no-earner-owner" = 12415
-"12011/at:no-earner-owner" = 13321
-"12086/above:no-earner-owner" = 13669
-"12086/below:no-earner-owner" = 15439
-"13121/at:earning-owner" = 15782
-"13121/at:no-earner-owner" = 22601
-"16001/below:no-earner-owner" = 10355
-"17031:earning-owner" = 12494
-"17031:no-earner-owner" = 14001
-"17043/above:earning-owner" = 12302
-"17043/above:no-earner-owner" = 13620
-"18097/above:earning-owner" = 11239
-"20091/below:earning-owner" = 11356
-"20091/below:no-earner-owner" = 17099
+"09190/below:earning-owner" = 20025
+"09190/below:no-earner-owner" = 35903
+"10003/below:earning-owner" = 12680
+"11001/at:earning-owner" = 12111
+"11001/at:no-earner-owner" = 12419
+"12011/at:no-earner-owner" = 13324
+"12086/above:no-earner-owner" = 13668
+"12086/below:no-earner-owner" = 15440
+"13121/at:earning-owner" = 15780
+"13121/at:no-earner-owner" = 22598
+"16001/below:no-earner-owner" = 10354
+"17031:earning-owner" = 12493
+"17031:no-earner-owner" = 14000
+"17043/above:earning-owner" = 12300
+"17043/above:no-earner-owner" = 13617
+"18097/above:earning-owner" = 11237
+"20091/below:earning-owner" = 11354
+"20091/below:no-earner-owner" = 17093
 "23005/below:no-earner-owner" = 11212
 "24031/below:earning-owner" = 12194
-"24031/below:no-earner-owner" = 13008
-"25007/at:no-earner-owner" = 16011
-"25017/below:earning-owner" = 20355
-"25017/below:no-earner-owner" = 19411
-"25019/at:no-earner-owner" = 22902
-"25025/at:earning-better-paid-forty" = 10446
-"25025/at:earning-owner" = 25807
-"25025/at:no-earner-owner" = 26774
-"26125/below:no-earner-owner" = 11604
-"27053/above:earning-owner" = 12146
-"27053/above:no-earner-owner" = 12289
-"29095/above:earning-owner" = 10539
-"29189/above:earning-owner" = 10212
-"29189/above:no-earner-owner" = 12880
-"30111/below:no-earner-owner" = 11225
-"31055/above:earning-owner" = 10033
-"31109/below:no-earner-owner" = 10422
+"24031/below:no-earner-owner" = 13007
+"25007/at:no-earner-owner" = 16021
+"25017/below:earning-owner" = 20357
+"25017/below:no-earner-owner" = 19420
+"25019/at:no-earner-owner" = 22909
+"25025/at:earning-better-paid-forty" = 10445
+"25025/at:earning-owner" = 25808
+"25025/at:no-earner-owner" = 26773
+"26125/below:no-earner-owner" = 11601
+"27053/above:earning-owner" = 12143
+"27053/above:no-earner-owner" = 12291
+"29095/above:earning-owner" = 10537
+"29189/above:earning-owner" = 10213
+"29189/above:no-earner-owner" = 12876
+"30111/below:no-earner-owner" = 11224
+"31055/above:earning-owner" = 10031
+"31109/below:no-earner-owner" = 10419
 "33011/above:no-earner-owner" = 12990
 "33011/below:earning-owner" = 11119
 "33011/below:no-earner-owner" = 12274
-"34003/above:earning-owner" = 10410
+"34003/above:earning-owner" = 10412
 "34003/above:no-earner-owner" = 11804
 "34003/below:no-earner-owner" = 12026
-"36061/at:earning-owner" = 18462
-"36061/at:no-earner-owner" = 40639
-"36119/above:earning-owner" = 10797
-"36119/above:no-earner-owner" = 14290
-"37119/below:earning-owner" = 12028
-"37119/below:no-earner-owner" = 18953
-"37183/below:earning-owner" = 10631
-"37183/below:no-earner-owner" = 13666
-"38017/below:no-earner-owner" = 10504
-"39049/above:earning-owner" = 10232
-"39049/above:no-earner-owner" = 10003
-"39061/above:earning-owner" = 10537
-"39061/above:no-earner-owner" = 11355
-"41051/below:earning-owner" = 11618
-"41051/below:no-earner-owner" = 12449
+"36061/at:earning-owner" = 18470
+"36061/at:no-earner-owner" = 40641
+"36119/above:earning-owner" = 10800
+"36119/above:no-earner-owner" = 14289
+"37119/below:earning-owner" = 12026
+"37119/below:no-earner-owner" = 18949
+"37183/below:earning-owner" = 10630
+"37183/below:no-earner-owner" = 13665
+"38017/below:no-earner-owner" = 10503
+"39049/above:earning-owner" = 10230
+"39049/above:no-earner-owner" = 10001
+"39061/above:earning-owner" = 10534
+"39061/above:no-earner-owner" = 11352
+"41051/below:earning-owner" = 11617
+"41051/below:no-earner-owner" = 12450
 "42003/below:no-earner-owner" = 10194
-"42101/above:earning-owner" = 10546
+"42101/above:earning-owner" = 10545
 "42101/below:earning-owner" = 10159
 "42101/below:no-earner-owner" = 13540
-"45019/below:no-earner-owner" = 10138
-"47037/below:no-earner-owner" = 11144
-"48085/below:earning-owner" = 15823
-"48085/below:no-earner-owner" = 20583
-"48113/at:earning-owner" = 12258
-"48113/at:no-earner-owner" = 16048
+"45019/below:no-earner-owner" = 10140
+"47037/below:no-earner-owner" = 11142
+"48085/below:earning-owner" = 15820
+"48085/below:no-earner-owner" = 20578
+"48113/at:earning-owner" = 12259
+"48113/at:no-earner-owner" = 16046
 "48201/at:earning-owner" = 12936
 "48201/at:no-earner-owner" = 12053
-"48439/above:no-earner-owner" = 10946
-"48439/below:no-earner-owner" = 10640
-"48453/above:earning-owner" = 15829
-"48453/above:no-earner-owner" = 19756
+"48439/above:no-earner-owner" = 10944
+"48439/below:no-earner-owner" = 10638
+"48453/above:earning-owner" = 15828
+"48453/above:no-earner-owner" = 19760
 "48453/below:earning-owner" = 10327
-"48453/below:no-earner-owner" = 14878
-"49035/above:no-earner-owner" = 15283
-"50007/below:no-earner-owner" = 11253
-"51013/below:earning-owner" = 27373
-"51013/below:no-earner-owner" = 23704
-"51059/above:earning-owner" = 15455
+"48453/below:no-earner-owner" = 14876
+"49035/above:no-earner-owner" = 15278
+"50007/below:no-earner-owner" = 11256
+"51013/below:earning-owner" = 27368
+"51013/below:no-earner-owner" = 23707
+"51059/above:earning-owner" = 15454
 "51059/above:no-earner-owner" = 19179
-"53033/at:earning-owner" = 22688
-"53033/at:no-earner-owner" = 31838
-"53055/at:no-earner-owner" = 10671
-"55025/below:no-earner-owner" = 10162
+"53033/at:earning-owner" = 22693
+"53033/at:no-earner-owner" = 31833
+"53055/at:no-earner-owner" = 10676
+"55025/below:no-earner-owner" = 10159

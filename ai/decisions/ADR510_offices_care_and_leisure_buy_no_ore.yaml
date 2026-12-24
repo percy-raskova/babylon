@@ -40,6 +40,11 @@ ADR510_offices_care_and_leisure_buy_no_ore:
     tier's money over 1 in 100 off its size, and here it did, by 7 in 100,000. One product may then take its other
     whole units: of those that put both tiers back in bounds, the one nearest what households buy. The check itself
     is unchanged and still refuses.
+
+    R5. Four trades keep the batch they had: power 50,000 units, business services 20,000, materials and leisure
+    5,000 (`batch_floor`). The builder takes the smallest batch that is close, and with the new figures it took
+    smaller ones. The engine rounds the batches a machine runs in a period up to a whole number, so the batch sets
+    how much room a trade's machines have to spare. At 20,000 units the power supplier's fell from 31 in 100 to 2.
   measured: |
     The rebuilt opening, before and after: restocking rows 64,097 and 57,508, supplier routes 71,739 and 65,150,
     route stages 10,030 and 9,546. Every balance of the accounts still closes within 1 in 1,000. Power costs 3.1 in

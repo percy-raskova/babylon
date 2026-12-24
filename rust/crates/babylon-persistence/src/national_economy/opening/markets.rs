@@ -1977,7 +1977,7 @@ mod foreign_share_controls {
         );
         assert_eq!(
             foreign_share_bps(&policy, canada, "business_services"),
-            Ok(1_560)
+            Ok(1_561)
         );
         assert_eq!(foreign_share_bps(&policy, wayne(), "food"), Ok(1_191));
         let fixture = NationalGamePolicy::parse(&uncrossed_text()).expect("the text admits");

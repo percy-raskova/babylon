@@ -70,6 +70,8 @@ meta:
   # Debian package (all mainline).
   # ADR400 = pay cuts in the news (mainline; ADR392 to ADR399 are left to lanes open beside it).
   # ADR420-424 = the game ontology (PER-425), claimed 2026-12-23.
+  # ADR395 = the dependencies' ways out when a maker is short, ADR403 = their food aid and pensions, ADR404 = food
+  # stamps (PER-405).
   # ADR450-459 = jails and prisons, claimed 2026-12-23.
 decisions:
   ADR450_people_held_are_counted_once:
@@ -87,6 +89,16 @@ decisions:
     status: accepted
     date: '2026-12-23'
     file: ADR452_the_members_hours_reach_a_prison.yaml
+  ADR403_the_country_pays_its_dependencies_food_aid_and_pensions:
+    title: The country's fund pays the people of five United States dependencies the food aid and the Social Security they are paid in fact
+    status: accepted
+    date: '2026-12-23'
+    file: ADR403_the_country_pays_its_dependencies_food_aid_and_pensions.yaml
+  ADR395_a_dependency_buys_outside_when_its_own_maker_is_short:
+    title: A workplace in a United States dependency also orders from three county makers and from every region abroad when its own place's one maker cannot fill the order
+    status: accepted
+    date: '2026-12-23'
+    file: ADR395_a_dependency_buys_outside_when_its_own_maker_is_short.yaml
   ADR400_pay_cuts_are_the_countys_news:
     title: The period's news tells each cut of pay in the organization's county, whole where our members work and grouped elsewhere, and the causal record files the county's steps of pay
     status: accepted

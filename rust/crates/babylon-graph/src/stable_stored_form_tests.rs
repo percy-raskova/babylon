@@ -1,7 +1,5 @@
 use crate::stable_element::StableIdentityError;
-use crate::stable_state::{
-    compose_stable_graph_state_from_rows, StableGraphState, StableGraphStateRowsInput,
-};
+use crate::stable_state::{self, StableGraphState, StableGraphStateRowsInput};
 
 fn text(value: &str) -> String {
     value.to_owned()
@@ -60,7 +58,7 @@ fn every_section() -> StableGraphStateRowsInput {
 }
 
 fn state() -> StableGraphState {
-    compose_stable_graph_state_from_rows("test/stored", every_section())
+    stable_state::compose_stable_graph_state_from_rows("test/stored", every_section())
         .expect("the authored rows compose")
 }
 
@@ -185,7 +183,8 @@ fn a_state_with_one_node_and_nothing_else_reads_back() {
     rows.hyperedge_f64.clear();
     rows.membership_f64.clear();
     rows.membership_currency.clear();
-    let written = compose_stable_graph_state_from_rows("test/stored", rows).expect("one node");
+    let written =
+        stable_state::compose_stable_graph_state_from_rows("test/stored", rows).expect("one node");
     assert_eq!(
         StableGraphState::decode(written.stored_bytes()),
         Ok(written.clone())
@@ -211,8 +210,8 @@ fn a_changed_row_changes_the_stored_bytes_and_the_identity() {
         if place == 2 {
             rows.edge_f64[0].2 = text("clerks");
         }
-        let changed =
-            compose_stable_graph_state_from_rows("test/stored", rows).expect("the rows compose");
+        let changed = stable_state::compose_stable_graph_state_from_rows("test/stored", rows)
+            .expect("the rows compose");
         assert_ne!(
             changed.stored_bytes(),
             base.stored_bytes(),
@@ -248,7 +247,7 @@ fn a_row_with_no_owner_is_refused() {
         let mut rows = every_section();
         change(&mut rows);
         assert_eq!(
-            compose_stable_graph_state_from_rows("test/stored", rows),
+            stable_state::compose_stable_graph_state_from_rows("test/stored", rows),
             Err(StableIdentityError::CanonicalBytes { field })
         );
     }

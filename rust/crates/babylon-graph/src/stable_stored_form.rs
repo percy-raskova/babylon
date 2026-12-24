@@ -23,10 +23,9 @@ use std::collections::BTreeSet;
 
 use crate::stable_element::StableIdentityError;
 use crate::stable_state::{
-    checked_u32, copy_stable_string, reserve_rows, validate_state_byte_size, StableGraphStateRows,
-    StableGraphStateRowsInput, MAX_STABLE_GRAPH_ATTRIBUTES, MAX_STABLE_GRAPH_ELEMENTS,
-    MAX_STABLE_GRAPH_FACT_UNITS, MAX_STABLE_GRAPH_HYPEREDGE_MEMBERS, MAX_STABLE_GRAPH_NODES,
-    MAX_STABLE_GRAPH_STATE_BYTES,
+    self, StableGraphStateRows, StableGraphStateRowsInput, MAX_STABLE_GRAPH_ATTRIBUTES,
+    MAX_STABLE_GRAPH_ELEMENTS, MAX_STABLE_GRAPH_FACT_UNITS, MAX_STABLE_GRAPH_HYPEREDGE_MEMBERS,
+    MAX_STABLE_GRAPH_NODES, MAX_STABLE_GRAPH_STATE_BYTES,
 };
 
 const STORED_GRAPH_DOMAIN: &[u8] = b"babylon.stored-stable-graph";
@@ -157,7 +156,7 @@ struct Writer(Vec<u8>);
 
 impl Writer {
     fn put(&mut self, bytes: &[u8]) -> Result<(), StableIdentityError> {
-        validate_state_byte_size(self.0.len().saturating_add(bytes.len()))?;
+        stable_state::validate_state_byte_size(self.0.len().saturating_add(bytes.len()))?;
         self.0
             .try_reserve(bytes.len())
             .map_err(|_| StableIdentityError::Allocation {
@@ -169,11 +168,11 @@ impl Writer {
     }
 
     fn count(&mut self, count: usize) -> Result<(), StableIdentityError> {
-        self.put(&checked_u32("stored graph count", count)?.to_be_bytes())
+        self.put(&stable_state::checked_u32("stored graph count", count)?.to_be_bytes())
     }
 
     fn place(&mut self, place: usize) -> Result<(), StableIdentityError> {
-        self.put(&checked_u32("stored graph place", place)?.to_be_bytes())
+        self.put(&stable_state::checked_u32("stored graph place", place)?.to_be_bytes())
     }
 
     fn name(&mut self, name: &str) -> Result<(), StableIdentityError> {
@@ -228,7 +227,7 @@ pub(crate) fn decode(
     bytes: &[u8],
 ) -> Result<(String, StableGraphStateRowsInput), StableIdentityError> {
     if bytes.len() > MAX_STABLE_GRAPH_STATE_BYTES {
-        validate_state_byte_size(bytes.len())?;
+        stable_state::validate_state_byte_size(bytes.len())?;
     }
     let mut input = Reader(bytes);
     if input.take(STORED_GRAPH_DOMAIN.len())? != STORED_GRAPH_DOMAIN {
@@ -277,7 +276,7 @@ pub(crate) fn decode(
             maximum: MAX_STABLE_GRAPH_FACT_UNITS,
         });
     }
-    let mut memberships = reserve_rows("stored graph memberships", members)?;
+    let mut memberships = stable_state::reserve_rows("stored graph memberships", members)?;
     for (name, _, members) in &hyperedges {
         memberships.extend(members.iter().map(|member| (name, member)));
     }
@@ -372,7 +371,7 @@ impl<'a> Reader<'a> {
         let length = self.index()?;
         let text = std::str::from_utf8(self.take(length)?)
             .map_err(|_| refusal("stored graph name bytes"))?;
-        copy_stable_string("stored graph name", text)
+        stable_state::copy_stable_string("stored graph name", text)
     }
 
     /// Read a place and return what stands there.
@@ -413,7 +412,7 @@ impl<'a> Reader<'a> {
         if actual > self.0.len() {
             return Err(refusal("stored graph count"));
         }
-        let mut rows = reserve_rows(section, actual)?;
+        let mut rows = stable_state::reserve_rows(section, actual)?;
         for _ in 0..actual {
             rows.push(row(self)?);
         }

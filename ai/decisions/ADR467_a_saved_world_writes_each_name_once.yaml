@@ -13,8 +13,10 @@ ADR467_a_saved_world_writes_each_name_once:
     workplaces, who works where and for how much. The stored graph may take
     128 MiB, 134,217,728 bytes (the ceremony of 2026-12-11). The national
     game opens at 118,672,638 bytes and is at 121,498,461 after seven turns.
-    Dividing the groups further, as class rules and nation do, multiplies its
-    two biggest parts and would pass the bound.
+    A rule that divides the groups further multiplies its two biggest parts
+    and would pass the bound. The saved opening adds the
+    resolver's list of names to the graph under a bound of the same size, and
+    had 149,795 bytes left.
 
     At the opening 90.5 million of those bytes are rows that hold a zero. The
     zeros were not the cause. A row repeated the names of its workplace, its
@@ -54,9 +56,31 @@ ADR467_a_saved_world_writes_each_name_once:
     Two other limits stand where they were, and dividing the groups further
     uses them up: the graph may have 262,144 nodes, of which the game has
     109,453, and the resolver's list of names 16,777,216 bytes, of which it
-    has 9,129,760. The second repeats names the graph holds.
+    has 9,129,760. The second repeats names the graph holds. The class rules
+    under way (PER-425) add no node, and nations (PER-371) add eight.
   verification: |
-    PLACEHOLDER
+    The national game, on a computer with 4 cores and 16 GB:
+
+                                              before          after
+      the opening's graph, bytes         118,672,638     18,229,977
+      the graph of turn 3, bytes                         18,726,355
+      the opening as a saved foundation,
+        which adds the resolver's names  134,067,933     33,625,272
+      a keyframe in the database, bytes   12,600,000      5,800,000
+
+    One game played both ways for seven turns, each ordered at once, and
+    opened again after the fifth. Every world hash is the same. So is every
+    row the saves hold about people, workplaces, goods, money and events,
+    column by column, and the nine digests of the graph's rows in each turn.
+    What differs is the opening's digest and what is bound to it: the content
+    hash of a turn, the digests of checkpoints and the reference to the
+    foundation. The full view is ready 84 seconds after a turn closes, where
+    it took 110, and the game's worst moment without its window holds 7.0 GB,
+    where it held 7.4.
+
+    the_class_game_plays_the_same_periods_from_its_stored_bytes holds a game
+    opened from its save to the founded one. stable_stored_form_tests.rs pins
+    the stored bytes, and refuses or tells apart every changed byte.
   related:
     - ADR465_the_game_plays_on_a_sixteen_gigabyte_computer
     - ADR269_sparse_household_budgets

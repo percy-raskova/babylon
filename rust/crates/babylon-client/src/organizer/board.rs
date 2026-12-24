@@ -520,6 +520,7 @@ const BOARDS: [(&str, OrganizerInspector); 18] = [
     (super::government::TITLE, OrganizerInspector::Government),
     (super::election_notice::TITLE, OrganizerInspector::Election),
     (super::abroad::TITLE, OrganizerInspector::Abroad),
+    (super::prisons::TITLE, OrganizerInspector::Prisons),
     ("County ledger", OrganizerInspector::CountyLedger),
     ("Household roster", OrganizerInspector::CountyRoster),
     ("County session", OrganizerInspector::CountySession),
@@ -1004,6 +1005,7 @@ pub(super) fn install(app: &mut App) {
     super::meeting_cards::install(app);
     super::campaign_cards::install(app);
     super::government::install(app);
+    super::prisons::install(app);
     super::government_read::install(app);
     app.add_systems(
         Update,

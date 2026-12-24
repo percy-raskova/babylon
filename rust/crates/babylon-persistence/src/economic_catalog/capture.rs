@@ -861,6 +861,10 @@ mod tests {
         ));
         by_hand.push(b'\n');
         by_hand.extend_from_slice(include_bytes!(
+            "../../../../../content/scenarios/national-rebuilt/prisons.toml"
+        ));
+        by_hand.push(b'\n');
+        by_hand.extend_from_slice(include_bytes!(
             "../../../../../content/scenarios/national-rebuilt/game.toml"
         ));
         assert_eq!(defines, by_hand);

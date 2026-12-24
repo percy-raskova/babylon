@@ -36,6 +36,12 @@ rule    = "imperial-rent/abroad-p2-movement"
 sample  = "imperial-rent/organizing-abroad"
 slot    = 0
 
+[[kernel_slot]]
+ordinal = 3
+rule    = "control-ratio/prison-p3-organizing"
+sample  = "control-ratio/organizing-inside"
+slot    = 0
+
 [[set]]
 id        = "carceral/arc"
 scenario  = "scenarios/carceral-arc-conformance.bscn"

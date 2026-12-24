@@ -78,6 +78,7 @@ meta:
   # stamps, ADR405 = goods go the way that costs least,
   # ADR470 = fuel by pipeline and to every place (PER-405).
   # ADR465 = the whole game on a computer with 16 GB of memory (mainline).
+  # ADR450-459 = jails and prisons, claimed 2026-12-23.
   # ADR490 to ADR499 = crime and the street economy (PER-427), claimed 2026-12-24.
 decisions:
   ADR490_people_who_go_short_turn_to_the_street:
@@ -105,6 +106,21 @@ decisions:
     status: accepted
     date: '2026-12-23'
     file: ADR409_a_shop_short_of_hands_uses_them_where_they_pay.yaml
+  ADR450_people_held_are_counted_once:
+    title: Jails and prisons are workplaces that public agencies hold, and everyone held is counted once as they come and go
+    status: accepted
+    date: '2026-12-23'
+    file: ADR450_people_held_are_counted_once.yaml
+  ADR451_half_inside_holds_and_support_outside_wins:
+    title: The people held rise when rising carries more of them through than serving time, half of them organized holds the prison, and winning also takes support outside
+    status: accepted
+    date: '2026-12-23'
+    file: ADR451_half_inside_holds_and_support_outside_wins.yaml
+  ADR452_the_members_hours_reach_a_prison:
+    title: A standing order sends the members' contact hours to the people held in one jail or prison or to their families, and what a household loses to prison joins homes and rent by counts
+    status: accepted
+    date: '2026-12-23'
+    file: ADR452_the_members_hours_reach_a_prison.yaml
   ADR407_a_unit_costs_no_more_than_one_household_has_for_the_good:
     title: In the adjusted economy an account that stands for many households bids as they do, so a shop's last few units cost what one household has for the good and not what a whole region has
     status: accepted

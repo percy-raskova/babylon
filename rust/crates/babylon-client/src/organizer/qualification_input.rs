@@ -4774,6 +4774,7 @@ mod tests {
             county_review: None,
             government: None,
             abroad: None,
+            prisons: None,
             engagement: None,
             body: OrganizerBodyDisclosure::Unavailable,
             body_scope: super::super::tests::body_scope(),

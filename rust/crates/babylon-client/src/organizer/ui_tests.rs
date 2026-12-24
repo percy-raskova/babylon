@@ -1926,6 +1926,7 @@ fn every_board_of_the_dispatch_panel_scrolls_into_reach() {
         OrganizerInspector::Government,
         OrganizerInspector::Election,
         OrganizerInspector::Abroad,
+        OrganizerInspector::Prisons,
         OrganizerInspector::CountyLedger,
         OrganizerInspector::CountyRoster,
         OrganizerInspector::CountySession,
@@ -2768,6 +2769,7 @@ fn navigation_view() -> OrganizerView {
         county_forecast: Vec::new(),
         won_contracts: Vec::new(),
         pay_cuts: None,
+        prison_work: None,
     }
 }
 

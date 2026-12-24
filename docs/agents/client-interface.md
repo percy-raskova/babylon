@@ -549,6 +549,16 @@ Stage 3 built `Workspace`, its three rails and `Perspective`. These points say h
   `ObserverEconomyReader::county_government` (`organizer/government_read.rs`). A value the page
   does not hold is stated as not held, by name (UI-07). Its word in the control protocol is
   `"Campaign"`.
+- **Jails and prisons** (ADR450 to ADR452) is the reading `OrganizerInspector::Prisons`. The
+  board's "Jails and prisons" button opens it where the world holds one. It answers "Who is held,
+  who stands with them, and where do our members' hours do the most?": one sentence on how things
+  stand, and `organizer/prisons.rs` lays a card for each of the four places that press (ours,
+  those that have risen, the most crowded) with the orders that send our members' hours there.
+  "Every jail and prison" (`OrganizerInspector::PrisonRoll`) lays a card for every place. The
+  rules of an uprising stand in boxes over their headings (`organizer/rule_boxes.rs`). How many
+  are organized inside, and how prisoners stand against guards, show at the place where our own
+  members work and in the full view alone (UI-09). The period's news tells an uprising that
+  began, stands or ended. Its words in the control protocol are `"Prisons"` and `"PrisonRoll"`.
 - **The government** (ADR364, design G.3) is the reading `OrganizerInspector::Government`. The
   board's "Government" button opens it. It answers "Who holds the county, what law is in force
   over us, and what can our seats do this period?": each seat, each row of law by government

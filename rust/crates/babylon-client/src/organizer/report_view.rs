@@ -71,6 +71,7 @@ pub(super) fn spawn(commands: &mut Commands) {
                 crate::organizer::strike_cards::spawn(body);
                 crate::organizer::organize_cards::spawn(body);
                 crate::organizer::abroad_cards::spawn(body);
+                crate::organizer::prisons::spawn(body);
                 crate::organizer::meeting_cards::spawn(body);
                 crate::organizer::campaign_cards::spawn(body);
                 body.spawn((

@@ -1,0 +1,308 @@
+# The jails and prisons of the game (ADR450 to ADR452): Wayne County's jail and Michigan's 26 state prisons.
+# The game captures this file between `abroad.toml` and `game.toml`.
+#
+# Counts, all from public records, read 2026-12-23:
+#   People held in state prisons, 32,411 on 2025-12-31; people who came in in 2025, 5,377 with a new sentence and 2,941
+#   back from parole; people who left, 8,709: Michigan House Fiscal Agency, Corrections budget briefing, fiscal year
+#   2025-26. Leaving a period: 8,709 / 13 / 32,411 = 2.07%.
+#   Officers, 829.2 posts empty, 17.3% of them (Michigan Department of Corrections, staffing, 2025-12-31 and
+#   2026-12-15), so 4,793 posts and 3,964 filled. Overtime, 2,548,901 hours in fiscal year 2025, is about what leave
+#   takes from the hours of the filled posts, so neither is counted.
+#   Each prison's staff and its year's money: House Fiscal Agency, Corrections budget detail, fiscal year 2025-26.
+#   People held for each officer on duty by prison: Department of Corrections, section 912 report, third quarter of
+#   fiscal year 2021.
+#   Prison sentences from Wayne County's court, 1,047 in 2025: Department of Corrections, 2025 statistical report, table A1.
+#   Wayne County's jail, 1,481 held at the most and 271 days held on average: Michigan Public, 2022-11-25. Its 925
+#   posts, 150 to 200 of them empty: Bridge Michigan, 2019-09-24.
+#   People in state prison who had a visit in the past month, 31%: Bureau of Justice Statistics survey of 2004, in
+#   Prison Policy Initiative, "Separation by Bars and Miles", 2015.
+#   People in jail who were not employed in the month before their arrest, 29.0%: Bureau of Justice Statistics, "Profile
+#   of Jail Inmates, 2002", table 1. That part of the arrests follows the number out of work, and the rest does not.
+#
+# Derived, since no public table gives them by prison: `posts` and `officers` share the state's by each prison's staff,
+# and `held` shares the 32,411 by staff times people held for each officer. The jail takes in what it needs to stay as
+# full as it was: 1,481 x 28 / 271 = 153 people a period. Of those who leave it, 1,047 / 13 go on to prison: 52.62%.
+# For each of them 6.945 come from every other county's court and from parole: (5,377 + 2,941 - 1,047) / 1,047.
+#
+# Designed for play (Amendment AO, ADR451). The first four are the game's own prices: a member gives 2 hours a period
+# (`member_assignment_hours`), a person takes 4 to win over (`contact_hours` with `partner_response_hours`), breaking up
+# one person's organizing takes 8 (`detention_hours`), and a shift is 8. A post is 160 hours (`work_hours_per_person`).
+# An officer can hold four people by force and half organized hold a prison (`carceral/control-capacity` and
+# `carceral/revolution-threshold` of the old rule). A settlement holds for a year, as a won contract does. Four have no
+# older source:
+#   search_bps: one hour in five of the officers' goes to searches, transfers and isolation. With it, at the opening's
+#     staffing, organizing dies out or stays small in most prisons and creeps up in the few most crowded, so the player
+#     and the public purse decide. The Department publishes no count of those hours.
+#   organized_bps: one person in fifty is organized, of those held at the opening and of those who come in later from
+#     the street and the courts. It gives organizing a start that can still fail, and one it can make again after it was
+#     broken up. Nobody counts organized people in prison.
+#   rising_hours: while they hold a prison, the organized give each other a day, not a visit's length.
+#   hold_periods: half can hold with too few outside for two periods past the first, so the player can answer a rising
+#     with an act. The hunger strikes in California's prisons in 2011 and 2013 ran three weeks and two months.
+# death_bps is the record of the one retaking this country counted most closely: at Attica in September 1971 the State
+# shot dead 29 of the 1,281 people who had taken part, 2.26%.
+[prisons]
+post_hours = 160
+member_hours = 2
+rising_hours = 8
+recruit_hours = 4
+search_hours = 8
+search_bps = 2000
+shift_hours = 8
+control_capacity = 4
+hold_bps = 5000
+hold_periods = 2
+terms_periods = 13
+organized_bps = 200
+workless_bps = 2900
+visited_bps = 3100
+death_bps = 226
+
+[[prisons.jail]]
+key = "wayne-county-jail"
+name = "Wayne County Jail"
+county = "26163"
+held = 1481
+posts = 925
+officers = 750
+intake_per_period = 153
+leave_bps = 1033
+sent_bps = 5262
+elsewhere_bps = 69446
+
+[prisons.state]
+leave_bps = 207
+
+[[prisons.state.prison]]
+key = "alger"
+name = "Alger Correctional Facility"
+county = "26003"
+held = 920
+posts = 154
+officers = 128
+year_dollars = 32805000
+
+[[prisons.state.prison]]
+key = "baraga"
+name = "Baraga Correctional Facility"
+county = "26013"
+held = 740
+posts = 167
+officers = 138
+year_dollars = 37589000
+
+[[prisons.state.prison]]
+key = "bellamy-creek"
+name = "Bellamy Creek Correctional Facility"
+county = "26067"
+held = 1847
+posts = 247
+officers = 204
+year_dollars = 54570100
+
+[[prisons.state.prison]]
+key = "carson-city"
+name = "Carson City Correctional Facility"
+county = "26117"
+held = 2173
+posts = 252
+officers = 208
+year_dollars = 55294600
+
+[[prisons.state.prison]]
+key = "central-michigan"
+name = "Central Michigan Correctional Facility"
+county = "26057"
+held = 2464
+posts = 229
+officers = 190
+year_dollars = 53477300
+
+[[prisons.state.prison]]
+key = "egeler"
+name = "Charles E. Egeler Reception and Guidance Center"
+county = "26075"
+held = 818
+posts = 223
+officers = 184
+year_dollars = 52918000
+
+[[prisons.state.prison]]
+key = "chippewa"
+name = "Chippewa Correctional Facility"
+county = "26033"
+held = 2069
+posts = 265
+officers = 219
+year_dollars = 58868600
+
+[[prisons.state.prison]]
+key = "cooper-street"
+name = "Cooper Street Correctional Facility"
+county = "26075"
+held = 1276
+posts = 151
+officers = 125
+year_dollars = 31111800
+
+[[prisons.state.prison]]
+key = "brooks"
+name = "Earnest C. Brooks Correctional Facility"
+county = "26121"
+held = 1015
+posts = 148
+officers = 123
+year_dollars = 35196300
+
+[[prisons.state.prison]]
+key = "cotton"
+name = "G. Robert Cotton Correctional Facility"
+county = "26075"
+held = 1631
+posts = 224
+officers = 185
+year_dollars = 47549700
+
+[[prisons.state.prison]]
+key = "gus-harrison"
+name = "Gus Harrison Correctional Facility"
+county = "26091"
+held = 1378
+posts = 170
+officers = 140
+year_dollars = 41677200
+
+[[prisons.state.prison]]
+key = "ionia"
+name = "Ionia Correctional Facility"
+county = "26067"
+held = 752
+posts = 171
+officers = 141
+year_dollars = 39964900
+
+[[prisons.state.prison]]
+key = "kinross"
+name = "Kinross Correctional Facility"
+county = "26033"
+held = 986
+posts = 132
+officers = 110
+year_dollars = 33852800
+
+[[prisons.state.prison]]
+key = "lakeland"
+name = "Lakeland Correctional Facility"
+county = "26023"
+held = 1336
+posts = 162
+officers = 134
+year_dollars = 38226700
+
+[[prisons.state.prison]]
+key = "macomb"
+name = "Macomb Correctional Facility"
+county = "26099"
+held = 1408
+posts = 187
+officers = 155
+year_dollars = 43326900
+
+[[prisons.state.prison]]
+key = "marquette"
+name = "Marquette Branch Prison"
+county = "26103"
+held = 621
+posts = 191
+officers = 157
+year_dollars = 39729700
+
+[[prisons.state.prison]]
+key = "muskegon"
+name = "Muskegon Correctional Facility"
+county = "26121"
+held = 993
+posts = 129
+officers = 107
+year_dollars = 31806000
+
+[[prisons.state.prison]]
+key = "newberry"
+name = "Newberry Correctional Facility"
+county = "26095"
+held = 508
+posts = 119
+officers = 99
+year_dollars = 28319600
+
+[[prisons.state.prison]]
+key = "oaks"
+name = "Oaks Correctional Facility"
+county = "26101"
+held = 1108
+posts = 173
+officers = 143
+year_dollars = 40701900
+
+[[prisons.state.prison]]
+key = "parnall"
+name = "Parnall Correctional Facility"
+county = "26075"
+held = 1277
+posts = 156
+officers = 129
+year_dollars = 33877400
+
+[[prisons.state.prison]]
+key = "handlon"
+name = "Richard A. Handlon Correctional Facility"
+county = "26067"
+held = 1122
+posts = 160
+officers = 132
+year_dollars = 37046700
+
+[[prisons.state.prison]]
+key = "saginaw"
+name = "Saginaw Correctional Facility"
+county = "26145"
+held = 1158
+posts = 160
+officers = 133
+year_dollars = 38521700
+
+[[prisons.state.prison]]
+key = "st-louis"
+name = "St. Louis Correctional Facility"
+county = "26057"
+held = 1093
+posts = 181
+officers = 149
+year_dollars = 43821100
+
+[[prisons.state.prison]]
+key = "thumb"
+name = "Thumb Correctional Facility"
+county = "26087"
+held = 935
+posts = 176
+officers = 146
+year_dollars = 41526300
+
+[[prisons.state.prison]]
+key = "womens-huron-valley"
+name = "Women's Huron Valley Correctional Facility"
+county = "26161"
+held = 2060
+posts = 295
+officers = 243
+year_dollars = 67125200
+
+[[prisons.state.prison]]
+key = "woodland"
+name = "Woodland Center Correctional Facility"
+county = "26093"
+held = 723
+posts = 171
+officers = 142
+year_dollars = 42564300

@@ -120,7 +120,7 @@ fn the_class_declarations_are_the_company_declarations_and_the_class_block() {
     let widened = company
         .replace(
             "PARTICIPANT_BODY COMPANY))",
-            "PARTICIPANT_BODY COMPANY CLASS_BODY REGION COUNTRY LANDLORD HOUSING_COURT STREET))",
+            "PARTICIPANT_BODY COMPANY CLASS_BODY REGION COUNTRY LANDLORD HOUSING_COURT PRISON STREET))",
         )
         .replace(
             "(defvocabulary HyperedgeType (ORGANIZATION_BODY))",

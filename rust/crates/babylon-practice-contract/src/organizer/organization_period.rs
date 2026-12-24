@@ -45,7 +45,7 @@ use super::{
 use super::{
     OrganizationBrought, OrganizationContract, OrganizerMemberContactHours,
     OrganizerMemberContacts, OrganizerOrganizationTerms, OrganizerOrganizingDemand,
-    OrganizerStrikeCall, ORGANIZING_DEMAND_STEPS,
+    OrganizerPrisonWork, OrganizerStrikeCall, ORGANIZING_DEMAND_STEPS,
 };
 use crate::{
     AgendaItemId, AssignedWorkObservation, BenefitKind, CausalEvent, Detention,
@@ -893,6 +893,8 @@ struct WorkplaceReach<'a> {
     contact_cost_hours: u64,
     /// Whether the campaign sends the members' hours to doors rather than to their workplaces.
     at_doors: bool,
+    /// The prison the members' hours go to instead, where the order sends them to one (ADR452).
+    at_prison: Option<OrganizerPrisonWork>,
     sitting: EventId,
 }
 
@@ -943,8 +945,9 @@ fn reach_the_workplaces(
         }
         let receipt = member_contacts_receipt(config, state.period, place.0, place.1)?;
         // At doors the members' hours reach households of the home district, not of their
-        // workplace: no workplace's count limits them and they invite nobody there.
-        let left_to_reach = if reach.at_doors {
+        // workplace: no workplace's count limits them and they invite nobody there. Nor do those given at a
+        // prison.
+        let left_to_reach = if reach.at_doors || reach.at_prison.is_some() {
             u64::MAX
         } else {
             free_total - spent
@@ -953,7 +956,7 @@ fn reach_the_workplaces(
         let reached = spent
             + contacts
                 .as_ref()
-                .filter(|contacts| !contacts.at_doors)
+                .filter(|contacts| !contacts.at_doors && contacts.at_prison.is_none())
                 .map_or(0, |contacts| contacts.households_reached);
         made.extend(contacts);
         if reached == 0 {
@@ -1066,6 +1069,7 @@ fn members_contacts_at(
         hours,
         households_reached: contacts,
         at_doors: reach.at_doors,
+        at_prison: reach.at_prison,
     }))
 }
 
@@ -1843,7 +1847,9 @@ pub fn resolve_organization_period(
             pools: workplace.pools,
             offers: &offers,
             contact_cost_hours: terms.member_contact_cost_hours,
-            at_doors: super::campaign::members_at_doors(config, &state),
+            at_doors: state.prison_work.is_none()
+                && super::campaign::members_at_doors(config, &state),
+            at_prison: state.prison_work,
             sitting,
         },
         &mut state,

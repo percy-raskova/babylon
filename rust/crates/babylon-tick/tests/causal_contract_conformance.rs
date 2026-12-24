@@ -28,6 +28,7 @@ use babylon_tick::food_stamps;
 use babylon_tick::homes;
 use babylon_tick::labour_access;
 use babylon_tick::material_staffing::STAFFING_COMPOSITION_ID;
+use babylon_tick::prisons;
 use babylon_tick::street;
 use babylon_tick::ContentRuleSource;
 use babylon_tick::TickReport;
@@ -487,8 +488,8 @@ fn production_rule_pack_selection_filters_before_applying_the_bsl_bound() {
     assert_eq!(bounded_rule_pack_paths(paths), vec![late_rule]);
 }
 
-/// Every rule file the game ships.
-fn shipped_rule_packs() -> Vec<PathBuf> {
+/// Every rule file that ships: the workspace's own packs and the scenarios'.
+fn shipped_rule_files() -> Vec<PathBuf> {
     let rules_dir = concat!(env!("CARGO_MANIFEST_DIR"), "/content/rules");
     let paths = std::fs::read_dir(rules_dir)
         .unwrap_or_else(|error| panic!("cannot read {rules_dir}: {error}"))
@@ -506,6 +507,7 @@ fn shipped_rule_packs() -> Vec<PathBuf> {
         "street.bsl",
         "labour-access.bsl",
         "food-stamps.bsl",
+        "prisons.bsl",
     ];
     let cycles = ["material-cycle.bsl", "organizer-cycle.bsl"].map(|name| michigan.join(name));
     bounded_rule_pack_paths(
@@ -517,11 +519,10 @@ fn shipped_rule_packs() -> Vec<PathBuf> {
 
 #[test]
 fn every_production_rule_identity_is_governed_independently_of_its_content() {
-    let files = shipped_rule_packs();
     let mut parsed_rule_count = 0_usize;
     let mut production_ids = BTreeSet::new();
     let mut production_restricted_effects = BTreeMap::new();
-    for path in files {
+    for path in shipped_rule_files() {
         let source = std::fs::read_to_string(&path)
             .unwrap_or_else(|error| panic!("cannot read {}: {error}", path.display()));
         let forms = reader::read_all(source.as_bytes())
@@ -572,6 +573,7 @@ fn every_production_rule_identity_is_governed_independently_of_its_content() {
         STAFFING_COMPOSITION_ID,
         company_graph::EVIDENCE_RULE,
         labour_access::EVIDENCE_RULE,
+        prisons::EVIDENCE_RULE,
         food_stamps::EVIDENCE_RULE,
         class_reading::CLASS_READING_ID,
         class_orientation::CLASS_ORIENTATION_ID,

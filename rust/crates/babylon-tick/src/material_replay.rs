@@ -21,6 +21,7 @@ use crate::material_world::{
     MaterialWorldRegister, PayFightAsks, PayFightRegister, PreparedMaterialWorld,
 };
 use crate::places::Places;
+use crate::prisons::{self, PrisonError};
 use crate::public_venue::AdmittedPublicVenueSource;
 use crate::replay_session::{
     IdentifiedTickReport, PreparedReplayCommitError, PreparedReplayTick, ReplayCommitDisposition,
@@ -92,6 +93,8 @@ pub enum MaterialBaseError {
         rule_id: String,
         field: String,
     },
+    /// The jails and prisons (ADR450).
+    Prisons(PrisonError),
     CompanyFieldOwner {
         rule_id: String,
         field: String,
@@ -140,6 +143,11 @@ impl From<FoodStampsError> for MaterialBaseError {
         Self::FoodStamps(Box::new(error))
     }
 }
+impl From<PrisonError> for MaterialBaseError {
+    fn from(error: PrisonError) -> Self {
+        Self::Prisons(error)
+    }
+}
 impl From<MaterialStaffingError> for MaterialBaseError {
     fn from(error: MaterialStaffingError) -> Self {
         Self::Staffing(error)
@@ -169,6 +177,8 @@ pub(crate) struct MaterialBaseClose {
     pub(crate) region_writes: Vec<AuditReceipt>,
     /// The writes of what each household needs and has; empty unless the graph has food stamps (ADR404).
     pub(crate) need_writes: Vec<AuditReceipt>,
+    /// The writes on the jails and prisons; empty unless the graph has them (ADR450).
+    pub(crate) prison_writes: Vec<AuditReceipt>,
     /// The class reading's audit receipts and the homes'; empty unless the graph carries either layer.
     pub(crate) class_writes: Vec<AuditReceipt>,
     /// The household pools with persons at the revolutionary corner this period (ADR368); empty
@@ -519,22 +529,29 @@ impl MaterialBaseInputs<'_> {
         )
     }
 
+    /// That `tick` is the period after the opening, and that the graph holds the opening's own people at work.
+    fn follows_its_opening(
+        &self,
+        graph: &impl GraphSubstrate,
+        context: StaffingEffectContext<'_>,
+        tick: i64,
+    ) -> Result<(), MaterialBaseError> {
+        if u64::try_from(tick).ok() != self.opening.completed_tick().checked_add(1) {
+            return Err(MaterialBaseError::Period);
+        }
+        let opening = self.opening.state();
+        material_staffing::validate_opening_labor(graph, context, self.labor, opening)?;
+        Ok(())
+    }
+
     pub(crate) fn prepare(
         self,
         graph: &mut impl GraphSubstrate,
         context: StaffingEffectContext<'_>,
         tick: i64,
     ) -> Result<MaterialBaseClose, MaterialBaseError> {
-        if u64::try_from(tick).ok() != self.opening.completed_tick().checked_add(1) {
-            return Err(MaterialBaseError::Period);
-        }
+        self.follows_its_opening(graph, context, tick)?;
         let composition = self.labor;
-        material_staffing::validate_opening_labor(
-            graph,
-            context,
-            composition,
-            self.opening.state(),
-        )?;
         let aid_inputs = self.aid_inputs()?;
         let agency_inputs = self.agency_inputs(context.resolver)?;
         let collection_inputs = self.collection_inputs()?;
@@ -594,6 +611,7 @@ impl MaterialBaseInputs<'_> {
         )?;
         class_writes.extend(home_writes);
         let lives = RegionLife::read(&access, self.opening.state(), &transition, &wage_hours)?;
+        let prison_writes = prisons::publish(graph, context, self.opening, &transition)?;
         let mut world = self.opening.prepare_transition(
             self.catalog,
             transition,
@@ -623,6 +641,7 @@ impl MaterialBaseInputs<'_> {
             company_writes,
             region_writes,
             need_writes,
+            prison_writes,
             class_writes,
             sanctuary,
             informants,

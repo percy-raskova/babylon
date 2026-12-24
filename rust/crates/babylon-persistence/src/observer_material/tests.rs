@@ -429,23 +429,28 @@ fn drive_stored_periods(
         )
         .expect("the fixture value encodes canonically");
         // Exactly the runtime's commit step.
-        let stored = history_checkpoint::next_checkpoint(
+        let receipts =
+            crate::material_world::decode_material_receipts(next.material().receipt_bytes())
+                .expect("the period's receipts decode");
+        orders = history_checkpoint::orders_after(
             orders.as_ref(),
             session.catalog(),
             session.material().state(),
-            next.material(),
-            next.identity(),
-            history_checkpoint::LookupChains {
-                previous: chain,
-                current: encoded.lookup_chain,
-            },
+            next.material().register().state(),
+            &receipts,
         );
-        assert!(
-            stored.bytes.is_some(),
-            "period {period} stores a checkpoint"
-        );
-        orders = stored.orders;
-        checkpoints.push(stored.bytes);
+        let stored = orders.as_ref().and_then(|orders| {
+            history_checkpoint::checkpoint_bytes(
+                orders,
+                next.identity(),
+                history_checkpoint::LookupChains {
+                    previous: chain,
+                    current: encoded.lookup_chain,
+                },
+            )
+        });
+        assert!(stored.is_some(), "period {period} stores a checkpoint");
+        checkpoints.push(stored);
         chain = encoded.lookup_chain;
         rows.push(MaterialObservationRow {
             row_campaign: *campaign.as_uuid(),

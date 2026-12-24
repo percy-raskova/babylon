@@ -36,12 +36,41 @@ ADR472_a_public_office_cuts_pay_when_its_public_body_left_it_short:
     than it has, so an office whose costs outgrow its grant works fewer hours.
     That is N3's "it hires within its grant".
   measured: |
-    2026-12-24, dev 8144a01fd, the same dice with this rule and without it.
-    The first nine periods; the 72 periods follow. Wayne County's federal
-    offices paid $44.57 an hour in period 9 without it, 20% down, and $55.97
-    with it, the opening's rate. They work 1.11 million hours in place of
-    1.27, because their grant of $154.7 million a period covers no more. Two
-    of 1,289 public offices were left short that period.
+    2026-12-24, dev 8144a01fd, nobody acting, the same dice with this rule and
+    without it. Wayne County's three public offices, the hourly pay and the
+    hours of a period, without the rule and with it:
+
+    | Period | Federal | State | Local |
+    |---|---|---|---|
+    | 1 | $54.57, 1.15M and $55.97, 1.15M | $35.09, 2.06M and the same | $35.11, 3.07M and the same |
+    | 26 | $34.60, 1.46M and $55.97, 1.21M | $29.39, 2.25M and $35.09, 2.26M | $25.26, 3.71M and $35.11, 3.32M |
+    | 51 | $24.27, 1.59M and $55.97, 1.18M | $26.56, 2.30M and $35.09, 1.99M | $21.70, 3.26M and $35.11, 3.08M |
+
+    Every grant to the three was paid in full in all 53 periods, so all of the
+    fall was the rule reading an office as a business. The published count for
+    federal public administration in Wayne County in 2024 is 6,774 people at
+    $2,239 a week, $55.97 an hour (QCEW). The opening takes its rate from that
+    table, so the check is the people: at 160 hours a period, period 51 has
+    about 7,400 with the rule and 9,900 without it. City PD's payroll was paid
+    in full, 564,640 hours, in every period.
+
+    People at work in the counties, in millions, without the rule and with it.
+    The first pair is these two games; the others are two starts of the
+    prisons branch, which had this rule merged in:
+
+    | Pair | Mean of periods 1 to 52 | Period 52 | Last period read by both |
+    |---|---|---|---|
+    | dev 8144a01fd | 162.6 and 162.3 | 158.1 and 157.2 | 53 |
+    | prisons, first start | 163.2 and 163.0 | 159.9 and 159.5 | 63: 155.9 and 132.3 |
+    | prisons, second start | 163.5 and 163.5 | 158.6 and 159.1 | 63: 153.5 and 156.7 |
+
+    To period 52 the rule costs 0.1 to 0.4 million jobs on average, about
+    what the offices' shorter hours come to (0.24 million). After it the pairs
+    disagree on the sign. The fall in the first start was read rate by rate:
+    six regions left in periods 50 to 54, shops got 98% of the consumer goods
+    they ordered in period 50 and 73% in period 60, and public offices got 62%
+    of theirs in period 56 while their pay held and their grants came in at
+    98% or more to period 58. The goods fell short, not the offices' money.
   alternatives_rejected:
     - >-
       No pay cut at a public office at all: a city that runs out of money cuts

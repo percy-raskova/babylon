@@ -60,8 +60,9 @@ pub(super) fn decision(
         // A plan's machines at the rate its process aims at: one step on while a step is pending (PER-388).
         InstallationTarget::ProductionPlan { replacement_units } => {
             let planned = planned.ok_or(MaterialCircuitError::EquipmentInvariant)?;
-            let aim = crate::technique::aim(catalog, position, p.process_id, definition)?;
-            aim.units_for(planned)?.max(aim.fleet(replacement_units)?)
+            crate::technique::aim(catalog, position, p.process_id, definition)?
+                .units_for(planned)?
+                .max(replacement_units)
         }
     };
     let installed = position.cohorts[super::cohorts_for(&position.cohorts, p.process_id)]

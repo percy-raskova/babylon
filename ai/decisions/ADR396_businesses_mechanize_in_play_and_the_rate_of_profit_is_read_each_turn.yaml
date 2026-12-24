@@ -64,12 +64,6 @@ ADR396_businesses_mechanize_in_play_and_the_rate_of_profit_is_read_each_turn:
     this country bring back more hours than its workers give, so the profits
     of its businesses are made of hours worked elsewhere. This is the
     fundamental theorem (ADR365) read from the side of capital.
-
-    R7. A business keeps up the work its machines did, not their count. The
-    fleet a policy replaces was captured at the opening's technique. Past a
-    step a machine runs fewer batches, so keeping up the opening's count let
-    a mechanized business shrink as its machines wore out. The count is now
-    read at the step the business stands at or is taking.
   measured: |
     A pair of runs on the real tick with nobody acting, session
     `adjusted/national-tick`, 52 periods, with mechanization and without. At
@@ -86,15 +80,20 @@ ADR396_businesses_mechanize_in_play_and_the_rate_of_profit_is_read_each_turn:
     The composition rises throughout; the exploitation of labour rises with it
     and in some periods outweighs it, the first of the counteracting causes of
     chapter 14. Four years are too short to call either the tendency.
-
-    These 52-period figures were read before R7. With R7 one pair of games of
-    26 periods has been played, and it is mixed: the counties have 4 to 8
-    million more at work than without R7 in periods 18 to 23, and 2.7 million
-    fewer at period 26 (147.9 million against 150.6). One pair does not say
-    whether R7 raises or lowers jobs; it is kept because a stepped machine
-    does less work, not because of the count. The 52 periods are to be played
-    again with it.
   alternatives_rejected:
+    - >-
+      Replace machines up to the work of the opening's fleet at the step a
+      business stands at or is taking, and not up to that fleet's count. A
+      replacement is bought from free cash, outside the budget of the owners'
+      surplus that pays for a step, and is not charged to it. So the machines
+      of a step stopped being paid from the surplus (R1), and a business
+      asked for the opening's whole work even where its plan was smaller: at
+      period 48 of one game the counties' goods makers asked for 12.7 million
+      machines and held 6.6 million. In that game, played on a trial build with
+      the price limit of #1354 and no business credit, people at work fell from
+      162 million to 109 million in the counties, periods 20 to 45. What else moved
+      that game was not separated. The machines a plan needs at a step are
+      already asked for, as expansion.
     - >-
       Work out the rate in the reader or the client: the game would show a
       figure that no rule of the game holds, and no mod could reach it.

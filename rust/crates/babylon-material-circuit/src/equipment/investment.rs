@@ -45,13 +45,8 @@ fn add<K: Ord>(map: &mut BTreeMap<K, u64>, key: K, value: u64) -> Result<()> {
         .ok_or(MaterialCircuitError::Arithmetic)?;
     Ok(())
 }
-/// The machines a process's policy keeps up, at the rate the process aims at: as many as do the work of the
-/// policy's at the opening's technique (ADR396).
-fn kept_up(rate: &MachineRate, p: &InvestmentPolicy) -> Result<u64> {
-    rate.fleet(p.replacement_target_units)
-}
 /// The machines a plan aims to hold: the least that run it at `rate` (at step 0, `ceil(planned / batches_per_unit)`),
-/// or the machines its policy keeps up where that is more; capped at the policy's most machines unless `without_ceiling`. A
+/// or the replacement target where that is more; capped at the policy's most machines unless `without_ceiling`. A
 /// reach past the plan is added to it.
 fn aim(
     without_ceiling: bool,
@@ -59,7 +54,7 @@ fn aim(
     rate: &MachineRate,
     p: &InvestmentPolicy,
 ) -> Result<u64> {
-    let wanted = rate.units_for(planned)?.max(kept_up(rate, p)?);
+    let wanted = rate.units_for(planned)?.max(p.replacement_target_units);
     Ok(if without_ceiling {
         wanted
     } else {
@@ -354,7 +349,7 @@ impl Evidence {
 /// order is of no more than the policy's units a period, unless the opening's ceilings are set aside.
 fn asked(
     without_ceiling: bool,
-    (p, rate): (&InvestmentPolicy, &MachineRate),
+    p: &InvestmentPolicy,
     target: u64,
     held: u64,
 ) -> Result<(u64, u64)> {
@@ -363,8 +358,7 @@ fn asked(
     } else {
         p.maximum_purchase_per_period
     };
-    // `target` is no less than what is kept up but where the policy's most machines cuts both.
-    let replacement = kept_up(rate, p)?.min(target).saturating_sub(held).min(most);
+    let replacement = p.replacement_target_units.saturating_sub(held).min(most);
     let expansion = target
         .saturating_sub(
             held.checked_add(replacement)
@@ -454,8 +448,7 @@ pub(crate) fn plan_needs(
         let target = evidence.target(planned, &aim, p)?;
         let rate = crate::technique::rate(catalog, position, p.process_id, d)?;
         let held = evidence.position(content, (&position.cohorts, &rate), p, target)?;
-        let (replacement, expansion) =
-            asked(evidence.without_ceiling, (p, &aim), target, held.total)?;
+        let (replacement, expansion) = asked(evidence.without_ceiling, p, target, held.total)?;
         let capacity = super::surplus::runs(&position.cohorts, p.process_id, &rate)?;
         let bound = super::surplus::at_bound(planned, capacity);
         let runs = aim.units_for(planned)?;
@@ -524,14 +517,16 @@ fn decision(
     // A step along the process's range is paid from the surplus first (PER-388); the target then aims at its
     // machines.
     evidence.mechanize((catalog, costs), position, (p.process_id, d), &reach)?;
-    let aim = crate::technique::aim(catalog, position, p.process_id, d)?;
     let target = evidence
-        .target(planned, &aim, p)?
+        .target(
+            planned,
+            &crate::technique::aim(catalog, position, p.process_id, d)?,
+            p,
+        )?
         .checked_add(evidence.rise(costs, &reach)?)
         .ok_or(MaterialCircuitError::Arithmetic)?;
     let position = evidence.position(content, (&position.cohorts, &rate), p, target)?;
-    let (replacement, requested) =
-        asked(evidence.without_ceiling, (p, &aim), target, position.total)?;
+    let (replacement, requested) = asked(evidence.without_ceiling, p, target, position.total)?;
     let (eligible, fraction) = earnings(evidence.from_fund, p, costs, b.site_id)?;
     let available = *evidence.earnings.entry(b.site_id).or_insert(eligible);
     let budget = available.min(fraction);
@@ -698,11 +693,6 @@ mod tests {
 
     /// The rate at step 0 of a machine of `batches` a period.
     fn rate(batches: u64) -> MachineRate {
-        stepped_rate(batches, crate::technique::FACTOR_ONE_PPB)
-    }
-
-    /// The rate of a machine of `batches` a period at a cumulative machine factor.
-    fn stepped_rate(batches: u64, factor_ppb: u64) -> MachineRate {
         let definition = EquipmentDefinition {
             id: EquipmentDefinitionId::from_bytes([1; 32]),
             equipment_good_id: GoodId::from_bytes([1; 32]),
@@ -712,7 +702,7 @@ mod tests {
             installation_labor_unit_id: UnitId::from_bytes([2; 32]),
             installation_hours_per_unit: 1,
         };
-        MachineRate::new(&definition, factor_ppb).expect("a factor above none")
+        MachineRate::catalog(&definition)
     }
 
     /// A policy that replaces up to two machines and was written with two as the most.
@@ -746,8 +736,8 @@ mod tests {
     #[test]
     fn one_periods_order_is_within_the_policys_units_unless_the_ceilings_are_set_aside() {
         // Five aimed at and none held: two to replace and three to expand, of which the policy lets one.
-        assert_eq!(asked(false, (&policy(), &rate(2)), 5, 0), Ok((1, 0)));
-        assert_eq!(asked(true, (&policy(), &rate(2)), 5, 0), Ok((2, 3)));
+        assert_eq!(asked(false, &policy(), 5, 0), Ok((1, 0)));
+        assert_eq!(asked(true, &policy(), 5, 0), Ok((2, 3)));
     }
 
     #[test]
@@ -775,31 +765,6 @@ mod tests {
         assert_eq!(aim(false, 1, &rate(2), &policy()), Ok(2));
         assert_eq!(aim(true, 1, &rate(2), &policy()), Ok(2));
     }
-    /// A business past step 0 keeps up the work its policy's machines did, not their count (ADR396).
-    #[test]
-    fn a_mechanized_business_keeps_up_the_machines_that_do_the_openings_work() {
-        // At a machine factor of 0.8 a machine runs eight batches of ten, so ten machines' work takes 13.
-        let kept = InvestmentPolicy {
-            replacement_target_units: 10,
-            maximum_installed_units: 40,
-            ..policy()
-        };
-        let stepped = stepped_rate(10, 800_000_000);
-        assert_eq!(aim(true, 20, &stepped, &kept), Ok(13));
-        assert_eq!(asked(true, (&kept, &stepped), 13, 11), Ok((2, 0)));
-        // The same business at the opening's technique keeps up its ten.
-        assert_eq!(aim(true, 20, &rate(10), &kept), Ok(10));
-        assert_eq!(asked(true, (&kept, &rate(10)), 10, 11), Ok((0, 0)));
-        // The policy's most machines still cuts what is replaced.
-        let capped = InvestmentPolicy {
-            maximum_installed_units: 12,
-            maximum_purchase_per_period: 9,
-            ..kept
-        };
-        assert_eq!(aim(false, 20, &stepped, &capped), Ok(12));
-        assert_eq!(asked(false, (&capped, &stepped), 12, 11), Ok((1, 0)));
-    }
-
     #[test]
     fn a_plan_lacks_what_it_runs_and_does_not_hold_and_no_more_than_is_asked() {
         // Ten machines run the plan and seven are held: three are lacking, replaced or new.

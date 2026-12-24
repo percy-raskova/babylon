@@ -44,20 +44,18 @@ pub const CODE: &str = "land/code";
 pub const ACRES: &str = "land/acres";
 /// The batches its farms were planned to make a period as the game opened.
 pub const OPEN_BATCHES: &str = "land/open-batches";
-/// How fast the opening's use wears the soil against how fast soil comes back, in millionths.
+/// How fast the opening's use wears the soil against how fast soil forms, in millionths.
 pub const OPEN_WEAR: &str = "land/open-wear";
-/// The soil an acre can lose in a year and still come back, in pounds.
-pub const BEARABLE_POUNDS: &str = "land/bearable-pounds";
+/// The soil that forms on an acre in a year, in pounds.
+pub const FORMED_POUNDS: &str = "land/formed-pounds";
 /// The part of a batch's hours that is farm work, in basis points.
 pub const FARM_SHARE_BPS: &str = "land/farm-share-bps";
-/// How fast soil comes back in a period, in millionths of its ceiling.
+/// The soil that forms in a period, in billionths of the opening's.
 pub const PACE: &str = "land/pace";
-/// The part of each loss that never comes back, in basis points.
-pub const LASTING_BPS: &str = "land/lasting-bps";
+/// The part of the harvest that is lost with the whole of the soil, in basis points.
+pub const YIELD_LOSS_BPS: &str = "land/yield-loss-bps";
 /// The soil against the opening's, in parts per billion.
 pub const SOIL: &str = "land/soil";
-/// The most the soil can come back to, in the same parts.
-pub const CEILING: &str = "land/ceiling";
 /// The hours a batch takes on this soil against the opening's, in parts per billion.
 pub const HOURS_FACTOR: &str = "land/hours-factor";
 /// The tons of soil lost in the last period.

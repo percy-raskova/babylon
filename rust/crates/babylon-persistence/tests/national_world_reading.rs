@@ -14,7 +14,7 @@
 //! `WORLD_POLITICS=police_bps:400,recruit_hours:6` sets numbers of `[abroad.politics]` (ADR392) under `game`;
 //! `WORLD_POLITICS=police_bps:10000` holds every region. Under `game`, each close also prints the imperial rent of
 //! the class bodies, the persons who sell labour power by corner, what each region sent and its politics.
-//! `WORLD_LAND_PACE=<millionths>` sets the pace of the soil (ADR440) under `game`; 0 wears none.
+//! `WORLD_LAND_PACE=<billionths>` sets the pace of the soil (ADR440) under `game`; 0 wears none.
 //! `WORLD_FACTOR_CAP=<bps>` bounds the periphery's factor (`factor_cap_bps`);
 //! `WORLD_TRIBUTE=on` turns on `tribute_follows_factor`. `WORLD_OWNERSHIP_SCALE`, `WORLD_OWNERSHIP_SCALE_OUT` and
 //! `WORLD_OWNERSHIP_SCALE_BY` scale the BEA table's shares (probes; see `ownership_scaled`).
@@ -199,14 +199,14 @@ fn with_politics(defines: Vec<u8>) -> Vec<u8> {
     text.into_bytes()
 }
 
-/// The defines with the pace of `[land]` (ADR440) that `WORLD_LAND_PACE` sets, in millionths; 0 wears no soil.
+/// The defines with the pace of `[land]` (ADR440) that `WORLD_LAND_PACE` sets, in billionths; 0 wears no soil.
 fn with_land(defines: Vec<u8>) -> Vec<u8> {
     let Ok(pace) = std::env::var("WORLD_LAND_PACE") else {
         return defines;
     };
     let text = String::from_utf8(defines).expect("the defines are text");
-    assert!(text.contains("\npace_ppm = 4000\n"), "the game's pace");
-    text.replace("\npace_ppm = 4000\n", &format!("\npace_ppm = {pace}\n"))
+    assert!(text.contains("\npace_ppb = 16272\n"), "the game's pace");
+    text.replace("\npace_ppb = 16272\n", &format!("\npace_ppb = {pace}\n"))
         .into_bytes()
 }
 
@@ -297,7 +297,6 @@ fn print_land(live: &MaterialReplaySession<HypergraphStore>) {
                 farmland::TONS_LOST,
                 farmland::TONS_LOST_FOR_OTHERS,
                 farmland::OPEN_BATCHES,
-                farmland::CEILING,
             ]
             .map(read)
         })
@@ -327,7 +326,7 @@ fn print_land(live: &MaterialReplaySession<HypergraphStore>) {
         live.completed_tick(),
         lands
             .iter()
-            .map(|row| format!("{:.0} {:.3}/{:.3}", row[0], row[1] / 1e9, row[7] / 1e9))
+            .map(|row| format!("{:.0} {:.4}", row[0], row[1] / 1e9))
             .collect::<Vec<_>>()
             .join(", ")
     );

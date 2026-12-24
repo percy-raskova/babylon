@@ -100,7 +100,7 @@ pub(super) fn admits(
 pub(super) const fn order_words(to: OrganizerMemberHours) -> &'static str {
     match to {
         OrganizerMemberHours::CommonLand => {
-            "Their hours mend the soil and grow food for neighbors who go without · they invite nobody at work meanwhile"
+            "Their hours save soil and grow food for neighbors who go without · they invite nobody at work meanwhile"
         }
         OrganizerMemberHours::Doors => {
             "Their hours carry our programme door to door · they invite nobody at work meanwhile"
@@ -270,7 +270,7 @@ fn tons(tons: u128) -> String {
 struct Side {
     lost: u128,
     for_others: u128,
-    /// What comes back in a period.
+    /// What forms in a period.
     returns: u128,
     /// The hours a batch takes against the opening's, weighted by the food made.
     hours_factor: u64,
@@ -286,7 +286,7 @@ fn side<'a>(places: impl Iterator<Item = &'a LandPlace> + Clone) -> Side {
     Side {
         lost: sum(|row| row.tons_lost),
         for_others: sum(|row| row.tons_lost_for_others),
-        returns: sum(|row| row.bearable_tons) / u128::from(YEAR),
+        returns: sum(|row| row.formed_tons) / u128::from(YEAR),
         hours_factor: weighted
             .checked_div(made)
             .and_then(|factor| u64::try_from(factor).ok())
@@ -312,7 +312,7 @@ fn home_lines(page: &LandPage) -> String {
     let home = side(page.places.iter().filter(|place| !place.abroad()));
     let abroad = side(page.places.iter().filter(|place| place.abroad()));
     format!(
-        "This country's fields lost {} of soil in the period, and {} can come back in that time. {}\nThe food it \
+        "This country's fields lost {} of soil in the period, and {} can form in that time. {}\nThe food it \
          bought abroad cost other people {} of theirs.",
         tons(home.lost),
         tons(home.returns),
@@ -341,12 +341,15 @@ pub(super) fn news(page: &LandPage) -> Option<String> {
 
 fn row(place: &LandPlace) -> String {
     let mut line = format!(
-        "{} · {} of its soil left, {} at most if it rested · lost {}",
+        "{} · {} of its soil left · lost {}",
         place_name(place.code),
         percent(place.soil_ppb, ONE),
-        percent(place.ceiling_ppb, ONE),
         tons(place.tons_lost.into())
     );
+    let years = place.tons_lost.checked_div(place.formed_tons).unwrap_or(0);
+    if years > 1 {
+        let _ = write!(line, ", which takes {years} years to form");
+    }
     if place.abroad() && place.tons_lost > 0 {
         let _ = write!(
             line,
@@ -369,13 +372,13 @@ fn common_land(land: OrganizerCommonLand, page: &LandPage) -> String {
     let mut text = "\nCOMMON LAND\n".to_owned();
     text.push_str(match (land.ordered, land.members) {
         (true, _) => "Our members tend common land. That order stands until we bring them back.",
-        (false, true) => "Our members could tend common land. An hour of theirs puts back the soil that an hour of farm work wears away, and grows food for neighbors who go without.",
-        (false, false) => "Members could tend common land, mending the soil and growing food for neighbors who go without. We have nobody to send yet.",
+        (false, true) => "Our members could tend common land. An hour of theirs saves the soil that an hour of farm work wears away, and grows food for neighbors who go without.",
+        (false, false) => "Members could tend common land, saving the soil and growing food for neighbors who go without. We have nobody to send yet.",
     });
     if land.hours > 0 {
         let _ = write!(
             text,
-            "\nThey gave it {} hours in the period. What they put back and grow shows within two periods.",
+            "\nThey gave it {} hours in the period. What they save and grow shows within two periods.",
             human_numbers::grouped(land.hours.into())
         );
     }
@@ -386,7 +389,7 @@ fn common_land(land: OrganizerCommonLand, page: &LandPage) -> String {
     if let Some(place) = tended {
         let _ = write!(
             text,
-            "\nIn the period their work undid the wear of {} acres in {} and put {} of soil back, where its fields lost \
+            "\nIn the period their work kept {} acres in {} from wearing and saved {} of soil, where its fields lost \
              {}. It grew {} units of food, which went first to neighbors who would have gone without.",
             human_numbers::grouped(place.acres_kept.into()),
             place_name(place.code),
@@ -428,6 +431,6 @@ pub(super) fn reading(client: &OrganizerClient, session: &ObserverSession) -> St
     for place in page.places.iter().filter(|row| row.abroad()) {
         let _ = writeln!(text, "{}", row(place));
     }
-    text.push_str("\nSoil comes back slowly, at one pace everywhere. Farming that takes it faster wears it thin, and thin soil needs more work for the same food, so food costs more hours here and abroad. Some of every loss never comes back, and rest cannot return it. Land that is worked less hard wears less: when the farms make less, the soil gains. When a region abroad breaks away, the food it sent has to come off the fields here, and those wear faster.");
+    text.push_str("\nSoil forms so slowly that what the fields lose is gone for anyone alive. Farming that takes it faster wears it thin, and thin soil yields a little less for the same work, here and abroad. Land that is worked less hard wears less, and land that is worked harder wears faster.");
     text
 }

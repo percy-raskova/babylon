@@ -116,7 +116,7 @@ pub struct OrganizerMemberContacts {
     /// nobody, rather than to the workplace (design B.6). Not written for the workplace.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub at_doors: bool,
-    /// Whether the hours went to common land instead (ADR441), where they mend the soil and grow food, and invite
+    /// Whether the hours went to common land instead (ADR441), where they save soil and grow food, and invite
     /// nobody. Never with `at_doors`, and not written for the workplace.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub on_common_land: bool,

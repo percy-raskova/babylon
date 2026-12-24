@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 
 /// The most acres a place may hold: the arable land of the world is under four billion.
 const MOST_ACRES: u64 = 10_000_000_000;
-/// A thousand times the wear a soil can bear.
+/// A thousand times the soil that forms.
 const MOST_WEAR_PPM: u64 = 1_000_000_000;
 
 /// The farmland of the game's places and the numbers that every place's soil shares.
@@ -15,10 +15,10 @@ const MOST_WEAR_PPM: u64 = 1_000_000_000;
 pub struct GameLand {
     /// The part of a food batch's hours that is work on the land, in basis points.
     pub farm_share_bps: u16,
-    /// The part of each loss of soil that never comes back, in basis points.
-    pub lasting_bps: u16,
-    /// How much of the soil comes back in a period, in millionths of its ceiling.
-    pub pace_ppm: u32,
+    /// The part of the harvest that is lost with the whole of the soil, in basis points.
+    pub yield_loss_bps: u16,
+    /// The soil that forms in a period, in billionths of the opening's.
+    pub pace_ppb: u32,
     /// The food an hour of work by hand grows on common land, in grams (ADR441).
     pub hand_grams_per_hour: u32,
     /// The hours a period a member household gives to common land, where it has them free (ADR441).
@@ -31,18 +31,18 @@ pub struct GameLand {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct GameLandPlace {
     pub acres: u64,
-    /// How fast the opening's use wears the soil against how fast soil comes back, in millionths.
+    /// How fast the opening's use wears the soil against how fast soil forms, in millionths.
     pub open_wear_ppm: u64,
-    /// The soil an acre can lose in a year and still come back, in pounds.
-    pub bearable_pounds: u64,
+    /// The soil that forms on an acre in a year, in pounds.
+    pub formed_pounds: u64,
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct RawLand {
     farm_share_bps: u16,
-    lasting_bps: u16,
-    pace_ppm: u32,
+    yield_loss_bps: u16,
+    pace_ppb: u32,
     hand_grams_per_hour: u32,
     hand_hours_per_household: u32,
     place: Vec<RawLandPlace>,
@@ -54,7 +54,7 @@ struct RawLandPlace {
     place: String,
     acres: u64,
     open_wear_ppm: u64,
-    bearable_pounds: u64,
+    formed_pounds: u64,
 }
 
 /// A place by its key: a state's two-digit FIPS code, `caribbean`, or a region abroad.
@@ -77,8 +77,8 @@ impl RawLand {
     /// `Profile("land")` or, for a place, `Profile("land.<place>")`.
     pub(super) fn admit(self) -> Result<GameLand, Error> {
         if self.farm_share_bps > 10_000
-            || self.lasting_bps > 10_000
-            || self.pace_ppm > 1_000_000
+            || self.yield_loss_bps >= 10_000
+            || self.pace_ppb > 1_000_000_000
             || !(1..=1_000_000).contains(&self.hand_grams_per_hour)
             || !(1..=672).contains(&self.hand_hours_per_household)
             || self.place.is_empty()
@@ -90,11 +90,11 @@ impl RawLand {
             let bad = || Error::Profile(format!("land.{}", row.place));
             let stands = (1..=MOST_ACRES).contains(&row.acres)
                 && row.open_wear_ppm <= MOST_WEAR_PPM
-                && (1..=1_000_000).contains(&row.bearable_pounds);
+                && (1..=1_000_000).contains(&row.formed_pounds);
             let land = GameLandPlace {
                 acres: row.acres,
                 open_wear_ppm: row.open_wear_ppm,
-                bearable_pounds: row.bearable_pounds,
+                formed_pounds: row.formed_pounds,
             };
             let code = code(&row.place).filter(|_| stands).ok_or_else(bad)?;
             if places.insert(code, land).is_some() {
@@ -103,8 +103,8 @@ impl RawLand {
         }
         Ok(GameLand {
             farm_share_bps: self.farm_share_bps,
-            lasting_bps: self.lasting_bps,
-            pace_ppm: self.pace_ppm,
+            yield_loss_bps: self.yield_loss_bps,
+            pace_ppb: self.pace_ppb,
             hand_grams_per_hour: self.hand_grams_per_hour,
             hand_hours_per_household: self.hand_hours_per_household,
             places,
@@ -122,7 +122,7 @@ mod tests {
             land: RawLand,
         }
         let text =
-            format!("[land]\nfarm_share_bps = 3620\nlasting_bps = 1000\npace_ppm = 4000\nhand_grams_per_hour = 1290\nhand_hours_per_household = 20\n{rows}");
+            format!("[land]\nfarm_share_bps = 3620\nyield_loss_bps = 681\npace_ppb = 16269\nhand_grams_per_hour = 1290\nhand_hours_per_household = 20\n{rows}");
         toml::from_str::<Table>(&text)
             .expect("the table parses")
             .land
@@ -131,7 +131,7 @@ mod tests {
 
     fn place(key: &str, acres: u64) -> String {
         format!(
-            "[[land.place]]\nplace = \"{key}\"\nacres = {acres}\nopen_wear_ppm = 1000000\nbearable_pounds = 10000\n"
+            "[[land.place]]\nplace = \"{key}\"\nacres = {acres}\nopen_wear_ppm = 1000000\nformed_pounds = 10000\n"
         )
     }
 

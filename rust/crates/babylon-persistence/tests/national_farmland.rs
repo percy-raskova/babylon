@@ -126,8 +126,7 @@ const MOD: &str = r#"(rule mod-test/dust
     (binding code :field land/code))
   (when (and (= period 1) (= code 26)))
   (effects
-    (update-node self land/soil (set 500000000))
-    (update-node self land/ceiling (set 500000000))))
+    (update-node self land/soil (set 500000000))))
 "#;
 
 #[test]
@@ -198,16 +197,13 @@ fn hard_worked_soil_costs_the_next_harvest_more_hours() {
 
     advance(&mut live);
     let soil = read(&live, farmland::SOIL);
-    let ceiling = read(&live, farmland::CEILING);
     let factor = read(&live, farmland::HOURS_FACTOR);
-    // New Mexico loses 4.6 times what its soil can bear and Michigan about half, so one falls at once and the other
-    // only by what never comes back.
+    // New Mexico loses 23.06 tons an acre a year and Michigan 2.73, of the 1,000 in a plough layer.
     assert!(soil[&NEW_MEXICO] < one - 1_000_000, "{soil:?}");
-    assert!(soil[&MICHIGAN] > one - 100_000, "{soil:?}");
-    assert!(soil.iter().all(|(code, soil)| *soil <= ceiling[code]));
+    assert!(soil[&MICHIGAN] > one - 300_000, "{soil:?}");
     assert!(
-        ceiling.values().all(|ceiling| *ceiling < one),
-        "part of every loss is for good"
+        soil.values().all(|soil| *soil < one),
+        "every place's farms wear the soil faster than it forms: {soil:?}"
     );
     assert!(factor[&NEW_MEXICO] > factor[&MICHIGAN]);
     let tons = read(&live, farmland::TONS_LOST);
@@ -237,9 +233,9 @@ fn a_mod_can_wear_a_place_out() {
         advance(&mut live);
     }
     let factor = read(&live, farmland::HOURS_FACTOR);
-    // Half the soil: 0.638 of the hours stand and 0.362 double, 1.362 in all.
+    // Half the soil: the harvest is 3.4% lower, and the farm's 0.362 of the hours grow for it.
     assert!(
-        (1_355_000_000..1_370_000_000).contains(&factor[&MICHIGAN]),
+        (1_012_000_000..1_014_000_000).contains(&factor[&MICHIGAN]),
         "{factor:?}"
     );
 }
@@ -249,7 +245,8 @@ fn a_mod_can_wear_a_place_out() {
 fn land_that_cannot_be_worked_is_refused() {
     for change in [
         ("farm_share_bps = 3620", "farm_share_bps = 10001"),
-        ("pace_ppm = 385", "pace_ppm = 1000001"),
+        ("yield_loss_bps = 681", "yield_loss_bps = 10000"),
+        ("pace_ppb = 16272", "pace_ppb = 1000000001"),
         ("place = \"26\"", "place = \"99\""),
         ("place = \"26\"", "place = \"27\""),
         ("acres = 7897500", "acres = 0"),

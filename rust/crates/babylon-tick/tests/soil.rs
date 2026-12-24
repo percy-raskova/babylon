@@ -1,6 +1,6 @@
 //! The soil rule (`content/scenarios/national/soil.bsl`, ADR440) on places whose harvests the test writes: a line
-//! under which soil holds, a lower plateau over it, a part of every loss that never comes back, and what thin soil
-//! costs in hours.
+//! under which soil holds, a lower plateau over it, the slow forming that is all that brings a loss back, and what
+//! thin soil costs in hours.
 #[allow(
     dead_code,
     reason = "the tick integration reuses only the checked loader"
@@ -17,8 +17,7 @@ use babylon_kernel::replay::{ReplaySeed, ReplaySessionId};
 use babylon_kernel::tick_content_hash::RefDigest;
 use babylon_practice_contract::OrderedPracticeActionBatch;
 use babylon_tick::farmland::{
-    ACRES_KEPT, CEILING, COMMON_FOOD, HOURS_FACTOR, LAND, SOIL, TONS_KEPT, TONS_LOST,
-    TONS_LOST_FOR_OTHERS,
+    ACRES_KEPT, COMMON_FOOD, HOURS_FACTOR, LAND, SOIL, TONS_KEPT, TONS_LOST, TONS_LOST_FOR_OTHERS,
 };
 use babylon_tick::material_state::MaterialState;
 use babylon_tick::replay_session::ReplayTickSession;
@@ -28,12 +27,12 @@ const STRUCTURE: &str =
     include_str!("../../../../content/scenarios/national/structure-companies-class.bscn");
 const RULES: &str = include_str!("../../../../content/scenarios/national/soil.bsl");
 
-/// A place of 1,300,000 acres whose soil can bear 5 tons an acre a year.
+/// A place of 1,300,000 acres where 5 tons of soil form on an acre in a year, far more than on any real one, so that a
+/// period shows.
 #[derive(Clone, Copy)]
 struct Place {
-    /// What the opening's work wears against what comes back, in millionths.
+    /// What the opening's work wears against what forms, in millionths.
     wear: u64,
-    lasting: u64,
     soil: u64,
     /// The last harvest, against 100 at the opening.
     batches: u64,
@@ -44,10 +43,9 @@ struct Place {
 }
 
 const ONE: u64 = 1_000_000_000;
-/// Land worked at just what it can bear.
+/// Land worked at just what forms.
 const EVEN: Place = Place {
     wear: 1_000_000,
-    lasting: 0,
     soil: ONE,
     batches: 100,
     sent: 0,
@@ -69,12 +67,12 @@ impl World {
             write!(
                 scenario,
                 "\n(node l{index} NodeType/LAND (land/code {index}) (land/acres 1300000) (land/open-wear {}) \
-                 (land/bearable-pounds 10000) (land/farm-share-bps 3620) (land/pace 4000) (land/lasting-bps {}) \
-                 (land/soil {}) (land/ceiling 1000000000) (land/hours-factor 1000000000) (land/tons-lost 0) \
+                 (land/formed-pounds 10000) (land/farm-share-bps 3620) (land/pace 4000000) \
+                 (land/yield-loss-bps 681) (land/soil {}) (land/hours-factor 1000000000) (land/tons-lost 0) \
                  (land/tons-lost-for-others 0) (land/open-batches 100) (land/batches {}) (land/made 1000) \
                  (land/sent-abroad {}) (land/open-hours 10000) (land/hand-yield 92142) (land/common-hours {}) \
                  (land/common-food 0) (land/tons-kept 0) (land/acres-kept 0))",
-                place.wear, place.lasting, place.soil, place.batches, place.sent, place.tended,
+                place.wear, place.soil, place.batches, place.sent, place.tended,
             )
             .expect("a string takes every write");
         }
@@ -128,9 +126,9 @@ impl World {
     }
 }
 
-/// Nobody draws the line: soil worked at what it can bear stands, under it stands too, and over it falls.
+/// Nobody draws the line: soil worked at what forms stands, under it stands too, and over it falls.
 #[test]
-fn soil_holds_up_to_what_it_can_bear_and_falls_over_it() {
+fn soil_holds_up_to_what_forms_and_falls_over_it() {
     let mut world = World::open(
         "soil/line",
         &[
@@ -159,8 +157,8 @@ fn soil_holds_up_to_what_it_can_bear_and_falls_over_it() {
         [ONE; 3],
         "whole soil takes the opening's hours"
     );
-    // 0.638 + 0.362 / 0.998.
-    assert_eq!(factor[3], 1_000_725_450);
+    // The harvest is 0.0681 of the two thousandths lower: 0.638 + 0.362 / 0.9998638.
+    assert_eq!(factor[3], 1_000_049_311);
 }
 
 /// Worked over the line for ever, soil does not go to nothing: it settles where thin soil loses no more than comes
@@ -191,41 +189,23 @@ fn soil_worked_too_hard_settles_lower_and_stays_there() {
     }
 }
 
-/// A part of every loss is for good, even where the soil stands: the most it can come back to only falls, and rest
-/// brings it back no further than that.
+/// Rest gives back what forms in the period and no more, however much is gone, and never past the opening's.
 #[test]
-fn what_is_lost_for_good_never_comes_back() {
+fn only_what_forms_comes_back() {
+    let resting = |soil| Place {
+        soil,
+        batches: 0,
+        ..EVEN
+    };
     let mut world = World::open(
-        "soil/ceiling",
-        &[
-            Place {
-                lasting: 1_000,
-                ..EVEN
-            },
-            Place {
-                lasting: 1_000,
-                batches: 0,
-                ..EVEN
-            },
-            Place {
-                lasting: 1_000,
-                wear: 4_000_000,
-                ..EVEN
-            },
-        ],
+        "soil/rest",
+        &[resting(0), resting(ONE / 2), resting(ONE - 1), resting(ONE)],
     );
     world.close(1);
-    // A tenth of 4 thousandths, and of 16.
-    assert_eq!(world.read(CEILING), [999_600_000, ONE, 998_400_000]);
-    assert_eq!(world.read(SOIL), [999_600_000, ONE, 988_000_000]);
-    let first = world.read(CEILING);
-    world.close(2);
-    let second = world.read(CEILING);
-    assert!(second[0] < first[0] && second[2] < first[2] && second[1] == ONE);
-    assert!(world.read(SOIL)[0] <= second[0]);
+    assert_eq!(world.read(SOIL), [4_000_000, 504_000_000, ONE, ONE]);
 }
 
-/// Half the soil doubles the farm's part of the work and leaves the plant's: 0.638 and twice 0.362.
+/// With half the soil gone the harvest is 3.4% lower, and only the farm's part of the hours grows for it.
 #[test]
 fn thin_soil_costs_the_farm_s_part_of_the_hours() {
     let bare = Place {
@@ -233,20 +213,20 @@ fn thin_soil_costs_the_farm_s_part_of_the_hours() {
         wear: 2_000_000,
         ..EVEN
     };
-    // Soil under the least the engine carries stands at a thousandth, and the hours stay in its bound.
     let gone = Place {
         soil: 0,
         wear: 0,
-        batches: 0,
         ..EVEN
     };
     let mut world = World::open("soil/hours", &[bare, gone]);
     world.close(1);
-    assert_eq!(world.read(HOURS_FACTOR)[0], 1_362_000_000);
-    assert!(world.read(HOURS_FACTOR)[1] <= babylon_material_circuit::MAX_HOURS_FACTOR_PPB);
+    let factor = world.read(HOURS_FACTOR);
+    // 0.638 + 0.362 / 0.96595, and with only the period's own soil 0.638 + 0.362 / 0.9321724.
+    assert_eq!(factor, [1_012_760_598, 1_026_340_182]);
+    assert!(factor[1] <= babylon_material_circuit::MAX_HOURS_FACTOR_PPB);
 }
 
-/// 1,300,000 acres that bear 5 tons a year each lose 500,000 tons in a thirteenth of it, and the food sent away
+/// 1,300,000 acres on which 5 tons a year each form, worked at that, lose 500,000 tons in a thirteenth of it, and the food sent away
 /// carries its part of them.
 #[test]
 fn the_tons_lost_are_counted_and_the_part_that_fed_others() {
@@ -270,36 +250,29 @@ fn the_tons_lost_are_counted_and_the_part_that_fed_others() {
     assert_eq!(world.read(TONS_LOST_FOR_OTHERS), [125_000, 0, 0]);
 }
 
-/// An hour on common land undoes what an hour of the opening's farm work wears: as many hours as the farms took undo
-/// all of it, half as many undo half, and none of them brings back what is gone for good (ADR441).
+/// An hour on common land saves what an hour of the opening's farm work wears: as many hours as the farms took save all
+/// of it, half as many save half, and more than that make no soil (ADR441).
 #[test]
-fn members_mend_soil_by_the_hours_they_give_and_never_past_what_is_gone_for_good() {
+fn members_save_soil_by_the_hours_they_give_and_make_none() {
     let worked = Place {
         wear: 2_000_000,
         soil: 800_000_000,
         ..EVEN
     };
     let tended = |tended| Place { tended, ..worked };
-    let whole = Place {
-        lasting: 1_000,
-        soil: ONE,
-        ..tended(36_200)
-    };
     let mut world = World::open(
         "soil/tended",
-        &[worked, tended(1_810), tended(3_620), whole],
+        &[worked, tended(1_810), tended(3_620), tended(36_200)],
     );
     world.close(1);
-    // Work takes 6,400,000 and rest gives back 4,000,000.
-    let ceiling = ONE - 800_000;
+    // Work takes 6,400,000 and 4,000,000 form.
     assert_eq!(
         world.read(SOIL),
-        [797_600_000, 800_800_000, 804_000_000, ceiling]
+        [797_600_000, 800_800_000, 804_000_000, 804_000_000]
     );
-    assert_eq!(world.read(CEILING), [ONE, ONE, ONE, ceiling]);
-    assert_eq!(world.read(TONS_KEPT), [0, 500_000, 1_000_000, 10_000_000]);
-    // Half the farms' hours undo the wear of half the land.
-    assert_eq!(world.read(ACRES_KEPT), [0, 650_000, 1_300_000, 13_000_000]);
+    assert_eq!(world.read(TONS_KEPT), [0, 500_000, 1_000_000, 1_000_000]);
+    // Half the farms' hours save the wear of half the land.
+    assert_eq!(world.read(ACRES_KEPT), [0, 650_000, 1_300_000, 1_300_000]);
 }
 
 /// What an hour by hand grows, less of it on worn soil, in whole units of food.
@@ -320,5 +293,5 @@ fn common_land_grows_food_by_the_hour_and_less_on_worn_soil() {
         ],
     );
     world.close(1);
-    assert_eq!(world.read(COMMON_FOOD), [333, 266, 0, 0]);
+    assert_eq!(world.read(COMMON_FOOD), [333, 329, 0, 0]);
 }

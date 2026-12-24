@@ -82,16 +82,16 @@ Each place's farmland is a `LAND` node. `land/code` is the state's FIPS number
 (26 is Michigan), 72 for Puerto Rico and the Virgin Islands, or 100 and the
 region's number from the list above. `land/soil` is the soil against the day the
 game opened, in parts per billion: 1000000000 is all of it, 500000000 is half.
-`land/ceiling` is the most it can come back to, in the same parts. Each period
-the game's own rule (`content/scenarios/national/soil.bsl`) wears the soil by
-how hard the land was worked and lets some come back, and worn soil makes the
+Each period the game's own rule (`content/scenarios/national/soil.bsl`) wears the
+soil by how hard the land was worked and adds what forms, and worn soil makes the
 same food take more hours (`land/hours-factor`).
 
-A mod can set `land/soil` and `land/ceiling`, and how land wears everywhere:
-`land/pace` is how much comes back in a period (millionths), `land/open-wear` how
-fast the opening's farming wears it against that (1000000 is even), and
-`land/lasting-bps` the part of each loss that never comes back (10000 is all of
-it). What the farms made, `land/batches`, `land/made` and `land/sent-abroad`, is the
+A mod can set `land/soil`, and how land wears everywhere: `land/pace` is how much
+forms in a period (billionths of the whole), `land/open-wear` how fast the
+opening's farming wears it against that (1000000 is even), and
+`land/yield-loss-bps` the part of the harvest lost with all of the soil. The game
+sets the real pace, 16272. Ten times that, 162720, makes the soil wear and form
+ten times faster. What the farms made, `land/batches`, `land/made` and `land/sent-abroad`, is the
 engine's, and a mod can only read it.
 
 Members of the player's organization can tend common land. The engine writes the

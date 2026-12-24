@@ -17,9 +17,8 @@ fn place(code: u64, soil: u64, lost: u64, others: u64) -> LandPlace {
         code,
         acres: 1_300_000,
         soil_ppb: soil * 1_000_000,
-        ceiling_ppb: 990_000_000,
         hours_factor_ppb: 1_362_000_000 - soil * 362_000,
-        bearable_tons: 6_500_000,
+        formed_tons: 6_500_000,
         tons_lost: lost,
         tons_lost_for_others: others,
         made: 5_000,
@@ -48,7 +47,7 @@ fn the_soil_is_news_once_a_year() {
     assert_eq!(
         land::news(&page(26)).expect("the year's news"),
         "THE LAND, AT THE YEAR'S END. This country's fields lost 2,570,000 tons of soil in the period, and \
-         1,000,000 tons can come back in that time. The same food takes 4.9% more work than on the day we began.\n\
+         1,000,000 tons can form in that time. The same food takes 4.9% more work than on the day we began.\n\
          The food it bought abroad cost other people 10 million tons of theirs.\n\
          The most worn is New Mexico, with 75.0% of its soil left."
     );
@@ -104,8 +103,8 @@ fn the_board_opens_the_reading_where_farms_stand_on_land() {
     assert!(text.starts_with(land::QUESTION), "{text}");
     for line in [
         "PERIOD 3\nThis country's fields lost",
-        "THE MOST WORN HERE\nNew Mexico · 75.0% of its soil left, 99.0% at most if it rested · lost 2,300,000 tons · food takes 9.1% more work\nMichigan",
-        "THE LAND ABROAD\nLatin America and the Caribbean · 90.0% of its soil left, 99.0% at most if it rested · lost 40 million tons, 25.0% of it to feed this country",
+        "THE MOST WORN HERE\nNew Mexico · 75.0% of its soil left · lost 2,300,000 tons · food takes 9.1% more work\nMichigan",
+        "THE LAND ABROAD\nLatin America and the Caribbean · 90.0% of its soil left · lost 40 million tons, which takes 6 years to form, 25.0% of it to feed this country",
     ] {
         assert!(text.contains(line), "{line} is in:\n{text}");
     }
@@ -185,7 +184,7 @@ fn the_board_sends_members_to_common_land_and_brings_them_back() {
     let text = read(&app);
     for line in [
         "COMMON LAND\nOur members tend common land. That order stands until we bring them back.\nThey gave it 1,240 hours in the period.",
-        "In the period their work undid the wear of 360 acres in Michigan and put 75 tons of soil back, where its fields lost 270,000 tons. It grew 114 units of food, which went first to neighbors who would have gone without.",
+        "In the period their work kept 360 acres in Michigan from wearing and saved 75 tons of soil, where its fields lost 270,000 tons. It grew 114 units of food, which went first to neighbors who would have gone without.",
     ] {
         assert!(text.contains(line), "{line} is in:\n{text}");
     }

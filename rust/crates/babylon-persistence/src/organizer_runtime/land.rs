@@ -20,20 +20,19 @@ pub struct LandPlace {
     /// The state's FIPS code, 72 for Puerto Rico and the Virgin Islands, or 100 and the region's code.
     pub code: u64,
     pub acres: u64,
-    /// The soil, and the most it can come back to, against the day the game opened, in parts per billion.
+    /// The soil against the day the game opened, in parts per billion.
     pub soil_ppb: u64,
-    pub ceiling_ppb: u64,
     /// The hours a batch of food takes there against the opening's, in parts per billion.
     pub hours_factor_ppb: u64,
-    /// The soil that comes back in a year, in tons.
-    pub bearable_tons: u64,
+    /// The soil that forms in a year, in tons.
+    pub formed_tons: u64,
     /// The tons of soil its fields lost in the period, and those of them lost for food sent across the country's border.
     pub tons_lost: u64,
     pub tons_lost_for_others: u64,
     /// The food its farms made in the period, in units.
     pub made: u64,
     /// The units of food that the organization's members grew by hand on common land there, and what their work
-    /// put back: the tons of soil, and the acres whose wear it undid (ADR441).
+    /// kept: the tons of soil, and the acres whose wear it undid (ADR441).
     pub common_food: u64,
     pub tons_kept: u64,
     pub acres_kept: u64,
@@ -70,10 +69,9 @@ pub(crate) fn read(graph: &impl GraphSubstrate, period: u64) -> Result<Option<La
                 code: read(farmland::CODE)?,
                 acres,
                 soil_ppb: read(farmland::SOIL)?,
-                ceiling_ppb: read(farmland::CEILING)?,
                 hours_factor_ppb: read(farmland::HOURS_FACTOR)?,
-                bearable_tons: acres
-                    .checked_mul(read(farmland::BEARABLE_POUNDS)?)
+                formed_tons: acres
+                    .checked_mul(read(farmland::FORMED_POUNDS)?)
                     .ok_or(RuntimeSessionErrorCode::StorageRefused)?
                     / 2_000,
                 tons_lost: read(farmland::TONS_LOST)?,

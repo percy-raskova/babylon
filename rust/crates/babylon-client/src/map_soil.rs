@@ -28,8 +28,9 @@ const EVIDENCE: &str =
 /// What the lens shows and how to read it, for the lens help text.
 pub(crate) fn help() -> String {
     format!(
-        "{EVIDENCE} | key 9\nHow much of the soil a state's farms opened the game with is gone. Working land harder \
-         than it can bear wears it out, part of that for good, and worn soil makes the same food take more hours. \
+        "{EVIDENCE} | key 9\nHow much of the soil a state's farms opened the game with is gone. Farming wears \
+         soil far faster than it forms, so what is lost is gone for good, and worn soil makes the same food take more \
+         hours. \
          Every county shows its state's reading. The land board lists the places abroad."
     )
 }

@@ -149,21 +149,19 @@
   (deffield country/went-without int extensive)
   ; The farmland of one place (ADR440): a state, the Caribbean dependencies or a region abroad. Its code is the
   ; state's FIPS code, 72 for the Caribbean, or 100 and the region's code. It opens with its acres, how fast the
-  ; opening's work wears it against how fast soil comes back (in millionths) and the pounds an acre can lose a
-  ; year and still come back.
+  ; opening's work wears it against how fast soil forms (in millionths) and the pounds that form on an acre in a
+  ; year.
   (deffield land/code int intensive)
   (deffield land/acres int extensive)
   (deffield land/open-wear int intensive)
-  (deffield land/bearable-pounds int intensive)
+  (deffield land/formed-pounds int intensive)
   ; What every place's soil shares: the part of a food batch's hours that is work on the land (basis points), how
-  ; much soil comes back in a period (millionths) and the part of each loss that never does (basis points).
+  ; much soil forms in a period (billionths) and the part of the harvest lost with all of the soil (basis points).
   (deffield land/farm-share-bps int intensive)
   (deffield land/pace int intensive)
-  (deffield land/lasting-bps int intensive)
-  ; The soil and the most it can come back to, and the hours a batch takes on it, each against the opening's in
-  ; parts per billion; and the tons lost in the last period, with those lost for food that crossed the border.
+  (deffield land/yield-loss-bps int intensive)
+  ; The soil and the hours a batch takes on it, each against the opening's in parts per billion; and the tons lost in the last period, with those lost for food that crossed the border.
   (deffield land/soil int intensive)
-  (deffield land/ceiling int intensive)
   (deffield land/hours-factor int intensive)
   (deffield land/tons-lost int extensive)
   (deffield land/tons-lost-for-others int extensive)
@@ -176,7 +174,7 @@
   ; Common land there (ADR441), which the player's organization can send its members to: the hours the land's farms
   ; were planned to take a period as the game opened, and the food an hour by hand grows (millionths of a unit); the
   ; hours the members gave in the last closed period, which the engine reads; and the units of food those hours grew,
-  ; the tons of soil they put back and the acres whose wear they undid.
+  ; the tons of soil they kept and the acres whose wear they undid.
   (deffield land/open-hours int extensive)
   (deffield land/hand-yield int intensive)
   (deffield land/common-hours int extensive)

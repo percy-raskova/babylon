@@ -26,12 +26,12 @@ def test_every_state_with_cropland_the_caribbean_and_every_region_has_a_row() ->
     assert not {"02", "11"} & set(places), "the survey has no row for Alaska or the District"
 
 
-def test_a_state_opens_at_its_erosion_over_the_loss_it_can_bear() -> None:
+def test_a_state_opens_at_its_erosion_over_the_soil_that_forms() -> None:
     land = tomllib.loads(farmland.table())["land"]
     rows = {row["place"]: row for row in land["place"]}
-    # Texas loses 9.35 tons an acre against 5, Michigan 2.73.
-    assert rows["48"]["open_wear_ppm"] == 1_870_000
-    assert rows["26"]["open_wear_ppm"] == 546_000
+    # 423 pounds of soil form on an acre in a year. Texas loses 9.35 tons, Michigan 2.73.
+    assert rows["48"]["open_wear_ppm"] == 44_199_528
+    assert rows["26"]["open_wear_ppm"] == 12_905_317
 
 
 def test_a_survey_that_does_not_add_up_is_refused(

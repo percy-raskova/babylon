@@ -2,8 +2,8 @@
 """Write the game's farmland table (ADR440) from the soil survey and the arable land of each country.
 
 Each place with farmland opens with its acres, how fast its use wears the soil against how fast soil comes back
-(the erosion measured on its cropland over the loss a soil can bear), and that bearable loss. The numbers
-that are the game's own, the pace, the lasting share and the farm share, are written here with their reasons.
+(the erosion measured on its cropland over the soil that forms there), and the soil that forms. The numbers
+that every place shares, the pace, the yield that soil carries and the farm share, are written here with their reasons.
 """
 
 from __future__ import annotations
@@ -26,6 +26,8 @@ TABLE_OUT = ROOT / "content/scenarios/national-rebuilt/land.toml"
 
 ACRES_PER_HECTARE = Decimal("2.47105381")
 POUNDS_PER_TON = 2000
+MM_PER_INCH = Decimal("25.4")
+PERIODS_A_YEAR = 13
 POUNDS_PER_MG = Decimal("2204.62262")
 #: The published totals that the transcribed survey has to add up to.
 TOTAL_THOUSAND_ACRES = Decimal("364294.8")
@@ -55,9 +57,15 @@ HEADER = """\
 # the World Bank, CC BY 4.0) and the erosion of Borrelli and others (2017, CC BY 4.0); see
 # tools/farmland_2022_sources.json. The game captures this file after `abroad.toml`.
 #
-# A place's `open_wear_ppm` is how fast its farming wears the soil against how fast soil comes back, in millionths:
-# the tons that cropland there loses to water and wind over the tons it can lose and stay as it is. Above 1,000,000
-# the soil of the opening cannot last at the opening's work. `bearable_pounds` is that bearable loss, an acre a year.
+# A place's `open_wear_ppm` is how fast its farming wears the soil against how fast soil forms, in millionths: the tons
+# that cropland there loses to water and wind over the tons that form. Above 1,000,000 the soil of the opening cannot
+# last at the opening's work. `formed_pounds` is the soil that forms on an acre in a year: Derived. 0.036 millimeters, the
+# mean of the studies that Montgomery gathered (2007, PNAS, doi 10.1073/pnas.0611508104, table 1), of a plough layer
+# of 6.7 inches that weighs 2,000,000 pounds an acre (Penn State Extension). The Department of Agriculture's tolerable
+# loss, 5 tons an acre a year, is a limit for planning and not soil that grows back.
+#
+# Abroad the erosion is by water alone, since the source has no wind: a continent's mean, brought to cropland by the
+# world's ratio of the two. So dry and windy land abroad wears faster than this table says.
 #
 # Alaska and the District of Columbia have no cropland in the survey, and the Pacific dependencies no row at all, so
 # no soil wears there.
@@ -66,15 +74,15 @@ HEADER = """\
 #   of the 3,276,552 jobs of the game's food trade in the 2024 census of employment (NAICS 111, 112, 114, 1151 and
 #   1152 against 311 and 3121). The census counts hired hands and not the farmers themselves, so the true part is
 #   larger.
-# pace_ppm: Derived. The part of the plough layer that a period of bearable work takes, and that a period gives back.
-#   The bearable loss is 5 tons an acre a year and an acre's plough layer, its top 6.7 inches, weighs 1,000 tons (Penn
-#   State Extension): 5 parts in 13,000 a period, or 385 in a million. Good care makes about that much topsoil again,
-#   an inch of 167 tons an acre in some 30 years (Iowa State University Extension). So `land/soil` is the part of the
-#   opening's plough layer that is left, and it agrees with the tons the player reads.
-# lasting_bps: Designed (Amendment AO). The part of each loss that never comes back. Gameplay: rest and care bring a
-#   worn field most of the way back and never the whole way. Realism: soil that blows or washes away is gone, and what
-#   comes back is new soil made from what lies under it; no survey says how much poorer that is. Effort: one number for
-#   every place, which a mod can change.
+# pace_ppb: Derived. The soil that forms in a period, in billionths of the plough layer: formed_pounds of 2,000,000,
+#   over thirteen periods. `land/soil` is the part of the opening's plough layer that is left, so it agrees with the
+#   tons the player reads. It is the one number that sets the speed of the soil, wearing and forming alike: a mod that
+#   sets 162720 plays the soil ten times faster.
+# yield_loss_bps: Derived. The part of the harvest lost with the whole plough layer: about 4% for each 10 centimeters,
+#   which the authors of a review of field trials call realistic (Bakker, Govers and Rounsevell 2004), over 17
+#   centimeters. The review finds that the loss steepens as soil goes on being lost where fertilizer covers the
+#   missing nutrients, and gives no curve in its summary, so this is a straight line: a little much for the first
+#   centimeters and too little for the last.
 # hand_grams_per_hour: Measured. The food an hour of work by hand grows: 1.29 kg in the mean of thirteen gardens in
 #   New South Wales weighed for a year (McDougall and others 2019, doi 10.1073/pnas.1809707115). What members of the
 #   player's organization grow on common land (ADR441); a farm with its machines and inputs makes ten times that.
@@ -141,18 +149,23 @@ def place(key: str, acres: Decimal, wear: Decimal, pounds: int) -> str:
         f'place = "{key}"\n'
         f"acres = {whole(acres)}\n"
         f"open_wear_ppm = {whole(wear * 1_000_000)}\n"
-        f"bearable_pounds = {pounds}\n"
+        f"formed_pounds = {pounds}\n"
     )
 
 
 def table() -> str:
     """The whole table: the game's numbers, the states, the Caribbean and the regions abroad."""
     sources = json.loads(SOURCES.read_text(encoding="utf-8"))
-    bearable = Decimal(sources["tolerable_loss"]["value_tons_per_acre_per_year"])
+    layer = sources["plough_layer"]
+    layer_mm = Decimal(layer["inches"]) * MM_PER_INCH
+    pounds = Decimal(layer["tons_per_acre"]) * POUNDS_PER_TON
+    formed = Decimal(sources["soil_formed"]["mm_per_year"]) / layer_mm * pounds
     numbers = {
         "farm_share_bps": 3620,
-        "lasting_bps": 1000,
-        "pace_ppm": 385,
+        "yield_loss_bps": whole(
+            Decimal(sources["yield_loss"]["percent_per_10_cm"]) * layer_mm / 100 * 100
+        ),
+        "pace_ppb": whole(formed / pounds / PERIODS_A_YEAR * 1_000_000_000),
         "hand_grams_per_hour": 1290,
         "hand_hours_per_household": 20,
     }
@@ -162,20 +175,19 @@ def table() -> str:
         text += f"\n# {row['name']}" + place(
             row["place"],
             Decimal(row["cropland_thousand_acres"]) * 1000,
-            tons / bearable,
-            whole(bearable * POUNDS_PER_TON),
+            tons * POUNDS_PER_TON / formed,
+            whole(formed),
         )
     abroad = sources["erosion_abroad"]
     cropland = Decimal(abroad["cropland_mg_per_hectare"]) / Decimal(abroad["world_mg_per_hectare"])
-    tolerable = Decimal(abroad["tolerable_mg_per_hectare"])
     acres = acres_abroad()
     for region, continent in CONTINENT.items():
         rate = cropland * Decimal(abroad["continents_mg_per_hectare"][continent])
         text += place(
             region,
             acres[region],
-            rate / tolerable,
-            whole(tolerable * POUNDS_PER_MG / ACRES_PER_HECTARE),
+            rate * POUNDS_PER_MG / ACRES_PER_HECTARE / formed,
+            whole(formed),
         )
     return text
 

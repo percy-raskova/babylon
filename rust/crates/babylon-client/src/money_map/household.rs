@@ -12,7 +12,9 @@ use babylon_kernel::economic_location::EconomicLocation;
 use babylon_material_circuit::FinalDemandPrincipalId;
 use babylon_persistence::money_journal::{FlowGroup, JournalError};
 use babylon_persistence::national_household_allocation::HouseholdBudgetKey;
-use babylon_persistence::observer_reader::{HouseholdPeriodReport, ObserverEconomyError};
+use babylon_persistence::observer_reader::{
+    AgeCounts, HouseholdPeriodReport, ObserverEconomyError,
+};
 use bevy::prelude::*;
 use bevy::text::LineBreak;
 
@@ -172,6 +174,7 @@ pub(super) fn update(
 }
 
 fn population(report: &HouseholdPeriodReport) -> String {
+    use std::fmt::Write as _;
     let Some(p) = &report.population else {
         return "Static population cohort · age transitions were not modeled for this period."
             .into();
@@ -186,20 +189,26 @@ fn population(report: &HouseholdPeriodReport) -> String {
     };
     let opening = &p.opening;
     let closing = &p.closing;
-    let loss = &p.deaths;
     let under_18 =
         |young: u64, teen: u64| human_numbers::grouped(u128::from(young) + u128::from(teen));
-    let deaths = [
-        loss.under_16,
-        loss.age_16_17,
-        loss.age_18_64,
-        loss.age_65_plus,
-    ]
-    .into_iter()
-    .map(u128::from)
-    .sum();
+    let dead = |ages: &AgeCounts| -> u128 {
+        [
+            ages.under_16,
+            ages.age_16_17,
+            ages.age_18_64,
+            ages.age_65_plus,
+        ]
+        .into_iter()
+        .map(u128::from)
+        .sum()
+    };
+    let mut deaths = format!("{} deaths", human_numbers::grouped(dead(&p.deaths)));
+    let hungry = dead(&p.starved);
+    if hungry > 0 {
+        let _ = write!(deaths, ", {} of hunger", human_numbers::grouped(hungry));
+    }
     format!(
-        "Residents · opening → closing\nD · under 18: {} → {}\nP · ages 18–64: {} → {}\nD′ · age 65+: {} → {}\nOccupied households: {} → {}\n{} births · {} deaths\nTurned 16: {} · 18: {} · 65: {}\n{source}",
+        "Residents · opening → closing\nD · under 18: {} → {}\nP · ages 18–64: {} → {}\nD′ · age 65+: {} → {}\nOccupied households: {} → {}\n{} births · {deaths}\nTurned 16: {} · 18: {} · 65: {}\n{source}",
         under_18(opening.under_16, opening.age_16_17),
         under_18(closing.under_16, closing.age_16_17),
         observer_ui::grouped(opening.age_18_64),
@@ -209,7 +218,6 @@ fn population(report: &HouseholdPeriodReport) -> String {
         observer_ui::grouped(p.opening_households),
         observer_ui::grouped(p.closing_households),
         observer_ui::grouped(p.births),
-        human_numbers::grouped(deaths),
         observer_ui::grouped(p.reached_16),
         observer_ui::grouped(p.reached_18),
         observer_ui::grouped(p.reached_65)
@@ -424,6 +432,7 @@ pub(crate) fn sections(result: Option<&Reading>, atlas: &CountyAtlas) -> Vec<Str
 #[cfg(test)]
 mod tests {
     use super::*;
+    use babylon_persistence::observer_reader::HouseholdPopulationReport;
     use uuid::Uuid;
 
     fn closed_household() -> HouseholdPeriodReport {
@@ -481,6 +490,32 @@ mod tests {
             account.validate(no_goods).is_ok(),
             "Money opens the household without a goods order"
         );
+    }
+
+    #[test]
+    fn the_dead_of_hunger_are_named_among_the_deaths() {
+        let ages = |under_16, age_18_64| AgeCounts {
+            under_16,
+            age_16_17: 0,
+            age_18_64,
+            age_65_plus: 0,
+        };
+        let mut report = closed_household();
+        report.population = Some(HouseholdPopulationReport {
+            opening: ages(400, 1_000),
+            closing: ages(390, 700),
+            opening_households: 500,
+            closing_households: 400,
+            births: 1,
+            deaths: ages(11, 300),
+            starved: ages(10, 299),
+            reached_16: 0,
+            reached_18: 0,
+            reached_65: 0,
+        });
+        assert!(population(&report).contains("1 births · 311 deaths, 309 of hunger\n"));
+        report.population.as_mut().expect("set above").starved = ages(0, 0);
+        assert!(population(&report).contains("1 births · 311 deaths\n"));
     }
 
     #[test]

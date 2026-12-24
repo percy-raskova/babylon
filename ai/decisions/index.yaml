@@ -73,6 +73,7 @@ meta:
   # ADR409 = where a short shop's hands go; ADR406 = the wear a strike leaves the
   # machines, in the forecast of a call (all mainline).
   # ADR420-424 = the game ontology (PER-425), claimed 2026-12-23.
+  # ADR393 = hunger, ADR394 = the labour aristocracy's break-up,
   # ADR395 = the dependencies' ways out when a maker is short, ADR403 = their food aid and pensions, ADR404 = food
   # stamps, ADR405 = goods go the way that costs least,
   # ADR470 = fuel by pipeline and to every place (PER-405).
@@ -122,6 +123,16 @@ decisions:
     status: accepted
     date: '2026-12-23'
     file: ADR395_a_dependency_buys_outside_when_its_own_maker_is_short.yaml
+  ADR393_hunger_kills_those_who_go_without_twice:
+    title: The persons of a household who get no food in two periods running die of hunger, a count with no rate
+    status: accepted
+    date: '2026-12-23'
+    file: ADR393_hunger_kills_those_who_go_without_twice.yaml
+  ADR394_the_labour_aristocracy_breaks_up_in_the_open:
+    title: Each period the labour aristocracy's losses in persons and in imperial rent are written on its class, where a player and a rule can read them
+    status: accepted
+    date: '2026-12-23'
+    file: ADR394_the_labour_aristocracy_breaks_up_in_the_open.yaml
   ADR400_pay_cuts_are_the_countys_news:
     title: The period's news tells each cut of pay in the organization's county, whole where our members work and grouped elsewhere, and the causal record files the county's steps of pay
     status: accepted

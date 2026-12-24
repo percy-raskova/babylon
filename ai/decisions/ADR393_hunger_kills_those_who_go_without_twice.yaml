@@ -1,0 +1,92 @@
+ADR393_hunger_kills_those_who_go_without_twice:
+  status: accepted
+  date: '2026-12-23'
+  title: The persons of a household who get no food in two periods running die of hunger, a count with no rate
+  issue: PER-405
+  evidence_class: Derived from the household's own unmet food; the two periods rest on one historical record
+  authority:
+    - >-
+      ADR191 R3 (Director): deaths of attrition are the mass that fails to
+      clear subsistence. The engine sets no curve and keeps no fitted factor.
+    - >-
+      ADR210 R13 (Director): the biological floor kills. The floor of a
+      class's own standard of living does not.
+    - >-
+      Director, 2026-12-17: BSL is required, because modding is part of the
+      game, and everything built must be wired into the live game.
+  context: |
+    The rule pack `vitality-attrition.bsl` killed people below subsistence. It
+    ran only in tests. It spread a class's wealth over sixteen steps, read who
+    fell short, and killed a share of them set by a fitted constant. In the
+    live game nobody could die of want. A household without food for a year
+    lost only the people that its age rates take (ADR298).
+  decision: |
+    H1. `content/scenarios/national/hunger.bsl` replaces the pack. At each
+    close, the persons of a household without food are the unmet part of its
+    food need, in whole persons. The household shares: food feeds twice as
+    many at half rations, and those it cannot reach even so go bare. Those
+    who went bare in the period before and again in this one have starved:
+    the fewer of the two counts. The rule is the only thing that decides it.
+    A mod can change it.
+
+    H2. Two periods is not a setting. The ten hunger strikers who died in the
+    north of Ireland in 1981 lived 46 to 73 days without food, 61 in the
+    middle (CAIN, Ulster University). Of whole four-week periods, two come
+    nearest, at 56 days. People live much longer on half rations. In the Minnesota experiment
+    of 1944 and 1945, 36 men lived 24 weeks on about 1,570 calories a day,
+    half of the 3,200 that had kept them. The accounts read name no death.
+    They lost about a quarter of their weight.
+
+    H3. Only food kills. Going without a home, power, clothes or care does
+    not, because the game holds no evidence of how many it kills.
+
+    H4. The dead are buried at the next close, over the household's living
+    age bands in proportion, before its births and birthdays. They are part
+    of the period's deaths and are kept on a receipt of their own, so a
+    player can tell them from the others.
+
+    H5. The player reads "1,204 people died of hunger" on the county's food
+    mark, which stays up in the period of the deaths, and "311 deaths, 309 of
+    hunger" on the household's page.
+
+    H6. A household that never went hungry carries none of the three counts,
+    and an absent count is nobody. A new game opens with none, so the rule
+    adds nothing to the size of its opening.
+  changes:
+    - >-
+      ADR298: a period's deaths are now those its age rates take, and those
+      who starve. Its rates do not move.
+  sources: |
+    - CAIN, Ulster University, on the hunger strike of 1981:
+      https://cain.ulster.ac.uk/events/hstrike/dead.htm
+    - Minnesota Starvation Experiment, two accounts read on 2026-12-23:
+      https://en.wikipedia.org/wiki/Minnesota_Starvation_Experiment and
+      https://www.apa.org/monitor/2013/10/hunger
+  owed: |
+    - Moving away. No household moves between places in the game, and the homes
+      work (PER-426) finds an evicted household another home in its own place.
+      People leave a starving place before they die in it, so this is the next
+      step for hunger.
+  alternatives_rejected:
+    - >-
+      Port the pack as it stood: its factor was fitted to nothing, and ADR191
+      R3 rules out the curve.
+    - >-
+      Count every person whose full need went unmet as bare: built and played
+      first. A household pool with food for half its people then lost the
+      other half in two periods, as if nobody shared.
+    - >-
+      Kill in the first period without food: nobody in the record died within
+      28 days.
+    - >-
+      Spread the deaths over a share each period: no evidence gives the
+      share, so it would be an invented rate.
+    - >-
+      Seed the three counts at zero on every household: a new game's opening
+      passed its bound of 128 MiB and the game could not start.
+  consequences: |
+    A shortage of food is now a danger and not only a line on a page. A place
+    that the economy leaves without food for two periods loses its people, so
+    a fault in the economy there can kill a county or a colony. A
+    household on half rations can live so for good, though the experiment
+    shows only that people can for half a year.

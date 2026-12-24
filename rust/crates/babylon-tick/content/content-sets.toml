@@ -242,16 +242,6 @@ prelude   = []
 rules     = []
 consumers = ["rust/crates/babylon-tick/tests/query_lane_e2e.rs"]
 
-[[set]]
-id        = "vitality-attrition/conformance"
-scenario  = "scenarios/vitality-attrition-conformance.bscn"
-prelude   = []
-rules     = ["rules/vitality-attrition.bsl"]
-consumers = [
-    "rust/crates/babylon-tick/tests/tick_goldens.rs",
-    "rust/crates/babylon-tick/tests/vitality_attrition_conformance.rs",
-]
-
 # No content file is currently orphaned: every `.bsl` and `.bscn` under
 # `content/**` is claimed by a row above. The table stays declared, empty, so
 # the next orphan has a place to land without a new manifest shape.

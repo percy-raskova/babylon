@@ -61,6 +61,13 @@
   ; The fundamental theorem on the class (economics/class-fundamental-theorem): the micro-hours its
   ; wages brought back beyond the hours it gave, zero when they brought back no more.
   (deffield class-body/imperial-rent real extensive)
+  ; The labour aristocracy's break-up (ADR394), which decomposition/labour-aristocracy writes on that
+  ; class's body: the persons and the micro-hours of imperial rent it lost since the period before, and the
+  ; rule's memory of both.
+  (deffield class-body/fell-out int extensive)
+  (deffield class-body/imperial-rent-lost real extensive)
+  (deffield class-body/persons-before int extensive)
+  (deffield class-body/imperial-rent-before real extensive)
   ; What the households whose persons stand in the class weighed this period, as the class
   ; orientation compares them (ADR366): each household's figures whole, summed over the class's
   ; households, in micro-units. Going along keeps the rent share, the social wage and the part of a
@@ -147,6 +154,12 @@
   (deffield country/at-work int extensive)
   (deffield country/needs-paid int intensive)
   (deffield country/went-without int extensive)
+  ; Hunger (ADR393), in living persons: those who got no food in the period that closed, those of them the
+  ; rule vitality/hunger remembers from the period before, and those it decided have starved. A household
+  ; that never went hungry carries none of the three.
+  (deffield household/without-food int extensive)
+  (deffield household/without-food-before int extensive)
+  (deffield household/starved int extensive)
   ; Food stamps (ADR404). What a close leaves on a county's household for the rule vitality/food-stamps, in
   ; whole dollars and living persons, and what the rule decides: the dollars owed at the next close, and the
   ; persons they cover. A new game seeds none of them.

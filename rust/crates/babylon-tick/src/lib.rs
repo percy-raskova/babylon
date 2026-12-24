@@ -44,6 +44,7 @@ pub mod food_stamps;
 
 pub mod h3_runtime;
 
+pub mod hunger;
 pub mod kernel_slot;
 
 pub mod labour_access;

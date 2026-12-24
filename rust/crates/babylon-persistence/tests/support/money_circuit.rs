@@ -110,9 +110,10 @@ enum Flow {
     MutualAid,
     Transport,
     TradeCredit,
+    Rent,
 }
 
-const FLOWS: [Flow; 18] = [
+const FLOWS: [Flow; 19] = [
     Flow::Wages,
     Flow::HouseholdGoods,
     Flow::HouseholdServices,
@@ -131,6 +132,7 @@ const FLOWS: [Flow; 18] = [
     Flow::MutualAid,
     Flow::Transport,
     Flow::TradeCredit,
+    Flow::Rent,
 ];
 
 /// The purchases of the counties' private workplaces that their product needs: not equipment.
@@ -172,6 +174,7 @@ impl Flow {
             Self::MutualAid => "mutual aid",
             Self::Transport => "transport services",
             Self::TradeCredit => "bills between businesses",
+            Self::Rent => "rent and what landlords pay out of it",
         }
     }
 }
@@ -626,6 +629,12 @@ const fn cash_flow(purpose: CashTransferPurpose) -> Flow {
         | CashTransferPurpose::PublicDebtSale
         | CashTransferPurpose::PublicDebtInterest
         | CashTransferPurpose::PublicDebtRepayment => Flow::TradeCredit,
+        CashTransferPurpose::Rent
+        | CashTransferPurpose::RentWithheld
+        | CashTransferPurpose::RentReleased
+        | CashTransferPurpose::RentReturned
+        | CashTransferPurpose::MortgagePayment
+        | CashTransferPurpose::RentTake => Flow::Rent,
     }
 }
 

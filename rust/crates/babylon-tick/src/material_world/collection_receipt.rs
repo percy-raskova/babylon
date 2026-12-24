@@ -74,6 +74,19 @@ pub(super) fn decode(cursor: &mut ReceiptCursor<'_>, period: u64) -> Result<Coll
     }
     Ok(row)
 }
+/// Whether the cost book posts a payment as a gift: mutual aid, an organization's payment (PER-385) and the rent a
+/// strike's tenants pool and take back (ADR430).
+const fn is_gift(purpose: MoneyTransferPurpose) -> bool {
+    matches!(
+        purpose,
+        MoneyTransferPurpose::Cash(
+            CashTransferPurpose::MutualAid
+                | CashTransferPurpose::OrganizationPayment
+                | CashTransferPurpose::RentWithheld
+                | CashTransferPurpose::RentReturned
+        )
+    )
+}
 pub(super) fn validate(
     rows: &[CollectionReceipt],
     money: &[MoneyTransferReceipt],
@@ -124,10 +137,7 @@ pub(super) fn validate(
     }
     // Full gift statement joins, including independent actual aid grants.
     let mut expected = BTreeMap::<AccountId, (i128, i128)>::new();
-    for movement in money
-        .iter()
-        .filter(|row| row.purpose == MoneyTransferPurpose::Cash(CashTransferPurpose::MutualAid))
-    {
+    for movement in money.iter().filter(|row| is_gift(row.purpose)) {
         let (MoneyLocation::Cash(sender), MoneyLocation::Cash(recipient)) =
             (movement.debit.location, movement.credit.location)
         else {

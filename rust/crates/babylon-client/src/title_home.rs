@@ -322,6 +322,7 @@ impl Plugin for TitleHomePlugin {
 mod tests {
     use babylon_interface::kit::{DialogRoot, MenuList};
     use babylon_persistence::identity::CampaignId;
+    use babylon_persistence::runtime_session::RuntimeSessionErrorCode;
     use bevy::ecs::system::RunSystemOnce as _;
     use bevy::input_focus::InputFocusVisible;
     use bevy::ui_widgets::Activate;
@@ -333,7 +334,7 @@ mod tests {
     use crate::kit_surface::support;
     use crate::navigation::support as navigation_support;
     use crate::navigation::{Launch, Navigate, Navigation, NavigationSnapshot, TitlePage};
-    use crate::observer::SessionPhase;
+    use crate::observer::{FirstLaunch, SessionPhase};
     use crate::observer_focus::{ObserverFocusPlugin, ObserverFocusPolicy, ObserverFocusTarget};
     use crate::observer_progress::OperationProgress;
     use crate::observer_title::{self, OpenSmallWorld};
@@ -870,9 +871,9 @@ mod tests {
     #[test]
     fn a_first_launch_selects_new_game_and_keeps_continue_closed() {
         let mut waiting = fresh_session();
-        waiting.mark_placeholder();
+        waiting.mark_placeholder(FirstLaunch::default());
         let mut opened = navigation_support::continuable_session();
-        opened.mark_placeholder();
+        opened.mark_placeholder(FirstLaunch::default());
         let mut app = app_at(waiting, NavigationSnapshot::title_home());
         app.update();
         let new_game = row_named(&mut app, "New game · organize in Wayne County");
@@ -955,6 +956,8 @@ mod tests {
     fn the_status_sentence_is_todays_at_each_session_phase() {
         let mut failed = fresh_session();
         failed.fail("boom".into());
+        let mut unreadable = fresh_session();
+        unreadable.fail(RuntimeSessionErrorCode::StorageRefused.to_string());
         let mut failed_without_words = fresh_session();
         failed_without_words.phase = SessionPhase::Closed;
         failed_without_words.error = None;
@@ -964,7 +967,7 @@ mod tests {
         assert!(advancing.begin_advance().is_some());
         let mut loading = fresh_session();
         loading.phase = SessionPhase::Loading;
-        let table: [(&str, ObserverSession, NavigationSnapshot, &str); 8] = [
+        let table: [(&str, ObserverSession, NavigationSnapshot, &str); 9] = [
             (
                 "quit",
                 closing,
@@ -978,6 +981,12 @@ mod tests {
                 "Starting your game…",
             ),
             ("failed", failed, NavigationSnapshot::title_home(), "boom"),
+            (
+                "a save this build cannot read",
+                unreadable,
+                NavigationSnapshot::title_home(),
+                "This save won't open. It may be from an older version.",
+            ),
             (
                 "closed",
                 failed_without_words,

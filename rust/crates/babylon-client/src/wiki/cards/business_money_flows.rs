@@ -34,9 +34,6 @@ const NO_FLOWS: &str = "The committed period recorded no payment flows for the b
 /// The honest segment for the read's ranked, limited page.
 const RANKED_PAGE: &str = "Ranked page | this is the read's ranked page for the committed period.";
 
-/// The honest label when the read returns a group without a label.
-const UNNAMED_COUNTERPARTY: &str = "Counterparty unnamed";
-
 /// The card's complete declaration: one file, one registry line.
 pub const SPEC: CardSpec = CardSpec {
     kind: KIND,
@@ -115,14 +112,14 @@ pub(crate) fn compose(page: &FlowPage) -> Vec<Vec<DossierSegment>> {
 /// One returned counterparty row: its label, then the read's exact external
 /// inflow, external outflow, and net.
 fn flow_row(row: &FlowRow) -> Vec<DossierSegment> {
-    let label = row.label.as_deref().unwrap_or(UNNAMED_COUNTERPARTY);
+    let label = access::counterparty_words(row.label.as_deref());
     vec![
         DossierSegment {
             text: format!("{label}  "),
             tone: DossierTone::BoneDim,
         },
         DossierSegment {
-            text: format!("in {}", exact_money(&row.current.inflow_micros)),
+            text: format!("in {}", money_text(&row.current.inflow_micros)),
             tone: DossierTone::Bone,
         },
         DossierSegment {
@@ -130,7 +127,7 @@ fn flow_row(row: &FlowRow) -> Vec<DossierSegment> {
             tone: DossierTone::Gold,
         },
         DossierSegment {
-            text: format!("out {}", exact_money(&row.current.outflow_micros)),
+            text: format!("out {}", money_text(&row.current.outflow_micros)),
             tone: DossierTone::Bone,
         },
         DossierSegment {
@@ -138,18 +135,18 @@ fn flow_row(row: &FlowRow) -> Vec<DossierSegment> {
             tone: DossierTone::Gold,
         },
         DossierSegment {
-            text: format!("net {}", exact_money(&row.current.net_micros)),
+            text: format!("net {}", money_text(&row.current.net_micros)),
             tone: DossierTone::Bone,
         },
     ]
 }
 
-/// Exact money for one read amount. A period sum beyond `i128` keeps its
-/// complete decimal micros instead of a rounded value.
-fn exact_money(micros: &str) -> String {
+/// Money for one read amount, in the words of [`human_numbers::money`]. A period sum
+/// beyond `i128` keeps its complete decimal micros.
+fn money_text(micros: &str) -> String {
     micros
         .parse::<i128>()
-        .map_or_else(|_| format!("{micros} micros"), human_numbers::currency)
+        .map_or_else(|_| format!("{micros} micros"), human_numbers::money)
 }
 
 #[cfg(test)]

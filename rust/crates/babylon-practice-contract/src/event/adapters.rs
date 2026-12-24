@@ -1,11 +1,12 @@
 //! Events written from the existing actors' receipts: the organizer and City PD.
 //!
 //! Each adapter fills only the fields its receipt carries. A field the receipt
-//! does not carry (a target, draws, written effects) stays empty. Only an act
+//! does not carry (draws, written effects) stays empty. Only an act
 //! of agitation and a canvass carry a site: the hex its receipt's choice names.
 
 use super::{
-    CausalEvent, EventActor, EventCause, EventCost, EventError, EventKind, EventPractice, GridCell,
+    CausalEvent, EventActor, EventCause, EventCost, EventError, EventKind, EventPractice,
+    EventTarget, GridCell, OrganizerActParties,
 };
 use crate::{
     CityPdDecision, CityPdDecisionReceipt, CityPdReceipt, OrganizerChoice, OrganizerOutcome,
@@ -194,7 +195,8 @@ fn adopted_hours(receipt: &OrganizerReceipt) -> Option<u64> {
 /// act paid: from `entries`, the period's evidence, the price of its doctrine
 /// payment (PER-409) or the fee of its filing, where it names this receipt, so a
 /// declaration of a node with a money price and a filing show what they cost.
-/// Every other act moves no money of the organization.
+/// Every other act moves no money of the organization. `parties` names to whom or
+/// what each choice is done.
 ///
 /// # Errors
 ///
@@ -202,6 +204,7 @@ fn adopted_hours(receipt: &OrganizerReceipt) -> Option<u64> {
 pub fn organizer_receipt_events(
     receipt: &OrganizerReceipt,
     entries: Option<&OrganizerPeriodJournalEntries>,
+    parties: &OrganizerActParties<'_>,
     order_digest: [u8; 32],
     ordinal: u32,
 ) -> Result<ActEvents, EventError> {
@@ -223,7 +226,7 @@ pub fn organizer_receipt_events(
         practice: filed
             .map(|(practice, _)| EventPractice::Practice(practice))
             .or(declared.map(EventPractice::TreeNode)),
-        target: None,
+        target: Some(parties.target(receipt)),
         site: organizer_choice_site(receipt.choice),
         causes: vec![EventCause::Decision(order_digest)],
         draws: vec![],
@@ -262,6 +265,9 @@ pub fn organizer_receipt_events(
 /// cause still points back at that earlier decision. Without a resolution the
 /// act stays in the decision's period.
 ///
+/// A visit is done to `visited`, the workplace the intent names by its subject.
+/// A decision that selected no case is an act on the agency itself.
+///
 /// # Errors
 ///
 /// Returns [`EventError::InputMismatch`] when a resolution is given for a
@@ -270,6 +276,7 @@ pub fn organizer_receipt_events(
 pub fn city_pd_events(
     decision: &CityPdDecisionReceipt,
     resolution: Option<&CityPdReceipt>,
+    visited: EventTarget,
     act_ordinal: u32,
     outcome_ordinal: u32,
 ) -> Result<ActEvents, EventError> {
@@ -289,7 +296,10 @@ pub fn city_pd_events(
         actor: Some(EventActor::StateApparatus(decision.actor_id)),
         cell: None,
         practice: None,
-        target: None,
+        target: Some(match decision.decision {
+            CityPdDecision::Selected(_) => visited,
+            _ => EventTarget::Actor(EventActor::StateApparatus(decision.actor_id)),
+        }),
         site: None,
         causes: vec![EventCause::Decision(decision.decision_id)],
         draws: vec![],

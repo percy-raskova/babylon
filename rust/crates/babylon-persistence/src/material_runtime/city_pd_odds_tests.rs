@@ -263,6 +263,10 @@ fn a_model_that_is_too_slow_is_asked_once_and_the_settings_row_says_so() {
         let odds = host.city_pd_odds_under(DecisionSettings::default(), session.material());
         assert_eq!(odds, None, "City PD keeps its rotation");
         assert_eq!(slow.status().running, LaneRunning::TooSlow);
+        assert!(
+            !host.loaded(),
+            "a slow model holds no memory after its turn"
+        );
     }
     assert_eq!(slow.asked.try_iter().count(), 1, "one turn waited, no more");
     let changed = DecisionSettings {
@@ -295,6 +299,10 @@ fn the_models_answer_is_recorded_and_the_same_period_never_asks_again() {
         .city_pd_odds_under(DecisionSettings::default(), played.material())
         .expect("the server answers");
     assert_eq!(answer.status().running, LaneRunning::Cpu, "no GPU here");
+    assert!(
+        !host.loaded(),
+        "the model leaves the memory when it has answered"
+    );
     let first = committed(&mut played, Some(&odds));
     drop(host);
     let again = committed(&mut replayed, Some(&odds));

@@ -1478,7 +1478,7 @@ impl MaterialWorldRegister {
         let pay_fight_receipts = self
             .pay_fight
             .as_ref()
-            .map(|_| PayFightReceipts::of(&transition, applied))
+            .map(|_| PayFightReceipts::of(catalog, &transition, applied))
             .transpose()?;
         let organization_household_pay = match self.organizer_config() {
             Some(config) if config.organization.is_some() => {
@@ -3148,7 +3148,7 @@ pub fn encode_material_receipts(
         &transition.money_transfers,
         &transition.household_time,
         &transition.income,
-        &transition.aid,
+        (&transition.aid, &transition.adjustments),
         tick,
     )?;
     collection_receipt::validate_state(&transition.collections, &transition.state)?;
@@ -3866,7 +3866,7 @@ pub fn decode_material_receipts(bytes: &[u8]) -> Result<MaterialTickReceipts, Ma
         &result.money_transfers,
         &result.household_time,
         &result.income,
-        &result.aid,
+        (&result.aid, &result.adjustments),
         resolve_tick,
     )?;
     financial_receipt::validate(

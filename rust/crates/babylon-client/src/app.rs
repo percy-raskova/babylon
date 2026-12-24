@@ -15,7 +15,7 @@ use crate::cli::CliCommand;
 use crate::dossier::HeadlessInvocation;
 use crate::kit_surface::KitClientPlugin;
 use crate::navigation::GodMode;
-use crate::observer::ObserverSession;
+use crate::observer::{FirstLaunch, ObserverSession};
 use crate::observer_focus::ObserverFocusPlugin;
 use crate::observer_io::qualification::NativeAudit;
 use crate::observer_io::ObserverIoPlugin;
@@ -34,8 +34,8 @@ pub enum AppMode {
     Windowed {
         /// Explicit New or existing-only Open, submitted after runtime Hello.
         initial_target: RuntimeSessionTarget,
-        /// The player has no saved game: the target is a placeholder behind the title.
-        first_launch: bool,
+        /// The player has no saved game in this version: the target is a placeholder behind the title.
+        first_launch: Option<FirstLaunch>,
         /// An explicitly requested private harness channel; ordinary play uses None.
         qualification_control: Option<PathBuf>,
         /// The global debug setting from the launch flag or environment; presentation only.
@@ -346,7 +346,7 @@ mod tests {
         let result = build_app(AppMode::Windowed {
             qualification_control: None,
             god_mode: None,
-            first_launch: false,
+            first_launch: None,
             initial_target: RuntimeSessionTarget::Open {
                 campaign_id: "not-a-campaign".into(),
             },

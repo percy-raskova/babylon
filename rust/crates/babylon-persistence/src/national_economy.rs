@@ -30,10 +30,11 @@ pub use identity::{
     NATIONAL_SCENARIO_ID,
 };
 pub use policy::{
-    CashRow, DemandRow, GameAidPolicy, GameCityPdPolicy, GameCommodity, GameCountyGovernmentPolicy,
-    GameCountyReviewPolicy, GameCreditPolicy, GameDependencyProfile, GameDetentionPolicy,
-    GameEquipmentPolicy, GameFinancialPolicy, GameForcePolicy, GameForces, GameFundPolicy,
-    GameHandling, GameHouseholdLifecyclePolicy, GameHouseholdPolicy, GameHouseholdSupportClaimant,
+    CashRow, DemandRow, GameAbroadPolitics, GameAidPolicy, GameCargoWays, GameCityPdPolicy,
+    GameCommodity, GameCountyGovernmentPolicy, GameCountyReviewPolicy, GameCreditPolicy,
+    GameDependencyProfile, GameDetentionPolicy, GameEquipmentPolicy, GameFinancialPolicy,
+    GameForcePolicy, GameForces, GameFreightPolicy, GameFundPolicy, GameGoodsWay, GameHandling,
+    GameHouseholdLifecyclePolicy, GameHouseholdPolicy, GameHouseholdSupportClaimant,
     GameHouseholdTimePolicy, GameJourneyTiming, GameLuxuryScale, GameMachines, GameMapBasis,
     GameMarketPolicy, GameMechanization, GameNeed, GameOwnershipClaim, GamePeripheryTechnique,
     GamePlaceGrant, GamePrice, GamePrison, GamePrisonKind, GamePrisonPrices, GamePrisons,

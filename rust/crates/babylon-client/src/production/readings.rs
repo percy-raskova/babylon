@@ -64,6 +64,24 @@ pub(crate) fn retailer_name(captured: &str) -> String {
         .map_or_else(|| captured.to_owned(), |(_, label)| label)
 }
 
+/// The name of a business in a sentence: a workplace that stands for the businesses of an area is named by its
+/// trade and that area, and every other keeps its own name.
+pub(crate) fn business_name(captured: &str) -> String {
+    let name = captured.trim_end_matches(" cohort");
+    if !name.starts_with("representative ") {
+        return retailer_name(captured);
+    }
+    national_site_name(name)
+        .zip(name.split_once(" — "))
+        .map_or_else(
+            || captured.to_owned(),
+            |((function, _), (_, place))| {
+                let county = place.rsplit_once('/').map_or(place, |(county, _)| county);
+                format!("{} around {county}", function.label())
+            },
+        )
+}
+
 pub(crate) fn site_subject(site: &ProductionSite) -> String {
     let name = site.name.trim_end_matches(" cohort");
     let Some(function) = EconomicFunction::from_source_key(&site.function) else {
@@ -73,7 +91,8 @@ pub(crate) fn site_subject(site: &ProductionSite) -> String {
         return label;
     }
     let label = function.label();
-    if name == label {
+    // The game's own names say the trade already: "Wayne County: Food (private)".
+    if name == label || name.contains(&format!(": {label} (")) {
         name.to_owned()
     } else {
         format!("{name} · {label}")
@@ -817,7 +836,7 @@ fn describe_prices(value: &mut String, site: &ProductionSite, snapshot: &Product
             value,
             "\nQUOTE / {}\n{} currency per {}",
             row.good,
-            crate::human_numbers::currency(row.current_price_micro),
+            crate::human_numbers::money(row.current_price_micro),
             row.unit
         )
         .expect("String write");
@@ -832,8 +851,8 @@ fn describe_prices(value: &mut String, site: &ProductionSite, snapshot: &Product
             writeln!(
                 value,
                 "{reason}: {} → {}\n{} unserved · {} closing stock",
-                crate::human_numbers::currency(done.old_price_micro),
-                crate::human_numbers::currency(done.next_price_micro),
+                crate::human_numbers::money(done.old_price_micro),
+                crate::human_numbers::money(done.next_price_micro),
                 grouped(done.unserved_quantity),
                 grouped(done.closing_stock)
             )
@@ -848,7 +867,7 @@ fn describe_prices(value: &mut String, site: &ProductionSite, snapshot: &Product
                     } else {
                         "released from seller stock"
                     };
-                    writeln!(value,"{} {} {basis} · {} carrying + {} handling wages (currency)\nCommitted direct cost per unit: {}",grouped(done.basis_quantity),row.unit,crate::human_numbers::currency(done.carrying_cost_micro),crate::human_numbers::currency(done.handling_wages_micro),crate::human_numbers::currency(done.unit_cost_micro.expect("validated price evidence"))).expect("String write");
+                    writeln!(value,"{} {} {basis} · {} carrying + {} handling wages (currency)\nCommitted direct cost per unit: {}",grouped(done.basis_quantity),row.unit,crate::human_numbers::money(done.carrying_cost_micro),crate::human_numbers::money(done.handling_wages_micro),crate::human_numbers::money(done.unit_cost_micro.expect("validated price evidence"))).expect("String write");
                 }
             }
         }

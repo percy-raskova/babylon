@@ -30,7 +30,7 @@
 use babylon_practice_contract::{
     CausalEvent, CityPdCaseSource, CityPdDecision, DecisionKind, DetentionAnswer,
     DetentionDecisionBody, DetentionDraw, DetentionPayment, EarlierEvent, EventCost, EventDecision,
-    EventError, EventId, ForceDecisionBody, ForceKind, HeldDetention, OrganizerConfig,
+    EventError, EventId, EventTarget, ForceDecisionBody, ForceKind, HeldDetention, OrganizerConfig,
     OrganizerError, OrganizerMeetingReceipt, OrganizerPeriodJournal, PendingDetention,
     PeriodEventsError, StateAdoptionDecision, StateForces, StateTreeDecisionBasis, TreeNodeId,
 };
@@ -212,7 +212,7 @@ pub(crate) fn detention_outcome_events(
 ) -> Result<Vec<([u8; 32], EventId)>, PeriodEventsError> {
     let ordinal = first_ordinal(journal, config, period)?;
     let mut filed = CityPdPeriodEvents::default();
-    visit_events(before, after, period, ordinal, &mut filed)?;
+    visit_events(before, after, config, period, ordinal, &mut filed)?;
     detention_events(before, after, period, ordinal, &mut filed)
 }
 
@@ -240,7 +240,8 @@ pub fn city_pd_period_events(
     };
     let period = next.completed_tick();
     let mut filed = CityPdPeriodEvents::default();
-    visit_events(before, after, period, ordinal, &mut filed)?;
+    let config = next.organizer_config();
+    visit_events(before, after, config, period, ordinal, &mut filed)?;
     let mut began = detention_events(before, after, period, ordinal, &mut filed)?;
     // Each detention the record holds names the outcome filed here, for the support act to cite.
     let mut kept: Vec<_> = after
@@ -259,7 +260,7 @@ pub fn city_pd_period_events(
     {
         return Err(EventError::InputMismatch.into());
     }
-    stoppage_case_events(before, after, next.organizer_journal(), ordinal, &mut filed)?;
+    stoppage_case_events(before, after, next, ordinal, &mut filed)?;
     let paid = state_tree_turn::force_share(&after.config, next.state());
     adoption_events(before, after, paid, forces, period, ordinal, &mut filed)?;
     Ok(filed)
@@ -275,7 +276,7 @@ pub fn city_pd_period_events(
 fn stoppage_case_events(
     before: &CityPdRegister,
     after: &CityPdRegister,
-    journal: Option<&OrganizerPeriodJournal>,
+    register: &MaterialWorldRegister,
     ordinal: u32,
     filed: &mut CityPdPeriodEvents,
 ) -> Result<(), PeriodEventsError> {
@@ -293,11 +294,12 @@ fn stoppage_case_events(
         {
             continue;
         }
-        let call = crate::causal_events::strike_called_act(journal, case.observed_period)?
+        let call = crate::causal_events::strike_called_act(register, case.observed_period)?
             .ok_or(EventError::OutcomeWithoutEventCause)?;
         let opened = babylon_practice_contract::stoppage_case_events(
             case,
             &babylon_practice_contract::stoppage_case_links(&after.state.cases, records, case),
+            watched_workplace(register.organizer_config(), case.subject_id)?,
             call,
             next_ordinal(ordinal, &filed.events)?,
         )?;
@@ -318,6 +320,7 @@ fn stoppage_case_events(
 fn visit_events(
     before: &CityPdRegister,
     after: &CityPdRegister,
+    config: Option<&OrganizerConfig>,
     period: u64,
     ordinal: u32,
     filed: &mut CityPdPeriodEvents,
@@ -337,6 +340,7 @@ fn visit_events(
     let visit = babylon_practice_contract::city_pd_events(
         decision,
         Some(&attempt.receipt),
+        watched_workplace(config, intent.subject_id)?,
         act_ordinal,
         act_ordinal.checked_add(1).ok_or(EventError::Arithmetic)?,
     )?;
@@ -348,6 +352,22 @@ fn visit_events(
     filed.events.push(visit.act);
     filed.events.extend(visit.outcome);
     Ok(())
+}
+
+/// The workplace a City PD case names by `subject_id`: the organization's own, the only one City PD
+/// keeps cases on.
+///
+/// # Errors
+///
+/// Returns [`EventError::InputMismatch`] for the subject of no workplace the campaign knows.
+fn watched_workplace(
+    config: Option<&OrganizerConfig>,
+    subject_id: u64,
+) -> Result<EventTarget, EventError> {
+    config
+        .filter(|config| config.workplace_id == subject_id)
+        .map(babylon_practice_contract::own_workplace_target)
+        .ok_or(EventError::InputMismatch)
 }
 
 /// The detentions the forces decided the period before, which began in `period`: City PD's,

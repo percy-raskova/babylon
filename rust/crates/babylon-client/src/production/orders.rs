@@ -82,7 +82,7 @@ pub(super) fn rebuild_rows(
             let cursor = cache
                 .as_deref()
                 .ok_or(ObserverEconomyError::ProductionHistoryUnavailable)?
-                .full_cursor_for_frame(
+                .full_evidence_for_frame(
                     &observation.state,
                     &observation.frame,
                     &context,
@@ -199,8 +199,8 @@ fn summary(order: &SiteProcurementOrder) -> String {
     let funded = count(quantities.funded);
     let unfunded = count(quantities.requested - quantities.funded);
     let delivered = count(quantities.delivered);
-    let price = human_numbers::currency(order.unit_price.micro_units());
-    let reserved = human_numbers::currency(order.reserved_micros);
+    let price = human_numbers::money(order.unit_price.micro_units());
+    let reserved = human_numbers::money(order.reserved_micros);
     let mut lines = format!(
         "{} ({}) · {price} per unit\nRequested {requested} · funded {funded} · unfunded {unfunded}\nFunding at order {reserved}",
         order.good, order.unit,
@@ -220,6 +220,7 @@ fn summary(order: &SiteProcurementOrder) -> String {
             awaiting_dispatch,
             in_transit,
             lost,
+            cancelled,
         } => {
             let waiting = count(awaiting_dispatch);
             let transit = count(in_transit);
@@ -229,6 +230,11 @@ fn summary(order: &SiteProcurementOrder) -> String {
                 "\nDelivered {delivered} · awaiting dispatch {waiting}\nIn transit {transit} · freight loss {lost}"
             )
             .expect("writing to a String is infallible");
+            if cancelled > 0 {
+                let cancelled = count(cancelled);
+                write!(lines, "\nCancelled, money returned {cancelled}")
+                    .expect("writing to a String is infallible");
+            }
         }
         CommodityOutcome::Service { expired } => {
             let expired = count(expired);

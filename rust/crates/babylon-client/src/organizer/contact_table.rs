@@ -124,6 +124,21 @@ const fn lane_is(lane: EngagementLane) -> &'static str {
     }
 }
 
+/// Who the card is: a member by name, with the people they bring, or how many people it stands
+/// for. A card that is no one says what its lane does.
+fn small_print(card: &EngagementCard) -> String {
+    let people = match card.people {
+        0 => return lane_is(card.lane()).to_owned(),
+        1 => "1 person".to_owned(),
+        count => format!("{count} people"),
+    };
+    match (card.member, card.people) {
+        (None, _) => people,
+        (Some(member), 1) => member.party_name(),
+        (Some(member), _) => format!("{} · {people}", member.party_name()),
+    }
+}
+
 /// The face of a card, as the table prints it.
 fn face(card: &EngagementCard, prints: &ContactPrints) -> CardFaceSpec {
     let strength = match card.strength {
@@ -140,11 +155,7 @@ fn face(card: &EngagementCard, prints: &ContactPrints) -> CardFaceSpec {
         picture: Some(picture(prints, card.kind)),
         suit: Some((suit(card.lane()), card.lane().label().to_owned())),
         strength: Some((strength, card.strength.label().to_owned())),
-        small_print: match card.people {
-            0 => lane_is(card.lane()).to_owned(),
-            1 => "1 person".to_owned(),
-            count => format!("{count} people"),
-        },
+        small_print: small_print(card),
     }
 }
 
@@ -180,7 +191,7 @@ fn rail(rail: &mut ChildSpawnerCommands) {
     rail.spawn(lay_out::filling(lay_out::file(0.0)));
     for (label, control) in [
         ("Seal the hand", ContactControl::Seal),
-        ("Leave it to the engine", ContactControl::Engine),
+        ("Play it for us", ContactControl::Engine),
         ("Start over", ContactControl::Reset),
         ("Pass", ContactControl::Pass),
         ("Draft the engagement", ContactControl::Draft),
@@ -795,4 +806,33 @@ pub(super) fn install(app: &mut App) {
             .in_set(ObserverSet::Paint)
             .after(TableRoom),
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::small_print;
+    use babylon_practice_contract::{
+        EngagementCard, EngagementCardKind, EngagementStrength, OrganizationMemberId,
+    };
+
+    #[test]
+    fn a_card_for_a_member_carries_the_name_and_the_people_they_bring() {
+        let member = OrganizationMemberId::from_bytes([0; 32]);
+        let card = |member, people| {
+            let mut card = EngagementCard::derive(
+                EngagementCardKind::Workplace,
+                &[1],
+                EngagementStrength::Solid,
+                people,
+            );
+            card.member = member;
+            card
+        };
+        assert_eq!(small_print(&card(Some(member), 1)), "Alex Anchor");
+        assert_eq!(
+            small_print(&card(Some(member), 30)),
+            "Alex Anchor · 30 people"
+        );
+        assert_eq!(small_print(&card(None, 30)), "30 people");
+    }
 }

@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use super::{
     contract, OrganizerChoice, OrganizerConfig, OrganizerError, OrganizerRefusal, OrganizerState,
+    OrganizerStrikeTerms,
 };
 
 /// The jails and prisons of the campaign's world, by name: an order names one by its place, from 1. Present only in a
@@ -17,6 +18,27 @@ use super::{
 #[serde(deny_unknown_fields)]
 pub struct OrganizerPrisonTerms {
     pub names: Vec<String>,
+}
+
+impl OrganizerPrisonTerms {
+    /// Each jail and prison as the workplace an act can be done to (ADR420 K2, ADR450), with its name. A public agency
+    /// holds it and its officers work there, so it is a workplace and never an actor. The campaign's world gives it no
+    /// site of the economy, so its number names it.
+    pub fn workplaces(&self) -> impl Iterator<Item = (OrganizerStrikeTerms, &str)> {
+        (1..)
+            .zip(&self.names)
+            .map(|(prison, name)| (prison_workplace(prison), name.as_str()))
+    }
+}
+
+/// The prison of the number `prison` as a workplace: its site and its officers' unit of hours.
+#[must_use]
+pub fn prison_workplace(prison: u16) -> OrganizerStrikeTerms {
+    let identity = |domain| super::transition::target_identity(domain, prison.into());
+    OrganizerStrikeTerms {
+        site_id: identity(b"babylon.prison-site.v1"),
+        unit_id: identity(b"babylon.prison-officers.v1"),
+    }
 }
 
 /// Whom the members give their hours at a prison.

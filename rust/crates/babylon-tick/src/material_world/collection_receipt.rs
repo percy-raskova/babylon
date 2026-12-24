@@ -3,10 +3,10 @@ use super::MaterialWorldError;
 use super::ReceiptCursor;
 use babylon_kernel::currency::Currency;
 use babylon_material_circuit::{
-    AccountId, AidOutcome, AidReceipt, CashTransferPurpose, CircuitAccounting, CollectionOutcome,
-    CollectionReceipt, FinalDemandPrincipalId, HouseholdTimeAccounting, HouseholdTimeReceipt,
-    IncomeReceipt, MaterialCircuitState, MoneyLocation, MoneyTransferPurpose, MoneyTransferReceipt,
-    OrganizationAccountId, UnitId,
+    AccountId, AdjustmentReceipt, AidOutcome, AidReceipt, BillEvent, CashTransferPurpose,
+    CircuitAccounting, CollectionOutcome, CollectionReceipt, FinalDemandPrincipalId,
+    HouseholdTimeAccounting, HouseholdTimeReceipt, IncomeReceipt, MaterialCircuitState,
+    MoneyLocation, MoneyTransferPurpose, MoneyTransferReceipt, OrganizationAccountId, UnitId,
 };
 use std::collections::BTreeMap;
 use std::result::Result as StdResult;
@@ -79,7 +79,7 @@ pub(super) fn validate(
     money: &[MoneyTransferReceipt],
     time: &[HouseholdTimeReceipt],
     income: &[IncomeReceipt],
-    aid: &[AidReceipt],
+    (aid, adjustments): (&[AidReceipt], &[AdjustmentReceipt]),
     period: u64,
 ) -> Result<()> {
     if rows.len() > 1 {
@@ -164,6 +164,7 @@ pub(super) fn validate(
             0,
         )?;
     }
+    add_written_off(&mut expected, adjustments)?;
     for row in income {
         let (received, spent) = expected.remove(&row.account).unwrap_or_default();
         if row.statement.gift_income.micro_units() != received
@@ -174,6 +175,23 @@ pub(super) fn validate(
     }
     if !expected.is_empty() {
         return Err(MaterialWorldError::Wire);
+    }
+    Ok(())
+}
+/// A bill written off is a maker's loss and its buyer's gain in the same lines (ADR398).
+fn add_written_off(
+    expected: &mut BTreeMap<AccountId, (i128, i128)>,
+    adjustments: &[AdjustmentReceipt],
+) -> Result<()> {
+    for row in adjustments {
+        let AdjustmentReceipt::Bill(bill) = row else {
+            continue;
+        };
+        if bill.event == BillEvent::WrittenOff {
+            let amount = bill.amount.micro_units();
+            add(expected, AccountId::Site(bill.creditor), 0, amount)?;
+            add(expected, AccountId::Site(bill.debtor), amount, 0)?;
+        }
     }
     Ok(())
 }

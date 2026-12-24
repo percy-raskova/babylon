@@ -187,6 +187,9 @@ pub enum OrganizerInspector {
     Government,
     /// The notice of a count that is news: what it said, and why, row by row (ADR364, design G.3).
     Election,
+    /// The regions abroad: what each sends the country, which are cut off, and what the loss does at home
+    /// (ADR392).
+    Abroad,
     /// The jails and prisons: who is held, where an uprising stands, and the order that sends our members' hours there
     /// (ADR450, ADR452).
     Prisons,

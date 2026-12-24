@@ -1,5 +1,6 @@
 //! Durable organizer admission and actor-safe snapshots on the existing runtime.
 
+mod abroad;
 mod collection_preview;
 pub(crate) mod county_debt;
 pub(crate) mod county_review;
@@ -20,6 +21,9 @@ pub(crate) mod state_nodes;
 mod strike_fund;
 mod strike_pay;
 
+pub use abroad::{
+    AbroadPage, BreakCause, HomeMeasures, RegionAbroad, RegionHolder, RegionLoss, RegionStanding,
+};
 pub use collection_preview::OrganizerCollectionPreview;
 pub use prisons::{PrisonOrganizing, PrisonRow, PrisonStanding, PrisonsPage};
 
@@ -31,6 +35,8 @@ mod snapshot;
 
 pub(crate) use strike_fund::ClosedFundReceipts;
 
+#[cfg(test)]
+pub(crate) use snapshot::fight_history;
 pub(crate) use snapshot::{
     aid_snapshot_matches, capture_pending, captured_organizer_snapshot, carry_closed_fund,
     closed_fund_answers, disclose_closed_fund, opening_body_attribution, pending,
@@ -38,7 +44,7 @@ pub(crate) use snapshot::{
 };
 pub use snapshot::{
     OrganizerBodyDisclosure, OrganizerBodyPart, OrganizerBodyScope, OrganizerBodySource,
-    OrganizerEngagementOffer, OrganizerSnapshot,
+    OrganizerEngagementOffer, OrganizerFight, OrganizerSnapshot,
 };
 
 use crate::runtime_session::RuntimeSessionErrorCode;

@@ -323,9 +323,9 @@ fn the_report_gives_what_the_last_reading_holds() {
         "THE PAY FIGHT",
         "Strike call · standing since period 2 · we asked 2 steps of pay",
         "Our members' pay at Fixture workplace · $25.00 an hour · 320 hours in the period",
-        "Strike fund · $1,250.00",
+        "Strike fund · $1,250",
         "Dues collected in the final period · $12.50 from 4 member households",
-        "Strike pay paid in the final period · $3,100.00 to 2 member households",
+        "Strike pay paid in the final period · $3,100 to 2 member households",
         "Dues and strike pay over the campaign · not known. The view carries the receipts of the final period only.",
         "THE STATE",
         "City PD · 1 public check-in at Fixture workplace through period 3",
@@ -502,6 +502,10 @@ fn a_complete_campaign_shows_its_end_in_place_of_choices() {
 /// organizer's interface module, and `ui.rs` is at its size limit and takes no new line.
 #[path = "strike_fund_tests.rs"]
 pub(crate) mod strike_fund_tests;
+
+/// The world abroad's tests, here for the same reason.
+#[path = "abroad_tests.rs"]
+mod abroad_tests;
 
 /// The tests of the jails and prisons, here for the same reason.
 #[path = "prisons_tests.rs"]

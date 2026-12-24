@@ -24,8 +24,7 @@ use babylon_practice_contract::OrganizerGiftConsent;
 use babylon_practice_contract::OrganizerHearingDelegation;
 use babylon_practice_contract::OrganizerHearingMandate;
 use babylon_practice_contract::OrganizerPartnerPolicy;
-use serde::Deserialize;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Formatter;
 use std::fmt::Result as FmtResult;
 
@@ -112,6 +111,9 @@ pub struct NationalGamePolicy {
     /// owns what share of which workplaces across a border. Present, it replaces the designed pair of claims
     /// between Wayne and Japan and Canada and Wayne (`cross_border_ownership_bps`).
     pub abroad_ownership: Option<Vec<GameOwnershipClaim>>,
+    /// Who holds the regions abroad and what their movements open with (`[abroad.politics]`, ADR392). `None` when
+    /// absent: every region is held by its own owners, no movement is open, and none breaks away.
+    pub abroad_politics: Option<GameAbroadPolitics>,
     /// The jails and prisons (`[prisons]`, ADR450). `None` when absent: nobody is held.
     pub prisons: Option<GamePrisons>,
     /// Credit between accounts (`[credit]`, PER-393); every instrument off when absent.
@@ -120,6 +122,8 @@ pub struct NationalGamePolicy {
     /// adjustment rules of ADR314, plans from spare money and the mends of PER-370, PER-378 and PER-379.
     /// Off when absent; admitted under schema 8 only.
     pub economy_adjustment: bool,
+    /// How goods are carried (`[freight]`, ADR405 and ADR470); admitted under schema 8 only.
+    pub freight: GameFreightPolicy,
     /// Mechanization on reinvestment (PER-388), an experiment switch: `Some` exactly where `[economy_adjustment]
     /// mechanize_on_reinvest = true` and the side file's `[mechanization]` table are both written; absent in the
     /// shipped game. The opening derives each trade's range from it.
@@ -137,6 +141,35 @@ pub struct NationalGamePolicy {
     pub member_dues_bps: Option<u16>,
     pub counterparts: BTreeMap<ForeignCounterpart, GameProfile>,
     pub dependency: GameDependencyProfile,
+}
+
+/// How goods are carried (`[freight]`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GameFreightPolicy {
+    /// The way goods go from a maker to a buyer (ADR405): as `way` says (`least_cost` or `fewest_links`), else by
+    /// cost exactly under the adjusted economy.
+    pub way: GameGoodsWay,
+    /// The other ways a class of cargo may go (`[freight.cargo]`, ADR470), by class; empty when absent.
+    pub cargo: BTreeMap<CargoClass, GameCargoWays>,
+}
+
+/// The other ways one class of cargo may go (ADR470).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct GameCargoWays {
+    /// The classes whose links carry it too, as an oil pipeline carries what a mine gives.
+    pub also_by: BTreeSet<CargoClass>,
+    /// The class it goes as into a place that none of those links reaches, as fuel goes by plane to a town with no
+    /// road, pipe or berth for it; `None` leaves such a place without.
+    pub last_leg: Option<CargoClass>,
+}
+
+/// How the way from a maker to a buyer is chosen (ADR405).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GameGoodsWay {
+    /// The way that costs least a tonne by the transport reference's figures, and of equals the fewest links.
+    LeastCost,
+    /// The way of the fewest links, of any kind.
+    FewestLinks,
 }
 
 /// Credit between accounts (`[credit]`, PER-393): each instrument is an experiment switch, off when absent, and none
@@ -243,6 +276,24 @@ pub struct GameOwnershipClaim {
     pub share_bps: u16,
 }
 
+/// The `[abroad.politics]` table (ADR392): the prices of organizing and of policing abroad, and the regions held by
+/// rulers on a cut of what leaves (ADR333 W4, ADR334 V1). Every other region is held by its own owners.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GameAbroadPolitics {
+    /// The hours a member of a movement gives it in a period.
+    pub member_hours: u16,
+    /// The hours of members' time that one person takes to win over.
+    pub recruit_hours: u16,
+    /// The hours of police time that one arrest takes.
+    pub arrest_hours: u16,
+    /// The part of a government's taxes that pays its police, in basis points.
+    pub police_bps: u16,
+    /// The members a movement opens with, per million of the region's people.
+    pub opening_members_per_million: u32,
+    /// The regions held by rulers on a cut, each with whether a movement opens in it (ADR334 V5).
+    pub rulers_on_a_cut: BTreeMap<ForeignCounterpart, bool>,
+}
+
 /// The `[prisons]` table (ADR450, ADR451): the prices of organizing inside and of the force against it, and each
 /// jail and prison, in the order of their codes from 1.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -252,7 +303,7 @@ pub struct GamePrisons {
 }
 
 /// What organizing inside and breaking it up take, in hours, persons, periods and parts of 10,000.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct GamePrisonPrices {
     /// The hours a period of one officer's post.
@@ -525,6 +576,11 @@ pub enum GameProgramTerms {
         wage_share_bps: u16,
         half_periods: u16,
     },
+    /// What the rule `vitality/food-stamps` decides each period (ADR404). It may leave out a person without
+    /// work for more than `jobless_periods` periods.
+    DecidedByRule {
+        jobless_periods: u16,
+    },
     /// Each dependency named is owed this sum a year, dealt over the people it opens with (ADR403).
     YearlyByDependency {
         a_year: BTreeMap<UsDependency, Currency>,
@@ -537,6 +593,8 @@ pub enum GameProgramRecipients {
     NoEarnerAtOpening,
     EarningOrResidenceAtOpening,
     CollectiveResidenceAtOpening,
+    /// Whoever the program's rule names, period by period: none at the opening.
+    NamedByRule,
     /// The working household of each dependency the program's terms name.
     DependencyAtOpening,
 }

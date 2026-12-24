@@ -1,6 +1,7 @@
 //! Native campaign catalog and read-only comparison of separately committed worlds.
 
 mod aggregate;
+mod saves;
 
 #[path = "campaign_browser/state.rs"]
 mod state;

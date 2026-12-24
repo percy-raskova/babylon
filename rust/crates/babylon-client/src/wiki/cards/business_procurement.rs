@@ -1,12 +1,9 @@
 //! Business procurement: what this workplace's site bought in the committed
 //! period.
 //!
-//! One card over `site_procurement_for_frame`. The read is two steps because
-//! the procurement rows hang off an authenticated material cursor: the card
-//! first authenticates the exact committed frame through
-//! `snapshot_with_cursor`, keeps the cursor it returns, and then reads the
-//! committed frame's procurement rows through that cursor. The snapshot is
-//! never card content. Rows keep the returned order and exact quantities; a
+//! One card over `site_procurement_for_frame`. The procurement rows hang off
+//! the authenticated material cursor of the committed frame, which the page's
+//! cards share (`access::with_material_cursor`). Rows keep the returned order and exact quantities; a
 //! period that recorded nothing says so, and it never renders an invented
 //! zero.
 
@@ -33,11 +30,6 @@ const NO_BOUND_SITE: &str =
 /// The honest line at the foundation, where no committed tick identity exists.
 const FOUNDATION: &str = "Procurement reads begin with the first committed period.";
 
-/// The honest line when the authenticated read carries no material frame this
-/// view may read; it never stands in for an empty period.
-const NO_MATERIAL_FRAME: &str =
-    "This view holds no material procurement frame for the committed period.";
-
 /// The honest line when the committed period recorded no procurement.
 const NO_PROCUREMENT: &str = "The committed period recorded no procurement for the bound site.";
 
@@ -54,32 +46,20 @@ fn render(request: &CardRequest) -> CardOutcome {
     let Some(site) = request.workplace_site else {
         return CardOutcome::Missing(NO_BOUND_SITE.to_owned());
     };
-    let Some(tick_hash) = request.tick_hash else {
+    if request.tick_hash.is_none() {
         return CardOutcome::Missing(FOUNDATION.to_owned());
-    };
-    let reader = match access::economy_reader(request.visibility) {
-        Ok(reader) => reader,
-        Err(error) => return CardOutcome::Refused(error.to_string()),
-    };
-    // The snapshot authenticates campaign, period, foundation and tick
-    // identity and returns the cursor those checks admitted; it is not content.
-    let mut cursor = None;
-    if let Err(error) = reader.snapshot_with_cursor(request.campaign, request.tick, &mut cursor) {
-        return CardOutcome::Refused(error.to_string());
     }
-    let Some(cursor) = cursor.as_ref() else {
-        return CardOutcome::Missing(NO_MATERIAL_FRAME.to_owned());
-    };
-    match cursor.site_procurement_for_frame(
-        request.campaign,
-        request.tick,
-        site,
-        request.foundation,
-        tick_hash,
-    ) {
-        Ok(reading) => reading_outcome(&reading),
-        Err(error) => CardOutcome::Refused(error.to_string()),
-    }
+    access::with_material_cursor(request, |cursor, tick_hash| {
+        cursor
+            .site_procurement_for_frame(
+                request.campaign,
+                request.tick,
+                site,
+                request.foundation,
+                tick_hash,
+            )
+            .map(|reading| reading_outcome(&reading))
+    })
 }
 
 /// The reading's own rows, or the honest line when it recorded nothing.
@@ -136,17 +116,18 @@ fn order_head_row(order: &SiteProcurementOrder) -> Vec<DossierSegment> {
 fn order_funding_row(order: &SiteProcurementOrder) -> Vec<DossierSegment> {
     let mut row = vec![
         label("  price "),
-        value(human_numbers::currency(order.unit_price.micro_units())),
+        value(human_numbers::money(order.unit_price.micro_units())),
         label(format!("/{}", order.unit)),
         separator(),
         label("reserved "),
-        value(human_numbers::currency(order.reserved_micros)),
+        value(human_numbers::money(order.reserved_micros)),
     ];
     match order.quantities.outcome {
         CommodityOutcome::Goods {
             awaiting_dispatch,
             in_transit,
             lost,
+            cancelled,
         } => {
             row.extend([
                 separator(),
@@ -159,6 +140,13 @@ fn order_funding_row(order: &SiteProcurementOrder) -> Vec<DossierSegment> {
                 label("freight loss "),
                 value(human_numbers::grouped(u128::from(lost))),
             ]);
+            if cancelled > 0 {
+                row.extend([
+                    separator(),
+                    label("cancelled, money returned "),
+                    value(human_numbers::grouped(u128::from(cancelled))),
+                ]);
+            }
         }
         CommodityOutcome::Service { expired } => {
             row.extend([
@@ -256,6 +244,7 @@ mod tests {
                     awaiting_dispatch: 8,
                     in_transit: 1,
                     lost: 1,
+                    cancelled: 0,
                 },
             },
             unit_price: money(1_250_000),

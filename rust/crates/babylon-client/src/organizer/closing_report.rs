@@ -160,7 +160,7 @@ pub(super) fn reading(
 ///
 /// Four ends are designed (porch-02 §15): the false summit in Washington, the red-settler
 /// state, the warlord archipelago and liberation. Each rests on a system the game does not run
-/// yet: elections, the seizure of power, the fall of imperial rent and decolonization. Until one
+/// yet: elections, the seizure of power and decolonization. Until one
 /// does, no campaign can settle into them, and the no-pattern end, THE LONG CONTAINMENT, is the
 /// verdict of every campaign. The page says so, rather than scoring a basin the world never
 /// reached. Where the county's persons survive at the final period is its record: the class
@@ -173,7 +173,7 @@ fn append_verdict(
     let last = verdict_period(session).unwrap_or(session.durable_tick);
     let _ = write!(
         text,
-        "THE VERDICT · THE LONG CONTAINMENT\nAfter {last} periods Wayne County settled into none of the four ends, and the order held.\nNo other end can be reached in this build. The false summit in Washington, the red-settler state, the warlord archipelago and liberation wait on elections, the seizure of power, the fall of imperial rent and decolonization, which the game does not run yet.\n"
+        "THE VERDICT · THE LONG CONTAINMENT\nAfter {last} periods Wayne County settled into none of the four ends, and the order held.\nNo other end can be reached in this build. The false summit in Washington, the red-settler state, the warlord archipelago and liberation wait on elections, the seizure of power and decolonization, which the game does not run yet. Imperial rent can already fall: The world abroad says which regions broke away.\n"
     );
     match classes.and_then(|reading| reading.graph_at(last)) {
         Some(ClassGraph::Full(graph)) => append_corners(text, last, graph),
@@ -197,7 +197,7 @@ fn append_verdict(
 }
 
 /// The county's persons by corner at `period`, then each class that has persons on a corner.
-fn append_corners(text: &mut String, period: u64, graph: &CountyClassGraph) {
+pub(super) fn append_corners(text: &mut String, period: u64, graph: &CountyClassGraph) {
     let county = graph
         .classes
         .iter()
@@ -290,7 +290,7 @@ fn append_call(text: &mut String, view: &OrganizerView, notice: OrganizerStrikeN
                 text,
                 "Our members' pay at {} · {} an hour · {} hours in the period",
                 view.workplace_label,
-                human_numbers::currency(i128::from(pay.rate_micros_per_hour)),
+                human_numbers::money(i128::from(pay.rate_micros_per_hour)),
                 human_numbers::grouped(u128::from(pay.member_hours))
             );
         }
@@ -316,7 +316,7 @@ fn append_pay_fight(text: &mut String, client: &OrganizerClient, view: &Organize
             let _ = writeln!(
                 text,
                 "Strike fund · {}",
-                human_numbers::currency_to_cent(terms.organization_cash_micros)
+                human_numbers::money(terms.organization_cash_micros)
             );
         }
         None => text.push_str(
@@ -351,7 +351,7 @@ fn append_fund_receipts(text: &mut String, closed: Option<OrganizerStrikeFundClo
             let _ = writeln!(
                 text,
                 "Dues collected in the final period · {} from {}",
-                human_numbers::currency_to_cent(closed.dues_micros),
+                human_numbers::money(closed.dues_micros),
                 strike_fund::households(closed.dues_households)
             );
         }
@@ -367,7 +367,7 @@ fn append_fund_receipts(text: &mut String, closed: Option<OrganizerStrikeFundClo
             let _ = writeln!(
                 text,
                 "Strike pay paid in the final period · {} to {}",
-                human_numbers::currency_to_cent(closed.strike_pay_micros),
+                human_numbers::money(closed.strike_pay_micros),
                 strike_fund::households(closed.strike_pay_households)
             );
         }
@@ -409,7 +409,7 @@ fn append_county(text: &mut String, county: Option<&CountyReviewProjection>) {
         "{} · roster of period {}\nCounty cash · {}",
         county.administration_label,
         county.roster_period,
-        human_numbers::currency_to_cent(county.cash_micros)
+        human_numbers::money(county.cash_micros)
     );
     match county.session_period {
         Some(held) => {
@@ -428,7 +428,7 @@ fn append_county(text: &mut String, county: Option<&CountyReviewProjection>) {
             let _ = writeln!(
                 text,
                 "Money for relief at the last session · {}",
-                human_numbers::currency_to_cent(relief)
+                human_numbers::money(relief)
             );
         }
         None => text

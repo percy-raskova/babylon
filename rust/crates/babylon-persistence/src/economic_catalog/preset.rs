@@ -3,7 +3,7 @@ use super::{
     CatalogGeography, EconomicCatalogError, EconomicCatalogInput, SourceArtifact,
     SourceArtifactKind as Kind,
 };
-use crate::national_economy::{GamePrisons, NationalGamePolicy};
+use crate::national_economy::{GameAbroadPolitics, GamePrisons, NationalGamePolicy};
 use babylon_kernel::clock::CampaignDuration;
 use babylon_kernel::economic_identity::TradeSet;
 
@@ -240,30 +240,45 @@ pub(super) fn company_structure(policy: Option<&NationalGamePolicy>) -> Vec<u8> 
 }
 const NATIONAL_STRUCTURE: &[u8] =
     include_bytes!("../../../../../content/scenarios/national/structure.bscn");
-/// Whether the national roster holds the theory rules on the class bodies.
+/// Whether the national roster holds the theory rules on the class bodies, and with them the rules on the regions
+/// abroad and on the jails and prisons.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum ClassTheory {
     Left,
-    Included,
-    /// Those, and the rules of the jails and prisons (ADR450 to ADR452).
-    AndPrisons,
+    /// The theory rules on the class bodies, with the rules by which a region abroad breaks away (ADR392) and those of
+    /// the jails and prisons (ADR450 to ADR452), each where the defines ask for it.
+    Included {
+        abroad: bool,
+        prisons: bool,
+    },
 }
 
 impl ClassTheory {
-    /// Included exactly when the class hypergraph of ADR342 is on, since only then the bodies stand.
     pub(super) fn of_policy(policy: Option<&NationalGamePolicy>) -> Self {
         policy.map_or(Self::Left, |policy| {
-            Self::of(policy.class_hypergraph, policy.prisons.as_ref())
+            Self::of(
+                policy.class_hypergraph,
+                policy.abroad_politics.as_ref(),
+                policy.prisons.as_ref(),
+            )
         })
     }
 
-    /// Included exactly when the class hypergraph of ADR342 is on, since only then the bodies stand, and with the
-    /// prisons' rules exactly when the defines hold any prison: a world without one declares no such rule.
-    pub(super) const fn of(class_hypergraph: bool, prisons: Option<&GamePrisons>) -> Self {
-        match (class_hypergraph, prisons) {
-            (false, _) => Self::Left,
-            (true, None) => Self::Included,
-            (true, Some(_)) => Self::AndPrisons,
+    /// Included exactly when the class hypergraph of ADR342 is on, since only then the bodies stand; with the
+    /// regions' rules exactly when the defines give the regions a politics, since a world without one may hold no
+    /// region; and with the prisons' exactly when the defines hold any.
+    pub(super) const fn of(
+        class_hypergraph: bool,
+        politics: Option<&GameAbroadPolitics>,
+        prisons: Option<&GamePrisons>,
+    ) -> Self {
+        if class_hypergraph {
+            Self::Included {
+                abroad: politics.is_some(),
+                prisons: prisons.is_some(),
+            }
+        } else {
+            Self::Left
         }
     }
 }
@@ -272,12 +287,31 @@ impl ClassTheory {
 pub(super) const CLASS_THEORY: &[u8] =
     include_bytes!("../../../../../content/scenarios/national/class-theory.bsl");
 
+/// The rules by which a region abroad breaks away (ADR392), in the roster where the defines give the regions a
+/// politics.
+pub(super) const LABOUR_ACCESS: &[u8] =
+    include_bytes!("../../../../../content/scenarios/national/labour-access.bsl");
+
+/// The rule that decides who is owed food stamps (ADR404), in the roster with the theory rules on the class bodies.
+pub(super) const FOOD_STAMPS: &[u8] =
+    include_bytes!("../../../../../content/scenarios/national/food-stamps.bsl");
+
 /// The rules of the jails and prisons (ADR450 to ADR452), in the roster where the defines hold any.
 pub(super) const PRISONS: &[u8] =
     include_bytes!("../../../../../content/scenarios/national/prisons.bsl");
 
+/// The one intrinsic that both the regions' and the prisons' rules declare. A roster declares it once.
+const FLOOR: &str = "(intrinsic floor :params (real) :returns int :cost 5)\n";
+
+/// `rules` without the declaration of [`FLOOR`], for a roster that declares it already.
+fn beside_floor(rules: &[u8]) -> Vec<u8> {
+    String::from_utf8_lossy(rules)
+        .replacen(FLOOR, "", 1)
+        .into_bytes()
+}
+
 /// The material rules: the period, the companies' portfolio choice on the company graph, and the theory
-/// rules on the class bodies when `classes` includes them (the class hypergraph of ADR342, declared only on the company
+/// rules on the class bodies and food stamps when `classes` includes them (the class hypergraph of ADR342, declared only on the company
 /// graph).
 pub(super) fn national_material_rules(graph: NationalGraph, classes: ClassTheory) -> Vec<u8> {
     let mut rules =
@@ -287,13 +321,22 @@ pub(super) fn national_material_rules(graph: NationalGraph, classes: ClassTheory
         rules.extend_from_slice(include_bytes!(
             "../../../../../content/scenarios/national/company-portfolio.bsl"
         ));
-        if classes != ClassTheory::Left {
-            rules.push(b'\n');
-            rules.extend_from_slice(CLASS_THEORY);
-        }
-        if classes == ClassTheory::AndPrisons {
-            rules.push(b'\n');
-            rules.extend_from_slice(PRISONS);
+        if let ClassTheory::Included { abroad, prisons } = classes {
+            let prison_rules = if abroad {
+                beside_floor(PRISONS)
+            } else {
+                PRISONS.to_vec()
+            };
+            let parts = [
+                (true, CLASS_THEORY),
+                (true, FOOD_STAMPS),
+                (abroad, LABOUR_ACCESS),
+                (prisons, &prison_rules),
+            ];
+            for (_, part) in parts.iter().filter(|(asked, _)| *asked) {
+                rules.push(b'\n');
+                rules.extend_from_slice(part);
+            }
         }
     }
     rules

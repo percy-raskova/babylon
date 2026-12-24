@@ -3,6 +3,7 @@
 
 use babylon_bsl::causal_contract::{self, EffectSignature};
 use babylon_bsl::rule_pipeline;
+use babylon_kernel::economic_location::ForeignCounterpart;
 use babylon_tick::{ContentRuleSource, PrepareError};
 use std::borrow::Cow;
 use std::fmt::Formatter;
@@ -100,6 +101,28 @@ const fn is_native(effect: &EffectSignature) -> bool {
     )
 }
 
+/// The declarations with the regions abroad standing on them, where they declare regions. The check reads how many
+/// nodes a query can meet from the world's own nodes, and bare declarations have none; a world with regions has one
+/// for each (ADR392), and a rule may sum over them.
+fn with_regions(declarations: &str) -> Cow<'_, str> {
+    let Some(open) = declarations
+        .contains("(deffield region/code ")
+        .then(|| declarations.trim_end().strip_suffix(')'))
+        .flatten()
+    else {
+        return Cow::Borrowed(declarations);
+    };
+    let nodes = ForeignCounterpart::ALL
+        .map(|region| {
+            format!(
+                "\n  (node {} NodeType/REGION)",
+                region.as_str().replace('_', "-")
+            )
+        })
+        .concat();
+    Cow::Owned(format!("{open}{nodes})"))
+}
+
 /// The jails and prisons of the game (`prisons.toml`): a mod's rules are checked against as many.
 pub(super) const PRISONS: usize = 27;
 
@@ -194,7 +217,7 @@ pub(super) fn admit(
     babylon_tick::analyze_content_set_sources(
         ContentRuleSource {
             source_id: "declarations",
-            source: &with_prisons(declarations),
+            source: &with_prisons(&with_regions(declarations)),
         },
         &preludes,
         &[ContentRuleSource {

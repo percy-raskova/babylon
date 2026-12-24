@@ -20,6 +20,7 @@ use bevy::prelude::*;
 use bevy::time::TimeUpdateStrategy;
 
 use super::{Piece, Tip};
+use crate::navigation::{support, NavigationPlugin, NavigationSnapshot, Place};
 use crate::observer::ObserverSession;
 use crate::organizer::archive_nav::WikiWayIn;
 use crate::organizer::scene::OrganizerSubject;
@@ -663,4 +664,33 @@ fn the_link_to_the_county_in_the_city_pd_box_opens_the_county_wiki_page() {
         click_the_county_link_in_the_city_pd_box(),
         vec![OrganizerAction::OpenWikiPage(WikiWayIn::County)]
     );
+}
+
+/// The box of a control opens where the pointer is, so the pointer can rest in it while the click
+/// on the control opens a page. The box must not stay over that page.
+#[test]
+fn a_box_with_the_mouse_in_it_closes_when_another_page_opens() {
+    let (client, session) = knowing_all();
+    let mut app = tooltip_app(client, session);
+    app.add_plugins(NavigationPlugin);
+    support::put_at(&mut app, NavigationSnapshot::in_game_at(Place::ORGANIZER));
+    let organization = control(
+        &mut app,
+        OrganizerAction::SelectSubject(OrganizerSubject::Collective(90)),
+    );
+    for _ in 0..24 {
+        mouse_frame(&mut app, Some(organization), None);
+    }
+    let world = app.world_mut();
+    let shown = world
+        .query_filtered::<Entity, With<TooltipBox>>()
+        .single(world)
+        .expect("the control's box is open");
+    for _ in 0..24 {
+        mouse_frame(&mut app, Some(shown), None);
+    }
+    assert_eq!(boxes(&mut app), 1, "it stays while the mouse rests in it");
+    support::show(&mut app, Place::Organizer(OrganizerInspector::CountyLedger));
+    mouse_frame(&mut app, Some(shown), None);
+    assert_eq!(boxes(&mut app), 0, "no box is left over the page");
 }

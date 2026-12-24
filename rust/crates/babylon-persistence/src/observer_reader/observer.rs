@@ -25,7 +25,6 @@ use crate::national_economy::tiers::TierError;
 use crate::observer_material::MaterialHeader;
 use crate::postgres_catalog;
 use crate::production_observation::ProductionSnapshot;
-use crate::production_projection::diagnostics::{Stage, Timing};
 use crate::recorded_labor::RecordedLaborError;
 use crate::site_financial_statements::{SiteFinancialStatements, SiteStatementsError};
 use crate::CampaignFoundation;
@@ -120,6 +119,8 @@ pub enum ObserverEconomyError {
     RecordedLabor(RecordedLaborError),
     ProductionHistoryUnavailable,
     Reference,
+    /// The saved full view of the period cannot be written, or is damaged (ADR399).
+    SavedView,
     /// The frame cannot build the god-mode tier page (ADR347 A).
     Tier(TierError),
     /// The frame cannot build the county's government page (ADR364).
@@ -322,28 +323,9 @@ impl ObserverEconomyReader {
         })
     }
 
-    /// Only a newly discovered P0 reaches this read. Recheck the head in the same snapshot
-    /// as the authenticated components before retaining the admission for the first publisher.
-    pub(crate) fn warm_new_national_opening(
-        &self,
-        campaign: CampaignId,
-    ) -> Result<bool, ObserverEconomyError> {
-        let _timing = Timing::start(Stage::JournalWarmup, 0);
-        match self.with_statement_source(campaign, 0, |tx, source| {
-            if source.preset_id() != "national-world" || tx.query_opt(
-                "SELECT 1 FROM public.v_committed_tick_status_v1 WHERE campaign_id=$1 LIMIT 1",
-                &[campaign.as_uuid()],
-            ).map_err(|_| ObserverEconomyError::Database)?.is_some() {
-                return Err(ObserverEconomyError::TickAbsent);
-            }
-            Ok(((), None))
-        }) {
-            Ok(()) => Ok(true),
-            Err(ObserverEconomyError::TickAbsent | ObserverEconomyError::CampaignAbsent) => {
-                Ok(false)
-            }
-            Err(error) => Err(error),
-        }
+    /// Give back the admitted founding this reader kept from its last read.
+    pub(crate) fn let_go_of_foundation(&self) {
+        self.foundation.let_go();
     }
 
     pub(super) fn with_statement_source<T, E: From<ObserverEconomyError>>(
@@ -681,6 +663,23 @@ impl ObserverEconomyReader {
     /// # Errors
     /// Refuses authority, malformed identities, unknown presets or invalid clocks.
     pub fn campaigns(&self) -> Result<Vec<CampaignSummary>, ObserverEconomyError> {
+        self.with_catalog(|transaction| {
+            let mut presets: Vec<_> = MICHIGAN_CONTENT_PRESETS.iter().map(|p| p.id()).collect();
+            presets.push("national-world");
+            transaction
+                .query(CAMPAIGN_CATALOG_SQL, &[&presets])
+                .map_err(|_| ObserverEconomyError::Database)?
+                .iter()
+                .map(campaign_summary)
+                .collect()
+        })
+    }
+
+    /// One read of the catalog's rows, on a connection of its own whose authority is rechecked.
+    pub(super) fn with_catalog<T>(
+        &self,
+        read: impl FnOnce(&mut Transaction<'_>) -> Result<T, ObserverEconomyError>,
+    ) -> Result<T, ObserverEconomyError> {
         let mut config = self.config.clone();
         config
             .connect_timeout(crate::postgres_catalog::CATALOG_CONNECT_TIMEOUT)
@@ -696,15 +695,7 @@ impl ObserverEconomyReader {
             .read_only(true)
             .start()
             .map_err(|_| ObserverEconomyError::Database)?;
-        let mut presets: Vec<_> = MICHIGAN_CONTENT_PRESETS.iter().map(|p| p.id()).collect();
-        presets.push("national-world");
-        let rows = transaction
-            .query(CAMPAIGN_CATALOG_SQL, &[&presets])
-            .map_err(|_| ObserverEconomyError::Database)?;
-        let result = rows
-            .iter()
-            .map(campaign_summary)
-            .collect::<Result<Vec<_>, _>>()?;
+        let result = read(&mut transaction)?;
         transaction
             .commit()
             .map_err(|_| ObserverEconomyError::Database)?;
@@ -1133,7 +1124,7 @@ pub(crate) fn project_county(
 
 pub(crate) const AUTHORITY_SQL: &str = "SELECT role.rolsuper, role.rolcreatedb, role.rolcreaterole, role.rolreplication, role.rolbypassrls, pg_catalog.pg_has_role(current_user, $1, 'MEMBER'), pg_catalog.pg_has_role(current_user, 'babylon_observer', 'MEMBER') FROM pg_catalog.pg_roles role WHERE role.rolname = current_user";
 
-pub(crate) const HELD_SQL: &str = "WITH RECURSIVE role_closure(oid) AS (SELECT 0::oid UNION SELECT oid FROM pg_catalog.pg_roles WHERE rolname = current_user UNION SELECT membership.roleid FROM pg_catalog.pg_auth_members membership JOIN role_closure ON role_closure.oid = membership.member), restricted AS (SELECT relation.*, namespace.nspname FROM pg_catalog.pg_class relation JOIN pg_catalog.pg_namespace namespace ON namespace.oid = relation.relnamespace WHERE relation.relkind IN ('r','p','v','m','f') AND (namespace.nspname IN ('babylon_state','babylon_meta') OR (namespace.nspname = 'public' AND relation.relname IN ('v_committed_tick_status_v1','v_archive_page_known_v1','v_archive_atom_visible','v_county_card_atoms','v_archive_subject_atoms','v_archive_verification_v1','v_observer_economy_foundation_v1','v_observer_county_economy_v1','v_known_county_economy_v1','v_material_campaign_identity_v2','v_observer_material_state_v1','v_observer_material_foundation_v1','v_archive_revision_known_v2','v_archive_revision_atom_v2','v_archive_revision_grant_v2','v_archive_retention_v2','v_archive_subject_grant_v2','v_archive_revision_index_v2','v_archive_tick_knowledge_v2','v_archive_revision_scope_v2','v_observer_graph_node_v1','v_observer_graph_node_f64_v1','v_observer_graph_component_digest_v1','v_observer_graph_keyframe_v1','v_observer_world_register_v1','v_observer_hex_state_delta_v1','v_observer_territory_state_v1','v_observer_territory_state_field_v1','v_observer_organization_state_v1','v_observer_organization_state_field_v1','v_observer_organization_territory_v1','v_observer_tick_event_v2','v_observer_tick_event_field_v2','v_observer_tick_choice_receipt_v1','v_observer_tick_choice_receipt_branch_v1','v_observer_tick_choice_receipt_carrier_element_v1','v_observer_checkpoint_manifest','v_observer_checkpoint_section_v1','v_observer_archive_dirty_receipt_v1','v_observer_tick_action_batch_v1','v_observer_history_checkpoint_v1','v_observer_money_journal_period_v1','v_observer_money_movement_v1','v_observer_money_movement_total_v1','v_observer_economic_flow_location_v1','v_observer_economic_flow_account_v1','v_observer_economic_company_v1','v_observer_economic_company_member_v1','v_observer_economic_company_claim_v1','v_observer_economic_company_claim_source_v1','v_observer_economic_flow_account_v2','v_observer_economic_payment_v1','v_observer_site_statement_v1','v_observer_site_stock_balance_v1','v_observer_company_accounting_period_v1','v_observer_company_accounting_checkpoint_v1','v_observer_company_statement_balance_v1','v_observer_company_statement_income_v1','v_observer_company_statement_cash_flow_v1','v_observer_company_elimination_v1','v_observer_company_realization_entry_v1','v_observer_labor_period_v1','v_observer_labor_checkpoint_v1','v_observer_labor_node_v1','v_observer_labor_movement_v1','v_observer_labor_position_v1','v_observer_causal_event_v1','v_observer_event_decision_v1')))) SELECT DISTINCT restricted.nspname || '.' || restricted.relname AS relation_name, acl.privilege_type, acl.is_grantable FROM restricted CROSS JOIN LATERAL pg_catalog.aclexplode(restricted.relacl) acl JOIN role_closure ON role_closure.oid = acl.grantee UNION SELECT restricted.nspname || '.' || restricted.relname, 'OWNERSHIP', false FROM restricted JOIN role_closure ON role_closure.oid = restricted.relowner UNION SELECT restricted.nspname || '.' || restricted.relname, acl.privilege_type, acl.is_grantable FROM restricted JOIN pg_catalog.pg_attribute attribute ON attribute.attrelid = restricted.oid AND attribute.attnum > 0 AND NOT attribute.attisdropped CROSS JOIN LATERAL pg_catalog.aclexplode(attribute.attacl) acl JOIN role_closure ON role_closure.oid = acl.grantee";
+pub(crate) const HELD_SQL: &str = "WITH RECURSIVE role_closure(oid) AS (SELECT 0::oid UNION SELECT oid FROM pg_catalog.pg_roles WHERE rolname = current_user UNION SELECT membership.roleid FROM pg_catalog.pg_auth_members membership JOIN role_closure ON role_closure.oid = membership.member), restricted AS (SELECT relation.*, namespace.nspname FROM pg_catalog.pg_class relation JOIN pg_catalog.pg_namespace namespace ON namespace.oid = relation.relnamespace WHERE relation.relkind IN ('r','p','v','m','f') AND (namespace.nspname IN ('babylon_state','babylon_meta') OR (namespace.nspname = 'public' AND relation.relname IN ('v_committed_tick_status_v1','v_archive_page_known_v1','v_archive_atom_visible','v_county_card_atoms','v_archive_subject_atoms','v_archive_verification_v1','v_observer_economy_foundation_v1','v_observer_county_economy_v1','v_known_county_economy_v1','v_material_campaign_identity_v2','v_observer_material_state_v1','v_observer_material_foundation_v1','v_archive_revision_known_v2','v_archive_revision_atom_v2','v_archive_revision_grant_v2','v_archive_retention_v2','v_archive_subject_grant_v2','v_archive_revision_index_v2','v_archive_tick_knowledge_v2','v_archive_revision_scope_v2','v_observer_graph_node_v1','v_observer_graph_node_f64_v1','v_observer_graph_component_digest_v1','v_observer_graph_keyframe_v1','v_observer_world_register_v1','v_observer_hex_state_delta_v1','v_observer_territory_state_v1','v_observer_territory_state_field_v1','v_observer_organization_state_v1','v_observer_organization_state_field_v1','v_observer_organization_territory_v1','v_observer_tick_event_v2','v_observer_tick_event_field_v2','v_observer_tick_choice_receipt_v1','v_observer_tick_choice_receipt_branch_v1','v_observer_tick_choice_receipt_carrier_element_v1','v_observer_checkpoint_manifest','v_observer_checkpoint_section_v1','v_observer_archive_dirty_receipt_v1','v_observer_tick_action_batch_v1','v_observer_history_checkpoint_v1','v_observer_money_journal_period_v1','v_observer_money_movement_v1','v_observer_money_movement_total_v1','v_observer_economic_flow_location_v1','v_observer_economic_flow_account_v1','v_observer_economic_company_v1','v_observer_economic_company_member_v1','v_observer_economic_company_claim_v1','v_observer_economic_company_claim_source_v1','v_observer_economic_flow_account_v2','v_observer_economic_payment_v1','v_observer_site_statement_v1','v_observer_site_stock_balance_v1','v_observer_company_accounting_period_v1','v_observer_company_accounting_checkpoint_v1','v_observer_company_statement_balance_v1','v_observer_company_statement_income_v1','v_observer_company_statement_cash_flow_v1','v_observer_company_elimination_v1','v_observer_company_realization_entry_v1','v_observer_labor_period_v1','v_observer_labor_checkpoint_v1','v_observer_labor_node_v1','v_observer_labor_movement_v1','v_observer_labor_position_v1','v_observer_causal_event_v1','v_observer_event_decision_v1','v_observer_actor_v1','v_observer_workplace_v1')))) SELECT DISTINCT restricted.nspname || '.' || restricted.relname AS relation_name, acl.privilege_type, acl.is_grantable FROM restricted CROSS JOIN LATERAL pg_catalog.aclexplode(restricted.relacl) acl JOIN role_closure ON role_closure.oid = acl.grantee UNION SELECT restricted.nspname || '.' || restricted.relname, 'OWNERSHIP', false FROM restricted JOIN role_closure ON role_closure.oid = restricted.relowner UNION SELECT restricted.nspname || '.' || restricted.relname, acl.privilege_type, acl.is_grantable FROM restricted JOIN pg_catalog.pg_attribute attribute ON attribute.attrelid = restricted.oid AND attribute.attnum > 0 AND NOT attribute.attisdropped CROSS JOIN LATERAL pg_catalog.aclexplode(attribute.attacl) acl JOIN role_closure ON role_closure.oid = acl.grantee";
 
 pub(crate) fn confine_authority(
     client: &mut Client,

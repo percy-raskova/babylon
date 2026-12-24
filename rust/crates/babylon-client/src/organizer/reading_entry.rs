@@ -3,7 +3,7 @@
 //! for all of them. It also says which readings stay open over a period of the past.
 use super::ui::OrganizerAction;
 use super::{
-    campaign, closing_report, contact, detention, doctrine, election_notice, government,
+    abroad, campaign, closing_report, contact, detention, doctrine, election_notice, government,
     organize_sites, prisons, strike_fund, strike_sites, OrganizerClient, OrganizerInspector,
 };
 use crate::observer::ObserverSession;
@@ -24,6 +24,7 @@ pub(super) fn control_visible(
         .or_else(|| government::control_visible(action, client, session, open))
         .or_else(|| election_notice::control_visible(action, client, session, open))
         .or_else(|| contact::control_visible(action, client, session, open))
+        .or_else(|| abroad::control_visible(action, client, session, open))
         .or_else(|| prisons::control_visible(action, client, session, open))
 }
 
@@ -44,6 +45,7 @@ pub(super) fn has_entry(
         OrganizerInspector::Government => Some(government::has_entry(client, session)),
         OrganizerInspector::Election => Some(election_notice::has_entry(client, session)),
         OrganizerInspector::Contact => Some(contact::has_entry(client, session)),
+        OrganizerInspector::Abroad => Some(abroad::has_entry(client, session)),
         OrganizerInspector::Prisons | OrganizerInspector::PrisonRoll => {
             Some(prisons::has_entry(client, session))
         }
@@ -67,6 +69,7 @@ pub(super) const fn has_own_control(action: OrganizerAction) -> bool {
                 | OrganizerInspector::Government
                 | OrganizerInspector::Election
                 | OrganizerInspector::Contact
+                | OrganizerInspector::Abroad
                 | OrganizerInspector::Prisons
                 | OrganizerInspector::PrisonRoll
         )

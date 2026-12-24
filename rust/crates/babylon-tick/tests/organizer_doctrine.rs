@@ -10,17 +10,18 @@ mod organizer_aid_fixture;
 
 use babylon_bsl::structural_verbs::CollectingSink;
 use babylon_practice_contract::{
-    EventPractice, OrganizerChoice, OrganizerDoctrineTerms, OrganizerOutcome, TreeKind, TreeNodeId,
-    DOCTRINE_ADOPTION_CELL, WORKPLACE_COMMITTEES,
+    EventPractice, OrganizerActParties, OrganizerChoice, OrganizerDoctrineTerms, OrganizerOutcome,
+    TreeKind, TreeNodeId, DOCTRINE_ADOPTION_CELL, WORKPLACE_COMMITTEES,
 };
 
 #[test]
 fn a_declaration_and_its_upkeep_go_through_the_tick() {
     let mut config = organizer_aid_fixture::config();
-    config.doctrine = Some(OrganizerDoctrineTerms {});
+    config.doctrine = Some(OrganizerDoctrineTerms::default());
     let foundation = michigan_dynamic_hex_foundation::michigan_dynamic_hex_foundation()
         .expect("the fixture foundation loads");
-    let mut session = organizer_aid_fixture::authored_session(foundation, config, false, false);
+    let mut session =
+        organizer_aid_fixture::authored_session(foundation, config.clone(), false, false);
     let node = TreeNodeId::new(WORKPLACE_COMMITTEES).expect("an authored slug");
     let identity = node.identity(TreeKind::Doctrine);
 
@@ -62,6 +63,7 @@ fn a_declaration_and_its_upkeep_go_through_the_tick() {
     let events = babylon_practice_contract::organizer_receipt_events(
         receipt,
         None,
+        &OrganizerActParties::of(&config),
         accepted.commitment_id,
         0,
     )

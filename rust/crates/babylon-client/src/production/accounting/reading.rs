@@ -171,7 +171,7 @@ fn income_statement(text: &mut String, books: &SiteStatementSummary) {
             statement.public_transfer_income,
         ),
         ("Distributions received", statement.distribution_income),
-        ("Gifts received", statement.gift_income),
+        ("Debts written off by its makers", statement.gift_income),
         ("Idle labor expense", statement.idle_labor_expense),
         ("Handling expense", statement.handling_expense),
         (
@@ -187,7 +187,7 @@ fn income_statement(text: &mut String, books: &SiteStatementSummary) {
         ("Final demand outlay", statement.final_demand_outlay),
         ("Unused service expense", statement.unused_service_expense),
         ("Public transfers paid", statement.public_transfer_expense),
-        ("Gift expense", statement.gift_expense),
+        ("Unpaid bills written off", statement.gift_expense),
         (
             "Agency observation labor expense",
             statement.agency_observation_labor_expense,
@@ -248,5 +248,5 @@ fn amount_line(text: &mut String, label: &str, value: Currency) {
 }
 
 fn money(amount: Currency) -> String {
-    human_numbers::currency(amount.micro_units())
+    human_numbers::money(amount.micro_units())
 }

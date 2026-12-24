@@ -6,12 +6,13 @@ use super::RuntimeSessionErrorCode;
 use crate::identity::CampaignId;
 use crate::michigan_material::MichiganDeliveryPreset;
 pub use crate::organizer_runtime::{
-    CityPdEncounter, OrganizerAidCapacity, OrganizerAidFoodPreview, OrganizerAidFunding,
-    OrganizerAidOrdinaryOffer, OrganizerAidPending, OrganizerAidResolution, OrganizerAidRouteStage,
-    OrganizerAidTime, OrganizerAidTransfer, OrganizerAidTransportPreview, OrganizerBodyDisclosure,
-    OrganizerBodyPart, OrganizerBodyScope, OrganizerBodySource, OrganizerCollectionPreview,
-    OrganizerEngagementOffer, OrganizerFoodDelivery, OrganizerMaterialAidPreview,
-    OrganizerSnapshot, PrisonOrganizing, PrisonRow, PrisonStanding, PrisonsPage,
+    AbroadPage, BreakCause, CityPdEncounter, HomeMeasures, OrganizerAidCapacity,
+    OrganizerAidFoodPreview, OrganizerAidFunding, OrganizerAidOrdinaryOffer, OrganizerAidPending,
+    OrganizerAidResolution, OrganizerAidRouteStage, OrganizerAidTime, OrganizerAidTransfer,
+    OrganizerAidTransportPreview, OrganizerBodyDisclosure, OrganizerBodyPart, OrganizerBodyScope,
+    OrganizerBodySource, OrganizerCollectionPreview, OrganizerEngagementOffer, OrganizerFight,
+    OrganizerFoodDelivery, OrganizerMaterialAidPreview, OrganizerSnapshot, PrisonOrganizing,
+    PrisonRow, PrisonStanding, PrisonsPage, RegionAbroad, RegionHolder, RegionLoss, RegionStanding,
     CITY_PD_ENCOUNTER_SCHEMA_VERSION,
 };
 

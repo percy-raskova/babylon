@@ -36,9 +36,6 @@ const NO_FLOWS: &str = "The committed period recorded no labor flows for the bou
 /// The honest segment for the read's ranked, limited page.
 const RANKED_PAGE: &str = "Ranked page | this is the read's ranked page for the committed period.";
 
-/// The honest label when the read returns a group without a label.
-const UNNAMED_COUNTERPARTY: &str = "Counterparty unnamed";
-
 /// The card's complete declaration: one file, one registry line.
 pub const SPEC: CardSpec = CardSpec {
     kind: KIND,
@@ -113,10 +110,10 @@ pub(crate) fn compose(page: &LaborFlowPage) -> Vec<Vec<DossierSegment>> {
     rows
 }
 
-/// One returned counterparty row: its label, then the read's exact recorded
+/// One returned counterparty row: its label, then the read's recorded
 /// inbound, outbound and internal hours.
 fn labor_row(row: &LaborFlowRow) -> Vec<DossierSegment> {
-    let label = row.label.as_deref().unwrap_or(UNNAMED_COUNTERPARTY);
+    let label = access::counterparty_words(row.label.as_deref());
     vec![
         DossierSegment {
             text: format!("{label}  "),
@@ -125,7 +122,7 @@ fn labor_row(row: &LaborFlowRow) -> Vec<DossierSegment> {
         DossierSegment {
             text: format!(
                 "in {}",
-                exact_hours(&row.current.inbound.recorded_micro_hours)
+                hours_text(&row.current.inbound.recorded_micro_hours)
             ),
             tone: DossierTone::Bone,
         },
@@ -136,7 +133,7 @@ fn labor_row(row: &LaborFlowRow) -> Vec<DossierSegment> {
         DossierSegment {
             text: format!(
                 "out {}",
-                exact_hours(&row.current.outbound.recorded_micro_hours)
+                hours_text(&row.current.outbound.recorded_micro_hours)
             ),
             tone: DossierTone::Bone,
         },
@@ -147,29 +144,19 @@ fn labor_row(row: &LaborFlowRow) -> Vec<DossierSegment> {
         DossierSegment {
             text: format!(
                 "within {}",
-                exact_hours(&row.current.within.recorded_micro_hours)
+                hours_text(&row.current.within.recorded_micro_hours)
             ),
             tone: DossierTone::Bone,
         },
     ]
 }
 
-/// Exact recorded hours for one read amount, the same reading the money map
-/// shows. A sum beyond `u128` keeps its complete decimal microhours instead of
-/// a rounded value.
-fn exact_hours(micros: &str) -> String {
+/// Hours for one read amount, to the hour. A sum beyond `u128` keeps its complete decimal
+/// microhours.
+fn hours_text(micros: &str) -> String {
     micros.parse::<u128>().map_or_else(
-        |_| format!("{micros} recorded microhours"),
-        |value| {
-            let whole = human_numbers::grouped(value / 1_000_000);
-            let fraction = format!("{:06}", value % 1_000_000);
-            let fraction = fraction.trim_end_matches('0');
-            if fraction.is_empty() {
-                format!("{whole} recorded h")
-            } else {
-                format!("{whole}.{fraction} recorded h")
-            }
-        },
+        |_| format!("{micros} microhours"),
+        |value| format!("{} hours", human_numbers::micro_hours_to_hour(value)),
     )
 }
 
@@ -268,11 +255,11 @@ mod tests {
         assert_eq!(rows.len(), 3);
         assert_eq!(
             row_text(&rows[0]),
-            "Acme Mills  in 1.25 recorded h | out 0 recorded h | within 3 recorded h"
+            "Acme Mills  in 1 hours | out 0 hours | within 3 hours"
         );
         assert_eq!(
             row_text(&rows[1]),
-            "Wayne County  in 0 recorded h | out 0.25 recorded h | within 0.5 recorded h"
+            "Wayne County  in 0 hours | out 0 hours | within 1 hours"
         );
         assert_eq!(row_text(&rows[2]), RANKED_PAGE);
     }

@@ -99,16 +99,21 @@ fn standing(taken: &OrganizerDetentionNotice, period: u64) -> String {
 pub(super) fn taken_words(taken: &OrganizerDetentionNotice, period: u64) -> String {
     format!(
         "{} · taken in period {} · {}",
-        meeting::member_words(taken.member),
+        taken.member.party_name(),
         taken.from_period,
         standing(taken, period)
     )
 }
 
+/// Why nothing can be paid for a member in federal custody (ADR347 C.7).
+pub(super) const NO_SUPPORT: &str =
+    "A federal court holds them, and no money can free them sooner. The meeting can only absorb the loss.";
+
 /// What the meeting does or did about one detention, with the price of support.
 pub(super) fn answer_words(taken: &OrganizerDetentionNotice) -> String {
-    let price = human_numbers::currency_to_cent(taken.support_micros);
+    let price = human_numbers::money(taken.support_micros);
     match taken.answer {
+        None if taken.no_support.is_some() => NO_SUPPORT.into(),
         None => format!(
             "The meeting of period {} answers it: pay support of {price} to free them one period sooner, or absorb the loss.",
             taken.meeting_period
@@ -125,15 +130,11 @@ pub(super) fn answer_words(taken: &OrganizerDetentionNotice) -> String {
 }
 
 /// One member's cold contacts: whose, through which household, since when and until when. The
-/// view names a household only by its identity, so the line gives its first four bytes.
+/// view has no name for a household, so the line says only that it is one.
 pub(super) fn cold_words(row: &OrganizerColdContactsNotice) -> String {
     format!(
-        "{} · household {:02x}{:02x}{:02x}{:02x} · quiet since period {} · open again in period {}",
-        meeting::member_words(row.member),
-        row.household[0],
-        row.household[1],
-        row.household[2],
-        row.household[3],
+        "{} · one household · quiet since period {} · open again in period {}",
+        row.member.party_name(),
         row.from_period,
         row.thaw_period
     )

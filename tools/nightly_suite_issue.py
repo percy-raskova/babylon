@@ -9,8 +9,8 @@ failed jobs and the failing tests from the Rust nextest report. Stdlib only;
 GitHub calls go through ``gh`` with the job's GITHUB_TOKEN (``gh api`` for
 REST, ``gh issue pin``/``unpin`` for pinning, which REST does not offer).
 
-The release run reports from a second workflow once it has ended, so ``SUITE_NAME`` names the suite and
-``SUITE_RUN_ID``, ``SUITE_RUN_ATTEMPT`` and ``SUITE_SHA`` name the run that ended.
+The release run is a run of its own that a nightly workflow starts and waits for, so ``SUITE_NAME`` names
+the suite and ``SUITE_RUN_ID``, ``SUITE_RUN_ATTEMPT`` and ``SUITE_SHA`` name the run that ended.
 """
 
 from __future__ import annotations

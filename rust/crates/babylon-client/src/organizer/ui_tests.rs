@@ -299,6 +299,10 @@ fn accepted_workplace_ruling_keeps_its_target_after_selection_changes() {
         "{accepted}"
     );
     assert!(accepted.contains("The plan is set. Advance"), "{accepted}");
+    assert!(
+        !accepted.contains("not confirmed"),
+        "a set plan is confirmed: {accepted}"
+    );
 }
 
 #[test]
@@ -1552,10 +1556,14 @@ fn says(world: &World, control: Entity, label: &str) -> bool {
             .is_some_and(|parts| parts.iter().any(|part| says(world, part, label)))
 }
 
-/// The lines written on a card, without the picture beside them.
+/// The lines written on a card from the top down, without the picture beside them.
 pub(super) fn written(world: &World, card: &Children) -> Vec<Entity> {
     card.iter()
-        .filter(|part| world.get::<Text>(*part).is_some())
+        .flat_map(|part| match world.get::<Children>(part) {
+            _ if world.get::<Text>(part).is_some() => vec![part],
+            Some(parts) => written(world, parts),
+            None => Vec::new(),
+        })
         .collect()
 }
 
@@ -1917,6 +1925,7 @@ fn every_board_of_the_dispatch_panel_scrolls_into_reach() {
         OrganizerInspector::Campaign,
         OrganizerInspector::Government,
         OrganizerInspector::Election,
+        OrganizerInspector::Abroad,
         OrganizerInspector::Prisons,
         OrganizerInspector::CountyLedger,
         OrganizerInspector::CountyRoster,

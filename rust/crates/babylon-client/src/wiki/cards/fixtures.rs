@@ -3,10 +3,12 @@
 
 use babylon_persistence::identity::CampaignId;
 use babylon_persistence::observer_reader::ObserverVisibility;
-use babylon_persistence::{ArchivePageRef, ArchiveSubjectKind};
+use babylon_persistence::{
+    ArchivePageRef, ArchiveSubjectKind, CampaignActor, CampaignNames, CampaignWorkplace,
+};
 use babylon_practice_contract::{
     CausalEvent, DecisionKind, EventActor, EventCause, EventCost, EventDecision, EventKind,
-    EventPractice, PracticeId, COUNTY_DEBT_ORDER,
+    EventPractice, EventTarget, OrganizerStrikeTerms, PracticeId, COUNTY_DEBT_ORDER,
 };
 use uuid::Uuid;
 
@@ -25,12 +27,16 @@ pub(crate) const CASE_HEX: &str =
 pub(crate) const FILE_MEMBER_HEX: &str =
     "f11ef11ef11ef11ef11ef11ef11ef11ef11ef11ef11ef11ef11ef11ef11ef11e";
 
-/// The first bytes of the tree node City PD holds and has not used on the organization, as
-/// the events page names an adoption.
-pub(crate) const UNUSED_METHOD_HEX: &str = "7e7e7e7e";
+/// The case that City PD opened, as a full-view page tells it: its identity stays in god mode.
+pub(crate) const CASE_OPENED: &str = "case-opened-from-stoppage";
 
-/// What a full-view page of the fixture shows and a known-only page must not.
-pub(crate) const HIDDEN_FROM_PLAY: [&str; 3] = [CASE_HEX, FILE_MEMBER_HEX, UNUSED_METHOD_HEX];
+/// What a full-view page of the fixture shows and a known-only page must not: the case, the
+/// member detained, and that City PD took up a method it has not used on the organization.
+pub(crate) const HIDDEN_FROM_PLAY: [&str; 3] = [
+    CASE_OPENED,
+    "city-pd/detained/3-periods",
+    "adopts a line of doctrine",
+];
 
 /// A value that only a decision's stored body holds. No card shows a body.
 pub(crate) const FILE_BODY_MARK: &str = "file-member-in-body-0bad";
@@ -88,7 +94,7 @@ pub(crate) fn known_agency() -> OrganizerKnowledge {
             place: "Fixture workplace".into(),
         }],
         detentions: Some(vec![
-            "Member 0a0b0c0d \u{b7} taken in period 3 \u{b7} held for 2 more periods, counting this one \u{b7} free again in period 5".into(),
+            "Dale Brook \u{b7} taken in period 3 \u{b7} held for 2 more periods, counting this one \u{b7} free again in period 5".into(),
         ]),
     })
 }
@@ -97,6 +103,7 @@ fn act(
     ordinal: u32,
     actor: EventActor,
     practice: Option<EventPractice>,
+    target: EventTarget,
     causes: Vec<EventCause>,
 ) -> CausalEvent {
     CausalEvent {
@@ -104,7 +111,7 @@ fn act(
         actor: Some(actor),
         cell: None,
         practice,
-        target: None,
+        target: Some(target),
         site: None,
         causes,
         draws: vec![],
@@ -134,19 +141,31 @@ fn outcome(ordinal: u32, after: &CausalEvent, written: String) -> CausalEvent {
 
 /// Period 3 as the full observer reads it. City PD, agency 94, adopts a method it has not
 /// used on the organization, detains a member its file knows, and opens a case from the
-/// stoppage organization 90 called. The county's administration, apparatus 77, acts too.
+/// stoppage organization 90 called. The county's administration, apparatus 77, acts too, and
+/// the campaign holds no name for it.
 pub(crate) fn full_period() -> PeriodEventsRead {
     let city_pd = EventActor::StateApparatus(94);
+    let county_administration = EventActor::StateApparatus(77);
+    let struck = OrganizerStrikeTerms {
+        site_id: [0x51; 32],
+        unit_id: [0x52; 32],
+    };
+    let workplace = EventTarget::from(struck);
     let adoption = act(
         0,
         city_pd,
         Some(EventPractice::TreeNode([0x7e; 32])),
+        EventTarget::Actor(city_pd),
         vec![EventCause::Decision([0xd1; 32])],
     );
     let detention = act(
         1,
         city_pd,
         Some(EventPractice::TreeNode([0x5d; 32])),
+        EventTarget::Member {
+            organization: 90,
+            member: [0x0a; 32],
+        },
         vec![EventCause::Decision([0xd2; 32])],
     );
     let detained = outcome(
@@ -158,6 +177,7 @@ pub(crate) fn full_period() -> PeriodEventsRead {
         3,
         EventActor::Organization(90),
         Some(EventPractice::Practice(PracticeId::Strike)),
+        workplace,
         vec![EventCause::Decision([0xd3; 32])],
     );
     let called = outcome(4, &call, "organizer/strike-call".to_owned());
@@ -165,20 +185,18 @@ pub(crate) fn full_period() -> PeriodEventsRead {
         5,
         city_pd,
         Some(EventPractice::TreeNode([0x7e; 32])),
+        workplace,
         vec![
             EventCause::Event(call.event_id()),
             EventCause::Decision([0xd4; 32]),
         ],
     );
-    let opened = outcome(
-        6,
-        &case,
-        format!("city-pd/case-opened-from-stoppage/{CASE_HEX}"),
-    );
+    let opened = outcome(6, &case, format!("city-pd/{CASE_OPENED}/{CASE_HEX}"));
     let mut county = act(
         7,
-        EventActor::StateApparatus(77),
+        county_administration,
         None,
+        EventTarget::Actor(county_administration),
         vec![EventCause::Decision([0xd5; 32])],
     );
     county.writes = vec![COUNTY_DEBT_ORDER.to_owned()];
@@ -192,6 +210,21 @@ pub(crate) fn full_period() -> PeriodEventsRead {
             kind: DecisionKind::CityPdDecision,
             body_json: format!(r#"{{"ranking":["{FILE_BODY_MARK}"]}}"#).into_bytes(),
         }],
+        names: CampaignNames {
+            actors: [
+                (city_pd, "City PD"),
+                (EventActor::Organization(90), "Workers' Collective"),
+            ]
+            .map(|(actor, name)| CampaignActor {
+                actor,
+                name: name.to_owned(),
+            })
+            .to_vec(),
+            workplaces: vec![CampaignWorkplace {
+                workplace: struck,
+                name: "Harbor Foods".to_owned(),
+            }],
+        },
     }
 }
 

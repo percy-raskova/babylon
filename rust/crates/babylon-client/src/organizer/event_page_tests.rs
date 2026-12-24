@@ -1,9 +1,11 @@
 //! The event page's words in god mode and outside it.
 use crate::navigation::GodMode;
 use crate::organizer::event_page::{self, PeriodRecord};
+use babylon_persistence::{CampaignActor, CampaignNames, CampaignWorkplace};
 use babylon_practice_contract::{
     CausalEvent, DecisionKind, EventActor, EventCause, EventCost, EventDecision, EventDraw,
-    EventId, EventKind, EventPractice, GridCell, PeriodEvents, PracticeId,
+    EventId, EventKind, EventPractice, EventTarget, GridCell, OrganizerStrikeTerms, PeriodEvents,
+    PracticeId,
 };
 use serde_json::json;
 
@@ -20,7 +22,7 @@ fn act(ordinal: u32, causes: Vec<EventCause>) -> CausalEvent {
             column: GridCell::COLUMN_POPULATION,
         }),
         practice: Some(EventPractice::Practice(PracticeId::Organize)),
-        target: None,
+        target: Some(EventTarget::Households),
         site: None,
         causes,
         draws: vec![EventDraw {
@@ -107,8 +109,22 @@ fn period() -> PeriodEvents {
     .expect("a lawful period")
 }
 
+const NO_NAMES: &CampaignNames = &CampaignNames {
+    actors: vec![],
+    workplaces: vec![],
+};
+
 fn record(period: &PeriodEvents) -> PeriodRecord<'_> {
-    PeriodRecord::from(period)
+    named(period, NO_NAMES)
+}
+
+fn named<'a>(period: &'a PeriodEvents, names: &'a CampaignNames) -> PeriodRecord<'a> {
+    PeriodRecord {
+        period: period.period(),
+        events: period.events(),
+        decisions: period.decisions(),
+        names,
+    }
 }
 
 #[test]
@@ -118,7 +134,7 @@ fn the_list_gives_each_event_its_ordinal_kind_actor_cell_practice_writes_and_cos
         let text = event_page::list(&record(&period), god_mode);
         for words in [
             "Events of period 3 · 3 recorded",
-            "#0 · Act · Organization 7 · Organize · Project power / Population · 4 hours · $2.50",
+            "#0 · Act · Organization 7 · Organize · to the county's households · Project power / Population · 4 hours · $2.50",
             "#1 · Outcome · wrote organizer/Reinforced",
             "#2 · Outcome · wrote organization/Joined",
         ] {
@@ -228,17 +244,101 @@ fn an_act_outside_the_grid_and_the_other_actors_have_words() {
     police.actor = Some(EventActor::StateApparatus(12));
     police.cell = None;
     police.practice = None;
+    police.target = Some(EventTarget::Households);
     police.site = Some(0x0872_a107_2bff_ffff);
     police.draws.clear();
     let mut business = act(1, vec![EventCause::Decision(ORDER)]);
     business.actor = Some(EventActor::Business([0xab; 32]));
     business.practice = Some(EventPractice::TreeNode([0xcd; 32]));
+    business.target = business.actor.map(EventTarget::Actor);
     business.cell = None;
     let period = PeriodEvents::try_new(3, vec![police, business], vec![]).expect("lawful");
-    let text = event_page::list(&record(&period), GodMode::Off);
+    for (god_mode, words) in [
+        (
+            GodMode::Off,
+            [
+                "#0 · Act · State apparatus 12 · an act outside the grid · to the households there · 4 hours · $2.50",
+                "#1 · Act · A business · adopts a line of doctrine · 4 hours · $2.50",
+            ],
+        ),
+        (
+            GodMode::On,
+            [
+                "#0 · Act · State apparatus 12 · an act outside the grid · to the households there · site 872a1072bffffff · 4 hours · $2.50",
+                "#1 · Act · Business abababab · adopts tree node cdcdcdcd · 4 hours · $2.50",
+            ],
+        ),
+    ] {
+        let text = event_page::list(&record(&period), god_mode);
+        for line in words {
+            assert!(text.contains(line), "{god_mode:?}: {line:?} in {text}");
+        }
+    }
+}
+
+#[test]
+fn an_act_names_who_acted_and_to_whom_by_the_campaigns_own_names() {
+    let collective = EventActor::Organization(7);
+    let police = EventActor::StateApparatus(12);
+    let shop = OrganizerStrikeTerms {
+        site_id: [0x51; 32],
+        unit_id: [0x52; 32],
+    };
+    let names = CampaignNames {
+        actors: vec![
+            CampaignActor {
+                actor: collective,
+                name: "Wayne Organizing Collective".into(),
+            },
+            CampaignActor {
+                actor: police,
+                name: "City PD".into(),
+            },
+        ],
+        workplaces: vec![CampaignWorkplace {
+            workplace: shop,
+            name: "Harbor Foods".into(),
+        }],
+    };
+    let done = |ordinal, actor, practice, target| CausalEvent {
+        actor: Some(actor),
+        practice,
+        target: Some(target),
+        ..act(ordinal, vec![EventCause::Decision(ORDER)])
+    };
+    let detention = Some(EventPractice::TreeNode([0xcd; 32]));
+    let member = EventTarget::Member {
+        organization: 7,
+        member: [0x0d; 32],
+    };
+    let elsewhere = EventTarget::Workplace {
+        site_id: [0x61; 32],
+        unit_id: [0x52; 32],
+    };
+    let engage = Some(EventPractice::Practice(PracticeId::Damage));
+    let events = vec![
+        done(0, police, None, shop.into()),
+        done(1, police, detention, member),
+        done(2, collective, engage, EventTarget::Actor(police)),
+        done(3, collective, None, EventTarget::Actor(collective)),
+        done(4, collective, None, elsewhere),
+    ];
+    let period = PeriodEvents::try_new(3, events, vec![]).expect("lawful");
+    let text = event_page::list(&named(&period, &names), GodMode::On);
     for words in [
-        "#0 · Act · State apparatus 12 · an act outside the grid · site 872a1072bffffff · 4 hours · $2.50",
-        "#1 · Act · Business abababab · adopts tree node cdcdcdcd · 4 hours · $2.50",
+        "#0 · Act · City PD · a visit · at Harbor Foods · ",
+        "#1 · Act · City PD · acts by tree node cdcdcdcd · to member 0d0d0d0d of Wayne Organizing Collective · ",
+        "#2 · Act · Wayne Organizing Collective · Damage · to City PD · ",
+        "#3 · Act · Wayne Organizing Collective · an act outside the grid · Project power",
+        "#4 · Act · Wayne Organizing Collective · an act outside the grid · at workplace 61616161 · ",
+    ] {
+        assert!(text.contains(words), "{words:?} in {text}");
+    }
+    // Without god mode the same events keep their names and lose their codes.
+    let text = event_page::list(&named(&period, &names), GodMode::Off);
+    for words in [
+        "#1 · Act · City PD · acts by a line of doctrine · to a member of Wayne Organizing Collective · ",
+        "#4 · Act · Wayne Organizing Collective · an act outside the grid · at a workplace · ",
     ] {
         assert!(text.contains(words), "{words:?} in {text}");
     }

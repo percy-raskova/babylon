@@ -25,6 +25,7 @@ use crate::material_runtime::{
 use crate::michigan_content::MichiganContentPreset;
 use crate::michigan_economy;
 use crate::michigan_material::MichiganMaterialCatalog;
+use crate::rebuild_turn::PlayedTurn;
 use crate::MichiganDefinesError;
 use babylon_kernel::clock::CampaignDuration;
 use babylon_kernel::replay::ReplaySeed;
@@ -81,6 +82,8 @@ impl SessionBackend for DurableBackend {
         if expected != &self.tail || durable_tail(&self.config, self.campaign)? != self.tail {
             return Err(RuntimeSessionErrorCode::StaleExpectedTail);
         }
+        // While it lives, the publisher of the economic records starts no rebuild beside the turn (ADR465).
+        let _played = PlayedTurn::begin(&self.config);
         progress(RuntimeAdvanceStage::PreparingCommitments);
         let actions = self
             .runtime

@@ -5,7 +5,9 @@ use super::{
 };
 use crate::national_economy::NationalGamePolicy;
 
-use super::{collection_preview, material_preview, OrganizerCollectionPreview, PrisonsPage};
+use super::{
+    collection_preview, material_preview, AbroadPage, OrganizerCollectionPreview, PrisonsPage,
+};
 
 use babylon_practice_contract::{
     CountyReviewProjection, OrganizerCommand, OrganizerCommitment, OrganizerPreview, OrganizerView,
@@ -31,7 +33,9 @@ use babylon_practice_contract::OrderedPracticeActionBatch;
 use babylon_practice_contract::OrganizerCollectionResolution;
 use babylon_practice_contract::OrganizerConfig;
 use babylon_practice_contract::OrganizerPeriodJournal;
-use babylon_practice_contract::{EngagementCard, EngagementStateSide};
+use babylon_practice_contract::{
+    EngagementCard, EngagementResult, EngagementStateSide, OrganizerChoice,
+};
 use babylon_tick::material_world::{EngagementOffer, MaterialTickReceipts};
 use postgres::Row;
 use std::collections::BTreeSet;
@@ -119,6 +123,9 @@ pub struct OrganizerSnapshot {
     #[serde(deserialize_with = "collection_preview::required_nullable")]
     pub collection: Option<OrganizerCollectionPreview>,
     pub collection_resolutions: Vec<OrganizerCollectionResolution>,
+    /// How each fight the organization's kept receipts name ended (Contact). Absent on the wire where there is none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub fights: Vec<OrganizerFight>,
     /// The county review as the player sees it. Absent for a campaign with no county review.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub county_review: Option<CountyReviewProjection>,
@@ -126,6 +133,10 @@ pub struct OrganizerSnapshot {
     /// campaign whose game holds no county government.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub government: Option<CountyGovernmentPage>,
+    /// What the country gets from each region abroad, and what the loss of one does at home (ADR392). Absent for
+    /// a world whose graph holds no region, and on a disclosure made from a register alone, which has no graph.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub abroad: Option<AbroadPage>,
     /// The jails and prisons, and where each uprising stands (ADR450). Absent for a world that holds none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub prisons: Option<PrisonsPage>,
@@ -134,6 +145,16 @@ pub struct OrganizerSnapshot {
     /// alone, which has no replay identity to key the dice with.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub engagement: Option<OrganizerEngagementOffer>,
+}
+
+/// How one fight with the State ended (Contact), from the period's journal.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OrganizerFight {
+    pub period: u64,
+    /// The H3 cell index of the hex it was fought at.
+    pub site: u64,
+    pub result: EngagementResult,
 }
 
 /// What an engagement at one site would be dealt in the next period (Contact): the movement's
@@ -268,6 +289,7 @@ pub(crate) fn aid_snapshot_matches(
             .collect::<Vec<_>>()
             == snapshot.pending_aid
         && aid_history(journal, &expected_view) == snapshot.aid_resolutions
+        && fight_history(journal, &expected_view) == snapshot.fights
         && super::county_review::projection(catalog, register, journal)? == snapshot.county_review)
 }
 
@@ -379,8 +401,10 @@ pub(crate) fn captured_organizer_snapshot(
         aid_resolutions: aid_history(journal, &view),
         collection: collection_preview::projection(register.state(), config, state.period)?,
         collection_resolutions: collection_history(journal, &view),
+        fights: fight_history(journal, &view),
         county_review: super::county_review::projection(catalog, register, journal)?,
         government: None,
+        abroad: None,
         prisons: None,
         engagement: None,
         view,
@@ -592,6 +616,33 @@ pub(crate) fn collection_history(
                 })
         })
         .cloned()
+        .collect()
+}
+
+/// The fights the actor's kept receipts name, each with how it ended.
+pub(crate) fn fight_history(
+    journal: &OrganizerPeriodJournal,
+    view: &OrganizerView,
+) -> Vec<OrganizerFight> {
+    journal
+        .periods
+        .iter()
+        .filter_map(|entries| entries.engagement.as_ref())
+        .filter(|record| {
+            record.period <= view.period
+                && view.receipts.iter().any(|receipt| {
+                    receipt.actor_id == view.actor_id
+                        && receipt.period == record.period
+                        && matches!(receipt.choice, OrganizerChoice::Engage(_))
+                })
+        })
+        .filter_map(|record| {
+            Some(OrganizerFight {
+                period: record.period,
+                site: record.site,
+                result: record.result()?.clone(),
+            })
+        })
         .collect()
 }
 
@@ -823,6 +874,7 @@ impl DurableMaterialRuntime {
             self.body_attribution.as_ref(),
         )?;
         snapshot.body_scope.source = Some(source);
+        snapshot.abroad = super::abroad::read(graph_session.graph(), snapshot.view.period)?;
         snapshot.prisons = super::prisons::read(graph_session.graph(), snapshot.view.period)?;
         if let Some(terms) = register
             .organizer_config()

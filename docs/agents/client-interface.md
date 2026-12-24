@@ -198,7 +198,8 @@ after a control's name, and do not write a control's `BackgroundColor` or `Borde
 or pamphlet. ADR410 gives each kind of card its stock. `print_face`, `print_strip` and `print_back` in
 `kit/card_face.rs` print a card on the node that keeps its place. `CardMotion` moves the drawing
 and never the place, so the pointer and the layout do not feel it. It triggers `CardCue` when a card
-lands, and the client plays the sound. `kit/card_table.rs` lays cards out. `PrintedStock` stretches
+lands, and the client plays the sound. `kit/card_table.rs` lays cards out, and its `gauge` prints a
+bar on one: how far something gets toward a mark, at least and at most. `PrintedStock` stretches
 a sheet over a panel of any size, and `CardStock::panel_margins` keeps the words clear of what is
 printed at its edges. The sheets, the glyphs
 and the sounds are made by `design/bevy-assets/cards/make_cards.py`, and `cards.toml` beside it
@@ -368,7 +369,7 @@ and the mouse.
 
 A wiki page paints what a reader needs once. Cards that share one missing reason or one refusal
 state it once, and the first of them says how many other cards it stands for. One line under the
-cards cites the view, the campaign and the period, because every card of a page reads the page's
+cards cites the view and the period, because every card of a page reads the page's
 one request. A template places a card that only the full view reads with `full_view_card`, beside
 text that states that limit. The known-only page paints nothing in that place while the card
 holds no rows (UI-09), and the card's refusal stays in its data. The question line says that the
@@ -382,6 +383,14 @@ U+0020 to U+007E only. A test in `wiki/page.rs` reads the shipped faces and fail
 text holds a character that its face lacks. The open page lies over the map: `WikiPageCover`
 keeps the wheel and a drag over the page from the map's navigator. A newly opened page starts at
 the top, and a repaint of the page already shown keeps the reader's place.
+The page's controls stand over the part that scrolls (`WikiPageBody`), so Close is in view however
+long the page is. Escape closes the open page first, and the menu opens at the next press.
+
+Money is rounded for reading everywhere with `human_numbers::money`: `$91.1 million` and
+`$2.4 billion`, whole dollars from $1,000, and cents only under that, as for a wage. Under ten
+cents it keeps two significant figures, so a small price never reads as nothing. The stored number
+stays exact. No page prints an identity code: a good, a workplace and a company go by name, and
+codes stand only in the folded technical evidence.
 
 A tooltip (ADR353, ADR354) reads only what the client holds in memory and never the database. A
 tooltip key is an opaque string: a screen spells its own keys and resolves them. The body and the
@@ -462,9 +471,12 @@ Stage 3 built `Workspace`, its three rails and `Perspective`. These points say h
   "Organization meeting" button opens it with `Navigate::Show`, at the live period of a
   campaign that keeps an organization book. Its word in the control protocol is `"Meeting"`.
   The answers stay in the personal draft, and a reviewed ruling carries them. In god mode the
-  reading adds the contract's rule and consequence texts. The reading also lists each detention
-  of a member with the price of support and the answers "Pay support" and "Absorb", which the
-  ruling's meeting order carries as its supported members, and each member's cold contacts.
+  reading adds the contract's rule and consequence texts. `organizer/meeting_cards.rs` lays a
+  card for each act and each unanswered detention, with its two answers under it, and a
+  membership card for each member the notice names. "Pay support" and "Absorb" answer a
+  detention, and the ruling's meeting order carries the supported members. A detention that
+  allows no support offers neither. Under the cards the reading adds up the answers and lists
+  each member's cold contacts.
 - **The events** (PER-381, ADR340) are the reading `OrganizerInspector::Events`. The board's
   "Events of the period" button opens it with `Navigate::Show`. It lists the events of the
   viewed period and what each came after. The read is the full observer's, so the reading
@@ -489,7 +501,11 @@ Stage 3 built `Workspace`, its three rails and `Perspective`. These points say h
   if every member household stops. The collected and paid figures come from the closed period's
   committed receipts, and the closing report repeats them for the final period. A figure the
   view does not carry is stated as not known, with what is missing (UI-07). Its word in the
-  control protocol is `"StrikeFund"`.
+  control protocol is `"StrikeFund"`. The news of a period says what the fund paid in strike pay
+  (`strike_fund::paid_news`).
+- **An ask people aren't ready for** (`strike_sites::out_of_reach`): a strike can win only with an
+  ask that needs more agitation than there's been. Where to strike then says so on the card and in
+  its first sentence, and the home screen sends the player to agitate, not to call.
 - **Where to organize** (ADR360) is the reading `OrganizerInspector::OrganizeSites`. The
   board's "Where to organize" button opens it at the live period of a campaign that captured the
   workplaces of its county. It answers "Where do we organize next, and what do we know of each
@@ -511,8 +527,9 @@ Stage 3 built `Workspace`, its three rails and `Perspective`. These points say h
   The board's "Doctrine and the State" button opens it at the live period. It answers "Which
   line do we declare, and what can the police do to us now, as far as we know?". It draws the
   practice contract's doctrine catalog: four trunks of three nodes, each with what it requires,
-  excludes, costs and grants. The engine keeps no doctrine holding yet, so every node is not
-  held and the page has no act to declare one. It lists the six nodes of the State's tree in
+  excludes, costs and grants. In a game that plays the tree the page studies a node or takes it
+  up. A node with no work in play is "not open yet" and costs nothing (ADR411 N1,
+  `DOCTRINE_NOT_OPEN`): the change that gives it its work takes it off that list. It lists the six nodes of the State's tree in
   line order and names a node only when the organizer view says City PD has used it on the
   organization. The client receives no holding of the State, so the full view keeps that rule
   and says so (UI-09). Its word in the control protocol is `"Doctrine"`.
@@ -522,13 +539,26 @@ Stage 3 built `Workspace`, its three rails and `Perspective`. These points say h
   must we reach before its count, and what does it cost us?": each seat with its holder and line,
   the cycle's dates with the periods left to each, our hours and fund, our programme, filings,
   door order and reach, a petition's signatures against the statute's minimum, the roads and the
-  closed road of a new party, and each count the page holds, opened on its rows. Its controls
-  draft the campaign's acts (declare, file for a seat on each road, canvass, send the members to
-  doors or back to work); a control the contract would refuse says so by the refusal's name. The
+  closed road of a new party, and each count the page holds, opened on its rows.
+  `organizer/campaign_cards.rs` lays the dates, the programmes, the doors, the members' hours and
+  the seats as cards, with the campaign's acts under them (declare, file for a seat on each open
+  road, canvass, send the members to doors or back to work). An act the contract would refuse has
+  no button, and its card says why by the refusal's name. `organizer/sheets.rs` is the card that
+  this board, the meeting and Where to organize share: use it for a new board. The
   known page comes on the organizer's snapshot; in god mode the full view reads
   `ObserverEconomyReader::county_government` (`organizer/government_read.rs`). A value the page
   does not hold is stated as not held, by name (UI-07). Its word in the control protocol is
   `"Campaign"`.
+- **Jails and prisons** (ADR450 to ADR452) is the reading `OrganizerInspector::Prisons`. The
+  board's "Jails and prisons" button opens it where the world holds one. It answers "Who is held,
+  who stands with them, and where do our members' hours do the most?": one sentence on how things
+  stand, and `organizer/prisons.rs` lays a card for each of the four places that press (ours,
+  those that have risen, the most crowded) with the orders that send our members' hours there.
+  "Every jail and prison" (`OrganizerInspector::PrisonRoll`) lays a card for every place. The
+  rules of an uprising stand in boxes over their headings (`organizer/rule_boxes.rs`). How many
+  are organized inside, and how prisoners stand against guards, show at the place where our own
+  members work and in the full view alone (UI-09). The period's news tells an uprising that
+  began, stands or ended. Its words in the control protocol are `"Prisons"` and `"PrisonRoll"`.
 - **The government** (ADR364, design G.3) is the reading `OrganizerInspector::Government`. The
   board's "Government" button opens it. It answers "Who holds the county, what law is in force
   over us, and what can our seats do this period?": each seat, each row of law by government

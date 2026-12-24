@@ -35,6 +35,8 @@ use std::time::{Duration, Instant};
 use strike_reading::StrikeReading;
 use uuid::Uuid;
 
+#[path = "support/bills_reading.rs"]
+mod bills_reading;
 #[path = "support/capacity_chain.rs"]
 mod capacity_chain;
 #[path = "support/country_bands.rs"]
@@ -3392,7 +3394,7 @@ fn the_adjusted_country_is_read_on_the_tick() {
 
 /// A stoppage at one workplace of the adjusted country on the real tick (ADR343, criterion 4; PER-395). The
 /// workplace's people withhold every hour from `BABYLON_STRIKE_FROM` (period 6 unless set) for
-/// `BABYLON_STRIKE_PERIODS` periods (three unless set); `BABYLON_STRIKE=off` runs the same periods without it,
+/// `BABYLON_STRIKE_PERIODS` periods (six unless set, to outlast the maker's stock: ADR343 G8); `BABYLON_STRIKE=off` runs the same periods without it,
 /// for the paired run. The run is `BABYLON_TICK_PERIODS` long (twenty unless set) under `BABYLON_TICK_SESSION`.
 /// Each period prints the tick readers' tables and a `STRIKE-READ` line of the workplace, its suppliers and its
 /// buyers. Nothing is asserted but that no period is refused and a workplace is found. The game's own weighings
@@ -3409,7 +3411,7 @@ fn a_strike_moves_its_suppliers_and_buyers_on_the_tick() {
     };
     let periods = number("BABYLON_TICK_PERIODS", 20);
     let from = number("BABYLON_STRIKE_FROM", 6);
-    let length = number("BABYLON_STRIKE_PERIODS", 3);
+    let length = number("BABYLON_STRIKE_PERIODS", 6);
     let striking = std::env::var("BABYLON_STRIKE").map_or(true, |text| text != "off");
     let name = std::env::var("BABYLON_TICK_SESSION")
         .unwrap_or_else(|_| "adjusted/national-tick".to_owned());
@@ -3441,8 +3443,8 @@ fn a_strike_moves_its_suppliers_and_buyers_on_the_tick() {
     }
 }
 
-/// The country a new national game plays, as the runs on the tick read it. `BABYLON_TICK_BILLS=on` adds bills
-/// between businesses (PER-393) for a measuring run.
+/// The country a new national game plays, as the runs on the tick read it. `BABYLON_TICK_BILLS` (`on` or `off`)
+/// sets bills between businesses (PER-393) for a measuring run; unset, the game's own setting stands.
 fn captured_game() -> CapturedEconomicCatalog {
     captured_from(&game_defines())
 }
@@ -3460,11 +3462,23 @@ fn captured_game_with_orders_given() -> CapturedEconomicCatalog {
 }
 
 fn game_defines() -> Vec<u8> {
-    let mut side = OPENING_GAME.to_vec();
-    if std::env::var("BABYLON_TICK_BILLS").is_ok_and(|text| text == "on") {
-        side.extend_from_slice(b"\n[credit]\nbills = true\n");
+    let defines = String::from_utf8(RecordedWorld::Game.defines(OPENING_GAME))
+        .expect("the game's defines are text");
+    let Ok(asked) = std::env::var("BABYLON_TICK_BILLS") else {
+        return defines.into_bytes();
+    };
+    let (on, off) = ("\nbills = true\n", "\nbills = false\n");
+    assert_eq!(
+        defines.matches(on).count() + defines.matches(off).count(),
+        1,
+        "the game's one switch of bills"
+    );
+    match asked.as_str() {
+        "on" => defines.replace(off, on),
+        "off" => defines.replace(on, off),
+        other => panic!("BABYLON_TICK_BILLS is on or off, not {other}"),
     }
-    RecordedWorld::Game.defines(&side)
+    .into_bytes()
 }
 
 fn captured_from(defines: &[u8]) -> CapturedEconomicCatalog {
@@ -3523,21 +3537,30 @@ fn adjusted_parts() -> Parts {
         .and(Parts::FUND_COUNTS_SAVINGS)
         .and(Parts::WANT_BUDGET)
         .and(Parts::UNIT_LIMIT)
+        .and(Parts::HANDS_PAY)
+}
+
+/// The bench's country for the setting: three makers a home process, and goods going the way that costs least a
+/// tonne, as they do under the setting (ADR405).
+fn captured_as_the_setting_supplies() -> CapturedEconomicCatalog {
+    let mut side = OPENING_CUSTOM.to_vec();
+    side.extend_from_slice(b"\n[equipment_ways]\nmakers = 3\n\n[freight]\nway = \"least_cost\"\n");
+    captured_from(&joined_with(&side))
 }
 
 /// PER-371: with the setting on, the opening's market policy is the one the bench builds for the mended country
 /// with parts 1, 2, 3, 4, 5, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24,
-/// 25, 26, 27, 28, 29 and 30, and its supply ways are those of
-/// `[equipment_ways] makers = 3`.
+/// 25, 26, 27, 28, 29, 30 and 31, and its supply ways are those of
+/// `[equipment_ways] makers = 3` where goods go by cost (ADR405).
 #[test]
 fn the_setting_asks_what_the_mended_bench_asks() {
-    let (ways, _census) = captured_with_ways(3);
+    let ways = captured_as_the_setting_supplies();
     let adjusted = captured_with_adjustment(Adjustment::On);
     let (ways, adjusted) = (ways.opening(), adjusted.opening());
     let set = RuleSet::CountryMended(adjusted_parts());
     assert_eq!(
         set.name(),
-        "country-mended-parts-1-2-3-4-no-ceiling-advance-need-budget-fund-moves-idle-cash-every-supplier-unoffered-free-owner-wages-on-order-plan-room-held-back-ahead-shared-margin-hours-worked-workplaces-first-employers-move-pay-gap-in-parts-restart-in-part-grants-cover-needs-no-payout-cap-fund-counts-savings-want-budget-unit-limit"
+        "country-mended-parts-1-2-3-4-no-ceiling-advance-need-budget-fund-moves-idle-cash-every-supplier-unoffered-free-owner-wages-on-order-plan-room-held-back-ahead-shared-margin-hours-worked-workplaces-first-employers-move-pay-gap-in-parts-restart-in-part-grants-cover-needs-no-payout-cap-fund-counts-savings-want-budget-unit-limit-hands-pay"
     );
     let bench = country_rules::market_policy(ways, set)
         .expect("the bench builds its policy")
@@ -3895,7 +3918,7 @@ fn members_of(pools: &[PoolMembers]) -> usize {
 /// bench's order, so the bench finds nothing to add: 94,416 members against 23,283, under the engine's limit.
 #[test]
 fn the_setting_writes_the_seekers_the_bench_makes() {
-    let (ways, _census) = captured_with_ways(3);
+    let ways = captured_as_the_setting_supplies();
     let adjusted = captured_with_adjustment(Adjustment::On);
     let (ways, adjusted) = (ways.opening(), adjusted.opening());
     let set = RuleSet::CountryMended(adjusted_parts());
@@ -4096,7 +4119,8 @@ fn the_mended_country_counts_the_parts_asked_for() {
             "28" => Parts::FUND_COUNTS_SAVINGS,
             "29" => Parts::WANT_BUDGET,
             "30" => Parts::UNIT_LIMIT,
-            other => panic!("COUNT_PARTS names {other}, which is not one of 1 to 30"),
+            "31" => Parts::HANDS_PAY,
+            other => panic!("COUNT_PARTS names {other}, which is not one of 1 to 31"),
         });
     }
     let periods = std::env::var("COUNT_PERIODS").map_or(13, |text| {

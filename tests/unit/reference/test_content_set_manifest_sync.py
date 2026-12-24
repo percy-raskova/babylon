@@ -314,6 +314,12 @@ class TestTheManifestHasRowsAtAll:
             },
             {
                 "ordinal": 2,
+                "rule": "imperial-rent/abroad-p2-movement",
+                "sample": "imperial-rent/organizing-abroad",
+                "slot": 0,
+            },
+            {
+                "ordinal": 3,
                 "rule": "control-ratio/prison-p3-organizing",
                 "sample": "control-ratio/organizing-inside",
                 "slot": 0,

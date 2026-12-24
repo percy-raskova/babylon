@@ -5,10 +5,15 @@
 //! its resolver, and composes a [`Composed`] from the snapshot it holds in memory. This module
 //! spawns the body in the kit's look, and marks a link in the last box as a page link.
 
-use babylon_interface::kit::{self, AnchorReach, TooltipAnchor, TooltipKey, TooltipSystems};
+use crate::navigation::{Navigation, Place, Screen};
+use babylon_interface::kit::{
+    self, AnchorReach, TooltipAnchor, TooltipKey, TooltipState, TooltipSystems,
+};
 use babylon_interface::theme::{text, ColorToken, InterfaceFonts, Theme, TypeStyle};
+use bevy::ecs::schedule::common_conditions;
 use bevy::prelude::{
-    App, Changed, Commands, Entity, IntoScheduleConfigs, Plugin, Query, Text, Update,
+    App, Changed, Commands, Entity, IntoScheduleConfigs, Local, Plugin, Query, ResMut, State, Text,
+    Update,
 };
 
 /// One piece of a tooltip line: words, or a link that anchors the tooltip of another key.
@@ -103,13 +108,37 @@ fn mark_page_links(mut texts: Query<(&mut Text, &AnchorReach), Changed<AnchorRea
     }
 }
 
-/// Marks page links for every screen's tooltips. A screen that fills tooltip bodies adds it
+/// Closes every box when the player goes to another page. A box opened from a control stands
+/// where the pointer is, so without this the click on that control leaves its box, with the
+/// pointer resting in it, over the page the click opened.
+fn close_with_the_page(
+    mut commands: Commands,
+    position: Navigation,
+    mut state: ResMut<TooltipState>,
+    mut shown: Local<Option<Place>>,
+) {
+    let place = position.place();
+    if *shown != place {
+        *shown = place;
+        state.close_all(&mut commands);
+    }
+}
+
+/// Marks page links and closes boxes left behind, for every screen's tooltips. A screen that fills tooltip bodies adds it
 /// with [`install`].
 struct ClientTooltipPlugin;
 
 impl Plugin for ClientTooltipPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Update, mark_page_links.after(TooltipSystems::Place));
+        app.add_systems(
+            Update,
+            (
+                mark_page_links.after(TooltipSystems::Place),
+                close_with_the_page
+                    .before(TooltipSystems::Step)
+                    .run_if(common_conditions::resource_exists::<State<Screen>>),
+            ),
+        );
     }
 }
 

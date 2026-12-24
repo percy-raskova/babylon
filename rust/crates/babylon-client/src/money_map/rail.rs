@@ -15,6 +15,7 @@ use crate::observer_performance::RenderMode;
 use crate::observer_theme as theme;
 use crate::observer_ui::ObserverFontRole;
 use crate::ui::{self, Block, Stand};
+use crate::wiki::background;
 use babylon_interface::theme::ColorToken;
 use babylon_kernel::economic_location::{EconomicLocation, ForeignCounterpart, UsDependency};
 use babylon_material_circuit::CompanyId;
@@ -28,9 +29,40 @@ use std::fmt::Write as _;
 
 pub(super) fn amount(micros: &str) -> String {
     // A period sum may exceed one posting's currency range. Keep its complete decimal then.
-    micros.parse::<i128>().map_or_else(
-        |_| format!("{micros} micros"),
-        crate::human_numbers::currency,
+    micros
+        .parse::<i128>()
+        .map_or_else(|_| format!("{micros} micros"), crate::human_numbers::money)
+}
+
+/// A region abroad in words.
+pub(crate) const fn region_name(region: ForeignCounterpart) -> &'static str {
+    match region {
+        ForeignCounterpart::Canada => "Canada",
+        ForeignCounterpart::Mexico => "Mexico",
+        ForeignCounterpart::China => "China",
+        ForeignCounterpart::Russia => "Russia",
+        ForeignCounterpart::India => "India",
+        ForeignCounterpart::Japan => "Japan",
+        ForeignCounterpart::EuropeanUnion => "European Union",
+        ForeignCounterpart::RemainingEurope => "Remaining Europe",
+        ForeignCounterpart::LatinAmericaCaribbean => "Latin America and the Caribbean",
+        ForeignCounterpart::WestAsiaNorthAfrica => "West Asia and North Africa",
+        ForeignCounterpart::SubSaharanAfrica => "Sub-Saharan Africa",
+        ForeignCounterpart::RemainingAsiaPacific => "Remaining Asia-Pacific",
+    }
+}
+
+/// A county by name and state, since thirty states have a Washington County. The background
+/// set holds every county of the map; one it lacked would go by the map's own name.
+fn county_name(geoid: &str, atlas: &CountyAtlas) -> String {
+    background::county(geoid).map_or_else(
+        || {
+            atlas
+                .index_of_fips(geoid)
+                .and_then(|index| atlas.county(index))
+                .map_or_else(|| format!("County {geoid}"), |row| row.name.to_owned())
+        },
+        |article| article.title.clone(),
     )
 }
 
@@ -41,29 +73,9 @@ pub(super) fn location(key: Option<&str>, atlas: &CountyAtlas) -> String {
     match key.parse::<EconomicLocation>() {
         Ok(EconomicLocation::County(_)) => {
             let geoid = &key["county:".len()..];
-            atlas
-                .index_of_fips(geoid)
-                .and_then(|index| atlas.county(index))
-                .map_or_else(
-                    || format!("County {geoid}"),
-                    |c| format!("{} · {geoid}", c.name),
-                )
+            county_name(geoid, atlas)
         }
-        Ok(EconomicLocation::Foreign(region)) => match region {
-            ForeignCounterpart::Canada => "Canada",
-            ForeignCounterpart::Mexico => "Mexico",
-            ForeignCounterpart::China => "China",
-            ForeignCounterpart::Russia => "Russia",
-            ForeignCounterpart::India => "India",
-            ForeignCounterpart::Japan => "Japan",
-            ForeignCounterpart::EuropeanUnion => "European Union",
-            ForeignCounterpart::RemainingEurope => "Remaining Europe",
-            ForeignCounterpart::LatinAmericaCaribbean => "Latin America and the Caribbean",
-            ForeignCounterpart::WestAsiaNorthAfrica => "West Asia and North Africa",
-            ForeignCounterpart::SubSaharanAfrica => "Sub-Saharan Africa",
-            ForeignCounterpart::RemainingAsiaPacific => "Remaining Asia-Pacific",
-        }
-        .into(),
+        Ok(EconomicLocation::Foreign(region)) => region_name(region).into(),
         Ok(EconomicLocation::Dependency(region)) => match region {
             UsDependency::AmericanSamoa => "American Samoa",
             UsDependency::Guam => "Guam",

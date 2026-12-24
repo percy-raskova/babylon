@@ -7,8 +7,8 @@ use babylon_material_circuit::{
     self as engine, AccountId, AdjustmentRule, CashAccount, CircuitAccounting, HistoricalCostBook,
     InstitutionLocation, MaterialCatalog, MaterialCircuitError, MaterialCircuitState,
     MaterialCircuitTransition, MonetaryBook, OrderedCloseError, OrganizationAccountId,
-    PeriodOrders, PlaceStaffing, PlaceStaffingError, PoolMembers, SiteId, StaffingState, UnitId,
-    WorkplaceStanding,
+    PeriodOrders, PlaceStaffing, PlaceStaffingError, PoolMembers, SiteId, StaffingState,
+    StockCover, UnitId, WorkplaceStanding,
 };
 use std::collections::BTreeSet;
 
@@ -37,6 +37,10 @@ pub(crate) enum Refused {
 pub(crate) struct Closed {
     pub transition: MaterialCircuitTransition,
     pub placed: PlaceStaffing,
+    /// What each workplace's machines wore in the period.
+    pub wear: Vec<(SiteId, Currency)>,
+    /// What each maker sold from goods made before the period.
+    pub sold_from_stock: Vec<(SiteId, StockCover)>,
 }
 
 /// `dollars` of money, in the engine's micro-units.
@@ -168,7 +172,17 @@ pub(crate) fn close_under_contracts(
     let transition = closed
         .finish_with_place_staffing(&period.catalog, &placed)
         .map_err(Refused::Finish)?;
-    Ok(Closed { transition, placed })
+    Ok(Closed {
+        wear: transition
+            .equipment_wear
+            .iter()
+            .map(|row| (row.site_id, row.transferred))
+            .collect(),
+        sold_from_stock: engine::sold_from_stock(&period.catalog, &transition)
+            .expect("the plans' processes are the catalog's"),
+        transition,
+        placed,
+    })
 }
 
 /// The opening after `closed`: its state, `placed.state`, `placed.members`, `placed.standing`, same catalog.

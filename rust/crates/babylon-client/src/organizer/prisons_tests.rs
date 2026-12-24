@@ -3,12 +3,13 @@
 use super::super::{tests, ActionButton, OrganizerAction};
 use crate::navigation::{support, GodMode, Perspective};
 use crate::observer::ObserverSession;
-use crate::organizer::{prisons, OrganizerClient, OrganizerInspector};
+use crate::organizer::{presentation, prisons, OrganizerClient, OrganizerInspector};
 use babylon_persistence::runtime_session::{
     PrisonOrganizing, PrisonRow, PrisonStanding, PrisonsPage,
 };
 use babylon_practice_contract::{
     OrganizerChoice, OrganizerPrisonHours, OrganizerPrisonNotice, OrganizerPrisonWork,
+    OrganizerRefusal,
 };
 use bevy::prelude::*;
 
@@ -253,23 +254,33 @@ fn the_board_opens_the_reading_and_the_reading_opens_the_list_of_every_place() {
 }
 
 #[test]
-fn the_reading_leads_with_one_sentence() {
-    let app = fixture(Some(two_places()), None);
+fn the_board_leads_with_one_sentence() {
+    let lead = |app: &mut App| {
+        let (words, _) = prisons::shown(app.world_mut(), false);
+        assert_eq!(words[0], prisons::QUESTION);
+        words[1].clone()
+    };
+    let mut app = fixture(Some(two_places()), None);
+    assert_eq!(
+        lead(&mut app),
+        "The people held at North Prison have risen and hold it."
+    );
     assert_eq!(
         reading(&app),
-        "The people held at North Prison have risen and hold it.\n\n2,681 people are held in 2 places. 870 \
-         officers are at work, for 1,105 posts."
+        "2,681 people are held in 2 places. 870 officers are at work, for 1,105 posts."
     );
     let mut quiet = two_places();
     quiet.prisons[1].standing = PrisonStanding::Quiet;
-    let app = fixture(Some(quiet.clone()), None);
-    assert!(reading(&app).starts_with(
-        "No jail or prison is held by its people, and none of our members works with them.\n\n"
-    ));
-    let app = fixture(Some(quiet), Some(work(1, OrganizerPrisonHours::Families)));
-    assert!(reading(&app).starts_with(
-        "Our members work with the families of the people held at Wayne County Jail.\n\n"
-    ));
+    let mut app = fixture(Some(quiet.clone()), None);
+    assert_eq!(
+        lead(&mut app),
+        "No jail or prison is held by its people, and none of our members works with them."
+    );
+    let mut app = fixture(Some(quiet), Some(work(1, OrganizerPrisonHours::Families)));
+    assert_eq!(
+        lead(&mut app),
+        "Our members work with the families of the people held at Wayne County Jail."
+    );
 }
 
 #[test]
@@ -280,8 +291,12 @@ fn a_place_says_how_it_stands_and_withholds_what_only_members_there_would_know()
     let (words, _) = prisons::shown(app.world_mut(), true);
     for line in [
         "Held by its people since period 3. People outside gave 1,300 hours, and it takes more than 1,280 to win.",
-        "1,200 held, 10.0 for each officer. 120 of 180 posts are filled. 40 came in and 30 went home.",
-        "1,481 held, 1.9 for each officer. 750 of 925 posts are filled. 153 came in and 30 went home.",
+        "1,200 held, 10.0 for each officer.",
+        "120 of 180 officers' posts are filled.",
+        "40 came in and 30 went home.",
+        "1,481 held, 1.9 for each officer.",
+        "750 of 925 officers' posts are filled.",
+        "153 came in and 30 went home.",
     ] {
         assert!(words.iter().any(|words| words == line), "{line} is in {words:?}");
     }
@@ -298,14 +313,20 @@ fn a_place_says_how_it_stands_and_withholds_what_only_members_there_would_know()
     let (words, _) = prisons::shown(app.world_mut(), true);
     let known: Vec<_> = words
         .iter()
-        .filter(|words| words.contains("are organized"))
+        .skip_while(|words| !words.contains("are organized"))
+        .take(4)
         .collect();
     assert_eq!(
         known,
-        ["640 are organized. They can rise from 321 and hold it from 600. 25 families stand with them. The \
-          prisoners lead, by 33 in 100."]
+        [
+            "640 are organized. They can rise from 321 and hold it from 600.",
+            "The prisoners lead, by 33 in 100.",
+            "25 families stand with them.",
+            "Our members work with their families. They gave 14 hours last period.",
+        ]
     );
-    assert!(words.contains(&"Our members gave 14 hours there last period.".to_owned()));
+    let told = words.iter().filter(|words| words.contains("are organized"));
+    assert_eq!(told.count(), 1, "{words:?}");
 }
 
 #[test]
@@ -353,8 +374,8 @@ fn the_first_page_lists_our_place_then_the_uprisings_then_the_most_crowded() {
         places,
         ["Wayne County Jail", "Prison 5", "Prison 7", "North Prison"]
     );
-    assert_eq!(acts.len(), 9);
-    assert_eq!(prisons::shown(app.world_mut(), true).1.len(), 17);
+    assert_eq!(acts.len(), 8);
+    assert_eq!(prisons::shown(app.world_mut(), true).1.len(), 16);
 }
 
 #[test]
@@ -379,6 +400,30 @@ fn the_rows_draft_an_order_for_each_place_and_call_the_members_back() {
         Some(work(1, OrganizerPrisonHours::Study)),
     );
     let (_, shown) = prisons::shown(app.world_mut(), false);
-    assert_eq!(shown[0], OrganizerChoice::SendToPrison { work: None });
-    assert_eq!(shown.len(), every.len() + 1);
+    assert_eq!(
+        shown[..2],
+        [
+            send(1, OrganizerPrisonHours::Families),
+            OrganizerChoice::SendToPrison { work: None }
+        ],
+        "the order that stands is not offered again"
+    );
+    assert_eq!(shown.len(), every.len());
+}
+
+#[test]
+fn a_place_says_why_no_order_can_be_given() {
+    let mut app = fixture(Some(two_places()), None);
+    let mut client = app.world_mut().resource_mut::<OrganizerClient>();
+    let notice = client
+        .view
+        .as_mut()
+        .and_then(|view| view.prison_work.as_mut());
+    notice.expect("the notice").has_members_to_send = false;
+    app.update();
+    app.update();
+    let (words, acts) = prisons::shown(app.world_mut(), false);
+    assert_eq!(acts, []);
+    let why = presentation::refusal(OrganizerRefusal::NoMemberToName);
+    assert_eq!(words.iter().filter(|words| *words == why).count(), 2);
 }

@@ -194,6 +194,14 @@ pub struct HolderFacts {
 }
 
 impl HolderFacts {
+    /// A workplace by its kind and trade, and by whether it stands in the counties.
+    pub fn workplace(&self, site: SiteId) -> (&'static str, String) {
+        self.sites.get(&site).map_or_else(
+            || (HOLDERS[UNKNOWN], "unknown".to_owned()),
+            |&(holder, function)| (HOLDERS[holder], format!("{function:?}")),
+        )
+    }
+
     /// Reads the opening: who each account is. A workplace is public-owned when a public account holds a claim on
     /// it or its function is public provision. A counties' household has an earner when a member of it is
     /// employed at the opening, and keeps that kind through the run. The national fund is the public account

@@ -14,6 +14,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::result::Result as StdResult;
 
 use super::receipts::{HiringBoundReceipt, HiringLimit};
+use crate::financial::credit::Owing;
 use crate::production::ProcessLaborRequest;
 use crate::services::ServiceInputPolicy;
 use crate::{
@@ -146,6 +147,8 @@ struct Reading<'a> {
     catalog: &'a MaterialCatalog,
     state: &'a MaterialCircuitState,
     economy: &'a MonetaryCircuit,
+    /// What each workplace owes on bills, which the next open pays before wages (ADR398).
+    owing: Owing,
     wages: BTreeMap<(SiteId, UnitId), i128>,
     next_period: u64,
     tables: Tables<'a>,
@@ -290,8 +293,10 @@ impl Reading<'_> {
             .unwrap_or(0)
     }
 
+    /// The cash a workplace opens the next period's wages on: what it holds, less its bills.
     fn cash(&self, site: SiteId) -> Result<i128> {
-        Ok(self.economy.book.cash(AccountId::Site(site))?.micro_units())
+        let cash = self.economy.book.cash(AccountId::Site(site))?.micro_units();
+        Ok(self.owing.after_bills(site, cash))
     }
 
     /// The service inputs of a process at its site: each with its policy.
@@ -658,6 +663,7 @@ pub(crate) fn bound_hiring(
             catalog,
             state,
             economy,
+            owing: Owing::of(&economy.financial.bills)?,
             wages: crate::recurring::spare_money::wages(economy, state.period)?,
             next_period,
             tables,

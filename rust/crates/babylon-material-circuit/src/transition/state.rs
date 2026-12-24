@@ -36,7 +36,7 @@ use crate::{
 use crate::adjustment::{GoodsOfferReceipt, HiringBound, RestingPriceReceipt, StopRound};
 use crate::clearing::MarketTable;
 use crate::custom::SharedCustom;
-use crate::financial::FinancialClose;
+use crate::financial::{FinancialClose, FoodAidClaim};
 use crate::inventory;
 use crate::inventory::InventoryLedger;
 use crate::orders::OrderedHours;
@@ -87,6 +87,7 @@ use crate::ProductionReceipt;
 use crate::RouteStageCapacity;
 use crate::ServicePerformanceReceipt;
 use crate::ServiceStage;
+use crate::SharedCapacitySupply;
 use crate::StaffingMemberReceipt;
 use crate::StaffingPlace;
 use crate::StaffingState;
@@ -670,6 +671,18 @@ impl ClosedMaterialPeriod {
     #[must_use]
     pub const fn closing_period(&self) -> u64 {
         self.transition.state.period
+    }
+
+    /// The grams that the closing period's dispatch left unused on a shared corridor; `None` where the period has
+    /// no such corridor.
+    #[must_use]
+    pub fn unused_shared_grams(&self, corridor: CorridorId) -> Option<u64> {
+        let state = &self.transition.state;
+        state
+            .corridor_capacities
+            .iter()
+            .find(|row| row.period == state.period && row.corridor_id == corridor)
+            .map(|row| row.available_grams)
     }
 
     /// The opening interval being requested and planned.
@@ -1310,10 +1323,11 @@ pub(crate) fn dispatch_and_replenish(
     dispatches: &mut Vec<RoutedDispatchReceipt>,
     household_demand: &mut [HouseholdDemandReceipt],
     money_transfers: &mut Vec<MoneyTransferReceipt>,
-    books: (&mut CostClose, &mut MarketTable),
+    books: (&mut CostClose, &mut MarketTable, &[BillReceipt]),
     aid: AidResolve<'_>,
 ) -> Result<(OutboundReceipts, Vec<ProcurementReceipt>), MaterialCircuitError> {
-    let (costs, markets) = books;
+    // The bills are what the open did to them: a business whose debt was written off buys nothing on terms.
+    let (costs, markets, settled) = books;
     let AidResolve {
         inputs: aid_inputs,
         services,
@@ -1360,6 +1374,7 @@ pub(crate) fn dispatch_and_replenish(
         money_transfers,
         costs,
         markets,
+        settled,
     )?;
     outbound.restock_sizings = sizings;
     let mut aid = crate::aid::prepare(
@@ -1764,6 +1779,7 @@ pub(crate) fn close_funded_production(
     money_transfers: &mut Vec<MoneyTransferReceipt>,
     wage_accruals: &mut Vec<WageAccrualReceipt>,
     agency_inputs: &[AgencyAttendanceInput],
+    food_aid: &[FoodAidClaim],
     collection_donor: Option<FinalDemandPrincipalId>,
     orders: Option<&PeriodOrders>,
 ) -> Result<FundedProductionReceipts, MaterialCircuitError> {
@@ -1777,11 +1793,11 @@ pub(crate) fn close_funded_production(
     crate::recurring::firms::retire_resolved_purchases(state)?;
     // Bills between businesses fall due at the open, before wages (PER-393).
     let bills = if state.has_bills() {
-        crate::financial::credit::settle(state, money_transfers)?
+        crate::financial::credit::settle(state, costs, money_transfers)?
     } else {
         Vec::new()
     };
-    let finance = FinancialClose::opening(catalog, state, costs, money_transfers)?;
+    let finance = FinancialClose::opening(catalog, state, costs, money_transfers, food_aid)?;
     if let Some(orders) = orders {
         ordered.extend(crate::orders::pay_at_opening(
             state,
@@ -1947,15 +1963,15 @@ struct SupportClose {
 fn close_support_parts(
     catalog: &MaterialCatalog,
     opening: &MaterialCircuitState,
-    aid_inputs: &[AidResolveInput],
-    collection_inputs: &[CollectionResolveInput],
-    agency_inputs: &[AgencyAttendanceInput],
+    support: SupportInputs<'_>,
     portfolios: &mut CompanyInvestment,
     orders: Option<&PeriodOrders>,
 ) -> Result<SupportClose, MaterialCircuitError> {
+    let (aid_inputs, collection_inputs, agency_inputs, food_aid, limits) = support;
     crate::agency_attendance::validate_input(catalog, opening, agency_inputs)?;
     let close = begin_close(catalog, opening)?;
     let (mut state, mut costs) = (close.state, close.costs);
+    crate::capacity::limit(&mut state, limits)?;
     portfolios.apply_funding(&mut state)?;
     let (mut aid_receipts, mut money_transfers) = (close.aid_receipts, close.money_transfers);
     let (mut dispatches, mut wage_accruals) = (Vec::new(), Vec::new());
@@ -1969,6 +1985,7 @@ fn close_support_parts(
         &mut money_transfers,
         &mut wage_accruals,
         agency_inputs,
+        food_aid,
         collection_inputs.first().map(|row| row.donor),
         orders,
     )?;
@@ -1978,7 +1995,7 @@ fn close_support_parts(
         &mut dispatches,
         &mut funded.household_demand,
         &mut money_transfers,
-        (&mut costs, &mut funded.markets),
+        (&mut costs, &mut funded.markets, &funded.bills),
         AidResolve {
             inputs: aid_inputs,
             services: &funded.services.household,
@@ -2086,7 +2103,7 @@ pub fn close_material_period_with_portfolios(
     close_with_rules(
         catalog,
         opening,
-        (aid_inputs, collection_inputs, agency_inputs),
+        (aid_inputs, collection_inputs, agency_inputs, &[], &[]),
         (previous, selections),
         None,
         None,
@@ -2107,7 +2124,7 @@ pub fn close_material_period_with_standing(
     close_with_rules(
         catalog,
         opening,
-        (&[], &[], &[]),
+        (&[], &[], &[], &[], &[]),
         (None, &[]),
         Some(standing),
         None,
@@ -2132,7 +2149,7 @@ pub fn close_material_period_with_orders(
     let mut closed = close_with_rules(
         catalog,
         opening,
-        (&[], &[], &[]),
+        (&[], &[], &[], &[], &[]),
         (None, &[]),
         standing,
         Some(orders),
@@ -2157,6 +2174,10 @@ pub struct PeriodCloseInputs<'a> {
     pub selections: &'a [CompanyPortfolioSelection],
     /// What the stop rule remembered before this close: `Some` exactly when the catalog asks for the rule.
     pub standing: Option<&'a WorkplaceStanding>,
+    /// The food aid the rule decided for the period (ADR404).
+    pub food_aid: &'a [FoodAidClaim],
+    /// The shared corridors that carry less than their installed supply this period, each with its grams.
+    pub limits: &'a [SharedCapacitySupply],
 }
 
 impl PeriodCloseInputs<'_> {
@@ -2170,7 +2191,21 @@ impl PeriodCloseInputs<'_> {
             previous: None,
             selections: &[],
             standing: None,
+            food_aid: &[],
+            limits: &[],
         }
+    }
+}
+
+impl<'a> PeriodCloseInputs<'a> {
+    const fn support(&self) -> SupportInputs<'a> {
+        (
+            self.aid,
+            self.collections,
+            self.agency,
+            self.food_aid,
+            self.limits,
+        )
     }
 }
 
@@ -2196,7 +2231,7 @@ pub fn close_material_period_with_inputs(
     close_with_rules(
         catalog,
         opening,
-        (inputs.aid, inputs.collections, inputs.agency),
+        inputs.support(),
         (inputs.previous, inputs.selections),
         inputs.standing,
         None,
@@ -2221,7 +2256,7 @@ pub fn close_material_period_with_ordered_inputs(
     let mut closed = close_with_rules(
         catalog,
         opening,
-        (inputs.aid, inputs.collections, inputs.agency),
+        inputs.support(),
         (inputs.previous, inputs.selections),
         inputs.standing,
         Some(orders),
@@ -2230,11 +2265,14 @@ pub fn close_material_period_with_ordered_inputs(
     Ok(closed)
 }
 
-/// The inputs of the support closes: aid, collections and agency attendance.
+/// The inputs of the support closes (aid, collections, agency attendance and food aid), and the limits on shared
+/// corridors.
 type SupportInputs<'a> = (
     &'a [AidResolveInput],
     &'a [CollectionResolveInput],
     &'a [AgencyAttendanceInput],
+    &'a [FoodAidClaim],
+    &'a [SharedCapacitySupply],
 );
 
 /// The close, whatever the entry: the rules' memory, when the entry has one, rides on the closed period.
@@ -2253,18 +2291,9 @@ fn close_with_rules(
     standing: Option<&WorkplaceStanding>,
     orders: Option<&PeriodOrders>,
 ) -> Result<ClosedMaterialPeriod, MaterialCircuitError> {
-    let (aid_inputs, collection_inputs, agency_inputs) = support;
     let (previous, selections) = company;
     let mut portfolios = CompanyInvestment::prepare(catalog, opening, previous, selections)?;
-    let mut close = close_support_parts(
-        catalog,
-        opening,
-        aid_inputs,
-        collection_inputs,
-        agency_inputs,
-        &mut portfolios,
-        orders,
-    )?;
+    let mut close = close_support_parts(catalog, opening, support, &mut portfolios, orders)?;
     let next_period = following_period(&close.state)?;
     let investment = crate::equipment::invest(
         catalog,

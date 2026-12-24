@@ -1165,7 +1165,7 @@ pub(super) fn deal_goods(
         )?;
         let reached = reachable_makers(builder, network, cargo, &makers, &beyond)?;
         let dealt = deal_makers(builder, network, cargo, &beyond, &reached, reached.len())?;
-        let partners = partners(builder, locations)?;
+        let partners = partners(builder, locations, &makers)?;
         for row in &abroad {
             let shares = dealt.get(&AccountId::Site(row.need.buyer));
             restock_rows(builder, &row.need, &good, row.country, shares)?;
@@ -1197,29 +1197,49 @@ pub(super) fn deal_goods(
     Ok(())
 }
 
-/// The makers a buyer abroad can turn to when its own region runs short (ADR378): every region's makers of the
-/// good with people at work, in location order. None without the adjusted economy.
-fn partners(builder: &Builder<'_>, locations: &ProviderLocations) -> Result<Vec<Stall>> {
+/// The makers a buyer outside the counties can turn to when its own place runs short.
+struct Partners {
+    /// Every region's makers, in location order (ADR378).
+    regions: Vec<Stall>,
+    /// For a buyer in a dependency, the counties' makers too, the most people at work first (ADR395).
+    counties: Vec<Stall>,
+}
+
+/// The partners of a good's buyers, each with people at work. None without the adjusted economy.
+fn partners(
+    builder: &Builder<'_>,
+    locations: &ProviderLocations,
+    makers: &[Stall],
+) -> Result<Partners> {
     if !builder.policy.economy_adjustment {
-        return Ok(Vec::new());
+        return Ok(Partners {
+            regions: Vec::new(),
+            counties: Vec::new(),
+        });
     }
     let sites: Vec<SiteId> = locations
         .regions()
         .iter()
         .flat_map(|&region| locations.at(region).iter().copied())
         .collect();
-    stalls(builder, &sites)
+    let mut counties = makers.to_vec();
+    counties.sort_unstable_by_key(|maker| (Reverse(maker.employed), maker.site));
+    Ok(Partners {
+        regions: stalls(builder, &sites)?,
+        counties,
+    })
 }
 
-/// For a buyer in a region abroad, a row of one unit a period from each partner in another region that a route
-/// reaches: it is ordered from in earnest only by what the buyer's own maker could not fill. Gives the units written, which come out of
-/// `own_cap`, the units the buyer takes from its own region; a buyer that takes no more than that many from it
+/// A row of one unit a period from each partner that a route reaches: every maker in another region, and for a
+/// buyer in a dependency first as many county makers as a buyer at home may have. A partner is ordered from in
+/// earnest only by what the buyer's own maker could not fill. Gives the units written, which come out of
+/// `own_cap`, the units the buyer takes from its own place; a buyer that takes no more than that many from it
 /// gets no partner.
 fn partner_rows(
     builder: &mut Builder<'_>,
     (network, cargo): (&mut Network<'_>, CargoClass),
     (need, good): (&Need, &GameCommodity),
-    partners: &[Stall],
+    partners: &Partners,
     own_cap: u64,
 ) -> Result<u64> {
     let at = builder
@@ -1227,18 +1247,31 @@ fn partner_rows(
         .get(&need.buyer)
         .ok_or(NationalOpeningError::Identity)?
         .location;
-    if !matches!(at, EconomicLocation::Foreign(_)) {
-        return Ok(0);
+    let from_counties = match at {
+        EconomicLocation::County(_) => return Ok(0),
+        EconomicLocation::Foreign(_) => 0,
+        EconomicLocation::Dependency(_) => MOST_AT_HOME,
+    };
+    let mut chosen = Vec::new();
+    for maker in &partners.counties {
+        if chosen.len() == from_counties {
+            break;
+        }
+        if routable(builder, network, maker.location, at, cargo)? {
+            chosen.push(maker);
+        }
+    }
+    for maker in &partners.regions {
+        if maker.location != at && routable(builder, network, maker.location, at, cargo)? {
+            chosen.push(maker);
+        }
     }
     let target = super::quantity(need.required, need.buffer_periods)?;
     let floor = markets::payroll(builder, need.buyer)?;
     let mut written = 0;
-    for partner in partners {
-        if partner.location == at
-            || written + 1 >= own_cap
-            || !routable(builder, network, partner.location, at, cargo)?
-        {
-            continue;
+    for partner in chosen {
+        if written + 1 >= own_cap {
+            break;
         }
         builder.add_procurement(ReplenishmentPolicy {
             buyer_site_id: need.buyer,

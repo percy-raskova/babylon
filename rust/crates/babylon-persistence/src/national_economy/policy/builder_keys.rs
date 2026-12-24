@@ -65,6 +65,7 @@ pub(super) struct RawProgram {
     half_periods: Option<u16>,
     amount_per_person_micros: Option<i128>,
     share_bps: Option<u32>,
+    dollars_a_year: Option<BTreeMap<String, u64>>,
     recipients: String,
 }
 
@@ -436,7 +437,7 @@ fn domestic_county(text: &str) -> Result<CountyGeoid, Error> {
 fn programs(raw: Option<Vec<RawProgram>>, schema_8: bool) -> Result<Vec<GameProgram>, Error> {
     let rows = match (schema_8, raw) {
         (false, None) => return Ok(Vec::new()),
-        (true, Some(rows)) if (2..=3).contains(&rows.len()) => rows,
+        (true, Some(rows)) if (2..=5).contains(&rows.len()) => rows,
         _ => return Err(Error::Shape),
     };
     let mut seen = BTreeSet::new();
@@ -474,6 +475,11 @@ fn program_kinds(
             "collective_residence_at_opening",
             GameProgramRecipients::CollectiveResidenceAtOpening,
         )),
+        "dependency_food_aid" | "dependency_pensions" => Some((
+            &["yearly_by_dependency"],
+            "dependency_at_opening",
+            GameProgramRecipients::DependencyAtOpening,
+        )),
         _ => None,
     }
 }
@@ -490,8 +496,9 @@ fn program(row: RawProgram) -> Result<GameProgram, Error> {
         row.half_periods,
         row.amount_per_person_micros,
         row.share_bps,
+        row.dollars_a_year,
     ) {
-        ("after_layoff", Some(wage_share_bps), Some(half_periods), None, None) => {
+        ("after_layoff", Some(wage_share_bps), Some(half_periods), None, None, None) => {
             if !(1..=10_000).contains(&wage_share_bps) || !(1..=26).contains(&half_periods) {
                 return Err(fail());
             }
@@ -500,7 +507,7 @@ fn program(row: RawProgram) -> Result<GameProgram, Error> {
                 half_periods,
             }
         }
-        ("per_person", None, None, Some(amount), None) => {
+        ("per_person", None, None, Some(amount), None, None) => {
             if amount <= 0 {
                 return Err(fail());
             }
@@ -508,11 +515,16 @@ fn program(row: RawProgram) -> Result<GameProgram, Error> {
                 amount_per_person: Currency::from_micro_units(amount),
             }
         }
-        ("own_needs", None, None, None, Some(share_bps)) => {
+        ("own_needs", None, None, None, Some(share_bps), None) => {
             if !(1..=MAX_GAME_PROGRAM_SHARE_BPS).contains(&share_bps) {
                 return Err(fail());
             }
             GameProgramTerms::OwnNeeds { share_bps }
+        }
+        ("yearly_by_dependency", None, None, None, None, Some(dollars)) => {
+            GameProgramTerms::YearlyByDependency {
+                a_year: yearly_by_dependency(dollars)?,
+            }
         }
         _ => return Err(Error::Shape),
     };
@@ -522,6 +534,29 @@ fn program(row: RawProgram) -> Result<GameProgram, Error> {
         terms,
         recipients,
     })
+}
+
+/// What each dependency is owed a year: M49 code to whole dollars, at least one, each above 0.
+fn yearly_by_dependency(
+    dollars: BTreeMap<String, u64>,
+) -> Result<BTreeMap<UsDependency, Currency>, Error> {
+    let fail = || Error::Profile("program".to_owned());
+    if dollars.is_empty() {
+        return Err(fail());
+    }
+    dollars
+        .into_iter()
+        .map(|(code, dollars)| {
+            let dependency = UsDependency::from_m49(&code).ok_or(Error::Location)?;
+            if dollars == 0 {
+                return Err(fail());
+            }
+            Ok((
+                dependency,
+                Currency::from_micro_units(i128::from(dollars) * 1_000_000),
+            ))
+        })
+        .collect()
 }
 
 /// A domestic part's label, a counterpart's key or a dependency's code.

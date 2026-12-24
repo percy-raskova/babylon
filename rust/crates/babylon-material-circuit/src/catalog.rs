@@ -465,7 +465,7 @@ impl MaterialCatalogDefinition {
         validate_shares(policy, &named)
     }
 
-    fn route_stages(&self, route: RouteId) -> &[RouteStage] {
+    pub(crate) fn route_stages(&self, route: RouteId) -> &[RouteStage] {
         let start = self
             .route_stages
             .partition_point(|row| row.route_id < route);
@@ -695,6 +695,7 @@ mod tests {
             households_budget_each_want: false,
             households_limit_each_unit: false,
             hands_go_where_they_pay: false,
+            equipment_soonest_maker_first: false,
             public_debt: None,
             household_shares: Vec::new(),
             seller_reaches: Vec::new(),
@@ -1135,6 +1136,23 @@ mod tests {
         let bytes = crate::wire::catalog_bytes(&sorted).expect("bytes");
         let head = crate::wire::MATERIAL_CATALOG_DOMAIN_BYTES.len() + 1;
         assert_eq!(bytes[head..head + 2], 50_u16.to_be_bytes());
+        assert_eq!(&bytes[head + 2..], &plain[head..]);
+    }
+
+    #[test]
+    fn the_soonest_maker_first_writes_version_fifty_one() {
+        let quiet = MaterialCatalog::try_new(asking(&[])).expect("valid");
+        let mut definition = asking(&[]);
+        definition
+            .market_clearing
+            .as_mut()
+            .expect("a policy")
+            .equipment_soonest_maker_first = true;
+        let sorted = MaterialCatalog::try_new(definition).expect("valid");
+        let plain = crate::wire::catalog_bytes(&quiet).expect("bytes");
+        let bytes = crate::wire::catalog_bytes(&sorted).expect("bytes");
+        let head = crate::wire::MATERIAL_CATALOG_DOMAIN_BYTES.len() + 1;
+        assert_eq!(bytes[head..head + 2], 51_u16.to_be_bytes());
         assert_eq!(&bytes[head + 2..], &plain[head..]);
     }
 

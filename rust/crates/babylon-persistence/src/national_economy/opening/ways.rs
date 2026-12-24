@@ -15,7 +15,7 @@ use super::{dealing, ActorContext, Builder, Result};
 use crate::national_transport::CargoClass;
 use babylon_kernel::economic_location::EconomicLocation;
 use babylon_material_circuit::SiteId;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{btree_map::Entry, BTreeMap, BTreeSet};
 
 /// The makers near each location, kept while the processes of the location are wired.
 pub(super) struct Ways {
@@ -64,18 +64,21 @@ impl Ways {
         if !self.every_region {
             return Ok(Vec::new());
         }
-        if !self.regions.contains_key(&buyer.location) {
-            let mut found = Vec::new();
-            for &region in locations.regions() {
-                if region == buyer.location
-                    || dealing::routable(builder, network, region, buyer.location, cargo)?
-                {
-                    found.extend(locations.at(region).iter().copied());
+        let makers = match self.regions.entry(buyer.location) {
+            Entry::Occupied(known) => known.into_mut(),
+            Entry::Vacant(free) => {
+                let mut found = Vec::new();
+                for &region in locations.regions() {
+                    if region == buyer.location
+                        || dealing::routable(builder, network, region, buyer.location, cargo)?
+                    {
+                        found.extend(locations.at(region).iter().copied());
+                    }
                 }
+                free.insert(found)
             }
-            self.regions.insert(buyer.location, found);
-        }
-        Ok(self.regions[&buyer.location]
+        };
+        Ok(makers
             .iter()
             .copied()
             .filter(|&maker| maker != given && maker != buyer.site_id)

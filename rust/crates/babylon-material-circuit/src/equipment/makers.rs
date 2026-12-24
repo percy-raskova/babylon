@@ -4,14 +4,15 @@
 //! A market policy that sets `equipment_from_any_maker` binds no order to a maker for longer than one pass of
 //! sending. At each close the units a maker did not send are withdrawn, and each process's new order goes to
 //! one of the makers its site has a supply way to: the cheapest whose spare stock covers the order, else the
-//! one with the most spare stock. Every number is whole.
+//! one with the most spare stock. Where the policy also sets `equipment_soonest_maker_first` (PER-388), a maker
+//! whose machines come sooner and that covers the order comes before a cheaper one. Every number is whole.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::{ProductiveEquipment, Result};
 use crate::{
     CircuitAccounting, GoodId, MaterialCatalog, MaterialCircuitError, MaterialCircuitState,
-    MoneyTransferReceipt, OrderId, OutboundOrderId, SiteId, UnitId,
+    MoneyTransferReceipt, OrderId, OutboundOrderId, SiteId, SupplierTransport, UnitId,
 };
 use babylon_kernel::currency::Currency;
 
@@ -87,9 +88,10 @@ pub(crate) fn withdraw_unsent(
 
 /// The makers each buyer may choose, and what each maker has to spare.
 pub(crate) struct Makers {
-    /// By buyer's want, the makers its site has a supply way to that post a price, the cheapest first and the
-    /// lower site id on a tie. The buyer itself is never one.
-    ways: BTreeMap<Product, Vec<(Currency, SiteId)>>,
+    /// By buyer's want, the makers its site has a supply way to that post a price, in the order it turns to them:
+    /// where the market policy sets `equipment_soonest_maker_first`, by the periods the way takes, else 0 for all;
+    /// then the cheapest first and the lower site id on a tie. The buyer itself is never one.
+    ways: BTreeMap<Product, Vec<(u32, Currency, SiteId)>>,
     /// By maker's product, its stock less the units asked of it and not sent. It may be under zero.
     spare: BTreeMap<Product, i128>,
 }
@@ -110,7 +112,11 @@ impl Makers {
             .iter()
             .map(|row| (row.equipment_good_id, row.equipment_unit_id))
             .collect();
-        let mut ways = BTreeMap::<Product, Vec<(Currency, SiteId)>>::new();
+        let soonest_first = catalog
+            .market_clearing
+            .as_ref()
+            .is_some_and(|policy| policy.equipment_soonest_maker_first);
+        let mut ways = BTreeMap::<Product, Vec<(u32, Currency, SiteId)>>::new();
         for way in &catalog.supplier_routes {
             if !goods.contains(&(way.good_id, way.unit_id))
                 || way.supplier_site_id == way.buyer_site_id
@@ -120,9 +126,15 @@ impl Makers {
             let Some(price) = offers.get(&(way.supplier_site_id, way.good_id, way.unit_id)) else {
                 continue;
             };
+            let mut periods = 0_u32;
+            if soonest_first && way.transport_kind != SupplierTransport::Local {
+                for stage in catalog.route_stages(way.route_id) {
+                    periods += u32::from(stage.travel_periods);
+                }
+            }
             ways.entry((way.buyer_site_id, way.good_id, way.unit_id))
                 .or_default()
-                .push((*price, way.supplier_site_id));
+                .push((periods, *price, way.supplier_site_id));
         }
         for makers in ways.values_mut() {
             makers.sort_unstable();
@@ -155,8 +167,8 @@ impl Makers {
 
     /// The maker a buyer's order goes to and the price it posts, with what `reckon` answered at that price.
     /// `reckon` gives the units the buyer orders at a price, with whatever else the caller keeps of the
-    /// reckoning. The cheapest maker whose spare stock covers the units gets the order; where none covers
-    /// them, the maker with the most spare stock, the cheaper then the lower site id on a tie.
+    /// reckoning. The first maker, in the order the buyer turns to them, whose spare stock covers the units gets
+    /// the order; where none covers them, the maker with the most spare stock, the earlier on a tie.
     ///
     /// # Errors
     /// `EquipmentInvariant` for a buyer with no maker to choose; the refusals of `reckon`.
@@ -170,7 +182,7 @@ impl Makers {
             .get(&want)
             .ok_or(MaterialCircuitError::EquipmentInvariant)?;
         let mut most: Option<(i128, SiteId, Currency)> = None;
-        for &(price, maker) in makers {
+        for &(_, price, maker) in makers {
             let spare = self
                 .spare
                 .get(&(maker, want.1, want.2))
@@ -189,9 +201,9 @@ impl Makers {
         Ok((maker, price, kept))
     }
 
-    /// The cheapest price posted to a buyer's want by a maker it has a way to; none where it has no maker.
-    pub(crate) fn cheapest(&self, want: Product) -> Option<Currency> {
-        self.ways.get(&want)?.first().map(|&(price, _)| price)
+    /// The price posted to a buyer's want by the first maker it turns to; none where it has no maker.
+    pub(crate) fn first_price(&self, want: Product) -> Option<Currency> {
+        self.ways.get(&want)?.first().map(|&(_, price, _)| price)
     }
 
     /// Units asked of a maker in this pass come off its spare stock.
@@ -236,9 +248,17 @@ mod tests {
 
     /// A buyer at site 1 with ways to the makers given as `(site, price, spare)`.
     fn makers(rows: &[(u8, i128, i128)]) -> Makers {
-        let mut ways: Vec<(Currency, SiteId)> = rows
+        makers_of(rows, None)
+    }
+
+    /// The same, where the way to the maker at `near`, if any, takes no period and every other one.
+    fn makers_of(rows: &[(u8, i128, i128)], near: Option<u8>) -> Makers {
+        let mut ways: Vec<(u32, Currency, SiteId)> = rows
             .iter()
-            .map(|&(byte, micros, _)| (price(micros), site(byte)))
+            .map(|&(byte, micros, _)| {
+                let periods = u32::from(near.is_some_and(|near| near != byte));
+                (periods, price(micros), site(byte))
+            })
             .collect();
         ways.sort_unstable();
         Makers {
@@ -275,6 +295,24 @@ mod tests {
             .choose(product(1), TWO_UNITS)
             .expect("a maker is chosen");
         assert_eq!((chosen.0, chosen.1), (site(4), price(25)));
+    }
+
+    #[test]
+    fn the_soonest_maker_that_covers_the_order_gets_it_though_dearer() {
+        let own = makers_of(&[(2, 30, 2), (3, 20, 5)], Some(2));
+        let chosen = own
+            .choose(product(1), TWO_UNITS)
+            .expect("a maker is chosen");
+        assert_eq!((chosen.0, chosen.1), (site(2), price(30)));
+        assert_eq!(own.first_price(product(1)), Some(price(30)));
+    }
+
+    #[test]
+    fn a_buyer_whose_soonest_maker_is_short_turns_to_the_cheapest_of_the_next() {
+        let chosen = makers_of(&[(2, 10, 1), (3, 25, 5), (4, 20, 2)], Some(2))
+            .choose(product(1), TWO_UNITS)
+            .expect("a maker is chosen");
+        assert_eq!((chosen.0, chosen.1), (site(4), price(20)));
     }
 
     #[test]

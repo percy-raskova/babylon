@@ -113,15 +113,15 @@ struct Evidence {
     wages: Option<BTreeMap<(SiteId, UnitId), i128>>,
 }
 impl Evidence {
-    /// The price a machine is reckoned at before a maker is chosen: the cheapest posted to the buyer by a
-    /// maker it has a way to, or its dealt maker's where the order goes to that one.
+    /// The price a machine is reckoned at before a maker is chosen: the one posted by the first maker the buyer
+    /// turns to, or its dealt maker's where the order goes to that one.
     fn reckoning_price(
         &self,
         p: &InvestmentPolicy,
         want: (SiteId, GoodId, UnitId),
     ) -> Option<Currency> {
         match &self.makers {
-            Some(makers) => makers.cheapest(want),
+            Some(makers) => makers.first_price(want),
             None => self
                 .offers
                 .get(&(p.supplier_site_id, want.1, want.2))

@@ -31,8 +31,8 @@ pub const MATERIAL_CIRCUIT_STATE_DOMAIN_BYTES: &[u8] = b"babylon.material-circui
 
 /// SHA-256 of the current language-neutral material circuit contract source.
 pub const MATERIAL_CIRCUIT_SOURCE_SHA256: [u8; 32] = [
-    43, 170, 105, 27, 151, 136, 179, 30, 17, 143, 168, 88, 182, 3, 37, 76, 72, 174, 86, 131, 133,
-    231, 227, 185, 211, 195, 241, 62, 216, 116, 124, 175,
+    123, 163, 253, 128, 81, 179, 44, 181, 149, 144, 59, 91, 174, 40, 151, 174, 80, 15, 87, 89, 92,
+    130, 32, 161, 140, 209, 158, 27, 158, 206, 123, 24,
 ];
 
 /// Published schema version of one canonical material-circuit state frame.

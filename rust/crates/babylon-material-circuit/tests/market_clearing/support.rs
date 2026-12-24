@@ -375,6 +375,7 @@ impl Fixture {
                     households_budget_each_want: self.want_budget,
                     households_limit_each_unit: self.unit_limit,
                     hands_go_where_they_pay: self.hands_pay,
+                    equipment_soonest_maker_first: false,
                     public_debt: None,
                     household_shares: Vec::new(),
                     seller_reaches: Vec::new(),

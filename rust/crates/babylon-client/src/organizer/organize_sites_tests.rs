@@ -292,10 +292,10 @@ fn a_cut_in_pay_heads_the_list_and_leaves_the_next_move_where_the_books_point() 
             ..OrganizerPayCuts::default()
         });
     }
-    let text = known(&app);
+    let text = cards(&app);
     let place = |label: &str| text.find(label).expect("the workplace is listed");
     assert!(
-        place("Wayne County: business_services (3)") < place("Wayne County: energy_utilities (5)"),
+        place("\nbusiness_services (3)") < place("\nenergy_utilities (5)"),
         "the workplace that cut pay comes first: {text}"
     );
     let view = &app.world().resource::<OrganizerClient>().view;

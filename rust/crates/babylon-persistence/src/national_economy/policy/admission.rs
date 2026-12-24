@@ -1034,8 +1034,7 @@ pub(super) fn parse(source: &str) -> Result<NationalGamePolicy, Error> {
     validate_globals(&raw)?;
     let raw_keys = raw_keys(&mut raw);
     let trades = trade_set(raw.schema_version);
-    let wages = wages(&raw, trades)?;
-    let goods_way = goods_way(&raw, trades)?;
+    let (wages, goods_way) = (wages(&raw, trades)?, goods_way(&raw, trades)?);
     let grain = grain(&raw.grain)?;
     let (county_review, county_government) = county_and_aid(&mut raw)?;
     let households = households(&raw.households, trades)?;

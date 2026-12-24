@@ -21,6 +21,11 @@ ADR463_a_business_puts_its_money_where_it_earns_most_a_year:
       Marx, Capital vol. 1, ch. 24: "Employing surplus-value as capital,
       reconverting it into capital, is called accumulation of capital."
     - 'ADR314 A19: capital goes where profit is, in rank order under a budget.'
+    - >-
+      ADR314, accepted 2026-11-21 on the Director's answers: "The companies'
+      weighted draw is replaced by a ranking by rate of profit, kept in the
+      script." It replaces the draw of ADR297 (2026-11-14, proposed), whose
+      four weights a condition are Designed.
   context: |
     A business bought more machines only where its plan already asked for
     them, and a plan is cut to the machines there are. So it almost never
@@ -71,3 +76,20 @@ ADR463_a_business_puts_its_money_where_it_earns_most_a_year:
 
     R9. Each close writes what every business did and the rates it compared,
     and its workplace's page says so in words.
+
+    R10. A business the rule judges goes by its own return and its own free
+    money, not by its company's draw among four portfolios (ADR297). That
+    draw let a company add machines in about one turn of five while any of
+    its machines had worn out, so a business short of machines, with the
+    money and a machine that paid, mostly could not order. Only the choice
+    of where money goes changes. The shares of R4 stand, and a company still
+    funds what its draw selects.
+
+    What the draw stood for, and where it is now: a board that waits though
+    it has the money (the share a turn, and nothing new before what it
+    ordered stands); replacing before growing (what wears out is asked
+    first); growing by halves (the share again); a company that lost money
+    over three turns holding back (a machine that earns less than the least
+    return adds none and lets worn ones go); and one treasury choosing among
+    a company's workplaces, which stays open: ADR420's second step ranks
+    them by rate of profit.

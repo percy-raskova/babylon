@@ -4217,7 +4217,7 @@ fn a_buyer_of_machines_has_ways_to_every_region_or_to_its_nearest_makers() {
                 .insert(way.supplier_site_id);
         }
     }
-    let abroad = |site| matches!(place[site], EconomicLocation::Foreign(_));
+    let abroad = |site: &SiteId| matches!(place[site], EconomicLocation::Foreign(_));
     let regions: BTreeSet<_> = ways
         .values()
         .flatten()

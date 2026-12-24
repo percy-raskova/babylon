@@ -258,6 +258,26 @@ def test_a_stoppage_whose_effect_lingers_fails_criterion_four(tmp_path: Path) ->
     assert row.status == check.FAIL
 
 
+@pytest.mark.parametrize(
+    ("group", "swing", "status"),
+    [
+        ("suppliers", (1.1, 0.92, 1.0, 1.0), check.PASS),
+        ("suppliers", (1.1, 1.1, 1.0, 1.02), check.FAIL),
+        ("buyers", (1.1, 0.92, 1.0, 1.0), check.FAIL),
+    ],
+)
+def test_suppliers_fade_over_the_window_and_buyers_at_each_close(
+    group: str, swing: tuple[float, ...], status: str
+) -> None:
+    on = check.load_strike(FIXTURES / "strike_on.txt")
+    off = check.load_strike(FIXTURES / "strike_off.txt")
+    for period, factor in zip(sorted(on.periods)[-check.FADE_WINDOW :], swing, strict=True):
+        made = off.periods[period]["groups"][group]["made"]
+        on.periods[period]["groups"][group]["made"] = round(made * factor)
+    row = check.criterion_4(on, off)
+    assert row.status == status, row.measured
+
+
 def test_stoppage_runs_that_chose_different_workplaces_are_an_error(tmp_path: Path) -> None:
     other = (FIXTURES / "strike_off.txt").read_text().replace("chosen ade115d9", "chosen 00000000")
     path = tmp_path / "off.log"

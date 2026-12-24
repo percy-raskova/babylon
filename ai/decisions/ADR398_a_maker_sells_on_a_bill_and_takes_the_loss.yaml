@@ -86,23 +86,20 @@ ADR398_a_maker_sells_on_a_bill_and_takes_the_loss:
 
     A STRIKE (ADR343, criterion 4), at the country's largest materials maker,
     against the same game without it, over 32 periods. The most that output or
-    work of its suppliers and of its buyers moves, and the most that either
-    group's output differs in one of the last four periods:
+    work of its suppliers and of its buyers moves; then, over the last four
+    periods, how far the suppliers' output differs in all and the buyers' in
+    any one of them, in 100:
 
-                                    suppliers   buyers   last four
-      three periods, without bills       19.1      0.4         2.2
-      three periods, with bills          45.6      0.4         4.2
-      six periods, with bills            82.5     17.9        10.7
+                                  moves               has faded to
+                                  suppliers  buyers   suppliers  buyers
+      three periods, no bills          19.1     0.4         0.8     0.6
+      three periods, with bills        45.6     0.4         3.4     1.6
+      six periods, with bills          82.5    17.9         2.3     1.1
 
-    Three periods no longer reach the buyers, with bills or without. Under the
-    shop rule the maker holds two periods of finished goods and ships every
-    order; before it, the maker had none, and three periods cost the buyers 12
-    in 100 of their output. A strike that outlasts the stock does reach them:
-    at the sixth period they make 18 in 100 less, and from the seventh period
-    after it they are within 3. The 10.7 is seven suppliers' output in one period.
-    One period is a rough measure of fading: two games with no strike, one with
-    bills and one without, differ by up to 11.6 in one of those four periods
-    at another workplace's suppliers.
+    Bills do not make a strike's effect last. Three periods no longer reach
+    the buyers, with bills or without, because the maker holds two periods of
+    finished goods under the shop rule. Six do, and they are the measure now
+    (ADR343, G7).
 
     Before those rules, under ADR343's three session names, the counties
     ended with 151.4, 154.9 and 155.2 million at work without bills and

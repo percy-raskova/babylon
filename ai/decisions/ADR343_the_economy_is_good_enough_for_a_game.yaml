@@ -112,6 +112,30 @@ ADR343_the_economy_is_good_enough_for_a_game:
     amended limits and failed under the old ones. The one-turn figure is
     the period-3 dip, which criterion 3's recovery follows (35% to 41% of
     the fall regained by period 7).
+
+    G7. HOW CRITERION 4 IS MEASURED, 2026-12-24 (PER-393). G1 gives the
+    criterion in words; the strike's length, the 5% figures and the closes
+    they are read at are Designed by its checker, not the Director's. Two of
+    them change, and both 5% figures stay.
+
+    The strike lasts six periods, not three. The shop that uses its hands
+    where they pay (ADR409) ended the shortage of materials, so the country's
+    largest maker of them holds two periods of finished goods where it held
+    none. It sells from stock while its people are out: three periods move
+    its buyers' output by 0.4%, where they moved it by 12% before.
+
+    The suppliers' fade is read over the last four closes together, and the
+    buyers' still at each of the four. The suppliers are few, seven at that
+    maker, and one close says little about them: two games with no strike in
+    either, one with bills and one without (ADR398), differ by up to 11.6%
+    at one of those closes, at a maker with 49 suppliers.
+
+    Measured with bills over 32 periods: the strike moves suppliers by 82.5%
+    and buyers by 17.9%. Over periods 29 to 32 suppliers differ by 2.3% in
+    all and buyers by at most 1.1%: it passes. Suppliers still swing before
+    that. Over periods 25 to 28 they made 9.5% less in all, so the pass at
+    the end of one pair is a weak proof of their fade and a good one of the
+    buyers', who stay within 2.4% from period 18 on.
   consequences: |
     Economy work is judged against G1, not against a flat 260-period line.
     Work on a below-the-line item does not block milestone 1 and may go on

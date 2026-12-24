@@ -51,6 +51,7 @@ mod doctrine;
 mod doctrine_table;
 mod doctrine_tips;
 mod election_notice;
+mod fund_cards;
 mod government;
 mod government_read;
 mod government_words;

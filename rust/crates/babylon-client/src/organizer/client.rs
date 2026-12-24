@@ -449,7 +449,8 @@ impl OrganizerClient {
                 || super::strike_sites::call_stands(view)
                     && matches!(choice, OrganizerChoice::CallStrike { .. })
                 || last.is_some_and(|last| last < view.period)
-                    && super::organize_sites::just_investigated(view, choice)
+                    && (super::organize_sites::just_investigated(view, choice)
+                        || super::tenants::just_ordered(view, choice))
         });
         if let Some(draft) = self.draft.as_mut().filter(|_| over) {
             draft.choice = OrganizerChoice::Hold;
@@ -1187,6 +1188,7 @@ impl Plugin for OrganizerPlugin {
         super::organize_cards::install_tips(app);
         super::meeting_cards::install_tips(app);
         super::campaign_cards::install_tips(app);
+        super::fund_cards::install_tips(app);
         super::abroad_cards::install_tips(app);
         super::contact_tips::install(app);
         super::doctrine_tips::install(app);

@@ -480,7 +480,7 @@ fn without_a_campaign_the_controls_declare_and_refuse_the_acts_that_need_one() {
             "Pledge a programme",
             "Knock on doors: We have declared no campaign that stands.",
             "Our members' hours: We have declared no campaign that stands.",
-            "Who the county pays first: When the county is short, it pays its creditors first.",
+            "Creditors paid first: When the county is short, it pays its creditors first.",
         ],
     );
 }
@@ -514,7 +514,8 @@ fn with_the_countys_relief_known_the_controls_offer_a_programme_of_county_relief
     assert_eq!(refusal(&app, relief), None, "a campaign may pledge relief");
     let cards = board(&app);
     assert!(
-        cards.contains("\nCounty relief: County relief of "),
+        cards.contains("\nCounty relief: County relief of ")
+            && cards.contains(" a period for each person on it."),
         "{cards}"
     );
     assert_eq!(

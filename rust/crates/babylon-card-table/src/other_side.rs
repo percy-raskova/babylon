@@ -220,24 +220,25 @@ impl Game {
 
     pub(crate) fn plan_state(&mut self) -> StateStep {
         let board = &self.board;
-        let file = f64::from(self.exposure);
+        let warm = self.warm();
+        let file = f64::from(warm);
         let bridges = self.bridges();
         let hubs = filtered(|group| board.at(group).members + board.at(group).programs > 0);
         let soft = filtered(|group| board.pull(group).us() > 0 && board.at(group).pay < PAY_CAP);
-        let mut can = vec![(Kind::Watch, if self.exposure <= 2 { 3.0 } else { 1.0 })];
+        let mut can = vec![(Kind::Watch, if warm <= 2 { 3.0 } else { 1.0 })];
         if !soft.is_empty() && self.turn > 1 {
             can.push((Kind::Grant, 2.0));
         }
-        if !bridges.is_empty() && self.exposure >= 1 {
+        if !bridges.is_empty() && warm >= 1 {
             can.push((Kind::Divide, 1.5));
         }
-        if !board.assemblies.is_empty() && self.exposure >= 2 {
+        if !board.assemblies.is_empty() && warm >= 2 {
             can.push((Kind::Peel, 1.0));
         }
-        if !hubs.is_empty() && self.exposure >= 3 {
+        if !hubs.is_empty() && warm >= 3 {
             can.push((Kind::Raid, file));
         }
-        if !hubs.is_empty() && self.exposure >= 6 {
+        if !hubs.is_empty() && warm >= 6 {
             can.push((Kind::RoundUp, file - 2.0));
         }
         let kind = self.dice.pick(Stream::State, &can, |found| found.1);

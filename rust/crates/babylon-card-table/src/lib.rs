@@ -25,7 +25,7 @@ pub use board::{
     Board, Facing, Group, GroupState, Pull, Stand, TieId, TieKind, Tied, MEMBER_CAP, PAY_CAP,
     PROGRAM_CAP, RECRUIT_CAP,
 };
-pub use cards::{Act, Aim, CardId, Cost, Target};
+pub use cards::{Act, Aim, CardId, Cost, Target, Weighs};
 pub use dice::{Dice, Stream};
 pub use game::{
     Card, End, Ending, Event, EventKind, Game, Hand, Move, Mover, Numbers, Played, Setup, Source,

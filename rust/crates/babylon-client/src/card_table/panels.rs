@@ -2,7 +2,7 @@
 //! other side, the story, and what covers the board when a card is offered or a game ends.
 
 use babylon_card_table::{
-    CardId, Ending, FashStep, Group, Hand, Mover, StateStep, Subject, Target,
+    CardId, Ending, FashStep, Group, Hand, Mover, StateStep, Subject, Target, Weighs,
 };
 use babylon_interface::kit::card_face::print_face;
 use babylon_interface::kit::card_table as lay_out;
@@ -67,6 +67,7 @@ fn print_turn(on: &mut ChildSpawnerCommands, table: &Table, printer: &Printer) {
             };
             printer.line(row, TypeStyle::BodySm, ColorToken::InkMuted, &breaks);
         });
+    let file = format!("their file, {} cold", game.cold);
     on.spawn((lay_out::rank(14.0), Pickable::IGNORE))
         .with_children(|row| {
             for (count, name, ink) in [
@@ -74,7 +75,11 @@ fn print_turn(on: &mut ChildSpawnerCommands, table: &Table, printer: &Printer) {
                 (format!("${}", game.money), "money", ColorToken::Ink),
                 (
                     format!("{}", game.exposure),
-                    "their file on you",
+                    if game.cold > 0 {
+                        file.as_str()
+                    } else {
+                        "their file on you"
+                    },
                     ColorToken::CrimsonInk,
                 ),
             ] {
@@ -172,6 +177,61 @@ fn print_situation(commands: &mut Commands, root: Entity, table: &Table, printer
     }
 }
 
+/// What would come of a card at a target.
+struct Comes {
+    /// What the boss weighs, if it is a walkout.
+    weighs: Option<Weighs>,
+    /// What would change, in words.
+    changes: Vec<String>,
+}
+
+fn comes_of(table: &Table, (number, id): (u16, CardId), aim: Target) -> Comes {
+    let weighs = match (id, aim) {
+        (CardId::Walkout, Target::Group(group)) => Some(table.game.weighs(group)),
+        _ => None,
+    };
+    let won = weighs.is_none_or(Weighs::gives_in);
+    let changes = table
+        .game
+        .preview(number, aim, won)
+        .map_or_else(Vec::new, |after| words::changes(&table.game, &after));
+    Comes { weighs, changes }
+}
+
+fn print_aimed(
+    on: &mut ChildSpawnerCommands,
+    table: &Table,
+    (id, aim): (CardId, Target),
+    comes: &Comes,
+    printer: &Printer,
+) {
+    if id.rolls() {
+        let odds = if table.game.sees_odds(id, aim) {
+            format!("You'd win {} times in 100.", table.game.odds(id, aim))
+        } else {
+            "You don't know the odds here. Ask them first.".to_owned()
+        };
+        printer.line(on, TypeStyle::BodySmStrong, ColorToken::Print, &odds);
+    }
+    if let Some(weighs) = comes.weighs {
+        let [walkout, raise, so] = words::weighed(weighs);
+        printer.line(on, TypeStyle::BodySm, ColorToken::Print, &walkout);
+        printer.line(on, TypeStyle::BodySm, ColorToken::Print, &raise);
+        printer.line(on, TypeStyle::BodySmStrong, ColorToken::Print, &so);
+    }
+    if !comes.changes.is_empty() {
+        let lead = if id.rolls() {
+            "If you win:"
+        } else {
+            "What changes:"
+        };
+        printer.line(on, TypeStyle::BodySmStrong, ColorToken::PrintRed, lead);
+    }
+    for change in comes.changes.iter().take(4) {
+        printer.line(on, TypeStyle::BodySm, ColorToken::Print, change);
+    }
+}
+
 fn print_card(
     commands: &mut Commands,
     root: Entity,
@@ -190,36 +250,24 @@ fn print_card(
             } else {
                 id.text()
             };
-            printer.line(on, TypeStyle::BodySm, ColorToken::Print, says);
+            let aimed = aim
+                .filter(|_| held && !legwork)
+                .map(|aim| (aim, comes_of(table, (number, id), aim)));
+            // Where much would change, that says more than the card does, and it needs the room.
+            let much = aimed
+                .as_ref()
+                .is_some_and(|(_, comes)| comes.weighs.is_some() || comes.changes.len() > 2);
+            if !much {
+                printer.line(on, TypeStyle::BodySm, ColorToken::Print, says);
+            }
             if !legwork && aim.is_none() && !id.more().is_empty() {
                 printer.line(on, TypeStyle::BodySm, ColorToken::PrintMuted, id.more());
             }
-            let Some(aim) = aim.filter(|_| held) else {
-                return;
-            };
-            if aim != Target::Nowhere {
+            if let Some(aim) = aim.filter(|aim| held && *aim != Target::Nowhere) {
                 printer.line(on, TypeStyle::BodySmStrong, ColorToken::PrintRed, &words::target(aim));
             }
-            if legwork {
-                return;
-            }
-            if id.rolls() {
-                let odds = if table.game.sees_odds(id, aim) {
-                    format!("You'd win {} times in 100.", table.game.odds(id, aim))
-                } else {
-                    "You don't know the odds here. Ask them first.".to_owned()
-                };
-                printer.line(on, TypeStyle::BodySmStrong, ColorToken::Print, &odds);
-            }
-            if let Some(after) = table.game.preview(number, aim, true) {
-                let changes = words::changes(&table.game, &after);
-                if !changes.is_empty() {
-                    let lead = if id.rolls() { "If you win:" } else { "What changes:" };
-                    printer.line(on, TypeStyle::BodySmStrong, ColorToken::PrintRed, lead);
-                }
-                for change in changes.iter().take(4) {
-                    printer.line(on, TypeStyle::BodySm, ColorToken::Print, change);
-                }
+            if let Some((aim, comes)) = &aimed {
+                print_aimed(on, table, (id, *aim), comes, printer);
             }
         });
         if let Some(why) = &table.refused {

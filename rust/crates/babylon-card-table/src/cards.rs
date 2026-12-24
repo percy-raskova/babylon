@@ -169,7 +169,7 @@ cards! {
         "One school turns the whole line.";
     /// A strike for a raise.
     Walkout "walkout" Mobilize "Walkout" cost(2, 0, 1), Group,
-        "Strike for a raise. Win: $3, 2 members, and their fair trades with other workers become solidarity.",
+        "Strike for a raise. The boss gives in once the walkout costs as much as the raise: $3, 2 members, and their fair trades with other workers become solidarity.",
         "A strike ties people to each other. They hear you only once they've studied too. The empire pays for a won raise, so it also gives them a reason to go along. If they live off other workers, it comes out of those workers and sets the two against each other. Lose, and a member walks unless a program feeds them.";
     /// A rent strike, or one against two-tier pay.
     Refuse "refuse" Mobilize "Refuse to pay" cost(1, 0, 1), Tie,
@@ -193,8 +193,8 @@ cards! {
         "The only card that opens a hall they hold. Force clears the room, and only organizing fills it: go in and study with them before the fascists come back. Lose, and a member is hurt and gone.";
     /// Calls the State's step off.
     Leak "leak" Attack "Take the files" hours(1), Nowhere,
-        "The State's next step is called off, and it loses 2 of its file on you.",
-        "Somebody inside carried them out.";
+        "The State's next step is called off, and 2 pages of its file on you go cold.",
+        "It has copies, and it takes a turn to get back to each page. The file never shrinks.";
     /// Cuts what the empire pays the best paid.
     Blockade "blockade" Attack "Stop the goods" cost(2, 0, 2), Nowhere,
         "Every group paid 2 or more loses 1. From turn 7 on, the crisis breaks when this turn ends.",
@@ -207,14 +207,14 @@ cards! {
     Scatter "scatter" Move "Scatter" hours(0), Nowhere,
         "The State's raid or round-up finds nobody home.",
         "It only works on a raid or a round-up, and you see which is coming.";
-    /// Thins the file.
+    /// Sends the file cold.
     Quiet "quiet" Move "Safe houses" hours(1), Nowhere,
-        "The State's file on you shrinks by 3.",
-        "Meet in kitchens for a while.";
+        "3 pages of the State's file on you go cold: it can't act on them.",
+        "Meet in kitchens for a while. The State keeps the pages, and gets back to one of them each turn.";
     /// Shows the odds in one group for good.
     Ask "ask" Investigate "Ask around" hours(0), Group,
-        "You know them for good: you see the odds there, and fights go 15% better.",
-        "Without it, a fight there is a guess.";
+        "You know them for good: a walkout costs their boss 1 more, and other fights go 15% better.",
+        "You learn where stopping work hurts most. You also see the odds of a fight there.";
     /// Calls the fascists' step off.
     Inside "inside" Investigate "On the inside" hours(1), Nowhere,
         "Whatever the fascists do next is called off.",
@@ -255,6 +255,37 @@ fn unless(allowed: bool, why: &str) -> Verdict {
         Ok(())
     } else {
         Err(why.to_owned())
+    }
+}
+
+/// What a boss weighs when a group walks out: what the walkout costs against what the raise does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Weighs {
+    /// Our members, who stay out.
+    pub members: u8,
+    /// Programs that feed them while they are out.
+    pub programs: u8,
+    /// Those in solidarity with them, and their assembly.
+    pub beside: u8,
+    /// 1 where we know the place, and so where stopping hurts.
+    pub known: u8,
+    /// Those who would cross the line: all that pulls them to the fascists.
+    pub crossing: u8,
+    /// What the raise would cost the boss.
+    pub raise: u8,
+}
+
+impl Weighs {
+    /// What the walkout would cost the boss.
+    #[must_use]
+    pub const fn walkout(self) -> u8 {
+        (self.members + self.programs + self.beside + self.known).saturating_sub(self.crossing)
+    }
+
+    /// Whether the boss gives the raise.
+    #[must_use]
+    pub const fn gives_in(self) -> bool {
+        self.walkout() >= self.raise
     }
 }
 
@@ -316,7 +347,7 @@ impl CardId {
     /// Whether it can be lost.
     #[must_use]
     pub const fn rolls(self) -> bool {
-        matches!(self, Self::Walkout | Self::Refuse | Self::RunOut)
+        matches!(self, Self::Refuse | Self::RunOut)
     }
 
     /// What it costs at `target`.
@@ -340,6 +371,21 @@ impl Game {
         self.numbers.hall > 0 && self.board.at(group).recruits >= self.numbers.hall
     }
 
+    /// What the boss of a group weighs when they walk out: nothing here is rolled.
+    #[must_use]
+    pub fn weighs(&self, group: Group) -> Weighs {
+        let state = self.board.at(group);
+        let pull = self.board.pull(group);
+        Weighs {
+            members: state.members,
+            programs: state.programs,
+            beside: self.board.count(group, TieKind::Solidarity) + pull.assembly,
+            known: u8::from(state.known),
+            crossing: pull.fash(),
+            raise: state.pay + self.numbers.raise_costs,
+        }
+    }
+
     /// The odds that a fight there is won, in percent.
     fn strike_odds(&self, group: Group) -> u8 {
         let state = self.board.at(group);
@@ -358,7 +404,13 @@ impl Game {
     #[must_use]
     pub fn odds(&self, card: CardId, target: Target) -> u8 {
         match (card, target) {
-            (CardId::Walkout, Target::Group(group)) => self.strike_odds(group),
+            (CardId::Walkout, Target::Group(group)) => {
+                if self.weighs(group).gives_in() {
+                    100
+                } else {
+                    0
+                }
+            }
             (CardId::Refuse, Target::Tie(tie)) => self.strike_odds(tie.ends().1),
             (CardId::RunOut, Target::Group(group)) => {
                 let state = self.board.at(group);
@@ -566,7 +618,8 @@ impl Game {
                     || Group::ALL.into_iter().any(|group| board.at(group).pay >= 2),
                 "Nobody is paid that well any more.",
             ),
-            CardId::Quiet => unless(self.exposure > 0, "They have nothing on you."),
+            CardId::Quiet if self.exposure == 0 => unless(false, "They have nothing on you."),
+            CardId::Quiet => unless(self.warm() > 0, "All of it is cold already."),
             CardId::Inside => unless(!self.off.fash, "It's already called off."),
             CardId::Hat => unless(self.money < self.numbers.max_money, "The box is full."),
             CardId::Raise if self.base >= self.numbers.max_hours => {
@@ -942,7 +995,7 @@ impl Game {
             CardId::Quiet => {
                 self.cool(3);
                 self.say(us, EventKind::File, &[], None, || {
-                    "You go quiet. The file gets thinner.".to_owned()
+                    "You go quiet, and part of the file goes cold.".to_owned()
                 });
             }
             CardId::Inside => {

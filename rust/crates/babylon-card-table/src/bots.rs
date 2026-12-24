@@ -137,7 +137,9 @@ pub fn value(game: &Game) -> f64 {
     value += 2.5 * small(board.assemblies.len()) + 1.6 * small(board.web().len());
     value += 0.45 * f64::from(game.money.min(5)) + 0.02 * f64::from(game.hours);
     value += 0.5 * (f64::from(game.base) - 4.0) * (9.0 - f64::from(game.turn));
-    value -= 0.35 * f64::from(game.exposure) + if game.exposure > 5 { 1.0 } else { 0.0 };
+    // A cold page comes back, so it is worth a little less than one the State never had.
+    value -= 0.1 * f64::from(game.exposure) + 0.25 * f64::from(game.warm());
+    value -= if game.warm() > 5 { 1.0 } else { 0.0 };
     if game.off.state && game.plan.state != StateStep::Watch {
         value += 1.5;
     }
@@ -183,6 +185,7 @@ fn outcomes(game: &Game, choice: Move) -> Vec<(f64, Game)> {
             let share = f64::from(odds) / 100.0;
             return [(share, true), (1.0 - share, false)]
                 .into_iter()
+                .filter(|(share, _)| *share > 0.0)
                 .filter_map(|(share, won)| Some((share, game.preview(number, target, won)?)))
                 .collect();
         }
@@ -246,6 +249,7 @@ fn plan_without(game: &Game, without: Option<CardId>) -> Move {
                         && seen.game.hours == good.hours
                         && seen.game.money == good.money
                         && seen.game.exposure == good.exposure
+                        && seen.game.cold == good.cold
                         && seen.game.off == good.off
                 }) {
                     continue;

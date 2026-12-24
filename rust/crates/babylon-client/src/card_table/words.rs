@@ -1,7 +1,7 @@
 //! What the table says in words, and which paper and picture a card is printed with.
 
 use babylon_card_table::{
-    Act, Board, CardId, Cost, End, Event, EventKind, Game, Group, Sit, Stand, Target, TieId,
+    Act, Board, CardId, Cost, End, Event, EventKind, Game, Group, Sit, Stand, Target, TieId, Weighs,
 };
 use babylon_interface::kit::Stroke;
 use babylon_interface::theme::{CardStock, Glyph};
@@ -29,8 +29,8 @@ pub(super) const fn short(card: CardId) -> &'static str {
         CardId::Blockade => "Cuts the best paid",
         CardId::Send => "One more, anywhere",
         CardId::Scatter => "A raid finds nobody",
-        CardId::Quiet => "Their file shrinks by 3",
-        CardId::Ask => "See the odds there",
+        CardId::Quiet => "3 of their pages go cold",
+        CardId::Ask => "Know where it hurts",
         CardId::Inside => "The fascists do nothing",
         CardId::Hat => "$2, and $1 a group",
         CardId::Raise => "An hour more every turn",
@@ -220,6 +220,42 @@ pub(super) fn changes(before: &Game, after: &Game) -> Vec<String> {
         lines.push(format!("${} more", after.money - before.money));
     }
     lines
+}
+
+/// What the boss weighs when a group walks out: what the walkout costs, what the raise costs, and
+/// what comes of it.
+pub(super) fn weighed(weighs: Weighs) -> [String; 3] {
+    let parts: Vec<String> = [
+        (weighs.members, "member", "members"),
+        (weighs.programs, "program", "programs"),
+        (weighs.beside, "beside them", "beside them"),
+        (weighs.known, "for knowing the place", ""),
+    ]
+    .into_iter()
+    .filter(|(count, ..)| *count > 0)
+    .map(|(count, one, many)| format!("{count} {}", if count == 1 { one } else { many }))
+    .collect();
+    let crossing = if weighs.crossing > 0 {
+        format!(", less {} who'd cross the line", weighs.crossing)
+    } else {
+        String::new()
+    };
+    [
+        format!(
+            "The walkout costs the boss {}: {}{crossing}.",
+            weighs.walkout(),
+            parts.join(", ")
+        ),
+        format!("The raise costs {}.", weighs.raise),
+        if weighs.gives_in() {
+            "It's enough. The boss gives in.".to_owned()
+        } else {
+            format!(
+                "It isn't enough yet: {} short, and you'd lose.",
+                weighs.raise - weighs.walkout()
+            )
+        },
+    ]
 }
 
 /// The lines of a group: what each side pulls with, part by part.

@@ -52,8 +52,12 @@ pub struct Numbers {
     pub alone: u8,
     /// Groups that must hold each other for the State to see it.
     pub seen_web: usize,
-    /// How much the file shrinks after a raid.
+    /// Pages of the file that go cold after a raid: the State has used them.
     pub raid_cools: u8,
+    /// Cold pages the State gets back to each turn.
+    pub thaw: u8,
+    /// What a raise costs a boss over the pay it starts from.
+    pub raise_costs: u8,
     /// Groups holding each other that make the crisis break our way.
     pub web_to_win: usize,
     /// Groups with the fascists that we can still win beside.
@@ -86,6 +90,8 @@ impl Default for Numbers {
             alone: 2,
             seen_web: 4,
             raid_cools: 2,
+            thaw: 1,
+            raise_costs: 2,
             web_to_win: 4,
             them_max: 1,
             them_win: 3,
@@ -330,8 +336,11 @@ pub struct Game {
     pub base: u8,
     /// Dollars.
     pub money: u8,
-    /// The State's file on us, from 0 to 10.
+    /// The State's file on us, in pages. It never shrinks (the Director's ruling of 17 December
+    /// 2026).
     pub exposure: u8,
+    /// Pages of it that have gone cold: the State has them, and isn't working from them now.
+    pub cold: u8,
     /// The cards in hand.
     pub hand: Vec<Card>,
     /// The cards still to be drawn.
@@ -405,6 +414,7 @@ impl Game {
             base: numbers.hours,
             money: numbers.money,
             exposure: 0,
+            cold: 0,
             hand: Vec::new(),
             deck: Vec::new(),
             gone: Vec::new(),
@@ -555,12 +565,18 @@ impl Game {
 
     /// The State's file on us grows.
     pub(crate) fn expose(&mut self, pages: u8) {
-        self.exposure = (self.exposure + pages).min(10);
+        self.exposure = self.exposure.saturating_add(pages);
     }
 
-    /// The State's file on us shrinks.
+    /// Pages of the file go cold. The State keeps them, and gets back to them later.
     pub(crate) fn cool(&mut self, pages: u8) {
-        self.exposure = self.exposure.saturating_sub(pages);
+        self.cold = (self.cold + pages).min(self.exposure);
+    }
+
+    /// The pages the State is working from now: what it does next goes by these.
+    #[must_use]
+    pub fn warm(&self) -> u8 {
+        (self.exposure - self.cold).min(MOST_WARM)
     }
 
     pub(crate) fn prove(&mut self, group: Group) {
@@ -799,11 +815,12 @@ impl Game {
         let odds = self.odds(card.id, target);
         self.pay(card.id.cost(&self.board, target));
         self.put_down(card.number);
-        let roll = (odds < 100).then(|| {
+        // Odds of 0 or 100 are no roll: what it comes to could be seen before.
+        let roll = (odds > 0 && odds < 100).then(|| {
             let rolled = (self.dice.roll(Stream::Play) * 100.0).ceil();
             (whole(rolled), odds)
         });
-        let won = roll.is_none_or(|(rolled, odds)| rolled <= odds);
+        let won = roll.map_or(odds > 0, |(rolled, odds)| rolled <= odds);
         self.carry_out(card.id, target, won);
         self.see_who_came();
         Played { won, roll }
@@ -843,6 +860,7 @@ impl Game {
             base: self.base,
             money: self.money,
             exposure: self.exposure,
+            cold: self.cold,
             hand: self.hand.clone(),
             deck: self.deck.clone(),
             gone: self.gone.clone(),
@@ -896,6 +914,7 @@ impl Game {
 
     fn start_turn(&mut self) {
         self.turn += 1;
+        self.cold = self.cold.saturating_sub(self.numbers.thaw);
         self.hours = (self.base - u8::from(self.hour_lost)).max(1);
         self.hour_lost = false;
         self.off = CalledOff::default();
@@ -1101,6 +1120,9 @@ const POOL: [CardId; 24] = [
     CardId::Doors,
     CardId::Breakfast,
 ];
+
+/// The most pages the State can work from at once.
+const MOST_WARM: u8 = 10;
 
 /// The odds that the crisis breaks at the end of a turn.
 fn break_odds(turn: u8) -> f64 {

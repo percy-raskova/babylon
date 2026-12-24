@@ -13,9 +13,13 @@ game. No campaign, runtime or database stands behind it, and it saves nothing.
   and hands it a `Move`.
 - A group's answer is counted, never rolled. Chance is only in the draw, in the fights a card says
   it rolls, and in what the other side does.
+- A walkout isn't rolled. The boss weighs what it costs against what the raise costs, and the player
+  sees both sides before playing it (`Game::weighs`), as the strike forecast shows them (ADR349).
+- The State's file never shrinks. Pages of it go cold, so that the State works from fewer of them,
+  and it gets back to one each turn.
 - Every die comes from the seed. Each kind of die has a stream of its own, so one more draw in
   one place changes nothing elsewhere.
-- `tests/same_games.rs` plays 28 games that the first table, a page in JavaScript, wrote down. The
+- `tests/same_games.rs` plays 29 games that the first table, a page in JavaScript, wrote down. The
   same seeds and choices must give the same games.
 
 ## Every number is made up

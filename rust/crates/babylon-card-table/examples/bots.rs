@@ -2,7 +2,7 @@
 //!
 //! `cargo run --release -p babylon-card-table --example bots -- ends 200`
 //! prints how each bot's games end; `early` prints how many are over in the first turns; `opens` prints which cards lead the first turns; `cards`
-//! prints what each card is worth to a planner; `starts` compares the five starts. The word
+//! prints what each card is worth to a planner, or only the cards named after the count; `starts` compares the five starts. The word
 //! `before` after the count runs the rules as they were before the starts and the halls.
 
 use babylon_card_table::bots::{Bot, Player};
@@ -154,7 +154,7 @@ fn starts(count: u32, numbers: Numbers) {
     }
 }
 
-fn cards(count: u32, numbers: Numbers) {
+fn cards(count: u32, numbers: Numbers, only: &[CardId]) {
     for hand in [Hand::Drawn, Hand::Loaded] {
         let base = Setup {
             hand,
@@ -163,7 +163,7 @@ fn cards(count: u32, numbers: Numbers) {
         };
         let plain = ending(&games(Bot::Planner, count, &base, None), End::Ours);
         println!("{hand:?}: a planner's games end ours {plain:.0}%");
-        for card in CardId::ALL {
+        for card in only {
             let with = Setup {
                 extra: vec![*card],
                 ..base.clone()
@@ -238,6 +238,9 @@ fn main() {
             "hours" => numbers.hours = value,
             "hand" => numbers.hand = usize::from(value),
             "rest" => numbers.rest = value,
+            "thaw" => numbers.thaw = value,
+            "raise_costs" => numbers.raise_costs = value,
+            "raid_cools" => numbers.raid_cools = value,
             _ => eprintln!("no such number: {name}"),
         }
     }
@@ -245,7 +248,19 @@ fn main() {
         Some("opens") => opens(count, numbers),
         Some("early") => early(count, numbers),
         Some("starts") => starts(count, numbers),
-        Some("cards") => cards(count, numbers),
+        Some("cards") => {
+            let named: Vec<CardId> = words
+                .iter()
+                .skip(2)
+                .filter_map(|word| CardId::from_key(word))
+                .collect();
+            let only = if named.is_empty() {
+                CardId::ALL
+            } else {
+                &named
+            };
+            cards(count, numbers, only);
+        }
         _ => ends(count, numbers),
     }
 }

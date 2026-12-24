@@ -110,6 +110,11 @@ decisions:
     status: accepted
     date: '2026-12-23'
     file: ADR420_one_ontology_for_actors_acts_and_contradictions.yaml
+  ADR465_a_buyer_of_machines_empties_the_makers_near_it_before_it_turns_to_others:
+    title: A buyer of machines abroad can order from every region's makers and one at home from its eight nearest, and each buys what the makers near it have before it turns to those farther off
+    status: accepted
+    date: '2026-12-24'
+    file: ADR465_a_buyer_of_machines_empties_the_makers_near_it_before_it_turns_to_others.yaml
   ADR402_babylon_keeps_a_copy_of_city_pds_model:
     title: Babylon keeps its own public copy of City PD's model, and the game takes it only when the publisher's file is gone
     status: accepted

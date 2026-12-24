@@ -1,0 +1,77 @@
+ADR465_a_buyer_of_machines_empties_the_makers_near_it_before_it_turns_to_others:
+  status: accepted
+  date: '2026-12-24'
+  title: A buyer of machines abroad can order from every region's makers and one at home from its eight nearest, and each buys what the makers near it have before it turns to those farther off
+  issue: PER-388
+  evidence_class: Designed; it extends ADR378 and ADR395 to machines
+  authority:
+    - >-
+      ADR378 (a region abroad turns to the other regions' makers when its own
+      is short) and ADR395 (a dependency does the same). Both cover goods a
+      business keeps in stock and leave machines out.
+    - >-
+      ADR343, criterion 3: a slump may come, a one-way slide may not.
+  context: |
+    A buyer of machines had ways to a fixed few makers: abroad its own
+    region's one maker, at home the three nearest. PER-379 lets any of them
+    that has stock fill an order, but no other maker could. At period 30 of a
+    game without mechanization the makers abroad held 6.1 million machines
+    nobody had ordered, while orders for 1.3 million more waited at makers
+    that had none, and the buyers' own makers could have filled almost none
+    of those.
+  decision: |
+    R1. In the adjusted economy a process that buys its machines abroad has a
+    way to the makers of every region a route reaches, and one at home to its
+    eight nearest makers, three before.
+
+    R2. The makers a buyer may choose are read by the periods the way to them
+    takes, none for a maker in its own place
+    (`equipment_soonest_maker_first`, catalog version 51). Among makers
+    equally near, the cheapest whose stock covers the order gets it, else the
+    one with the most stock. Only where none of them has any stock left does
+    the buyer turn to those farther off. What a maker cannot send is
+    withdrawn and asked again at the next close, as before, so no order is
+    split and a business keeps one order a period.
+
+    R3. Each of these ways has room for the largest cohort of machines its
+    buyer opened with, as the way to its dealt maker had.
+  measured: |
+    OWED
+  alternatives_rejected:
+    - >-
+      Leave the lanes as they were: the pools between regions were sized for
+      the orders of the opening, and carried 6 to 16 per cent of the machines
+      asked for at periods 4 and 5.
+    - >-
+      Rank every maker by price alone: every region ordered from the cheapest
+      makers of the world, and at period 6 the makers of nine regions of
+      twelve had no order.
+    - >-
+      Give an order to the nearest maker that covers all of it: a region's
+      workplaces order in few and large orders, so an order its own maker
+      could fill in part went abroad whole. At period 10 the makers of
+      machines in West Asia had gone from 16.4 million at work to none, and
+      the other trades there shrank after them. At period 46 the counties had
+      152.7 million at work against 158.0 without the change, and the first
+      region abroad left three periods sooner.
+    - >-
+      Let a buyer at home order overseas too: played with the rule above, the
+      counties' shortage ended and their own makers' orders fell from about
+      90 thousand a period to about 25. At period 19 the counties had 153.6
+      million at work against 163.7.
+    - >-
+      Split an order between makers: a second order for a process needs its
+      own number, receipt and line in every book that reads one order a
+      process. R2 sends what a place's makers have first without it.
+  consequences: |
+    The catalog's bytes and the opening's change for the adjusted economy.
+    Without the adjusted economy they stay as they were. Machines take more
+    ways: 70,828 of 144,840 in the opening, under the limit of 262,144.
+  verification:
+    - babylon-material-circuit src/equipment/makers.rs
+    - babylon-material-circuit src/catalog.rs the_soonest_maker_first_writes_version_fifty_one
+    - babylon-persistence tests/national_household_units.rs a_buyer_of_machines_has_ways_to_every_region_or_to_its_nearest_makers
+  related:
+    - ADR378_the_regions_abroad_trade_with_each_other_when_short
+    - ADR395_a_dependency_buys_outside_when_its_own_maker_is_short
+    - ADR343_the_economy_is_good_enough_for_a_game

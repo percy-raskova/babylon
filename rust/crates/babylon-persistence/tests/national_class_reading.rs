@@ -753,7 +753,13 @@ fn assert_food_stamps(
         .public_programs
         .iter()
         .filter(|row| row.program.as_str() == "food_stamps")
-        .map(|row| (row.recipient, row.due.micro_units()))
+        .map(|row| {
+            assert_eq!(
+                row.paid, row.due,
+                "the fund has the money in ordinary times"
+            );
+            (row.recipient, row.due.micro_units())
+        })
         .collect();
     let expected: BTreeMap<_, _> = owed
         .iter()

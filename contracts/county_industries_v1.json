@@ -1,7 +1,7 @@
 {
   "contract": "CountyIndustriesV1",
   "issue": "PER-405",
-  "note": "The industries a county page names, each within one of the game's twelve trades. Data centers and hosting offices are one code in the source: no public count tells the halls from the offices.",
+  "note": "The industries a county page names, each within one of the game's twelve trades. Data centers and hosting offices are one code in the source: no public count tells the halls from the offices. 'lines' marks the ones that carry power, gas and water: a page lists them after the mines, mills and plants.",
   "industries": [
     {
       "key": "iron_mines",
@@ -84,7 +84,8 @@
       "trade": "energy_utilities",
       "naics": [
         "22112"
-      ]
+      ],
+      "lines": true
     },
     {
       "key": "gas_supply",
@@ -92,7 +93,8 @@
       "trade": "energy_utilities",
       "naics": [
         "2212"
-      ]
+      ],
+      "lines": true
     },
     {
       "key": "water_and_sewer",
@@ -100,7 +102,8 @@
       "trade": "energy_utilities",
       "naics": [
         "2213"
-      ]
+      ],
+      "lines": true
     },
     {
       "key": "steel_mills",
@@ -163,7 +166,7 @@
     },
     {
       "key": "chips",
-      "label": "Chip plants",
+      "label": "Computer chip plants",
       "trade": "capital_goods",
       "naics": [
         "334413"
@@ -227,6 +230,13 @@
       "naics": [
         "518"
       ]
+    }
+  ],
+  "left_off": [
+    {
+      "county": "26163",
+      "industry": "copper_mines",
+      "why": "The bureau files one workplace here under this code, but Wayne has no such mine: Michigan's list of nonferrous metal mines (Department of Environment, Great Lakes, and Energy, read 24 December 2026) has them all in the Upper Peninsula. It is most likely a mining company's office. The row stays in the table; the page leaves it off."
     }
   ]
 }

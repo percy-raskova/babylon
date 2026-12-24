@@ -21,11 +21,13 @@ const QUESTION: &str =
 pub const KIND: CardKindId = CardKindId::new("county-industries");
 
 /// The honest line for a county with none of them.
-const NONE: &str = "The jobs bureau counted no mine, mill, plant or power station here in 2024.";
+const NONE: &str =
+    "The Bureau of Labor Statistics counted no mine, mill, plant or power station here in 2024.";
 
 /// What the figures are and are not.
 const SOURCE: &str =
-    "The Bureau of Labor Statistics counted these in 2024. They don't change as you play.";
+    "The Bureau of Labor Statistics counted these in 2024, and a company's office \
+    can count as a mine or a plant. They don't change as you play.";
 
 /// The card's complete declaration: one file, one registry line.
 pub const SPEC: CardSpec = CardSpec {
@@ -53,19 +55,17 @@ fn outcome(industries: &[CountyIndustry]) -> CardOutcome {
     }
 }
 
-/// Pure composition: a line an industry, then where the figures come from.
+/// Pure composition: where the figures come from, then a line an industry.
 fn compose(industries: &[CountyIndustry]) -> Vec<Vec<DossierSegment>> {
-    let mut rows: Vec<_> = industries
-        .iter()
-        .map(|industry| {
+    let source = vec![access::segment(SOURCE.to_owned(), DossierTone::Dim)];
+    std::iter::once(source)
+        .chain(industries.iter().map(|industry| {
             vec![
                 access::segment(format!("{}: ", industry.label), DossierTone::Bone),
                 access::segment(counts(industry), DossierTone::BoneDim),
             ]
-        })
-        .collect();
-    rows.push(vec![access::segment(SOURCE.to_owned(), DossierTone::Dim)]);
-    rows
+        }))
+        .collect()
 }
 
 fn counts(industry: &CountyIndustry) -> String {
@@ -112,10 +112,10 @@ mod tests {
         assert_eq!(
             lines,
             [
+                SOURCE,
                 "Car and truck plants: 28 workplaces, 25,938 people",
                 "Aluminum works: 1 workplace, about 182 people (an estimate)",
                 "Power stations: 20 workplaces. The bureau withholds how many people",
-                SOURCE,
             ]
         );
     }

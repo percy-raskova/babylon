@@ -82,8 +82,9 @@ pub struct CountyIndustry {
 pub struct CountyIndustries(BTreeMap<CountyGeoid, Vec<CountyIndustry>>);
 
 impl CountyIndustries {
-    /// The county's industries, most people first; those with no count come last, most workplaces first. A
-    /// county with none of them has an empty list.
+    /// The county's industries: the mines, mills and plants, then the lines that carry power, gas and water.
+    /// Each group has most people first, and those with no count last, most workplaces first. A county with
+    /// none of them has an empty list.
     #[must_use]
     pub fn county(&self, geoid: CountyGeoid) -> &[CountyIndustry] {
         self.0.get(&geoid).map_or(&[], Vec::as_slice)
@@ -93,27 +94,39 @@ impl CountyIndustries {
 #[derive(Deserialize)]
 struct Names {
     industries: Vec<Name>,
+    left_off: Vec<LeftOff>,
+}
+
+/// A row of the table that a page leaves off; the contract says why.
+#[derive(Deserialize)]
+struct LeftOff {
+    county: String,
+    industry: String,
 }
 
 #[derive(Deserialize)]
 struct Name {
     key: String,
     label: String,
+    /// It carries power, gas or water, and is listed after the mines, mills and plants.
+    #[serde(default)]
+    lines: bool,
 }
 
-fn names() -> Result<BTreeMap<String, String>, CountyIndustryError> {
+fn names() -> Result<(BTreeMap<String, Name>, Vec<LeftOff>), CountyIndustryError> {
     let names: Names = serde_json::from_str(NAMES).map_err(|_| CountyIndustryError::Names)?;
-    Ok(names
+    let industries = names
         .industries
         .into_iter()
-        .map(|name| (name.key, name.label))
-        .collect())
+        .map(|name| (name.key.clone(), name))
+        .collect();
+    Ok((industries, names.left_off))
 }
 
 fn parse_row(
     line: &str,
-    names: &BTreeMap<String, String>,
-) -> Option<(CountyGeoid, CountyIndustry)> {
+    names: &BTreeMap<String, Name>,
+) -> Option<(CountyGeoid, bool, CountyIndustry)> {
     let fields: [&str; 5] = line.split(',').collect::<Vec<_>>().try_into().ok()?;
     let jobs = match (fields[3], fields[4]) {
         (count, "published") => IndustryJobs::Published(count.parse().ok()?),
@@ -121,10 +134,12 @@ fn parse_row(
         ("", "withheld") => IndustryJobs::Withheld,
         _ => return None,
     };
+    let name = names.get(fields[1])?;
     Some((
         CountyGeoid::try_from(fields[0]).ok()?,
+        name.lines,
         CountyIndustry {
-            label: names.get(fields[1])?.clone(),
+            label: name.label.clone(),
             workplaces: fields[2].parse().ok()?,
             jobs,
         },
@@ -140,9 +155,9 @@ fn decode(bytes: &[u8]) -> Result<CountyIndustries, CountyIndustryError> {
         .take(MAX_CSV_BYTES)
         .read_to_string(&mut text)
         .map_err(|_| CountyIndustryError::Digest)?;
-    let names = names()?;
-    let mut counties = BTreeMap::<CountyGeoid, Vec<CountyIndustry>>::new();
-    let mut rows = 0;
+    let (names, left_off) = names()?;
+    let mut counties = BTreeMap::<CountyGeoid, Vec<(bool, CountyIndustry)>>::new();
+    let (mut rows, mut dropped) = (0, 0);
     for (at, line) in text.lines().enumerate() {
         if at == 0 {
             if line != HEADER {
@@ -150,19 +165,37 @@ fn decode(bytes: &[u8]) -> Result<CountyIndustries, CountyIndustryError> {
             }
             continue;
         }
-        let (county, industry) = parse_row(line, &names).ok_or(CountyIndustryError::Row(at))?;
-        counties.entry(county).or_default().push(industry);
+        let (county, lines, industry) =
+            parse_row(line, &names).ok_or(CountyIndustryError::Row(at))?;
         rows += 1;
+        if left_off
+            .iter()
+            .any(|row| line.starts_with(&format!("{},{},", row.county, row.industry)))
+        {
+            dropped += 1;
+        } else {
+            counties.entry(county).or_default().push((lines, industry));
+        }
     }
     if rows != ROWS {
         return Err(CountyIndustryError::Count(rows));
     }
-    for industries in counties.values_mut() {
-        industries.sort_by(|a, b| {
-            (b.jobs.count(), b.workplaces, &a.label).cmp(&(a.jobs.count(), a.workplaces, &b.label))
-        });
+    if dropped != left_off.len() {
+        return Err(CountyIndustryError::Names);
     }
-    Ok(CountyIndustries(counties))
+    let sorted = counties.into_iter().map(|(county, mut industries)| {
+        industries.sort_by(|(a_lines, a), (b_lines, b)| {
+            (a_lines, b.jobs.count(), b.workplaces, &a.label).cmp(&(
+                b_lines,
+                a.jobs.count(),
+                a.workplaces,
+                &b.label,
+            ))
+        });
+        let industries = industries.into_iter().map(|(_, row)| row).collect();
+        (county, industries)
+    });
+    Ok(CountyIndustries(sorted.collect()))
 }
 
 /// The packaged table, decoded once.
@@ -197,20 +230,48 @@ mod tests {
     }
 
     #[test]
-    fn a_count_nothing_bounds_is_left_out_and_comes_last() {
+    fn plants_come_before_lines_and_a_blank_count_comes_last_in_each() {
+        let labels = |geoid: &str| -> Vec<&str> {
+            county(geoid).iter().map(|row| row.label.as_str()).collect()
+        };
         let wayne = county("26163");
         let power = wayne
             .iter()
-            .find(|row| row.label == "Power stations")
+            .position(|row| row.label == "Power stations")
             .expect("Wayne has power stations");
-        assert_eq!(power.jobs, IndustryJobs::Withheld);
-        let first_blank = wayne
-            .iter()
-            .position(|row| row.jobs == IndustryJobs::Withheld)
-            .expect("one is withheld");
-        assert!(wayne[first_blank..]
+        assert_eq!(wayne[power].jobs, IndustryJobs::Withheld);
+        assert!(wayne[power..]
             .iter()
             .all(|row| row.jobs == IndustryJobs::Withheld));
+        assert_eq!(
+            labels("26163")[wayne.len() - 3..],
+            [
+                "Gas supply",
+                "Power lines and supply",
+                "Water and sewer works"
+            ]
+        );
+        assert_eq!(
+            labels("04011"),
+            [
+                "Copper, nickel, lead and zinc mines",
+                "Gold, silver and other metal mines",
+                "Water and sewer works",
+                "Gas supply",
+                "Power lines and supply",
+            ]
+        );
+    }
+
+    /// The bureau files a workplace in Wayne under copper mining, and Wayne has no copper mine.
+    #[test]
+    fn a_mine_that_is_no_mine_is_left_off() {
+        assert!(county("26163")
+            .iter()
+            .all(|row| !row.label.starts_with("Copper, nickel")));
+        assert!(county("04007")
+            .iter()
+            .any(|row| row.label.starts_with("Copper, nickel")));
     }
 
     #[test]

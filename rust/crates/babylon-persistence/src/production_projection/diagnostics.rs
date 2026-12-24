@@ -105,6 +105,9 @@ pub(crate) enum Stage {
     LifecycleEquipment,
     LifecyclePrices,
     LifecycleHouseholds,
+    SavedViewDigest,
+    SavedViewReadings,
+    SavedViewFile,
 }
 
 pub(crate) fn projection<T>(

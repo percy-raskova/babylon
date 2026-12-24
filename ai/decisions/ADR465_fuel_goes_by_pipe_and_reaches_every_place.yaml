@@ -1,0 +1,99 @@
+ADR465_fuel_goes_by_pipe_and_reaches_every_place:
+  status: accepted
+  date: '2026-12-24'
+  title: Fuel and ore go by pipeline and tanker as well as by rail and barge, and into a place none of those reaches they go as ordinary freight
+  issue: PER-405
+  evidence_class: Derived (the ways are the transport reference's own; which of them the good takes is Designed)
+  authority:
+    - >-
+      Director, 2026-12-17: "focusing on wiring what already exists before we
+      expand new systems". The reference holds the Trans-Alaska Pipeline, the
+      refined products lines and the tankers' lanes, and no good of the game went
+      by any of them.
+    - >-
+      ADR343: an economy that is good enough for a game keeps every region at
+      work.
+    - >-
+      ADR405: goods go the way that costs least a tonne. That stays.
+  context: |
+    The game counts coal, ore, oil and gas as one good, a minute of
+    extraction, and wrote it down as dry bulk. The transport reference keeps four
+    classes of cargo apart, and dry bulk goes only by rail, barge and ore dock.
+    So the pipelines and tankers carried nothing, and 44 places (30 of Alaska's
+    counties, the five of Hawaii, Dukes, Nantucket and San Juan counties, and six
+    dependencies) could get no fuel from outside at all.
+
+    Every trade but the shops uses a little of the good. Where none can come a
+    trade runs until its opening stock is used and then asks for no labour:
+      - Nantucket's two power stations, its cafes, care, builders and its food
+        and goods makers asked for almost no hours from period 2 or 3. A county that
+        worked 1.25 million hours in period 1 worked 172 thousand in period 3.
+      - Kalawao's care home stopped the same way, from 4,181 hours to 1,224.
+      - The North Slope of Alaska opens with 2,105 of its workers in the oil fields.
+        They could sell only inside the county, held 40 million units unsold, and
+        asked for no labour in any period. The county lived on the rest until its
+        money ran down.
+    None of that is a dearer or a cheaper good at work. It is a road missing from the
+    map, and it starved the people of all three places.
+  decision: |
+    R1. A scenario may write, for a class of cargo, the other classes whose links
+    carry it too (`[freight.cargo.<class>] also_by`), and the class it goes as into a
+    place that none of those links reaches (`last_leg`). Absent, every class keeps
+    to its own links, so every other world keeps its bytes.
+
+    R2. The game writes both for dry bulk: it goes by the crude oil and the refined
+    products links too, and its last leg is ordinary freight. The North Slope's
+    oil leaves by the pipeline to Valdez and a tanker beyond.
+
+    R3. The last leg is open only for a place nothing else reaches. Boston's fuel
+    does not fly because a plane is there. A town in Alaska that no road or barge
+    reaches has its fuel flown in, as such towns do in fact.
+
+    R4. The way that costs least still decides among the ways that are open
+    (ADR405), and a lane's room still counts what is asked of it.
+  measured: |
+    Two games of 52 periods with nobody acting, alike but for this record.
+
+    In period 7 Nantucket works 1.31 million hours with it and 191 thousand
+    without, the North Slope 934 thousand and 528 thousand, and Kalawao 8.0
+    thousand and 4.2 thousand. Over half of the food need goes unmet somewhere in
+    41 of the 52 periods without it (the North Slope from period 12, Nantucket
+    from 19, Kalawao from 33, the Minor Outlying Islands from 42, Sitka in 20 and
+    21). With it only Kalawao (67 people) goes short, from period 41.
+
+    At home 158.6 million people work at the end with it and 157.9 million
+    without. The worst 13 periods are 2.2 in 100 down and 2.3, against a limit
+    of 15. Puerto Rico ends with 1.46 million at work and 1.38 million.
+
+    The part of each region's hours that goes to others, in points of 100, averaged
+    over periods 16 to 30 and over 40 to 52, without it and then with it:
+    Sub-Saharan Africa 42.2 and 42.0, then 15.1 and 18.9; Mexico 38.6 and 38.6,
+    then 37.8 and 36.9; Russia 45.6 and 45.0, then 48.7 and 45.4; China 47.0 and
+    47.4, then 40.8 and 42.5; India 59.4 and 59.5, then 56.9 and 56.4; Latin
+    America 40.1 and 39.8, then 36.9 and 36.7; the rest of Asia 41.8 and 42.7,
+    then 33.3 and 33.5; West Asia and North Africa 48.4 and 48.4, then 49.7 and
+    49.3. ADR405 has how far games alike but for their session's name differ.
+  alternatives_rejected:
+    - >-
+      Leave it to food stamps, a rule of their own that is built and waits. With them the people of the North Slope
+      buy 89 in 100 of their food from period 18 on and Nantucket's are fed from
+      period 22, but the jobs are gone all the same: it would pay people to
+      live beside a road the map left out.
+    - >-
+      Four goods in place of one. The labour, recipes and prices of coal, ore, oil
+      and gas are one trade in the data the game opens from (ADR386).
+    - >-
+      Let the good go by every class of link everywhere. It would then fly between
+      cities that have a railway wherever that cost least on paper.
+    - >-
+      Write lanes of dry bulk by sea first. The dependencies, Hawaii and
+      Alaska do have such lanes in fact and the reference leaves them out. They
+      need the Army Corps' port figures and are their own record.
+  consequences: |
+    Fuel for Hawaii and the dependencies goes over the lanes the reference has: by
+    ship where it has one and by air for the last leg where it has none. That
+    keeps their trades at work. The lanes by sea that carry it in fact
+    are still to be written.
+  related:
+    - ADR405_goods_go_the_way_that_costs_least
+    - ADR395_a_dependency_buys_outside_when_its_own_maker_is_short

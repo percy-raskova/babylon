@@ -7,6 +7,7 @@ use super::{
     MaterialRuntimeError, MaterialRuntimeFoundation, NoTls, StoredMaterialTick,
     StoredTickReadSource,
 };
+use crate::campaign_names::CampaignNames;
 use crate::history_checkpoint;
 use crate::history_checkpoint::HistoryCheckpoint;
 use crate::production_projection::history::OrderHistory;
@@ -26,6 +27,7 @@ struct CapturedOpen {
     marker: Option<Row>,
     checkpoint: Option<CapturedRuntimeCheckpoint>,
     history: Option<Vec<u8>>,
+    names: CampaignNames,
 }
 
 impl CapturedOpen {
@@ -72,6 +74,7 @@ impl CapturedOpen {
             marker,
             checkpoint,
             history,
+            names: crate::campaign_names::capture(transaction, campaign)?,
         })
     }
 }
@@ -109,6 +112,7 @@ pub(super) fn restore<C>(
     {
         return Err(MaterialRuntimeError::FoundationMismatch);
     }
+    crate::campaign_names::validate(&captured.names, &foundation)?;
     let digest = foundation.digest();
     let lookup = OpeningRegister::from_opening(&foundation.register).map_err(Error::State)?;
     let initial_lookup_chain = material_storage::initial_lookup_chain(&lookup)?;

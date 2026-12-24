@@ -23,6 +23,8 @@ pub use causal_events::{
     decode_event_rows, encode_event_rows, insert_period_events, CausalEventError,
     CommittedEventDecision, CommittedPeriodEvents, StoredEventRow,
 };
+mod campaign_names;
+pub use campaign_names::{CampaignActor, CampaignNames, CampaignWorkplace};
 mod checkpoint;
 mod checkpoint_reference;
 mod class_hours_keyframe;

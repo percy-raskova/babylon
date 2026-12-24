@@ -20,10 +20,11 @@ use practice_contract::{
 
 use super::campaign::{self, CONTACT_HOURS, HOME_SEAT};
 use super::{agitation, growth};
-use babylon_practice_contract::LawJurisdiction;
+use babylon_practice_contract::{LawJurisdiction, OrganizerActParties};
 
 /// The holder of every seat as the game opens. A fixture.
 const INCUMBENTS: u64 = 900;
+const ADMINISTRATION: u64 = 901;
 /// The player's organization, as the organizer fixtures name it.
 const ORGANIZATION: u64 = super::organization::ORGANIZATION;
 const LARGER: Road = Road::Primary(PartyLine::LargerParty);
@@ -193,15 +194,17 @@ fn a_filing_without_affiliation_needs_its_petition_by_the_qualifying_period_and_
 
     // No fee: the filing resolves with an empty account, spends the act's hours and pays nothing.
     let filed = campaign::resolve(&config, &two_doors, filing(HOME_SEAT), 0);
-    let receipt = &filed.journal.receipts[0];
+    let journal = &filed.journal;
+    let receipt = &journal.receipts[0];
     assert_eq!(receipt.outcome, OrganizerOutcome::CandidacyFiled);
     assert_eq!(receipt.hours_spent, CONTACT_HOURS);
-    assert_eq!(filed.journal.campaign_payment, None, "no fee in its place");
+    assert_eq!(journal.campaign_payment, None, "no fee in its place");
     assert_eq!(candidacies(&filed.state), vec![(HOME_SEAT, WITHOUT)]);
     practice_contract::validate_organizer_period_entries(&config, &filed.journal)
         .expect("a filing without a fee owes none");
+    let parties = OrganizerActParties::of(&config);
     let events =
-        practice_contract::organizer_receipt_events(receipt, Some(&filed.journal), [7; 32], 0)
+        practice_contract::organizer_receipt_events(receipt, Some(journal), &parties, [7; 32], 0)
             .expect("the receipt's events");
     assert_eq!(
         events.act.cost,
@@ -509,6 +512,7 @@ fn while_they_hold_every_seat_the_incumbents_file_nothing() {
         practice_contract::incumbents_filing_events(
             &none,
             INCUMBENTS,
+            ADMINISTRATION,
             MICHIGAN_COUNTY_FILING_FEE_MICROS,
             0
         ),
@@ -530,6 +534,7 @@ fn the_incumbents_filing_is_an_act_of_an_organization_its_fee_named_and_not_move
     let events: Vec<CausalEvent> = practice_contract::incumbents_filing_events(
         &filing,
         INCUMBENTS,
+        ADMINISTRATION,
         MICHIGAN_COUNTY_FILING_FEE_MICROS,
         4,
     )
@@ -542,6 +547,13 @@ fn the_incumbents_filing_is_an_act_of_an_organization_its_fee_named_and_not_move
     {
         assert_eq!(event.kind, EventKind::Act);
         assert_eq!(event.actor, Some(EventActor::Organization(INCUMBENTS)));
+        assert_eq!(
+            event.target,
+            Some(practice_contract::EventTarget::Actor(
+                EventActor::StateApparatus(ADMINISTRATION)
+            )),
+            "the county that takes the filing"
+        );
         assert_eq!(
             event.cell,
             practice_contract::organizer_choice_cell(file(

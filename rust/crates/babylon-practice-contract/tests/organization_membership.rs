@@ -6,9 +6,9 @@ use babylon_kernel::clock::TICKS_PER_YEAR;
 use babylon_practice_contract as practice_contract;
 use babylon_practice_contract::{
     BenefitKind, CausalEvent, EventActor, EventCause, EventCost, EventId, EventKind, EventLog,
-    HouseholdStanding, MemberRole, MembershipBenefit, MembershipChange, MembershipDecision,
-    MembershipError, OrganizationDues, OrganizationMember, OrganizationMemberId,
-    OrganizationRoster, OrganizationRosterError,
+    EventTarget, HouseholdStanding, MemberRole, MembershipBenefit, MembershipChange,
+    MembershipDecision, MembershipError, OrganizationDues, OrganizationMember,
+    OrganizationMemberId, OrganizationRoster, OrganizationRosterError,
 };
 
 const ORGANIZATION: u64 = 101;
@@ -68,7 +68,7 @@ fn invitation_act() -> CausalEvent {
         actor: Some(EventActor::Organization(ORGANIZATION)),
         cell: None,
         practice: None,
-        target: None,
+        target: Some(EventTarget::Actor(EventActor::Organization(ORGANIZATION))),
         site: None,
         causes: vec![EventCause::Decision([0xaa; 32])],
         draws: Vec::new(),

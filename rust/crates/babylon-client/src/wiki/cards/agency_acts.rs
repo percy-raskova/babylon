@@ -115,8 +115,8 @@ mod tests {
             assert!(!shown.contains(code), "a page shows no code:\n{shown}");
         }
         assert!(
-            shown.contains("State apparatus 94"),
-            "the acts are the agency's own:\n{shown}"
+            shown.contains("Act | City PD | acts by tree node 5d5d5d5d | to member 0a0a0a0a of Workers' Collective"),
+            "the acts are the agency's own, by name and target:\n{shown}"
         );
         assert!(
             !shown.contains("State apparatus 77"),

@@ -727,6 +727,7 @@ impl DurableMaterialRuntime {
         // Staffed rule ownership is fallible: refuse before any founding rows
         // become durable, so dropping this transaction also removes enrollment.
         crate::organizer_archive::insert_projection(&mut tx, campaign, &foundation.register)?;
+        crate::campaign_names::insert(&mut tx, campaign, &foundation)?;
         let body_attribution = crate::organizer_runtime::opening_body_attribution(&foundation);
         let session = foundation.into_session()?;
         tx.commit()?;

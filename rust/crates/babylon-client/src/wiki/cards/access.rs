@@ -19,7 +19,7 @@ use babylon_persistence::observer_reader::{
 #[cfg(test)]
 use babylon_persistence::production_observation::ProductionSnapshot;
 use babylon_persistence::production_observation::{self, WorkChangeScope};
-use babylon_persistence::CausalEventError;
+use babylon_persistence::{CampaignNames, CausalEventError};
 use babylon_practice_contract::{CausalEvent, EventCause, EventDecision, EventId};
 
 use crate::class_graph::read::{ClassGraphReading, ClassGraphRefusal, PageObservation};
@@ -418,6 +418,8 @@ pub(crate) struct PeriodEventsRead {
     pub(crate) events: Vec<CausalEvent>,
     /// The body of each decision a cause names, where a period stored one.
     pub(crate) decisions: Vec<EventDecision>,
+    /// The campaign's name for each id the events carry.
+    pub(crate) names: CampaignNames,
 }
 
 /// The committed events of the page's period through the full observer's reader, bound to the
@@ -465,10 +467,14 @@ pub(crate) fn period_events_read(request: &CardRequest) -> Result<PeriodEventsRe
             Err(error) => return Err(refused(&error)),
         }
     }
+    let names = reader
+        .campaign_names(request.campaign)
+        .map_err(|error| refused(&error))?;
     Ok(PeriodEventsRead {
         period: committed.period,
         events: committed.events,
         decisions,
+        names,
     })
 }
 
@@ -511,6 +517,7 @@ pub(crate) fn event_rows(
         period: period.period,
         events: &period.events,
         decisions: &period.decisions,
+        names: &period.names,
     };
     let chosen = with_what_came_after(&period.events, own);
     let mut rows = Vec::new();

@@ -1721,6 +1721,7 @@ fn append_preview_result(text: &mut String, client: &OrganizerClient, preview: &
                 | OrganizerChoice::DeclareDoctrine { .. }
                 | OrganizerChoice::CallStrike { .. }
                 | OrganizerChoice::WithdrawStrike
+                | OrganizerChoice::Engage(_)
         ) {
             text.push_str("\nThey decide for themselves whether to take part.");
         }

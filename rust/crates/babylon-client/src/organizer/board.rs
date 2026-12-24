@@ -677,6 +677,7 @@ fn paint_cards(
                             ChoiceAvailability::Accepted { .. } if !ours => {
                                 "The other is set".to_owned()
                             }
+                            availability if ours => copy::plan_standing(availability, term.choice),
                             availability => copy::availability(availability),
                         };
                         format!("{status}   /   {standing}")

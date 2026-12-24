@@ -255,6 +255,33 @@ fn selected_hover_and_disabled_states_keep_selection_and_explain_pending_authori
     );
 }
 
+/// Playing the first fight, the card read "Ready to do" and Advance ran the routine in its place.
+#[test]
+fn a_plan_that_waits_for_us_says_that_advance_runs_the_routine() {
+    let (mut app, _) = tests::admitted_scene_fixture();
+    let warned = |app: &mut App| {
+        app.update();
+        app.update();
+        let world = app.world_mut();
+        let said: Vec<_> = world
+            .query::<&Text>()
+            .iter(world)
+            .map(|text| text.0.clone())
+            .collect();
+        let told = |line: &str| said.iter().any(|text| text.contains(line));
+        (
+            told("OUR PLAN   /   Not confirmed yet"),
+            told("This plan isn't confirmed. Advance now, and our routine runs instead."),
+        )
+    };
+    app.world_mut()
+        .write_message(OrganizerAction::Choose(OrganizerChoice::Hold));
+    assert_eq!(warned(&mut app), (false, false), "the routine runs anyway");
+    app.world_mut()
+        .write_message(OrganizerAction::Choose(OrganizerChoice::Reinforce));
+    assert_eq!(warned(&mut app), (true, true));
+}
+
 #[test]
 fn failed_pending_advance_keeps_its_actual_error_visible_without_resubmitting() {
     let (mut app, _) = tests::admitted_scene_fixture();

@@ -79,6 +79,34 @@ pub(super) fn availability(term: ChoiceAvailability) -> String {
     }
 }
 
+/// Whether the plan on the table still waits for us to confirm it. Without that, Advance runs the routine.
+fn waits_for_us(term: ChoiceAvailability, choice: OrganizerChoice) -> bool {
+    term == ChoiceAvailability::Reviewable && choice != OrganizerChoice::Hold
+}
+
+/// How the plan on the table stands.
+pub(super) fn plan_standing(term: ChoiceAvailability, choice: OrganizerChoice) -> String {
+    if waits_for_us(term, choice) {
+        "Not confirmed yet".into()
+    } else {
+        availability(term)
+    }
+}
+
+/// What Advance does while the plan on the table waits for us, or nothing where none does.
+pub(super) fn unconfirmed(comparison: Option<&workspace::ChoiceComparison>) -> &'static str {
+    let waits = comparison.is_some_and(|choices| {
+        choices.alternatives.iter().any(|term| {
+            term.choice == choices.draft_choice && waits_for_us(term.availability, term.choice)
+        })
+    });
+    if waits {
+        "This plan isn't confirmed. Advance now, and our routine runs instead."
+    } else {
+        ""
+    }
+}
+
 fn aid_card_terms(view: &OrganizerView, choice: &PracticeChoice) -> Option<String> {
     use babylon_persistence::runtime_session::{
         OrganizerAidTransportPreview, OrganizerAllocation, OrganizerGiftConsent,

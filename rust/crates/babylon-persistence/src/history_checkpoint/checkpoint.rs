@@ -2,7 +2,7 @@
 
 use crate::production_projection::history::{Delivery, FinalOrder, FinalTotals, OrderHistory};
 use crate::production_projection::lifecycle;
-use crate::production_projection::ProductionProjectionError;
+use crate::production_projection::CompletedPeriod;
 use babylon_kernel::content_digest;
 use babylon_material_circuit::{
     FinalDemandOrder, FinalDemandPrincipalId, GoodId, MaterialCatalog, MaterialCircuitState,
@@ -203,18 +203,22 @@ pub(crate) struct LookupChains {
     pub(crate) current: [u8; 32],
 }
 
-/// The order history after a closing period: the previous period's, with this one folded in exactly as the
-/// observer's replay does. `None` where the previous one is unknown or the fold refuses, which never refuses the
-/// period: it then commits without a checkpoint, and observers replay it.
+/// The order history after a closing period whose orders are joined: the previous period's, with this one folded in
+/// exactly as the observer's replay does: the single lifecycle validator, then the order index. `None` where the
+/// previous one is unknown or the fold refuses, which never refuses the period: it then commits without a
+/// checkpoint, and observers replay it.
 pub(crate) fn orders_after(
     previous: Option<&OrderHistory>,
     catalog: &MaterialCatalog,
     prior: &MaterialCircuitState,
     current: &MaterialCircuitState,
     receipts: &MaterialTickReceipts,
+    period: &CompletedPeriod,
 ) -> Option<OrderHistory> {
-    let mut orders = previous.cloned()?;
-    fold_period(&mut orders, catalog, prior, current, receipts).ok()?;
+    let period = period.orders();
+    let mut orders = previous?.clone();
+    lifecycle::validate_joined(catalog, prior, current, receipts, period).ok()?;
+    orders.record(catalog, prior, period).ok()?;
     Some(orders)
 }
 
@@ -233,22 +237,6 @@ pub(crate) fn checkpoint_bytes(
     }
     .encode()
     .ok()
-}
-
-/// Fold one committed period into the order history exactly as the observer's replay does:
-/// the single lifecycle validator, then the order index.
-///
-/// # Errors
-/// Returns the validator's or the index's refusal; the history is then unusable.
-fn fold_period(
-    orders: &mut OrderHistory,
-    catalog: &MaterialCatalog,
-    prior: &MaterialCircuitState,
-    current: &MaterialCircuitState,
-    receipts: &MaterialTickReceipts,
-) -> Result<(), ProductionProjectionError> {
-    let period = lifecycle::validate_period(catalog, prior, current, receipts)?;
-    orders.record(catalog, prior, &period)
 }
 
 fn put_count(bytes: &mut Vec<u8>, count: usize) -> Result<(), HistoryCheckpointError> {

@@ -28,8 +28,9 @@ use crate::money_journal::{
 use crate::observer_reader::{
     ClosedView, ClosingPeriod, CompanyDraws, GameViews, SavedViews, ViewFounding,
 };
-use crate::production_projection::diagnostics::{Stage, Timing};
+use crate::production_projection::diagnostics::{self, Stage, Timing};
 use crate::production_projection::history::OrderHistory;
+use crate::production_projection::{self, CompletedPeriod, ProductionProjectionError};
 use crate::runtime::RustPersistenceRuntimeError;
 use crate::stored_tick;
 
@@ -1082,6 +1083,7 @@ impl DurableMaterialRuntime {
             history: self.history.as_ref(),
             closing: &candidate,
             receipts: OnceLock::new(),
+            completed: OnceLock::new(),
             orders: OnceLock::new(),
         };
         let work = self.records.closing();
@@ -1321,6 +1323,9 @@ struct PeriodStart<'a> {
     closing: &'a PreparedMaterialTick<HypergraphStore>,
     /// The period's receipts, once anyone has read them. `None` where they can't be read.
     receipts: OnceLock<Option<MaterialTickReceipts>>,
+    /// The period's own orders and what moved on them, once anyone has joined them. `None` where they don't carry one
+    /// world to the other.
+    completed: OnceLock<Option<CompletedPeriod>>,
     /// The orders after the period, once anyone has worked them out. `None` where they can't be.
     orders: OnceLock<Option<OrderHistory>>,
 }
@@ -1335,6 +1340,27 @@ impl PeriodStart<'_> {
             .as_ref()
     }
 
+    /// Joining a country's orders takes several seconds, so the orders after the period and its view read one join.
+    fn completed(&self) -> Option<&CompletedPeriod> {
+        self.completed
+            .get_or_init(|| {
+                diagnostics::timed_projection(
+                    Stage::LifecycleOrders,
+                    self.closing.identity().resolve_tick(),
+                    || {
+                        production_projection::complete(
+                            self.session.catalog(),
+                            self.session.material().state(),
+                            self.closing.material().register().state(),
+                            self.receipts().ok_or(ProductionProjectionError::State)?,
+                        )
+                    },
+                )
+                .ok()
+            })
+            .as_ref()
+    }
+
     /// Whoever asks first works them out, and the others wait for that.
     fn orders(&self) -> Option<&OrderHistory> {
         self.orders
@@ -1345,6 +1371,7 @@ impl PeriodStart<'_> {
                     self.session.material().state(),
                     self.closing.material().register().state(),
                     self.receipts()?,
+                    self.completed()?,
                 )
             })
             .as_ref()
@@ -1359,8 +1386,9 @@ impl PeriodStart<'_> {
                 campaign: self.campaign,
                 session: self.session,
                 closing: self.closing,
-                orders: self.orders()?,
                 receipts: self.receipts()?,
+                completed: self.completed()?,
+                orders: &|| self.orders(),
             },
         )
         .inspect_err(|cause| eprintln!("the view of a period: {cause}"))

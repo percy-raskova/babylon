@@ -19,10 +19,12 @@ use crate::economic_flows::FoundingAccounts;
 use crate::identity::CampaignId;
 use crate::michigan_economy;
 use crate::observer_material::ClosedFrame;
-use crate::production_observation::ProductionStaffingAccount;
+use crate::production_observation::{ProductionSnapshot, ProductionStaffingAccount};
 use crate::production_projection::diagnostics::{Stage, Timing};
 use crate::production_projection::history::OrderHistory;
-use crate::production_projection::{self, context, staffing};
+use crate::production_projection::{
+    self, context, staffing, CompletedPeriod, ProductionProjectionError,
+};
 use crate::stored_tick::StoredEvent;
 use babylon_graph::hypergraph_store::HypergraphStore;
 use babylon_tick::material_replay::{MaterialReplaySession, PreparedMaterialTick};
@@ -74,8 +76,10 @@ pub(crate) struct ClosingPeriod<'a> {
     pub(crate) session: &'a MaterialReplaySession<HypergraphStore>,
     pub(crate) closing: &'a PreparedMaterialTick<HypergraphStore>,
     pub(crate) receipts: &'a MaterialTickReceipts,
-    /// The orders after the period.
-    pub(crate) orders: &'a OrderHistory,
+    /// The period's own orders and what moved on them.
+    pub(crate) completed: &'a CompletedPeriod,
+    /// The orders after the period. Whoever asks may wait for them.
+    pub(crate) orders: &'a (dyn Fn() -> Option<&'a OrderHistory> + Sync),
 }
 
 /// The view of a closing period, but for the digest of the envelope that the period is stored under.
@@ -90,49 +94,34 @@ impl ClosedView {
     pub(crate) fn of(founding: &ViewFounding, period: &ClosingPeriod<'_>) -> Result<Self> {
         let identity = period.closing.identity();
         let tick = identity.resolve_tick();
-        let register = period.closing.material().register();
-        let view = founding.capture.view();
-        let projection = Timing::start(Stage::CurrentProjection, tick);
-        let mut production = production_projection::project_economic_current(
-            EconomicProjectionView {
-                continued: period.session.continued(),
-                ..view
-            },
-            period.session.catalog(),
-            register,
-            Some(period.session.material()),
-            Some((period.receipts, identity.receipt_digest())),
-            period.orders,
+        // The projection takes longest. The staffing and the readings ask nothing of it.
+        let (production, staffing, readings) = thread::scope(|scope| {
+            let staffing = scope.spawn(|| {
+                let _timing = Timing::start(Stage::Staffing, tick);
+                staffing_accounts(period)
+            });
+            let readings = scope.spawn(|| {
+                let _timing = Timing::start(Stage::SavedViewReadings, tick);
+                readings(founding, period)
+            });
+            let production = {
+                let _timing = Timing::start(Stage::CurrentProjection, tick);
+                production(founding, period)
+            };
+            (
+                production,
+                staffing.join().unwrap_or(Err(INVALID)),
+                readings.join().unwrap_or(Err(INVALID)),
+            )
+        });
+        let (mut production, readings) = (production?, readings?);
+        production.staffing_accounts = staffing?;
+        context::attach_observed_context(
+            founding.capture.view(),
+            ObserverVisibility::FullObserver,
+            &mut production,
         )
         .map_err(|_| INVALID)?;
-        drop(projection);
-        let staffing = Timing::start(Stage::Staffing, tick);
-        production.staffing_accounts = staffing_accounts(period)?;
-        drop(staffing);
-        context::attach_observed_context(view, ObserverVisibility::FullObserver, &mut production)
-            .map_err(|_| INVALID)?;
-        let graph = period.closing.graph_report();
-        let _readings = Timing::start(Stage::SavedViewReadings, tick);
-        let readings = saved_readings::readings(
-            period.campaign,
-            ReadingsFounding {
-                company: CompanyFounding {
-                    capture: &founding.capture,
-                    holds_portfolios: period.session.catalog().company_portfolios.is_some(),
-                    scope: graph.result_stable_graph().scenario_scope(),
-                },
-                accounts: &founding.accounts,
-                companies: founding.companies.as_deref(),
-            },
-            ClosedFrame {
-                identity,
-                opening: period.session.material(),
-                register,
-                receipts: period.receipts,
-                draws: &CompanyDraws::of_choices(&graph.report().choice_receipts)
-                    .map_err(|_| INVALID)?,
-            },
-        )?;
         Ok(Self {
             snapshot: ObserverEconomySnapshot {
                 campaign_id: period.campaign.as_uuid().to_string(),
@@ -180,6 +169,48 @@ impl ClosedView {
             )
             .map_err(|_| ObserverEconomyError::SavedView)
     }
+}
+
+/// The production of the period, but for its staffing and what was observed of the country.
+fn production(founding: &ViewFounding, period: &ClosingPeriod<'_>) -> Result<ProductionSnapshot> {
+    production_projection::project_closing(
+        EconomicProjectionView {
+            continued: period.session.continued(),
+            ..founding.capture.view()
+        },
+        period.session.catalog(),
+        period.closing.material().register(),
+        period.session.material(),
+        (period.receipts, period.closing.identity().receipt_digest()),
+        period.completed,
+        &|| (period.orders)().ok_or(ProductionProjectionError::History),
+    )
+    .map_err(|_| INVALID)
+}
+
+/// What the pages of the view ask of the period beyond it.
+fn readings(founding: &ViewFounding, period: &ClosingPeriod<'_>) -> Result<FrameReadings> {
+    let graph = period.closing.graph_report();
+    saved_readings::readings(
+        period.campaign,
+        ReadingsFounding {
+            company: CompanyFounding {
+                capture: &founding.capture,
+                holds_portfolios: period.session.catalog().company_portfolios.is_some(),
+                scope: graph.result_stable_graph().scenario_scope(),
+            },
+            accounts: &founding.accounts,
+            companies: founding.companies.as_deref(),
+        },
+        ClosedFrame {
+            identity: period.closing.identity(),
+            opening: period.session.material(),
+            register: period.closing.material().register(),
+            receipts: period.receipts,
+            draws: &CompanyDraws::of_choices(&graph.report().choice_receipts)
+                .map_err(|_| INVALID)?,
+        },
+    )
 }
 
 /// The staffing of the period, from the graphs on both sides of it and what its staffing rule said.

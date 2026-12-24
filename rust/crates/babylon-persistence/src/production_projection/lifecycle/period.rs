@@ -15,7 +15,7 @@ use babylon_material_circuit::{
 
 use babylon_tick::material_world::MaterialTickReceipts;
 
-use super::super::diagnostics;
+use super::super::diagnostics::{self, Stage};
 use babylon_material_circuit::GoodId;
 use babylon_material_circuit::SiteId;
 use babylon_material_circuit::UnitId;
@@ -1038,13 +1038,27 @@ pub(crate) fn validate_period(
     current: &MaterialCircuitState,
     receipt: &MaterialTickReceipts,
 ) -> Result<PeriodOrders> {
-    use super::super::diagnostics::Stage;
-    let tick = receipt.resolve_tick;
     let orders = diagnostics::projection(
         Stage::LifecycleOrders,
-        tick,
+        receipt.resolve_tick,
         join(catalog, prior, current, receipt),
     )?;
+    validate_joined(catalog, prior, current, receipt, &orders)?;
+    Ok(orders)
+}
+
+/// [`validate_period`] for a period whose orders are joined already.
+///
+/// # Errors
+/// As [`validate_period`].
+pub(crate) fn validate_joined(
+    catalog: &MaterialCatalog,
+    prior: &MaterialCircuitState,
+    current: &MaterialCircuitState,
+    receipt: &MaterialTickReceipts,
+    orders: &PeriodOrders,
+) -> Result<()> {
+    let tick = receipt.resolve_tick;
     diagnostics::projection(
         Stage::LifecycleServices,
         tick,
@@ -1058,7 +1072,7 @@ pub(crate) fn validate_period(
     diagnostics::projection(
         Stage::LifecyclePrices,
         tick,
-        super::super::prices::validate(catalog, prior, current, receipt, &orders),
+        super::super::prices::validate(catalog, prior, current, receipt, orders),
     )?;
     if recurring(prior).is_some() {
         diagnostics::projection(
@@ -1067,5 +1081,5 @@ pub(crate) fn validate_period(
             super::super::households::completed_balances(catalog, prior, current, receipt),
         )?;
     }
-    Ok(orders)
+    Ok(())
 }

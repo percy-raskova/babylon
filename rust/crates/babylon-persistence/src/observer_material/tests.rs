@@ -431,12 +431,20 @@ fn drive_stored_periods(
         // Exactly the runtime's commit step.
         let receipts = material_world::decode_material_receipts(next.material().receipt_bytes())
             .expect("the period's receipts decode");
+        let completed = production_projection::complete(
+            session.catalog(),
+            session.material().state(),
+            next.material().register().state(),
+            &receipts,
+        )
+        .expect("the period's orders join");
         orders = history_checkpoint::orders_after(
             orders.as_ref(),
             session.catalog(),
             session.material().state(),
             next.material().register().state(),
             &receipts,
+            &completed,
         );
         let stored = orders.as_ref().and_then(|orders| {
             history_checkpoint::checkpoint_bytes(

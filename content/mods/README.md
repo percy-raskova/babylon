@@ -38,6 +38,44 @@ fields. A mod that writes one of these fields fails when the game founds.
 A mod adds rules only. It cannot declare fields, change a shipped rule or
 remove one.
 
+## Cut a region abroad off
+
+Each region abroad is a `REGION` node. `region/code` is its number: 1 Canada,
+2 Mexico, 3 China, 4 Russia, 5 India, 6 Japan, 7 the European Union, 8 the rest
+of Europe, 9 Latin America and the Caribbean, 10 West Asia and North Africa,
+11 Africa south of the Sahara, 12 the rest of Asia and the Pacific.
+
+`region/shipped-grams` is what it sent the country in the last period. The engine
+writes that field, and a mod can only read it. To limit a region, set
+`region/limited` to 1 and `region/limit-grams` to the most it may send in a
+period. The limit holds until a rule sets `region/limited` to 0. Anchor the rule
+`:after metabolism`: it runs once the period has closed, and the next period's
+goods move under it:
+
+```lisp
+(rule my-mod/china-stops-shipping
+  :role mechanic
+  :evidence designed
+  :material-basis "From period 27 China sends the country nothing."
+  :fuel 64
+  (anchor :after metabolism)
+  (bindings
+    (binding period :tick)
+    (binding code :field region/code))
+  (when (and (= period 26) (= code 3)))
+  (effects
+    (update-node self region/limited (set 1))
+    (update-node self region/limit-grams (set 0))))
+```
+
+Regions also break away in the game itself, once a region's movement outweighs
+its police (`content/scenarios/national/labour-access.bsl`). A mod can move that
+race. `region/members` is the number of people in the movement,
+`region/police-bps` the part of taxes that pays the police, `region/recruit-hours`
+the hours it takes to win one person over, and `region/holder` who holds the
+region: 1 its own owners, 2 rulers on a cut of what leaves, 3 its working people.
+Only a region with holder 2 can break away.
+
 ## A rule
 
 ```lisp

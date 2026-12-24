@@ -18,6 +18,10 @@ answer: a run is short, refused, or of the wrong kind) or NOT MEASURED (nothing
 recorded can answer it yet). The exit status is 1 when any criterion is FAIL or
 ERROR.
 
+Criterion 2 judges the closes before the first region abroad breaks away, and
+reports the ones from then on without failing them (ADR392 B11, the Director's
+ruling of 2026-12-23): what a break does to jobs at home is the game's subject.
+
 Thresholds: criterion 2's limits are the Director's (ADR343 G6). Every other
 number below is Designed by this checker, because ADR343 gives the criterion in
 words only; each is named in its row and in ``THRESHOLDS``.
@@ -102,6 +106,19 @@ class Record:
     path: str
     opening: dict[str, Any]
     periods: list[dict[str, Any]]
+    final: dict[str, Any] = field(default_factory=dict)
+
+    @property
+    def first_break(self) -> int | None:
+        """The first close in which a region abroad had broken away (ADR392), or None."""
+        pages = [row.get("abroad") or {} for row in [*self.periods, self.final]]
+        since = [
+            int(region["loss"]["since"])
+            for page in pages
+            for region in page.get("regions", [])
+            if region.get("loss")
+        ]
+        return min(since, default=None)
 
     @property
     def session(self) -> str:
@@ -129,7 +146,8 @@ def load_record(path: Path) -> Record:
     for row in rows:
         if row.get("kind") == "period":
             by_period[int(row["period"])] = row
-    return Record(str(path), opening, [by_period[p] for p in sorted(by_period)])
+    final = next((r for r in reversed(rows) if r.get("kind") == "final"), {})
+    return Record(str(path), opening, [by_period[p] for p in sorted(by_period)], final)
 
 
 def _pct(value: float) -> str:
@@ -179,11 +197,14 @@ def counties_series(record: Record) -> list[float]:
     return series
 
 
-def pacing(series: list[float]) -> dict[str, Any]:
-    """Criterion 2's three readings, as ADR343 G6 measured them."""
-    turns = [(series[i] / series[i - 1] - 1, i) for i in range(1, len(series))]
-    worst_turn = min(turns)
-    years = [(series[i + YEAR] / series[i] - 1, i, i + YEAR) for i in range(len(series) - YEAR)]
+def pacing(series: list[float], start: int = 1) -> dict[str, Any]:
+    """Criterion 2's three readings, as ADR343 G6 measured them, for the falls that end at ``start`` or later."""
+    turns = [(series[i] / series[i - 1] - 1, i) for i in range(start, len(series))]
+    worst_turn = min(turns, default=(0.0, 0))
+    years = [
+        (series[i] / series[i - YEAR] - 1, i - YEAR, i)
+        for i in range(max(start, YEAR), len(series))
+    ]
     worst_year = min(years) if years else None
     first = series[: TWO_YEARS + 1]
     return {
@@ -197,20 +218,36 @@ def pacing(series: list[float]) -> dict[str, Any]:
 
 
 def criterion_2(record: Record, periods: int) -> Result:
-    """It's paced: no turn loses more than 6% of jobs, no year 15%, the first two years within 15%."""
+    """It's paced: no turn loses more than 6% of jobs, no year 15%, the first two years within 15%.
+
+    The limits hold until a region abroad breaks away. The closes from then on are measured and reported.
+    """
     if record.policy != "hold":
         return Result(ERROR, f"policy {record.policy!r}: criterion 2 reads a run where nobody acts")
     why = complete(record, max(periods, TWO_YEARS))
     if why:
         return Result(ERROR, why)
-    reading = pacing(counties_series(record))
+    series = counties_series(record)
+    first_break = record.first_break
+    reading = pacing(series[:first_break])
+    year = reading["worst_year"]
     measured = (
         f"worst turn {_pct(reading['worst_turn'])} (close {reading['worst_turn_close']}); "
-        f"worst 13 {_pct(reading['worst_year'])}; first 26 low {_pct(reading['first_two_years_low'])}"
+        f"worst 13 {'none yet' if year is None else _pct(year)}; "
+        f"first 26 low {_pct(reading['first_two_years_low'])}"
     )
+    if first_break is not None:
+        after = pacing(series, first_break)
+        reading |= {"first_break": first_break, "after_break": after}
+        after_year = after["worst_year"]
+        measured += (
+            f"; a region abroad broke away in close {first_break}, and from then on, not judged: "
+            f"worst turn {_pct(after['worst_turn'])} (close {after['worst_turn_close']}), "
+            f"worst 13 {'none yet' if after_year is None else _pct(after_year)}"
+        )
     ok = (
         reading["worst_turn"] >= WORST_TURN
-        and reading["worst_year"] >= WORST_YEAR
+        and (year is None or year >= WORST_YEAR)
         and reading["first_two_years_low"] >= FIRST_TWO_YEARS
     )
     return Result(PASS if ok else FAIL, measured, reading)
@@ -456,7 +493,8 @@ CRITERIA: list[tuple[int, str, str]] = [
     (
         2,
         "It's paced",
-        "worst turn >= -6%; worst 13 closes >= -15%; first 26 closes >= -15% (G6)",
+        "until a region abroad breaks away: worst turn >= -6%; worst 13 closes >= -15%; "
+        "first 26 closes >= -15% (G6, ADR392 B11)",
     ),
     (3, "It can turn", f"a fall >= {FALL_MIN:.0%} regains >= {RECOVERY_SHARE:.0%} (Designed)"),
     (

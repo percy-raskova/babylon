@@ -9,6 +9,9 @@
 - Aid that keeps a household fed counts as that, however dear a shortage makes food.
 - People in Puerto Rico and four other colonies get the food aid and the pensions they
   are paid in fact, and their workplaces can order from outside when a maker is short.
+- Goods go the way that costs least, so ships carry what planes used to.
+- Where to strike counts the wear of an employer's idle machines and shows the goods it
+  could still sell, and Where to organize says where to look first.
 - The first turns say what is at stake and what to do next.
 - A region abroad can break away, over what happens inside it. The news says why it
   left and what that does to jobs, prices and imperial rent at home, and a board, The

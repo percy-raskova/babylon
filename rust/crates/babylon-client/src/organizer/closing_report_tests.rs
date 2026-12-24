@@ -503,6 +503,10 @@ fn a_complete_campaign_shows_its_end_in_place_of_choices() {
 #[path = "strike_fund_tests.rs"]
 pub(crate) mod strike_fund_tests;
 
+/// The world abroad's tests, here for the same reason.
+#[path = "abroad_tests.rs"]
+mod abroad_tests;
+
 /// The report with `graph` read for the final period, as the class read leaves it.
 fn report_with(app: &App, graph: ClassGraph) -> String {
     let session = app.world().resource::<ObserverSession>();

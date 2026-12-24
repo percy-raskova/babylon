@@ -1,0 +1,59 @@
+ADR472_a_public_office_cuts_pay_when_its_public_body_left_it_short:
+  status: accepted
+  date: '2026-12-24'
+  title: A public office has no loss of its own to cut pay for; it cuts only where its public body paid less than its grants asked for
+  issue: PER-385
+  evidence_class: Derived (ADR325 N3 read with ADR323 PF4 and ADR314 A15)
+  authority:
+    - >-
+      ADR325 N3 (Director, 2026-11-25, asked what the economy's rules should do
+      with public providers; the text of the pick): "A public
+      provider runs on its public body's money, not on sales. The resting
+      price, the step-down and the owner's restart skip it. It hires within its
+      grant and is cut when its public body runs short, as the opening's rule
+      on public money already says."
+    - >-
+      ADR314 A15 (Director): "A cut for those at work is an act, taken by a
+      workplace that loses money and can replace them. The benefit and the
+      minimum wage are the floor."
+  context: |
+    The pay rule (ADR323 PF4) cut the rate 2.5% at every workplace whose net
+    income was under nothing. It read a public office's books like a
+    business's. A grant covers what an office's cash lacks (ADR381), so an
+    office that spends money it already holds shows a loss, and a grant for a
+    period's cash never covers the wear of machines. At Wayne County's federal
+    offices pay fell 45% in 34 periods this way.
+  decision: |
+    R1. THE SIGN. A public office is a workplace some public body grants its
+    operating money or its agency's payroll. Its own net income decides
+    nothing. It is short of money where one of those grants asked for more in
+    the period than its public body paid. Then it cuts by A15 as any employer
+    does: one step, if people looking for work would take the pay. A business
+    is read as before.
+
+    R2. WHAT HOLDS THE SPENDING. Nothing is added to any grant. An office
+    plans its hours from the cash it holds, and its public body offers no more
+    than it has, so an office whose costs outgrow its grant works fewer hours.
+    That is N3's "it hires within its grant".
+  measured: |
+    2026-12-24, dev 8144a01fd, the same dice with this rule and without it.
+    The first nine periods; the 72 periods follow. Wayne County's federal
+    offices paid $44.57 an hour in period 9 without it, 20% down, and $55.97
+    with it, the opening's rate. They work 1.11 million hours in place of
+    1.27, because their grant of $154.7 million a period covers no more. Two
+    of 1,289 public offices were left short that period.
+  alternatives_rejected:
+    - >-
+      No pay cut at a public office at all: a city that runs out of money cuts
+      pay, and N3 says the office is cut then.
+    - >-
+      Leave the wear of machines out of an office's loss: it would still cut
+      pay in every period that it spends its own cash.
+    - >-
+      Raise each grant to the office's costs: that spends money its public
+      body may not have.
+  related:
+    - ADR325_the_countrys_numbers_before_the_pay_fight
+    - ADR323_the_pay_fight
+    - ADR381_a_grant_covers_what_a_public_workplace_needs
+    - ADR400_pay_cuts_are_the_countys_news

@@ -143,8 +143,8 @@ pub struct NationalGamePolicy {
 /// period: what it uses in one, and what it makes in one.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GameStocksByTrade {
-    /// What a trade holds of its supplies when a period closes. Never under one period: the next period's work
-    /// is done from it.
+    /// What a trade holds of its supplies when a period closes. Never under one period: by sea a delivery takes
+    /// two, and a workplace with less would stop with nothing wrong.
     pub supplies_bps: BTreeMap<EconomicFunction, u64>,
     /// What a maker of a stored good keeps of its own output.
     pub finished_bps: BTreeMap<EconomicFunction, u64>,

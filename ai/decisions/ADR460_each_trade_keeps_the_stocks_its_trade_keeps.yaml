@@ -32,12 +32,15 @@ ADR460_each_trade_keeps_the_stocks_its_trade_keeps:
     more, which is what a delivery takes. `supplies_bps` in `[stocks_by_trade]`
     gives the first figure for each trade.
 
-    R2. THE LEAST. No trade holds less than one period of supplies at a close.
-    The next period's work is done from them: with less, a workplace would stop
-    in a period when nothing has gone wrong. So a trade whose public figure is
-    under one period takes one, and its target stays the two periods every
-    trade had. Power, food, mining, building, consumer goods and government
-    keep that least.
+    R2. THE LEAST. No trade orders up to less than the two periods every trade
+    had: one on hand when a period closes and one on the way. Goods that land
+    in a period can be used in it, so where a delivery takes one period a
+    workplace always has another to spare. By sea a delivery takes two
+    (ADR405): both periods are then on the way, the workplace works from what
+    lands, and it has nothing to spare. Under that it would stop in a period
+    when nothing has gone wrong. So a trade whose public figure is under one
+    period on hand takes one. Power, food, mining, building, consumer goods
+    and government keep that least.
 
     R3. FINISHED GOODS. A maker of a stored good keeps of its own product what
     its trade keeps in fact (`finished_bps`): about half a period, where the
@@ -94,8 +97,9 @@ ADR460_each_trade_keeps_the_stocks_its_trade_keeps:
       with more on its shelf holds out longer. The makers' finished goods are
       what a strike runs down first.
     - >-
-      The public figure where it is under a period: a delivery takes a period,
-      so a food maker with 0.37 of one on hand would stop in every period.
+      The public figure where it is under a period: a food maker with 0.37 of
+      one on hand would run while every delivery comes by land, and stop as
+      soon as one comes by sea.
     - >-
       Shops by the public figure for retail.
   measured: |

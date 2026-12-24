@@ -659,7 +659,7 @@ fn shelf_lines(circuit: &CircuitFacts, plan: &PlanFacts, open: &PlanOpen) -> Vec
         if hours == 0 || process.inputs.is_empty() {
             continue;
         }
-        let shelves = by.entry(circuit.kind(process.site)).or_default();
+        let shelves = by.entry(circuit.place_kind(process.site)).or_default();
         shelves.working += 1;
         shelves.hours += hours;
         let worst = process

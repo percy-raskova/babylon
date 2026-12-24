@@ -211,6 +211,8 @@ fn rows(grid: &Grid, flows: &[Flow], holders: &[Holder]) -> i128 {
 /// What is read of the opening once.
 pub struct CircuitFacts {
     sites: BTreeMap<SiteId, Holder>,
+    /// The workplaces of the United States dependencies, which `sites` counts abroad.
+    dependencies: BTreeSet<SiteId>,
     households: BTreeMap<FinalDemandPrincipalId, Holder>,
     /// The companies, organizations and public accounts the opening places outside the counties.
     abroad: BTreeSet<AccountId>,
@@ -264,6 +266,12 @@ impl CircuitFacts {
                 (site.site_id, holder)
             })
             .collect();
+        let dependencies = opening
+            .sites
+            .iter()
+            .filter(|site| economy_health::scope(&site.location.to_string()) == "dependency")
+            .map(|site| site.site_id)
+            .collect();
         let mut employed: BTreeMap<FinalDemandPrincipalId, u64> = BTreeMap::new();
         for member in opening.staffing.iter().flat_map(|pool| &pool.members) {
             *employed.entry(member.member.household_id()).or_default() += member.employed;
@@ -302,6 +310,7 @@ impl CircuitFacts {
             .collect();
         let mut facts = Self {
             sites,
+            dependencies,
             households,
             abroad,
             storable,
@@ -332,6 +341,15 @@ impl CircuitFacts {
     /// The name of the kind of holder a workplace is.
     pub fn kind(&self, site: SiteId) -> &'static str {
         self.holder(AccountId::Site(site)).name()
+    }
+
+    /// The name of the kind of holder a workplace is, with the dependencies apart from the regions abroad.
+    pub fn place_kind(&self, site: SiteId) -> &'static str {
+        if self.dependencies.contains(&site) {
+            "dependencies"
+        } else {
+            self.kind(site)
+        }
     }
 
     /// The workplaces of each kind and those of them holding under one dollar of cash.

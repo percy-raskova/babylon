@@ -82,8 +82,9 @@ qualifying_petition_source = "MCL 168.544f: 900 to 1,500 signatures for a distri
 # trade uses in one (`supplies_bps`) and of what it makes in one (`finished_bps`). Derived, December 2024 or the
 # fourth quarter, from stocks over the goods each trade used in 2024 (the use block of
 # national_trade_accounts_2024, a thirteenth of the year) and over shipments. ADR460 holds the arithmetic.
-# A trade holds its supplies at the close of a period and works from them in the next, while a delivery takes one
-# period; so one period on hand is the least, and a trade orders up to one period more than it holds.
+# A trade orders up to one period more than it holds when a period closes: what is on its way. One period on hand is
+# the least. Goods that land can be used at once, so it is spare where a delivery takes one period; by sea a delivery
+# takes two, and then it is on the way too, with nothing to spare.
 [stocks_by_trade]
 evidence_class = "Derived"
 # Census M3, February 2025 full report, table 6, materials and supplies: manufacturing 1.36 periods, capital_goods

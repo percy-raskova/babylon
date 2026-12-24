@@ -1225,11 +1225,10 @@ const fn trade_set(schema_version: u16) -> TradeSet {
 pub(super) fn parse(source: &str) -> Result<NationalGamePolicy, Error> {
     let mut raw = read_raw(source)?;
     validate_globals(&raw)?;
-    let raw_keys = raw_keys(&mut raw);
-    let trades = trade_set(raw.schema_version);
+    let (raw_keys, trades) = (raw_keys(&mut raw), trade_set(raw.schema_version));
     let (wages, freight) = (wages(&raw, trades)?, freight(&raw, trades)?);
     let (county_review, county_government) = county_and_aid(&mut raw)?;
-    let (homes, street) = places(&mut raw)?;
+    let (homes, street, prisons) = places(&mut raw)?;
     let households = households(&raw.households, trades)?;
     let mut commodities = commodities(raw.commodity, trades)?;
     let crossing_services = crossing_services(&mut raw.markets, trades, &commodities)?;
@@ -1313,7 +1312,7 @@ pub(super) fn parse(source: &str) -> Result<NationalGamePolicy, Error> {
         periphery_technique,
         abroad_ownership: abroad_ownership(raw.abroad.as_mut(), trades)?,
         abroad_politics: abroad_politics(raw.abroad.as_mut())?,
-        prisons: raw.prisons.take().map(prisons).transpose()?,
+        prisons,
         credit: admit_credit(raw.credit)?,
         freight,
         economy_adjustment: economy_adjustment(raw.economy_adjustment.as_ref(), trades)?,
@@ -1326,16 +1325,23 @@ pub(super) fn parse(source: &str) -> Result<NationalGamePolicy, Error> {
     })
 }
 
-/// The county's homes and its street economy (ADR490), which reads what tenants pay in rent, so refused without homes.
-fn places(
-    raw: &mut RawPolicy,
-) -> Result<(Option<GameHomesPolicy>, Option<GameStreetPolicy>), Error> {
+/// What the people of a place keep: homes, street economy and prisons.
+type Places = (
+    Option<GameHomesPolicy>,
+    Option<GameStreetPolicy>,
+    Option<GamePrisons>,
+);
+
+/// The county's homes, its street economy (ADR490), which reads what tenants pay in rent, so refused without homes, and
+/// its jail with the State's prisons (ADR450).
+fn places(raw: &mut RawPolicy) -> Result<Places, Error> {
     let homes = homes(raw)?;
     let street = admit_optional(raw.street.take(), RawStreet::admit)?;
     if street.is_some() && homes.is_none() {
         return Err(Error::Profile("street".into()));
     }
-    Ok((homes, street))
+    let prisons = raw.prisons.take().map(prisons).transpose()?;
+    Ok((homes, street, prisons))
 }
 
 /// The county's homes (ADR430), read by the class layer's graph and paid in the adjusted economy, so refused

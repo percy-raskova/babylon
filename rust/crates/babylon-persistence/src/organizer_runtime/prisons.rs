@@ -212,6 +212,8 @@ mod tests {
             posts: 100,
             officers: 80,
             taken: 0,
+            taken_street: 0,
+            policing: None,
             arrived: 0,
             released: 0,
             freed: 0,

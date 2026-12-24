@@ -13,6 +13,7 @@ use babylon_persistence::identity::CampaignId;
 use babylon_tick::food_stamps;
 use babylon_tick::material_replay::MaterialReplaySession;
 use babylon_tick::material_world::{self, MaterialTickReceipts, PlaceMoves};
+use babylon_tick::prisons;
 use babylon_tick::replay_session::ReplayCommitDisposition;
 use babylon_tick::street;
 use std::fmt::Write as _;
@@ -115,6 +116,28 @@ struct Group {
     robbed: i128,
 }
 
+/// What the county's jail took in, by the hours on the street (ADR491): those taken for the street are some of all those
+/// taken in, and no more than that part of the opening's arrests grown by the hours.
+fn arrests(live: &Session) -> String {
+    let graph = live.graph_session().graph();
+    let jail = graph
+        .nodes(prisons::PRISON)
+        .into_iter()
+        .find(|node| graph.node_attribute(*node, prisons::KIND).ok() == Some(1.0))
+        .expect("the county's jail");
+    let [taken, on_the_street, held, hours, known] = [
+        "prison/taken",
+        "prison/taken-street",
+        "prison/held",
+        prisons::STREET_HOURS,
+        prisons::STREET_HOURS_OPEN,
+    ]
+    .map(|field| graph.node_attribute(jail, field).expect("a jail's figure"));
+    assert!(on_the_street <= taken, "{on_the_street} of {taken}");
+    assert!(known > 0.0, "the jail knows its county's street");
+    format!("took {taken} street {on_the_street} held {held} hours {hours} of {known}")
+}
+
 fn read(live: &Session) -> Reading {
     let graph = live.graph_session().graph();
     let [node] = graph.nodes(street::STREET)[..] else {
@@ -129,6 +152,7 @@ fn read(live: &Session) -> Reading {
     };
     let [sold, to_runners, to_supplier, taken, from_shops, stolen_pay] = street::MONEY.map(money);
     println!("  stolen pay ${}", stolen_pay / 1_000_000);
+    println!("  jail {}", arrests(live));
     let groups = graph
         .members_of(trade)
         .expect("members")

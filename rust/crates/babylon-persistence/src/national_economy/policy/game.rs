@@ -149,26 +149,6 @@ pub struct NationalGamePolicy {
     pub dependency: GameDependencyProfile,
 }
 
-/// How goods are carried (`[freight]`).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct GameFreightPolicy {
-    /// The way goods go from a maker to a buyer (ADR405): as `way` says (`least_cost` or `fewest_links`), else by
-    /// cost exactly under the adjusted economy.
-    pub way: GameGoodsWay,
-    /// The other ways a class of cargo may go (`[freight.cargo]`, ADR470), by class; empty when absent.
-    pub cargo: BTreeMap<CargoClass, GameCargoWays>,
-}
-
-/// The other ways one class of cargo may go (ADR470).
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct GameCargoWays {
-    /// The classes whose links carry it too, as an oil pipeline carries what a mine gives.
-    pub also_by: BTreeSet<CargoClass>,
-    /// The class it goes as into a place that none of those links reaches, as fuel goes by plane to a town with no
-    /// road, pipe or berth for it; `None` leaves such a place without.
-    pub last_leg: Option<CargoClass>,
-}
-
 /// The stocks each trade keeps (`[stocks_by_trade]`, ADR460; *Capital* II, ch. 6 and 13), in basis points of a
 /// period: what it uses in one, and what it makes in one.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -186,9 +166,6 @@ pub struct GameStocksByTrade {
 pub struct GameValueAccounts {
     /// By trade: all of its hours at 10,000, and none where it only takes a share.
     pub making_bps: BTreeMap<EconomicFunction, u16>,
-    /// The countries abroad on neither side of imperial rent as the game opens: their own owners hold them and keep
-    /// the profit made there. Those held by rulers on a cut are the third world, and all others the first.
-    pub rivals: BTreeSet<ForeignCounterpart>,
 }
 
 /// Basis points of one period.
@@ -229,6 +206,26 @@ impl NationalGamePolicy {
     pub fn shop_target_bps(&self) -> u64 {
         self.retailer_buffer_periods * PERIOD_BPS
     }
+}
+
+/// How goods are carried (`[freight]`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GameFreightPolicy {
+    /// The way goods go from a maker to a buyer (ADR405): as `way` says (`least_cost` or `fewest_links`), else by
+    /// cost exactly under the adjusted economy.
+    pub way: GameGoodsWay,
+    /// The other ways a class of cargo may go (`[freight.cargo]`, ADR470), by class; empty when absent.
+    pub cargo: BTreeMap<CargoClass, GameCargoWays>,
+}
+
+/// The other ways one class of cargo may go (ADR470).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct GameCargoWays {
+    /// The classes whose links carry it too, as an oil pipeline carries what a mine gives.
+    pub also_by: BTreeSet<CargoClass>,
+    /// The class it goes as into a place that none of those links reaches, as fuel goes by plane to a town with no
+    /// road, pipe or berth for it; `None` leaves such a place without.
+    pub last_leg: Option<CargoClass>,
 }
 
 /// How the way from a maker to a buyer is chosen (ADR405).

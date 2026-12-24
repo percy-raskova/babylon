@@ -579,7 +579,6 @@ struct RawHouseholdTime {
 struct RawValueAccounts {
     evidence_class: String,
     making_bps: BTreeMap<String, u16>,
-    rivals: Vec<String>,
 }
 
 /// The `[unpaid_work]` table as written (ADR461): one survey for each place.
@@ -1301,10 +1300,11 @@ const fn trade_set(schema_version: u16) -> TradeSet {
 
 pub(super) fn parse(source: &str) -> Result<NationalGamePolicy, Error> {
     let mut raw = read_raw(source)?;
-    let (raw_keys, trades) = (raw_keys(&mut raw), trade_set(raw.schema_version));
+    let raw_keys = raw_keys(&mut raw);
+    let (trades, homes) = (trade_set(raw.schema_version), homes(&mut raw)?);
     let (wages, freight) = (wages(&raw, trades)?, freight(&raw, trades)?);
     let (grain, households) = (grain(&raw.grain)?, households(&raw.households, trades)?);
-    let ((county_review, county_government), homes) = (county_and_aid(&mut raw)?, homes(&mut raw)?);
+    let (county_review, county_government) = county_and_aid(&mut raw)?;
     let mut commodities = commodities(raw.commodity, trades)?;
     let crossing_services = crossing_services(&mut raw.markets, trades, &commodities)?;
     let recipes = recipes(raw.process, &commodities, trades)?;
@@ -1333,7 +1333,6 @@ pub(super) fn parse(source: &str) -> Result<NationalGamePolicy, Error> {
         &household_needs,
         &crossing_services,
     )?;
-    let politics = abroad_politics(raw.abroad.as_mut())?;
     let (source_digest, grain_identity_policy_digest) =
         source_digests(source, raw.companies.as_ref())?;
     Ok(NationalGamePolicy {
@@ -1392,8 +1391,8 @@ pub(super) fn parse(source: &str) -> Result<NationalGamePolicy, Error> {
         economy_adjustment: economy_adjustment(raw.economy_adjustment.as_ref(), trades)?,
         mechanization: mechanization(raw.mechanization.take(), raw.economy_adjustment.as_ref())?,
         stocks_by_trade: stocks_by_trade(raw.stocks_by_trade.take(), raw.mod_figures, trades)?,
-        value_accounts: value_accounts(raw.value_accounts.take(), trades, politics.as_ref())?,
-        abroad_politics: politics,
+        value_accounts: value_accounts(raw.value_accounts.take(), trades)?,
+        abroad_politics: abroad_politics(raw.abroad.as_mut())?,
         pay_fight_weighings: pay_fight_weighings(raw.economy_adjustment.as_ref()),
         member_dues_bps: member_dues_bps(raw.economy_adjustment.as_ref()),
         map_basis: keys.map_basis,
@@ -1889,11 +1888,10 @@ fn household_time(
 ///
 /// # Errors
 /// `Evidence` for a table that is not `Designed`; `Profile("value_accounts")` for a trade missing, unknown or out of
-/// place, a share past the whole, or a rival unknown, twice or held by rulers on a cut.
+/// place, or a share past the whole.
 fn value_accounts(
     raw: Option<RawValueAccounts>,
     trades: TradeSet,
-    politics: Option<&GameAbroadPolitics>,
 ) -> Result<Option<GameValueAccounts>, Error> {
     let refused = || Error::Profile("value_accounts".to_owned());
     let Some(raw) = raw else {
@@ -1913,15 +1911,7 @@ fn value_accounts(
     if making_bps.len() + 1 != trades.functions().len() {
         return Err(refused());
     }
-    let mut rivals = BTreeSet::new();
-    for key in &raw.rivals {
-        let country = ForeignCounterpart::from_key(key).ok_or_else(refused)?;
-        let on_a_cut = politics.is_some_and(|p| p.rulers_on_a_cut.contains_key(&country));
-        if on_a_cut || !rivals.insert(country) {
-            return Err(refused());
-        }
-    }
-    Ok(Some(GameValueAccounts { making_bps, rivals }))
+    Ok(Some(GameValueAccounts { making_bps }))
 }
 
 /// The place a survey names when it is the country the game is played in.

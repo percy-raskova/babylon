@@ -15,7 +15,7 @@ use babylon_tick::labour_access;
 use babylon_tick::material_replay::MaterialReplaySession;
 use babylon_tick::value_accounts::{self, ValueAgainstPricePage, ValueReceipts};
 use babylon_tick::value_price::{LabourAndMoney, LabourGain};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// What the lines know of the opening.
 pub struct ValueFacts {
@@ -134,7 +134,7 @@ impl ValueFacts {
                         + (sums.wages / rate - bought)),
             ));
         }
-        lines.extend(self.gains(stepped, &carried.trade));
+        lines.extend(self.gains(stepped, &carried.trade, live));
         for (name, sums) in &trades {
             lines.push(format!(
                 "VALUE {period} TRADE {name}: made {:.3}, money stands for {:.3}, gets less gives {:.3} (thousand million hours)",
@@ -148,15 +148,21 @@ impl ValueFacts {
 
     /// Each country's gain in its three parts, from the rows the client gets and the hours in what crossed borders.
     /// The parts are not measured alike: profit is money at the world's average, trade is hours in goods.
-    fn gains(&self, stepped: &BenchPeriod, trade: &BTreeMap<String, i128>) -> Vec<String> {
+    fn gains(
+        &self,
+        stepped: &BenchPeriod,
+        trade: &BTreeMap<String, i128>,
+        live: &MaterialReplaySession<HypergraphStore>,
+    ) -> Vec<String> {
         let period = stepped.period;
         let rows = match ProductionValueAgainstPrice::read(&stepped.receipts, &self.opening) {
             Ok(rows) => rows,
             Err(error) => return vec![format!("VALUE {period} GAIN refused: {error:?}")],
         };
-        let Some(melt) = rows.melt() else {
+        let (Some(melt), Some(worlds)) = (rows.melt(), rows.worlds(&broken_away(live))) else {
             return Vec::new();
         };
+        let worlds: BTreeMap<_, _> = worlds.into_iter().collect();
         rows.places
             .iter()
             .filter_map(|row| {
@@ -166,8 +172,8 @@ impl ValueFacts {
                 let gain =
                     LabourGain::of(&own, row.profit_from_abroad_micro_units, crossed, &melt)?;
                 Some(format!(
-                    "VALUE {period} GAIN {name} (opened {:?}): profit from abroad {:.4}, trade {:.4}, the rest {:.4}, together {:.4} (thousand million hours)",
-                    row.opened_in,
+                    "VALUE {period} GAIN {name} ({}): profit from abroad {:.4}, trade {:.4}, the rest {:.4}, together {:.4} (thousand million hours)",
+                    worlds.get(&row.place).map_or_else(|| "held by the US".to_owned(), |world| format!("{world:?}")),
                     real(gain.profit_from_abroad) / 1e15,
                     real(gain.trade) / 1e15,
                     real(gain.rest) / 1e15,
@@ -307,11 +313,7 @@ fn bought_and_given(live: &MaterialReplaySession<HypergraphStore>) -> BTreeMap<S
     }
     for node in graph.nodes(labour_access::REGION) {
         let read = |field: &str| graph.node_attribute(node, field).unwrap_or(0.0);
-        if let Some(region) = ForeignCounterpart::ALL.into_iter().find(|region| {
-            f64::from(*region as u32)
-                .total_cmp(&read("region/code"))
-                .is_eq()
-        }) {
+        if let Some(region) = region_of(read("region/code")) {
             hours.insert(
                 region.as_str().to_owned(),
                 (
@@ -322,4 +324,25 @@ fn bought_and_given(live: &MaterialReplaySession<HypergraphStore>) -> BTreeMap<S
         }
     }
     hours
+}
+
+fn region_of(code: f64) -> Option<ForeignCounterpart> {
+    ForeignCounterpart::ALL
+        .into_iter()
+        .find(|region| f64::from(*region as u32).total_cmp(&code).is_eq())
+}
+
+/// The regions that their working people hold by now (`region/holder` 3, ADR392).
+fn broken_away(live: &MaterialReplaySession<HypergraphStore>) -> BTreeSet<ForeignCounterpart> {
+    let graph = live.graph_session().graph();
+    graph
+        .nodes(labour_access::REGION)
+        .into_iter()
+        .filter(|node| {
+            graph
+                .node_attribute(*node, labour_access::HOLDER)
+                .is_ok_and(|holder| holder > 2.0)
+        })
+        .filter_map(|node| region_of(graph.node_attribute(node, "region/code").ok()?))
+        .collect()
 }

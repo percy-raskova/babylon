@@ -2,8 +2,8 @@
 //! they got and the profit that crossed its border. Read from the period's receipts; nothing is stored for it and no
 //! rule reads it.
 
-use crate::national_economy::{ValueOpening, World};
-use babylon_kernel::economic_location::EconomicLocation;
+use crate::national_economy::{Holder, ProfitFromAbroad, ValueOpening, World};
+use babylon_kernel::economic_location::{EconomicLocation, ForeignCounterpart};
 use babylon_kernel::opposition::Sides;
 use babylon_material_circuit::{
     AccountId, CashTransferPurpose, MoneyLocation, MoneyTransferPurpose, MoneyTransferReceipt,
@@ -14,7 +14,7 @@ use babylon_tick::value_accounts::{
 };
 use babylon_tick::value_price::{LabourAndMoney, Melt};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// The accounts of one period, one row a country. The rate between money and hours is the whole world's, so a reader
 /// takes it from all the rows together.
@@ -32,10 +32,11 @@ pub struct ProductionPlaceValue {
     /// Absent for the United States, whose counties stand together.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub place: Option<EconomicLocation>,
-    /// Where the country stood as the game opened. A region that has broken away since is the reader's to take out of
-    /// the third world. Absent for a dependency, which the United States holds.
+    /// Who held the country as the game opened. Absent for a dependency, which the United States holds.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub opened_in: Option<World>,
+    pub opened_held_by: Option<Holder>,
+    /// How many people lived there as the game opened.
+    pub people: u64,
     /// Micro-hours that made value in its workplaces.
     pub workplace_micro_hours: u64,
     /// Micro-hours of unpaid work in its homes, which got no money.
@@ -45,9 +46,20 @@ pub struct ProductionPlaceValue {
     pub money_micro_units: i128,
     /// Profit its owners got from other countries less what went to owners abroad, in micro-units.
     pub profit_from_abroad_micro_units: i128,
+    /// Profit its owners got from other countries, in micro-units, with nothing taken off.
+    pub profit_drawn_micro_units: u64,
 }
 
 impl ProductionPlaceValue {
+    /// The profit its owners drew from other countries, and its people.
+    #[must_use]
+    pub const fn drawn(&self) -> ProfitFromAbroad {
+        ProfitFromAbroad {
+            micros: self.profit_drawn_micro_units,
+            people: self.people,
+        }
+    }
+
     /// Its hours, paid and unpaid, and its workplaces' money. None past the integers' range.
     #[must_use]
     pub fn labour_and_money(&self) -> Option<LabourAndMoney> {
@@ -112,6 +124,13 @@ impl ProductionValueAgainstPrice {
                 .ok_or(overflow)?;
         }
         for (from, to, micros) in transfers.iter().filter_map(payout) {
+            if places.country(from)? != places.country(to)? {
+                let row = places.of(to)?;
+                row.profit_drawn_micro_units = u64::try_from(micros)
+                    .ok()
+                    .and_then(|micros| row.profit_drawn_micro_units.checked_add(micros))
+                    .ok_or(overflow)?;
+            }
             for (account, change) in [(from, -micros), (to, micros)] {
                 let row = places.of(account)?;
                 row.profit_from_abroad_micro_units = row
@@ -137,6 +156,39 @@ impl ProductionValueAgainstPrice {
         Melt::of(&members)
     }
 
+    /// Where every country stood in the period, dependencies left out: `broken_away` are the regions that their working
+    /// people hold by now. None past the integers' range.
+    #[must_use]
+    pub fn worlds(
+        &self,
+        broken_away: &BTreeSet<ForeignCounterpart>,
+    ) -> Option<Vec<(Option<EconomicLocation>, World)>> {
+        let line = self
+            .places
+            .iter()
+            .filter(|row| row.opened_held_by == Some(Holder::RulersOnACut))
+            .try_fold(ProfitFromAbroad::default(), |sum, row| {
+                sum.with(row.drawn())
+            })?;
+        let holds_itself = |row: &ProductionPlaceValue| match row.place {
+            Some(EconomicLocation::Foreign(country)) => broken_away.contains(&country),
+            _ => false,
+        };
+        let worlds = self
+            .places
+            .iter()
+            .filter_map(|row| {
+                let holder = if holds_itself(row) {
+                    Holder::WorkingPeople
+                } else {
+                    row.opened_held_by?
+                };
+                Some((row.place, World::read(holder, row.drawn(), line)))
+            })
+            .collect();
+        Some(worlds)
+    }
+
     /// Each country's hours given against the hours its money stands for, on the world's rate. Where B leads, it
     /// gets labour from others.
     #[must_use]
@@ -156,27 +208,35 @@ struct Places<'a> {
 }
 
 impl Places<'_> {
-    fn of(&mut self, account: AccountId) -> Result<&mut ProductionPlaceValue, ValueAccountsError> {
-        let place = *self
-            .opening
+    /// The country the opening puts an account in.
+    fn country(&self, account: AccountId) -> Result<Option<EconomicLocation>, ValueAccountsError> {
+        self.opening
             .countries
             .get(&account)
-            .ok_or(ValueAccountsError::Unplaced(account))?;
-        let opened_in = match place {
-            Some(EconomicLocation::Foreign(country)) => self.opening.worlds.get(&country).copied(),
+            .copied()
+            .ok_or(ValueAccountsError::Unplaced(account))
+    }
+
+    fn of(&mut self, account: AccountId) -> Result<&mut ProductionPlaceValue, ValueAccountsError> {
+        let place = self.country(account)?;
+        let opened_held_by = match place {
+            Some(EconomicLocation::Foreign(country)) => self.opening.holders.get(&country).copied(),
             Some(EconomicLocation::Dependency(_)) => None,
-            Some(EconomicLocation::County(_)) | None => Some(World::First),
+            Some(EconomicLocation::County(_)) | None => Some(Holder::OwnOwners),
         };
+        let people = self.opening.people.get(&place).copied().unwrap_or(0);
         Ok(self
             .rows
             .entry(place)
             .or_insert_with(|| ProductionPlaceValue {
                 place,
-                opened_in,
+                opened_held_by,
+                people,
                 workplace_micro_hours: 0,
                 home_micro_hours: 0,
                 money_micro_units: 0,
                 profit_from_abroad_micro_units: 0,
+                profit_drawn_micro_units: 0,
             }))
     }
 }

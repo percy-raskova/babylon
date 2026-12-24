@@ -89,6 +89,25 @@ opening_lines_source = "Wikipedia, Wayne County Commission (read 16 December 202
 qualifying_petition_signatures = 900
 qualifying_petition_source = "MCL 168.544f: 900 to 1,500 signatures for a district of 100,000 to 199,999 people, the statute's minimum; MCL 168.590 allows no fee in place of a qualifying petition without party affiliation"
 
+# The stocks each trade keeps (ADR460; *Capital* II, ch. 6 and 13), in basis points of a 28-day period: of what the
+# trade uses in one (`supplies_bps`) and of what it makes in one (`finished_bps`). Derived, December 2024 or the
+# fourth quarter, from stocks over the goods each trade used in 2024 (the use block of
+# national_trade_accounts_2024, a thirteenth of the year) and over shipments. ADR460 holds the arithmetic.
+# A trade orders up to one period more than it holds when a period closes: what is on its way. One period on hand is
+# the least. Goods that land can be used at once, so it is spare where a delivery takes one period; by sea a delivery
+# takes two, and then it is on the way too, with nothing to spare.
+[stocks_by_trade]
+evidence_class = "Derived"
+# Census M3, February 2025 full report, table 6, materials and supplies: manufacturing 1.36 periods, capital_goods
+# 2.41; food 0.37 and consumer_goods 0.96 take the least. BEA private inventories, "Other industries", 300.1
+# billion: 2.04 for household_services, leisure_hospitality and business_services, which BEA gives as one. The
+# least where the public figure comes to less: energy_utilities 0.71 (M3 petroleum, EIA coal and working gas); or
+# where it can only say "at most": extraction 1.43 (QFR mining, which counts what the mines dug) and
+# construction_housing 1.17 (what BEA's mining, utilities and construction leaves). Government: no public figure.
+supplies_bps = { business_services = 20366, capital_goods = 24079, construction_housing = 10000, consumer_goods = 10000, energy_utilities = 10000, extraction = 10000, food = 10000, household_services = 20366, leisure_hospitality = 20366, manufacturing = 13557, public_provisioning = 10000 }
+# M3 tables 1 and 6, finished goods over shipments; extraction is QFR mining inventories over net sales.
+finished_bps = { capital_goods = 5764, consumer_goods = 4737, extraction = 6318, food = 5423, manufacturing = 6338 }
+
 # The other ways fuel and ore may go (ADR470). The game counts coal, ore, oil and gas as one good, the output of a
 # minute of extraction, which goes as dry bulk. Without this it had only the railways, barges and ore docks: northern
 # Alaska's oil could not leave its county though the reference holds the pipeline to Valdez and the tankers beyond,

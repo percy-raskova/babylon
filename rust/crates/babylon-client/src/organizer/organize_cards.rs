@@ -6,6 +6,8 @@
 use super::organize_sites::{self, Place};
 use super::rule_boxes::{self, Rules};
 use super::strike_cards::Chance;
+#[cfg(test)]
+use super::ui::ActionButton;
 use super::ui::{self, DetailControls, OrganizerAction};
 use super::{board, strike_fund, OrganizerClient, OrganizerInspector};
 use crate::decision_surface::{DeclaredSurface, SurfaceId};
@@ -308,8 +310,8 @@ pub(super) fn shown_acts(world: &mut World) -> Vec<OrganizerChoice> {
         .collect();
     let mut acts = Vec::new();
     while let Some(entity) = stack.pop() {
-        if let Some(ui::ActionButton(OrganizerAction::Choose(choice))) =
-            world.get::<ui::ActionButton>(entity)
+        if let Some(ActionButton(OrganizerAction::Choose(choice))) =
+            world.get::<ActionButton>(entity)
         {
             acts.push(*choice);
         }

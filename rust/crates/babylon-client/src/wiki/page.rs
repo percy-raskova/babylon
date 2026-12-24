@@ -27,6 +27,7 @@
 //! first card is painted with the line that says the page is being read
 //! under it.
 
+use babylon_interface::kit::card_table;
 use babylon_material_circuit::{CompanyId, SiteId};
 use babylon_persistence::archive_revision::{
     ArchiveDossierBounds, ArchiveDossierLink, ArchiveDossierRead, ArchiveDossierState,
@@ -1441,14 +1442,7 @@ fn spawn_wiki_page(mut commands: Commands) {
             panel.spawn(wiki_gold_rule());
             panel
                 .spawn((
-                    Node {
-                        flex_direction: FlexDirection::Column,
-                        row_gap: px(12),
-                        flex_grow: 1.0,
-                        min_height: px(0),
-                        overflow: Overflow::scroll_y(),
-                        ..default()
-                    },
+                    card_table::scrolling(card_table::filling(card_table::file(12.0))),
                     DeclaredSurface::new(WIKI_SURFACE),
                     WikiPageBody,
                 ))

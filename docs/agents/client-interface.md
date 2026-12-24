@@ -535,9 +535,12 @@ Stage 3 built `Workspace`, its three rails and `Perspective`. These points say h
   must we reach before its count, and what does it cost us?": each seat with its holder and line,
   the cycle's dates with the periods left to each, our hours and fund, our programme, filings,
   door order and reach, a petition's signatures against the statute's minimum, the roads and the
-  closed road of a new party, and each count the page holds, opened on its rows. Its controls
-  draft the campaign's acts (declare, file for a seat on each road, canvass, send the members to
-  doors or back to work); a control the contract would refuse says so by the refusal's name. The
+  closed road of a new party, and each count the page holds, opened on its rows.
+  `organizer/campaign_cards.rs` lays the dates, the programmes, the doors, the members' hours and
+  the seats as cards, with the campaign's acts under them (declare, file for a seat on each open
+  road, canvass, send the members to doors or back to work). An act the contract would refuse has
+  no button, and its card says why by the refusal's name. `organizer/sheets.rs` is the card that
+  this board, the meeting and Where to organize share: use it for a new board. The
   known page comes on the organizer's snapshot; in god mode the full view reads
   `ObserverEconomyReader::county_government` (`organizer/government_read.rs`). A value the page
   does not hold is stated as not held, by name (UI-07). Its word in the control protocol is

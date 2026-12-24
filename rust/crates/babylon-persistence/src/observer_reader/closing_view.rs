@@ -19,6 +19,7 @@ use crate::economic_flows::FoundingAccounts;
 use crate::identity::CampaignId;
 use crate::michigan_economy;
 use crate::observer_material::ClosedFrame;
+use crate::production_observation::ProductionStaffingAccount;
 use crate::production_projection::diagnostics::{Stage, Timing};
 use crate::production_projection::history::OrderHistory;
 use crate::production_projection::{self, context, staffing};
@@ -26,10 +27,11 @@ use crate::stored_tick::StoredEvent;
 use babylon_graph::hypergraph_store::HypergraphStore;
 use babylon_tick::material_replay::{MaterialReplaySession, PreparedMaterialTick};
 use babylon_tick::material_world::{MaterialTickReceipts, MaterialWorldRegister};
+use std::result::Result as StdResult;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread::{self, JoinHandle};
 
-type Result<T> = std::result::Result<T, ObserverEconomyError>;
+type Result<T> = StdResult<T, ObserverEconomyError>;
 const INVALID: ObserverEconomyError = ObserverEconomyError::InvalidProjection;
 
 /// What the full view reads of its campaign's founding, and no more of it.
@@ -181,9 +183,7 @@ impl ClosedView {
 }
 
 /// The staffing of the period, from the graphs on both sides of it and what its staffing rule said.
-fn staffing_accounts(
-    period: &ClosingPeriod<'_>,
-) -> Result<Vec<crate::production_observation::ProductionStaffingAccount>> {
+fn staffing_accounts(period: &ClosingPeriod<'_>) -> Result<Vec<ProductionStaffingAccount>> {
     let graph = period.closing.graph_report();
     let opening = period
         .session

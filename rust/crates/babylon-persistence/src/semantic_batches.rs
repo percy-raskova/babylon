@@ -15,7 +15,7 @@ use crate::committed_tick_envelope::{
     COMMITTED_TICK_ROW_FAMILY_COUNT,
 };
 use crate::graph_keyframe::GraphComponentDigests;
-use crate::semantic_codec::{self, SemanticCodecError};
+use crate::semantic_codec::{self, ChoiceReceiptSemanticRow, SemanticCodecError};
 use babylon_tick::choice_receipt::ChoiceReceiptRef;
 
 const ROW_LENGTH_BYTES: usize = 8;
@@ -569,7 +569,7 @@ fn compose_choice_receipt_rows(
 }
 
 /// One choice's receipt as the save holds it.
-pub(crate) fn semantic_choice(receipt: &ChoiceReceipt) -> semantic_codec::ChoiceReceiptSemanticRow {
+pub(crate) fn semantic_choice(receipt: &ChoiceReceipt) -> ChoiceReceiptSemanticRow {
     let branches = receipt
         .branches()
         .iter()

@@ -114,6 +114,7 @@ fn movement(provision: u128, concessions: Vec<Concession>) -> Movement {
         proven: true,
         organization_hours: 0,
         repression_hours: 0,
+        workplaces: BTreeMap::new(),
         provision: HOMES
             .iter()
             .map(|home| (principal(home), provision))

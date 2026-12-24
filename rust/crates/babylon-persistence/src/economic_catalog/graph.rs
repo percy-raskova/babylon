@@ -14,6 +14,7 @@ use babylon_practice_contract::OrganizerConfig;
 use babylon_tick::company_graph;
 use babylon_tick::labour_access::{self, Holder};
 use babylon_tick::material_staffing::STANDING_FIELDS;
+use babylon_tick::roster_graph;
 use std::collections::{BTreeMap, BTreeSet};
 use std::result::Result as StdResult;
 
@@ -280,6 +281,15 @@ pub(super) fn national_seed(
             ],
         )?);
     }
+    if sources.companies.is_some() {
+        // The company graph's declarations hold the rosters and locals (ADR423). The engine counts them each period.
+        for node in nodes
+            .iter_mut()
+            .filter(|node| node.node_type == "ORGANIZATION")
+        {
+            node.attributes.push(attribute(roster_graph::MEMBERS, 0)?);
+        }
+    }
     GraphSeed::try_new(nodes, edges, hyperedges).map_err(EconomicCatalogError::from)
 }
 
@@ -407,11 +417,7 @@ fn validate_organizer_seed(
 }
 fn organizer_actors(config: &OrganizerConfig) -> Vec<OrganizerActor> {
     let mut actors = vec![
-        (
-            config.controlled_actor_id,
-            "wayne-organizing-collective",
-            26163,
-        ),
+        (config.controlled_actor_id, roster_graph::COLLECTIVE, 26163),
         (
             config.workplace_partner.actor_id,
             "wayne-workplace-committee",
@@ -539,7 +545,7 @@ fn ordinary_contacts() -> Vec<EdgeSeed> {
     .into_iter()
     .map(|target| EdgeSeed {
         edge_type: "CONTACT".into(),
-        source: "wayne-organizing-collective".into(),
+        source: roster_graph::COLLECTIVE.into(),
         target: target.into(),
         strength: SeedValue::Integer(1),
         attributes: vec![],

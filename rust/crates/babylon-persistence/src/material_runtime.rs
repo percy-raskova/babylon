@@ -66,6 +66,8 @@ mod city_pd_odds_tests;
 
 #[cfg(test)]
 mod maintenance_tests;
+#[cfg(test)]
+mod organization_locals_tests;
 
 #[cfg(test)]
 mod wayne_playthrough_tests;

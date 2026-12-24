@@ -310,7 +310,7 @@ fn perform_answer(
     true
 }
 
-/// The reading of the meeting for the viewed period: how the answers on the cards add up.
+/// The reading of the meeting for the viewed period: the locals, and how the answers on the cards add up.
 ///
 /// In god mode the reading also gives each kind's recognition rule and each choice's
 /// consequence, in the contract's own words. The rule text is what god mode shows as the odds:
@@ -333,7 +333,8 @@ pub(super) fn reading(
     if session.viewed_tick != session.durable_tick || view.period != session.viewed_tick {
         return "The meeting notice belongs to the live period. Return Live to read the agenda and answer it.".into();
     }
-    let mut text = String::new();
+    let mut text = super::membership::locals(view, &client.locals);
+    text.push_str("\n\n");
     append_agenda(&mut text, client, notice);
     append_detentions(&mut text, client, view, notice);
     append_cold(&mut text, notice);

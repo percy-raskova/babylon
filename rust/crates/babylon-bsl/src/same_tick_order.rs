@@ -553,10 +553,7 @@ impl WriteOp {
 /// Every `(field, op)` pair one `(effects …)` write site performs, walked
 /// depth-first through arbitrary `guard`/`for-each` nesting.
 ///
-/// Mirrors `structural_verbs::find_deferred_shape_verb`'s own `emit`-payload
-/// discipline (payload LABELS are not verb invocations — see that
-/// function's doc for the G1/H1 history this walk deliberately repeats
-/// rather than risks re-breaking with a shallower recursion): once a form's
+/// A payload LABEL is not a verb invocation: once a form's
 /// head is confirmed `emit`, only its payload items' VALUES are recursed
 /// into, never the items themselves (whose first element is a label, not a
 /// verb). Every other head — including `guard`, `for-each`, and any

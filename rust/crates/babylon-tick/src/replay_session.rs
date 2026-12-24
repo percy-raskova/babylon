@@ -3,6 +3,7 @@
 use std::collections::TryReserveError;
 
 use babylon_bsl::identity_codec::{IdentityCodecError, StableBslValue};
+use babylon_bsl::reader::{Atom, SExpr};
 use babylon_bsl::structural_verbs::CollectingSink;
 use babylon_graph::allocator_state::AllocatorState;
 use babylon_graph::hypergraph_store::HypergraphStore;
@@ -650,6 +651,8 @@ pub struct PreparedReplayTick<G> {
     prepared_after: i64,
     resolve_tick: i64,
     graph: G,
+    /// The identities of `graph`, where the tick changed its shape.
+    shape: Option<StableElementResolver>,
     material_state: MaterialState,
     events: Vec<EventRecord>,
     report: IdentifiedTickReport,
@@ -939,6 +942,7 @@ impl<G: GraphSubstrate + CanonicalState + AllocatorState + DetachedCopy> ReplayT
             });
         }
 
+        self.validate_removals()?;
         for (rule_id, loaded) in &self.prepared.rules {
             let effects = causal_contract::effect_footprint(&loaded.rule).map_err(|error| {
                 ReplayTickError::MaterialBase(MaterialBaseError::StaffingEffectAnalysis {
@@ -975,6 +979,7 @@ impl<G: GraphSubstrate + CanonicalState + AllocatorState + DetachedCopy> ReplayT
                     if STAFFING_FIELDS.contains(&field.as_str())
                         || STANDING_FIELDS.contains(&field.as_str())
                         || crate::labour_access::ENGINE_FIELDS.contains(&field.as_str())
+                        || field == crate::roster_graph::WORKPLACE_MEMBERS
                     {
                         return Err(ReplayTickError::MaterialBase(
                             MaterialBaseError::StaffingFieldOwner {
@@ -984,6 +989,44 @@ impl<G: GraphSubstrate + CanonicalState + AllocatorState + DetachedCopy> ReplayT
                         ));
                     }
                 }
+            }
+        }
+        Ok(())
+    }
+
+    /// Refuse a rule that takes itself out of the graph where no rule brings a node of its type in: what the opening
+    /// put there is the engine's (ADR423). A removal of another node is refused in the period it would happen.
+    fn validate_removals(&self) -> Result<(), ReplayTickError> {
+        use crate::material_replay::MaterialBaseError;
+        let rules = &self.prepared.rules;
+        for (rule_id, loaded) in rules {
+            if !names_call(
+                &loaded.rule,
+                "remove-node",
+                |target| matches!(target, Atom::Symbol(name) if name == "self"),
+            ) {
+                continue;
+            }
+            let node_type =
+                babylon_bsl::tick::subject_type_of_rule(loaded, None).map_err(|error| {
+                    ReplayTickError::Execution {
+                        message: error.message,
+                    }
+                })?;
+            let minted = rules.iter().any(|(_, rule)| {
+                names_call(
+                    &rule.rule,
+                    "add-node",
+                    |target| matches!(target, Atom::EnumRef { member, .. } if *member == node_type),
+                )
+            });
+            if !minted {
+                return Err(ReplayTickError::MaterialBase(
+                    MaterialBaseError::OpeningElementRemoval {
+                        rule_id: rule_id.clone(),
+                        node_type,
+                    },
+                ));
             }
         }
         Ok(())
@@ -1074,7 +1117,7 @@ impl<G: GraphSubstrate + CanonicalState + AllocatorState + DetachedCopy> ReplayT
             material_state: &candidate_material,
             material_allocation: &ProductionMaterialAllocationGate,
         };
-        let (report, material) = crate::run_prepared_replay_tick(
+        let ticked = crate::run_prepared_replay_tick(
             &self.prepared,
             &mut candidate_graph,
             &mut candidate_sink,
@@ -1088,11 +1131,12 @@ impl<G: GraphSubstrate + CanonicalState + AllocatorState + DetachedCopy> ReplayT
                 prepared_after: self.completed_tick,
                 resolve_tick: next_tick,
                 graph: candidate_graph,
+                shape: ticked.shape,
                 material_state: candidate_material,
                 events: candidate_sink.events,
-                report,
+                report: ticked.report,
             },
-            material,
+            ticked.material,
         ))
     }
 
@@ -1197,6 +1241,9 @@ impl<G: GraphSubstrate + CanonicalState + AllocatorState + DetachedCopy> ReplayT
         prepared: PreparedReplayTick<G>,
     ) -> IdentifiedTickReport {
         self.graph = prepared.graph;
+        if let Some(resolver) = prepared.shape {
+            self.resolver = resolver;
+        }
         self.material_state = prepared.material_state;
         self.completed_tick = prepared.resolve_tick;
         sink.events.extend(prepared.events);
@@ -1258,7 +1305,7 @@ impl<G: GraphSubstrate + CanonicalState + AllocatorState + DetachedCopy> ReplayT
             material_state: &candidate_material,
             material_allocation,
         };
-        let (identified, _) = crate::run_prepared_replay_tick(
+        let ticked = crate::run_prepared_replay_tick(
             &self.prepared,
             &mut self.graph,
             sink,
@@ -1266,9 +1313,12 @@ impl<G: GraphSubstrate + CanonicalState + AllocatorState + DetachedCopy> ReplayT
             execution,
             None,
         )?;
+        if let Some(resolver) = ticked.shape {
+            self.resolver = resolver;
+        }
         self.material_state = candidate_material;
         self.completed_tick = next_tick;
-        Ok(identified)
+        Ok(ticked.report)
     }
 
     /// Return the number of fully published ticks.
@@ -1383,10 +1433,10 @@ impl<G: GraphSubstrate + CanonicalState + AllocatorState + DetachedCopy> ReplayT
 impl ReplayTickSession<HypergraphStore> {
     /// Restore one already-prepared session from a complete typed checkpoint.
     ///
-    /// Scenario and rule preparation still constructs the sealed topology and
-    /// execution environment. This method replaces only checkpoint-owned graph
-    /// values, material values, and the completed tick after reproducing the
-    /// exact graph, register, and aggregate material section bytes.
+    /// Scenario and rule preparation still constructs the sealed opening and
+    /// execution environment. This method gives the opening the checkpoint's
+    /// shape, then replaces checkpoint-owned graph values, material values,
+    /// and the completed tick after reproducing the exact graph, register, and aggregate material section bytes.
     ///
     /// # Errors
     /// Returns the first tick, topology, material, or exact-section mismatch
@@ -1402,8 +1452,10 @@ impl ReplayTickSession<HypergraphStore> {
             return Err(ReplayTickError::TickCounterOverflow);
         }
         let mut graph = self.graph.detached_copy();
-        graph.restore_stable_state(&self.resolver, graph_state)?;
-        let restored_graph = stable_state::encode_stable_graph_state(&graph, &self.resolver)?;
+        let shaped = graph.restore_stable_shape(&self.resolver, graph_state)?;
+        let resolver = shaped.as_ref().unwrap_or(&self.resolver);
+        graph.restore_stable_state(resolver, graph_state)?;
+        let restored_graph = stable_state::encode_stable_graph_state(&graph, resolver)?;
         if restored_graph.canonical_bytes() != graph_state.canonical_bytes() {
             return Err(ReplayTickError::CheckpointMismatch {
                 section: "stable graph",
@@ -1428,7 +1480,7 @@ impl ReplayTickSession<HypergraphStore> {
                     &self.prepared.scenario_scope,
                     &self.prepared.types,
                     &self.prepared.enums,
-                    &self.resolver,
+                    resolver,
                     &ProductionMaterialAllocationGate,
                 ),
             )
@@ -1439,6 +1491,9 @@ impl ReplayTickSession<HypergraphStore> {
             });
         }
         self.graph = graph;
+        if let Some(resolver) = shaped {
+            self.resolver = resolver;
+        }
         self.material_state = material_state;
         self.completed_tick = completed_tick;
         Ok(())
@@ -1471,6 +1526,8 @@ pub(crate) struct ReplayIdentityInputs<'a, G, C> {
     pub(crate) prepared: &'a PreparedRules,
     pub(crate) prior: ReplayPriorIdentity,
     pub(crate) result_graph: &'a G,
+    /// The identities of the result graph, which also name what left it during the tick.
+    pub(crate) result_resolver: &'a StableElementResolver,
     pub(crate) report: &'a TickReport,
     pub(crate) events: &'a [EventRecord],
     pub(crate) action_outcomes: &'a [OrganizerReceipt],
@@ -1526,6 +1583,17 @@ pub(crate) struct ReplayIdentityArtifacts {
 /// The county's session rule against the rules' execution order. Without a county section no
 /// session rule may be present. With one there is exactly one, after the organizer's practice and,
 /// when that is present, after the City PD's observation.
+/// Whether a rule's form calls `verb` with a first operand that `wanted` accepts.
+fn names_call(form: &SExpr, verb: &str, wanted: impl Fn(&Atom) -> bool + Copy) -> bool {
+    let SExpr::List(items) = form else {
+        return false;
+    };
+    matches!(
+        items.as_slice(),
+        [SExpr::Atom(Atom::Symbol(head)), SExpr::Atom(target), ..] if head == verb && wanted(target)
+    ) || items.iter().any(|item| names_call(item, verb, wanted))
+}
+
 fn county_review_placement(
     order: &[babylon_bsl::rule_pipeline::RuleExecution],
     active: bool,
@@ -1628,7 +1696,7 @@ fn compose_replay_identity_with_retention<G: CanonicalState, C, R: SuccessfulEve
     retention: &R,
 ) -> Result<ReplayIdentityArtifacts, ReplayTickError> {
     let result_graph =
-        stable_state::encode_stable_graph_state(inputs.result_graph, inputs.execution.resolver)?;
+        stable_state::encode_stable_graph_state(inputs.result_graph, inputs.result_resolver)?;
     let result_stable_graph_digest = result_graph.digest();
     let result_registers = replay_identity::encode_world_register_set(
         inputs.execution.register_manifest,
@@ -1640,11 +1708,11 @@ fn compose_replay_identity_with_retention<G: CanonicalState, C, R: SuccessfulEve
         inputs.prepared,
         inputs.report,
         inputs.action_outcomes,
-        inputs.execution.resolver,
+        inputs.result_resolver,
     )?;
     let successful_event_batch = SuccessfulEventBatch::try_from_committed_events(
         &inputs.report.committed_events,
-        inputs.execution.resolver,
+        inputs.result_resolver,
         retention,
         payload.event_section_digest(),
     )?;
@@ -1658,7 +1726,7 @@ fn compose_replay_identity_with_retention<G: CanonicalState, C, R: SuccessfulEve
                 &inputs.prepared.scenario_scope,
                 &inputs.prepared.types,
                 &inputs.prepared.enums,
-                inputs.execution.resolver,
+                inputs.result_resolver,
                 inputs.execution.material_allocation,
             ),
         )

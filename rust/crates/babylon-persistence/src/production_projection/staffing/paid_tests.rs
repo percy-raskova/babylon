@@ -106,6 +106,7 @@ fn paid_opening() -> (
             hyperedge_f64: vec![],
             membership_f64: Vec::new(),
             membership_currency: Vec::new(),
+            cursors: None,
         },
     )
     .expect("the authored rows compose a stable graph state");

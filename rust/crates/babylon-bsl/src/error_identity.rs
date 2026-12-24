@@ -377,7 +377,7 @@ pub fn identity_of(err: &LoadError) -> Option<ErrorIdentity> {
         // `ErrorIdentity`. `Type`: `TypeError` is `{code, message}` with no
         // struct variants at all (`typecheck.rs`) — nothing to name (File
         // tier until wave 2 gives it identity at the raise site). `Content`/
-        // `DeferredShapeVerb`/`MintingTypeOperand`: no numbered code, no
+        // `MisplacedShapeVerb`/`MintingTypeOperand`: no numbered code, no
         // wrapped typed error — each carries only an already-formatted
         // `String` (`rule_pipeline.rs`'s own doc on each variant explains
         // why: composition rules with no §2 grammar production to name a
@@ -385,7 +385,7 @@ pub fn identity_of(err: &LoadError) -> Option<ErrorIdentity> {
         LoadError::Read(_)
         | LoadError::Type(_)
         | LoadError::Content(_)
-        | LoadError::DeferredShapeVerb(_)
+        | LoadError::MisplacedShapeVerb(_)
         | LoadError::MintingTypeOperand(_) => None,
         // The two W2 refusals are about a field. A bounded-walk refusal is
         // about the aggregate rule form and therefore stays at file tier. A

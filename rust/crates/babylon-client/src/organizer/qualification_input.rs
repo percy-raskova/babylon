@@ -4775,6 +4775,7 @@ mod tests {
             government: None,
             abroad: None,
             contradictions: None,
+            locals: Vec::new(),
             engagement: None,
             body: OrganizerBodyDisclosure::Unavailable,
             body_scope: super::super::tests::body_scope(),

@@ -1,11 +1,25 @@
 (scenario economy/national-world
   (defvocabulary NodeType (TERRITORY BUSINESS HOUSEHOLD SOCIAL_CLASS ORGANIZATION PARTICIPANT_BODY))
   (defvocabulary HyperedgeType (ORGANIZATION_BODY))
-  (defvocabulary EdgeType (CONTACT))
+  (defvocabulary EdgeType (CONTACT HOLDS ORGANIZES))
+  ; The most organizations, and ties of each kind, that a campaign may hold as its rules found locals: room for one
+  ; at every workplace of the county where people can organize.
+  (manifest founding
+    (ceiling NodeType/ORGANIZATION :ceiling 512)
+    (ceiling EdgeType/HOLDS :ceiling 64)
+    (ceiling EdgeType/ORGANIZES :ceiling 64))
   (defenum OrgKind (STATE_APPARATUS BUSINESS POLITICAL_FACTION CIVIL_SOCIETY))
   (deffield organization/kind enum OrgKind)
   ; 0 on a company, which works in many counties.
   (deffield organization/county-fips int extensive)
+  ; The people on an organization's roster, 0 where the game keeps none; and the organization's members who work
+  ; at a workplace.
+  (deffield organization/members int extensive)
+  (deffield business/organized-members int extensive)
+  ; The hours an organization's members gave in the last period, and the paid hours that the police spent against
+  ; it; on a local, its own part of both.
+  (deffield organization/member-hours int extensive)
+  (deffield organization/police-hours int extensive)
   (deffield territory/county-fips int extensive)
   (deffield business/previous-unretained-labor-hours int extensive)
   (deffield household/persons int extensive)

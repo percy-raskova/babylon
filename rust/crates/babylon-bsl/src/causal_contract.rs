@@ -1197,6 +1197,12 @@ fn write_effect(write: &Write) -> EffectSignature {
         | Write::MembershipCurrencyAttribute { field, .. } => {
             EffectSignature::MembershipField(field.clone())
         }
+        Write::NodeAdded { .. } => EffectSignature::Shape(ShapeVerb::AddNode),
+        Write::NodeRemoved { .. } => EffectSignature::Shape(ShapeVerb::RemoveNode),
+        Write::EdgeAdded { .. } => EffectSignature::Shape(ShapeVerb::AddEdge),
+        Write::EdgeRemoved { .. } => EffectSignature::Shape(ShapeVerb::RemoveEdge),
+        Write::HyperedgeAdded { .. } => EffectSignature::Shape(ShapeVerb::AddHyperedge),
+        Write::HyperedgeRemoved { .. } => EffectSignature::Shape(ShapeVerb::RemoveHyperedge),
     }
 }
 

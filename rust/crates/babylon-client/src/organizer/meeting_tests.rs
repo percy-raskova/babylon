@@ -4,12 +4,12 @@ use super::{tests, OrganizerAction};
 use crate::navigation::{support, GodMode};
 use crate::observer::ObserverSession;
 use babylon_persistence::runtime_session::{
-    AgendaItemId, LiberalActKind, MeetingChoice, OrganizationMemberId, OrganizerChoice,
-    OrganizerMeetingNotice, OrganizerMeetingNoticeItem,
+    AgendaItemId, LiberalActKind, MeetingChoice, OrganizationLocal, OrganizationMemberId,
+    OrganizerChoice, OrganizerMeetingNotice, OrganizerMeetingNoticeItem,
 };
 use babylon_practice_contract::{
     DetentionAnswer, DetentionSupportBar, OrganizerColdContactsNotice, OrganizerDetentionNotice,
-    OrganizerMemberSlides,
+    OrganizerMemberSlides, OrganizerStrikeTerms,
 };
 use bevy::prelude::App;
 use std::collections::BTreeSet;
@@ -133,6 +133,7 @@ fn the_board_opens_the_meeting_and_each_agenda_item_has_its_two_answers() {
 
     let reading = tests::painted_text(&mut app, true);
     for words in [
+        "Locals · none yet",
         "Agenda · 3 to answer",
         "struggle over 0 · let 3 slide · 0 of 16 standing organizer-hours",
     ] {
@@ -620,3 +621,37 @@ mod events_tests;
 /// The City PD detention notice's tests, here for the same reason.
 #[path = "detention_tests.rs"]
 mod detention_tests;
+
+#[test]
+fn the_reading_lists_each_local_by_its_workplace_with_its_members() {
+    let mut app = meeting_fixture();
+    let (site, unit) = {
+        let client = app.world().resource::<OrganizerClient>();
+        let view = client.view.as_ref().expect("fixture status");
+        let place = view.county_workplaces.first().map(|row| row.workplace);
+        place.map_or(([21; 32], [22; 32]), |place| (place.site_id, place.unit_id))
+    };
+    let workplace = OrganizerStrikeTerms {
+        site_id: site,
+        unit_id: unit,
+    };
+    app.world_mut().resource_mut::<OrganizerClient>().locals = vec![
+        OrganizationLocal {
+            workplace,
+            members: 3,
+        },
+        OrganizationLocal {
+            workplace,
+            members: 1_250,
+        },
+    ];
+    let text = meeting::reading(
+        app.world().resource::<OrganizerClient>(),
+        app.world().resource::<ObserverSession>(),
+        GodMode::Off,
+    );
+    assert!(text.starts_with("Locals · 2\n- "), "{text}");
+    for line in [" · 3 members\n", " · 1,250 members\n"] {
+        assert!(text.contains(line), "{line} is in:\n{text}");
+    }
+}

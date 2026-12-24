@@ -10,6 +10,7 @@ use babylon_bsl::identity_sections;
 use babylon_bsl::typecheck::TypeEnv;
 use babylon_bsl::types::EnumRegistry;
 use babylon_bsl::vocabulary::{ClosedVocabulary, EnumKind};
+use babylon_graph::allocator_state::{AllocatorCursors, AllocatorState};
 use babylon_graph::memory::MemoryGraph;
 use babylon_graph::stable_element::{StableElementKey, StableElementResolver, StableIdentityError};
 use babylon_graph::stable_state;
@@ -573,6 +574,12 @@ impl GeneratedState {
                 rows
             }
         }
+    }
+}
+
+impl AllocatorState for GeneratedState {
+    fn allocator_cursors(&self) -> AllocatorCursors {
+        AllocatorCursors::after(&self.all_nodes(), &self.all_hyperedges())
     }
 }
 
@@ -1192,6 +1199,7 @@ fn stable_graph_hyperedge_rows(recipe: &Value) -> Result<(), StableIdentityError
             hyperedge_f64: vec![],
             membership_f64: Vec::new(),
             membership_currency: Vec::new(),
+            cursors: None,
             hyperedges: (0..count)
                 .map(|index| {
                     (

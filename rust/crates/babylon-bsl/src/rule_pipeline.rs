@@ -47,6 +47,7 @@ use crate::probability::{
 use crate::reader::{Atom, FormPath, ReadError, SExpr};
 use crate::same_tick_order::SameTickOrderError;
 use crate::scope::{ElementNameError, ScopeError};
+use crate::shape_verbs;
 use crate::typecheck::{TypeEnv, TypeError};
 use crate::types::EnumRegistry;
 use std::collections::{HashMap, HashSet};
@@ -193,13 +194,11 @@ pub enum LoadError {
         /// The duplicated rule id.
         rule_id: String,
     },
-    /// No numbered code, same precedent as [`Self::Content`]: a rule using
-    /// one of the six graph-shape verbs Task 12's collect-then-apply
-    /// pre-state split does not yet defer (§4.2 chapter C4) — every one of
-    /// those verbs IS legal §2.8 content; this is the LOAD-time half of
-    /// `check_no_deferred_shape_verbs`'s own composition limit, not a
-    /// grammar violation (#519 fix round, fix 4).
-    DeferredShapeVerb(String),
+    /// No numbered code, same precedent as [`Self::Content`]: a verb that
+    /// changes the graph's shape where no effect stands, one with another
+    /// verb's operands, or a minted name used where no element stands
+    /// ([`crate::shape_verbs::check_shape_verbs`]).
+    MisplacedShapeVerb(String),
     /// No numbered code, same precedent as [`Self::Content`]: a non-
     /// `<enum-ref>` child at the type-operand position of `emit`/
     /// `add-node`/`add-edge`/`remove-edge` is a shape defect the §3.7
@@ -243,7 +242,7 @@ impl LoadError {
             // ADR248 names no numbered probability code; do not invent one.
             Self::Probability(_)
             | Self::Content(_)
-            | Self::DeferredShapeVerb(_)
+            | Self::MisplacedShapeVerb(_)
             | Self::MintingTypeOperand(_) => None,
         }
     }
@@ -273,7 +272,7 @@ impl std::fmt::Display for LoadError {
                  parse_intrinsic_decls already enforces for intrinsic declarations)"
             ),
             Self::Content(message)
-            | Self::DeferredShapeVerb(message)
+            | Self::MisplacedShapeVerb(message)
             | Self::MintingTypeOperand(message) => write!(f, "{message}"),
         }
     }
@@ -461,25 +460,23 @@ pub fn load_rule_form(
     crate::typecheck::check_kind_mixing(&rule, ctx.types, &bindings).map_err(LoadError::Type)?;
     // Causal attribution and authority are E-LOAD-class checks. They run
     // only after every E-PARSE/E-TYPE pass, so a governed mismatch or
-    // E-LOAD-060 cannot mask an earlier-class defect. Role authority stays
-    // more specific than the engine's current inability to defer graph-
-    // shape writes: restricted roles receive E-LOAD-060; a mechanic using
-    // the same well-formed verb reaches DeferredShapeVerb below.
+    // E-LOAD-060 cannot mask an earlier-class defect. Only a mechanic may
+    // change the graph's shape: every other role receives E-LOAD-060 here.
     crate::causal_contract::validate_governed_attribution(&contract).map_err(LoadError::Causal)?;
     crate::causal_contract::authorize_rule_effects(&rule, &contract).map_err(LoadError::Causal)?;
-    // #519 fix round, fix 4: a rule using one of the six graph-shape verbs
-    // Task 12's collect-then-apply split cannot yet defer must be refused
-    // HERE, at load — not left to load clean and abort the first tick
-    // whose guard admits a subject (structural_verbs.rs's own doc names
-    // the regression this closes).
-    crate::structural_verbs::check_no_deferred_shape_verbs(&rule)
-        .map_err(LoadError::DeferredShapeVerb)?;
+    // A shape verb out of its place, or a minted name used where no element
+    // stands yet, is refused here and not in the first tick that meets it.
+    shape_verbs::check_shape_verbs(&rule, ctx.types).map_err(LoadError::MisplacedShapeVerb)?;
     let anchor = crate::mod_anchors::check_anchor(&rule, ctx.systems).map_err(LoadError::Anchor)?;
     crate::bindings::resolve_bindings(&bindings, ctx.vocabulary).map_err(LoadError::Binding)?;
     crate::bindings::check_free_variables(
         &rule,
         &bindings,
-        &crate::scope::declared_element_names(&rule),
+        &[
+            crate::scope::declared_element_names(&rule),
+            shape_verbs::minted_names(&rule),
+        ]
+        .concat(),
     )
     .map_err(LoadError::Binding)?;
     let probability_carrier = resolve_probability_carrier(
@@ -1182,11 +1179,8 @@ mod split_content_tests {
 }
 
 #[cfg(test)]
-mod deferred_shape_verb_tests {
-    // #519 fix round, fix 4: the LOAD-time gate for the six graph-shape
-    // verbs Task 12's collect-then-apply split does not defer. Before this
-    // gate, a rule using one of them loaded clean and only aborted at
-    // RUNTIME, the first tick whose guard admitted a subject.
+mod shape_verb_tests {
+    // Where the six verbs that change the graph's shape may stand, and who may use them.
     use super::{LoadContext, LoadError};
     use crate::bindings::BindingVocabulary;
     use crate::causal_contract::{ContractError, EffectSignature, RuleRole, ShapeVerb};
@@ -1250,20 +1244,20 @@ mod deferred_shape_verb_tests {
     }
 
     #[test]
-    fn a_rule_using_remove_node_refuses_at_load_naming_the_verb() {
+    fn a_mechanic_may_change_the_shape_and_name_what_it_mints() {
         let ctx = load_ctx();
-        let err = super::load_rule(
-            r#"(rule geography/mint :role mechanic :evidence derived :material-basis "x" :fuel 64
-  (bindings)
-  (effects (remove-node self)))"#,
-            &ctx,
-        )
-        .expect_err("the malformed rule is refused");
-        assert!(
-            matches!(err, LoadError::DeferredShapeVerb(_)),
-            "expected LoadError::DeferredShapeVerb, got {err:?}"
-        );
-        assert!(err.to_string().contains("remove-node"), "{err}");
+        for effects in [
+            "(remove-node self)",
+            "(guard #t (remove-node self))",
+            "(add-node NodeType/TERRITORY annex) \
+             (add-edge EdgeType/ADJACENCY self annex :strength 1.0c)",
+        ] {
+            let source = format!(
+                "(rule geography/mint :role mechanic :evidence derived \
+                 :material-basis \"x\" :fuel 64 (bindings) (effects {effects}))"
+            );
+            super::load_rule(&source, &ctx).unwrap_or_else(|error| panic!("{source}: {error}"));
+        }
     }
 
     #[test]
@@ -1351,34 +1345,7 @@ mod deferred_shape_verb_tests {
     }
 
     #[test]
-    fn a_rule_naming_remove_node_only_inside_a_guard_still_refuses_at_load() {
-        // The walk must recurse through `guard` nesting, not just the
-        // top-level effect-item list.
-        let ctx = load_ctx();
-        let err = super::load_rule(
-            r#"(rule geography/mint :role mechanic :evidence derived :material-basis "x" :fuel 64
-  (bindings)
-  (effects (guard #t (remove-node self))))"#,
-            &ctx,
-        )
-        .expect_err("the malformed rule is refused");
-        assert!(matches!(err, LoadError::DeferredShapeVerb(_)), "{err}");
-        assert!(err.to_string().contains("remove-node"), "{err}");
-    }
-
-    // ---- G1 (#534 fix round 2, delta-verify MAJOR ×2 — one root cause
-    // with the sibling fix in `grammar::check_enum_ref_membership`): the
-    // F5(b) over-refusal fix (`a_rule_using_remove_node_refuses_at_load_
-    // naming_the_verb` above stayed green throughout) itself
-    // over-corrected — stopping at a matched `emit` head skipped the
-    // WHOLE subtree, including a payload item's own VALUE, which is an
-    // arbitrary `<expr>` that may illegally spell a real deferred-shape
-    // verb invocation. Before this fix both probes below loaded clean and
-    // only died mid-tick, the exact "load-passes/execute-dies" shape this
-    // whole gate exists to prevent (this module's own header comment). ----
-
-    #[test]
-    fn a_deferred_shape_verb_inside_an_emit_payload_value_still_refuses_at_load() {
+    fn a_shape_verb_inside_an_emit_payload_value_refuses_at_load() {
         let ctx = load_ctx();
         let err = super::load_rule(
             r#"(rule geography/mint :role mechanic :evidence derived :material-basis "x" :fuel 64
@@ -1388,14 +1355,14 @@ mod deferred_shape_verb_tests {
         )
         .expect_err("the malformed rule is refused");
         assert!(
-            matches!(err, LoadError::DeferredShapeVerb(_)),
-            "expected LoadError::DeferredShapeVerb, got {err:?}"
+            matches!(err, LoadError::MisplacedShapeVerb(_)),
+            "expected LoadError::MisplacedShapeVerb, got {err:?}"
         );
         assert!(err.to_string().contains("add-node"), "{err}");
     }
 
     #[test]
-    fn a_deferred_shape_verb_inside_an_emit_payload_value_nested_in_a_guard_still_refuses() {
+    fn a_shape_verb_inside_an_emit_payload_value_nested_in_a_guard_refuses() {
         let ctx = load_ctx();
         let err = super::load_rule(
             r#"(rule geography/mint :role mechanic :evidence derived :material-basis "x" :fuel 64
@@ -1404,26 +1371,8 @@ mod deferred_shape_verb_tests {
             &ctx,
         )
         .expect_err("the malformed rule is refused");
-        assert!(matches!(err, LoadError::DeferredShapeVerb(_)), "{err}");
+        assert!(matches!(err, LoadError::MisplacedShapeVerb(_)), "{err}");
         assert!(err.to_string().contains("remove-node"), "{err}");
-    }
-
-    #[test]
-    fn a_rule_with_no_deferred_shape_verb_is_unaffected_by_the_gate() {
-        // The regression guard: a rule that uses only update-node must not
-        // be refused by this gate at all — this bare-bones fixture's empty
-        // `TypeEnv`/`vocabulary_registry: None` skip every LATER check that
-        // would otherwise reject `geography/heat` as an unknown field, so
-        // the rule loads clean end to end. Any failure here would mean the
-        // gate over-fired on a verb it must never touch.
-        let ctx = load_ctx();
-        super::load_rule(
-            r#"(rule geography/mint :role mechanic :evidence derived :material-basis "x" :fuel 64
-  (bindings)
-  (effects (update-node self geography/heat (set 1))))"#,
-            &ctx,
-        )
-        .expect("update-node must never trip the deferred-shape-verb gate");
     }
 }
 
@@ -1445,7 +1394,7 @@ mod governed_field_write_prohibition_tests {
     use std::collections::{BTreeMap, HashMap, HashSet};
 
     fn load_ctx() -> LoadContext<'static> {
-        // Same leaked-fixture convention as `deferred_shape_verb_tests::
+        // Same leaked-fixture convention as `shape_verb_tests::
         // load_ctx`: the empty `TypeEnv` skips later field-declaration
         // checks, so the rule reaches effect authorization and only the
         // governed prohibition can refuse it.
@@ -1531,7 +1480,7 @@ mod governed_field_write_prohibition_tests {
     }
 
     #[test]
-    fn a_governed_field_write_nested_in_a_guard_still_refuses_at_load() {
+    fn a_governed_field_write_nested_in_a_guard_refuses_at_load() {
         // The effect walk must recurse through guard nesting, exactly like
         // the deferred-shape-verb gate it extends.
         let ctx = load_ctx();
@@ -1588,7 +1537,7 @@ mod enum_fold_body_tests {
     /// the same fixture shape `tick.rs::org_kind_fixture`/
     /// `structural_verbs::org_kind_types_and_enums` use. Leaked, matching
     /// this module's sibling test modules' own `LoadContext<'static>`
-    /// convention (`deferred_shape_verb_tests::load_ctx`'s own doc).
+    /// convention (`shape_verb_tests::load_ctx`'s own doc).
     fn load_ctx() -> LoadContext<'static> {
         // `EnumRegistry` itself is not part of `LoadContext` — member
         // *names* only matter at tick RUNTIME (`bind_field_value`); load
@@ -1715,15 +1664,8 @@ mod enum_fold_body_tests {
 mod vocabulary_membership_tests {
     // Task 8 (Organization foundation plan): the load-time half of
     // closed-vocabulary enforcement, wired into `load_rule_form`'s
-    // `ctx.vocabulary_registry`-gated block. Exercised through `emit`
-    // rather than `add-node`/`add-edge`/`add-hyperedge`: those three are
-    // ALREADY refused, unconditionally, by `check_no_deferred_shape_verbs`
-    // (the six graph-shape verbs — see `deferred_shape_verb_tests` above
-    // and `structural_verbs.rs`'s own doc), so a rule using one would
-    // never reach this gate through the full pipeline regardless of
-    // vocabulary — `emit` is not one of the six, and its type operand is
-    // one of D74's own sixteen typed positions, so it is the one minting
-    // form that actually proves THIS gate, not an earlier one.
+    // `ctx.vocabulary_registry`-gated block. Exercised through `emit`,
+    // the plainest of D74's sixteen typed positions.
     use super::{LoadContext, LoadError};
     use crate::bindings::BindingVocabulary;
     use crate::fuel::{CardinalityCeilings, IntrinsicCosts};
@@ -1738,7 +1680,7 @@ mod vocabulary_membership_tests {
     }
 
     fn load_ctx(vocabulary_registry: Option<&ClosedVocabulary>) -> LoadContext<'_> {
-        // Same leaking-fixture shape as `deferred_shape_verb_tests::load_ctx`
+        // Same leaking-fixture shape as `shape_verb_tests::load_ctx`
         // above — this module needs no drop discipline either.
         LoadContext {
             vocabulary: Box::leak(Box::new(BindingVocabulary {

@@ -6,7 +6,7 @@ use super::{
 use crate::national_economy::NationalGamePolicy;
 
 use super::{
-    collection_preview, material_preview, AbroadPage, ContradictionsPage,
+    collection_preview, material_preview, AbroadPage, ContradictionsPage, OrganizationLocal,
     OrganizerCollectionPreview,
 };
 
@@ -38,6 +38,7 @@ use babylon_practice_contract::{
     EngagementCard, EngagementResult, EngagementStateSide, OrganizerChoice,
 };
 use babylon_tick::material_world::{EngagementOffer, MaterialTickReceipts};
+use babylon_tick::roster_graph;
 use postgres::Row;
 use std::collections::BTreeSet;
 
@@ -142,6 +143,10 @@ pub struct OrganizerSnapshot {
     /// disclosure made from a register alone, which has no graph.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub contradictions: Option<ContradictionsPage>,
+    /// The locals the organization holds, in the order of their workplaces (ADR423). Empty on a disclosure made
+    /// from a register alone, which has no graph.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub locals: Vec<OrganizationLocal>,
     /// The engagement the next period would deal at the organization's workplace (Contact).
     /// Absent where the campaign has no agitation terms, and on a disclosure made from a register
     /// alone, which has no replay identity to key the dice with.
@@ -408,6 +413,7 @@ pub(crate) fn captured_organizer_snapshot(
         government: None,
         abroad: None,
         contradictions: None,
+        locals: Vec::new(),
         engagement: None,
         view,
         pending,
@@ -432,7 +438,7 @@ fn body_attribution_from_graph(
         return None;
     }
     let actor = resolver
-        .node_handle_by_local_name("wayne-organizing-collective")
+        .node_handle_by_local_name(roster_graph::COLLECTIVE)
         .ok()?;
     let actor_key = resolver.node_key(actor).ok()?.clone();
     let bodies = graph.hyperedges_of(actor, "ORGANIZATION_BODY").ok()?;
@@ -495,7 +501,7 @@ fn project_body(
     let Some(attribution) = attribution else {
         return Ok(OrganizerBodyDisclosure::Unavailable);
     };
-    let Ok(actor) = resolver.node_handle_by_local_name("wayne-organizing-collective") else {
+    let Ok(actor) = resolver.node_handle_by_local_name(roster_graph::COLLECTIVE) else {
         return Ok(OrganizerBodyDisclosure::Unavailable);
     };
     let bodies = graph
@@ -877,11 +883,8 @@ impl DurableMaterialRuntime {
         )?;
         snapshot.body_scope.source = Some(source);
         snapshot.abroad = super::abroad::read(graph_session.graph(), snapshot.view.period)?;
-        snapshot.contradictions = Some(super::contradictions::read(
-            graph_session.graph(),
-            graph_session.stable_resolver(),
-            register,
-        )?);
+        snapshot.contradictions = Some(super::contradictions::read(self.session())?);
+        snapshot.locals = super::locals::read(self.session())?;
         if let Some(terms) = register
             .organizer_config()
             .and_then(|config| config.agitation)

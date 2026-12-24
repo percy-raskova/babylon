@@ -404,12 +404,7 @@ fn the_national_close_weighs_the_organizers_call_and_the_register_is_stored_whol
         SiteId::from_bytes(terms.site_id),
         UnitId::from_bytes(terms.unit_id)
     )));
-    let page = super::contradictions::read(
-        live.graph_session().graph(),
-        live.graph_session().stable_resolver(),
-        closed,
-    )
-    .expect("the contradictions read");
+    let page = super::contradictions::read(&live).expect("the contradictions read");
     let [workplaces] = page.owners.as_slice() else {
         panic!("one owner faces a call: {:?}", page.owners);
     };

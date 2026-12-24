@@ -184,6 +184,10 @@ pub(super) fn national_organizer_rules(graph: NationalGraph, classes: ClassTheor
     rules.extend_from_slice(include_bytes!(
         "../../../../../content/scenarios/national/organizer-cycle.bsl"
     ));
+    if graph == NationalGraph::Companies {
+        rules.push(b'\n');
+        rules.extend_from_slice(ORGANIZATION_LOCALS);
+    }
     rules
 }
 
@@ -268,6 +272,11 @@ impl ClassTheory {
 /// The theory rules on the class bodies, in the roster exactly when the class hypergraph is on.
 pub(super) const CLASS_THEORY: &[u8] =
     include_bytes!("../../../../../content/scenarios/national/class-theory.bsl");
+
+/// The rules by which the organization founds and dissolves its locals (ADR423), in the roster with the organizer's
+/// own on the company graph, whose declarations hold their fields and ties.
+pub(super) const ORGANIZATION_LOCALS: &[u8] =
+    include_bytes!("../../../../../content/scenarios/national/organization-locals.bsl");
 
 /// The rules by which a region abroad breaks away (ADR392), in the roster where the defines give the regions a
 /// politics.

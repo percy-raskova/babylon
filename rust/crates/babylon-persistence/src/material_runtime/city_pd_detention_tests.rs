@@ -544,12 +544,7 @@ pub(super) fn join_named_supporter(session: &mut Session, household: [u8; 32], r
 
 /// The contradictions page as the session's period closed.
 pub(super) fn contradictions_of(session: &Session) -> ContradictionsPage {
-    crate::organizer_runtime::contradictions::read(
-        session.graph_session().graph(),
-        session.graph_session().stable_resolver(),
-        session.material(),
-    )
-    .expect("the page reads")
+    crate::organizer_runtime::contradictions::read(session).expect("the page reads")
 }
 
 /// Name a supporter of the roster in one more public record, as an act beside the organizer would.
@@ -575,7 +570,10 @@ pub(super) fn name_supporter(
 }
 
 /// Change the organization's book at the period just closed, and restore the session on that register.
-fn restore_with_book(session: &mut Session, change: impl FnOnce(u64, u64, &mut OrganizationBook)) {
+pub(super) fn restore_with_book(
+    session: &mut Session,
+    change: impl FnOnce(u64, u64, &mut OrganizationBook),
+) {
     let register = session.material().clone();
     let config = register.organizer_config().expect("organizer").clone();
     let mut state = register.organizer_state().expect("state").clone();

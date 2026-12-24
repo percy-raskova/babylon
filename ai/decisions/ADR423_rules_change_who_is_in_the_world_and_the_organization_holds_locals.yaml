@@ -1,0 +1,108 @@
+ADR423_rules_change_who_is_in_the_world_and_the_organization_holds_locals:
+  status: accepted
+  date: '2026-12-23'
+  title: A rule can bring an organization, a tie or a group into the world and take it out again, within the room its scenario gives; the first use is the organization's locals, one at each workplace where three members work
+  issue: PER-425
+  evidence_class: The verbs are bsl-language's own (Designed there); three members for a local is from J. Peters, A Manual on Organization (1935), chapter 3; the counts and hours of a local are Observed in state
+  authority:
+    - >-
+      Director, 2026-12-23 17:25Z, "Go with all four" (ADR420), whose build
+      order 4 is holding and splitting: locals, branches and coalitions, with
+      the graph-shape verbs that the cards need.
+    - >-
+      Director, 2026-12-23 17:25Z, on an organization that holds
+      organizations: "this is what makes an organization more like an
+      institution" (ADR420 R5).
+    - >-
+      Director, 2026-12-18: BSL is "functions and mappings that go onto the
+      state machine to transform" it, and must be able to modify the
+      topology.
+    - >-
+      Director, 2026-12-17: wire what already exists before adding systems,
+      and wire in everything that is built.
+  context: |
+    The graph's nodes and ties were fixed when a campaign opened. Six verbs
+    of the language were specified and refused at load, because a new element
+    had no name that a saved campaign could keep (issue #562). ADR420 K3 says
+    what part of means and nothing in the game was part of anything. The
+    organization already knew at which workplaces its members work (ADR348)
+    and had no body there.
+  decision: |
+    G1. A NEW ELEMENT HAS A NAME FOR GOOD. A rule names what it mints, and
+    the name in the campaign is `<name>-m<number>`, from the graph's own
+    counter, which never goes back. A saved campaign keeps the counters once
+    they pass what its opening held, so a reopened campaign gives the same
+    names as one that was never closed. A world whose rules mint nothing
+    keeps every byte and hash it had.
+
+    G2. THE SIX VERBS WORK IN RULES (bsl-language D230). What they change
+    lands after every subject of the rule has been read, in one order with
+    the field writes. Only a mechanic may use them, and not inside a choice
+    that is drawn.
+
+    G3. A WORLD GIVES ITS RULES ROOM. The scenario's `manifest` says the most
+    of each type a campaign may hold. A rule set that mints a type with no
+    such row does not load, and a period that would pass one is refused
+    whole, so a rule or a mod cannot fill the machine. In a game with the
+    engine's own economy a rule takes out only what rules bring in. What the
+    world opened with is read by the engine every period, so a rule that
+    removes a node of a type no rule mints does not load, and a period that
+    would lose a node or a group of the opening is refused whole.
+
+    G4. LOCALS. The engine counts how many members work at each workplace as
+    the period opens. `organization-locals.bsl` founds a local where three
+    or more do; keeps its count; and ends it when fewer than three are left.
+    Three is J. Peters's threshold for a shop unit (A Manual on Organization,
+    1935, chapter 3: "in every factory, shop, mine, etc., where there are
+    three or more members"; `reports/organizational-methods-dossier.md`
+    §2.1). The same source divides a unit that grows past ten to twelve,
+    which is left out: a slice here counts households, up to thousands, and
+    the division is a police measure that no rule here reads yet. A local is an
+    ORGANIZATION like any other. `HOLDS` ties it to the one that holds it
+    (ADR420 K3, at most one) and `ORGANIZES` to its workplace. A group on
+    the roster whole works in many places and counts at none.
+
+    G5. EACH LOCAL'S PART IN THE FIGHT WITH THE POLICE IS MEASURED (ADR420
+    R2). Side A is the paid hours spent on detaining its members and side B
+    the hours they gave. What belongs to no local, the organizer's own hours
+    and City PD's visits among them, is one part more, so the parts add up
+    to the organization's own two sides. It is shown in the full view and
+    decides nothing.
+
+    G6. THE PLAYER SEES THEM. The organization's meeting lists its locals
+    with their members, and the contradictions reading lists each one's part.
+  consequences: |
+    Splits, coalitions and cards can be written as rules. A local gives the
+    organization no new power yet: a call is still made where members work,
+    as before. The opening's hash moves with the new declarations, so a
+    campaign saved by an earlier build does not open, as with step 1.
+  alternatives_rejected:
+    - >-
+      Let the engine found the locals: only rules change the world, and a mod
+      could not change when a local stands.
+    - >-
+      Name a new element after what it stands on (its workplace): a second
+      local at one workplace would take the first one's name, and an old
+      event would point at the wrong one.
+    - >-
+      A node type of its own for a local: a local is an organization
+      (ADR420 K1), and its sheet, its acts and its row are any
+      organization's.
+    - >-
+      Store what an organization holds as a list on it: the tie is the one
+      relation at every scale (K3), and a list would be a second record.
+  open:
+    - >-
+      Whether a local should give the organization something it lacks without
+      one, such as a call only a local can make. It is the Director's to
+      rule once she has seen locals in play.
+    - >-
+      Locals of the partners' organizations and of rivals: the game keeps no
+      roster for them.
+    - The mint-time payload of a membership (bsl-language §2.12) stays refused.
+  verification:
+    - babylon-graph tests/shape_changes.rs
+    - babylon-bsl src/shape_verbs.rs and tests/conformance_corpus.rs
+    - babylon-tick tests/shape_changes_replay.rs (a world played and reopened at every period)
+    - babylon-persistence src/material_runtime/organization_locals_tests.rs (the game's own country)
+    - babylon-client src/organizer/contradictions_tests.rs and membership.rs

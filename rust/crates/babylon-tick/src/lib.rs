@@ -60,6 +60,8 @@ pub mod workplace_events;
 
 pub mod profit_rate;
 
+pub mod roster_graph;
+
 mod phase_order;
 
 pub mod replay_identity;

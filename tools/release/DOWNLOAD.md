@@ -47,8 +47,8 @@ Choose **Continue** on the warning, then watch or skip the production card to
 reach the start menu. **New Game** starts the main game: Wayne in the national
 world. **Continue** reopens your last game, and stays
 closed until you have one.
-**Load game** lists saves with **Open** and **Compare**
-controls. **New game · organize across Michigan** and **Games to watch** are smaller
+**Load game** lists your saved games, the one you planned in last at the top. Choose one, then **Open**
+it. **New game · organize across Michigan** and **Games to watch** are smaller
 worlds for study, and **A test economy** is the smallest.
 
 A new game takes about a minute to open. An interface tour opens the first time

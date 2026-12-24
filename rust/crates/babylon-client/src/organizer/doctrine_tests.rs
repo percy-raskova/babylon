@@ -18,8 +18,10 @@ use babylon_persistence::runtime_session::{
 };
 use babylon_practice_contract::{
     DoctrineAdoption, DoctrineLines, DoctrineStudy, OrganizerAgitationNotice,
-    OrganizerDoctrineNotice, OrganizerStateNodeUse, OrganizerStrikeCall, TreeKind, TreeNodeId,
-    BINDING_MEETINGS, CRITICISM_AND_SELF_CRITICISM, DETAIN_KNOWN_ORGANIZERS, DOCTRINE_NOT_OPEN,
+    OrganizerCountyWorkplace, OrganizerDoctrineNotice, OrganizerInvestigatedWorkplace,
+    OrganizerStateNodeUse, OrganizerStrikeAskForecast, OrganizerStrikeCall,
+    OrganizerStrikeForecast, OrganizerStrikeTerms, TreeKind, TreeNodeId, BINDING_MEETINGS,
+    CRITICISM_AND_SELF_CRITICISM, DETAIN_KNOWN_ORGANIZERS, DOCTRINE_NOT_OPEN,
     FROM_THE_MASSES_TO_THE_MASSES, LABOUR_ARISTOCRACY_THESIS, OBSERVE_PUBLIC_ACTIVITY,
     SOCIAL_INVESTIGATION, WAGE_DEMANDS, WORKPLACE_COMMITTEES,
 };
@@ -752,6 +754,85 @@ fn agitation_comes_before_the_call_and_the_call_needs_its_own_line() {
     );
 }
 
+/// A forecast at the workplace numbered `site` of an ask of one step, which wins after `wins_after` periods if it
+/// wins.
+fn forecast(site: u8, wins_after: Option<u32>) -> OrganizerStrikeForecast {
+    OrganizerStrikeForecast {
+        workplace: OrganizerStrikeTerms {
+            site_id: [site; 32],
+            unit_id: [12; 32],
+        },
+        rate_micros_per_hour: 25_000_000,
+        hours: 40,
+        strikers_pay_micros: 1_000_000_000,
+        lost_profit_micros: 380_000_000,
+        lost_usual_profit_micros: 380_000_000,
+        finished_goods_bps: None,
+        unstruck_periods: 13,
+        employer_count_micros: 0,
+        asks: vec![OrganizerStrikeAskForecast {
+            asked_steps: 1,
+            year_of_ask_micros: 0,
+            periods_needed: wins_after,
+            struck_without_fund: 0,
+            struck_with_fund: 0,
+            deciders: Vec::new(),
+            periods: Vec::new(),
+            wins_after,
+            wins_after_full_only: wins_after,
+        }],
+    }
+}
+
+#[test]
+fn a_call_that_cannot_win_at_our_workplace_sends_us_to_the_countys_others() {
+    let lines = [
+        (SOCIAL_INVESTIGATION, 1),
+        (FROM_THE_MASSES_TO_THE_MASSES, 2),
+        (LABOUR_ARISTOCRACY_THESIS, 3),
+    ];
+    let told = |own: Option<u32>, investigated: bool| {
+        let mut app = playing(&lines, 2);
+        {
+            let mut client = app.world_mut().resource_mut::<OrganizerClient>();
+            let view = client.view.as_mut().expect("fixture status");
+            let there = forecast(2, Some(1));
+            view.strike_forecast = vec![forecast(1, own)];
+            view.county_workplaces = vec![OrganizerCountyWorkplace {
+                workplace: there.workplace,
+                label: "The mill".into(),
+            }];
+            if investigated {
+                view.investigated_workplaces = vec![OrganizerInvestigatedWorkplace {
+                    workplace: there.workplace,
+                    period: 2,
+                }];
+            }
+            view.county_forecast = vec![there];
+        }
+        next(&mut app, 2, None)
+    };
+    assert_eq!(told(Some(3), false).step, Some(Step::Call));
+    let unknown = told(None, false);
+    assert_eq!(unknown.step, Some(Step::Organize));
+    assert!(
+        unknown
+            .words
+            .contains("Investigate the county's other workplaces")
+            && unknown.words.contains("Start with The mill.")
+            && !unknown.words.contains("would win at"),
+        "we are told where to look first, and not what a call there would do: {}",
+        unknown.words
+    );
+    let known = told(None, true);
+    assert_eq!(known.step, Some(Step::Organize));
+    assert!(
+        known.words.contains("A strike would win at The mill"),
+        "{}",
+        known.words
+    );
+}
+
 #[test]
 fn a_campaign_without_a_tree_names_no_next_move() {
     let app = fixture(Vec::new());
@@ -801,6 +882,41 @@ fn the_home_screens_control_drafts_the_agitation_it_names() {
     );
     let told = next(&mut app, 0, None);
     assert_eq!(told.step, None, "a picked plan is looked over next");
+    let told = next(&mut app, 2, None);
+    assert_eq!(told.step, None, "no line of ours calls a strike yet");
+}
+
+#[test]
+fn agitation_carried_from_period_to_period_does_not_hide_the_call_it_opens() {
+    let lines = [
+        (SOCIAL_INVESTIGATION, 1),
+        (FROM_THE_MASSES_TO_THE_MASSES, 2),
+        (LABOUR_ARISTOCRACY_THESIS, 3),
+    ];
+    let mut app = playing(&lines, 2);
+    // The home screen offers agitation while nobody is ready, so the plan is picked then.
+    next(&mut app, 0, None);
+    app.update();
+    app.update();
+    let here = workspace::sited(
+        app.world()
+            .resource::<OrganizerClient>()
+            .view
+            .as_ref()
+            .expect("fixture status"),
+        AGITATE_AT_WORKPLACE,
+    );
+    app.world_mut().write_message(OrganizerAction::Choose(here));
+    app.update();
+    app.update();
+    let told = next(&mut app, 2, None);
+    assert_eq!(told.step, Some(Step::Call));
+    assert!(
+        told.words
+            .contains("The plan picked now is to agitate again"),
+        "{}",
+        told.words
+    );
 }
 
 #[test]

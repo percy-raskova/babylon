@@ -79,6 +79,8 @@ fn forecast(
         hours: 40,
         strikers_pay_micros: 1_000_000_000,
         lost_profit_micros: lost * 1_000_000,
+        lost_usual_profit_micros: lost * 1_000_000,
+        finished_goods_bps: None,
         unstruck_periods: 13,
         employer_count_micros: 0,
         asks: vec![ask(1, None), ask(4, wins_after)],
@@ -207,6 +209,7 @@ fn the_board_opens_where_to_organize_with_what_we_know_of_each_workplace_of_the_
             "Investigated · in period 2",
             "W, the strikers' pay · $1,000.00 a period: 40 hours on the rolls at $25.00 an hour",
             "L, the employer's loss · $1,130.00 a period with every waged hour there withheld",
+            "Its finished goods on hand · none. It makes nothing it can hold, so a stoppage costs it from the first period.",
             "L against W · the employer loses $1.13 for each $1 of pay the strikers give up",
             "Ask 2.5% (1 step) · LOSES",
             "Ask 10% (4 steps) · WINS after 2 periods",
@@ -218,6 +221,42 @@ fn the_board_opens_where_to_organize_with_what_we_know_of_each_workplace_of_the_
     assert!(
         !body.contains(BESIDE_LOSS) && !body.contains("$550.00"),
         "the known view keeps the forecast of a workplace we have not investigated: {body}"
+    );
+}
+
+#[test]
+fn the_workplaces_we_do_not_know_are_listed_by_what_their_books_show() {
+    let mut app = fixture(county());
+    {
+        let mut client = app.world_mut().resource_mut::<OrganizerClient>();
+        let view = client.view.as_mut().expect("fixture status");
+        view.investigated_workplaces.clear();
+        view.county_forecast = vec![forecast(THERE, 550, None), forecast(BESIDE, 1_130, Some(2))];
+    }
+    let place = |label: &str, text: &str| text.find(label).expect("the workplace is listed");
+    let (there, beside) = (
+        "Wayne County: business_services (3)",
+        "Wayne County: energy_utilities (5)",
+    );
+    let text = known(&app);
+    assert!(place(beside, &text) < place(there, &text), "{text}");
+    assert!(
+        text.contains("those whose published books show the employer taking the most for each dollar of wages first"),
+        "{text}"
+    );
+    assert!(
+        !text.contains("$1,130.00") && !text.contains("WINS"),
+        "the order gives no figure of a call away: {text}"
+    );
+    let view = app
+        .world()
+        .resource::<OrganizerClient>()
+        .view
+        .clone()
+        .expect("fixture status");
+    assert_eq!(
+        organize_sites::first_to_investigate(&view).as_deref(),
+        Some(beside)
     );
 }
 

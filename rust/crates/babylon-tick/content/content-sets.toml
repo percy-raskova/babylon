@@ -30,6 +30,12 @@ rule    = "company/portfolio-investment"
 sample  = "company/investment-portfolio"
 slot    = 0
 
+[[kernel_slot]]
+ordinal = 2
+rule    = "imperial-rent/abroad-p2-movement"
+sample  = "imperial-rent/organizing-abroad"
+slot    = 0
+
 [[set]]
 id        = "carceral/arc"
 scenario  = "scenarios/carceral-arc-conformance.bscn"
@@ -162,20 +168,6 @@ scenario  = "scenarios/edge-write-lane-e2e.bscn"
 prelude   = []
 rules     = []
 consumers = ["rust/crates/babylon-tick/tests/edge_write_lane_e2e.rs"]
-
-[[set]]
-id        = "imperial-rent/conformance"
-scenario  = "scenarios/imperial-rent-conformance.bscn"
-prelude   = []
-rules     = ["rules/imperial-rent.bsl"]
-consumers = ["rust/crates/babylon-tick/tests/imperial_rent_conformance.rs"]
-
-[[set]]
-id        = "imperial-rent/multi-tribute-conformance"
-scenario  = "scenarios/imperial-rent-multi-tribute-conformance.bscn"
-prelude   = []
-rules     = ["rules/imperial-rent.bsl"]
-consumers = ["rust/crates/babylon-tick/tests/imperial_rent_conformance.rs"]
 
 [[set]]
 id        = "metabolism/ceiling"

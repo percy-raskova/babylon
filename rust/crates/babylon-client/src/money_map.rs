@@ -42,5 +42,6 @@ mod sankey_layout;
 mod state;
 
 pub(super) use geometry::frame_bounds;
+pub(crate) use rail::region_name;
 pub(super) use state::install;
 pub(crate) use state::{MoneyRail, MoneyView};

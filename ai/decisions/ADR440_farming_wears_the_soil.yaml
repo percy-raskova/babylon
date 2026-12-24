@@ -93,6 +93,14 @@ ADR440_farming_wears_the_soil:
     finds that the loss steepens as more soil goes, and its summary gives no
     curve, so ours is a straight line.
 
+    WHOLE HOURS. A batch of food takes 124 hours and the circuit counts whole
+    ones. Rounded alike everywhere, soil at the measured pace would cost no
+    work until a sixth of it was gone, and it did: 46 periods played the same
+    to the last person with the wear and without. So each farm rounds from
+    its own share of an hour, taken from its identity: where a batch takes
+    124.03 hours, three farms in a hundred work 125 and the rest 124, and the
+    country's farms together work what the soil asks. A replay rounds the same.
+
     CORRECTED, 2026-12-24. Until this day the soil ran at ten times the
     measured pace, so that worn soil would show within a year; what came back
     was the Department of Agriculture's tolerable loss, 5 tons an acre a

@@ -21,6 +21,8 @@ const PLAYED_KEY: i64 = 0xbab1_0539;
 const PATIENCE: &str = "SET lock_timeout = '1s'; SET statement_timeout = '10s'";
 /// How long a rebuild waits before it goes ahead.
 const LIMIT: Duration = Duration::from_secs(300);
+/// How long the records leave the Archive's writer to ask first after a commit.
+pub(crate) const HEAD_START: Duration = Duration::from_secs(3);
 /// How often the records look for a free moment.
 const LOOK_AGAIN: Duration = Duration::from_millis(500);
 
@@ -106,25 +108,33 @@ impl RebuildTurn {
         None
     }
 
-    /// The right once no other rebuild runs or waits and no turn is being played. `before_waiting` runs once if
-    /// it isn't free at once.
+    /// The right once no other rebuild runs and no turn is being played. `before_waiting` runs once if it isn't
+    /// free at once. After a wait the way has to stay free for a moment, so that the Archive's writer, which the
+    /// same commit woke, goes first. Where turns follow each other without a rest for five minutes, it is asked for
+    /// in order, beside the turn.
     pub(crate) fn at_rest(config: &Config, before_waiting: impl FnOnce()) -> Option<Self> {
         let started = Instant::now();
         let mut client = connect(config)?;
-        let mut before_waiting = Some(before_waiting);
-        while started.elapsed() < LIMIT {
-            if Self::free(&mut client).ok()? {
-                let key = REBUILD_KEY;
-                return Some(Self {
-                    _held: Held { client, key },
-                });
-            }
-            if let Some(prepare) = before_waiting.take() {
-                prepare();
-            }
-            thread::sleep(LOOK_AGAIN);
+        let key = REBUILD_KEY;
+        if Self::free(&mut client).ok()? {
+            return Some(Self {
+                _held: Held { client, key },
+            });
         }
-        None
+        before_waiting();
+        while started.elapsed() < LIMIT {
+            thread::sleep(LOOK_AGAIN);
+            if Self::free(&mut client).ok()? {
+                Held::give_back(&mut client, key).ok()?;
+                thread::sleep(HEAD_START);
+                if Self::free(&mut client).ok()? {
+                    return Some(Self {
+                        _held: Held { client, key },
+                    });
+                }
+            }
+        }
+        Self::wait(config, || true)
     }
 
     /// Take the rebuild's lock if it is free and no turn is being played.

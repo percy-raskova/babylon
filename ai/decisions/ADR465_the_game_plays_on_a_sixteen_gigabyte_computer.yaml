@@ -39,11 +39,12 @@ ADR465_the_game_plays_on_a_sixteen_gigabyte_computer:
 
     R5. The two take turns, by a lock in the database they share. The
     Archive's pages are few and a player opens them first, so the records wait
-    three seconds after a commit before they ask. The records also start none
-    of their work while a turn is being played. A program that waits gives
-    back what it holds first. Waiting only spares memory, so after five
-    minutes, or if the lock can't be asked for, it goes ahead. Playing a turn
-    never waits for either.
+    three seconds after a commit before they ask, and the way has to be free
+    that long if they had to wait. They start none of their work while a turn
+    is being played, unless turns follow one another without a rest for five
+    minutes. A program that waits gives back what it holds first. Waiting only
+    spares memory, so a rebuild that can't ask for the lock, or can't have it
+    for five minutes, goes ahead. Playing a turn never waits for either.
 
     R6. The game's programs give freed memory back to the system at once.
     Their allocator kept it for a while by default.

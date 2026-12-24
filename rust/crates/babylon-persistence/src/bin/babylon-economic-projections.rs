@@ -16,9 +16,6 @@ use uuid::Uuid;
 // A periodic reconciliation also discovers deleted cache rows that emit no tick wakeup.
 const RESCAN: Duration = Duration::from_secs(60);
 const RETRY: Duration = Duration::from_secs(5);
-// The same commit wakes the Archive's writer. Its pages are few and a player opens them first, so it gets to ask
-// for the turn to rebuild before this program does (ADR465).
-const HEAD_START: Duration = Duration::from_secs(3);
 
 #[derive(Clone, Copy)]
 enum Command {
@@ -179,7 +176,7 @@ fn watch_connection(
                 .wait(Duration::from_secs(1))
                 .map_err(JournalQueueError::Discovery)?
             {
-                thread::sleep(HEAD_START);
+                thread::sleep(JournalQueue::HEAD_START);
                 break;
             }
         }

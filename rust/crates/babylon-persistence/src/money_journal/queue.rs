@@ -4,7 +4,7 @@ use crate::identity::CampaignId;
 use crate::observer_reader::{
     self, ObserverEconomyError, ObserverEconomyReader, ObserverMaterialCursor, ObserverVisibility,
 };
-use crate::rebuild_turn::RebuildTurn;
+use crate::rebuild_turn::{self, RebuildTurn};
 use crate::ARCHIVE_WAKEUP_CHANNEL;
 use postgres::fallible_iterator::FallibleIterator as _;
 use postgres::Client;
@@ -73,6 +73,10 @@ pub struct JournalQueue<'a> {
 }
 
 impl<'a> JournalQueue<'a> {
+    /// How long a caller that a commit woke waits before it publishes. The same commit wakes the Archive's writer,
+    /// whose pages are few and are the ones a player opens first, so it gets to ask for its rebuild first (ADR465).
+    pub const HEAD_START: Duration = rebuild_turn::HEAD_START;
+
     /// Register for post-commit wakeups before the first discovery snapshot.
     /// Pass a campaign to restrict discovery to that exact recorded identity.
     /// # Errors

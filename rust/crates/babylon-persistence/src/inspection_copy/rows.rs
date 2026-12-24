@@ -56,6 +56,8 @@ const PERIODS: &[&str] = &[
 // The continuation names its verdict period, so it follows that period's commit marker.
 const HISTORY: &[&str] = &[
     "babylon_state.material_campaign_continuation_v1",
+    "babylon_state.actor_v1",
+    "babylon_state.workplace_v1",
     "babylon_state.organizer_command_v1",
     "babylon_state.organizer_subject_v1",
     "babylon_state.organizer_observation_v1",

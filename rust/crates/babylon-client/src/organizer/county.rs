@@ -850,10 +850,13 @@ pub(super) fn contact_review(
         return unavailable(CountyUnavailable::NoReview);
     };
     format!(
-        "Target: {}\nCost: {} of {} organizer-hours\nThe contact lands in period {}, the period of the county's next session.\n{}\n\n{STANDING_LINE}",
+        "Target: {}\nCost: {}\nThe contact lands in period {}, the period of the county's next session.\n{}\n\n{STANDING_LINE}",
         name_of(view, key),
-        human_numbers::grouped(u128::from(reviewed.required_hours)),
-        human_numbers::grouped(u128::from(reviewed.available_hours)),
+        super::presentation::cost(
+            reviewed.choice,
+            reviewed.required_hours,
+            reviewed.available_hours
+        ),
         reviewed.resolves_period,
         preview(reviewed.review.as_ref(), view),
     )

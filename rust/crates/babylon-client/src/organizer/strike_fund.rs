@@ -94,6 +94,19 @@ fn lost_pay(notice: OrganizerStrikeNotice) -> Option<i128> {
     i128::from(pay.rate_micros_per_hour).checked_mul(i128::from(pay.member_hours))
 }
 
+/// What the fund paid the members who stopped in the period the view is of, for the period's news: a strike can
+/// empty our account in one period, and the news says where the money went.
+pub(super) fn paid_news(view: &OrganizerView) -> Option<String> {
+    let closed = view.strike?.fund?.closed?;
+    (closed.period == view.period && closed.strike_pay_households > 0).then(|| {
+        format!(
+            "Our strike fund paid {} to {} on strike.",
+            human_numbers::money(closed.strike_pay_micros),
+            households(closed.strike_pay_households)
+        )
+    })
+}
+
 const ORDERS_UNKNOWN: &str =
     "not known. The world did not disclose the orders on the fund for this period.";
 

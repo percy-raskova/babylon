@@ -209,16 +209,18 @@ jobs:
           restore-keys: "nightly-playthrough-${{ runner.os }}-release-${{ hashFiles('rust/Cargo.lock', \
                         'rust/rust-toolchain.toml', 'rust/Cargo.toml') }}-\n"
 
-      # The workplace is chosen at period 6; it stops for periods 6 to 8. Both
-      # runs play 32 periods under one session name, so they are the same run
-      # until the stoppage begins and the fade can be read well after it ends.
+      # ADR343 G8: the country's largest maker of materials stops for periods
+      # 6 to 11, long enough to outlast the finished goods it holds. Both runs
+      # play 32 periods under one session name, so they are the same run until
+      # the stoppage begins and the fade can be read well after it ends.
       - name: Run the stoppage on the tick
         timeout-minutes: 140
         env:
           BABYLON_STRIKE: ${{ matrix.strike }}
           BABYLON_TICK_PERIODS: "32"
           BABYLON_STRIKE_FROM: "6"
-          BABYLON_STRIKE_PERIODS: "3"
+          BABYLON_STRIKE_PERIODS: "6"
+          BABYLON_STRIKE_PICK: f6266937
           BABYLON_TICK_SESSION: adjusted/national-tick
         working-directory: rust
         run: |

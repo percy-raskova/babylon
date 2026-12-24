@@ -377,7 +377,8 @@ fn spawn_scene(commands: &mut Commands) {
                 display: Display::None,
                 ..column()
             },
-            ZIndex(8),
+            // Under the plan (7): the list follows the plan's height a frame late, and must not stand over it.
+            ZIndex(6),
             SceneRoot,
             Name::new("wayne.subject"),
             Pickable::IGNORE,
@@ -2493,7 +2494,6 @@ pub(super) fn install(app: &mut App) {
         Update,
         super::county::paint_labels.in_set(ObserverSet::Paint),
     );
-    app.add_systems(Update, super::meeting::sync_rows.in_set(ObserverSet::Paint));
     app.add_systems(
         Update,
         (

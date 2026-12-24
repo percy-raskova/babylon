@@ -175,6 +175,7 @@ fn paid_visit_marker_failure_and_ambiguous_retry_are_atomic() {
     );
     assert_eq!(
         reopened.organizer_snapshot().expect("reopened check-in"),
-        runtime.organizer_snapshot().expect("continuous check-in")
+        runtime.organizer_snapshot().expect("continuous check-in"),
+        "a save reopens to the view the running game shows, its news of the closed period included"
     );
 }

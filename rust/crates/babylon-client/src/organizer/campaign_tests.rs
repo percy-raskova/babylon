@@ -6,7 +6,7 @@ use super::super::super::{tests, OrganizerAction, TextPart};
 use crate::navigation::{support, GodMode, Perspective};
 use crate::observer::ObserverSession;
 use crate::organizer::government_read::GovernmentRead;
-use crate::organizer::{campaign, workspace, OrganizerClient, OrganizerInspector};
+use crate::organizer::{campaign, campaign_cards, workspace, OrganizerClient, OrganizerInspector};
 use babylon_persistence::national_economy::government::{
     self, CountyGovernmentPage, CountyLedgerPage, GovernmentReader, GovernmentSources,
     OrganizationKnowledge,
@@ -253,6 +253,7 @@ pub(crate) fn fixture(page: Option<CountyGovernmentPage>) -> App {
                 households: 2,
                 joined_period: 1,
             }],
+            left: Vec::new(),
         });
     }
     app.update();
@@ -303,6 +304,16 @@ fn reading(app: &App, view_shown: Perspective, god_mode: GodMode) -> String {
     )
 }
 
+/// Every word of the board's cards.
+fn board(app: &App) -> String {
+    campaign_cards::shown(
+        app.world().resource::<OrganizerClient>(),
+        app.world().resource::<ObserverSession>(),
+    )
+    .expect("the live view and a page")
+    .words()
+}
+
 fn refusal(app: &App, choice: OrganizerChoice) -> Option<OrganizerRefusal> {
     let client = app.world().resource::<OrganizerClient>();
     campaign::refusal(client, client.view.as_ref().expect("the view"), choice)
@@ -345,25 +356,32 @@ fn the_board_opens_the_campaign_with_each_seat_the_cycle_s_dates_and_the_periods
         body,
         reading(&app, Perspective::PlayerKnowledge, GodMode::Off)
     );
-    assert!(body.starts_with(campaign::QUESTION), "{body}");
     assert_lines(
-        &body,
+        &board(&app),
         &[
+            "We've declared no campaign for 2028. Pledge a programme, and we can file for a seat.",
+            "Each act takes 8 hours, and our organizer has 16 free. What our account holds isn't known: the world didn't disclose it for this period. We hold no seat.",
+            "Filing opens once we've declared a campaign.",
             &format!(
-                "Filing in a party's primary closes · period {} · {} periods left",
+                "Filing closes: Period {}: {} periods left.",
                 cycle.filing_closes,
                 cycle.filing_closes - LIVE
             ),
             &format!(
-                "Qualifying petitions without party affiliation close · period {} · {} periods left",
+                "Petitions close: Period {}: {} periods left.",
                 cycle.qualifying_closes,
                 cycle.qualifying_closes - LIVE
             ),
+            "Seat 1: Held by the incumbents on the larger party's line.",
+            "Seat 9: Held by the incumbents on the smaller party's line.",
+        ],
+    );
+    assert_lines(
+        &body,
+        &[
             "Seats 1 to 8, 10 to 15 · the incumbents · on the larger party's line · seated in period 1 · term ends in period 53",
             "Seat 9 · the incumbents · on the smaller party's line · seated in period 1 · term ends in period 53",
             "Seat 1 · us · in the larger party's primary · filed in period 2",
-            "We have declared no campaign. Declaring one pledges a programme and opens filing, the canvass and the members' door order.",
-            "Hours · 16 hours free for the next period · each act of the campaign takes 8 hours; the members' door order takes none",
             "A new party of our own · CLOSED · MCL 168.685: a new party qualifies statewide only, by a petition of 1 per cent of the last vote for governor with 100 signers in each of half the congressional districts",
         ],
     );
@@ -421,7 +439,7 @@ fn the_known_view_names_what_it_does_not_hold_and_the_full_view_holds_every_row(
 fn without_a_campaign_the_controls_declare_and_refuse_the_acts_that_need_one() {
     let mut app = as_player(fixture(Some(page(None, book(None), &known()))));
     act(&mut app, CAMPAIGN);
-    let acts = campaign::shown_acts(app.world_mut());
+    let acts = campaign_cards::shown_acts(app.world_mut());
     let unit_price = campaign::unit_price(app.world().resource::<OrganizerClient>());
     for programme in campaign::programmes(unit_price) {
         let declare = OrganizerChoice::DeclareCampaign { programme };
@@ -431,7 +449,10 @@ fn without_a_campaign_the_controls_declare_and_refuse_the_acts_that_need_one() {
     let canvass = OrganizerChoice::Canvass {
         site: NEIGHBOURHOOD,
     };
-    assert!(acts.contains(&canvass), "{acts:?}");
+    assert!(
+        !acts.contains(&canvass),
+        "a refused act has no button: {acts:?}"
+    );
     assert_eq!(refusal(&app, canvass), Some(OrganizerRefusal::NoCampaign));
     assert_eq!(
         refusal(
@@ -452,18 +473,15 @@ fn without_a_campaign_the_controls_declare_and_refuse_the_acts_that_need_one() {
             .any(|act| matches!(act, OrganizerChoice::FileCandidacy { .. })),
         "no filing is offered without a campaign: {acts:?}"
     );
-    let controls = campaign::controls(
-        app.world().resource::<OrganizerClient>(),
-        app.world().resource::<ObserverSession>(),
+    assert_lines(
+        &board(&app),
+        &[
+            "Pledge a programme",
+            "Knock on doors: We have declared no campaign that stands.",
+            "Our members' hours: We have declared no campaign that stands.",
+            "Who the county pays first: When the county is short, it pays its creditors first.",
+        ],
     );
-    assert!(controls
-        .iter()
-        .any(|control| control.label
-            == "File for a seat · We have declared no campaign that stands."));
-    assert!(controls.iter().any(|control| {
-        control.label
-        == "Canvass the neighbourhood · 8 hours\nREFUSED: We have declared no campaign that stands."
-    }));
 }
 
 /// The Director's ruling of 19 December 2026 ("Yes, winnable"): a county race is won through
@@ -489,22 +507,13 @@ fn with_the_countys_relief_known_the_controls_offer_a_programme_of_county_relief
             }),
         },
     };
-    let acts = campaign::shown_acts(app.world_mut());
+    let acts = campaign_cards::shown_acts(app.world_mut());
     assert!(acts.contains(&relief), "{acts:?}");
     assert_eq!(refusal(&app, relief), None, "a campaign may pledge relief");
-    let controls = campaign::controls(
-        app.world().resource::<OrganizerClient>(),
-        app.world().resource::<ObserverSession>(),
-    );
+    let cards = board(&app);
     assert!(
-        controls
-            .iter()
-            .any(|control| control.label.starts_with("Declare · county relief of ")),
-        "{:?}",
-        controls
-            .iter()
-            .map(|control| &control.label)
-            .collect::<Vec<_>>()
+        cards.contains("\nCounty relief: County relief of "),
+        "{cards}"
     );
     assert_eq!(
         campaign::programmes(None).len(),
@@ -521,16 +530,25 @@ fn a_standing_campaign_offers_each_seat_on_each_road_and_refuses_by_name() {
         &known(),
     ))));
     act(&mut app, CAMPAIGN);
-    let acts = campaign::shown_acts(app.world_mut());
-    for seat in 1..=15 {
+    let acts = campaign_cards::shown_acts(app.world_mut());
+    for seat in 2..=15 {
         for road in [
             Road::Primary(PartyLine::LargerParty),
             Road::Primary(PartyLine::SmallerParty),
-            Road::WithoutAffiliation,
         ] {
             assert!(acts.contains(&file(seat, road)), "seat {seat} {road:?}");
         }
+        assert!(
+            !acts.contains(&file(seat, Road::WithoutAffiliation)),
+            "the petition for seat {seat} is short, so it has no button"
+        );
     }
+    assert!(
+        !acts
+            .iter()
+            .any(|act| matches!(act, OrganizerChoice::FileCandidacy { seat: 1, .. })),
+        "we have filed for seat 1: {acts:?}"
+    );
     let declare = OrganizerChoice::DeclareCampaign {
         programme: campaign::programmes(None)[0],
     };
@@ -572,36 +590,16 @@ fn a_standing_campaign_offers_each_seat_on_each_road_and_refuses_by_name() {
         Some(OrganizerRefusal::InvalidCommand),
         "the body has 15 seats"
     );
-    let controls = campaign::controls(
-        app.world().resource::<OrganizerClient>(),
-        app.world().resource::<ObserverSession>(),
+    let name = member().party_name();
+    assert_lines(
+        &board(&app),
+        &[
+            "We filed for seat 1 in 2028. The primary is counted in period 47.",
+            &format!("To file for a seat, we name {name}. A party's primary costs $100.00. Without a party, it takes a petition of 900 names."),
+            &format!("Seat 1: Held by the incumbents on the larger party's line. We filed {name}, in the larger party's primary."),
+            "Seat 2: Held by the incumbents on the larger party's line. 0 of the 900 names for a petition, too few.",
+        ],
     );
-    let page = app
-        .world()
-        .resource::<OrganizerClient>()
-        .government
-        .clone()
-        .expect("the page");
-    let cycle = page.cycle.expect("the cycle");
-    for label in [
-        format!(
-            "File · seat 2 · in the larger party's primary · $100.00 · closes period {} · 8 hours",
-            cycle.filing_closes
-        ),
-        format!(
-            "File · seat 2 · without party affiliation · a petition of 900 · closes period {} · 8 hours\nREFUSED: Our petition is short: we have reached too few households of the district.",
-            cycle.qualifying_closes
-        ),
-        format!(
-            "File · seat 1 · in the smaller party's primary · $100.00 · closes period {} · 8 hours\nREFUSED: We already stand a candidate for this seat.",
-            cycle.filing_closes
-        ),
-    ] {
-        assert!(
-            controls.iter().any(|control| control.label == label),
-            "{label:?} is missing"
-        );
-    }
 }
 
 #[test]
@@ -613,13 +611,9 @@ fn a_petition_holds_its_signatures_against_the_minimum_and_filing_closes_by_its_
         None,
         "900 doors may all be in seat 2's district: the review counts it exactly"
     );
-    let body = reading(&app, Perspective::PlayerKnowledge, GodMode::Off);
     assert_lines(
-        &body,
-        &[
-            "Needs · 900 signatures in the seat's district (MCL 168.544f's minimum, as the contract holds it)",
-            "Seat 2 · 0 at work, 900 with our doors · enough only if it is our home district",
-        ],
+        &board(&app),
+        &["Seat 2: Held by the incumbents on the larger party's line. 0 to 900 of the 900 names for a petition, enough only if it's our home district."],
     );
     let cycle = page.cycle.as_mut().expect("the cycle");
     cycle.filing_closes = LIVE;

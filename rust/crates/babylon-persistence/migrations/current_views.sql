@@ -559,3 +559,13 @@ JOIN babylon_state.tick_commit AS marker
   ON marker.campaign_id = component.campaign_id
  AND marker.resolve_tick = component.resolve_tick;
 REVOKE ALL ON public.v_observer_causal_event_v1, public.v_observer_event_decision_v1 FROM PUBLIC;
+
+-- The names of a campaign's actors and of the workplaces its acts can be done to. They need no
+-- committed period: they are there from the founding.
+CREATE VIEW public.v_observer_actor_v1 AS
+SELECT component.campaign_id, component.actor_id, component.actor_kind, component.name
+FROM babylon_state.actor_v1 AS component;
+CREATE VIEW public.v_observer_workplace_v1 AS
+SELECT component.campaign_id, component.site_id, component.unit_id, component.name
+FROM babylon_state.workplace_v1 AS component;
+REVOKE ALL ON public.v_observer_actor_v1, public.v_observer_workplace_v1 FROM PUBLIC;

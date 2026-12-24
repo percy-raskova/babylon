@@ -162,8 +162,13 @@ fn an_added_intrinsic_is_refused() {
 /// intrinsic of its own is still refused.
 #[test]
 fn a_mod_is_admitted_beside_a_shipped_intrinsic() {
-    let shipped =
-        preset::national_county_review_rules(NationalGraph::Companies, ClassTheory::AndAbroad);
+    let shipped = preset::national_county_review_rules(
+        NationalGraph::Companies,
+        ClassTheory::Included {
+            abroad: true,
+            homes: false,
+        },
+    );
     assert!(std::str::from_utf8(&shipped)
         .expect("the shipped rules are text")
         .contains("(intrinsic "));
@@ -184,8 +189,13 @@ fn a_mod_is_admitted_beside_a_shipped_intrinsic() {
 #[test]
 fn a_mod_may_change_what_a_region_abroad_keeps() {
     // The shipped rules sum over the regions abroad (ADR392), so the check has to know how many can stand.
-    let shipped =
-        preset::national_county_review_rules(NationalGraph::Companies, ClassTheory::AndAbroad);
+    let shipped = preset::national_county_review_rules(
+        NationalGraph::Companies,
+        ClassTheory::Included {
+            abroad: true,
+            homes: false,
+        },
+    );
     let declarations =
         std::str::from_utf8(preset::CLASS_STRUCTURE).expect("the declarations are text");
     let mut pack = shipped.clone();

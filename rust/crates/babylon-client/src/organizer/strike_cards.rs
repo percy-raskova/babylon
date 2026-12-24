@@ -99,6 +99,8 @@ pub(super) struct Prospect {
     reach: Reach,
     /// The periods the call takes to win, where it wins.
     wins_after: Option<u32>,
+    /// Whether a call would win but people aren't ready to ask for enough.
+    waits: bool,
     /// The periods its finished stock covers, to the nearest whole one.
     stock: u64,
     verdict: String,
@@ -290,6 +292,7 @@ fn won(
         steps: 0,
         reach: Reach(0),
         wins_after: None,
+        waits: false,
         stock: 0,
         verdict: "Already won".into(),
         lines: vec![(
@@ -316,6 +319,7 @@ fn prospect(view: &OrganizerView, workplace: Option<OrganizerStrikeTerms>) -> Pr
             steps: 0,
             reach: Reach(0),
             wins_after: None,
+            waits: false,
             stock: 0,
             verdict: "Not known".into(),
             lines: vec![(Glyph::Lens, unknown(view).into())],
@@ -326,6 +330,7 @@ fn prospect(view: &OrganizerView, workplace: Option<OrganizerStrikeTerms>) -> Pr
         return won(workplace, name, contract);
     }
     let wins_after = (chance == Chance::Wins).then_some(ask.wins_after).flatten();
+    let out_of_reach = strike_sites::out_of_reach(view, row);
     let mut lines = vec![(
         Glyph::People,
         format!("{}{}", members(view, row), walk_out(row, ask)),
@@ -336,6 +341,20 @@ fn prospect(view: &OrganizerView, workplace: Option<OrganizerStrikeTerms>) -> Pr
     if let Some(cover) = row.finished_goods_bps {
         lines.push((Glyph::Crate, stock_words(cover)));
     }
+    if chance == Chance::Wins {
+        if let Some(least) = out_of_reach {
+            lines.push((
+                Glyph::Megaphone,
+                format!(
+                    "{} Winning takes {}, so agitate first.",
+                    strike_sites::ready_words(view),
+                    presentation::asked_percent(least)
+                ),
+            ));
+        } else if strike_sites::ready_steps(view).is_some_and(|ready| ready < ask.asked_steps) {
+            lines.push((Glyph::Megaphone, strike_sites::ready_words(view)));
+        }
+    }
     // The bar under the lines draws this one.
     lines.push((Glyph::Factory, employer(ask)));
     Prospect {
@@ -345,6 +364,7 @@ fn prospect(view: &OrganizerView, workplace: Option<OrganizerStrikeTerms>) -> Pr
         steps: ask.asked_steps,
         reach: reach(ask),
         wins_after,
+        waits: out_of_reach.is_some(),
         stock: row.finished_goods_bps.unwrap_or(0).saturating_add(5_000) / 10_000,
         verdict: verdict(chance, ask),
         lines,
@@ -391,6 +411,12 @@ fn lead(view: &OrganizerView, prospects: &[Prospect]) -> String {
             organize_sites::TITLE
         )
     };
+    if best.waits {
+        return format!(
+            "Best chance: {}. A strike there would win, but people aren't ready to ask for enough yet.",
+            best.name
+        );
+    }
     if let Some(after) = best.wins_after {
         return format!(
             "Best chance: {}. The forecast has a strike there winning {} more pay in {}.",

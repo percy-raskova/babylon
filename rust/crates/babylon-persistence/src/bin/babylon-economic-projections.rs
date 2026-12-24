@@ -8,8 +8,10 @@ use babylon_persistence::observer_reader::{ObserverEconomyReader, SavedViews};
 use babylon_persistence::qualification_audit::policy;
 use serde_json::json;
 use std::collections::BTreeMap;
+use std::env;
 use std::io::{self, BufWriter, Read as _, Write as _};
-use std::process::{self, ExitCode};
+use std::os::unix::process::CommandExt as _;
+use std::process::{self, Command as Process, ExitCode};
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -146,14 +148,29 @@ fn shutdown_requested(stopped: Option<&Receiver<()>>) -> bool {
     stopped.is_some_and(|signal| matches!(signal.try_recv(), Err(TryRecvError::Disconnected)))
 }
 
+/// Give all of the memory to the turn that begins. The same program starts again in this process, holding nothing,
+/// and waits for the turn to end.
+fn start_over() {
+    let cause = env::current_exe().map_or_else(
+        |cause| cause,
+        |program| Process::new(program).args(env::args_os().skip(1)).exec(),
+    );
+    eprintln!("the records go on beside the turn: {cause}");
+}
+
 fn watch_connection(
     observer: &ObserverEconomyReader,
     writer: &MoneyJournalWriter,
     stopped: Option<&Receiver<()>>,
 ) -> Result<(), JournalQueueError> {
-    let mut queue = JournalQueue::connect(observer, writer, None).map_err(JournalQueueError::Discovery)?
-        // Only a running game has a client to open the view.
-        .keeping_views(stopped.and_then(|_| SavedViews::of_player()));
+    let mut queue =
+        JournalQueue::connect(observer, writer, None).map_err(JournalQueueError::Discovery)?;
+    if stopped.is_some() {
+        // Only a running game has a client to open the view and a player whose turn needs the memory.
+        queue = queue
+            .keeping_views(SavedViews::of_player())
+            .giving_way(start_over);
+    }
     let mut final_pass = false;
     loop {
         match queue.publish_batch() {
@@ -279,7 +296,7 @@ fn run(command: Command) -> Result<(), String> {
         }
         _ => {}
     }
-    let config = std::env::var("BABYLON_RUNTIME_DSN")
+    let config = env::var("BABYLON_RUNTIME_DSN")
         .map_err(|_| "writer_credential_absent")?
         .parse()
         .map_err(|_| "writer_credential_refused")?;
@@ -307,7 +324,7 @@ fn run(command: Command) -> Result<(), String> {
 }
 
 fn main() -> ExitCode {
-    let args = std::env::args().skip(1).collect::<Vec<_>>();
+    let args = env::args().skip(1).collect::<Vec<_>>();
     match arguments(&args).map_err(str::to_owned).and_then(run) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {

@@ -54,6 +54,12 @@ pub enum MoneyPurpose {
     PublicDebtSale,
     PublicDebtInterest,
     PublicDebtRepayment,
+    Rent,
+    RentWithheld,
+    RentReleased,
+    RentReturned,
+    MortgagePayment,
+    RentTake,
 }
 impl MoneyPurpose {
     #[must_use]
@@ -78,6 +84,12 @@ impl MoneyPurpose {
             Self::PublicDebtSale => "public_debt_sale",
             Self::PublicDebtInterest => "public_debt_interest",
             Self::PublicDebtRepayment => "public_debt_repayment",
+            Self::Rent => "rent",
+            Self::RentWithheld => "rent_withheld",
+            Self::RentReleased => "rent_released",
+            Self::RentReturned => "rent_returned",
+            Self::MortgagePayment => "mortgage_payment",
+            Self::RentTake => "rent_take",
         }
     }
     pub(super) fn parse(value: &str) -> Result<Self, JournalError> {
@@ -101,6 +113,12 @@ impl MoneyPurpose {
             "public_debt_sale" => Ok(Self::PublicDebtSale),
             "public_debt_interest" => Ok(Self::PublicDebtInterest),
             "public_debt_repayment" => Ok(Self::PublicDebtRepayment),
+            "rent" => Ok(Self::Rent),
+            "rent_withheld" => Ok(Self::RentWithheld),
+            "rent_released" => Ok(Self::RentReleased),
+            "rent_returned" => Ok(Self::RentReturned),
+            "mortgage_payment" => Ok(Self::MortgagePayment),
+            "rent_take" => Ok(Self::RentTake),
             _ => Err(JournalError::Projection),
         }
     }
@@ -297,6 +315,12 @@ fn purpose(value: MoneyTransferPurpose) -> (MoneyPurpose, Option<MoneyReference>
                 CashTransferPurpose::PublicDebtSale => P::PublicDebtSale,
                 CashTransferPurpose::PublicDebtInterest => P::PublicDebtInterest,
                 CashTransferPurpose::PublicDebtRepayment => P::PublicDebtRepayment,
+                CashTransferPurpose::Rent => P::Rent,
+                CashTransferPurpose::RentWithheld => P::RentWithheld,
+                CashTransferPurpose::RentReleased => P::RentReleased,
+                CashTransferPurpose::RentReturned => P::RentReturned,
+                CashTransferPurpose::MortgagePayment => P::MortgagePayment,
+                CashTransferPurpose::RentTake => P::RentTake,
             },
             None,
         ),

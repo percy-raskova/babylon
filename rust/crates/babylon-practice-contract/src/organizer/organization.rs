@@ -22,10 +22,10 @@ use super::{
 };
 use crate::{
     AgendaItem, AgendaItemId, AgendaItemKey, BenefitKind, Detention, DetentionAgendaItem,
-    DetentionAnswer, DocumentableLead, EventId, ForceKind, LiberalAct, LiberalActKind,
-    MeetingChoice, MemberRole, MemberSlice, MembershipBenefit, MembershipDecision,
-    OrganizationMemberId, OrganizationRoster, SlideRecord, SplitPressure, TreeNodeId,
-    COLD_CONTACT_PERIODS,
+    DetentionAnswer, DocumentableLead, EventId, ForceKind, HouseholdStanding, LiberalAct,
+    LiberalActKind, MeetingChoice, MemberRole, MemberSlice, MembershipBenefit, MembershipDecision,
+    OrganizationDues, OrganizationMemberId, OrganizationRoster, SlideRecord, SplitPressure,
+    TreeNodeId, COLD_CONTACT_PERIODS,
 };
 
 /// Designed: the most agenda items one order may name for struggle.
@@ -529,6 +529,27 @@ pub struct OrganizerMeetingNotice {
     /// notice of a roster of whole groups keeps its bytes.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub slices: Vec<OrganizerSliceNotice>,
+    /// The members who left at the meeting of the view's period, in the order the meeting took
+    /// their decisions. An empty list is not written.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub left: Vec<OrganizerLeaverNotice>,
+}
+
+/// One member who left at the period's meeting, with the two sides of its weighing that the
+/// meeting's receipt keeps (PF8).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OrganizerLeaverNotice {
+    pub member: OrganizationMemberId,
+    /// The slice that left, or none where a whole household group did.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub slice: Option<MemberSlice>,
+    /// A year of the member's dues at its pay of the period.
+    #[serde(with = "nonnegative_decimal_i128")]
+    pub year_of_dues_micros: i128,
+    /// What the organization brought the member within the last year.
+    #[serde(with = "nonnegative_decimal_i128")]
+    pub brought_micros: i128,
 }
 
 /// One member slice as the organizer sees it (ADR348 R8).
@@ -1105,7 +1126,45 @@ pub(super) fn notice(
                 })
             })
             .collect(),
+        left: leaver_notices(config, state, book, journal)?,
     }))
+}
+
+/// Who left at the meeting of the state's period, as its receipt has it.
+fn leaver_notices(
+    config: &OrganizerConfig,
+    state: &OrganizerState,
+    book: &OrganizationBook,
+    journal: &OrganizerPeriodJournal,
+) -> Result<Vec<OrganizerLeaverNotice>, OrganizerError> {
+    let dues = OrganizationDues::try_new(config.dues.map_or(0, |dues| dues.share_bps))
+        .map_err(|_| OrganizerError::InvalidConfig)?;
+    journal
+        .latest()
+        .filter(|entries| entries.period == state.period)
+        .and_then(|entries| entries.meeting.as_ref())
+        .into_iter()
+        .flat_map(|receipt| &receipt.membership)
+        .filter(|row| row.decision == MembershipDecision::Leave)
+        .map(|row| {
+            Ok(OrganizerLeaverNotice {
+                member: OrganizationMemberId::of(
+                    book.roster.organization(),
+                    row.household,
+                    row.slice.as_ref(),
+                ),
+                slice: row.slice,
+                year_of_dues_micros: dues
+                    .year_owed_by(&HouseholdStanding {
+                        household: row.household,
+                        pay_per_period_micros: row.pay_per_period_micros,
+                        struck_work_taken: None,
+                    })
+                    .map_err(|_| OrganizerError::Arithmetic)?,
+                brought_micros: row.brought_micros,
+            })
+        })
+        .collect()
 }
 
 /// Each detention a meeting has answered, as the answer left it, with the item it answered.

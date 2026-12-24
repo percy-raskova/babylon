@@ -382,7 +382,13 @@ fn read_payments(transfers: &[MoneyTransferReceipt]) -> Result<Vec<Payment>, Rea
                     | CashTransferPurpose::OrganizationPayment
                     | CashTransferPurpose::PublicDebtSale
                     | CashTransferPurpose::PublicDebtInterest
-                    | CashTransferPurpose::PublicDebtRepayment => {
+                    | CashTransferPurpose::PublicDebtRepayment
+                    | CashTransferPurpose::Rent
+                    | CashTransferPurpose::RentWithheld
+                    | CashTransferPurpose::RentReleased
+                    | CashTransferPurpose::RentReturned
+                    | CashTransferPurpose::MortgagePayment
+                    | CashTransferPurpose::RentTake => {
                         return Err(ReadingError::UnexpectedPayment(format!("{transfer:?}")));
                     }
                 };

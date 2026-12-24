@@ -504,7 +504,7 @@ fn collection_review_names_captured_gift_and_paused_or_displaced_routine() {
             assert!(review.contains(term), "missing {term:?}: {review}");
         }
         assert!(
-            !review.contains("Cost: 2 of 7 organizer-hours"),
+            !review.contains("Cost: 2 of our 7"),
             "shared material work must not be divided by organizer pledges: {review}"
         );
         assert!(

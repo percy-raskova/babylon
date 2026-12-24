@@ -12,7 +12,7 @@ use OrganizerHearingOffer::{ClaimantOnly, JointMinutes};
 use OrganizerHearingOutcome::{NoOffer, NoQuorum, ReferredToMembers, Settled};
 use OrganizerHearingResponse::{Attended, NoTime, NotInvited, Withheld};
 
-const CLAIMANT: u64 = 107;
+pub(super) const CLAIMANT: u64 = 107;
 const PARTNER: u64 = 105;
 const CLAIMANT_CONTRIBUTOR: u64 = 206;
 const PARTNER_CONTRIBUTOR: u64 = 204;

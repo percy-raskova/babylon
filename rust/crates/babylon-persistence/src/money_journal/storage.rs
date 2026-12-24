@@ -10,6 +10,7 @@ use super::{
 use crate::identity::CampaignId;
 use crate::observer_reader::{
     CommittedMaterialReceipts, ObserverEconomyReader, ObserverMaterialCursor, ObserverVisibility,
+    ReceiptPurpose,
 };
 use crate::production_projection::diagnostics::{Stage, Timing};
 use babylon_material_circuit::SiteId;
@@ -208,6 +209,7 @@ fn verify_totals(
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Publication {
     Publish,
+    PublishAsRead,
     Rebuild,
 }
 
@@ -260,6 +262,25 @@ impl MoneyJournalWriter {
     ) -> Result<PublishReport, JournalError> {
         self.write(observer, campaign, period, Publication::Publish, cursor)
     }
+    /// Publish the period that `cursor` was read from a moment ago, for its view, without reading it again. A cursor of
+    /// any other period is used as `publish_with_cursor` does.
+    /// # Errors
+    /// Refuses the same authority and source failures as publication, a period that has changed since among them.
+    pub(super) fn publish_as_read(
+        &self,
+        observer: &ObserverEconomyReader,
+        campaign: CampaignId,
+        period: u64,
+        cursor: &mut Option<ObserverMaterialCursor>,
+    ) -> Result<PublishReport, JournalError> {
+        self.write(
+            observer,
+            campaign,
+            period,
+            Publication::PublishAsRead,
+            cursor,
+        )
+    }
     /// Replace derived facts from freshly authenticated source, including permanent historical totals.
     /// Old detail is reconstructed for the transaction and pruned again to the latest thirteen source periods.
     /// # Errors
@@ -297,8 +318,12 @@ impl MoneyJournalWriter {
         self.require_target(observer)?;
         let source_timing = Timing::start(Stage::JournalSource, period);
         let mut candidate = cursor.clone();
+        let purpose = match operation {
+            Publication::Publish | Publication::Rebuild => ReceiptPurpose::Publication,
+            Publication::PublishAsRead => ReceiptPurpose::PublicationAsRead,
+        };
         let (period_source, labor) =
-            labor_source::period(observer, campaign, period, &mut candidate)?;
+            labor_source::period(observer, campaign, period, &mut candidate, purpose)?;
         let economic = &period_source.payments;
         let source = &economic.source;
         let movements = model::derive_movements(source)?;
@@ -330,7 +355,7 @@ impl MoneyJournalWriter {
             keys
         };
         let payments_timing = Timing::start(Stage::JournalPayments, period);
-        if let Some(existing) = existing.filter(|_| operation == Publication::Publish) {
+        if let Some(existing) = existing.filter(|_| operation != Publication::Rebuild) {
             let retained: bool = existing
                 .try_get("detail_retained")
                 .map_err(|_| JournalError::Projection)?;
@@ -456,8 +481,8 @@ fn publication_admission(
 ) -> Result<(Admission, bool), JournalError> {
     let mode = match (operation, existing) {
         (Publication::Rebuild, _) => Admission::Rebuild,
-        (Publication::Publish, None) => Admission::Insert,
-        (Publication::Publish, Some(_)) => Admission::Verify,
+        (Publication::Publish | Publication::PublishAsRead, None) => Admission::Insert,
+        (Publication::Publish | Publication::PublishAsRead, Some(_)) => Admission::Verify,
     };
     let retained = existing
         .map(|row| row.try_get::<_, bool>("detail_retained"))

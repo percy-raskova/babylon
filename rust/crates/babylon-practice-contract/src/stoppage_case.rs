@@ -24,8 +24,8 @@ use serde::Serialize;
 use crate::{
     ActEvents, CausalEvent, CityPdCase, CityPdCaseSource, CityPdCaseStatus, CityPdError,
     DecisionKind, DocumentedRecord, EventActor, EventCause, EventCost, EventDecision, EventError,
-    EventId, EventKind, EventPractice, TreeHolding, TreeKind, TreeNodeId, CASES_FROM_STRIKES_TAG,
-    WATCH_THE_WORKPLACE,
+    EventId, EventKind, EventPractice, EventTarget, TreeHolding, TreeKind, TreeNodeId,
+    CASES_FROM_STRIKES_TAG, WATCH_THE_WORKPLACE,
 };
 
 /// Domain of the content digest that names a stoppage as the source of a case.
@@ -182,7 +182,7 @@ pub struct StoppageCaseEvents {
 ///
 /// The act's actor is City PD's State apparatus; it files in the tree node
 /// watch-the-workplace, which opens it, and it spends nothing: the node's upkeep pays for the
-/// workplace file. Its causes are `call`, the event of the organization's act that put the
+/// workplace file. It is done to `struck`, the workplace the case is on. Its causes are `call`, the event of the organization's act that put the
 /// call, and the digest of the decision's body under
 /// [`STOPPAGE_CASE_DECISION_DOMAIN_BYTES`]: the case as opened and `linked_by`, the rows of the
 /// file that link the workplace. The act takes `ordinal` in the period the case was acquired
@@ -195,6 +195,7 @@ pub struct StoppageCaseEvents {
 pub fn stoppage_case_events(
     case: &CityPdCase,
     linked_by: &[DocumentedRecord],
+    struck: EventTarget,
     call: EventId,
     ordinal: u32,
 ) -> Result<StoppageCaseEvents, EventError> {
@@ -223,7 +224,7 @@ pub fn stoppage_case_events(
         actor: Some(EventActor::StateApparatus(case.actor_id)),
         cell: None,
         practice: Some(EventPractice::TreeNode(node)),
-        target: None,
+        target: Some(struck),
         site: None,
         causes: vec![EventCause::Event(call), EventCause::Decision(digest)],
         draws: vec![],

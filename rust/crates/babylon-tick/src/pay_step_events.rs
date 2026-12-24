@@ -12,7 +12,7 @@ use babylon_kernel::content_digest;
 use babylon_material_circuit::{PayStepCause, PayStepReceipt};
 use babylon_practice_contract::{
     ActEvents, CausalEvent, EventActor, EventCause, EventCost, EventError, EventKind,
-    EventPractice, PracticeId,
+    EventPractice, EventTarget, PracticeId,
 };
 
 /// Domain of the content digest that names a pay step decision.
@@ -39,7 +39,8 @@ pub fn pay_step_decision_digest(receipt: &PayStepReceipt) -> [u8; 32] {
 
 /// The business act a pay step records and the new rate it wrote.
 ///
-/// The act's actor is the business by its workplace identity, its one cause is
+/// The act's actor is the business by its workplace identity, it is done to that
+/// workplace and unit, its one cause is
 /// the [`pay_step_decision_digest`], and it spends nothing. It takes
 /// `ordinal` in the closed period; the outcome takes the next ordinal in the
 /// same period.
@@ -57,7 +58,10 @@ pub fn pay_step_events(receipt: &PayStepReceipt, ordinal: u32) -> Result<ActEven
         actor: Some(EventActor::Business(receipt.site_id.as_bytes())),
         cell: None,
         practice,
-        target: None,
+        target: Some(EventTarget::Workplace {
+            site_id: receipt.site_id.as_bytes(),
+            unit_id: receipt.unit_id.as_bytes(),
+        }),
         site: None,
         causes: vec![EventCause::Decision(pay_step_decision_digest(receipt))],
         draws: vec![],

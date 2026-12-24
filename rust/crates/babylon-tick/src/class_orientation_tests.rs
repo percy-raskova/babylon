@@ -518,6 +518,7 @@ fn after_a_shortage(paid: i128, aid: i128, provision: u128) -> Corner {
         labor_use: &[],
         movement: Some(&movement),
         residents: &[],
+        unhoused: &BTreeMap::new(),
     })
     .expect("the arithmetic stays in range");
     class_orientation::orient(

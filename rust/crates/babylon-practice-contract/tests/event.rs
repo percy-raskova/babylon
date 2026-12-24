@@ -2,10 +2,18 @@ use babylon_practice_contract as practice_contract;
 use babylon_practice_contract::{
     Band, CausalEvent, CityPdDecision, CityPdDecisionReceipt, CityPdIntent, CityPdOutcome,
     CityPdReceipt, EventActor, EventCause, EventCost, EventError, EventId, EventKind, EventLog,
-    EventPractice, GridCell, OrganizerChoice, OrganizerHearingOffer, OrganizerInquiry,
-    OrganizerOutcome, OrganizerPartnerResponse, OrganizerReceipt, OrganizerStrikeTerms,
-    PositionKey, PracticeId,
+    EventPractice, EventTarget, GridCell, OrganizerActParties, OrganizerChoice,
+    OrganizerHearingOffer, OrganizerInquiry, OrganizerOutcome, OrganizerPartnerResponse,
+    OrganizerReceipt, OrganizerStrikeTerms, PositionKey, PracticeId,
 };
+
+#[path = "organizer/support.rs"]
+#[allow(
+    dead_code,
+    unused_imports,
+    reason = "this file needs only the shared campaign the organizer tests read"
+)]
+mod support;
 
 fn act(causes: Vec<EventCause>, period: u64, ordinal: u32) -> CausalEvent {
     CausalEvent {
@@ -16,7 +24,7 @@ fn act(causes: Vec<EventCause>, period: u64, ordinal: u32) -> CausalEvent {
             column: GridCell::COLUMN_POPULATION,
         }),
         practice: Some(EventPractice::Practice(PracticeId::Agitate)),
-        target: None,
+        target: Some(EventTarget::Households),
         site: Some(0x0872_8308_7fff_ffff),
         causes,
         draws: vec![],
@@ -149,6 +157,10 @@ fn an_event_log_refuses_an_ordinal_going_backwards() {
 
 #[test]
 fn an_event_log_checks_actor_cell_and_cost() {
+    let mut no_target = act(vec![order(9)], 1, 0);
+    no_target.target = None;
+    let mut outcome_at = outcome(vec![order(9)], 1, 0);
+    outcome_at.target = Some(VISITED);
     let mut no_actor = act(vec![order(9)], 1, 0);
     no_actor.actor = None;
     let mut actor_outcome = outcome(vec![], 1, 0);
@@ -159,6 +171,8 @@ fn an_event_log_checks_actor_cell_and_cost() {
     negative.cost.money_micros = -1;
     let cases = [
         (no_actor, EventError::ActWithoutActor),
+        (no_target, EventError::ActWithoutTarget),
+        (outcome_at, EventError::OutcomeWithActFields),
         (actor_outcome, EventError::OutcomeWithActor),
         (wide_cell, EventError::GridCellOutOfRange),
         (negative, EventError::NegativeCost),
@@ -322,6 +336,12 @@ fn the_organizer_adapter_files_each_choice_in_its_event_cell() {
     }
 }
 
+/// The workplace City PD visits.
+const VISITED: EventTarget = EventTarget::Workplace {
+    site_id: [0x43; 32],
+    unit_id: [0x44; 32],
+};
+
 /// A resolution-7 H3 cell index: where the fixture's agitation happens.
 const AGITATION_SITE: u64 = 0x0872_8308_28ff_ffff;
 
@@ -337,16 +357,23 @@ fn an_act_of_agitation_happens_at_its_hex_and_costs_hours_and_no_money() {
         site: AGITATION_SITE,
     });
     receipt.outcome = OrganizerOutcome::AgitationHeld;
-    let events = practice_contract::organizer_receipt_events(&receipt, None, [7; 32], 2)
-        .expect("an organizer receipt maps to events");
+    let events = practice_contract::organizer_receipt_events(
+        &receipt,
+        None,
+        &OrganizerActParties::of(&support::config()),
+        [7; 32],
+        2,
+    )
+    .expect("an organizer receipt maps to events");
     assert_eq!(
         events.act.site,
         Some(AGITATION_SITE),
         "the hex is where the act happens"
     );
     assert_eq!(
-        events.act.target, None,
-        "the hex is not what the act aims at, and the receipt carries no target"
+        events.act.target,
+        Some(EventTarget::Households),
+        "the hex is where the act happens, and its people are whom it is done to"
     );
     assert_eq!(
         (events.act.cost.hours, events.act.cost.money_micros),
@@ -377,6 +404,7 @@ fn an_organizer_act_that_names_no_hex_has_no_site() {
         let events = practice_contract::organizer_receipt_events(
             &organizer_receipt(choice),
             None,
+            &OrganizerActParties::of(&support::config()),
             [7; 32],
             2,
         )
@@ -387,9 +415,14 @@ fn an_organizer_act_that_names_no_hex_has_no_site() {
 
 /// Checks the events one organizer receipt for `choice` maps to.
 fn assert_organizer_choice_filed(choice: OrganizerChoice, filed: Option<(PracticeId, GridCell)>) {
-    let events =
-        practice_contract::organizer_receipt_events(&organizer_receipt(choice), None, [7; 32], 2)
-            .expect("an organizer receipt maps to events");
+    let events = practice_contract::organizer_receipt_events(
+        &organizer_receipt(choice),
+        None,
+        &OrganizerActParties::of(&support::config()),
+        [7; 32],
+        2,
+    )
+    .expect("an organizer receipt maps to events");
     assert_eq!(
         events.act.practice,
         filed.map(|(practice, _)| EventPractice::Practice(practice)),
@@ -464,7 +497,7 @@ fn the_city_pd_adapter_writes_state_act_and_outcome_events() {
         case_source_evidence_id: None,
         player_witness_evidence_id: None,
     };
-    let events = practice_contract::city_pd_events(&decision, Some(&receipt), 0, 1)
+    let events = practice_contract::city_pd_events(&decision, Some(&receipt), VISITED, 0, 1)
         .expect("a matching decision and resolution");
     assert_eq!(
         events.act.period, 5,
@@ -474,6 +507,11 @@ fn the_city_pd_adapter_writes_state_act_and_outcome_events() {
         events.act.actor,
         Some(EventActor::StateApparatus(9)),
         "the State decided"
+    );
+    assert_eq!(
+        events.act.target,
+        Some(VISITED),
+        "the visit is done to the workplace"
     );
     assert_eq!(
         events.act.causes,
@@ -495,7 +533,7 @@ fn the_city_pd_adapter_writes_state_act_and_outcome_events() {
     let mut other = receipt;
     other.intent_id = [13; 32];
     assert_eq!(
-        practice_contract::city_pd_events(&decision, Some(&other), 0, 1),
+        practice_contract::city_pd_events(&decision, Some(&other), VISITED, 0, 1),
         Err(EventError::InputMismatch),
         "a resolution of another intent is refused"
     );
@@ -503,8 +541,10 @@ fn the_city_pd_adapter_writes_state_act_and_outcome_events() {
         decision: CityPdDecision::NoCases,
         ..decision
     };
-    let events = practice_contract::city_pd_events(&idle, None, 0, 0).expect("a decision alone");
+    let events =
+        practice_contract::city_pd_events(&idle, None, VISITED, 0, 0).expect("a decision alone");
     assert_eq!(events.outcome, None, "no case selected, nothing resolved");
+    assert!(events.act.on_itself(), "and nobody visited");
     assert_eq!(
         events.act.period, 4,
         "an unresolved act stays in the decision's period"

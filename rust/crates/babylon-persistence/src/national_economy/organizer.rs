@@ -21,6 +21,7 @@ use babylon_practice_contract::OrganizerOrganizationTerms;
 use babylon_practice_contract::OrganizerReportSharing;
 use babylon_practice_contract::OrganizerStrikeTerms;
 
+use super::city_pd;
 use babylon_graph::stable_element::StableElementKey;
 use babylon_kernel::content_digest;
 use babylon_material_circuit::AidReceiving;
@@ -44,21 +45,6 @@ fn key(name: &str) -> StableElementKey {
         scenario: NATIONAL_SCENARIO_ID.into(),
         local_name: name.into(),
     }
-}
-fn actor(key: &StableElementKey) -> Result<u64> {
-    let digest = content_digest::sha256_of(
-        &key.canonical_bytes()
-            .map_err(|_| EconomicCatalogError::Identity)?,
-    );
-    let id = u64::from_be_bytes(
-        digest[..8]
-            .try_into()
-            .map_err(|_| EconomicCatalogError::Identity)?,
-    );
-    if id == 0 {
-        return Err(EconomicCatalogError::Identity);
-    }
-    Ok(id)
 }
 fn authority(campaign: [u8; 16], actor: u64) -> [u8; 16] {
     let mut bytes = b"babylon.organizer-input-authority.v1\0".to_vec();
@@ -272,8 +258,9 @@ pub(crate) fn assemble(
         .map_err(|_| EconomicCatalogError::Source(SourceArtifactKind::NationalGamePolicy))?;
     let donor = &aid.children[0];
     let (site, term) = donor_workplace(opening, donor)?;
-    let workplace_actor = actor(&key("wayne-workplace-committee"))?;
-    let neighborhood_actor = actor(&key("wayne-neighborhood-contact-group"))?;
+    let workplace_actor = city_pd::actor_id_of(&key("wayne-workplace-committee"))?;
+    let neighborhood_actor = city_pd::actor_id_of(&key("wayne-neighborhood-contact-group"))?;
+    let d = &policy.organizer;
     let ordinary_partner = |actor_id, label: String, partner_policy| OrganizerPartner {
         actor_id,
         authority_id: authority(campaign, actor_id),
@@ -282,17 +269,10 @@ pub(crate) fn assemble(
         permits_work_report: true,
         permits_maintenance_report: false,
     };
-    let d = &policy.organizer;
-    let workplace_partner = ordinary_partner(
-        workplace_actor,
-        d.workplace_partner_label.clone(),
-        d.workplace_policy,
-    );
-    let neighborhood_partner = ordinary_partner(
-        neighborhood_actor,
-        d.neighborhood_partner_label.clone(),
-        d.neighborhood_policy,
-    );
+    let label = d.workplace_partner_label.clone();
+    let workplace_partner = ordinary_partner(workplace_actor, label, d.workplace_policy);
+    let label = d.neighborhood_partner_label.clone();
+    let neighborhood_partner = ordinary_partner(neighborhood_actor, label, d.neighborhood_policy);
     let mut participants = participants(aid, &policy, workplace_actor, neighborhood_actor);
     let mut bindings = aid
         .children
@@ -333,7 +313,7 @@ pub(crate) fn assemble(
         organization_label: d.organization_label.clone(),
         hearing,
         review: None,
-        workplace_id: actor(&site.subject)?,
+        workplace_id: city_pd::actor_id_of(&site.subject)?,
         workplace_process_id: site.processes[0].process_id.as_bytes(),
         workplace_label: site.label.clone(),
         workplace_partner,
@@ -343,6 +323,7 @@ pub(crate) fn assemble(
         aid_bindings,
         collection: Some(collection),
         county_workplaces: county_workplaces(opening, site, strike),
+        county_landlords: super::homes::county_landlords(policy.homes.as_ref()),
         inquiry_hours: d.inquiry_hours,
         contact_hours: d.contact_hours,
         partner_response_hours: d.partner_response_hours,
@@ -376,8 +357,8 @@ fn hearing(
     {
         return Err(EconomicCatalogError::Identity);
     }
-    let claimant_actor_id = actor(&key(CLAIMANTS_ASSEMBLY))?;
-    let contributor_id = actor(&claimant.subject)?;
+    let claimant_actor_id = city_pd::actor_id_of(&key(CLAIMANTS_ASSEMBLY))?;
+    let contributor_id = city_pd::actor_id_of(&claimant.subject)?;
     let participant = OrganizerParticipant {
         contributor_id,
         label: format!("{} members", terms.claimant_label),

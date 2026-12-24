@@ -122,6 +122,9 @@ fn movement(provision: u128, concessions: Vec<Concession>) -> Movement {
     }
 }
 
+/// A world whose graph holds no homes.
+static NO_HOMES: BTreeMap<FinalDemandPrincipalId, (u64, u64)> = BTreeMap::new();
+
 fn receipts<'a>(
     stakes: &'a BTreeMap<NodeId, HouseholdStake>,
     labor: &'a [MemberLaborUseReceipt],
@@ -139,6 +142,7 @@ fn receipts<'a>(
         labor_use: labor,
         movement,
         residents: &[],
+        unhoused: &NO_HOMES,
     }
 }
 

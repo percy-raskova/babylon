@@ -570,7 +570,7 @@ fn turns_out(held: i128, cost: i128) -> Result<i128> {
 
 #[cfg(test)]
 mod tests {
-    use super::{share_of, steer, turns_out, Aim, GrowthTerms, Machine, Standing};
+    use super::{share_of, turns_out, Aim, GrowthTerms, Machine, MoneyUse, Standing, Weighed};
     use crate::ProcessId;
 
     const TERMS: GrowthTerms = GrowthTerms {
@@ -608,7 +608,29 @@ mod tests {
             replacement,
             size,
             step: None,
+            weighed: None,
         }
+    }
+
+    /// What the rule steers to, and the use it names.
+    fn steer(yearly: i128, standing: &Standing) -> (Aim, MoneyUse) {
+        let steered = super::steer(TERMS, yearly, standing).expect("whole");
+        let weighed = steered.weighed.expect("the rule judged it");
+        assert_eq!(
+            weighed,
+            Weighed {
+                chosen: weighed.chosen,
+                machine: yearly,
+                step: None,
+                least: TERMS.least_yearly_return_bps,
+                size_before: standing.size,
+            }
+        );
+        let plain = Aim {
+            weighed: None,
+            ..steered
+        };
+        (plain, weighed.chosen)
     }
 
     #[test]
@@ -644,11 +666,17 @@ mod tests {
     fn a_business_that_sold_out_adds_its_share_where_a_machine_pays() {
         for needed in [800, 1_000] {
             let full = standing(1_000, 1_000, needed, true);
-            assert_eq!(steer(TERMS, 500, &full), Ok(aim(1_010, 1_000, 1_010)));
+            assert_eq!(
+                steer(500, &full),
+                (aim(1_010, 1_000, 1_010), MoneyUse::Grow)
+            );
         }
         // Not before the machines it added stand.
         let waiting = standing(1_010, 1_000, 1_000, true);
-        assert_eq!(steer(TERMS, 500, &waiting), Ok(aim(1_010, 1_010, 1_010)));
+        assert_eq!(
+            steer(500, &waiting),
+            (aim(1_010, 1_010, 1_010), MoneyUse::Grow)
+        );
     }
 
     #[test]
@@ -656,19 +684,31 @@ mod tests {
         for sold in [false, true] {
             let full = standing(10_000, 9_000, 9_000, sold);
             // The size falls by the share, whatever wore out or did not come.
-            assert_eq!(steer(TERMS, 499, &full), Ok(aim(9_975, 9_975, 9_975)));
+            assert_eq!(
+                steer(499, &full),
+                (aim(9_975, 9_975, 9_975), MoneyUse::LetGo)
+            );
         }
     }
 
     #[test]
     fn idle_machines_go_where_a_machine_pays_and_the_ones_a_plan_runs_stay() {
         let idle = standing(10_000, 10_000, 6_000, false);
-        assert_eq!(steer(TERMS, 900, &idle), Ok(aim(9_975, 9_975, 9_975)));
+        assert_eq!(
+            steer(900, &idle),
+            (aim(9_975, 9_975, 9_975), MoneyUse::LetIdleGo)
+        );
         let nearly_all = standing(10_000, 10_000, 7_992, false);
-        assert_eq!(steer(TERMS, 900, &nearly_all), Ok(aim(9_990, 9_990, 9_990)));
+        assert_eq!(
+            steer(900, &nearly_all),
+            (aim(9_990, 9_990, 9_990), MoneyUse::LetIdleGo)
+        );
         // A plan past the size asks for its machines as before, and the size stays.
         let more = standing(10_000, 10_000, 10_500, false);
-        assert_eq!(steer(TERMS, 900, &more), Ok(aim(10_500, 10_000, 10_000)));
+        assert_eq!(
+            steer(900, &more),
+            (aim(10_500, 10_000, 10_000), MoneyUse::Keep)
+        );
     }
 
     #[test]

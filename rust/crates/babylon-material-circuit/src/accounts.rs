@@ -238,6 +238,18 @@ pub enum CashTransferPurpose {
     PublicDebtInterest,
     /// A public account repays a holder principal out of its idle cash (ADR362 R3).
     PublicDebtRepayment,
+    /// A tenant pays a landlord the rent of a home, or arrears of it (ADR430).
+    Rent,
+    /// A tenant on rent strike pays its rent into the strike's own account instead (ADR430).
+    RentWithheld,
+    /// The strike's account pays a landlord rent it held: the strike is over (ADR430).
+    RentReleased,
+    /// The strike's account pays a tenant back rent it held (ADR430).
+    RentReturned,
+    /// A landlord pays its lender what falls due on its mortgage (ADR430).
+    MortgagePayment,
+    /// A holder of homes takes the rent left after the lender: landlord to the owner's household (ADR430).
+    RentTake,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

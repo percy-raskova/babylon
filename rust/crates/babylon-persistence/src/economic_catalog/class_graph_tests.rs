@@ -120,11 +120,14 @@ fn the_class_declarations_are_the_company_declarations_and_the_class_block() {
     let widened = company
         .replace(
             "PARTICIPANT_BODY COMPANY))",
-            "PARTICIPANT_BODY COMPANY CLASS_BODY REGION COUNTRY))",
+            "PARTICIPANT_BODY COMPANY CLASS_BODY REGION COUNTRY LANDLORD HOUSING_COURT))",
         )
         .replace(
             "(defvocabulary HyperedgeType (ORGANIZATION_BODY))",
-            "(defvocabulary HyperedgeType (ORGANIZATION_BODY WORKFORCE OWNERS CLASS))",
+            concat!(
+                "(defvocabulary HyperedgeType (ORGANIZATION_BODY WORKFORCE OWNERS CLASS",
+                " TENANCY HOLDERS MORTGAGE))"
+            ),
         );
     let head = widened
         .strip_suffix("))\n")

@@ -16,8 +16,8 @@ use babylon_kernel::clock::TICKS_PER_YEAR;
 use crate::{
     Body, BodyCount, BodyTerms, Candidacy, CausalEvent, CountyElectionCalendar, DecisionKind,
     Elected, ElectionCycle, EventActor, EventCause, EventCost, EventDecision, EventError,
-    EventKind, Filing, GovernmentError, GridCell, LawJurisdiction, Nominee, PartyTerms,
-    PeriodEventsError, PrimaryCount, Road,
+    EventKind, EventTarget, Filing, GovernmentError, GridCell, LawJurisdiction, Nominee,
+    PartyTerms, PeriodEventsError, PrimaryCount, Road,
 };
 use std::collections::BTreeSet;
 
@@ -407,7 +407,7 @@ fn county_act(
         actor: Some(EventActor::StateApparatus(actor)),
         cell: None,
         practice: None,
-        target: None,
+        target: Some(EventTarget::Actor(EventActor::StateApparatus(actor))),
         site: None,
         causes: vec![EventCause::Decision(digest)],
         draws: vec![],
@@ -634,7 +634,7 @@ impl IncumbentsFiling {
 
 /// The incumbents' filing acts from `ordinal` (design B.9.7, ADR364 R21): one act of
 /// `EventActor::Organization(incumbents)` for each candidacy, in the one schema (ADR340), in the
-/// cell of a filing (C.1), citing the filing as its decision and writing the candidacy. Its cost
+/// cell of a filing (C.1), done to the county `administration` that takes it, citing the filing as its decision and writing the candidacy. Its cost
 /// names the filing's hours and `fee_micros`; neither is moved, for the incumbents keep no books in
 /// the engine, as ADR347 names the forces' payrolls.
 ///
@@ -644,6 +644,7 @@ impl IncumbentsFiling {
 pub fn incumbents_filing_events(
     filing: &IncumbentsFiling,
     incumbents: u64,
+    administration: u64,
     fee_micros: i128,
     ordinal: u32,
 ) -> Result<Vec<CausalEvent>, EventError> {
@@ -663,7 +664,9 @@ pub fn incumbents_filing_events(
                 column: GridCell::COLUMN_OTHER_ACTORS,
             }),
             practice: None,
-            target: None,
+            target: Some(EventTarget::Actor(EventActor::StateApparatus(
+                administration,
+            ))),
             site: None,
             causes: vec![EventCause::Decision(digest)],
             draws: vec![],

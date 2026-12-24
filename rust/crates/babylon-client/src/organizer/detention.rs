@@ -105,10 +105,15 @@ pub(super) fn taken_words(taken: &OrganizerDetentionNotice, period: u64) -> Stri
     )
 }
 
+/// Why nothing can be paid for a member in federal custody (ADR347 C.7).
+pub(super) const NO_SUPPORT: &str =
+    "A federal court holds them, and no money can free them sooner. The meeting can only absorb the loss.";
+
 /// What the meeting does or did about one detention, with the price of support.
 pub(super) fn answer_words(taken: &OrganizerDetentionNotice) -> String {
     let price = human_numbers::money(taken.support_micros);
     match taken.answer {
+        None if taken.no_support.is_some() => NO_SUPPORT.into(),
         None => format!(
             "The meeting of period {} answers it: pay support of {price} to free them one period sooner, or absorb the loss.",
             taken.meeting_period

@@ -8,6 +8,7 @@
 mod adapters;
 mod log;
 mod period;
+mod target;
 mod types;
 mod wire;
 
@@ -15,4 +16,5 @@ pub use adapters::*;
 pub(crate) use log::validate_shape;
 pub use log::*;
 pub use period::*;
+pub use target::*;
 pub use types::*;

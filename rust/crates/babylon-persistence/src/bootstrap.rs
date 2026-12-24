@@ -37,7 +37,10 @@ pub enum CurrentRuntimeBootstrapError {
 
 impl std::fmt::Display for CurrentRuntimeBootstrapError {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> FmtResult {
-        write!(formatter, "H3 reader bootstrap failed: {self:?}")
+        match self {
+            Self::CurrentSchema(refused) => refused.fmt(formatter),
+            _ => write!(formatter, "H3 reader bootstrap failed: {self:?}"),
+        }
     }
 }
 

@@ -1,0 +1,803 @@
+//! Homes, landlords and rent on the game's graph (ADR430, carrying out ADR315).
+//!
+//! A landlord is a `LANDLORD` node, an organization that owns homes. Its `TENANCY` hyperedge joins it to the
+//! household groups that rent from it, each membership holding how many homes, how many of them are behind on
+//! rent at each step of the law, and what they owe. Its `HOLDERS` hyperedge joins it to the households that own
+//! it, and a `MORTGAGE` hyperedge joins a lender's company to the landlords that owe it. A place's
+//! `HOUSING_COURT` node holds the court's figures and those of the fights, which a mod can change.
+//!
+//! What a landlord does is decided by its rules in BSL (`content/scenarios/national/homes.bsl`) at the end of
+//! a period: the rent it asks, the rent of its tenants, whether it files on those behind and whether it gives
+//! way to a strike. This step only counts: it reads the homes off the graph as the next period opens, the close
+//! collects the rent before a tenant buys anything ([`Book::open`]), and after the close it moves the tenancies
+//! along the law's steps ([`Book::close`]) and writes every figure back through the observed write log. A graph with no `TENANCY` hyperedge reads and writes nothing.
+
+use crate::company_graph;
+use crate::material_staffing::{
+    self, MaterialStaffingError, StaffingComposition, StaffingEffectContext, StaffingNodeBinding,
+    EMPLOYED_POPULATION, RESERVE_POPULATION,
+};
+use crate::material_world::MaterialWorldRegister;
+use babylon_bsl::causal_contract::{
+    self, AuditReceipt, ContractError, EvidenceClass, RuleContract, RuleRole,
+};
+use babylon_bsl::evaluator::EvalError;
+use babylon_bsl::structural_verbs::{
+    EffectExecutor, PendingWrite, UpdateOp, WriteOperand, WriteTarget,
+};
+use babylon_bsl::types::BslType;
+use babylon_bsl::write_log::CollectingWriteLog;
+use babylon_graph::stable_element::StableElementKey;
+use babylon_graph::substrate::{GraphError, GraphSubstrate, HyperedgeId, NodeId};
+use babylon_kernel::content_digest;
+use babylon_kernel::currency::Currency;
+use babylon_material_circuit::{
+    AccountId, CircuitAccounting, CompanyId, FinalDemandPrincipalId, HomesBook as Book,
+    HomesGroup as Group, HomesLandlord as Landlord, HomesTenancy as Tenancy, HomesTerms as Terms,
+    HouseholdLifecycleReceipt, MaterialCircuitError, MaterialCircuitState, OrganizationAccountId,
+    StrikeEnd,
+};
+use babylon_practice_contract::{
+    OrganizerConfig, OrganizerLandlord, OrganizerRentStrikeEnd, OrganizerTenantAct,
+    OrganizerTenantActKind,
+};
+use std::collections::BTreeMap;
+use std::fmt::Formatter;
+use std::fmt::Result as FmtResult;
+use std::result::Result as StdResult;
+
+/// The native composition's governed rule identity.
+pub const HOMES_ID: &str = "homes/period";
+
+pub const LANDLORD: &str = "LANDLORD";
+pub const TENANCY: &str = "TENANCY";
+pub const HOLDERS: &str = "HOLDERS";
+pub const MORTGAGE: &str = "MORTGAGE";
+pub const HOUSING_COURT: &str = "HOUSING_COURT";
+
+/// A household's homes, written on its node where the graph holds a place's homes.
+pub const OWNED_HOMES: &str = "household/owned-homes";
+pub const UNHOUSED: &str = "household/unhoused";
+/// An owner household's share of a landlord.
+pub const SHARE: &str = "holders/share";
+
+/// Whole-number fields of a landlord, in declaration order.
+pub const LANDLORD_COUNTS: [&str; 17] = [
+    "landlord/county-fips",
+    "landlord/company",
+    "landlord/homes",
+    "landlord/let",
+    "landlord/empty",
+    "landlord/late",
+    "landlord/striking",
+    "landlord/strike-periods",
+    "landlord/missed",
+    "landlord/receiver",
+    "landlord/files",
+    "landlord/gives-way",
+    "landlord/filings",
+    "landlord/orders",
+    "landlord/evicted",
+    "landlord/turned-away",
+    "landlord/stood-empty",
+];
+/// How the last rent strike ended: 0 none this period, 1 won, 2 lost in court, 3 ended by the tenants.
+pub const STRIKE_END: &str = "landlord/strike-end";
+/// Money fields of a landlord.
+pub const LANDLORD_MONEY: [&str; 11] = [
+    "landlord/asking-rent",
+    "landlord/sitting-rent",
+    "landlord/floor-rent",
+    "landlord/mortgage-due",
+    "landlord/reserve",
+    "landlord/cash",
+    "landlord/collected",
+    "landlord/taken",
+    "landlord/owed",
+    "landlord/mean-owed",
+    "landlord/withheld",
+];
+pub const TENANCY_COUNTS: [&str; 8] = [
+    "tenancy/homes",
+    "tenancy/late",
+    "tenancy/filed",
+    "tenancy/ordered",
+    "tenancy/committee",
+    "tenancy/striking",
+    "tenancy/evicted",
+    "tenancy/moved-in",
+];
+pub const TENANCY_MONEY: [&str; 4] = [
+    "tenancy/owed-late",
+    "tenancy/owed-filed",
+    "tenancy/owed-ordered",
+    "tenancy/held",
+];
+pub const COURT_COUNTS: [&str; 7] = [
+    "housing-court/removals",
+    "housing-court/rent-share-bps",
+    "housing-court/catch-up-bps",
+    "housing-court/strike-cut-bps",
+    "housing-court/court-periods",
+    "housing-court/lender-periods",
+    "housing-court/meeting-homes",
+];
+
+/// Closed refusals of the homes step.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum HomesError {
+    /// A field the step writes is undeclared or has another type.
+    Field(&'static str),
+    Graph(GraphError),
+    Node(MaterialStaffingError),
+    /// A hyperedge's members are not the shape its type declares.
+    Shape(HyperedgeId),
+    /// A landlord without a tenancy, a court or a lender's company it names.
+    Missing(&'static str),
+    /// A stored count is not a whole number at or above zero, or money is below zero.
+    Stored(String),
+    /// The state holds no money, or no account the homes need.
+    Money,
+    Book(MaterialCircuitError),
+    Effect(String),
+    Audit(ContractError),
+}
+
+impl std::fmt::Display for HomesError {
+    fn fmt(&self, f: &mut Formatter<'_>) -> FmtResult {
+        write!(f, "the homes of the period refused: {self:?}")
+    }
+}
+
+impl std::error::Error for HomesError {}
+
+impl From<MaterialCircuitError> for HomesError {
+    fn from(error: MaterialCircuitError) -> Self {
+        Self::Book(error)
+    }
+}
+impl From<GraphError> for HomesError {
+    fn from(error: GraphError) -> Self {
+        Self::Graph(error)
+    }
+}
+impl From<MaterialStaffingError> for HomesError {
+    fn from(error: MaterialStaffingError) -> Self {
+        Self::Node(error)
+    }
+}
+impl From<EvalError> for HomesError {
+    fn from(error: EvalError) -> Self {
+        Self::Effect(error.message)
+    }
+}
+
+type Result<T> = StdResult<T, HomesError>;
+
+fn account(domain: &str, scope: &str, landlord: &str) -> OrganizationAccountId {
+    let text = format!("babylon.{domain}.v1\0{scope}\0{landlord}");
+    OrganizationAccountId::from_bytes(content_digest::sha256_of(text.as_bytes()))
+}
+
+/// The actor identity of the landlord with this key, as every organization of a campaign gets its own from its
+/// key: the first eight bytes of the key's digest (ADR420, K1). None for a key without canonical bytes.
+#[must_use]
+pub fn landlord_actor(key: &StableElementKey) -> Option<u64> {
+    let digest = content_digest::sha256_of(&key.canonical_bytes().ok()?);
+    let (id, _) = digest.split_first_chunk::<8>()?;
+    Some(u64::from_be_bytes(*id)).filter(|id| *id != 0)
+}
+
+/// The account of the landlord whose node is named `landlord`.
+#[must_use]
+pub fn landlord_account(scope: &str, landlord: &str) -> OrganizationAccountId {
+    account("landlord-account", scope, landlord)
+}
+
+/// The account a rent strike against that landlord pays into.
+#[must_use]
+pub fn strike_account(scope: &str, landlord: &str) -> OrganizationAccountId {
+    account("rent-strike-account", scope, landlord)
+}
+
+/// Where a landlord and its tenancy stand on the graph.
+struct Place {
+    node: NodeId,
+    actor: u64,
+    county: u64,
+    company: u64,
+    tenancy: HyperedgeId,
+}
+
+/// A place's homes as the period opened, with where each figure stands on the graph.
+pub struct Homes {
+    pub book: Book,
+    places: Vec<Place>,
+    groups: Vec<NodeId>,
+}
+
+fn whole(value: f64, field: &str) -> Result<u64> {
+    let refused = || HomesError::Stored(field.to_owned());
+    if value < 0.0 || value.fract() != 0.0 {
+        return Err(refused());
+    }
+    format!("{value:.0}").parse().map_err(|_| refused())
+}
+
+fn node_count(graph: &impl GraphSubstrate, node: NodeId, field: &str) -> Result<u64> {
+    whole(graph.node_attribute(node, field)?, field)
+}
+
+fn node_money(graph: &impl GraphSubstrate, node: NodeId, field: &str) -> Result<i128> {
+    Ok(graph.node_attribute_currency(node, field)?.micro_units())
+}
+
+/// A hyperedge's one member of `anchor`, and its other members, all of `others`.
+fn anchored(
+    graph: &impl GraphSubstrate,
+    hyperedge: HyperedgeId,
+    anchor: &str,
+    others: &str,
+) -> Result<(NodeId, Vec<NodeId>)> {
+    let mut one = None;
+    let mut rest = Vec::new();
+    for node in graph.members_of(hyperedge)? {
+        let kind = graph.node_type_of(node)?;
+        if kind == others {
+            rest.push(node);
+        } else if kind == anchor && one.is_none() {
+            one = Some(node);
+        } else {
+            return Err(HomesError::Shape(hyperedge));
+        }
+    }
+    Ok((one.ok_or(HomesError::Shape(hyperedge))?, rest))
+}
+
+/// Of each group's people at work or looking for work, those looking, read from its staffing members' nodes.
+fn out_of_work(
+    graph: &impl GraphSubstrate,
+    context: StaffingEffectContext<'_>,
+    composition: &StaffingComposition,
+    groups: &mut [Group],
+) -> Result<()> {
+    let at: BTreeMap<FinalDemandPrincipalId, usize> = groups
+        .iter()
+        .enumerate()
+        .map(|(at, group)| (group.principal, at))
+        .collect();
+    for member in composition
+        .bindings()
+        .iter()
+        .flat_map(StaffingNodeBinding::members)
+    {
+        let Some(at) = at.get(&member.member().household_id()) else {
+            continue;
+        };
+        let node =
+            material_staffing::resolve_node(graph, context, member.subject(), "SOCIAL_CLASS")?;
+        let working = node_count(graph, node, EMPLOYED_POPULATION)?;
+        let looking = node_count(graph, node, RESERVE_POPULATION)?;
+        let (idle, workforce) = &mut groups[*at].out_of_work;
+        *idle += looking;
+        *workforce += working + looking;
+    }
+    Ok(())
+}
+
+fn node_name(context: StaffingEffectContext<'_>, node: NodeId) -> Result<String> {
+    let key = context
+        .resolver
+        .node_key(node)
+        .map_err(|error| HomesError::Node(error.into()))?;
+    let StableElementKey::Node { local_name, .. } = key else {
+        return Err(HomesError::Missing("a node's own name"));
+    };
+    Ok(local_name.clone())
+}
+
+/// The company of each landlord's lender.
+fn lenders(
+    graph: &impl GraphSubstrate,
+    context: StaffingEffectContext<'_>,
+    state: &MaterialCircuitState,
+) -> Result<BTreeMap<NodeId, CompanyId>> {
+    let mortgages = graph.hyperedges(MORTGAGE);
+    if mortgages.is_empty() {
+        return Ok(BTreeMap::new());
+    }
+    let CircuitAccounting::Monetary(economy) = &state.accounting else {
+        return Err(HomesError::Money);
+    };
+    let scope = context.resolver.scenario_scope();
+    let mut companies = BTreeMap::new();
+    for (id, _) in economy.book.cash_accounts() {
+        if let AccountId::Company(company) = id {
+            if let StableElementKey::Node { local_name, .. } =
+                company_graph::company_key(scope, *company)
+            {
+                companies.insert(local_name, *company);
+            }
+        }
+    }
+    let mut rows = BTreeMap::new();
+    for hyperedge in mortgages {
+        let (lender, landlords) = anchored(graph, hyperedge, "COMPANY", LANDLORD)?;
+        let company = *companies
+            .get(&node_name(context, lender)?)
+            .ok_or(HomesError::Missing("a lender's company"))?;
+        for landlord in landlords {
+            if rows.insert(landlord, company).is_some() {
+                return Err(HomesError::Shape(hyperedge));
+            }
+        }
+    }
+    Ok(rows)
+}
+
+fn terms(graph: &impl GraphSubstrate) -> Result<Terms> {
+    let [court] = graph.nodes(HOUSING_COURT)[..] else {
+        return Err(HomesError::Missing("one housing court"));
+    };
+    let [removals, rent_share_bps, catch_up_bps, strike_cut_bps, court_periods, lender_periods, meeting_homes] =
+        COURT_COUNTS.map(|field| node_count(graph, court, field));
+    Ok(Terms {
+        removals: removals?,
+        rent_share_bps: rent_share_bps?,
+        catch_up_bps: catch_up_bps?,
+        strike_cut_bps: strike_cut_bps?,
+        court_periods: court_periods?,
+        lender_periods: lender_periods?,
+        meeting_homes: meeting_homes?,
+    })
+}
+
+fn validate_fields(context: StaffingEffectContext<'_>) -> Result<()> {
+    let declared = |field: &'static str, ty: BslType, member: bool| {
+        let known = context
+            .types
+            .fields
+            .get(field)
+            .is_some_and(|row| row.ty == ty);
+        if known && context.types.membership_fields.contains_key(field) == member {
+            Ok(())
+        } else {
+            Err(HomesError::Field(field))
+        }
+    };
+    for field in
+        LANDLORD_COUNTS
+            .into_iter()
+            .chain(COURT_COUNTS)
+            .chain([STRIKE_END, OWNED_HOMES, UNHOUSED])
+    {
+        declared(field, BslType::Int, false)?;
+    }
+    for field in LANDLORD_MONEY {
+        declared(field, BslType::Currency, false)?;
+    }
+    for field in TENANCY_COUNTS.into_iter().chain([SHARE]) {
+        declared(field, BslType::Int, true)?;
+    }
+    for field in TENANCY_MONEY {
+        declared(field, BslType::Currency, true)?;
+    }
+    Ok(())
+}
+
+/// The account a household node keeps its money in.
+fn account_of(
+    principals: &BTreeMap<NodeId, FinalDemandPrincipalId>,
+    node: NodeId,
+) -> Result<FinalDemandPrincipalId> {
+    principals
+        .get(&node)
+        .copied()
+        .ok_or(HomesError::Missing("a household's account"))
+}
+
+/// Each landlord's owners, with the share each holds.
+fn holders(
+    graph: &impl GraphSubstrate,
+    principals: &BTreeMap<NodeId, FinalDemandPrincipalId>,
+) -> Result<BTreeMap<NodeId, Vec<(FinalDemandPrincipalId, u64)>>> {
+    let mut owners = BTreeMap::new();
+    for hyperedge in graph.hyperedges(HOLDERS) {
+        let (landlord, households) = anchored(graph, hyperedge, LANDLORD, "HOUSEHOLD")?;
+        let mut rows = Vec::with_capacity(households.len());
+        for node in households {
+            let share = whole(graph.membership_attribute(hyperedge, node, SHARE)?, SHARE)?;
+            rows.push((account_of(principals, node)?, share));
+        }
+        owners.insert(landlord, rows);
+    }
+    Ok(owners)
+}
+
+impl Homes {
+    /// The homes a period opens with, and what the organization did at a landlord's homes in the period before,
+    /// which stands as this period's rent falls due.
+    ///
+    /// # Errors
+    /// As [`Self::read`].
+    pub(crate) fn open(
+        graph: &impl GraphSubstrate,
+        context: StaffingEffectContext<'_>,
+        composition: &StaffingComposition,
+        opening: &MaterialWorldRegister,
+    ) -> Result<Option<Self>> {
+        let mut homes = Self::read(graph, context, composition, opening.state())?;
+        let act = opening.organizer_state().and_then(|state| state.tenant_act);
+        if let (Some(homes), Some(act)) = (&mut homes, act) {
+            homes.tenants_act(act);
+        }
+        Ok(homes)
+    }
+
+    /// The homes on the graph as the period opens; none where the graph holds no `TENANCY`.
+    ///
+    /// # Errors
+    /// Refuses an undeclared field, a hyperedge of another shape, a landlord without its tenancy, or a stored
+    /// figure that is not whole.
+    fn read(
+        graph: &impl GraphSubstrate,
+        context: StaffingEffectContext<'_>,
+        composition: &StaffingComposition,
+        state: &MaterialCircuitState,
+    ) -> Result<Option<Self>> {
+        let tenancies = graph.hyperedges(TENANCY);
+        if tenancies.is_empty() {
+            return Ok(None);
+        }
+        validate_fields(context)?;
+        let terms = terms(graph)?;
+        let lenders = lenders(graph, context, state)?;
+        let mut principals = BTreeMap::new();
+        for row in composition.households() {
+            let node = material_staffing::resolve_node(graph, context, row.subject(), "HOUSEHOLD")?;
+            principals.insert(node, row.principal());
+        }
+        let mut owners = holders(graph, &principals)?;
+        let mut book = Book {
+            terms,
+            groups: Vec::new(),
+            landlords: Vec::with_capacity(tenancies.len()),
+        };
+        let mut groups: Vec<NodeId> = Vec::new();
+        let mut places = Vec::with_capacity(tenancies.len());
+        for tenancy in tenancies {
+            let (node, households) = anchored(graph, tenancy, LANDLORD, "HOUSEHOLD")?;
+            let mut tenants = Vec::with_capacity(households.len());
+            for household in households {
+                let known = groups.iter().position(|known| *known == household);
+                let at = known.unwrap_or(groups.len());
+                if known.is_none() {
+                    book.groups.push(Group {
+                        principal: account_of(&principals, household)?,
+                        households: 0,
+                        owned: node_count(graph, household, OWNED_HOMES)?,
+                        unhoused: node_count(graph, household, UNHOUSED)?,
+                        out_of_work: (0, 0),
+                        wages: 0,
+                    });
+                    groups.push(household);
+                }
+                tenants.push(read_tenancy(graph, tenancy, household, at)?);
+            }
+            let name = node_name(context, node)?;
+            let scope = context.resolver.scenario_scope();
+            places.push(Place {
+                node,
+                actor: landlord_actor(
+                    context
+                        .resolver
+                        .node_key(node)
+                        .map_err(|error| HomesError::Node(error.into()))?,
+                )
+                .ok_or(HomesError::Missing("a landlord's identity"))?,
+                county: node_count(graph, node, "landlord/county-fips")?,
+                company: node_count(graph, node, "landlord/company")?,
+                tenancy,
+            });
+            let count = |field| node_count(graph, node, field);
+            let money = |field| node_money(graph, node, field);
+            book.landlords.push(Landlord {
+                account: landlord_account(scope, &name),
+                strike_account: strike_account(scope, &name),
+                lender: lenders.get(&node).copied(),
+                owners: owners.remove(&node).unwrap_or_default(),
+                homes: count("landlord/homes")?,
+                asking: money("landlord/asking-rent")?,
+                sitting: money("landlord/sitting-rent")?,
+                floor: money("landlord/floor-rent")?,
+                mortgage: money("landlord/mortgage-due")?,
+                reserve: money("landlord/reserve")?,
+                missed: count("landlord/missed")?,
+                receiver: count("landlord/receiver")? > 0,
+                strike_periods: count("landlord/strike-periods")?,
+                files: count("landlord/files")? > 0,
+                gives_way: count("landlord/gives-way")? > 0,
+                tenants,
+                cash: 0,
+                collected: 0,
+                taken: 0,
+                new_filings: 0,
+                new_orders: 0,
+                evicted: 0,
+                turned_away: 0,
+                stood_empty: 0,
+                strike_end: StrikeEnd::None,
+            });
+        }
+        out_of_work(graph, context, composition, &mut book.groups)?;
+        // Every household of a group has a home of its own, a landlord's, or none.
+        for at in 0..book.groups.len() {
+            book.groups[at].households =
+                book.groups[at].owned + book.groups[at].unhoused + book.rented(at);
+        }
+        Ok(Some(Self {
+            book,
+            places,
+            groups,
+        }))
+    }
+
+    /// What the organization did at a landlord's homes in the period before: it met the tenants, called a rent
+    /// strike or ended one. A landlord the graph does not hold changes nothing.
+    fn tenants_act(&mut self, act: OrganizerTenantAct) {
+        let reached = self.book.terms.meeting_homes;
+        let Some(landlord) = self
+            .places
+            .iter()
+            .position(|place| place.actor == act.landlord)
+            .and_then(|at| self.book.landlords.get_mut(at))
+        else {
+            return;
+        };
+        match act.kind {
+            OrganizerTenantActKind::Met => landlord.organize(reached),
+            OrganizerTenantActKind::Called => landlord.call_strike(),
+            OrganizerTenantActKind::Ended => landlord.end_strike(),
+        }
+    }
+
+    /// What the organizer's record discloses of the landlords as the period closed: nothing where the country has
+    /// no homes or the campaign no organizer.
+    pub(crate) fn disclosed(
+        homes: Option<&Self>,
+        opening: &MaterialWorldRegister,
+    ) -> Vec<OrganizerLandlord> {
+        homes
+            .zip(opening.organizer_config())
+            .map(|(homes, config)| homes.landlords(config))
+            .unwrap_or_default()
+    }
+
+    /// What the public sees of each landlord `config` captured as the period closed, in identity order.
+    fn landlords(&self, config: &OrganizerConfig) -> Vec<OrganizerLandlord> {
+        let mut rows: Vec<OrganizerLandlord> = self
+            .book
+            .landlords
+            .iter()
+            .zip(&self.places)
+            .map(|(row, place)| OrganizerLandlord {
+                landlord: place.actor,
+                homes: row.homes,
+                let_homes: row.let_homes(),
+                behind: row.behind(),
+                filed: row.new_filings,
+                ordered: row.new_orders,
+                evicted: row.evicted,
+                organized: row.tenants.iter().map(|tenancy| tenancy.committee).sum(),
+                striking: row.striking(),
+                strike_periods: row.strike_periods,
+                strike_end: match row.strike_end {
+                    StrikeEnd::None => None,
+                    StrikeEnd::Won => Some(OrganizerRentStrikeEnd::Won),
+                    StrikeEnd::Lost => Some(OrganizerRentStrikeEnd::Lost),
+                    StrikeEnd::Ended => Some(OrganizerRentStrikeEnd::Ended),
+                },
+                sitting_rent_micros: row.sitting,
+                asking_rent_micros: row.asking,
+                mortgage_due_micros: row.mortgage,
+                withheld_micros: row.held(),
+                receiver: row.receiver,
+            })
+            .filter(|row| {
+                config
+                    .county_landlords
+                    .iter()
+                    .any(|known| known.landlord == row.landlord)
+            })
+            .collect();
+        rows.sort_by_key(|row| row.landlord);
+        rows
+    }
+
+    /// Each group's households with no home, out of all its households.
+    pub(crate) fn unhoused(&self) -> BTreeMap<FinalDemandPrincipalId, (u64, u64)> {
+        self.book
+            .groups
+            .iter()
+            .map(|row| (row.principal, (row.unhoused, row.households)))
+            .collect()
+    }
+
+    /// The period's end: the law's steps, then every figure written back through the observed write log.
+    ///
+    /// # Errors
+    /// The book's refusal or a refused write.
+    pub(crate) fn close(
+        &mut self,
+        graph: &mut impl GraphSubstrate,
+        context: StaffingEffectContext<'_>,
+        lifecycle: &[HouseholdLifecycleReceipt],
+    ) -> Result<Vec<AuditReceipt>> {
+        let held: BTreeMap<FinalDemandPrincipalId, u64> = self
+            .book
+            .groups
+            .iter()
+            .map(|row| (row.principal, row.households))
+            .collect();
+        let closing: BTreeMap<FinalDemandPrincipalId, u64> = lifecycle
+            .iter()
+            .map(|row| (row.principal_id, row.closing_households))
+            .collect();
+        // A group the lifecycle does not close keeps its households.
+        self.book.close(|principal| {
+            closing
+                .get(&principal)
+                .or_else(|| held.get(&principal))
+                .copied()
+        })?;
+        let pending = self.writes()?;
+        let mut log = CollectingWriteLog::new();
+        {
+            let mut executor =
+                EffectExecutor::observed(context.types, context.enums, HOMES_ID, &mut log);
+            for write in &pending {
+                executor.apply_pending_write(write, graph)?;
+            }
+        }
+        let contract = RuleContract {
+            rule_id: HOMES_ID.to_owned(),
+            role: RuleRole::Mechanic,
+            evidence: EvidenceClass::Derived,
+        };
+        causal_contract::reduce_audit_receipts(&contract, &[], &log.records)
+            .map_err(HomesError::Audit)
+    }
+
+    fn writes(&self) -> Result<Vec<PendingWrite>> {
+        let mut writes = Vec::new();
+        for (group, node) in self.book.groups.iter().zip(&self.groups) {
+            let at = WriteTarget::Node(*node);
+            writes.push(count(at.clone(), OWNED_HOMES, group.owned)?);
+            writes.push(count(at, UNHOUSED, group.unhoused)?);
+        }
+        for (landlord, place) in self.book.landlords.iter().zip(&self.places) {
+            let at = WriteTarget::Node(place.node);
+            let counts = [
+                place.county,
+                place.company,
+                landlord.homes,
+                landlord.let_homes(),
+                landlord.empty(),
+                landlord.behind(),
+                landlord.striking(),
+                landlord.strike_periods,
+                landlord.missed,
+                u64::from(landlord.receiver),
+                0,
+                0,
+                landlord.new_filings,
+                landlord.new_orders,
+                landlord.evicted,
+                landlord.turned_away,
+                landlord.stood_empty,
+            ];
+            for (field, value) in LANDLORD_COUNTS.into_iter().zip(counts) {
+                writes.push(count(at.clone(), field, value)?);
+            }
+            let end = match landlord.strike_end {
+                StrikeEnd::None => 0,
+                StrikeEnd::Won => 1,
+                StrikeEnd::Lost => 2,
+                StrikeEnd::Ended => 3,
+            };
+            writes.push(count(at.clone(), STRIKE_END, end)?);
+            let sums = [
+                landlord.asking,
+                landlord.sitting,
+                landlord.floor,
+                landlord.mortgage,
+                landlord.reserve,
+                landlord.cash,
+                landlord.collected,
+                landlord.taken,
+                landlord.owed(),
+                landlord.owed() / i128::from(landlord.behind().max(1)),
+                landlord.held(),
+            ];
+            for (field, value) in LANDLORD_MONEY.into_iter().zip(sums) {
+                writes.push(money(at.clone(), field, value));
+            }
+            for row in &landlord.tenants {
+                let at = WriteTarget::Membership {
+                    hyperedge: place.tenancy,
+                    member: self.groups[row.group],
+                };
+                let counts = [
+                    row.homes,
+                    row.late,
+                    row.filed,
+                    row.ordered,
+                    row.committee,
+                    row.striking,
+                    row.evicted,
+                    row.moved_in,
+                ];
+                for (field, value) in TENANCY_COUNTS.into_iter().zip(counts) {
+                    writes.push(count(at.clone(), field, value)?);
+                }
+                let sums = [row.owed_late, row.owed_filed, row.owed_ordered, row.held];
+                for (field, value) in TENANCY_MONEY.into_iter().zip(sums) {
+                    writes.push(money(at.clone(), field, value));
+                }
+            }
+        }
+        Ok(writes)
+    }
+}
+
+fn read_tenancy(
+    graph: &impl GraphSubstrate,
+    tenancy: HyperedgeId,
+    household: NodeId,
+    group: usize,
+) -> Result<Tenancy> {
+    let count = |field: &str| -> Result<u64> {
+        whole(
+            graph.membership_attribute(tenancy, household, field)?,
+            field,
+        )
+    };
+    let money = |field: &str| -> Result<i128> {
+        Ok(graph
+            .membership_attribute_currency(tenancy, household, field)?
+            .micro_units())
+    };
+    Ok(Tenancy {
+        group,
+        homes: count("tenancy/homes")?,
+        late: count("tenancy/late")?,
+        filed: count("tenancy/filed")?,
+        ordered: count("tenancy/ordered")?,
+        owed_late: money("tenancy/owed-late")?,
+        owed_filed: money("tenancy/owed-filed")?,
+        owed_ordered: money("tenancy/owed-ordered")?,
+        committee: count("tenancy/committee")?,
+        striking: count("tenancy/striking")?,
+        held: money("tenancy/held")?,
+        evicted: 0,
+        moved_in: 0,
+    })
+}
+
+fn count(target: WriteTarget, field: &str, value: u64) -> Result<PendingWrite> {
+    Ok(PendingWrite {
+        target,
+        field: field.to_owned(),
+        op: UpdateOp::Set,
+        operand: WriteOperand::Real(material_staffing::exact_real(value)?),
+    })
+}
+
+fn money(target: WriteTarget, field: &str, micros: i128) -> PendingWrite {
+    PendingWrite {
+        target,
+        field: field.to_owned(),
+        op: UpdateOp::Set,
+        operand: WriteOperand::Currency(Currency::from_micro_units(micros)),
+    }
+}

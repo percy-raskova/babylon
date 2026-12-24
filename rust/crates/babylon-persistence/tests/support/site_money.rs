@@ -54,6 +54,12 @@ fn purpose(purpose: MoneyTransferPurpose) -> &'static str {
         MoneyTransferPurpose::Cash(CashTransferPurpose::PublicDebtSale) => "bonds sold",
         MoneyTransferPurpose::Cash(CashTransferPurpose::PublicDebtInterest) => "bond interest",
         MoneyTransferPurpose::Cash(CashTransferPurpose::PublicDebtRepayment) => "bonds repaid",
+        MoneyTransferPurpose::Cash(CashTransferPurpose::Rent) => "rent",
+        MoneyTransferPurpose::Cash(CashTransferPurpose::RentWithheld) => "rent withheld",
+        MoneyTransferPurpose::Cash(CashTransferPurpose::RentReleased) => "rent released",
+        MoneyTransferPurpose::Cash(CashTransferPurpose::RentReturned) => "rent returned",
+        MoneyTransferPurpose::Cash(CashTransferPurpose::MortgagePayment) => "mortgage payments",
+        MoneyTransferPurpose::Cash(CashTransferPurpose::RentTake) => "rent to owners",
     }
 }
 

@@ -1,0 +1,286 @@
+//! The `[homes]` table (ADR430): who rents in the county, what for, and the landlords who own the rented homes.
+
+use super::NationalGamePolicyError as Error;
+use babylon_kernel::currency::Currency;
+use babylon_kernel::geography::CountyGeoid;
+use babylon_material_circuit::HomesTerms;
+use serde::Deserialize;
+use std::collections::{BTreeMap, BTreeSet};
+
+/// A county's homes as the game opens.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GameHomesPolicy {
+    pub county: CountyGeoid,
+    /// Of each household group's households, those who rent, in basis points, by the group's budget label.
+    pub renters_bps: BTreeMap<String, u64>,
+    /// What the landlord gets for a home a period, beyond the upkeep its tenant already buys.
+    pub rent: Currency,
+    /// What a landlord must get for a home: no rent falls below it.
+    pub floor_rent: Currency,
+    /// Homes empty as the game opens, of all homes to let, in basis points.
+    pub empty_bps: u64,
+    /// The share of its rents a mortgaged landlord owes its lender, in basis points.
+    pub mortgage_bps: u64,
+    /// Periods of what it pays its lender that a landlord keeps in hand; of its rents, at a mortgage's share,
+    /// where it owes none.
+    pub reserve_periods: u64,
+    /// The figures of the court and of the fights.
+    pub terms: HomesTerms,
+    /// The landlords with a name of their own, then the pools of the rest.
+    pub landlords: Vec<GameLandlord>,
+    pub pools: Vec<GameLandlordPool>,
+}
+
+/// One landlord with a name of its own.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GameLandlord {
+    pub key: String,
+    /// The name the player reads.
+    pub label: String,
+    pub company: bool,
+    pub mortgaged: bool,
+    pub homes: u64,
+    pub rent: Currency,
+}
+
+/// The rest of the county's landlords of one kind, kept as one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GameLandlordPool {
+    pub key: String,
+    /// The name the player reads.
+    pub label: String,
+    pub company: bool,
+    pub mortgaged: bool,
+    /// Its share of the rented homes no named landlord lets, in basis points.
+    pub share_bps: u64,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct RawHomes {
+    evidence_class: String,
+    county: String,
+    renters_bps: BTreeMap<String, u64>,
+    renters_source: String,
+    /// Whole dollars.
+    rent_usd: u64,
+    rent_source: String,
+    floor_rent_usd: u64,
+    empty_bps: u64,
+    mortgage_bps: u64,
+    mortgage_source: String,
+    reserve_periods: u64,
+    removals_a_period: u64,
+    removals_source: String,
+    rent_share_bps: u64,
+    catch_up_bps: u64,
+    strike_cut_bps: u64,
+    court_periods: u64,
+    lender_periods: u64,
+    meeting_homes: u64,
+    landlord: Vec<RawLandlord>,
+    pool: Vec<RawPool>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawLandlord {
+    key: String,
+    label: String,
+    company: bool,
+    mortgaged: bool,
+    homes: u64,
+    rent_usd: u64,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawPool {
+    key: String,
+    label: String,
+    company: bool,
+    mortgaged: bool,
+    share_bps: u64,
+}
+
+/// A landlord's key is part of its node's name: lower-case words joined by hyphens.
+fn key(text: &str) -> bool {
+    !text.is_empty()
+        && text.len() <= 48
+        && text.split('-').all(|word| {
+            !word.is_empty()
+                && word
+                    .bytes()
+                    .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit())
+        })
+}
+
+fn dollars(amount: u64) -> Currency {
+    Currency::from_micro_units(i128::from(amount) * 1_000_000)
+}
+
+impl RawHomes {
+    /// The table admitted: its figures in range, its shares whole, its landlords' keys apart.
+    pub(super) fn admit(self) -> Result<GameHomesPolicy, Error> {
+        let refused = || Error::Profile("homes".into());
+        if self.evidence_class != "Designed" {
+            return Err(Error::Evidence);
+        }
+        let county = CountyGeoid::try_from(self.county.as_str()).map_err(|_| Error::Location)?;
+        let sources = [
+            &self.renters_source,
+            &self.rent_source,
+            &self.mortgage_source,
+            &self.removals_source,
+        ];
+        let shares = [
+            self.empty_bps,
+            self.mortgage_bps,
+            self.rent_share_bps,
+            self.catch_up_bps,
+            self.strike_cut_bps,
+        ];
+        let keys: BTreeSet<&str> = self
+            .landlord
+            .iter()
+            .map(|row| row.key.as_str())
+            .chain(self.pool.iter().map(|row| row.key.as_str()))
+            .collect();
+        let sound = sources.iter().all(|text| !text.trim().is_empty())
+            && shares.into_iter().all(|share| share < 10_000)
+            && self.renters_bps.values().all(|share| *share <= 10_000)
+            && self.floor_rent_usd <= self.rent_usd
+            && self.rent_usd > 0
+            && self.court_periods > 0
+            && self.lender_periods > 0
+            && self.meeting_homes > 0
+            && self
+                .landlord
+                .iter()
+                .map(|row| &row.label)
+                .chain(self.pool.iter().map(|row| &row.label))
+                .all(|text| !text.trim().is_empty() && text.len() <= 64)
+            && keys.len() == self.landlord.len() + self.pool.len()
+            && keys.iter().all(|text| key(text))
+            && self
+                .landlord
+                .iter()
+                .all(|row| row.homes > 0 && row.rent_usd >= self.floor_rent_usd)
+            && self.pool.iter().map(|row| row.share_bps).sum::<u64>() == 10_000;
+        if !sound {
+            return Err(refused());
+        }
+        Ok(GameHomesPolicy {
+            county,
+            renters_bps: self.renters_bps,
+            rent: dollars(self.rent_usd),
+            floor_rent: dollars(self.floor_rent_usd),
+            empty_bps: self.empty_bps,
+            mortgage_bps: self.mortgage_bps,
+            reserve_periods: self.reserve_periods,
+            terms: HomesTerms {
+                removals: self.removals_a_period,
+                rent_share_bps: self.rent_share_bps,
+                catch_up_bps: self.catch_up_bps,
+                strike_cut_bps: self.strike_cut_bps,
+                court_periods: self.court_periods,
+                lender_periods: self.lender_periods,
+                meeting_homes: self.meeting_homes,
+            },
+            landlords: self
+                .landlord
+                .into_iter()
+                .map(|row| GameLandlord {
+                    key: row.key,
+                    label: row.label,
+                    company: row.company,
+                    mortgaged: row.mortgaged,
+                    homes: row.homes,
+                    rent: dollars(row.rent_usd),
+                })
+                .collect(),
+            pools: self
+                .pool
+                .into_iter()
+                .map(|row| GameLandlordPool {
+                    key: row.key,
+                    label: row.label,
+                    company: row.company,
+                    mortgaged: row.mortgaged,
+                    share_bps: row.share_bps,
+                })
+                .collect(),
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const TABLE: &str = r#"
+evidence_class = "Designed"
+county = "26163"
+renters_bps = { earning-owner = 1100 }
+renters_source = "a source"
+rent_usd = 801
+rent_source = "a source"
+floor_rent_usd = 230
+empty_bps = 600
+mortgage_bps = 8000
+mortgage_source = "a source"
+reserve_periods = 2
+removals_a_period = 1450
+removals_source = "a source"
+rent_share_bps = 5000
+catch_up_bps = 5000
+strike_cut_bps = 1000
+court_periods = 3
+lender_periods = 3
+meeting_homes = 12
+landlord = [
+    { key = "linwood-avenue", label = "Linwood", company = true, mortgaged = true, homes = 48, rent_usd = 780 },
+]
+pool = [
+    { key = "companies", label = "Other companies", company = true, mortgaged = true, share_bps = 6000 },
+    { key = "owners", label = "Other owners", company = false, mortgaged = false, share_bps = 4000 },
+]
+"#;
+
+    fn admitted(table: &str) -> Result<GameHomesPolicy, Error> {
+        let raw: RawHomes = toml::from_str(table).expect("the table's shape");
+        raw.admit()
+    }
+
+    #[test]
+    fn a_table_of_homes_admits_its_landlords_in_whole_money() {
+        let policy = admitted(TABLE).expect("the table is sound");
+        assert_eq!(policy.rent, Currency::from_micro_units(801_000_000));
+        assert_eq!(policy.landlords[0].homes, 48);
+        assert_eq!(policy.terms.meeting_homes, 12);
+        assert_eq!(policy.pools.len(), 2);
+    }
+
+    #[test]
+    fn a_table_that_does_not_add_up_is_refused() {
+        for (sound, broken) in [
+            // The pools hold every home the named landlords do not.
+            ("share_bps = 4000", "share_bps = 3999"),
+            // Two landlords would be one node.
+            ("key = \"owners\"", "key = \"companies\""),
+            ("key = \"owners\"", "key = \"Owners \""),
+            ("label = \"Linwood\"", "label = \" \""),
+            // Nobody lets below what a home costs to keep.
+            ("rent_usd = 780", "rent_usd = 200"),
+            ("lender_periods = 3", "lender_periods = 0"),
+            ("rent_source = \"a source\"", "rent_source = \"\""),
+            (
+                "evidence_class = \"Designed\"",
+                "evidence_class = \"Observed\"",
+            ),
+        ] {
+            assert_eq!(TABLE.matches(sound).count(), 1, "{sound}");
+            assert!(admitted(&TABLE.replace(sound, broken)).is_err(), "{broken}");
+        }
+    }
+}

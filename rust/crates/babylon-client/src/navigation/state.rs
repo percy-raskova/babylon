@@ -172,6 +172,9 @@ pub enum OrganizerInspector {
     /// Where to organize: each workplace of the organization's county where it may organize, what
     /// it knows of each, and the controls that draft an investigation or a contact there (ADR360).
     OrganizeSites,
+    /// Tenants and landlords: who owns the county's rented homes, whom they put out, and the controls that meet
+    /// their tenants or call a rent strike (ADR430).
+    Tenants,
     /// City PD's detention of a member: who was taken, for how long, and whose contacts went
     /// cold (PER-403).
     Detention,

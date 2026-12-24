@@ -3,9 +3,9 @@
 use babylon_practice_contract as practice_contract;
 use babylon_practice_contract::{
     CityPdCase, CityPdCaseSource, CityPdCaseStatus, CityPdError, DecisionKind, DocumentedRecord,
-    EventActor, EventCause, EventCost, EventId, EventKind, EventPractice, ObservedStoppage,
-    OrganizationMemberId, PerceivedThreat, StoppageCaseBasis, TreeHolding, TreeNodeId,
-    DETAIN_KNOWN_ORGANIZERS, WATCH_THE_WORKPLACE,
+    EventActor, EventCause, EventCost, EventId, EventKind, EventPractice, EventTarget,
+    ObservedStoppage, OrganizationMemberId, PerceivedThreat, StoppageCaseBasis, TreeHolding,
+    TreeNodeId, DETAIN_KNOWN_ORGANIZERS, WATCH_THE_WORKPLACE,
 };
 use serde_json::Value;
 
@@ -13,6 +13,10 @@ const PD_ACTOR: u64 = 9;
 const CAMPAIGN: [u8; 16] = [7; 16];
 const ORGANIZATION: u64 = 41;
 const WORKPLACE: u64 = 77;
+const STRUCK: EventTarget = EventTarget::Workplace {
+    site_id: [0x51; 32],
+    unit_id: [0x52; 32],
+};
 const VENUE: [u8; 32] = [1; 32];
 const RECORD: [u8; 32] = [2; 32];
 
@@ -269,9 +273,14 @@ fn the_case_is_an_act_of_the_node_caused_by_the_call_and_its_decision() {
         vec![filed(ORGANIZATION, RECORD), filed(ORGANIZATION + 1, RECORD)],
         "every file row on a record of the workplace, in the file's order"
     );
-    let filed_events = practice_contract::stoppage_case_events(&opened, &linked, call, 4)
+    let filed_events = practice_contract::stoppage_case_events(&opened, &linked, STRUCK, call, 4)
         .expect("the events form");
     let act = &filed_events.events.act;
+    assert_eq!(
+        act.target,
+        Some(STRUCK),
+        "the case is on the workplace struck"
+    );
     let node = practice_contract::state_tree_catalog()
         .get(&id(WATCH_THE_WORKPLACE))
         .expect("the node")
@@ -311,7 +320,7 @@ fn the_case_is_an_act_of_the_node_caused_by_the_call_and_its_decision() {
     let mut closed = opened.clone();
     closed.status = CityPdCaseStatus::Closed;
     assert_eq!(
-        practice_contract::stoppage_case_events(&closed, &linked, call, 4)
+        practice_contract::stoppage_case_events(&closed, &linked, STRUCK, call, 4)
             .expect("the events form")
             .decision,
         filed_events.decision

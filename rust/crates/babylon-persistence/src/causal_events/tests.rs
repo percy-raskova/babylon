@@ -2,7 +2,7 @@ use super::rows;
 use super::rows::{CausalEventError, StoredEventRow, MAX_EVENT_JSON_BYTES};
 use babylon_practice_contract::{
     CausalEvent, DecisionKind, EventActor, EventCause, EventCost, EventDecision, EventId,
-    EventKind, PeriodEvents, PeriodEventsError,
+    EventKind, EventTarget, PeriodEvents, PeriodEventsError,
 };
 use std::collections::BTreeSet;
 
@@ -14,7 +14,7 @@ fn act(ordinal: u32) -> CausalEvent {
         actor: Some(EventActor::Organization(41)),
         cell: None,
         practice: None,
-        target: None,
+        target: Some(EventTarget::Actor(EventActor::Organization(41))),
         site: None,
         causes: vec![EventCause::Decision([2; 32])],
         draws: vec![],
@@ -33,6 +33,7 @@ fn record() -> PeriodEvents {
     let outcome = CausalEvent {
         kind: EventKind::Outcome,
         actor: None,
+        target: None,
         causes: vec![EventCause::Event(first.event_id())],
         writes: vec!["organizer/ContactCompleted".to_owned()],
         cost: EventCost::default(),

@@ -10,7 +10,7 @@
 //! It reads the government page of the viewed period (`government_read`): the known-only page on
 //! the organizer's snapshot, or god mode's full page. A value the page does not hold is stated as
 //! not known, by name (UI-07).
-use super::campaign::{self, Control};
+use super::campaign;
 use super::government_read;
 use super::government_words::{self as words, Names};
 #[cfg(test)]
@@ -20,6 +20,7 @@ use super::{OrganizerClient, OrganizerInspector};
 use crate::navigation::{GodMode, Perspective};
 use crate::observer::ObserverSession;
 use crate::observer_io::ObserverSet;
+use crate::observer_theme as theme;
 use babylon_practice_contract::OrganizerChoice;
 use bevy::prelude::*;
 use std::fmt::Write as _;
@@ -147,6 +148,14 @@ pub(super) fn controls(client: &OrganizerClient, session: &ObserverSession) -> V
         .collect()
 }
 
+/// One control: its words, with the refusal by name where the contract would refuse it, and the
+/// act it drafts.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct Control {
+    pub(super) label: String,
+    pub(super) choice: Option<OrganizerChoice>,
+}
+
 /// The panel that holds the reading's controls.
 #[derive(Component, Default)]
 pub(super) struct GovernmentRows {
@@ -162,6 +171,25 @@ pub(super) fn spawn_rows(body: &mut ChildSpawnerCommands) {
     ));
 }
 
+/// Spawns `controls` under `panel`: a line of words for each line, a button for each act.
+fn spawn_controls(commands: &mut Commands, panel: Entity, controls: Vec<Control>) {
+    commands
+        .entity(panel)
+        .despawn_related::<Children>()
+        .with_children(|panel| {
+            for control in controls {
+                match control.choice {
+                    Some(choice) => {
+                        ui::button(panel, &control.label, OrganizerAction::Choose(choice));
+                    }
+                    None => {
+                        panel.spawn(ui::text(control.label, 15.0, theme::PAPER));
+                    }
+                }
+            }
+        });
+}
+
 /// Rebuilds the controls when what they would say changes.
 pub(super) fn sync_rows(
     client: Res<OrganizerClient>,
@@ -175,7 +203,7 @@ pub(super) fn sync_rows(
             continue;
         }
         rows.shown = Some(shown.clone());
-        campaign::spawn_controls(&mut commands, panel, shown.clone());
+        spawn_controls(&mut commands, panel, shown.clone());
     }
 }
 

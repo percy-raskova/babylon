@@ -2,11 +2,13 @@
 //! economic records each read the committed world again, in two processes, and each needs several gigabytes
 //! while it does. Two session locks in the database they share keep those apart: one belongs to the rebuild that
 //! runs, the other to the turn being played. The records also leave a turn to its own memory: they start none of
-//! theirs while one is played.
+//! theirs while one is played, and in a running game they drop the one they are at when a turn begins.
 //!
-//! Waiting only spares the computer's memory. A rebuild that can't ask for the lock, or has waited five minutes,
-//! goes ahead without it, and playing a turn never waits for a rebuild.
+//! Waiting only spares the computer's memory. A rebuild that can't ask for the lock goes ahead without it, and so
+//! does one that has waited five minutes, but for the records of a running game. Playing a turn never waits for a
+//! rebuild.
 
+use std::sync::mpsc::{self, RecvTimeoutError, Sender, TryRecvError};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -23,8 +25,13 @@ const PATIENCE: &str = "SET lock_timeout = '1s'; SET statement_timeout = '10s'";
 const LIMIT: Duration = Duration::from_secs(300);
 /// How long the records leave the Archive's writer to ask first after a commit.
 pub(crate) const HEAD_START: Duration = Duration::from_secs(3);
-/// How often the records look for a free moment.
+/// How often the records look for a free moment, and for a turn that begins while they work.
 const LOOK_AGAIN: Duration = Duration::from_millis(500);
+/// Whether anyone holds a lock of this database. Unlike asking for the lock, looking never stands in a turn's way.
+const HELD: &str = "SELECT EXISTS (SELECT 1 FROM pg_catalog.pg_locks l
+    JOIN pg_catalog.pg_database d ON d.oid=l.database AND d.datname=pg_catalog.current_database()
+    WHERE l.locktype='advisory' AND l.granted AND l.objsubid=1
+      AND (l.classid::bigint<<32|l.objid::bigint)=$1)";
 
 fn connect(config: &Config) -> Option<Client> {
     let mut client = config.connect(NoTls).ok()?;
@@ -90,6 +97,26 @@ impl PlayedTurn {
 /// The right to rebuild.
 pub(crate) struct RebuildTurn {
     _held: Held,
+    /// Ends the lookout for a played turn with the rebuild.
+    _lookout: Option<Sender<()>>,
+}
+
+/// Call `drop_everything` once a turn is played before the sender is dropped.
+fn look_out(config: &Config, drop_everything: fn()) -> Option<Sender<()>> {
+    let mut client = connect(config)?;
+    let (working, ended) = mpsc::channel::<()>();
+    thread::spawn(move || {
+        while ended.recv_timeout(LOOK_AGAIN) == Err(RecvTimeoutError::Timeout) {
+            let Ok(row) = client.query_one(HELD, &[&PLAYED_KEY]) else {
+                return;
+            };
+            let played: bool = row.try_get(0).unwrap_or(false);
+            if played && ended.try_recv() == Err(TryRecvError::Empty) {
+                return drop_everything();
+            }
+        }
+    });
+    Some(working)
 }
 
 impl RebuildTurn {
@@ -102,6 +129,7 @@ impl RebuildTurn {
             if Held::queued(&mut client, key).ok()? {
                 return Some(Self {
                     _held: Held { client, key },
+                    _lookout: None,
                 });
             }
         }
@@ -110,27 +138,35 @@ impl RebuildTurn {
 
     /// The right once no other rebuild runs and no turn is being played. `before_waiting` runs once if it isn't
     /// free at once. After a wait the way has to stay free for a moment, so that the Archive's writer, which the
-    /// same commit woke, goes first. Where turns follow each other without a rest for five minutes, it is asked for
-    /// in order, beside the turn.
-    pub(crate) fn at_rest(config: &Config, before_waiting: impl FnOnce()) -> Option<Self> {
+    /// same commit woke, goes first.
+    ///
+    /// With `give_way` it waits as long as turns follow each other, and calls that once a turn begins before the
+    /// rebuild has ended. Without, it is asked for in order after five minutes, beside the turn.
+    pub(crate) fn at_rest(
+        config: &Config,
+        give_way: Option<fn()>,
+        before_waiting: impl FnOnce(),
+    ) -> Option<Self> {
         let started = Instant::now();
         let mut client = connect(config)?;
-        let key = REBUILD_KEY;
+        let taken = |client: Client| Self {
+            _held: Held {
+                client,
+                key: REBUILD_KEY,
+            },
+            _lookout: give_way.and_then(|give_way| look_out(config, give_way)),
+        };
         if Self::free(&mut client).ok()? {
-            return Some(Self {
-                _held: Held { client, key },
-            });
+            return Some(taken(client));
         }
         before_waiting();
-        while started.elapsed() < LIMIT {
+        while give_way.is_some() || started.elapsed() < LIMIT {
             thread::sleep(LOOK_AGAIN);
             if Self::free(&mut client).ok()? {
-                Held::give_back(&mut client, key).ok()?;
+                Held::give_back(&mut client, REBUILD_KEY).ok()?;
                 thread::sleep(HEAD_START);
                 if Self::free(&mut client).ok()? {
-                    return Some(Self {
-                        _held: Held { client, key },
-                    });
+                    return Some(taken(client));
                 }
             }
         }

@@ -35,6 +35,8 @@ pub mod class_reading;
 pub mod class_wage_hours;
 pub mod company_graph;
 pub mod county_debt_period_events;
+pub mod homes;
+mod homes_period_events;
 
 pub mod committed_event;
 

@@ -25,9 +25,11 @@ pub enum EventError {
     OutOfOrder,
     /// An act names no actor.
     ActWithoutActor,
+    /// An act does not say to whom or what it is done.
+    ActWithoutTarget,
     /// An outcome names an actor.
     OutcomeWithActor,
-    /// An outcome carries a grid cell or a practice, which only acts carry.
+    /// An outcome carries a grid cell, a practice or a target, which only acts carry.
     OutcomeWithActFields,
     /// A grid cell's row or column is outside the 3x3.
     GridCellOutOfRange,
@@ -157,6 +159,9 @@ pub(crate) fn validate_shape(event: &CausalEvent) -> Result<(), EventError> {
             if event.actor.is_none() {
                 return Err(EventError::ActWithoutActor);
             }
+            if event.target.is_none() {
+                return Err(EventError::ActWithoutTarget);
+            }
             if event.causes.is_empty() {
                 return Err(EventError::ActWithoutCause);
             }
@@ -165,7 +170,7 @@ pub(crate) fn validate_shape(event: &CausalEvent) -> Result<(), EventError> {
             if event.actor.is_some() {
                 return Err(EventError::OutcomeWithActor);
             }
-            if event.cell.is_some() || event.practice.is_some() {
+            if event.cell.is_some() || event.practice.is_some() || event.target.is_some() {
                 return Err(EventError::OutcomeWithActFields);
             }
             if !event

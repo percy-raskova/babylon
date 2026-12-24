@@ -4,7 +4,7 @@ use babylon_kernel::content_digest;
 use serde::{Deserialize, Serialize};
 
 use super::wire;
-use crate::{PracticeId, TaggedPracticeTarget};
+use crate::PracticeId;
 
 /// Domain of the content digest that names an event.
 pub const CAUSAL_EVENT_DOMAIN_BYTES: &[u8] = b"babylon.causal-event.v1";
@@ -56,6 +56,24 @@ pub enum EventActor {
     Business([u8; 32]),
     /// A State apparatus, such as City PD, by its actor identity.
     StateApparatus(u64),
+}
+
+/// To whom or what an act is done (ADR420 K2, K4). Where it happens is the event's `site`, never its
+/// target (ADR317).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub enum EventTarget {
+    /// An actor. An act an actor does to itself, such as a meeting or an adoption, names itself.
+    Actor(EventActor),
+    /// One member of an organization, by the identity its roster holds.
+    Member { organization: u64, member: [u8; 32] },
+    /// The households the act reaches: at its site, or in the county where it names no site.
+    Households,
+    /// A workplace, by its site and its unit of hours. A workplace never acts; its owner does.
+    Workplace {
+        site_id: [u8; 32],
+        unit_id: [u8; 32],
+    },
 }
 
 /// One cell of the player-facing 3x3 grid (ADR177, ADR187).
@@ -169,9 +187,8 @@ pub struct CausalEvent {
     pub cell: Option<GridCell>,
     /// The act's concrete practice. Absent on an outcome.
     pub practice: Option<EventPractice>,
-    /// A typed target as `intent.rs` validates it. Never a hex.
-    #[serde(with = "wire::optional_target")]
-    pub target: Option<TaggedPracticeTarget>,
+    /// To whom or what the act is done. Every act names one; an outcome names none.
+    pub target: Option<EventTarget>,
     /// The H3 resolution-7 cell index where the act happens.
     pub site: Option<u64>,
     pub causes: Vec<EventCause>,
@@ -190,6 +207,12 @@ impl CausalEvent {
     #[must_use]
     pub fn event_id(&self) -> EventId {
         EventId::of_canonical_json(&self.canonical_json())
+    }
+
+    /// Whether an act is done to the actor itself, as a meeting or an adoption is.
+    #[must_use]
+    pub fn on_itself(&self) -> bool {
+        self.actor.is_some() && self.target == self.actor.map(EventTarget::Actor)
     }
 
     /// The event's one JSON spelling: the bytes its identity digests and the

@@ -783,6 +783,39 @@ fn forecast(site: u8, wins_after: Option<u32>) -> OrganizerStrikeForecast {
     }
 }
 
+/// A call wins with four steps, and people are ready for two: the next move is to agitate, not to call.
+#[test]
+fn a_win_out_of_reach_sends_us_to_agitate_first() {
+    let lines = [
+        (SOCIAL_INVESTIGATION, 1),
+        (FROM_THE_MASSES_TO_THE_MASSES, 2),
+        (LABOUR_ARISTOCRACY_THESIS, 3),
+    ];
+    let told = |readiness| {
+        let mut app = playing(&lines, 2);
+        let mut row = forecast(1, Some(1));
+        row.asks[0].asked_steps = 4;
+        app.world_mut()
+            .resource_mut::<OrganizerClient>()
+            .view
+            .as_mut()
+            .expect("fixture status")
+            .strike_forecast = vec![row];
+        next(&mut app, readiness, None)
+    };
+    let short = told(2);
+    assert_eq!(short.step, Some(Step::Agitate));
+    assert!(
+        short.words.contains("if we ask for 10%.")
+            && short
+                .words
+                .contains("People there are ready to ask for 5%."),
+        "{}",
+        short.words
+    );
+    assert_eq!(told(4).step, Some(Step::Call));
+}
+
 #[test]
 fn a_call_that_cannot_win_at_our_workplace_sends_us_to_the_countys_others() {
     let lines = [

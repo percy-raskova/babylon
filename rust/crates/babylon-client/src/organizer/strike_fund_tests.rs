@@ -181,6 +181,7 @@ fn fixture_with_slices(strike: Option<OrganizerStrikeNotice>) -> App {
             detentions: Vec::new(),
             cold: Vec::new(),
             slices: vec![slice(1, 3), slice(2, 34)],
+            left: Vec::new(),
         });
     }
     app.update();
@@ -201,7 +202,7 @@ fn the_fund_counts_our_members_by_the_households_our_slices_hold() {
     assert_lines(
         &reading(&app),
         &[
-            "Our members · 3 on the roster: 1 household group taken whole, and 37 households in 2 slices of the workplace's groups, one worker each",
+            "Our members · 3 on the roster: 1 whole household group, and 2 members who joined at work with 37 households, one worker each",
             "Members' lost pay · $16,096 a period if every one of our households stops ($25.15 an hour × 640 hours)",
             "Our slices' lost pay · not known. The world discloses the hours of the groups we hold whole, not the 37 households we hold in slices.",
         ],
@@ -415,3 +416,22 @@ mod government_tests;
 
 #[path = "election_notice_tests.rs"]
 mod election_notice_tests;
+
+/// A strike took our account from $4,745 to $244.50 in one period, and the news never said why.
+#[test]
+fn the_news_says_what_our_fund_paid_the_members_who_stopped() {
+    let told = |closed: OrganizerStrikeFundClosed| {
+        let mut app = fixture(Some(notice(
+            None,
+            Some(OrganizerStrikeFund {
+                dues_share_bps: Some(200),
+                flows: None,
+                closed: Some(closed),
+            }),
+        )));
+        painted(&mut app, |part| matches!(part, TextPart::Aftermath))
+    };
+    assert!(told(closed(0, 0, 4_745_000_000, 2))
+        .contains("Our strike fund paid $4,745 to 2 member households on strike."));
+    assert!(!told(closed(244_500_000, 1, 0, 0)).contains("strike fund paid"));
+}

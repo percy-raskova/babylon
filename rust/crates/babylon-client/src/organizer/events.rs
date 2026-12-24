@@ -13,7 +13,7 @@ use std::collections::BTreeSet;
 
 use babylon_persistence::identity::CampaignId;
 use babylon_persistence::observer_reader::ObserverEconomyReader;
-use babylon_persistence::CausalEventError;
+use babylon_persistence::{CampaignNames, CausalEventError};
 use babylon_practice_contract::{CausalEvent, EventCause, EventDecision};
 use bevy::prelude::*;
 use bevy::tasks::{self, AsyncComputeTaskPool, Task, TaskPool};
@@ -33,6 +33,8 @@ pub(crate) struct ReadPeriod {
     pub(crate) period: u64,
     pub(crate) events: Vec<CausalEvent>,
     pub(crate) decisions: Vec<EventDecision>,
+    /// The campaign's name for each id the events carry.
+    pub(crate) names: CampaignNames,
 }
 
 type Answer = Result<ReadPeriod, String>;
@@ -83,6 +85,7 @@ pub(super) fn reading(
                 period: read.period,
                 events: &read.events,
                 decisions: &read.decisions,
+                names: &read.names,
             },
             None,
             god_mode,
@@ -166,10 +169,14 @@ fn read(campaign: CampaignId, period: u64) -> Answer {
             Err(error) => return Err(error.to_string()),
         }
     }
+    let names = reader
+        .campaign_names(campaign)
+        .map_err(|error| error.to_string())?;
     Ok(ReadPeriod {
         period: committed.period,
         events: committed.events,
         decisions,
+        names,
     })
 }
 

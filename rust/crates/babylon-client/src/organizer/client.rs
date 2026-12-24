@@ -438,12 +438,14 @@ impl OrganizerClient {
         }
     }
 
-    /// A plan to take up a line that we hold by now is over, and so is an investigation that the period since
-    /// `last` carried out, so the routine is the plan again.
+    /// A plan to take up a line that we hold by now is over, and so are a plan to call while a call stands and
+    /// an investigation that the period since `last` carried out, so the routine is the plan again.
     fn drop_a_plan_that_is_over(&mut self, last: Option<u64>) {
         let choice = self.choice();
         let over = self.view.as_ref().is_some_and(|view| {
             super::doctrine::refusal(view, choice) == Some(OrganizerRefusal::DoctrineAlreadyHeld)
+                || super::strike_sites::call_stands(view)
+                    && matches!(choice, OrganizerChoice::CallStrike { .. })
                 || last.is_some_and(|last| last < view.period)
                     && super::organize_sites::just_investigated(view, choice)
         });
@@ -1180,6 +1182,8 @@ impl Plugin for OrganizerPlugin {
         super::tooltip::install(app);
         super::strike_cards::install_tips(app);
         super::organize_cards::install_tips(app);
+        super::meeting_cards::install_tips(app);
+        super::campaign_cards::install_tips(app);
         super::abroad_cards::install_tips(app);
         super::contact_tips::install(app);
         super::doctrine_tips::install(app);

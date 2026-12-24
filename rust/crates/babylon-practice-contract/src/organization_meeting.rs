@@ -30,8 +30,8 @@ use babylon_kernel::content_digest;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    CausalEvent, EventActor, EventCause, EventCost, EventId, EventKind, GridCell, NodeTag,
-    OrganizationMemberId, OrganizationRoster,
+    CausalEvent, EventActor, EventCause, EventCost, EventId, EventKind, EventTarget, GridCell,
+    NodeTag, OrganizationMemberId, OrganizationRoster,
 };
 
 /// Slug of the tag that the closed-cells doctrine node sets.
@@ -886,22 +886,32 @@ fn admit_agenda<'items>(
     Ok((agenda, needed))
 }
 
+/// One agenda item as the meeting settled it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SettledItem {
+    /// The member whose liberal act the item is.
+    pub member: OrganizationMemberId,
+    /// The outcome of that liberal act.
+    pub act_event: EventId,
+    pub choice: MeetingChoice,
+    /// The organizer hours the choice costs.
+    pub hours: u64,
+}
+
 /// The organization's act of one choice on one agenda item, as [`hold_meeting`] writes it.
 ///
-/// The act sits in the Build organization / Organization cell with no practice. Its causes are
-/// the item's liberal-act outcome (`act_event`) and the meeting's decision. It writes `struggled`
-/// or `let_slide` and costs `hours` organizer hours.
+/// The act is done to the member whose liberal act `item` is. It sits in the Build organization
+/// / Organization cell with no practice. Its causes are the outcome of that act and the
+/// meeting's decision. It writes `struggled` or `let_slide`.
 #[must_use]
 pub fn meeting_choice_event(
     organization: u64,
-    act_event: EventId,
+    item: SettledItem,
     decision_digest: [u8; 32],
-    choice: MeetingChoice,
-    hours: u64,
     period: u64,
     ordinal: u32,
 ) -> CausalEvent {
-    let write = match choice {
+    let write = match item.choice {
         MeetingChoice::Struggle => STRUGGLED_WRITE,
         MeetingChoice::LetSlide => LET_SLIDE_WRITE,
     };
@@ -913,16 +923,19 @@ pub fn meeting_choice_event(
             column: GridCell::COLUMN_ORGANIZATION,
         }),
         practice: None,
-        target: None,
+        target: Some(EventTarget::Member {
+            organization,
+            member: item.member.to_bytes(),
+        }),
         site: None,
         causes: vec![
-            EventCause::Event(act_event),
+            EventCause::Event(item.act_event),
             EventCause::Decision(decision_digest),
         ],
         draws: Vec::new(),
         writes: vec![write.to_owned()],
         cost: EventCost {
-            hours,
+            hours: item.hours,
             money_micros: 0,
         },
         period,
@@ -981,10 +994,13 @@ pub fn hold_meeting(
         };
         events.push(meeting_choice_event(
             roster.organization(),
-            item.act_event,
+            SettledItem {
+                member: key.member,
+                act_event: item.act_event,
+                choice,
+                hours,
+            },
             sitting.decision_digest,
-            choice,
-            hours,
             sitting.period,
             ordinal,
         ));

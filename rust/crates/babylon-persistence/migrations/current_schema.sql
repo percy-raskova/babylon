@@ -1120,6 +1120,25 @@ CREATE TABLE babylon_state.organizer_subject_v1 (
     title TEXT NOT NULL CHECK (octet_length(title) BETWEEN 1 AND 4096),
     PRIMARY KEY (campaign_id,actor_id,subject_kind,subject_id)
 );
+-- Every organization and State apparatus of a campaign under the one id its acts carry
+-- (ADR420), written with the founding and checked against it whenever the campaign opens.
+CREATE TABLE babylon_state.actor_v1 (
+    campaign_id UUID NOT NULL REFERENCES babylon_state.campaign(campaign_id) ON DELETE CASCADE,
+    actor_id TEXT NOT NULL CHECK (actor_id ~ '^[1-9][0-9]{0,19}$'),
+    actor_kind TEXT NOT NULL CHECK (actor_kind IN ('organization','state_apparatus')),
+    name TEXT NOT NULL CHECK (octet_length(name) BETWEEN 1 AND 4096),
+    PRIMARY KEY (campaign_id,actor_id)
+);
+-- Every workplace an act of the campaign can be done to: the organization's own and the others of
+-- its county, by its site and its unit of hours.
+CREATE TABLE babylon_state.workplace_v1 (
+    campaign_id UUID NOT NULL REFERENCES babylon_state.campaign(campaign_id) ON DELETE CASCADE,
+    site_id BYTEA NOT NULL CHECK (octet_length(site_id)=32),
+    unit_id BYTEA NOT NULL CHECK (octet_length(unit_id)=32),
+    name TEXT NOT NULL CHECK (octet_length(name) BETWEEN 1 AND 4096),
+    PRIMARY KEY (campaign_id,site_id,unit_id)
+);
+REVOKE ALL ON babylon_state.actor_v1, babylon_state.workplace_v1 FROM PUBLIC;
 CREATE TABLE babylon_state.organizer_observation_v1 (
     campaign_id UUID NOT NULL REFERENCES babylon_state.campaign(campaign_id) ON DELETE CASCADE,
     observation_id BYTEA NOT NULL CHECK (octet_length(observation_id)=32),
@@ -1905,7 +1924,9 @@ RETURNS boolean LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE SET search_path = pg
                 WHEN r.purpose IN ('tax','public_transfer','household_transfer','ownership_distribution',
                         'capital_contribution','transport_service','mutual_aid','trade_credit',
                         'trade_credit_payment','organization_payment','public_debt_sale',
-                        'public_debt_interest','public_debt_repayment') THEN
+                        'public_debt_interest','public_debt_repayment',
+                        'rent','rent_withheld','rent_released','rent_returned',
+                        'mortgage_payment','rent_take') THEN
                     r.reference_kind IS NULL AND r.reference_id IS NULL
                 ELSE false END
             AND CASE
@@ -1935,7 +1956,8 @@ CREATE TABLE babylon_state.money_movement_total_v1 (
         'shift_reservation','wage_payment','shift_cancellation','tax','public_transfer',
         'household_transfer','ownership_distribution','capital_contribution','transport_service','mutual_aid',
         'trade_credit','trade_credit_payment','organization_payment','public_debt_sale',
-        'public_debt_interest','public_debt_repayment')),
+        'public_debt_interest','public_debt_repayment','rent','rent_withheld',
+        'rent_released','rent_returned','mortgage_payment','rent_take')),
     movement_count bigint NOT NULL CHECK (movement_count > 0),
     amount_micros numeric NOT NULL CHECK (scale(amount_micros) = 0 AND amount_micros > 0
         AND amount_micros <= movement_count::numeric * 170141183460469231731687303715884105727),

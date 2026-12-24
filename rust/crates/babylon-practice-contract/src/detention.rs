@@ -61,8 +61,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     ActEvents, CausalEvent, CityPdCase, CityPdCaseStatus, DrawOdds, DrawOutcomeOdds, EventActor,
-    EventCause, EventCost, EventDraw, EventError, EventId, EventKind, EventPractice, ForceKind,
-    GridCell, DETENTION_WEIGHING_ORDER,
+    EventCause, EventCost, EventDraw, EventError, EventId, EventKind, EventPractice, EventTarget,
+    ForceKind, GridCell, DETENTION_WEIGHING_ORDER,
 };
 
 /// Domain of the content digest that names a detention decision.
@@ -820,7 +820,7 @@ pub fn detention_events(
         actor: Some(EventActor::StateApparatus(pd_actor_id)),
         cell: None,
         practice: Some(EventPractice::TreeNode(node)),
-        target: None,
+        target: Some(member_target(detention)),
         site: None,
         causes: vec![EventCause::Decision(detention_event_decision_digest(
             force_detention_decision_digest(detention.force_kind(), decision, available, price),
@@ -881,7 +881,7 @@ pub fn support_event(
             column: GridCell::COLUMN_ORGANIZATION,
         }),
         practice: None,
-        target: None,
+        target: Some(member_target(&item.detention)),
         site: None,
         causes: vec![EventCause::Event(detention_outcome)],
         draws: vec![],
@@ -896,6 +896,14 @@ pub fn support_event(
         period: item.meeting_period,
         ordinal,
     })
+}
+
+/// The member a detention holds.
+const fn member_target(detention: &Detention) -> EventTarget {
+    EventTarget::Member {
+        organization: detention.organization_id,
+        member: detention.participant_id,
+    }
 }
 
 /// A participant's identity as 64 lowercase hex digits.

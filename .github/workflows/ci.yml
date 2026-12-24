@@ -622,7 +622,14 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      # The slowest tests run on dev and not here, so a red dev stops every merge but its repair.
+      - name: dev is not red
+        if: github.event_name == 'pull_request' && github.base_ref == 'dev'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 tools/dev_health.py
       - name: Require every selected job
+        if: always()
         env:
           CI_NEEDS: ${{ toJSON(needs) }}
         run: python3 tools/ci_scope.py --verify

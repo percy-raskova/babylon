@@ -46,6 +46,7 @@ use babylon_material_circuit::HouseholdNeedBasis;
 use babylon_material_circuit::HouseholdPurchasePolicy;
 use babylon_material_circuit::HouseholdStock;
 use babylon_material_circuit::HouseholdTimeAccounting;
+use babylon_material_circuit::HouseholdTimeBasis;
 use babylon_material_circuit::HouseholdTimeBook;
 use babylon_material_circuit::HouseholdTimeCommitment;
 use babylon_material_circuit::HouseholdTimePolicy;
@@ -312,11 +313,11 @@ fn time_policies() -> Vec<HouseholdTimePolicy> {
             eligible_persons,
             hours_per_eligible_person: 224,
             protected: HouseholdTimeCommitment {
-                basis: HouseholdNeedBasis::Households,
+                basis: HouseholdTimeBasis::Households,
                 hours_per_basis: 32,
             },
             routine_provisioning: HouseholdTimeCommitment {
-                basis: HouseholdNeedBasis::Households,
+                basis: HouseholdTimeBasis::Households,
                 hours_per_basis: 64,
             },
             unmet_burdens: if principal_id == suppliers() {

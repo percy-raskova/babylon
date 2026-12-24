@@ -8,9 +8,17 @@ use babylon_material_circuit::AccountId;
 use babylon_kernel::economic_location::EconomicLocation;
 use babylon_material_circuit::{
     FinalDemandPrincipalId, HouseholdKind, HouseholdNeedBasis, HouseholdTimeAccounting,
-    HouseholdTimeBook, HouseholdTimeCommitment, HouseholdTimePolicy, HouseholdUnmetTimeBurden,
+    HouseholdTimeBasis, HouseholdTimeBook, HouseholdTimeCommitment, HouseholdTimePolicy,
+    HouseholdUnmetTimeBurden,
 };
 use std::collections::BTreeMap;
+
+/// The day of an eligible person of one household, and the first claims on it.
+struct DayTerms {
+    hours: u64,
+    protected: u64,
+    routine: HouseholdTimeCommitment,
+}
 
 pub(super) fn wire(
     builder: &mut Builder<'_>,
@@ -35,7 +43,7 @@ pub(super) fn wire(
         let eligible = eligibility(builder, household, key, force, domestic)?;
         let (basis, protected, provisioning) = match household.kind {
             HouseholdKind::Ordinary => (
-                HouseholdNeedBasis::Households,
+                HouseholdTimeBasis::Households,
                 builder
                     .policy
                     .household_time
@@ -46,7 +54,7 @@ pub(super) fn wire(
                     .ordinary_provisioning_hours_per_household,
             ),
             HouseholdKind::CollectiveResidence => (
-                HouseholdNeedBasis::Persons,
+                HouseholdTimeBasis::Persons,
                 builder
                     .policy
                     .household_time
@@ -57,6 +65,40 @@ pub(super) fn wire(
                     .collective_provisioning_hours_per_person,
             ),
         };
+        let time = &builder.policy.household_time;
+        let surveyed = match (household.kind, &time.unpaid_work) {
+            (HouseholdKind::Ordinary, Some(work)) => Some(
+                work.hours_at(household.location)
+                    .ok_or(NationalOpeningError::Policy)?,
+            ),
+            _ => None,
+        };
+        let terms = match surveyed {
+            None => DayTerms {
+                hours: time.hours_per_eligible_person,
+                protected,
+                routine: HouseholdTimeCommitment {
+                    basis,
+                    hours_per_basis: provisioning,
+                },
+            },
+            // The day grows by the hours of the survey, and the hours the day already kept for housework stay kept,
+            // so what is left over to give is the same to the hour (ADR461).
+            Some(hours) => DayTerms {
+                hours: time
+                    .hours_per_eligible_person
+                    .checked_add(hours)
+                    .ok_or(NationalOpeningError::Arithmetic)?,
+                protected: protected
+                    .checked_add(provisioning)
+                    .ok_or(NationalOpeningError::Arithmetic)?,
+                routine: HouseholdTimeCommitment {
+                    basis: HouseholdTimeBasis::EligiblePersons,
+                    hours_per_basis: hours,
+                },
+            },
+        };
+        super::quantity(eligible, terms.hours)?;
         let mut burdens = Vec::new();
         for (key, hours) in &builder.policy.household_time.unmet_hours_per_unit {
             let need = builder
@@ -81,15 +123,12 @@ pub(super) fn wire(
             principal_id: household.principal_id,
             labor_unit_id: builder.labor_unit,
             eligible_persons: eligible,
-            hours_per_eligible_person: builder.policy.household_time.hours_per_eligible_person,
+            hours_per_eligible_person: terms.hours,
             protected: HouseholdTimeCommitment {
                 basis,
-                hours_per_basis: protected,
+                hours_per_basis: terms.protected,
             },
-            routine_provisioning: HouseholdTimeCommitment {
-                basis,
-                hours_per_basis: provisioning,
-            },
+            routine_provisioning: terms.routine,
             unmet_burdens: burdens,
         });
     }

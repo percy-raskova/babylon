@@ -89,6 +89,8 @@ mod strike_reading;
 mod supply_chain;
 #[path = "support/tick_reading.rs"]
 mod tick_reading;
+#[path = "support/value_lines.rs"]
+mod value_lines;
 #[path = "support/where_it_stops.rs"]
 mod where_it_stops;
 #[path = "support/work_limits.rs"]
@@ -111,6 +113,7 @@ use plan_terms::{PlanFacts, PlanOpen, PriceBase};
 use reproduction::ReproductionRun;
 use supply_chain::{ChainSite, Names};
 use tick_reading::TickReaders;
+use value_lines::ValueFacts;
 use where_it_stops::{StopsCarried, StopsOpen};
 use work_limits::{Customers, LimitFacts, RunOpen};
 
@@ -3381,7 +3384,12 @@ fn the_adjusted_country_is_read_on_the_tick() {
     let name = std::env::var("BABYLON_TICK_SESSION")
         .unwrap_or_else(|_| "adjusted/national-tick".to_owned());
     let mut live = opened_session(captured_game(), &name);
-    let mut readers = TickReaders::read(opening.opening(), live.catalog());
+    let defines = String::from_utf8(game_defines()).expect("the game's defines are text");
+    let value = NationalGamePolicy::parse(&defines)
+        .expect("the game's policy")
+        .value_accounts
+        .map(|accounts| ValueFacts::read(opening.opening(), &accounts));
+    let mut readers = TickReaders::read(opening.opening(), live.catalog()).with_value(value);
     drop(opening);
     readers.open(&live);
     for period in 1..=periods {
@@ -3473,6 +3481,11 @@ fn game_defines() -> Vec<u8> {
         Ok("supplies") => with_supplies_alone(&defines),
         _ => defines,
     };
+    let defines = if std::env::var("BABYLON_TICK_SURVEYS").is_ok_and(|text| text == "off") {
+        without_surveys(&defines)
+    } else {
+        defines
+    };
     let Some(folder) = std::env::var_os("BABYLON_TICK_MODS") else {
         return defines;
     };
@@ -3491,6 +3504,18 @@ fn with_supplies_alone(defines: &[u8]) -> Vec<u8> {
     let (_, after) = rest.split_once('}').expect("the row ends");
     let row = "capital_goods = 10000, consumer_goods = 10000, extraction = 10000, food = 10000, manufacturing = 10000";
     format!("{before}finished_bps = {{ {row} }}{after}").into_bytes()
+}
+
+/// The defines without `[unpaid_work]` (ADR461): every household works the same hours at home, as before.
+fn without_surveys(defines: &[u8]) -> Vec<u8> {
+    let text = std::str::from_utf8(defines).expect("the game's defines are text");
+    let (before, rest) = text
+        .split_once("[unpaid_work]\n")
+        .expect("the game writes the surveys");
+    let (_, after) = rest
+        .split_once("\n[value_accounts]")
+        .expect("another table follows");
+    format!("{before}\n[value_accounts]{after}").into_bytes()
 }
 
 /// The defines without `[stocks_by_trade]` (ADR460): every trade keeps the same periods of stock.

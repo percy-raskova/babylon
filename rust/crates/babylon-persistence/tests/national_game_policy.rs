@@ -2667,6 +2667,100 @@ fn the_neighbourhoods_district_is_one_of_the_commissions_seats() {
     );
 }
 
+/// ADR461: an adult's unpaid hours at home are what the surveys find, by place, and a game without the table keeps
+/// one figure for every household.
+#[test]
+fn unpaid_work_at_home_is_what_the_surveys_find_in_each_place() {
+    let defines = game_defines();
+    let policy = NationalGamePolicy::parse(&defines).expect("the game's policy");
+    let work = policy
+        .household_time
+        .unpaid_work
+        .expect("the game's surveys");
+    let hours = |region| work.hours_at(EconomicLocation::Foreign(region));
+    // 191 minutes a day over 28 days, whole hours.
+    assert_eq!(work.at_home, 89);
+    // 168 minutes, given by the 59 in 100 who are adults and counted over the 80 in 100 the game holds adult.
+    assert_eq!(hours(ForeignCounterpart::SubSaharanAfrica), Some(57));
+    assert_eq!(hours(ForeignCounterpart::India), Some(84));
+    assert_eq!(hours(ForeignCounterpart::Mexico), Some(104));
+    for region in ForeignCounterpart::ALL {
+        assert!(hours(region).is_some_and(|hours| (50..=110).contains(&hours)));
+    }
+
+    let start = defines.find("[unpaid_work]\n").expect("the table");
+    let end = start
+        + defines[start..]
+            .find("\n[value_accounts]")
+            .expect("the next table");
+    let without = format!("{}{}", &defines[..start], &defines[end..]);
+    let policy = NationalGamePolicy::parse(&without).expect("the table is not required");
+    assert_eq!(policy.household_time.unpaid_work, None);
+}
+
+#[test]
+fn unpaid_work_refuses_a_place_twice_or_missing_a_figure_out_of_bounds_and_a_survey_not_named() {
+    let defines = game_defines();
+    let refused = NationalGamePolicyError::Profile("unpaid_work".to_owned());
+    for (old, new) in [
+        ("place = \"japan\"\nminutes", "place = \"china\"\nminutes"),
+        (
+            "place = \"japan\"\nminutes",
+            "place = \"atlantis\"\nminutes",
+        ),
+        ("minutes_per_day = 130\n", "minutes_per_day = 0\n"),
+        ("minutes_per_day = 130\n", "minutes_per_day = 1440\n"),
+        ("adults_bps = 8880\n", "adults_bps = 10001\n"),
+        ("adults_bps = 8880\n", ""),
+        (
+            "minutes_per_day = 191\n",
+            "minutes_per_day = 191\nadults_bps = 8000\n",
+        ),
+        ("years = \"2021\"", "years = \" \""),
+    ] {
+        assert_eq!(
+            NationalGamePolicy::parse(&replace_once(&defines, old, new)),
+            Err(refused.clone()),
+            "{old:?} became {new:?}"
+        );
+    }
+}
+
+/// ADR461: every trade that sells says how much of its hours makes value, and public provision, which sells nothing,
+/// has no row.
+#[test]
+fn every_trade_that_sells_says_how_much_of_its_hours_makes_value() {
+    let defines = game_defines();
+    let policy = NationalGamePolicy::parse(&defines).expect("the game's policy");
+    let accounts = policy.value_accounts.expect("the game's accounts");
+    assert_eq!(accounts.making_bps[&EconomicFunction::BusinessServices], 0);
+    assert_eq!(
+        accounts.making_bps[&EconomicFunction::DistributionTransport],
+        10_000
+    );
+    assert!(!accounts
+        .making_bps
+        .contains_key(&EconomicFunction::PublicProvisioning));
+    let refused = NationalGamePolicyError::Profile("value_accounts".to_owned());
+    for (old, new) in [
+        ("making_bps = { business_services = 0, ", "making_bps = { "),
+        (
+            "making_bps = { business_services = 0, ",
+            "making_bps = { business_services = 10001, ",
+        ),
+        (
+            "making_bps = { business_services = 0, ",
+            "making_bps = { public_provisioning = 0, business_services = 0, ",
+        ),
+    ] {
+        assert_eq!(
+            NationalGamePolicy::parse(&replace_once(&defines, old, new)),
+            Err(refused.clone()),
+            "{old:?} became {new:?}"
+        );
+    }
+}
+
 /// The game's defines, and its `[stocks_by_trade]` table (ADR460) from its header to the end of its block.
 fn defines_with_stocks_table() -> (String, String) {
     let defines = game_defines();

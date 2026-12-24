@@ -6,6 +6,7 @@ use babylon_material_circuit::HistoricalCostBook;
 use babylon_material_circuit::HouseholdContributionUse;
 use babylon_material_circuit::HouseholdNeedBasis;
 use babylon_material_circuit::HouseholdTimeAccounting;
+use babylon_material_circuit::HouseholdTimeBasis;
 use babylon_material_circuit::HouseholdTimeBook;
 use babylon_material_circuit::HouseholdTimeCommitment;
 use babylon_material_circuit::HouseholdTimePolicy;
@@ -37,11 +38,11 @@ fn time_opening(food: u64) -> (MaterialCatalog, MaterialCircuitState) {
         eligible_persons: 4,
         hours_per_eligible_person: 8,
         protected: HouseholdTimeCommitment {
-            basis: HouseholdNeedBasis::Households,
+            basis: HouseholdTimeBasis::Households,
             hours_per_basis: 2,
         },
         routine_provisioning: HouseholdTimeCommitment {
-            basis: HouseholdNeedBasis::Households,
+            basis: HouseholdTimeBasis::Households,
             hours_per_basis: 3,
         },
         unmet_burdens: vec![HouseholdUnmetTimeBurden {
@@ -95,6 +96,47 @@ fn paid_idle_and_unmet_food_do_not_become_voluntary_time() {
     assert_eq!(row.unpaid_allocated_hours, 12);
     assert_eq!(row.unpaid_unresolved_hours, 4);
     assert_eq!(row.contribution_available_hours, 0);
+}
+
+/// ADR461: the hours a survey finds an adult works unpaid at home lengthen the day by as many hours, and the hours
+/// the day already kept for housework stay kept, so no household has an hour more or less to give.
+#[test]
+fn surveyed_unpaid_hours_leave_every_household_the_time_it_had_to_give() {
+    for food in 1..=4 {
+        for day in [4, 8, 12] {
+            let close = |surveyed: Option<u64>| {
+                let (catalog, state) = time_opening(food);
+                let mut catalog = catalog.into_definition();
+                let policy = &mut catalog.household_time_policy[0];
+                policy.hours_per_eligible_person = day;
+                if let Some(hours) = surveyed {
+                    policy.hours_per_eligible_person += hours;
+                    policy.protected.hours_per_basis += policy.routine_provisioning.hours_per_basis;
+                    policy.routine_provisioning = HouseholdTimeCommitment {
+                        basis: HouseholdTimeBasis::EligiblePersons,
+                        hours_per_basis: hours,
+                    };
+                }
+                let catalog = MaterialCatalog::try_new(catalog).expect("the catalog stays valid");
+                babylon_material_circuit::advance_material_circuit(&catalog, &state)
+                    .expect("the period closes")
+                    .household_time
+                    .remove(0)
+            };
+            let before = close(None);
+            let after = close(Some(7));
+            assert_eq!(
+                after.contribution_available_hours, before.contribution_available_hours,
+                "food {food}, day {day}"
+            );
+            let met = |row: &babylon_material_circuit::HouseholdTimeReceipt| {
+                row.protected_unresolved_hours == 0 && row.unpaid_unresolved_hours == 0
+            };
+            assert_eq!(met(&after), met(&before), "food {food}, day {day}");
+            assert_eq!(after.attended_hours, before.attended_hours);
+            assert_eq!(after.endowment_hours, before.endowment_hours + 4 * 7);
+        }
+    }
 }
 
 #[test]

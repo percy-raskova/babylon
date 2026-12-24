@@ -17,8 +17,8 @@ pub use game::{
     GameMachines, GameMapBasis, GameMarketPolicy, GameMechanization, GameNeed, GameOrganizerPolicy,
     GameOwnershipClaim, GamePeripheryTechnique, GamePlaceGrant, GamePrice, GameProcurement,
     GameProfile, GameProfileWage, GameProgram, GameProgramRecipients, GameProgramTerms,
-    GamePublicDebt, GameRecipe, GameServiceReach, GameStocksByTrade, GameWages, GameWant,
-    InitialAgeDistribution, NationalGamePolicy, NationalGamePolicyError, OpeningCustom,
-    OwnershipIssuer, ResidentOpeningCounts, VenueLogReader, DEMAND_PRODUCTS,
-    MAX_GAME_PROGRAM_SHARE_BPS, MAX_POLICY_BYTES, MAX_POLICY_BYTES_SCHEMA_8,
+    GamePublicDebt, GameRecipe, GameServiceReach, GameStocksByTrade, GameUnpaidWork,
+    GameValueAccounts, GameWages, GameWant, InitialAgeDistribution, NationalGamePolicy,
+    NationalGamePolicyError, OpeningCustom, OwnershipIssuer, ResidentOpeningCounts, VenueLogReader,
+    DEMAND_PRODUCTS, MAX_GAME_PROGRAM_SHARE_BPS, MAX_POLICY_BYTES, MAX_POLICY_BYTES_SCHEMA_8,
 };

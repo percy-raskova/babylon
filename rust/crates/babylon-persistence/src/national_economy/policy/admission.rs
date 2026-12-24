@@ -8,8 +8,9 @@ use super::{
     GameHouseholdPolicy, GameHouseholdTimePolicy, GameJourneyTiming, GameMachines,
     GameMarketPolicy, GameMechanization, GameNeed, GameOwnershipClaim, GamePeripheryTechnique,
     GamePrice, GameProcurement, GameProfile, GameProfileWage, GamePublicDebt, GameRecipe,
-    GameServiceReach, GameStocksByTrade, GameWages, InitialAgeDistribution, NationalGamePolicy,
-    NationalGamePolicyError, OwnershipIssuer, MAX_POLICY_BYTES, MAX_POLICY_BYTES_SCHEMA_8,
+    GameServiceReach, GameStocksByTrade, GameUnpaidWork, GameValueAccounts, GameWages,
+    InitialAgeDistribution, NationalGamePolicy, NationalGamePolicyError, OwnershipIssuer,
+    MAX_POLICY_BYTES, MAX_POLICY_BYTES_SCHEMA_8,
 };
 use crate::national_economy::grain::NationalGrainError;
 use crate::national_economy::grain::NationalGrainGeneration;
@@ -91,6 +92,8 @@ struct RawPolicy {
     economy_adjustment: Option<RawEconomyAdjustment>,
     mechanization: Option<RawMechanization>,
     stocks_by_trade: Option<RawStocksByTrade>,
+    unpaid_work: Option<RawUnpaidWork>,
+    value_accounts: Option<RawValueAccounts>,
     /// The figures of a player's mods, each file a row (ADR460).
     #[serde(default)]
     mod_figures: Vec<RawModFigures>,
@@ -564,6 +567,36 @@ struct RawHouseholdTime {
     collective_provisioning_hours_per_person: u64,
     external_eligible_persons_bps: u16,
     unmet_hours_per_unit: BTreeMap<String, u64>,
+}
+
+/// The `[value_accounts]` table as written (ADR461).
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawValueAccounts {
+    evidence_class: String,
+    making_bps: BTreeMap<String, u16>,
+}
+
+/// The `[unpaid_work]` table as written (ADR461): one survey for each place.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawUnpaidWork {
+    evidence_class: String,
+    survey: Vec<RawUnpaidWorkSurvey>,
+}
+
+/// What surveys of time use found in one place: the minutes a day of unpaid work at home over every adult asked,
+/// women and men alike, and the share of the people there who are adults. Whom it asked, when, and where it is
+/// published stand beside the figure.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawUnpaidWorkSurvey {
+    place: String,
+    minutes_per_day: u64,
+    adults_bps: Option<u16>,
+    ages: String,
+    years: String,
+    source: String,
 }
 
 /// The `[equipment_ways]` table as written (PER-379).
@@ -1230,6 +1263,7 @@ pub(super) fn parse(source: &str) -> Result<NationalGamePolicy, Error> {
         raw.period_days,
         raw.work_hours_per_person,
         &household_needs,
+        raw.unpaid_work.take(),
     )?;
     let markets = markets(
         &raw.markets,
@@ -1297,6 +1331,7 @@ pub(super) fn parse(source: &str) -> Result<NationalGamePolicy, Error> {
         economy_adjustment: economy_adjustment(raw.economy_adjustment.as_ref(), trades)?,
         mechanization: mechanization(raw.mechanization.take(), raw.economy_adjustment.as_ref())?,
         stocks_by_trade: stocks_by_trade(raw.stocks_by_trade.take(), raw.mod_figures, trades)?,
+        value_accounts: value_accounts(raw.value_accounts.take(), trades)?,
         pay_fight_weighings: pay_fight_weighings(raw.economy_adjustment.as_ref()),
         member_dues_bps: member_dues_bps(raw.economy_adjustment.as_ref()),
         map_basis: keys.map_basis,
@@ -1731,6 +1766,7 @@ fn household_time(
     period_days: u64,
     work_hours: u64,
     needs: &[GameNeed],
+    surveys: Option<RawUnpaidWork>,
 ) -> Result<GameHouseholdTimePolicy, Error> {
     let maximum = period_days.checked_mul(24).ok_or(Error::Arithmetic)?;
     if raw.hours_per_eligible_person < work_hours
@@ -1752,6 +1788,10 @@ fn household_time(
     {
         return Err(Error::Profile("household time policy".to_owned()));
     }
+    let free = maximum - raw.hours_per_eligible_person;
+    let unpaid_work = surveys
+        .map(|table| unpaid_work(table, period_days, raw.external_eligible_persons_bps, free))
+        .transpose()?;
     Ok(GameHouseholdTimePolicy {
         hours_per_eligible_person: raw.hours_per_eligible_person,
         ordinary_protected_hours_per_household: raw.ordinary_protected_hours_per_household,
@@ -1760,6 +1800,100 @@ fn household_time(
         collective_provisioning_hours_per_person: raw.collective_provisioning_hours_per_person,
         external_eligible_persons_bps: raw.external_eligible_persons_bps,
         unmet_hours_per_unit: raw.unmet_hours_per_unit,
+        unpaid_work,
+    })
+}
+
+/// How much of each trade's hours makes value: every trade that sells, once, and never public provision, which no
+/// price pays for (ADR461).
+///
+/// # Errors
+/// `Evidence` for a table that is not `Designed`; `Profile("value_accounts")` for a trade missing, unknown or out of
+/// place, or a share past the whole.
+fn value_accounts(
+    raw: Option<RawValueAccounts>,
+    trades: TradeSet,
+) -> Result<Option<GameValueAccounts>, Error> {
+    let refused = || Error::Profile("value_accounts".to_owned());
+    let Some(raw) = raw else {
+        return Ok(None);
+    };
+    if raw.evidence_class != "Designed" {
+        return Err(Error::Evidence);
+    }
+    let mut making_bps = BTreeMap::new();
+    for (key, bps) in &raw.making_bps {
+        let trade = trades
+            .from_source_key(key)
+            .filter(|trade| *trade != EconomicFunction::PublicProvisioning && *bps <= 10_000)
+            .ok_or_else(refused)?;
+        making_bps.insert(trade, *bps);
+    }
+    if making_bps.len() + 1 != trades.functions().len() {
+        return Err(refused());
+    }
+    Ok(Some(GameValueAccounts { making_bps }))
+}
+
+/// The place a survey names when it is the country the game is played in.
+const AT_HOME: &str = "united_states";
+
+/// The surveys of unpaid work, in whole hours a period for each person the game counts as an adult (ADR461).
+///
+/// Abroad the game counts `external_eligible_persons_bps` of the people as adults everywhere. A survey's hours are
+/// spread over those, so that a region's people together give the hours its own adults give. At home the counties'
+/// people aged 16 and over are counted as they are, so no share is written.
+///
+/// # Errors
+/// `Evidence` for a table that is not `Derived`; `Profile("unpaid_work")` for a place missing, twice or unknown, a
+/// figure of nothing or past the `free` hours of a period, a share out of place, or a survey not named.
+fn unpaid_work(
+    raw: RawUnpaidWork,
+    period_days: u64,
+    counted_bps: u16,
+    free: u64,
+) -> Result<GameUnpaidWork, Error> {
+    let refused = || Error::Profile("unpaid_work".to_owned());
+    if raw.evidence_class != "Derived" {
+        return Err(Error::Evidence);
+    }
+    let mut at_home = None;
+    let mut abroad = BTreeMap::new();
+    for survey in raw.survey {
+        if [&survey.ages, &survey.years, &survey.source]
+            .into_iter()
+            .any(|text| text.trim().is_empty())
+        {
+            return Err(refused());
+        }
+        let hours = |adults: u16, counted: u16| {
+            survey
+                .minutes_per_day
+                .checked_mul(period_days)
+                .and_then(|minutes| minutes.checked_mul(u64::from(adults)))
+                .and_then(|minutes| minutes.checked_div(60 * u64::from(counted)))
+                .filter(|hours| (1..=free).contains(hours))
+                .ok_or_else(refused)
+        };
+        let again = match (survey.place.as_str(), survey.adults_bps) {
+            (AT_HOME, None) => at_home.replace(hours(1, 1)?).is_some(),
+            (AT_HOME, Some(_)) => return Err(refused()),
+            (place, Some(adults @ 1..=10_000)) => {
+                let region = ForeignCounterpart::from_key(place).ok_or_else(refused)?;
+                abroad.insert(region, hours(adults, counted_bps)?).is_some()
+            }
+            _ => return Err(refused()),
+        };
+        if again {
+            return Err(refused());
+        }
+    }
+    if abroad.len() != ForeignCounterpart::ALL.len() {
+        return Err(refused());
+    }
+    Ok(GameUnpaidWork {
+        at_home: at_home.ok_or_else(refused)?,
+        abroad,
     })
 }
 

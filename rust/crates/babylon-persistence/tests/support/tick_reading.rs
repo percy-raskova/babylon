@@ -14,6 +14,7 @@ use super::provider_plans::ProviderFacts;
 use super::public_accounts;
 use super::region_politics;
 use super::site_money;
+use super::value_lines::{ValueCarried, ValueFacts};
 use super::where_it_stops::{self, StopsCarried, StopsOpen};
 use super::work_limits::{self, Customers, LimitFacts, RunOpen};
 use babylon_bsl::structural_verbs::CollectingSink;
@@ -72,6 +73,9 @@ pub struct TickReaders {
     plans: PlanFacts,
     equipment: EquipmentFacts,
     providers: ProviderFacts,
+    /// Value against price (ADR461), where the game keeps accounts of it.
+    value: Option<ValueFacts>,
+    value_carried: ValueCarried,
     carried: Carried,
     holders_carried: HolderCarried,
     stops_carried: StopsCarried,
@@ -149,6 +153,8 @@ impl TickReaders {
             holders,
             plans: PlanFacts::read(catalog),
             equipment: EquipmentFacts::read(catalog),
+            value: None,
+            value_carried: ValueCarried::default(),
             carried: Carried::default(),
             holders_carried: HolderCarried::default(),
             stops_carried: StopsCarried::default(),
@@ -156,6 +162,12 @@ impl TickReaders {
             nameplates: BTreeMap::new(),
             customers: Customers::default(),
         }
+    }
+
+    /// Also print value against price as each period closes.
+    pub fn with_value(mut self, value: Option<ValueFacts>) -> Self {
+        self.value = value;
+        self
     }
 
     /// The tables of the opening.
@@ -259,6 +271,9 @@ impl TickReaders {
         )]);
         say(&[region_politics::rent_line(live)]);
         reader(|| region_politics::lines(live));
+        if let Some(value) = &self.value {
+            say(&value.close(stepped, state, &mut self.value_carried, live));
+        }
         reader(|| self.providers.close(&self.holders, stepped, state));
         reader(|| site_money::close(stepped, state));
         reader(|| {

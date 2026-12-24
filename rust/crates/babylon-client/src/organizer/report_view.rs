@@ -71,6 +71,7 @@ pub(super) fn spawn(commands: &mut Commands) {
                 crate::organizer::strike_cards::spawn(body);
                 crate::organizer::organize_cards::spawn(body);
                 crate::organizer::abroad_cards::spawn(body);
+                crate::organizer::meeting_cards::spawn(body);
                 body.spawn((
                     lay_out::upright(lay_out::file(0.0), 0.0),
                     ImageNode::default(),
@@ -83,7 +84,6 @@ pub(super) fn spawn(commands: &mut Commands) {
                     ObserverFocusTarget::reading(None),
                 ));
                 crate::organizer::hearing::spawn_choices(body);
-                crate::organizer::meeting::spawn_rows(body);
                 crate::organizer::county::spawn_roster(body);
                 crate::organizer::campaign::spawn_rows(body);
                 crate::organizer::government::spawn_rows(body);

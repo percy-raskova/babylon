@@ -23,6 +23,7 @@ mod events;
 mod evidence;
 mod hearing;
 mod meeting;
+mod meeting_cards;
 mod membership;
 pub(crate) mod navigation;
 

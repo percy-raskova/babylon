@@ -16,6 +16,9 @@ use uuid::Uuid;
 // A periodic reconciliation also discovers deleted cache rows that emit no tick wakeup.
 const RESCAN: Duration = Duration::from_secs(60);
 const RETRY: Duration = Duration::from_secs(5);
+// The same commit wakes the Archive's writer. Its pages are few and a player opens them first, so it gets to ask
+// for the turn to rebuild before this program does (ADR465).
+const HEAD_START: Duration = Duration::from_secs(3);
 
 #[derive(Clone, Copy)]
 enum Command {
@@ -148,8 +151,6 @@ fn watch_connection(
     observer: &ObserverEconomyReader,
     writer: &MoneyJournalWriter,
     stopped: Option<&Receiver<()>>,
-    reopen: &mut Option<CampaignId>,
-    new: &mut Option<CampaignId>,
 ) -> Result<(), JournalQueueError> {
     let mut queue =
         JournalQueue::connect(observer, writer, None).map_err(JournalQueueError::Discovery)?;
@@ -172,29 +173,13 @@ fn watch_connection(
             final_pass = true;
             continue;
         }
-        if let Some(campaign) = reopen.take() {
-            if let Err(cause) = queue.warm_reopened_campaign(campaign) {
-                eprintln!(
-                    "economic projections: reopening {}: {cause}",
-                    campaign.as_uuid()
-                );
-            }
-            // Recheck durable gaps after this bounded, read-only operation.
-            continue;
-        }
-        if stopped.is_some() {
-            match queue.warm_new_opening(new.take()) {
-                Ok(Some(_)) => continue,
-                Ok(None) => {}
-                Err(cause) => eprintln!("economic projections: new opening: {cause}"),
-            }
-        }
         let started = Instant::now();
         while started.elapsed() < RESCAN && !shutdown_requested(stopped) {
             if queue
                 .wait(Duration::from_secs(1))
                 .map_err(JournalQueueError::Discovery)?
             {
+                thread::sleep(HEAD_START);
                 break;
             }
         }
@@ -302,16 +287,8 @@ fn run(command: Command) -> Result<(), String> {
     }
     let shutdown = matches!(command, Command::WatchSession).then(session_shutdown);
     let stopped = shutdown.as_ref();
-    let selected = |name: &str| {
-        stopped
-            .and_then(|_| std::env::var_os(name))
-            .map(|id| campaign(id.to_str().ok_or("campaign_refused")?))
-            .transpose()
-    };
-    let mut reopen = selected("BABYLON_REOPEN_CAMPAIGN")?;
-    let mut new = selected("BABYLON_NEW_CAMPAIGN")?;
     loop {
-        match watch_connection(&observer, &writer, stopped, &mut reopen, &mut new) {
+        match watch_connection(&observer, &writer, stopped) {
             Ok(()) => return Ok(()),
             Err(error) if shutdown_requested(stopped) => return Err(error.to_string()),
             Err(error) => eprintln!("{error}; retrying"),

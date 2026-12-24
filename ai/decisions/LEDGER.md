@@ -176,6 +176,7 @@ see how much.
 
 | ADR | Date | Status | Ruling | Later ADRs that supersede it in whole or part |
 | --- | --- | --- | --- | --- |
+| [ADR465](ADR465_the_game_plays_on_a_sixteen_gigabyte_computer.yaml) | 2026-12-24 | accepted | The whole game plays on a computer with 16 GB of memory, so each part holds what it needs only while it works, and only one part at a time reads the world again |  |
 | [ADR420](ADR420_one_ontology_for_actors_acts_and_contradictions.yaml) | 2026-12-23 | accepted | Two kinds of actor, organizations and groups, act through one record that memory, the database and the cards share; a business acts through its owner, and contradictions are measured inside organizations too |  |
 | [ADR411](ADR411_a_line_opens_only_when_it_has_work_to_do.yaml) | 2026-12-24 | accepted | A line of the doctrine tree that changes nothing yet is shown as not open and costs nothing, and each such line has written down what it is to do and where that comes from |  |
 | [ADR410](ADR410_the_game_is_played_on_the_organizers_table.yaml) | 2026-12-23 | accepted | Every screen is one table under one lamp, and each kind of card is made of its own material |  |

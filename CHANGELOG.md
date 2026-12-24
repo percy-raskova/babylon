@@ -23,6 +23,7 @@
 
 - The package carries its database finished, so the first launch builds nothing.
 - If the publisher of City PD's model takes it down, the first launch fetches our copy.
+- The game holds far less memory, so it plays on a computer with 16 GB.
 
 Games saved in `v0.5.0` do not open in this version. Installing it removes 0.5.0 and
 keeps those saves; install 0.5.0 again to play them.

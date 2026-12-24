@@ -2304,8 +2304,11 @@ mod proof_tests {
     fn a_full_view_that_cannot_be_opened_leads_back_to_the_game() {
         let lost = || Ok(ObservationOutput::ViewLost);
         let refused = || Err("the database went away".to_owned());
-        let results: [(&dyn Fn() -> Result<ObservationOutput, String>, bool, bool); 3] =
-            [(&lost, true, true), (&refused, true, true), (&refused, false, false)];
+        let results: [(&dyn Fn() -> Result<ObservationOutput, String>, bool, bool); 3] = [
+            (&lost, true, true),
+            (&refused, true, true),
+            (&refused, false, false),
+        ];
         for (result, organizer, goes_on) in results {
             let mut session = ObserverSession::new(CampaignId::from_uuid(Uuid::nil()));
             session.ready(3, None);
@@ -2338,10 +2341,7 @@ mod proof_tests {
         }
     }
 
-    fn finished(
-        task: Task<ObservationRead>,
-        context: ObservationContext,
-    ) -> PendingObservation {
+    fn finished(task: Task<ObservationRead>, context: ObservationContext) -> PendingObservation {
         let deadline = Instant::now() + Duration::from_secs(10);
         while !task.is_finished() {
             assert!(Instant::now() < deadline, "a ready task stalled");
@@ -2395,7 +2395,7 @@ mod proof_tests {
                 .init_resource::<ObserverFrame>()
                 .init_resource::<ObserverUiState>()
                 .add_systems(Update, (start_observation, collect_observation).chain());
-            open_way_back(&mut app);
+                open_way_back(&mut app);
                 let task = AsyncComputeTaskPool::get().spawn(async move { result });
                 let deadline = Instant::now() + Duration::from_secs(5);
                 while !task.is_finished() {
@@ -2548,7 +2548,7 @@ mod proof_tests {
                 .init_resource::<ObserverUiState>()
                 .init_resource::<DossierRefresh>()
                 .add_systems(Update, (start_observation, collect_observation).chain());
-            open_way_back(&mut app);
+                open_way_back(&mut app);
                 let task = AsyncComputeTaskPool::get().spawn(async {
                     bevy::tasks::futures_lite::future::pending::<ObservationRead>().await
                 });

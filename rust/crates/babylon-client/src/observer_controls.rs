@@ -850,7 +850,8 @@ mod tests {
     }
 
     #[test]
-    fn an_organizer_may_change_the_view_while_a_turn_closes_and_leave_a_full_view_that_is_still_read() {
+    fn an_organizer_may_change_the_view_while_a_turn_closes_and_leave_a_full_view_that_is_still_read(
+    ) {
         let switch = |state: &ObserverSession| {
             availability(ObserverCommand::Perspective, state, GodMode::On)
         };

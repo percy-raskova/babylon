@@ -1,7 +1,7 @@
 //! Admission spends existing cash; physical handoff and period consumption differ.
 
 use super::{HouseholdConsumptionReceipt, HouseholdDemandReceipt, RecurringEconomy, Result};
-use crate::clearing::{self, LadderBid, MarketMoment, MarketTable, Offer};
+use crate::clearing::{self, LadderBid, MarketMoment, MarketTable, Offer, OneHousehold};
 use crate::custom::{carry, purse, Dealing, SharedCustom};
 use crate::inventory::{self, InventoryLedger};
 use crate::tiers::{HouseholdLists, ListRung};
@@ -260,6 +260,9 @@ pub(crate) struct Intent {
     desired_quantity: u64,
     pub(crate) requested_quantity: u64,
     quote: Currency,
+    /// What one of the account's households has for the good, where the policy limits what a unit costs it
+    /// (ADR407).
+    pub(crate) one_household: Option<OneHousehold>,
 }
 
 /// The plans of every household with a stock row, in household, good, unit and seller order. A product
@@ -272,6 +275,11 @@ pub(crate) fn household_intents(
     custom: &SharedCustom,
 ) -> Result<Vec<Intent>> {
     let required = requirements(catalog, rows)?;
+    let cohorts: BTreeMap<_, _> = rows
+        .households
+        .iter()
+        .map(|r| (r.principal_id, r))
+        .collect();
     let stock: BTreeMap<_, _> = rows
         .household_stocks
         .iter()
@@ -332,6 +340,9 @@ pub(crate) fn household_intents(
             desired_quantity,
             requested_quantity,
             quote,
+            one_household: cohorts
+                .get(&policy.principal_id)
+                .and_then(|cohort| OneHousehold::of(catalog, required_quantity, cohort)),
         });
     }
     Ok(intents)
@@ -954,6 +965,7 @@ fn bare_want_intents(
                 desired_quantity: 0,
                 requested_quantity: 0,
                 quote,
+                one_household: None,
             });
         }
     }
@@ -1034,7 +1046,10 @@ fn price_needs(
             bids.push(MarketBid {
                 wanted: intent.requested_quantity,
                 purse,
-                limit: None,
+                limit: intent
+                    .one_household
+                    .map(|one| one.for_a_need(first.quote))
+                    .transpose()?,
             });
             bidders.push(index);
         }
@@ -1111,6 +1126,7 @@ fn price_rungs(
                 limit: None,
                 need_budget,
                 wants_posted: selling.want_budget.then_some(first.quote),
+                dearest: rungs.iter().map(|r| r.dearest).collect(),
             });
             bidders.push((index, rungs));
         }
@@ -1749,6 +1765,7 @@ mod open_want_order_tests {
                 payouts_without_period_cap: false,
                 equipment_fund_counts_savings: false,
                 households_budget_each_want: false,
+                households_limit_each_unit: false,
                 public_debt: None,
                 household_shares: Vec::new(),
                 seller_reaches: Vec::new(),

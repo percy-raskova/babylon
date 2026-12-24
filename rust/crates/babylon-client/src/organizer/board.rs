@@ -220,7 +220,7 @@ fn dossier(root: &mut ChildSpawnerCommands) {
         Name::new("wayne.situation"),
     ))
     .with_children(|panel| {
-        kicker(panel, "SITUATION", theme::COPPER);
+        kicker(panel, "WHERE WE STAND", theme::COPPER);
         ui::spawn_scrolling_reading(panel, ReadingRegion::OrganizerWorkspace, |panel| {
             panel.spawn((
                 ImageNode::default(),
@@ -228,14 +228,15 @@ fn dossier(root: &mut ChildSpawnerCommands) {
                 Portrait(None),
                 Node {
                     width: percent(100),
-                    aspect_ratio: Some(2.8),
+                    aspect_ratio: Some(4.2),
                     flex_shrink: 0.0,
                     ..default()
                 },
                 Pickable::IGNORE,
             ));
+            super::next_move::spawn(panel);
             panel
-                .spawn((ui::text("", 18.0, theme::PAPER), SceneDetail))
+                .spawn((ui::text("", 16.0, theme::PAPER), SceneDetail))
                 .insert(ObserverFontRole::Display);
             panel.spawn((
                 ui::text("", 14.0, theme::PAPER),
@@ -244,7 +245,7 @@ fn dossier(root: &mut ChildSpawnerCommands) {
             ));
             ui::button(
                 panel,
-                "Prepare aid offer",
+                "Offer them aid",
                 OrganizerAction::PreparePartnerOffer,
             );
             panel
@@ -252,13 +253,13 @@ fn dossier(root: &mut ChildSpawnerCommands) {
                 .with_children(|links| {
                     ui::button(
                         links,
-                        "Inspect selected evidence",
+                        "Read what we know of them",
                         OrganizerAction::InspectSubjectEvidence,
                     );
                 });
             panel.spawn(ui::row()).with_children(|links| {
                 for (label, dest) in [
-                    ("Acquired reports", OrganizerInspector::Evidence),
+                    ("Reports we have", OrganizerInspector::Evidence),
                     ("Relationships", OrganizerInspector::Relationships),
                     ("Practice history", OrganizerInspector::Receipts),
                     (super::events::TITLE, OrganizerInspector::Events),
@@ -299,7 +300,7 @@ pub(super) fn subject_reading(scope: &Scope) -> String {
             .find(|position| position.contributor_id == id)
             .map_or_else(String::new, |position| {
                 format!(
-                    "{} hours committed · {}",
+                    "{} hours promised · {}",
                     position.promised_hours, position.concern
                 )
             }),
@@ -307,7 +308,7 @@ pub(super) fn subject_reading(scope: &Scope) -> String {
             if view.standing.partner_actor_id == id && view.standing.authorized =>
         {
             format!(
-                "{} organizer-hours for the saved contact practice when eligible. Participation is independent.",
+                "We visit them each period, for {} organizer-hours. They decide for themselves whether to take part.",
                 view.contact_hours
             )
         }
@@ -396,12 +397,12 @@ fn decision_controls(bar: &mut ChildSpawnerCommands) {
         ));
     ui::button(
         bar,
-        "Direction / routine",
+        "Our routine",
         OrganizerAction::Inspect(OrganizerInspector::Direction),
     );
     ui::button(
         bar,
-        "All practices",
+        "Everything we can do",
         OrganizerAction::Inspect(OrganizerInspector::Practices),
     );
     ui::button(
@@ -420,12 +421,12 @@ fn decision_controls(bar: &mut ChildSpawnerCommands) {
         super::closing_report::KEEP_PLAYING,
         OrganizerAction::KeepPlaying,
     );
-    let review = ui::button(bar, "Review choice", OrganizerAction::Review);
+    let review = ui::button(bar, "Look over the plan", OrganizerAction::Review);
     bar.commands()
         .entity(review)
         .insert(Name::new("wayne.review"));
     // Beside the review: the accepted ruling waiting for the next period can be withdrawn.
-    ui::button(bar, "Withdraw ruling", OrganizerAction::Withdraw);
+    ui::button(bar, "Take it back", OrganizerAction::Withdraw);
 }
 
 fn comparison_cards(pair: &mut ChildSpawnerCommands) {
@@ -648,12 +649,12 @@ fn paint_cards(
     for (field, mut value) in &mut texts {
         let next = deck.map_or_else(
             || match field.field {
-                CardField::Status => "UNAVAILABLE".into(),
+                CardField::Status => "NOT KNOWN YET".into(),
                 CardField::Title => {
                     if scope.session.viewed_tick == scope.session.durable_tick {
-                        "Awaiting current terms".into()
+                        "Reading what we can do…".into()
                     } else {
-                        "Historical terms unavailable".into()
+                        "What we could do then is not kept".into()
                     }
                 }
                 CardField::Terms => String::new(),
@@ -668,16 +669,16 @@ fn paint_cards(
                         .collect::<Vec<_>>()
                         .join("\n"),
                     CardField::Status => {
-                        let status = if term.choice == choices.draft_choice {
-                            "DRAFT"
-                        } else {
-                            "ALTERNATIVE"
+                        let ours = term.choice == choices.draft_choice;
+                        let status = if ours { "OUR PLAN" } else { "OR INSTEAD" };
+                        let standing = match term.availability {
+                            // Only the plan is set; the other card is what it was chosen over.
+                            ChoiceAvailability::Accepted { .. } if !ours => {
+                                "The other is set".to_owned()
+                            }
+                            availability => copy::availability(availability),
                         };
-                        format!(
-                            "{status}   /   P{}   /   {}",
-                            term.captured_period,
-                            copy::availability(term.availability)
-                        )
+                        format!("{status}   /   {standing}")
                     }
                 }
             },

@@ -6,7 +6,7 @@ use super::ServiceOrder;
 use super::ServicePerformanceReceipt;
 use super::UnitId;
 use super::MAX_SERVICE_RECEIPTS_PER_PERIOD;
-use crate::clearing::{self, LimitIndex, MarketMoment, MarketTable};
+use crate::clearing::{self, LimitIndex, MarketMoment, MarketTable, OneHousehold};
 use crate::custom::{carry, purse, Dealing, SharedCustom};
 use crate::inventory::InventoryLedger;
 use crate::tiers::HouseholdLists;
@@ -72,6 +72,9 @@ pub(crate) struct Request {
     /// The most a struck workplace bids for: the share of its ask that the hours it kept can use (PER-395).
     /// `None` bids the whole ask. The ask itself stays whole, so its provider keeps planning for it.
     pub(crate) most: Option<u64>,
+    /// For a household's need, what one of its households has for the service, where the policy limits what a unit
+    /// costs it (ADR407). A want's limit is on its item of the household's list.
+    pub(crate) one_household: Option<OneHousehold>,
 }
 impl Request {
     /// What the request bids for of `units`: all of them, or no more than its `most`.
@@ -138,6 +141,7 @@ pub(crate) fn requests(
             },
             tier: None,
             most: None,
+            one_household: None,
         });
     }
     let mut dealing = Dealing::default();
@@ -189,6 +193,7 @@ pub(crate) fn requests(
             floor: Currency::from_micro_units(0),
             tier: None,
             most: None,
+            one_household: OneHousehold::of(catalog, required, cohort),
         });
     }
     want_requests(catalog, state, (r, custom), &mut result)?;
@@ -260,6 +265,7 @@ fn want_requests(
                 floor: Currency::from_micro_units(0),
                 tier: Some(want.tier),
                 most: None,
+                one_household: None,
             });
         }
     }
@@ -745,7 +751,8 @@ fn price_stage_market(
             && request.tier.is_none();
         let money = clearing::budget::purse_of_need(budgeted, money, wanted, posted)?;
         if wanted > 0 && money.micro_units() > 0 {
-            // A business stops at its limit (P5); a household pays up to its purse.
+            // A business stops at its limit (P5); a household pays up to its purse, or what one of the account's
+            // households has for the service where the policy asks (ADR407).
             let limit = match request.buyer {
                 AccountId::Site(site) => Some(clearing::limit_price(
                     catalog,
@@ -755,7 +762,10 @@ fn price_stage_market(
                     (site, request.good, request.unit),
                     posted,
                 )?),
-                _ => None,
+                _ => request
+                    .one_household
+                    .map(|one| one.for_a_need(posted))
+                    .transpose()?,
             };
             bids.push(MarketBid {
                 wanted,
@@ -1376,6 +1386,7 @@ mod tests {
             floor: Currency::from_micro_units(0),
             tier: None,
             most: None,
+            one_household: None,
         };
         let mut asked = vec![
             request(AccountId::Site(struck)),

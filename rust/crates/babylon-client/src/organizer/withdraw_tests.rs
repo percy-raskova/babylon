@@ -59,7 +59,7 @@ fn an_accepted_ruling_is_withdrawn_and_the_player_may_confirm_another() {
     assert!(client.pending.is_none());
     assert_eq!(
         client.message,
-        "Ruling withdrawn · choose and confirm another to resolve P4"
+        "We took the plan back. Choose another for period 4."
     );
     assert!(
         client.available(&session),

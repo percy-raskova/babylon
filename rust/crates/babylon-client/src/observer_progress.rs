@@ -95,27 +95,25 @@ impl OperationProgress {
             return None;
         }
         let phase = match self.operation.as_ref()? {
-            Operation::Opening { .. } => "Opening campaign".into(),
+            Operation::Opening { .. } => "Opening your game".into(),
             Operation::Advancing { period, .. } => {
                 use babylon_persistence::runtime_session::RuntimeAdvanceStage as Stage;
                 match self.stage {
-                    None => format!("Period {period} requested; awaiting commit"),
+                    None => format!("Period {period} begins"),
                     Some(stage) => {
                         let label = match stage {
-                            Stage::PreparingCommitments => "Preparing commitments",
-                            Stage::ResolvingEconomy => "Resolving economy",
-                            Stage::PreparingStorage => "Preparing storage",
-                            Stage::SavingPeriod => "Saving period",
+                            Stage::PreparingCommitments => "Everyone sets their plans",
+                            Stage::ResolvingEconomy => "The economy moves",
+                            Stage::PreparingStorage => "Writing the period down",
+                            Stage::SavingPeriod => "Saving the period",
                         };
                         format!("Period {period} · {label}")
                     }
                 }
             }
-            Operation::Reading(context) if context.tick == 0 => {
-                "Loading opening observation".into()
-            }
-            Operation::Reading(context) => format!("Loading saved period {}", context.tick),
-            Operation::RefreshingOrganizer(_) => "Updating the organizer view".into(),
+            Operation::Reading(context) if context.tick == 0 => "Opening the first period".into(),
+            Operation::Reading(context) => format!("Opening period {}", context.tick),
+            Operation::RefreshingOrganizer(_) => "Reading where we stand".into(),
         };
         Some(format!("{phase} · {}s elapsed", self.seconds))
     }
@@ -152,7 +150,7 @@ mod tests {
         progress.observe(&state, Duration::from_secs(15));
         assert_eq!(
             progress.caption().as_deref(),
-            Some("Updating the organizer view · 5s elapsed"),
+            Some("Reading where we stand · 5s elapsed"),
             "a committed observation alone does not settle the organizer refresh"
         );
         assert!(
@@ -176,7 +174,7 @@ mod tests {
             progress
                 .caption()
                 .expect("the fixture call `caption` succeeds for the authored inputs"),
-            "Opening campaign · 12s elapsed"
+            "Opening your game · 12s elapsed"
         );
         state.ready(0, None);
         progress.observe(&state, Duration::from_secs(25));
@@ -184,7 +182,7 @@ mod tests {
             progress
                 .caption()
                 .expect("the fixture call `caption` succeeds for the authored inputs"),
-            "Loading opening observation · 0s elapsed"
+            "Opening the first period · 0s elapsed"
         );
         assert!(state.installed(&state.context()));
         progress.observe(&state, Duration::from_secs(29));
@@ -199,7 +197,7 @@ mod tests {
             progress
                 .caption()
                 .expect("the fixture call `caption` succeeds for the authored inputs"),
-            "Period 1 requested; awaiting commit · 7s elapsed"
+            "Period 1 begins · 7s elapsed"
         );
         assert_eq!(state.durable_tick, 0);
         assert!(state.acknowledge(request, 1, Some("committed".into())));
@@ -208,7 +206,7 @@ mod tests {
             progress
                 .caption()
                 .expect("the fixture call `caption` succeeds for the authored inputs"),
-            "Loading saved period 1 · 0s elapsed"
+            "Opening period 1 · 0s elapsed"
         );
         assert!(state.begin_advance().is_none());
         assert!(state.installed(&state.context()));
@@ -250,7 +248,7 @@ mod tests {
                 progress
                     .caption()
                     .expect("the fixture call `caption` succeeds for the authored inputs"),
-                "Period 4 · Resolving economy · 7s elapsed"
+                "Period 4 · The economy moves · 7s elapsed"
             );
             let before = progress.caption();
             assert!(progress
@@ -282,7 +280,7 @@ mod tests {
                 assert!(progress
                     .caption()
                     .expect("the fixture call `caption` succeeds for the authored inputs")
-                    .starts_with("Loading saved period"));
+                    .starts_with("Opening period"));
             }
         }
     }
@@ -299,7 +297,7 @@ mod tests {
             progress
                 .caption()
                 .expect("the fixture call `caption` succeeds for the authored inputs"),
-            "Loading saved period 1 · 0s elapsed"
+            "Opening period 1 · 0s elapsed"
         );
         state.fail("Read refused".into());
         progress.observe(&state, Duration::from_secs(30));

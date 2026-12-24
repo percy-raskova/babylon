@@ -2184,9 +2184,15 @@ mod proof_tests {
 
     #[test]
     fn only_the_newest_closed_period_has_a_full_view_on_its_way() {
-        assert!(!view_is_coming(0, 0), "nobody saves a view of a game's opening");
+        assert!(
+            !view_is_coming(0, 0),
+            "nobody saves a view of a game's opening"
+        );
         assert!(view_is_coming(3, 3));
-        assert!(!view_is_coming(2, 3), "an older period's is there or never comes");
+        assert!(
+            !view_is_coming(2, 3),
+            "an older period's is there or never comes"
+        );
     }
 
     #[test]

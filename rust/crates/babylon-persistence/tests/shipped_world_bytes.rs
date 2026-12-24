@@ -172,10 +172,10 @@ fn the_shipped_opening_keeps_its_counts() {
         .expect("the shipped roster captures");
     let opening = catalog.opening();
     let members: usize = opening.staffing.iter().map(|p| p.members.len()).sum();
-    assert_eq!(opening.sites.len(), 7_463, "sites");
-    assert_eq!(opening.households.len(), 1_602, "household rows");
-    assert_eq!(members, 21_062, "staffing members");
-    assert_eq!(opening.employment.len(), 21_062, "employment terms");
+    assert_eq!(opening.sites.len(), 7_453, "sites");
+    assert_eq!(opening.households.len(), 1_601, "household rows");
+    assert_eq!(members, 21_052, "staffing members");
+    assert_eq!(opening.employment.len(), 21_052, "employment terms");
     assert_eq!(
         opening.institutions.ownership.len(),
         7_782,

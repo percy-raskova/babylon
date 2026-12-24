@@ -1310,7 +1310,6 @@ cash = [
 { household = "household-pooled-external-020200000000", micros = 5207210118888 },
 { household = "household-pooled-external-020300000000", micros = 1372493915717 },
 { household = "household-pooled-external-020400000000", micros = 101751285350759 },
-{ household = "household-pooled-external-020500000000", micros = 0 },
 { household = "household-pooled-external-020600000000", micros = 2665948860375 },
 { household = "household-porfcvnmiwvgxh3m5nbwfcazm2kahodhzwrsg67dspljbbpruojq", micros = 298772572103416 },
 { household = "household-powcffeaisdj5ykqli3uvbfkaagu46p7r5zmvovizzigpttae7oa", micros = 0 },
@@ -9529,46 +9528,6 @@ units = 811782
 place = "580"
 product = "utility"
 units = 2258178
-
-[[opening_custom.demand]]
-place = "581"
-product = "business_services"
-units = 10850
-
-[[opening_custom.demand]]
-place = "581"
-product = "consumer_goods"
-units = 3850
-
-[[opening_custom.demand]]
-place = "581"
-product = "food"
-units = 3200
-
-[[opening_custom.demand]]
-place = "581"
-product = "household_services"
-units = 4500
-
-[[opening_custom.demand]]
-place = "581"
-product = "housing"
-units = 1376
-
-[[opening_custom.demand]]
-place = "581"
-product = "leisure"
-units = 18489
-
-[[opening_custom.demand]]
-place = "581"
-product = "materials"
-units = 1276
-
-[[opening_custom.demand]]
-place = "581"
-product = "utility"
-units = 3400
 
 [[opening_custom.demand]]
 place = "630"

@@ -733,7 +733,7 @@ share_bps = 10
 
 # What the United States pays people in its dependencies out of the country's fund (ADR403), whole dollars a year by
 # UN M49 code: 016 American Samoa, 316 Guam, 580 Northern Mariana Islands, 630 Puerto Rico, 850 US Virgin Islands.
-# The Minor Outlying Islands (581) have no program. The opening turns each sum into an amount a person a period.
+# Nobody lives in the Minor Outlying Islands (581). The opening turns each sum into an amount a person a period.
 #
 # Food aid. Three dependencies get a fixed yearly grant (Nutrition Assistance Program), read at fna.usda.gov on
 # 2026-12-23: Puerto Rico 2,922,936,000 and the Northern Marianas 34,812,000 (fiscal 2025), American Samoa

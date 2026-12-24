@@ -216,7 +216,6 @@ fn counterparts_have_finite_separate_resident_and_workforce_counts() {
     assert!(policy.counterparts[&ForeignCounterpart::Canada]
         .opening_counts(u64::MAX)
         .is_err());
-    assert_eq!(policy.dependency.missing_population_game_persons, 50);
     let mut invalid = policy.counterparts[&ForeignCounterpart::Canada].clone();
     invalid.persons_per_household = 0;
     assert!(invalid.opening_counts(1_000).is_err());
@@ -891,7 +890,7 @@ fn schema_8_weights_split_consumer_goods_from_capital_and_leisure_from_services(
         );
     }
     assert_eq!(
-        policy.dependency.profile.function_weights_bps,
+        policy.dependency.function_weights_bps,
         [1623, 254, 668, 219, 1922, 69, 49, 227, 3878, 9, 397, 685]
     );
 }
@@ -1028,7 +1027,6 @@ fn the_rebuilt_scenario_takes_the_places_and_the_markets() {
     );
     assert!(policy
         .dependency
-        .profile
         .export_bps
         .as_ref()
         .is_some_and(|rows| rows.len() == 6 && rows.values().all(|bps| *bps == 0)));

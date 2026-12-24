@@ -261,6 +261,17 @@ impl ClassesOrbit {
         }
     }
 
+    /// Holds the camera at this pose, `share` of the distance at which the whole layout fits.
+    pub(crate) fn hold(&mut self, yaw: f32, pitch: f32, share: f32) {
+        self.rig = OrbitRig::new(Vec3::ZERO, yaw, pitch, self.fitted_distance * share);
+        self.framing = Framing::Held;
+    }
+
+    /// The distance at which the whole layout fits.
+    pub(crate) const fn fitted(&self) -> f32 {
+        self.fitted_distance
+    }
+
     /// Takes the extent of the layout and the shape of the viewport. A fitted camera follows
     /// them. A held camera keeps its pose inside the new bounds.
     fn frame(&mut self, extent: f32, aspect: f32) {

@@ -4237,7 +4237,7 @@ fn a_buyer_of_machines_has_ways_to_every_region_or_to_its_nearest_makers() {
             );
         } else if !makers.iter().any(abroad) {
             at_home += 1;
-            assert!(makers.len() <= usize::from(ADJUSTED_EQUIPMENT_MAKERS));
+            assert!(makers.len() <= usize::from(national_economy::ADJUSTED_EQUIPMENT_MAKERS));
         }
     }
     println!(

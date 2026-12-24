@@ -760,7 +760,7 @@ pub(super) fn book(
                     "\nWe stand for seat {} · {} · naming {} · filed in period {}",
                     candidacy.seat,
                     road_words(candidacy.road),
-                    super::meeting::member_words(candidacy.member),
+                    candidacy.member.party_name(),
                     candidacy.filed_period
                 );
             }

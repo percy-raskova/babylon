@@ -1770,6 +1770,10 @@ fn paint_zones(
                 let rows = page.map_or_else(Vec::new, |page| {
                     page.signals
                         .iter()
+                        .filter(|signal| {
+                            presentation.signal_detail() != SignalDetailLevel::Collapsed
+                                || signal.label() != dossier_compose::COUNTY_CODE
+                        })
                         .map(|signal| {
                             dossier_compose::retained_signal_segments(
                                 signal,

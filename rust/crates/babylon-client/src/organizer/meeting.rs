@@ -50,16 +50,6 @@ const fn kind_words(kind: LiberalActKind) -> &'static str {
     }
 }
 
-/// A member's name on this page: the first four bytes of its identity. The view carries no
-/// other name for a member.
-pub(super) fn member_words(member: OrganizationMemberId) -> String {
-    let bytes = member.to_bytes();
-    format!(
-        "Member {:02x}{:02x}{:02x}{:02x}",
-        bytes[0], bytes[1], bytes[2], bytes[3]
-    )
-}
-
 /// The notice the organizer can answer now: the session shows the live period of this
 /// campaign, and the view of that period carries a notice.
 pub(super) fn notice<'a>(
@@ -337,6 +327,9 @@ pub(super) fn reading(
     }
     let mut text = String::new();
     append_terms(&mut text, view, notice);
+    super::membership::append_roster(&mut text, notice, |workplace| {
+        super::organize_sites::workplace_name(view, workplace)
+    });
     append_slides(&mut text, notice);
     append_agenda(&mut text, client, view, notice);
     append_detentions(&mut text, client, view, notice);
@@ -372,7 +365,7 @@ fn append_slides(text: &mut String, notice: &OrganizerMeetingNotice) {
         let _ = write!(
             text,
             "\n{} · {} of {} slides",
-            member_words(row.member),
+            row.member.party_name(),
             row.slides,
             notice.split_threshold
         );
@@ -528,7 +521,7 @@ fn append_rules(text: &mut String) {
 pub(super) fn row_words(item: &OrganizerMeetingNoticeItem, evidence_period: u64) -> String {
     format!(
         "{} · {} · evidence from period {evidence_period}",
-        member_words(item.member),
+        item.member.party_name(),
         kind_words(item.kind)
     )
 }

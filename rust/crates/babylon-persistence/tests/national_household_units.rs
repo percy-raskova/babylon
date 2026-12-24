@@ -3538,20 +3538,21 @@ fn adjusted_parts() -> Parts {
         .and(Parts::WANT_BUDGET)
         .and(Parts::UNIT_LIMIT)
         .and(Parts::HANDS_PAY)
+        .and(Parts::SOONEST_MAKER)
 }
 
-/// The bench's country for the setting: three makers a home process, and goods going the way that costs least a
-/// tonne, as they do under the setting (ADR405).
+/// The bench's country for the setting: eight makers a home process (ADR466), and goods going the way that costs
+/// least a tonne, as they do under the setting (ADR405).
 fn captured_as_the_setting_supplies() -> CapturedEconomicCatalog {
     let mut side = OPENING_CUSTOM.to_vec();
-    side.extend_from_slice(b"\n[equipment_ways]\nmakers = 3\n\n[freight]\nway = \"least_cost\"\n");
+    side.extend_from_slice(b"\n[equipment_ways]\nmakers = 8\n\n[freight]\nway = \"least_cost\"\n");
     captured_from(&joined_with(&side))
 }
 
 /// PER-371: with the setting on, the opening's market policy is the one the bench builds for the mended country
 /// with parts 1, 2, 3, 4, 5, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24,
-/// 25, 26, 27, 28, 29, 30 and 31, and its supply ways are those of
-/// `[equipment_ways] makers = 3` where goods go by cost (ADR405).
+/// 25, 26, 27, 28, 29, 30, 31 and 32, and its supply ways are those of
+/// `[equipment_ways] makers = 8` where goods go by cost (ADR405).
 #[test]
 fn the_setting_asks_what_the_mended_bench_asks() {
     let ways = captured_as_the_setting_supplies();
@@ -3560,7 +3561,7 @@ fn the_setting_asks_what_the_mended_bench_asks() {
     let set = RuleSet::CountryMended(adjusted_parts());
     assert_eq!(
         set.name(),
-        "country-mended-parts-1-2-3-4-no-ceiling-advance-need-budget-fund-moves-idle-cash-every-supplier-unoffered-free-owner-wages-on-order-plan-room-held-back-ahead-shared-margin-hours-worked-workplaces-first-employers-move-pay-gap-in-parts-restart-in-part-grants-cover-needs-no-payout-cap-fund-counts-savings-want-budget-unit-limit-hands-pay"
+        "country-mended-parts-1-2-3-4-no-ceiling-advance-need-budget-fund-moves-idle-cash-every-supplier-unoffered-free-owner-wages-on-order-plan-room-held-back-ahead-shared-margin-hours-worked-workplaces-first-employers-move-pay-gap-in-parts-restart-in-part-grants-cover-needs-no-payout-cap-fund-counts-savings-want-budget-unit-limit-hands-pay-soonest-maker"
     );
     let bench = country_rules::market_policy(ways, set)
         .expect("the bench builds its policy")
@@ -3579,20 +3580,31 @@ fn the_setting_asks_what_the_mended_bench_asks() {
         .iter()
         .map(|site| (site.site_id, site.location))
         .collect();
+    let machine = adjusted
+        .commodity_labels
+        .iter()
+        .find(|row| row.key == "equipment")
+        .expect("the opening names equipment")
+        .good_id;
     let mut own = adjusted.logistics.supplier_routes.clone();
     own.retain(|way| {
-        // The ways between two regions abroad are ADR378's, and the added ways into a dependency ADR395's.
+        // The ways between two regions abroad are ADR378's, the added ways into a dependency ADR395's, and those
+        // of a home buyer to the makers of machines in every other region ADR466's.
         let (from, to) = (places[&way.supplier_site_id], places[&way.buyer_site_id]);
         from == to
             || match to {
-                EconomicLocation::County(_) => true,
+                EconomicLocation::County(_) => {
+                    way.good_id != machine
+                        || !matches!(from, EconomicLocation::Foreign(_))
+                        || ways.logistics.supplier_routes.contains(way)
+                }
                 EconomicLocation::Foreign(_) => !matches!(from, EconomicLocation::Foreign(_)),
                 EconomicLocation::Dependency(_) => ways.logistics.supplier_routes.contains(way),
             }
     });
     assert!(
         own == ways.logistics.supplier_routes,
-        "at home the setting's supply ways are those of three makers"
+        "at home the setting's supply ways are those of eight makers"
     );
 }
 

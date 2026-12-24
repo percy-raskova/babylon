@@ -253,8 +253,10 @@ impl Parts {
     pub const UNIT_LIMIT: Self = Self(536_870_912);
     /// Part 31, a merchant short of hands uses them where they pay the most (ADR409).
     pub const HANDS_PAY: Self = Self(1_073_741_824);
+    /// Part 32, a buyer of machines asks the soonest makers first and others for what they did not send (ADR466).
+    pub const SOONEST_MAKER: Self = Self(2_147_483_648);
     /// The rules after the twelfth, each with the suffix it adds to a set's name.
-    const LATEST: [(Self, &'static str); 19] = [
+    const LATEST: [(Self, &'static str); 20] = [
         (Self::RESTART_SUPPLIERS, "-every-supplier"),
         (Self::RESTART_UNOFFERED, "-unoffered-free"),
         (Self::OWNER_WAGES, "-owner-wages"),
@@ -274,6 +276,7 @@ impl Parts {
         (Self::WANT_BUDGET, "-want-budget"),
         (Self::UNIT_LIMIT, "-unit-limit"),
         (Self::HANDS_PAY, "-hands-pay"),
+        (Self::SOONEST_MAKER, "-soonest-maker"),
     ];
 
     /// Both sets of rules.

@@ -202,8 +202,8 @@ fn hard_worked_soil_costs_the_next_harvest_more_hours() {
     let factor = read(&live, farmland::HOURS_FACTOR);
     // New Mexico loses 4.6 times what its soil can bear and Michigan about half, so one falls at once and the other
     // only by what never comes back.
-    assert!(soil[&NEW_MEXICO] < one - 10_000_000, "{soil:?}");
-    assert!(soil[&MICHIGAN] > one - 1_000_000, "{soil:?}");
+    assert!(soil[&NEW_MEXICO] < one - 1_000_000, "{soil:?}");
+    assert!(soil[&MICHIGAN] > one - 100_000, "{soil:?}");
     assert!(soil.iter().all(|(code, soil)| *soil <= ceiling[code]));
     assert!(
         ceiling.values().all(|ceiling| *ceiling < one),
@@ -249,7 +249,7 @@ fn a_mod_can_wear_a_place_out() {
 fn land_that_cannot_be_worked_is_refused() {
     for change in [
         ("farm_share_bps = 3620", "farm_share_bps = 10001"),
-        ("pace_ppm = 4000", "pace_ppm = 1000001"),
+        ("pace_ppm = 385", "pace_ppm = 1000001"),
         ("place = \"26\"", "place = \"99\""),
         ("place = \"26\"", "place = \"27\""),
         ("acres = 7897500", "acres = 0"),

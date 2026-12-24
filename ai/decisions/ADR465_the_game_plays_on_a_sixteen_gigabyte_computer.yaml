@@ -99,6 +99,11 @@ ADR465_the_game_plays_on_a_sixteen_gigabyte_computer:
       Let the publisher write in small pieces that survive a new turn: it
       still reads the world again for each period, 5.4 GB beside the turn or
       minutes of rest after it, and the engine holds that world already.
+    - >-
+      Refuse the large pages of memory that the system offers. With them it
+      fills gaps in what the engine gave back, 40 MB a minute at rest in the
+      window, which stays far under R1's target. Without them the engine
+      stays level, but a saved game opens in 55 seconds and not in 43.
   consequences: |
     After a turn the Archive's pages follow at once, and the economic records
     are stored while the next turn is played or in the first minute of a rest.
@@ -133,10 +138,17 @@ ADR465_the_game_plays_on_a_sixteen_gigabyte_computer:
       the records of two turns, one after
         the other, for about three seconds    13.4     12.6
 
-    The last is over R1's target, and only once the player rests after turns
-    that followed one another. City PD is asked as a turn begins, so its 2 GB
+    The last was over R1's target, and only once the player rested after turns
+    that followed one another. R7 has ended it. City PD is asked as a turn begins, so its 2 GB
     come on top of the first row: about 9 GB, where it was about 15. It is
     never loaded in the other two.
+    With homes in the game (ADR430) and the pages that read no world again,
+    the same measurement over turns 1 to 6 of a new national game: 11.7 GB
+    at the most in play and 7.5 when a turn begins while records are
+    written. A turn itself takes at most 9.5 in its first half minute and
+    9.9 later, so City PD's 2 GB stay inside R1's target. The records of six
+    turns, written while the player rested, passed it for two seconds, at
+    12.3, until R7.
     archive_revision::worker::live_tests::rebuild_turns holds R5.
 
     R7, on a new national game without the window, turns ordered at once.

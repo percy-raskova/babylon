@@ -58,7 +58,7 @@ use crate::palette;
 use crate::ui::dossier_card;
 use crate::ui::dossier_compose::{DossierSegment, DossierTone};
 use crate::wiki::card::{
-    self, CardOutcome, CardRequest, CardSpec, ClassReading, OrganizerKnowledge,
+    self, CardKindId, CardOutcome, CardRequest, CardSpec, ClassReading, OrganizerKnowledge,
 };
 use crate::wiki::cards::access;
 use crate::wiki::nav::{WikiNavigation, WikiPageRequested, WikiPageTarget};
@@ -1015,7 +1015,7 @@ fn wiki_card_rows(read: Option<&WikiPageRead>, title: &str) -> Vec<Vec<DossierSe
 }
 
 /// What opens the line that cites the page's read, for the cards it shows: none where no card reads the period.
-fn cited_by(kinds: impl Iterator<Item = card::CardKindId>) -> Option<&'static str> {
+fn cited_by(kinds: impl Iterator<Item = CardKindId>) -> Option<&'static str> {
     let (dated, reading): (Vec<_>, Vec<_>) =
         kinds.partition(|kind| *kind == super::cards::county_industries::KIND);
     match (dated.is_empty(), reading.is_empty()) {
@@ -1809,7 +1809,7 @@ mod tests {
     #[test]
     fn a_published_count_is_not_cited_as_the_period_s() {
         use crate::wiki::cards::county_industries::KIND;
-        let other = card::CardKindId::new("county-work");
+        let other = CardKindId::new("county-work");
         assert_eq!(cited_by([other].into_iter()), Some(CITED));
         assert_eq!(cited_by([other, KIND].into_iter()), Some(CITED_OTHERS));
         assert_eq!(cited_by([KIND].into_iter()), None);

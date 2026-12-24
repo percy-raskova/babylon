@@ -960,8 +960,8 @@ impl<G: GraphSubstrate + CanonicalState + AllocatorState + DetachedCopy> ReplayT
                             },
                         ));
                     }
-                    if hunger::FIELDS.contains(&field.as_str())
-                        && !(rule_id == hunger::DECISION_RULE && field != hunger::WITHOUT_FOOD)
+                    if field == hunger::FOOD_SHORT
+                        || (field == hunger::STARVED && rule_id != hunger::DECISION_RULE)
                     {
                         return Err(ReplayTickError::MaterialBase(
                             MaterialBaseError::HungerFieldOwner {

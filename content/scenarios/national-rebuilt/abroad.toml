@@ -53,6 +53,47 @@ operating_income_tax_bps = 4700
 share_of_output_bps = 1580
 share_source = "OECD, Revenue Statistics in Africa 2026: tax-to-GDP ratio, unweighted average of 39 African countries, 2024, 15.8 per cent (countries of North Africa among them)"
 
+# How unevenly a region's people share their food (ADR393 H2): the spread of the lognormal curve by which the UN food
+# agency reads who is undernourished. It publishes the share of people who are, not the spread, so the spread is
+# Derived: the agency calls a person undernourished who eats less than the least energy a person of their build needs,
+# which is about 0.78 of the average need, and the curve that puts the published share under that line has this spread.
+# The agency's spread mixes two things, unequal food and people of unequal size; the second (0.095) is taken out, by
+# its own formula (square of the whole = the sum of the squares).
+#
+# Shares: FAO and others, "The State of Food Security and Nutrition in the World 2026", table 2.1, year 2024. West Asia
+# and North Africa is the mean of its two parts (12.4 and 9.8), India reads South Asia's and the rest of Asia and the
+# Pacific reads Southeast Asia's. Every other region's is under 2.5% or not given apart, and the rule holds them and
+# the country to the most that allows, a spread of 0.08.
+[[abroad.food]]
+region = "sub_saharan_africa"
+evidence_class = "Derived"
+undernourished_bps = 2260
+spread_bps = 2650
+
+[[abroad.food]]
+region = "west_asia_north_africa"
+evidence_class = "Derived"
+undernourished_bps = 1110
+spread_bps = 1655
+
+[[abroad.food]]
+region = "india"
+evidence_class = "Derived"
+undernourished_bps = 1020
+spread_bps = 1580
+
+[[abroad.food]]
+region = "remaining_asia_pacific"
+evidence_class = "Derived"
+undernourished_bps = 540
+spread_bps = 1150
+
+[[abroad.food]]
+region = "latin_america_caribbean"
+evidence_class = "Derived"
+undernourished_bps = 500
+spread_bps = 1110
+
 # The ownership claims across a border.
 # Data: BEA direct investment positions on a historical-cost basis, 2024, millions of dollars, fetched from
 # bea.gov 2026-12-05 into babylon-data/bea/international/:

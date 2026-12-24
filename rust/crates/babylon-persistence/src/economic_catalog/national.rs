@@ -45,6 +45,8 @@ pub(super) struct NationalSources {
     pub(super) homes: Option<HomesOpening>,
     /// Who holds the regions abroad, and what their movements open with (ADR392).
     pub(super) abroad_politics: Option<GameAbroadPolitics>,
+    /// How unevenly each region abroad shares its food (ADR393 H2), in basis points.
+    pub(super) food_spread_bps: BTreeMap<ForeignCounterpart, u16>,
     /// Authored foreground identities and counted background cohorts fixed at opening.
     pub(super) detail: NationalDetailPartition,
     cohorts: NationalCohortReference,
@@ -157,6 +159,7 @@ impl NationalSources {
                 class_hypergraph: policy.class_hypergraph,
                 homes: opening.homes,
                 abroad_politics: policy.abroad_politics.clone(),
+                food_spread_bps: policy.abroad_food_spread_bps.clone(),
                 detail: opening.detail,
                 counties,
                 cohorts,

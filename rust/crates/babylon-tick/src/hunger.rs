@@ -1,13 +1,10 @@
-//! Hunger across the period boundary (ADR393): the persons who got no food at one close, and those the
-//! rule `vitality/hunger` then decides have died.
+//! Hunger across the period boundary (ADR393): how much of its food a household went without at one close, and
+//! those the rule `vitality/hunger` then decides have died.
 //!
-//! The close leaves on each household node how many of its living persons went the four weeks without
-//! food. The rule, in the next period's vitality phase, sets them against those who had already gone
-//! without in the period before, and writes how many starved. This module carries the first count to the
-//! graph and the second to the close. It decides nothing.
-//!
-//! A household is a pool of persons. Its persons without food are the unmet part of its food need, in
-//! whole persons: the reading of going without that the class orientation makes (ADR366).
+//! The close leaves on each household node the part of its food need that went unmet. The rule, in the next
+//! period's vitality phase, shares the food that came over the household's ranks, poorest worst, runs their bodies
+//! down, and writes how many starved. This module carries the first figure to the graph and the second to the close.
+//! It decides nothing, and what the rule remembers of each rank is the rule's own.
 use crate::material_staffing::{
     self, MaterialStaffingError, StaffingComposition, StaffingEffectContext,
 };
@@ -19,27 +16,31 @@ use babylon_bsl::types::{BslType, FieldKind};
 use babylon_bsl::write_log::CollectingWriteLog;
 use babylon_graph::substrate::{GraphSubstrate, NodeId};
 use babylon_material_circuit::{
-    AdjustmentReceipt, FinalDemandPrincipalId, GoodId, MaterialCircuitTransition, StarvedHousehold,
+    FinalDemandPrincipalId, GoodId, MaterialCircuitTransition, StarvedHousehold,
 };
 use std::collections::BTreeMap;
 
-/// The living persons of a household account who got no food in the period that closed.
-pub const WITHOUT_FOOD: &str = "household/without-food";
-/// Of the persons without food a period earlier, those still alive. The rule keeps it.
-pub const WITHOUT_FOOD_BEFORE: &str = "household/without-food-before";
+/// The part of a household account's food need that the period that closed left unmet, in basis points.
+pub const FOOD_SHORT: &str = "household/food-short-bps";
 /// The persons the rule decided have starved. The next close buries them.
 pub const STARVED: &str = "household/starved";
-/// Every field of hunger on a household node, whole numbers of persons.
-pub const FIELDS: [&str; 3] = [WITHOUT_FOOD, WITHOUT_FOOD_BEFORE, STARVED];
+/// How unevenly the household's class shares its food: the spread of a lognormal curve, in basis points. The opening
+/// seeds it where the UN food agency's figures give one, and the rule has the figure for everyone else.
+pub const FOOD_SPREAD: &str = "household/food-spread-bps";
+/// The fields that cross the period boundary, with their kinds; whole numbers all.
+const CROSSING: [(&str, FieldKind); 2] = [
+    (FOOD_SHORT, FieldKind::Intensive),
+    (STARVED, FieldKind::Extensive),
+];
 /// The rule that decides who starves.
 pub const DECISION_RULE: &str = "vitality/hunger";
-/// The native writer of who went without food.
+/// The native writer of how much food went short.
 pub const EVIDENCE_RULE: &str = "vitality/food-evidence";
 
 /// Why hunger could not cross the period boundary.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum HungerError {
-    /// A field is missing from the declarations or is not a whole number of persons.
+    /// A field is missing from the declarations or is not a whole number.
     Field(&'static str),
     /// The declarations have hunger and the session was not told which good is food.
     Food,
@@ -47,20 +48,22 @@ pub enum HungerError {
         household: FinalDemandPrincipalId,
         cause: MaterialStaffingError,
     },
-    Arithmetic,
     Audit(ContractError),
 }
 
-/// Whether the campaign's declarations have hunger: all of its fields or none.
+/// Whether the campaign's declarations have hunger: both of its crossing fields or neither.
 fn declared(context: StaffingEffectContext<'_>) -> Result<bool, HungerError> {
     let fields = &context.types.fields;
-    if FIELDS.iter().all(|field| !fields.contains_key(*field)) {
+    if CROSSING
+        .iter()
+        .all(|(field, _)| !fields.contains_key(*field))
+    {
         return Ok(false);
     }
-    for field in FIELDS {
+    for (field, kind) in CROSSING {
         if !fields
             .get(field)
-            .is_some_and(|row| row.kind == FieldKind::Extensive && row.ty == BslType::Int)
+            .is_some_and(|row| row.kind == kind && row.ty == BslType::Int)
         {
             return Err(HungerError::Field(field));
         }
@@ -68,9 +71,9 @@ fn declared(context: StaffingEffectContext<'_>) -> Result<bool, HungerError> {
     Ok(true)
 }
 
-/// A count of persons on a household's node. A household that never went hungry carries none: a new
-/// game writes no hunger on its many thousand nodes, so a count never written is nobody.
-fn persons_at(
+/// A whole number on a household's node. A household that never went hungry carries none: a new game writes no
+/// hunger on its many thousand nodes, so a number never written is nothing.
+fn whole_at(
     graph: &impl GraphSubstrate,
     context: StaffingEffectContext<'_>,
     node: NodeId,
@@ -98,7 +101,7 @@ pub(crate) fn starved(
         let principal_id = household.principal();
         let persons =
             material_staffing::resolve_node(graph, context, household.subject(), "HOUSEHOLD")
-                .and_then(|node| persons_at(graph, context, node, STARVED))
+                .and_then(|node| whole_at(graph, context, node, STARVED))
                 .map_err(|cause| HungerError::Carrier {
                     household: principal_id,
                     cause,
@@ -114,46 +117,25 @@ pub(crate) fn starved(
     Ok(rows)
 }
 
-/// The living persons of each account who got no food at this close. The dead of hunger were among those
-/// without it, so they are taken off.
-fn without_food(
+/// The part of its food need each account went without at this close, in basis points; the accounts that got all of
+/// it aren't named.
+fn food_short(
     transition: &MaterialCircuitTransition,
     food: GoodId,
-) -> Result<BTreeMap<FinalDemandPrincipalId, u64>, HungerError> {
-    let mut dead = BTreeMap::new();
-    for row in &transition.adjustments {
-        if let AdjustmentReceipt::Starvation(row) = row {
-            let persons = row.deaths.persons().map_err(|_| HungerError::Arithmetic)?;
-            dead.insert(row.principal_id, persons);
-        }
-    }
-    let mut without = BTreeMap::new();
-    for row in &transition.household_consumption {
-        if row.good_id != food || row.unmet_quantity == 0 {
-            continue;
-        }
-        let Ok(at) = transition
-            .household_lifecycle
-            .binary_search_by_key(&row.principal_id, |life| life.principal_id)
-        else {
-            continue;
-        };
-        let opening = transition.household_lifecycle[at]
-            .opening
-            .persons()
-            .map_err(|_| HungerError::Arithmetic)?;
-        let persons = u128::from(opening)
-            .checked_mul(u128::from(row.unmet_quantity))
-            .and_then(|share| share.checked_div(u128::from(row.required_quantity)))
-            .and_then(|persons| u64::try_from(persons).ok())
-            .ok_or(HungerError::Arithmetic)?;
-        let buried = dead.get(&row.principal_id).copied().unwrap_or_default();
-        without.insert(row.principal_id, persons.saturating_sub(buried));
-    }
-    Ok(without)
+) -> BTreeMap<FinalDemandPrincipalId, u64> {
+    transition
+        .household_consumption
+        .iter()
+        .filter(|row| row.good_id == food)
+        .filter_map(|row| {
+            let short = u128::from(row.unmet_quantity.min(row.required_quantity)) * 10_000;
+            let short = short.checked_div(u128::from(row.required_quantity))?;
+            Some((row.principal_id, u64::try_from(short).ok()?))
+        })
+        .collect()
 }
 
-/// Write the persons without food to each household node whose count changed, through the executor BSL
+/// Write the part of its food that went short to each household node where it changed, through the executor BSL
 /// uses, so that every write has its audit receipt.
 pub(crate) fn publish(
     graph: &mut impl GraphSubstrate,
@@ -165,7 +147,7 @@ pub(crate) fn publish(
     if !declared(context)? {
         return Ok(Vec::new());
     }
-    let without = without_food(transition, food.ok_or(HungerError::Food)?)?;
+    let short = food_short(transition, food.ok_or(HungerError::Food)?);
     let mut log = CollectingWriteLog::new();
     {
         let mut executor =
@@ -179,12 +161,11 @@ pub(crate) fn publish(
             let node =
                 material_staffing::resolve_node(graph, context, household.subject(), "HOUSEHOLD")
                     .map_err(carrier)?;
-            let persons = without.get(&principal).copied().unwrap_or_default();
-            if persons_at(graph, context, node, WITHOUT_FOOD).map_err(carrier)? == persons {
+            let short = short.get(&principal).copied().unwrap_or_default();
+            if whole_at(graph, context, node, FOOD_SHORT).map_err(carrier)? == short {
                 continue;
             }
-            let write =
-                material_staffing::typed_write(node, WITHOUT_FOOD, persons).map_err(carrier)?;
+            let write = material_staffing::typed_write(node, FOOD_SHORT, short).map_err(carrier)?;
             executor
                 .apply_pending_write(&write, graph)
                 .map_err(|error| carrier(error.into()))?;

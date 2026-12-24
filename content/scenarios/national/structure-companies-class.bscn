@@ -158,12 +158,45 @@
   (deffield country/at-work int extensive)
   (deffield country/needs-paid int intensive)
   (deffield country/went-without int extensive)
-  ; Hunger (ADR393), in living persons: those who got no food in the period that closed, those of them the
-  ; rule vitality/hunger remembers from the period before, and those it decided have starved. A household
-  ; that never went hungry carries none of the three.
-  (deffield household/without-food int extensive)
-  (deffield household/without-food-before int extensive)
+  ; Hunger (ADR393): the part of a household's food need the last close left unmet, how unevenly its class shares
+  ; (seeded abroad), and the persons the rule vitality/hunger decided have starved. Then what the rule remembers of
+  ; each of the class's sixteen ranks, poorest first: the days its hunger has run, and how many of every ten persons
+  ; are left. A household that never went that hungry carries none of the last three.
+  (deffield household/food-short-bps int intensive)
+  (deffield household/food-spread-bps int intensive)
   (deffield household/starved int extensive)
+  (deffield household/hunger-days-01 real intensive)
+  (deffield household/hunger-days-02 real intensive)
+  (deffield household/hunger-days-03 real intensive)
+  (deffield household/hunger-days-04 real intensive)
+  (deffield household/hunger-days-05 real intensive)
+  (deffield household/hunger-days-06 real intensive)
+  (deffield household/hunger-days-07 real intensive)
+  (deffield household/hunger-days-08 real intensive)
+  (deffield household/hunger-days-09 real intensive)
+  (deffield household/hunger-days-10 real intensive)
+  (deffield household/hunger-days-11 real intensive)
+  (deffield household/hunger-days-12 real intensive)
+  (deffield household/hunger-days-13 real intensive)
+  (deffield household/hunger-days-14 real intensive)
+  (deffield household/hunger-days-15 real intensive)
+  (deffield household/hunger-days-16 real intensive)
+  (deffield household/hunger-left-01 int intensive)
+  (deffield household/hunger-left-02 int intensive)
+  (deffield household/hunger-left-03 int intensive)
+  (deffield household/hunger-left-04 int intensive)
+  (deffield household/hunger-left-05 int intensive)
+  (deffield household/hunger-left-06 int intensive)
+  (deffield household/hunger-left-07 int intensive)
+  (deffield household/hunger-left-08 int intensive)
+  (deffield household/hunger-left-09 int intensive)
+  (deffield household/hunger-left-10 int intensive)
+  (deffield household/hunger-left-11 int intensive)
+  (deffield household/hunger-left-12 int intensive)
+  (deffield household/hunger-left-13 int intensive)
+  (deffield household/hunger-left-14 int intensive)
+  (deffield household/hunger-left-15 int intensive)
+  (deffield household/hunger-left-16 int intensive)
   ; Food stamps (ADR404). What a close leaves on a county's household for the rule vitality/food-stamps, in
   ; whole dollars and living persons, and what the rule decides: the dollars owed at the next close, and the
   ; persons they cover. A new game seeds none of them.

@@ -4,7 +4,8 @@
 //! movement's proof, and how people lean in the country and in Wayne County.
 //!
 //! `cargo test -p babylon-persistence --test national_newcomer_play -- --ignored --nocapture`, with
-//! `BABYLON_TICK_PERIODS` periods, `PLAY_ODDS` the least chance in a hundred it fights at, and `PLAY_FIGHT_FROM`.
+//! `BABYLON_TICK_PERIODS` periods, `PLAY_ODDS` the least chance in a hundred it fights at, `PLAY_FIGHT_FROM`, and `PLAY_SITE` the start of the
+//! identity of the one workplace it organizes at.
 use std::cmp::{Ordering, Reverse};
 use std::fmt::Write as _;
 use std::io::Write as _;
@@ -220,9 +221,40 @@ fn by_what_the_owner_takes(a: &OrganizerStrikeForecast, b: &OrganizerStrikeForec
     )
 }
 
+/// Growth at one workplace, named by the start of its identity: what a player does who organizes the people the transfer
+/// misses where most of them work, and not where a strike would win.
+fn growth_at(view: &OrganizerView, site: &str) -> Vec<Wish> {
+    let Some(place) = view
+        .county_workplaces
+        .iter()
+        .find(|place| hex(&place.workplace.site_id).starts_with(site))
+    else {
+        return Vec::new();
+    };
+    let workplace = place.workplace;
+    let inquiry = OrganizerInquiry::Workplace(workplace);
+    let known = view
+        .investigated_workplaces
+        .iter()
+        .any(|row| row.workplace == workplace);
+    let ready = view
+        .agitation
+        .is_some_and(|notice| notice.workplace_readiness_after_fade >= READY);
+    if !known {
+        vec![(OrganizerChoice::Inquiry(inquiry), "investigate")]
+    } else if ready {
+        vec![(OrganizerChoice::OrganizeAt { workplace }, "organize")]
+    } else {
+        Vec::new()
+    }
+}
+
 /// Growth: investigate until a workplace is known where an ask is sure to win, or [`LOOKS`] are known, then organize at
 /// the best one known.
 fn growth(view: &OrganizerView) -> Vec<Wish> {
+    if let Some(site) = env::<String>("PLAY_SITE") {
+        return growth_at(view, &site);
+    }
     let mut wishes = Vec::new();
     let known = |row: &&OrganizerStrikeForecast| {
         let mut investigated = view.investigated_workplaces.iter();
@@ -500,14 +532,17 @@ fn a_newcomer_plays_the_first_year() {
     .expect("the national campaign");
     let name: String =
         env("BABYLON_ELECTION_SESSION").unwrap_or_else(|| "adjusted/national-tick".to_owned());
-    let mut live = captured
+    let foundation = captured
         .create_foundation(
             ReplaySessionId::try_from(name.as_str()).expect("the session"),
             ReplaySeed::new(319),
         )
-        .expect("the foundation")
-        .into_session()
-        .expect("a typed replay session");
+        .expect("the foundation");
+    say(&format!(
+        "OPENING graph of {} bytes",
+        foundation.graph_foundation().canonical_bytes().len()
+    ));
+    let mut live = foundation.into_session().expect("a typed replay session");
     let mut player = Player::default();
     let mut last = None;
     for period in 1..=env::<u64>("BABYLON_TICK_PERIODS").unwrap_or(48) {

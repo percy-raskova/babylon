@@ -6,7 +6,7 @@
 //! never invents a figure.
 
 use babylon_persistence::observer_reader::ObserverEconomySnapshot;
-use babylon_persistence::production_observation::stock_cover_lines;
+use babylon_persistence::production_observation;
 use babylon_persistence::ArchiveSubjectKind;
 
 use super::access;
@@ -61,7 +61,9 @@ fn outcome(snapshot: &ObserverEconomySnapshot, request: &CardRequest, site: &str
     let lines = snapshot
         .production
         .as_ref()
-        .map_or_else(Vec::new, |production| stock_cover_lines(production, site));
+        .map_or_else(Vec::new, |production| {
+            production_observation::stock_cover_lines(production, site)
+        });
     if lines.is_empty() {
         CardOutcome::Missing(NO_READING.to_owned())
     } else {
@@ -74,6 +76,7 @@ mod tests {
     use super::*;
     use crate::wiki::card::{ClassReading, OrganizerKnowledge};
     use babylon_persistence::identity::CampaignId;
+    use babylon_persistence::observer_reader::ObserverVisibility;
     use babylon_persistence::ArchivePageRef;
     use uuid::Uuid;
 
@@ -86,7 +89,7 @@ mod tests {
             tick: 3,
             foundation: [0xab; 32],
             tick_hash: Some([0xcd; 32]),
-            visibility: babylon_persistence::observer_reader::ObserverVisibility::FullObserver,
+            visibility: ObserverVisibility::FullObserver,
             workplace_site: None,
             workplace_company: None,
             known: OrganizerKnowledge::NotAsked,

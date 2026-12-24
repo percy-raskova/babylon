@@ -1,7 +1,7 @@
 //! Designed source pushforward before economic actors and relations are expanded.
 use crate::economic_catalog::{CommodityAmount, OpeningCommodityStock};
 use crate::national_counties::{CountyReference, NationalCountyReference};
-use crate::national_economy::policy::stock_for;
+use crate::national_economy::policy;
 use crate::national_economy::GameCommodity;
 use crate::national_economy::GameMachines;
 use crate::national_economy::GameRecipe;
@@ -958,7 +958,7 @@ fn source_stocks(
             let units = if key == "resource_deposit" {
                 needed.checked_mul(policy.resource_reserve_output_periods)
             } else {
-                stock_for(needed, policy.supplies_target_bps(trade))
+                policy::stock_for(needed, policy.supplies_target_bps(trade))
             };
             stocks.push(source_stock(
                 good,
@@ -975,7 +975,7 @@ fn source_stocks(
             output,
             batches
                 .checked_mul(recipe.output_units_per_batch)
-                .and_then(|made| stock_for(made, policy.finished_stock_bps(trade)))
+                .and_then(|made| policy::stock_for(made, policy.finished_stock_bps(trade)))
                 .ok_or(NationalGrainError::Arithmetic)?,
         )?);
     }

@@ -16,7 +16,7 @@ use babylon_material_circuit::{
 use babylon_persistence::economic_catalog;
 use babylon_persistence::economic_catalog::{
     CapturedEconomicCatalog, CommodityLabel, CompiledEconomicOpening, EconomicCatalogInput,
-    EconomicOpening, SourceArtifact, SourceArtifactKind,
+    EconomicOpening, ModRules, SourceArtifact, SourceArtifactKind,
 };
 use babylon_persistence::identity::CampaignId;
 use babylon_persistence::national_economy;
@@ -3444,7 +3444,8 @@ fn a_strike_moves_its_suppliers_and_buyers_on_the_tick() {
 }
 
 /// The country a new national game plays, as the runs on the tick read it. `BABYLON_TICK_BILLS=on` adds bills
-/// between businesses (PER-393) for a measuring run.
+/// between businesses (PER-393) for a measuring run, and `BABYLON_TICK_MODS` names a mods folder whose figures the game
+/// takes (ADR460).
 fn captured_game() -> CapturedEconomicCatalog {
     captured_from(&game_defines())
 }
@@ -3467,11 +3468,17 @@ fn game_defines() -> Vec<u8> {
         side.extend_from_slice(b"\n[credit]\nbills = true\n");
     }
     let defines = RecordedWorld::Game.defines(&side);
-    match std::env::var("BABYLON_TICK_STOCKS").as_deref() {
+    let defines = match std::env::var("BABYLON_TICK_STOCKS").as_deref() {
         Ok("off") => without_stocks_by_trade(&defines),
         Ok("supplies") => with_supplies_alone(&defines),
         _ => defines,
-    }
+    };
+    let Some(folder) = std::env::var_os("BABYLON_TICK_MODS") else {
+        return defines;
+    };
+    ModRules::read_folder(Path::new(&folder))
+        .and_then(|mods| mods.compose_figures(&defines))
+        .expect("the folder's figures")
 }
 
 /// The defines whose makers keep a whole period of what they make, as every maker did (ADR460): the trades still

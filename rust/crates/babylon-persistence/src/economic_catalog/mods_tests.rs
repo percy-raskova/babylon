@@ -3,6 +3,7 @@ use super::mod_figures::ModFigures;
 use super::mods::{ModFolderError, ModRuleFile, ModRules, MAX_MOD_FILE_BYTES};
 use super::rule_pack_tests::MOD_RULE;
 use std::path::PathBuf;
+use toml::Table;
 
 struct Folder(PathBuf);
 impl Folder {
@@ -118,9 +119,9 @@ fn the_folder_reads_files_of_figures_beside_the_rules() {
     assert_eq!(names, ["a-shelves.toml", "b-food.toml"]);
     assert_eq!(mods.files().len(), 1);
     let defines = mods.compose_figures(b"shipped = 1\n").expect("text");
-    let read: toml::Table =
+    let read: Table =
         toml::from_str(std::str::from_utf8(&defines).expect("text")).expect("the defines parse");
-    let expected: toml::Table = toml::from_str(
+    let expected: Table = toml::from_str(
         "shipped = 1\n\
          [[mod_figures]]\nfile = 'a-shelves.toml'\n\
          stocks_by_trade = { supplies_bps = {}, finished_bps = { food = 9000 } }\n\

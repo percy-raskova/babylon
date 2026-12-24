@@ -2,7 +2,7 @@
 //! the game's own defines in the captured policy, each under its file's name, so an opened campaign and its replay
 //! read the captured figures, never what the folder holds later.
 use super::mods::ModFolderError;
-use crate::national_economy::{refused_stock, StockTable};
+use crate::national_economy::{self, StockTable};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -65,7 +65,7 @@ impl ModFigures {
         }
         let wrong = figures
             .rows()
-            .find_map(|(table, trade, bps)| refused_stock(table, trade, bps));
+            .find_map(|(table, trade, bps)| national_economy::refused_stock(table, trade, bps));
         match wrong {
             Some(detail) => Err(refused(&figures.name, detail)),
             None => Ok(figures),

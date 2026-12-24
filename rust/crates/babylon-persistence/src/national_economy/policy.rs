@@ -6,6 +6,7 @@ mod builder_keys;
 #[path = "policy/game.rs"]
 mod game;
 
+pub(crate) use admission::{refused_stock, StockTable};
 pub(crate) use game::stock_for;
 pub use game::{
     CashRow, DemandRow, GameAbroadPolitics, GameAidPolicy, GameCityPdPolicy, GameCommodity,

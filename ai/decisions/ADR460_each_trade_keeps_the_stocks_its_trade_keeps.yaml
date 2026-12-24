@@ -59,6 +59,14 @@ ADR460_each_trade_keeps_the_stocks_its_trade_keeps:
     many workplaces can buy from it, what the middle one holds, how many hold
     less than one period, and which runs out first. It is read from the period
     that closed and foretells nothing.
+
+    R7. A MOD CHANGES THE FIGURES. A `*.toml` file in the mods folder may give
+    any trade another figure in `[stocks_by_trade]`, within the same bounds,
+    and the game is not built again. The figures follow the game's own in the
+    captured defines, a row of `[[mod_figures]]` for each file, so a campaign
+    keeps what it opened with. Two mods may not change one figure. No other
+    table of the defines can be changed so yet: each joins with its own
+    checks.
   derivation: |
     December 2024, or the fourth quarter. A stock is set against the goods the
     trade used in 2024 (the use block of `national_trade_accounts_2024`), a

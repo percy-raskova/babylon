@@ -29,6 +29,7 @@ pub use identity::{
     source_workplace_target, ResidentWorkplaceSource, ResidentWorkplaceTarget,
     NATIONAL_SCENARIO_ID,
 };
+pub(crate) use policy::{refused_stock, StockTable};
 pub use policy::{
     CashRow, DemandRow, GameAbroadPolitics, GameAidPolicy, GameCityPdPolicy, GameCommodity,
     GameCountyGovernmentPolicy, GameCountyReviewPolicy, GameCreditPolicy, GameDependencyProfile,

@@ -1,0 +1,120 @@
+ADR460_each_trade_keeps_the_stocks_its_trade_keeps:
+  status: accepted
+  date: '2026-12-23'
+  title: Each trade holds the supplies and the finished goods its trade holds in fact, and no workplace holds less supplies than the next period uses
+  issue: PER-370
+  evidence_class: Derived (public stocks over the goods each trade uses and ships; no figure is chosen)
+  authority:
+    - >-
+      Director, 2026-12-23, on the design "Volume 2 in play": "for rules 1 and
+      2 yes in the order you describe". This record is rule 1. Rule 2 replaces
+      worn machines first. Both go in after homes, farmland and prisons and
+      before cards.
+    - >-
+      Director, 2026-12-23, on why: "the reason I like volume 2 is because it
+      involves circulation. That's kind of like topological. It's like
+      connections between things on a graph ... it opens us up to a lot more
+      actions that could be played in cards and events. I approve of you to
+      build this."
+    - >-
+      Marx, *Capital* II, ch. 6 (the formation of a supply: a stock is kept so
+      that work is not broken off), ch. 13 (the time of production) and ch. 15
+      (what the time of turnover does to the size of the capital advanced).
+  context: |
+    Every trade of the game held the same stocks: two periods of its supplies
+    ordered or on the shelf, and one period of what it makes. So every trade
+    turned over at one speed. A stoppage at a power maker's supplier and one at
+    a machine maker's supplier were felt after the same time, and nothing told
+    a player which employer to hit.
+  decision: |
+    R1. SUPPLIES. A workplace holds, when a period closes, what its trade holds
+    in fact, in periods of its own use, and orders up to that and one period
+    more, which is what a delivery takes. `supplies_bps` in `[stocks_by_trade]`
+    gives the first figure for each trade.
+
+    R2. THE LEAST. No trade holds less than one period of supplies at a close.
+    The next period's work is done from them: with less, a workplace would stop
+    in a period when nothing has gone wrong. So a trade whose public figure is
+    under one period takes one, and its target stays the two periods every
+    trade had. Power, food, mining, building, consumer goods and government
+    keep that least.
+
+    R3. FINISHED GOODS. A maker of a stored good keeps of its own product what
+    its trade keeps in fact (`finished_bps`): about half a period, where the
+    game had every maker keep a whole one. It plans its output to come back to
+    it (ADR379).
+
+    R4. SHOPS keep two periods, as before: the public figure for retail counts
+    goods the game sells in another way.
+
+    R5. The game reads the table. The older country, and any defines without
+    the table, keep one pace for every trade and every byte.
+
+    R6. WHAT A PLAYER SEES. The workplace's page answers "If work stops here,
+    how long until its customers run short?": how long its own supplies last
+    and which runs out first, how many periods of finished goods it holds, how
+    many workplaces can buy from it, what the middle one holds, how many hold
+    less than one period, and which runs out first. It is read from the period
+    that closed and foretells nothing.
+  derivation: |
+    December 2024, or the fourth quarter. A stock is set against the goods the
+    trade used in 2024 (the use block of `national_trade_accounts_2024`), a
+    thirteenth of the year to a period; finished goods against shipments, a
+    month being 1.0863 periods.
+
+    Supplies, in periods. Census M3 (February 2025, table 6), materials and
+    supplies: manufacturing 1.36, machines 2.41, consumer goods 0.96, food
+    0.37. BEA private inventories, other industries, 300.1 billion dollars:
+    2.04 for the household services, leisure and business services, which BEA
+    gives as one. Power: petroleum (M3), coal and working gas (EIA), 0.71. For
+    mining (Census QFR) and building (what BEA's mining, utilities and
+    construction leaves) the public figure can only say "at most", 1.43 and
+    1.17, so they take the least. For government there is none.
+
+    Finished goods, in periods. M3 tables 1 and 6: food 0.54, manufacturing
+    0.63, consumer goods 0.47, machines 0.58. Mining: QFR inventories over net
+    sales, 0.63.
+  links_and_points: |
+    What a card or an event could act on. No card is designed here.
+    - The links: each buyer's restocking row to each of its makers, with its
+      target and the most it buys there.
+    - The points: a workplace's stock of a supply, a maker's finished goods,
+      and a trade's two figures.
+    - What would move them: a run on a good, a seized warehouse, a trade told
+      to build up or run down its stocks, a route closed (the Blockade, design
+      rule 4).
+    The figures are set as the country opens and no rule changes them in play,
+    so this record adds no node and no BSL operation. The first card or event
+    that changes a trade's stocks brings both: BSL alone changes the state of
+    the board, and an operation that nothing uses would float.
+  alternatives_rejected:
+    - >-
+      Supplies alone, as the design was approved: no workplace would become
+      quicker to hurt, since no trade can hold less than it had, and a customer
+      with more on its shelf holds out longer. The makers' finished goods are
+      what a strike runs down first.
+    - >-
+      The public figure where it is under a period: a delivery takes a period,
+      so a food maker with 0.37 of one on hand would stop in every period.
+    - >-
+      Shops by the public figure for retail.
+  measured: |
+    PENDING
+  consequences: |
+    A strike empties the struck maker's shelf in about half a period and then
+    runs down its customers'. Power, food, consumer goods, building and mining
+    customers have one period; makers of machines have two and a half.
+  verification:
+    - >-
+      babylon-persistence: tests/national_game_policy.rs
+      (each_trade_keeps_the_stocks_its_trade_keeps_and_no_less_than_two_periods_of_supplies,
+      the_stocks_by_trade_refuse_a_trade_out_of_place_and_a_figure_out_of_bounds),
+      production_observation/stock_cover_tests.rs.
+    - >-
+      babylon-client: wiki/cards/business_cover.rs, wiki/card.rs
+      (workplace_pages_ship_their_registry_cards_in_order).
+  related:
+    - ADR313_the_national_economy_opens_in_balance
+    - ADR349_a_call_where_the_organization_has_members
+    - ADR377_a_workplace_first_reorders_what_it_used
+    - ADR379_makers_close_their_gap_a_part_a_period

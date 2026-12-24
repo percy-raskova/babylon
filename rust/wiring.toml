@@ -1147,3 +1147,11 @@ status = "not-built"
 effect = "Doctrine tags change what the organization can do."
 reason = "Tags are acquired, but no tag has a source of effect yet."
 tracking = "wiring workstream (no PER issue yet)"
+
+[[subsystem]]
+id = "feature/stocks-by-trade"
+kind = "feature"
+status = "live"
+producer = "rust/crates/babylon-persistence/src/national_economy/policy/game.rs::GameStocksByTrade"
+consumer = "rust/crates/babylon-client/src/wiki/cards/business_cover.rs::stock_cover_lines"
+effect = "Each trade holds the supplies and finished goods its trade holds in fact (ADR460), so a stoppage reaches some customers sooner than others; the workplace's page says how long it and its customers last."

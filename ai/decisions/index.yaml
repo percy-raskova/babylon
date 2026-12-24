@@ -74,7 +74,13 @@ meta:
   # ADR420-424 = the game ontology (PER-425), claimed 2026-12-23.
   # ADR395 = the dependencies' ways out when a maker is short, ADR403 = their food aid and pensions, ADR404 = food
   # stamps (PER-405).
+  # ADR460-464 = Volume 2 in play (PER-370), claimed 2026-12-23.
 decisions:
+  ADR460_each_trade_keeps_the_stocks_its_trade_keeps:
+    title: Each trade holds the supplies and the finished goods its trade holds in fact, and no workplace holds less supplies than the next period uses
+    status: accepted
+    date: '2026-12-23'
+    file: ADR460_each_trade_keeps_the_stocks_its_trade_keeps.yaml
   ADR409_a_shop_short_of_hands_uses_them_where_they_pay:
     title: In the adjusted economy a shop short of hands or room uses them on what brings in the most for each hour or each gram, until all its products pay the same
     status: accepted

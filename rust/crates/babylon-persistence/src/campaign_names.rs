@@ -157,6 +157,12 @@ fn actors_of(
                 .iter()
                 .map(|row| CampaignActor::organization(row.landlord, &row.label)),
         );
+        actors.extend(
+            config
+                .county_lender
+                .iter()
+                .map(|row| CampaignActor::organization(row.lender, &row.label)),
+        );
         if let Some(hearing) = &config.hearing {
             actors.push(CampaignActor::organization(
                 hearing.claimant_actor_id,

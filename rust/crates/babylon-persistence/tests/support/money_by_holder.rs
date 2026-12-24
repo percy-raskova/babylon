@@ -139,6 +139,9 @@ const fn cash_flow(purpose: CashTransferPurpose) -> usize {
             CashTransferPurpose::RentReturned => 16,
             CashTransferPurpose::MortgagePayment => 17,
             CashTransferPurpose::RentTake => 18,
+            CashTransferPurpose::HomeLoanInterest => 19,
+            CashTransferPurpose::HomeLoanPrincipal => 20,
+            CashTransferPurpose::HomePurchase => 21,
         }
 }
 

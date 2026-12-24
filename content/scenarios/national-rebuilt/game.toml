@@ -140,6 +140,12 @@ lender_periods = 3
 # (2) Realism: a month of one organizer's evenings in a building of 48. (3) Effort: homes that join by what they
 # owe and what they fear come with the tenants' own decision.
 meeting_homes = 12
+# Designed (Amendment AO): a removal has four of the officers' hours, and stops where the people at the door give more;
+# each home of the committee gives two. (1) Gameplay: an organizer alone holds no door, one meeting's committee holds
+# five, and the officers' month of removals is never stopped whole. (2) Realism: a crew of two for two
+# hours, and neighbors for an evening. (3) Effort: officers who come back with police wait for Contact.
+officer_hours = 4
+neighbor_hours = 2
 # Landlords with a name of their own (Designed): each stands for one holding in the streets it is named for.
 landlord = [
     { key = "linwood-avenue", label = "Linwood Avenue Apartments", company = true, mortgaged = true, homes = 48, rent_usd = 780 },
@@ -162,6 +168,31 @@ pool = [
     { key = "owners-with-mortgages", label = "Other owners with mortgages", company = false, mortgaged = true, share_bps = 1450 },
     { key = "owners-without-mortgages", label = "Other owners without mortgages", company = false, mortgaged = false, share_bps = 2090 },
 ]
+
+# The homes people own (ADR431).
+[homes.owned]
+# The lenders are many; the organization meets their borrowers and stands at their doors as one.
+lender_label = "Wayne County's home lenders"
+price_usd = 178500
+price_source = "Observed: median value of owner-occupied homes in Wayne County, American Community Survey 2020-2024 (census.gov QuickFacts)"
+payment_usd = 871
+payment_source = "Derived: Wayne's owners pay a median of $1,556 a month with a mortgage and $612 without (American Community Survey 2020-2024, census.gov QuickFacts); the gap of $944, for a four-week period. Tax and insurance are in both and are not billed yet"
+# The better-off half's loans end one after another, from this period to the 312th (24 years), so half of what they borrowed is
+# paid. The lower-paid half's are all young: each owes what its home is worth, as the Director ruled on 2026-11-20
+# ("Yes: owners with no equity"), which 320 payments left at this interest comes to. A household with no one at work opens
+# without a loan: its income in the game is what its needs cost, and could carry none.
+loans = { earning-lower-paid-half = { share_bps = 10000, soonest = 320, latest = 320 }, earning-better-paid-forty = { share_bps = 6806, soonest = 1, latest = 312 }, earning-owner = { share_bps = 6806, soonest = 1, latest = 312 } }
+loans_source = "Observed: 59.5 per cent of Wayne's owners have a mortgage (American Community Survey 2020-2024, as DataUSA reports it; the 2020 census counted 257,235 of 437,227, 58.8 per cent). Designed: which groups carry them"
+# Designed (Amendment AO): 4 per cent a year. (1) Gameplay: interest is most of a new loan's payment and little of an
+# old one's, so what a payment buys changes with the loan's age. (2) Realism: near what the country's outstanding
+# mortgages pay, most of them made before 2022. (3) Effort: a rate that moves comes with banks.
+interest_billionths = 3021534
+term_periods = 390
+late_periods = 5
+redeem_periods = 7
+long_redeem_periods = 13
+mostly_owed_bps = 6667
+law_source = "Observed: more than 120 days late before a lender may start (12 CFR 1024.41), notice for four weeks (MCL 600.3208), six months to buy the home back or a year where two thirds or less of the loan is still owed (MCL 600.3240), taken up to whole periods of 28 days"
 
 # The other ways fuel and ore may go (ADR470). The game counts coal, ore, oil and gas as one good, the output of a
 # minute of extraction, which goes as dry bulk. Without this it had only the railways, barges and ore docks: northern

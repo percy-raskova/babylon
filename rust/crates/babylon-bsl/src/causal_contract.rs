@@ -339,6 +339,14 @@ pub const GOVERNED_RULE_ATTRIBUTIONS: &[GovernedRuleAttribution] = &[
         adr: "ADR255",
     },
     GovernedRuleAttribution {
+        rule_id: "home-market/price",
+        role: RuleRole::Mechanic,
+        evidence: EvidenceClass::Designed,
+        owner: "Director",
+        date: "2026-12-24",
+        adr: "ADR431",
+    },
+    GovernedRuleAttribution {
         rule_id: "homes/period",
         role: RuleRole::Mechanic,
         evidence: EvidenceClass::Derived,
@@ -385,6 +393,14 @@ pub const GOVERNED_RULE_ATTRIBUTIONS: &[GovernedRuleAttribution] = &[
         owner: "Director",
         date: "2026-12-23",
         adr: "ADR430",
+    },
+    GovernedRuleAttribution {
+        rule_id: "landlord/buys",
+        role: RuleRole::Mechanic,
+        evidence: EvidenceClass::Designed,
+        owner: "Director",
+        date: "2026-12-24",
+        adr: "ADR431",
     },
     GovernedRuleAttribution {
         rule_id: "landlord/files",
@@ -1878,13 +1894,13 @@ mod tests {
 
     #[test]
     fn governed_attribution_rows_carry_the_required_provenance() {
-        assert_eq!(GOVERNED_RULE_ATTRIBUTIONS.len(), 37);
+        assert_eq!(GOVERNED_RULE_ATTRIBUTIONS.len(), 39);
         assert_eq!(
             GOVERNED_RULE_ATTRIBUTIONS
                 .iter()
                 .filter(|row| row.role == RuleRole::Mechanic)
                 .count(),
-            31
+            33
         );
         assert_eq!(
             GOVERNED_RULE_ATTRIBUTIONS
@@ -1917,6 +1933,9 @@ mod tests {
                 "company/portfolio-evidence" => (EvidenceClass::Derived, "2026-11-14", "ADR297"),
                 "company/portfolio-investment" => (EvidenceClass::Designed, "2026-11-14", "ADR297"),
                 "g4-workforce-staffing" => (EvidenceClass::Designed, "2026-09-05", "ADR255"),
+                "home-market/price" | "landlord/buys" => {
+                    (EvidenceClass::Designed, "2026-12-24", "ADR431")
+                }
                 "homes/period" => (EvidenceClass::Derived, "2026-12-23", "ADR430"),
                 "landlord/asking-rent"
                 | "landlord/files"

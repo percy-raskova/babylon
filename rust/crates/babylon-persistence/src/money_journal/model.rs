@@ -60,6 +60,9 @@ pub enum MoneyPurpose {
     RentReturned,
     MortgagePayment,
     RentTake,
+    HomeLoanInterest,
+    HomeLoanPrincipal,
+    HomePurchase,
 }
 impl MoneyPurpose {
     #[must_use]
@@ -90,6 +93,9 @@ impl MoneyPurpose {
             Self::RentReturned => "rent_returned",
             Self::MortgagePayment => "mortgage_payment",
             Self::RentTake => "rent_take",
+            Self::HomeLoanInterest => "home_loan_interest",
+            Self::HomeLoanPrincipal => "home_loan_principal",
+            Self::HomePurchase => "home_purchase",
         }
     }
     pub(super) fn parse(value: &str) -> Result<Self, JournalError> {
@@ -119,6 +125,9 @@ impl MoneyPurpose {
             "rent_returned" => Ok(Self::RentReturned),
             "mortgage_payment" => Ok(Self::MortgagePayment),
             "rent_take" => Ok(Self::RentTake),
+            "home_loan_interest" => Ok(Self::HomeLoanInterest),
+            "home_loan_principal" => Ok(Self::HomeLoanPrincipal),
+            "home_purchase" => Ok(Self::HomePurchase),
             _ => Err(JournalError::Projection),
         }
     }
@@ -321,6 +330,9 @@ fn purpose(value: MoneyTransferPurpose) -> (MoneyPurpose, Option<MoneyReference>
                 CashTransferPurpose::RentReturned => P::RentReturned,
                 CashTransferPurpose::MortgagePayment => P::MortgagePayment,
                 CashTransferPurpose::RentTake => P::RentTake,
+                CashTransferPurpose::HomeLoanInterest => P::HomeLoanInterest,
+                CashTransferPurpose::HomeLoanPrincipal => P::HomeLoanPrincipal,
+                CashTransferPurpose::HomePurchase => P::HomePurchase,
             },
             None,
         ),

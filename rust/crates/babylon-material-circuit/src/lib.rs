@@ -40,8 +40,9 @@ pub use household_lifecycle::{
 };
 mod housing;
 pub use housing::{
-    apportion_homes, HomesBook, HomesGroup, HomesLandlord, HomesTenancy, HomesTerms,
-    HousingPayment, HousingPaymentKind, StrikeEnd,
+    apportion_homes, HomeLoanTerms, HomeLoans, HomeOwners, HomeStake, HomesBook, HomesDoor,
+    HomesDoorAt, HomesGroup, HomesLandlord, HomesTenancy, HomesTerms, HousingPayment,
+    HousingPaymentKind, LandlordDecided, StrikeEnd, LATE_STEPS, REDEEM_STEPS,
 };
 mod inventory;
 mod maintenance;

@@ -225,7 +225,7 @@ kind = "rule-file"
 status = "live"
 producer = "content/scenarios/national/homes.bsl"
 consumer = "rust/crates/babylon-persistence/src/economic_catalog/preset.rs::national/homes.bsl"
-effect = "What a landlord asks for an empty home, what its tenants pay, whether it files on those behind and whether it gives way to a rent strike (ADR430)."
+effect = "What a landlord asks for an empty home, what its tenants pay, whether it files on those behind, whether it gives way to a rent strike and whether it buys homes a lender took; and what a home costs (ADR430, ADR431)."
 
 [[subsystem]]
 id = "rule/national/class-theory"
@@ -680,7 +680,7 @@ kind = "event"
 status = "live"
 producer = "rust/crates/babylon-tick/src/homes_period_events.rs::homes_period_events"
 consumer = "rust/crates/babylon-tick/src/causal_events.rs::homes_period_events"
-effect = "Each landlord's act on the event page: whom it filed on, whom the court's officers put out, how a rent strike ended (ADR430)."
+effect = "Each landlord's act on the event page: whom it filed on, whom the court's officers put out, how a rent strike ended (ADR430); and the home lenders' act: whom they gave notice, sold out and put out (ADR431)."
 
 [[subsystem]]
 id = "event/pay_step_events"
@@ -905,6 +905,14 @@ status = "live"
 producer = "rust/crates/babylon-practice-contract/src/organizer/tenants.rs::tenant_act"
 consumer = "rust/crates/babylon-client/src/organizer/tenants.rs::reading"
 effect = "The organization meets a landlord's tenants, calls a rent strike and ends one, from a page that names who owns, who is behind and who was put out (ADR430)."
+
+[[subsystem]]
+id = "feature/owners-and-their-lenders"
+kind = "feature"
+status = "live"
+producer = "rust/crates/babylon-tick/src/homes/loans.rs::HOME_LOAN"
+consumer = "rust/crates/babylon-client/src/organizer/owners.rs::append_reading"
+effect = "Owners pay their home loans, fall behind, are foreclosed on and put out; the organization meets those who are behind and stands at the doors the officers come to, a tenant's or an owner's (ADR431)."
 
 [[subsystem]]
 id = "feature/pay-cut-news"

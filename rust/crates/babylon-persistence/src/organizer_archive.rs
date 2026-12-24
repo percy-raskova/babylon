@@ -536,6 +536,8 @@ const fn practice_text(choice: OrganizerChoice) -> &'static str {
         OrganizerChoice::CallStrike { .. } => "Call a stoppage at the workplace",
         OrganizerChoice::WithdrawStrike => "Withdraw the call",
         OrganizerChoice::MeetTenants { .. } => "Meet a landlord's tenants",
+        OrganizerChoice::MeetOwners { .. } => "Meet owners behind on their loans",
+        OrganizerChoice::StandAtDoors { .. } => "Stand at the doors",
         OrganizerChoice::CallRentStrike { .. } => "Call a rent strike",
         OrganizerChoice::EndRentStrike { .. } => "End the rent strike",
         OrganizerChoice::Agitate { .. } => "Agitate among the class",
@@ -575,6 +577,10 @@ fn receipt_text(receipt: &OrganizerReceipt) -> String {
         OrganizerOutcome::StrikeCalled => "The call was put to everyone who works there",
         OrganizerOutcome::StrikeWithdrawn => "The call was withdrawn",
         OrganizerOutcome::TenantsMet => "The tenants met; homes joined their committee",
+        OrganizerOutcome::OwnersMet => {
+            "Owners behind on their loans met; homes joined their committee"
+        }
+        OrganizerOutcome::DoorsHeld => "People gathered to stand at the doors",
         OrganizerOutcome::RentStrikeCalled => {
             "The rent strike was called; the committee withholds its rent from the next collection"
         }

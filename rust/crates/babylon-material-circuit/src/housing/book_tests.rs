@@ -1,4 +1,4 @@
-use super::{self as book, Book, Group, Landlord, StrikeEnd, Tenancy, Terms};
+use super::{self as book, Book, Decided, Group, Landlord, Owners, StrikeEnd, Tenancy, Terms};
 use crate::{AccountId, CompanyId, FinalDemandPrincipalId, HousingPayment, OrganizationAccountId};
 use std::collections::BTreeMap;
 
@@ -21,6 +21,8 @@ fn book() -> Book {
             court_periods: 3,
             lender_periods: 3,
             meeting_homes: 12,
+            officer_hours: 4,
+            neighbor_hours: 2,
         },
         groups: vec![Group {
             principal: TENANTS,
@@ -44,8 +46,7 @@ fn book() -> Book {
             missed: 0,
             receiver: false,
             strike_periods: 0,
-            files: false,
-            gives_way: false,
+            decided: Decided::default(),
             tenants: vec![Tenancy {
                 group: 0,
                 homes: 90,
@@ -59,8 +60,11 @@ fn book() -> Book {
             evicted: 0,
             turned_away: 0,
             stood_empty: 0,
+            bought: 0,
             strike_end: StrikeEnd::None,
         }],
+        owners: Owners::default(),
+        door: None,
     }
 }
 
@@ -141,7 +145,7 @@ fn a_household_behind_is_filed_on_then_ordered_out_then_cleared() {
     assert_eq!(book.landlords[0].tenants[0].late, 9);
     assert_eq!(book.landlords[0].owed(), 9 * 800 * DOLLAR);
     // The landlord's rule files at the end of the period.
-    book.landlords[0].files = true;
+    book.landlords[0].decided.files = true;
     money.period(&mut book);
     let row = book.landlords[0].tenants[0];
     assert_eq!((row.late, row.filed, row.ordered), (0, 0, 9));
@@ -188,7 +192,7 @@ fn a_rent_strike_breaks_a_landlord_that_cannot_meet_its_mortgage() {
     // $40,000 came in and $57,600 went out.
     assert_eq!(book.landlords[0].cash, 40_000 * DOLLAR);
     // Its rule sees that it cannot pay its lender again and gives way.
-    book.landlords[0].gives_way = true;
+    book.landlords[0].decided.gives_way = true;
     let before = money.at(AccountId::Household(TENANTS));
     money.period(&mut book);
     let landlord = &book.landlords[0];

@@ -1,8 +1,10 @@
 //! The landlords' acts of one period for the record (ADR430): one act a landlord that filed, evicted, answered a
-//! strike or lost its rents to its lender, read from the organization's reading of the county's landlords.
+//! strike or lost its rents to its lender, read from the organization's reading of the county's landlords; and one
+//! act of the county's home lenders, where they gave notice, foreclosed or put owners out (ADR431).
 
 use babylon_practice_contract::{
-    CausalEvent, DecisionKind, EventDecision, EventError, LandlordPeriodBody, PeriodEventsError,
+    CausalEvent, DecisionKind, EventDecision, EventError, LandlordPeriodBody, LenderPeriodBody,
+    PeriodEventsError,
 };
 
 use crate::material_world::MaterialWorldRegister;
@@ -55,6 +57,22 @@ pub fn homes_period_events(
             DecisionKind::LandlordDecision,
             &body,
         )?);
+    }
+    if let (Some(lender), Some(known)) = (&state.lender, &config.county_lender) {
+        let body = LenderPeriodBody {
+            period: next.completed_tick(),
+            label: known.label.clone(),
+            lender: lender.clone(),
+        };
+        if !body.writes().is_empty() {
+            let ordinal = ordinals.next().ok_or(EventError::Arithmetic)?;
+            filed.events.extend(body.event(ordinal)?);
+            filed.decisions.push(EventDecision::from_body(
+                body.digest(),
+                DecisionKind::LandlordDecision,
+                &body,
+            )?);
+        }
     }
     Ok(filed)
 }

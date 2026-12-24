@@ -39,6 +39,8 @@ pub const fn organizer_choice_practice(choice: OrganizerChoice) -> Option<(Pract
         OrganizerChoice::Reinforce
         | OrganizerChoice::OrganizeAt { .. }
         | OrganizerChoice::MeetTenants { .. }
+        | OrganizerChoice::MeetOwners { .. }
+        | OrganizerChoice::StandAtDoors { .. }
         | OrganizerChoice::Canvass { .. }
         | OrganizerChoice::ReviewContact(_)
         | OrganizerChoice::InviteToHearing(_) => Some((
@@ -163,6 +165,8 @@ pub const fn organizer_choice_site(choice: OrganizerChoice) -> Option<u64> {
         | OrganizerChoice::WithdrawStrike
         | OrganizerChoice::OrganizeAt { .. }
         | OrganizerChoice::MeetTenants { .. }
+        | OrganizerChoice::MeetOwners { .. }
+        | OrganizerChoice::StandAtDoors { .. }
         | OrganizerChoice::CallRentStrike { .. }
         | OrganizerChoice::EndRentStrike { .. }
         | OrganizerChoice::DeclareDoctrine { .. }

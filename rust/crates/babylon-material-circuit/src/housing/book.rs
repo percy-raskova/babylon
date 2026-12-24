@@ -8,6 +8,7 @@
 //! only a stated part of its money for rent, so where the group's money does not stretch, fewer pay. Of the
 //! homes already behind, a stated share has money again each period; the rest stay behind and move a step on.
 
+use super::owners::{Loans, Owners};
 use super::{HousingPayment, HousingPaymentKind};
 use crate::{
     AccountId, CompanyId, FinalDemandPrincipalId, MaterialCircuitError, OrganizationAccountId,
@@ -20,7 +21,7 @@ const BPS: u128 = 10_000;
 /// Micro-units in a dollar.
 const MICROS: u128 = 1_000_000;
 
-type Result<T> = StdResult<T, MaterialCircuitError>;
+pub(super) type Result<T> = StdResult<T, MaterialCircuitError>;
 
 /// The figures of a place's courts and fights, each a field of the place's node that a mod can change.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -39,6 +40,10 @@ pub struct Terms {
     pub lender_periods: u64,
     /// The homes one tenants' meeting brings into the committee.
     pub meeting_homes: u64,
+    /// The hours the court's officers can give one removal: people whose hours at the door pass them stop it.
+    pub officer_hours: u64,
+    /// The hours each home of the committee there gives when people stand at a door.
+    pub neighbor_hours: u64,
 }
 
 /// One household group of the place.
@@ -81,6 +86,8 @@ pub struct Tenancy {
     pub held: i128,
     /// Homes cleared by the court's officers this period.
     pub evicted: u64,
+    /// Homes the officers left because people stood at their doors.
+    pub stopped: u64,
     /// Homes taken by households without one this period.
     pub moved_in: u64,
 }
@@ -110,6 +117,17 @@ pub enum StrikeEnd {
     Ended,
 }
 
+/// What a landlord decided by its rules at the end of the last period, carried out in this one.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Decided {
+    /// It files on every tenant behind on rent.
+    pub files: bool,
+    /// It gives way to the rent strike.
+    pub gives_way: bool,
+    /// It buys homes a lender took.
+    pub buys: bool,
+}
+
 /// A landlord: an organization that owns homes, with its books.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Landlord {
@@ -137,9 +155,7 @@ pub struct Landlord {
     pub receiver: bool,
     /// Periods the running rent strike has withheld.
     pub strike_periods: u64,
-    /// The landlord's own decisions, taken by its rules at the end of the last period.
-    pub files: bool,
-    pub gives_way: bool,
+    pub decided: Decided,
     pub tenants: Vec<Tenancy>,
     // What the period did.
     pub cash: i128,
@@ -150,6 +166,8 @@ pub struct Landlord {
     pub evicted: u64,
     pub turned_away: u64,
     pub stood_empty: u64,
+    /// Homes it bought from a lender this period.
+    pub bought: u64,
     pub strike_end: StrikeEnd,
 }
 
@@ -186,16 +204,35 @@ impl Landlord {
     }
 }
 
+/// Whose removals the organization's people stand against.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DoorAt {
+    /// The tenants of the landlord at this place in the book.
+    Landlord(usize),
+    /// The owners put out for the lender of their loans.
+    Lender,
+}
+
+/// The people at the doors of one landlord's tenants or one lender's borrowers this period, and the hours the
+/// organization's people give there. Those of the homes' own committee come on top.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Door {
+    pub at: DoorAt,
+    pub hours: u64,
+}
+
 /// A place's homes.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Book {
     pub terms: Terms,
     pub groups: Vec<Group>,
     pub landlords: Vec<Landlord>,
+    pub owners: Owners,
+    pub door: Option<Door>,
 }
 
 /// `amount × part ÷ whole`, rounded down, for figures at or above nothing.
-fn part_of(amount: i128, part: u64, whole: u64) -> Result<i128> {
+pub(super) fn part_of(amount: i128, part: u64, whole: u64) -> Result<i128> {
     if whole == 0 {
         return Ok(0);
     }
@@ -205,7 +242,7 @@ fn part_of(amount: i128, part: u64, whole: u64) -> Result<i128> {
         .ok_or(MaterialCircuitError::Arithmetic)
 }
 
-fn times(rent: i128, homes: u64) -> Result<i128> {
+pub(super) fn times(rent: i128, homes: u64) -> Result<i128> {
     rent.checked_mul(i128::from(homes))
         .ok_or(MaterialCircuitError::Arithmetic)
 }
@@ -262,10 +299,10 @@ enum Step {
 
 /// The payments of the period, by payer and payee, so that one row stands for each pair.
 #[derive(Default)]
-struct Payments(BTreeMap<(HousingPaymentKind, AccountId, AccountId), i128>);
+pub(super) struct Payments(BTreeMap<(HousingPaymentKind, AccountId, AccountId), i128>);
 
 impl Payments {
-    fn add(
+    pub(super) fn add(
         &mut self,
         kind: HousingPaymentKind,
         debtor: AccountId,
@@ -312,11 +349,28 @@ impl Book {
                         && row.striking <= row.current()
                 })
         });
-        if sound {
+        let owned = (0..self.groups.len()).all(|at| self.borrowing(at) <= self.groups[at].owned);
+        let known = self
+            .owners
+            .loans
+            .iter()
+            .all(|row| row.group < self.groups.len());
+        if sound && owned && known {
             Ok(())
         } else {
             Err(MaterialCircuitError::HousingInvariant)
         }
+    }
+
+    /// The homes a group lives in that have a loan, or whose loan was called and whose owners have not left.
+    #[must_use]
+    pub fn borrowing(&self, group: usize) -> u64 {
+        self.owners
+            .loans
+            .iter()
+            .filter(|row| row.group == group)
+            .map(Loans::lived_in)
+            .sum()
     }
 
     /// The homes a group rents.
@@ -353,12 +407,14 @@ impl Book {
             landlord.new_orders = 0;
             landlord.evicted = 0;
             landlord.turned_away = 0;
+            landlord.bought = 0;
             landlord.stood_empty = landlord.empty();
             landlord.strike_end = StrikeEnd::None;
             for row in &mut landlord.tenants {
                 row.evicted = 0;
+                row.stopped = 0;
                 row.moved_in = 0;
-                if landlord.files {
+                if landlord.decided.files {
                     landlord.new_filings += row.late;
                     row.filed += row.late;
                     row.owed_filed += row.owed_late;
@@ -373,9 +429,14 @@ impl Book {
             let household = AccountId::Household(self.groups[group].principal);
             let purse = cash(household).ok_or(MaterialCircuitError::HousingInvariant)?;
             self.collect(group, purse, &mut payments)?;
+            self.collect_loans(group, purse, &mut payments)?;
         }
         for landlord in &mut self.landlords {
-            landlord.pay_on(terms, &mut payments)?;
+            landlord.pay_lender(terms, &mut payments)?;
+        }
+        self.buy_homes(&mut payments)?;
+        for landlord in &mut self.landlords {
+            landlord.pay_owners(&mut payments)?;
         }
         self.check()?;
         Ok(payments.into_rows())
@@ -451,6 +512,71 @@ impl Book {
         self.house_seekers(group, tenant, seekers, payments)
     }
 
+    /// One group's payments on its home loans.
+    fn collect_loans(&mut self, group: usize, purse: i128, payments: &mut Payments) -> Result<()> {
+        let Some(lender) = self.owners.lender else {
+            return Ok(());
+        };
+        let household = AccountId::Household(self.groups[group].principal);
+        let terms = self.owners.terms;
+        let mut loans = std::mem::take(&mut self.owners.loans);
+        for row in loans.iter_mut().filter(|row| row.group == group) {
+            // An owner is as well off as the rest of its group, and keeps the most of its money it must live on.
+            let theirs = part_of(purse, row.paying(), self.groups[group].households)?;
+            let left = part_of(theirs, self.terms.rent_share_bps, 10_000)?;
+            row.collect(
+                terms,
+                left,
+                |behind, square| self.short(group, purse, behind, square),
+                household,
+                lender,
+                payments,
+            )?;
+        }
+        self.owners.loans = loans;
+        Ok(())
+    }
+
+    /// Landlords that decided to buy take homes a lender holds, as many as their money past what they keep in hand
+    /// covers. The lender is paid what was owed on a home, and its last owner what the price leaves above that.
+    fn buy_homes(&mut self, payments: &mut Payments) -> Result<()> {
+        let price = self.owners.price;
+        let Some(lender) = self.owners.lender.filter(|_| price > 0) else {
+            return Ok(());
+        };
+        let wants: Vec<u64> = self
+            .landlords
+            .iter()
+            .map(|row| {
+                if row.decided.buys && !row.receiver {
+                    u64::try_from((row.cash - row.reserve).max(0) / price).unwrap_or(u64::MAX)
+                } else {
+                    0
+                }
+            })
+            .collect();
+        let bought = apportion(self.owners.unsold(), &wants);
+        for (landlord, homes) in self.landlords.iter_mut().zip(bought) {
+            if homes == 0 {
+                continue;
+            }
+            let account = AccountId::Organization(landlord.account);
+            let split = self.owners.split_sale(homes);
+            for (row, homes) in self.owners.loans.iter_mut().zip(split) {
+                let value = times(price, homes)?;
+                let owed = row.sell(homes)?.min(value);
+                let owner = AccountId::Household(self.groups[row.group].principal);
+                for (payee, amount) in [(AccountId::Company(lender), owed), (owner, value - owed)] {
+                    payments.add(HousingPaymentKind::HomePurchase, account, payee, amount)?;
+                }
+                landlord.cash -= value;
+            }
+            landlord.homes += homes;
+            landlord.bought = homes;
+        }
+        Ok(())
+    }
+
     fn cells(&self, group: usize) -> Vec<Cell> {
         let mut cells = Vec::new();
         for (landlord, holder) in self.landlords.iter().enumerate() {
@@ -479,49 +605,57 @@ impl Book {
         cells
     }
 
-    /// Which homes cannot pay: those already behind that have not caught up, then as many more as the group's
-    /// share without work asks for.
+    /// Which of a tenant group's homes cannot pay.
     fn mark_short(&self, group: usize, purse: i128, cells: &mut [Cell]) {
-        let (idle, workforce) = self.groups[group].out_of_work;
-        let money = purse.max(0).unsigned_abs();
-        let wages = self.groups[group].wages.max(0).unsigned_abs().min(money);
-        let homes = |behind: bool| -> Vec<u64> {
+        let homes = |current: bool| -> Vec<u64> {
             cells
                 .iter()
                 .map(|cell| {
-                    if (cell.step == Step::Current) == behind {
-                        0
-                    } else {
+                    if (cell.step == Step::Current) == current {
                         cell.homes
+                    } else {
+                        0
                     }
                 })
                 .collect()
         };
-        let (behind, current) = (homes(true), homes(false));
+        let (behind, current) = self.short(group, purse, &homes(false), &homes(true));
+        for ((cell, behind), current) in cells.iter_mut().zip(behind).zip(current) {
+            cell.short += behind + current;
+        }
+    }
+
+    /// Of a group's homes behind and of those square, how many cannot pay: those already behind that have not caught
+    /// up, then as many more as the group's share without work asks for.
+    fn short(
+        &self,
+        group: usize,
+        purse: i128,
+        behind: &[u64],
+        current: &[u64],
+    ) -> (Vec<u64>, Vec<u64>) {
+        let (idle, workforce) = self.groups[group].out_of_work;
+        let money = purse.max(0).unsigned_abs();
+        let wages = self.groups[group].wages.max(0).unsigned_abs().min(money);
         let behind_homes: u64 = behind.iter().sum();
         let current_homes: u64 = current.iter().sum();
-        let rented = u128::from(behind_homes) + u128::from(current_homes);
+        let homes = u128::from(behind_homes) + u128::from(current_homes);
         let idle_homes = if workforce == 0 || money == 0 {
             0
         } else {
             // Whole dollars keep the product in range.
             let (wages, money) = (wages / MICROS, (money / MICROS).max(1));
             let share =
-                rented * u128::from(idle.min(workforce)) * wages / (u128::from(workforce) * money);
+                homes * u128::from(idle.min(workforce)) * wages / (u128::from(workforce) * money);
             u64::try_from(share).unwrap_or(u64::MAX)
         };
         let caught =
             u128::from(behind_homes) * u128::from(self.terms.catch_up_bps.min(10_000)) / BPS;
         let still = behind_homes - u64::try_from(caught).unwrap_or(behind_homes);
-        for (cell, short) in cells.iter_mut().zip(apportion(still, &behind)) {
-            cell.short += short;
-        }
-        for (cell, short) in cells
-            .iter_mut()
-            .zip(apportion(idle_homes.saturating_sub(still), &current))
-        {
-            cell.short += short;
-        }
+        (
+            apportion(still, behind),
+            apportion(idle_homes.saturating_sub(still), current),
+        )
     }
 
     /// What `homes` of a cell must find: this period's rent and what they owe.
@@ -667,13 +801,26 @@ impl Book {
             .landlords
             .iter()
             .flat_map(|landlord| landlord.tenants.iter().map(|row| row.ordered))
+            .chain(self.owners.loans.iter().map(|row| row.ordered))
             .collect();
-        let mut cleared = apportion(self.terms.removals, &ordered).into_iter();
-        for landlord in &mut self.landlords {
-            for row in &mut landlord.tenants {
-                let out = cleared
-                    .next()
-                    .ok_or(MaterialCircuitError::HousingInvariant)?;
+        let mut cleared = apportion(self.terms.removals, &ordered);
+        let owners = cleared.split_off(ordered.len() - self.owners.loans.len());
+        self.clear_owners(&owners)?;
+        let (terms, door) = (self.terms, self.door);
+        let mut cleared = cleared.into_iter();
+        for (at, landlord) in self.landlords.iter_mut().enumerate() {
+            let out: Vec<u64> = cleared.by_ref().take(landlord.tenants.len()).collect();
+            let committee = landlord.tenants.iter().map(|row| row.committee).sum();
+            let stopped = stopped(terms, door, DoorAt::Landlord(at), committee, &out)?;
+            for ((row, out), stopped) in landlord.tenants.iter_mut().zip(out).zip(stopped) {
+                let out = out - stopped;
+                // An order not carried out lapses: the landlord must file again.
+                let lapsed = part_of(row.owed_ordered, stopped, row.ordered)?;
+                row.owed_ordered -= lapsed;
+                row.ordered -= stopped;
+                row.late += stopped;
+                row.owed_late += lapsed;
+                row.stopped = stopped;
                 row.owed_ordered -= part_of(row.owed_ordered, out, row.ordered)?;
                 row.ordered -= out;
                 row.homes -= out;
@@ -703,6 +850,26 @@ impl Book {
         self.check()
     }
 
+    /// The officers clear homes a lender took, less those whose doors people stood at.
+    fn clear_owners(&mut self, cleared: &[u64]) -> Result<()> {
+        let committee = self.owners.loans.iter().map(|row| row.committee).sum();
+        let stopped = stopped(self.terms, self.door, DoorAt::Lender, committee, cleared)?;
+        for ((row, out), stopped) in self.owners.loans.iter_mut().zip(cleared).zip(stopped) {
+            let out = out - stopped;
+            row.clear(out, stopped);
+            let group = self
+                .groups
+                .get_mut(row.group)
+                .ok_or(MaterialCircuitError::HousingInvariant)?;
+            group.owned = group
+                .owned
+                .checked_sub(out)
+                .ok_or(MaterialCircuitError::HousingInvariant)?;
+            group.unhoused += out;
+        }
+        Ok(())
+    }
+
     /// A group that grew has new households looking for a home; one that shrank leaves its homes, those without
     /// one first, then owners and tenants alike.
     fn follow(&mut self, group: usize, now: u64) -> Result<()> {
@@ -720,6 +887,14 @@ impl Book {
         gone -= seeking;
         let split = apportion(gone, &[row.owned, rented]);
         row.owned -= split[0];
+        let owned = row.owned;
+        // Owners without a loan go first; past them a home with a loan goes, and its debt with it.
+        let mut past = self.borrowing(group).saturating_sub(owned);
+        for row in &mut self.owners.loans {
+            if row.group == group {
+                past -= row.leave(past)?;
+            }
+        }
         let weights: Vec<u64> = self
             .landlords
             .iter()
@@ -740,6 +915,28 @@ impl Book {
         }
         Ok(())
     }
+}
+
+/// Of the homes the officers came for, those they left: `door`'s, where it stands `at` this place. The officers
+/// leave a home where the people outnumber them, hour against hour; `committee` homes there send theirs.
+fn stopped(
+    terms: Terms,
+    door: Option<Door>,
+    at: DoorAt,
+    committee: u64,
+    out: &[u64],
+) -> Result<Vec<u64>> {
+    let Some(door) = door.filter(|door| door.at == at) else {
+        return Ok(vec![0; out.len()]);
+    };
+    let hours = committee
+        .checked_mul(terms.neighbor_hours)
+        .and_then(|hours| hours.checked_add(door.hours))
+        .ok_or(MaterialCircuitError::Arithmetic)?;
+    Ok(apportion(
+        hours / terms.officer_hours.saturating_add(1),
+        out,
+    ))
 }
 
 impl Tenancy {
@@ -773,7 +970,7 @@ impl Landlord {
             self.strike_periods = 0;
             return Ok(());
         }
-        if self.gives_way {
+        if self.decided.gives_way {
             let cut = part_of(self.sitting, terms.strike_cut_bps, 10_000)?;
             self.sitting = (self.sitting - cut).max(self.floor);
             self.asking = self.asking.min(self.sitting);
@@ -790,8 +987,8 @@ impl Landlord {
         Ok(())
     }
 
-    /// What it collected goes to its lender first, then, past what it keeps in hand, to its owners.
-    fn pay_on(&mut self, terms: Terms, payments: &mut Payments) -> Result<()> {
+    /// What it collected goes to its lender first.
+    fn pay_lender(&mut self, terms: Terms, payments: &mut Payments) -> Result<()> {
         let account = AccountId::Organization(self.account);
         self.cash = self
             .cash
@@ -817,6 +1014,12 @@ impl Landlord {
             )?;
             self.cash -= paid;
         }
+        Ok(())
+    }
+
+    /// What is left past what it keeps in hand goes to its owners.
+    fn pay_owners(&mut self, payments: &mut Payments) -> Result<()> {
+        let account = AccountId::Organization(self.account);
         let shares: u64 = self.owners.iter().map(|(_, share)| share).sum();
         let take = self.cash - self.reserve;
         if self.receiver || take <= 0 || shares == 0 {

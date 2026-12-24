@@ -8,7 +8,7 @@ mod game;
 
 mod homes;
 
-pub use homes::{GameHomesPolicy, GameLandlord, GameLandlordPool};
+pub use homes::{GameHomeLoans, GameHomesPolicy, GameLandlord, GameLandlordPool, GameOwnedHomes};
 
 pub use game::{
     CashRow, DemandRow, GameAbroadPolitics, GameAidPolicy, GameCargoWays, GameCityPdPolicy,

@@ -251,7 +251,7 @@ fn all_money_purposes_keep_account_and_reserve_namespaces_distinct() {
         movement(tagged(7, 7, 0), tagged(1, 3, 2), tagged(1, 2, 3)),
     ];
     assert!(material_world::decode_material_receipts(&envelope(&rows, &[], &[])).is_ok());
-    for purpose in [3, 6, 7, 14, 15, 16, 17, 18, 19] {
+    for purpose in [3, 6, 7, 14, 15, 16, 17, 18, 19, 20, 21, 22] {
         let row = movement(tagged(7, purpose, 0), tagged(1, 3, 1), tagged(1, 4, 1));
         assert!(material_world::decode_material_receipts(&envelope(&[row], &[], &[])).is_ok());
     }
@@ -267,10 +267,10 @@ fn all_money_purposes_keep_account_and_reserve_namespaces_distinct() {
 fn cash_and_shift_postings_refuse_noncanonical_padding_and_self_transfers() {
     let rows = [
         movement(tagged(7, 7, 1), tagged(1, 3, 1), tagged(1, 4, 1)),
-        // 20 is the first cash purpose with no meaning (8 and 9 became trade credit and its payment,
+        // 23 is the first cash purpose with no meaning (8 and 9 became trade credit and its payment,
         // 10 an organization's payment, 11 to 13 public debt's sale, interest and repayment, 14 to 19 the
-        // rent of a home and what its landlord does with it).
-        movement(tagged(7, 20, 0), tagged(1, 3, 1), tagged(1, 4, 1)),
+        // rent of a home and what its landlord does with it, 20 to 22 a home loan and the sale of a home).
+        movement(tagged(7, 23, 0), tagged(1, 3, 1), tagged(1, 4, 1)),
         movement(tagged(7, 7, 0), tagged(1, 3, 1), tagged(1, 3, 1)),
         movement(tagged(4, 1, 4), tagged(1, 1, 1), tagged(3, 0, 4)),
         movement(tagged(4, 0, 4), tagged(1, 1, 1), tagged(3, 1, 4)),

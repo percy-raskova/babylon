@@ -190,6 +190,9 @@ receipts:
       rent_returned: 17
       mortgage_payment: 18
       rent_take: 19
+      home_loan_interest: 20
+      home_loan_principal: 21
+      home_purchase: 22
     unused_identity: Cash purposes require exactly 32 zero bytes.
   rows:
     - {tag: 1, fields: [process_id, site_id, planned_batches, produced_batches], width: 80}

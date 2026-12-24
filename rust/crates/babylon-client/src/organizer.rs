@@ -57,6 +57,7 @@ mod next_move;
 mod organize_cards;
 mod organize_sites;
 mod organizing_demand;
+mod owners;
 mod pay_cuts;
 pub(crate) mod processing_feedback;
 mod reading_entry;
@@ -203,7 +204,10 @@ pub(crate) mod tests {
             strike_forecast: Vec::new(),
             county_workplaces: Vec::new(),
             county_landlords: Vec::new(),
+            county_lender: None,
+            county_doors: None,
             landlords: Vec::new(),
+            lender: None,
             investigated_workplaces: Vec::new(),
             organizing_demands: Vec::new(),
             county_forecast: Vec::new(),

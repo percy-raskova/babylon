@@ -4,10 +4,10 @@
 use super::support::{self, Period, ORGANIZATION};
 use babylon_circuit_worlds::{doubled, Household, Kind, Place, Workplace};
 use babylon_material_circuit::{
-    self as engine, AccountId, CashTransferPurpose, FinalDemandPrincipalId, HomesBook, HomesGroup,
-    HomesLandlord, HomesTenancy, HomesTerms, MaterialCircuitError, MaterialCircuitTransition,
-    MoneyLocation, MoneyTransferPurpose, OrganizationAccountId, PeriodCloseInputs, PeriodOrders,
-    StrikeEnd,
+    self as engine, AccountId, CashTransferPurpose, FinalDemandPrincipalId, HomeOwners, HomesBook,
+    HomesGroup, HomesLandlord, HomesTenancy, HomesTerms, LandlordDecided, MaterialCircuitError,
+    MaterialCircuitTransition, MoneyLocation, MoneyTransferPurpose, OrganizationAccountId,
+    PeriodCloseInputs, PeriodOrders, StrikeEnd,
 };
 use std::collections::BTreeSet;
 
@@ -48,6 +48,8 @@ fn homes(striking: u64) -> HomesBook {
             court_periods: 3,
             lender_periods: 3,
             meeting_homes: 12,
+            officer_hours: 4,
+            neighbor_hours: 2,
         },
         groups: vec![HomesGroup {
             principal: tenants(),
@@ -71,8 +73,7 @@ fn homes(striking: u64) -> HomesBook {
             missed: 0,
             receiver: false,
             strike_periods: 0,
-            files: false,
-            gives_way: false,
+            decided: LandlordDecided::default(),
             tenants: vec![HomesTenancy {
                 group: 0,
                 homes: 2,
@@ -88,8 +89,11 @@ fn homes(striking: u64) -> HomesBook {
             evicted: 0,
             turned_away: 0,
             stood_empty: 0,
+            bought: 0,
             strike_end: StrikeEnd::None,
         }],
+        owners: HomeOwners::default(),
+        door: None,
     }
 }
 

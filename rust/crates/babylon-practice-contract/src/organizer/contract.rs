@@ -919,6 +919,10 @@ fn outcome_without_its_act(receipt: &OrganizerReceipt) -> bool {
         || super::campaign::outcome_without_act(receipt)
         || (receipt.outcome == OrganizerOutcome::TenantsMet
             && !matches!(receipt.choice, OrganizerChoice::MeetTenants { .. }))
+        || (receipt.outcome == OrganizerOutcome::OwnersMet
+            && !matches!(receipt.choice, OrganizerChoice::MeetOwners { .. }))
+        || (receipt.outcome == OrganizerOutcome::DoorsHeld
+            && !matches!(receipt.choice, OrganizerChoice::StandAtDoors { .. }))
         || (receipt.outcome == OrganizerOutcome::RentStrikeCalled
             && !matches!(receipt.choice, OrganizerChoice::CallRentStrike { .. }))
         || (receipt.outcome == OrganizerOutcome::RentStrikeEnded
@@ -1009,6 +1013,7 @@ pub fn initial_organizer_state(config: &OrganizerConfig) -> Result<OrganizerStat
         engagement: None,
         tenant_act: None,
         landlords: vec![],
+        lender: None,
     })
 }
 
@@ -1340,6 +1345,9 @@ pub fn organizer_view(
         county_workplaces: config.county_workplaces.clone(),
         county_landlords: config.county_landlords.clone(),
         landlords: state.landlords.clone(),
+        county_lender: config.county_lender.clone(),
+        county_doors: config.county_doors,
+        lender: state.lender.clone(),
         investigated_workplaces: state
             .organization
             .as_ref()
@@ -1408,6 +1416,8 @@ pub(super) fn required_hours(
         | OrganizerChoice::ReviewContact(_)
         | OrganizerChoice::CallStrike { .. }
         | OrganizerChoice::MeetTenants { .. }
+        | OrganizerChoice::MeetOwners { .. }
+        | OrganizerChoice::StandAtDoors { .. }
         | OrganizerChoice::CallRentStrike { .. }
         | OrganizerChoice::OrganizeAt { .. } => config.contact_hours,
         OrganizerChoice::Hold if state.standing.authorized => config.contact_hours,
@@ -1565,6 +1575,8 @@ const fn replaces_standing_work(choice: OrganizerChoice) -> bool {
             | OrganizerChoice::Reinforce
             | OrganizerChoice::OrganizeAt { .. }
             | OrganizerChoice::MeetTenants { .. }
+            | OrganizerChoice::MeetOwners { .. }
+            | OrganizerChoice::StandAtDoors { .. }
             | OrganizerChoice::CallRentStrike { .. }
             | OrganizerChoice::LocalAid
             | OrganizerChoice::RemoteAid

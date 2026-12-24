@@ -8,6 +8,7 @@
 
 use super::companies::{CompanyBand, CompanyCapture};
 use super::identity::NATIONAL_SCENARIO_ID;
+use super::policy::{GameHomeLoans, GameOwnedHomes};
 use super::{GameHomesPolicy, NationalOpeningError};
 use crate::economic_catalog::EconomicOpening;
 use crate::national_household_allocation::HouseholdBudgetKey;
@@ -17,13 +18,15 @@ use babylon_kernel::currency::Currency;
 use babylon_kernel::economic_identity::EconomicFunction;
 use babylon_kernel::economic_location::EconomicLocation;
 use babylon_material_circuit::{
-    self as engine, AccountId, CashAccount, CompanyId, FinalDemandPrincipalId, HomesTerms,
-    InstitutionLocation, OrganizationAccountId,
+    self as engine, AccountId, CashAccount, CompanyId, FinalDemandPrincipalId, HomeLoanTerms,
+    HomeLoans, HomeOwners, HomeStake, HomesTerms, InstitutionLocation, OrganizationAccountId,
 };
-use babylon_practice_contract::OrganizerCountyLandlord;
+use babylon_practice_contract::{OrganizerCountyLandlord, OrganizerCountyLender};
 use babylon_tick::homes::{
-    self, COURT_COUNTS, HOLDERS, HOUSING_COURT, LANDLORD, LANDLORD_COUNTS, LANDLORD_MONEY,
-    MORTGAGE, OWNED_HOMES, SHARE, STRIKE_END, TENANCY, TENANCY_COUNTS, TENANCY_MONEY, UNHOUSED,
+    self, COURT_COUNTS, EARNS, EQUITY, EQUITY_BEFORE, HOLDERS, HOME_LOAN, HOME_MARKET,
+    HOUSING_COURT, LANDLORD, LANDLORD_COUNTS, LANDLORD_MONEY, LATE, LOAN_COUNTS, LOAN_MONEY,
+    MARKET_COUNTS, MORTGAGE, OWNED_HOMES, PRICE, REDEEMING, SHARE, STAKE_COUNTS, STRIKE_END,
+    TENANCY, TENANCY_COUNTS, TENANCY_MONEY, UNHOUSED, WORTH,
 };
 use std::collections::BTreeMap;
 use std::result::Result as StdResult;
@@ -63,6 +66,31 @@ pub struct HomesOpening {
     pub owners: Vec<(FinalDemandPrincipalId, u64)>,
     /// The company the mortgages are owed to: finance sits in the country's largest business-services company.
     pub lender: CompanyId,
+    pub market: MarketOpening,
+    pub loans: Vec<LoansOpening>,
+}
+
+/// What a home costs as the game opens, and the figures of its loans.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MarketOpening {
+    pub terms: HomeLoanTerms,
+    pub price: Currency,
+    /// What a home to let asks past the least a landlord must get for one.
+    pub earns: Currency,
+    /// The periods of that rent the price is worth, in ten-thousandths.
+    pub rent_periods_bps: u64,
+}
+
+/// One household group's homes with a loan as the game opens, every one of them square with its lender.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LoansOpening {
+    pub principal: FinalDemandPrincipalId,
+    pub homes: u64,
+    pub owed: Currency,
+    pub borrowed: Currency,
+    pub payment: Currency,
+    pub soonest: u64,
+    pub latest: u64,
 }
 
 fn share(amount: i128, part: u64, whole: u64) -> Result<i128> {
@@ -104,6 +132,7 @@ pub(super) fn wire(
         .key
         .id();
     let (mut renters, mut owners, mut owned) = (Vec::new(), Vec::new(), BTreeMap::new());
+    let mut borrowers = Vec::new();
     let mut used = 0;
     for household in opening
         .households
@@ -119,7 +148,11 @@ pub(super) fn wire(
         used += 1;
         let rented = bps(household.households, *rent)?;
         renters.push((household.principal_id, rented));
-        owned.insert(household.principal_id, household.households - rented);
+        let own = household.households - rented;
+        owned.insert(household.principal_id, own);
+        if let Some(loans) = policy.owned.loans.get(key.label()) {
+            borrowers.push(borrow(&policy.owned, *loans, household.principal_id, own)?);
+        }
         if key.owner_exposure() {
             owners.push((household.principal_id, household.households));
         }
@@ -159,7 +192,94 @@ pub(super) fn wire(
         landlords,
         owners,
         lender,
+        market: market(policy)?,
+        loans: borrowers,
     }))
+}
+
+/// What a home costs, and how long a rent it has been worth as the game opens.
+fn market(policy: &GameHomesPolicy) -> Result<MarketOpening> {
+    let earns = policy.rent.micro_units() - policy.floor_rent.micro_units();
+    let periods = policy
+        .owned
+        .price
+        .micro_units()
+        .checked_mul(10_000)
+        .map(|worth| worth / earns.max(1))
+        .ok_or(NationalOpeningError::Arithmetic)?;
+    Ok(MarketOpening {
+        terms: policy.owned.terms,
+        price: policy.owned.price,
+        earns: Currency::from_micro_units(earns),
+        rent_periods_bps: u64::try_from(periods).map_err(|_| NationalOpeningError::Arithmetic)?,
+    })
+}
+
+/// What a loan with `periods` payments left owes, for each count from one: the payments' worth today at the loan's
+/// own interest.
+fn worth_of_payments(owned: &GameOwnedHomes, periods: u64) -> Result<Vec<i128>> {
+    const BILLION: i128 = 1_000_000_000;
+    let mut worth = 0_i128;
+    let mut rows = Vec::new();
+    for _ in 0..periods {
+        worth = worth
+            .checked_add(owned.payment.micro_units())
+            .and_then(|sum| sum.checked_mul(BILLION))
+            .map(|sum| sum / (BILLION + i128::from(owned.terms.rate)))
+            .ok_or(NationalOpeningError::Arithmetic)?;
+        rows.push(worth);
+    }
+    Ok(rows)
+}
+
+/// The loans of a group that owns `own` homes: as many end in each period from the soonest to the latest.
+fn borrow(
+    owned: &GameOwnedHomes,
+    loans: GameHomeLoans,
+    principal: FinalDemandPrincipalId,
+    own: u64,
+) -> Result<LoansOpening> {
+    let homes = bps(own, loans.share_bps)?;
+    let worth = worth_of_payments(owned, owned.term_periods)?;
+    let at = |periods: u64| {
+        usize::try_from(periods)
+            .ok()
+            .and_then(|n| n.checked_sub(1))
+            .ok_or(NationalOpeningError::Policy)
+    };
+    let left = worth
+        .get(at(loans.soonest)?..=at(loans.latest)?)
+        .ok_or(NationalOpeningError::Policy)?;
+    let ages = loans.latest - loans.soonest + 1;
+    let first = worth.last().copied().ok_or(NationalOpeningError::Policy)?;
+    Ok(LoansOpening {
+        principal,
+        homes,
+        owed: Currency::from_micro_units(share(left.iter().sum(), homes, ages)?),
+        borrowed: Currency::from_micro_units(share(first, homes, 1)?),
+        payment: owned.payment,
+        soonest: loans.soonest,
+        latest: loans.latest,
+    })
+}
+
+/// The name of a place's market of homes, which its lenders are known by.
+fn market_name(county: &str) -> String {
+    format!("home-market-{county}")
+}
+
+/// The lenders the county's owners owe, for the organization's record.
+#[must_use]
+pub fn county_lender(policy: Option<&GameHomesPolicy>) -> Option<OrganizerCountyLender> {
+    let policy = policy?;
+    let key = StableElementKey::Node {
+        scenario: NATIONAL_SCENARIO_ID.to_owned(),
+        local_name: market_name(policy.county.as_str()),
+    };
+    Some(OrganizerCountyLender {
+        lender: homes::landlord_actor(&key)?,
+        label: policy.owned.lender_label.clone(),
+    })
 }
 
 /// The game's own few households, carved out of a group for the organization's members, are no renters' pool.
@@ -347,10 +467,50 @@ impl HomesOpening {
         &self,
         principal: FinalDemandPrincipalId,
     ) -> Result<Vec<SeedAttribute>> {
-        self.owned.get(&principal).map_or_else(
-            || Ok(Vec::new()),
-            |owned| Ok(vec![integer(OWNED_HOMES, *owned)?, integer(UNHOUSED, 0)?]),
-        )
+        let Some(owned) = self.owned.get(&principal) else {
+            return Ok(Vec::new());
+        };
+        let stake = self.stake(principal, *owned)?;
+        let homes = [
+            stake.paid_off,
+            stake.square,
+            stake.behind,
+            stake.under_water,
+        ];
+        let mut attributes = vec![integer(OWNED_HOMES, *owned)?, integer(UNHOUSED, 0)?];
+        for (field, value) in STAKE_COUNTS.into_iter().zip(homes) {
+            attributes.push(integer(field, value)?);
+        }
+        let equity = Currency::from_micro_units(stake.equity);
+        attributes.extend([EQUITY, EQUITY_BEFORE].map(|field| money(field, equity)));
+        Ok(attributes)
+    }
+
+    /// What a group has in the `owned` homes it opens with.
+    fn stake(&self, principal: FinalDemandPrincipalId, owned: u64) -> Result<HomeStake> {
+        let loans = self
+            .loans
+            .iter()
+            .filter(|row| row.principal == principal)
+            .map(|row| HomeLoans {
+                square: row.homes,
+                soonest: row.soonest,
+                latest: row.latest,
+                owed: row.owed.micro_units(),
+                borrowed: row.borrowed.micro_units(),
+                payment: row.payment.micro_units(),
+                ..HomeLoans::default()
+            })
+            .collect();
+        let owners = HomeOwners {
+            terms: self.market.terms,
+            price: self.market.price.micro_units(),
+            lender: Some(self.lender),
+            loans,
+        };
+        owners
+            .stake(0, owned)
+            .map_err(|_| NationalOpeningError::Arithmetic)
     }
 
     /// The landlords' and the court's nodes, every field written whole.
@@ -367,6 +527,8 @@ impl HomesOpening {
             terms.court_periods,
             terms.lender_periods,
             terms.meeting_homes,
+            terms.officer_hours,
+            terms.neighbor_hours,
         ];
         let mut nodes = vec![NodeSeed {
             local_name: COURT_NODE.to_owned(),
@@ -377,6 +539,7 @@ impl HomesOpening {
                 .map(|(field, value)| integer(field, value))
                 .collect::<Result<_>>()?,
         }];
+        nodes.push(self.market_node()?);
         for row in &self.landlords {
             let let_homes: u64 = row.tenants.iter().map(|(_, homes)| homes).sum();
             let mut attributes = LANDLORD_COUNTS
@@ -394,12 +557,15 @@ impl HomesOpening {
                 })
                 .collect::<Result<Vec<_>>>()?;
             attributes.push(integer(STRIKE_END, 0)?);
+            let worth = self.worth(row.rent)?;
             attributes.extend(LANDLORD_MONEY.into_iter().map(|field| {
                 let value = match field {
                     "landlord/asking-rent" | "landlord/sitting-rent" => row.rent,
                     "landlord/floor-rent" => self.floor_rent,
                     "landlord/mortgage-due" => row.mortgage,
                     "landlord/reserve" | "landlord/cash" => row.cash,
+                    "landlord/home-price" => self.market.price,
+                    "landlord/home-worth" => worth,
                     _ => Currency::from_micro_units(0),
                 };
                 money(field, value)
@@ -411,6 +577,92 @@ impl HomesOpening {
             });
         }
         Ok(nodes)
+    }
+
+    /// What a home let at `rent` is worth: as many periods of it, past the floor, as the price is of a home at the
+    /// county's rent.
+    fn worth(&self, rent: Currency) -> Result<Currency> {
+        (rent.micro_units() - self.floor_rent.micro_units())
+            .max(0)
+            .checked_mul(i128::from(self.market.rent_periods_bps))
+            .map(|worth| Currency::from_micro_units(worth / 10_000))
+            .ok_or(NationalOpeningError::Arithmetic)
+    }
+
+    /// The place's market of homes.
+    fn market_node(&self) -> Result<NodeSeed> {
+        let terms = self.market.terms;
+        let figures = [
+            self.county_fips,
+            terms.rate,
+            terms.late_periods,
+            terms.redeem_periods,
+            terms.long_redeem_periods,
+            terms.mostly_owed_bps,
+            self.market.rent_periods_bps,
+            0,
+            0,
+        ];
+        let mut attributes = MARKET_COUNTS
+            .into_iter()
+            .zip(figures)
+            .map(|(field, value)| integer(field, value))
+            .collect::<Result<Vec<_>>>()?;
+        attributes.push(money(PRICE, self.market.price));
+        attributes.push(money(EARNS, self.market.earns));
+        attributes.push(money(WORTH, self.market.price));
+        Ok(NodeSeed {
+            local_name: market_name(&self.county_fips.to_string()),
+            node_type: HOME_MARKET.to_owned(),
+            attributes,
+        })
+    }
+
+    /// The lender joined to the household groups with a loan from it.
+    fn loan_hyperedge(
+        &self,
+        lender: &str,
+        home: impl Fn(FinalDemandPrincipalId) -> Result<String>,
+    ) -> Result<Option<HyperedgeSeed>> {
+        if self.loans.is_empty() {
+            return Ok(None);
+        }
+        let mut members = vec![MemberSeed::bare(lender)];
+        for row in &self.loans {
+            let mut attributes = LOAN_COUNTS
+                .into_iter()
+                .chain(LATE)
+                .chain(REDEEMING)
+                .map(|field| {
+                    let value = match field {
+                        "home-loan/square" => row.homes,
+                        "home-loan/soonest" => row.soonest,
+                        "home-loan/latest" => row.latest,
+                        _ => 0,
+                    };
+                    integer(field, value)
+                })
+                .collect::<Result<Vec<_>>>()?;
+            attributes.extend(LOAN_MONEY.into_iter().map(|field| {
+                let value = match field {
+                    "home-loan/owed" => row.owed,
+                    "home-loan/borrowed" => row.borrowed,
+                    "home-loan/payment" => row.payment,
+                    _ => Currency::from_micro_units(0),
+                };
+                money(field, value)
+            }));
+            members.push(MemberSeed {
+                local_name: home(row.principal)?,
+                attributes,
+            });
+        }
+        Ok(Some(HyperedgeSeed {
+            local_name: format!("home-loan-{}", self.county_fips),
+            hyperedge_type: HOME_LOAN.to_owned(),
+            members,
+            attributes: vec![],
+        }))
     }
 
     /// Each landlord joined to its tenants, its owners and its lender. `home` names a household group's node.
@@ -477,6 +729,7 @@ impl HomesOpening {
                 attributes: vec![],
             });
         }
+        rows.extend(self.loan_hyperedge(local_name, home)?);
         Ok(rows)
     }
 }

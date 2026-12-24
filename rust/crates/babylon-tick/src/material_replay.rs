@@ -597,7 +597,7 @@ impl MaterialBaseInputs<'_> {
             self.orders,
             class_hours,
         )?;
-        world.read_landlords(Homes::disclosed(homes.as_ref(), self.opening));
+        Homes::disclose(homes.as_ref(), self.opening, &mut world)?;
         let world = world.with_pay_steps(pay_steps);
         let company_writes = publish_companies(graph, context, &world)?;
         let region_writes = labour_access::publish(

@@ -5,14 +5,17 @@
 //! sending. At each close the units a maker did not send are withdrawn, and each process's new order goes to
 //! one of the makers its site has a supply way to: the cheapest whose spare stock covers the order, else the
 //! one with the most spare stock. Where the policy also sets `equipment_soonest_maker_first` (PER-388), a maker
-//! whose machines come sooner and that covers the order comes before a cheaper one. Every number is whole.
+//! whose machines come sooner and that has any to spare comes before a cheaper one, and what a maker made in the
+//! period just closed counts as its to spare beside its stock: a maker that works to order holds none, and turning
+//! from it would leave it paying its people for machines nobody asked for. Every number is whole.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::{ProductiveEquipment, Result};
 use crate::{
     CircuitAccounting, GoodId, MaterialCatalog, MaterialCircuitError, MaterialCircuitState,
-    MoneyTransferReceipt, OrderId, OutboundOrderId, SiteId, SupplierTransport, UnitId,
+    MoneyTransferReceipt, OrderId, OutboundOrderId, ProcessOutput, ProductionReceipt, SiteId,
+    SupplierTransport, UnitId,
 };
 use babylon_kernel::currency::Currency;
 
@@ -92,12 +95,13 @@ pub(crate) struct Makers {
     /// where the market policy sets `equipment_soonest_maker_first`, by the periods the way takes, else 0 for all;
     /// then the cheapest first and the lower site id on a tie. The buyer itself is never one.
     ways: BTreeMap<Product, Vec<(u32, Currency, SiteId)>>,
-    /// By maker's product, its stock less the units asked of it and not sent. It may be under zero.
+    /// By maker's product, its stock, and where the soonest maker comes first what it made in the period just
+    /// closed, less the units asked of it and not sent. It may be under zero.
     spare: BTreeMap<Product, i128>,
 }
 
 impl Makers {
-    /// Read the ways, the stocks and the standing orders.
+    /// Read the ways, the stocks, what `made` says each maker made in the period just closed and the standing orders.
     ///
     /// # Errors
     /// `OrderInvariant` for an order sent beyond what was ordered; `Arithmetic` on overflow.
@@ -106,6 +110,7 @@ impl Makers {
         state: &MaterialCircuitState,
         content: &ProductiveEquipment,
         offers: &BTreeMap<Product, Currency>,
+        made: &[ProductionReceipt],
     ) -> Result<Self> {
         let goods: BTreeSet<(GoodId, UnitId)> = content
             .definitions
@@ -148,6 +153,9 @@ impl Makers {
                     i128::from(row.quantity),
                 )?;
             }
+        }
+        if soonest_first {
+            count_made(&mut spare, &catalog.process_outputs, &goods, made)?;
         }
         for order in &state.orders {
             if goods.contains(&(order.good_id, order.unit_id)) {
@@ -223,6 +231,29 @@ impl Makers {
     }
 }
 
+/// What each maker made of the machines in `goods` in the period just closed comes on its spare stock.
+fn count_made(
+    spare: &mut BTreeMap<Product, i128>,
+    outputs: &[ProcessOutput],
+    goods: &BTreeSet<(GoodId, UnitId)>,
+    made: &[ProductionReceipt],
+) -> Result<()> {
+    for row in made {
+        let Ok(index) = outputs.binary_search_by_key(&row.process_id, |output| output.process_id)
+        else {
+            continue;
+        };
+        let output = &outputs[index];
+        if goods.contains(&(output.good_id, output.unit_id)) {
+            let units = i128::from(row.produced_batches)
+                .checked_mul(i128::from(output.quantity_per_batch))
+                .ok_or(MaterialCircuitError::Arithmetic)?;
+            add(spare, (row.site_id, output.good_id, output.unit_id), units)?;
+        }
+    }
+    Ok(())
+}
+
 fn add(map: &mut BTreeMap<Product, i128>, key: Product, value: i128) -> Result<()> {
     let sum = map.entry(key).or_default();
     *sum = sum
@@ -233,10 +264,12 @@ fn add(map: &mut BTreeMap<Product, i128>, key: Product, value: i128) -> Result<(
 
 #[cfg(test)]
 mod tests {
-    use super::{Makers, Product};
-    use crate::{GoodId, MaterialCircuitError, SiteId, UnitId};
+    use super::{count_made, Makers, Product};
+    use crate::{
+        GoodId, MaterialCircuitError, ProcessId, ProcessOutput, ProductionReceipt, SiteId, UnitId,
+    };
     use babylon_kernel::currency::Currency;
-    use std::collections::BTreeMap;
+    use std::collections::{BTreeMap, BTreeSet};
 
     fn site(byte: u8) -> SiteId {
         SiteId::from_bytes([byte; 32])
@@ -328,6 +361,43 @@ mod tests {
             .choose(product(1), TWO_UNITS)
             .expect("a maker is chosen");
         assert_eq!((next.0, next.1), (site(4), price(20)));
+    }
+
+    #[test]
+    fn a_maker_that_sold_out_is_asked_for_what_it_made_in_the_period() {
+        let mut makers = makers_of(&[(2, 30, 0), (3, 20, 5)], Some(2));
+        let first = makers
+            .choose(product(1), TWO_UNITS)
+            .expect("a maker is chosen");
+        assert_eq!(first.0, site(3));
+        let (_, good_id, unit_id) = product(1);
+        let process = |byte: u8| ProcessId::from_bytes([byte; 32]);
+        let output = |byte: u8, good_id: GoodId| ProcessOutput {
+            process_id: process(byte),
+            site_id: site(2),
+            good_id,
+            unit_id,
+            quantity_per_batch: 2,
+        };
+        let ran = |byte: u8, produced_batches: u64| ProductionReceipt {
+            process_id: process(byte),
+            site_id: site(2),
+            planned_batches: 4,
+            produced_batches,
+        };
+        // The near maker ran one batch of two machines, and one of another good that does not count.
+        count_made(
+            &mut makers.spare,
+            &[output(1, good_id), output(2, GoodId::from_bytes([9; 32]))],
+            &BTreeSet::from([(good_id, unit_id)]),
+            &[ran(1, 1), ran(2, 1)],
+        )
+        .expect("the counts fit");
+        assert_eq!(makers.spare.get(&product(2)), Some(&2));
+        let next = makers
+            .choose(product(1), TWO_UNITS)
+            .expect("a maker is chosen");
+        assert_eq!((next.0, next.1), (site(2), price(30)));
     }
 
     #[test]

@@ -2283,7 +2283,10 @@ fn close_with_rules(
     let investment = crate::equipment::invest(
         catalog,
         &mut close.state,
-        &close.costs,
+        crate::equipment::ClosedProduction {
+            costs: &close.costs,
+            made: &close.funded.production.production,
+        },
         &mut close.money_transfers,
         &portfolios,
     )?;

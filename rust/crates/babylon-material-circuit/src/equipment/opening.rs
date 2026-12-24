@@ -101,7 +101,7 @@ impl Opening {
                 BTreeMap::new()
             },
             makers: if super::makers::asked_for(catalog) {
-                Some(Makers::read(catalog, state, content, &offers)?)
+                Some(Makers::read(catalog, state, content, &offers, &[])?)
             } else {
                 None
             },

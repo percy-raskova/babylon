@@ -29,9 +29,10 @@ ADR465_a_buyer_of_machines_empties_the_makers_near_it_before_it_turns_to_others:
     (`equipment_soonest_maker_first`, catalog version 51). Among makers
     equally near, the cheapest whose stock covers the order gets it, else the
     one with the most stock. Only where none of them has any stock left does
-    the buyer turn to those farther off. What a maker cannot send is
-    withdrawn and asked again at the next close, as before, so no order is
-    split and a business keeps one order a period.
+    the buyer turn to those farther off. A maker's stock counts with what it
+    made in the period just closed, which it can make again. What a maker
+    cannot send is withdrawn and asked again at the next close, as before, so
+    no order is split and a business keeps one order a period.
 
     R3. Each of these ways has room for the largest cohort of machines its
     buyer opened with, as the way to its dealt maker had.
@@ -54,6 +55,13 @@ ADR465_a_buyer_of_machines_empties_the_makers_near_it_before_it_turns_to_others:
       the other trades there shrank after them. At period 46 the counties had
       152.7 million at work against 158.0 without the change, and the first
       region abroad left three periods sooner.
+    - >-
+      Count a maker's stock alone: a maker that works to order holds none. At
+      period 17 the European Union's makers had 16 million at work, no stock,
+      and so no order. They paid their people out of their cash, had none left
+      at period 18 and did not open again. The counties had 152.6 million at
+      work at period 52 against 150.8 without the change, but the regions
+      abroad had 2,929 million against 3,195.
     - >-
       Let a buyer at home order overseas too: played with the rule above, the
       counties' shortage ended and their own makers' orders fell from about

@@ -352,6 +352,17 @@ fn fit_rooms(builder: &Builder<'_>, capacities: &mut BTreeMap<CorridorId, u64>) 
     Ok(())
 }
 
+/// What each buyer purchases of each good in all, over its restocking rows.
+fn purchased_in_all(rows: &[ReplenishmentPolicy]) -> BTreeMap<(SiteId, GoodId, UnitId), u128> {
+    let mut wholes = BTreeMap::new();
+    for row in rows {
+        *wholes
+            .entry((row.buyer_site_id, row.good_id, row.unit_id))
+            .or_default() += u128::from(row.maximum_purchase);
+    }
+    wholes
+}
+
 /// What the opening's own rows may ask of each pool in one period, in grams, summed over the routes that pass it:
 /// - each restocking row on the route: its `maximum_purchase` times `grams_per_unit`. Under the adjusted economy,
 ///   where a maker with nothing to sell sends its part of the ask to the buyer's other makers (`moved_ask`), it is
@@ -404,11 +415,7 @@ fn traffic(builder: &Builder<'_>) -> Result<BTreeMap<CorridorId, u128>> {
             *asks.entry(*pool).or_default() += amount;
         }
     };
-    let mut wholes = BTreeMap::<_, u128>::new();
-    for row in &opening.policies.replenishment {
-        let whole = wholes.entry((row.buyer_site_id, row.good_id, row.unit_id));
-        *whole.or_default() += u128::from(row.maximum_purchase);
-    }
+    let wholes = purchased_in_all(&opening.policies.replenishment);
     for row in &opening.policies.replenishment {
         let key = (row.good_id, row.unit_id);
         let asked = if builder.policy.economy_adjustment {

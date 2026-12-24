@@ -677,6 +677,7 @@ fn paint_cards(
                             ChoiceAvailability::Accepted { .. } if !ours => {
                                 "The other is set".to_owned()
                             }
+                            availability if ours => copy::plan_standing(availability, term.choice),
                             availability => copy::availability(availability),
                         };
                         format!("{status}   /   {standing}")
@@ -991,7 +992,7 @@ pub(super) fn install(app: &mut App) {
     super::abroad_cards::install(app);
     super::processing_feedback::install(app);
     super::strike_cards::install(app);
-    super::organize_sites::install(app);
+    super::organize_cards::install(app);
     super::campaign::install(app);
     super::government::install(app);
     super::government_read::install(app);

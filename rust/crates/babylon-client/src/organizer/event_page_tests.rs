@@ -235,11 +235,25 @@ fn an_act_outside_the_grid_and_the_other_actors_have_words() {
     business.practice = Some(EventPractice::TreeNode([0xcd; 32]));
     business.cell = None;
     let period = PeriodEvents::try_new(3, vec![police, business], vec![]).expect("lawful");
-    let text = event_page::list(&record(&period), GodMode::Off);
-    for words in [
-        "#0 · Act · State apparatus 12 · an act outside the grid · site 872a1072bffffff · 4 hours · $2.50",
-        "#1 · Act · Business abababab · adopts tree node cdcdcdcd · 4 hours · $2.50",
+    for (god_mode, words) in [
+        (
+            GodMode::Off,
+            [
+                "#0 · Act · State apparatus 12 · an act outside the grid · 4 hours · $2.50",
+                "#1 · Act · A business · adopts a line of doctrine · 4 hours · $2.50",
+            ],
+        ),
+        (
+            GodMode::On,
+            [
+                "#0 · Act · State apparatus 12 · an act outside the grid · site 872a1072bffffff · 4 hours · $2.50",
+                "#1 · Act · Business abababab · adopts tree node cdcdcdcd · 4 hours · $2.50",
+            ],
+        ),
     ] {
-        assert!(text.contains(words), "{words:?} in {text}");
+        let text = event_page::list(&record(&period), god_mode);
+        for line in words {
+            assert!(text.contains(line), "{god_mode:?}: {line:?} in {text}");
+        }
     }
 }

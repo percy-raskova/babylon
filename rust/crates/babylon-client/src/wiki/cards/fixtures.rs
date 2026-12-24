@@ -25,12 +25,16 @@ pub(crate) const CASE_HEX: &str =
 pub(crate) const FILE_MEMBER_HEX: &str =
     "f11ef11ef11ef11ef11ef11ef11ef11ef11ef11ef11ef11ef11ef11ef11ef11e";
 
-/// The first bytes of the tree node City PD holds and has not used on the organization, as
-/// the events page names an adoption.
-pub(crate) const UNUSED_METHOD_HEX: &str = "7e7e7e7e";
+/// The case that City PD opened, as a full-view page tells it: its identity stays in god mode.
+pub(crate) const CASE_OPENED: &str = "case-opened-from-stoppage";
 
-/// What a full-view page of the fixture shows and a known-only page must not.
-pub(crate) const HIDDEN_FROM_PLAY: [&str; 3] = [CASE_HEX, FILE_MEMBER_HEX, UNUSED_METHOD_HEX];
+/// What a full-view page of the fixture shows and a known-only page must not: the case, the
+/// member detained, and that City PD took up a method it has not used on the organization.
+pub(crate) const HIDDEN_FROM_PLAY: [&str; 3] = [
+    CASE_OPENED,
+    "city-pd/detained/3-periods",
+    "adopts a line of doctrine",
+];
 
 /// A value that only a decision's stored body holds. No card shows a body.
 pub(crate) const FILE_BODY_MARK: &str = "file-member-in-body-0bad";
@@ -170,11 +174,7 @@ pub(crate) fn full_period() -> PeriodEventsRead {
             EventCause::Decision([0xd4; 32]),
         ],
     );
-    let opened = outcome(
-        6,
-        &case,
-        format!("city-pd/case-opened-from-stoppage/{CASE_HEX}"),
-    );
+    let opened = outcome(6, &case, format!("city-pd/{CASE_OPENED}/{CASE_HEX}"));
     let mut county = act(
         7,
         EventActor::StateApparatus(77),

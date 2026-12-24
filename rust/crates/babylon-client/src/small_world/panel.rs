@@ -274,7 +274,7 @@ pub fn not_drawn_line(report: &FlowReport) -> String {
     let dollars = |stream: u16| {
         left_out(stream)
             .and_then(|v| i128::try_from(v).ok())
-            .map_or_else(too_large, human_numbers::currency_to_cent)
+            .map_or_else(too_large, human_numbers::money)
     };
     let capital_total = report
         .streams
@@ -729,7 +729,7 @@ fn spawn_table(body: &mut ChildSpawnerCommands, table: &Table) {
             };
             let money = |value: i128| {
                 (
-                    human_numbers::currency_to_cent(value),
+                    human_numbers::money(value),
                     Some((percent_of(money_units(value), money_scale), GOLD)),
                 )
             };

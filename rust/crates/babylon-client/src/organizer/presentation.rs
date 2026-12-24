@@ -3506,7 +3506,7 @@ mod tests {
                     .choice = choice;
                 let practice = review(&client, false, false, false);
                 assert!(
-                    practice.contains(&format!("{hours} of 16 organizer-hours")),
+                    practice.contains(&format!("{hours} of our 16 promised organizer-hours")),
                     "{practice}"
                 );
                 assert!(practice.contains("SET FOR PERIOD 6"), "{practice}");
@@ -4097,7 +4097,7 @@ mod tests {
             };
             let text = review(&client, false, false, false);
             assert!(text.contains(explanation), "{text}");
-            assert!(text.contains(&format!("Cost: {hours} of 16 organizer-hours")));
+            assert!(text.contains(&format!("Cost: {hours} of our 16 promised organizer-hours")));
             assert!(text.contains("It happens in period 6"));
             assert!(!text.contains("preserves the explicit standing-work authorization"));
         }

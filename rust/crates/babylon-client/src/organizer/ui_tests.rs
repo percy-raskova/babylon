@@ -225,7 +225,7 @@ fn reinforce_review_distinguishes_contact_purpose_from_contributor_concern() {
         "{review}"
     );
     assert!(
-        review.contains("Cost: 8 of 16 organizer-hours")
+        review.contains("Cost: 8 of our 16 promised organizer-hours")
             && review.contains("Our neighborhood work waits this once"),
         "{review}"
     );
@@ -2348,9 +2348,9 @@ fn native_comparison_measures_projected_costs_and_terms_inside_the_visible_cards
                 }
             }
             let cost = if viewport.x > 1400 {
-                "2 of 2"
+                "2 of our 2 promised"
             } else {
-                "8 of 16"
+                "8 of our 16 promised"
             };
             assert!(
                 copy.contains(cost) && copy.contains("When period 4 closes"),
@@ -4043,7 +4043,7 @@ fn native_review_opens_the_authenticated_terms_before_confirm_can_submit() {
     assert!(panel_has_visible_text(
         &mut app,
         true,
-        "Cost: 8 of 16 organizer-hours"
+        "Cost: 8 of our 16 promised organizer-hours"
     ));
     *app.world_mut()
         .get_mut::<Interaction>(confirm)

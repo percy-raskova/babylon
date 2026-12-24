@@ -1730,9 +1730,9 @@ mod tests {
             rows.each_ref()
                 .map(|row| super::super::workspace_copy::compact_terms(view, row)),
             [
-                format!("Cost: 2 of {hours} organizer-hours\nReadiness: workplace 7 of 16"),
+                format!("Cost: 2 of our {hours} promised organizer-hours\nReadiness: workplace 7 of 16"),
                 format!(
-                    "Cost: 2 of {hours} organizer-hours\nReadiness: neighbourhood 4 of 16 · workplace 7 of 16"
+                    "Cost: 2 of our {hours} promised organizer-hours\nReadiness: neighbourhood 4 of 16 · workplace 7 of 16"
                 ),
             ]
         );

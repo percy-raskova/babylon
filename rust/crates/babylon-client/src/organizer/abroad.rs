@@ -254,14 +254,22 @@ fn figures(row: &RegionAbroad, period: u64, full: bool) -> Vec<String> {
     if standing.hours_given == 0 {
         return lines;
     }
-    lines.push(format!(
-        "Of every 100 hours people there worked, {} went to others.",
-        hours_for_others(standing)
-    ));
-    lines.push(format!(
-        "Of every $100 of goods they needed, they went without ${}.",
-        in_a_hundred(standing.needs_unmet_bps, 10_000)
-    ));
+    // The last count of a region that broke away is from under its old rulers, so it isn't told as today's.
+    if row.loss.is_none() {
+        lines.push(format!(
+            "Of every 100 hours people there worked, {} went to others.",
+            hours_for_others(standing)
+        ));
+    }
+    lines.push(match in_a_hundred(standing.needs_unmet_bps, 10_000) {
+        0 if standing.needs_unmet_bps == 0 => {
+            "Its people got all the goods they needed.".to_owned()
+        }
+        0 => "Its people went without less than $1 of every $100 of goods they needed.".to_owned(),
+        short => {
+            format!("Of every $100 of goods they needed, they went without ${short}.")
+        }
+    });
     if full && standing.holder == RegionHolder::RulersOnACut {
         lines.push(format!(
             "For every 100 hours of police, its movement has {}. It wins past {}.",

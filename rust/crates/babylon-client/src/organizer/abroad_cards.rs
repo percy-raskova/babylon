@@ -134,7 +134,12 @@ fn ticket(cards: &mut ChildSpawnerCommands, at: usize, card: &RegionCard) {
             if let Some(stamp) = stamp {
                 sheet
                     .spawn((
-                        lay_out::pinned(lay_out::file(0.0), 16.0),
+                        // In the lower corner, off the longest names.
+                        Node {
+                            top: Val::Auto,
+                            bottom: Val::Px(14.0),
+                            ..lay_out::pinned(lay_out::file(0.0), 16.0)
+                        },
                         CardMotion::lying(Pose::FLAT.turned(-8.0)),
                         Pickable::IGNORE,
                     ))

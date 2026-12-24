@@ -238,6 +238,20 @@ fn the_board_opens_the_reading_where_the_world_counts_the_regions() {
 }
 
 #[test]
+fn needs_that_were_met_are_told_as_met() {
+    let mut row = region(ForeignCounterpart::Mexico, 230_000, None);
+    row.standing.needs_unmet_bps = 0;
+    let met = abroad::card(&row, 3, false).figures;
+    assert_eq!(met[2], "Its people got all the goods they needed.");
+    row.standing.needs_unmet_bps = 40;
+    let nearly = abroad::card(&row, 3, false).figures;
+    assert_eq!(
+        nearly[2],
+        "Its people went without less than $1 of every $100 of goods they needed."
+    );
+}
+
+#[test]
 fn the_full_view_tells_how_near_a_movement_is_to_winning() {
     let row = region(ForeignCounterpart::Mexico, 230_000, None);
     let full = abroad::card(&row, 3, true);
@@ -265,4 +279,9 @@ fn the_full_view_tells_how_near_a_movement_is_to_winning() {
     );
     assert_eq!(free.hold, Hold::Free);
     assert_eq!(free.lines[1], "It broke away in period 14.");
+    assert!(
+        !free.figures.iter().any(|told| told.contains("others")),
+        "the hours taken under its old rulers aren't told as today's: {:?}",
+        free.figures
+    );
 }

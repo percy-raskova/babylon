@@ -141,6 +141,11 @@ decisions:
     status: accepted
     date: '2026-12-23'
     file: ADR390_babylon_ships_as_a_debian_package.yaml
+  ADR398_a_maker_sells_on_a_bill_and_takes_the_loss:
+    title: Businesses that are short of cash buy on bills in the shipped game, pay their makers before their owners, and leave the maker with the loss of a bill a period late
+    status: accepted
+    date: '2026-12-23'
+    file: ADR398_a_maker_sells_on_a_bill_and_takes_the_loss.yaml
   ADR391_the_first_launch_fetches_city_pds_model:
     title: The first launch fetches City PD's decision model, and a computer that cannot run it keeps the rotation
     status: accepted

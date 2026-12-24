@@ -9,8 +9,9 @@ use babylon_tick::labour_access;
 
 use babylon_kernel::content_digest;
 use babylon_material_circuit::{
-    AidTransport, CommodityKind, CorridorId, GoodId, RollingProcessSupply, RouteId, RouteStage,
-    RouteStageCapacity, SharedCapacitySupply, SiteId, SupplierRoute, SupplierTransport, UnitId,
+    AidTransport, CommodityKind, CorridorId, GoodId, InstalledEquipmentCohort, ProcessId,
+    ReplenishmentPolicy, RollingProcessSupply, RouteId, RouteStage, RouteStageCapacity,
+    SharedCapacitySupply, SiteId, SupplierRoute, SupplierTransport, UnitId,
 };
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -352,6 +353,16 @@ fn fit_rooms(builder: &Builder<'_>, capacities: &mut BTreeMap<CorridorId, u64>) 
     Ok(())
 }
 
+/// The units of a process's largest opening cohort of machines; 0 where it holds none.
+fn largest_cohort(cohorts: &[InstalledEquipmentCohort], process: ProcessId) -> u64 {
+    cohorts
+        .iter()
+        .filter(|cohort| cohort.process_id == process)
+        .map(|cohort| cohort.units)
+        .max()
+        .unwrap_or(0)
+}
+
 /// What each buyer purchases of each good in all, over its restocking rows.
 fn purchased_in_all(rows: &[ReplenishmentPolicy]) -> BTreeMap<(SiteId, GoodId, UnitId), u128> {
     let mut wholes = BTreeMap::new();
@@ -444,14 +455,7 @@ fn traffic(builder: &Builder<'_>) -> Result<BTreeMap<CorridorId, u128>> {
                 .get(&binding.definition_id)
                 .ok_or(NationalOpeningError::Policy)?;
             let key = (definition.equipment_good_id, definition.equipment_unit_id);
-            let cohort = opening
-                .equipment_position
-                .cohorts
-                .iter()
-                .filter(|c| c.process_id == policy.process_id)
-                .map(|c| c.units)
-                .max()
-                .unwrap_or(0);
+            let cohort = largest_cohort(&opening.equipment_position.cohorts, policy.process_id);
             let ask = u128::from(cohort) * grams_of(&key)?;
             if every_way {
                 // The buyer may choose any of its makers, so each way carries the cohort.

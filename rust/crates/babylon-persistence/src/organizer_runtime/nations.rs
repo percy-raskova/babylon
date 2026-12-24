@@ -8,7 +8,7 @@ use babylon_tick::nations::{self, NATION_BODY, SETTLER_PROGRAM};
 use serde::{Deserialize, Serialize};
 use std::result::Result as StdResult;
 
-use super::abroad::whole;
+use super::abroad;
 use crate::national_economy::nations::NATION_PREFIX;
 use crate::runtime_session::RuntimeSessionErrorCode;
 
@@ -68,7 +68,7 @@ fn nation(
     resolver: &StableElementResolver,
     node: NodeId,
 ) -> Result<NationRow> {
-    let read = |field| whole(graph, node, field);
+    let read = |field| abroad::whole(graph, node, field);
     let key = match resolver.node_key(node) {
         Ok(StableElementKey::Node { local_name, .. }) => local_name.strip_prefix(NATION_PREFIX),
         _ => None,
@@ -113,10 +113,10 @@ pub(crate) fn read(
     Ok(Some(NationsPage {
         period,
         program: SettlerProgramRow {
-            since: whole(graph, program, "settler-program/since")?,
+            since: abroad::whole(graph, program, "settler-program/since")?,
             taken_micros: micros(graph, program, "settler-program/taken")?,
             paid_micros: micros(graph, program, "settler-program/paid")?,
-            next_cut_bps: whole(graph, program, nations::CUT)?,
+            next_cut_bps: abroad::whole(graph, program, nations::CUT)?,
         },
         nations,
     }))

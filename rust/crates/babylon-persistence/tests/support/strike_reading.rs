@@ -72,7 +72,7 @@ fn makes(live: &Session) -> String {
     rows.join(" ")
 }
 
-fn named(sites: &BTreeSet<SiteId>) -> String {
+fn names_of(sites: &BTreeSet<SiteId>) -> String {
     let names: Vec<String> = sites.iter().map(|site| short(*site)).collect();
     names.join(" ")
 }
@@ -147,23 +147,22 @@ impl StrikeReading {
                 makers.entry(good).or_default().insert(supplier);
             }
         }
-        // `BABYLON_STRIKE_PICK=shared` takes only a workplace whose every good another workplace makes too.
-        let shared = std::env::var("BABYLON_STRIKE_PICK").is_ok_and(|text| text == "shared");
+        // `BABYLON_STRIKE_PICK=shared` takes only a workplace whose every good another workplace makes too. Any
+        // other value names the workplace, by the first four bytes that a `STRIKE-READ` line prints: a rule that
+        // moves trade can change the choice, and two builds compare only at one workplace.
+        let pick = std::env::var("BABYLON_STRIKE_PICK").unwrap_or_default();
+        let shared = pick == "shared";
+        let named = |site: SiteId| pick.is_empty() || shared || short(site) == pick;
         let others_make = |site: SiteId| {
             last.handed
                 .keys()
                 .filter(|(supplier, buyer, _)| *supplier == site && *buyer != site)
                 .all(|(_, _, good)| makers.get(good).is_some_and(|sites| sites.len() > 1))
         };
-        // `BABYLON_STRIKE_PICK=<8 hex digits>` takes the workplace whose id opens with them.
-        let picked = std::env::var("BABYLON_STRIKE_PICK")
-            .ok()
-            .filter(|text| text != "shared");
         print_candidates(last, &paying, &buyers, &suppliers);
         let site = paying
             .iter()
-            .filter(|&&site| !shared || others_make(site))
-            .filter(|&&site| picked.as_ref().is_none_or(|text| short(site) == *text))
+            .filter(|&&site| named(site) && (!shared || others_make(site)))
             .filter_map(|site| {
                 let up = suppliers.get(site).map_or(0, BTreeSet::len);
                 let down = buyers.get(site).map_or(0, BTreeSet::len);
@@ -210,8 +209,8 @@ impl StrikeReading {
             last.employed.get(&site).copied().unwrap_or(0),
             made_by.join(" ")
         );
-        println!("{TAG}-BUYERS {}", named(&struck.buyers));
-        println!("{TAG}-SUPPLIERS {}", named(&struck.suppliers));
+        println!("{TAG}-BUYERS {}", names_of(&struck.buyers));
+        println!("{TAG}-SUPPLIERS {}", names_of(&struck.suppliers));
         self.struck = Some(struck);
         Some(site)
     }

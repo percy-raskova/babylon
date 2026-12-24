@@ -3,6 +3,7 @@
 //! table of this reader's own: for every kind of workplace, the people at work, the hours the bound on hiring was
 //! asked and what it cut by cause, and the stops and restarts. Nothing is asserted; a reader that
 //! refuses its period says so and the run goes on.
+use super::bills_reading;
 use super::country_bench::BenchPeriod;
 use super::equipment_count::EquipmentFacts;
 use super::first_periods::Facts;
@@ -284,6 +285,7 @@ impl TickReaders {
         }
         reader(|| self.providers.close(&self.holders, stepped, state));
         reader(|| site_money::close(stepped, state));
+        reader(|| bills_reading::close(&self.holders, stepped, state));
         reader(|| {
             money_by_holder::close(
                 &self.holders,

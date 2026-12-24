@@ -16,6 +16,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::{ReplenishmentPolicy, Result};
+use crate::financial::credit::Owing;
 use crate::{
     AccountId, CircuitAccounting, GoodId, InputOutputCoefficient, LaborCoefficient,
     MaterialCatalog, MaterialCircuitError, MaterialCircuitState, ProcessId, ProcessOutput, SiteId,
@@ -125,6 +126,7 @@ fn asked_batches(
             )?;
         }
     }
+    let owing = Owing::of(&economy.financial.bills)?;
     let mut spent = BTreeMap::<SiteId, i128>::new();
     for plan in &recurring.production {
         let Some(&site) = sites.get(&plan.process_id) else {
@@ -134,6 +136,7 @@ fn asked_batches(
             crate::capacity::process_available(catalog, state, plan.process_id, site, next_period)?;
         let per = per_batch.get(&plan.process_id).copied().unwrap_or(0);
         let cash = economy.book.cash(AccountId::Site(site))?.micro_units();
+        let cash = owing.after_bills(site, cash);
         let paid = spent.entry(site).or_insert(0);
         let batches = crate::adjustment::batches_within(
             plan.planned_batches.min(capacity),

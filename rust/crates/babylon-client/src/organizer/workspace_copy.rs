@@ -623,17 +623,27 @@ fn arrival_warning(client: &OrganizerClient, period: u64) -> Option<String> {
     ))
 }
 
-/// The households that joined us at this period's meeting, with the way to the list of our people.
-fn tell_joined(scope: &Scope, live: Option<&OrganizerView>, period: u64, bulletin: &mut Bulletin) {
-    let news = live.and_then(|view| {
-        super::membership::joined_news(view.meeting.as_ref()?, period, |workplace| {
-            super::organize_sites::workplace_name(view, workplace)
-        })
+/// Who joined us and who left us at this period's meeting, with the way to the list of our people.
+fn tell_members(scope: &Scope, live: Option<&OrganizerView>, period: u64, bulletin: &mut Bulletin) {
+    let told = live.and_then(|view| {
+        let notice = view.meeting.as_ref()?;
+        let place = |workplace| super::organize_sites::workplace_name(view, workplace);
+        Some([
+            super::membership::joined_news(notice, period, place),
+            super::membership::left_news(
+                notice,
+                |workplace| super::strike_sites::contract_ended(view, workplace),
+                place,
+            ),
+        ])
     });
-    let Some(news) = news else {
+    let news: Vec<String> = told.into_iter().flatten().flatten().collect();
+    if news.is_empty() {
         return;
-    };
-    bulletin.tell(&news);
+    }
+    for told in &news {
+        bulletin.tell(told);
+    }
     bulletin.link(
         &scope.session,
         period,
@@ -683,7 +693,7 @@ pub(super) fn bulletin(scope: &Scope) -> Bulletin {
     if let Some(news) = live.and_then(super::strike_fund::paid_news) {
         bulletin.tell(&news);
     }
-    tell_joined(scope, live, dispatch.period, &mut bulletin);
+    tell_members(scope, live, dispatch.period, &mut bulletin);
     let pay_cuts = live.map(super::pay_cuts::news).unwrap_or_default();
     for news in &pay_cuts.ours {
         bulletin.tell(news);

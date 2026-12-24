@@ -351,6 +351,7 @@ fn where_we_have_members_the_forecast_is_known_without_an_investigation() {
                 households: 2,
                 joined_period: view.period,
             }],
+            left: Vec::new(),
         });
     }
     app.update();

@@ -10,7 +10,7 @@ use babylon_practice_contract::{
     OrganizationBrought, OrganizationContract, OrganizationDetentions, OrganizationMember,
     OrganizationMemberId, OrganizationPoolFacts, OrganizationSliceFacts, OrganizationWorkplace,
     OrganizerChoice, OrganizerCommitment, OrganizerConfig, OrganizerDuesTerms,
-    OrganizerMaterialSupport, OrganizerOutcome, OrganizerPeriodJournal,
+    OrganizerLeaverNotice, OrganizerMaterialSupport, OrganizerOutcome, OrganizerPeriodJournal,
     OrganizerPeriodTimeResources, OrganizerRefusal, OrganizerSliceNotice, OrganizerState,
     OrganizerStrikeCall, OrganizerStrikeTerms, ResolvedOrganizerPeriod,
 };
@@ -663,6 +663,49 @@ fn a_slice_that_joined_during_a_call_stays_while_it_stands_and_may_leave_once_it
     );
 }
 
+/// A member slice that won its call counts the raise it signed for as long as the contract runs, as
+/// it counted the ask before (ADR348 R10, amended 2026-12-24). In period 5 the large slice, paid
+/// $6,000, has been brought nothing: 50 cents an hour on its 320 hours, $160 a period and $2,080 in
+/// the coming year, outweighs a year of its dues, $1,560. In the played strike that showed this,
+/// five of six slices left the period after they won.
+#[test]
+fn a_member_slice_stays_after_a_win_while_the_contract_runs() {
+    let config = config();
+    let (third, mut journal) = contact_at_a_ready_workplace(&config);
+    let pay = 2 * PAY_A_HOUSEHOLD;
+    let mut facts = invited_facts(pay, None, None);
+    for row in &mut facts {
+        row.asked_rise_micros_per_hour = Some(4 * STEP_MICROS);
+    }
+    let fourth = the_slices_decide(&config, &third, &mut journal, &facts);
+    let decided = |from_period, last_period, rise| {
+        let mut state = fourth.state.clone();
+        state.organization.as_mut().expect("the book").contracts = vec![OrganizationContract {
+            last_period,
+            ..OrganizationContract::won(SITE, UNIT, from_period, rise).expect("a term")
+        }];
+        let fifth = member_period(&config, &state, &mut journal.clone(), pay, None);
+        let row = fifth.journal.meeting.as_ref().expect("met").membership[0];
+        (row.decision, row.brought_micros)
+    };
+    assert_eq!(decided(5, 62, STEP_MICROS), (MembershipDecision::Stay, 0));
+    assert_eq!(
+        decided(5, 62, STEP_MICROS / 2),
+        (MembershipDecision::Leave, 0),
+        "$1,040 in the coming year is less than its dues"
+    );
+    assert_eq!(
+        decided(5, 13, STEP_MICROS),
+        (MembershipDecision::Leave, 0),
+        "a contract with nine periods to run brings $1,440"
+    );
+    assert_eq!(
+        decided(2, 3, STEP_MICROS),
+        (MembershipDecision::Leave, 320_000_000),
+        "a contract that has ended counts the two periods it ran and none after"
+    );
+}
+
 #[test]
 fn a_member_slice_paid_strike_pay_stays_while_it_covers_a_year_of_its_dues_and_gives_no_hours() {
     let config = config();
@@ -721,6 +764,24 @@ fn a_member_slice_paid_strike_pay_stays_while_it_covers_a_year_of_its_dues_and_g
         book.brought.is_empty(),
         "what the fund paid a member that left is not kept"
     );
+    // The player is told who left and both sides of the weighing, in that period alone.
+    let left = |state: &OrganizerState, journal: &OrganizerPeriodJournal| {
+        practice_contract::organizer_view(&config, state, journal, config.controlled_actor_id)
+            .expect("the view of the period")
+            .meeting
+            .expect("the meeting's notice")
+            .left
+    };
+    assert_eq!(
+        left(&leaves.state, &short_journal),
+        [OrganizerLeaverNotice {
+            member,
+            slice: Some(slice(2, 3)),
+            year_of_dues_micros: year_of_dues(large_pay),
+            brought_micros: year_of_dues(large_pay) - 1,
+        }]
+    );
+    assert!(left(&stays.state, &kept).is_empty(), "nobody left");
 }
 
 #[test]

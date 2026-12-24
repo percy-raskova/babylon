@@ -100,16 +100,6 @@ decisions:
     status: accepted
     date: '2026-12-23'
     file: ADR408_aid_is_weighed_at_what_the_goods_cost_to_supply.yaml
-  ADR403_the_country_pays_its_dependencies_food_aid_and_pensions:
-    title: The country's fund pays the people of five United States dependencies the food aid and the Social Security they are paid in fact
-    status: accepted
-    date: '2026-12-23'
-    file: ADR403_the_country_pays_its_dependencies_food_aid_and_pensions.yaml
-  ADR395_a_dependency_buys_outside_when_its_own_maker_is_short:
-    title: A workplace in a United States dependency also orders from three county makers and from every region abroad when its own place's one maker cannot fill the order
-    status: accepted
-    date: '2026-12-23'
-    file: ADR395_a_dependency_buys_outside_when_its_own_maker_is_short.yaml
   ADR400_pay_cuts_are_the_countys_news:
     title: The period's news tells each cut of pay in the organization's county, whole where our members work and grouped elsewhere, and the causal record files the county's steps of pay
     status: accepted

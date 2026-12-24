@@ -34,23 +34,18 @@ const NO_BOUND_SITE: &str =
 const NO_READING: &str =
     "This view shows no stock here to set against a period's use at the committed period.";
 
-/// One typed read and one pure composition; nothing else is consulted.
+/// The page's one reading of the country and one pure composition; nothing else is consulted.
 fn render(request: &CardRequest) -> CardOutcome {
     let Some(site) = request.workplace_site else {
         return CardOutcome::Missing(NO_BOUND_SITE.to_owned());
     };
-    let reader = match access::economy_reader(request.visibility) {
-        Ok(reader) => reader,
-        Err(error) => return CardOutcome::Refused(error.to_string()),
-    };
-    match reader.snapshot(request.campaign, request.tick) {
-        Ok(snapshot) => outcome(
-            &snapshot,
+    access::with_committed_snapshot(request, |snapshot| {
+        outcome(
+            snapshot,
             request,
             &crate::dossier::hex_bytes(site.as_bytes()),
-        ),
-        Err(error) => CardOutcome::Refused(error.to_string()),
-    }
+        )
+    })
 }
 
 /// The reading of a snapshot already in hand: refused when it is not the page's committed observation.

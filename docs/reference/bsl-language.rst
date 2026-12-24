@@ -4209,9 +4209,9 @@ their first declarations.
 
 **``:cost`` provenance.** Shipped content declares one intrinsic today:
 ``floor`` — ``(intrinsic floor :params (real) :returns int :cost 5)``,
-declared byte-identically in TWO packs (``decomposition.bsl`` and
-``vitality-attrition.bsl``; the co-load refusal that this duplication courts
-is #646, a loader matter this table does not govern). ``log`` —
+declared in ``decomposition.bsl``. The retired ``vitality-attrition.bsl``
+declared it byte-identically (the co-load refusal that such a duplication
+courts is #646, a loader matter this table does not govern). ``log`` —
 ``(intrinsic log :params (real) :returns real :cost 40)`` — was first declared
 by the retired Community pack's c07 (D210's divisor note), and
 ``rust/crates/babylon-tick/tests/fixtures/engine_hyperedges.bsl`` now declares

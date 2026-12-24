@@ -1159,7 +1159,7 @@ dir = "rust"
 run = "cargo build --workspace"
 
 [tasks."check:bsl-sentinels"]
-description = "bsl-lint's six repo-relationship and AST checks: citation-drift, google-rust-style, namespace-unique, rust-contract-authority, sfs-non-authorability, and wiring. google-rust-style enforces docs/agents/rust-style.md; its bool-parameter class and the 136-line macro-import grandfather register are report-only/residual by design. The authority check refuses retired Python gameplay-contract paths. The non-authorability check is a bounded dependency-direction and tracked/staged/untracked production-source exact-token check; it does not claim universal disguised-name recognition. Wired into rust:lint, and therefore rust:check-no-docs, ci:rust and the hosted Rust Lint job (static gate, no reference DB, no engine run)."
+description = "bsl-lint's six repo-relationship and AST checks: citation-drift, google-rust-style, namespace-unique, rust-contract-authority, sfs-non-authorability, and wiring. google-rust-style enforces docs/agents/rust-style.md; its bool-parameter class and the 135-line macro-import grandfather register are report-only/residual by design. The authority check refuses retired Python gameplay-contract paths. The non-authorability check is a bounded dependency-direction and tracked/staged/untracked production-source exact-token check; it does not claim universal disguised-name recognition. Wired into rust:lint, and therefore rust:check-no-docs, ci:rust and the hosted Rust Lint job (static gate, no reference DB, no engine run)."
 dir = "rust"
 run = "cargo run -p bsl-lint --locked -- all"
 

@@ -1532,6 +1532,7 @@ mod tests {
             },
             before: None,
             won_raise_in_rent_micros: in_rent,
+            breakup: None,
             movement: MovementStanding::NoOrganization,
         }
     }

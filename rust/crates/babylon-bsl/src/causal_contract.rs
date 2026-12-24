@@ -315,6 +315,14 @@ pub const GOVERNED_RULE_ATTRIBUTIONS: &[GovernedRuleAttribution] = &[
     governed_attribution("control-ratio/c02-publish-census", RuleRole::Mechanic),
     governed_attribution("control-ratio/c03-crisis", RuleRole::Recognizer),
     governed_attribution("control-ratio/c04-terminal", RuleRole::Recognizer),
+    GovernedRuleAttribution {
+        rule_id: "decomposition/labour-aristocracy",
+        role: RuleRole::Mechanic,
+        evidence: EvidenceClass::Derived,
+        owner: "Director",
+        date: "2026-12-23",
+        adr: "ADR394",
+    },
     governed_attribution("decomposition/p01-la-census", RuleRole::Mechanic),
     governed_attribution("decomposition/p02-superwage-warning", RuleRole::Mechanic),
     governed_attribution("decomposition/p03-trigger", RuleRole::Mechanic),
@@ -414,12 +422,28 @@ pub const GOVERNED_RULE_ATTRIBUTIONS: &[GovernedRuleAttribution] = &[
         adr: PROBABILITY_ADR,
     },
     GovernedRuleAttribution {
+        rule_id: "vitality/food-evidence",
+        role: RuleRole::Mechanic,
+        evidence: EvidenceClass::Derived,
+        owner: "Director",
+        date: "2026-12-23",
+        adr: "ADR393",
+    },
+    GovernedRuleAttribution {
         rule_id: "vitality/food-stamps",
         role: RuleRole::Mechanic,
         evidence: EvidenceClass::Derived,
         owner: "Director",
         date: "2026-12-23",
         adr: "ADR404",
+    },
+    GovernedRuleAttribution {
+        rule_id: "vitality/hunger",
+        role: RuleRole::Mechanic,
+        evidence: EvidenceClass::Derived,
+        owner: "Director",
+        date: "2026-12-23",
+        adr: "ADR393",
     },
     GovernedRuleAttribution {
         rule_id: "vitality/need-evidence",
@@ -429,8 +453,6 @@ pub const GOVERNED_RULE_ATTRIBUTIONS: &[GovernedRuleAttribution] = &[
         date: "2026-12-23",
         adr: "ADR404",
     },
-    governed_attribution("vitality/subsistence-clearing", RuleRole::Mechanic),
-    governed_attribution("vitality/subsistence-mortality", RuleRole::Mechanic),
     GovernedRuleAttribution {
         rule_id: "welfare/county-review-session",
         role: RuleRole::Intent,
@@ -1838,13 +1860,13 @@ mod tests {
 
     #[test]
     fn governed_attribution_rows_carry_the_required_provenance() {
-        assert_eq!(GOVERNED_RULE_ATTRIBUTIONS.len(), 32);
+        assert_eq!(GOVERNED_RULE_ATTRIBUTIONS.len(), 33);
         assert_eq!(
             GOVERNED_RULE_ATTRIBUTIONS
                 .iter()
                 .filter(|row| row.role == RuleRole::Mechanic)
                 .count(),
-            26
+            27
         );
         assert_eq!(
             GOVERNED_RULE_ATTRIBUTIONS
@@ -1868,6 +1890,12 @@ mod tests {
             let (evidence, date, adr) = match row.rule_id {
                 "class/orientation" => (EvidenceClass::Derived, "2026-12-17", "ADR366"),
                 "class/reading" => (EvidenceClass::Derived, "2026-12-04", "ADR342"),
+                "decomposition/labour-aristocracy" => {
+                    (EvidenceClass::Derived, "2026-12-23", "ADR394")
+                }
+                "vitality/food-evidence" | "vitality/hunger" => {
+                    (EvidenceClass::Derived, "2026-12-23", "ADR393")
+                }
                 "economics/class-fundamental-theorem" => {
                     (EvidenceClass::Derived, "2026-12-17", "ADR365")
                 }

@@ -238,6 +238,26 @@ consumer = "rust/crates/babylon-persistence/src/economic_catalog/preset.rs::nati
 effect = "A region abroad held by rulers on a cut breaks away once its movement's hours over the police's pass the part of their own work that going along leaves its people, and then sends the country nothing (ADR392). The class screen's imperial rent falls with it, and the period's news says which region and why (feature/world-abroad)."
 
 [[subsystem]]
+id = "rule/national/hunger"
+kind = "rule-file"
+status = "live"
+producer = "content/scenarios/national/hunger.bsl"
+consumer = "rust/crates/babylon-persistence/src/economic_catalog/preset.rs::national/hunger.bsl"
+effect = "Persons who got no food two periods running die. The map's food reading and the household page say how many (ADR393)."
+reason = "In the roster with [class_hypergraph] on, which the shipped Wayne game sets."
+tracking = "PER-405"
+
+[[subsystem]]
+id = "rule/national/class-breakup"
+kind = "rule-file"
+status = "live"
+producer = "content/scenarios/national/class-breakup.bsl"
+consumer = "rust/crates/babylon-persistence/src/economic_catalog/preset.rs::national/class-breakup.bsl"
+effect = "The persons and the imperial rent that the labour aristocracy lost since the period before, on the class screen's survival panel (ADR394)."
+reason = "In the roster with [class_hypergraph] on, which the shipped Wayne game sets."
+tracking = "PER-405"
+
+[[subsystem]]
 id = "rule/national/food-stamps"
 kind = "rule-file"
 status = "live"
@@ -300,21 +320,12 @@ reason = "Only #[cfg(test)] code, integration tests and the bsl-fuel-report dev 
 tracking = "wiring workstream (no PER issue yet)"
 
 [[subsystem]]
-id = "rule/theory/vitality-attrition"
-kind = "rule-file"
-status = "test-only"
-producer = "rust/crates/babylon-tick/content/rules/vitality-attrition.bsl"
-effect = "Attrition of the population's vitality."
-reason = "Only #[cfg(test)] code, integration tests and the bsl-fuel-report dev binary include it; not in the national roster (preset.rs). Its rules bind Python-era node types the national graph does not declare: port to the national vocabulary, add governed attribution, append to the roster."
-tracking = "wiring workstream (no PER issue yet)"
-
-[[subsystem]]
 id = "phase/vitality"
 kind = "phase"
 status = "live"
 producer = "rust/crates/babylon-tick/src/phase_order.rs::vitality"
 consumer = "content/scenarios/national/food-stamps.bsl::vitality"
-effect = "Who is owed food stamps, decided at the start of the period: rules named `vitality` home in this slot (ADR404)."
+effect = "Who has starved (ADR393) and who is owed food stamps, decided at the start of the period: rules named `vitality` home in this slot (ADR404)."
 
 [[subsystem]]
 id = "phase/territory"

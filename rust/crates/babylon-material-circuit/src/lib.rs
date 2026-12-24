@@ -10,8 +10,9 @@ pub use adjustment::{
     workplace_rates, AdjustmentReceipt, AdjustmentRule, AdvanceReturnReceipt,
     DeliveryPaymentReceipt, GoodsOfferReceipt, HiringBoundReceipt, HiringLimit, OwnerSpareReceipt,
     PayStepCause, PayStepReceipt, PlaceMoveReceipt, RestartReceipt, RestartTest,
-    RestingPriceReceipt, RestingPriceToCostReceipt, RestockSizingReceipt, StopHold, StopReceipt,
-    WorkplaceStanding, WorkplaceStandingRow, PAY_STEP_BPS, RESTART_QUIET_PERIODS,
+    RestingPriceReceipt, RestingPriceToCostReceipt, RestockSizingReceipt, StarvationReceipt,
+    StopHold, StopReceipt, WorkplaceStanding, WorkplaceStandingRow, PAY_STEP_BPS,
+    RESTART_QUIET_PERIODS,
 };
 mod agency_attendance;
 pub use agency_attendance::{
@@ -37,6 +38,7 @@ mod household_time;
 pub use household_lifecycle::{
     reconcile_resident_workforce, HouseholdLifecycleBook, HouseholdLifecyclePosition,
     HouseholdLifecycleRates, HouseholdLifecycleReceipt, ResidentAges, ResidentWorkforceAttrition,
+    StarvedHousehold,
 };
 mod inventory;
 mod maintenance;

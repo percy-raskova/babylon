@@ -25,6 +25,7 @@ use babylon_tick::class_orientation;
 use babylon_tick::class_reading;
 use babylon_tick::company_graph;
 use babylon_tick::food_stamps;
+use babylon_tick::hunger;
 use babylon_tick::labour_access;
 use babylon_tick::material_staffing::STAFFING_COMPOSITION_ID;
 use babylon_tick::ContentRuleSource;
@@ -503,6 +504,8 @@ fn every_production_rule_identity_is_governed_independently_of_its_content() {
         national.join("company-portfolio.bsl"),
         national.join("class-theory.bsl"),
         national.join("labour-access.bsl"),
+        national.join("class-breakup.bsl"),
+        national.join("hunger.bsl"),
         national.join("food-stamps.bsl"),
     ]));
 
@@ -556,13 +559,15 @@ fn every_production_rule_identity_is_governed_independently_of_its_content() {
         production_ids.len(),
         "duplicate production rule ID"
     );
+    // The native writers have no BSL rule, and none may take the identity of one.
     for native in [
         STAFFING_COMPOSITION_ID,
         company_graph::EVIDENCE_RULE,
         labour_access::EVIDENCE_RULE,
-        food_stamps::EVIDENCE_RULE,
         class_reading::CLASS_READING_ID,
         class_orientation::CLASS_ORIENTATION_ID,
+        food_stamps::EVIDENCE_RULE,
+        hunger::EVIDENCE_RULE,
     ] {
         assert!(
             production_ids.insert(native.to_owned()),

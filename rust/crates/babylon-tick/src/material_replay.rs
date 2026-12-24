@@ -10,6 +10,7 @@ use crate::class_orientation::{self, ClassOrientationError, Movement, Orientatio
 use crate::class_reading::{self, ClassReadingError, ClassReceipts};
 use crate::class_wage_hours::{self, HouseholdWageHours};
 use crate::food_stamps::{self, FoodStampsError};
+use crate::hunger::{self, HungerError};
 use crate::labour_access::{self, Closed, Home, LabourAccessError, RegionLife};
 use crate::material_staffing::{
     MaterialStaffingError, StaffingComposition, StaffingEffectContext, StaffingEffects,
@@ -51,7 +52,8 @@ use babylon_kernel::clock::CampaignDuration;
 use babylon_kernel::content_digest;
 use babylon_material_circuit::{
     AgencyAttendanceInput, AidResolveInput, AidTransport, CircuitAccounting, ClosedMaterialPeriod,
-    CollectionResolveInput, FinalDemandPrincipalId, GoodId, MaterialCatalog, MaterialCircuitError,
+    CollectionResolveInput, CompanyPortfolioRegister, CompanyPortfolioSelection,
+    FinalDemandPrincipalId, GoodId, MaterialCatalog, MaterialCircuitError,
     MaterialCircuitTransition, OrderReceipt, OrganizationAccountId, PayStepReceipt,
     PeriodCloseInputs, PeriodOrderError, PeriodOrders, UnitId, WithheldReceipt,
 };
@@ -76,6 +78,13 @@ pub enum MaterialBaseError {
     /// The class orientation of ledger 1.2 refused the period's receipts or its hypergraph.
     ClassOrientation(ClassOrientationError),
     Company(CompanyGraphError),
+    /// Who went without food, or who starved, did not cross the period boundary (ADR393).
+    Hunger(Box<HungerError>),
+    /// A BSL rule other than `vitality/hunger` could write who starves.
+    HungerFieldOwner {
+        rule_id: String,
+        field: String,
+    },
     /// The regions abroad and their lanes (ADR392).
     LabourAccess(LabourAccessError),
     /// What a household needs, or the food stamps it is owed, did not cross the period boundary (ADR404).
@@ -128,6 +137,11 @@ impl From<MaterialCircuitError> for MaterialBaseError {
         Self::World(error.into())
     }
 }
+impl From<HungerError> for MaterialBaseError {
+    fn from(error: HungerError) -> Self {
+        Self::Hunger(Box::new(error))
+    }
+}
 impl From<FoodStampsError> for MaterialBaseError {
     fn from(error: FoodStampsError) -> Self {
         Self::FoodStamps(Box::new(error))
@@ -143,6 +157,8 @@ pub(crate) struct MaterialBaseClose {
     pub(crate) world: PreparedMaterialWorld,
     pub(crate) staffing: StaffingEffects,
     pub(crate) company_writes: Vec<AuditReceipt>,
+    /// The writes of who went without food; empty unless the graph carries hunger (ADR393).
+    pub(crate) hunger_writes: Vec<AuditReceipt>,
     pub(crate) region_writes: Vec<AuditReceipt>,
     /// The writes of what each household needs and has; empty unless the graph has food stamps (ADR404).
     pub(crate) need_writes: Vec<AuditReceipt>,
@@ -170,7 +186,7 @@ pub(crate) struct MaterialBaseInputs<'a> {
     pub(crate) county_government: Option<&'a CountyGovernmentTerms>,
     /// City PD's recorded model odds for this period (Amendment AN), when the host asked.
     pub(crate) city_pd_odds: Option<&'a CityPdRecordedOdds>,
-    /// The good that is food; only a graph with food stamps reads it (ADR404).
+    /// The good that is food; only a graph with hunger (ADR393) or food stamps (ADR404) reads it.
     pub(crate) food: Option<GoodId>,
 }
 impl MaterialBaseInputs<'_> {
@@ -482,6 +498,21 @@ impl MaterialBaseInputs<'_> {
         )
     }
 
+    /// Leaves on each household what the rules of the next period read: who went without food (ADR393), and what it
+    /// needs and has (ADR404).
+    fn leave_household_counts(
+        &self,
+        graph: &mut impl GraphSubstrate,
+        context: StaffingEffectContext<'_>,
+        transition: &MaterialCircuitTransition,
+    ) -> Result<(Vec<AuditReceipt>, Vec<AuditReceipt>), MaterialBaseError> {
+        let (composition, food) = (self.labor, self.food);
+        let hungry = hunger::publish(graph, context, composition, transition, food)?;
+        let needy =
+            food_stamps::publish(graph, context, composition, self.catalog, transition, food)?;
+        Ok((hungry, needy))
+    }
+
     pub(crate) fn prepare(
         self,
         graph: &mut impl GraphSubstrate,
@@ -503,11 +534,8 @@ impl MaterialBaseInputs<'_> {
             let agency_inputs = self.agency_inputs(context.resolver)?;
             let collection_inputs = self.collection_inputs()?;
             let previous = self.opening.company_portfolios();
-            let selections = previous
-                .map(|register| portfolios::selections(graph, context, register))
-                .transpose()
-                .map_err(MaterialBaseError::Company)?
-                .unwrap_or_default();
+            let selections = selected(&*graph, context, previous)?;
+            let starved = hunger::starved(graph, context, composition)?;
             let access = labour_access::read(graph, context, self.catalog)
                 .map_err(MaterialBaseError::LabourAccess)?;
             let food_aid = food_stamps::claims(graph, context, composition, self.opening.state())?;
@@ -521,6 +549,7 @@ impl MaterialBaseInputs<'_> {
                     previous,
                     selections: &selections,
                     standing: None,
+                    starved: &starved,
                     limits: access.limits(),
                     food_aid: &food_aid,
                 },
@@ -532,14 +561,8 @@ impl MaterialBaseInputs<'_> {
             transition
                 .resident_workforce_attrition
                 .clone_from(&effects.attrition);
-            let need_writes = food_stamps::publish(
-                graph,
-                context,
-                composition,
-                self.catalog,
-                &transition,
-                self.food,
-            )?;
+            let (hunger_writes, need_writes) =
+                self.leave_household_counts(graph, context, &transition)?;
             // After payments and staffing close, the period's relations are read into the
             // class hypergraph (ADR342). Without the class layer this reads and writes nothing.
             let home = Home::read(&access, self.opening.state(), &transition)
@@ -553,8 +576,14 @@ impl MaterialBaseInputs<'_> {
                 &transition,
                 self.movement(&transition).as_ref(),
             )?;
-            let lives = RegionLife::read(&access, self.opening.state(), &transition, &wage_hours)
-                .map_err(MaterialBaseError::LabourAccess)?;
+            let lives = RegionLife::read(
+                &access,
+                self.opening.state(),
+                &transition,
+                &wage_hours,
+                self.food,
+            )
+            .map_err(MaterialBaseError::LabourAccess)?;
             let world = self.opening.prepare_transition(
                 self.catalog,
                 transition,
@@ -582,6 +611,7 @@ impl MaterialBaseInputs<'_> {
                 world,
                 staffing: effects,
                 company_writes,
+                hunger_writes,
                 region_writes,
                 need_writes,
                 class_writes,
@@ -590,6 +620,19 @@ impl MaterialBaseInputs<'_> {
             })
         }
     }
+}
+
+/// What the companies' portfolios chose for the period; nothing without a register of them.
+fn selected(
+    graph: &impl GraphSubstrate,
+    context: StaffingEffectContext<'_>,
+    register: Option<&CompanyPortfolioRegister>,
+) -> Result<Vec<CompanyPortfolioSelection>, MaterialBaseError> {
+    Ok(register
+        .map(|register| portfolios::selections(graph, context, register))
+        .transpose()
+        .map_err(MaterialBaseError::Company)?
+        .unwrap_or_default())
 }
 
 /// Writes the companies' portfolios of the closed period to the graph; nothing without a register of them.
@@ -907,7 +950,7 @@ pub struct MaterialReplaySession<G> {
     /// The county's government terms (ADR364): captured definitions, held beside the register as
     /// the catalog is, never in its bytes.
     county_government: Option<CountyGovernmentTerms>,
-    /// The good that is food (ADR404): captured content, held beside the register as the catalog is, never in
+    /// The good that is food (ADR393, ADR404): captured content, held beside the register as the catalog is, never in
     /// its bytes.
     food: Option<GoodId>,
 }
@@ -996,7 +1039,7 @@ impl<G: GraphSubstrate + CanonicalState + AllocatorState + DetachedCopy> Materia
             food: None,
         })
     }
-    /// The session told which good is food, which a graph with food stamps needs (ADR404).
+    /// The session told which good is food, which a graph with hunger (ADR393) or food stamps (ADR404) needs.
     #[must_use]
     pub const fn with_food(mut self, food: GoodId) -> Self {
         self.food = Some(food);

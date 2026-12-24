@@ -14,8 +14,8 @@ use crate::observer_material::{self, ObserverFrameClose};
 use babylon_graph::stable_element::StableElementKey;
 use babylon_kernel::economic_location::EconomicLocation;
 use babylon_material_circuit::{
-    AccountId, CashTransferPurpose, CircuitAccounting, FinalDemandPrincipalId, GoodId,
-    HouseholdLifecycleReceipt, HouseholdStock, HouseholdTimeReceipt, MoneyLocation,
+    AccountId, AdjustmentReceipt, CashTransferPurpose, CircuitAccounting, FinalDemandPrincipalId,
+    GoodId, HouseholdLifecycleReceipt, HouseholdStock, HouseholdTimeReceipt, MoneyLocation,
     MoneyTransferPurpose, OutboundOrderId, PublicTransferTreatment, ResidentAges, UnitId,
 };
 use babylon_tick::material_world::MaterialTickReceipts;
@@ -47,8 +47,9 @@ pub struct HouseholdPeriodReport {
 }
 
 impl HouseholdPeriodReport {
-    /// Version 3 adds the opening role and settled ownership payments and cash support.
-    pub const VERSION: u8 = 3;
+    /// Version 4 adds the dead of hunger. Version 3 added the opening role and settled ownership
+    /// payments and cash support.
+    pub const VERSION: u8 = 4;
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -83,7 +84,10 @@ pub struct HouseholdPopulationReport {
     pub opening_households: u64,
     pub closing_households: u64,
     pub births: u64,
+    /// Every death of the period.
     pub deaths: AgeCounts,
+    /// The deaths of hunger among them (ADR393).
+    pub starved: AgeCounts,
     pub reached_16: u64,
     pub reached_18: u64,
     pub reached_65: u64,
@@ -250,7 +254,7 @@ fn read_household(
         .household_lifecycle
         .iter()
         .find(|r| r.principal_id == id)
-        .map(HouseholdPopulationReport::from);
+        .map(|flow| HouseholdPopulationReport::from_close(flow, &rows.adjustments));
     let hours = rows.household_time.iter().find(|r| r.principal_id == id);
     let contribution_used = contributions
         .iter()
@@ -428,8 +432,17 @@ fn cash(
     })
 }
 
-impl From<&HouseholdLifecycleReceipt> for HouseholdPopulationReport {
-    fn from(flow: &HouseholdLifecycleReceipt) -> Self {
+impl HouseholdPopulationReport {
+    fn from_close(flow: &HouseholdLifecycleReceipt, adjustments: &[AdjustmentReceipt]) -> Self {
+        let starved = adjustments
+            .iter()
+            .find_map(|row| match row {
+                AdjustmentReceipt::Starvation(row) if row.principal_id == flow.principal_id => {
+                    Some(row.deaths)
+                }
+                _ => None,
+            })
+            .unwrap_or_default();
         Self {
             opening: (&flow.opening).into(),
             closing: (&flow.closing).into(),
@@ -437,6 +450,7 @@ impl From<&HouseholdLifecycleReceipt> for HouseholdPopulationReport {
             closing_households: flow.closing_households,
             births: flow.births,
             deaths: (&flow.deaths).into(),
+            starved: (&starved).into(),
             reached_16: flow.reached_16,
             reached_18: flow.reached_18,
             reached_65: flow.reached_65,

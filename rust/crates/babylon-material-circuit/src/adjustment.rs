@@ -20,7 +20,8 @@ pub(crate) use policy::{admit, asks, is_shared_service};
 pub use receipts::{
     AdjustmentReceipt, AdvanceReturnReceipt, DeliveryPaymentReceipt, GoodsOfferReceipt,
     HiringBoundReceipt, HiringLimit, OwnerSpareReceipt, PlaceMoveReceipt, RestartReceipt,
-    RestartTest, RestingPriceReceipt, RestingPriceToCostReceipt, RestockSizingReceipt, StopReceipt,
+    RestartTest, RestingPriceReceipt, RestingPriceToCostReceipt, RestockSizingReceipt,
+    StarvationReceipt, StopReceipt,
 };
 pub(crate) use rest::resting_among;
 #[cfg(test)]

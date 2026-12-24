@@ -8,7 +8,7 @@ mod household;
 mod site_procurement;
 mod tiers;
 pub use bills::{AllBillsReading, BillStanding, SiteBillsReading};
-pub use household::HouseholdPeriodReport;
+pub use household::{AgeCounts, HouseholdPeriodReport, HouseholdPopulationReport};
 pub use site_procurement::{
     CommodityOutcome, EarlierOrderDelivery, ProcurementQuantities, SiteProcurementOrder,
     SiteProcurementReading, StockPosition,
@@ -16,10 +16,10 @@ pub use site_procurement::{
 mod counties;
 
 pub use class_graph::{
-    ClassLink, ClassLinkTarget, ClassNode, ClassOrientation, ClassRelation, ClassSurvival,
-    CountyClassGraph, MovementStanding, OtherOwners, OwnerNode, OwnersAggregate, PublicClassGraph,
-    PublicClassLink, PublicLinkTarget, SurvivalWeighing, WorkforceGroup, WorkforceGroupKey,
-    WorkplacePlacement, NAMED_OWNERS, PUBLIC_UNITS,
+    ClassBreakup, ClassLink, ClassLinkTarget, ClassNode, ClassOrientation, ClassRelation,
+    ClassSurvival, CountyClassGraph, MovementStanding, OtherOwners, OwnerNode, OwnersAggregate,
+    PublicClassGraph, PublicClassLink, PublicLinkTarget, SurvivalWeighing, WorkforceGroup,
+    WorkforceGroupKey, WorkplacePlacement, NAMED_OWNERS, PUBLIC_UNITS,
 };
 
 pub use company_decision::CompanyDecisionReport;

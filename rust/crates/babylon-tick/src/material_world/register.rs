@@ -2879,6 +2879,7 @@ struct OpeningRecords<'a> {
     programs: &'a [PublicProgramReceipt],
     adjustments: &'a [AdjustmentReceipt],
     members: &'a [StaffingMemberReceipt],
+    lifecycle: &'a [HouseholdLifecycleReceipt],
     prices: &'a [PriceReceipt],
     service_markets: &'a [ServiceMarketReceipt],
     demand: &'a [HouseholdDemandReceipt],
@@ -2903,6 +2904,7 @@ impl<'a> OpeningRecords<'a> {
             programs: &transition.public_programs,
             adjustments: &transition.adjustments,
             members: &transition.staffing_members,
+            lifecycle: &transition.household_lifecycle,
             prices: &transition.prices,
             service_markets: &transition.service_markets,
             demand: &transition.household_demand,
@@ -2938,6 +2940,7 @@ fn validate_opening_records(records: &OpeningRecords<'_>) -> Result<(), Material
         records.programs,
     )?;
     adjustment_receipt::validate(records.adjustments, records.members)?;
+    adjustment_receipt::validate_starvation(records.adjustments, records.lifecycle)?;
     let rests = Rests::new(records.adjustments)?;
     recurring_receipt::validate_held(records.prices, &rests)?;
     service_receipt::validate_held(records.service_markets, &rests, records.priced)
@@ -3904,6 +3907,7 @@ pub fn decode_material_receipts(bytes: &[u8]) -> Result<MaterialTickReceipts, Ma
         programs: &result.public_programs,
         adjustments: &result.adjustments,
         members: &result.staffing_members,
+        lifecycle: &result.household_lifecycle,
         prices: &result.prices,
         service_markets: &result.service_markets,
         demand: &result.household_demand,

@@ -271,6 +271,7 @@ fn figures(row: &RegionAbroad, period: u64, full: bool) -> Vec<String> {
             format!("Of every $100 of goods they needed, they went without ${short}.")
         }
     });
+    lines.push(hunger(standing));
     if full && standing.holder == RegionHolder::RulersOnACut {
         lines.push(format!(
             "For every 100 hours of police, its movement has {}. It wins past {}.",
@@ -286,6 +287,32 @@ fn figures(row: &RegionAbroad, period: u64, full: bool) -> Vec<String> {
     }
     lines
 }
+
+/// Who died of hunger in a region (ADR393), and why nobody did where nobody did.
+fn hunger(standing: RegionStanding) -> String {
+    let meals = 100 - in_a_hundred(standing.food_short_bps, 10_000).min(100);
+    let worst = format!("Its worst-off households had {meals} of every 100 meals they needed");
+    match (standing.starved, standing.food_short_bps) {
+        (0, 0) => "They had all the food they needed, so nobody died of hunger.".to_owned(),
+        (0, short) if short <= BARE_BPS => {
+            format!("{worst}. Nobody died of hunger, because people can live on half.")
+        }
+        (0, _) => {
+            format!(
+                "{worst}. Nobody has died of hunger yet: it takes two periods on less than half."
+            )
+        }
+        (1, _) => format!("1 person there died of hunger. {worst}."),
+        (dead, _) => format!(
+            "{} people there died of hunger. {worst}.",
+            human_numbers::grouped(u128::from(dead))
+        ),
+    }
+}
+
+/// The part of its food, in basis points, that a household can go without and bury nobody: its people share down to
+/// half (ADR393).
+const BARE_BPS: u64 = 5_000;
 
 /// Of every 100 hours a movement needs to take its region, those it has: its region changes hands past 100.
 /// `None` where nobody pays police there, or where no hour of the region's work comes back to it.

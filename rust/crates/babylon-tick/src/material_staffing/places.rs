@@ -11,14 +11,16 @@ use super::{
     MaterialStaffingError, StaffingComposition, StaffingEffectContext, StaffingEffects,
     EMPLOYED_POPULATION, PREVIOUS_UNRETAINED_HOURS, RESERVE_POPULATION, STAFFING_COMPOSITION_ID,
 };
+use crate::company_graph::{self, RESTART_DOLLARS, RESTART_PLANTS};
 use babylon_bsl::causal_contract::{self, EvidenceClass, RuleContract, RuleRole};
 use babylon_bsl::structural_verbs::{EffectExecutor, PendingWrite};
 use babylon_bsl::types::{BslType, FieldKind};
 use babylon_bsl::write_log::CollectingWriteLog;
 use babylon_graph::substrate::{GraphSubstrate, NodeId};
 use babylon_material_circuit::{
-    ClosedMaterialPeriod, MaterialCatalog, PlaceStaffing, PoolMembers, SiteId,
-    StaffingMemberReceipt, StopHold, UnitId, WorkplaceStanding, WorkplaceStandingRow,
+    ClosedMaterialPeriod, CompanyId, CompanyPayoutPolicy, MaterialCatalog, PlaceStaffing,
+    PoolMembers, RestartAsk, SiteId, StaffingMemberReceipt, StopHold, UnitId, WorkplaceStanding,
+    WorkplaceStandingRow,
 };
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -30,9 +32,6 @@ pub const PERIODS_SINCE_WORK: &str = "business/periods-since-work";
 
 /// The same, counted again from 0 at a restart.
 pub const QUIET_PERIODS: &str = "business/quiet-periods";
-
-/// The whole dollars its restart asked of the company that owns it at the last close and did not get (ADR464).
-pub const RESTART_ASKS: &str = "business/restart-asks";
 
 /// What the stop rule remembers of a workplace from one close to the next, on its BUSINESS node.
 pub const STANDING_FIELDS: [&str; 3] = [STOP_HOLD, PERIODS_SINCE_WORK, QUIET_PERIODS];
@@ -50,19 +49,78 @@ fn validate_standing_fields(
     Ok(())
 }
 
-/// Whether the world declares what a restart asked of a company. A game saved before ADR464 does not, and its catalog
-/// has no company hold money back.
-fn keeps_asks(context: StaffingEffectContext<'_>) -> bool {
-    context
-        .types
-        .fields
-        .get(RESTART_ASKS)
-        .is_some_and(|declaration| {
-            declaration.ty == BslType::Int && declaration.kind == FieldKind::Extensive
-        })
+/// The companies whose nodes keep what their stopped plants asked of them (ADR464): every company of a world that has
+/// them hold money back, else none.
+#[must_use]
+pub fn companies_asked(catalog: &MaterialCatalog) -> &[CompanyPayoutPolicy] {
+    let hold_back = catalog
+        .market_clearing
+        .as_ref()
+        .is_some_and(|policy| policy.company_restart_return_bps.is_some());
+    if hold_back {
+        &catalog.company_payouts
+    } else {
+        &[]
+    }
 }
 
-/// What the stop rule remembers of every workplace, read from the BUSINESS nodes before the close.
+/// The node of each company, in the order given.
+fn company_nodes(
+    graph: &impl GraphSubstrate,
+    context: StaffingEffectContext<'_>,
+    companies: &[CompanyPayoutPolicy],
+) -> Result<Vec<(CompanyId, NodeId)>, MaterialStaffingError> {
+    let scope = context.resolver.scenario_scope();
+    companies
+        .iter()
+        .map(|row| {
+            let key = company_graph::company_key(scope, row.company);
+            Ok((
+                row.company,
+                composition::resolve_node(graph, context, &key, "COMPANY")?,
+            ))
+        })
+        .collect()
+}
+
+/// What the stopped plants of each company asked of it at the last close, read from the COMPANY nodes (ADR464).
+fn read_asks(
+    graph: &impl GraphSubstrate,
+    context: StaffingEffectContext<'_>,
+    companies: &[CompanyPayoutPolicy],
+) -> Result<BTreeMap<CompanyId, RestartAsk>, MaterialStaffingError> {
+    company_nodes(graph, context, companies)?
+        .into_iter()
+        .map(|(company, node)| {
+            let ask = RestartAsk {
+                plants: composition::read_stock(graph, node, RESTART_PLANTS, &context)?,
+                dollars: composition::read_stock(graph, node, RESTART_DOLLARS, &context)?,
+            };
+            Ok((company, ask))
+        })
+        .collect()
+}
+
+/// The writes of what stopped plants asked of their companies at this close.
+fn ask_writes(
+    companies: &[(CompanyId, NodeId)],
+    asks: &BTreeMap<CompanyId, RestartAsk>,
+    writes: &mut Vec<PendingWrite>,
+) -> Result<(), MaterialStaffingError> {
+    for (company, node) in companies {
+        let ask = asks.get(company).copied().unwrap_or_default();
+        writes.push(composition::typed_write(*node, RESTART_PLANTS, ask.plants)?);
+        writes.push(composition::typed_write(
+            *node,
+            RESTART_DOLLARS,
+            ask.dollars,
+        )?);
+    }
+    Ok(())
+}
+
+/// What the stop rule remembers of every workplace, read from the BUSINESS nodes before the close, and what stopped
+/// plants asked of their companies (ADR464), from the COMPANY nodes.
 ///
 /// A workplace the rule has not yet seen reads as free with nothing counted, which is the row the engine
 /// makes for it.
@@ -72,6 +130,7 @@ pub fn read_standing(
     graph: &impl GraphSubstrate,
     context: StaffingEffectContext<'_>,
     composition: &StaffingComposition,
+    companies: &[CompanyPayoutPolicy],
 ) -> Result<WorkplaceStanding, MaterialStaffingError> {
     validate_standing_fields(context)?;
     let mut rows = composition::reserved(composition.bindings().len())?;
@@ -87,14 +146,11 @@ pub fn read_standing(
             hold,
             periods_since_work: composition::read_stock(graph, node, PERIODS_SINCE_WORK, &context)?,
             quiet_periods: composition::read_stock(graph, node, QUIET_PERIODS, &context)?,
-            restart_asks: if keeps_asks(context) {
-                composition::read_stock(graph, node, RESTART_ASKS, &context)?
-            } else {
-                0
-            },
         });
     }
-    WorkplaceStanding::from_rows(rows).map_err(|_| MaterialStaffingError::Standing)
+    let standing =
+        WorkplaceStanding::from_rows(rows).map_err(|_| MaterialStaffingError::Standing)?;
+    Ok(standing.with_restart_asks(read_asks(graph, context, companies)?))
 }
 
 /// Each pool's members, in the composition's order: by member id, which is the order the engine reads.
@@ -150,11 +206,10 @@ fn pool_writes(
     Ok(())
 }
 
-/// The writes of what the stop rule remembers after the close, one workplace a row; with what its restart asked of its
-/// company where the world keeps that (ADR464).
+/// The writes of what the stop rule remembers after the close, one workplace a row.
 fn standing_writes(
     workplaces: &BTreeMap<SiteId, NodeId>,
-    (standing, keeps_asks): (&WorkplaceStanding, bool),
+    standing: &WorkplaceStanding,
     writes: &mut Vec<PendingWrite>,
 ) -> Result<(), MaterialStaffingError> {
     for row in standing.rows() {
@@ -177,15 +232,6 @@ fn standing_writes(
             QUIET_PERIODS,
             row.quiet_periods,
         )?);
-        if keeps_asks {
-            writes.push(composition::typed_write(
-                node,
-                RESTART_ASKS,
-                row.restart_asks,
-            )?);
-        } else if row.restart_asks > 0 {
-            return Err(MaterialStaffingError::Standing);
-        }
     }
     Ok(())
 }
@@ -251,11 +297,9 @@ pub fn apply_place_staffing(
         )?);
         workplaces.insert(receipt.binding().site_id(), opening.workplaces[index]);
     }
-    standing_writes(
-        &workplaces,
-        (&placed.standing, keeps_asks(context)),
-        &mut pending,
-    )?;
+    standing_writes(&workplaces, &placed.standing, &mut pending)?;
+    let companies = company_nodes(graph, context, companies_asked(catalog))?;
+    ask_writes(&companies, placed.standing.restart_asks(), &mut pending)?;
     let mut log = CollectingWriteLog::new();
     log.records
         .try_reserve_exact(pending.len())

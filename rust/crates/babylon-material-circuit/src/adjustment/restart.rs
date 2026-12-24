@@ -23,12 +23,12 @@ use super::receipts::{
 };
 use super::rest::{self, Product};
 use super::restart_wages;
-use super::standing::{StopHold, WorkplaceStanding, WorkplaceStandingRow};
+use super::standing::{RestartAsk, StopHold, WorkplaceStanding, WorkplaceStandingRow};
 use crate::custom::SharedCustom;
 use crate::financial::credit::Owing;
 use crate::financial::hold_back;
 use crate::{
-    AccountId, CashTransferPurpose, CircuitAccounting, FinalDemandPrincipalId, GoodId,
+    AccountId, CashTransferPurpose, CircuitAccounting, CompanyId, FinalDemandPrincipalId, GoodId,
     HistoricalCostBook, IncomeReceipt, LaborCoefficient, MaterialCatalog, MaterialCircuitError,
     MaterialCircuitState, MaterialCircuitTransition, MonetaryBook, MonetaryCircuit,
     MoneyTransferReceipt, PricePolicy, ProcessId, PublicTransferTreatment, RecurringEconomy,
@@ -123,22 +123,25 @@ fn passed_over(
 /// What each candidate's owner put into it: the owner and the money, or nothing.
 type Seats = BTreeMap<SiteId, Option<(AccountId, i128)>>;
 
-/// What each plant that would pay asked of its company at this close and did not get, written on its row for the next
-/// close; every other row is cleared, so money held back is judged again each period (ADR464).
-fn write_asks(
-    standing: &mut WorkplaceStanding,
+/// What the plants that would pay asked of each company at this close and did not get, for its next payout. What was
+/// asked at the last close is gone, so money held back is judged again each period (ADR464).
+fn asks_of(
     (candidates, seat_of): (&[Candidate], &Seats),
     owner_of: impl Fn(SiteId) -> Option<AccountId>,
-) -> Result<()> {
-    standing.clear_asks();
+) -> Result<BTreeMap<CompanyId, RestartAsk>> {
+    let arithmetic = MaterialCircuitError::Arithmetic;
+    let mut asks = BTreeMap::<CompanyId, RestartAsk>::new();
     for candidate in candidates {
         let unpaid = !matches!(seat_of.get(&candidate.site), Some(Some(_)));
-        if unpaid && matches!(owner_of(candidate.site), Some(AccountId::Company(_))) {
-            standing.row_mut(candidate.site).restart_asks =
-                hold_back::whole_dollars(candidate.money)?;
-        }
+        let (true, Some(AccountId::Company(company))) = (unpaid, owner_of(candidate.site)) else {
+            continue;
+        };
+        let ask = asks.entry(company).or_default();
+        let dollars = hold_back::whole_dollars(candidate.money)?;
+        ask.plants = ask.plants.checked_add(1).ok_or(arithmetic)?;
+        ask.dollars = ask.dollars.checked_add(dollars).ok_or(arithmetic)?;
     }
-    Ok(())
+    Ok(asks)
 }
 
 /// Write on each company's receipt what its plants took of the money it held back, and keep the rest of that money out
@@ -1518,9 +1521,8 @@ pub(crate) fn restart_stopped(
     let seated = seat(&candidates, |site| tables.holder_of(site), &mut spares);
     let seat_of: Seats = first_by(&seated, |(site, _)| *site, |(_, seat)| *seat);
     if least_bps.is_some() {
-        write_asks(standing, (&candidates, &seat_of), |site| {
-            tables.holder_of(site)
-        })?;
+        let asks = asks_of((&candidates, &seat_of), |site| tables.holder_of(site))?;
+        *standing = std::mem::take(standing).with_restart_asks(asks);
         settle_holds(&mut transition.adjustments, &seated, &mut spares)?;
     }
     let receipts = settle_tests(
@@ -1660,7 +1662,7 @@ fn bound_again(
 mod tests {
     use super::*;
     use crate::{
-        CashAccount, CompanyId, FinalDemandPrincipalId, HeldForRestartReceipt, IncomeStatement,
+        CashAccount, FinalDemandPrincipalId, HeldForRestartReceipt, IncomeStatement,
         MoneyTransferPurpose,
     };
 
@@ -3436,9 +3438,15 @@ mod tests {
                 }));
             let standing = WorkplaceStanding::from_rows(vec![WorkplaceStandingRow {
                 quiet_periods: RESTART_QUIET_PERIODS,
-                restart_asks: 7,
                 ..WorkplaceStandingRow::new(workplace(1))
-            }])?;
+            }])?
+            .with_restart_asks(BTreeMap::from([(
+                company(),
+                RestartAsk {
+                    plants: 1,
+                    dollars: 7,
+                },
+            )]));
             Ok((
                 MaterialCatalog::try_new(definition)?,
                 transition,
@@ -3483,7 +3491,10 @@ mod tests {
             Ok((
                 test,
                 money,
-                standing.row_of(workplace(1)).restart_asks,
+                standing
+                    .restart_asks()
+                    .get(&company())
+                    .map_or(0, |ask| ask.dollars),
                 put_in.expect("the company's receipt"),
             ))
         }

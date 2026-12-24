@@ -4,14 +4,15 @@
 //! one shareholder is the household that owned them.
 
 use babylon_circuit_worlds::doubled;
-use babylon_circuit_worlds::{Household, Kind, Place, ShockBook, Workplace, World};
+use babylon_circuit_worlds::{Household, Place, ShockBook, World};
 use babylon_kernel::currency::Currency;
 use babylon_material_circuit::{
     self as engine, AccountId, AdjustmentReceipt, AdjustmentRule, CapitalAccount, CashAccount,
     CircuitAccounting, CompanyId, CompanyPayoutPolicy, HeldForRestartReceipt, HistoricalCostBook,
     MaterialCatalog, MaterialCircuitState, MaterialCircuitTransition, MonetaryBook, PlaceStaffing,
-    PoolMembers, StaffingState, StopHold, WorkplaceStanding, WorkplaceStandingRow,
+    PoolMembers, RestartAsk, StaffingState, WorkplaceStanding,
 };
+use std::collections::BTreeMap;
 
 const COMPANY: AccountId = AccountId::Company(company());
 
@@ -99,28 +100,22 @@ fn close(
     Closed { transition, placed }
 }
 
-/// The first two closes, where the clinic of place A asked the company for `asks` dollars at the close before them.
+/// The first two closes, where a plant asked the company for `asks` dollars at the close before them.
 fn two_closes(asks: u64) -> [MaterialCircuitTransition; 2] {
     let (world, catalog, state) = world_with_a_company();
-    let standing = WorkplaceStanding::from_rows(vec![WorkplaceStandingRow {
-        site_id: Workplace {
-            place: Place::A,
-            kind: Kind::Clinic,
-        }
-        .site_id(),
-        hold: StopHold::Free,
-        periods_since_work: 0,
-        quiet_periods: 0,
-        restart_asks: asks,
-    }])
-    .expect("one row");
+    let ask = RestartAsk {
+        plants: u64::from(asks > 0),
+        dollars: asks,
+    };
+    let standing =
+        WorkplaceStanding::opening().with_restart_asks(BTreeMap::from([(company(), ask)]));
     let staffing = doubled::staffing_of(&world).expect("staffing").1;
     let members = doubled::pool_members_of(&world).expect("members");
     let first = close(&catalog, &state, (&staffing, &members), &standing);
     let kept = &first.placed.standing;
     assert!(
-        kept.rows().iter().all(|row| row.restart_asks == 0),
-        "the clinic works, so it asks nothing for the next close"
+        kept.restart_asks().is_empty(),
+        "every plant works, so none asks anything for the next close"
     );
     let people = (&first.placed.state, first.placed.members.as_slice());
     let second = close(&catalog, &first.transition.state, people, kept);
@@ -188,7 +183,7 @@ fn a_company_holds_back_what_a_plant_asked_and_pays_out_the_rest() {
 fn what_no_plant_took_is_paid_out_at_the_next_close() {
     let [first, second] = two_closes(1);
     assert_eq!(cash(&first, COMPANY), 1_000_000);
-    // The clinic asked nothing at that close, so nothing is held at the next and the dollar is paid out with the rest.
+    // No plant asked anything at that close, so nothing is held at the next and the dollar is paid out with the rest.
     assert_eq!(held(&second), []);
     assert_eq!(cash(&second, COMPANY), 0);
     let earned: i128 = second

@@ -1913,7 +1913,7 @@ pub(crate) struct HouseholdSupportInputs<'a> {
     agency: Option<PendingAgency>,
     /// What the hours that were asked of each merchant would cost it in wages (ADR383).
     handling: &'a BTreeMap<SiteId, i128>,
-    /// What the rules remember of each workplace: what a stopped one asked of its company (ADR464).
+    /// What the rules remember from the last close: what stopped plants asked of their companies (ADR464).
     standing: Option<&'a WorkplaceStanding>,
 }
 
@@ -1958,7 +1958,7 @@ pub(crate) fn close_household_finance(
     )?;
     // Where the market policy asks, each workplace sets its fund for equipment aside before its owners are paid.
     crate::equipment::fund::set_aside(catalog, state, costs)?;
-    let asked = hold_back::asked(catalog, &state.accounting, support.standing)?;
+    let asked = hold_back::asked(catalog, support.standing)?;
     finance.distribute(
         catalog,
         state,

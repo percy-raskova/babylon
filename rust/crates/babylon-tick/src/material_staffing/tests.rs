@@ -16,6 +16,7 @@ use super::PREVIOUS_UNRETAINED_HOURS;
 use super::RESERVE_POPULATION;
 use super::STAFFING_COMPOSITION_ID;
 use super::STAFFING_FIELDS;
+use crate::company_graph;
 use babylon_bsl::causal_contract::{EvidenceClass, RuleRole};
 use babylon_bsl::identity_codec;
 use babylon_bsl::identity_codec::StableBslValue;
@@ -28,9 +29,10 @@ use babylon_graph::state_hash::CanonicalState;
 use babylon_graph::substrate::{GraphSubstrate, NodeId};
 use babylon_graph::working_copy::DetachedCopy;
 use babylon_material_circuit::{
-    FinalDemandPrincipalId, HouseholdLifecycleReceipt, ProcessId, ResidentAges, SiteId,
-    StaffingError, StaffingMemberBinding, StaffingMemberId, StaffingPlace, StaffingPolicy,
-    StaffingPoolBinding, StaffingPoolId, StaffingWorkRequest, StaffingWorkSource, StopHold, UnitId,
+    CompanyId, CompanyPayoutPolicy, FinalDemandPrincipalId, HouseholdLifecycleReceipt, ProcessId,
+    ResidentAges, RestartAsk, SiteId, StaffingError, StaffingMemberBinding, StaffingMemberId,
+    StaffingPlace, StaffingPolicy, StaffingPoolBinding, StaffingPoolId, StaffingWorkRequest,
+    StaffingWorkSource, StopHold, UnitId,
 };
 use std::collections::BTreeMap;
 
@@ -1038,8 +1040,8 @@ fn the_stop_rule_s_memory_is_read_from_the_workplace_nodes() {
         enums: &fixture.enums,
         resolver: &fixture.resolver,
     };
-    let standing =
-        super::read_standing(&fixture.graph, context, &two_pools()).expect("the standing reads");
+    let standing = super::read_standing(&fixture.graph, context, &two_pools(), &[])
+        .expect("the standing reads");
     let rows = standing.rows();
     assert_eq!(rows.len(), 2);
     assert_eq!(
@@ -1067,42 +1069,58 @@ fn the_stop_rule_s_memory_is_read_from_the_workplace_nodes() {
         resolver: &plain.resolver,
     };
     assert_eq!(
-        super::read_standing(&plain.graph, context, &two_pools()).err(),
+        super::read_standing(&plain.graph, context, &two_pools(), &[]).err(),
         Some(MaterialStaffingError::FieldDeclaration(super::STOP_HOLD))
     );
 }
 
 #[test]
-fn what_a_restart_asked_of_a_company_is_read_where_the_world_keeps_it() {
-    let asked = |source: &str| {
-        let fixture = fixture_from(source);
-        let context = StaffingEffectContext {
-            types: &fixture.types,
-            enums: &fixture.enums,
-            resolver: &fixture.resolver,
-        };
-        let standing =
-            super::read_standing(&fixture.graph, context, &two_pools()).expect("the standing");
-        let rows = standing.rows();
-        (rows[0].restart_asks, rows[1].restart_asks)
+fn what_stopped_plants_asked_of_a_company_is_read_from_its_node() {
+    let company = CompanyId::from_bytes([7; 32]);
+    let StableElementKey::Node { local_name, .. } =
+        company_graph::company_key("staffing/fixture", company)
+    else {
+        panic!("a company is a node");
     };
     let quiet = "(deffield business/quiet-periods int extensive)";
-    let keeps = STANDING_WORLD
+    let land = "(node land NodeType/TERRITORY)";
+    let world = STANDING_WORLD
         .replace(
             quiet,
-            &format!("{quiet} (deffield business/restart-asks int extensive)"),
+            &format!(
+                "{quiet} (deffield company/restart-plants int extensive) (deffield company/restart-dollars int extensive)"
+            ),
         )
         .replace(
-            "(business/quiet-periods 2)",
-            "(business/quiet-periods 2) (business/restart-asks 125000000)",
-        )
-        .replace(
-            "(business/quiet-periods 0)",
-            "(business/quiet-periods 0) (business/restart-asks 0)",
+            land,
+            &format!(
+                "(node {local_name} NodeType/COMPANY (company/restart-plants 2) (company/restart-dollars 125000000)) {land}"
+            ),
         );
-    assert_eq!(asked(&keeps), (125_000_000, 0));
-    // A game saved before ADR464 keeps nothing, and reads as asking nothing.
-    assert_eq!(asked(STANDING_WORLD), (0, 0));
+    let fixture = fixture_from(&world);
+    let context = StaffingEffectContext {
+        types: &fixture.types,
+        enums: &fixture.enums,
+        resolver: &fixture.resolver,
+    };
+    let payouts = [CompanyPayoutPolicy {
+        company,
+        earnings_bps: 10_000,
+        claims: Vec::new(),
+    }];
+    let read = |companies: &[CompanyPayoutPolicy]| {
+        super::read_standing(&fixture.graph, context, &two_pools(), companies)
+            .expect("the standing")
+            .restart_asks()
+            .clone()
+    };
+    let asked = RestartAsk {
+        plants: 2,
+        dollars: 125_000_000,
+    };
+    assert_eq!(read(&payouts), BTreeMap::from([(company, asked)]));
+    // A world whose companies hold nothing back, a game saved before ADR464 too, reads no company.
+    assert_eq!(read(&[]), BTreeMap::new());
 }
 
 #[test]

@@ -915,11 +915,11 @@ impl<G: GraphSubstrate + CanonicalState + AllocatorState + DetachedCopy> ReplayT
         &self,
         companies: bool,
     ) -> Result<(), ReplayTickError> {
-        use crate::company_graph::{FIELDS, SELECTED_PORTFOLIO, SELECTION_PERIOD};
+        use crate::company_graph::{FIELDS, RESTART_FIELDS, SELECTED_PORTFOLIO, SELECTION_PERIOD};
         use crate::food_stamps;
         use crate::material_replay::portfolios::DECISION_RULE;
         use crate::material_replay::MaterialBaseError;
-        use crate::material_staffing::{RESTART_ASKS, STAFFING_FIELDS, STANDING_FIELDS};
+        use crate::material_staffing::{STAFFING_FIELDS, STANDING_FIELDS};
         use babylon_bsl::causal_contract::EffectSignature;
         let draw = self
             .prepared
@@ -973,7 +973,7 @@ impl<G: GraphSubstrate + CanonicalState + AllocatorState + DetachedCopy> ReplayT
                     }
                     if STAFFING_FIELDS.contains(&field.as_str())
                         || STANDING_FIELDS.contains(&field.as_str())
-                        || field == RESTART_ASKS
+                        || RESTART_FIELDS.contains(&field.as_str())
                         || crate::labour_access::ENGINE_FIELDS.contains(&field.as_str())
                     {
                         return Err(ReplayTickError::MaterialBase(

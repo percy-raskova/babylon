@@ -14,8 +14,8 @@ impl EconomicOpening {
             .is_some_and(|policy| policy.adjustments.contains(&AdjustmentRule::SeekingInPlace))
     }
 
-    /// Whether the opening's companies hold money back for their stopped plants (ADR464), so that each workplace's node
-    /// keeps what its restart asked.
+    /// Whether the opening's companies hold money back for their stopped plants (ADR464), so that each company's node
+    /// keeps what they asked.
     #[must_use]
     pub fn companies_hold_back(&self) -> bool {
         self.market_clearing

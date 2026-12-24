@@ -13,8 +13,7 @@ use babylon_kernel::currency::Currency;
 
 use super::Result;
 use crate::{
-    AccountId, CircuitAccounting, CompanyId, HeldForRestartReceipt, MaterialCatalog,
-    MaterialCircuitError, SiteId, WorkplaceStanding,
+    CompanyId, HeldForRestartReceipt, MaterialCatalog, MaterialCircuitError, WorkplaceStanding,
 };
 
 /// Millionths of a dollar in a dollar: what a plant asks is kept in whole dollars.
@@ -51,41 +50,28 @@ pub(crate) fn whole_dollars(money: i128) -> Result<u64> {
         .ok_or(MaterialCircuitError::Arithmetic)
 }
 
-/// What the stopped plants of each company asked of it at the last close: the company, their count and the money.
+/// What the stopped plants of each company asked of it at the last close: their count and the money.
 pub(crate) type Asked = BTreeMap<CompanyId, (u64, Currency)>;
 
 /// What each company's plants asked at the last close, where companies hold money back for them.
 pub(crate) fn asked(
     catalog: &MaterialCatalog,
-    accounting: &CircuitAccounting,
     standing: Option<&WorkplaceStanding>,
 ) -> Result<Asked> {
-    let mut asked = Asked::new();
-    let (Some(_), Some(standing), CircuitAccounting::Monetary(economy)) =
-        (least_return(catalog), standing, accounting)
-    else {
-        return Ok(asked);
+    let (Some(_), Some(standing)) = (least_return(catalog), standing) else {
+        return Ok(Asked::new());
     };
-    let mut holder = BTreeMap::<SiteId, AccountId>::new();
-    for claim in &economy.financial.ownership {
-        holder
-            .entry(claim.issuer_site_id)
-            .or_insert(claim.beneficiary);
-    }
-    for row in standing.rows().iter().filter(|row| row.restart_asks > 0) {
-        let Some(AccountId::Company(company)) = holder.get(&row.site_id) else {
-            continue;
-        };
-        let (plants, money) = asked.entry(*company).or_insert((0, super::zero()));
-        *plants = plants
-            .checked_add(1)
-            .ok_or(MaterialCircuitError::Arithmetic)?;
-        let one = i128::from(row.restart_asks)
+    let money = |dollars: u64| {
+        i128::from(dollars)
             .checked_mul(DOLLAR)
-            .ok_or(MaterialCircuitError::Arithmetic)?;
-        *money = super::add(*money, Currency::from_micro_units(one))?;
-    }
-    Ok(asked)
+            .map(Currency::from_micro_units)
+            .ok_or(MaterialCircuitError::Arithmetic)
+    };
+    standing
+        .restart_asks()
+        .iter()
+        .map(|(company, ask)| Ok((*company, (ask.plants, money(ask.dollars)?))))
+        .collect()
 }
 
 /// What a company holds back: what its plants asked, or all it has beyond what it promised where that is less.

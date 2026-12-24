@@ -14,7 +14,7 @@ use babylon_practice_contract::CityPdConfig;
 use babylon_practice_contract::OrganizerConfig;
 use babylon_tick::company_graph;
 use babylon_tick::labour_access::{self, Holder};
-use babylon_tick::material_staffing::{RESTART_ASKS, STANDING_FIELDS};
+use babylon_tick::material_staffing::STANDING_FIELDS;
 use std::collections::{BTreeMap, BTreeSet};
 use std::result::Result as StdResult;
 
@@ -50,12 +50,24 @@ fn node(
         attributes,
     })
 }
-fn company_nodes(scope: &str, companies: Option<&CompanyCapture>) -> Result<Vec<NodeSeed>> {
+/// Each company, with nothing chosen yet; and where companies hold money back for their stopped plants (ADR464), with
+/// nothing asked of it.
+fn company_nodes(
+    scope: &str,
+    companies: Option<&CompanyCapture>,
+    opening: &EconomicOpening,
+) -> Result<Vec<NodeSeed>> {
     let Some(companies) = companies else {
         return Ok(Vec::new());
     };
+    let asked: &[&str] = if opening.companies_hold_back() {
+        &company_graph::RESTART_FIELDS
+    } else {
+        &[]
+    };
     let fields = company_graph::FIELDS
         .iter()
+        .chain(asked)
         .map(|field| attribute(field, 0))
         .collect::<Result<Vec<_>>>()?;
     companies
@@ -172,7 +184,7 @@ pub(super) fn national_seed(
     organizer: Option<&OrganizerConfig>,
     city_pd: Option<&CityPdConfig>,
 ) -> Result<GraphSeed> {
-    let mut nodes = company_nodes(scope, sources.companies.as_ref())?;
+    let mut nodes = company_nodes(scope, sources.companies.as_ref(), opening)?;
     for county in sources.counties.counties() {
         let geoid = county.geoid();
         nodes.push(NodeSeed {
@@ -208,9 +220,6 @@ pub(super) fn national_seed(
             // What the stop rule remembers of a workplace (PER-371): free, with nothing counted.
             for field in STANDING_FIELDS {
                 fields.push(attribute(field, 0)?);
-            }
-            if opening.companies_hold_back() {
-                fields.push(attribute(RESTART_ASKS, 0)?);
             }
         }
         nodes.push(node(scope, &site.subject, "BUSINESS", fields)?);

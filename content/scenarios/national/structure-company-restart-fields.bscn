@@ -1,1 +1,2 @@
-  (deffield business/restart-asks int extensive)
+  (deffield company/restart-plants int extensive)
+  (deffield company/restart-dollars int extensive)

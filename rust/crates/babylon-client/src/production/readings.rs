@@ -73,7 +73,8 @@ pub(crate) fn site_subject(site: &ProductionSite) -> String {
         return label;
     }
     let label = function.label();
-    if name == label {
+    // The game's own names say the trade already: "Wayne County: Food (private)".
+    if name == label || name.contains(&format!(": {label} (")) {
         name.to_owned()
     } else {
         format!("{name} · {label}")
@@ -817,7 +818,7 @@ fn describe_prices(value: &mut String, site: &ProductionSite, snapshot: &Product
             value,
             "\nQUOTE / {}\n{} currency per {}",
             row.good,
-            crate::human_numbers::currency(row.current_price_micro),
+            crate::human_numbers::money(row.current_price_micro),
             row.unit
         )
         .expect("String write");
@@ -832,8 +833,8 @@ fn describe_prices(value: &mut String, site: &ProductionSite, snapshot: &Product
             writeln!(
                 value,
                 "{reason}: {} → {}\n{} unserved · {} closing stock",
-                crate::human_numbers::currency(done.old_price_micro),
-                crate::human_numbers::currency(done.next_price_micro),
+                crate::human_numbers::money(done.old_price_micro),
+                crate::human_numbers::money(done.next_price_micro),
                 grouped(done.unserved_quantity),
                 grouped(done.closing_stock)
             )
@@ -848,7 +849,7 @@ fn describe_prices(value: &mut String, site: &ProductionSite, snapshot: &Product
                     } else {
                         "released from seller stock"
                     };
-                    writeln!(value,"{} {} {basis} · {} carrying + {} handling wages (currency)\nCommitted direct cost per unit: {}",grouped(done.basis_quantity),row.unit,crate::human_numbers::currency(done.carrying_cost_micro),crate::human_numbers::currency(done.handling_wages_micro),crate::human_numbers::currency(done.unit_cost_micro.expect("validated price evidence"))).expect("String write");
+                    writeln!(value,"{} {} {basis} · {} carrying + {} handling wages (currency)\nCommitted direct cost per unit: {}",grouped(done.basis_quantity),row.unit,crate::human_numbers::money(done.carrying_cost_micro),crate::human_numbers::money(done.handling_wages_micro),crate::human_numbers::money(done.unit_cost_micro.expect("validated price evidence"))).expect("String write");
                 }
             }
         }

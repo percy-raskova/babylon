@@ -2333,7 +2333,12 @@ fn paint_text(
                         .and_then(|v| v.all_practices.iter().find(|p| p.choice == *choice))
                         .map_or_else(
                             || "OUR PLAN · not known yet".into(),
-                            |p| format!("OUR PLAN · {}", copy::availability(p.availability)),
+                            |p| {
+                                format!(
+                                    "OUR PLAN · {}",
+                                    copy::plan_standing(p.availability, p.choice)
+                                )
+                            },
                         )
                 } else {
                     comparison
@@ -2353,7 +2358,7 @@ fn paint_text(
             } else if scope.session.advance_pending() {
                 format!("Period {} is playing out.", scope.session.durable_tick.saturating_add(1))
             } else if scope.client.message.is_empty() {
-                scope.client.commitment.as_ref().map_or_else(|| amount_editor::allocation(&scope.client).err().unwrap_or_default(), |ruling| format!("The plan is set. Advance to carry it out in period {}.", ruling.resolves_period))
+                scope.client.commitment.as_ref().map_or_else(|| amount_editor::allocation(&scope.client).err().unwrap_or_else(|| copy::unconfirmed(comparison.as_ref()).into()), |ruling| format!("The plan is set. Advance to carry it out in period {}.", ruling.resolves_period))
             } else { scope.client.message.clone() },
             TextPart::Notes => scope.client.draft.as_ref().map_or_else(String::new, |draft| {
                 if draft.notes.text.is_empty() && note_focus == FocusState::Unfocused { "Click or Tab here to write personal notes.".into() }

@@ -110,8 +110,8 @@ fn restart_rows(result: &PeriodResult, w: Workplace, rows: &mut Rows) {
                     "Resting price raised to cost".to_owned(),
                     format!(
                         "{} to {}",
-                        human_numbers::currency(raised.old.micro_units()),
-                        human_numbers::currency(raised.raised.micro_units())
+                        human_numbers::money(raised.old.micro_units()),
+                        human_numbers::money(raised.raised.micro_units())
                     ),
                 ));
             }
@@ -146,7 +146,7 @@ fn restart_receipt_rows(restart: &RestartReceipt, rows: &mut Rows) {
         rows.push(("Turned away".to_owned(), grouped(restart.turned)));
         rows.push((
             "One batch costs".to_owned(),
-            human_numbers::currency(restart.batch_cost.micro_units()),
+            human_numbers::money(restart.batch_cost.micro_units()),
         ));
     }
     if matches!(
@@ -155,7 +155,7 @@ fn restart_receipt_rows(restart: &RestartReceipt, rows: &mut Rows) {
     ) {
         rows.push((
             "Owner put in".to_owned(),
-            human_numbers::currency(restart.money.micro_units()),
+            human_numbers::money(restart.money.micro_units()),
         ));
     }
     if restart.inputs_short {
@@ -170,7 +170,7 @@ fn owner_rows(result: &PeriodResult, h: Household, rows: &mut Rows) {
             if Party::from_account(*owner) == Some(Party::Household(h)) {
                 rows.push((
                     "Spare for a restart".to_owned(),
-                    human_numbers::currency(spare.micro_units()),
+                    human_numbers::money(spare.micro_units()),
                 ));
             }
         }
@@ -186,7 +186,7 @@ fn resting_rows(result: &PeriodResult, w: Workplace, rows: &mut Rows) -> Result<
                     .ok_or_else(|| missing("a resting price of a good of no world"))?;
                 rows.push((
                     format!("Price rests \u{b7} {}", inspect::good_name(good)),
-                    human_numbers::currency(rest.price.micro_units()),
+                    human_numbers::money(rest.price.micro_units()),
                 ));
             }
         }
@@ -223,8 +223,8 @@ fn offer_rows(result: &PeriodResult, w: Workplace, rows: &mut Rows) -> Result<()
                     format!("Price stepped down \u{b7} {name}"),
                     format!(
                         "{} to {}",
-                        human_numbers::currency(price.old_price.micro_units()),
-                        human_numbers::currency(price.next_price.micro_units())
+                        human_numbers::money(price.old_price.micro_units()),
+                        human_numbers::money(price.next_price.micro_units())
                     ),
                 ));
             }
@@ -1029,7 +1029,7 @@ mod tests {
         else {
             return Err("the owner pays a workplace".into());
         };
-        let shown = human_numbers::currency(payment.amount);
+        let shown = human_numbers::money(payment.amount);
         let site_rows = inspect::inspect(&picture, &result, &Pick::Body(Party::Workplace(site)))?;
         assert_eq!(
             row_of(&site_rows, "Money in \u{b7} capital"),
@@ -1305,8 +1305,8 @@ mod tests {
                         said("Price stepped down"),
                         stepped.map(|price| format!(
                             "{} to {}",
-                            human_numbers::currency(price.old_price.micro_units()),
-                            human_numbers::currency(price.next_price.micro_units())
+                            human_numbers::money(price.old_price.micro_units()),
+                            human_numbers::money(price.next_price.micro_units())
                         ))
                     );
                 }

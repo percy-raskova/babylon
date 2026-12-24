@@ -31,6 +31,9 @@ mod organizer_capture;
 #[path = "live_tests/revisions.rs"]
 mod revisions;
 
+#[path = "live_tests/rebuild_turns.rs"]
+mod rebuild_turns;
+
 #[path = "live_tests/wakeup.rs"]
 mod wakeup;
 

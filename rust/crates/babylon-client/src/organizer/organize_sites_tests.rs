@@ -1,19 +1,22 @@
 //! Where to organize (ADR360): the board opens the workplaces of the county where we may organize,
 //! with what we know of each; the known view shows the forecast of a call only where we have
-//! investigated or have members, the full view everywhere; its rows draft an investigation or a
+//! investigated or have members, the full view everywhere; its cards draft an investigation or a
 //! contact at the workplace picked, and an act at a workplace the view does not list is refused.
 use super::super::super::{tests, ActionButton, OrganizerAction, TextPart};
 use crate::navigation::{support, GodMode, Perspective};
 use crate::observer::ObserverSession;
 use crate::organizer::{
-    organize_sites, organizing_demand, presentation, workspace, OrganizerClient, OrganizerInspector,
+    organize_cards, organize_sites, organizing_demand, presentation, workspace, OrganizerClient,
+    OrganizerInspector,
 };
-use babylon_persistence::runtime_session::{OrganizerChoice, OrganizerStrikeNotice};
+use babylon_persistence::runtime_session::{
+    OrganizerChoice, OrganizerStrikeNotice, RuntimeSessionRequest,
+};
 use babylon_practice_contract::{
     OrganizationMemberId, OrganizerCountyWorkplace, OrganizerInquiry,
     OrganizerInvestigatedWorkplace, OrganizerMeetingNotice, OrganizerOrganizingDemand,
-    OrganizerRefusal, OrganizerSliceNotice, OrganizerStrikeAskForecast, OrganizerStrikeForecast,
-    OrganizerStrikeTerms,
+    OrganizerPayCut, OrganizerPayCuts, OrganizerRefusal, OrganizerSliceNotice,
+    OrganizerStrikeAskForecast, OrganizerStrikeForecast, OrganizerStrikeTerms,
 };
 use bevy::prelude::*;
 
@@ -62,7 +65,6 @@ fn ask(asked_steps: u16, wins_after: Option<u32>) -> OrganizerStrikeAskForecast 
         deciders: Vec::new(),
         periods: Vec::new(),
         wins_after,
-        wins_after_full_only: wins_after,
     }
 }
 
@@ -140,6 +142,16 @@ fn known(app: &App) -> String {
     reading(app, Perspective::PlayerKnowledge, GodMode::Off)
 }
 
+/// The words of the board's cards.
+fn cards(app: &App) -> String {
+    organize_cards::shown(
+        app.world().resource::<OrganizerClient>(),
+        app.world().resource::<ObserverSession>(),
+    )
+    .expect("the county has workplaces")
+    .words()
+}
+
 fn painted(app: &mut App, part: fn(&TextPart) -> bool) -> String {
     let world = app.world_mut();
     world
@@ -175,8 +187,7 @@ fn organize(workplace: OrganizerStrikeTerms) -> OrganizerChoice {
 }
 
 /// BESIDE's forecast, which the known view keeps until the workplace is investigated.
-const BESIDE_LOSS: &str =
-    "L against W · the employer loses $0.55 for each $1 of pay the strikers give up";
+const BESIDE_LOSS: &str = "the employer loses $0.55 for each $1 of pay the strikers give up";
 
 #[test]
 fn the_board_opens_where_to_organize_with_what_we_know_of_each_workplace_of_the_county() {
@@ -197,29 +208,26 @@ fn the_board_opens_where_to_organize_with_what_we_know_of_each_workplace_of_the_
         known(&app),
         "the player's view paints the known reading"
     );
-    assert!(
-        body.starts_with("Where do we organize next, and what do we know of each workplace?\n"),
-        "the reading opens with its question: {body}"
-    );
+    assert!(body.starts_with("WHAT WE KNOW · period 3\n"), "{body}");
     assert_lines(
         &body,
         &[
             "Wayne County: business_services (3)",
             "Our members there · none yet",
             "Investigated · in period 2",
-            "W, the strikers' pay · $1,000.00 a period: 40 hours on the rolls at $25.00 an hour",
-            "L, the employer's loss · $1,130.00 a period with every waged hour there withheld",
+            "The strikers' pay · $1,000 a period: 40 hours on the rolls at $25.00 an hour",
+            "The employer's loss · $1,130 a period with everyone paid there out; the employer loses $1.13 for each $1 of pay the strikers give up",
             "Its finished goods on hand · none. It makes nothing it can hold, so a stoppage costs it from the first period.",
-            "L against W · the employer loses $1.13 for each $1 of pay the strikers give up",
             "Ask 2.5% (1 step) · LOSES",
             "Ask 10% (4 steps) · WINS after 2 periods",
-            "Wayne County: energy_utilities (5)",
-            "Investigated · not yet",
-            "The forecast of a call there · not known. Investigate the workplace to learn it.",
         ],
     );
+    assert_eq!(
+        cards(&app),
+        "A strike could win at Wayne County: business_services (3). Organize there, and we can call it.\nInvestigating takes 12 of our organizer-hours, and organizing takes 8.\nbusiness_services (3): Can win 10% more pay.\nenergy_utilities (5): We haven't looked into it."
+    );
     assert!(
-        !body.contains(BESIDE_LOSS) && !body.contains("$550.00"),
+        !body.contains("energy_utilities"),
         "the known view keeps the forecast of a workplace we have not investigated: {body}"
     );
 }
@@ -234,18 +242,23 @@ fn the_workplaces_we_do_not_know_are_listed_by_what_their_books_show() {
         view.county_forecast = vec![forecast(THERE, 550, None), forecast(BESIDE, 1_130, Some(2))];
     }
     let place = |label: &str, text: &str| text.find(label).expect("the workplace is listed");
-    let (there, beside) = (
-        "Wayne County: business_services (3)",
-        "Wayne County: energy_utilities (5)",
-    );
-    let text = known(&app);
-    assert!(place(beside, &text) < place(there, &text), "{text}");
+    let text = cards(&app);
     assert!(
-        text.contains("those whose published books show the employer taking the most for each dollar of wages first"),
+        place("\nenergy_utilities (5)", &text) < place("\nbusiness_services (3)", &text),
         "{text}"
     );
     assert!(
-        !text.contains("$1,130.00") && !text.contains("WINS"),
+        text.starts_with(
+            "Start with Wayne County: energy_utilities (5). Investigate it, and we'll know whether a strike there could win."
+        ),
+        "{text}"
+    );
+    assert_eq!(
+        known(&app),
+        "A place's figures stand here once we've looked into it or have members there."
+    );
+    assert!(
+        !text.contains("$1,130") && !text.contains("win 10%"),
         "the order gives no figure of a call away: {text}"
     );
     let view = app
@@ -256,7 +269,40 @@ fn the_workplaces_we_do_not_know_are_listed_by_what_their_books_show() {
         .expect("fixture status");
     assert_eq!(
         organize_sites::first_to_investigate(&view).as_deref(),
-        Some(beside)
+        Some("Wayne County: energy_utilities (5)")
+    );
+}
+
+#[test]
+fn a_cut_in_pay_heads_the_list_and_leaves_the_next_move_where_the_books_point() {
+    let mut app = fixture(county());
+    {
+        let mut client = app.world_mut().resource_mut::<OrganizerClient>();
+        let view = client.view.as_mut().expect("fixture status");
+        view.investigated_workplaces.clear();
+        view.county_forecast = vec![forecast(THERE, 550, None), forecast(BESIDE, 1_130, Some(2))];
+        view.pay_cuts = Some(OrganizerPayCuts {
+            county: vec![OrganizerPayCut {
+                workplace: THERE,
+                old_rate_micros_per_hour: 20_000_000,
+                new_rate_micros_per_hour: 19_500_000,
+                opening_rate_micros_per_hour: 20_000_000,
+                workers: 40,
+            }],
+            ..OrganizerPayCuts::default()
+        });
+    }
+    let text = known(&app);
+    let place = |label: &str| text.find(label).expect("the workplace is listed");
+    assert!(
+        place("Wayne County: business_services (3)") < place("Wayne County: energy_utilities (5)"),
+        "the workplace that cut pay comes first: {text}"
+    );
+    let view = &app.world().resource::<OrganizerClient>().view;
+    let view = view.as_ref().expect("fixture status");
+    assert_eq!(
+        organize_sites::first_to_investigate(view).as_deref(),
+        Some("Wayne County: energy_utilities (5)")
     );
 }
 
@@ -264,7 +310,7 @@ fn the_workplaces_we_do_not_know_are_listed_by_what_their_books_show() {
 fn the_full_view_shows_the_forecast_at_every_workplace() {
     let app = fixture(county());
     let full = reading(&app, Perspective::FullObserver, GodMode::On);
-    assert_lines(&full, &[BESIDE_LOSS]);
+    assert!(full.contains(BESIDE_LOSS), "{full}");
     assert!(full.contains("FULL VIEW"), "{full}");
     // The player's own view keeps to what the organization knows, whatever god mode allows.
     assert_eq!(
@@ -309,14 +355,21 @@ fn where_we_have_members_the_forecast_is_known_without_an_investigation() {
     }
     app.update();
     let body = known(&app);
-    assert_lines(&body, &["Our members there · 2 households", BESIDE_LOSS]);
+    assert_lines(&body, &["Our members there · 2 households"]);
+    assert!(body.contains(BESIDE_LOSS), "{body}");
+    assert!(
+        cards(&app)
+            .contains("energy_utilities (5): 2 households there are with us. Can't win now."),
+        "{}",
+        cards(&app)
+    );
 }
 
 #[test]
-fn its_rows_draft_an_investigation_or_a_contact_at_the_workplace_picked() {
+fn its_cards_draft_an_investigation_or_a_contact_at_the_workplace_picked() {
     let mut app = fixture(county());
     act(&mut app, SITES);
-    let shown = organize_sites::shown_acts(app.world_mut());
+    let shown = organize_cards::shown_acts(app.world_mut());
     assert_eq!(shown.len(), 4, "{shown:?}");
     for workplace in [THERE, BESIDE] {
         assert!(
@@ -397,17 +450,23 @@ fn the_reading_names_the_organizing_demand_at_each_workplace() {
         }];
     }
     app.update();
-    let body = known(&as_player(app));
+    assert!(
+        cards(&app).contains("We're asking for 2.5% more pay there."),
+        "{}",
+        cards(&app)
+    );
+    let full = reading(&app, Perspective::FullObserver, GodMode::On);
     assert_lines(
-        &body,
-        &[
-            "Our demand there · a rise of 2.5% (1 step) for those who join, since our contact of period 2. It counts in a household's weighing of joining through period 15, or until we put a call there; a new contact there renews it.",
-            "Our demand there · none. A contact declares one only at a workplace we have investigated in an earlier period.",
-        ],
+        &known(&as_player(app)),
+        &["Our demand there · a rise of 2.5% (1 step) for those who join, since our contact of period 2. It counts in a household's weighing of joining through period 15, or until we put a call there; a new contact there renews it."],
+    );
+    assert_lines(
+        &full,
+        &["Our demand there · none. A contact declares one only at a workplace we have investigated in an earlier period."],
     );
     assert!(
-        body.contains("Our members there give contact hours at their own workplace each period"),
-        "the reading says members organize members: {body}"
+        full.contains("Our members there give contact hours at their own workplace each period"),
+        "the full view says members organize members: {full}"
     );
 }
 
@@ -434,5 +493,50 @@ fn a_demand_a_year_old_no_longer_counts() {
             THERE
         ),
         "Our demand there · none now: the one our contact of period 2 declared counted through period 15. A contact there declares it again."
+    );
+}
+
+#[test]
+fn an_investigation_that_is_done_leaves_the_plan_and_one_we_plan_again_stays() {
+    // (the period of the view we had, the period the investigation was carried out in, whether it stays)
+    for (last, investigated, stays) in [(2, 3, false), (2, 2, true), (3, 3, true)] {
+        let (mut client, mut session, request, mut snapshot) =
+            crate::organizer::tests::status_fixture();
+        let RuntimeSessionRequest::OrganizerStatus { request_id, .. } = request else {
+            panic!("the fixture asks for the status");
+        };
+        client.view.as_mut().expect("fixture view").period = last;
+        client.draft.as_mut().expect("fixture draft").choice = investigate(THERE);
+        snapshot.view.investigated_workplaces = vec![OrganizerInvestigatedWorkplace {
+            workplace: THERE,
+            period: investigated,
+        }];
+        client
+            .status(request_id, snapshot, &mut session)
+            .expect("the status is admitted");
+        let plan = if stays {
+            investigate(THERE)
+        } else {
+            OrganizerChoice::Hold
+        };
+        assert_eq!(client.choice(), plan, "{last} {investigated}");
+    }
+}
+
+#[test]
+fn the_plan_and_the_dispatch_name_the_workplace() {
+    let app = fixture(county());
+    let view = app.world().resource::<OrganizerClient>().view.as_ref();
+    assert_eq!(
+        presentation::choice_at(view, organize(THERE)),
+        "Organize at Wayne County: business_services (3)"
+    );
+    assert_eq!(
+        presentation::choice_at(view, investigate(BESIDE)),
+        "Investigate at Wayne County: energy_utilities (5)"
+    );
+    assert_eq!(
+        presentation::choice_at(view, OrganizerChoice::Reinforce),
+        "Reinforce workplace contact"
     );
 }

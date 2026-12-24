@@ -1,0 +1,80 @@
+ADR465_the_game_plays_on_a_sixteen_gigabyte_computer:
+  status: accepted
+  date: '2026-12-24'
+  title: The whole game plays on a computer with 16 GB of memory, so each part holds what it needs only while it works, and only one part at a time reads the world again
+  issue: PER-416
+  evidence_class: Measured
+  authority:
+    - >-
+      Director, 2026-12-17: the Director plays the build on their own PC, and
+      City PD's model is in the game ("i order you to add it to the game",
+      2026-12-23).
+  context: |
+    A turn wakes four programs besides the window. The engine plays the turn
+    and then writes the Archive's pages. A second program writes the economic
+    records behind the money, company and labor pages. City PD's model
+    answers one question. The database stores all of it. Each kept what it
+    had read for the next turn, and after a turn two of them read the whole
+    committed world again at the same moment.
+
+    In the window, at turn 8 of a national game, all of them together held
+    16.4 GB at the worst moment, before the desktop. A computer with 16 GB
+    swaps there.
+  decision: |
+    R1. The target is 12 GB at the worst moment, the window and the database
+    included, which leaves the desktop room.
+
+    R2. City PD's model is in memory only while City PD decides. The sheet is
+    written first; a period with nothing to weigh loads nothing. It takes the
+    few seconds of loading in each turn that asks.
+
+    R3. The records publisher gives everything back when no committed period
+    waits. It reads the founding and the last two periods again for the next
+    one, from the checkpoint stored with it, so that costs the same at every
+    age of a game. The two reads that warmed it while the player read the
+    first screen are gone: since the checkpoints (ADR387) the next period
+    never used what they read.
+
+    R4. The Archive's writer gives its founding back when no receipt waits.
+
+    R5. The two take turns, by a lock in the database they share. The
+    Archive's pages are few and a player opens them first, so the records wait
+    three seconds after a commit before they ask, and the way has to be free
+    that long if they had to wait. They start none of their work while a turn
+    is being played, unless turns follow one another without a rest for five
+    minutes. A program that waits gives back what it holds first. Waiting only
+    spares memory, so a rebuild that can't ask for the lock, or can't have it
+    for five minutes, goes ahead. Playing a turn never waits for either.
+
+    R6. The game's programs give freed memory back to the system at once.
+    Their allocator kept it for a while by default.
+  alternatives_rejected:
+    - >-
+      Take the model out: the Director ordered it in.
+    - >-
+      Ask for a computer with 32 GB: the parts were holding what nothing read.
+  consequences: |
+    After a turn the Archive's pages and then the economic records follow one
+    after the other. Both are written in the background, as before, and the
+    pages that wait for them say so.
+  verification: |
+    Turns 9 to 11 of one saved national game, on a computer with 4 cores and
+    16 GB and no graphics card, with City PD's model asked in each. Before and
+    after, turns 9 and 10 give the same world and content hashes, the same
+    rows in the money and labor records and the same odds for City PD.
+
+                                            before    after
+      a turn, seconds                       92, 86    83, 87
+      at rest between turns, without the
+        window, GB                             8.2      2.2
+      the worst after a turn, GB              12.7      7.5
+      the worst with the next turn ordered
+        at once, GB                                     8.3
+
+    The window holds about 3.3 GB in its normal view, so the whole game stays
+    under 12 GB there. The full view is not part of this record.
+    archive_revision::worker::live_tests::rebuild_turns holds R5.
+  related:
+    - ADR387_a_saved_game_loads_in_time_that_does_not_grow_with_it
+    - ADR391_the_first_launch_fetches_city_pds_model
+    - ADR329_amendment_an_storms_and_dice

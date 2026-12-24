@@ -40,7 +40,7 @@ const PREMISES: &str = "The forecast holds the world to five premises:\n1. The e
 const LAST_PREMISES: &str = "4. Our fund holds its cash as the period opens and takes nothing more.\n5. It looks one year ahead, the year the households and the employer count within.";
 
 /// The rules each figure comes from, in words (R6, the full view).
-const RULES: &str = "RULES · FULL VIEW\nA household stops, or stays out, while all three hold: something is asked there; it has money of its own, or a fund pays it, or it goes without already at full work; and what stoppages there have cost it within the last year, with what this period would cost it (its pay there less what a fund pays it, never less than nothing), is less than a year of what is asked on its own hours. A member share decides apart from the rest of its group.\nA period with any hours withheld at the workplace is struck. A struck period's lost profit is the mean of the workplace's profit over its last unstruck periods, a year of them at most, less its profit in the struck period, never less than nothing.\nThe employer gives way at the close of a struck period when what stoppages at the workplace have cost it within the last year, its lost profit, is more than a year of what is asked.";
+const RULES: &str = "RULES · FULL VIEW\nA household stops, or stays out, while all three hold: something is asked there; it has money of its own, or a fund pays it, or it goes without already at full work; and what stoppages there have cost it within the last year, with what this period would cost it (its pay there less what a fund pays it, never less than nothing), is less than a year of what is asked on its own hours. A member share decides apart from the rest of its group.\nA period with any hours withheld at the workplace is struck. A struck period's lost profit is the mean of the workplace's profit over its last unstruck periods, a year of them at most, less the profit it would make in the struck period if nothing but the hours withheld were different, never less than nothing: a walkout costs what it stops.\nThe employer gives way at the close of a struck period when what stoppages at the workplace have cost it within the last year, its lost profit, is more than a year of what is asked.";
 
 /// Whether the board offers the reading: the live view's campaign offers a call, as for the
 /// strike fund.
@@ -166,7 +166,7 @@ pub(super) fn loss_per_dollar(row: &OrganizerStrikeForecast) -> String {
     match micros {
         Some(micros) => format!(
             "the employer loses {} for each $1 of pay the strikers give up",
-            human_numbers::currency_to_cent(micros)
+            human_numbers::money(micros)
         ),
         None => "not counted. The figures pass what the client can divide.".into(),
     }
@@ -180,7 +180,7 @@ pub(super) fn wear_words(row: &OrganizerStrikeForecast) -> String {
         .map_or_else(String::new, |wear| {
             format!(
                 ", {} of it the wear of machines left idle",
-                human_numbers::currency_to_cent(wear)
+                human_numbers::money(wear)
             )
         })
 }
@@ -283,25 +283,11 @@ fn period_lines(text: &mut String, ask: &OrganizerStrikeAskForecast) {
         "\n  Hours withheld each period, with our fund · {}",
         joined(&|period| human_numbers::grouped(u128::from(period.withheld_hours)))
     );
-    let part = periods
-        .iter()
-        .any(|period| period.count_if_no_profit_micros != period.count_if_full_only_micros);
-    if part {
-        let _ = write!(
-            text,
-            "\n  The employer's count at each close, {} · {}\n  The employer's count at each close, {} · {}",
-            part_walkout::MOST,
-            joined(&|period| human_numbers::currency_to_cent(period.count_if_no_profit_micros)),
-            part_walkout::LEAST,
-            joined(&|period| human_numbers::currency_to_cent(period.count_if_full_only_micros)),
-        );
-    } else {
-        let _ = write!(
-            text,
-            "\n  The employer's count at each close · {}",
-            joined(&|period| human_numbers::currency_to_cent(period.count_if_no_profit_micros)),
-        );
-    }
+    let _ = write!(
+        text,
+        "\n  The employer's count at each close · {}",
+        joined(&|period| human_numbers::money(period.count_micros)),
+    );
 }
 
 /// How the call goes at one ask: what makes the employer give way, how long the strikers hold out and the outcome.
@@ -314,7 +300,7 @@ fn known_ask(text: &mut String, ask: &OrganizerStrikeAskForecast) {
         text,
         "\nAsk {} · the employer gives way past {} of losses: {needed} · the strikers hold out {} with our fund, {} without · {}",
         super::presentation::asked_percent(ask.asked_steps),
-        human_numbers::currency_to_cent(ask.year_of_ask_micros),
+        human_numbers::money(ask.year_of_ask_micros),
         periods(ask.struck_with_fund),
         periods(ask.struck_without_fund),
         part_walkout::outcome(ask),
@@ -340,27 +326,22 @@ fn full_ask(text: &mut String, ask: &OrganizerStrikeAskForecast) {
         periods(ask.struck_without_fund),
         periods(ask.struck_with_fund),
         part_walkout::outcome(ask),
-        human_numbers::currency_to_cent(ask.year_of_ask_micros)
+        human_numbers::money(ask.year_of_ask_micros)
     );
     decider_lines(text, ask);
     period_lines(text, ask);
 }
 
-/// The most a call is sure to win at a workplace, in steps, and the periods it takes.
+/// The most a call wins at a workplace, in steps, and the periods it takes.
 pub(super) fn most_won(row: &OrganizerStrikeForecast) -> Option<(u16, u32)> {
     row.asks
         .iter()
-        .filter_map(|ask| {
-            Some((
-                ask.asked_steps,
-                ask.wins_after?.max(ask.wins_after_full_only?),
-            ))
-        })
+        .filter_map(|ask| Some((ask.asked_steps, ask.wins_after?)))
         .max_by_key(|(steps, _)| *steps)
 }
 
 /// The asks a workplace's controls draft, the least first: the three every place has, and the most that the
-/// forecast is sure a call wins there, so what the reading says can be won can be called.
+/// forecast has a call win there, so what the reading says can be won can be called.
 pub(super) fn offered_asks(row: Option<&OrganizerStrikeForecast>) -> Vec<u16> {
     let mut asks = ASKS.to_vec();
     asks.extend(row.and_then(most_won).map(|(steps, _)| steps));
@@ -376,7 +357,7 @@ pub(super) fn none_wins(view: &OrganizerView) -> bool {
             .strike_forecast
             .iter()
             .flat_map(|row| &row.asks)
-            .all(|ask| ask.wins_after.or(ask.wins_after_full_only).is_none())
+            .all(|ask| ask.wins_after.is_none())
 }
 
 /// What a call at a workplace can win, in a line above its figures.
@@ -388,16 +369,23 @@ fn verdict(row: &OrganizerStrikeForecast) -> String {
             periods(after)
         );
     }
-    if row
-        .asks
-        .iter()
-        .any(|ask| ask.wins_after.or(ask.wins_after_full_only).is_some())
-    {
-        return part_walkout::VERDICT.into();
-    }
     format!(
         "No ask wins here now. {} lists the county's other workplaces.",
         super::organize_sites::TITLE
+    )
+}
+
+/// What a stoppage at the workplace of `row` costs both sides a period, and what the employer holds to sell.
+pub(super) fn figures(row: &OrganizerStrikeForecast) -> String {
+    format!(
+        "The strikers' pay · {} a period: {} hours on the rolls at {} an hour\nThe employer's loss · {} a period with everyone paid there out{}; {}\nIts finished goods on hand · {}",
+        human_numbers::money(row.strikers_pay_micros),
+        human_numbers::grouped(u128::from(row.hours)),
+        human_numbers::money(row.rate_micros_per_hour),
+        human_numbers::money(row.lost_profit_micros),
+        wear_words(row),
+        loss_per_dollar(row),
+        stock_words(row),
     )
 }
 
@@ -418,19 +406,17 @@ fn append_workplace(
     };
     let _ = write!(
         text,
-        "\n\n{}{}\n{}{}\nThe strikers' pay · {} a period: {} hours on the rolls at {} an hour\nThe employer's loss · {} a period with everyone paid there out{}; {}\nIts finished goods on hand · {}",
+        "\n\n{}{}\n{}{}\n{}",
         workplace_name(view, workplace),
-        if workplace.is_none() { " · our workplace" } else { "" },
+        if workplace.is_none() {
+            " · our workplace"
+        } else {
+            ""
+        },
         verdict(row),
         super::pay_cuts::board_line(view, workplace)
             .map_or_else(String::new, |line| format!("\n{line}")),
-        human_numbers::currency_to_cent(row.strikers_pay_micros),
-        human_numbers::grouped(u128::from(row.hours)),
-        human_numbers::currency(row.rate_micros_per_hour),
-        human_numbers::currency_to_cent(row.lost_profit_micros),
-        wear_words(row),
-        loss_per_dollar(row),
-        stock_words(row),
+        figures(row),
     );
     if shown == Shown::Known {
         let asks = offered_asks(Some(row));
@@ -446,7 +432,7 @@ fn append_workplace(
         "\nRead from · the mean profit of {} unstruck {}; stoppages there have cost the employer {} within the year",
         human_numbers::grouped(u128::from(row.unstruck_periods)),
         if row.unstruck_periods == 1 { "period" } else { "periods" },
-        human_numbers::currency_to_cent(row.employer_count_micros),
+        human_numbers::money(row.employer_count_micros),
     );
     for ask in &row.asks {
         full_ask(text, ask);
@@ -464,7 +450,7 @@ fn contract_words(view: &OrganizerView, contract: &OrganizationContract) -> Stri
         .map_or(&view.workplace_label, |row| &row.label);
     format!(
         "{place}: {} more an hour, from period {} through {}",
-        human_numbers::currency_to_cent(contract.rise_micros_per_hour),
+        human_numbers::money(contract.rise_micros_per_hour),
         contract.from_period,
         contract.last_period
     )
@@ -506,8 +492,8 @@ pub(super) fn standing_news(view: &OrganizerView) -> Option<String> {
         let _ = write!(
             news,
             " Stoppages there have cost the employer {} within the year; it gives way past {}.",
-            human_numbers::currency_to_cent(lost),
-            human_numbers::currency_to_cent(gives_way)
+            human_numbers::money(lost),
+            human_numbers::money(gives_way)
         );
     }
     Some(news)

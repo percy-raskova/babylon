@@ -395,9 +395,8 @@ fn the_forecast_reads_a_full_stoppage_as_no_profit_where_every_hour_is_waged() {
     );
 }
 
-/// The forecast's two readings of a struck period are profits the struck close's own count turns into costs: a full
-/// stoppage's profit costs L, and the usual profit, which premise 3's second way sets for a period with only some
-/// hours withheld, costs nothing (ADR349 R5, R9).
+/// The profit of a struck period is what the struck close's own count turns into a cost: a full stoppage's costs L,
+/// and the usual profit, where nothing is stopped, costs nothing (ADR349 R5, R13).
 #[test]
 fn the_forecast_s_profits_cost_what_the_struck_close_counts() {
     for (unstruck, waged, all) in [

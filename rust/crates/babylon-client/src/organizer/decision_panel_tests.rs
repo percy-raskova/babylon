@@ -153,7 +153,7 @@ fn a_detention_shows_who_was_chosen_from_the_ranking_in_order() {
             "2 · Member b2b2b2b2 · organization 90 · 3 documented ties · 1 record in the last 3 periods",
             "3 · Member c3c3c3c3 · organization 90 · 3 documented ties · 0 records in the last 3 periods",
             "Decided at the close of period 14 · the detention begins in period 15",
-            "Price · 24 hours and $576.00 · the force had 120 hours and $2,880.00",
+            "Price · 24 hours and $576.00 · the force had 120 hours and $2,880",
         ],
     );
     assert_eq!(text.matches("· CHOSEN").count(), 1, "{text}");
@@ -192,7 +192,7 @@ fn an_adoption_shows_the_formula_and_the_threat_now_against_the_last_adoption() 
             "Known members · 7 → 9 · higher",
             "Public acts documented in the last 13 turns · 0 → 0 · the same",
             "The threat has grown: no count is lower and 2 are higher.",
-            "The force had · 160 hours and $3,840.00",
+            "The force had · 160 hours and $3,840",
         ],
     );
     assert!(!text.contains("remembered_open_cases"), "{text}");

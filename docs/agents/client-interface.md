@@ -369,7 +369,7 @@ and the mouse.
 
 A wiki page paints what a reader needs once. Cards that share one missing reason or one refusal
 state it once, and the first of them says how many other cards it stands for. One line under the
-cards cites the view, the campaign and the period, because every card of a page reads the page's
+cards cites the view and the period, because every card of a page reads the page's
 one request. A template places a card that only the full view reads with `full_view_card`, beside
 text that states that limit. The known-only page paints nothing in that place while the card
 holds no rows (UI-09), and the card's refusal stays in its data. The question line says that the
@@ -383,6 +383,14 @@ U+0020 to U+007E only. A test in `wiki/page.rs` reads the shipped faces and fail
 text holds a character that its face lacks. The open page lies over the map: `WikiPageCover`
 keeps the wheel and a drag over the page from the map's navigator. A newly opened page starts at
 the top, and a repaint of the page already shown keeps the reader's place.
+The page's controls stand over the part that scrolls (`WikiPageBody`), so Close is in view however
+long the page is. Escape closes the open page first, and the menu opens at the next press.
+
+Money is rounded for reading everywhere with `human_numbers::money`: `$91.1 million` and
+`$2.4 billion`, whole dollars from $1,000, and cents only under that, as for a wage. Under ten
+cents it keeps two significant figures, so a small price never reads as nothing. The stored number
+stays exact. No page prints an identity code: a good, a workplace and a company go by name, and
+codes stand only in the folded technical evidence.
 
 A tooltip (ADR353, ADR354) reads only what the client holds in memory and never the database. A
 tooltip key is an opaque string: a screen spells its own keys and resolves them. The body and the

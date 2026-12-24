@@ -201,7 +201,7 @@ fn section(rail: &mut ChildSpawnerCommands, title: &str, values: &[(&str, Curren
         write!(
             text,
             "{label}\n{}",
-            human_numbers::currency(amount.micro_units())
+            human_numbers::money(amount.micro_units())
         )
         .expect("String write");
     }

@@ -8,6 +8,7 @@
 //!
 //! The news says each thing in a sentence. The board leads with one, and `abroad_cards` lays a card for each region
 //! that can break away; the figures and the rules are told by the boxes over them (ADR410 L8, L10).
+use super::rule_boxes::Rules;
 use super::ui::OrganizerAction;
 use super::{closing_report, strike_fund, OrganizerClient, OrganizerInspector};
 use crate::class_graph::read::{ClassGraph, ClassGraphReading};
@@ -133,7 +134,7 @@ fn moved(before: String, now: String) -> String {
 /// Life at home now against life at home before the first region broke away.
 fn home_lines(before: HomeMeasures, now: HomeMeasures) -> [String; 4] {
     let people = |home: HomeMeasures| human_numbers::grouped(home.at_work.into());
-    let paid = |home: HomeMeasures| human_numbers::currency_to_cent(home.needs_paid_micros.into());
+    let paid = |home: HomeMeasures| human_numbers::money(home.needs_paid_micros.into());
     let without = |home: HomeMeasures| human_numbers::grouped(home.went_without.into());
     let rent =
         |home: HomeMeasures| human_numbers::micro_hours_to_hour(home.rent_micro_hours.into());
@@ -440,7 +441,7 @@ pub(super) fn shown(
 }
 
 /// The rules of the board, each told by the box over its name.
-pub(super) const RULES: [(&str, &[&str]); 3] = [
+pub(super) const RULES: &Rules = &[
     (
         "What imperial rent is",
         &["It's the labour from abroad that wages here command past the hours worked here."],

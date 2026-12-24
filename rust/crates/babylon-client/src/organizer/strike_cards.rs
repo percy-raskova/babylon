@@ -3,6 +3,7 @@
 //! (ADR349 R5, R6), and its buttons draft a call there. Every figure is the world's forecast; a card says what
 //! the forecast says and never that a strike will win.
 
+use super::rule_boxes::{self, Rules};
 use super::strike_sites;
 #[cfg(test)]
 use super::ui::ActionButton;
@@ -17,9 +18,9 @@ use crate::observer::ObserverSession;
 use crate::observer_io::ObserverSet;
 use crate::observer_theme as theme;
 use crate::observer_ui::ObserverFontRole;
-use crate::tooltip::{self, Composed, Span};
+use crate::tooltip;
 use babylon_interface::kit::card_table as lay_out;
-use babylon_interface::kit::{TooltipAnchor, TooltipBodyRequested, TooltipKey, TooltipSystems};
+use babylon_interface::kit::{TooltipBodyRequested, TooltipSystems};
 use babylon_interface::theme::{
     CardStock, ColorToken, Glyph, InterfaceFonts, PrintedStock, SheetLight, Theme,
 };
@@ -36,7 +37,7 @@ const WIDTH: f32 = 316.0;
 const RULE: &str = "strike/rule/";
 
 /// The rules of a strike, each in a box over its heading.
-const RULES: [(&str, &[&str]); 3] = [
+const RULES: &Rules = &[
     (
         "How a strike wins",
         &[
@@ -65,29 +66,22 @@ const RULES: [(&str, &[&str]); 3] = [
 /// What the forecast says of a call, best first.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum Chance {
-    /// It wins, whatever a part stoppage costs the employer.
+    /// It wins.
     Wins,
-    /// It wins or not by what a part stoppage costs the employer.
-    May,
-    /// It wins neither way.
+    /// It loses.
     Loses,
     /// The view carries no forecast there.
     Unknown,
 }
 
-/// How far the strike gets toward what makes the employer give in, in millionths of the way: the least and the most
-/// the forecast reads.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct Reach {
-    least: i128,
-    most: i128,
-}
+/// How far the strike gets toward what makes the employer give in, in millionths of the way.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+struct Reach(i128);
 
 impl Reach {
-    /// The bar's shares, in whole percent rounded down.
-    fn percents(self) -> (u8, u8) {
-        let percent = |ppm: i128| u8::try_from((ppm / 10_000).clamp(0, 100)).unwrap_or(100);
-        (percent(self.least), percent(self.most))
+    /// The bar's share, in whole percent rounded down.
+    fn percent(self) -> u8 {
+        u8::try_from((self.0 / 10_000).clamp(0, 100)).unwrap_or(100)
     }
 }
 
@@ -117,8 +111,7 @@ impl Prospect {
         let mut words = vec![self.name.clone(), self.verdict.clone()];
         words.extend(self.lines.iter().map(|(_, line)| line.clone()));
         if self.chance != Chance::Unknown {
-            let (least, most) = self.reach.percents();
-            words.push(format!("filled {least}% to {most}%"));
+            words.push(format!("filled {}%", self.reach.percent()));
         }
         words.join("\n")
     }
@@ -131,50 +124,47 @@ pub(super) struct Shown {
     pub(super) prospects: Vec<Prospect>,
 }
 
-/// The least and the most that strikes at the workplace come to cost the employer, over the year of the forecast.
-fn costs(ask: &OrganizerStrikeAskForecast) -> (i128, i128) {
-    ask.periods.iter().fold((0, 0), |(least, most), period| {
-        let (full, any) = (
-            period.count_if_full_only_micros,
-            period.count_if_no_profit_micros,
-        );
-        (least.max(full.min(any)), most.max(full.max(any)))
-    })
+/// The most that strikes at the workplace come to cost the employer, over the year of the forecast.
+fn cost(ask: &OrganizerStrikeAskForecast) -> i128 {
+    ask.periods
+        .iter()
+        .map(|period| period.count_micros)
+        .max()
+        .unwrap_or(0)
 }
 
 fn reach(ask: &OrganizerStrikeAskForecast) -> Reach {
-    let (least, most) = costs(ask);
-    let share = |cost: i128| {
-        cost.checked_mul(1_000_000)
-            .and_then(|scaled| scaled.checked_div(ask.year_of_ask_micros))
-            .unwrap_or(0)
-    };
-    Reach {
-        least: share(least),
-        most: share(most),
-    }
+    let share = cost(ask)
+        .checked_mul(1_000_000)
+        .and_then(|scaled| scaled.checked_div(ask.year_of_ask_micros));
+    Reach(share.unwrap_or(0))
 }
 
 /// The ask a card tells, with what the forecast says of it: the most that wins, or else the one that gets
-/// furthest among those that may win, or among them all.
+/// furthest.
 fn told_ask(row: &OrganizerStrikeForecast) -> Option<(&OrganizerStrikeAskForecast, Chance)> {
     let wins = strike_sites::most_won(row).map(|(steps, _)| steps);
     if let Some(steps) = wins {
         let ask = row.asks.iter().find(|ask| ask.asked_steps == steps)?;
         return Some((ask, Chance::Wins));
     }
-    let furthest = |ask: &&OrganizerStrikeAskForecast| (reach(ask).most, Reverse(ask.asked_steps));
     row.asks
         .iter()
-        .filter(|ask| ask.wins_after.or(ask.wins_after_full_only).is_some())
-        .max_by_key(furthest)
-        .map(|ask| (ask, Chance::May))
-        .or_else(|| {
-            row.asks
-                .iter()
-                .max_by_key(furthest)
-                .map(|ask| (ask, Chance::Loses))
-        })
+        .max_by_key(|ask| (reach(ask), Reverse(ask.asked_steps)))
+        .map(|ask| (ask, Chance::Loses))
+}
+
+fn verdict(chance: Chance, ask: &OrganizerStrikeAskForecast) -> String {
+    let raise = presentation::asked_percent(ask.asked_steps);
+    match chance {
+        Chance::Wins => format!("Can win {raise} more pay"),
+        Chance::Loses | Chance::Unknown => "Can't win now".into(),
+    }
+}
+
+/// What the forecast says of a strike at the workplace of `row`, with its verdict.
+pub(super) fn verdict_at(row: &OrganizerStrikeForecast) -> Option<(Chance, String)> {
+    told_ask(row).map(|(ask, chance)| (chance, verdict(chance, ask)))
 }
 
 /// Who would walk out for the ask the card tells.
@@ -204,14 +194,9 @@ fn walk_out(row: &OrganizerStrikeForecast, ask: &OrganizerStrikeAskForecast) -> 
 
 /// Our members there, where the roster says how many.
 fn members(view: &OrganizerView, row: &OrganizerStrikeForecast) -> String {
-    match organize_sites::members_at(view, row.workplace) {
-        None => String::new(),
-        Some(1) => "1 household there is with us. ".into(),
-        Some(count) => format!(
-            "{} households there are with us. ",
-            human_numbers::grouped(count)
-        ),
-    }
+    organize_sites::members_at(view, row.workplace).map_or_else(String::new, |count| {
+        format!("{} ", organize_sites::with_us(count))
+    })
 }
 
 /// How long they hold out, and what a win takes.
@@ -247,22 +232,13 @@ fn hold_out(ask: &OrganizerStrikeAskForecast, wins_after: Option<u32>) -> String
 
 /// What the strike costs the employer, against what they can take.
 fn employer(ask: &OrganizerStrikeAskForecast) -> String {
-    let (least, most) = costs(ask);
     let limit = human_numbers::currency_at_a_glance(ask.year_of_ask_micros);
-    let told = human_numbers::currency_at_a_glance;
-    if most == 0 {
-        format!("The employer can take {limit} of losses.")
-    } else if least == most {
-        format!(
+    match cost(ask) {
+        0 => format!("The employer can take {limit} of losses."),
+        lost => format!(
             "It costs the employer {}. They can take {limit}.",
-            told(most)
-        )
-    } else {
-        format!(
-            "It costs the employer between {} and {}. They can take {limit}.",
-            told(least),
-            told(most)
-        )
+            human_numbers::currency_at_a_glance(lost)
+        ),
     }
 }
 
@@ -302,7 +278,7 @@ fn prospect(view: &OrganizerView, workplace: Option<OrganizerStrikeTerms>) -> Pr
             name,
             chance: Chance::Unknown,
             steps: 0,
-            reach: Reach { least: 0, most: 0 },
+            reach: Reach(0),
             wins_after: None,
             stock: 0,
             verdict: "Not known".into(),
@@ -310,10 +286,7 @@ fn prospect(view: &OrganizerView, workplace: Option<OrganizerStrikeTerms>) -> Pr
             asks,
         };
     };
-    let wins_after = (chance == Chance::Wins)
-        .then(|| ask.wins_after.max(ask.wins_after_full_only))
-        .flatten();
-    let raise = presentation::asked_percent(ask.asked_steps);
+    let wins_after = (chance == Chance::Wins).then_some(ask.wins_after).flatten();
     let mut lines = vec![(
         Glyph::People,
         format!("{}{}", members(view, row), walk_out(row, ask)),
@@ -334,17 +307,13 @@ fn prospect(view: &OrganizerView, workplace: Option<OrganizerStrikeTerms>) -> Pr
         reach: reach(ask),
         wins_after,
         stock: row.finished_goods_bps.unwrap_or(0).saturating_add(5_000) / 10_000,
-        verdict: match chance {
-            Chance::Wins => format!("Can win {raise} more pay"),
-            Chance::May => format!("Might win {raise}"),
-            Chance::Loses | Chance::Unknown => "Can't win now".into(),
-        },
+        verdict: verdict(chance, ask),
         lines,
         asks,
     }
 }
 
-/// The places a call may be put, best chance first: those where the forecast wins, then those where it may, each
+/// The places a call may be put, best chance first: those where the forecast wins, each
 /// with the least stock to sell from first and then the biggest raise, and then the rest by how far a strike gets
 /// there. Our own workplace leads among equals.
 pub(super) fn prospects(view: &OrganizerView) -> Vec<Prospect> {
@@ -353,12 +322,12 @@ pub(super) fn prospects(view: &OrganizerView) -> Vec<Prospect> {
         .map(|workplace| prospect(view, workplace))
         .collect();
     rows.sort_by_key(|row| {
-        let (stock, raise) = if row.chance <= Chance::May {
+        let (stock, raise) = if row.chance == Chance::Wins {
             (row.stock, row.steps)
         } else {
             (0, 0)
         };
-        (row.chance, stock, Reverse(raise), Reverse(row.reach.most))
+        (row.chance, stock, Reverse(raise), Reverse(row.reach))
     });
     rows
 }
@@ -383,30 +352,29 @@ fn lead(view: &OrganizerView, prospects: &[Prospect]) -> String {
             organize_sites::TITLE
         )
     };
-    match (best.chance, best.wins_after) {
-        (Chance::Wins, Some(after)) => format!(
+    if let Some(after) = best.wins_after {
+        return format!(
             "Best chance: {}. The forecast has a strike there winning {} more pay in {}.",
             best.name,
             presentation::asked_percent(best.steps),
             strike_sites::periods(after)
-        ),
-        (Chance::May | Chance::Wins, _) => {
-            format!("Best chance: {}. {}", best.name, part_walkout::UNSURE)
+        );
+    }
+    match best.chance {
+        Chance::Unknown if view.period == 0 => {
+            "Play out a period, and this shows where a strike could win.".into()
         }
-        (Chance::Loses, _) if best.reach.most == 0 => {
+        Chance::Unknown => "There's no forecast of a strike this period.".into(),
+        Chance::Wins | Chance::Loses if best.reach == Reach(0) => {
             format!("Nobody would walk out for us yet.{elsewhere}")
         }
-        (Chance::Loses, _) if prospects.len() == 1 => {
+        Chance::Wins | Chance::Loses if prospects.len() == 1 => {
             format!("A strike now would lose: the employer can take more than it would cost them.{elsewhere}")
         }
-        (Chance::Loses, _) => format!(
+        Chance::Wins | Chance::Loses => format!(
             "A strike now would lose everywhere our members work. {} comes closest.{elsewhere}",
             best.name
         ),
-        (Chance::Unknown, _) if view.period == 0 => {
-            "Play out a period, and this shows where a strike could win.".into()
-        }
-        (Chance::Unknown, _) => "There's no forecast of a strike this period.".into(),
     }
 }
 
@@ -464,14 +432,7 @@ fn lay_head(head: &mut ChildSpawnerCommands, theme: Theme, shown: &Shown) {
     head.spawn(ui::text(strike_sites::QUESTION, 14.0, theme::GRAY));
     head.spawn(ui::text(&shown.lead, 25.0, theme::PAPER))
         .insert(ObserverFontRole::Display);
-    head.spawn(lay_out::rank(18.0)).with_children(|rules| {
-        for (at, (heading, _)) in RULES.iter().enumerate() {
-            rules.spawn((
-                ui::text(*heading, 14.0, theme::YELLOW),
-                TooltipAnchor(TooltipKey::new(format!("{RULE}{at}"))),
-            ));
-        }
-    });
+    rule_boxes::headings(head, RULE, RULES);
     head.spawn(ui::row()).with_children(|cards| {
         for prospect in &shown.prospects {
             card(cards, theme, prospect);
@@ -489,7 +450,7 @@ fn card(cards: &mut ChildSpawnerCommands, theme: Theme, prospect: &Prospect) {
                     lay_out::printed(lay_out::file(8.0), CardStock::Handbill),
                     PrintedStock {
                         stock: CardStock::Handbill,
-                        light: if prospect.chance <= Chance::May {
+                        light: if prospect.chance == Chance::Wins {
                             SheetLight::Lit
                         } else {
                             SheetLight::Shaded
@@ -532,22 +493,8 @@ fn face(sheet: &mut ChildSpawnerCommands, theme: Theme, prospect: &Prospect) {
         });
     }
     if prospect.chance != Chance::Unknown {
-        let (least, most) = prospect.reach.percents();
-        sheet.spawn(lay_out::gauge(&theme, least, most));
+        sheet.spawn(lay_out::gauge(&theme, prospect.reach.percent()));
     }
-}
-
-/// What the box of `key` tells: a rule.
-fn told(key: &TooltipKey) -> Option<Composed> {
-    let at = key.as_str().strip_prefix(RULE)?.parse::<usize>().ok()?;
-    let (heading, lines) = RULES.get(at)?;
-    Some(Composed {
-        heading: (*heading).into(),
-        lines: lines
-            .iter()
-            .map(|&line| vec![Span::Words(line.into())])
-            .collect(),
-    })
 }
 
 fn fill_bodies(
@@ -557,7 +504,7 @@ fn fill_bodies(
     fonts: Res<InterfaceFonts>,
 ) {
     for request in requests.read() {
-        if let Some(composed) = told(&request.key) {
+        if let Some(composed) = rule_boxes::told(&request.key, RULE, RULES) {
             tooltip::spawn_body(&mut commands, *theme, &fonts, request.body, &composed);
         }
     }

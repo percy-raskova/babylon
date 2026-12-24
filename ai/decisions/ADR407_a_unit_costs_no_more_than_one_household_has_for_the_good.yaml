@@ -90,12 +90,18 @@ ADR407_a_unit_costs_no_more_than_one_household_has_for_the_good:
     million dollars, where it took 366 without the limit, and nearly nothing
     after it. Money is exact at every close.
 
-    52 periods under `adjusted/national-tick`: people at work in the counties
-    were 162.6 million in the first period, 163.4 in the 13th, 162.2 in the
-    26th and 156.5 in the 52nd. The worst period lost 1.5 in 100, the worst
-    thirteen 3.3, and the first 26 never fell more than 0.2 under the first.
-    All are well inside the limits of ADR343 (6, 15 and 15). At work in the
-    whole world were 3.37 thousand million at the start and 3.38 at the end.
+    52 periods with the dependencies' suppliers and aid (ADR395, ADR403), under
+    the three sessions that the nightly playthrough uses. People at work in the
+    counties were 162.6 million in the first period of each.
+
+    `adjusted/national-tick`: 161.9 million in the 26th and 155.6 in the 52nd;
+    the worst period lost 1.5 in 100, the worst thirteen 3.6, and the first 26
+    were never more than 0.5 under the first.
+    `adjusted/tick-read`: 155.4 in the 52nd; 2.0, 3.3 and 0.
+    `adjusted/tick-third`: 154.6 in the 52nd; 4.8, 4.0 and 4.0.
+
+    All are inside the limits of ADR343 (6, 15 and 15). At work in the whole
+    world were 3.37 thousand million at the start and 3.34 to 3.43 at the end.
   consequences: |
     A region's shops still open sized to the needs of day one, and food, which
     is sold first, takes their room. What is left of the other needs is dear

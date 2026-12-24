@@ -2774,10 +2774,6 @@ fn every_trade_that_sells_says_how_much_of_its_hours_makes_value() {
     assert!(!accounts
         .making_bps
         .contains_key(&EconomicFunction::PublicProvisioning));
-    assert_eq!(
-        Vec::from_iter(&accounts.rivals),
-        [&ForeignCounterpart::China, &ForeignCounterpart::Russia]
-    );
     let refused = NationalGamePolicyError::Profile("value_accounts".to_owned());
     for (old, new) in [
         (
@@ -2791,19 +2787,6 @@ fn every_trade_that_sells_says_how_much_of_its_hours_makes_value() {
         (
             "making_bps = { business_services = 7586, ",
             "making_bps = { public_provisioning = 0, business_services = 7586, ",
-        ),
-        (
-            "rivals = [\"china\", \"russia\"]",
-            "rivals = [\"china\", \"china\"]",
-        ),
-        (
-            "rivals = [\"china\", \"russia\"]",
-            "rivals = [\"china\", \"ruritania\"]",
-        ),
-        // Rulers on a cut hold India, so it can't also be a rival.
-        (
-            "rivals = [\"china\", \"russia\"]",
-            "rivals = [\"china\", \"india\"]",
         ),
     ] {
         assert_eq!(

@@ -136,28 +136,34 @@ ADR460_each_trade_keeps_the_stocks_its_trade_keeps:
     regions abroad 1.6 and 1.2. So the least of R2 holds, by sea too. The
     dependencies are alike over periods 3 to 16 (1.9 and 2.0). After that they
     go far short of fuel and ore with the table and without it (up to 80 in
-    100): no way by sea brings them any (ADR405), which is a fault of its own.
+    100): no way by sea brought them any (ADR405), a fault of its own that ADR470
+    has since put right.
 
-    A STRIKE of six periods at one employer, against the same game with none.
-    What the employer took in over the first three periods, from its shelf,
-    fell by 22 in 100 at a maker of materials (87 thousand people), 23 at a
-    maker of food (16 thousand) and 20 at a maker of consumer goods (13
-    thousand). It has less to sell, so it loses its profit sooner.
+    PAST THE BREAKS, 78 periods of `adjusted/national-tick` with rent (ADR392)
+    and credit (ADR398) in; the regions leave between the 48th and the 62nd,
+    within a period of each other in the two games. At work in the counties at
+    the end:
+    - as those rules stood: 92.9 million with the table and 107.0 without; the
+      worst thirteen periods lost 33 and 26 in 100.
+    - with the repair of orders stuck at makers in regions that have left
+      (#1372): 144.7 million with the table and 121.3 without; the worst period
+      lost 2.9 and 5.0 in 100, the worst thirteen 5.4 and 18.7.
+    So the loss was the stuck orders', which a table that asks for more supplies
+    met harder. It is one run of the dice, so 23 million is not the table's
+    size; what it shows is that the table does not bring the fall. Both games
+    still lose jobs at the 78th.
 
-    Its customers' output, the mean over them, period by period from the
-    strike's first:
-    - materials: without 0, 0, -6, -5, -1, -2, -2, 0, 0, 0, 0; with 0, -4, -5,
-      -6, -5, -2, -8, -2, -2, -1, -1.
-    - food: without 0, 0, -9, -5, -2, -3, -2, 0, 0, 0, 0; with 0, -1, -6, -1,
-      -4, -7, -8, -5, -4, -4, -4.
-    - consumer goods: without 0, 0, -11, -4, -2, -3, -2, 0, 0, -1, -1; with 0,
-      -2, -4, -4, -1, -1, 0, 0, -1, 0, -1.
-    No customers lose 5 in 100 sooner than before. The first losses come a
-    period sooner, the fall is spread out instead of coming all at once in the
-    third, and over the eleven periods it is twice as large for materials and
-    food and half as large for consumer goods, whose customers are mostly
-    services that now hold two periods. Every one is back within 5 in 100 by
-    the second period after the strike.
+    WHO GOES BROKE. By the 6th period 23 private providers of care, schooling
+    and leisure hold no money with the table and 6 without. Five were followed.
+    In both games one that rents its rooms, or buys its power, from a single
+    seller gets none of it for a period or two (workplaces were let 91 in 100 of
+    the space they asked for in the 2nd period) and sells nothing. Without the
+    table three of them had by then let everyone go for want of goods, and kept
+    their money. With it the shelf is full, so they keep their people, pay them,
+    and run out by the 4th. So a full shelf uncovers a fault that was there: a
+    workplace staffs for the goods it holds and does not ask whether the space
+    and the power will come. It is left for a rule of its own.
+
   consequences: |
     A struck maker runs out of goods to sell sooner, and that is what moves an
     employer (ADR349). Whom the strike starves next now depends on the trade:

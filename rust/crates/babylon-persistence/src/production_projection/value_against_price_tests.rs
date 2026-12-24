@@ -1,5 +1,5 @@
 use super::ProductionValueAgainstPrice;
-use crate::national_economy::{ValueOpening, World};
+use crate::national_economy::{Holder, ProfitFromAbroad, ValueOpening, World};
 use babylon_kernel::currency::Currency;
 use babylon_kernel::economic_location::{EconomicLocation, ForeignCounterpart, UsDependency};
 use babylon_material_circuit::{
@@ -8,7 +8,7 @@ use babylon_material_circuit::{
 };
 use babylon_tick::value_accounts::{ValueAccountsError, ValueAgainstPricePage};
 use babylon_tick::value_price::LabourAndMoney;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 fn member(hours: u64, money: i128) -> LabourAndMoney {
     LabourAndMoney {
@@ -49,7 +49,11 @@ fn opening() -> ValueOpening {
             (AccountId::Household(home(1)), None),
             (AccountId::Household(home(2)), mexico),
         ]),
-        worlds: BTreeMap::from([(ForeignCounterpart::Mexico, World::Third)]),
+        holders: BTreeMap::from([
+            (ForeignCounterpart::Mexico, Holder::RulersOnACut),
+            (ForeignCounterpart::China, Holder::OwnOwners),
+        ]),
+        people: BTreeMap::from([(None, 100), (mexico, 40)]),
     }
 }
 
@@ -76,17 +80,20 @@ fn counties_are_one_country_and_the_world_makes_one_rate() {
     let row = |at: usize| {
         let row = &read.places[at];
         (
-            row.opened_in,
+            row.opened_held_by,
             row.workplace_micro_hours / 1_000_000,
             row.home_micro_hours / 1_000_000,
             row.money_micro_units / 1_000_000,
             row.profit_from_abroad_micro_units / 1_000_000,
+            row.profit_drawn_micro_units / 1_000_000,
+            row.people,
         )
     };
     assert_eq!(read.places.len(), 2);
     assert_eq!(read.places[0].place, None);
-    assert_eq!(row(0), (Some(World::First), 150, 50, 5_000, 200));
-    assert_eq!(row(1), (Some(World::Third), 300, 100, 1_000, -200));
+    let (own, cut) = (Some(Holder::OwnOwners), Some(Holder::RulersOnACut));
+    assert_eq!(row(0), (own, 150, 50, 5_000, 200, 200, 100));
+    assert_eq!(row(1), (cut, 300, 100, 1_000, -200, 0, 40));
     let melt = read.melt().expect("hours were worked and money earned");
     assert_eq!(melt.money_micros, 6_000 * 1_000_000);
     assert_eq!(melt.micro_hours, 600 * 1_000_000);
@@ -108,9 +115,9 @@ fn what_one_country_gets_in_labour_the_others_give() {
     assert_eq!(hours, [(200, 500), (400, 100)]);
 }
 
-/// A dependency is held by the United States, so it opens in no world of its own.
+/// A dependency is held by the United States, so it stands in no world of its own.
 #[test]
-fn a_dependency_opens_in_no_world() {
+fn a_dependency_stands_in_no_world() {
     let mut opening = opening();
     let guam = EconomicLocation::Dependency(UsDependency::Guam);
     opening
@@ -118,8 +125,61 @@ fn a_dependency_opens_in_no_world() {
         .insert(AccountId::Site(site(3)), Some(guam));
     let read =
         ProductionValueAgainstPrice::by_place(&page(), &[], &opening).expect("the accounts add up");
-    let row = read.places.iter().find(|row| row.place == Some(guam));
-    assert_eq!(row.expect("Guam's row").opened_in, None);
+    let worlds = read.worlds(&BTreeSet::new()).expect("the sums stand");
+    assert!(read.places.iter().any(|row| row.place == Some(guam)));
+    assert!(worlds.iter().all(|(place, _)| *place != Some(guam)));
+}
+
+/// The owners of the US and of China draw 200 and 1 from Mexico, whose own draw 0.1 a person from the US. That is the
+/// line, so the US is of the first world and China, at 0.01, is a rival. Mexico leaves the third world when its people
+/// hold it, and the line stays where it was.
+#[test]
+fn the_books_say_which_world_a_country_is_in() {
+    let (mexico, china) = (
+        Some(EconomicLocation::Foreign(ForeignCounterpart::Mexico)),
+        Some(EconomicLocation::Foreign(ForeignCounterpart::China)),
+    );
+    let mut opening = opening();
+    opening
+        .countries
+        .insert(AccountId::Household(home(3)), china);
+    opening.people.insert(china, 100);
+    let payouts = [payout(3, 1, 200), payout(3, 3, 1), payout(1, 2, 4)];
+    let read = ProductionValueAgainstPrice::by_place(&page(), &payouts, &opening)
+        .expect("the accounts add up");
+    let worlds = |away: &[ForeignCounterpart]| {
+        let away = away.iter().copied().collect();
+        BTreeMap::from_iter(read.worlds(&away).expect("the sums stand"))
+    };
+    let opened = worlds(&[]);
+    assert_eq!(opened[&None], World::First);
+    assert_eq!(opened[&china], World::Rival);
+    assert_eq!(opened[&mexico], World::Third);
+    let later = worlds(&[ForeignCounterpart::Mexico]);
+    assert_eq!(later[&None], World::First);
+    assert_eq!(later[&china], World::Rival);
+    assert_eq!(later[&mexico], World::BrokenAway);
+}
+
+/// Turn 49 of a test game on 24 December 2026, two regions gone: the rule gives the Director's split of 28 November.
+#[test]
+fn the_books_of_turn_49_give_the_approved_split() {
+    let drawn = |micros, people| ProfitFromAbroad { micros, people };
+    let line = drawn(663_374_364, 5_531_513_381);
+    for (country, micros, people, world) in [
+        ("United States", 36_805_103_000, 335_170_006, World::First),
+        ("Canada", 847_645_024, 40_089_865, World::First),
+        ("Japan", 856_858_557, 124_834_911, World::First),
+        ("European Union", 2_312_596_751, 454_164_856, World::First),
+        ("rest of Europe", 1_077_983_346, 152_843_511, World::First),
+        ("China", 46_067_664, 1_431_729_205, World::Rival),
+        ("Russia", 0, 146_086_468, World::Rival),
+    ] {
+        let read = World::read(Holder::OwnOwners, drawn(micros, people), line);
+        assert_eq!(read, world, "{country}");
+    }
+    assert_eq!(World::read(Holder::OwnOwners, line, line), World::Rival);
+    assert!(drawn(u64::MAX, 1).above(drawn(1, u64::MAX)));
 }
 
 /// An account the opening does not place is a fault, never a missing row.

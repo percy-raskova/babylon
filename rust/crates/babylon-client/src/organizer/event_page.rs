@@ -174,6 +174,7 @@ const fn kind_words(kind: DecisionKind) -> &'static str {
         DecisionKind::ForceDecision => {
             "the state or federal force's decision on whom to watch or detain"
         }
+        DecisionKind::LandlordDecision => "the landlord, on its tenants and its own books",
         DecisionKind::CountyDebtDecision => "the county's decision on its order when short",
         DecisionKind::CountyElection => {
             "the households' votes in the county's election, seat by seat"
@@ -366,6 +367,9 @@ fn target_words(event: &CausalEvent, names: &CampaignNames, god_mode: GodMode) -
 fn act_words(event: &CausalEvent, god_mode: GodMode) -> String {
     if let Some(words) = county_debt_words(event) {
         return words.into();
+    }
+    if let Some(words) = super::tenants::landlord_words(event) {
+        return words;
     }
     match event.practice {
         Some(EventPractice::Practice(practice)) => practice.label().into(),

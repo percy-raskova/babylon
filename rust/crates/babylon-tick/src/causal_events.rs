@@ -183,6 +183,8 @@ pub fn material_period_events_with_debt(
             push(&mut events, &mut ordinal, event)?;
         }
     }
+    // The landlords' acts (ADR430): whom they filed on and put out, and how the tenants' strikes ended.
+    push_homes(opening, next, &mut events, &mut decisions, &mut ordinal)?;
     earlier.extend(push_pay_events(
         opening,
         next,
@@ -457,6 +459,24 @@ pub(crate) fn strike_called_act(
         .into_iter()
         .find(|(receipt, _)| receipt.outcome == OrganizerOutcome::StrikeCalled)
         .map(|(_, act)| act.act.event_id()))
+}
+
+/// The landlords' acts of the period, with the decisions they name (ADR430).
+fn push_homes(
+    opening: &MaterialWorldRegister,
+    next: &MaterialWorldRegister,
+    events: &mut Vec<CausalEvent>,
+    decisions: &mut BTreeMap<[u8; 32], EventDecision>,
+    ordinal: &mut u32,
+) -> Result<(), PeriodEventsError> {
+    let homes = crate::homes_period_events::homes_period_events(opening, next, *ordinal)?;
+    for decision in homes.decisions {
+        decisions.insert(decision.digest, decision);
+    }
+    for event in homes.events {
+        push(events, ordinal, event)?;
+    }
+    Ok(())
 }
 
 /// Append the events of the meeting `next` holds for the period it closed, if

@@ -535,6 +535,9 @@ const fn practice_text(choice: OrganizerChoice) -> &'static str {
         OrganizerChoice::ResumeStanding => "Resume neighborhood work",
         OrganizerChoice::CallStrike { .. } => "Call a stoppage at the workplace",
         OrganizerChoice::WithdrawStrike => "Withdraw the call",
+        OrganizerChoice::MeetTenants { .. } => "Meet a landlord's tenants",
+        OrganizerChoice::CallRentStrike { .. } => "Call a rent strike",
+        OrganizerChoice::EndRentStrike { .. } => "End the rent strike",
         OrganizerChoice::Agitate { .. } => "Agitate among the class",
         OrganizerChoice::DeclareDoctrine { .. } => "Declare a doctrine node",
         OrganizerChoice::DeclareCampaign { .. } => "Declare a campaign for the county's body",
@@ -571,6 +574,13 @@ fn receipt_text(receipt: &OrganizerReceipt) -> String {
         OrganizerOutcome::StandingResumed => "Standing work resumed",
         OrganizerOutcome::StrikeCalled => "The call was put to everyone who works there",
         OrganizerOutcome::StrikeWithdrawn => "The call was withdrawn",
+        OrganizerOutcome::TenantsMet => "The tenants met; homes joined their committee",
+        OrganizerOutcome::RentStrikeCalled => {
+            "The rent strike was called; the committee withholds its rent from the next collection"
+        }
+        OrganizerOutcome::RentStrikeEnded => {
+            "The rent strike was ended; the rent put aside goes to the landlord"
+        }
         OrganizerOutcome::AgitationHeld => "Agitation held; readiness rose there and around it",
         OrganizerOutcome::DoctrineDeclared => "The node was declared; the organization holds it",
         OrganizerOutcome::DoctrineStudied => {

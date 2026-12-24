@@ -708,6 +708,7 @@ impl MaterialCircuitState {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u16)]
 pub enum MaterialCircuitError {
+    HousingInvariant = 40,
     PublicProgramInvariant = 39,
     CompanyPortfolioEvidence = 35,
     CompanyPortfolioSelection = 36,
@@ -794,6 +795,7 @@ impl TryFrom<u16> for MaterialCircuitError {
             37 => Ok(Self::HouseholdLifecycleInvariant),
             38 => Ok(Self::MarketClearingInvariant),
             39 => Ok(Self::PublicProgramInvariant),
+            40 => Ok(Self::HousingInvariant),
             36 => Ok(Self::CompanyPortfolioSelection),
             _ => Err(UnknownMaterialCircuitErrorCode(value)),
         }

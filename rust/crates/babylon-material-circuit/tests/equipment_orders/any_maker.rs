@@ -221,6 +221,10 @@ fn a_principal_whose_buyer_is_its_seller_is_a_monetary_refusal() {
 fn ordered_from(soonest: bool, shut: &[usize]) -> SiteId {
     let mut world = choosing(&[(2, 15), (2, 20)]);
     world.rules.soonest = soonest;
+    ordered_in(&world, shut)
+}
+
+fn ordered_in(world: &World, shut: &[usize]) -> SiteId {
     let limits: Vec<_> = shut
         .iter()
         .map(|&maker| SharedCapacitySupply {
@@ -266,4 +270,22 @@ fn a_buyer_whose_makers_are_all_behind_shut_corridors_asks_as_before() {
 #[test]
 fn without_the_flag_a_shut_corridor_moves_no_order() {
     assert_eq!(ordered_from(false, &[0]), support::maker(0));
+}
+
+/// ADR466 R4: a buyer that keeps to its own maker asks it though it is dearer and has nothing to send, turns to the
+/// other while a rule holds the way to its own shut, and asks its own as before where both ways are shut.
+#[test]
+fn a_buyer_that_keeps_to_its_own_maker_asks_the_other_only_while_its_way_is_shut() {
+    for soonest in [false, true] {
+        let mut world = choosing(&[(0, 20), (2, 15)]);
+        world.rules.soonest = soonest;
+        world.rules.others_only_while_shut = true;
+        assert_eq!(ordered_in(&world, &[]), support::maker(0));
+    }
+    let mut world = choosing(&[(0, 20), (2, 15)]);
+    world.rules.soonest = true;
+    world.rules.others_only_while_shut = true;
+    assert_eq!(ordered_in(&world, &[0]), support::maker(1));
+    assert_eq!(ordered_in(&world, &[1]), support::maker(0));
+    assert_eq!(ordered_in(&world, &[0, 1]), support::maker(0));
 }

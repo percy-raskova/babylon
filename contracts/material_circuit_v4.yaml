@@ -478,6 +478,15 @@ market_clearing:
     the flag writes u16 51 after version 50 where that is written, else after every version before it, and before
     every other version, then the bytes the same catalog writes without it. A catalog that does not set the flag
     orders the makers by price, then site id
+  PER388_others_only_while_shut: >-
+    a mark of an equipment policy (InvestmentPolicy.others_only_while_shut), kept in the catalog; read only where any
+    maker with stock may fill an equipment order (PER-379). The buyer has its policy's own maker alone while the way
+    to it is among those it may use. While that way passes a corridor a rule holds at nothing (ADR392 A3), read where
+    PER388_equipment_soonest_maker_first is set, the buyer's other makers are read as for any buyer; where every way
+    is shut, the ways are read as if none were. A catalog with a policy so marked writes u16 53 after version 51 where
+    that is written, else after every version before it, and before every other version, then the bytes the same
+    catalog writes without the marks, then the count of the marked policies as u32 and each one's process id, in
+    process order. Version 52 is the same rule for goods (ADR392 B13)
   PER370_growth_out_of_surplus: >-
     optional terms (ADR463): least_yearly_return_bps u32, most_let_go_bps u16, most_added_bps u16 and usual_use_bps
     u16. They are lawful only with equipment_fund_before_payout, each share is no more than 10000 and the usual use
@@ -500,7 +509,7 @@ market_clearing:
     machines need. The process aims at the larger of its size and its plan's machines in (1) and (3) and at its size
     in (2); it replaces up to its size. What it adds counts among what it lacks (ADR382), so it is saved for before
     the owners are paid, and its budget is the site's cash above its bills, its floor and its need. The installation
-    decision aims at the size where that is more. A catalog with the terms writes u16 53 after version 51 where that
+    decision aims at the size where that is more. A catalog with the terms writes u16 54 after version 53 where that
     is written, else after every version before it, and before every other version, then the bytes the same catalog
     writes without them, then the terms in their order as the last tail. A catalog without them replaces and grows as
     before
@@ -1783,7 +1792,8 @@ productive_equipment:
     installation_policies: [process_id, target_tag_u8, target_units_u64,
                             maximum_started_units_per_period, maximum_hours_per_period]
     investment_policies: [process_id, supplier_site_id, replacement_target_units, maximum_installed_units,
-                          maximum_purchase_per_period, expansion_earnings_fraction_bps_u16, cash_floor]
+                          maximum_purchase_per_period, expansion_earnings_fraction_bps_u16, cash_floor,
+                          others_only_while_shut (in the catalog, the tail of version 53)]
   asset_tag_u8: {installation: 0, installed: 1}
   installation_target_tag_u8: {fixed_units: 1, production_plan: 2}
   installation_target_payload: Fixed uses target units; production plan uses explicit replacement units.

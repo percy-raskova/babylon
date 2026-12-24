@@ -6,7 +6,8 @@
 //! one of the makers its site has a supply way to: the cheapest whose spare stock covers the order, else the
 //! one with the most spare stock. Where the policy also sets `equipment_soonest_maker_first` (ADR466), a new order
 //! goes to the makers whose machines come soonest, whatever they hold, and only an order one of them did not send
-//! turns to a later maker with stock. Every number is whole.
+//! turns to a later maker with stock. A policy may keep a buyer to its own maker while the way to it is open, and
+//! leave the others for when a rule holds it shut (`others_only_while_shut`). Every number is whole.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -148,7 +149,8 @@ pub(crate) struct Makers {
 
 impl Makers {
     /// Read the ways, the stocks and the standing orders. Where the soonest maker comes first, a way in `shut`, which
-    /// a rule holds at nothing (ADR392 A3), is no way for a buyer that has another.
+    /// a rule holds at nothing (ADR392 A3), is no way for a buyer that has another. A buyer whose policy says
+    /// `others_only_while_shut` has its own maker alone while the way to it is open.
     ///
     /// # Errors
     /// `OrderInvariant` for an order sent beyond what was ordered; `Arithmetic` on overflow.
@@ -203,6 +205,7 @@ impl Makers {
         for (want, makers) in behind_shut {
             ways.entry(want).or_insert(makers);
         }
+        keep_to_own(content, &mut ways);
         for makers in ways.values_mut() {
             makers.sort_unstable();
         }
@@ -290,6 +293,33 @@ impl Makers {
     /// `Arithmetic` on overflow.
     pub(crate) fn take(&mut self, maker: Product, units: u64) -> Result<()> {
         add(&mut self.spare, maker, -i128::from(units))
+    }
+}
+
+/// A buyer whose policy says `others_only_while_shut` keeps its own maker alone where the way to it is among those it
+/// may use (ADR466 R4).
+fn keep_to_own(
+    content: &ProductiveEquipment,
+    usable: &mut BTreeMap<Product, Vec<(u32, Currency, SiteId)>>,
+) {
+    let sites: BTreeMap<ProcessId, SiteId> = content
+        .bindings
+        .iter()
+        .map(|row| (row.process_id, row.site_id))
+        .collect();
+    let own: BTreeMap<SiteId, SiteId> = content
+        .investment_policies
+        .iter()
+        .filter(|policy| policy.others_only_while_shut)
+        .filter_map(|policy| Some((*sites.get(&policy.process_id)?, policy.supplier_site_id)))
+        .collect();
+    for ((buyer, _, _), makers) in usable {
+        let Some(own) = own.get(buyer) else {
+            continue;
+        };
+        if makers.iter().any(|row| row.2 == *own) {
+            makers.retain(|row| row.2 == *own);
+        }
     }
 }
 

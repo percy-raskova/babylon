@@ -504,11 +504,43 @@ pub(super) fn move_unmet(
     accepted: &mut Accepted<'_>,
     market: &mut Market<'_>,
     (on_hand, shut): (&StockLedger, &BTreeSet<SupplierKey>),
+    serving: &firms::First,
 ) -> Result<()> {
     let Some(mut moving) = accepted.moving.take() else {
         return Ok(());
     };
     let mut pass = Pass::read(state, policies, accepted, &moving, market, (on_hand, shut))?;
+    let mut later = BTreeMap::new();
+    if let firms::First::Serve { needs, .. } = serving {
+        for (&key, group) in &accepted.shares {
+            let Some(wanting) = pass.wanting.get_mut(&key) else {
+                continue;
+            };
+            let need: u64 = group
+                .parts
+                .keys()
+                .map(|index| needs.get(index).copied().unwrap_or(0))
+                .sum();
+            let sold: u64 = group
+                .parts
+                .keys()
+                .map(|index| moving.rows.get(index).map_or(0, |row| row.1))
+                .sum();
+            let first = wanting.unmet.min(need.saturating_sub(sold));
+            later.insert(key, wanting.unmet - first);
+            wanting.unmet = first;
+        }
+        for _ in 0..=pass.quotes.len().saturating_add(pass.room.len()) {
+            if !pass.round(state, &accepted.owing, policies)? {
+                break;
+            }
+        }
+        for (key, units) in later {
+            if let Some(wanting) = pass.wanting.get_mut(&key) {
+                wanting.unmet += units;
+            }
+        }
+    }
     // A round that is not the last either ends a maker, fills a row or sells every ask, so the makers and the rows
     // bound the rounds.
     for _ in 0..=pass.quotes.len().saturating_add(pass.room.len()) {
@@ -556,6 +588,12 @@ pub(super) fn move_unmet(
         }
         if units == 0 {
             continue;
+        }
+        if let firms::First::Find { moved, .. } = serving {
+            *moved
+                .borrow_mut()
+                .entry((policy.supplier_site_id, policy.good_id, policy.unit_id))
+                .or_default() += units;
         }
         receipt.admitted_quantity += units;
         let (id, price) = (receipt.order_id, receipt.unit_price);

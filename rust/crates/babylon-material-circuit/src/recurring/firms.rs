@@ -577,6 +577,86 @@ fn on_terms(
     Ok(())
 }
 
+/// TRIAL: clear the needs of the bids first, then the rest over what is left. A bid that gets no more than its need
+/// pays the price the needs cleared at; the second figure says which bids pay the posted price.
+fn needs_then_shelves(
+    supply: u64,
+    quote: Currency,
+    bids: &[MarketBid],
+    needs: &[u64],
+) -> Result<(crate::clearing::MarketOutcome, Vec<bool>), MaterialCircuitError> {
+    let demand = crate::clearing::clear_market(supply, quote, bids)?.demand_at_quote;
+    let first: Vec<MarketBid> = bids
+        .iter()
+        .zip(needs)
+        .map(|(bid, &need)| MarketBid {
+            wanted: bid.wanted.min(need),
+            ..*bid
+        })
+        .collect();
+    let of_needs: Vec<usize> = (0..first.len())
+        .filter(|&at| first[at].wanted > 0)
+        .collect();
+    let asked: Vec<MarketBid> = of_needs.iter().map(|&at| first[at]).collect();
+    let served = crate::clearing::clear_market(supply, quote, &asked)?;
+    let mut got = vec![0_u64; bids.len()];
+    for (&at, &units) in of_needs.iter().zip(&served.quantities) {
+        got[at] = units;
+    }
+    let left = supply - got.iter().sum::<u64>();
+    if served.price > quote || left == 0 {
+        let outcome = crate::clearing::MarketOutcome {
+            quantities: got,
+            demand_at_quote: demand,
+            ..served
+        };
+        return Ok((outcome, vec![false; bids.len()]));
+    }
+    let of_shelves: Vec<usize> = (0..bids.len())
+        .filter(|&at| bids[at].wanted > got[at])
+        .collect();
+    let mut asked = Vec::with_capacity(of_shelves.len());
+    let mut asking = Vec::with_capacity(of_shelves.len());
+    for &at in &of_shelves {
+        let spent = i128::from(got[at])
+            .checked_mul(quote.micro_units())
+            .ok_or(MaterialCircuitError::Arithmetic)?;
+        let purse = bids[at].purse.micro_units().saturating_sub(spent);
+        if purse > 0 {
+            asked.push(MarketBid {
+                wanted: bids[at].wanted - got[at],
+                purse: Currency::from_micro_units(purse),
+                ..bids[at]
+            });
+            asking.push(at);
+        }
+    }
+    let mut outcome = crate::clearing::clear_market(left, quote, &asked)?;
+    let mut at_quote = vec![true; bids.len()];
+    for (&at, &units) in asking.iter().zip(&outcome.quantities) {
+        if units == 0 {
+            continue;
+        }
+        // One order has one price: a buyer of both pays the shelves' price for all of it, as far as its purse goes.
+        let most = u64::try_from(bids[at].purse.micro_units() / outcome.price.micro_units())
+            .map_err(|_| MaterialCircuitError::Arithmetic)?;
+        let whole = (got[at] + units).min(most);
+        if whole > got[at] {
+            got[at] = whole;
+            at_quote[at] = false;
+        }
+    }
+    // Where a purse did not reach the shelves' price for the whole order, units are left and the market is not short.
+    let sold: u64 = got.iter().sum();
+    outcome.demand_at_quote = if sold < supply {
+        sold.min(demand)
+    } else {
+        demand
+    };
+    outcome.quantities = got;
+    Ok((outcome, at_quote))
+}
+
 /// Clear one market of restocking: every business that buys this seller's product bids for it, the
 /// price rises while the seller is short, and each buyer's order is made at that price.
 fn restock_at_market_price(
@@ -585,6 +665,7 @@ fn restock_at_market_price(
     accepted: &mut Accepted<'_>,
     market: &mut Market<'_>,
     members: &[(usize, &ReplenishmentPolicy)],
+    serving: &First,
 ) -> Result<(), MaterialCircuitError> {
     let first = members
         .first()
@@ -639,20 +720,41 @@ fn restock_at_market_price(
             &mut bids,
         )?;
     }
-    let outcome = crate::clearing::clear_market(supply, quote, &bids)?;
+    let mut held_back = 0;
+    let (outcome, posted) = if let First::Serve {
+        needs,
+        held_back: kept,
+    } = serving
+    {
+        held_back = kept.get(&seller).copied().unwrap_or(0).min(supply);
+        let parts: Vec<u64> = bidders
+            .iter()
+            .map(|&slot| needs.get(&members[slot].0).copied().unwrap_or(0))
+            .collect();
+        needs_then_shelves(supply - held_back, quote, &bids, &parts)?
+    } else {
+        let outcome = crate::clearing::clear_market(supply, quote, &bids)?;
+        let posted = vec![false; bids.len()];
+        (outcome, posted)
+    };
     market.table.record(
         state.period,
         MarketMoment::Restocking,
         seller,
         quote,
-        supply,
+        supply - held_back,
         bids.len(),
         &outcome,
         crate::clearing::one_rung(&bids),
     )?;
+    market
+        .table
+        .hold_back(MarketMoment::Restocking, seller, held_back);
     let mut sold = vec![0_u64; members.len()];
-    for (&slot, &quantity) in bidders.iter().zip(&outcome.quantities) {
+    let mut at_quote = vec![false; members.len()];
+    for ((&slot, &quantity), &posted) in bidders.iter().zip(&outcome.quantities).zip(&posted) {
         sold[slot] = quantity;
+        at_quote[slot] = posted;
     }
     let total = sold
         .iter()
@@ -660,10 +762,16 @@ fn restock_at_market_price(
         .ok_or(MaterialCircuitError::Arithmetic)?;
     market.offer.take(seller.0, seller.1, seller.2, total)?;
     if let Some(moving) = accepted.moving.as_mut() {
-        moving.note_market(seller, quote, outcome.price);
+        // A maker that holds units back for others' buyers sells them at its posted price.
+        let price = if held_back > 0 { quote } else { outcome.price };
+        moving.note_market(seller, quote, price);
     }
     for (slot, &(index, policy)) in members.iter().enumerate() {
-        let price = if sold[slot] > 0 { outcome.price } else { quote };
+        let price = if sold[slot] > 0 && !at_quote[slot] {
+            outcome.price
+        } else {
+            quote
+        };
         let receipt = procurement_receipt(state.period, policy, &held[slot], (sold[slot], price));
         let id = receipt.order_id;
         if let Some(moving) = accepted.moving.as_mut() {
@@ -764,6 +872,80 @@ pub(crate) fn replenish(
     (costs, markets, settled): (&CostClose, &mut MarketTable, &[BillReceipt]),
     shut: &BTreeSet<SupplierKey>,
 ) -> Result<Restocked, MaterialCircuitError> {
+    // TRIAL: `TRIAL_NEXT_TURN=n` serves what a buyer needs for n periods, with what it holds and has on the way,
+    // before any buyer's shelves past that.
+    let periods: Option<u64> = std::env::var("TRIAL_NEXT_TURN")
+        .ok()
+        .and_then(|text| text.parse().ok());
+    let Some(periods) = periods else {
+        return replenish_in(
+            catalog,
+            state,
+            deferred_local,
+            transfers,
+            (costs, markets, settled),
+            shut,
+            &First::Nobody,
+        );
+    };
+    let mut copy = state.clone();
+    let mut table = markets.clone();
+    let mut found = First::Find {
+        periods,
+        needs: std::cell::RefCell::new(BTreeMap::new()),
+        moved: std::cell::RefCell::new(BTreeMap::new()),
+    };
+    replenish_in(
+        catalog,
+        &mut copy,
+        deferred_local,
+        &mut Vec::new(),
+        (costs, &mut table, settled),
+        shut,
+        &found,
+    )?;
+    if let First::Find { needs, moved, .. } = found {
+        found = First::Serve {
+            needs: needs.into_inner(),
+            held_back: moved.into_inner(),
+        };
+    }
+    replenish_in(
+        catalog,
+        state,
+        deferred_local,
+        transfers,
+        (costs, markets, settled),
+        shut,
+        &found,
+    )
+}
+
+/// TRIAL: who is served first.
+pub(super) enum First {
+    Nobody,
+    /// Restock for the needs alone, and note each row's need and the units each maker sold to others' buyers.
+    Find {
+        periods: u64,
+        needs: std::cell::RefCell<BTreeMap<usize, u64>>,
+        moved: std::cell::RefCell<BTreeMap<StockKey, u64>>,
+    },
+    /// Serve each row's need first, and hold back at each maker what others' buyers need of it.
+    Serve {
+        needs: BTreeMap<usize, u64>,
+        held_back: BTreeMap<StockKey, u64>,
+    },
+}
+
+fn replenish_in(
+    catalog: &MaterialCatalog,
+    state: &mut MaterialCircuitState,
+    deferred_local: &[LocalTransferReceipt],
+    transfers: &mut Vec<MoneyTransferReceipt>,
+    (costs, markets, settled): (&CostClose, &mut MarketTable, &[BillReceipt]),
+    shut: &BTreeSet<SupplierKey>,
+    serving: &First,
+) -> Result<Restocked, MaterialCircuitError> {
     if !active(state) {
         return Ok((BTreeSet::new(), Vec::new(), Vec::new(), OnTerms::default()));
     }
@@ -776,6 +958,18 @@ pub(crate) fn replenish(
         super::sizing::size(catalog, state, &mut policies)?;
     }
     super::closed_ways::turn(&mut policies, shut)?;
+    if let First::Find { periods, .. } = serving {
+        let mut a_period = BTreeMap::<StockKey, u64>::new();
+        for row in &policies {
+            *a_period
+                .entry((row.buyer_site_id, row.good_id, row.unit_id))
+                .or_default() += row.maximum_purchase;
+        }
+        for row in &mut policies {
+            let need = a_period[&(row.buyer_site_id, row.good_id, row.unit_id)];
+            row.target_stock = row.target_stock.min(need.saturating_mul(*periods));
+        }
+    }
     let shares = if catalog
         .market_clearing
         .as_ref()
@@ -788,6 +982,13 @@ pub(crate) fn replenish(
     } else {
         BTreeMap::new()
     };
+    if let First::Find { needs, .. } = serving {
+        for group in shares.values() {
+            needs
+                .borrow_mut()
+                .extend(group.parts.iter().map(|(&index, &part)| (index, part)));
+        }
+    }
     let mut accepted = Accepted {
         ids: BTreeSet::new(),
         receipts: Vec::new(),
@@ -824,7 +1025,14 @@ pub(crate) fn replenish(
                     p.unit_id,
                 )
             });
-            restock_at_market_price(state, &on_hand, &mut accepted, &mut market, &members)?;
+            restock_at_market_price(
+                state,
+                &on_hand,
+                &mut accepted,
+                &mut market,
+                &members,
+                serving,
+            )?;
         }
         moved::move_unmet(
             state,
@@ -832,6 +1040,7 @@ pub(crate) fn replenish(
             &mut accepted,
             &mut market,
             (&on_hand, shut),
+            serving,
         )?;
     }
     for index in at_posted_price {
@@ -1546,5 +1755,39 @@ mod tests {
         assert_eq!(within(100, 500, 1_000), (100, Some(100)));
         // Nothing asked says nothing of the room.
         assert_eq!(within(0, 0, 1_000), (0, None));
+    }
+}
+
+#[cfg(test)]
+mod trial_tests {
+    use super::{needs_then_shelves, Currency, MarketBid};
+
+    fn bid(wanted: u64, purse: i128, limit: i128) -> MarketBid {
+        MarketBid {
+            wanted,
+            purse: Currency::from_micro_units(purse),
+            limit: Some(Currency::from_micro_units(limit)),
+        }
+    }
+
+    #[test]
+    fn a_need_comes_before_a_shelf_and_money_decides_within_each() {
+        let quote = Currency::from_micro_units(10);
+        // Enough for all: every ask is sold at the quote.
+        let bids = [bid(10, 1_000, 50), bid(30, 1_000, 50)];
+        let (all, posted) = needs_then_shelves(40, quote, &bids, &[10, 5]).expect("clears");
+        assert_eq!((all.quantities, all.price), (vec![10, 30], quote));
+        assert!(all.demand_at_quote <= 40 && !posted[1]);
+        // Twenty units: both needs, then five for the shelf, whose price rises on its own bid alone.
+        let (some, posted) = needs_then_shelves(20, quote, &bids, &[10, 5]).expect("clears");
+        assert_eq!(some.quantities, vec![10, 10]);
+        assert!(
+            posted[0],
+            "the buyer that took its need alone pays the posted price"
+        );
+        // Eight units: the needs alone compete, and all of it is sold.
+        let (few, _) = needs_then_shelves(8, quote, &bids, &[10, 5]).expect("clears");
+        assert_eq!(few.quantities.iter().sum::<u64>(), 8);
+        assert_eq!(few.demand_at_quote, 40);
     }
 }

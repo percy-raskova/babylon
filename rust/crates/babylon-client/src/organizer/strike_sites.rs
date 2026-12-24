@@ -79,6 +79,13 @@ pub(super) fn control_visible(
     }
 }
 
+/// Whether a call of ours stands: we hold one demand at a time.
+pub(super) fn call_stands(view: &OrganizerView) -> bool {
+    view.strike
+        .as_ref()
+        .is_some_and(|strike| strike.call.is_some())
+}
+
 /// The first bytes of a workplace's site, in hex: the view names no workplace but our own.
 pub(super) fn site_words(terms: OrganizerStrikeTerms) -> String {
     terms.site_id[..4]

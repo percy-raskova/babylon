@@ -8,13 +8,16 @@ use crate::observer::ObserverSession;
 use crate::organizer::strike_cards::Prospect;
 use crate::organizer::workspace::DispatchDestination;
 use crate::organizer::{
-    organize_cards, organize_sites, pay_cuts, presentation, strike_cards, strike_sites, workspace,
-    OrganizerClient, OrganizerInspector,
+    organize_cards, organize_sites, pay_cuts, presentation, strike_cards, strike_sites, tenants,
+    workspace, OrganizerClient, OrganizerInspector,
 };
-use babylon_persistence::runtime_session::{OrganizerChoice, OrganizerStrikeNotice};
+use babylon_persistence::runtime_session::{
+    OrganizerChoice, OrganizerStrikeNotice, RuntimeSessionRequest,
+};
 use babylon_practice_contract::{
-    OrganizationContract, OrganizerAgitationNotice, OrganizerCountyWorkplace, OrganizerPayCut,
-    OrganizerPayCuts, OrganizerRefusal, OrganizerStrikeAskForecast, OrganizerStrikeCall,
+    OrganizationContract, OrganizerAgitationNotice, OrganizerCountyLandlord,
+    OrganizerCountyWorkplace, OrganizerLandlord, OrganizerPayCut, OrganizerPayCuts,
+    OrganizerRefusal, OrganizerRentStrikeEnd, OrganizerStrikeAskForecast, OrganizerStrikeCall,
     OrganizerStrikeDeciderForecast, OrganizerStrikeForecast, OrganizerStrikePeriodForecast,
     OrganizerStrikeTerms,
 };
@@ -662,6 +665,63 @@ fn the_dispatch_tells_who_cut_pay_and_leads_to_the_board_that_answers_it() {
     );
 }
 
+/// How a rent strike went leads the period's news, and the county's evictions are told after our own work. Both
+/// lead to the page of the landlords.
+#[test]
+fn the_dispatch_tells_how_a_rent_strike_went_and_whom_landlords_put_out() {
+    let mut app = both();
+    let landlord = |landlord, striking, strike_end| OrganizerLandlord {
+        landlord,
+        homes: 48,
+        let_homes: 45,
+        behind: 3,
+        filed: 700,
+        ordered: 1,
+        evicted: 600,
+        organized: 40,
+        striking,
+        strike_periods: u64::from(striking > 0),
+        strike_end,
+        sitting_rent_micros: 702_000_000,
+        asking_rent_micros: 702_000_000,
+        mortgage_due_micros: 0,
+        withheld_micros: i128::from(striking) * 702_000_000,
+        receiver: false,
+    };
+    {
+        let mut client = app.world_mut().resource_mut::<OrganizerClient>();
+        let view = client.view.as_mut().expect("fixture status");
+        view.county_landlords = [(7, "Linwood"), (8, "Dexter")]
+            .map(|(landlord, label)| OrganizerCountyLandlord {
+                landlord,
+                label: label.into(),
+                many: false,
+            })
+            .to_vec();
+        view.landlords = vec![
+            landlord(7, 0, Some(OrganizerRentStrikeEnd::Won)),
+            landlord(8, 40, None),
+        ];
+    }
+    app.update();
+    app.update();
+    let text = painted(&mut app, |part| matches!(part, TextPart::Aftermath));
+    assert_lines(
+        &text,
+        &[
+            "THE TENANTS WON at Linwood: the landlord gave way, and the rent is now $702 a period.",
+            "RENT STRIKE at Dexter: 40 homes are withholding their rent, $28,080 so far.",
+            "EVICTIONS in the county: the court's officers put 1,200 households out, and landlords filed to evict from 1,400 homes.",
+        ],
+    );
+    let at = |words: &str| text.find(words).expect("told");
+    assert!(at("THE TENANTS WON") < at("EVICTIONS"), "{text}");
+    let client = app.world().resource::<OrganizerClient>();
+    let mut view = client.view.clone().expect("fixture status");
+    view.landlords.clear();
+    assert_eq!(tenants::news(&view), tenants::HomesNews::default());
+}
+
 /// A close that cut nobody's pay is no news, and neither is one the view does not hold.
 #[test]
 fn a_close_with_no_pay_cut_is_no_news() {
@@ -936,4 +996,29 @@ fn the_wear_of_idle_machines_is_told_as_a_part_of_the_loss() {
         ", $80.00 of it the wear of machines left idle"
     );
     assert_eq!(strike_sites::wear_words(&losing()), "");
+}
+
+#[test]
+fn a_plan_to_call_leaves_when_our_call_stands() {
+    for (call_stands, plan) in [
+        (true, OrganizerChoice::Hold),
+        (false, call(4, Some(ELSEWHERE))),
+    ] {
+        let (mut client, mut session, request, mut snapshot) =
+            crate::organizer::tests::status_fixture();
+        let RuntimeSessionRequest::OrganizerStatus { request_id, .. } = request else {
+            panic!("the fixture asks for the status");
+        };
+        client.draft.as_mut().expect("fixture draft").choice = call(4, Some(ELSEWHERE));
+        snapshot.view.strike = Some(notice(call_stands.then_some(OrganizerStrikeCall {
+            asked_steps: 4,
+            called_period: 3,
+            workplace: Some(ELSEWHERE),
+            line: None,
+        })));
+        client
+            .status(request_id, snapshot, &mut session)
+            .expect("the status is admitted");
+        assert_eq!(client.choice(), plan, "{call_stands}");
+    }
 }

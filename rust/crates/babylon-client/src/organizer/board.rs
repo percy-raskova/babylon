@@ -318,8 +318,8 @@ pub(super) fn subject_reading(scope: &Scope) -> String {
             || "No contributor statement available in this period.".into(),
             |position| {
                 format!(
-                    "{} · {}\n{}",
-                    position.label, position.concern, position.objection
+                    "Our members promise {} hours of their own time a period. What their households need comes first.",
+                    crate::observer_ui::grouped(position.promised_hours)
                 )
             },
         ),
@@ -503,7 +503,7 @@ fn comparison_cards(pair: &mut ChildSpawnerCommands) {
 }
 
 /// Every board of the organization: the way in to its line, its strikes, its campaigns and the county.
-const BOARDS: [(&str, OrganizerInspector); 16] = [
+const BOARDS: [(&str, OrganizerInspector); 17] = [
     (super::doctrine::TITLE, OrganizerInspector::Doctrine),
     ("Wayne hearing", OrganizerInspector::Hearing),
     (super::meeting::TITLE, OrganizerInspector::Meeting),
@@ -513,6 +513,7 @@ const BOARDS: [(&str, OrganizerInspector); 16] = [
         super::organize_sites::TITLE,
         OrganizerInspector::OrganizeSites,
     ),
+    (super::tenants::TITLE, OrganizerInspector::Tenants),
     (super::contact::TITLE, OrganizerInspector::Contact),
     (super::detention::TITLE, OrganizerInspector::Detention),
     (super::campaign::TITLE, OrganizerInspector::Campaign),
@@ -999,6 +1000,7 @@ pub(super) fn install(app: &mut App) {
     super::processing_feedback::install(app);
     super::strike_cards::install(app);
     super::organize_cards::install(app);
+    super::tenants::install(app);
     super::meeting_cards::install(app);
     super::campaign_cards::install(app);
     super::fund_cards::install(app);

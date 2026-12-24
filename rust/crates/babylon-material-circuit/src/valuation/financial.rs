@@ -101,6 +101,22 @@ impl CostClose {
         statement.tax_income = super::add(statement.tax_income, amount)?;
         Ok(())
     }
+    /// Rent (ADR430): spending on a final use for whoever pays it, income from property for the landlord.
+    pub(crate) fn rent(
+        &mut self,
+        payer: AccountId,
+        landlord: AccountId,
+        amount: Currency,
+    ) -> Result<()> {
+        let Some(a) = &mut self.active else {
+            return Ok(());
+        };
+        let statement = a.statement(payer)?;
+        statement.final_demand_outlay = super::add(statement.final_demand_outlay, amount)?;
+        let statement = a.statement(landlord)?;
+        statement.distribution_income = super::add(statement.distribution_income, amount)?;
+        Ok(())
+    }
     pub(crate) fn public_transfer(
         &mut self,
         payer: AccountId,

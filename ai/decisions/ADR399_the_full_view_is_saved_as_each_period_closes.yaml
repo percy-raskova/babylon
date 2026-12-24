@@ -22,7 +22,8 @@ ADR399_the_full_view_is_saved_as_each_period_closes:
   decision: |
     R1. ONE READING. The journal's process saves the finished full view of a
     campaign's newest period to a file, before the period's journal and from
-    the same reading of the period. The window opens that file.
+    the same reading of the period. The window opens that file. The journal's
+    own transaction still compares the period with the save before it commits.
 
     R2. WHAT IS SAVED. The view itself, the digest of its evidence, and what
     the pages of a workplace, a company, a county and a household ask of the
@@ -52,11 +53,9 @@ ADR399_the_full_view_is_saved_as_each_period_closes:
     ADR465, one rebuild at a time and none while a turn is played. A process
     that cannot save a view lets go of its lock, which ends the wait.
 
-    A player who stays in the full view often orders the next turn as soon as
-    it shows the last one. So once a view that a window waited for is saved,
-    the journal's process stands aside for fifteen seconds before it writes
-    the journal, and gives its memory back if a turn begins. The journals of
-    turns ordered that way are written when the player rests, oldest first.
+    A player may order the next turn as soon as the view shows the last one.
+    The journal's process then drops its work and its memory (ADR465 R5), and
+    writes the journals of such turns when the player rests, oldest first.
 
     R6. UNITS THAT NOBODY SENT. A period's sale takes what was paid for and
     not sent off the order and returns the money. The orders list of a
@@ -104,8 +103,8 @@ ADR399_the_full_view_is_saved_as_each_period_closes:
       the window alone, GB                     7.0     4.8
       the whole game's worst, GB
         each turn ordered at once, turns 6 to 8       11.7
-        the journals of two turns afterwards          13.4
-        a turn ordered while they are written         13.4
+
+    ADR465 has the game's memory while the journals are written.
 
     Before this record the switch took 48 to 78 seconds, by the version, and
     the window then drew nothing for another 65. In a save of 52 turns made by

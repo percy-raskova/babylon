@@ -10,7 +10,8 @@ use crate::organizer::{
     OrganizerInspector,
 };
 use babylon_persistence::runtime_session::{
-    OrganizerChoice, OrganizerStrikeNotice, RuntimeSessionRequest,
+    OrganizerAllocation, OrganizerChoice, OrganizerPreview, OrganizerStrikeNotice,
+    RuntimeSessionRequest,
 };
 use babylon_practice_contract::{
     OrganizationMemberId, OrganizerCountyWorkplace, OrganizerInquiry,
@@ -533,6 +534,41 @@ fn an_investigation_that_is_done_leaves_the_plan_and_one_we_plan_again_stays() {
 }
 
 #[test]
+fn a_plan_to_look_into_a_workplace_names_no_other() {
+    let mut app = fixture(county());
+    let mut client = app.world_mut().resource_mut::<OrganizerClient>();
+    let ours = client
+        .view
+        .as_ref()
+        .expect("fixture view")
+        .workplace_partner_label
+        .clone();
+    for (choice, with_the_committee) in [
+        (investigate(BESIDE), false),
+        (OrganizerChoice::Reinforce, true),
+    ] {
+        client.preview = Some(OrganizerPreview {
+            review: None,
+            allocation: OrganizerAllocation::None,
+            choice,
+            current_period: 3,
+            resolves_period: 4,
+            available_hours: 2,
+            required_hours: 2,
+            replaces_standing_work: false,
+            refusal: None,
+            observations: vec![],
+        });
+        let text = presentation::review(&client, false, false, false);
+        assert_eq!(text.contains(&ours), with_the_committee, "{text}");
+        assert!(
+            text.contains("Cost: 2 of our 2 promised organizer-hours"),
+            "{text}"
+        );
+    }
+}
+
+#[test]
 fn the_plan_and_the_dispatch_name_the_workplace() {
     let app = fixture(county());
     let view = app.world().resource::<OrganizerClient>().view.as_ref();
@@ -547,5 +583,15 @@ fn the_plan_and_the_dispatch_name_the_workplace() {
     assert_eq!(
         presentation::choice_at(view, OrganizerChoice::Reinforce),
         "Reinforce workplace contact"
+    );
+    assert_eq!(
+        presentation::choice_at(
+            view,
+            OrganizerChoice::CallStrike {
+                asked_steps: 8,
+                workplace: Some(THERE)
+            }
+        ),
+        "Call a stoppage · ask 20% at Wayne County: business_services (3)"
     );
 }

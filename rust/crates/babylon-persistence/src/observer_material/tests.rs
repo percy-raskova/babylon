@@ -17,7 +17,7 @@ use babylon_graph::hypergraph_store::HypergraphStore;
 use babylon_kernel::replay::{ReplaySeed, ReplaySessionId};
 use babylon_practice_contract::OrderedPracticeActionBatch;
 use babylon_tick::material_replay::{MaterialReplaySession, PreparedMaterialTick};
-use babylon_tick::material_world::MaterialWorldRegister;
+use babylon_tick::material_world::{self, MaterialWorldRegister};
 use babylon_tick::replay_session::ReplayCommitDisposition;
 use uuid::Uuid;
 
@@ -429,9 +429,8 @@ fn drive_stored_periods(
         )
         .expect("the fixture value encodes canonically");
         // Exactly the runtime's commit step.
-        let receipts =
-            crate::material_world::decode_material_receipts(next.material().receipt_bytes())
-                .expect("the period's receipts decode");
+        let receipts = material_world::decode_material_receipts(next.material().receipt_bytes())
+            .expect("the period's receipts decode");
         orders = history_checkpoint::orders_after(
             orders.as_ref(),
             session.catalog(),

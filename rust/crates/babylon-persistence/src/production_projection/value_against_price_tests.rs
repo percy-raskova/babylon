@@ -67,8 +67,8 @@ fn counties_are_one_country_and_the_world_makes_one_rate() {
 fn what_one_country_gets_in_labour_the_others_give() {
     let (page, sites, homes) = page();
     let read = by_place(&page, &sites, &homes).expect("the accounts add up");
-    let sides = read.sides().expect("the rate stands");
-    let hours: Vec<_> = sides
+    let rows = read.sides().expect("the rate stands");
+    let hours: Vec<_> = rows
         .iter()
         .map(|(_, sides)| {
             let hour = 6_000 * 1_000_000 * 1_000_000;

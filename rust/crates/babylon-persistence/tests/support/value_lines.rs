@@ -211,7 +211,7 @@ impl ValueFacts {
             .workplaces
             .values()
             .chain(page.homes.values())
-            .map(|member| hours_of(member))
+            .map(hours_of)
             .sum();
         let costs = economy_health::economy(state).costs.snapshot();
         let held: f64 = costs

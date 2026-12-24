@@ -169,7 +169,7 @@ mod tests {
             .single(world)
             .expect("real progress caption");
         assert!(
-            caption.0.contains("Updating the organizer view") && caption.0.contains("elapsed"),
+            caption.0.contains("Reading where we stand") && caption.0.contains("elapsed"),
             "the actual authenticated refresh stays prominent: {}",
             caption.0
         );

@@ -30,6 +30,11 @@ ADR408_aid_is_weighed_at_what_the_goods_cost_to_supply:
     yet (R6.6).
 
     R2. The movement's provision is counted in money, as before.
+
+    R3. What the State pays is counted in money too, as before, and stands on
+    the other side: a household that goes over would lose it. The food aid and
+    the pensions of the dependencies (ADR403) are such sums, so in a shortage
+    neither they nor the need beside them look larger than they are.
   alternatives_rejected:
     - >-
       Count the shortage's price: it makes the need look larger than it is,
@@ -44,8 +49,10 @@ ADR408_aid_is_weighed_at_what_the_goods_cost_to_supply:
   verification:
     - >-
       babylon-tick: class_orientation_tests.rs
-      (aid_that_covers_the_need_wins_a_household_over_in_a_shortage).
+      (aid_that_covers_the_need_wins_a_household_over_in_a_shortage,
+      a_dependencys_federal_aid_counts_as_the_money_it_is_in_a_shortage_too).
   related:
     - ADR366_class_orientation_from_what_each_household_survives_on
     - ADR312_the_price_of_a_short_market
+    - ADR403_the_country_pays_its_dependencies_food_aid_and_pensions
     - ADR407_a_unit_costs_no_more_than_one_household_has_for_the_good

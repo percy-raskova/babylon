@@ -316,7 +316,7 @@ fn choosing_a_slot_reviews_and_confirms_a_review_contact() {
             .any(|text| text.0.contains("Reach a household at Top 1%")),
         "the board's comparison card names the position"
     );
-    tests::press_named(&mut app, "Review choice");
+    tests::press_named(&mut app, "Look over the plan");
     assert_preview_request(&mut app, OrganizerChoice::ReviewContact(key));
     let review = ContactPreview {
         key,
@@ -333,7 +333,7 @@ fn choosing_a_slot_reviews_and_confirms_a_review_contact() {
     assert!(text.contains("lands in period 4"), "{text}");
     assert!(text.contains("worked from period 3"), "{text}");
     assert!(text.contains(county::STANDING_LINE), "{text}");
-    tests::press_named(&mut app, "Confirm ruling");
+    tests::press_named(&mut app, "Confirm the plan");
     assert_submit_request(&mut app, OrganizerChoice::ReviewContact(key));
 }
 
@@ -411,7 +411,7 @@ fn each_reason_a_slot_is_disabled_has_its_stated_text() {
     );
     assert_eq!(
         county::unavailable(CountyUnavailable::AlreadyChosen),
-        "A ruling is already accepted for this period."
+        "The plan for this period is set."
     );
     assert_eq!(
         county::unavailable(CountyUnavailable::NoReview),

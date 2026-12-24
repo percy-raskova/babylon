@@ -53,7 +53,7 @@ pub(super) fn spawn(commands: &mut Commands) {
             panel
                 .spawn((ui::row(), DetailControls(OrganizerInspector::Review)))
                 .with_children(|controls| {
-                    ui::button(controls, "Confirm ruling", OrganizerAction::Confirm);
+                    ui::button(controls, "Confirm the plan", OrganizerAction::Confirm);
                 });
             crate::organizer::contact_table::spawn(panel);
             crate::organizer::doctrine_table::spawn(panel);
@@ -150,12 +150,12 @@ fn direction(body: &mut ChildSpawnerCommands) {
                 );
                 ui::button(
                     controls,
-                    "Authorize / resume routine",
+                    "Start our routine again",
                     OrganizerAction::Choose(OrganizerChoice::ResumeStanding),
                 );
                 ui::button(
                     controls,
-                    "Refresh committed situation",
+                    "Read where we stand again",
                     OrganizerAction::Refresh,
                 );
             });

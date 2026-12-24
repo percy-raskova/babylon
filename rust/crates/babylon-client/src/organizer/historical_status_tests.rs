@@ -143,7 +143,7 @@ fn settled_scene_refreshes_after_history_and_return_live() {
     else {
         panic!("history status request");
     };
-    assert!(tests::scene_text(&mut app).contains("Loading organizer scene"));
+    assert!(tests::scene_text(&mut app).contains("Reading where we stand"));
     assert!(!tests::scene_text(&mut app).contains("Fixture workplace"));
     replies
         .send(Ok(RuntimeSessionResponse::Error {
@@ -173,7 +173,7 @@ fn settled_scene_refreshes_after_history_and_return_live() {
     else {
         panic!("returned live status request");
     };
-    assert!(tests::scene_text(&mut app).contains("Loading organizer scene"));
+    assert!(tests::scene_text(&mut app).contains("Reading where we stand"));
     replies
         .send(Ok(RuntimeSessionResponse::OrganizerStatus {
             scope,
@@ -236,7 +236,7 @@ fn stale_status_refusal_requeues_the_returned_live_context() {
     };
     assert_ne!(retry_id, request_id);
     assert_eq!(retry_scope, scope);
-    assert!(tests::scene_text(&mut app).contains("Loading organizer scene"));
+    assert!(tests::scene_text(&mut app).contains("Reading where we stand"));
     assert!(!tests::scene_text(&mut app).contains("StorageRefused"));
     replies
         .send(Ok(RuntimeSessionResponse::OrganizerStatus {

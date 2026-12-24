@@ -15,7 +15,8 @@
 //! The labels wait until the renderer has drawn the parts of the scene for the first time
 //! ([`PartsDrawn`]). Then a label shows only where it covers no label placed before it:
 //! the classes come first, then the larger node before the smaller ([`uncluttered`]). The
-//! label of the node nearest to the pointer always shows.
+//! label of the node nearest to the pointer always shows. The names of the workforce groups and the
+//! owners stand at the sides of the plate, each with a ruled line to its node ([`callouts`]).
 //!
 //! A label takes the pointer and anchors the tooltip of its node ([`super::tooltip`]). The
 //! camera of the scene reads the mouse itself, so a label does not stop a turn or a pan.
@@ -34,8 +35,10 @@ use std::collections::BTreeMap;
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use bevy::state::state_scoped::DespawnOnExit;
+use bevy::ui::UiTransform;
 use bevy::window::PrimaryWindow;
 
+use super::callouts::{self, Leader, Name};
 use super::drawn::{self, PartsDrawn};
 use super::mapping::{ClassScene, FlowEnd, FlowMedium, SceneNode};
 use super::scene::{self, ClassSceneModel, ClassesCamera};
@@ -395,6 +398,13 @@ fn fill(
         Shown::Labels(_) => {
             let scene = content.model.scene();
             for node in scene.into_iter().flat_map(|scene| &scene.nodes) {
+                if node.kind != NodeKind::Class {
+                    commands.spawn((
+                        OverlayPart,
+                        callouts::leader(theme, &node.id),
+                        ChildOf(root),
+                    ));
+                }
                 spawn_label(&mut commands, root, node, theme, fonts);
             }
             if let Some(scene) = scene {
@@ -491,6 +501,37 @@ pub(crate) fn tooltip_corner(pointer: Vec2, size: Vec2, bounds: Vec2) -> Vec2 {
     Vec2::new(left, pointer.y - size.y * 0.5).clamp(Vec2::ZERO, room)
 }
 
+/// Sets the names of the middle of the plate out at its sides, clear of the names of the classes.
+/// A node outside the scene of `bounds` keeps its name beside it, out of view.
+fn set_out(labels: &mut [LabelBox], bounds: Vec2) {
+    let taken: Vec<Rect> = labels
+        .iter()
+        .filter(|label| label.kind == NodeKind::Class)
+        .map(|label| label.rect)
+        .collect();
+    let (indices, names): (Vec<usize>, Vec<Name>) = labels
+        .iter()
+        .enumerate()
+        .filter(|(_, label)| {
+            label.kind != NodeKind::Class
+                && Rect::from_corners(Vec2::ZERO, bounds).contains(label.anchor)
+        })
+        .map(|(index, label)| {
+            let name = Name {
+                anchor: label.anchor,
+                size: label.rect.size(),
+            };
+            (index, name)
+        })
+        .unzip();
+    for (index, rect) in indices
+        .into_iter()
+        .zip(callouts::columns(&names, &taken, bounds))
+    {
+        labels[index].rect = rect;
+    }
+}
+
 /// The label of the node whose centre is nearest to the pointer, within [`HOVER_REACH`].
 /// The id decides between two nodes at one distance.
 pub(crate) fn nearest(labels: &[LabelBox], pointer: Vec2) -> Option<usize> {
@@ -516,6 +557,18 @@ type LabelBoxes<'w, 's> = Query<
         &'static mut Visibility,
     ),
     Without<ClassesOverlay>,
+>;
+
+type Leaders<'w, 's> = Query<
+    'w,
+    's,
+    (
+        &'static Leader,
+        &'static mut Node,
+        &'static mut UiTransform,
+        &'static mut Visibility,
+    ),
+    (Without<ClassesOverlay>, Without<NodeLabel>),
 >;
 
 /// What the camera of the scene sees, and where the pointer is.
@@ -587,7 +640,8 @@ impl View<'_, '_> {
     }
 }
 
-/// Keeps the overlay on the scene's rectangle and each label on its node.
+/// Keeps the overlay on the scene's rectangle, each class's label on its node, and each other
+/// name at the side of the plate with a line to its node ([`callouts`]).
 ///
 /// A label shows once the renderer has drawn the parts of the scene, and only where it
 /// covers no label placed before it ([`uncluttered`]). A label shows its node's name; the label
@@ -599,6 +653,7 @@ fn place(
     mut overlays: Query<&mut Node, With<ClassesOverlay>>,
     sizes: LabelSizes,
     mut boxes: LabelBoxes,
+    mut leaders: Leaders,
     mut pinned_label: ResMut<PinnedLabel>,
 ) {
     let Ok(mut overlay) = overlays.single_mut() else {
@@ -613,9 +668,13 @@ fn place(
         );
     }
     let mut corners = BTreeMap::new();
+    let mut lines = BTreeMap::new();
     let mut pinned_now = None;
     if *drawn == PartsDrawn::Drawn {
         let (entities, mut labels): (Vec<_>, Vec<_>) = view.labels(&sizes).into_iter().unzip();
+        if let Some(bounds) = view.bounds() {
+            set_out(&mut labels, bounds.size());
+        }
         let pointer = view.pointer();
         let pinned = pointer.and_then(|pointer| nearest(&labels, pointer));
         // The pinned label moves aside, off the node it names.
@@ -626,6 +685,18 @@ fn place(
         }
         pinned_now = pinned.map(|index| (labels[index].id.to_owned(), labels[index].rect));
         let kept = uncluttered(&labels, pinned);
+        lines.extend(
+            labels
+                .iter()
+                .zip(&kept)
+                .filter(|(label, kept)| **kept && label.kind != NodeKind::Class)
+                .map(|(label, _)| {
+                    (
+                        label.id.to_owned(),
+                        callouts::ends(label.rect, label.anchor),
+                    )
+                }),
+        );
         corners.extend(
             entities
                 .into_iter()
@@ -636,6 +707,13 @@ fn place(
     }
     let pinned_id = pinned_now.as_ref().map(|(id, _)| id.clone());
     pinned_label.set_if_neq(PinnedLabel(pinned_now));
+    for (leader, mut node, mut turn, mut shown) in &mut leaders {
+        let line = lines.get(&leader.node);
+        if let Some(&(from, to)) = line {
+            callouts::rule(&mut node, &mut turn, from / scale, to / scale);
+        }
+        shown.set_if_neq(line.map_or(Visibility::Hidden, |_| Visibility::Inherited));
+    }
     for (entity, label, mut words, mut node, mut shown) in &mut boxes {
         let wanted = label.words(pinned_id.as_deref());
         if words.0 != wanted {

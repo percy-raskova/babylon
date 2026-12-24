@@ -219,8 +219,8 @@ zero.
 
 Acknowledge the warning, then watch or skip the production card to reach the
 Liberty start menu. **Continue** enters the prepared or reopened campaign.
-**New Game** starts the Wayne organizer loop. **Load Game** opens or compares
-saves, **Observer Campaigns** offers alternative scenarios, and **Settings**
+**New Game** starts the Wayne organizer loop. **Load game** opens or compares
+saves, **Games to watch** offers alternative scenarios, and **Settings**
 controls audio and reduced motion. Saved campaigns stay in the database.
 
 Choose **National economy · observer** for all 3,144 U.S. counties and the

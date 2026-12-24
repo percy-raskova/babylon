@@ -7,7 +7,7 @@ use babylon_kernel::currency::Currency;
 use babylon_material_circuit::{
     CommonHarvestReceipt, FinalDemandPrincipal, FinalDemandPrincipalId, GoodId,
     HouseholdConsumptionReceipt, HouseholdDemandReceipt, MarketClearingReceipt, MarketMoment,
-    OrderId, SiteId, UnitId,
+    OrderId, PublicAccountId, PublicProgramKey, PublicProgramReceipt, SiteId, UnitId,
 };
 use babylon_practice_contract::{EngagementInformant, EngagementSanctuary};
 use std::collections::{BTreeMap, BTreeSet};
@@ -444,13 +444,14 @@ fn a_pools_cards_carry_the_county_it_lives_in_and_a_pool_in_no_county_deals_none
 }
 
 /// A household that needs 28 units of food and got 8 at a shop that asks 4 a unit, where the shortage bid the
-/// price up to `paid`: where it lands with a movement that brought it `provision` and that it is a member of.
-fn after_a_shortage(paid: i128, provision: u128) -> Corner {
-    fed_in_a_shortage(paid, &movement(4, provision), 0)
+/// price up to `paid`: where it lands with a movement that brought it `provision` and that it is a member of, while
+/// the State's program paid it `aid`.
+fn after_a_shortage(paid: i128, aid: i128, provision: u128) -> Corner {
+    fed_in_a_shortage(paid, aid, &movement(4, provision), 0)
 }
 
 /// The same household where `movement` stands and `grown` units of the 8 it got came from common land.
-fn fed_in_a_shortage(paid: i128, movement: &Movement, grown: u64) -> Corner {
+fn fed_in_a_shortage(paid: i128, aid: i128, movement: &Movement, grown: u64) -> Corner {
     let (shop, food, unit) = (
         SiteId::from_bytes([3; 32]),
         GoodId::from_bytes([4; 32]),
@@ -507,6 +508,17 @@ fn fed_in_a_shortage(paid: i128, movement: &Movement, grown: u64) -> Corner {
         served_bidders: 1,
     };
     let markets = if paid > 4 { vec![short] } else { vec![] };
+    let programs = [PublicProgramReceipt {
+        period: 6,
+        public_account: PublicAccountId::from_bytes([7; 32]),
+        program: PublicProgramKey::new("dependency_food_aid").expect("a program's name"),
+        recipient: principal(1),
+        rank: 0,
+        covered_persons: 10,
+        due: Currency::from_micro_units(aid),
+        paid: Currency::from_micro_units(aid),
+        unfunded: Currency::from_micro_units(0),
+    }];
     let standings = class_orientation::standings(&OrientationReceipts {
         stakes: &stakes,
         consumption: &consumption,
@@ -514,7 +526,7 @@ fn fed_in_a_shortage(paid: i128, movement: &Movement, grown: u64) -> Corner {
         demand: &demand,
         markets: &markets,
         tiers: &[],
-        programs: &[],
+        programs: &programs,
         harvests: &[harvest],
         labor_use: &[],
         movement: Some(movement),
@@ -536,8 +548,27 @@ fn aid_that_covers_the_need_wins_a_household_over_in_a_shortage() {
     // It went without 20 units, which cost 80 to bring it. The aid covers them, whatever the few that the shop
     // had left were bid up to.
     for paid in [4, 14, 5_000_000] {
-        assert_eq!(after_a_shortage(paid, 80), Corner::Revolutionary, "{paid}");
-        assert_eq!(after_a_shortage(paid, 79), Corner::Stranded, "{paid}");
+        assert_eq!(
+            after_a_shortage(paid, 0, 80),
+            Corner::Revolutionary,
+            "{paid}"
+        );
+        assert_eq!(after_a_shortage(paid, 0, 79), Corner::Stranded, "{paid}");
+    }
+}
+
+/// The food aid and the pensions the country pays the people of its dependencies (ADR403) are on the other side of
+/// the scales: they would be lost. They count as the money they are, beside a need that counts at the shop's posted
+/// price, so a shortage makes neither look larger.
+#[test]
+fn a_dependencys_federal_aid_counts_as_the_money_it_is_in_a_shortage_too() {
+    for paid in [4, 14, 5_000_000] {
+        assert_eq!(
+            after_a_shortage(paid, 30, 110),
+            Corner::Revolutionary,
+            "{paid}"
+        );
+        assert_eq!(after_a_shortage(paid, 30, 109), Corner::Stranded, "{paid}");
     }
 }
 
@@ -551,20 +582,20 @@ fn food_from_common_land_wins_over_whoever_it_feeds_at_the_shops_own_price() {
         ..movement(4, provision)
     };
     assert_eq!(
-        fed_in_a_shortage(14, &strangers(true, 48), 8),
+        fed_in_a_shortage(14, 0, &strangers(true, 48), 8),
         Corner::Revolutionary
     );
     assert_eq!(
-        fed_in_a_shortage(14, &strangers(true, 47), 8),
+        fed_in_a_shortage(14, 0, &strangers(true, 47), 8),
         Corner::Stranded
     );
     // Without the food the movement does not reach it, and an unproven movement reaches nobody.
     assert_eq!(
-        fed_in_a_shortage(14, &strangers(true, 80), 0),
+        fed_in_a_shortage(14, 0, &strangers(true, 80), 0),
         Corner::Stranded
     );
     assert_eq!(
-        fed_in_a_shortage(14, &strangers(false, 48), 8),
+        fed_in_a_shortage(14, 0, &strangers(false, 48), 8),
         Corner::Stranded
     );
 }

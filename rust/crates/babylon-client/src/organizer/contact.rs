@@ -183,7 +183,7 @@ pub(super) fn site_name(view: &OrganizerView, site: u64) -> &'static str {
     match view.agitation {
         Some(notice) if site == notice.workplace_cell => "At our workplace",
         Some(notice) if site == notice.neighbourhood_cell => "In our neighbourhood",
-        _ => "At a hex of our county",
+        _ => "Elsewhere in our county",
     }
 }
 

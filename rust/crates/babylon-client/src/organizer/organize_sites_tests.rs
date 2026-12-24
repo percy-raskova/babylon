@@ -298,14 +298,12 @@ fn its_rows_draft_an_investigation_or_a_contact_at_the_workplace_picked() {
     let view = client.view.as_ref().expect("fixture status");
     let terms = presentation::approach(view, organize(THERE));
     assert!(
-        terms.contains("Target: Wayne County: business_services (3) · the households paid there"),
+        terms.contains("At Wayne County: business_services (3) · the households paid there"),
         "{terms}"
     );
     let question = presentation::approach(view, investigate(BESIDE));
     assert!(
-        question.contains(
-            "Target: Wayne County: energy_utilities (5) · the organizer alone, no partner"
-        ),
+        question.contains("At Wayne County: energy_utilities (5) · our organizer alone"),
         "{question}"
     );
 }

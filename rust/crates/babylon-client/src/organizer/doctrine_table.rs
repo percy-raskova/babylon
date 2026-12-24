@@ -160,11 +160,7 @@ fn pamphlet(file: &mut ChildSpawnerCommands, node: &TreeNode, trunk: Glyph) {
         card.spawn((ui::text("", 14.0, theme::PRINT), StandingLine(node.clone())))
             .insert(ObserverFontRole::Display);
         card.spawn(ui::text(doctrine::price(node), 13.0, theme::PRINT));
-        card.spawn(ui::text(
-            format!("Grants · {}", doctrine::grants(node)),
-            12.0,
-            theme::PRINT,
-        ));
+        card.spawn(ui::text(doctrine::lets_us(node), 12.0, theme::PRINT));
         card.spawn((
             lay_out::pinned(lay_out::file(0.0), 16.0),
             CardMotion::lying(Pose::FLAT.turned(-8.0)),

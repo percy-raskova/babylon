@@ -3,7 +3,6 @@
 use babylon_interface::kit::missing_state::MissingState;
 use babylon_persistence::identity::CampaignId;
 use babylon_persistence::observer_reader::{ClassOrientation, ObserverEconomyReader};
-use bevy::color::color_difference::EuclideanDistance;
 use bevy::prelude::*;
 use uuid::Uuid;
 
@@ -296,12 +295,10 @@ fn the_names_of_the_balls_stand_clear_of_one_another_beside_the_plate() {
 
 #[test]
 fn a_well_takes_the_ink_of_its_side_as_far_as_it_is_deep_and_an_empty_side_none() {
-    let paper = theme::SHEET.to_linear();
+    let paper = Vec4::from_array(theme::SHEET.to_linear().to_f32_array());
     let depths = [DEEPEST, DEEPEST * 0.5, 0.0];
-    let ink = |kind: WellKind| {
-        let found = surface_colour(depths, kind.centre());
-        found.distance(&paper)
-    };
+    let ink =
+        |kind: WellKind| Vec4::from_array(surface_colour(depths, kind.centre())).distance(paper);
     assert!(ink(WellKind::GoingAlong) > 0.05);
     assert!(ink(WellKind::Fascism) > 0.05);
     assert!(ink(WellKind::Movement) < 0.02, "nobody stands there");

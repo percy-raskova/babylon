@@ -303,7 +303,8 @@ fn setup(
         // The colour is in the mesh: the paper, and the ink of each well as far as it is deep.
         surface: materials.add(StandardMaterial {
             cull_mode: None,
-            ..scene::flow(Color::WHITE, 1.0)
+            unlit: true,
+            ..default()
         }),
         contour: materials.add(scene::shell(theme::PRINT)),
         classes: ClassRelation::ALL
@@ -401,7 +402,7 @@ const fn well_colour(kind: WellKind) -> Color {
 
 /// The colour of the surface at `at`: paper, with the ink of each well as strong as the well is
 /// deep there. A side nobody works for is paper, and flat.
-fn surface_colour(depths: [f32; 3], at: Vec2) -> LinearRgba {
+fn surface_colour(depths: [f32; 3], at: Vec2) -> [f32; 4] {
     WellKind::ALL
         .into_iter()
         .zip(Standing::deep(depths, at))
@@ -411,6 +412,7 @@ fn surface_colour(depths: [f32; 3], at: Vec2) -> LinearRgba {
                 (deep / DEEPEST).clamp(0.0, 1.0) * WELL_INK,
             )
         })
+        .to_f32_array()
 }
 
 fn mesh_of(topology: PrimitiveTopology, points: &[Vec3]) -> Mesh {
@@ -477,7 +479,7 @@ fn rebuild(
     let surface = plate_surface(depths);
     let inks: Vec<[f32; 4]> = surface
         .iter()
-        .map(|point| surface_colour(depths, point.xz()).to_f32_array())
+        .map(|point| surface_colour(depths, point.xz()))
         .collect();
     for (mesh, material) in [
         (

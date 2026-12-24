@@ -349,7 +349,7 @@ fn the_roster_counts_who_works_in_each_band_and_names_each_positions_band() {
     assert!(text.contains(
         "Designed: Works, but is more likely to receive welfare and to need aid. Does not own a home."
     ));
-    assert!(text.contains("Homes and wealth are not in this slice."));
+    assert!(text.contains("Homes and wealth are left out here."));
     assert!(text.contains("160 households · 80 with someone at work · 40 only looking for work"));
     assert!(county::roster_page(&fixture(), 0).iter().all(|line| {
         ["Top 1%", "Next 9%", "Next 40%", "Bottom 50%"]

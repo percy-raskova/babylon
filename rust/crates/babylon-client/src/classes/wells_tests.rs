@@ -1,0 +1,249 @@
+//! The drawn side of the plate: what it spawns from a reading, and when it holds its tongue.
+
+use babylon_interface::kit::missing_state::MissingState;
+use babylon_persistence::identity::CampaignId;
+use babylon_persistence::observer_reader::{ClassOrientation, ObserverEconomyReader};
+use bevy::prelude::*;
+use uuid::Uuid;
+
+use super::{
+    compose, names, plate_lines, PartName, ParticleBall, PullLine, StandingModel, StandingTip,
+    TailLine, TieLine, WellsRoot, READING,
+};
+use crate::class_graph::read::support as reading;
+use crate::class_graph::read::{Answer, ClassGraph, ClassGraphKey};
+use crate::classes::labels::{ClassesOverlay, TurnKey};
+use crate::classes::standing::{tests::county, BodyKind, Standing, WellKind, PLATE_REACH};
+use crate::classes::{mapping::fixture, support, survival, ClassesCommand};
+use crate::navigation::{
+    support as navigation, ClassesPlate, NavigationSnapshot as At, Perspective, Place,
+};
+use crate::tooltip::{Composed, Span};
+
+/// The county of [`county`]; from period 2 on, ten of its people have turned to fascism.
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "the function stands in for the read, which can refuse"
+)]
+fn wayne(_: Option<ObserverEconomyReader>, key: &ClassGraphKey) -> Answer {
+    Ok(match key.context.perspective {
+        Perspective::FullObserver => ClassGraph::Full(Box::new(if key.context.tick < 2 {
+            county()
+        } else {
+            later()
+        })),
+        Perspective::PlayerKnowledge => ClassGraph::Public(fixture::wayne_public()),
+    })
+}
+
+fn later() -> babylon_persistence::observer_reader::CountyClassGraph {
+    let mut graph = county();
+    graph.groups[0].orientation = ClassOrientation {
+        liberal: 65,
+        fascist: 10,
+        stranded: 25,
+        ..ClassOrientation::default()
+    };
+    graph
+}
+
+fn draw(app: &mut App) {
+    reading::settle(app);
+    for _ in 0..3 {
+        app.update();
+    }
+}
+
+/// The workspace at period 1 in this view, with its plate turned.
+fn turned_in(view: Perspective) -> App {
+    let mut app = support::app();
+    reading::read_with(&mut app, wayne);
+    reading::observe(&mut app, 1);
+    app.update();
+    navigation::put_at(&mut app, At::in_game_at(Place::MAP));
+    navigation::view(&mut app, view);
+    reading::observe(&mut app, 1);
+    navigation::show(&mut app, Place::CLASSES);
+    draw(&mut app);
+    turn(&mut app);
+    app
+}
+
+fn turn(app: &mut App) {
+    app.world_mut()
+        .resource_mut::<Messages<ClassesCommand>>()
+        .write(ClassesCommand::Turn);
+    for _ in 0..3 {
+        app.update();
+    }
+}
+
+fn count<C: Component>(app: &mut App) -> usize {
+    let world = app.world_mut();
+    world.query::<&C>().iter(world).count()
+}
+
+fn shown<C: Component>(app: &mut App) -> Visibility {
+    let world = app.world_mut();
+    *world
+        .query_filtered::<&Visibility, With<C>>()
+        .single(world)
+        .expect("one entity")
+}
+
+fn lines(composed: &Composed) -> Vec<String> {
+    composed
+        .lines
+        .iter()
+        .flatten()
+        .map(|span| match span {
+            Span::Words(words) | Span::Link { words, .. } => words.clone(),
+        })
+        .collect()
+}
+
+#[test]
+fn turning_the_plate_trades_one_picture_for_the_other() {
+    let mut app = turned_in(Perspective::FullObserver);
+    assert_eq!(
+        *app.world().resource::<State<ClassesPlate>>().get(),
+        ClassesPlate::Standing
+    );
+    assert_eq!(shown::<WellsRoot>(&mut app), Visibility::Inherited);
+    assert_eq!(
+        shown::<crate::classes::scene::GraphRoot>(&mut app),
+        Visibility::Hidden
+    );
+    assert_eq!(count::<ClassesOverlay>(&mut app), 0);
+    assert_eq!(count::<TurnKey>(&mut app), 1, "the way back shows");
+    turn(&mut app);
+    assert_eq!(shown::<WellsRoot>(&mut app), Visibility::Hidden);
+    assert_eq!(count::<PartName>(&mut app), 0);
+    assert_eq!(count::<ClassesOverlay>(&mut app), 1);
+    assert_eq!(count::<TurnKey>(&mut app), 1);
+}
+
+#[test]
+fn each_part_of_the_reading_is_drawn_once_and_nothing_else_is() {
+    let mut app = turned_in(Perspective::FullObserver);
+    // The third group was read nowhere, so it has no ball, and its lack is said in words.
+    assert_eq!(count::<ParticleBall>(&mut app), 2);
+    assert_eq!(count::<PullLine>(&mut app), 2);
+    assert_eq!(count::<TieLine>(&mut app), 1);
+    assert_eq!(count::<TailLine>(&mut app), 0, "no period before was read");
+    // Three wells, four bodies and two groups.
+    assert_eq!(count::<PartName>(&mut app), 9);
+}
+
+#[test]
+fn a_tail_shows_only_the_group_whose_people_changed_sides() {
+    let mut app = turned_in(Perspective::FullObserver);
+    reading::observe(&mut app, 2);
+    draw(&mut app);
+    let world = app.world_mut();
+    let tails: Vec<usize> = world
+        .query::<&TailLine>()
+        .iter(world)
+        .map(|tail| tail.0)
+        .collect();
+    assert_eq!(tails, [0]);
+    assert_eq!(count::<ParticleBall>(&mut app), 2, "the parts are replaced");
+    let model = app.world().resource::<StandingModel>();
+    let said = compose(&StandingTip::Group("lower".into()), model, true);
+    assert!(
+        lines(&said).contains(&"10 of them changed sides this turn".to_owned()),
+        "{said:?}"
+    );
+}
+
+#[test]
+fn the_known_only_view_shows_words_and_no_figure() {
+    let mut app = turned_in(Perspective::PlayerKnowledge);
+    assert_eq!(shown::<WellsRoot>(&mut app), Visibility::Hidden);
+    assert_eq!(count::<PartName>(&mut app), 0);
+    assert_eq!(count::<MissingState>(&mut app), 1);
+    let world = app.world_mut();
+    let texts: Vec<String> = world
+        .query::<&Text>()
+        .iter(world)
+        .map(|text| text.0.clone())
+        .collect();
+    assert!(texts.contains(&survival::WITHHELD.to_owned()), "{texts:?}");
+}
+
+#[test]
+fn a_reading_is_set_against_the_period_before_it_alone() {
+    let campaign = CampaignId::from_uuid(Uuid::from_u128(7));
+    let other = CampaignId::from_uuid(Uuid::from_u128(8));
+    let (first, second) = (Standing::of(&county()), Standing::of(&later()));
+    let mut model = StandingModel::default();
+    model.take(campaign, 4, first.clone());
+    model.take(campaign, 6, second.clone());
+    assert!(model.tails().is_empty(), "period 5 was not read");
+    model.take(campaign, 5, first.clone());
+    assert!(
+        model.tails().is_empty(),
+        "a step back has no period before it"
+    );
+    model.take(campaign, 6, second.clone());
+    assert_eq!(model.tails().len(), 1);
+    assert_eq!(model.tails()[0].persons, 10);
+    model.take(other, 7, first);
+    assert!(
+        model.tails().is_empty(),
+        "another campaign's past is not its own"
+    );
+}
+
+#[test]
+fn every_name_opens_its_own_box_and_a_box_makes_nothing_up() {
+    let campaign = CampaignId::from_uuid(Uuid::from_u128(7));
+    let standing = Standing::of(&county());
+    let mut model = StandingModel::default();
+    model.take(campaign, 1, standing.clone());
+    for (_, tip, _) in names(&standing) {
+        assert_eq!(StandingTip::from_key(&tip.key()), Some(tip.clone()));
+        assert_ne!(compose(&tip, &model, true).heading, "Not in this reading");
+        assert_eq!(compose(&tip, &model, false).heading, "Not in this reading");
+    }
+    for tip in [
+        StandingTip::Group("nobody".into()),
+        StandingTip::Group("unread".into()),
+    ] {
+        let named = compose(&tip, &model, true).heading;
+        assert_eq!(
+            named == "Not in this reading",
+            tip.key().as_str().ends_with("nobody")
+        );
+    }
+    let how = compose(&StandingTip::HowTo, &model, true);
+    assert_eq!(lines(&how), READING.map(str::to_owned));
+}
+
+#[test]
+fn the_plate_keeps_phis_place_and_gives_its_number() {
+    let standing = Standing::of(&county());
+    let (part, _, words) = names(&standing)
+        .into_iter()
+        .find(|(_, tip, _)| *tip == StandingTip::Body(BodyKind::Phi))
+        .expect("Φ always has its place");
+    assert_eq!(words, "Φ, imperial rent\n200 hours");
+    assert_eq!(part.at, BodyKind::Phi.place());
+}
+
+#[test]
+fn the_lines_of_the_plate_dip_only_at_the_wells() {
+    let level = plate_lines([0.0; 3]);
+    assert_eq!(level.len() % 2, 0);
+    assert!(level.iter().all(|point| point.y.abs() < f32::EPSILON));
+    assert!(level
+        .iter()
+        .all(|point| Vec2::new(point.x, point.z).length() < PLATE_REACH + 1e-3));
+    let one = plate_lines([2.0, 0.0, 0.0]);
+    let lowest = one
+        .iter()
+        .min_by(|a, b| a.y.total_cmp(&b.y))
+        .expect("the plate has lines");
+    let near = Vec2::new(lowest.x, lowest.z).distance(WellKind::GoingAlong.centre());
+    assert!(near < 0.5 && lowest.y < -1.9, "{lowest} {near}");
+}

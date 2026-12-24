@@ -1,7 +1,7 @@
 //! The words over the scene of the class hypergraph: a label at each node, or the reason
 //! no graph shows.
 //!
-//! The overlay is a kit surface. It is spawned on entering the workspace and leaves with it
+//! The overlay is a kit surface. It is spawned with this side of the plate and leaves with it
 //! (UI-04). It covers the part of the window the scene is drawn to. While a graph shows, it
 //! holds one kit text for each node, placed where the camera sees the node: the name of the
 //! class, the workforce group or the owner, over its measured amount, and under a class the
@@ -25,6 +25,7 @@
 //! at a point: the root, and the absolute box ([`pinned`]) of a label or of the line of the
 //! empty classes.
 
+use babylon_interface::kit::key::{self, KeyKind};
 use babylon_interface::kit::{card_table, missing_state, TooltipAnchor};
 use babylon_interface::theme::{
     text, ColorToken, InterfaceFonts, Theme, ThemedBackground, TypeStyle, SPACE_4, SPACE_8,
@@ -36,11 +37,13 @@ use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use bevy::state::state_scoped::DespawnOnExit;
 use bevy::ui::UiTransform;
+use bevy::ui_widgets::Activate;
 use bevy::window::PrimaryWindow;
 
 use super::callouts::{self, Leader, Name};
 use super::drawn::{self, PartsDrawn};
 use super::mapping::{ClassScene, FlowEnd, FlowMedium, SceneNode};
+use super::plugin::ClassesCommand;
 use super::scene::{self, ClassSceneModel, ClassesCamera};
 use super::survival;
 use super::tooltip::Tip;
@@ -49,12 +52,14 @@ use crate::class_graph::read::ClassGraphReading;
 use crate::class_layout::{LayoutPositions, NodeKind};
 use crate::decision_surface::SurfaceId;
 use crate::kit_surface::KitSurface;
-use crate::navigation::Workspace;
+use crate::navigation::ClassesPlate;
 use crate::observer_io::ObserverSet;
 use crate::observer_ui::ObserverViewport;
 
 /// The name of the plate.
 const PLATE_TITLE: &str = "The body of Wayne County";
+/// The words of the key that turns the plate to its other side.
+const TURN_LABEL: &str = "Where they stand [G]";
 /// The line over the words that stand in place of the graph.
 const MISSING_KIND: &str = "Class hypergraph · Wayne County";
 /// The gap between the foot of a node and the top of its label, in window pixels.
@@ -66,18 +71,22 @@ const HOVER_REACH: f32 = 48.0;
 const TOOLTIP_MARGIN: f32 = 16.0;
 
 /// How far the words at the corners of the plate stand in from its edge, clear of its printed frame.
-const PLATE_MARGIN: f32 = 32.0;
+pub(super) const PLATE_MARGIN: f32 = 32.0;
 
 /// The paper either side of the words of a label.
 const SLIP_PADDING: f32 = 5.0;
 
 /// The width of the ink in the key of the plate, and its height for a flow and for a tendril.
-const KEY_WIDTH: f32 = 26.0;
-const KEY_HEIGHT: f32 = 6.0;
-const KEY_THREAD: f32 = 2.0;
+pub(super) const KEY_WIDTH: f32 = 26.0;
+pub(super) const KEY_HEIGHT: f32 = 6.0;
+pub(super) const KEY_THREAD: f32 = 2.0;
 
 /// What the name of a workplace in the county ends in.
 const HERE: &str = " · in county";
+
+/// The key that turns the plate over.
+#[derive(Component)]
+pub(crate) struct TurnKey;
 
 /// The root of the overlay.
 #[derive(Component)]
@@ -124,7 +133,7 @@ pub(crate) struct SceneNote;
 
 /// The box of a kit text that the overlay places in its own rectangle, this far from its
 /// left and its lower edge. A label takes `Val::Auto` for both, and follows its node.
-fn pinned(left: Val, bottom: Val) -> impl Bundle {
+pub(super) fn pinned(left: Val, bottom: Val) -> impl Bundle {
     Node {
         padding: UiRect::axes(px(SLIP_PADDING), Val::ZERO),
         position_type: PositionType::Absolute,
@@ -134,12 +143,11 @@ fn pinned(left: Val, bottom: Val) -> impl Bundle {
     }
 }
 
-fn open(mut commands: Commands) {
-    commands.spawn((
-        ClassesOverlay,
-        Shown::Nothing,
+/// The surface over the scene that holds the words of one side of the plate, and leaves with it.
+pub(super) fn overlay(side: ClassesPlate) -> impl Bundle {
+    (
         KitSurface(SurfaceId::ClassHypergraph),
-        DespawnOnExit(Workspace::Classes),
+        DespawnOnExit(side),
         Pickable::IGNORE,
         Node {
             position_type: PositionType::Absolute,
@@ -148,6 +156,14 @@ fn open(mut commands: Commands) {
             overflow: Overflow::clip(),
             ..default()
         },
+    )
+}
+
+fn open(mut commands: Commands) {
+    commands.spawn((
+        ClassesOverlay,
+        Shown::Nothing,
+        overlay(ClassesPlate::Economy),
     ));
 }
 
@@ -345,6 +361,55 @@ fn spawn_note(
         });
 }
 
+/// The words that stand in place of what the plate would show, on a dark plate of their own: the
+/// sheet behind them is as pale as they are.
+pub(super) fn stand_in(
+    commands: &mut Commands,
+    root: Entity,
+    theme: Theme,
+    fonts: &InterfaceFonts,
+    words: &str,
+) -> Entity {
+    let frame = missing_state::missing_state(commands, &theme, fonts, MISSING_KIND, words);
+    commands
+        .entity(frame)
+        .insert((
+            Pickable::IGNORE,
+            BackgroundColor(theme.color(ColorToken::Plate)),
+            ThemedBackground(ColorToken::Plate),
+            ChildOf(root),
+        ))
+        .id()
+}
+
+/// Spawns the key in the upper right corner that turns the plate over. It says what the other
+/// side shows, and the workspace's own shortcut.
+pub(super) fn spawn_turn_key(
+    commands: &mut Commands,
+    root: Entity,
+    theme: Theme,
+    fonts: &InterfaceFonts,
+    words: &str,
+) -> Entity {
+    let corner = commands
+        .spawn((
+            card_table::pinned(card_table::rank(SPACE_8), PLATE_MARGIN),
+            Pickable::IGNORE,
+            ChildOf(root),
+        ))
+        .id();
+    let turn = key::key(commands, &theme, fonts, KeyKind::Plain, words);
+    commands
+        .entity(turn)
+        .insert((TurnKey, ChildOf(corner)))
+        .observe(
+            |_: On<Activate>, mut commands: MessageWriter<ClassesCommand>| {
+                commands.write(ClassesCommand::Turn);
+            },
+        );
+    corner
+}
+
 /// What the overlay shows, and the kit's look to show it in.
 #[derive(SystemParam)]
 struct Content<'w> {
@@ -379,21 +444,13 @@ fn fill(
         commands.entity(part).despawn();
     }
     let (theme, fonts) = (*content.theme, &*content.fonts);
+    let turn = spawn_turn_key(&mut commands, root, theme, fonts, TURN_LABEL);
+    commands.entity(turn).insert(OverlayPart);
     match &wanted {
         Shown::Nothing => {}
         Shown::Words(words) => {
-            let frame =
-                missing_state::missing_state(&mut commands, &theme, fonts, MISSING_KIND, words);
-            commands
-                .entity(frame)
-                // A plate of the table under the words: the sheet behind them is as pale as they are.
-                .insert((
-                    OverlayPart,
-                    Pickable::IGNORE,
-                    BackgroundColor(theme.color(ColorToken::Plate)),
-                    ThemedBackground(ColorToken::Plate),
-                    ChildOf(root),
-                ));
+            let frame = stand_in(&mut commands, root, theme, fonts, words);
+            commands.entity(frame).insert(OverlayPart);
         }
         Shown::Labels(_) => {
             let scene = content.model.scene();
@@ -428,7 +485,7 @@ pub(crate) fn label_corner(anchor: Vec2, size: Vec2, reach: f32, bounds: Rect) -
     corner.clamp(Vec2::ZERO, room)
 }
 
-fn set_box(node: &mut Mut<Node>, corner: Vec2, size: Option<Vec2>) {
+pub(super) fn set_box(node: &mut Mut<Node>, corner: Vec2, size: Option<Vec2>) {
     let (left, top) = (px(corner.x), px(corner.y));
     if node.left != left || node.top != top {
         node.left = left;
@@ -734,7 +791,7 @@ fn place(
 /// Registers the overlay and the systems that fill and place it.
 pub(crate) fn install(app: &mut App) {
     app.init_resource::<PinnedLabel>()
-        .add_systems(OnEnter(Workspace::Classes), open)
+        .add_systems(OnEnter(ClassesPlate::Economy), open)
         .add_systems(Update, fill.in_set(ObserverSet::Paint).after(scene::ScenePaint))
         // The camera takes its pose after the paint, and the labels follow the camera.
         // The labels also wait for the renderer's first frames of the parts.

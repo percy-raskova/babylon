@@ -2,7 +2,7 @@
 
 use bevy::prelude::*;
 
-use super::{drawn, labels, mapping, scene, tooltip};
+use super::{drawn, labels, mapping, scene, tooltip, wells};
 use crate::atlas::CountyAtlas;
 use crate::class_graph;
 use crate::class_graph::read::WAYNE_FIPS;
@@ -28,6 +28,8 @@ pub(crate) const OPEN_LABEL: &str = "Classes [G]";
 pub enum ClassesCommand {
     /// Enter the workspace.
     Open,
+    /// Turn its plate over: the county's body, or where its people stand.
+    Turn,
     /// Open the wiki page of this class of the county the workspace shows (ADR354).
     OpenPage(ClassRelation),
 }
@@ -63,6 +65,7 @@ impl Plugin for ClassesPlugin {
         drawn::install(app);
         labels::install(app);
         tooltip::install(app);
+        wells::install(app);
     }
 }
 
@@ -86,7 +89,12 @@ fn inputs(
         && !claim.is_some_and(|claim| claim.blocks_world_shortcuts())
         && keys.just_pressed(ENTRY_KEY)
     {
-        commands.write(ClassesCommand::Open);
+        // In the workspace the same key turns the plate over.
+        commands.write(if position.workspace() == Some(Workspace::Classes) {
+            ClassesCommand::Turn
+        } else {
+            ClassesCommand::Open
+        });
     }
 }
 
@@ -114,6 +122,9 @@ pub(super) fn navigate(
             ClassesCommand::Open => {
                 reach.enter(Workspace::Classes);
                 intents.write(Navigate::ClosePopover);
+            }
+            ClassesCommand::Turn => {
+                intents.write(Navigate::TurnPlate);
             }
             // The wiki page is a panel of the map's dossier rail, so the reducer is asked
             // for that place and the page for the class. The dossier behind the panel is the

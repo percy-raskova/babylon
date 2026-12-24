@@ -126,6 +126,30 @@ pub enum ClassesRail {
     History,
 }
 
+/// The side of the plate the class workspace shows. It exists only in [`Workspace::Classes`],
+/// beside its rail, and leaving the workspace forgets it.
+#[derive(SubStates, Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[source(Workspace = Workspace::Classes)]
+pub enum ClassesPlate {
+    /// The body of the county: who works for whom, and what flows between them.
+    #[default]
+    Economy,
+    /// Where the county's people stand: with the order, with fascism, with the movement, or
+    /// with nobody.
+    Standing,
+}
+
+impl ClassesPlate {
+    /// The other side of the plate.
+    #[must_use]
+    pub const fn turned(self) -> Self {
+        match self {
+            Self::Economy => Self::Standing,
+            Self::Standing => Self::Economy,
+        }
+    }
+}
+
 /// The inspector of the organizer's workspace. It exists only in [`Workspace::Organizer`].
 #[derive(SubStates, Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 #[source(Workspace = Workspace::Organizer)]

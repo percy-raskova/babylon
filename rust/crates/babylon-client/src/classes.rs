@@ -15,9 +15,11 @@ mod living;
 pub(crate) mod mapping;
 mod plugin;
 pub(crate) mod scene;
+pub(crate) mod standing;
 mod survival;
 mod tooltip;
 mod visuals;
+mod wells;
 
 #[cfg(test)]
 pub(crate) use plugin::support;

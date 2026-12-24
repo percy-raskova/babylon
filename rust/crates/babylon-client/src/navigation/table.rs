@@ -9,7 +9,7 @@ use super::god_mode::GodMode;
 use super::intent::Navigate;
 use super::place::Place;
 use super::snapshot::NavigationSnapshot;
-use super::state::{Launch, Overlay, Popover, Screen, TitleMenu};
+use super::state::{Launch, Overlay, Popover, Screen, TitleMenu, Workspace};
 
 /// The next state values of one allowed transition. A field left `None` stays as Bevy leaves it.
 ///
@@ -24,6 +24,8 @@ pub(super) struct Move {
     pub(super) overlay: Option<Overlay>,
     pub(super) popover: Option<Popover>,
     pub(super) place: Option<Place>,
+    /// Whether the plate of the class workspace turns over.
+    pub(super) turn_plate: bool,
     /// Whether the session is keyed to the other view.
     pub(super) switch_view: bool,
 }
@@ -51,6 +53,7 @@ impl Move {
             overlay: None,
             popover: None,
             place: None,
+            turn_plate: false,
             switch_view: false,
         }
     }
@@ -212,6 +215,12 @@ pub(super) fn decide(
             Screen::InGame => Some(Move::place(place)),
             Screen::Warning | Screen::Intro | Screen::Title => None,
         },
+        Navigate::TurnPlate => (position.workspace() == Some(Workspace::Classes)
+            && position.world_takes_input())
+        .then(|| Move {
+            turn_plate: true,
+            ..Move::stay()
+        }),
         Navigate::TogglePopover(_)
         | Navigate::ClosePopover
         | Navigate::ReplayInterfaceTour

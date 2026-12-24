@@ -56,7 +56,7 @@ const NAMES: [([u8; 2], &str); 51] = [
     (*b"56", "Wyoming"),
 ];
 
-/// A state of the map, or the District of Columbia. It is the place of a row in [`NAMES`].
+/// A state of the map, or the District of Columbia. It is the place of a row in `NAMES`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct UsState(u8);
 

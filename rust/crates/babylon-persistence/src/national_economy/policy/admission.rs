@@ -1095,7 +1095,6 @@ pub(super) fn parse(source: &str) -> Result<NationalGamePolicy, Error> {
     let raw_keys = raw_keys(&mut raw);
     let trades = trade_set(raw.schema_version);
     let (wages, freight) = (wages(&raw, trades)?, freight(&raw, trades)?);
-    let grain = grain(&raw.grain)?;
     let (county_review, county_government) = county_and_aid(&mut raw)?;
     let households = households(&raw.households, trades)?;
     let mut commodities = commodities(raw.commodity, trades)?;
@@ -1112,7 +1111,6 @@ pub(super) fn parse(source: &str) -> Result<NationalGamePolicy, Error> {
         &household_needs,
         raw.markets.paying_order.as_deref(),
     )?;
-    let financial = financial(raw.financial)?;
     let household_time = household_time(
         raw.household_time,
         raw.period_days,
@@ -1126,12 +1124,11 @@ pub(super) fn parse(source: &str) -> Result<NationalGamePolicy, Error> {
         &household_needs,
         &crossing_services,
     )?;
-    let equipment = equipment(raw.equipment, &commodities, trades)?;
     let (source_digest, grain_identity_policy_digest) =
         source_digests(source, raw.companies.as_ref())?;
     Ok(NationalGamePolicy {
         companies: companies(raw.companies, raw.schema_version)?,
-        grain,
+        grain: grain(&raw.grain)?,
         source_digest,
         grain_identity_policy_digest,
         period_days: raw.period_days,
@@ -1156,12 +1153,12 @@ pub(super) fn parse(source: &str) -> Result<NationalGamePolicy, Error> {
         county_review,
         county_government,
         organizer: raw.organizer,
-        financial,
+        financial: financial(raw.financial)?,
         households,
         household_time,
         household_lifecycle: admit_optional(raw.household_lifecycle, RawHouseholdLifecycle::admit)?,
         markets,
-        equipment,
+        equipment: equipment(raw.equipment, &commodities, trades)?,
         commodities,
         recipes,
         household_needs,

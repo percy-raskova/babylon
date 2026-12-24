@@ -52,9 +52,10 @@ use babylon_kernel::clock::CampaignDuration;
 use babylon_kernel::content_digest;
 use babylon_material_circuit::{
     AgencyAttendanceInput, AidResolveInput, AidTransport, CircuitAccounting, ClosedMaterialPeriod,
-    CollectionResolveInput, FinalDemandPrincipalId, GoodId, MaterialCatalog, MaterialCircuitError,
-    MaterialCircuitTransition, OrderReceipt, OrganizationAccountId, PayStepReceipt,
-    PeriodCloseInputs, PeriodOrderError, PeriodOrders, UnitId, WithheldReceipt,
+    CollectionResolveInput, CompanyPortfolioSelection, FinalDemandPrincipalId, GoodId,
+    MaterialCatalog, MaterialCircuitError, MaterialCircuitTransition, OrderReceipt,
+    OrganizationAccountId, PayStepReceipt, PeriodCloseInputs, PeriodOrderError, PeriodOrders,
+    UnitId, WithheldReceipt,
 };
 use babylon_practice_contract::{
     CityPdRecordedOdds, OrderedPracticeActionBatch, OrganizerCommitment, PeriodEvents,
@@ -128,6 +129,11 @@ impl From<MaterialWorldError> for MaterialBaseError {
 impl From<FarmlandError> for MaterialBaseError {
     fn from(error: FarmlandError) -> Self {
         Self::Farmland(error)
+    }
+}
+impl From<LabourAccessError> for MaterialBaseError {
+    fn from(error: LabourAccessError) -> Self {
+        Self::LabourAccess(error)
     }
 }
 impl From<MaterialCircuitError> for MaterialBaseError {
@@ -503,6 +509,19 @@ impl MaterialBaseInputs<'_> {
         farmland::publish(graph, context, farmland, &harvests)
     }
 
+    fn selections(
+        &self,
+        graph: &impl GraphSubstrate,
+        context: StaffingEffectContext<'_>,
+    ) -> Result<Vec<CompanyPortfolioSelection>, MaterialBaseError> {
+        self.opening
+            .company_portfolios()
+            .map(|register| portfolios::selections(graph, context, register))
+            .transpose()
+            .map(Option::unwrap_or_default)
+            .map_err(MaterialBaseError::Company)
+    }
+
     pub(crate) fn prepare(
         self,
         graph: &mut impl GraphSubstrate,
@@ -513,107 +532,96 @@ impl MaterialBaseInputs<'_> {
             return Err(MaterialBaseError::Period);
         }
         let composition = self.labor;
-        {
-            material_staffing::validate_opening_labor(
-                graph,
-                context,
-                composition,
-                self.opening.state(),
-            )?;
-            let aid_inputs = self.aid_inputs()?;
-            let agency_inputs = self.agency_inputs(context.resolver)?;
-            let collection_inputs = self.collection_inputs()?;
-            let previous = self.opening.company_portfolios();
-            let selections = previous
-                .map(|register| portfolios::selections(graph, context, register))
-                .transpose()
-                .map_err(MaterialBaseError::Company)?
-                .unwrap_or_default();
-            let access = labour_access::read(graph, context, self.catalog)
-                .map_err(MaterialBaseError::LabourAccess)?;
-            let farmland = farmland::read(graph, context, composition, self.catalog)?;
-            let food_aid = food_stamps::claims(graph, context, composition, self.opening.state())?;
-            let closed = self.close(
-                &*graph,
-                context,
-                PeriodCloseInputs {
-                    aid: &aid_inputs,
-                    collections: &collection_inputs,
-                    agency: &agency_inputs,
-                    previous,
-                    selections: &selections,
-                    standing: None,
-                    limits: access.limits(),
-                    grounds: farmland.grounds(),
-                    food_aid: &food_aid,
-                },
-            )?;
-            let shipped = labour_access::shipped(&access, self.opening.state(), &closed)
-                .map_err(MaterialBaseError::LabourAccess)?;
-            let (effects, mut transition, pay_steps) = self.staff(graph, context, closed)?;
-            transition.staffing_members = effects.member_receipts().to_vec();
-            transition
-                .resident_workforce_attrition
-                .clone_from(&effects.attrition);
-            let need_writes = food_stamps::publish(
-                graph,
-                context,
-                composition,
-                self.catalog,
-                &transition,
-                self.food,
-            )?;
-            // After payments and staffing close, the period's relations are read into the
-            // class hypergraph (ADR342). Without the class layer this reads and writes nothing.
-            let home = Home::read(&access, self.opening.state(), &transition)
-                .map_err(MaterialBaseError::LabourAccess)?;
-            let (class_writes, class_hours, sanctuary, informants, wage_hours) = read_classes(
-                graph,
-                context,
-                composition,
-                self.catalog,
-                self.opening,
-                &transition,
-                self.movement(&transition).as_ref(),
-            )?;
-            let lives = RegionLife::read(&access, self.opening.state(), &transition, &wage_hours)
-                .map_err(MaterialBaseError::LabourAccess)?;
-            let land_writes = self.record_harvests(graph, context, &farmland, &transition)?;
-            let world = self.opening.prepare_transition(
-                self.catalog,
-                transition,
-                self.commitment,
-                self.venue_sources,
-                self.forces,
-                self.orders,
-                class_hours,
-            )?;
-            let world = world.with_pay_steps(pay_steps);
-            let company_writes = publish_companies(graph, context, &world)?;
-            let region_writes = labour_access::publish(
-                graph,
-                context,
-                &access,
-                &Closed {
-                    shipped: &shipped,
-                    lives: &lives,
-                    home,
-                },
-                world.register().completed_tick(),
-            )
-            .map_err(MaterialBaseError::LabourAccess)?;
-            Ok(MaterialBaseClose {
-                world,
-                staffing: effects,
-                company_writes,
-                region_writes,
-                land_writes,
-                need_writes,
-                class_writes,
-                sanctuary,
-                informants,
-            })
-        }
+        material_staffing::validate_opening_labor(
+            graph,
+            context,
+            composition,
+            self.opening.state(),
+        )?;
+        let aid_inputs = self.aid_inputs()?;
+        let agency_inputs = self.agency_inputs(context.resolver)?;
+        let collection_inputs = self.collection_inputs()?;
+        let previous = self.opening.company_portfolios();
+        let selections = self.selections(graph, context)?;
+        let access = labour_access::read(graph, context, self.catalog)?;
+        let farmland = farmland::read(graph, context, composition, self.catalog)?;
+        let food_aid = food_stamps::claims(graph, context, composition, self.opening.state())?;
+        let closed = self.close(
+            &*graph,
+            context,
+            PeriodCloseInputs {
+                aid: &aid_inputs,
+                collections: &collection_inputs,
+                agency: &agency_inputs,
+                previous,
+                selections: &selections,
+                standing: None,
+                limits: access.limits(),
+                grounds: farmland.grounds(),
+                food_aid: &food_aid,
+            },
+        )?;
+        let shipped = labour_access::shipped(&access, self.opening.state(), &closed)?;
+        let (effects, mut transition, pay_steps) = self.staff(graph, context, closed)?;
+        transition.staffing_members = effects.member_receipts().to_vec();
+        transition
+            .resident_workforce_attrition
+            .clone_from(&effects.attrition);
+        let need_writes = food_stamps::publish(
+            graph,
+            context,
+            composition,
+            self.catalog,
+            &transition,
+            self.food,
+        )?;
+        // After payments and staffing close, the period's relations are read into the
+        // class hypergraph (ADR342). Without the class layer this reads and writes nothing.
+        let home = Home::read(&access, self.opening.state(), &transition)?;
+        let (class_writes, class_hours, sanctuary, informants, wage_hours) = read_classes(
+            graph,
+            context,
+            composition,
+            self.catalog,
+            self.opening,
+            &transition,
+            self.movement(&transition).as_ref(),
+        )?;
+        let lives = RegionLife::read(&access, self.opening.state(), &transition, &wage_hours)?;
+        let land_writes = self.record_harvests(graph, context, &farmland, &transition)?;
+        let world = self.opening.prepare_transition(
+            self.catalog,
+            transition,
+            self.commitment,
+            self.venue_sources,
+            self.forces,
+            self.orders,
+            class_hours,
+        )?;
+        let world = world.with_pay_steps(pay_steps);
+        let company_writes = publish_companies(graph, context, &world)?;
+        let region_writes = labour_access::publish(
+            graph,
+            context,
+            &access,
+            &Closed {
+                shipped: &shipped,
+                lives: &lives,
+                home,
+            },
+            world.register().completed_tick(),
+        )?;
+        Ok(MaterialBaseClose {
+            world,
+            staffing: effects,
+            company_writes,
+            region_writes,
+            land_writes,
+            need_writes,
+            class_writes,
+            sanctuary,
+            informants,
+        })
     }
 }
 

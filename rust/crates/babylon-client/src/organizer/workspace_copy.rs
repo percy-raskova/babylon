@@ -138,7 +138,7 @@ fn aid_card_terms(view: &OrganizerView, choice: &PracticeChoice) -> Option<Strin
         return Some(format!(
             "Cost: {} {parcels} + {}\nWho: With {name}\nDone: {route} · what we sent before is still on its way\nRoutine: Our neighborhood work goes on\nWhat it may bring: we can send more once the last one is in",
             crate::observer_ui::grouped(food_quantity),
-            crate::human_numbers::currency(cash_micros)
+            crate::human_numbers::money(cash_micros)
         ));
     }
     let cash = if aid.cash_receiving_consent == OrganizerGiftConsent::Refuse {
@@ -162,7 +162,7 @@ fn aid_card_terms(view: &OrganizerView, choice: &PracticeChoice) -> Option<Strin
     Some(format!(
         "Cost: {} {parcels} + {}; up to {} hours to deliver it, and {} more if they work with us\n{partner}\nDone: {timing} · {route}\nRoutine: {routine}\nWhat it may bring: {cash}; whether it arrives, and whether they join in, are not ours to decide",
         crate::observer_ui::grouped(food_quantity),
-        crate::human_numbers::currency(cash_micros),
+        crate::human_numbers::money(cash_micros),
         hours.map_or_else(|| "unknown".into(), crate::observer_ui::grouped),
         crate::observer_ui::grouped(aid.coordination_hours)
     ))
@@ -322,7 +322,7 @@ fn benefit_text(view: &OrganizerView, choice: &PracticeChoice) -> String {
             |row| {
                 format!(
                     "Voluntary gift up to {} after protected needs.",
-                    crate::human_numbers::currency(match choice.allocation {
+                    crate::human_numbers::money(match choice.allocation {
                         OrganizerAllocation::Collection { target_cash_micros } =>
                             target_cash_micros,
                         _ => row.maximum_cash_micros,

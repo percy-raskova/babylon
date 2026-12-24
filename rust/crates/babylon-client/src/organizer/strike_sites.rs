@@ -166,7 +166,7 @@ pub(super) fn loss_per_dollar(row: &OrganizerStrikeForecast) -> String {
     match micros {
         Some(micros) => format!(
             "the employer loses {} for each $1 of pay the strikers give up",
-            human_numbers::currency_to_cent(micros)
+            human_numbers::money(micros)
         ),
         None => "not counted. The figures pass what the client can divide.".into(),
     }
@@ -180,7 +180,7 @@ pub(super) fn wear_words(row: &OrganizerStrikeForecast) -> String {
         .map_or_else(String::new, |wear| {
             format!(
                 ", {} of it the wear of machines left idle",
-                human_numbers::currency_to_cent(wear)
+                human_numbers::money(wear)
             )
         })
 }
@@ -291,15 +291,15 @@ fn period_lines(text: &mut String, ask: &OrganizerStrikeAskForecast) {
             text,
             "\n  The employer's count at each close, {} · {}\n  The employer's count at each close, {} · {}",
             part_walkout::MOST,
-            joined(&|period| human_numbers::currency_to_cent(period.count_if_no_profit_micros)),
+            joined(&|period| human_numbers::money(period.count_if_no_profit_micros)),
             part_walkout::LEAST,
-            joined(&|period| human_numbers::currency_to_cent(period.count_if_full_only_micros)),
+            joined(&|period| human_numbers::money(period.count_if_full_only_micros)),
         );
     } else {
         let _ = write!(
             text,
             "\n  The employer's count at each close · {}",
-            joined(&|period| human_numbers::currency_to_cent(period.count_if_no_profit_micros)),
+            joined(&|period| human_numbers::money(period.count_if_no_profit_micros)),
         );
     }
 }
@@ -314,7 +314,7 @@ fn known_ask(text: &mut String, ask: &OrganizerStrikeAskForecast) {
         text,
         "\nAsk {} · the employer gives way past {} of losses: {needed} · the strikers hold out {} with our fund, {} without · {}",
         super::presentation::asked_percent(ask.asked_steps),
-        human_numbers::currency_to_cent(ask.year_of_ask_micros),
+        human_numbers::money(ask.year_of_ask_micros),
         periods(ask.struck_with_fund),
         periods(ask.struck_without_fund),
         part_walkout::outcome(ask),
@@ -340,7 +340,7 @@ fn full_ask(text: &mut String, ask: &OrganizerStrikeAskForecast) {
         periods(ask.struck_without_fund),
         periods(ask.struck_with_fund),
         part_walkout::outcome(ask),
-        human_numbers::currency_to_cent(ask.year_of_ask_micros)
+        human_numbers::money(ask.year_of_ask_micros)
     );
     decider_lines(text, ask);
     period_lines(text, ask);
@@ -405,10 +405,10 @@ fn verdict(row: &OrganizerStrikeForecast) -> String {
 pub(super) fn figures(row: &OrganizerStrikeForecast) -> String {
     format!(
         "The strikers' pay · {} a period: {} hours on the rolls at {} an hour\nThe employer's loss · {} a period with everyone paid there out{}; {}\nIts finished goods on hand · {}",
-        human_numbers::currency_to_cent(row.strikers_pay_micros),
+        human_numbers::money(row.strikers_pay_micros),
         human_numbers::grouped(u128::from(row.hours)),
-        human_numbers::currency(row.rate_micros_per_hour),
-        human_numbers::currency_to_cent(row.lost_profit_micros),
+        human_numbers::money(row.rate_micros_per_hour),
+        human_numbers::money(row.lost_profit_micros),
         wear_words(row),
         loss_per_dollar(row),
         stock_words(row),
@@ -458,7 +458,7 @@ fn append_workplace(
         "\nRead from · the mean profit of {} unstruck {}; stoppages there have cost the employer {} within the year",
         human_numbers::grouped(u128::from(row.unstruck_periods)),
         if row.unstruck_periods == 1 { "period" } else { "periods" },
-        human_numbers::currency_to_cent(row.employer_count_micros),
+        human_numbers::money(row.employer_count_micros),
     );
     for ask in &row.asks {
         full_ask(text, ask);
@@ -476,7 +476,7 @@ fn contract_words(view: &OrganizerView, contract: &OrganizationContract) -> Stri
         .map_or(&view.workplace_label, |row| &row.label);
     format!(
         "{place}: {} more an hour, from period {} through {}",
-        human_numbers::currency_to_cent(contract.rise_micros_per_hour),
+        human_numbers::money(contract.rise_micros_per_hour),
         contract.from_period,
         contract.last_period
     )
@@ -518,8 +518,8 @@ pub(super) fn standing_news(view: &OrganizerView) -> Option<String> {
         let _ = write!(
             news,
             " Stoppages there have cost the employer {} within the year; it gives way past {}.",
-            human_numbers::currency_to_cent(lost),
-            human_numbers::currency_to_cent(gives_way)
+            human_numbers::money(lost),
+            human_numbers::money(gives_way)
         );
     }
     Some(news)

@@ -111,8 +111,8 @@ fn rates(cut: &OrganizerPayCut) -> String {
         });
     format!(
         "from {} to {} an hour{fall}",
-        human_numbers::currency_to_cent(cut.old_rate_micros_per_hour),
-        human_numbers::currency_to_cent(cut.new_rate_micros_per_hour),
+        human_numbers::money(cut.old_rate_micros_per_hour),
+        human_numbers::money(cut.new_rate_micros_per_hour),
     )
 }
 
@@ -159,7 +159,7 @@ fn down_to(cut: &OrganizerPayCut) -> String {
     });
     format!(
         "down to {} an hour{fall}",
-        human_numbers::currency_to_cent(cut.new_rate_micros_per_hour),
+        human_numbers::money(cut.new_rate_micros_per_hour),
     )
 }
 
@@ -284,7 +284,7 @@ pub(super) fn card_line(view: &OrganizerView, workplace: OrganizerStrikeTerms) -
         .find(|cut| named(view, cut.workplace) == Some(workplace))?;
     Some(format!(
         "It cut pay to {} an hour, for {}.",
-        human_numbers::currency_to_cent(cut.new_rate_micros_per_hour),
+        human_numbers::money(cut.new_rate_micros_per_hour),
         people(cut.workers)
     ))
 }

@@ -28,10 +28,9 @@ use std::fmt::Write as _;
 
 pub(super) fn amount(micros: &str) -> String {
     // A period sum may exceed one posting's currency range. Keep its complete decimal then.
-    micros.parse::<i128>().map_or_else(
-        |_| format!("{micros} micros"),
-        crate::human_numbers::currency,
-    )
+    micros
+        .parse::<i128>()
+        .map_or_else(|_| format!("{micros} micros"), crate::human_numbers::money)
 }
 
 /// A region abroad in words.

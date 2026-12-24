@@ -306,7 +306,7 @@ fn fund(view: &OrganizerView) -> String {
             |flows| {
                 format!(
                     "{} as period {} opens",
-                    human_numbers::currency_to_cent(flows.cash_micros),
+                    human_numbers::money(flows.cash_micros),
                     flows.period
                 )
             },
@@ -320,7 +320,7 @@ fn means(text: &mut String, view: &OrganizerView) {
         words::counted(view.available_hours, "hour", "hours"),
         words::counted(view.contact_hours, "hour", "hours"),
         fund(view),
-        human_numbers::currency_to_cent(MICHIGAN_COUNTY_FILING_FEE_MICROS)
+        human_numbers::money(MICHIGAN_COUNTY_FILING_FEE_MICROS)
     );
 }
 
@@ -461,7 +461,7 @@ fn road_label(road: Road, page: &CountyGovernmentPage, campaign: &OrganizerCampa
             human_numbers::grouped(u128::from(MICHIGAN_QUALIFYING_PETITION_MINIMUM))
         )
     } else {
-        human_numbers::currency_to_cent(MICHIGAN_COUNTY_FILING_FEE_MICROS)
+        human_numbers::money(MICHIGAN_COUNTY_FILING_FEE_MICROS)
     };
     format!("{} · {cost}{closes}", words::road_words(road))
 }

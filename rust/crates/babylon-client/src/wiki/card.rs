@@ -229,18 +229,15 @@ pub fn cards_for(kind: ArchiveSubjectKind) -> impl Iterator<Item = &'static Card
 
 /// The committed-period citation every card carries, naming the view. Every
 /// card of a page reads the page's one request, so the page paints this once,
-/// under its cards. The separators are ASCII pipes.
+/// under its cards. The game that is open is the only one a page can read, so its
+/// code is not printed. The separator is an ASCII pipe.
 #[must_use]
 pub fn citation(request: &CardRequest) -> String {
     let view = match request.visibility {
         ObserverVisibility::FullObserver => "full observer view",
         ObserverVisibility::KnownPreview => "known-only view",
     };
-    format!(
-        "{view} | campaign {} | committed period {}",
-        request.campaign.as_uuid(),
-        request.tick
-    )
+    format!("{view} | committed period {}", request.tick)
 }
 
 #[cfg(test)]
@@ -381,19 +378,13 @@ mod tests {
     }
 
     #[test]
-    fn citation_names_the_view_campaign_and_committed_period() {
+    fn citation_names_the_view_and_the_committed_period_and_no_code() {
         let text = citation(&request());
-        assert_eq!(
-            text,
-            format!(
-                "full observer view | campaign {} | committed period 3",
-                Uuid::nil()
-            )
-        );
+        assert_eq!(text, "full observer view | committed period 3");
         let known = CardRequest {
             visibility: ObserverVisibility::KnownPreview,
             ..request()
         };
-        assert!(citation(&known).starts_with("known-only view | campaign"));
+        assert!(citation(&known).starts_with("known-only view | committed"));
     }
 }

@@ -208,6 +208,7 @@ mod tests {
                 .map(|byte| {
                     vec![EliminatedMember {
                         site: SiteId::from_bytes([byte; 32]),
+                        name: "Wayne County: Food (private)".to_owned(),
                         cash: Currency::from_micro_units(0),
                         investment: Currency::from_micro_units(0),
                     }]

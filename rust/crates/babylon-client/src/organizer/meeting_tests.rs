@@ -430,7 +430,7 @@ fn the_meeting_shows_each_detention_with_its_price_and_the_cold_contacts() {
         "Member a1a1a1a1 · taken in period 2 · held for 2 more periods, counting this one · free again in period 5\nSupport costs $40.00 and frees them one period sooner · your answer: absorb",
         "Member b2b2b2b2 · taken in period 2 · held for 2 more periods, counting this one · free again in period 5\nSupport costs $25.50 and frees them one period sooner · your answer: absorb",
         "Member c3c3c3c3 · taken in period 1 · held for 1 more period, counting this one · free again in period 4\nThe meeting of period 3 absorbed the loss and paid nothing.",
-        "Contacts gone cold\nMember a1a1a1a1 · household 05050505 · quiet since period 2 · open again in period 5",
+        "Contacts gone cold\nMember a1a1a1a1 · one household · quiet since period 2 · open again in period 5",
     ] {
         assert!(reading.contains(words), "{words:?} is missing: {reading}");
     }

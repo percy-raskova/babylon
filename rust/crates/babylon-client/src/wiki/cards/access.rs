@@ -564,7 +564,7 @@ mod tests {
     #[test]
     fn the_opening_line_and_each_listing_heading_stand_out() {
         let lines = [
-            "10 at work at the open, 9 at the close (-10.0%); hired 0, let go 1.".to_owned(),
+            "10 at work at the open, 9 at the close (-10.0%): 1 let go.".to_owned(),
             "The workplaces that let the most go:".to_owned(),
             "  Detroit Bakery (bakery, county 26163): -1; could not pay".to_owned(),
         ];

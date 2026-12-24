@@ -248,5 +248,5 @@ fn amount_line(text: &mut String, label: &str, value: Currency) {
 }
 
 fn money(amount: Currency) -> String {
-    human_numbers::currency(amount.micro_units())
+    human_numbers::money(amount.micro_units())
 }

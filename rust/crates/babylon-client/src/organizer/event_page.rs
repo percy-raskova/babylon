@@ -79,7 +79,7 @@ pub(crate) fn list(record: &PeriodRecord<'_>, god_mode: GodMode) -> String {
         }
     );
     for event in record.events {
-        let _ = write!(text, "\n{}", line(event));
+        let _ = write!(text, "\n{}", line(event, god_mode));
     }
     text
 }
@@ -98,7 +98,7 @@ pub(crate) fn event_detail(
 }
 
 fn detail_of(record: &PeriodRecord<'_>, event: &CausalEvent, god_mode: GodMode) -> String {
-    let mut text = line(event);
+    let mut text = line(event, god_mode);
     if god_mode == GodMode::On {
         let _ = write!(text, "\n  event {}", short(event.event_id().as_bytes()));
         for draw in &event.draws {
@@ -123,7 +123,12 @@ fn append_cited_event(
 ) {
     match record.events.iter().find(|event| event.event_id() == id) {
         Some(cited) => {
-            let _ = write!(text, "\n  after #{} · {}", cited.ordinal, summary(cited));
+            let _ = write!(
+                text,
+                "\n  after #{} · {}",
+                cited.ordinal,
+                summary(cited, god_mode)
+            );
         }
         None => text.push_str("\n  after an event of an earlier period"),
     }
@@ -240,9 +245,10 @@ fn identity_hex(items: &[Value]) -> Option<String> {
     Some(hex)
 }
 
-/// One line of the list: the ordinal, the summary, and what the event wrote and cost.
-fn line(event: &CausalEvent) -> String {
-    let mut text = format!("#{} · {}", event.ordinal, summary(event));
+/// One line of the list: the ordinal, the summary, and what the event wrote and cost. The codes of its target and its
+/// site are identities, so only god mode shows them.
+fn line(event: &CausalEvent, god_mode: GodMode) -> String {
+    let mut text = format!("#{} · {}", event.ordinal, summary(event, god_mode));
     if event.kind == EventKind::Act {
         if let Some(cell) = event.cell {
             if let (Some(row), Some(column)) = (cell.row_label(), cell.column_label()) {
@@ -250,42 +256,57 @@ fn line(event: &CausalEvent) -> String {
             }
         }
         if let Some(target) = event.target {
-            let _ = write!(
-                text,
-                " · target {:?} {}",
-                target.tag,
-                short(target.identity.as_bytes())
-            );
+            let _ = write!(text, " · target {:?}", target.tag);
+            if god_mode == GodMode::On {
+                let _ = write!(text, " {}", short(target.identity.as_bytes()));
+            }
         }
-        if let Some(site) = event.site {
+        if let (Some(site), GodMode::On) = (event.site, god_mode) {
             let _ = write!(text, " · site {site:x}");
         }
         if !event.writes.is_empty() {
-            let _ = write!(text, " · wrote {}", event.writes.join(", "));
+            let _ = write!(text, " · wrote {}", written(event, god_mode));
         }
         let _ = write!(
             text,
             " · {} hours · {}",
             event.cost.hours,
-            human_numbers::currency(event.cost.money_micros)
+            human_numbers::money(event.cost.money_micros)
         );
     }
     text
 }
 
+/// What an event wrote. A whole identity inside a name is a code, so only god mode shows it.
+fn written(event: &CausalEvent, god_mode: GodMode) -> String {
+    let is_code =
+        |part: &&str| part.len() == 64 && part.bytes().all(|byte| byte.is_ascii_hexdigit());
+    let names = event.writes.iter().map(|name| match god_mode {
+        GodMode::On => name.clone(),
+        GodMode::Off => {
+            let parts: Vec<_> = name.split('/').filter(|part| !is_code(part)).collect();
+            parts.join("/")
+        }
+    });
+    names.collect::<Vec<_>>().join(", ")
+}
+
 /// The words a cause cites an event by: an act's actor and practice, or what an outcome wrote.
-fn summary(event: &CausalEvent) -> String {
+fn summary(event: &CausalEvent, god_mode: GodMode) -> String {
     match event.kind {
         EventKind::Act => format!(
             "Act · {} · {}",
-            event.actor.map_or_else(|| "no actor".into(), actor_words),
-            county_debt_words(event).map_or_else(|| practice_words(event.practice), Into::into)
+            event
+                .actor
+                .map_or_else(|| "no actor".into(), |actor| actor_words(actor, god_mode)),
+            county_debt_words(event)
+                .map_or_else(|| practice_words(event.practice, god_mode), Into::into)
         ),
         EventKind::Outcome if event.writes.is_empty() => "Outcome · wrote nothing named".into(),
         EventKind::Outcome if county_debt_words(event).is_some() => {
             format!("Outcome · {}", county_debt_words(event).unwrap_or_default())
         }
-        EventKind::Outcome => format!("Outcome · wrote {}", event.writes.join(", ")),
+        EventKind::Outcome => format!("Outcome · wrote {}", written(event, god_mode)),
     }
 }
 
@@ -305,16 +326,20 @@ fn county_debt_words(event: &CausalEvent) -> Option<&'static str> {
     }
 }
 
-fn actor_words(actor: EventActor) -> String {
+fn actor_words(actor: EventActor, god_mode: GodMode) -> String {
     match actor {
+        EventActor::Business(_) if god_mode == GodMode::Off => "A business".into(),
         EventActor::Organization(id) => format!("Organization {id}"),
         EventActor::Business(id) => format!("Business {}", short(id)),
         EventActor::StateApparatus(id) => format!("State apparatus {id}"),
     }
 }
 
-fn practice_words(practice: Option<EventPractice>) -> String {
+fn practice_words(practice: Option<EventPractice>, god_mode: GodMode) -> String {
     match practice {
+        Some(EventPractice::TreeNode(_)) if god_mode == GodMode::Off => {
+            "adopts a line of doctrine".into()
+        }
         Some(EventPractice::Practice(practice)) => practice.label().into(),
         Some(EventPractice::TreeNode(node)) => format!("adopts tree node {}", short(node)),
         None => "an act outside the grid".into(),

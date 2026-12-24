@@ -80,7 +80,7 @@ fn cost_words(cost: EventCost) -> String {
     format!(
         "{} and {}",
         counted(cost.hours, "hour", "hours"),
-        human_numbers::currency_to_cent(cost.money_micros)
+        human_numbers::money(cost.money_micros)
     )
 }
 

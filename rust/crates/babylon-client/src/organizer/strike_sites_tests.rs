@@ -269,12 +269,12 @@ fn the_board_opens_where_to_strike_with_the_forecast_at_each_workplace_of_our_me
         &[
             "Fixture workplace · our workplace",
             "No ask wins here now. Where to organize lists the county's other workplaces.",
-            "The strikers' pay · $1,000.00 a period: 40 hours on the rolls at $25.00 an hour",
+            "The strikers' pay · $1,000 a period: 40 hours on the rolls at $25.00 an hour",
             "The employer's loss · $380.00 a period with everyone paid there out; the employer loses $0.38 for each $1 of pay the strikers give up",
-            "Ask 2.5% · the employer gives way past $1,040.00 of losses: 3 periods with everyone out · the strikers hold out 2 periods with our fund, 1 period without · LOSES",
+            "Ask 2.5% · the employer gives way past $1,040 of losses: 3 periods with everyone out · the strikers hold out 2 periods with our fund, 1 period without · LOSES",
             "Another workplace of our members (site 15151515)",
             "The most a call wins here · 10% after 2 periods",
-            "Ask 10% · the employer gives way past $4,160.00 of losses: 2 periods with everyone out · the strikers hold out 3 periods with our fund, 2 periods without · WINS after 2 periods",
+            "Ask 10% · the employer gives way past $4,160 of losses: 2 periods with everyone out · the strikers hold out 3 periods with our fund, 2 periods without · WINS after 2 periods",
         ],
     );
     let at = |name: &str| body.find(name).expect("the reading lists the workplace");
@@ -451,7 +451,7 @@ fn the_dispatch_says_we_won_and_how_a_standing_call_goes() {
         "{text}"
     );
     assert!(
-        text.contains("OUR CALL STANDS at Another workplace of our members (site 15151515) since period 2: 10% more an hour. Stoppages there have cost the employer $125.00 within the year; it gives way past $4,160.00."),
+        text.contains("OUR CALL STANDS at Another workplace of our members (site 15151515) since period 2: 10% more an hour. Stoppages there have cost the employer $125.00 within the year; it gives way past $4,160."),
         "{text}"
     );
     assert!(
@@ -613,7 +613,7 @@ fn the_full_view_adds_what_each_figure_is_read_from_and_the_rules() {
         &[
             "Read from · the mean profit of 13 unstruck periods; stoppages there have cost the employer $0.00 within the year",
             "Read from · the mean profit of 1 unstruck period; stoppages there have cost the employer $125.00 within the year",
-            "Ask 10% (4 steps) · the employer gives way after 2 periods of full stoppage · hours are withheld there 2 periods with no strike pay, 3 periods with our fund · WINS after 2 periods · a year of the ask: $4,160.00",
+            "Ask 10% (4 steps) · the employer gives way after 2 periods of full stoppage · hours are withheld there 2 periods with no strike pay, 3 periods with our fund · WINS after 2 periods · a year of the ask: $4,160",
             "3. A period with every waged hour there withheld costs the employer its usual profit and the wear of its machines, which age whether or not anyone runs them. Where owners or their unpaid family work there too they keep working, and the employer loses the part of that profit and wear that the waged hours make, by hours on the rolls. A maker with finished goods on hand sells from them until they run out, and keeps the profit on what it sells. A period with only some hours withheld is struck too, and what it costs the employer is not known: the forecast counts it both ways, as what a full stoppage costs and as nothing.",
             "  Household group 1, deciding as one · 40 hours a period · out 1 period with no strike pay, 2 periods with our fund",
             "  Hours withheld each period, with our fund · 50 · 50 · 50 · 0 · 0 · 0 · 0 · 0 · 0 · 0 · 0 · 0 · 0",
@@ -693,17 +693,17 @@ fn a_part_stoppage_shows_who_stops_and_the_employers_count_both_ways() {
         &known(&app),
         &[
             "No ask is sure to win here now. One may, by how a part stoppage goes.",
-            "Ask 20% · the employer gives way past $2,600.00 of losses: 3 periods with everyone out · the strikers hold out 13 periods with our fund, 0 periods without · WINS after 3 periods if a part stoppage makes no profit; LOSES if it makes the usual profit",
+            "Ask 20% · the employer gives way past $2,600 of losses: 3 periods with everyone out · the strikers hold out 13 periods with our fund, 0 periods without · WINS after 3 periods if a part stoppage makes no profit; LOSES if it makes the usual profit",
         ],
     );
     assert_lines(
         &reading(&app, Perspective::FullObserver, GodMode::On),
         &[
-            "Ask 20% (8 steps) · the employer gives way after 3 periods of full stoppage · hours are withheld there 0 periods with no strike pay, 13 periods with our fund · WINS after 3 periods if a part stoppage makes no profit; LOSES if it makes the usual profit · a year of the ask: $2,600.00",
+            "Ask 20% (8 steps) · the employer gives way after 3 periods of full stoppage · hours are withheld there 0 periods with no strike pay, 13 periods with our fund · WINS after 3 periods if a part stoppage makes no profit; LOSES if it makes the usual profit · a year of the ask: $2,600",
             "  Our members, 1 household of household group 1 · 10 hours a period · out 0 periods with no strike pay, 13 periods with our fund",
             "  The rest of household group 1 · 30 hours a period · out 0 periods with no strike pay, 0 periods with our fund",
             "  Hours withheld each period, with our fund · 10 · 10 · 10 · 10 · 10 · 10 · 10 · 10 · 10 · 10 · 10 · 10 · 10",
-            "  The employer's count at each close, if a part stoppage makes no profit · $1,000.00 · $2,000.00 · $3,000.00 · $4,000.00 · $5,000.00 · $6,000.00 · $7,000.00 · $8,000.00 · $9,000.00 · $10,000.00 · $11,000.00 · $12,000.00 · $13,000.00",
+            "  The employer's count at each close, if a part stoppage makes no profit · $1,000 · $2,000 · $3,000 · $4,000 · $5,000 · $6,000 · $7,000 · $8,000 · $9,000 · $10,000 · $11,000 · $12,000 · $13,000",
             "  The employer's count at each close, if a part stoppage makes the usual profit · $0.00 · $0.00 · $0.00 · $0.00 · $0.00 · $0.00 · $0.00 · $0.00 · $0.00 · $0.00 · $0.00 · $0.00 · $0.00",
         ],
     );

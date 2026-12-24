@@ -134,7 +134,7 @@ fn moved(before: String, now: String) -> String {
 /// Life at home now against life at home before the first region broke away.
 fn home_lines(before: HomeMeasures, now: HomeMeasures) -> [String; 4] {
     let people = |home: HomeMeasures| human_numbers::grouped(home.at_work.into());
-    let paid = |home: HomeMeasures| human_numbers::currency_to_cent(home.needs_paid_micros.into());
+    let paid = |home: HomeMeasures| human_numbers::money(home.needs_paid_micros.into());
     let without = |home: HomeMeasures| human_numbers::grouped(home.went_without.into());
     let rent =
         |home: HomeMeasures| human_numbers::micro_hours_to_hour(home.rent_micro_hours.into());

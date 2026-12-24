@@ -70,7 +70,7 @@ fn money_row(label: &str, value: &Currency) -> Vec<DossierSegment> {
             tone: DossierTone::BoneDim,
         },
         DossierSegment {
-            text: human_numbers::currency(value.micro_units()),
+            text: human_numbers::money(value.micro_units()),
             tone: DossierTone::Bone,
         },
     ]

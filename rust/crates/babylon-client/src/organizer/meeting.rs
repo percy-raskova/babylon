@@ -436,7 +436,7 @@ pub(super) fn detention_row_words(taken: &OrganizerDetentionNotice, period: u64)
     format!(
         "{}\nSupport costs {} and frees them one period sooner",
         super::detention::taken_words(taken, period),
-        human_numbers::currency_to_cent(taken.support_micros)
+        human_numbers::money(taken.support_micros)
     )
 }
 
@@ -466,7 +466,7 @@ fn append_detentions(
         let _ = write!(
             text,
             " · {} of support ordered",
-            human_numbers::currency_to_cent(ordered)
+            human_numbers::money(ordered)
         );
     }
     text.push_str(

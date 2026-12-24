@@ -56,6 +56,12 @@ pub fn project_opening(
             *row = None;
         }
     }
+    let names: BTreeMap<_, _> = capture
+        .opening()
+        .sites
+        .iter()
+        .map(|seed| (seed.site_id, seed.label.as_str()))
+        .collect();
     let mut members: BTreeMap<CompanyId, Vec<(EliminatedMember, CompanyBalance)>> = BTreeMap::new();
     for member in &roster.members {
         let site = member.site;
@@ -77,6 +83,7 @@ pub fn project_opening(
         members.entry(company).or_default().push((
             EliminatedMember {
                 site,
+                name: names.get(&site).copied().ok_or(refusal)?.to_owned(),
                 cash: sheet.cash,
                 investment,
             },

@@ -522,7 +522,7 @@ fn prior_period_change_uses_the_countys_sign_and_prior_only_rows_have_no_width()
     wayne.current.net_micros = "267567952828417".into();
     assert_eq!(
         compare::money_net(&wayne, 2),
-        "Net received\n-$267,567,952.828417"
+        "Net received\n-$267.6 million"
     );
     let rows = state::connections(&[prior_only]);
     assert_eq!(rows.len(), 1);

@@ -198,7 +198,7 @@ fn world(given: &World, debt: bool) -> (MaterialCatalog, MaterialCircuitState) {
     if debt {
         let mut book = DebtBook::opening(super::treasury(), &terms());
         book.protects = given.protects;
-        book.receipts = money(dollars(given.receipts));
+        book.year = vec![money(dollars(given.receipts))];
         book.claims = given
             .claim
             .map(|(principal, arrears, due)| DebtClaim {

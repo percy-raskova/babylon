@@ -37,7 +37,9 @@ step_bps = 200
 # Observed: the Revised Municipal Finance Act caps a Michigan municipal security at 18 per cent a year.
 highest_rate_bps = 1800
 highest_rate_source = "Michigan Compiled Laws 141.2305(1), Revised Municipal Finance Act: a municipal security bears interest of not more than 18 per cent a year"
-# Designed (Amendment AO): the county owes at most two periods of the receipts of the period that closed.
+# Designed (Amendment AO): the county owes at most two periods of its receipts, at the average of the last 13
+# periods (ADR471 G4), so that one poor period doesn't close its credit when it needs it. A region's government
+# abroad keeps a book on the same terms.
 # (1) Gameplay: a county that runs a deficit reaches its bound within a campaign, so the choice between
 # its creditors and its police comes into play in the campaign's second half.
 # (2) Realism: Michigan capped Detroit's 2010 deficit bonds at $250M against general fund revenue of about

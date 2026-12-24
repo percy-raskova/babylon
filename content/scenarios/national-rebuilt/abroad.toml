@@ -41,6 +41,18 @@ movements_open = [
     "remaining_asia_pacific",
 ]
 
+# What a region's businesses pay on operating income where it isn't the country's rate (ADR471 G3). A household in
+# Africa south of the Sahara spends its whole wage on what it needs, and a tax comes after needs (ADR313 O8), so its
+# wage tax collects next to nothing and its government took 10 of every 100 dollars of output against the 15.8 that
+# its real governments take. The rate below isn't a published one: it is the one that brings in 15.8 of every 100
+# dollars of the region's wages and profits over 52 periods of the game with nobody acting.
+[[abroad.tax]]
+region = "sub_saharan_africa"
+evidence_class = "Derived"
+operating_income_tax_bps = 4700
+share_of_output_bps = 1580
+share_source = "OECD, Revenue Statistics in Africa 2026: tax-to-GDP ratio, unweighted average of 39 African countries, 2024, 15.8 per cent (countries of North Africa among them)"
+
 # The ownership claims across a border.
 # Data: BEA direct investment positions on a historical-cost basis, 2024, millions of dollars, fetched from
 # bea.gov 2026-12-05 into babylon-data/bea/international/:

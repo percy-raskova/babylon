@@ -2,10 +2,10 @@
 //!
 //! Where the market policy carries `public_debt`, each borrower it names keeps one book: one claim for each holder
 //! of its bonds, the rate it pays, the periods of the last year in which it skipped, which of two claims it pays
-//! first when short, and what it received in the period that closed. At each opening, before the public funding
+//! first when short, and what it received in each period of the last year. At each opening, before the public funding
 //! pays its rows, an account short of what it must pay in the period sells bonds to the businesses of its own
 //! place out of their cash above their payroll floor, in proportion to that cash, as far as its room allows: its
-//! bound (a number of periods of its receipts) less what it owes. It then pays City PD's visit first, then the
+//! bound (a number of periods of its receipts, at the last year's average) less what it owes. It then pays City PD's visit first, then the
 //! claim it protects, then its other first-class rows, then the claim it does not protect, then relief. What it
 //! does not pay of the interest due stays owed as arrears; a period in which it does not pay all of it is a
 //! skip, and each skip of the last 13 periods adds a step to its rate, never past the legal highest rate. Cash
@@ -20,8 +20,8 @@ use crate::{
 };
 use babylon_kernel::currency::Currency;
 
-/// The periods of a year (the Director's year, ADR344 Q3), over which skips are counted and a yearly rate is
-/// charged.
+/// The periods of a year (the Director's year, ADR344 Q3), over which skips are counted, receipts are averaged and
+/// a yearly rate is charged.
 pub const DEBT_YEAR_PERIODS: u32 = 13;
 
 /// The bits of `DebtBook::skips` that hold the last year's periods.
@@ -37,7 +37,7 @@ pub struct PublicDebtTerms {
     pub step_bps: u32,
     /// The legal highest rate, in basis points a year.
     pub highest_rate_bps: u32,
-    /// The bound on what a borrower owes, in periods of its receipts.
+    /// The bound on what a borrower owes, in periods of its receipts, at the last year's average.
     pub bound_periods: u32,
     /// What the borrower the campaign's capture names opens owing (ADR362 R9 as amended; Observed for Wayne):
     /// the capture writes it as claims in the opening's book. Nothing where no debt is seeded.
@@ -99,8 +99,9 @@ pub struct DebtBook {
     pub skips: u16,
     /// The claim it pays first when short.
     pub protects: DebtOrder,
-    /// What it received in the period that closed: the taxes and payouts its budget follows.
-    pub receipts: Currency,
+    /// What it received in each of the last 13 periods that closed, the oldest first: the taxes and payouts its
+    /// budget follows. Fewer in a game's first year, none before its first close.
+    pub year: Vec<Currency>,
     /// What its force's payroll rows asked at the last opening (ADR362 R7); nothing before its first.
     pub force_asked: Currency,
     /// What they were paid then.
@@ -194,7 +195,7 @@ impl DebtBook {
             rate_bps: terms.base_rate_bps.min(terms.highest_rate_bps),
             skips: 0,
             protects: DebtOrder::Creditors,
-            receipts: super::zero(),
+            year: Vec::new(),
             force_asked: super::zero(),
             force_paid: super::zero(),
             memory: None,
@@ -281,6 +282,19 @@ impl DebtBook {
     pub fn force_share(&self) -> Option<(i128, i128)> {
         let asked = self.force_asked.micro_units();
         (asked > 0).then(|| (self.force_paid.micro_units(), asked))
+    }
+
+    /// What it received in the period that closed.
+    #[must_use]
+    pub fn receipts(&self) -> Currency {
+        self.year.last().copied().unwrap_or_else(super::zero)
+    }
+
+    /// Keeps what it received in the period that closes and forgets what is a year old.
+    pub(crate) fn close_period(&mut self, received: Currency) {
+        self.year.push(received);
+        let old = self.year.len().saturating_sub(DEBT_YEAR_PERIODS as usize);
+        self.year.drain(..old);
     }
 
     /// The account that keeps the book.
@@ -402,21 +416,39 @@ pub fn period_interest(owed: Currency, rate_bps: u32) -> Result<Currency> {
     )
 }
 
-/// The room left to borrow: the bound, `bound_periods` times the receipts of the period that closed, less what
-/// the account owes in principal and arrears; nothing at or over the bound.
+/// The most the account may owe: `bound_periods` times what a period of the last year brought it on average,
+/// rounded down; nothing before a period closes. A year, so that one poor period doesn't close its credit in the
+/// very period it needs it (ADR471 G4).
+///
+/// # Errors
+/// `Arithmetic` on overflow.
+pub fn bound(terms: &PublicDebtTerms, book: &DebtBook) -> Result<Currency> {
+    let Some(periods) = i128::try_from(book.year.len())
+        .ok()
+        .filter(|&periods| periods > 0)
+    else {
+        return Ok(super::zero());
+    };
+    let year = book
+        .year
+        .iter()
+        .try_fold(super::zero(), |sum, &received| super::add(sum, received))?;
+    year.micro_units()
+        .checked_mul(i128::from(terms.bound_periods))
+        .map(|most| Currency::from_micro_units(most / periods))
+        .ok_or(MaterialCircuitError::Arithmetic)
+}
+
+/// The room left to borrow: the bound less what the account owes in principal and arrears; nothing at or over
+/// the bound.
 ///
 /// # Errors
 /// `Arithmetic` on overflow.
 pub fn room(terms: &PublicDebtTerms, book: &DebtBook) -> Result<Currency> {
-    let bound = book
-        .receipts
-        .micro_units()
-        .checked_mul(i128::from(terms.bound_periods))
-        .ok_or(MaterialCircuitError::Arithmetic)?;
+    let most = bound(terms, book)?.micro_units();
     let owed = book.owed_against_bound()?.micro_units();
     Ok(Currency::from_micro_units(
-        bound
-            .checked_sub(owed)
+        most.checked_sub(owed)
             .ok_or(MaterialCircuitError::Arithmetic)?
             .max(0),
     ))
@@ -860,7 +892,7 @@ pub(crate) fn canonicalize(books: &mut [DebtBook]) {
 }
 
 /// Books unique and in account order, of public accounts with a book; claims unique, in holder order, of sites
-/// with accounts, no part negative and not all nothing; skips within the year.
+/// with accounts, no part negative and not all nothing; skips and receipts within the year.
 ///
 /// # Errors
 /// `FinancialInvariant` for the first book or claim that breaks the rule.
@@ -875,7 +907,8 @@ pub(crate) fn validate(book: &MonetaryBook, books: &[DebtBook]) -> Result<()> {
         book.cash(AccountId::Public(debt.account))?;
         if debt.claims.len() > MAX_MATERIAL_CIRCUIT_ROWS
             || debt.skips & !SKIP_WINDOW != 0
-            || debt.receipts.micro_units() < 0
+            || debt.year.len() > DEBT_YEAR_PERIODS as usize
+            || debt.year.iter().any(|received| received.micro_units() < 0)
             || debt.force_paid.micro_units() < 0
             || debt.force_paid > debt.force_asked
             || debt.claims.windows(2).any(|w| w[0].holder >= w[1].holder)

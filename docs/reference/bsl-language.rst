@@ -1807,7 +1807,8 @@ edges.
 ruling below* **]** *Membership changes are whole-hyperedge replacement.* There
 is no ``add-member``/``remove-member`` verb: a rule that changes a formation's
 roster emits ``(remove-hyperedge h)`` and then ``(add-hyperedge …)`` in one
-effect list, applied in source order (below). This keeps the member-count check
+effect list, applied in source order (below), and a rule may do so since
+ADR501 (D230). This keeps the member-count check
 at a single point (§3.7) and makes a partially-mutated hyperedge
 unrepresentable. The cost was stated rather than hidden: **per-membership
 payload** (the role/strength/visibility fields today's Python
@@ -1984,6 +1985,14 @@ not exist, adding a hyperedge id that already exists, naming a member node that
 does not exist, and naming the **same member twice** in one ``<members>`` list
 are all ``E-EVAL-031``. Members are a set; a duplicate is an authoring bug, and
 it is never silently deduplicated.
+
+**Which shape verbs a rule may use (ADR501, D230).** A rule may make and cut
+ties: ``add-edge``, ``remove-edge``, ``add-hyperedge`` and
+``remove-hyperedge``. ``add-node`` and ``remove-node`` are still refused at
+load. A rule reads the world as it stood before it, so it cannot name a tie it
+has just made; the next rule in the same tick reads it. Making a tie of a type
+that is full (§3.7) is refused at evaluation, and the refusal drops the tick,
+as every ``E-EVAL-031`` does.
 
 **Prohibited.** There is no I/O, no time source other than a ``:tick``
 binding, no
@@ -3342,6 +3351,21 @@ text, so that check is **static**, not a runtime one. A hydration that
 exceeds a declared ceiling — including a hydrated hyperedge carrying more
 members than ``:max-members`` — is itself a III.11 load failure
 (``E-LOAD-041``). The runtime meter of §4.5 remains as the backstop.
+
+**Room for ties that rules make (ADR501, D230).** A type's ceiling is the
+number of elements the scenario built (D200). A type of tie that rules make
+needs more, and the scenario declares it:
+
+.. code-block:: scheme
+
+   (ceiling EdgeType/SOLIDARITY :ceiling 40)
+   (ceiling HyperedgeType/KITCHEN :ceiling 8 :max-members 5)
+
+The declared number replaces the counted one in every bound. A scenario that
+already holds more is ``E-LOAD-041``. A rule that makes a tie of a type with no
+ceiling at all does not load (``E-LOAD-045``), and a tie past the ceiling is
+refused when the rule fires, because a bound proven over 8 ties says nothing
+about a ninth. A cut gives its place back.
 
 3.8 Deliberate absences and their re-modellings
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -10144,6 +10168,37 @@ consequences are the ordinary kind of review item.
        rows), and a lost value row refuses the reopen. No shipped content
        declares a membership field yet, so a test over shipped content stays
        owed with the first content that carries such a value.
+   * - D230
+     - §2.8, §3.7, §3.9
+     - **A rule makes ties and cuts them (ADR501, 2026-12-24).**
+       ``add-edge``, ``remove-edge``, ``add-hyperedge`` and
+       ``remove-hyperedge`` are served inside rules. ``add-node`` and
+       ``remove-node`` stay refused at load. This closes what D229 left owed
+       for the mint-time member item, and the refusal of a mint-time
+       ``<field-init>`` on ``add-hyperedge`` that the served
+       ``update-hyperedge`` row records. (1) **Room is declared**, by the
+       scenario form ``(ceiling <EdgeType/M> :ceiling <n>)`` or ``(ceiling
+       <HyperedgeType/M> :ceiling <n> :max-members <m>)``. It is the re-open
+       trigger D200 named: a population that changes while the game runs. The
+       count of what the scenario built still rules every type that declares
+       nothing. (2) **A new tie's name is a mark and binds nothing.** An
+       effect list runs against the world before it, so nothing later in the
+       list can hold a reference to the tie. A name already taken in the rule
+       is ``E-PARSE-022``. (3) **What a tie starts with is checked at load:**
+       ``solidarity/strength`` among the fields is ``E-PARSE-041``, a field of
+       another type ``E-TYPE-014``, a bare or incomplete member item under a
+       type that declares payload ``E-LOAD-047``, a list longer than
+       ``:max-members`` ``E-LOAD-042``. (4) **No tie is left to nobody.** An
+       empty member list does not load, a missing or repeated member is
+       ``E-EVAL-031``, there is no verb that takes one member out, and a cut
+       takes the whole tie. (5) **Lasting names.** A tie over several members
+       that a rule makes is named ``made-<tick>-<n>``, by the tick that made it
+       and its place among that tick's; a scenario's own ties keep their local
+       names. **Owed:** a saved campaign restores only the ties its scenario
+       opened with, so ``ReplayTickSession`` refuses content whose rules make
+       or cut ties, and no shipped rule does. A member list is fixed in the
+       source text, so a rule cannot yet make a tie over whoever a query
+       finds.
 
 Authoring idioms (non-normative)
 -----------------------------------

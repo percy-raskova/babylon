@@ -97,9 +97,11 @@ pub mod seed;
 
 use crate::error_identity::ErrorIdentity;
 use crate::evaluator::Value;
+use crate::manifest::CeilingRow;
 use crate::probability::MassDeclarationAnalysis;
 use crate::reader::ScaledLit;
 use crate::reader::{Atom, FormPath, LexCode, ReadError, ReadErrorKind, SExpr, ScaledKind};
+use crate::scenario_ceiling;
 use crate::types::{BslType, EnumRegistry, EnumTypeId, FieldDecl, FieldKind};
 use crate::vocabulary::{ClosedVocabulary, EnumKind, VocabularyError};
 use babylon_graph::substrate::{GraphError, GraphSubstrate, HyperedgeId, NodeId};
@@ -375,6 +377,12 @@ pub struct LoadedScenario {
     /// ACTUALLY seeded, never a manifest-declared constant independent of
     /// the world (hyperedge-lane Task 1, same plan).
     pub max_members_seen: HashMap<String, u64>,
+    /// The room the scenario declared for types of tie its rules may make, by `EdgeType/MEMBER` or
+    /// `HyperedgeType/MEMBER`: `(ceiling <enum-ref> :ceiling <n> (:max-members <m>)?)` (ADR501).
+    ///
+    /// A type nothing makes needs none: its ceiling is the count the scenario built. A type a rule
+    /// makes would outgrow that count, and the static bound with it.
+    pub declared_ceilings: BTreeMap<String, CeilingRow>,
     /// The fields the scenario DECLARED, keyed by qname.
     ///
     /// This is the `deffield` registry in miniature: a rule's typechecker
@@ -1213,6 +1221,7 @@ fn load_scenario_forms(
     // own doc for the argument.
     let mut hyperedge_types: HashMap<String, u64> = HashMap::new();
     let mut max_members_seen: HashMap<String, u64> = HashMap::new();
+    let mut declared_ceilings: BTreeMap<String, CeilingRow> = BTreeMap::new();
     // Fix round 1, review I3: the local-name table `load_hyperedge` checks
     // duplicates against — same purpose as `named` does for nodes
     // (`load_node`'s own duplicate refusal). Task 6's `(hyperedge-attr …)`
@@ -1245,7 +1254,8 @@ fn load_scenario_forms(
             return Err(err(
                 "a scenario body holds only (defenum ...), (defvocabulary ...), \
                  (deffield ...), (defconst ...), (node ...), (edge ...), \
-                 (edge-attr ...), (hyperedge ...) and (hyperedge-attr ...) forms",
+                 (edge-attr ...), (hyperedge ...), (hyperedge-attr ...) and (ceiling ...) \
+                 forms",
             ));
         };
         match parts.first() {
@@ -1343,11 +1353,18 @@ fn load_scenario_forms(
                     &enums,
                 )?;
             }
+            Some(SExpr::Atom(Atom::Symbol(tag))) if tag == "ceiling" => {
+                scenario_ceiling::load_ceiling(
+                    form,
+                    &mut declared_ceilings,
+                    vocabulary_so_far.as_ref(),
+                )?;
+            }
             _ => {
                 return Err(err(
                     "a scenario body form must begin with `defenum`, `defvocabulary`, \
-                     `deffield`, `defconst`, `node`, `edge`, `edge-attr`, `hyperedge` \
-                     or `hyperedge-attr`",
+                     `deffield`, `defconst`, `node`, `edge`, `edge-attr`, `hyperedge`, \
+                     `hyperedge-attr` or `ceiling`",
                 ));
             }
         }
@@ -1374,6 +1391,7 @@ fn load_scenario_forms(
         edge_types,
         hyperedge_types,
         max_members_seen,
+        declared_ceilings,
         fields,
         membership_fields,
         consts,

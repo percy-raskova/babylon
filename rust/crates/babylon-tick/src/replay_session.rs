@@ -36,6 +36,7 @@ use crate::replay_identity::{
 };
 use crate::{EventRecord, PreparedRules, TickReport};
 use babylon_bsl::causal_contract;
+use babylon_bsl::causal_contract::EffectSignature;
 use babylon_bsl::evaluator::Value;
 use babylon_bsl::identity_codec;
 use babylon_graph::stable_state;
@@ -655,6 +656,32 @@ pub struct PreparedReplayTick<G> {
     report: IdentifiedTickReport,
 }
 
+/// A campaign cannot yet hold a tie its rules made: a checkpoint is restored over the ties the
+/// scenario opened with, so a made tie would be lost on loading and a cut one would come back. Until
+/// a checkpoint carries its own ties, such content is refused when the campaign is prepared and not
+/// in the middle of a turn (ADR501).
+fn refuse_rules_that_change_ties(prepared: &PreparedRules) -> Result<(), ReplayTickError> {
+    for (id, loaded) in &prepared.rules {
+        let effects = causal_contract::effect_footprint(&loaded.rule).map_err(|error| {
+            ReplayTickError::Preparation {
+                message: error.to_string(),
+            }
+        })?;
+        if effects
+            .iter()
+            .any(|effect| matches!(effect, EffectSignature::Shape(_)))
+        {
+            return Err(ReplayTickError::Preparation {
+                message: format!(
+                    "rule {id} makes or cuts ties, and a saved campaign cannot hold them yet: a \
+                     checkpoint restores only the ties the scenario opened with"
+                ),
+            });
+        }
+    }
+    Ok(())
+}
+
 trait ReplayPublicationAllocationGate {
     fn reserve(&self, sink: &mut CollectingSink, additional: usize) -> Result<(), ReplayTickError>;
 }
@@ -789,6 +816,7 @@ impl<G: GraphSubstrate + CanonicalState + AllocatorState + DetachedCopy> ReplayT
         .map_err(|error| ReplayTickError::Preparation {
             message: error.to_string(),
         })?;
+        refuse_rules_that_change_ties(&prepared)?;
         let resolver = StableElementResolver::seal(
             &graph,
             &prepared.scenario_scope,

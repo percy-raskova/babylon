@@ -290,6 +290,42 @@ fn foundation_material_state() -> MaterialState {
         .expect("the authored fixture satisfies the constructor invariants")
 }
 
+/// A checkpoint restores the ties the scenario opened with and no others, so a rule that would make
+/// or cut one is turned away before the campaign starts (ADR501).
+#[test]
+fn a_saved_campaign_refuses_a_rule_that_cuts_a_tie() {
+    let rule = r#"
+(rule social-class/cut-a-tie
+  :role mechanic
+  :evidence derived
+  :material-basis "a tie cut in a campaign that is saved"
+  :fuel 32
+  (bindings
+    (binding needs-roll :field social-class/needs-roll))
+  (when (= needs-roll 1))
+  (effects (remove-edge EdgeType/SOLIDARITY self self)))
+"#;
+    let refusal = ReplayTickSession::new(
+        MATERIAL_SCENARIO,
+        None,
+        rule,
+        HypergraphStore::new(),
+        ReplaySessionId::try_from("adr501/a-tie-cut").expect("the fixture value fits"),
+        ReplaySeed::new(37),
+        content_for(rule),
+        foundation_reference(),
+        foundation_material_state(),
+    )
+    .err()
+    .expect("a campaign that could lose a tie on loading does not start");
+    assert!(
+        refusal
+            .to_string()
+            .contains("social-class/cut-a-tie makes or cuts ties"),
+        "{refusal}"
+    );
+}
+
 #[test]
 fn material_state_is_foundation_only_with_exact_graph_derived_families() {
     let replay_id = ReplaySessionId::try_from("per281/foundation-only-material")

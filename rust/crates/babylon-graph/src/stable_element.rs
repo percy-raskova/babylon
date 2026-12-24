@@ -605,6 +605,40 @@ impl StableElementResolver {
         })
     }
 
+    /// Seal the graph again after a rule made or cut ties: every element keeps its name, a tie that
+    /// is gone gives its name up, and each new tie takes the one given in `made`.
+    ///
+    /// A name in `made` for a tie that is gone again is ignored, since one rule may make a tie and
+    /// cut another it replaces.
+    ///
+    /// # Errors
+    /// As [`Self::seal`], including a tie that is neither already named nor in `made`, and a new
+    /// name that is already taken.
+    pub fn resealed<G: GraphSubstrate + CanonicalState>(
+        &self,
+        graph: &G,
+        made: &[(HyperedgeId, String)],
+    ) -> Result<Self, StableIdentityError> {
+        let node_names = self
+            .node_by_name
+            .iter()
+            .map(|(name, node)| (*node, name.clone()))
+            .collect();
+        let standing: BTreeSet<HyperedgeId> = graph
+            .all_hyperedges()
+            .into_iter()
+            .map(|(id, _, _)| id)
+            .collect();
+        let hyperedge_names = self
+            .hyperedge_by_name
+            .iter()
+            .map(|(name, id)| (*id, name.clone()))
+            .chain(made.iter().cloned())
+            .filter(|(id, _)| standing.contains(id))
+            .collect();
+        Self::seal(graph, &self.scenario_scope, &node_names, &hyperedge_names)
+    }
+
     /// Resolve a runtime node to its stable authored identity.
     ///
     /// # Errors

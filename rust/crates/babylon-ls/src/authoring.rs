@@ -1632,6 +1632,7 @@ mod tests {
             probability_carrier: None,
             static_bound: 1,
             declared_fuel: 64,
+            tie_room: BTreeMap::new(),
             default_findings: Vec::new(),
         };
         let content =

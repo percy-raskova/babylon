@@ -46,6 +46,7 @@ use babylon_bsl::same_tick_order::ENFORCE_RANK_AWARE_AGGREGATE_ORDERING;
 use babylon_bsl::scenario::{LoadedScenario, ScenarioError};
 
 use babylon_bsl::structural_verbs::CollectingSink;
+use babylon_bsl::ties::ShapeChange;
 
 use babylon_bsl::typecheck::TypeEnv;
 
@@ -621,63 +622,12 @@ pub(crate) fn build_shared_load_inputs(
         probability_consts: scenario.probability_consts.clone(),
         metrics: HashSet::new(),
     };
-    // One ceiling per node type the scenario ACTUALLY minted, keyed as the
-    // bound checker expects (`NodeType/MEMBER`). Hard-coding a single type
-    // would make this driver silently specific to `SOCIAL_CLASS`: any rule
-    // querying another type would fail load with `MissingCeiling`, which is
-    // a confusing way to say "this driver only ever supported one type".
-    //
-    // A type the scenario declared zero of still gets no ceiling — and that
-    // is correct: a rule querying a population that does not exist should
-    // fail loudly at load rather than quietly iterate nothing.
-    //
-    // Same for `EdgeType/MEMBER` (query-evaluation plan, Task 15, P27 Phase
-    // 2 PR 5): `bound_checker::neighbors_ceiling` bounds a `(neighbors …)`
-    // fold against the LESSER of the queried edge type's ceiling and the
-    // annotated result NodeType's, so a rule using `neighbors` needs an
-    // edge-type entry too, or the load fails `MissingCeiling` on the edge
-    // axis specifically. `scenario.node_types` and `scenario.edge_types`
-    // key disjoint namespaces (`NodeType/…` vs `EdgeType/…`), so merging
-    // them into one flat map — which is what `CardinalityCeilings` already
-    // is — cannot collide.
-    //
-    // Same again for `HyperedgeType/MEMBER` (Community port train, Task 4
-    // — plan `docs/superpowers/plans/2026-08-18-community-port.md`):
-    // `hyperedges`/`members-of`/`hyperedges-of` folds refuse load without
-    // the type's ceiling (E-LOAD-045) or its max-members axis (E-LOAD-042).
-    // Both are fed from the scenario's OWN census (`hyperedge_types`/
-    // `max_members_seen`, Task 1) — derived from the population the
-    // scenario actually built, never an invented constant (the D200
-    // record).
-    let ceilings = CardinalityCeilings::new(
-        scenario
-            .node_types
-            .iter()
-            .map(|(member, count)| (format!("NodeType/{member}"), *count))
-            .chain(
-                scenario
-                    .edge_types
-                    .iter()
-                    .map(|(member, count)| (format!("EdgeType/{member}"), *count)),
-            )
-            .chain(
-                scenario
-                    .hyperedge_types
-                    .iter()
-                    .map(|(member, count)| (format!("HyperedgeType/{member}"), *count)),
-            )
-            .collect(),
-        // `max_members_seen` is member-keyed at the census
-        // (`scenario.rs`'s Task-1 maps mirror `node_types`' shape); the
-        // checker queries `HyperedgeType/<member>` (`enum_ref_key`) — the
-        // prefix lands at THIS seam, the same place the count map gets
-        // its own.
-        scenario
-            .max_members_seen
-            .iter()
-            .map(|(member, longest)| (format!("HyperedgeType/{member}"), *longest))
-            .collect(),
-    );
+    // One ceiling per type the scenario actually built, or the room it declared for a type of tie
+    // its rules may make. A type with neither has no ceiling, so a rule that queries or makes it
+    // fails loudly at load instead of quietly iterating nothing.
+    let ceilings = scenario
+        .cardinality_ceilings()
+        .map_err(PrepareError::Scenario)?;
     Ok(SharedLoadInputs {
         types,
         vocabulary,
@@ -1382,6 +1332,7 @@ pub fn forecast_event_likelihoods_with_kernel_slots(
             }
         })?;
     let analysis_seed = ReplaySeed::new(0);
+    let mut names = LiveNames::new(&resolver, tick);
     for prior in rules.iter().take(kernel_index) {
         if let Some(kernel) = &prior.kernel {
             return Err(ForecastError::NotExactlyEnumerable {
@@ -1407,11 +1358,14 @@ pub fn forecast_event_likelihoods_with_kernel_slots(
                 session: &analysis_session,
                 seed: analysis_seed,
             },
-            &resolver,
+            names.resolver(),
             prepared.vocabulary.as_ref(),
             &mut ignored_writes,
         )
         .map_err(ForecastError::Execution)?;
+        names
+            .follow(&graph, &outcome.shape)
+            .map_err(|reason| ForecastError::NotExactlyEnumerable { reason })?;
         if !outcome.kernel_realizations.is_empty() {
             return Err(ForecastError::NotExactlyEnumerable {
                 reason: "deterministic forecast prefix produced an unexpected finite realization"
@@ -2445,6 +2399,56 @@ fn publish_member_contacts(
     Ok(())
 }
 
+/// The lasting names of a graph whose rules make and cut ties: the opening's until a rule changes
+/// the shape, and sealed again after each rule that does.
+pub(crate) struct LiveNames<'a> {
+    opening: &'a StableElementResolver,
+    resealed: Option<StableElementResolver>,
+    tick: i64,
+    made: u32,
+}
+
+impl<'a> LiveNames<'a> {
+    pub(crate) const fn new(opening: &'a StableElementResolver, tick: i64) -> Self {
+        Self {
+            opening,
+            resealed: None,
+            tick,
+            made: 0,
+        }
+    }
+
+    pub(crate) fn resolver(&self) -> &StableElementResolver {
+        self.resealed.as_ref().unwrap_or(self.opening)
+    }
+
+    /// Name what `shape` made and seal the graph again. A tie over several members is named by the
+    /// tick that made it and its place among that tick's: the same campaign makes the same names,
+    /// and no name is ever used twice. A tie between two needs none, its two ends are its name.
+    pub(crate) fn follow<G: GraphSubstrate + CanonicalState>(
+        &mut self,
+        graph: &G,
+        shape: &ShapeChange,
+    ) -> Result<(), String> {
+        if !shape.changed {
+            return Ok(());
+        }
+        let mut made = Vec::with_capacity(shape.minted_hyperedges.len());
+        for id in &shape.minted_hyperedges {
+            made.push((*id, format!("made-{:010}-{:06}", self.tick, self.made)));
+            self.made = self
+                .made
+                .checked_add(1)
+                .ok_or_else(|| "one tick made more ties than u32 counts".to_owned())?;
+        }
+        self.resealed =
+            Some(self.resolver().resealed(graph, &made).map_err(|error| {
+                format!("the ties left standing have no sound names: {error:?}")
+            })?);
+        Ok(())
+    }
+}
+
 #[allow(
     clippy::too_many_lines,
     reason = "one governed causal schedule; extraction would hide the phase order phase_order.rs enumerates"
@@ -2496,6 +2500,7 @@ where
     let mut organizer_completed = false;
     let mut city_pd_completed = false;
     let mut county_completed = false;
+    let mut names = LiveNames::new(identity.stable_resolver(), tick);
     for (id, loaded) in &prepared.rules {
         if loaded.execution == RuleExecution::MaterialCycle {
             // The closed body spends its entire fixed invocation budget.
@@ -2900,13 +2905,18 @@ where
             // not pin and are refused by name at `run_tick` entry.
             tick,
             identity.rng_seed(),
-            identity.stable_resolver(),
+            names.resolver(),
             prepared.vocabulary.as_ref(),
             &mut write_log,
         )
         .map_err(|error| {
             transaction_error(identity, format!("tick failed in rule {id}: {error}"))
         })?;
+        names
+            .follow(&working_graph, &outcome.shape)
+            .map_err(|error| {
+                transaction_error(identity, format!("tick failed after rule {id}: {error}"))
+            })?;
         for realization in outcome.kernel_realizations {
             let RngSeedContext { session, seed } = identity.rng_seed();
             let encounter_ordinal = u32::try_from(choice_receipts.len()).map_err(|_| {

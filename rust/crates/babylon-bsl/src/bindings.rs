@@ -593,6 +593,8 @@ fn check_expr_variables(expr: &SExpr, declared: &HashSet<&str>) -> Result<(), Bi
 /// - a `:as <symbol>` element name is a **declaration** (§2.6), so the
 ///   symbol after the keyword is skipped here and checked by
 ///   [`crate::scope::check_element_names`] instead;
+/// - an `add-hyperedge`'s second operand names the new tie (§2.8), checked by
+///   [`crate::ties::check_tie_forms`];
 /// - a `(<symbol> <expr>)` payload item's name is a static label (§2.8).
 fn value_positions(items: &[SExpr]) -> Vec<&SExpr> {
     let head = match items.first() {
@@ -615,6 +617,10 @@ fn value_positions(items: &[SExpr]) -> Vec<&SExpr> {
         }
         if head == Some("metric-of") && i == 2 {
             i += 1; // the metric name
+            continue;
+        }
+        if head == Some("add-hyperedge") && i == 2 {
+            i += 1; // the name it introduces
             continue;
         }
         out.push(&items[i]);

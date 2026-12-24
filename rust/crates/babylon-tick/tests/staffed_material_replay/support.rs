@@ -1245,7 +1245,10 @@ pub(crate) fn removing_the_staffed_subject_is_refused_by_the_existing_shape_verb
             panic!("the existing shape-verb gate must refuse before a session is created");
         };
         assert!(message.contains("remove-node"), "{message}");
-        assert!(message.contains("graph-shape verbs"), "{message}");
+        assert!(
+            message.contains("may not make or remove an element"),
+            "{message}"
+        );
     }
 }
 

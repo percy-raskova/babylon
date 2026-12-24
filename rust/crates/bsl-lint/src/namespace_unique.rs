@@ -84,18 +84,31 @@ const ALLOWLIST: &[(&str, &[&str], &str)] = &[
         &[
             "babylon-bsl/src/bound_checker.rs",
             "babylon-bsl/src/manifest.rs",
+            "babylon-bsl/src/ties.rs",
         ],
         "bsl-language.rst:1672,2927,3105 — a row-flag / :max-members mismatch against the \
-         manifest is E-LOAD-042 at both the manifest load and the bound checker's ceiling read",
+         manifest is E-LOAD-042 at both the manifest load and the bound checker's ceiling read; \
+         ties.rs refuses a longer member list in a rule's add-hyperedge (§3.7, D230)",
     ),
     (
         "E-LOAD-045",
         &[
             "babylon-bsl/src/bound_checker.rs",
             "babylon-bsl/src/manifest.rs",
+            "babylon-bsl/src/ties.rs",
         ],
         "bsl-language.rst:1681,2901 — a queried type carrying no manifest row is E-LOAD-045 \
-         at both the manifest lookup and the bound checker's ceiling(query) computation",
+         at both the manifest lookup and the bound checker's ceiling(query) computation; \
+         ties.rs refuses a tie a rule makes of a type with no ceiling (§3.7, D230)",
+    ),
+    (
+        "E-LOAD-047",
+        &[
+            "babylon-bsl/src/scenario_membership.rs",
+            "babylon-bsl/src/ties.rs",
+        ],
+        "bsl-language.rst §2.9 (D229, D230) — a member item that does not write every declared \
+         field is E-LOAD-047 in a scenario's hyperedge and in a rule's add-hyperedge",
     ),
     (
         "E-LOAD-054",
@@ -105,6 +118,22 @@ const ALLOWLIST: &[(&str, &[&str], &str)] = &[
         ],
         "bsl-language.rst:483,2240,3884 — an unknown :enum-type registry name is E-LOAD-054 \
          at both the declaration path and the scenario :enum-type load path",
+    ),
+    (
+        "E-PARSE-022",
+        &[
+            "babylon-bsl/src/bindings.rs",
+            "babylon-bsl/src/scope.rs",
+            "babylon-bsl/src/ties.rs",
+        ],
+        "bsl-language.rst §2.6, §2.8 (D230) — a name already taken in the rule is E-PARSE-022 for \
+         a binding, for a query's :as and for the name of a tie the rule makes",
+    ),
+    (
+        "E-PARSE-041",
+        &["babylon-bsl/src/grammar.rs", "babylon-bsl/src/ties.rs"],
+        "bsl-language.rst §2.8 (D37, D230) — a field written twice, or a tie's strength written \
+         again among its fields, is E-PARSE-041 for every field-init",
     ),
     (
         "E-PARSE-013",

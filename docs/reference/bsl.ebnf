@@ -566,7 +566,9 @@ verb        ::= "(" "update-node"  expr qname update-op ")"   /* §2.8 */
               | "(" "remove-hyperedge" expr ")"
               | "(" "update-membership" expr expr qname update-op ")"
               | "(" "emit"         enum-ref payload-item* ")"
-                /* Ten structural verbs plus `emit`. The id operand of
+                /* Ten structural verbs plus `emit`. A rule may use all
+                   but `add-node` and `remove-node`, which are refused at
+                   load (ADR501, D230). The id operand of
                    `add-node` / `add-hyperedge` is written <expr>, but no
                    expression form yields a FRESH identity: the executor
                    reads it as a SYMBOL introducing an effect-list-scoped

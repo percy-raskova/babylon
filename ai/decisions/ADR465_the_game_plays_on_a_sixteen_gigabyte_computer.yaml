@@ -28,8 +28,8 @@ ADR465_the_game_plays_on_a_sixteen_gigabyte_computer:
     written first; a period with nothing to weigh loads nothing. It takes the
     few seconds of loading in each turn that asks.
 
-    R3. The records publisher gives everything back when no committed period
-    waits. It reads the founding and the last two periods again for the next
+    R3. A running game stores its own records (R7). For the periods left to
+    it, the records publisher gives everything back when none waits. It reads the founding and the last two periods again for the next
     one, from the checkpoint stored with it, so that costs the same at every
     age of a game. The two reads that warmed it while the player read the
     first screen are gone: since the checkpoints (ADR387) the next period
@@ -58,18 +58,55 @@ ADR465_the_game_plays_on_a_sixteen_gigabyte_computer:
     after five minutes. A program that waits gives back what it holds first.
     A rebuild that can't ask for the lock goes ahead, and so does the
     Archive's after five minutes. Playing a turn never waits for either.
+    Since R7 this holds for the full view and for the records left to the
+    publisher.
 
     R6. The game's programs give freed memory back to the system at once.
     Their allocator kept it for a while by default.
+
+    R7. A running game stores the records of its own periods. The turn that
+    closes a period works out every row of its money, company and labor
+    records on a second thread, while the first one prepares the period's own
+    storage and the world on both sides of it is still in memory. The rows
+    hold none of that world. A thread of the game then stores them while the
+    next turn is played, in the same transaction and by the same code as the
+    publisher does. So the records finish across turns, however fast the
+    player orders them, and nobody reads the world again for them. Where one
+    turn closes while two periods still wait to be stored, it waits for the
+    older one. Leaving the game waits for them too.
+
+    The game claims the campaign's records with a lock, and the publisher
+    leaves a claimed campaign's records alone. It still saves the full view
+    (ADR399), which takes its turn under R5. The game goes on from the hours
+    and the company books that the last period left. After a crash those may
+    not be stored. The publisher then catches up, as before, and the game
+    takes the records over again once it has. Records that can't be worked out
+    or stored never stop play.
+
+    A period whose detail has already expired stores only what is kept for
+    good, and the newest stored period keeps its checkpoints whatever its age.
+    Without them each period more than a year behind was worked out again from
+    the founding.
+
+    While a period's records are being written, the money page says so and
+    names the period they reach.
   alternatives_rejected:
     - >-
       Take the model out: the Director ordered it in.
     - >-
       Ask for a computer with 32 GB: the parts were holding what nothing read.
+    - >-
+      Let the publisher write in small pieces that survive a new turn: it
+      still reads the world again for each period, 5.4 GB beside the turn or
+      minutes of rest after it, and the engine holds that world already.
   consequences: |
-    After a turn the Archive's pages and then the economic records follow one
-    after the other. Both are written in the background, as before, and the
-    pages that wait for them say so.
+    After a turn the Archive's pages follow at once, and the economic records
+    are stored while the next turn is played or in the first minute of a rest.
+    The pages that wait for them say so.
+
+    A turn takes about five seconds longer when it follows another at once,
+    because the last one's records are stored beside it. The engine holds up
+    to 1.3 GB more during a turn, and the publisher's 5.4 GB are gone from it.
   verification: |
     Turns 9 to 11 of one saved national game, on a computer with 4 cores and
     16 GB and no graphics card, with City PD's model asked in each. Before and
@@ -101,6 +138,19 @@ ADR465_the_game_plays_on_a_sixteen_gigabyte_computer:
     come on top of the first row: about 9 GB, where it was about 15. It is
     never loaded in the other two.
     archive_revision::worker::live_tests::rebuild_turns holds R5.
+
+    R7, on a new national game without the window, turns ordered at once.
+    Before, the publisher finished no period until the player rested. Each
+    then took 151 to 306 seconds, and its process held 5.4 GB. After, the
+    records of periods 1 to 5 were stored 106, 58, 61, 64 and 63 seconds
+    after their turns closed. All parts together held 6.4 GB at the worst
+    moment of a turn, and 7.4 GB while the full view was saved in the rest
+    that followed. Periods 1 to 3 give the same world and content hashes, and
+    every row of the money, labor and company records is the same but for the
+    hash of the save's own schema. A game opened again at period 5 went on
+    from its stored records.
+    The live test money_journal_retains_thirteen_periods holds what a game
+    stores to the publisher's own rows.
   related:
     - ADR387_a_saved_game_loads_in_time_that_does_not_grow_with_it
     - ADR391_the_first_launch_fetches_city_pds_model

@@ -1,7 +1,6 @@
 //! Deterministic native labor facts and their captured scopes, shared by publication and replay.
-use super::JournalError;
-use crate::economic_content::EconomicContentAdmission;
-use crate::economic_flows::{self, FlowAccount};
+use super::{JournalError, JournalFounding};
+use crate::economic_flows::FlowAccount;
 use crate::money_journal::MoneyEndpoint;
 use crate::qualification_audit::trade;
 use crate::recorded_labor::{
@@ -260,7 +259,7 @@ fn ordinal(value: usize) -> Result<i64, JournalError> {
 
 impl LaborFacts {
     pub(crate) fn from_report(
-        foundation: &EconomicContentAdmission,
+        founding: &JournalFounding,
         report: &RecordedLaborPeriod,
     ) -> Result<Self, JournalError> {
         let keys: BTreeSet<_> = report
@@ -276,28 +275,11 @@ impl LaborFacts {
             )
             .collect();
         let assets = report.assets.iter().map(|r| (r.node, r.identity)).collect();
-        let processes = foundation
-            .material_catalog()
-            .process_outputs
-            .iter()
-            .map(|r| {
-                (
-                    LaborId(r.process_id.as_bytes()),
-                    LaborId(r.site_id.as_bytes()),
-                )
-            })
-            .collect();
-        let catalog = foundation
-            .foundation()
-            .graph_foundation()
-            .content_bundle()
-            .economic_catalog()
-            .ok_or(JournalError::Projection)?;
         let mut ids = BTreeMap::new();
         let mut staged = Vec::with_capacity(keys.len());
         let mut principals = BTreeSet::new();
         for (idx, node) in keys.into_iter().enumerate() {
-            let (mut fact, principal) = describe(node, &assets, &processes)?;
+            let (mut fact, principal) = describe(node, &assets, &founding.processes)?;
             fact.node_ordinal = ordinal(idx)?;
             ids.insert(node, fact.node_ordinal);
             if let Some(id) = principal {
@@ -305,7 +287,10 @@ impl LaborFacts {
             }
             staged.push((fact, principal));
         }
-        let geographies = economic_flows::geographies(catalog, principals.into_iter())
+        let geographies = principals
+            .into_iter()
+            .map(|id| founding.accounts.geography.account(id))
+            .collect::<Result<Vec<_>, _>>()
             .map_err(|_| JournalError::Projection)?;
         let scopes: BTreeMap<_, _> = geographies
             .iter()

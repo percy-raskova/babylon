@@ -107,6 +107,56 @@ pub enum LaborReceiptFamily {
     Collections,
 }
 
+impl LaborReceiptFamily {
+    pub const ALL: [Self; 19] = [
+        Self::Production,
+        Self::Maintenance,
+        Self::Installation,
+        Self::EquipmentWear,
+        Self::Handling,
+        Self::Aid,
+        Self::Dispatches,
+        Self::Arrivals,
+        Self::Losses,
+        Self::LocalFulfillments,
+        Self::LocalTransfers,
+        Self::ServiceOutputs,
+        Self::ServicePerformance,
+        Self::HouseholdConsumption,
+        Self::HouseholdServices,
+        Self::HouseholdTime,
+        Self::MemberLaborUse,
+        Self::AgencyPaid,
+        Self::Collections,
+    ];
+
+    /// The stored name, the same as the serialized one.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Production => "production",
+            Self::Maintenance => "maintenance",
+            Self::Installation => "installation",
+            Self::EquipmentWear => "equipment_wear",
+            Self::Handling => "handling",
+            Self::Aid => "aid",
+            Self::Dispatches => "dispatches",
+            Self::Arrivals => "arrivals",
+            Self::Losses => "losses",
+            Self::LocalFulfillments => "local_fulfillments",
+            Self::LocalTransfers => "local_transfers",
+            Self::ServiceOutputs => "service_outputs",
+            Self::ServicePerformance => "service_performance",
+            Self::HouseholdConsumption => "household_consumption",
+            Self::HouseholdServices => "household_services",
+            Self::HouseholdTime => "household_time",
+            Self::MemberLaborUse => "member_labor_use",
+            Self::AgencyPaid => "agency_paid",
+            Self::Collections => "collections",
+        }
+    }
+}
+
 /// A recorded terminal use or loss of physical carrying hours.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 #[serde(rename_all = "snake_case")]

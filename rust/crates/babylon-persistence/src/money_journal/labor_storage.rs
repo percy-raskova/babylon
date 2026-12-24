@@ -1,12 +1,12 @@
 //! Atomically stage compact labor facts and coverage under the journal's shared publish marker.
-use super::labor_facts::LaborFacts;
+use super::labor_facts::{LaborFacts, LaborMovementFact};
 use super::labor_positions;
-use super::labor_source::LaborPublication;
 use super::labor_verification;
 use super::payment_storage::Admission;
+use super::period_records::LaborPublication;
 use super::statement_storage::{Batch, Table};
-use super::JournalError;
-use crate::observer_reader::CommittedMaterialReceipts;
+use super::{JournalError, RecordedPeriod};
+use crate::identity::CampaignId;
 use postgres::types::ToSql;
 use postgres::Transaction;
 use serde::Serialize;
@@ -88,30 +88,70 @@ fn prepare_products(
 fn stage(
     tx: &mut Transaction<'_>,
     facts: &LaborFacts,
-    campaign: &str,
+    campaign: &CampaignId,
     tick: i64,
     admission: Admission,
 ) -> Result<(), JournalError> {
-    prepare_products(tx, facts, campaign)?;
-    let mut batch = Batch { tx, admission };
-    batch.stage(
+    let campaign_id = &campaign.as_uuid().to_string();
+    prepare_products(tx, facts, campaign_id)?;
+    Batch { tx, admission }.stage(
         Table::LaborNode,
         labor_positions::attach(&facts.nodes, &facts.positions)?
             .iter()
             .map(|fact| Scoped {
-                campaign_id: campaign,
+                campaign_id,
                 resolve_tick: tick,
                 fact,
             }),
     )?;
-    batch.stage(
-        Table::LaborMovement,
-        facts.movements.iter().map(|fact| Scoped {
-            campaign_id: campaign,
-            resolve_tick: tick,
-            fact,
-        }),
-    )
+    stage_movements(tx, facts, campaign, tick)
+}
+
+/// How many movements one statement stores: whole blocks of the 128 that a stored row holds.
+const MOVEMENTS: usize = 32 * 128;
+
+/// A national period moves hours half a million times, so they go to the database as arrays and not as text.
+fn stage_movements(
+    tx: &mut Transaction<'_>,
+    facts: &LaborFacts,
+    campaign: &CampaignId,
+    tick: i64,
+) -> Result<(), JournalError> {
+    let insert = tx
+        .prepare(include_str!("labor_movement_insert.sql"))
+        .map_err(|_| JournalError::Database)?;
+    for chunk in facts.movements.chunks(MOVEMENTS) {
+        let column =
+            |read: fn(&LaborMovementFact) -> i64| chunk.iter().map(read).collect::<Vec<_>>();
+        let ordinals = column(|row| row.ordinal);
+        let sources = column(|row| row.source_node);
+        let destinations = column(|row| row.destination_node);
+        let families: Vec<_> = chunk.iter().map(|row| row.receipt_family.name()).collect();
+        let receipts = column(|row| row.receipt_ordinal);
+        let quantities: Vec<_> = chunk.iter().map(|row| row.quantity.to_string()).collect();
+        let hours: Vec<_> = chunk
+            .iter()
+            .map(|row| row.recorded_micro_hours.to_string())
+            .collect();
+        let unknown: Vec<_> = chunk.iter().map(|row| row.unknown_opening).collect();
+        tx.execute(
+            &insert,
+            &[
+                campaign.as_uuid(),
+                &tick,
+                &ordinals,
+                &sources,
+                &destinations,
+                &families,
+                &receipts,
+                &quantities,
+                &hours,
+                &unknown,
+            ],
+        )
+        .map_err(|_| JournalError::Database)?;
+    }
+    Ok(())
 }
 
 /// A plan prepared against an empty dictionary can scan the whole campaign for
@@ -169,7 +209,7 @@ fn prepare_node_checks(tx: &mut Transaction<'_>, nodes: i64) -> Result<(), Journ
 
 pub(super) fn publish(
     tx: &mut Transaction<'_>,
-    source: &CommittedMaterialReceipts,
+    source: &RecordedPeriod,
     data: &LaborPublication,
     admission: Admission,
     retain_detail: bool,
@@ -235,13 +275,8 @@ pub(super) fn publish(
             .map(|row| row.try_get::<_, bool>(0))
             .transpose()
             .map_err(|_| JournalError::Projection)?;
-        if valid
-            != if retain_detail || tick % 13 == 0 {
-                Some(true)
-            } else {
-                None
-            }
-        {
+        // The newest period keeps its checkpoint past its detail, until another follows it.
+        if !valid.unwrap_or(!retain_detail && tick % 13 != 0) {
             return Err(JournalError::Projection);
         }
     } else {
@@ -254,11 +289,11 @@ pub(super) fn publish(
         Admission::Verify if retain_detail => {
             labor_verification::period(tx, campaign, tick, facts)?;
         }
-        Admission::Verify => {}
-        Admission::Insert | Admission::Rebuild => {
-            stage(tx, facts, &campaign.to_string(), tick, admission)?;
+        Admission::Insert | Admission::Rebuild if retain_detail => {
+            stage(tx, facts, &source.campaign_id, tick, admission)?;
             prepare_node_checks(tx, nodes)?;
         }
+        _ => {}
     }
     Ok(())
 }

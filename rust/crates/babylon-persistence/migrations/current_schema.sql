@@ -2671,27 +2671,31 @@ DECLARE
     admitted integer;
 BEGIN
     PERFORM babylon_state.economic_reference_lock_v1(NEW.campaign_id);
-    INSERT INTO babylon_state.labor_movement_roster_v1
-    SELECT NEW.campaign_id,NEW.resolve_tick,n.block_ordinal,n.last_ordinal
-    FROM (SELECT DISTINCT k/256 AS block_ordinal
-          FROM unnest(NEW.source_node||NEW.destination_node) AS e(k)) AS required
-    JOIN babylon_state.labor_node_block_v1 n USING(block_ordinal)
-    WHERE n.campaign_id=NEW.campaign_id AND n.resolve_tick=NEW.resolve_tick
-    ORDER BY n.block_ordinal ON CONFLICT DO NOTHING;
-    WITH required AS MATERIALIZED (
-        SELECT k/256 AS block_ordinal,min(k) AS first_used,max(k) AS last_used
-        FROM unnest(NEW.source_node||NEW.destination_node) AS e(k) GROUP BY k/256
-    ), locked AS MATERIALIZED (
-        SELECT a.block_ordinal FROM required r JOIN babylon_state.labor_movement_roster_v1 a USING(block_ordinal)
-        WHERE (a.campaign_id,a.resolve_tick)=(NEW.campaign_id,NEW.resolve_tick)
-          AND r.first_used>=0 AND r.last_used<=a.last_ordinal
-        ORDER BY a.block_ordinal FOR KEY SHARE OF a
-    )
-    SELECT (SELECT count(*) FROM required),(SELECT count(*) FROM locked) INTO needed,admitted;
-    IF needed<>admitted THEN
-        RAISE foreign_key_violation USING MESSAGE='unresolved labor movement node';
-    END IF;
-    RETURN NEW;
+    -- Nearly every block names nodes that earlier blocks of its period already brought into the roster, so
+    -- the roster is asked first and the period's nodes are read only for what it lacks.
+    FOR attempt IN 1..2 LOOP
+        WITH required AS MATERIALIZED (
+            SELECT k/256 AS block_ordinal,min(k) AS first_used,max(k) AS last_used
+            FROM unnest(NEW.source_node||NEW.destination_node) AS e(k) GROUP BY k/256
+        ), locked AS MATERIALIZED (
+            SELECT a.block_ordinal FROM required r JOIN babylon_state.labor_movement_roster_v1 a USING(block_ordinal)
+            WHERE (a.campaign_id,a.resolve_tick)=(NEW.campaign_id,NEW.resolve_tick)
+              AND r.first_used>=0 AND r.last_used<=a.last_ordinal
+            ORDER BY a.block_ordinal FOR KEY SHARE OF a
+        )
+        SELECT (SELECT count(*) FROM required),(SELECT count(*) FROM locked) INTO needed,admitted;
+        IF needed=admitted THEN
+            RETURN NEW;
+        END IF;
+        INSERT INTO babylon_state.labor_movement_roster_v1
+        SELECT NEW.campaign_id,NEW.resolve_tick,n.block_ordinal,n.last_ordinal
+        FROM (SELECT DISTINCT k/256 AS block_ordinal
+              FROM unnest(NEW.source_node||NEW.destination_node) AS e(k)) AS required
+        JOIN babylon_state.labor_node_block_v1 n USING(block_ordinal)
+        WHERE n.campaign_id=NEW.campaign_id AND n.resolve_tick=NEW.resolve_tick
+        ORDER BY n.block_ordinal ON CONFLICT DO NOTHING;
+    END LOOP;
+    RAISE foreign_key_violation USING MESSAGE='unresolved labor movement node';
 END $$;
 CREATE TRIGGER labor_movement_nodes_v1
 BEFORE INSERT OR UPDATE OF campaign_id,resolve_tick,source_node,destination_node ON babylon_state.labor_movement_block_v1

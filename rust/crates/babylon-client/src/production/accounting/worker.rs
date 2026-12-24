@@ -119,7 +119,7 @@ impl AccountsView {
             Selection::Period(scope) => match &self.status {
                 Status::Waiting if matches!(scope.reading, Reading::Investment(_)) => "Reading the company’s investment decision…",
                 Status::Waiting => "Reading the selected site’s accounts…",
-                Status::Publishing => "Site accounts have not been published for this period. Waiting for publication…",
+                Status::Publishing => "This period has closed, and its accounts are being written…",
                 Status::Finished(text) => text,
             }
         }

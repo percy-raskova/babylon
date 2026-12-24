@@ -867,6 +867,7 @@ mod opening_tests {
 
     /// A service need whose requests hold the want's request ahead of the need's own.
     #[test]
+    #[allow(clippy::too_many_lines, reason = "the policy names every rule")]
     fn a_service_need_takes_its_own_request_not_a_wants() {
         let need = HouseholdNeed {
             principal_id: principal(),
@@ -913,6 +914,7 @@ mod opening_tests {
             equipment_fund_counts_savings: false,
             households_budget_each_want: false,
             households_limit_each_unit: false,
+            hands_go_where_they_pay: false,
             public_debt: None,
             household_shares: Vec::new(),
             seller_reaches: Vec::new(),

@@ -80,12 +80,12 @@ struct Seat {
 
 /// A household's seat. `budget_at` is the provider's posted price where the policy gives each need a budget
 /// (PER-378): the need's rung then spends at most the posted cost of what it asks. `wants_at` is that price where
-/// the policy gives each want one (ADR389).
+/// the policy gives each want one (ADR389). `need_first` gives the units it buys to its need before its wants.
 fn household_seat(
     books: (&HouseholdLists, &mut SharedCustom),
     buyer: &Buyer<'_>,
     cash: i128,
-    (budget_at, wants_at): (Option<Currency>, Option<Currency>),
+    (budget_at, wants_at, need_first): (Option<Currency>, Option<Currency>, bool),
 ) -> Result<Option<Seat>> {
     let (lists, custom) = books;
     let AccountId::Household(principal) = buyer.account else {
@@ -121,6 +121,7 @@ fn household_seat(
             need_budget,
             wants_posted: wants_at,
             dearest: rungs.iter().map(|r| r.dearest).collect(),
+            need_first,
         },
         orders: rungs.iter().map(|r| r.order_id).collect(),
     }))
@@ -140,6 +141,7 @@ fn business_seat(request: &Request, cash: i128, limit: Option<Currency>) -> Seat
             need_budget: None,
             wants_posted: None,
             dearest: Vec::new(),
+            need_first: false,
         },
         orders: vec![request.order_id],
     }
@@ -194,6 +196,7 @@ fn seat_of(
     let budgets = (
         clearing::budget::asked_for(catalog).then_some(posted),
         clearing::budget::asked_for_wants(catalog).then_some(posted),
+        clearing::budget::hands_pay(catalog),
     );
     if let Some(seat) = household_seat(tables, buyer, cash, budgets)? {
         return Ok(seat);
@@ -454,7 +457,7 @@ pub(super) fn fund_market(
         };
         // At the posted price a budget is the cost of what is asked, so it bounds nothing here.
         let seat = if let Some(seat) =
-            household_seat((&*lists, &mut *custom), buyer, cash, (None, None))?
+            household_seat((&*lists, &mut *custom), buyer, cash, (None, None, false))?
         {
             seat
         } else {

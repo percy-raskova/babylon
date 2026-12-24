@@ -600,6 +600,7 @@ impl MaterialRuntimeFoundation {
             self.spec.duration,
             self.labor,
         )?
+        .with_food(crate::national_economy::commodity_good_id("food"))
         .with_forces(self.forces)?
         .with_county_government(self.county_government)?)
     }

@@ -177,6 +177,7 @@ see how much.
 
 | ADR | Date | Status | Ruling | Later ADRs that supersede it in whole or part |
 | --- | --- | --- | --- | --- |
+| [ADR470](ADR470_fuel_goes_by_pipe_and_reaches_every_place.yaml) | 2026-12-24 | accepted | Fuel and ore go by pipeline and tanker as well as by rail and barge, and into a place none of those reaches they go as ordinary freight |  |
 | [ADR465](ADR465_the_game_plays_on_a_sixteen_gigabyte_computer.yaml) | 2026-12-24 | accepted | The whole game plays on a computer with 16 GB of memory, so each part holds what it needs only while it works, and only one part at a time reads the world again |  |
 | [ADR420](ADR420_one_ontology_for_actors_acts_and_contradictions.yaml) | 2026-12-23 | accepted | Two kinds of actor, organizations and groups, act through one record that memory, the database and the cards share; a business acts through its owner, and contradictions are measured inside organizations too |  |
 | [ADR411](ADR411_a_line_opens_only_when_it_has_work_to_do.yaml) | 2026-12-24 | accepted | A line of the doctrine tree that changes nothing yet is shown as not open and costs nothing, and each such line has written down what it is to do and where that comes from |  |
@@ -186,6 +187,7 @@ see how much.
 | [ADR407](ADR407_a_unit_costs_no_more_than_one_household_has_for_the_good.yaml) | 2026-12-23 | accepted | In the adjusted economy an account that stands for many households bids as they do, so a shop's last few units cost what one household has for the good and not what a whole region has |  |
 | [ADR406](ADR406_a_stoppage_leaves_the_machines_to_wear.yaml) | 2026-12-24 | accepted | The forecast of a strike counts the wear of idle machines and the goods the employer still sells from stock, and the county's workplaces are listed by what their books show |  |
 | [ADR405](ADR405_goods_go_the_way_that_costs_least.yaml) | 2026-12-24 | accepted | In the adjusted economy goods go the way that costs least a tonne, so they take a ship before a plane and fly only where no ship or road goes |  |
+| [ADR404](ADR404_food_stamps_go_on_when_the_benefit_ends.yaml) | 2026-12-23 | accepted | The country's fund pays food stamps to a county's household whose income does not cover its needs, and a BSL rule decides who and how much |  |
 | [ADR403](ADR403_the_country_pays_its_dependencies_food_aid_and_pensions.yaml) | 2026-12-23 | accepted | The country's fund pays the people of five United States dependencies the food aid and the Social Security they are paid in fact |  |
 | [ADR402](ADR402_babylon_keeps_a_copy_of_city_pds_model.yaml) | 2026-12-23 | accepted | Babylon keeps its own public copy of City PD's model, and the game takes it only when the publisher's file is gone |  |
 | [ADR401](ADR401_a_release_carries_its_finished_parts.yaml) | 2026-12-23 | accepted | A download carries its database image finished and scanned, the release run is rehearsed every night, and one gate holds every pin |  |

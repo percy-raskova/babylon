@@ -349,11 +349,19 @@ fn where_we_have_members_the_forecast_is_known_without_an_investigation() {
                 site_id: BESIDE.site_id,
                 unit_id: BESIDE.unit_id,
                 households: 2,
-                joined_period: 2,
+                joined_period: view.period,
             }],
         });
     }
     app.update();
+    app.update();
+    let name = OrganizationMemberId::derive(1, [0x0d; 32]).party_name();
+    assert_lines(
+        &painted(&mut app, |part| matches!(part, TextPart::Aftermath)),
+        &[&format!(
+            "2 HOUSEHOLDS JOINED US. {name} with 1 more at Wayne County: energy_utilities (5)."
+        )],
+    );
     let body = known(&app);
     assert_lines(&body, &["Our members there · 2 households"]);
     assert!(body.contains(BESIDE_LOSS), "{body}");

@@ -498,7 +498,7 @@ fn file_controls(
     };
     controls.push(Control::line(format!(
         "File for a seat, naming {}",
-        super::meeting::member_words(member)
+        member.party_name()
     )));
     for seat in &page.body.seats {
         controls.push(Control::line(format!(

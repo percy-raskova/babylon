@@ -722,6 +722,8 @@ fn read_classes(
             labor_use: &transition.member_labor_use,
             wages: &transition.wage_accruals,
             household_time: &transition.household_time,
+            staffing: &transition.staffing_members,
+            households: &transition.household_lifecycle,
             broken_away: around.broken_away,
         },
         &catalog.trades,

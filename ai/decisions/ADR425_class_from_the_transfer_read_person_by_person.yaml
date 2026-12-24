@@ -73,12 +73,24 @@ ADR425_class_from_the_transfer_read_person_by_person:
     of the periphery. This is Claude's reading, told to the Director, who can
     overrule it.
 
+    C1.3 WHOSE HOURS AT HOME. An hour on the clock carries the hours at home of
+    the households where somebody is at work. A household where nobody is paid
+    does its own work at home, and nobody else's pay has to bring that back:
+    without this, the few people hired out of a county's retired households
+    carried the housework of all of them, and no pay was enough. A group
+    counts people and not the households they live in, so it takes the most
+    households they can be, one for each. The average of C1 holds all of the
+    hours at home.
+
     C2. PERSON BY PERSON. The money flows pay everyone at a workplace its
     average. Each workplace's people are read along their trade's spread of
     pay: forty equal parts, lowest first, whose shape is in the scenario's
     data (`pay_by_trade`) and whose level is the workplace's own wages. No
     money moves. The class of a sum is not the sum of the classes, so the
     reading is taken on the parts and only counts of people are added.
+
+    People hired as a period closes have been paid nothing yet. They stand as
+    the people whom their workplace did pay.
 
     C2.1 WHO WORKS FOR THEMSELVES has no wage to set against the line. Sixteen
     million people in the country do, and unpaid family in their businesses.

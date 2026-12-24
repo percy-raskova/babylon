@@ -24,8 +24,9 @@
 //! below it and no more than they gave for the rest, so nobody's gain hides another's loss.
 
 use babylon_material_circuit::{
-    AccountId, FinalDemandPrincipalId, HouseholdTimeReceipt, LaborCompensation,
-    MemberLaborUseReceipt, SiteId, TradeTerms, WageAccrualReceipt,
+    AccountId, FinalDemandPrincipalId, HouseholdLifecycleReceipt, HouseholdTimeReceipt,
+    LaborCompensation, MemberLaborUseReceipt, SiteId, StaffingMemberReceipt, TradeTerms,
+    WageAccrualReceipt,
 };
 use babylon_recorded_labor::MICROS_PER_HOUR;
 use std::collections::{BTreeMap, BTreeSet};
@@ -39,6 +40,10 @@ pub struct TransferReceipts<'a> {
     pub wages: &'a [WageAccrualReceipt],
     /// Every household's day.
     pub household_time: &'a [HouseholdTimeReceipt],
+    /// Who stood at work as the period opened, by household group.
+    pub staffing: &'a [StaffingMemberReceipt],
+    /// How many households each group holds.
+    pub households: &'a [HouseholdLifecycleReceipt],
     /// The workplaces and households of the regions that sell the country nothing any more.
     pub broken_away: &'a BTreeSet<AccountId>,
 }
@@ -73,14 +78,20 @@ pub struct WorkReading {
     /// Those who live off the transfer.
     pub over: PaidWork,
     /// The equal parts of the workplace's people that stand over the line, and all of its parts.
-    parts: (u32, u32),
+    parts: (u64, u64),
 }
 
 impl WorkReading {
     /// A reading whose people stand `over` the line in that many of `all` equal parts.
     #[cfg(test)]
-    pub(crate) const fn of_parts(under: PaidWork, over: PaidWork, parts: (u32, u32)) -> Self {
+    pub(crate) const fn of_parts(under: PaidWork, over: PaidWork, parts: (u64, u64)) -> Self {
         Self { under, over, parts }
+    }
+
+    /// Whether anybody here gave hours for a wage.
+    #[must_use]
+    pub const fn was_paid(&self) -> bool {
+        self.under.hours > 0 || self.over.hours > 0
     }
 
     /// How many of `people` here live off the transfer: the nearest whole number, so that a small workplace is not
@@ -113,10 +124,27 @@ pub struct HouseholdReading {
 pub struct TransferReading {
     /// Each household group's work at each workplace where it was on the clock or paid.
     pub work: BTreeMap<(SiteId, FinalDemandPrincipalId), WorkReading>,
+    /// How the people hired at each workplace as the period closed stand, before it has paid them anything.
+    pub newly_hired: BTreeMap<SiteId, WorkReading>,
     /// Each household group that was on the clock for a wage.
     pub households: BTreeMap<FinalDemandPrincipalId, HouseholdReading>,
     /// The micro-hours that each household group's people who work for themselves gave, at home included.
     pub for_themselves: BTreeMap<FinalDemandPrincipalId, u128>,
+}
+
+impl TransferReading {
+    /// People hired as the period closed gave no hours in it and were paid nothing. They stand as the people whom
+    /// their workplace did pay.
+    pub(crate) fn read_the_newly_hired(&mut self) -> Result<(), TransferError> {
+        self.newly_hired.clear();
+        for ((site, _), work) in &self.work {
+            let (over, all) = &mut self.newly_hired.entry(*site).or_default().parts;
+            add(over, work.over.hours)?;
+            add(all, work.over.hours)?;
+            add(all, work.under.hours)?;
+        }
+        Ok(())
+    }
 }
 
 /// A household's hours on the clock and its wages of the period at one workplace.
@@ -171,10 +199,15 @@ pub fn read(
         let clock = row.clock().ok_or(TransferError::Arithmetic)?;
         add(clocks.entry(*household).or_default(), clock)?;
     }
+    let paid_homes = homes_with_somebody_paid(receipts)?;
     let mut reading = TransferReading::default();
     for ((site, household), row) in paid {
         let clock = clocks.get(&household).copied().unwrap_or_default();
         let home = at_home.get(&household).copied().unwrap_or_default();
+        let home = match paid_homes.get(&household) {
+            Some(homes) => homes.share_of(home),
+            None => home,
+        };
         let line = Line {
             average,
             clock,
@@ -198,7 +231,43 @@ pub fn read(
         reading.work.insert((site, household), work);
     }
     reading.households.retain(|_, row| row.clock > 0);
+    reading.read_the_newly_hired()?;
     Ok(reading)
+}
+
+/// How many of a group's households have somebody at work.
+#[derive(Clone, Copy, Debug, Default)]
+struct PaidHomes {
+    at_work: u64,
+    households: u64,
+}
+
+impl PaidHomes {
+    /// The part of the group's hours at home that goes with its hours on the clock. A household where nobody is at work
+    /// does its own work at home, and nobody else's pay has to bring that back. The count holds people and not their
+    /// households, so it takes the most households that they can be: one for each person, up to all of them.
+    fn share_of(self, home: u64) -> u64 {
+        let some = u128::from(self.at_work.min(self.households));
+        (u128::from(home) * some)
+            .checked_div(u128::from(self.households))
+            .and_then(|hours| u64::try_from(hours).ok())
+            .unwrap_or(home)
+    }
+}
+
+fn homes_with_somebody_paid(
+    receipts: &TransferReceipts<'_>,
+) -> Result<BTreeMap<FinalDemandPrincipalId, PaidHomes>, TransferError> {
+    let mut homes = BTreeMap::<_, PaidHomes>::new();
+    for row in receipts.households {
+        homes.entry(row.principal_id).or_default().households = row.opening_households;
+    }
+    for row in receipts.staffing {
+        if let Some(home) = homes.get_mut(&row.member.household_id()) {
+            add(&mut home.at_work, row.opening_employed)?;
+        }
+    }
+    Ok(homes)
 }
 
 /// The average pay of an hour given, over all the labour that the country's pay can buy: everyone's but that of the
@@ -354,7 +423,7 @@ impl Line {
             WorkReading {
                 under: part(paid.hours - hours_over, paid.wages - wages_over)?,
                 over: part(hours_over, wages_over)?,
-                parts: (over, parts),
+                parts: (over.into(), parts.into()),
             },
             u128::from(wages_over).saturating_sub(own),
         ))

@@ -654,7 +654,7 @@ impl Period {
             let work = WorkReading::of_parts(
                 paid(row.attended_hours - hours_over, wages - wages_over),
                 paid(hours_over, wages_over),
-                (over, all),
+                (over.into(), all.into()),
             );
             reading.work.insert(key, work);
             let home: &mut HouseholdReading = reading.households.entry(row.payee).or_default();
@@ -663,6 +663,9 @@ impl Period {
             home.given += u128::from(row.attended_hours) * HOUR * 3 / 2;
             home.gain += u128::from(wages_over / 2);
         }
+        reading
+            .read_the_newly_hired()
+            .expect("the hours of the period add up");
         reading
     }
 
@@ -1143,6 +1146,22 @@ fn people_who_work_for_themselves_stand_with_the_owners_and_not_with_the_workers
     assert_eq!(fixture.workforce("home-a", "workforce/left-out"), 0.0);
     let crew = effects.stakes()[&fixture.node("home-a")].at_work[&site()];
     assert_eq!((crew.people, crew.own, crew.left_out()), (5, 5, 0));
+}
+
+#[test]
+fn people_hired_as_the_period_closed_stand_as_those_whom_the_workplace_paid() {
+    // Nobody of home-a was on the clock yet. Two in five of the people whom the plant paid live off the transfer.
+    let mut fixture = Fixture::new(Layer::Class);
+    let mut period = Period::first().with_over("home-b", site(), 2, 5);
+    period.labor.retain(|row| row.payee != principal("home-a"));
+    period
+        .wages
+        .retain(|row| row.payee != AccountId::Household(principal("home-a")));
+    let effects = fixture.read(&period).expect("the period is read");
+    assert_eq!(fixture.class(PROLETARIAT, "home-a"), [3.0, 0.0, 0.0]);
+    assert_eq!(fixture.class(ARISTOCRACY, "home-a"), [2.0, 0.0, 0.0]);
+    let crew = effects.stakes()[&fixture.node("home-a")].at_work[&site()];
+    assert_eq!((crew.people, crew.over), (5, 2));
 }
 
 #[test]

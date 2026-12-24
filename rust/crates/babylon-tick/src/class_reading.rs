@@ -416,7 +416,8 @@ struct Cell {
     reserve: u64,
     hours: u64,
     wages: u64,
-    /// How its people split at their group's line; all of them under it where nobody was on the clock or paid.
+    /// How its people split at their group's line. People hired as the period closed stand as those whom the workplace
+    /// paid in it; all are under the line where it paid nobody.
     read: WorkReading,
 }
 
@@ -626,6 +627,15 @@ impl Amounts {
         for ((workplace, principal), read) in &transfer.work {
             let key = (site(*workplace)?, home(*principal)?);
             self.workforce.entry(key).or_default().read = *read;
+        }
+        let mut hired = BTreeMap::new();
+        for (workplace, read) in &transfer.newly_hired {
+            hired.insert(site(*workplace)?, *read);
+        }
+        for ((workplace, _), cell) in &mut self.workforce {
+            if let (false, Some(read)) = (cell.read.was_paid(), hired.get(workplace)) {
+                cell.read = *read;
+            }
         }
         Ok(())
     }

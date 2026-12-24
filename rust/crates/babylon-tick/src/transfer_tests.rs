@@ -1,6 +1,10 @@
 use super::{TransferReading, TransferReceipts};
 use crate::value_accounts::tests::{self as accounts, HOUR};
-use babylon_material_circuit::{AccountId, LaborCompensation, TradeTerms};
+use babylon_kernel::economic_location::EconomicLocation;
+use babylon_material_circuit::{
+    AccountId, HouseholdLifecycleReceipt, LaborCompensation, ResidentAges, StaffingMemberBinding,
+    StaffingMemberId, StaffingMemberReceipt, StaffingPoolId, TradeTerms, UnitId,
+};
 use std::collections::BTreeSet;
 
 const OFFICE: u8 = 1;
@@ -33,6 +37,8 @@ fn world(pay: &[u32], broken_away: &[u8]) -> TransferReading {
             labor_use: &keys.map(accounts::day),
             wages: &wages,
             household_time: &keys.map(|key| accounts::unpaid(key, 10)),
+            staffing: &[],
+            households: &[],
             broken_away: &apart,
         },
         &trades,
@@ -122,6 +128,8 @@ fn people_who_work_for_themselves_are_not_set_against_the_line() {
             labor_use: &[accounts::day(OFFICE), field],
             wages: &[wage],
             household_time: &keys.map(|key| accounts::unpaid(key, 10)),
+            staffing: &[],
+            households: &[],
             broken_away: &BTreeSet::new(),
         },
         &[],
@@ -138,5 +146,79 @@ fn people_who_work_for_themselves_are_not_set_against_the_line() {
         reading.for_themselves[&accounts::home(FIELD)],
         60 * u128::from(HOUR),
         "the ten hours at home count"
+    );
+}
+
+/// The field's group: `at_work` people at work in `households` households.
+fn group(at_work: u64, households: u64) -> (StaffingMemberReceipt, HouseholdLifecycleReceipt) {
+    let place: EconomicLocation = "county:26163".parse().expect("a county");
+    let home = accounts::home(FIELD);
+    let member = StaffingMemberBinding::try_new(
+        StaffingMemberId::from_bytes([FIELD; 32]),
+        home,
+        place,
+        at_work,
+    )
+    .expect("a member");
+    let staffing = StaffingMemberReceipt {
+        period: 1,
+        pool_id: StaffingPoolId::from_bytes([FIELD; 32]),
+        site_id: accounts::site(FIELD),
+        unit_id: UnitId::from_bytes([9; 32]),
+        member,
+        hours_per_person: 25,
+        opening_employed: at_work,
+        opening_reserve: 0,
+        hires: 0,
+        separations: 0,
+        closing_employed: at_work,
+        closing_reserve: 0,
+        next_opening_hours: at_work * 25,
+    };
+    let ages = ResidentAges {
+        age_18_64: 9,
+        ..ResidentAges::default()
+    };
+    let homes = HouseholdLifecycleReceipt {
+        principal_id: home,
+        period: 1,
+        opening: ages,
+        closing: ages,
+        births: 0,
+        deaths: ResidentAges::default(),
+        reached_16: 0,
+        reached_18: 0,
+        reached_65: 0,
+        opening_households: households,
+        closing_households: households,
+    };
+    (staffing, homes)
+}
+
+#[test]
+fn a_home_where_nobody_is_at_work_is_nobody_elses_to_carry() {
+    let keys = [OFFICE, FIELD];
+    let given = |at_work, households| {
+        let (staffing, homes) = group(at_work, households);
+        let reading = super::read(
+            &TransferReceipts {
+                labor_use: &keys.map(accounts::day),
+                wages: &keys.map(accounts::wage),
+                household_time: &keys.map(|key| accounts::unpaid(key, 10)),
+                staffing: &[staffing],
+                households: &[homes],
+                broken_away: &BTreeSet::new(),
+            },
+            &[],
+        )
+        .expect("the period reads");
+        reading.households[&accounts::home(FIELD)].given / u128::from(HOUR)
+    };
+    assert_eq!(given(2, 2), 60, "somebody is at work in every home");
+    assert_eq!(given(3, 2), 60, "no more homes than there are");
+    assert_eq!(
+        given(2, 4),
+        55,
+        "two of the four homes, with half of the ten hours"
     );
 }

@@ -1,0 +1,66 @@
+ADR510_offices_care_and_leisure_buy_no_ore:
+  status: accepted
+  date: '2026-12-24'
+  title: Offices, care and leisure buy no fuel or ore of their own, and the power supplier buys what they used and sells it to them
+  issue: PER-405
+  evidence_class: Derived (BEA's 2024 use table, re-cut; which trades take their fuel this way is Designed)
+  authority:
+    - >-
+      Director, 2026-12-24, on the land and raw materials design, whose second step this is: "I approve of your
+      design." The design says that offices, clinics and cafes stop buying ore.
+    - >-
+      Director, 2026-07-16 (ADR075): full resolution where the data exists, honest grouping where it does not.
+    - >-
+      ADR465: the whole game plays on a computer with 16 GB of memory.
+  context: |
+    The good "resources" holds everything out of the ground: oil, gas, coal, ore, stone and timber. Every trade but
+    the shops used some of it, so every workplace of every trade kept a stock of it and a maker at home and one
+    abroad.
+
+    What an office, a clinic, a school or a cafe uses of it is gas for heat. BEA's 2024 table has the three trades
+    at 16.6 of 974 thousand million dollars of it, 1.7 in 100. They held 6,922 of its 17,226 restocking rows, 40 in
+    100. A cafe also shut when its ore ran out, which no cafe does.
+
+    The next steps of the design bring iron ore, steel, copper, chips, battery metals and oil as goods of their own.
+    Each brings rows, and the memory has no room for them beside these.
+  decision: |
+    R1. Business services, household services and leisure have no "resources" in their recipes. What the accounts say
+    they used is bought by the power trade, and the power trade's product carries it to them. No value is made or
+    lost: the power trade's costs and its output rise by the same sum (`_through_power` in
+    `tools/national_opening_recut.py`).
+
+    R2. Household services and leisure buy that much more power. Business services are made at the power supplier's
+    own stage and buy no power (ADR312, rule R1 of the re-cut), so their part is spread over the supplier's
+    customers, as the rest of their power already is.
+
+    R3. Public bodies, builders, farms and makers keep their own purchases. The accounts have them using more of it,
+    and for more than heat.
+
+    R4. The builder rounds household wants to whole units one product at a time. That rounding alone can leave a
+    tier's money over 1 in 100 off its size, and here it did, by 7 in 100,000. One product may then take its other
+    whole units: of those that put both tiers back in bounds, the one nearest what households buy. The check itself
+    is unchanged and still refuses.
+  measured: |
+    The rebuilt opening, before and after: restocking rows 64,097 and 57,508, supplier routes 71,739 and 65,150,
+    route stages 10,030 and 9,546. Every balance of the accounts still closes within 1 in 1,000. Power costs 3.1 in
+    100 more a unit, and no other price moves by 1 in 100.
+
+    The games of 52 periods are still playing.
+  alternatives_rejected:
+    - >-
+      Drop the input and count it nowhere. Mines would lose 1.7 in 100 of their sales and the accounts would no
+      longer close.
+    - >-
+      Take it from the makers of equipment and of consumer goods too. They use under 1 in 1,000 of it. But both are
+      to be split by the next steps, which settle what each of the parts needs.
+    - >-
+      A looser check on the tiers in place of R4. It would pass a worse opening another time.
+  consequences: |
+    Power carries more of what the ground gives, so a mine or a gas field that stops now reaches offices and cafes
+    through their power supplier. The opening's numbers and its two recorded side files are new, so older saves do
+    not load.
+  related:
+    - ADR313_the_national_economy_opens_in_balance
+    - ADR373_the_game_opens_fitted_to_its_own_world
+    - ADR465_the_game_plays_on_a_sixteen_gigabyte_computer
+    - ADR470_fuel_goes_by_pipe_and_reaches_every_place

@@ -77,6 +77,7 @@ meta:
   # ADR395 = the dependencies' ways out when a maker is short, ADR403 = their food aid and pensions, ADR404 = food
   # stamps, ADR405 = goods go the way that costs least,
   # ADR470 = fuel by pipeline and to every place (PER-405).
+  # ADR510 = offices, care and leisure buy no ore (PER-405; ADR510 to ADR519 are the land and raw materials work's).
   # ADR465 = the whole game on a computer with 16 GB of memory (mainline).
 decisions:
   ADR430_wayne_has_landlords_tenants_and_evictions:
@@ -109,6 +110,11 @@ decisions:
     status: accepted
     date: '2026-12-23'
     file: ADR408_aid_is_weighed_at_what_the_goods_cost_to_supply.yaml
+  ADR510_offices_care_and_leisure_buy_no_ore:
+    title: Offices, care and leisure buy no fuel or ore of their own, and the power supplier buys what they used and sells it to them
+    status: accepted
+    date: '2026-12-24'
+    file: ADR510_offices_care_and_leisure_buy_no_ore.yaml
   ADR470_fuel_goes_by_pipe_and_reaches_every_place:
     title: Fuel and ore go by pipeline and tanker as well as by rail and barge, and into a place none of those reaches they go as ordinary freight
     status: accepted

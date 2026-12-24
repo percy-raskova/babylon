@@ -2493,7 +2493,6 @@ pub(super) fn install(app: &mut App) {
         Update,
         super::county::paint_labels.in_set(ObserverSet::Paint),
     );
-    app.add_systems(Update, super::meeting::sync_rows.in_set(ObserverSet::Paint));
     app.add_systems(
         Update,
         (

@@ -201,7 +201,7 @@ fn the_fund_counts_our_members_by_the_households_our_slices_hold() {
     assert_lines(
         &reading(&app),
         &[
-            "Our members · 3 on the roster: 1 household group taken whole, and 37 households in 2 slices of the workplace's groups, one worker each",
+            "Our members · 3 on the roster: 1 whole household group, and 2 members who joined at work with 37 households, one worker each",
             "Members' lost pay · $16,096 a period if every one of our households stops ($25.15 an hour × 640 hours)",
             "Our slices' lost pay · not known. The world discloses the hours of the groups we hold whole, not the 37 households we hold in slices.",
         ],

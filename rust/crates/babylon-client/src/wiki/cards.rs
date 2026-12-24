@@ -15,6 +15,7 @@ pub mod agency_record;
 pub mod business_accounts;
 pub mod business_balance_sheet;
 pub mod business_cash_flow;
+pub mod business_cover;
 pub mod business_hours;
 pub mod business_identity;
 pub mod business_income;

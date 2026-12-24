@@ -6,6 +6,7 @@ mod builder_keys;
 #[path = "policy/game.rs"]
 mod game;
 
+pub(crate) use game::stock_for;
 pub use game::{
     CashRow, DemandRow, GameAidPolicy, GameCityPdPolicy, GameCommodity, GameCountyGovernmentPolicy,
     GameCountyReviewPolicy, GameCreditPolicy, GameDependencyProfile, GameDetentionPolicy,
@@ -15,7 +16,8 @@ pub use game::{
     GameMarketPolicy, GameMechanization, GameNeed, GameOrganizerPolicy, GameOwnershipClaim,
     GamePeripheryTechnique, GamePlaceGrant, GamePrice, GameProcurement, GameProfile,
     GameProfileWage, GameProgram, GameProgramRecipients, GameProgramTerms, GamePublicDebt,
-    GameRecipe, GameServiceReach, GameWages, GameWant, InitialAgeDistribution, NationalGamePolicy,
-    NationalGamePolicyError, OpeningCustom, OwnershipIssuer, ResidentOpeningCounts, VenueLogReader,
-    DEMAND_PRODUCTS, MAX_GAME_PROGRAM_SHARE_BPS, MAX_POLICY_BYTES, MAX_POLICY_BYTES_SCHEMA_8,
+    GameRecipe, GameServiceReach, GameStocksByTrade, GameWages, GameWant, InitialAgeDistribution,
+    NationalGamePolicy, NationalGamePolicyError, OpeningCustom, OwnershipIssuer,
+    ResidentOpeningCounts, VenueLogReader, DEMAND_PRODUCTS, MAX_GAME_PROGRAM_SHARE_BPS,
+    MAX_POLICY_BYTES, MAX_POLICY_BYTES_SCHEMA_8,
 };

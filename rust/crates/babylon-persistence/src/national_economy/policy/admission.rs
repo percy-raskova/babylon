@@ -7,7 +7,7 @@ use super::{
     GameFinancialPolicy, GameHouseholdLifecyclePolicy, GameHouseholdPolicy,
     GameHouseholdTimePolicy, GameJourneyTiming, GameMachines, GameMarketPolicy, GameMechanization,
     GameNeed, GameOwnershipClaim, GamePeripheryTechnique, GamePrice, GameProcurement, GameProfile,
-    GameProfileWage, GamePublicDebt, GameRecipe, GameServiceReach, GameWages,
+    GameProfileWage, GamePublicDebt, GameRecipe, GameServiceReach, GameStocksByTrade, GameWages,
     InitialAgeDistribution, NationalGamePolicy, NationalGamePolicyError, OwnershipIssuer,
     MAX_POLICY_BYTES, MAX_POLICY_BYTES_SCHEMA_8,
 };
@@ -89,6 +89,7 @@ struct RawPolicy {
     credit: Option<RawCredit>,
     economy_adjustment: Option<RawEconomyAdjustment>,
     mechanization: Option<RawMechanization>,
+    stocks_by_trade: Option<RawStocksByTrade>,
     counterpart: BTreeMap<String, RawProfile>,
     dependency: RawDependency,
 }
@@ -873,6 +874,78 @@ fn mechanization(
     }))
 }
 
+/// The `[stocks_by_trade]` table as written (ADR460), in basis points of a period's use or output.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawStocksByTrade {
+    evidence_class: String,
+    supplies_bps: BTreeMap<String, u64>,
+    finished_bps: BTreeMap<String, u64>,
+}
+
+/// The most a trade may keep of a good, in basis points of a period: a year.
+const MOST_STOCK_BPS: u64 = 130_000;
+
+/// The stocks each trade keeps: admitted under schema 8 only and `Derived`, with a figure of supplies for every
+/// trade but distribution, one period at the least, and a figure of finished goods for the trades that make a
+/// stored good and no other.
+///
+/// # Errors
+/// `Profile("stocks_by_trade")` for a trade missing, unknown or out of place, or a figure out of its bounds;
+/// `Evidence` for a table that is not `Derived`.
+fn stocks_by_trade(
+    raw: Option<RawStocksByTrade>,
+    trades: TradeSet,
+) -> Result<Option<GameStocksByTrade>, Error> {
+    let refused = || Error::Profile("stocks_by_trade".to_owned());
+    let Some(raw) = raw else {
+        return Ok(None);
+    };
+    if trades != TradeSet::Twelve {
+        return Err(refused());
+    }
+    if raw.evidence_class != "Derived" {
+        return Err(Error::Evidence);
+    }
+    let read = |rows: &BTreeMap<String, u64>, least: u64, of: &[EconomicFunction]| {
+        let mut read = BTreeMap::new();
+        for (key, bps) in rows {
+            let trade = trades
+                .from_source_key(key)
+                .filter(|trade| of.contains(trade))
+                .ok_or_else(refused)?;
+            if !(least..=MOST_STOCK_BPS).contains(bps) {
+                return Err(refused());
+            }
+            read.insert(trade, *bps);
+        }
+        if read.len() == of.len() {
+            Ok(read)
+        } else {
+            Err(refused())
+        }
+    };
+    let working: Vec<EconomicFunction> = trades
+        .functions()
+        .iter()
+        .copied()
+        .filter(|trade| *trade != EconomicFunction::DistributionTransport)
+        .collect();
+    Ok(Some(GameStocksByTrade {
+        supplies_bps: read(&raw.supplies_bps, 10_000, &working)?,
+        finished_bps: read(&raw.finished_bps, 1, &MAKERS_OF_STORED_GOODS)?,
+    }))
+}
+
+/// The trades whose product is stored: food, resources, materials, consumer goods and machines.
+const MAKERS_OF_STORED_GOODS: [EconomicFunction; 5] = [
+    EconomicFunction::Food,
+    EconomicFunction::Extraction,
+    EconomicFunction::Manufacturing,
+    EconomicFunction::ConsumerGoods,
+    EconomicFunction::CapitalGoods,
+];
+
 /// The most makers a process may be given a way to.
 const MOST_EQUIPMENT_WAYS: u8 = 8;
 
@@ -1045,6 +1118,7 @@ pub(super) fn parse(source: &str) -> Result<NationalGamePolicy, Error> {
         credit: admit_credit(raw.credit)?,
         economy_adjustment: economy_adjustment(raw.economy_adjustment.as_ref(), trades)?,
         mechanization: mechanization(raw.mechanization.take(), raw.economy_adjustment.as_ref())?,
+        stocks_by_trade: stocks_by_trade(raw.stocks_by_trade.take(), trades)?,
         pay_fight_weighings: pay_fight_weighings(raw.economy_adjustment.as_ref()),
         member_dues_bps: member_dues_bps(raw.economy_adjustment.as_ref()),
         map_basis: keys.map_basis,

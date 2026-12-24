@@ -249,7 +249,7 @@ mod tests {
     use uuid::Uuid;
 
     /// The business page ships with these cards, in this order (ADR352).
-    const WORKPLACE_CARDS: [&str; 12] = [
+    const WORKPLACE_CARDS: [&str; 13] = [
         "business-identity",
         "business-balance-sheet",
         "business-income",
@@ -257,6 +257,7 @@ mod tests {
         "business-accounts",
         "business-sites",
         "business-stock",
+        "business-cover",
         "business-staff",
         "business-hours",
         "business-money-flows",

@@ -3464,7 +3464,21 @@ fn game_defines() -> Vec<u8> {
     if std::env::var("BABYLON_TICK_BILLS").is_ok_and(|text| text == "on") {
         side.extend_from_slice(b"\n[credit]\nbills = true\n");
     }
-    RecordedWorld::Game.defines(&side)
+    let defines = RecordedWorld::Game.defines(&side);
+    if std::env::var("BABYLON_TICK_STOCKS").is_ok_and(|text| text == "off") {
+        return without_stocks_by_trade(&defines);
+    }
+    defines
+}
+
+/// The defines without `[stocks_by_trade]` (ADR460): every trade keeps the same periods of stock.
+fn without_stocks_by_trade(defines: &[u8]) -> Vec<u8> {
+    let text = std::str::from_utf8(defines).expect("the game's defines are text");
+    let (before, table) = text
+        .split_once("[stocks_by_trade]\n")
+        .expect("the game writes the table");
+    let (_, after) = table.split_once("\n[").expect("a table follows it");
+    format!("{before}[{after}").into_bytes()
 }
 
 fn captured_from(defines: &[u8]) -> CapturedEconomicCatalog {

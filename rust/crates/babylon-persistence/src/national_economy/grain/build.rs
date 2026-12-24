@@ -1,6 +1,7 @@
 //! Designed source pushforward before economic actors and relations are expanded.
 use crate::economic_catalog::{CommodityAmount, OpeningCommodityStock};
 use crate::national_counties::{CountyReference, NationalCountyReference};
+use crate::national_economy::policy::stock_for;
 use crate::national_economy::GameCommodity;
 use crate::national_economy::GameMachines;
 use crate::national_economy::GameRecipe;
@@ -852,7 +853,8 @@ impl OpeningProductiveEndowment {
             .ok_or(NationalGrainError::Arithmetic)?;
         let (units, workforce_equipment_units, remaining, carrying) =
             source_machines(policy, row, recipe, batches)?;
-        let (opening_stock, inputs_cost) = source_stocks(policy, recipe, batches)?;
+        let (opening_stock, inputs_cost) =
+            source_stocks(policy, (row.target.function, recipe), batches)?;
         let opening_cash_micros = wages
             .checked_add(inputs_cost)
             .and_then(|cost| cost.checked_mul(i128::from(policy.working_capital_periods)))
@@ -928,7 +930,7 @@ impl OpeningProductiveEndowment {
 }
 fn source_stocks(
     policy: &NationalGamePolicy,
-    recipe: &GameRecipe,
+    (trade, recipe): (EconomicFunction, &GameRecipe),
     batches: u64,
 ) -> Result<(Vec<OpeningCommodityStock>, i128)> {
     let mut stocks = Vec::new();
@@ -953,16 +955,14 @@ fn source_stocks(
                 .ok_or(NationalGrainError::Arithmetic)?;
         }
         if matches!(good.kind, CommodityKind::Storable { .. }) {
-            let periods = if key == "resource_deposit" {
-                policy.resource_reserve_output_periods
+            let units = if key == "resource_deposit" {
+                needed.checked_mul(policy.resource_reserve_output_periods)
             } else {
-                policy.opening_input_periods
+                stock_for(needed, policy.supplies_target_bps(trade))
             };
             stocks.push(source_stock(
                 good,
-                needed
-                    .checked_mul(periods)
-                    .ok_or(NationalGrainError::Arithmetic)?,
+                units.ok_or(NationalGrainError::Arithmetic)?,
             )?);
         }
     }
@@ -975,6 +975,7 @@ fn source_stocks(
             output,
             batches
                 .checked_mul(recipe.output_units_per_batch)
+                .and_then(|made| stock_for(made, policy.finished_stock_bps(trade)))
                 .ok_or(NationalGrainError::Arithmetic)?,
         )?);
     }

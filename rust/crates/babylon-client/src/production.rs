@@ -15,7 +15,7 @@ pub(crate) mod navigation;
 pub(crate) mod shared_navigation;
 
 mod readings;
-pub(crate) use readings::{retailer_name, site_subject};
+pub(crate) use readings::{business_name, retailer_name, site_subject};
 
 #[path = "production/view.rs"]
 mod view;

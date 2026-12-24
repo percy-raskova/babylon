@@ -41,6 +41,7 @@ fn controlled_session(opening: &EconomicOpening) -> Session {
         compiled.staffing,
     )
     .expect("actual controlled replay owner")
+    .with_food(crate::national_economy::commodity_good_id("food"))
 }
 fn close(mut session: Session) -> MaterialTickReceipts {
     let before = session.material().canonical_bytes().to_vec();

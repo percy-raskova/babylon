@@ -1,6 +1,5 @@
 //! Where to organize (ADR360): each workplace of the organization's county besides its own where it
-//! may organize, what the organization knows of each, and the controls that draft an investigation
-//! of a workplace or a contact there.
+//! may organize, and what the organization knows of each.
 //!
 //! The reading answers its own question. Where to strike weighs a call where our members work; this
 //! page says where to win members first. It reads only the committed organizer view of the live
@@ -8,22 +7,18 @@
 //! at a workplace is the world's (ADR349 R5). The known view shows it at a workplace the
 //! organization has investigated or where it already has members (R7); god mode's full view shows
 //! it at every one. A figure the view does not carry is stated as not known, with what is missing,
-//! and is never shown as zero (UI-07).
-#[cfg(test)]
-use super::ui::ActionButton;
-use super::ui::{self, DetailControls, OrganizerAction};
+//! and is never shown as zero (UI-07). The cards of `organize_cards` lead the reading and hold the acts.
+use super::strike_cards::{self, Chance};
+use super::ui::OrganizerAction;
 use super::{OrganizerClient, OrganizerInspector};
 use crate::human_numbers;
 use crate::navigation::{GodMode, Perspective};
 use crate::observer::ObserverSession;
-use crate::observer_io::ObserverSet;
-use crate::observer_theme as theme;
 use babylon_persistence::runtime_session::OrganizerView;
 use babylon_practice_contract::{
     OrganizerChoice, OrganizerCountyWorkplace, OrganizerInquiry, OrganizerRefusal,
     OrganizerStrikeForecast, OrganizerStrikeTerms,
 };
-use bevy::prelude::*;
 use std::cmp::Ordering;
 use std::fmt::Write as _;
 
@@ -120,6 +115,15 @@ fn investigated(view: &OrganizerView, workplace: OrganizerStrikeTerms) -> Option
         .map(|row| row.period)
 }
 
+/// Whether `choice` is an investigation that the period just closed carried out.
+pub(super) fn just_investigated(view: &OrganizerView, choice: OrganizerChoice) -> bool {
+    matches!(
+        choice,
+        OrganizerChoice::Inquiry(OrganizerInquiry::Workplace(workplace))
+            if investigated(view, workplace) == Some(view.period)
+    )
+}
+
 /// The households of our member shares at `workplace`, as the meeting notice lists them, or
 /// `None` where it lists none there.
 pub(super) fn members_at(view: &OrganizerView, workplace: OrganizerStrikeTerms) -> Option<u128> {
@@ -185,11 +189,14 @@ fn takes_the_most(
     }
 }
 
-/// The workplace of the county to investigate next, by the order the reading lists them in.
+/// The workplace of the county to investigate next: of those we haven't, the one whose employer takes the most for
+/// each dollar of wages. A cut in pay is a reason to talk to people there, and it says nothing of what a call would
+/// do to the employer, so it does not move a workplace up here as it does in the list.
 pub(super) fn first_to_investigate(view: &OrganizerView) -> Option<String> {
     known_first(view)
         .into_iter()
-        .find(|row| investigated(view, row.workplace).is_none())
+        .filter(|row| investigated(view, row.workplace).is_none())
+        .min_by(|a, b| takes_the_most(view, a.workplace, b.workplace))
         .map(|row| workplace_name(view, row.workplace))
 }
 
@@ -211,9 +218,58 @@ pub(super) fn known_win(view: &OrganizerView) -> Option<String> {
     view.county_forecast
         .iter()
         .filter(|row| investigated(view, row.workplace).is_some())
+        .filter(|row| super::strike_sites::contract_at(view, row.workplace).is_none())
         .filter_map(|row| Some((super::strike_sites::most_won(row)?.0, row.workplace)))
         .max_by_key(|(steps, _)| *steps)
         .map(|(_, workplace)| workplace_name(view, workplace))
+}
+
+/// Whether the known view may show what a call at `workplace` would do (ADR360 R7).
+fn forecast_is_known(view: &OrganizerView, workplace: OrganizerStrikeTerms) -> bool {
+    investigated(view, workplace).is_some() || view.other_strike_workplaces.contains(&workplace)
+}
+
+/// How many of our member households work at a place, in one sentence.
+pub(super) fn with_us(households: u128) -> String {
+    if households == 1 {
+        "1 household there is with us.".into()
+    } else {
+        format!(
+            "{} households there are with us.",
+            human_numbers::grouped(households)
+        )
+    }
+}
+
+/// What we know of a workplace of the county, for its card.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct Place {
+    pub(super) workplace: OrganizerStrikeTerms,
+    pub(super) name: String,
+    pub(super) members: Option<u128>,
+    /// Whether we may know the forecast there; `known` is absent then only where the world disclosed none.
+    pub(super) disclosed: bool,
+    /// What a strike there would do, where we know it.
+    pub(super) known: Option<(Chance, String)>,
+}
+
+/// The county's workplaces in the reading's order, each with what we know of it.
+pub(super) fn places(view: &OrganizerView) -> Vec<Place> {
+    known_first(view)
+        .into_iter()
+        .map(|row| {
+            let disclosed = forecast_is_known(view, row.workplace);
+            Place {
+                workplace: row.workplace,
+                name: row.label.clone(),
+                members: members_at(view, row.workplace),
+                disclosed,
+                known: forecast_at(view, row.workplace)
+                    .filter(|_| disclosed)
+                    .and_then(|row| strike_cards::verdict_at(view, row)),
+            }
+        })
+        .collect()
 }
 
 /// What the organization knows of a call at one workplace: the forecast where the reading may
@@ -224,10 +280,7 @@ fn append_forecast(
     workplace: OrganizerStrikeTerms,
     shown: Shown,
 ) {
-    let known = shown == Shown::Full
-        || investigated(view, workplace).is_some()
-        || view.other_strike_workplaces.contains(&workplace);
-    if !known {
+    if shown == Shown::Known && !forecast_is_known(view, workplace) {
         text.push_str(
             "\nThe forecast of a call there · not known. Investigate the workplace to learn it.",
         );
@@ -237,17 +290,7 @@ fn append_forecast(
         text.push_str("\nThe forecast of a call there · not known. The world disclosed none here: nobody there was paid a wage in the period that closed.");
         return;
     };
-    let _ = write!(
-        text,
-        "\nW, the strikers' pay · {} a period: {} hours on the rolls at {} an hour\nL, the employer's loss · {} a period with every waged hour there withheld{}\nIts finished goods on hand · {}\nL against W · {}",
-        human_numbers::currency_to_cent(row.strikers_pay_micros),
-        human_numbers::grouped(u128::from(row.hours)),
-        human_numbers::currency(row.rate_micros_per_hour),
-        human_numbers::currency_to_cent(row.lost_profit_micros),
-        super::strike_sites::wear_words(row),
-        super::strike_sites::stock_words(row),
-        super::strike_sites::loss_per_dollar(row),
-    );
+    let _ = write!(text, "\n{}", super::strike_sites::figures(row));
     for ask in &row.asks {
         let _ = write!(
             text,
@@ -323,149 +366,32 @@ pub(super) fn reading(
     } else {
         Shown::Known
     };
-    let mut text = format!(
-        "{QUESTION}\n\nRead at period {} · the workplaces of the county besides our own",
-        view.period
-    );
-    let rows = known_first(view);
-    let known = rows.iter().any(|row| known_to_us(view, row.workplace));
-    let cut = rows
-        .iter()
-        .any(|row| super::pay_cuts::board_line(view, Some(row.workplace)).is_some());
-    text.push_str(match (known, cut) {
-        (true, true) => ", those we know first, then those that cut pay at the close",
-        (true, false) => ", those we know first",
-        (false, true) => ", those that cut pay at the close first",
-        (false, false) => "",
-    });
-    text.push_str(if known || cut {
-        ", then those whose published books show the employer taking the most for each dollar of wages"
+    let known = |workplace| {
+        known_to_us(view, workplace)
+            || super::organizing_demand::card_line(view, workplace).is_some()
+            || super::pay_cuts::board_line(view, Some(workplace)).is_some()
+    };
+    let rows: Vec<_> = known_first(view)
+        .into_iter()
+        .filter(|row| shown == Shown::Full || known(row.workplace))
+        .collect();
+    let mut text = if shown == Shown::Full {
+        format!(
+            "FULL VIEW · period {} · the forecast is shown at every workplace, investigated or not.",
+            view.period
+        )
+    } else if rows.is_empty() {
+        return "A place's figures stand here once we've looked into it or have members there."
+            .into();
     } else {
-        ", those whose published books show the employer taking the most for each dollar of wages first"
-    });
+        format!("WHAT WE KNOW · period {}", view.period)
+    };
     for row in rows {
         append_workplace(&mut text, view, row.workplace, shown);
     }
-    let _ = write!(text, "\n\n{ACTS}\n{}", super::organizing_demand::MEMBERS);
     if shown == Shown::Full {
-        text.push_str(
-            "\n\nFULL VIEW · the forecast is shown at every workplace, investigated or not.",
-        );
+        let _ = write!(text, "\n\n{ACTS}\n{}", super::organizing_demand::MEMBERS);
     }
     text.push_str("\n\nThe forecast is a reading: it changes nothing the world keeps.");
     text
-}
-
-/// The workplaces the rows on screen were built for, and the hours each act takes.
-#[derive(Clone, Debug, PartialEq, Eq)]
-struct ShownPlaces {
-    period: u64,
-    places: Vec<OrganizerStrikeTerms>,
-    hours: (u64, u64),
-}
-
-/// The panel that holds one row of acts for each workplace the reading lists.
-#[derive(Component, Default)]
-pub(super) struct OrganizeSiteRows {
-    shown: Option<ShownPlaces>,
-}
-
-/// The panel of rows, empty until a view lists the county's workplaces.
-pub(super) fn spawn_rows(body: &mut ChildSpawnerCommands) {
-    body.spawn((
-        ui::column(),
-        DetailControls(OrganizerInspector::OrganizeSites),
-        OrganizeSiteRows::default(),
-    ));
-}
-
-/// Rebuilds the rows when the view lists other workplaces or other hours. Drafting an act changes
-/// the draft and not the view, so it rebuilds nothing and the pressed control keeps focus.
-pub(super) fn sync_rows(
-    client: Res<OrganizerClient>,
-    mut panels: Query<(Entity, &mut OrganizeSiteRows)>,
-    mut commands: Commands,
-) {
-    let shown = client.view.as_ref().map(|view| ShownPlaces {
-        period: view.period,
-        places: known_first(view)
-            .into_iter()
-            .map(|row| row.workplace)
-            .collect(),
-        hours: (view.inquiry_hours, view.contact_hours),
-    });
-    for (panel, mut rows) in &mut panels {
-        if rows.shown == shown {
-            continue;
-        }
-        rows.shown.clone_from(&shown);
-        let Some(view) = client.view.as_ref() else {
-            commands.entity(panel).despawn_related::<Children>();
-            continue;
-        };
-        let names: Vec<(OrganizerStrikeTerms, String)> = known_first(view)
-            .into_iter()
-            .map(|row| (row.workplace, row.label.clone()))
-            .collect();
-        let hours = (view.inquiry_hours, view.contact_hours);
-        commands
-            .entity(panel)
-            .despawn_related::<Children>()
-            .with_children(|panel| {
-                for (workplace, name) in names {
-                    spawn_row(panel, workplace, &name, hours);
-                }
-            });
-    }
-}
-
-fn spawn_row(
-    panel: &mut ChildSpawnerCommands,
-    workplace: OrganizerStrikeTerms,
-    name: &str,
-    (inquiry_hours, contact_hours): (u64, u64),
-) {
-    panel.spawn(ui::column()).with_children(|entry| {
-        entry.spawn(ui::text(name.to_owned(), 15.0, theme::PAPER));
-        entry.spawn(ui::row()).with_children(|acts| {
-            ui::button(
-                acts,
-                &format!("Investigate · {inquiry_hours} hours"),
-                OrganizerAction::Choose(OrganizerChoice::Inquiry(OrganizerInquiry::Workplace(
-                    workplace,
-                ))),
-            );
-            ui::button(
-                acts,
-                &format!("Organize here · {contact_hours} hours"),
-                OrganizerAction::Choose(OrganizerChoice::OrganizeAt { workplace }),
-            );
-        });
-    });
-}
-
-/// Registers the rows' rebuild.
-pub(super) fn install(app: &mut App) {
-    app.add_systems(Update, sync_rows.in_set(ObserverSet::Paint));
-}
-
-/// The acts the reading's rows hold, for a test to press.
-#[cfg(test)]
-pub(super) fn shown_acts(world: &mut World) -> Vec<OrganizerChoice> {
-    let mut stack: Vec<Entity> = world
-        .query_filtered::<Entity, With<OrganizeSiteRows>>()
-        .iter(world)
-        .collect();
-    let mut acts = Vec::new();
-    while let Some(entity) = stack.pop() {
-        if let Some(ActionButton(OrganizerAction::Choose(choice))) =
-            world.get::<ActionButton>(entity)
-        {
-            acts.push(*choice);
-        }
-        if let Some(children) = world.get::<Children>(entity) {
-            stack.extend(children.iter());
-        }
-    }
-    acts
 }

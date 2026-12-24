@@ -53,7 +53,7 @@ fn reading_outcome(reading: &AllBillsReading) -> CardOutcome {
 /// Pure composition: the sums, then the largest debtors, then who failed.
 #[must_use]
 pub(crate) fn compose(reading: &AllBillsReading) -> Vec<Vec<DossierSegment>> {
-    let money = human_numbers::currency_to_dollar;
+    let money = human_numbers::money;
     let count = |n: usize| human_numbers::grouped(n as u128);
     let mut rows = vec![
         vec![access::segment(
@@ -113,11 +113,7 @@ fn named(
     rows.push(vec![access::segment(heading.to_owned(), DossierTone::Gold)]);
     for row in businesses {
         rows.push(vec![access::segment(
-            format!(
-                "  {}, {}",
-                row.name,
-                human_numbers::currency_to_dollar(amount(row))
-            ),
+            format!("  {}, {}", row.name, human_numbers::money(amount(row))),
             DossierTone::BoneDim,
         )]);
     }
@@ -158,14 +154,14 @@ mod tests {
         assert_eq!(
             text,
             [
-                "$90 is owed for goods bought on credit, by 3 businesses to 2 makers.",
-                "This period $80 was sold on credit and $60 was paid back.",
-                "$5 is late. What is still unpaid as the next period opens is written off.",
+                "$90.00 is owed for goods bought on credit, by 3 businesses to 2 makers.",
+                "This period $80.00 was sold on credit and $60.00 was paid back.",
+                "$5.00 is late. What is still unpaid as the next period opens is written off.",
                 "The deepest in debt:",
-                "  Wayne County: Food, $50",
-                "Makers gave up $7 that buyers never paid.",
+                "  Wayne County: Food, $50.00",
+                "Makers gave up $7.00 that buyers never paid.",
                 "Who failed to pay:",
-                "  Oakland County: Energy, $7",
+                "  Oakland County: Energy, $7.00",
             ]
         );
     }

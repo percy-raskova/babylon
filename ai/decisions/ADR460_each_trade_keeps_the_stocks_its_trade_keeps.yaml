@@ -136,7 +136,30 @@ ADR460_each_trade_keeps_the_stocks_its_trade_keeps:
     regions abroad 1.6 and 1.2. So the least of R2 holds, by sea too. The
     dependencies are alike over periods 3 to 16 (1.9 and 2.0). After that they
     go far short of fuel and ore with the table and without it (up to 80 in
-    100): no way by sea brings them any (ADR405), which is a fault of its own.
+    100): no way by sea brought them any (ADR405), a fault of its own that ADR470
+    has since put right.
+
+    PAST THE BREAKS, 78 periods of `adjusted/national-tick` with rent (ADR392)
+    and credit (ADR398) in; the regions leave between the 48th and the 62nd,
+    within a period of each other in the two games. At work in the counties at
+    the end:
+    - as those rules stood: 92.9 million with the table and 107.0 without; the
+      worst thirteen periods lost 33 and 26 in 100.
+    - with the repair of orders stuck at makers in regions that have left
+      (#1372): 144.7 million with the table and 121.3 without; the worst period
+      lost 2.9 and 5.0 in 100, the worst thirteen 5.4 and 18.7.
+    So the loss was the stuck orders', which a table that asks for more supplies
+    met harder. It is one run of the dice, so 23 million is not the table's
+    size; what it shows is that the table does not bring the fall. Both games
+    still lose jobs at the 78th.
+
+    WHO GOES BROKE. By the 6th period 23 private providers of care, schooling
+    and leisure hold no money with the table and 6 without. The ones followed
+    sold nothing in the 3rd in both games: each buys its ore and fuel from one
+    or a few mines, theirs had none left, and they paid wages on an empty shelf.
+    With the table the shelf stays empty a second period. That is the ordering
+    (a buyer keeps to its makers though others have stock), not the size of the
+    stock, and it is left to the repair of the ordering.
 
     A STRIKE of six periods at one employer, against the same game with none.
     What the employer took in over the first three periods, from its shelf,

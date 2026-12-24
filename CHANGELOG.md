@@ -12,6 +12,8 @@
 - Goods go the way that costs least, so ships carry what planes used to.
 - Where to strike counts the wear of an employer's idle machines and shows the goods it
   could still sell, and Where to organize says where to look first.
+- A strike costs an employer what the walkout stops, and nothing else that moves its
+  profit. So the forecast gives one answer, for part of the people walking out too.
 - The first turns say what is at stake and what to do next.
 - A region abroad can break away, over what happens inside it. The news says why it
   left and what that does to jobs, prices and imperial rent at home, and a board, The
@@ -23,6 +25,7 @@
 
 - The package carries its database finished, so the first launch builds nothing.
 - If the publisher of City PD's model takes it down, the first launch fetches our copy.
+- The game holds far less memory, so it plays on a computer with 16 GB.
 
 Games saved in `v0.5.0` do not open in this version. Installing it removes 0.5.0 and
 keeps those saves; install 0.5.0 again to play them.

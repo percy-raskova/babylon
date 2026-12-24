@@ -468,11 +468,14 @@ def _clean_environment(environment: Mapping[str, str]) -> dict[str, str]:
             "BABYLON_READER_DSN",
             "BABYLON_SESSION_STDIO",
             "BABYLON_CAMPAIGN_ID",
-            "BABYLON_REOPEN_CAMPAIGN",
-            "BABYLON_NEW_CAMPAIGN",
             "BABYLON_DOSSIER_DEMO_PASSWORD",
         }
     }
+
+
+# The game's programs give freed memory back at once. By default their allocator keeps it a while, and a
+# program that rests between turns kept over a gigabyte that it had finished with (ADR465).
+MEMORY_ENVIRONMENT: Final[Mapping[str, str]] = {"MIMALLOC_PURGE_DELAY": "0"}
 
 
 def child_environments(
@@ -480,7 +483,7 @@ def child_environments(
     credentials: ReaderCredentials,
 ) -> tuple[dict[str, str], dict[str, str]]:
     """Separate writer and reader authority; only client arguments select a target."""
-    common = _clean_environment(environment)
+    common = {**_clean_environment(environment), **MEMORY_ENVIRONMENT}
     runtime = {
         **common,
         "BABYLON_RUNTIME_DSN": environment.get("BABYLON_RUNTIME_DSN", DEFAULT_RUNTIME_DSN),
@@ -657,17 +660,13 @@ def _start_projections(
     root: Path,
     writer: Mapping[str, str],
     reader: Mapping[str, str],
-    target: NewCampaignTarget | OpenCampaignTarget,
 ) -> subprocess.Popen[bytes] | None:
-    """Pass the initial campaign nomination to the independent publisher for idle warmup."""
+    """Start the independent publisher of the economic records."""
     environment = {
+        **MEMORY_ENVIRONMENT,
         "BABYLON_RUNTIME_DSN": writer["BABYLON_RUNTIME_DSN"],
         "BABYLON_OBSERVER_DSN": reader["BABYLON_OBSERVER_DSN"],
     }
-    if isinstance(target, OpenCampaignTarget):
-        environment["BABYLON_REOPEN_CAMPAIGN"] = str(target.campaign)
-    elif target.preset in HOUSEHOLD_LOCATIONS:
-        environment["BABYLON_NEW_CAMPAIGN"] = str(target.campaign)
     try:
         return subprocess.Popen(
             [str(binary), "watch-database", "--session-stdin"],
@@ -1223,7 +1222,6 @@ def run_pair(
                 root,
                 runtime_environment,
                 client_environment,
-                initial_target,
             )
         if on_publisher_started is not None:
             if publisher is None:

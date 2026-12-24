@@ -42,7 +42,6 @@ fn ask(
         deciders: Vec::new(),
         periods: Vec::new(),
         wins_after,
-        wins_after_full_only: wins_after,
     }
 }
 

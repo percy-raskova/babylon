@@ -791,6 +791,7 @@ fn want_opening() -> (MaterialCatalog, MaterialCircuitState) {
         households_budget_each_need: false,
         equipment_fund_before_payout: false,
         restock_moves_to_other_makers: false,
+        restock_soonest_maker_first: false,
         public_budgets_spend_idle_cash: false,
         restart_reads_every_supplier: false,
         restart_prices_unoffered_input_free: false,

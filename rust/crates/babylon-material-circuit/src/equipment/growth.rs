@@ -44,7 +44,7 @@ pub struct GrowthTerms {
     pub least_yearly_return_bps: u32,
     /// The most of its machines a business lets go a turn, in basis points.
     pub most_let_go_bps: u16,
-    /// The most machines a business adds a turn, in basis points of those it holds.
+    /// The most machines a business adds a turn past what its plan runs, in basis points of those it holds.
     pub most_added_bps: u16,
     /// The part of its machines a business runs in usual times, in basis points: at that and above it is full, and
     /// what it holds past it stands idle.

@@ -52,8 +52,11 @@ ADR463_a_business_puts_its_money_where_it_earns_most_a_year:
     R3. Where a machine earns less, or more stand idle than in usual times,
     the business lets machines that wear out go and replaces the rest.
 
-    R4. Both are capped: a business adds no more than one share of its
-    machines a turn and lets no more than another share go. Where a share is
+    R4. Both are capped: past what its plan runs, a business adds no more
+    than one share of its machines a turn, and it lets no more than another
+    share go. Machines its plan is short of are not capped: where a machine
+    earns the least return it asks for all of them at once, as before this
+    rule, and its free money is the only bound. Where a share is
     less than one machine, that part of the turns has one, each business in
     its own. The machines a business means to have are kept from turn to
     turn, so the shares cap what it wants and not what its makers happen to

@@ -20,7 +20,7 @@
 //! are added to the order, its principal and its receipt (asked and admitted). Nothing is kept from one close to
 //! the next, and no buyer or maker is served by the order of an identifier. Every number is whole.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::result::Result as StdResult;
 
 use babylon_kernel::currency::Currency;
@@ -172,6 +172,8 @@ struct Pass {
     /// By row: what its own target leaves it to ask in the pass, past its stock, what is inbound and what it
     /// asked in the first pass.
     room: BTreeMap<usize, u64>,
+    /// The rows whose own target cut an ask: they ask no more, and what they left is asked of the others.
+    full: BTreeSet<usize>,
 }
 
 impl Pass {
@@ -218,6 +220,7 @@ impl Pass {
             spent: BTreeMap::new(),
             moved: BTreeMap::new(),
             room,
+            full: BTreeSet::new(),
         })
     }
 
@@ -242,7 +245,7 @@ impl Pass {
                 .rows
                 .iter()
                 .filter(|(index, seller)| {
-                    self.left.contains_key(seller) && self.room_left(*index) > 0
+                    self.left.contains_key(seller) && !self.full.contains(index)
                 })
                 .copied()
                 .collect();
@@ -257,7 +260,7 @@ impl Pass {
             for (&(index, seller), part) in open.iter().zip(split(wanting.unmet, &weights)) {
                 asking.purse = asking.purse.min(firms::spendable(state, &policies[index])?);
                 asking.rows.push((key, index, seller));
-                asking.parts.push(part.min(self.room_left(index)));
+                asking.parts.push(part);
                 asking.quotes.push(self.quotes[&seller].micro_units());
             }
         }
@@ -267,6 +270,12 @@ impl Pass {
                 .saturating_sub(self.spent.get(&buyer).copied().unwrap_or(0));
             within_purse(&mut asking.parts, &asking.quotes, purse)?;
             for (&(key, index, seller), part) in asking.rows.iter().zip(asking.parts) {
+                // The cut to the cash comes first, so this binds only on an ask that the receipt could not hold.
+                let room = self.room_left(index);
+                if part > room {
+                    self.full.insert(index);
+                }
+                let part = part.min(room);
                 if part > 0 {
                     asks.entry(seller).or_default().push((key, index, part));
                 }
@@ -320,8 +329,9 @@ pub(super) fn move_unmet(
         return Ok(());
     };
     let mut pass = Pass::read(policies, accepted, &moving, market)?;
-    // A round that moves something either ends a maker or sells every ask, so the makers bound the rounds.
-    for _ in 0..=moving.open.len() {
+    // A round that moves something either ends a maker, fills a row or sells every ask, so the makers and the rows
+    // bound the rounds.
+    for _ in 0..=moving.open.len().saturating_add(pass.room.len()) {
         if !pass.round(state, policies)? {
             break;
         }

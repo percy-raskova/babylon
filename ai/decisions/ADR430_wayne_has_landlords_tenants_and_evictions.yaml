@@ -72,19 +72,24 @@ ADR430_wayne_has_landlords_tenants_and_evictions:
     their households. What a landlord opens with is taken from their opening
     money, so the country opens with no more money than it had.
   consequences: |
-    Played for 52 periods on the capped last-unit prices of PER-370 and the
-    dependencies' supplies of ADR395 and ADR403, the counties end with 155.0
-    million people at work, against 155.6 million in the same game without
-    rent. The worst turn is 1.4 per cent down and the worst year 3.5 (ADR343
-    allows 6 and 15); without rent they are 1.5 and 3.6. A turn takes 62
-    seconds against 60 and the saved state is the same size. The money adds up
-    every period. Watched for 28 periods before those prices, between 9,600 and
-    21,800 of Wayne's 243,000 to 245,000 let homes were behind on rent, and the
-    court's officers emptied up to the 1,450 a period they have hours for.
-    Every household put out found a home it had the money for by the next
-    period.
+    Played on 3dea764f8 (imperial rent of ADR392, bills of ADR398, the cheapest
+    way of ADR405), whose regions abroad break away in the end. Until the first
+    one leaves, in `adjusted/tick-read`, the worst turn is 0.5 per cent down
+    and the worst 13 periods 2.4, both the same without homes (ADR343 allows 6
+    and 15); in `adjusted/national-tick` 0.5 and 2.5. The counties have 159.5
+    million people at work in period 43, against 160.3 million without homes.
+    The first region leaves in period 44, one sooner than without. After the
+    breaks work falls alike: 142.7 million against 142.4 in period 52, 127.1
+    against 127.8 in period 58.
 
-    A rent strike of 45 of the 48 homes of one landlord was won in its third
+    The first homes are emptied in period 3. From then on the court's officers
+    empty about 1,300 a period, and all of the 1,450 they have hours for in
+    every period from the thirty-fourth. So arrears pile up behind them once
+    work falls: until the first region leaves, between 9,300 and 20,200 of
+    Wayne's 243,000 to 245,000 let homes are behind on rent, and 58,600 in
+    period 58. Every household put out found a home by the next period.
+
+    A rent strike of 42 of the 48 homes of one landlord was won in its third
     period: the rent fell from $780 to $702.
 
     The stored money journal admits six more purposes, so a game saved before

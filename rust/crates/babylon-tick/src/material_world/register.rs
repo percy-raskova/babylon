@@ -149,7 +149,7 @@ use babylon_practice_contract::OrganizerCommitment;
 use babylon_practice_contract::OrganizerPeriodJournal;
 use babylon_practice_contract::OrganizerPeriodTimeResources;
 use babylon_practice_contract::{
-    OrganizerConfig, OrganizerError, OrganizerState, OrganizerWorkplaceFacts,
+    OrganizerConfig, OrganizerError, OrganizerLandlord, OrganizerState, OrganizerWorkplaceFacts,
 };
 use std::borrow::Cow;
 use std::fmt::Formatter;
@@ -1514,6 +1514,7 @@ impl MaterialWorldRegister {
             venue_sources: venue_sources.to_vec(),
             organization_household_pay,
             forces: *forces,
+            landlords: Vec::new(),
             pay_steps: Vec::new(),
         })
     }
@@ -1722,12 +1723,18 @@ pub struct PreparedMaterialWorld {
     /// The state and federal forces the campaign carries, recomputed at admission and never
     /// stored (ADR347 E.2).
     forces: StateForces,
+    /// What the public sees of the county's landlords at this close (ADR430), for the organizer's record.
+    landlords: Vec<OrganizerLandlord>,
     /// Each employer's step of pay at the close (PF4), in site and unit order: what the period's causal
     /// events and its news read. The successor holds the new rates; the steps are no part of its bytes.
     pay_steps: Vec<PayStepReceipt>,
 }
 
 impl PreparedMaterialWorld {
+    /// Hold the close's reading of the county's landlords until the organizer's period is resolved.
+    pub(crate) fn read_landlords(&mut self, landlords: Vec<OrganizerLandlord>) {
+        self.landlords = landlords;
+    }
     /// The candidate with the steps of pay its close's staffing decided.
     #[must_use]
     pub(crate) fn with_pay_steps(mut self, pay_steps: Vec<PayStepReceipt>) -> Self {
@@ -1918,6 +1925,7 @@ impl PreparedMaterialWorld {
         mut journal: OrganizerPeriodJournal,
         resolver: &StableElementResolver,
     ) -> Result<(), MaterialWorldError> {
+        organizer.landlords.clone_from(&self.landlords);
         let entries = journal.latest().ok_or(MaterialWorldError::Wire)?;
         let uses = organizer_time::uses(
             &config,
@@ -2097,10 +2105,11 @@ impl PreparedMaterialWorld {
         &mut self,
         catalog: &MaterialCatalog,
         config: OrganizerConfig,
-        state: OrganizerState,
+        mut state: OrganizerState,
         journal: OrganizerPeriodJournal,
         resolver: &StableElementResolver,
     ) -> Result<(), MaterialWorldError> {
+        state.landlords.clone_from(&self.landlords);
         self.register = self.register.with_sections(
             catalog,
             RegisterSections {

@@ -37,42 +37,53 @@ pub(super) fn members(notice: &OrganizerMeetingNotice) -> String {
     let slices = u128::try_from(notice.slices.len()).unwrap_or(u128::MAX);
     let whole = count.saturating_sub(slices);
     format!(
-        "{} on the roster: {} taken whole, and {} in {} of the workplace's groups, one worker each",
+        "{} on the roster: {}, and {} who joined at work with {}, one worker each",
         human_numbers::grouped(count),
-        plural(whole, "household group", "household groups"),
+        plural(whole, "whole household group", "whole household groups"),
+        plural(slices, "member", "members"),
         plural(slice_households(notice), "household", "households"),
-        plural(slices, "slice", "slices"),
     )
 }
 
-/// Names each member who is a handful of a workplace's households, how many they are, where they
-/// work and since when, in the order they joined. The notice names no member that is a whole
-/// group, so the list says nothing of those.
-pub(super) fn append_roster(
-    text: &mut String,
-    notice: &OrganizerMeetingNotice,
-    workplace_name: impl Fn(OrganizerStrikeTerms) -> String,
-) {
+/// The organization in one sentence, for a board that shows the members at work as cards.
+pub(super) fn strength(notice: &OrganizerMeetingNotice) -> String {
+    let slices = u128::try_from(notice.slices.len()).unwrap_or(u128::MAX);
+    let whole = plural(
+        u128::from(notice.member_count).saturating_sub(slices),
+        "whole household group",
+        "whole household groups",
+    );
     if notice.slices.is_empty() {
-        return;
+        return format!("With us: {whole}.");
     }
+    format!(
+        "With us: {whole}, and {} who joined at work.",
+        plural(slice_households(notice), "household", "households")
+    )
+}
+
+/// The members who are a handful of a workplace's households, in the order they joined.
+pub(super) fn by_joining(notice: &OrganizerMeetingNotice) -> Vec<&OrganizerSliceNotice> {
     let mut rows: Vec<_> = notice.slices.iter().collect();
     rows.sort_by_key(|row| (row.joined_period, row.member));
-    text.push_str("\n\nOur people at work");
-    for row in rows {
-        let workplace = OrganizerStrikeTerms {
-            site_id: row.site_id,
-            unit_id: row.unit_id,
-        };
-        let _ = write!(
-            text,
-            "\n{} · {} at {} · with us since period {}",
-            row.member.party_name(),
-            plural(u128::from(row.households), "household", "households"),
-            workplace_name(workplace),
-            row.joined_period
-        );
+    rows
+}
+
+/// Where a member at work is employed.
+pub(super) const fn workplace(row: &OrganizerSliceNotice) -> OrganizerStrikeTerms {
+    OrganizerStrikeTerms {
+        site_id: row.site_id,
+        unit_id: row.unit_id,
     }
+}
+
+/// How many households came with the one a member is named for, or `None` where none did.
+pub(super) fn brought(row: &OrganizerSliceNotice) -> Option<String> {
+    let more = row.households.checked_sub(1).filter(|&more| more > 0)?;
+    Some(format!(
+        "With {}, one worker each.",
+        plural(u128::from(more), "more household", "more households")
+    ))
 }
 
 /// How many of those who joined at one workplace the news calls by name.
@@ -114,10 +125,7 @@ pub(super) fn joined_news(
         .filter(|row| row.joined_period == period)
     {
         households += u128::from(row.households);
-        let workplace = OrganizerStrikeTerms {
-            site_id: row.site_id,
-            unit_id: row.unit_id,
-        };
+        let workplace = workplace(row);
         match places.iter_mut().find(|(place, _)| *place == workplace) {
             Some((_, rows)) => rows.push(row),
             None => places.push((workplace, vec![row])),
@@ -151,7 +159,7 @@ pub(super) fn joined_news(
 
 #[cfg(test)]
 mod tests {
-    use super::{joined_news, members, slice_households};
+    use super::{brought, by_joining, joined_news, members, slice_households, strength};
     use babylon_practice_contract::{
         OrganizationMemberId, OrganizerMeetingNotice, OrganizerSliceNotice,
     };
@@ -192,38 +200,33 @@ mod tests {
         assert_eq!(slice_households(&three), 1_259);
         assert_eq!(
             members(&three),
-            "4 on the roster: 1 household group taken whole, and 1,259 households in 3 slices \
-             of the workplace's groups, one worker each"
+            "4 on the roster: 1 whole household group, and 3 members who joined at work with 1,259 households, one worker each"
         );
         assert_eq!(
             members(&notice(2, &[1])),
-            "2 on the roster: 1 household group taken whole, and 1 household in 1 slice of the \
-             workplace's groups, one worker each"
+            "2 on the roster: 1 whole household group, and 1 member who joined at work with 1 household, one worker each"
         );
     }
 
     #[test]
-    fn the_roster_calls_each_of_our_people_by_name_in_the_order_they_joined() {
-        let mut two = notice(3, &[30, 1]);
+    fn a_board_says_our_strength_in_one_sentence_and_lists_members_as_they_joined() {
+        assert_eq!(
+            strength(&notice(1, &[])),
+            "With us: 1 whole household group."
+        );
+        let mut two = notice(3, &[2, 1]);
+        assert_eq!(
+            strength(&two),
+            "With us: 1 whole household group, and 3 households who joined at work."
+        );
         two.slices[0].joined_period = 5;
-        let name = |_| "Wayne County: Food".to_owned();
-        let mut text = String::new();
-        super::append_roster(&mut text, &two, name);
-        let lines: Vec<_> = text.trim().lines().collect();
-        let [first, second] = [&two.slices[1], &two.slices[0]].map(|row| row.member.party_name());
-        assert_eq!(lines[0], "Our people at work");
+        let rows = by_joining(&two);
+        assert_eq!(rows, [&two.slices[1], &two.slices[0]]);
+        assert_eq!(brought(rows[0]), None);
         assert_eq!(
-            lines[1],
-            format!("{first} · 1 household at Wayne County: Food · with us since period 4")
+            brought(rows[1]).as_deref(),
+            Some("With 1 more household, one worker each.")
         );
-        assert_eq!(
-            lines[2],
-            format!("{second} · 30 households at Wayne County: Food · with us since period 5")
-        );
-
-        text.clear();
-        super::append_roster(&mut text, &notice(1, &[]), name);
-        assert_eq!(text, "");
     }
 
     #[test]

@@ -66,6 +66,7 @@ pub(super) fn availability(term: ChoiceAvailability) -> String {
         ChoiceAvailability::Historical => "This is the past · go back to now to decide".into(),
         ChoiceAvailability::Complete => "Campaign complete".into(),
         ChoiceAvailability::Busy => "The period is playing out".into(),
+        ChoiceAvailability::Waiting => "One moment".into(),
         ChoiceAvailability::Accepted { resolves_period } => {
             format!("Set for period {resolves_period}")
         }
@@ -213,7 +214,9 @@ pub(super) fn review_reason(
             .err()
             .unwrap_or_default(),
         // A set plan is not held up: its card says the period it is set for.
-        ChoiceAvailability::Accepted { .. } | ChoiceAvailability::Busy => String::new(),
+        ChoiceAvailability::Accepted { .. }
+        | ChoiceAvailability::Busy
+        | ChoiceAvailability::Waiting => String::new(),
         blocked => format!(
             "We cannot confirm this now: {}. {saving}",
             availability(blocked).trim_end_matches('.')
@@ -358,6 +361,15 @@ fn benefit_text(view: &OrganizerView, choice: &PracticeChoice) -> String {
         PossibleBenefit::CountyContact => {
             "The households there ready to act with us are invited; those that join make it a place to call.".into()
         }
+        PossibleBenefit::TenantCommittee => {
+            "More homes in the tenants' committee; a strike there withholds more rent.".into()
+        }
+        PossibleBenefit::RentStrike => {
+            "A landlord that cannot pay its lender without this rent gives way and cuts it.".into()
+        }
+        PossibleBenefit::RentStrikeEnd => {
+            "The strike ends; the rent put aside goes to the landlord.".into()
+        }
         PossibleBenefit::Doctrine => {
             "We hold it from next period, and it takes its hours each period after."
                 .into()
@@ -479,6 +491,13 @@ impl Bulletin {
     fn tell(&mut self, news: &str) {
         self.copy.push_str(news);
         self.copy.push_str("\n\n");
+    }
+
+    /// Tells each thing that happened, in a paragraph of its own.
+    fn tell_all(&mut self, news: &[String]) {
+        for news in news {
+            self.tell(news);
+        }
     }
 
     fn link(&mut self, session: &ObserverSession, period: u64, caption: String, dest: Destination) {
@@ -675,21 +694,31 @@ pub(super) fn bulletin(scope: &Scope) -> Bulletin {
         .view
         .as_ref()
         .filter(|view| view.period == dispatch.period);
-    for news in &live.map(super::strike_sites::won_news).unwrap_or_default() {
-        bulletin.tell(news);
+    bulletin.tell_all(&live.map(super::strike_sites::won_news).unwrap_or_default());
+    if let Some(news) = live.and_then(super::strike_fund::paid_news) {
+        bulletin.tell(&news);
     }
     tell_joined(scope, live, dispatch.period, &mut bulletin);
+    let homes = live.map(super::tenants::news).unwrap_or_default();
+    bulletin.tell_all(&homes.strikes);
     let pay_cuts = live.map(super::pay_cuts::news).unwrap_or_default();
-    for news in &pay_cuts.ours {
-        bulletin.tell(news);
-    }
+    bulletin.tell_all(&pay_cuts.ours);
     tell_abroad(scope, dispatch.period, &mut bulletin);
     bulletin.tell(&presentation::dispatch_practices(&dispatch));
     if let Some(news) = live.and_then(super::strike_sites::standing_news) {
         bulletin.tell(&news);
     }
-    for news in &pay_cuts.others {
+    bulletin.tell_all(&pay_cuts.others);
+    if let Some(news) = &homes.evictions {
         bulletin.tell(news);
+    }
+    if homes.any() {
+        bulletin.link(
+            &scope.session,
+            dispatch.period,
+            super::tenants::TITLE.into(),
+            Destination::Detail(DispatchDestination::Inspector(OrganizerInspector::Tenants)),
+        );
     }
     for (caption, board) in pay_cuts.boards {
         bulletin.link(

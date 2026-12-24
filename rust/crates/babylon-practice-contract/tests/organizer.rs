@@ -25,6 +25,9 @@ mod support;
 #[path = "organizer/strike.rs"]
 mod strike;
 
+#[path = "organizer/targets.rs"]
+mod targets;
+
 #[path = "organizer/detention.rs"]
 mod detention;
 
@@ -42,6 +45,9 @@ mod admitted;
 
 #[path = "organizer/organize_at.rs"]
 mod organize_at;
+
+#[path = "organizer/tenants.rs"]
+mod tenants;
 
 #[path = "organizer/growth.rs"]
 mod growth;

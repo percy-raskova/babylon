@@ -8,10 +8,11 @@
 //! household group's workers as the next period opens, from which a member share's hours are read.
 //! The register does not keep those, so the forecast is read from the register and the receipts of
 //! the period it closed, and from nothing else.
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use babylon_material_circuit::{
-    AskForecast, DeciderForecast, ForecastReading, PeriodForecast, SiteForecast, SiteId, UnitId,
+    AskForecast, DeciderForecast, ForecastReading, PeriodForecast, ProductionPlanReceipt,
+    SiteForecast, SiteId, UnitId,
 };
 use babylon_practice_contract::{
     OrganizerConfig, OrganizerState, OrganizerStrikeAskForecast, OrganizerStrikeDeciderForecast,
@@ -29,6 +30,28 @@ pub struct StrikeForecastReceipts {
     period: u64,
     /// Each household group's workers at each workplace as the next period opens.
     workers: Vec<GroupWorkers>,
+    /// How long each workplace could go on selling from its finished stock (ADR349 R12).
+    stock_cover: BTreeMap<SiteId, u64>,
+}
+
+/// How long each workplace's finished stock would meet what was wanted of it in the period that closed, sent or
+/// still waiting, in thousandths of such a period rounded down. A workplace that makes several goods is told by
+/// the one that runs out first. One that makes only services keeps no stock and has no row.
+fn stock_cover(plans: &[ProductionPlanReceipt]) -> BTreeMap<SiteId, u64> {
+    let mut covers = BTreeMap::new();
+    for plan in plans {
+        let wanted = u128::from(plan.dispatched_quantity) + u128::from(plan.unshipped_quantity);
+        let Some(cover) = (u128::from(plan.closing_output_stock) * 1_000).checked_div(wanted)
+        else {
+            continue;
+        };
+        let cover = u64::try_from(cover).unwrap_or(u64::MAX);
+        covers
+            .entry(plan.site_id)
+            .and_modify(|least: &mut u64| *least = cover.min(*least))
+            .or_insert(cover);
+    }
+    covers
 }
 
 impl StrikeForecastReceipts {
@@ -42,6 +65,7 @@ impl StrikeForecastReceipts {
                 .iter()
                 .map(GroupWorkers::of)
                 .collect(),
+            stock_cover: stock_cover(&receipts.production_plans),
         }
     }
 
@@ -136,7 +160,8 @@ fn forecasts_at(
         )
         .map_err(MaterialWorldError::PayFight)?;
         if let Some(forecast) = forecast {
-            forecasts.push(disclosed(terms, &forecast)?);
+            let cover = receipts.stock_cover.get(&site_id).copied();
+            forecasts.push(disclosed(terms, &forecast, cover)?);
         }
     }
     Ok(forecasts)
@@ -150,6 +175,7 @@ fn count(periods: u64) -> Result<u32, MaterialWorldError> {
 fn disclosed(
     workplace: OrganizerStrikeTerms,
     forecast: &SiteForecast,
+    stock_cover_millis: Option<u64>,
 ) -> Result<OrganizerStrikeForecast, MaterialWorldError> {
     Ok(OrganizerStrikeForecast {
         workplace,
@@ -159,6 +185,7 @@ fn disclosed(
         lost_profit_micros: forecast.lost_profit.micro_units(),
         unstruck_periods: count(forecast.unstruck_periods)?,
         employer_count_micros: forecast.employer_count.micro_units(),
+        stock_cover_millis,
         asks: forecast
             .asks
             .iter()
@@ -200,5 +227,44 @@ fn period(row: &PeriodForecast) -> OrganizerStrikePeriodForecast {
         withheld_hours: row.withheld,
         count_if_no_profit_micros: row.count_if_no_profit.micro_units(),
         count_if_full_only_micros: row.count_if_full_only.micro_units(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use babylon_material_circuit::ProcessId;
+
+    fn plan(site: u8, [sent, waiting, stock]: [u64; 3]) -> ProductionPlanReceipt {
+        ProductionPlanReceipt {
+            period: 3,
+            next_period: 4,
+            process_id: ProcessId::from_bytes([site; 32]),
+            site_id: SiteId::from_bytes([site; 32]),
+            dispatched_quantity: sent,
+            unshipped_quantity: waiting,
+            closing_output_stock: stock,
+            output_buffer: 0,
+            planned_batches: 0,
+        }
+    }
+
+    /// The good that runs out first tells how long a workplace could go on selling, and one nobody wanted tells
+    /// nothing.
+    #[test]
+    fn a_workplaces_stock_covers_what_was_wanted_of_it() {
+        let covers = stock_cover(&[
+            plan(1, [80, 20, 150]),
+            plan(2, [100, 0, 300]),
+            plan(2, [100, 0, 50]),
+            plan(2, [0, 0, 9]),
+            plan(3, [0, 0, 40]),
+            plan(4, [10, 0, 0]),
+        ]);
+        let told = |site: u8| covers.get(&SiteId::from_bytes([site; 32])).copied();
+        assert_eq!(told(1), Some(1_500));
+        assert_eq!(told(2), Some(500));
+        assert_eq!(told(3), None);
+        assert_eq!(told(4), Some(0));
     }
 }

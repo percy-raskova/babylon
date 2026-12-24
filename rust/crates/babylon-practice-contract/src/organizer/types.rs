@@ -327,6 +327,11 @@ pub struct OrganizerStrikeForecast {
     /// What stoppages there have cost the employer within the year already, in micros.
     #[serde(with = "super::nonnegative_decimal_i128")]
     pub employer_count_micros: i128,
+    /// How long the workplace could go on selling from its finished stock, in thousandths of a period of what was
+    /// wanted of it in the period that closed (ADR349 R12); absent where it makes nothing that can be stocked, or
+    /// nothing was wanted.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stock_cover_millis: Option<u64>,
     /// The forecast of each ask, from one step to the most a call may ask.
     pub asks: Vec<OrganizerStrikeAskForecast>,
 }

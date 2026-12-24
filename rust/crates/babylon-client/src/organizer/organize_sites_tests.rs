@@ -81,6 +81,7 @@ fn forecast(
         lost_profit_micros: lost * 1_000_000,
         unstruck_periods: 13,
         employer_count_micros: 0,
+        stock_cover_millis: None,
         asks: vec![ask(1, None), ask(4, wins_after)],
     }
 }

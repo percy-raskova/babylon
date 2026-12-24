@@ -55,6 +55,7 @@ mod pay_cuts;
 pub(crate) mod processing_feedback;
 mod reading_entry;
 pub(crate) mod resource_hud;
+mod strike_cards;
 mod strike_fund;
 mod strike_sites;
 mod table_room;
@@ -539,6 +540,7 @@ pub(crate) mod tests {
             aid: Vec::new(),
             pending_aid: Vec::new(),
             aid_resolutions: Vec::new(),
+            fights: Vec::new(),
             city_pd_encounters: vec![encounter_fixture()],
             view,
             pending: None,
@@ -1062,6 +1064,7 @@ pub(crate) mod tests {
                     aid: Vec::new(),
                     pending_aid: Vec::new(),
                     aid_resolutions: Vec::new(),
+                    fights: Vec::new(),
                     city_pd_encounters: Vec::new(),
                     view: client.view.clone().expect("the fixture value clones"),
                     pending: Some(accepted.clone()),
@@ -1195,6 +1198,7 @@ pub(crate) mod tests {
                         aid: Vec::new(),
                         pending_aid: Vec::new(),
                         aid_resolutions: Vec::new(),
+                        fights: Vec::new(),
                         city_pd_encounters: Vec::new(),
                         view: client.view.clone().expect("the fixture value clones"),
                         pending: None,

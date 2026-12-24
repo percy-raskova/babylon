@@ -768,6 +768,7 @@ fn forecast(site: u8, wins_after: Option<u32>) -> OrganizerStrikeForecast {
         lost_profit_micros: 380_000_000,
         unstruck_periods: 13,
         employer_count_micros: 0,
+        stock_cover_millis: None,
         asks: vec![OrganizerStrikeAskForecast {
             asked_steps: 1,
             year_of_ask_micros: 0,

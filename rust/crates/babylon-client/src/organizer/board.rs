@@ -452,30 +452,30 @@ fn comparison_cards(pair: &mut ChildSpawnerCommands) {
             DeclaredSurface::new(SurfaceId::OrganizerWorkspace),
         ))
         .with_children(|card| {
-            card.spawn(glyph(super::action_style::glyph(choice), 40.0))
-                .insert(CardGlyph(i))
-                .entry::<Node>()
-                .and_modify(|mut node| {
-                    node.position_type = PositionType::Absolute;
-                    node.right = px(22);
-                    node.top = px(16);
-                });
-            card.spawn((
-                ui::text("", 12.0, PRINT),
-                CardLine {
-                    slot: i,
-                    field: CardField::Status,
-                },
-            ))
-            .insert(ObserverFontRole::Exact);
-            card.spawn((
-                ui::text("", 20.0, PRINT),
-                CardLine {
-                    slot: i,
-                    field: CardField::Title,
-                },
-            ))
-            .insert(ObserverFontRole::Display);
+            // The glyph stands beside the head, so no line of it runs under the glyph.
+            card.spawn(lay_out::rank(12.0)).with_children(|top| {
+                top.spawn(lay_out::filling(lay_out::file(3.0)))
+                    .with_children(|head| {
+                        head.spawn((
+                            ui::text("", 12.0, PRINT),
+                            CardLine {
+                                slot: i,
+                                field: CardField::Status,
+                            },
+                        ))
+                        .insert(ObserverFontRole::Exact);
+                        head.spawn((
+                            ui::text("", 20.0, PRINT),
+                            CardLine {
+                                slot: i,
+                                field: CardField::Title,
+                            },
+                        ))
+                        .insert(ObserverFontRole::Display);
+                    });
+                top.spawn(glyph(super::action_style::glyph(choice), 40.0))
+                    .insert(CardGlyph(i));
+            });
             card.spawn(ui::text("Cost: ", 14.0, PRINT))
                 .with_children(|line| {
                     line.spawn((
@@ -988,7 +988,7 @@ pub(super) fn install(app: &mut App) {
     super::contact_table::install(app);
     super::doctrine_table::install(app);
     super::processing_feedback::install(app);
-    super::strike_sites::install(app);
+    super::strike_cards::install(app);
     super::organize_sites::install(app);
     super::campaign::install(app);
     super::government::install(app);

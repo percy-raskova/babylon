@@ -1556,10 +1556,14 @@ fn says(world: &World, control: Entity, label: &str) -> bool {
             .is_some_and(|parts| parts.iter().any(|part| says(world, part, label)))
 }
 
-/// The lines written on a card, without the picture beside them.
+/// The lines written on a card from the top down, without the picture beside them.
 pub(super) fn written(world: &World, card: &Children) -> Vec<Entity> {
     card.iter()
-        .filter(|part| world.get::<Text>(*part).is_some())
+        .flat_map(|part| match world.get::<Children>(part) {
+            _ if world.get::<Text>(part).is_some() => vec![part],
+            Some(parts) => written(world, parts),
+            None => Vec::new(),
+        })
         .collect()
 }
 

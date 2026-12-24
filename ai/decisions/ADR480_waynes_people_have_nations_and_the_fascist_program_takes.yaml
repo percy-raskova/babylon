@@ -74,6 +74,14 @@ ADR480_waynes_people_have_nations_and_the_fascist_program_takes:
     N7. SHOWN ONLY. Nation against nation is the main contradiction inside the
     country, and it is measured and shown. No rule reads it to decide a class's
     corner, except through what the program pays and takes (R2, R3).
+
+    N8. IT IS ON SCREEN. A board, "The nations of Wayne", says who lives in the
+    county by nation and how many are counted twice, whose hours went against the
+    bosses, the landlords and the police, and which were national liberation,
+    and the program's public record: since when, what it took this period and from
+    whom, whom it paid, and what it takes next. The period's news tells the
+    program once as it becomes law and once as it ends. Its name in the game is
+    the Homestead Preference, the game's own invention.
   not_built_yet: |
     The registry row feature/nationalism-guard does not exist, and the wiring gate
     refuses the household fields of this record until it does. It goes live only
@@ -85,8 +93,7 @@ ADR480_waynes_people_have_nations_and_the_fascist_program_takes:
     - an oppressed nation's owners winning a seat or a contract for themselves
       counts with the order (R1.2), and their organization is a faction and never
       the player's (R1.3);
-    - the program also pays whoever draws a repression wage (R2);
-    - the program and the nations on screen, in the record and the inspector.
+    - the program also pays whoever draws a repression wage (R2).
   left_for_later: |
     Police and jail by nation, once prisons are in; homes and jobs by nation;
     places outside Wayne, where nobody is counted and the program takes from and

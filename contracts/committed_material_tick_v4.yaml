@@ -184,6 +184,12 @@ receipts:
       public_debt_sale: 11
       public_debt_interest: 12
       public_debt_repayment: 13
+      rent: 14
+      rent_withheld: 15
+      rent_released: 16
+      rent_returned: 17
+      mortgage_payment: 18
+      rent_take: 19
     unused_identity: Cash purposes require exactly 32 zero bytes.
   rows:
     - {tag: 1, fields: [process_id, site_id, planned_batches, produced_batches], width: 80}
@@ -673,7 +679,7 @@ receipts:
     At most N first-pass orders plus N new procurement orders after generated retail principals retire.
     Delivery principals remain live through both passes, so dispatch and local-transfer families retain N.
   maximum_member_and_wage_accrual_rows: 131072
-  maximum_procurement_rows: 262144
+  maximum_procurement_rows: 524288
   maximum_income_account_rows: 131072
   maximum_aid_rows: 458752 # Five fresh leg rows plus two due-lot rows times 65536.
   maximum_collection_rows: 1 # One original authenticated collection ruling per period.

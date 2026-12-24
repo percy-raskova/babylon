@@ -5,6 +5,9 @@
 //! buys its machines at home ways to its N nearest makers at home, the dealt one among them, so that a market
 //! policy that lets any maker with stock fill an order (`equipment_from_any_maker`) has makers to choose among.
 //! Nothing is read where the scenario does not set it.
+//!
+//! The adjusted economy gives the buyers of stored goods in the counties the same (ADR392 B13): a way to each of
+//! their nearest makers at home, beside the makers they were dealt, whatever they buy the good for.
 use super::markets::ProviderLocations;
 use super::routes::Network;
 use super::{dealing, ActorContext, Builder, Result};
@@ -37,7 +40,15 @@ impl Ways {
         })
     }
 
-    /// The makers a buyer gets a way to beside the one it was dealt: the nearest at home from whose location a
+    /// The ways of the buyers of one stored good: the nearest makers under the adjusted economy, else nothing.
+    pub(super) fn of_goods(builder: &Builder<'_>) -> Option<Self> {
+        builder.policy.economy_adjustment.then(|| Self {
+            most: usize::from(super::adjusted::ADJUSTED_GOODS_MAKERS),
+            near: BTreeMap::new(),
+        })
+    }
+
+    /// The makers a buyer gets a way to beside those it was dealt: the nearest at home from whose location a
     /// route can be built to the buyer's, the buyer itself never.
     ///
     /// # Errors
@@ -48,7 +59,7 @@ impl Ways {
         network: &mut Network<'_>,
         (locations, cargo): (&ProviderLocations, CargoClass),
         buyer: &ActorContext,
-        dealt: SiteId,
+        dealt: &[SiteId],
     ) -> Result<Vec<SiteId>> {
         if !self.near.contains_key(&buyer.location) {
             let found = self.nearest(builder, network, (locations, cargo), buyer.location)?;
@@ -57,8 +68,8 @@ impl Ways {
         Ok(self.near[&buyer.location]
             .iter()
             .copied()
-            .filter(|&maker| maker != dealt && maker != buyer.site_id)
-            .take(self.most.saturating_sub(1))
+            .filter(|&maker| !dealt.contains(&maker) && maker != buyer.site_id)
+            .take(self.most.saturating_sub(dealt.len()))
             .collect())
     }
 

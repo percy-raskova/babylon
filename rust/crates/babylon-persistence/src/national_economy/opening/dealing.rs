@@ -4,6 +4,7 @@
 //! dealing reads no price and no want amount, and of a recipe only whether a trade buys the service at all.
 use super::markets::{self, Preferences, ProviderLocations, Providers};
 use super::routes::{self, Network};
+use super::ways::Ways;
 use super::{ActorContext, Builder, NationalOpeningError, Result};
 use crate::national_economy::{GameCommodity, NationalGamePolicy};
 use crate::national_transport::CargoClass;
@@ -1159,6 +1160,7 @@ pub(super) fn deal_goods(
                 dealt.get(&AccountId::Site(row.need.buyer)),
             )?;
         }
+        ways_at_home(builder, (network, cargo), (&good, locations), &home, &dealt)?;
         let beyond = customs(
             builder,
             abroad.iter().map(|row| (row.need.buyer, row.country)),
@@ -1192,6 +1194,42 @@ pub(super) fn deal_goods(
                     cash_floor: markets::payroll(builder, row.need.buyer)?,
                 })?;
             }
+        }
+    }
+    Ok(())
+}
+
+/// A supply way from each buyer at home to its nearest makers of the good at home, beside the makers it was dealt
+/// (ADR392 B13). A way carries nothing by itself: restocking asks its maker only for what nearer ones did not send.
+/// None without the adjusted economy.
+fn ways_at_home(
+    builder: &mut Builder<'_>,
+    (network, cargo): (&mut Network<'_>, CargoClass),
+    (good, locations): (&GameCommodity, &ProviderLocations),
+    rows: &[Split],
+    dealt: &BTreeMap<AccountId, Vec<Share>>,
+) -> Result<()> {
+    let Some(mut ways) = Ways::of_goods(builder) else {
+        return Ok(());
+    };
+    let buyers: BTreeSet<SiteId> = rows
+        .iter()
+        .filter(|row| row.home > 0)
+        .map(|row| row.need.buyer)
+        .collect();
+    for buyer in buyers {
+        let own: Vec<SiteId> = dealt
+            .get(&AccountId::Site(buyer))
+            .into_iter()
+            .flatten()
+            .map(|share| share.maker)
+            .collect();
+        let actor = &builder.actors[&buyer];
+        let to = actor.location;
+        for maker in ways.beside(builder, network, (locations, cargo), actor, &own)? {
+            let from = builder.actors[&maker].location;
+            let way = routes::supply_way((maker, from), (buyer, to), good, cargo);
+            builder.opening.logistics.supplier_routes.push(way);
         }
     }
     Ok(())

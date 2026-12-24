@@ -14,6 +14,8 @@ mod inspection_copy;
 
 #[path = "observer_material_live/journal_queue.rs"]
 mod journal_queue;
+#[path = "observer_material_live/saved_view.rs"]
+mod saved_view;
 
 #[path = "observer_material_live/labor_storage_sql.rs"]
 mod labor_storage_sql;

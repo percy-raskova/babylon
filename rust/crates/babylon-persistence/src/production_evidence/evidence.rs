@@ -5,7 +5,7 @@ use crate::production_projection::diagnostics::{Stage, Timing};
 use crate::observer_reader::{ObserverEconomySnapshot, ObserverVisibility};
 use crate::production_observation::ProductionSnapshot;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use sha2::{Digest as _, Sha256};
 
@@ -33,7 +33,7 @@ pub(crate) const MAX_PHYSICAL_ROWS: usize = 1_114_112;
 // Designed ceiling for the streamed national presentation body.
 pub(crate) const MAX_EVIDENCE_BYTES: usize = 1_000_000_000;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct ProductionEvidenceDigest {
     sha256: [u8; 32],
     body_bytes: usize,

@@ -328,7 +328,8 @@ pub(super) struct PlantTables {
     provider: BTreeMap<Product, Vec<ServiceInputPolicy>>,
     /// The supplier of the first replenishment row of each (buyer, good, unit).
     supplier: BTreeMap<Product, SiteId>,
-    /// The suppliers of every replenishment row of each (buyer, good, unit), in the rows' order.
+    /// The suppliers of every replenishment row of each (buyer, good, unit), in the rows' order; where restocking
+    /// asks the soonest maker first, then the makers of its supply ways.
     suppliers: BTreeMap<Product, Vec<SiteId>>,
     /// Whether the test of inputs reads every supplier (`restart_reads_every_supplier`).
     every_supplier: bool,
@@ -351,12 +352,22 @@ impl PlantTables {
         labour: &[LaborCoefficient],
     ) -> Self {
         let policy = catalog.market_clearing.as_ref();
+        let mut suppliers = all_by(
+            &recurring.replenishment,
+            |row| (row.buyer_site_id, row.good_id, row.unit_id),
+            |row| row.supplier_site_id,
+        );
+        // Restocking may ask any maker the buyer has a way to for what its own do not send (ADR392 B13).
+        if policy.is_some_and(|policy| policy.restock_soonest_maker_first) {
+            for way in &catalog.supplier_routes {
+                let product = (way.buyer_site_id, way.good_id, way.unit_id);
+                if let Some(makers) = suppliers.get_mut(&product) {
+                    makers.push(way.supplier_site_id);
+                }
+            }
+        }
         Self {
-            suppliers: all_by(
-                &recurring.replenishment,
-                |row| (row.buyer_site_id, row.good_id, row.unit_id),
-                |row| row.supplier_site_id,
-            ),
+            suppliers,
             every_supplier: policy.is_some_and(|policy| policy.restart_reads_every_supplier),
             unoffered_free: policy.is_some_and(|policy| policy.restart_prices_unoffered_input_free),
             process_at: first_by(
@@ -1774,7 +1785,8 @@ mod tests {
             MarketClearingPolicy, MarketClearingReceipt, MarketMoment, MaterialCatalogDefinition,
             MemberLaborCapacityRow, MerchantHandling, MerchantHandlingCoefficient, MerchantRole,
             MonetaryBook, OwnershipClaim, PriceDecision, PriceReceipt, ReplenishmentPolicy,
-            SellerOffer, ServiceStage, SiteLogisticsNode, StaffingMemberId,
+            RouteId, SellerOffer, ServiceStage, SiteLogisticsNode, StaffingMemberId, SupplierRoute,
+            SupplierTransport,
         };
 
         const STOPPED: u32 = 2_500;
@@ -1870,6 +1882,7 @@ mod tests {
                     households_budget_each_need: false,
                     equipment_fund_before_payout: false,
                     restock_moves_to_other_makers: false,
+                    restock_soonest_maker_first: false,
                     public_budgets_spend_idle_cash: false,
                     restart_reads_every_supplier: false,
                     restart_prices_unoffered_input_free: false,
@@ -2808,6 +2821,43 @@ mod tests {
                 ),
                 [workplace(2), third]
             );
+            Ok(())
+        }
+
+        #[test]
+        fn a_maker_of_a_way_beside_the_rows_counts_where_the_soonest_is_asked_first() -> Result<()>
+        {
+            let (catalog, mut transition) =
+                two_goods(dollars(100), (dollars(20), dollars(10), dollars(500)))?;
+            let third = workplace(3);
+            stock_of_b(&mut transition, third, 1);
+            let mut definition = catalog.into_definition();
+            definition.site_logistics_nodes.push(SiteLogisticsNode {
+                site_id: third,
+                node_id: LogisticsNodeId::from_bytes(third.as_bytes()),
+            });
+            definition.supplier_routes.push(SupplierRoute {
+                buyer_site_id: workplace(1),
+                supplier_site_id: third,
+                good_id: second_good(),
+                unit_id: unit(),
+                route_id: RouteId::from_bytes([9; 32]),
+                transport_kind: SupplierTransport::Local,
+            });
+            let makers = |soonest: bool| -> Result<Vec<SiteId>> {
+                let mut definition = definition.clone();
+                definition
+                    .market_clearing
+                    .as_mut()
+                    .expect("the fixture clears its markets")
+                    .restock_soonest_maker_first = soonest;
+                let catalog = MaterialCatalog::try_new(definition)?;
+                let tables = CloseTables::build(&catalog, &transition)?;
+                let product = (workplace(1), second_good(), unit());
+                Ok(rows_at(&tables.plant.suppliers, &product).to_vec())
+            };
+            assert_eq!(makers(false)?, [workplace(2)]);
+            assert_eq!(makers(true)?, [workplace(2), third]);
             Ok(())
         }
 

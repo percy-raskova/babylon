@@ -237,6 +237,7 @@ def distribution_environment(root: Path, environment: Mapping[str, str]) -> dict
     require_docker(root, common)
     # City PD's model is one download for every version, so it stays out of the version's folder.
     model = decision_model.DecisionModel.under(player_data(environment) / "models")
+    common["BABYLON_GAME_VERSION"] = version
     common.setdefault("BABYLON_LLAMA_SERVER", str(model.server))
     common.setdefault("BABYLON_D1_WEIGHTS", str(model.weights))
     for variable, default in (
@@ -655,6 +656,10 @@ def _stop(child: subprocess.Popen[bytes]) -> None:
                 ) from error
 
 
+# What names the folder of the saved full views, and the game whose views they are.
+VIEW_PLACE = ("HOME", "XDG_CACHE_HOME", "BABYLON_GAME_VERSION")
+
+
 def _start_projections(
     binary: Path,
     root: Path,
@@ -667,6 +672,8 @@ def _start_projections(
         "BABYLON_RUNTIME_DSN": writer["BABYLON_RUNTIME_DSN"],
         "BABYLON_OBSERVER_DSN": reader["BABYLON_OBSERVER_DSN"],
     }
+    # It saves each period's full view where the client looks for it (ADR399).
+    environment |= {name: reader[name] for name in VIEW_PLACE if name in reader}
     try:
         return subprocess.Popen(
             [str(binary), "watch-database", "--session-stdin"],

@@ -262,8 +262,28 @@ ADR392_a_rule_cuts_a_region_off:
     police the people at work are the same number at every close through turn
     47, and part at turn 48, when the first region leaves. The figures of B10
     were read before it.
+    B13. A buyer at home turns to another maker when its own runs short, as a
+    buyer abroad does (ADR378) and as an order for a machine may (PER-379).
+    This is so for every stored good and every buyer in a county, shops as
+    well as plants. Until now such a buyer had one maker at home and one
+    abroad: 3,853 buyers of food had 3,993 makers at home between them. Once
+    the makers abroad were gone, a maker that ran dry took its buyers down
+    with it while others held stock. In one game, 14 turns after the last
+    region left, 73 makers of materials had sold out with 1.9 billion units
+    asked of them, and 218 held 8.6 billion.
+    The adjusted economy now gives each such buyer a supply way to its eight
+    nearest makers at home, those it was dealt among them, the number that
+    ADR466 gives buyers of machines. A way is no order: in an ordinary period
+    it carries nothing, and a buyer asks no more in all. What its own makers
+    did not send is asked, in the same close, of the makers whose goods take
+    the fewest periods to come, and only what those did not send is asked of
+    makers farther away (`restock_soonest_maker_first`). So the makers at
+    home are asked before the one abroad, and a region abroad asks the
+    regions near it before the far ones. A stopped workplace counts these
+    makers when it reads whether its inputs can be had. Money and goods move
+    by the rules that were there.
 
-    B13. PROFITS STAY WITH A REGION THAT LEFT (2026-12-24). B2 says that a
+    B14. PROFITS STAY WITH A REGION THAT LEFT (2026-12-24). B2 says that a
     region that breaks away sends the country nothing, and its workplaces
     went on paying owners here 32 to 35 thousand million dollars a period. The
     break now sets `region/profits-stay`, and while it stands the part of a
@@ -279,6 +299,15 @@ ADR392_a_rule_cuts_a_region_off:
     and the Director can overrule it.
 
   alternatives_rejected:
+    - >-
+      A restocking row to each of the eight makers, as ADR378 gives the
+      regions: some 220,000 rows more, over the 262,144 a state may hold, each
+      with a receipt a period and a unit on the road. The regions have a few
+      hundred buyers, the counties 31,000 buyers of a good.
+    - >-
+      A second maker abroad for each buyer at home: it softens what losing the
+      periphery does at home, which is the Director's to weigh, and it does
+      not mend the makers at home.
     - >-
       Port the old pack's extraction and tribute: it moves wealth between
       four kinds of class node. Hours through wages (ADR322, ADR365) replaced
@@ -307,5 +336,9 @@ ADR392_a_rule_cuts_a_region_off:
     still fight; left alone none breaks away at the opening; a politics that
     cannot be played is refused at capture; and nobody at home orders from a
     region that is shut (B12), whose parts `recurring/closed_ways.rs` tests; and from the period
-    India breaks away its workplaces pay nobody outside it (B13), whose parts
+    India breaks away its workplaces pay nobody outside it (B14), whose parts
     `financial/kept.rs` tests.
+    circuit tests/market_clearing/moved_restocking.rs: what a maker did not
+    sell goes to the soonest maker first, then farther, over a row or a way
+    beside the rows (B13). persistence tests/national_household_units.rs:
+    a_buyer_at_home_has_ways_to_its_nearest_makers.

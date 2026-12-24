@@ -1,8 +1,9 @@
 //! Native instances use the ordinary BSL declaration/type admission path.
 
 use super::national::NationalSources;
-use super::{EconomicCatalogError, EconomicOpening};
+use super::{EconomicCatalogError, EconomicHouseholdSeed, EconomicOpening};
 use crate::national_economy::companies::CompanyCapture;
+use crate::national_economy::homes::HomesOpening;
 use crate::national_economy::{GameAbroadPolitics, NationalAidCapture, NationalSupportClaimant};
 use babylon_bsl::scenario_seed::{
     EdgeSeed, GraphSeed, HyperedgeSeed, MemberSeed, NodeSeed, SeedAttribute, SeedValue,
@@ -216,15 +217,8 @@ pub(super) fn national_seed(
         return Err(EconomicCatalogError::Opening("extra workplace memory"));
     }
     for household in &opening.households {
-        nodes.push(node(
-            scope,
-            &household.subject,
-            "HOUSEHOLD",
-            vec![
-                attribute("household/persons", household.persons)?,
-                attribute("household/households", household.households)?,
-            ],
-        )?);
+        let fields = household_fields(household, sources.homes.as_ref())?;
+        nodes.push(node(scope, &household.subject, "HOUSEHOLD", fields)?);
     }
     for pool in &opening.staffing {
         for member in &pool.members {
@@ -255,6 +249,9 @@ pub(super) fn national_seed(
         nodes.extend(super::class_graph::class_bodies(scope, opening)?);
         nodes.extend(region_nodes(scope, opening, sources)?);
     }
+    if let Some(homes) = &sources.homes {
+        append_homes(scope, opening, homes, &mut nodes, &mut hyperedges)?;
+    }
     if city_pd.is_some() {
         nodes.push(node(
             scope,
@@ -273,6 +270,50 @@ pub(super) fn national_seed(
         )?);
     }
     GraphSeed::try_new(nodes, edges, hyperedges).map_err(EconomicCatalogError::from)
+}
+
+/// A household's opening fields: its persons and households, and where the country has homes, whose they are.
+fn household_fields(
+    household: &EconomicHouseholdSeed,
+    homes: Option<&HomesOpening>,
+) -> Result<Vec<SeedAttribute>> {
+    let mut fields = vec![
+        attribute("household/persons", household.persons)?,
+        attribute("household/households", household.households)?,
+    ];
+    if let Some(homes) = homes {
+        fields.extend(
+            homes
+                .household(household.principal_id)
+                .map_err(EconomicCatalogError::NationalOpening)?,
+        );
+    }
+    Ok(fields)
+}
+
+/// The landlords, their court, and what joins them to their tenants, owners and lender (ADR430).
+fn append_homes(
+    scope: &str,
+    opening: &EconomicOpening,
+    homes: &HomesOpening,
+    nodes: &mut Vec<NodeSeed>,
+    hyperedges: &mut Vec<HyperedgeSeed>,
+) -> Result<()> {
+    let mut names = BTreeMap::new();
+    for row in &opening.households {
+        names.insert(row.principal_id, local(scope, &row.subject)?.to_owned());
+    }
+    nodes.extend(
+        homes
+            .nodes()
+            .map_err(EconomicCatalogError::NationalOpening)?,
+    );
+    hyperedges.extend(
+        homes
+            .hyperedges(|principal| names.get(&principal).cloned())
+            .map_err(EconomicCatalogError::NationalOpening)?,
+    );
+    Ok(())
 }
 
 // Recipient classes have no fabricated staffing. Existing donor membership is

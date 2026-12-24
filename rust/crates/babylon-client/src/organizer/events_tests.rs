@@ -5,9 +5,10 @@ use crate::navigation::{support, GodMode, Perspective};
 use crate::observer::ObserverSession;
 use crate::organizer::events::{self, EventsRead, ReadPeriod};
 use crate::organizer::{OrganizerClient, OrganizerInspector};
+use babylon_persistence::{CampaignActor, CampaignNames};
 use babylon_practice_contract::{
     CausalEvent, DecisionKind, EventActor, EventCause, EventCost, EventDecision, EventKind,
-    EventPractice, GridCell, PracticeId,
+    EventPractice, EventTarget, GridCell, PracticeId,
 };
 use bevy::prelude::*;
 use serde_json::json;
@@ -26,7 +27,7 @@ fn read_period() -> ReadPeriod {
             column: GridCell::COLUMN_POPULATION,
         }),
         practice: Some(EventPractice::Practice(PracticeId::Organize)),
-        target: None,
+        target: Some(EventTarget::Households),
         site: None,
         causes: vec![EventCause::Decision(ORDER)],
         draws: vec![],
@@ -43,6 +44,7 @@ fn read_period() -> ReadPeriod {
         actor: None,
         cell: None,
         practice: None,
+        target: None,
         causes: vec![EventCause::Event(act.event_id())],
         writes: vec!["organizer/Reinforced".into()],
         cost: EventCost::default(),
@@ -58,6 +60,13 @@ fn read_period() -> ReadPeriod {
             &json!({"command": {"choice": "reinforce"}, "odds": {"reinforce": 3}}),
         )
         .expect("a JSON body")],
+        names: CampaignNames {
+            actors: vec![CampaignActor {
+                actor: EventActor::Organization(90),
+                name: "Wayne Organizing Collective".into(),
+            }],
+            workplaces: vec![],
+        },
     }
 }
 
@@ -72,8 +81,8 @@ const GOD_ONLY: [&str; 4] = [
 /// What the full view shows of the fixture's period in either mode.
 const EITHER: [&str; 4] = [
     "Events of period 3 · 2 recorded",
-    "#0 · Act · Organization 90 · Organize · Project power / Population · 8 hours · $0.00",
-    "after #0 · Act · Organization 90 · Organize",
+    "#0 · Act · Wayne Organizing Collective · Organize · to the county's households · Project power / Population · 8 hours · $0.00",
+    "after #0 · Act · Wayne Organizing Collective · Organize",
     "decided by an accepted organizer order",
 ];
 
@@ -220,5 +229,8 @@ fn a_read_that_is_refused_shows_its_refusal_and_no_event() {
         reading.starts_with("The events of period 2 were not read: "),
         "{reading}"
     );
-    assert!(!reading.contains("Organization 90"), "{reading}");
+    assert!(
+        !reading.contains("Wayne Organizing Collective"),
+        "{reading}"
+    );
 }

@@ -94,11 +94,14 @@ pub enum DecisionKind {
     /// A motion of the county's body that lapsed without a roll call, its mover holding no seat
     /// (ADR364, design D.3), which the lapse's event cites.
     CountyMotionLapsed,
+    /// What a landlord did about its tenants in the period, with its books (ADR430): whom it filed on, whom the
+    /// court's officers put out for it, and how a rent strike against it ended.
+    LandlordDecision,
 }
 
 impl DecisionKind {
     /// Every kind, in stored-word order.
-    pub const ALL: [Self; 12] = [
+    pub const ALL: [Self; 13] = [
         Self::CityPdDecision,
         Self::CountyDebtDecision,
         Self::CountyElection,
@@ -107,6 +110,7 @@ impl DecisionKind {
         Self::CountyMotionLapsed,
         Self::CountyRollCall,
         Self::ForceDecision,
+        Self::LandlordDecision,
         Self::OrganizationMembership,
         Self::OrganizerCommitment,
         Self::OrganizerStandingWork,
@@ -129,6 +133,7 @@ impl DecisionKind {
             Self::CountyRollCall => "county_roll_call",
             Self::CountyLaw => "county_law",
             Self::CountyMotionLapsed => "county_motion_lapsed",
+            Self::LandlordDecision => "landlord_decision",
         }
     }
 }

@@ -149,7 +149,7 @@ use babylon_practice_contract::OrganizerCommitment;
 use babylon_practice_contract::OrganizerPeriodJournal;
 use babylon_practice_contract::OrganizerPeriodTimeResources;
 use babylon_practice_contract::{
-    OrganizerConfig, OrganizerError, OrganizerState, OrganizerWorkplaceFacts,
+    OrganizerConfig, OrganizerError, OrganizerLandlord, OrganizerState, OrganizerWorkplaceFacts,
 };
 use std::borrow::Cow;
 use std::fmt::Formatter;
@@ -418,11 +418,21 @@ pub const RECEIPT_ROW_BYTES: [usize; RECEIPT_FAMILY_COUNT] = [
     agency_paid_receipt::ROW_BYTES,
 ];
 
+/// The rows of a zero-based family that the largest register is measured with. A family's own limit, but for the
+/// procurement receipts: they stay at the figure they had before a buyer had ways beside its rows, so the largest
+/// register, and the column that stores it, stay as they were. No period fills every family at once.
+const fn full_register_rows(index: usize) -> usize {
+    match index {
+        15 => babylon_material_circuit::MAX_REPLENISHMENT_POLICIES,
+        _ => receipt_row_limit(index),
+    }
+}
+
 pub(crate) const fn maximum_material_receipt_bytes() -> usize {
     let mut total = RECEIPT_DOMAIN.len() + 12 + RECEIPT_FAMILY_COUNT * 9;
     let mut index = 0;
     while index < RECEIPT_FAMILY_COUNT {
-        total += receipt_row_limit(index) * RECEIPT_ROW_BYTES[index];
+        total += full_register_rows(index) * RECEIPT_ROW_BYTES[index];
         index += 1;
     }
     total
@@ -1504,6 +1514,7 @@ impl MaterialWorldRegister {
             venue_sources: venue_sources.to_vec(),
             organization_household_pay,
             forces: *forces,
+            landlords: Vec::new(),
             pay_steps: Vec::new(),
         })
     }
@@ -1712,12 +1723,18 @@ pub struct PreparedMaterialWorld {
     /// The state and federal forces the campaign carries, recomputed at admission and never
     /// stored (ADR347 E.2).
     forces: StateForces,
+    /// What the public sees of the county's landlords at this close (ADR430), for the organizer's record.
+    landlords: Vec<OrganizerLandlord>,
     /// Each employer's step of pay at the close (PF4), in site and unit order: what the period's causal
     /// events and its news read. The successor holds the new rates; the steps are no part of its bytes.
     pay_steps: Vec<PayStepReceipt>,
 }
 
 impl PreparedMaterialWorld {
+    /// Hold the close's reading of the county's landlords until the organizer's period is resolved.
+    pub(crate) fn read_landlords(&mut self, landlords: Vec<OrganizerLandlord>) {
+        self.landlords = landlords;
+    }
     /// The candidate with the steps of pay its close's staffing decided.
     #[must_use]
     pub(crate) fn with_pay_steps(mut self, pay_steps: Vec<PayStepReceipt>) -> Self {
@@ -1908,6 +1925,7 @@ impl PreparedMaterialWorld {
         mut journal: OrganizerPeriodJournal,
         resolver: &StableElementResolver,
     ) -> Result<(), MaterialWorldError> {
+        organizer.landlords.clone_from(&self.landlords);
         let entries = journal.latest().ok_or(MaterialWorldError::Wire)?;
         let uses = organizer_time::uses(
             &config,
@@ -2087,10 +2105,11 @@ impl PreparedMaterialWorld {
         &mut self,
         catalog: &MaterialCatalog,
         config: OrganizerConfig,
-        state: OrganizerState,
+        mut state: OrganizerState,
         journal: OrganizerPeriodJournal,
         resolver: &StableElementResolver,
     ) -> Result<(), MaterialWorldError> {
+        state.landlords.clone_from(&self.landlords);
         self.register = self.register.with_sections(
             catalog,
             RegisterSections {
@@ -2543,7 +2562,8 @@ pub const fn receipt_row_limit(index: usize) -> usize {
         19 => STORED_SERVICE_RECEIPTS_PER_PERIOD,
         30 => babylon_material_circuit::MAX_INSTALLED_EQUIPMENT_COHORTS,
         11 | 27 | 28 | 40 => babylon_material_circuit::MAX_STAFFING_MEMBERS,
-        15 => babylon_material_circuit::MAX_REPLENISHMENT_POLICIES,
+        // One receipt a restocking order: a buyer orders over its rows, and over its ways beside them.
+        15 => babylon_material_circuit::MAX_SUPPLIER_ROUTES,
         18 | 24 => babylon_material_circuit::MAX_MONETARY_ACCOUNTS,
         25 | 37 => babylon_material_circuit::MAX_OWNERSHIP_CLAIMS,
         34 => babylon_material_circuit::MAX_AID_RECEIPTS_PER_PERIOD,

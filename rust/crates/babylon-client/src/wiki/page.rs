@@ -539,14 +539,17 @@ fn drive_wiki_page(
     // The page starts from what the client already read of this period: reading the country again takes most of a
     // minute. Each card still checks that what it is handed is of the period the page asks for.
     let (reader, cursor) = observation
+        .as_ref()
         .filter(|_| request.visibility == ObserverVisibility::FullObserver)
         .and_then(|observation| observation.full_evidence(request.campaign))
         .unzip();
+    let saved = observation.and_then(|observation| observation.saved_readings(request.campaign));
     let snapshot = identity.committed_snapshot().cloned();
     let task = AsyncComputeTaskPool::get().spawn(async move {
         let held = access::PageReads {
             reader,
             cursor,
+            saved,
             snapshot,
         };
         access::over_one_reading(held, || fetch_page(read_request))

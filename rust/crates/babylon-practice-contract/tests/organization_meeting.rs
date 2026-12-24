@@ -6,10 +6,11 @@ use std::collections::BTreeSet;
 use babylon_practice_contract as practice_contract;
 use babylon_practice_contract::{
     ActionMandate, AgendaItem, AgendaItemKey, AssignedWorkObservation, CausalEvent, EventActor,
-    EventCause, EventCost, EventId, EventKind, EventLog, GridCell, LiberalAct, LiberalActDetail,
-    LiberalActKind, MeetingChoice, MeetingError, MeetingObservations, MeetingSitting, MeetingTerms,
-    MemberRole, NodeTag, OrganizationMember, OrganizationMemberId, OrganizationRoster,
-    OrganizingActionObservation, PublicRecordObservation, PublicRecordSource, SlideRecord,
+    EventCause, EventCost, EventId, EventKind, EventLog, EventTarget, GridCell, LiberalAct,
+    LiberalActDetail, LiberalActKind, MeetingChoice, MeetingError, MeetingObservations,
+    MeetingSitting, MeetingTerms, MemberRole, NodeTag, OrganizationMember, OrganizationMemberId,
+    OrganizationRoster, OrganizingActionObservation, PublicRecordObservation, PublicRecordSource,
+    SlideRecord,
 };
 
 const ORGANIZATION: u64 = 101;
@@ -59,7 +60,7 @@ fn evidence_event(ordinal: u32) -> CausalEvent {
         actor: Some(EventActor::Organization(ORGANIZATION)),
         cell: None,
         practice: None,
-        target: None,
+        target: Some(EventTarget::Actor(EventActor::Organization(ORGANIZATION))),
         site: None,
         causes: vec![EventCause::Decision([0xe0; 32])],
         draws: Vec::new(),
@@ -679,6 +680,14 @@ fn meeting_choices_are_organization_acts_in_the_build_organization_cell() {
     for (event, item) in resolution.events.iter().zip(&items) {
         assert_eq!(event.kind, EventKind::Act);
         assert_eq!(event.actor, Some(EventActor::Organization(ORGANIZATION)));
+        assert_eq!(
+            event.target,
+            Some(EventTarget::Member {
+                organization: ORGANIZATION,
+                member: item.key().member.to_bytes(),
+            }),
+            "the member whose act the item is"
+        );
         assert_eq!(
             event.cell,
             Some(GridCell {

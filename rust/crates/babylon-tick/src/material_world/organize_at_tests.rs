@@ -129,7 +129,8 @@ fn first_close() -> (MaterialCatalog, MaterialCircuitTransition, PayFightReceipt
     let (catalog, world) = agency_control::opening_with_cash(20_000_000_000, 0);
     let transition = babylon_material_circuit::advance_material_circuit(&catalog, &world)
         .expect("the first close");
-    let mut receipts = PayFightReceipts::of(&transition, &[]).expect("the close's receipts");
+    let mut receipts =
+        PayFightReceipts::of(&catalog, &transition, &[]).expect("the close's receipts");
     receipts.workers = vec![GroupWorkers {
         household: agency_control::donor(),
         site_id: agency_control::site(agency_control::EMPLOYER),
@@ -374,7 +375,8 @@ fn a_working_slice_at_a_county_workplace_pays_dues_there_and_the_meeting_reads_t
         agency_control::cash(&opening, agency_control::organization()) + dues.amount.micro_units(),
         "the organization's account takes the dues and nothing else"
     );
-    let read = PayFightReceipts::of(&closed, &orders.share_dues).expect("the shares' receipts");
+    let read =
+        PayFightReceipts::of(&catalog, &closed, &orders.share_dues).expect("the shares' receipts");
     assert_eq!(
         read.share_pay,
         vec![SharePay {
@@ -416,7 +418,7 @@ fn a_working_slice_at_a_county_workplace_pays_dues_there_and_the_meeting_reads_t
     // Receipts that do not answer the orders one for one are refused.
     let mut twice = orders.share_dues.clone();
     twice.push(twice[0]);
-    assert!(PayFightReceipts::of(&closed, &twice).is_err());
+    assert!(PayFightReceipts::of(&catalog, &closed, &twice).is_err());
 }
 
 /// The organizer, a slice of one of the donors' households at the employer (invited in period 1),

@@ -80,6 +80,8 @@ fn weigh_with_dues(
         member_labor_use: &closed.transition.member_labor_use,
         withheld: &withheld,
         fund_payments: &fund_payments,
+        wear: &[],
+        sold_from_stock: &[],
     };
     let standing: Vec<StrikeFund> = funds
         .iter()
@@ -549,6 +551,8 @@ fn run_paying(opening: Period, payment: OrganizationPaymentOrder) -> Vec<Step> {
             member_labor_use: &closed.transition.member_labor_use,
             withheld: &withheld,
             fund_payments: &fund_payments,
+            wear: &[],
+            sold_from_stock: &[],
         };
         let (calls, funds) = if number >= 3 {
             (vec![call(SHOP_A, NATIONAL_STEPS)], vec![fund(SHOP_A)])
@@ -673,6 +677,8 @@ fn payments_past_the_organization_cash_refuse_the_weighing() {
         member_labor_use: &closed.transition.member_labor_use,
         withheld: &[],
         fund_payments: &[],
+        wear: &[],
+        sold_from_stock: &[],
     };
     let held = support::cash(
         &closed.transition.state,
@@ -888,6 +894,8 @@ fn dues_out_of_order_with_no_share_or_with_no_account_are_refused() {
         member_labor_use: &closed.transition.member_labor_use,
         withheld: &[],
         fund_payments: &[],
+        wear: &[],
+        sold_from_stock: &[],
     };
     let book = PayFightBook::default();
     let weigh = |rows: &[MemberDues]| {
@@ -965,6 +973,8 @@ fn a_fund_with_no_call_or_no_account_is_refused() {
         member_labor_use: &closed.transition.member_labor_use,
         withheld: &[],
         fund_payments: &[],
+        wear: &[],
+        sold_from_stock: &[],
     };
     let book = PayFightBook::default();
     let on = PayFightWeighings::On;
@@ -1016,6 +1026,8 @@ fn calls_out_of_order_or_asking_nothing_and_a_stale_state_are_refused() {
         member_labor_use: &closed.transition.member_labor_use,
         withheld: &withheld,
         fund_payments: &[],
+        wear: &[],
+        sold_from_stock: &[],
     };
     let book = PayFightBook::default();
     let on = PayFightWeighings::On;

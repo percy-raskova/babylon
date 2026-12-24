@@ -408,6 +408,8 @@ fn weigh_close(
             member_labor_use: &labor,
             withheld: &withheld,
             fund_payments: &fund_payments,
+            wear: &[],
+            sold_from_stock: &[],
         },
         &PayFightAsked {
             calls,

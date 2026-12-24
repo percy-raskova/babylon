@@ -29,6 +29,7 @@ use super::{
     OrganizerBill, OrganizerCampaignPayment, OrganizerElectionBook, OrganizerElectionTerms,
     OrganizerMemberHours, OrganizerMotion, OrganizerProgramme,
 };
+use super::{OrganizerCountyLandlord, OrganizerLandlord, OrganizerTenantAct};
 use super::{OrganizerPrisonNotice, OrganizerPrisonTerms, OrganizerPrisonWork};
 use crate::county_review::{ContactPreview, PositionKey};
 use crate::{EngagementBook, OrganizerEngagementRecord};
@@ -150,6 +151,10 @@ pub struct OrganizerConfig {
     /// captured when the campaign opens, in site and unit order (ADR360 R2). An empty list is not written.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub county_workplaces: Vec<OrganizerCountyWorkplace>,
+    /// The landlords of the organization's county whose tenants it may meet, captured when the campaign opens, in
+    /// identity order (ADR430). An empty list is not written.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub county_landlords: Vec<OrganizerCountyLandlord>,
     pub inquiry_hours: u64,
     pub contact_hours: u64,
     pub partner_response_hours: u64,
@@ -525,6 +530,19 @@ pub enum OrganizerChoice {
     MoveBill {
         bill: OrganizerBill,
     },
+    /// Meet the tenants of a landlord of the county, the organizer alone, on the contact hours: homes join the
+    /// tenants' committee (ADR430).
+    MeetTenants {
+        landlord: u64,
+    },
+    /// Call a rent strike: the committee at that landlord withholds its rent together (ADR430).
+    CallRentStrike {
+        landlord: u64,
+    },
+    /// End the rent strike at that landlord: the rent put aside is paid over (ADR430).
+    EndRentStrike {
+        landlord: u64,
+    },
     /// Fight an engagement at the hex `site` with a hand sealed from the movement's deck (Contact,
     /// the combat card duel; the Director's ruling of 2026-12-17).
     Engage(OrganizerEngagement),
@@ -703,6 +721,16 @@ pub enum OrganizerRefusal {
     /// A contract the organization won covers the workplace in the period the call would resolve:
     /// until its last period the organization calls no stoppage there (PF11, ADR323 F6).
     StrikeUnderContract,
+    /// The campaign captured no landlord of its county (ADR430).
+    TenantsUnavailable,
+    /// The landlord named is not one of the county's the campaign captured, or stands for many small ones.
+    NotACountyLandlord,
+    /// No home of that landlord is in the tenants' committee, so nobody would withhold rent.
+    NoOrganizedTenants,
+    /// A rent strike already stands at that landlord.
+    RentStrikeStands,
+    /// No rent strike stands at that landlord to end.
+    NoRentStrike,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -864,6 +892,10 @@ pub enum OrganizerOutcome {
     BillMoved,
     /// The organization fought an engagement; the period's journal carries the duel and its result.
     Engaged,
+    /// The organizer met the tenants of a landlord (ADR430).
+    TenantsMet,
+    RentStrikeCalled,
+    RentStrikeEnded,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -1007,6 +1039,13 @@ pub struct OrganizerState {
     /// reserves the State spent against it (Contact). Absent until the first engagement.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub engagement: Option<EngagementBook>,
+    /// What the organization did at a landlord's homes in the period that closed, which the next collection of
+    /// rent reads (ADR430).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tenant_act: Option<OrganizerTenantAct>,
+    /// What the public sees of each captured landlord as the period closed, in identity order (ADR430).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub landlords: Vec<OrganizerLandlord>,
 }
 
 /// Exact evidence produced by one resolved organizer period.
@@ -1288,6 +1327,12 @@ pub struct OrganizerView {
     /// and the periods it holds. Left off the wire where the campaign keeps no book or has won none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub won_contracts: Vec<OrganizationContract>,
+    /// The landlords of the county whose tenants the organization may meet, with their names (ADR430).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub county_landlords: Vec<OrganizerCountyLandlord>,
+    /// What the public sees of each of them as the last period closed (ADR430). Empty before the first close.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub landlords: Vec<OrganizerLandlord>,
     /// The cuts of pay at the close (ADR323, PF4). Absent until the world that moves pay discloses them from the
     /// period that closed.
     #[serde(default, skip_serializing_if = "Option::is_none")]

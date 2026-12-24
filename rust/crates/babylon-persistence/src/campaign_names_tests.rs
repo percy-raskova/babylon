@@ -1,8 +1,9 @@
 use super::CampaignActor;
-use crate::economic_catalog::{national_game_catalog_input, CapturedEconomicCatalog};
+use crate::economic_catalog::{self, CapturedEconomicCatalog};
 use crate::identity::CampaignId;
 use crate::material_runtime::MaterialRuntimeError;
-use babylon_practice_contract::{prison_workplace, OrganizerStrikeTerms};
+use babylon_practice_contract as practice_contract;
+use practice_contract::OrganizerStrikeTerms;
 use std::collections::BTreeMap;
 use uuid::Uuid;
 
@@ -50,7 +51,7 @@ fn a_row_reads_back_as_its_actor_and_no_other_spelling_does() {
 /// The register names every jail and prison under the workplace that an order to send hours there is done to.
 #[test]
 fn an_order_to_a_prison_is_done_to_a_workplace_the_register_names() {
-    let game = national_game_catalog_input();
+    let game = economic_catalog::national_game_catalog_input();
     let campaign = CampaignId::from_uuid(Uuid::from_u128(0x0026_1631_7036));
     let captured = CapturedEconomicCatalog::capture_national_campaign(game, campaign)
         .expect("the game captures");
@@ -62,7 +63,7 @@ fn an_order_to_a_prison_is_done_to_a_workplace_the_register_names() {
         .map(|row| (row.key(), row.name.as_str()))
         .collect();
     for (prison, name) in (1..).zip(&prisons.names) {
-        let OrganizerStrikeTerms { site_id, unit_id } = prison_workplace(prison);
+        let OrganizerStrikeTerms { site_id, unit_id } = practice_contract::prison_workplace(prison);
         assert_eq!(register.get(&(site_id, unit_id)), Some(&name.as_str()));
     }
     let rows = named.len();

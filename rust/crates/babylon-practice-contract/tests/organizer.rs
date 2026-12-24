@@ -46,6 +46,9 @@ mod admitted;
 #[path = "organizer/organize_at.rs"]
 mod organize_at;
 
+#[path = "organizer/tenants.rs"]
+mod tenants;
+
 #[path = "organizer/growth.rs"]
 mod growth;
 

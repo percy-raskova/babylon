@@ -267,6 +267,7 @@ pub(crate) fn assemble(
     let (site, term) = donor_workplace(opening, donor)?;
     let workplace_actor = city_pd::actor_id_of(&key("wayne-workplace-committee"))?;
     let neighborhood_actor = city_pd::actor_id_of(&key("wayne-neighborhood-contact-group"))?;
+    let d = &policy.organizer;
     let ordinary_partner = |actor_id, label: String, partner_policy| OrganizerPartner {
         actor_id,
         authority_id: authority(campaign, actor_id),
@@ -275,17 +276,10 @@ pub(crate) fn assemble(
         permits_work_report: true,
         permits_maintenance_report: false,
     };
-    let d = &policy.organizer;
-    let workplace_partner = ordinary_partner(
-        workplace_actor,
-        d.workplace_partner_label.clone(),
-        d.workplace_policy,
-    );
-    let neighborhood_partner = ordinary_partner(
-        neighborhood_actor,
-        d.neighborhood_partner_label.clone(),
-        d.neighborhood_policy,
-    );
+    let label = d.workplace_partner_label.clone();
+    let workplace_partner = ordinary_partner(workplace_actor, label, d.workplace_policy);
+    let label = d.neighborhood_partner_label.clone();
+    let neighborhood_partner = ordinary_partner(neighborhood_actor, label, d.neighborhood_policy);
     let mut participants = participants(aid, &policy, workplace_actor, neighborhood_actor);
     let mut bindings = aid
         .children
@@ -336,6 +330,7 @@ pub(crate) fn assemble(
         aid_bindings,
         collection: Some(collection),
         county_workplaces: county_workplaces(opening, site, strike),
+        county_landlords: super::homes::county_landlords(policy.homes.as_ref()),
         inquiry_hours: d.inquiry_hours,
         contact_hours: d.contact_hours,
         partner_response_hours: d.partner_response_hours,

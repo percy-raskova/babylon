@@ -4,14 +4,17 @@
 //! `PRISON_ORDER` says what the organization does with its members' hours: `none` (unless set), `study`, `families`, or
 //! `both`, which is the families until they outweigh the force that half would call out, then study. `PRISON_PLACE` is
 //! the number of the place (the one with the most people held for each officer unless set), `PRISON_PERIODS` the
-//! periods (52 unless set) and `PRISON_SESSION` another session.
+//! periods (52 unless set) and `PRISON_SESSION` another session. `PRISON_WORLD=without` plays the same game without its
+//! jails and prisons, to read the people at work beside.
 //!
 //! `cargo test -p babylon-persistence --test national_prison_play -- --ignored --nocapture`
 use babylon_bsl::structural_verbs::CollectingSink;
 use babylon_graph::hypergraph_store::HypergraphStore;
 use babylon_graph::substrate::GraphSubstrate;
 use babylon_kernel::replay::{ReplaySeed, ReplaySessionId};
-use babylon_persistence::economic_catalog::{self, CapturedEconomicCatalog};
+use babylon_persistence::economic_catalog::{
+    self, CapturedEconomicCatalog, EconomicCatalogInput, SourceArtifactKind,
+};
 use babylon_persistence::identity::CampaignId;
 use babylon_practice_contract::{
     OrganizerAllocation, OrganizerChoice, OrganizerCommand, OrganizerCommitment, OrganizerInquiry,
@@ -19,6 +22,7 @@ use babylon_practice_contract::{
     TreeNodeId,
 };
 use babylon_tick::material_replay::MaterialReplaySession;
+use babylon_tick::material_world::{self, PlaceMoves};
 use babylon_tick::prisons::PRISON;
 use babylon_tick::replay_session::ReplayCommitDisposition;
 use std::collections::BTreeMap;
@@ -144,6 +148,7 @@ fn choose(
     let config = game.material().organizer_config()?;
     let state = game.material().organizer_state()?;
     let to = match plan {
+        _ if config.prisons.is_none() => None,
         Plan::None => None,
         Plan::Families => Some(OrganizerPrisonHours::Families),
         // Half of those held take a quarter of them in officers, a shift each, to end by force: two hours for each who
@@ -209,7 +214,8 @@ fn choose(
     wishes.into_iter().find_map(|choice| admit(game, choice))
 }
 
-fn advance(game: &mut Live, accepted: Option<&OrganizerCommitment>) {
+/// Closes one period, and gives the people at work who live in the counties at its close.
+fn advance(game: &mut Live, accepted: Option<&OrganizerCommitment>) -> u64 {
     let actions = babylon_practice_contract::organizer_action_batch(
         game.material().organizer_config().expect("the organizer"),
         game.material().organizer_state().expect("the organizer"),
@@ -220,19 +226,49 @@ fn advance(game: &mut Live, accepted: Option<&OrganizerCommitment>) {
     let tick = game
         .prepare_advance_with_organizer(&actions, accepted)
         .expect("a closed period");
+    let receipts = material_world::decode_material_receipts(tick.material().receipt_bytes())
+        .expect("the period's receipts");
+    let moves = PlaceMoves::new(&receipts.adjustments).expect("the period's moves");
+    let at_work = receipts
+        .staffing_members
+        .iter()
+        .filter(|row| row.member.residence().to_string().starts_with("county:"))
+        .map(|row| moves.closing(row).expect("a member's close").0)
+        .sum();
     game.commit_prepared_and_publish(&mut CollectingSink::default(), tick, |_, _| {
         Ok::<_, &str>(ReplayCommitDisposition::Committed)
     })
     .expect("the period publishes");
+    at_work
 }
 
-/// The place with the most people held for each officer at the opening.
-fn most_crowded(places: &BTreeMap<u16, Place>) -> u16 {
-    *places
+/// The game's captured input, or the same game's without its jails and prisons.
+fn world() -> EconomicCatalogInput {
+    let game = economic_catalog::national_game_catalog_input();
+    if std::env::var("PRISON_WORLD").as_deref() != Ok("without") {
+        return game;
+    }
+    let policy = game
+        .sources
+        .iter()
+        .find(|source| source.kind() == SourceArtifactKind::NationalGamePolicy)
+        .and_then(|source| std::str::from_utf8(source.bytes()).ok())
+        .expect("the game's defines");
+    let prisons = include_str!("../../../../content/scenarios/national-rebuilt/prisons.toml");
+    assert!(policy.contains(prisons), "the defines hold the prisons");
+    let mut input =
+        economic_catalog::national_catalog_input_for(policy.replace(prisons, "").as_bytes())
+            .expect("the game without its prisons");
+    input.duration = game.duration;
+    input
+}
+
+/// The place with the most people held for each officer at the opening; none in a world without prisons.
+fn most_crowded(places: &BTreeMap<u16, Place>) -> Option<u16> {
+    places
         .iter()
         .max_by_key(|(_, place)| place["held"] * 1_000 / place["officers"].max(1))
-        .expect("a prison")
-        .0
+        .map(|(code, _)| *code)
 }
 
 #[test]
@@ -247,7 +283,7 @@ fn a_year_of_play_with_the_jails_and_prisons() {
     let session =
         std::env::var("PRISON_SESSION").unwrap_or_else(|_| "adjusted/tick-third".to_owned());
     let mut game = CapturedEconomicCatalog::capture_national_campaign(
-        economic_catalog::national_game_catalog_input(),
+        world(),
         CampaignId::from_uuid(Uuid::from_u128(0x0026_1631_7036)),
     )
     .expect("the national campaign")
@@ -259,7 +295,8 @@ fn a_year_of_play_with_the_jails_and_prisons() {
     .into_session()
     .expect("a typed replay session");
     let mut before = places(&game);
-    let prison = env("PRISON_PLACE").unwrap_or_else(|| most_crowded(&before));
+    let prison = env("PRISON_PLACE").unwrap_or_else(|| most_crowded(&before).unwrap_or(0));
+    let nowhere: Place = FIELDS.into_iter().map(|field| (field, 0)).collect();
     let workplace = game
         .material()
         .organizer_config()
@@ -270,8 +307,14 @@ fn a_year_of_play_with_the_jails_and_prisons() {
         .workplace;
     for period in 1..=env("PRISON_PERIODS").unwrap_or(52_u64) {
         let at = Instant::now();
-        let accepted = choose(&game, plan, prison, &before[&prison], workplace);
-        advance(&mut game, accepted.as_ref());
+        let accepted = choose(
+            &game,
+            plan,
+            prison,
+            before.get(&prison).unwrap_or(&nowhere),
+            workplace,
+        );
+        let at_work = advance(&mut game, accepted.as_ref());
         let now = places(&game);
         // Those a settlement freed or the State killed stand on the node until the next: count this period's alone.
         let fresh = |field, standing| -> u64 {
@@ -299,7 +342,7 @@ fn a_year_of_play_with_the_jails_and_prisons() {
             sum(&now, "members"),
             sum(&now, "families"),
             sum(&now, "taken"),
-            now[&prison],
+            now.get(&prison).unwrap_or(&nowhere),
             accepted
                 .as_ref()
                 .map(|act| short(&act.command.choice)),
@@ -310,7 +353,7 @@ fn a_year_of_play_with_the_jails_and_prisons() {
             let _ = write!(line, "\n   UPRISING at {code}: {place:?}");
         }
         println!(
-            "{line}\n   world {:02x?} in {:?}",
+            "{line}\n   AT WORK {at_work}\n   world {:02x?} in {:?}",
             &game.current_world_hash().expect("the world's hash")[..6],
             at.elapsed()
         );

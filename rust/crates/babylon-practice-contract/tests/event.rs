@@ -1,11 +1,11 @@
 use babylon_practice_contract as practice_contract;
 use babylon_practice_contract::{
-    prison_workplace, Band, CausalEvent, CityPdDecision, CityPdDecisionReceipt, CityPdIntent,
-    CityPdOutcome, CityPdReceipt, EventActor, EventCause, EventCost, EventError, EventId,
-    EventKind, EventLog, EventPractice, EventTarget, GridCell, OrganizerActParties,
-    OrganizerChoice, OrganizerHearingOffer, OrganizerInquiry, OrganizerOutcome,
-    OrganizerPartnerResponse, OrganizerPrisonHours, OrganizerPrisonWork, OrganizerReceipt,
-    OrganizerStrikeTerms, PositionKey, PracticeId,
+    Band, CausalEvent, CityPdDecision, CityPdDecisionReceipt, CityPdIntent, CityPdOutcome,
+    CityPdReceipt, EventActor, EventCause, EventCost, EventError, EventId, EventKind, EventLog,
+    EventPractice, EventTarget, GridCell, OrganizerActParties, OrganizerChoice,
+    OrganizerHearingOffer, OrganizerInquiry, OrganizerOutcome, OrganizerPartnerResponse,
+    OrganizerPrisonHours, OrganizerPrisonWork, OrganizerReceipt, OrganizerStrikeTerms, PositionKey,
+    PracticeId,
 };
 
 #[path = "organizer/support.rs"]
@@ -403,7 +403,7 @@ fn an_order_to_a_prison_is_done_to_it_as_a_workplace() {
     let third = send(3, OrganizerPrisonHours::Study);
     assert!(matches!(third, EventTarget::Workplace { .. }));
     assert_eq!(third, send(3, OrganizerPrisonHours::Families));
-    assert_eq!(third, prison_workplace(3).into());
+    assert_eq!(third, practice_contract::prison_workplace(3).into());
     assert_ne!(third, send(4, OrganizerPrisonHours::Study));
     let receipt = organizer_receipt(OrganizerChoice::SendToPrison { work: None });
     assert_eq!(

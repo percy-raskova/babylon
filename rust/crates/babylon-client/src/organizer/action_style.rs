@@ -9,6 +9,8 @@ pub(super) fn choice(choice: OrganizerChoice) -> ColorToken {
         OrganizerChoice::Inquiry(_) => ColorToken::EvDerived,
         OrganizerChoice::Reinforce
         | OrganizerChoice::OrganizeAt { .. }
+        | OrganizerChoice::MeetTenants { .. }
+        | OrganizerChoice::CallRentStrike { .. }
         | OrganizerChoice::Agitate { .. }
         | OrganizerChoice::Engage(_)
         | OrganizerChoice::DeclareDoctrine { .. }
@@ -26,6 +28,7 @@ pub(super) fn choice(choice: OrganizerChoice) -> ColorToken {
         | OrganizerChoice::PauseStanding
         | OrganizerChoice::ResumeStanding
         | OrganizerChoice::WithdrawStrike
+        | OrganizerChoice::EndRentStrike { .. }
         | OrganizerChoice::SendMembers { .. }
         | OrganizerChoice::SendToPrison { .. } => ColorToken::Chrome3,
     }
@@ -46,14 +49,17 @@ pub(super) const fn glyph(choice: OrganizerChoice) -> Glyph {
         OrganizerChoice::Canvass { .. } => Glyph::Door,
         OrganizerChoice::MoveBill { .. } => Glyph::Scroll,
         OrganizerChoice::InviteToHearing(_) => Glyph::Microphone,
-        OrganizerChoice::CallStrike { .. } => Glyph::BrokenGear,
+        OrganizerChoice::MeetTenants { .. } => Glyph::House,
+        OrganizerChoice::CallStrike { .. } | OrganizerChoice::CallRentStrike { .. } => {
+            Glyph::BrokenGear
+        }
         OrganizerChoice::Collect => Glyph::Tin,
         OrganizerChoice::LocalAid => Glyph::Bowl,
         OrganizerChoice::RemoteAid => Glyph::Crate,
         OrganizerChoice::Hold => Glyph::Hourglass,
         OrganizerChoice::PauseStanding => Glyph::Pause,
         OrganizerChoice::ResumeStanding => Glyph::Resume,
-        OrganizerChoice::WithdrawStrike => Glyph::TurnBack,
+        OrganizerChoice::WithdrawStrike | OrganizerChoice::EndRentStrike { .. } => Glyph::TurnBack,
         OrganizerChoice::SendMembers { .. } | OrganizerChoice::SendToPrison { .. } => Glyph::Escort,
     }
 }

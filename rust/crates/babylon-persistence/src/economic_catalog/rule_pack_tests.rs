@@ -163,8 +163,25 @@ fn an_added_intrinsic_is_refused() {
 /// The game's roster: the class theory with the regions abroad and the prisons.
 const GAME: ClassTheory = ClassTheory::Included {
     abroad: true,
+    homes: true,
     prisons: true,
 };
+
+/// The game's defines, as the game captures them.
+fn game_policy() -> NationalGamePolicy {
+    preset::national_game_catalog_input()
+        .sources
+        .iter()
+        .find(|source| source.kind() == SourceArtifactKind::NationalGamePolicy)
+        .and_then(|source| NationalGamePolicy::from_captured_bytes(source.bytes()).ok())
+        .expect("the game's defines")
+}
+
+/// The declarations the game's rules are checked against: the classes', and the fields that its defines ask for.
+fn game_declarations() -> String {
+    String::from_utf8(preset::company_structure(Some(&game_policy())))
+        .expect("the declarations are text")
+}
 
 /// The class theory brings a rule that declares `floor` (ADR392): a mod is still admitted beside it, and an
 /// intrinsic of its own is still refused.
@@ -174,13 +191,12 @@ fn a_mod_is_admitted_beside_a_shipped_intrinsic() {
     assert!(std::str::from_utf8(&shipped)
         .expect("the shipped rules are text")
         .contains("(intrinsic "));
-    let declarations =
-        std::str::from_utf8(preset::CLASS_STRUCTURE).expect("the declarations are text");
+    let declarations = game_declarations();
     let check = |added: &str| {
         let mut pack = shipped.clone();
         pack.push(b'\n');
         pack.extend_from_slice(added.as_bytes());
-        rule_pack::admit(&pack, &shipped, declarations, None)
+        rule_pack::admit(&pack, &shipped, &declarations, None)
     };
     check(MOD_RULE).expect("a mod rule beside a shipped intrinsic");
     let refusal = check("(intrinsic mod-test/double (x real) :returns real :cost 1)\n")
@@ -192,12 +208,11 @@ fn a_mod_is_admitted_beside_a_shipped_intrinsic() {
 fn a_mod_may_change_what_a_region_abroad_keeps() {
     // The shipped rules sum over the regions abroad (ADR392), so the check has to know how many can stand.
     let shipped = preset::national_county_review_rules(NationalGraph::Companies, GAME);
-    let declarations =
-        std::str::from_utf8(preset::CLASS_STRUCTURE).expect("the declarations are text");
+    let declarations = game_declarations();
     let mut pack = shipped.clone();
     pack.push(b'\n');
     pack.extend_from_slice(MOD_REGION_RULE.as_bytes());
-    rule_pack::admit(&pack, &shipped, declarations, None).expect("a mod over the regions abroad");
+    rule_pack::admit(&pack, &shipped, &declarations, None).expect("a mod over the regions abroad");
 }
 
 /// A mechanic a modder adds over the prisons: an officer holds six people by force, not four.
@@ -229,6 +244,7 @@ fn the_game_keeps_its_class_theory_beside_its_prisons() {
     for (abroad, held) in [(true, true), (true, false), (false, true), (false, false)] {
         let pack = rules(ClassTheory::Included {
             abroad,
+            homes: true,
             prisons: held,
         });
         assert!(holds(&pack, theory));
@@ -248,20 +264,12 @@ fn the_game_keeps_its_class_theory_beside_its_prisons() {
 #[test]
 fn a_mod_may_change_the_prisons_of_the_game() {
     let shipped = preset::national_county_review_rules(NationalGraph::Companies, GAME);
-    let declarations =
-        std::str::from_utf8(preset::CLASS_STRUCTURE).expect("the declarations are text");
+    let declarations = game_declarations();
     let mut pack = shipped.clone();
     pack.push(b'\n');
     pack.extend_from_slice(MOD_PRISON_RULE.as_bytes());
-    rule_pack::admit(&pack, &shipped, declarations, None).expect("a mod over the prisons");
-    let game = preset::national_game_catalog_input();
-    let policy = game
-        .sources
-        .iter()
-        .find(|source| source.kind() == SourceArtifactKind::NationalGamePolicy)
-        .and_then(|source| NationalGamePolicy::from_captured_bytes(source.bytes()).ok())
-        .expect("the game's defines");
-    let prisons = policy.prisons.expect("the game's prisons");
+    rule_pack::admit(&pack, &shipped, &declarations, None).expect("a mod over the prisons");
+    let prisons = game_policy().prisons.expect("the game's prisons");
     assert_eq!(prisons.places.len(), rule_pack::PRISONS);
 }
 

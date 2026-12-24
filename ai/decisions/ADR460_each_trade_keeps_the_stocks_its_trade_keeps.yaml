@@ -103,7 +103,7 @@ ADR460_each_trade_keeps_the_stocks_its_trade_keeps:
     - >-
       Shops by the public figure for retail.
   measured: |
-    The game on the real tick, with #1360 (ships) and #1363 (an order asks no
+    The game on the real tick, with ships (ADR405) and #1363 (an order asks no
     more than its own target leaves it) in, alike but for this table. Money is
     exact at every close.
 
@@ -114,11 +114,21 @@ ADR460_each_trade_keeps_the_stocks_its_trade_keeps:
     17 in 100 of the goods makers' output in its 21st period with nobody
     acting, and was refused at its 41st. With #1363 neither came back.
 
+    WITH THE RENT RULE IN (ADR392), 52 periods. Up to the 50th period the same
+    holds: 156.4 million at work and 158.5 without the table. In the 51st and
+    52nd both games lose jobs, about when the first region abroad can break
+    away, and the table softens it: 152.7 million at the end and 150.8 without;
+    the worst period lost 1.4 in 100 and 2.6, the worst thirteen 4.5 and 5.8.
+    Under `adjusted/tick-third` no such fall came by the 52nd: 157.0 million,
+    the worst period 0.6 and the worst thirteen 2.6.
+
     WHO OPENS A PERIOD SHORT OF A SUPPLY, by the hours of its plans, periods
     3 to 52: goods makers 5.2 in 100 without the table and 4.1 with it, services
     0.06 and 0.04, public workplaces 0.33 and 0.29, the
-    regions abroad 1.6 and 1.2. The dependencies, periods 3 to 16: 1.9 and 2.1.
-    So the least of R2 holds, by sea too.
+    regions abroad 1.6 and 1.2. So the least of R2 holds, by sea too. The
+    dependencies are alike over periods 3 to 16 (1.9 and 2.0). After that they
+    go far short of fuel and ore with the table and without it (up to 80 in
+    100): no way by sea brings them any (ADR405), which is a fault of its own.
 
     A STRIKE of six periods at one employer, against the same game with none.
     What the employer took in over the first three periods, from its shelf,

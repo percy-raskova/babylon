@@ -17,9 +17,14 @@ Reproductive Labor
    destruction (Mandel) or wage goods (Kalecki).
 
    The model on this page belonged to the retired Python engine and is not in
-   the live game. When Department III returns, its unpaid hours are kept
-   outside the value accounts, so wages are not counted twice. See the
-   2026-12-18 entry in ``ai/decisions/LEDGER.md``.
+   the live game. Unpaid work at home counts as labor in the live
+   game's design for value against price, at a price of zero. The Director on
+   2026-12-24: "Making it only for things that are paid kind of dismisses the
+   whole theory we have of the reproductive labor and how that's appropriated
+   and all that." That is Babylon's own position: Marx does not count
+   housework as producing value. The value of labor power stays the goods that
+   wages buy, so no hour is counted twice. See the 2026-12-18 and 2026-12-24
+   entries in ``ai/decisions/LEDGER.md`` and ADR420 (R8, K8).
 
 .. contents:: Table of Contents
    :local:

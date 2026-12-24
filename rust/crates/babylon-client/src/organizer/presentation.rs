@@ -1829,7 +1829,7 @@ pub(super) fn outcome(value: OrganizerOutcome) -> &'static str {
             "Contact made at the workplace; the households ready to act with us there are invited to join"
         }
         OrganizerOutcome::WorkplaceInvestigated => {
-            "Workplace investigated; what a call there would cost is known to us"
+            "We know the workplace now: Where to organize lists it first, with what a call there would win"
         }
         OrganizerOutcome::AgitationHeld => "Agitation held: readiness rises here and next door",
         OrganizerOutcome::Engaged => "The engagement was fought; the journal keeps every play",
@@ -1949,6 +1949,7 @@ const fn plain_title(open: OrganizerInspector) -> &'static str {
         OrganizerInspector::Events => super::events::TITLE,
         OrganizerInspector::ClosingReport => super::closing_report::TITLE,
         OrganizerInspector::StrikeFund => super::strike_fund::TITLE,
+        OrganizerInspector::Abroad => super::abroad::TITLE,
         OrganizerInspector::StrikeSites => super::strike_sites::TITLE,
         OrganizerInspector::OrganizeSites => super::organize_sites::TITLE,
         OrganizerInspector::Detention => super::detention::TITLE,
@@ -2162,6 +2163,9 @@ pub(super) fn inspector_text(
     }
     if open == OrganizerInspector::StrikeFund {
         inspector_body = super::strike_fund::reading(client, session);
+    }
+    if open == OrganizerInspector::Abroad {
+        inspector_body = super::abroad::reading(client, session, classes);
     }
     if open == OrganizerInspector::StrikeSites {
         inspector_body = super::strike_sites::reading(client, session, view_shown, god_mode);

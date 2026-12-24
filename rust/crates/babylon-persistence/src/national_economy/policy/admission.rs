@@ -3,13 +3,13 @@ use super::builder_keys::{
     RawPlaceGrant, RawProgram, RawWant,
 };
 use super::{
-    GameCommodity, GameCreditPolicy, GameDependencyProfile, GameEquipmentPolicy,
-    GameFinancialPolicy, GameGoodsWay, GameHouseholdLifecyclePolicy, GameHouseholdPolicy,
-    GameHouseholdTimePolicy, GameJourneyTiming, GameMachines, GameMarketPolicy, GameMechanization,
-    GameNeed, GameOwnershipClaim, GamePeripheryTechnique, GamePrice, GameProcurement, GameProfile,
-    GameProfileWage, GamePublicDebt, GameRecipe, GameServiceReach, GameWages,
-    InitialAgeDistribution, NationalGamePolicy, NationalGamePolicyError, OwnershipIssuer,
-    MAX_POLICY_BYTES, MAX_POLICY_BYTES_SCHEMA_8,
+    GameAbroadPolitics, GameCommodity, GameCreditPolicy, GameDependencyProfile,
+    GameEquipmentPolicy, GameFinancialPolicy, GameGoodsWay, GameHouseholdLifecyclePolicy,
+    GameHouseholdPolicy, GameHouseholdTimePolicy, GameJourneyTiming, GameMachines,
+    GameMarketPolicy, GameMechanization, GameNeed, GameOwnershipClaim, GamePeripheryTechnique,
+    GamePrice, GameProcurement, GameProfile, GameProfileWage, GamePublicDebt, GameRecipe,
+    GameServiceReach, GameWages, InitialAgeDistribution, NationalGamePolicy,
+    NationalGamePolicyError, OwnershipIssuer, MAX_POLICY_BYTES, MAX_POLICY_BYTES_SCHEMA_8,
 };
 use crate::national_economy::grain::NationalGrainError;
 use crate::national_economy::grain::NationalGrainGeneration;
@@ -584,6 +584,62 @@ struct RawAbroad {
     owning_class: bool,
     periphery_technique: Option<RawPeripheryTechnique>,
     ownership: Option<Vec<RawOwnershipClaim>>,
+    politics: Option<RawAbroadPolitics>,
+}
+
+/// The `[abroad.politics]` table as written (ADR392).
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawAbroadPolitics {
+    member_hours: u16,
+    recruit_hours: u16,
+    arrest_hours: u16,
+    police_bps: u16,
+    opening_members_per_million: u32,
+    rulers_on_a_cut: Vec<String>,
+    movements_open: Vec<String>,
+}
+
+/// The politics abroad: every price above zero, no more than all of a government's taxes or of a region's people,
+/// each region named once, and a movement only where rulers on a cut hold the region.
+fn abroad_politics(abroad: Option<&mut RawAbroad>) -> Result<Option<GameAbroadPolitics>, Error> {
+    let Some(raw) = abroad.and_then(|table| table.politics.take()) else {
+        return Ok(None);
+    };
+    let bad = || Error::Profile("abroad.politics".to_owned());
+    if [
+        raw.member_hours,
+        raw.recruit_hours,
+        raw.arrest_hours,
+        raw.police_bps,
+    ]
+    .contains(&0)
+        || raw.police_bps > 10_000
+        || raw.opening_members_per_million > 1_000_000
+    {
+        return Err(bad());
+    }
+    let mut held = BTreeMap::new();
+    for key in &raw.rulers_on_a_cut {
+        let region = ForeignCounterpart::from_key(key).ok_or_else(bad)?;
+        if held.insert(region, false).is_some() {
+            return Err(bad());
+        }
+    }
+    for key in &raw.movements_open {
+        let region = ForeignCounterpart::from_key(key).ok_or_else(bad)?;
+        if held.insert(region, true) != Some(false) {
+            return Err(bad());
+        }
+    }
+    Ok(Some(GameAbroadPolitics {
+        member_hours: raw.member_hours,
+        recruit_hours: raw.recruit_hours,
+        arrest_hours: raw.arrest_hours,
+        police_bps: raw.police_bps,
+        opening_members_per_million: raw.opening_members_per_million,
+        rulers_on_a_cut: held,
+    }))
 }
 
 /// A row of `[[abroad.ownership]]` as written (PER-378).
@@ -978,8 +1034,7 @@ pub(super) fn parse(source: &str) -> Result<NationalGamePolicy, Error> {
     validate_globals(&raw)?;
     let raw_keys = raw_keys(&mut raw);
     let trades = trade_set(raw.schema_version);
-    let wages = wages(&raw, trades)?;
-    let goods_way = goods_way(&raw, trades)?;
+    let (wages, goods_way) = (wages(&raw, trades)?, goods_way(&raw, trades)?);
     let grain = grain(&raw.grain)?;
     let (county_review, county_government) = county_and_aid(&mut raw)?;
     let households = households(&raw.households, trades)?;
@@ -1064,6 +1119,7 @@ pub(super) fn parse(source: &str) -> Result<NationalGamePolicy, Error> {
         abroad_owning_class: raw.abroad.as_ref().is_some_and(|table| table.owning_class),
         periphery_technique,
         abroad_ownership: abroad_ownership(raw.abroad.as_mut(), trades)?,
+        abroad_politics: abroad_politics(raw.abroad.as_mut())?,
         credit: admit_credit(raw.credit)?,
         goods_way,
         economy_adjustment: economy_adjustment(raw.economy_adjustment.as_ref(), trades)?,

@@ -372,7 +372,7 @@ fn deck(root: &mut ChildSpawnerCommands) {
         })
         .with_children(|foot| {
             foot.spawn((ui::text("", 12.0, PRINT), TextPart::DraftStatus));
-            foot.spawn((ui::text("", 13.0, RUST), TextPart::Message))
+            foot.spawn((ui::text("", 13.0, PRINT), TextPart::Message))
                 .insert(Node {
                     flex_grow: 1.0,
                     flex_basis: px(0),
@@ -502,7 +502,7 @@ fn comparison_cards(pair: &mut ChildSpawnerCommands) {
 }
 
 /// Every board of the organization: the way in to its line, its strikes, its campaigns and the county.
-const BOARDS: [(&str, OrganizerInspector); 15] = [
+const BOARDS: [(&str, OrganizerInspector); 16] = [
     (super::doctrine::TITLE, OrganizerInspector::Doctrine),
     ("Wayne hearing", OrganizerInspector::Hearing),
     (super::meeting::TITLE, OrganizerInspector::Meeting),
@@ -517,6 +517,7 @@ const BOARDS: [(&str, OrganizerInspector); 15] = [
     (super::campaign::TITLE, OrganizerInspector::Campaign),
     (super::government::TITLE, OrganizerInspector::Government),
     (super::election_notice::TITLE, OrganizerInspector::Election),
+    (super::abroad::TITLE, OrganizerInspector::Abroad),
     ("County ledger", OrganizerInspector::CountyLedger),
     ("Household roster", OrganizerInspector::CountyRoster),
     ("County session", OrganizerInspector::CountySession),

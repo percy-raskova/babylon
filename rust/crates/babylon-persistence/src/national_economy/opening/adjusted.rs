@@ -70,4 +70,5 @@ pub fn adjust_market_clearing(policy: &mut MarketClearingPolicy) {
     policy.equipment_fund_counts_savings = true;
     policy.households_budget_each_want = true;
     policy.households_limit_each_unit = true;
+    policy.hands_go_where_they_pay = true;
 }

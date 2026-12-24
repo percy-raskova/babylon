@@ -8,6 +8,7 @@
 //! back until the renderer has drawn the parts for the first time. `tooltip` gives each label
 //! the tooltip of its node, and a class the way to its wiki page.
 
+mod callouts;
 mod drawn;
 mod labels;
 mod living;

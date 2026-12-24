@@ -22,12 +22,14 @@ mod national_capture;
 // changed, so V11_FOUNDATION_DIGEST holds.
 const CATALOG_DIGEST: &str = "7903821da19c517b4da5617697b8bf3a7091d599714684b4a43d82f662e447d9";
 const FOUNDATION_DIGEST: &str = "4c0634b477d59665ccb46ec82782072a5e8e22fcf75a2df42eac4b55f58bf7d9";
+// What our members and the aid partners say of themselves in a campaign, written in plain words (PER-372),
+// moved the two campaign digests and nothing else: with the old words put back they hold.
 const CAMPAIGN_CATALOG_DIGEST: &str =
-    "9f3bd508bf39c652f989503b644e0b471343bac8b19387e49241978563b25865";
+    "b492781b8ebcfd27eae88cad4282676998af6de80911e9ef35e56209c37b7b65";
 // The campaign's City PD opens holding the State's tree (ADR344 R3) and the detention act's authored terms
 // (ADR344 R1, PER-385), so its register frame carries the tree and the detention record.
 const CAMPAIGN_FOUNDATION_DIGEST: &str =
-    "cf3065d0f43e74d7f0d514fd7d4c7ec8afdcf72f70215ca8f788ee4fb5e1044a";
+    "5500b88417502e946b17319be65fded25970727094b15b31f3e3e45f8b8a2b83";
 const COUNTY_REVIEW_CONFIG_DIGEST: &str =
     "3109d565cb75bf33e6028d5cdb2e3ca781558ae8f3ced6cfdf93e839d796415e";
 const CITY_PD_CONFIG_DIGEST: &str =

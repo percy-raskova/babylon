@@ -13,6 +13,7 @@ use super::super::OrganizerClient;
 use super::{tests, SceneRoot};
 use crate::navigation::Workspace;
 use crate::observer_ui::{ObserverFontRole, ObserverViewport};
+use babylon_interface::theme::PrintedGlyph;
 
 const FITS: [(UVec2, bool, f32); 4] = [
     (UVec2::new(1366, 768), false, 1.0),
@@ -94,6 +95,22 @@ fn measured(viewport: UVec2, larger: bool, long: bool) -> (App, Entity) {
     (app, means)
 }
 
+/// The picture printed on `card`.
+fn picture_of(app: &mut App, card: Entity) -> Entity {
+    let world = app.world_mut();
+    let mut pictures = world.query_filtered::<Entity, With<PrintedGlyph>>();
+    let pictures: Vec<_> = pictures.iter(world).collect();
+    pictures
+        .into_iter()
+        .find(|picture| {
+            std::iter::successors(Some(*picture), |at| {
+                world.get::<ChildOf>(*at).map(ChildOf::parent)
+            })
+            .any(|at| at == card)
+        })
+        .expect("a card has a picture")
+}
+
 #[test]
 fn rendered_choices_expose_both_actual_terms_at_all_native_fits() {
     for (viewport, larger, scale) in FITS {
@@ -160,8 +177,16 @@ fn rendered_choices_expose_both_actual_terms_at_all_native_fits() {
                     4,
                     "status, actual heading, bold cost and remaining factual terms"
                 );
+                let picture = picture_of(&mut app, card);
+                let picture = tests::workspace_rect(&app, picture);
                 for line in lines {
                     tests::assert_glyphs_in(&app, line, visible);
+                    assert!(
+                        tests::glyph_rects(&app, line)
+                            .iter()
+                            .all(|glyph| glyph.intersect(picture).is_empty()),
+                        "no line of a card runs under its picture"
+                    );
                 }
             }
             crate::observer_map3d::assert_paper_blocks_navigation(&mut app, bounds.center());

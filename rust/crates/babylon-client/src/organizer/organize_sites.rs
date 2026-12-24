@@ -122,7 +122,7 @@ fn investigated(view: &OrganizerView, workplace: OrganizerStrikeTerms) -> Option
 
 /// The households of our member shares at `workplace`, as the meeting notice lists them, or
 /// `None` where it lists none there.
-fn members_at(view: &OrganizerView, workplace: OrganizerStrikeTerms) -> Option<u128> {
+pub(super) fn members_at(view: &OrganizerView, workplace: OrganizerStrikeTerms) -> Option<u128> {
     let mut slices =
         view.meeting.as_ref()?.slices.iter().filter(|slice| {
             slice.site_id == workplace.site_id && slice.unit_id == workplace.unit_id
@@ -256,7 +256,7 @@ fn append_forecast(
             text,
             "\n{} · {}",
             super::strike_sites::ask_words(ask.asked_steps),
-            super::strike_sites::outcome_words(ask)
+            super::part_walkout::outcome(ask)
         );
     }
 }

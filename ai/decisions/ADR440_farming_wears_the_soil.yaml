@@ -79,14 +79,24 @@ ADR440_farming_wears_the_soil:
     hectare). `tools/farmland_2022_sources.json` names each with its license,
     and `tools/make_farmland_reference.py` writes the table from them.
     Derived: `farm_share_bps` 3,620, the farm part of the game's food jobs;
-    `lasting_bps` 1,000, which with the pace makes the measured loss of
-    topsoil (4 parts in 10,000 a period at the bearable rate) the part that
-    never comes back.
-    Designed for play (Amendment AO): `pace_ppm` 4,000. The hardest worked
-    soils show it within a year of play and the country's within a campaign,
-    so the player can see it and act. The measured pace is about a tenth of
-    that, so twenty years of play stand for about two hundred. It is one
-    number for every place, so a mod sets the true pace by dividing by ten.
+    `pace_ppm` 385, the part of the plough layer that a period of bearable
+    work takes: 5 tons a year of the 1,000 tons in the top 6.7 inches of an
+    acre (Penn State Extension), over thirteen periods. Good care makes
+    about that much topsoil again: an inch of 167 tons an acre in some 30
+    years (Iowa State University Extension).
+    Designed for play (Amendment AO): `lasting_bps` 1,000, a tenth of each
+    loss never comes back. No survey says how much poorer the new soil is.
+
+    CORRECTED, 2026-12-24. The pace was first set at 4,000, ten times the
+    measured one, so that worn soil would show within a year. The board then
+    said New Mexico had 53% of its soil left after four years, beside tons
+    that say otherwise: the survey's 23.1 tons an acre a year (0.56 by water
+    and 22.5, give or take 2.6, by wind, on cropland alone; the 2022
+    inventory, tables 15 and 16) are 92 tons in four years, 9% of the plough
+    layer before any comes back. That 47% stands for about forty years of
+    the same farming. A share on the map has to agree with the tons beside
+    it, so the pace is the measured one. The rift is slow and it adds up: a
+    mod can make it faster with one number.
 
     L6. THE PLAYER. Once a year, every thirteenth period, the news says what
     the country's fields lost and what can come back, how much more work the
@@ -106,6 +116,8 @@ ADR440_farming_wears_the_soil:
     county: the survey publishes states. Alaska, the District of Columbia and
     the Pacific dependencies have no figures, so no soil wears there.
   consequences: |
+    The three games below ran at the first pace, 4,000.
+
     MEASURED, 2026-12-23, the game's own country with every region abroad held
     (`police_bps` 10000) so that nothing else moves, with the soil's pace and
     with none, after 12 periods: people at work at home are the same to within
@@ -123,6 +135,22 @@ ADR440_farming_wears_the_soil:
     abroad. The fields at home lost 6.6 billion tons. The windiest dry land
     wears first: New Mexico is down to 52% of the soil it opened with, of
     which it could get back to 93%; Arizona 71%, Texas 83%, Nevada 90%.
+
+    MEASURED ON THE SHIPPED SETTINGS, 2026-12-24, over 52 periods on dev
+    e14ec4b42 (credit, food stamps, fuel by pipe; before homes), where
+    regions abroad can break away. Up to the first break the two games are
+    never more than 0.4% apart: 160.6 million at work at period 44 with the
+    soil wearing, 160.3 without. The largest fall in a period is 0.5% in
+    both, the largest rise 3.0% (period 2, in both), the worst year -2.4%
+    against -2.3%, and the first 26 periods stay within 3.5% of the opening:
+    inside ADR343's limits. The first region breaks away at period 45 with
+    the soil wearing and 46 without. At period 52, all six regions gone in
+    both, 143.0 million are at work against 145.5; the worst period is then
+    -2.9% against -4.6% and the worst year -11.7% against -10.0%. The fields
+    at home have lost 6.4 billion tons, and food takes 1.6% more work at home
+    and 0.7% abroad. Puerto Rico and the Virgin Islands hold 48% of the soil
+    they opened with, New Mexico 53%, Arizona 72%, Texas 84%; Michigan, where
+    Wayne County lies, 98.9%.
 
     Saves from before this record do not open: the state holds one more table.
   verification: |

@@ -15,6 +15,19 @@
     "value_tons_per_acre_per_year": 5,
     "source": "USDA NRCS soil loss tolerance (T), whose highest class is 5 tons an acre a year; deep farm soils carry it."
   },
+  "plough_layer": {
+    "tons_per_acre": 1000,
+    "source": "Penn State Extension, What is an acre furrow slice of soil?: the top 6.7 inches of an acre, estimated at about 2,000,000 pounds.",
+    "url": "https://extension.psu.edu/what-is-an-acre-furrow-slice-of-soil",
+    "retrieved": "2026-12-24"
+  },
+  "topsoil_formed": {
+    "years_per_inch": 30,
+    "tons_per_acre_per_inch": 167,
+    "source": "Iowa State University Extension and Outreach, Soil erosion: effect on soil productivity.",
+    "url": "https://crops.extension.iastate.edu/encyclopedia/soil-erosion-effect-soil-productivity",
+    "retrieved": "2026-12-24"
+  },
   "arable_land": {
     "agency": "FAO, by the World Bank's World Development Indicators",
     "indicator": "AG.LND.ARBL.HA",

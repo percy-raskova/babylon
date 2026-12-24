@@ -10,7 +10,9 @@
 use babylon_persistence::runtime_session::{CityPdEncounter, OrganizerStrikeCall, OrganizerView};
 use babylon_persistence::{ArchivePageRef, ArchiveSubjectKind};
 
-use super::{detention, doctrine, presentation, strike_sites, workspace, OrganizerClient};
+use super::{
+    detention, doctrine, part_walkout, presentation, strike_sites, workspace, OrganizerClient,
+};
 use crate::observer::ObserverSession;
 use crate::wiki::card::{
     AgencyFacts, AgencyVisit, AskForecast, MethodUse, OrganizerKnowledge, StoppageFacts,
@@ -184,7 +186,7 @@ fn stoppage_facts(view: &OrganizerView, subject: &ArchivePageRef) -> Option<Stop
             .find(|ask| ask.asked_steps == call.asked_steps)
             .map(|ask| AskForecast {
                 year_of_ask_micros: ask.year_of_ask_micros,
-                outcome: strike_sites::outcome_words(ask),
+                outcome: part_walkout::outcome(ask),
             }),
     });
     Some(StoppageFacts {

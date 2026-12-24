@@ -8,6 +8,7 @@
 use std::collections::BTreeMap;
 
 use super::receipts::StopReceipt;
+use crate::financial::credit::Owing;
 use crate::{
     AccountId, MaterialCircuitError, MemberLaborUseReceipt, MonetaryCircuit, PlaceStaffingError,
     SiteId, StaffingError, StaffingState,
@@ -304,6 +305,8 @@ pub(crate) fn test_workplaces(
     let mut rows = Vec::with_capacity(persons.len());
     let mut limits = BTreeMap::new();
     let mut receipts = Vec::with_capacity(persons.len());
+    // The next open pays bills before wages (ADR398).
+    let owing = Owing::of(&economy.financial.bills)?;
     for (site, (employed, hours_per_person)) in persons {
         let read = hours.get(&site);
         let cash = economy
@@ -311,6 +314,7 @@ pub(crate) fn test_workplaces(
             .cash(AccountId::Site(site))
             .map_err(MaterialCircuitError::from)?
             .micro_units();
+        let cash = owing.after_bills(site, cash);
         let test = SiteTest {
             available: read.map_or(0, |h| h.available),
             attended: read.map_or(0, |h| h.attended),

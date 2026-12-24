@@ -1,3 +1,4 @@
+use super::bills::Owing;
 use super::cut;
 use super::debt;
 use super::follow::{self, RowOffer};
@@ -603,6 +604,8 @@ impl FinancialClose {
             return Ok(());
         };
         let funded = crate::equipment::fund::asked_for(catalog);
+        // Makers are paid before owners: what an issuer owes on bills stays in its cash until the next open (ADR398).
+        let owing = Owing::of(&e.financial.bills)?;
         // Capture every issuer before payouts. Cross-ownership never feeds back
         // into this period's eligible income or funding for another issuer.
         let budgets = e
@@ -624,6 +627,8 @@ impl FinancialClose {
                 let kept = opens_on
                     .get(&r.issuer_site_id)
                     .map_or(r.cash_floor, |&money| r.cash_floor.max(money));
+                let bills = Currency::from_micro_units(owing.by(r.issuer_site_id));
+                let kept = super::add(kept, bills)?;
                 let free = super::sub(super::available(e.book.cash(issuer)?, kept)?, fund)?
                     .max(super::zero());
                 let owed = super::fraction(earnings, u64::from(r.earnings_fraction_bps), 10_000)?;

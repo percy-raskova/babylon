@@ -7,6 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::result::Result as StdResult;
 
 use super::firms::{ProcurementReceipt, StockKey, Wanted};
+use crate::financial::credit::Owing;
 use crate::inventory::InventoryLedger;
 use crate::{
     AccountId, CircuitAccounting, EmploymentTerms, GoodId, HouseholdDemandReceipt,
@@ -694,6 +695,7 @@ pub(crate) fn extend(
         return Ok(extension);
     };
     let wage = wages(economy, period)?;
+    let owing = Owing::of(&economy.financial.bills)?;
     let recurring = economy
         .recurring
         .as_deref_mut()
@@ -713,6 +715,7 @@ pub(crate) fn extend(
     for site in sites {
         let products = by_site.get(&site).map_or(&[][..], Vec::as_slice);
         let cash = economy.book.cash(AccountId::Site(site))?.micro_units();
+        let cash = owing.after_bills(site, cash);
         extend_site(&reads, recurring, cash, products, &mut extension)?;
     }
     Ok(extension)

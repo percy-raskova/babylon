@@ -1,5 +1,6 @@
 //! Finite procurement and subsequent plans derived from the same market close.
 
+use crate::financial::credit::{Lending, Owing};
 use crate::financial::BillsDrawn;
 use crate::BillReceipt;
 use std::collections::{BTreeMap, BTreeSet};
@@ -9,7 +10,7 @@ use babylon_kernel::currency::Currency;
 use super::moved::{self, Moving};
 use super::AttendancePlan;
 use crate::clearing::{LimitIndex, MarketBid, MarketMoment, MarketTable, Offer};
-use crate::transition::MaterialContext;
+use crate::transition::{MaterialContext, SupplierKey};
 use crate::valuation::CostClose;
 use crate::LocalRetailFulfillmentReceipt;
 use crate::MaintenanceReceipt;
@@ -181,9 +182,10 @@ fn posted_price(
     Ok(recurring.offers[index].unit_price)
 }
 
-/// The buyer's cash above the policy's floor.
+/// The buyer's cash above the policy's floor and what it owes on bills (ADR398).
 pub(super) fn spendable(
     state: &MaterialCircuitState,
+    owing: &Owing,
     policy: &ReplenishmentPolicy,
 ) -> Result<i128, MaterialCircuitError> {
     let (economy, _) = economy_of(state)?;
@@ -191,7 +193,10 @@ pub(super) fn spendable(
         .book
         .cash(AccountId::Site(policy.buyer_site_id))?
         .micro_units();
-    Ok(cash.saturating_sub(policy.cash_floor.micro_units()).max(0))
+    Ok(owing
+        .after_bills(policy.buyer_site_id, cash)
+        .saturating_sub(policy.cash_floor.micro_units())
+        .max(0))
 }
 
 /// What one restocking pass has accepted so far.
@@ -206,8 +211,10 @@ pub(super) struct Accepted<'a> {
     pub(super) moving: Option<Moving>,
     /// By the row's index in the policies: what it asked of its maker in the pass that moves unmet restocking.
     pub(super) moved_asks: BTreeMap<usize, u64>,
-    /// Bills between businesses (PER-393): the rows a maker's payroll floor is read from, `None` when off.
-    pub(super) credit: Option<Vec<ReplenishmentPolicy>>,
+    /// Bills between businesses (PER-393): what each maker keeps before it sells on terms, `None` when off.
+    pub(super) credit: Option<Lending>,
+    /// What each business still owes on bills as the pass begins; the open has paid what cash paid.
+    pub(super) owing: Owing,
     /// The credit drawn for each order of the pass.
     pub(super) drawn: BillsDrawn,
     /// What happened to bills in the pass.
@@ -364,9 +371,10 @@ fn credit_room(
     policy: &ReplenishmentPolicy,
 ) -> Result<i128, MaterialCircuitError> {
     match &accepted.credit {
-        Some(rows) => crate::financial::credit::room(
+        Some(lending) => crate::financial::credit::room(
             state,
-            rows,
+            lending,
+            &accepted.owing,
             policy.supplier_site_id,
             policy.buyer_site_id,
         ),
@@ -442,7 +450,7 @@ fn restock_at_posted_price(
 ) -> Result<(), MaterialCircuitError> {
     let held = position(policy, on_hand, &accepted.pending)?;
     let price = posted_price(state, policy)?;
-    let own = spendable(state, policy)?;
+    let own = spendable(state, &accepted.owing, policy)?;
     let purse = own
         .checked_add(credit_room(state, accepted, policy)?)
         .ok_or(MaterialCircuitError::Arithmetic)?;
@@ -548,7 +556,7 @@ fn restock_at_market_price(
             available[slot] = Some(allowed);
             position.desired = position.desired.min(allowed).min(policy.maximum_purchase);
         }
-        let purse = spendable(state, policy)?;
+        let purse = spendable(state, &accepted.owing, policy)?;
         own[slot] = purse;
         if position.desired > 0 && (purse > 0 || accepted.credit.is_some()) {
             bids.push(MarketBid {
@@ -640,6 +648,9 @@ pub(crate) struct OnTerms {
 
 /// Restock every business from its policies.
 ///
+/// `shut` names the ways that a rule holds at nothing in the period: their part of a buyer's purchases goes to its
+/// other makers first (`closed_ways`).
+///
 /// Without a market policy each policy orders what its cash affords at the posted price. With one,
 /// the products in the order of paying clear market by market, sorted by place and seller, and
 /// the others are ordered as before.
@@ -648,8 +659,8 @@ pub(crate) fn replenish(
     state: &mut MaterialCircuitState,
     deferred_local: &[LocalTransferReceipt],
     transfers: &mut Vec<MoneyTransferReceipt>,
-    costs: &CostClose,
-    markets: &mut MarketTable,
+    (costs, markets, settled): (&CostClose, &mut MarketTable, &[BillReceipt]),
+    shut: &BTreeSet<SupplierKey>,
 ) -> Result<Restocked, MaterialCircuitError> {
     if !active(state) {
         return Ok((BTreeSet::new(), Vec::new(), Vec::new(), OnTerms::default()));
@@ -657,10 +668,12 @@ pub(crate) fn replenish(
     let (on_hand, pending) = stock_position(state, deferred_local)?;
     let mut policies: Vec<ReplenishmentPolicy> = economy_of(state)?.1.replenishment.clone();
     // Inputs follow the labour employed (PER-379): the pass reads the rows sized to the labour the plan asks.
-    let stored = super::sizing::asked_for(catalog).then(|| policies.clone());
-    if stored.is_some() {
+    let sized = super::sizing::asked_for(catalog);
+    let stored = (sized || !shut.is_empty()).then(|| policies.clone());
+    if sized {
         super::sizing::size(catalog, state, &mut policies)?;
     }
+    super::closed_ways::turn(&mut policies, shut)?;
     let shares = if catalog
         .market_clearing
         .as_ref()
@@ -678,7 +691,10 @@ pub(crate) fn replenish(
         shares,
         moving: moved::asked_for(catalog).then(Moving::default),
         moved_asks: BTreeMap::new(),
-        credit: crate::financial::credit::asked_for(catalog).then(|| policies.clone()),
+        credit: crate::financial::credit::asked_for(catalog)
+            .then(|| Lending::of(catalog, state, &policies, settled))
+            .transpose()?,
+        owing: Owing::of(&economy_of(state)?.0.financial.bills)?,
         drawn: BTreeMap::new(),
         bills: Vec::new(),
     };

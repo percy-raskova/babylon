@@ -3465,10 +3465,23 @@ fn game_defines() -> Vec<u8> {
         side.extend_from_slice(b"\n[credit]\nbills = true\n");
     }
     let defines = RecordedWorld::Game.defines(&side);
-    if std::env::var("BABYLON_TICK_STOCKS").is_ok_and(|text| text == "off") {
-        return without_stocks_by_trade(&defines);
+    match std::env::var("BABYLON_TICK_STOCKS").as_deref() {
+        Ok("off") => without_stocks_by_trade(&defines),
+        Ok("supplies") => with_supplies_alone(&defines),
+        _ => defines,
     }
-    defines
+}
+
+/// The defines whose makers keep a whole period of what they make, as every maker did (ADR460): the trades still
+/// differ in their supplies.
+fn with_supplies_alone(defines: &[u8]) -> Vec<u8> {
+    let text = std::str::from_utf8(defines).expect("the game's defines are text");
+    let (before, rest) = text
+        .split_once("finished_bps = {")
+        .expect("the game writes the finished goods");
+    let (_, after) = rest.split_once('}').expect("the row ends");
+    let row = "capital_goods = 10000, consumer_goods = 10000, extraction = 10000, food = 10000, manufacturing = 10000";
+    format!("{before}finished_bps = {{ {row} }}{after}").into_bytes()
 }
 
 /// The defines without `[stocks_by_trade]` (ADR460): every trade keeps the same periods of stock.

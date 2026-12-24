@@ -1,0 +1,89 @@
+ADR397_banks_come_before_a_failed_business_changes_hands:
+  status: proposed
+  date: '2026-12-24'
+  title: Bank credit is built before a business that cannot pay is taken and sold, and five points the approved design leaves open are listed for the Director
+  issue: PER-393
+  evidence_class: Derived (the order, from two approved designs), Observed (how much there would be to sell, from runs on the tick)
+  authority:
+    - >-
+      Director, 2026-11-21, approving the design of ADR314. Asked what
+      happens to a business that cannot pay: "The lender takes it". Asked
+      what follows a shock: "Cycles that leave scars: slumps end by
+      themselves, at about the pace of real ones, through layoffs, pay cuts,
+      bankruptcies and buyouts".
+    - >-
+      Director, 2026-12-05 (PER-393), approving the order of credit: bills
+      between businesses, then public debt, then bank credit. The central
+      bank comes after them, inside v1.
+    - >-
+      Director, 2026-12-17: "focusing on wiring what already exists before
+      we expand new systems".
+  context: |
+    With mechanization on (PER-388, #1327) a long game falls into a crisis
+    and has not turned back up in the periods played. The design's way out
+    that the game lacks is a failed business changing hands. This record was
+    asked for so that nobody works out again why it cannot be built alone.
+
+    The design says it in two places
+    (docs/superpowers/specs/2026-11-21-how-the-economy-adjusts-design.md):
+
+    A11: "A business that has paid nothing for three periods (about 90 days,
+    the banks' own standard) is taken by its lender. The old owners' claims
+    end, the debt is written down, and the business is put up for sale (A17).
+    The bank bears the loss."
+
+    A17: "A workplace with no money and no credit stops. It keeps its place,
+    its name and its machines, which wear." and "A buyer. A company or an
+    owner bids for it, at most what it would earn, valued at the going rate
+    of interest. The buyer restarts it when its product sells above its cost
+    at today's pay."
+
+    The game has no bank and no rate of interest. Bills between businesses
+    (ADR398, on its own branch) are the one debt a business can owe another.
+  decision: |
+    Proposed, not ruled.
+
+    P1. THE ORDER. Bank credit (PER-393, step 3) is built first. Taking and
+    selling a business that cannot pay (A11, A17) follows it. Neither is part
+    of version 0.6.0.
+
+    P2. WHAT STAYS OPEN. Each of these is a ruling, and none is filled in
+    here.
+
+      1. The lender. A11 means a bank. Whether a maker that holds an unpaid
+         bill is ever "the lender" is not said.
+      2. When a business has failed. A11 says three periods without a
+         payment. The ruling on bills of 2026-12-05 writes a bill off one
+         period after it was due, so no bill is owed for three.
+      3. The rate that values a bid. A17 needs "the going rate of interest".
+         ADR398 sets no interest on a bill, and leaves every rate to the
+         bank's step.
+      4. Machines on their own. A17 sells the workplace with its machines.
+         No rule sells machines apart from it, or scraps them.
+      5. What a cheap sale does to the rate of profit. The game reads the
+         rate in hours of work. A machine counts the hours it took to make,
+         less its wear, whatever was paid for it. A cheap sale lowers the
+         buyer's cost in money and leaves the rate as it was, unless a rule
+         also writes the hours down.
+  measured: |
+    How much there would be to sell before the crisis is little. Session
+    `adjusted/national-tick` with mechanization and bills between businesses,
+    on a trial build of #1327 with ADR398, ADR407 and ADR408: at period 64
+    the counties' goods makers hold machines worth 7,129 thousand million
+    dollars at that period's prices, and those in workplaces where nobody
+    works are worth 76, 1 per cent. Abroad it is under a tenth of 1 per cent.
+    The periods of the crisis itself, past period 140, are not read yet.
+  consequences: |
+    - Owners' claims (`OwnershipClaim`) are part of a game's catalog, fixed
+      when it is founded. A workplace that changes hands needs them in the
+      state, so a new stored format.
+    - ADR314's build order already puts banks (its step 2) before workplaces
+      that change hands (its step 4). This record adds nothing to it.
+  alternatives_rejected:
+    - >-
+      Build the taking now, with the maker of an unpaid bill as the lender
+      and a designed rate for the bid: two numbers with nothing behind them,
+      and points 1 to 3 settled without a ruling.
+    - >-
+      Build only the change of owner now and leave it unused until banks
+      exist: a part of the game that nothing calls.

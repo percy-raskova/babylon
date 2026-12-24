@@ -43,7 +43,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use super::homes::RawHomes;
 use super::street::RawStreet;
-use super::GameHomesPolicy;
+use super::{GameHomesPolicy, GameStreetPolicy};
 
 type Error = NationalGamePolicyError;
 
@@ -1099,13 +1099,8 @@ pub(super) fn parse(source: &str) -> Result<NationalGamePolicy, Error> {
     let raw_keys = raw_keys(&mut raw);
     let trades = trade_set(raw.schema_version);
     let (wages, freight) = (wages(&raw, trades)?, freight(&raw, trades)?);
-    let grain = grain(&raw.grain)?;
     let (county_review, county_government) = county_and_aid(&mut raw)?;
-    let homes = homes(&mut raw)?;
-    let street = admit_optional(raw.street.take(), RawStreet::admit)?;
-    if street.is_some() && homes.is_none() {
-        return Err(Error::Profile("street".into()));
-    }
+    let (homes, street) = places(&mut raw)?;
     let households = households(&raw.households, trades)?;
     let mut commodities = commodities(raw.commodity, trades)?;
     let crossing_services = crossing_services(&mut raw.markets, trades, &commodities)?;
@@ -1138,7 +1133,7 @@ pub(super) fn parse(source: &str) -> Result<NationalGamePolicy, Error> {
         source_digests(source, raw.companies.as_ref())?;
     Ok(NationalGamePolicy {
         companies: companies(raw.companies, raw.schema_version)?,
-        grain,
+        grain: grain(&raw.grain)?,
         source_digest,
         grain_identity_policy_digest,
         period_days: raw.period_days,
@@ -1199,6 +1194,18 @@ pub(super) fn parse(source: &str) -> Result<NationalGamePolicy, Error> {
         counterparts,
         dependency,
     })
+}
+
+/// The county's homes and its street economy (ADR490), which reads what tenants pay in rent, so refused without homes.
+fn places(
+    raw: &mut RawPolicy,
+) -> Result<(Option<GameHomesPolicy>, Option<GameStreetPolicy>), Error> {
+    let homes = homes(raw)?;
+    let street = admit_optional(raw.street.take(), RawStreet::admit)?;
+    if street.is_some() && homes.is_none() {
+        return Err(Error::Profile("street".into()));
+    }
+    Ok((homes, street))
 }
 
 /// The county's homes (ADR430), read by the class layer's graph and paid in the adjusted economy, so refused

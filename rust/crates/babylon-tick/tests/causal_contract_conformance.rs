@@ -487,8 +487,8 @@ fn production_rule_pack_selection_filters_before_applying_the_bsl_bound() {
     assert_eq!(bounded_rule_pack_paths(paths), vec![late_rule]);
 }
 
-#[test]
-fn every_production_rule_identity_is_governed_independently_of_its_content() {
+/// Every rule file the game ships.
+fn shipped_rule_packs() -> Vec<PathBuf> {
     let rules_dir = concat!(env!("CARGO_MANIFEST_DIR"), "/content/rules");
     let paths = std::fs::read_dir(rules_dir)
         .unwrap_or_else(|error| panic!("cannot read {rules_dir}: {error}"))
@@ -497,19 +497,27 @@ fn every_production_rule_identity_is_governed_independently_of_its_content() {
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../content/scenarios/michigan");
     let national =
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../content/scenarios/national");
-    let files = bounded_rule_pack_paths(paths.chain([
-        michigan.join("material-cycle.bsl"),
-        michigan.join("organizer-cycle.bsl"),
-        national.join("state-opponent-cycle.bsl"),
-        national.join("county-review-cycle.bsl"),
-        national.join("company-portfolio.bsl"),
-        national.join("class-theory.bsl"),
-        national.join("homes.bsl"),
-        national.join("street.bsl"),
-        national.join("labour-access.bsl"),
-        national.join("food-stamps.bsl"),
-    ]));
+    let shipped = [
+        "state-opponent-cycle.bsl",
+        "county-review-cycle.bsl",
+        "company-portfolio.bsl",
+        "class-theory.bsl",
+        "homes.bsl",
+        "street.bsl",
+        "labour-access.bsl",
+        "food-stamps.bsl",
+    ];
+    let cycles = ["material-cycle.bsl", "organizer-cycle.bsl"].map(|name| michigan.join(name));
+    bounded_rule_pack_paths(
+        paths
+            .chain(cycles)
+            .chain(shipped.map(|name| national.join(name))),
+    )
+}
 
+#[test]
+fn every_production_rule_identity_is_governed_independently_of_its_content() {
+    let files = shipped_rule_packs();
     let mut parsed_rule_count = 0_usize;
     let mut production_ids = BTreeSet::new();
     let mut production_restricted_effects = BTreeMap::new();

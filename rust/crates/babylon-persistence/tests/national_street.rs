@@ -15,6 +15,7 @@ use babylon_tick::material_replay::MaterialReplaySession;
 use babylon_tick::material_world::{self, MaterialTickReceipts, PlaceMoves};
 use babylon_tick::replay_session::ReplayCommitDisposition;
 use babylon_tick::street;
+use std::fmt::Write as _;
 use std::time::Instant;
 use uuid::Uuid;
 
@@ -170,15 +171,16 @@ fn read(live: &Session) -> Reading {
 
 fn evidence(live: &Session, member: NodeId) -> String {
     let graph = live.graph_session().graph();
-    [food_stamps::NEEDS_COST, food_stamps::STAMPS]
+    let mut text = String::new();
+    for field in [food_stamps::NEEDS_COST, food_stamps::STAMPS]
         .into_iter()
         .chain(street::EVIDENCE)
-        .map(|field| {
-            let value = graph.node_attribute(member, field).unwrap_or(-1.0);
-            let name = field.trim_start_matches("household/");
-            format!(" {name} {value:.0}")
-        })
-        .collect()
+    {
+        let value = graph.node_attribute(member, field).unwrap_or(-1.0);
+        let name = field.trim_start_matches("household/");
+        write!(text, " {name} {value:.0}").expect("a string takes text");
+    }
+    text
 }
 
 fn name(live: &Session, node: NodeId) -> String {

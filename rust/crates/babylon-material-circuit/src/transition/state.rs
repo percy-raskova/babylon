@@ -1784,10 +1784,22 @@ pub(crate) struct FundedProductionReceipts {
     orders: Vec<OrderReceipt>,
     /// What the open did to bills between businesses (PER-393).
     bills: Vec<BillReceipt>,
-    /// The homes after their rent was paid (ADR430).
-    homes: Option<HomesBook>,
-    /// What the street economy moved (ADR490).
-    street: Option<StreetBook>,
+    /// The homes after their rent was paid (ADR430), and what the street economy moved (ADR490).
+    places: (Option<HomesBook>, Option<StreetBook>),
+}
+
+/// What a period pays at home before anyone buys: rent, and then the street.
+fn settle_places(
+    (homes, street): (Option<&HomesBook>, Option<&StreetBook>),
+    state: &mut MaterialCircuitState,
+    costs: &mut CostClose,
+    money_transfers: &mut Vec<MoneyTransferReceipt>,
+) -> Result<(Option<HomesBook>, Option<StreetBook>), MaterialCircuitError> {
+    // Rent is paid out of the period's wages and support, before a tenant buys anything (ADR430).
+    let homes = crate::housing::settle(homes, state, costs, money_transfers)?;
+    // Whoever still goes short after wages, support and rent turns to the street, before anyone buys (ADR490).
+    let street = crate::street::settle(street, state, costs, money_transfers)?;
+    Ok((homes, street))
 }
 
 #[allow(
@@ -1804,7 +1816,7 @@ pub(crate) fn close_funded_production(
     food_aid: &[FoodAidClaim],
     collection_donor: Option<FinalDemandPrincipalId>,
     orders: Option<&PeriodOrders>,
-    (homes, street): (Option<&HomesBook>, Option<&StreetBook>),
+    places: (Option<&HomesBook>, Option<&StreetBook>),
 ) -> Result<FundedProductionReceipts, MaterialCircuitError> {
     let MaterialContext { catalog, state } = context;
     // Rates (PF1) hold from the first hour of the period: set before anything of the period reads one.
@@ -1858,10 +1870,7 @@ pub(crate) fn close_funded_production(
         )?);
     }
     let agency = crate::agency_attendance::reserve(opening, state, agency_inputs, money_transfers)?;
-    // Rent is paid out of the period's wages and support, before a tenant buys anything (ADR430).
-    let homes = crate::housing::settle(homes, state, costs, money_transfers)?;
-    // Whoever still goes short after wages, support and rent turns to the street, before anyone buys (ADR490).
-    let street = crate::street::settle(street, state, costs, money_transfers)?;
+    let places = settle_places(places, state, costs, money_transfers)?;
     let mut markets = MarketTable::default();
     let mut lists = HouseholdLists::open(catalog, state, wage_accruals, &custom)?;
     let (household_demand, household_sale) = if catalog.market_clearing.is_some() {
@@ -1915,8 +1924,7 @@ pub(crate) fn close_funded_production(
         markets,
         orders: ordered,
         bills,
-        homes,
-        street,
+        places,
     })
 }
 
@@ -2529,8 +2537,8 @@ fn close_with_rules(
         hiring_bound: bound,
         standing: kept,
         orders: None,
-        homes: close.funded.homes,
-        street: close.funded.street,
+        homes: close.funded.places.0,
+        street: close.funded.places.1,
         transition,
     })
 }

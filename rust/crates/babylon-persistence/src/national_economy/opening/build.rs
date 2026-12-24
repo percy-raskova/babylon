@@ -255,6 +255,14 @@ impl<'a> Builder<'a> {
         )
     }
 
+    /// The county's street economy (ADR490).
+    fn wire_street(&self) -> Result<Option<StreetOpening>> {
+        let street = self.policy.street.as_ref();
+        street
+            .map(|street| street::wire(&self.opening, &self.household_keys, street))
+            .transpose()
+    }
+
     pub(super) fn finish(
         self,
         counties: &NationalCountyReference,
@@ -346,11 +354,7 @@ impl<'a> Builder<'a> {
             .map_err(NationalOpeningError::Treasury)?;
         // The landlords' money comes out of their owners' (ADR430), before the detail counts the households' cash.
         let homes = builder.wire_homes(companies.as_ref())?;
-        let street = policy
-            .street
-            .as_ref()
-            .map(|street| street::wire(&builder.opening, &builder.household_keys, street))
-            .transpose()?;
+        let street = builder.wire_street()?;
         // The background workplace rows report each site's cash after its opening transfer.
         let detail = super::detail::partition(&builder, &builder.aid)?;
         if policy.economy_adjustment {

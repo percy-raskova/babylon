@@ -8,6 +8,7 @@ use super::{OrganizerClient, OrganizerInspector};
 use crate::human_numbers;
 use crate::observer::ObserverSession;
 use babylon_practice_contract::OrganizerStreet;
+use std::fmt::Write as _;
 
 /// The title of the page, and the label of the board's control that opens it.
 pub(super) const TITLE: &str = "Living off the books";
@@ -47,7 +48,8 @@ fn figures(street: &OrganizerStreet) -> String {
         text.push_str("\n\nNOBODY WENT SHORT\nWages and relief covered needs and rent, so the street was quiet.");
         return text;
     }
-    text += &format!(
+    let _ = write!(
+        text,
         "\n\nPEOPLE WENT SHORT BY · {}\nWhat needs and rent cost beyond wages and relief.\nSelling drugs brought them · {}\nThey took · {}, of it {} from homes, mostly their neighbors', and {} from shops\nThey went without · {}",
         dollars(street.short_micros),
         dollars(street.earned_micros),
@@ -58,13 +60,15 @@ fn figures(street: &OrganizerStreet) -> String {
     );
     if street.hours > 0 {
         let an_hour = (street.earned_micros + street.taken_micros) / i128::from(street.hours);
-        text += &format!(
+        let _ = write!(
+            text,
             "\nIt took them {} hours, about {} an hour",
             human_numbers::grouped(u128::from(street.hours)),
             dollars(an_hour),
         );
     }
-    text += &format!(
+    let _ = write!(
+        text,
         "\n\nWHO ELSE LIVES OFF IT\nThe owners who run the trade · {}\nTheir supplier abroad · {}",
         dollars(street.runners_micros),
         dollars(street.supplier_micros),

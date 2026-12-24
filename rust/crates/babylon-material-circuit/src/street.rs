@@ -187,7 +187,7 @@ impl Book {
             self.groups[at].spent = paid;
             purses[at] -= paid;
             for (to, amount) in shared(paid, &payees)?.into_iter().enumerate() {
-                let payee = match self.groups.get_mut(to) {
+                let seller = match self.groups.get_mut(to) {
                     Some(row) => {
                         row.earned += amount;
                         row.principal
@@ -201,8 +201,8 @@ impl Book {
                         self.supplier
                     }
                 };
-                let payer = AccountId::Household(self.groups[at].principal);
-                pay(payments, Kind::Sale, payer, payee, amount);
+                let buyer = AccountId::Household(self.groups[at].principal);
+                pay(payments, Kind::Sale, buyer, seller, amount);
             }
         }
         Ok(())
@@ -253,13 +253,13 @@ impl Book {
 fn pay(
     payments: &mut Payments,
     kind: Kind,
-    payer: AccountId,
-    payee: FinalDemandPrincipalId,
+    from: AccountId,
+    to: FinalDemandPrincipalId,
     amount: i128,
 ) {
-    let payee = AccountId::Household(payee);
-    if amount > 0 && payer != payee {
-        *payments.entry((kind, payer, payee)).or_insert(0) += amount;
+    let to = AccountId::Household(to);
+    if amount > 0 && from != to {
+        *payments.entry((kind, from, to)).or_insert(0) += amount;
     }
 }
 

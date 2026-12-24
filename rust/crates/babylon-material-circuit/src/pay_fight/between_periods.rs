@@ -897,6 +897,17 @@ fn stopped_profit(
         .try_fold(Currency::from_micro_units(0), |sum, (_, wear)| {
             add(sum, *wear)
         })?;
+    // With nobody at work, whatever the workplace bought for the period and could not use is lost with the wear.
+    let idle = if worked == 0 {
+        closed
+            .income
+            .iter()
+            .filter(|row| row.account == AccountId::Site(site))
+            .map(|row| row.statement.unused_service_expense)
+            .fold(wear, Currency::max)
+    } else {
+        wear
+    };
     let from_stock = closed
         .sold_from_stock
         .iter()
@@ -904,7 +915,7 @@ fn stopped_profit(
         .map(|(_, cover)| cover.0)
         .min()
         .unwrap_or(0);
-    let stopped = weighings::full_stoppage_profit(unstruck, wear, withheld, all)?;
+    let stopped = weighings::full_stoppage_profit(unstruck, idle, withheld, all)?;
     let covered = from_stock.min(weighings::waged_product(withheld, all)?);
     weighings::profit_from_stock(stopped, weighings::usual_profit(unstruck)?, covered)
 }

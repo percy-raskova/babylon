@@ -60,3 +60,6 @@ mod primary;
 
 #[path = "organizer/engagement.rs"]
 mod engagement;
+
+#[path = "organizer/engagement_books.rs"]
+mod engagement_books;

@@ -9,7 +9,9 @@
 //! its standing plan that its equipment can run in the next period, as many of them as the site's cash pays for
 //! in wages and in stored inputs at their prices (its processes in order of id, each after the ones before it),
 //! and at least one. The restocking runs before the next plan is made, so the plan read is the standing one.
-//! Rows for a good that no process at the buyer uses are left as they are. Every number is whole.
+//! Rows for a good that no process at the buyer uses are left as they are, and so are those of a good the buyer
+//! sells and does not make: a workplace that is also its place's shop restocks for its customers, whose wants its
+//! own labour does not measure. Every number is whole.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -195,18 +197,41 @@ pub(crate) fn size(
         .cloned()
         .collect();
     let asked = asked_batches(catalog, state, &stored)?;
-    let needs = needs(
+    let mut needs = needs(
         &catalog.process_outputs,
         &crate::technique::labour_rows(catalog, state)?,
         &stored,
         |process| asked.get(&process).copied().unwrap_or(0),
     )?;
+    if let CircuitAccounting::Monetary(economy) = &state.accounting {
+        let offers = economy.recurring.iter().flat_map(|r| &r.offers);
+        leave_the_shops(
+            &mut needs,
+            &catalog.process_outputs,
+            offers.map(|offer| (offer.site_id, offer.good_id, offer.unit_id)),
+        );
+    }
     size_to(policies, &needs)
+}
+
+/// Takes out the needs of each good a site `offers` and does not make.
+fn leave_the_shops(
+    needs: &mut BTreeMap<StockKey, u128>,
+    outputs: &[ProcessOutput],
+    offers: impl Iterator<Item = StockKey>,
+) {
+    let made: BTreeSet<StockKey> = outputs
+        .iter()
+        .map(|row| (row.site_id, row.good_id, row.unit_id))
+        .collect();
+    for sold in offers.filter(|key| !made.contains(key)) {
+        needs.remove(&sold);
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{needs, scaled, size_to};
+    use super::{leave_the_shops, needs, scaled, size_to};
     use crate::{
         GoodId, InputOutputCoefficient, LaborCoefficient, ProcessId, ProcessOutput,
         ReplenishmentPolicy, SiteId, UnitId,
@@ -299,6 +324,25 @@ mod tests {
     #[test]
     fn the_need_is_one_batch_at_least() {
         assert_eq!(need_of(0)[&(site(1), good(2), unit())], 3);
+    }
+
+    #[test]
+    fn a_workplace_that_sells_what_it_uses_restocks_for_its_customers() {
+        let outputs = [ProcessOutput {
+            process_id: process(),
+            site_id: site(1),
+            good_id: good(5),
+            unit_id: unit(),
+            quantity_per_batch: 1,
+        }];
+        let key = |byte| (site(1), good(byte), unit());
+        let mut needs = need_of(10);
+        leave_the_shops(&mut needs, &outputs, [key(5)].into_iter());
+        assert_eq!(needs[&key(2)], 30, "its own product is no shop's good");
+        leave_the_shops(&mut needs, &outputs, [key(2)].into_iter());
+        let mut rows = [row(2, 2, 120, 40)];
+        size_to(&mut rows, &needs).expect("sized");
+        assert_eq!((rows[0].target_stock, rows[0].maximum_purchase), (120, 40));
     }
 
     #[test]

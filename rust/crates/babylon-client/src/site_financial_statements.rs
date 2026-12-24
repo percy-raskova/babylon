@@ -97,6 +97,12 @@ fn purpose(value: MoneyTransferPurpose) -> &'static str {
             CashTransferPurpose::PublicDebtSale => "public_debt_sale",
             CashTransferPurpose::PublicDebtInterest => "public_debt_interest",
             CashTransferPurpose::PublicDebtRepayment => "public_debt_repayment",
+            CashTransferPurpose::Rent => "rent",
+            CashTransferPurpose::RentWithheld => "rent_withheld",
+            CashTransferPurpose::RentReleased => "rent_released",
+            CashTransferPurpose::RentReturned => "rent_returned",
+            CashTransferPurpose::MortgagePayment => "mortgage_payment",
+            CashTransferPurpose::RentTake => "rent_take",
         },
     }
 }

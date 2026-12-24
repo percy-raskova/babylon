@@ -58,6 +58,7 @@ fn notice(
         detentions,
         cold,
         slices: Vec::new(),
+        left: Vec::new(),
     }
 }
 

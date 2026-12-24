@@ -10,7 +10,7 @@ struct SourceSchema {
     marker: &'static str,
     footprints: [&'static str; 4],
 }
-const SOURCES: [SourceSchema; 16] = [
+const SOURCES: [SourceSchema; 17] = [
     // 2824cf38eb5c26fd721f1bf28c50989091448491, 155 catalog objects.
     SourceSchema {
         marker: "f984e7ee59fa650fc470f884b4663a6fc773c44ed4494254727273e50093d071",
@@ -172,7 +172,8 @@ const SOURCES: [SourceSchema; 16] = [
             "9bd2201e1f280043f015dff87aa19754a6fe6615bb4e34641cc35a4fe7a34878",
         ],
     },
-    // e14ec4b42 (dev before the ledger sent hours to no good, ADR322 H2), 258 catalog objects.
+    // a9dcf4ea0 (PER-425's first step, PR #1341): the last layout whose money journal refused rent
+    // and what a landlord does with it.
     SourceSchema {
         marker: "dc57902549ef1075767f2fab93b43819aa0feb096b4c0c574f408f5156671e39",
         footprints: [
@@ -180,6 +181,16 @@ const SOURCES: [SourceSchema; 16] = [
             "e0b8cfb3890443f975398307451d06a9a2ad24c2e36f4e51b454fda8f419340c",
             "a5585ffe6cfdca5a6f48f130da91a5b3f0ce571f9acec254ff80481857bd16c1",
             "2c7b2023a3c813a7c25ab3a64d00375057339e4aecff41ef568514d9e351f346",
+        ],
+    },
+    // db005d851 (dev before the ledger sent hours to no good, ADR322 H2).
+    SourceSchema {
+        marker: "c4774b8d725513205cc7eba978047105c018d6143807b65040fedbc8d06d6552",
+        footprints: [
+            "2c19c292343a15dd09ba77f8c41b3f379b39994fea2e6021108b56f8c19effcc",
+            "cd415f5e4bc2341f960ffa391d0ef772cf325277c136876c5f21d8b2eb50f6a0",
+            "3db7775220c0d14902768a8aa50a86b3067648cd22343f555a9bb47af3d95d33",
+            "2036bf5d691b0b5e16daaaa628022d36f80a2e9b9c50ddf4ed2cea695bf15d2c",
         ],
     },
 ];
@@ -194,13 +205,13 @@ const SOURCES: [SourceSchema; 16] = [
 /// constants to the new layout's values. No live test restores a predecessor any longer: only a
 /// campaign at its founding crosses. Run the live focus `money_journal` for any such change.
 #[cfg(test)]
-const CURRENT_MARKER: &str = "468aabe46f315df3da6fc16dd8beda82a6c679897ba64c24ce998517047faf47";
+const CURRENT_MARKER: &str = "eec514653eacd858444cd4fbf810334e4d0b314789f767cf2a4effa7a6a82c6f";
 #[cfg(test)]
 const CURRENT_FOOTPRINTS: [&str; 4] = [
-    "671694dcbd13069f7643955a33b43841c078cd6069ec41642bb0002b7903e4bc",
-    "5ee97f7c7bb16e60ee469441419b735d72ee9f792450a6c82171cb0931ff3636",
-    "5c7ac1e1d3609e9f248da808741bf96915a60a86334c4db12d8bc6f90011958d",
-    "c2664d757843032f5c12d8c679c62862f20352ff6e352e56494e26c4852ba676",
+    "28aa095717d635280908f8066f10c4a0c7d5ac8569088d147f41bf5c47c77762",
+    "d6ad9d476dcea83a25810730b866a4c73772e27e08ac3b395111f1ab1a57784d",
+    "8328ab4c498ffae1ff6499206723ec57dd636f68ffc491f1fdc5eb181f8b3609",
+    "3e4f42612ba98e4fb1c9d9259a205be69dbdc07a030b6bcdb9515fa79356f27c",
 ];
 const INTEL: &str = "c3eac28a2cc8dcc019a4d1158d1e22c79737113927816086ca7d268f7ad77184";
 
@@ -262,25 +273,33 @@ const BEFORE_CONTINUATION: &str =
 /// workplaces were stored by name (ADR420). It holds every table the current layout holds but
 /// theirs.
 const BEFORE_NAMES: &str = "937df9e3e62da55de0713e7a550ec21569d60b728d0fb3a97b92ab9ceacfb792";
-/// The layout of named actors, the last before the labor ledger could send hours to no good
+
+/// The layout of named actors, the last before the money journal admitted rent (ADR430). It holds
+/// every table the current layout holds: the two differ in the purposes the journal's checks name.
+const BEFORE_RENT: &str = "dc57902549ef1075767f2fab93b43819aa0feb096b4c0c574f408f5156671e39";
+
+/// The layout that admitted rent, the last before the labor ledger could send hours to no good
 /// (ADR322 H2). It holds every table the current layout holds: the two differ in the ends the
 /// check on the ledger's nodes names.
 const BEFORE_STORES_NOTHING: &str =
-    "dc57902549ef1075767f2fab93b43819aa0feb096b4c0c574f408f5156671e39";
+    "c4774b8d725513205cc7eba978047105c018d6143807b65040fedbc8d06d6552";
 
 /// The table the layout of the player's continuation past the verdict period added (ADR370).
 const CONTINUATION: &str = "babylon_state.material_campaign_continuation_v1";
-/// The tables the layout of named actors added (ADR420).
+/// The tables the layout of named actors added (ADR420); only the last two admitted predecessors have them.
 const NAMES: [&str; 2] = ["babylon_state.actor_v1", "babylon_state.workplace_v1"];
 
 /// Whether the layout an admitted marker names holds the table. Decided by the marker alone.
 pub(super) fn carries(marker: &str, table: &str) -> bool {
     let predecessor = SOURCES.iter().any(|source| source.marker == marker);
     if NAMES.contains(&table) {
-        return marker == BEFORE_STORES_NOTHING || !predecessor;
+        return marker == BEFORE_RENT || marker == BEFORE_STORES_NOTHING || !predecessor;
     }
     if table == CONTINUATION {
-        return marker == BEFORE_NAMES || marker == BEFORE_STORES_NOTHING || !predecessor;
+        return marker == BEFORE_NAMES
+            || marker == BEFORE_RENT
+            || marker == BEFORE_STORES_NOTHING
+            || !predecessor;
     }
     if table == HISTORY_CHECKPOINT {
         return marker == BEFORE_MONEY_PURPOSES
@@ -288,6 +307,7 @@ pub(super) fn carries(marker: &str, table: &str) -> bool {
             || marker == BEFORE_CLASS_HOURS_KEYFRAME
             || marker == BEFORE_CONTINUATION
             || marker == BEFORE_NAMES
+            || marker == BEFORE_RENT
             || marker == BEFORE_STORES_NOTHING
             || !predecessor;
     }
@@ -305,6 +325,7 @@ pub(super) fn carries(marker: &str, table: &str) -> bool {
         && marker != BEFORE_CLASS_HOURS_KEYFRAME
         && marker != BEFORE_CONTINUATION
         && marker != BEFORE_NAMES
+        && marker != BEFORE_RENT
         && marker != BEFORE_STORES_NOTHING;
     !(lacks_member_values || lacks_causal_events)
 }
@@ -404,7 +425,7 @@ mod tests {
                 "babylon_state.graph_hyperedge_member_v1"
             ));
         }
-        assert_eq!(WITHOUT_MEMBER_VALUES.len(), SOURCES.len() - 11);
+        assert_eq!(WITHOUT_MEMBER_VALUES.len(), SOURCES.len() - 12);
         for marker in WITHOUT_MEMBER_VALUES {
             assert!(SOURCES.iter().any(|s| s.marker == marker));
         }
@@ -423,8 +444,8 @@ mod tests {
                     || source.marker == BEFORE_CLASS_HOURS_KEYFRAME
                     || source.marker == BEFORE_CONTINUATION
                     || source.marker == BEFORE_NAMES
-                    || source.marker == BEFORE_STORES_NOTHING,
-                "only the last six admitted predecessors stored history checkpoints"
+                    || (source.marker == BEFORE_RENT || source.marker == BEFORE_STORES_NOTHING),
+                "only the last seven admitted predecessors stored history checkpoints"
             );
         }
         assert!(!carries(BEFORE_HISTORY_CHECKPOINT, HISTORY_CHECKPOINT));
@@ -435,6 +456,7 @@ mod tests {
             BEFORE_CLASS_HOURS_KEYFRAME,
             BEFORE_CONTINUATION,
             BEFORE_NAMES,
+            BEFORE_RENT,
             BEFORE_STORES_NOTHING,
         ] {
             assert!(
@@ -472,7 +494,7 @@ mod tests {
     }
 
     #[test]
-    fn no_predecessor_but_the_last_nine_carries_the_causal_event_tables() {
+    fn no_predecessor_but_the_last_ten_carries_the_causal_event_tables() {
         for table in CAUSAL_EVENT_TABLES {
             for source in &SOURCES {
                 assert_eq!(
@@ -485,8 +507,8 @@ mod tests {
                         || source.marker == BEFORE_CLASS_HOURS_KEYFRAME
                         || source.marker == BEFORE_CONTINUATION
                         || source.marker == BEFORE_NAMES
-                        || source.marker == BEFORE_STORES_NOTHING,
-                    "{table} came with the causal event layout, the last nine predecessors"
+                        || (source.marker == BEFORE_RENT || source.marker == BEFORE_STORES_NOTHING),
+                    "{table} came with the causal event layout, the last ten predecessors"
                 );
             }
             assert!(
@@ -497,17 +519,18 @@ mod tests {
     }
 
     #[test]
-    fn only_the_last_carries_the_names_and_the_last_two_the_continuation() {
+    fn only_the_last_two_carry_the_names_and_the_last_three_the_continuation() {
         for source in &SOURCES {
             for table in NAMES {
                 assert_eq!(
                     carries(source.marker, table),
-                    source.marker == BEFORE_STORES_NOTHING
+                    (source.marker == BEFORE_RENT || source.marker == BEFORE_STORES_NOTHING)
                 );
             }
             assert_eq!(
                 carries(source.marker, CONTINUATION),
-                source.marker == BEFORE_NAMES || source.marker == BEFORE_STORES_NOTHING
+                source.marker == BEFORE_NAMES
+                    || (source.marker == BEFORE_RENT || source.marker == BEFORE_STORES_NOTHING)
             );
         }
         for table in NAMES {

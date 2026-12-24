@@ -35,6 +35,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import re
 import sys
 import tomllib
@@ -60,18 +61,21 @@ TWO_YEARS = 26
 # RECOVERY_SHARE of it.
 FALL_MIN = 0.01
 RECOVERY_SHARE = 0.25
-# Criterion 4 (Designed): the stoppage moves a group when its output or its
-# people at work differ from the run without it by at least MOVE within the
-# stoppage and the two closes after it; the effect fades when, over the last
-# FADE_WINDOW closes, the buyers' output is within FADE of the run without it at
-# every close and the suppliers' output is within FADE of it in all. The suppliers
-# are few (seven at the country's largest maker of materials), and their output at
-# one close differs by up to 11.6% between two runs that have no stoppage at all
-# (ADR343 G8).
-MOVE = 0.05
+# Criterion 4 (Designed, ADR343 G9): both lines come from the run without a
+# stoppage. A figure's normal swing is the change from one close to the next that
+# NORMAL_SHARE of that run's changes stay within. The stoppage moves the buyers
+# when the goods they get of the kind it stops fall short of the run without it by
+# at least WELL_PAST normal swings, and the suppliers when their output falls short
+# by more than one, within the stoppage and the MOVE_AFTER closes after it. The
+# effect fades when, over the last FADE_WINDOW closes, the buyers' goods are back
+# inside their normal swing at every close and the suppliers' output is inside its
+# own in all. The buyers' output is reported and judges nothing: other makers fill
+# most of the gap, so it moves little.
+NORMAL_SHARE = 0.9
+WELL_PAST = 2.0
 MOVE_AFTER = 2
-FADE = 0.05
 FADE_WINDOW = 4
+READ_FOR = {"suppliers": "made", "buyers": "bought_its_goods"}
 # Criterion 6 (Designed): the periphery survives when its members at work never
 # fall below SURVIVE of the opening. A region is periphery when its hour is paid
 # below PERIPHERY_WAGE_BPS of the country's: the gap in pay is what sets the two
@@ -86,9 +90,9 @@ THRESHOLDS: dict[str, float | int] = {
     "first_two_years": FIRST_TWO_YEARS,
     "fall_min": FALL_MIN,
     "recovery_share": RECOVERY_SHARE,
-    "move": MOVE,
+    "normal_share": NORMAL_SHARE,
+    "well_past": WELL_PAST,
     "move_after": MOVE_AFTER,
-    "fade": FADE,
     "fade_window": FADE_WINDOW,
     "survive": SURVIVE,
 }
@@ -347,6 +351,16 @@ def _deviation(on: int, off: int) -> float:
     return on / off - 1
 
 
+def _normal_swing(run: StrikeRun, group: str) -> float:
+    """The change between closes that NORMAL_SHARE of a run's changes stay within, for a group's figure."""
+    figure = READ_FOR[group]
+    closes = [run.periods[p]["groups"][group][figure] for p in sorted(run.periods)]
+    changes = sorted(
+        abs(_deviation(after, before)) for before, after in zip(closes, closes[1:], strict=False)
+    )
+    return changes[math.ceil(NORMAL_SHARE * len(changes)) - 1] if changes else 0.0
+
+
 def criterion_4(on: StrikeRun | None, off: StrikeRun | None) -> Result:
     """It answers: a stoppage moves the workplace's suppliers and buyers, and the effect fades."""
     if on is None or off is None:
@@ -366,36 +380,40 @@ def criterion_4(on: StrikeRun | None, off: StrikeRun | None) -> Result:
     if len(tail) < FADE_WINDOW:
         return Result(ERROR, f"{len(tail)} closes after the stoppage; the fade reads {FADE_WINDOW}")
     detail: dict[str, Any] = {"struck": struck, "window": window, "tail": tail}
-    moved: dict[str, float] = {}
-    faded: dict[str, float] = {}
-    for group in ("suppliers", "buyers"):
-        peak = 0.0
-        for p in window:
-            for figure in ("made", "employed"):
-                dev = _deviation(
-                    on.periods[p]["groups"][group][figure],
-                    off.periods[p]["groups"][group][figure],
-                )
-                peak = max(peak, abs(dev))
-        moved[group] = peak
-    made = {
-        group: [
-            (on.periods[p]["groups"][group]["made"], off.periods[p]["groups"][group]["made"])
-            for p in tail
-        ]
-        for group in ("suppliers", "buyers")
+    pairs = {
+        (group, figure): {
+            p: (
+                on.periods[p]["groups"][group][figure],
+                off.periods[p]["groups"][group][figure],
+            )
+            for p in shared
+        }
+        for group, figure in (*READ_FOR.items(), ("buyers", "made"))
     }
-    faded["suppliers"] = abs(
-        _deviation(sum(a for a, _ in made["suppliers"]), sum(b for _, b in made["suppliers"]))
-    )
-    faded["buyers"] = max(abs(_deviation(a, b)) for a, b in made["buyers"])
-    detail.update({"moved": moved, "faded": faded})
+    fell = {key: max(0.0, *(-_deviation(*rows[p]) for p in window)) for key, rows in pairs.items()}
+    suppliers, buyers = (pairs[item] for item in READ_FOR.items())
+    swing = {group: _normal_swing(off, group) for group in READ_FOR}
+    moved = {group: fell[group, figure] for group, figure in READ_FOR.items()}
+    faded = {
+        "suppliers": abs(
+            _deviation(sum(suppliers[p][0] for p in tail), sum(suppliers[p][1] for p in tail))
+        ),
+        "buyers": max(abs(_deviation(*buyers[p])) for p in tail),
+    }
+    output = fell["buyers", "made"]
+    detail.update({"swing": swing, "moved": moved, "faded": faded, "buyers_output": output})
     measured = (
-        f"p{struck[0]}-p{struck[-1]} struck; peak move suppliers {moved['suppliers'] * 100:.1f}%, "
-        f"buyers {moved['buyers'] * 100:.1f}%; over the last {FADE_WINDOW} closes suppliers "
-        f"{faded['suppliers'] * 100:.1f}% in all, buyers within {faded['buyers'] * 100:.1f}%"
+        f"p{struck[0]}-p{struck[-1]} struck; the goods its buyers get fall {moved['buyers']:.1%} (normal swing {swing['buyers']:.1%}), "
+        f"its suppliers' output {moved['suppliers']:.1%} (normal swing {swing['suppliers']:.1%}); over the "
+        f"last {FADE_WINDOW} closes buyers within {faded['buyers']:.1%}, suppliers {faded['suppliers']:.1%} "
+        f"in all; its buyers' output falls {output:.1%}"
     )
-    ok = all(v >= MOVE for v in moved.values()) and all(v <= FADE for v in faded.values())
+    ok = (
+        moved["buyers"] > 0
+        and moved["buyers"] >= WELL_PAST * swing["buyers"]
+        and moved["suppliers"] > swing["suppliers"]
+        and all(faded[group] <= swing[group] for group in READ_FOR)
+    )
     return Result(PASS if ok else FAIL, measured, detail)
 
 
@@ -506,8 +524,8 @@ CRITERIA: list[tuple[int, str, str]] = [
     (
         4,
         "It answers",
-        f"suppliers and buyers move >= {MOVE:.0%}; over the last {FADE_WINDOW} closes suppliers in all "
-        f"and buyers at each within {FADE:.0%} (Designed, G8)",
+        f"the goods its buyers get fall >= {WELL_PAST:.0f} normal swings and its suppliers' output > 1; "
+        f"over the last {FADE_WINDOW} closes both are back inside theirs (Designed, G9)",
     ),
     (5, "It explains itself", "god mode shows why a fall happens"),
     (

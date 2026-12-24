@@ -25,6 +25,7 @@ use babylon_tick::class_orientation;
 use babylon_tick::class_reading;
 use babylon_tick::company_graph;
 use babylon_tick::food_stamps;
+use babylon_tick::homes;
 use babylon_tick::labour_access;
 use babylon_tick::material_staffing::STAFFING_COMPOSITION_ID;
 use babylon_tick::ContentRuleSource;
@@ -502,6 +503,7 @@ fn every_production_rule_identity_is_governed_independently_of_its_content() {
         national.join("county-review-cycle.bsl"),
         national.join("company-portfolio.bsl"),
         national.join("class-theory.bsl"),
+        national.join("homes.bsl"),
         national.join("labour-access.bsl"),
         national.join("food-stamps.bsl"),
     ]));
@@ -563,6 +565,7 @@ fn every_production_rule_identity_is_governed_independently_of_its_content() {
         food_stamps::EVIDENCE_RULE,
         class_reading::CLASS_READING_ID,
         class_orientation::CLASS_ORIENTATION_ID,
+        homes::HOMES_ID,
     ] {
         assert!(
             production_ids.insert(native.to_owned()),

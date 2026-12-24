@@ -352,6 +352,26 @@ impl ObserverMaterialCursor {
             .then(|| self.admission.upgrade())
             .flatten()
     }
+    /// The receipts of the period this cursor was read from, with the founding they belong to. `None` for another
+    /// period or campaign, and where the reader that owns the founding has let it go.
+    pub(crate) fn receipts_as_read(
+        &self,
+        campaign: CampaignId,
+        tick: u64,
+    ) -> Option<Result<(EconomicContentHandle, CommittedMaterialReceipts), ObserverEconomyError>>
+    {
+        let close = self
+            .displayed_close
+            .as_ref()
+            .filter(|close| close.identity.resolve_tick() == tick)?;
+        if self.completed_tick() != tick {
+            return None;
+        }
+        let admission = self.admission(campaign)?;
+        let receipts =
+            read_committed_receipts(campaign, tick, &admission, &self.history, &close.identity);
+        Some(receipts.map(|receipts| (admission, receipts)))
+    }
     #[must_use]
     pub fn completed_tick(&self) -> u64 {
         self.history.register.completed_tick()

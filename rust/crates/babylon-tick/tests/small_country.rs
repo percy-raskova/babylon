@@ -16,3 +16,5 @@ mod support;
 mod homes;
 #[path = "small_country/landlords.rs"]
 mod landlords;
+#[path = "small_country/region.rs"]
+mod region;

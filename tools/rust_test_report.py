@@ -67,7 +67,7 @@ DEV_INTEGRATION_TARGETS: Final = {
         "national_household_units",
         "national_twelve_trades",
         "national_opening_census",
-        "national_homes_opening",
+        "national_opening_graph",
     ),
     "babylon-client": ("decision_surface_contract", "dynamic_linking_fence"),
 }

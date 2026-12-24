@@ -1,17 +1,48 @@
-//! Wayne's landlords and its housing court as the game opens (ADR430), held to the settings they are read from:
-//! `[homes]` of `content/scenarios/national-rebuilt/game.toml`. A setting can change without a line of this file.
+//! What the game's graph opens with, held to the settings it is read from: Wayne's landlords and its housing court
+//! (ADR430) and the regions abroad (ADR392). A setting can change without a line of this file.
 
+use babylon_graph::hypergraph_store::HypergraphStore;
 use babylon_graph::stable_element::StableElementKey;
 use babylon_graph::substrate::{GraphSubstrate, NodeId};
+use babylon_kernel::economic_location::{EconomicLocation, ForeignCounterpart};
 use babylon_kernel::replay::{ReplaySeed, ReplaySessionId};
 use babylon_persistence::economic_catalog::{self, CapturedEconomicCatalog};
 use babylon_persistence::identity::CampaignId;
-use babylon_tick::homes;
+use babylon_tick::material_replay::MaterialReplaySession;
+use babylon_tick::{homes, labour_access};
 use std::collections::BTreeMap;
+use std::sync::LazyLock;
 use toml::Table;
 use uuid::Uuid;
 
+type Live = MaterialReplaySession<HypergraphStore>;
+
 const GAME: &str = include_str!("../../../../content/scenarios/national-rebuilt/game.toml");
+const ABROAD: &str = include_str!("../../../../content/scenarios/national-rebuilt/abroad.toml");
+
+/// The game as it opens, built once, with the people of each region abroad.
+static OPEN: LazyLock<(BTreeMap<ForeignCounterpart, u64>, Live)> = LazyLock::new(|| {
+    let captured = CapturedEconomicCatalog::capture_national_campaign(
+        economic_catalog::national_game_catalog_input(),
+        CampaignId::from_uuid(Uuid::from_u128(0x0026_1631_7036)),
+    )
+    .expect("the national campaign");
+    let mut abroad = BTreeMap::new();
+    for row in &captured.opening().households {
+        if let EconomicLocation::Foreign(region) = row.location {
+            *abroad.entry(region).or_default() += row.persons;
+        }
+    }
+    let live = captured
+        .create_foundation(
+            ReplaySessionId::try_from("opening/graph").expect("a session's name"),
+            ReplaySeed::new(319),
+        )
+        .expect("the country builds the foundation")
+        .into_session()
+        .expect("a session");
+    (abroad, live)
+});
 
 fn number(table: &Table, key: &str) -> i128 {
     table[key].as_integer().expect("a whole number").into()
@@ -34,18 +65,7 @@ fn rows<'a>(table: &'a Table, key: &str) -> Vec<&'a Table> {
 fn the_landlords_and_the_court_open_with_what_the_settings_give_them() {
     let settings: Table = GAME.parse().expect("the game's settings");
     let settings = settings["homes"].as_table().expect("the homes");
-    let live = CapturedEconomicCatalog::capture_national_campaign(
-        economic_catalog::national_game_catalog_input(),
-        CampaignId::from_uuid(Uuid::from_u128(0x0026_1631_7036)),
-    )
-    .expect("the national campaign")
-    .create_foundation(
-        ReplaySessionId::try_from("homes/opening").expect("a session's name"),
-        ReplaySeed::new(319),
-    )
-    .expect("the country builds the foundation")
-    .into_session()
-    .expect("a session");
+    let (_, live) = &*OPEN;
     let (graph, names) = (
         live.graph_session().graph(),
         live.graph_session().stable_resolver(),
@@ -140,4 +160,58 @@ fn the_landlords_and_the_court_open_with_what_the_settings_give_them() {
 /// A count as the settings hold it.
 fn whole(value: f64) -> i128 {
     format!("{value:.0}").parse().expect("a whole count")
+}
+
+/// Each region abroad opens held by its own owners or by rulers on a cut, as the settings name them; a movement opens
+/// where they open one, with their part of the region's people; and every region has the settings' prices.
+#[test]
+fn the_regions_abroad_open_with_the_politics_the_settings_give_them() {
+    let settings: Table = ABROAD.parse().expect("the settings of the world abroad");
+    let politics = settings["abroad"]["politics"].as_table().expect("politics");
+    let lists = |key: &str, region: ForeignCounterpart| {
+        let named = politics[key].as_array().expect("a list of regions");
+        named
+            .iter()
+            .any(|name| name.as_str() == Some(region.as_str()))
+    };
+    let (abroad, live) = &*OPEN;
+    let graph = live.graph_session().graph();
+    let nodes = graph.nodes(labour_access::REGION);
+    assert_eq!(nodes.len(), ForeignCounterpart::ALL.len());
+    let mut movements = 0;
+    for region in ForeignCounterpart::ALL {
+        let node = nodes
+            .iter()
+            .find(|node| {
+                graph
+                    .node_attribute(**node, labour_access::CODE)
+                    .is_ok_and(|code| whole(code) == region as i128)
+            })
+            .expect("the region is on the graph");
+        let read = |field| whole(graph.node_attribute(*node, field).expect("a count"));
+        let holder = if lists("rulers_on_a_cut", region) {
+            2
+        } else {
+            1
+        };
+        assert_eq!(read(labour_access::HOLDER), holder, "{region:?}");
+        let people = abroad[&region];
+        let members = if lists("movements_open", region) {
+            movements += 1;
+            i128::from(people) * number(politics, "opening_members_per_million") / 1_000_000
+        } else {
+            0
+        };
+        assert!(people > 0);
+        assert_eq!(read(labour_access::MEMBERS), members, "{region:?}");
+        for (field, setting) in [
+            (labour_access::MEMBER_HOURS, "member_hours"),
+            (labour_access::RECRUIT_HOURS, "recruit_hours"),
+            (labour_access::ARREST_HOURS, "arrest_hours"),
+            (labour_access::POLICE_BPS, "police_bps"),
+        ] {
+            assert_eq!(read(field), number(politics, setting), "{field}");
+        }
+    }
+    assert!(movements > 0);
 }

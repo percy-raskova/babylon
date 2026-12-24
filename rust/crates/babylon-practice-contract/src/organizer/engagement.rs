@@ -610,7 +610,7 @@ pub(super) fn outcome_without_engagement(receipt: &OrganizerReceipt) -> bool {
 mod tests {
     use crate::{
         BenefitKind, MemberRole, MembershipBenefit, OrganizationBook, OrganizationBrought,
-        OrganizationMember, OrganizationRoster,
+        OrganizationMember, OrganizationRoster, SlideRecord,
     };
 
     #[test]
@@ -633,7 +633,7 @@ mod tests {
         let mut book = OrganizationBook {
             roster: OrganizationRoster::new(1, 8, members.into_iter().collect())
                 .expect("three members"),
-            slide_record: crate::SlideRecord::new(),
+            slide_record: SlideRecord::new(),
             agenda: vec![],
             pending_invitations: vec![],
             detentions: vec![],

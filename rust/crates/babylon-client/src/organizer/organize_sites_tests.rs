@@ -500,7 +500,8 @@ fn a_demand_a_year_old_no_longer_counts() {
 fn an_investigation_that_is_done_leaves_the_plan_and_one_we_plan_again_stays() {
     // (the period of the view we had, the period the investigation was carried out in, whether it stays)
     for (last, investigated, stays) in [(2, 3, false), (2, 2, true), (3, 3, true)] {
-        let (mut client, mut session, request, mut snapshot) = tests::status_fixture();
+        let (mut client, mut session, request, mut snapshot) =
+            crate::organizer::tests::status_fixture();
         let RuntimeSessionRequest::OrganizerStatus { request_id, .. } = request else {
             panic!("the fixture asks for the status");
         };

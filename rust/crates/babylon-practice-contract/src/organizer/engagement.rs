@@ -18,8 +18,8 @@ use babylon_kernel::H3CellId;
 use serde::{Deserialize, Serialize};
 
 use super::{
-    OrganizerChoice, OrganizerConfig, OrganizerEngagement, OrganizerError, OrganizerOutcome,
-    OrganizerReceipt, OrganizerRefusal, OrganizerState,
+    OrganizationBook, OrganizerChoice, OrganizerConfig, OrganizerEngagement, OrganizerError,
+    OrganizerOutcome, OrganizerReceipt, OrganizerRefusal, OrganizerState,
 };
 use crate::{
     CityPdCase, CityPdCaseSource, CityPdCaseStatus, CityPdConfig, EngagementCard,
@@ -459,6 +459,19 @@ pub fn fight_engagement(
     record
 }
 
+impl OrganizationBook {
+    /// Take a member killed in an engagement off the roster, with what the fund paid them: the book keeps that for its
+    /// members alone, and a period whose book named somebody off the roster would be refused.
+    fn lose_member(&mut self, member: OrganizationMemberId) -> Result<(), OrganizerError> {
+        self.roster = self
+            .roster
+            .without_member(member)
+            .map_err(|_| OrganizerError::InvalidState)?;
+        self.brought.retain(|row| row.member != member);
+        Ok(())
+    }
+}
+
 /// Post a fought engagement into the organization's books, after the period's meeting.
 ///
 /// Members killed leave the roster; members captured stay on it, held by City PD from the period's
@@ -485,10 +498,7 @@ pub fn apply_engagement(
     if let Some(book) = state.organization.as_mut() {
         for member in record.killed_members() {
             if book.roster.member(member).is_some() && book.roster.organizer().id != member {
-                book.roster = book
-                    .roster
-                    .without_member(member)
-                    .map_err(|_| OrganizerError::InvalidState)?;
+                book.lose_member(member)?;
             }
         }
     }
@@ -594,4 +604,56 @@ pub(super) fn refusal(
 pub(super) fn outcome_without_engagement(receipt: &OrganizerReceipt) -> bool {
     receipt.outcome == OrganizerOutcome::Engaged
         && !matches!(receipt.choice, OrganizerChoice::Engage(_))
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::{
+        BenefitKind, MemberRole, MembershipBenefit, OrganizationBook, OrganizationBrought,
+        OrganizationMember, OrganizationRoster,
+    };
+
+    #[test]
+    fn a_member_killed_after_strike_pay_leaves_nothing_in_the_book() {
+        let organizer = OrganizationMember::new(1, [9; 32], 0, MemberRole::Organizer, 4);
+        let [lost, kept] =
+            [7, 8].map(|home| OrganizationMember::new(1, [home; 32], 1, MemberRole::Supporter, 4));
+        let (lost_id, kept_id) = (lost.id, kept.id);
+        let members = [organizer, lost, kept].map(|member| (member.id, member));
+        let mut brought = [lost_id, kept_id].map(|member| OrganizationBrought {
+            member,
+            benefit: MembershipBenefit {
+                source_receipt: [3; 32],
+                period: 5,
+                kind: BenefitKind::StrikePay,
+                money_micros: 100,
+            },
+        });
+        brought.sort_by_key(|row| row.member);
+        let mut book = OrganizationBook {
+            roster: OrganizationRoster::new(1, 8, members.into_iter().collect())
+                .expect("three members"),
+            slide_record: crate::SlideRecord::new(),
+            agenda: vec![],
+            pending_invitations: vec![],
+            detentions: vec![],
+            cold: vec![],
+            brought: brought.to_vec(),
+            contracts: vec![],
+            whole_member_workplaces: vec![],
+            investigated_workplaces: vec![],
+            organizing_demands: vec![],
+        };
+        super::super::organization::validate_brought(5, &book).expect("the members' strike pay");
+        book.lose_member(lost_id).expect("a member of the roster");
+        super::super::organization::validate_brought(5, &book)
+            .expect("the next period opens on this book");
+        assert_eq!(
+            book.brought
+                .iter()
+                .map(|row| row.member)
+                .collect::<Vec<_>>(),
+            vec![kept_id]
+        );
+    }
 }

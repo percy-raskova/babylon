@@ -56,6 +56,13 @@ const RULES: &Rules = &[
             "Those at work have a card here. A whole group has one when it has slides, an act to answer or a detention.",
         ],
     ),
+    (
+        "Why members stay",
+        &[
+            "They stay while we bring them more than a year of their dues. They count strike pay, a raise we're asking for, and a raise we've won while its contract runs.",
+            "Staying doesn't mean they're won over. A raise won from the employer also makes going along with things worth more to them.",
+        ],
+    ),
 ];
 
 /// What the board shows.

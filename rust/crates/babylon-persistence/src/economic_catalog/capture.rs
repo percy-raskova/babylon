@@ -898,7 +898,7 @@ mod tests {
         let defines = source(&game, kind).expect("the game's defines");
         assert_eq!(
             crate::michigan_economy::digest_hex(&content_digest::sha256_of(defines)),
-            "8714c2bc8e0a7eaddc03678eb29bdd1b632c44a4b91935b2da7abed5901b24a6"
+            "0415d38fecebccce7a135e813274965284d5a1f49a727b040578143eae1b9a59"
         );
         let policy = NationalGamePolicy::from_captured_bytes(defines).expect("the defines parse");
         assert_eq!(policy.mechanization, None);

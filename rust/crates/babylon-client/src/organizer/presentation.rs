@@ -7,8 +7,9 @@ use babylon_persistence::runtime_session::OrganizerBodyDisclosure;
 use babylon_persistence::runtime_session::{
     OrganizerAidFunding, OrganizerAidOption, OrganizerChoice, OrganizerCollectionOutcome,
     OrganizerCollectionResolution, OrganizerCommitment, OrganizerGiftConsent, OrganizerInquiry,
-    OrganizerMaterialAidPreview, OrganizerObservation, OrganizerOutcome, OrganizerPartnerResponse,
-    OrganizerPauseReason, OrganizerPreview, OrganizerRefusal, OrganizerReport, OrganizerView,
+    OrganizerMaterialAidPreview, OrganizerObservation, OrganizerOutcome, OrganizerPartnerFacts,
+    OrganizerPartnerResponse, OrganizerPauseReason, OrganizerPreview, OrganizerRefusal,
+    OrganizerReport, OrganizerView,
 };
 use babylon_practice_contract::OrganizerStrikeTerms;
 use std::fmt::Write as _;
@@ -218,6 +219,9 @@ pub(super) fn refusal(value: OrganizerRefusal) -> &'static str {
             "This game has no doctrine to take up."
         }
         OrganizerRefusal::DoctrineAlreadyHeld => "We already hold this line.",
+        OrganizerRefusal::DoctrineNotOpen => {
+            "This line is not open yet: it changes nothing in the game so far."
+        }
         OrganizerRefusal::DoctrineRequirementMissing => {
             "We have to take up the one before it first."
         }
@@ -323,6 +327,22 @@ pub(super) fn report_kind(value: &OrganizerReport) -> &'static str {
         OrganizerReport::Work { .. } => "Work and output",
         OrganizerReport::ReducedWork { .. } => "Reduced work",
         OrganizerReport::Maintenance { .. } => "Maintenance received",
+    }
+}
+
+/// What a report is about, in one or two words, for a button that also names who sent it.
+pub(super) const fn report_topic(value: &OrganizerReport) -> &'static str {
+    use OrganizerPartnerFacts::{
+        EssentialServices, FoodProvision, OpeningAssessment, ParticipationTime,
+    };
+    match value {
+        OrganizerReport::Partner { facts, .. } => match facts {
+            OpeningAssessment { .. } | FoodProvision { .. } => "Food",
+            EssentialServices { .. } => "Services",
+            ParticipationTime { .. } => "Their time",
+        },
+        OrganizerReport::Work { .. } | OrganizerReport::ReducedWork { .. } => "Work",
+        OrganizerReport::Maintenance { .. } => "Maintenance",
     }
 }
 
@@ -1818,7 +1838,7 @@ pub(super) fn outcome(value: OrganizerOutcome) -> &'static str {
             "Studied: the hours went toward the line and are kept, and we do not hold it yet"
         }
         OrganizerOutcome::DoctrineNotDeclared => {
-            "Not taken up: we lost a line that this one stands on"
+            "Not taken up, and no hours spent: we lost a line it stands on, or it is not open yet"
         }
         OrganizerOutcome::DoctrineFundsShort => {
             "Not taken up: our account could not pay its price this period. The hours studied are kept"
@@ -1929,6 +1949,7 @@ const fn plain_title(open: OrganizerInspector) -> &'static str {
         OrganizerInspector::Events => super::events::TITLE,
         OrganizerInspector::ClosingReport => super::closing_report::TITLE,
         OrganizerInspector::StrikeFund => super::strike_fund::TITLE,
+        OrganizerInspector::Abroad => super::abroad::TITLE,
         OrganizerInspector::StrikeSites => super::strike_sites::TITLE,
         OrganizerInspector::OrganizeSites => super::organize_sites::TITLE,
         OrganizerInspector::Detention => super::detention::TITLE,
@@ -2143,6 +2164,9 @@ pub(super) fn inspector_text(
     if open == OrganizerInspector::StrikeFund {
         inspector_body = super::strike_fund::reading(client, session);
     }
+    if open == OrganizerInspector::Abroad {
+        inspector_body = super::abroad::reading(client, session, classes);
+    }
     if open == OrganizerInspector::StrikeSites {
         inspector_body = super::strike_sites::reading(client, session, view_shown, god_mode);
     }
@@ -2192,6 +2216,7 @@ pub(super) fn inspector_text(
 mod tests {
     use super::*;
     use babylon_persistence::runtime_session::OrganizerMeetingOrder;
+    use babylon_persistence::runtime_session::OrganizerReportBasis;
 
     fn aftermath(client: &OrganizerClient, view: &OrganizerView, period: u64) -> String {
         dispatch_practices(
@@ -2204,6 +2229,21 @@ mod tests {
         OrganizerAgreement, OrganizerAidCashStatus, OrganizerAidKind, OrganizerAidOption,
         OrganizerCommand, OrganizerCommitment, OrganizerGiftConsent, OrganizerStandingWork,
     };
+
+    #[test]
+    fn reports_of_one_partner_are_told_apart_by_what_they_are_about() {
+        let services = OrganizerReport::Partner {
+            evidence_class: OrganizerReportBasis::Derived,
+            facts: OrganizerPartnerFacts::EssentialServices { services: vec![] },
+        };
+        let maintenance = OrganizerReport::Maintenance {
+            enabled_batches: 1,
+            consumed_batches: 1,
+            expired_batches: 0,
+        };
+        assert_eq!(report_topic(&services), "Services");
+        assert_eq!(report_topic(&maintenance), "Maintenance");
+    }
 
     #[test]
     fn agitation_and_its_refusals_are_named_in_plain_words() {

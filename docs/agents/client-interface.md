@@ -511,8 +511,9 @@ Stage 3 built `Workspace`, its three rails and `Perspective`. These points say h
   The board's "Doctrine and the State" button opens it at the live period. It answers "Which
   line do we declare, and what can the police do to us now, as far as we know?". It draws the
   practice contract's doctrine catalog: four trunks of three nodes, each with what it requires,
-  excludes, costs and grants. The engine keeps no doctrine holding yet, so every node is not
-  held and the page has no act to declare one. It lists the six nodes of the State's tree in
+  excludes, costs and grants. In a game that plays the tree the page studies a node or takes it
+  up. A node with no work in play is "not open yet" and costs nothing (ADR411 N1,
+  `DOCTRINE_NOT_OPEN`): the change that gives it its work takes it off that list. It lists the six nodes of the State's tree in
   line order and names a node only when the organizer view says City PD has used it on the
   organization. The client receives no holding of the State, so the full view keeps that rule
   and says so (UI-09). Its word in the control protocol is `"Doctrine"`.

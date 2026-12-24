@@ -87,6 +87,7 @@ use crate::ProductionReceipt;
 use crate::RouteStageCapacity;
 use crate::ServicePerformanceReceipt;
 use crate::ServiceStage;
+use crate::SharedCapacitySupply;
 use crate::StaffingMemberReceipt;
 use crate::StaffingPlace;
 use crate::StaffingState;
@@ -670,6 +671,18 @@ impl ClosedMaterialPeriod {
     #[must_use]
     pub const fn closing_period(&self) -> u64 {
         self.transition.state.period
+    }
+
+    /// The grams that the closing period's dispatch left unused on a shared corridor; `None` where the period has
+    /// no such corridor.
+    #[must_use]
+    pub fn unused_shared_grams(&self, corridor: CorridorId) -> Option<u64> {
+        let state = &self.transition.state;
+        state
+            .corridor_capacities
+            .iter()
+            .find(|row| row.period == state.period && row.corridor_id == corridor)
+            .map(|row| row.available_grams)
     }
 
     /// The opening interval being requested and planned.
@@ -1949,15 +1962,15 @@ struct SupportClose {
 fn close_support_parts(
     catalog: &MaterialCatalog,
     opening: &MaterialCircuitState,
-    aid_inputs: &[AidResolveInput],
-    collection_inputs: &[CollectionResolveInput],
-    agency_inputs: &[AgencyAttendanceInput],
+    support: SupportInputs<'_>,
     portfolios: &mut CompanyInvestment,
     orders: Option<&PeriodOrders>,
 ) -> Result<SupportClose, MaterialCircuitError> {
+    let (aid_inputs, collection_inputs, agency_inputs, limits) = support;
     crate::agency_attendance::validate_input(catalog, opening, agency_inputs)?;
     let close = begin_close(catalog, opening)?;
     let (mut state, mut costs) = (close.state, close.costs);
+    crate::capacity::limit(&mut state, limits)?;
     portfolios.apply_funding(&mut state)?;
     let (mut aid_receipts, mut money_transfers) = (close.aid_receipts, close.money_transfers);
     let (mut dispatches, mut wage_accruals) = (Vec::new(), Vec::new());
@@ -2088,7 +2101,7 @@ pub fn close_material_period_with_portfolios(
     close_with_rules(
         catalog,
         opening,
-        (aid_inputs, collection_inputs, agency_inputs),
+        (aid_inputs, collection_inputs, agency_inputs, &[]),
         (previous, selections),
         None,
         None,
@@ -2109,7 +2122,7 @@ pub fn close_material_period_with_standing(
     close_with_rules(
         catalog,
         opening,
-        (&[], &[], &[]),
+        (&[], &[], &[], &[]),
         (None, &[]),
         Some(standing),
         None,
@@ -2134,7 +2147,7 @@ pub fn close_material_period_with_orders(
     let mut closed = close_with_rules(
         catalog,
         opening,
-        (&[], &[], &[]),
+        (&[], &[], &[], &[]),
         (None, &[]),
         standing,
         Some(orders),
@@ -2159,6 +2172,8 @@ pub struct PeriodCloseInputs<'a> {
     pub selections: &'a [CompanyPortfolioSelection],
     /// What the stop rule remembered before this close: `Some` exactly when the catalog asks for the rule.
     pub standing: Option<&'a WorkplaceStanding>,
+    /// The shared corridors that carry less than their installed supply this period, each with its grams.
+    pub limits: &'a [SharedCapacitySupply],
 }
 
 impl PeriodCloseInputs<'_> {
@@ -2172,7 +2187,14 @@ impl PeriodCloseInputs<'_> {
             previous: None,
             selections: &[],
             standing: None,
+            limits: &[],
         }
+    }
+}
+
+impl<'a> PeriodCloseInputs<'a> {
+    const fn support(&self) -> SupportInputs<'a> {
+        (self.aid, self.collections, self.agency, self.limits)
     }
 }
 
@@ -2198,7 +2220,7 @@ pub fn close_material_period_with_inputs(
     close_with_rules(
         catalog,
         opening,
-        (inputs.aid, inputs.collections, inputs.agency),
+        inputs.support(),
         (inputs.previous, inputs.selections),
         inputs.standing,
         None,
@@ -2223,7 +2245,7 @@ pub fn close_material_period_with_ordered_inputs(
     let mut closed = close_with_rules(
         catalog,
         opening,
-        (inputs.aid, inputs.collections, inputs.agency),
+        inputs.support(),
         (inputs.previous, inputs.selections),
         inputs.standing,
         Some(orders),
@@ -2232,11 +2254,12 @@ pub fn close_material_period_with_ordered_inputs(
     Ok(closed)
 }
 
-/// The inputs of the support closes: aid, collections and agency attendance.
+/// The inputs of the support closes (aid, collections and agency attendance), and the limits on shared corridors.
 type SupportInputs<'a> = (
     &'a [AidResolveInput],
     &'a [CollectionResolveInput],
     &'a [AgencyAttendanceInput],
+    &'a [SharedCapacitySupply],
 );
 
 /// The close, whatever the entry: the rules' memory, when the entry has one, rides on the closed period.
@@ -2255,18 +2278,9 @@ fn close_with_rules(
     standing: Option<&WorkplaceStanding>,
     orders: Option<&PeriodOrders>,
 ) -> Result<ClosedMaterialPeriod, MaterialCircuitError> {
-    let (aid_inputs, collection_inputs, agency_inputs) = support;
     let (previous, selections) = company;
     let mut portfolios = CompanyInvestment::prepare(catalog, opening, previous, selections)?;
-    let mut close = close_support_parts(
-        catalog,
-        opening,
-        aid_inputs,
-        collection_inputs,
-        agency_inputs,
-        &mut portfolios,
-        orders,
-    )?;
+    let mut close = close_support_parts(catalog, opening, support, &mut portfolios, orders)?;
     let next_period = following_period(&close.state)?;
     let investment = crate::equipment::invest(
         catalog,

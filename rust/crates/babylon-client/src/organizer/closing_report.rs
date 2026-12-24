@@ -160,7 +160,7 @@ pub(super) fn reading(
 ///
 /// Four ends are designed (porch-02 §15): the false summit in Washington, the red-settler
 /// state, the warlord archipelago and liberation. Each rests on a system the game does not run
-/// yet: elections, the seizure of power, the fall of imperial rent and decolonization. Until one
+/// yet: elections, the seizure of power and decolonization. Until one
 /// does, no campaign can settle into them, and the no-pattern end, THE LONG CONTAINMENT, is the
 /// verdict of every campaign. The page says so, rather than scoring a basin the world never
 /// reached. Where the county's persons survive at the final period is its record: the class
@@ -173,7 +173,7 @@ fn append_verdict(
     let last = verdict_period(session).unwrap_or(session.durable_tick);
     let _ = write!(
         text,
-        "THE VERDICT · THE LONG CONTAINMENT\nAfter {last} periods Wayne County settled into none of the four ends, and the order held.\nNo other end can be reached in this build. The false summit in Washington, the red-settler state, the warlord archipelago and liberation wait on elections, the seizure of power, the fall of imperial rent and decolonization, which the game does not run yet.\n"
+        "THE VERDICT · THE LONG CONTAINMENT\nAfter {last} periods Wayne County settled into none of the four ends, and the order held.\nNo other end can be reached in this build. The false summit in Washington, the red-settler state, the warlord archipelago and liberation wait on elections, the seizure of power and decolonization, which the game does not run yet. Imperial rent can already fall: The world abroad says which regions broke away.\n"
     );
     match classes.and_then(|reading| reading.graph_at(last)) {
         Some(ClassGraph::Full(graph)) => append_corners(text, last, graph),
@@ -197,7 +197,7 @@ fn append_verdict(
 }
 
 /// The county's persons by corner at `period`, then each class that has persons on a corner.
-fn append_corners(text: &mut String, period: u64, graph: &CountyClassGraph) {
+pub(super) fn append_corners(text: &mut String, period: u64, graph: &CountyClassGraph) {
     let county = graph
         .classes
         .iter()

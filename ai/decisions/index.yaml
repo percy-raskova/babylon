@@ -73,18 +73,8 @@ meta:
   # ADR409 = where a short shop's hands go (all mainline).
   # ADR420-424 = the game ontology (PER-425), claimed 2026-12-23.
   # ADR395 = the dependencies' ways out when a maker is short, ADR403 = their food aid and pensions, ADR404 = food
-  # stamps (PER-405).
+  # stamps, ADR405 = goods go the way that costs least (PER-405).
 decisions:
-  ADR403_the_country_pays_its_dependencies_food_aid_and_pensions:
-    title: The country's fund pays the people of five United States dependencies the food aid and the Social Security they are paid in fact
-    status: accepted
-    date: '2026-12-23'
-    file: ADR403_the_country_pays_its_dependencies_food_aid_and_pensions.yaml
-  ADR395_a_dependency_buys_outside_when_its_own_maker_is_short:
-    title: A workplace in a United States dependency also orders from three county makers and from every region abroad when its own place's one maker cannot fill the order
-    status: accepted
-    date: '2026-12-23'
-    file: ADR395_a_dependency_buys_outside_when_its_own_maker_is_short.yaml
   ADR409_a_shop_short_of_hands_uses_them_where_they_pay:
     title: In the adjusted economy a shop short of hands or room uses them on what brings in the most for each hour or each gram, until all its products pay the same
     status: accepted
@@ -100,6 +90,21 @@ decisions:
     status: accepted
     date: '2026-12-23'
     file: ADR408_aid_is_weighed_at_what_the_goods_cost_to_supply.yaml
+  ADR405_goods_go_the_way_that_costs_least:
+    title: In the adjusted economy goods go the way that costs least a tonne, so they take a ship before a plane and fly only where no ship or road goes
+    status: accepted
+    date: '2026-12-24'
+    file: ADR405_goods_go_the_way_that_costs_least.yaml
+  ADR403_the_country_pays_its_dependencies_food_aid_and_pensions:
+    title: The country's fund pays the people of five United States dependencies the food aid and the Social Security they are paid in fact
+    status: accepted
+    date: '2026-12-23'
+    file: ADR403_the_country_pays_its_dependencies_food_aid_and_pensions.yaml
+  ADR395_a_dependency_buys_outside_when_its_own_maker_is_short:
+    title: A workplace in a United States dependency also orders from three county makers and from every region abroad when its own place's one maker cannot fill the order
+    status: accepted
+    date: '2026-12-23'
+    file: ADR395_a_dependency_buys_outside_when_its_own_maker_is_short.yaml
   ADR400_pay_cuts_are_the_countys_news:
     title: The period's news tells each cut of pay in the organization's county, whole where our members work and grouped elsewhere, and the causal record files the county's steps of pay
     status: accepted
@@ -145,6 +150,16 @@ decisions:
     status: accepted
     date: '2026-12-23'
     file: ADR410_the_game_is_played_on_the_organizers_table.yaml
+  ADR411_a_line_opens_only_when_it_has_work_to_do:
+    title: A line of the doctrine tree that changes nothing yet is shown as not open and costs nothing, and each such line has written down what it is to do and where that comes from
+    status: accepted
+    date: '2026-12-24'
+    file: ADR411_a_line_opens_only_when_it_has_work_to_do.yaml
+  ADR392_a_rule_cuts_a_region_off:
+    title: A region abroad breaks away once its people live better with their own movement than by going along, and imperial rent falls with its goods
+    status: accepted
+    date: '2026-12-23'
+    file: ADR392_a_rule_cuts_a_region_off.yaml
   ADR389_a_want_pays_at_most_twice_its_posted_cost:
     title: In the adjusted economy what a household spends on a comfort or a luxury grows as it gets dear, to twice its posted cost at most, so a market a little short is a little dear and does not take its buyers' spare money
     status: accepted

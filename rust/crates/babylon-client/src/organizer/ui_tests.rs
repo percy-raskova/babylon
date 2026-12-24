@@ -1917,6 +1917,7 @@ fn every_board_of_the_dispatch_panel_scrolls_into_reach() {
         OrganizerInspector::Campaign,
         OrganizerInspector::Government,
         OrganizerInspector::Election,
+        OrganizerInspector::Abroad,
         OrganizerInspector::CountyLedger,
         OrganizerInspector::CountyRoster,
         OrganizerInspector::CountySession,

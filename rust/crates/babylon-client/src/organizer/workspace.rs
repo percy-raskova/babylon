@@ -203,6 +203,8 @@ pub(super) enum PossibleBenefit {
     Doctrine,
     /// A declaration whose hours next period would study the node, not complete it.
     DoctrineStudy,
+    /// A saved order for a line that is not open yet (ADR411 N2): it spends nothing.
+    DoctrineNotOpen,
     /// An act of the organization's campaign for the county's body (ADR364).
     Campaign,
     PauseRoutine,
@@ -415,6 +417,9 @@ fn possible_benefit(view: &OrganizerView, choice: OrganizerChoice) -> PossibleBe
         OrganizerChoice::WithdrawStrike => PossibleBenefit::StrikeWithdrawal,
         OrganizerChoice::Agitate { .. } => PossibleBenefit::Agitation,
         OrganizerChoice::Engage(_) => PossibleBenefit::Engagement,
+        OrganizerChoice::DeclareDoctrine { .. } if super::doctrine::not_open(view, choice) => {
+            PossibleBenefit::DoctrineNotOpen
+        }
         OrganizerChoice::DeclareDoctrine { .. } if super::doctrine::studies(view, choice) => {
             PossibleBenefit::DoctrineStudy
         }

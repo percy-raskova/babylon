@@ -17,7 +17,7 @@ use babylon_practice_contract::{
 #[test]
 fn a_declaration_and_its_upkeep_go_through_the_tick() {
     let mut config = organizer_aid_fixture::config();
-    config.doctrine = Some(OrganizerDoctrineTerms {});
+    config.doctrine = Some(OrganizerDoctrineTerms::default());
     let foundation = michigan_dynamic_hex_foundation::michigan_dynamic_hex_foundation()
         .expect("the fixture foundation loads");
     let mut session = organizer_aid_fixture::authored_session(foundation, config, false, false);

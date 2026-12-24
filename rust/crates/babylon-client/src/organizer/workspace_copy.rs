@@ -215,7 +215,9 @@ pub(super) fn terms(view: &OrganizerView, choice: &PracticeChoice) -> String {
         }
         _ if matches!(
             choice.benefit,
-            PossibleBenefit::Doctrine | PossibleBenefit::DoctrineStudy
+            PossibleBenefit::Doctrine
+                | PossibleBenefit::DoctrineStudy
+                | PossibleBenefit::DoctrineNotOpen
         ) =>
         {
             "Our own organization, alone".into()
@@ -320,6 +322,9 @@ fn benefit_text(view: &OrganizerView, choice: &PracticeChoice) -> String {
                 .into()
         }
         PossibleBenefit::DoctrineStudy => DOCTRINE_STUDY_BENEFIT.into(),
+        PossibleBenefit::DoctrineNotOpen => {
+            "Nothing: this line is not open yet, so we spend nothing on it.".into()
+        }
         PossibleBenefit::Agitation => format!(
             "{}. It rises here and next door, and fades each period. A ready workplace can back a strike call.",
             readiness(view, choice.choice)
@@ -528,7 +533,11 @@ impl Bulletin {
             self.link(
                 session,
                 period,
-                format!("Read {}", presentation::report_caption(observation)),
+                format!(
+                    "{} · {}",
+                    presentation::report_topic(&observation.report),
+                    row.source.label
+                ),
                 Destination::Detail(row.destination),
             );
         }
@@ -571,6 +580,21 @@ fn arrival_warning(client: &OrganizerClient, period: u64) -> Option<String> {
     ))
 }
 
+/// The region that broke away this period, with the way to what its loss does at home.
+fn tell_abroad(scope: &Scope, period: u64, bulletin: &mut Bulletin) {
+    let page = super::abroad::page_at(&scope.client, period);
+    let Some(news) = page.and_then(super::abroad::news) else {
+        return;
+    };
+    bulletin.tell(&news);
+    bulletin.link(
+        &scope.session,
+        period,
+        "Read what the loss does here".into(),
+        Destination::Detail(DispatchDestination::Inspector(OrganizerInspector::Abroad)),
+    );
+}
+
 pub(super) fn bulletin(scope: &Scope) -> Bulletin {
     let Some(dispatch) = workspace::dispatch(&scope.client, scope.session.viewed_tick) else {
         return Bulletin {
@@ -598,6 +622,7 @@ pub(super) fn bulletin(scope: &Scope) -> Bulletin {
     for news in &pay_cuts.ours {
         bulletin.tell(news);
     }
+    tell_abroad(scope, dispatch.period, &mut bulletin);
     bulletin.tell(&presentation::dispatch_practices(&dispatch));
     if let Some(news) = live.and_then(super::strike_sites::standing_news) {
         bulletin.tell(&news);

@@ -3394,7 +3394,7 @@ fn the_adjusted_country_is_read_on_the_tick() {
 
 /// A stoppage at one workplace of the adjusted country on the real tick (ADR343, criterion 4; PER-395). The
 /// workplace's people withhold every hour from `BABYLON_STRIKE_FROM` (period 6 unless set) for
-/// `BABYLON_STRIKE_PERIODS` periods (six unless set, to outlast the maker's stock: ADR343 G7); `BABYLON_STRIKE=off` runs the same periods without it,
+/// `BABYLON_STRIKE_PERIODS` periods (six unless set, to outlast the maker's stock: ADR343 G8); `BABYLON_STRIKE=off` runs the same periods without it,
 /// for the paired run. The run is `BABYLON_TICK_PERIODS` long (twenty unless set) under `BABYLON_TICK_SESSION`.
 /// Each period prints the tick readers' tables and a `STRIKE-READ` line of the workplace, its suppliers and its
 /// buyers. Nothing is asserted but that no period is refused and a workplace is found. The game's own weighings
@@ -3540,13 +3540,21 @@ fn adjusted_parts() -> Parts {
         .and(Parts::HANDS_PAY)
 }
 
+/// The bench's country for the setting: three makers a home process, and goods going the way that costs least a
+/// tonne, as they do under the setting (ADR405).
+fn captured_as_the_setting_supplies() -> CapturedEconomicCatalog {
+    let mut side = OPENING_CUSTOM.to_vec();
+    side.extend_from_slice(b"\n[equipment_ways]\nmakers = 3\n\n[freight]\nway = \"least_cost\"\n");
+    captured_from(&joined_with(&side))
+}
+
 /// PER-371: with the setting on, the opening's market policy is the one the bench builds for the mended country
 /// with parts 1, 2, 3, 4, 5, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24,
 /// 25, 26, 27, 28, 29, 30 and 31, and its supply ways are those of
-/// `[equipment_ways] makers = 3`.
+/// `[equipment_ways] makers = 3` where goods go by cost (ADR405).
 #[test]
 fn the_setting_asks_what_the_mended_bench_asks() {
-    let (ways, _census) = captured_with_ways(3);
+    let ways = captured_as_the_setting_supplies();
     let adjusted = captured_with_adjustment(Adjustment::On);
     let (ways, adjusted) = (ways.opening(), adjusted.opening());
     let set = RuleSet::CountryMended(adjusted_parts());
@@ -3910,7 +3918,7 @@ fn members_of(pools: &[PoolMembers]) -> usize {
 /// bench's order, so the bench finds nothing to add: 94,416 members against 23,283, under the engine's limit.
 #[test]
 fn the_setting_writes_the_seekers_the_bench_makes() {
-    let (ways, _census) = captured_with_ways(3);
+    let ways = captured_as_the_setting_supplies();
     let adjusted = captured_with_adjustment(Adjustment::On);
     let (ways, adjusted) = (ways.opening(), adjusted.opening());
     let set = RuleSet::CountryMended(adjusted_parts());

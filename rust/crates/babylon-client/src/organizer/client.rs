@@ -1182,6 +1182,7 @@ impl Plugin for OrganizerPlugin {
         super::organize_cards::install_tips(app);
         super::meeting_cards::install_tips(app);
         super::campaign_cards::install_tips(app);
+        super::fund_cards::install_tips(app);
         super::abroad_cards::install_tips(app);
         super::contact_tips::install(app);
         super::doctrine_tips::install(app);

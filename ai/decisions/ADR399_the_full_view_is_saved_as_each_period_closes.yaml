@@ -112,10 +112,10 @@ ADR399_the_full_view_is_saved_as_each_period_closes:
       Write the journal first: the view would come a minute and a half later,
       and the pages that need the journal say that it is being written.
   consequences: |
-    The window that stays in the full view gets a turn's figures about two
-    minutes after the turn closes on the computer below: the Archive's pages
-    go first, then the reading. The normal view is not affected. A view takes
-    110 to 160 megabytes of disk for each of four campaigns.
+    The window that stays in the full view shows a turn's figures about four
+    seconds after the turn closes, on the computer below. The normal view is
+    not affected. A view takes 110 to 165 megabytes of disk for each of four
+    campaigns.
   verification: |
     On a computer with 4 cores and 16 GB and no graphics card, in the game's
     own window, in a national game, without City PD's model.
@@ -131,6 +131,23 @@ ADR399_the_full_view_is_saved_as_each_period_closes:
         each turn ordered at once, turns 6 to 8       11.7
 
     ADR465 has the game's memory while the journals are written.
+
+    These figures are from the views that the journal's process made. In the
+    same game's window, that process gave a turn's view 84 seconds after the
+    turn, with nothing drawn, and 160 with the full view drawn beside it.
+
+    Since the closing turn makes the view (R1), on the same computer:
+
+      seconds from a turn's commit to the view's file       under 0.3
+      from the commit to the figures, the full view open          4.3
+      from the switch to the full view, with no turn closing        3
+      from the switch while a turn closes, to the last one's        5
+      from the switch after a game is opened again               CONT
+      the whole game's worst, GB                                 11.1
+
+    A turn takes no longer. Turn 12 took 92 seconds, where it took 104 with
+    the orders joined twice, and earlier code took 98. The files of two
+    periods equal, to the last byte, the ones made from the save.
 
     Before this record the switch took 48 to 78 seconds, by the version, and
     the window then drew nothing for another 65. In a save of 52 turns made by

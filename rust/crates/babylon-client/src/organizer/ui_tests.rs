@@ -3624,7 +3624,7 @@ fn pending_advance_paints_request_and_keeps_committed_navigation_and_notes_live(
             .get::<Text>(status)
             .expect("the fixture world holds the addressed component")
             .0,
-        "Period 4 begins · 0s elapsed"
+        "Period 4 begins · 0s elapsed · This view still shows period 3"
     );
     assert_eq!(app.world().resource::<ObserverSession>().durable_tick, 3);
     assert_pending_frame(&app, &context, &committed);
@@ -3636,7 +3636,7 @@ fn pending_advance_paints_request_and_keeps_committed_navigation_and_notes_live(
             .get::<Text>(status)
             .expect("the fixture world holds the addressed component")
             .0,
-        "Period 4 begins · 7s elapsed"
+        "Period 4 begins · 7s elapsed · This view still shows period 3"
     );
     app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::ZERO));
     exercise_actual_advance_progress(&mut app, &replies, status, &context, &committed);
@@ -3703,7 +3703,10 @@ fn exercise_actual_advance_progress(
                 .get::<Text>(status)
                 .expect("the fixture world holds the addressed component")
                 .0,
-            format!("Period 4 · {caption} · {}s elapsed", index + 8)
+            format!(
+                "Period 4 · {caption} · {}s elapsed · This view still shows period 3",
+                index + 8
+            )
         );
         assert_pending_frame(app, context, committed);
     }

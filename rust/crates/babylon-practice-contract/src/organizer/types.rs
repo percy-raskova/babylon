@@ -736,6 +736,26 @@ pub struct OrganizerAgreement {
     pub source_product_id: Option<[u8; 32]>,
 }
 
+impl OrganizerAgreement {
+    /// Whether this is an agreement with `partner_actor_id` that holds in `period`.
+    pub(super) const fn holds_with(&self, partner_actor_id: u64, period: u64) -> bool {
+        self.partner_actor_id == partner_actor_id
+            && self.valid_from_period <= period
+            && period <= self.valid_through_period
+    }
+}
+
+impl OrganizerState {
+    /// Whether the organization's agreement with `partner_actor_id` holds in `period`. Every agreement of the state
+    /// is the controlled organization's own.
+    #[must_use]
+    pub fn in_agreement(&self, partner_actor_id: u64, period: u64) -> bool {
+        self.agreements
+            .iter()
+            .any(|row| row.holds_with(partner_actor_id, period))
+    }
+}
+
 /// The entire permitted workplace record surface. No provider-private fields.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

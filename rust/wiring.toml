@@ -212,6 +212,14 @@ consumer = "rust/crates/babylon-persistence/src/economic_catalog/preset.rs::nati
 effect = "The organization holds a local at each workplace where three of its members work, and loses it when they have gone (ADR423)."
 
 [[subsystem]]
+id = "rule/national/organization-coalition"
+kind = "rule-file"
+status = "live"
+producer = "content/scenarios/national/organization-coalition.bsl"
+consumer = "rust/crates/babylon-persistence/src/economic_catalog/preset.rs::national/organization-coalition.bsl"
+effect = "The organization and the partners whose agreements hold stand as one coalition, which ends with the agreements (ADR423)."
+
+[[subsystem]]
 id = "rule/national/state-opponent-cycle"
 kind = "rule-file"
 status = "live"

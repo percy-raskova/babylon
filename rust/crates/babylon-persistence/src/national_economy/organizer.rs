@@ -32,6 +32,7 @@ use babylon_practice_contract::{
     OrganizerHouseholdBinding, OrganizerParticipant, OrganizerPartner, OrganizerTimeBindingMode,
     ORGANIZER_SCHEMA_VERSION,
 };
+use babylon_tick::roster_graph;
 use std::collections::BTreeSet;
 use std::result::Result as StdResult;
 type Result<T> = StdResult<T, EconomicCatalogError>;
@@ -258,8 +259,8 @@ pub(crate) fn assemble(
         .map_err(|_| EconomicCatalogError::Source(SourceArtifactKind::NationalGamePolicy))?;
     let donor = &aid.children[0];
     let (site, term) = donor_workplace(opening, donor)?;
-    let workplace_actor = city_pd::actor_id_of(&key("wayne-workplace-committee"))?;
-    let neighborhood_actor = city_pd::actor_id_of(&key("wayne-neighborhood-contact-group"))?;
+    let workplace_actor = city_pd::actor_id_of(&key(roster_graph::WORKPLACE_COMMITTEE))?;
+    let neighborhood_actor = city_pd::actor_id_of(&key(roster_graph::NEIGHBORHOOD))?;
     let ordinary_partner = |actor_id, label: String, partner_policy| OrganizerPartner {
         actor_id,
         authority_id: authority(campaign, actor_id),

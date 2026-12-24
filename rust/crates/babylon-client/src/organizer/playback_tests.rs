@@ -320,6 +320,38 @@ struct DevelopmentPeriod {
     aid_resolutions: Vec<OrganizerAidResolution>,
 }
 
+impl DevelopmentPeriod {
+    /// The period's status as a session answers it, with nothing but its developments.
+    fn snapshot(
+        self,
+        body_scope: OrganizerBodyScope,
+        opening: &OrganizerSnapshot,
+    ) -> OrganizerSnapshot {
+        OrganizerSnapshot {
+            county_review: None,
+            government: None,
+            abroad: None,
+            contradictions: None,
+            locals: Vec::new(),
+            allies: Vec::new(),
+            engagement: None,
+            view: self.view,
+            collection_resolutions: self.collection_resolutions,
+            aid_resolutions: self.aid_resolutions,
+            fights: Vec::new(),
+            body: OrganizerBodyDisclosure::Unavailable,
+            body_scope,
+            duration: opening.duration,
+            continued: false,
+            pending: None,
+            collection: None,
+            aid: vec![],
+            pending_aid: vec![],
+            city_pd_encounters: vec![],
+        }
+    }
+}
+
 #[test]
 fn new_national_developments_pause_with_short_feedback_and_retain_full_dated_facts() {
     let periods: Vec<DevelopmentPeriod> = serde_json::from_str(include_str!(
@@ -350,27 +382,7 @@ fn new_national_developments_pause_with_short_feedback_and_retain_full_dated_fac
             content_digest: row.view.content_digest,
             source: None,
         };
-        let snapshot = OrganizerSnapshot {
-            county_review: None,
-            government: None,
-            abroad: None,
-            contradictions: None,
-            locals: Vec::new(),
-            engagement: None,
-            view: row.view,
-            collection_resolutions: row.collection_resolutions,
-            aid_resolutions: row.aid_resolutions,
-            fights: Vec::new(),
-            body: OrganizerBodyDisclosure::Unavailable,
-            body_scope,
-            duration: opening.duration,
-            continued: false,
-            pending: None,
-            collection: None,
-            aid: vec![],
-            pending_aid: vec![],
-            city_pd_encounters: vec![],
-        };
+        let snapshot = row.snapshot(body_scope, &opening);
         session.playing = true;
         client
             .status(request_id, snapshot, &mut session)

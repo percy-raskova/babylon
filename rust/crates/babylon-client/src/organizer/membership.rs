@@ -177,6 +177,19 @@ pub(super) fn locals(view: &OrganizerView, locals: &[OrganizationLocal]) -> Stri
     text
 }
 
+/// What the line "Coalition ·" says: the partners that stand in one group with the organization while their agreements
+/// hold (ADR423).
+pub(super) fn coalition(view: &OrganizerView, allies: &[u64]) -> String {
+    if allies.is_empty() {
+        return "Coalition · none. A partner stands with us while its agreement holds".into();
+    }
+    let names: Vec<_> = allies
+        .iter()
+        .map(|ally| super::presentation::partner(view, *ally))
+        .collect();
+    format!("Coalition · with {}", names.join(" and "))
+}
+
 #[cfg(test)]
 mod tests {
     use super::{brought, by_joining, joined_news, members, slice_households, strength};

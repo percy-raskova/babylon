@@ -187,6 +187,8 @@ pub(super) fn national_organizer_rules(graph: NationalGraph, classes: ClassTheor
     if graph == NationalGraph::Companies {
         rules.push(b'\n');
         rules.extend_from_slice(ORGANIZATION_LOCALS);
+        rules.push(b'\n');
+        rules.extend_from_slice(ORGANIZATION_COALITION);
     }
     rules
 }
@@ -277,6 +279,10 @@ pub(super) const CLASS_THEORY: &[u8] =
 /// own on the company graph, whose declarations hold their fields and ties.
 pub(super) const ORGANIZATION_LOCALS: &[u8] =
     include_bytes!("../../../../../content/scenarios/national/organization-locals.bsl");
+
+/// The rule that keeps the organization and the partners whose agreements hold as one coalition (ADR423).
+pub(super) const ORGANIZATION_COALITION: &[u8] =
+    include_bytes!("../../../../../content/scenarios/national/organization-coalition.bsl");
 
 /// The rules by which a region abroad breaks away (ADR392), in the roster where the defines give the regions a
 /// politics.

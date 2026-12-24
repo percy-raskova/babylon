@@ -185,3 +185,56 @@ fn a_local_stands_where_three_members_work_grows_with_them_and_ends_when_they_le
     assert_eq!(again[0].workplace, local.workplace);
     assert_ne!(again[0].name, local.name);
 }
+
+/// The organizations in one coalition, by name; empty where none stands.
+fn coalition(session: &Session) -> Vec<String> {
+    graph(session)
+        .rows()
+        .hyperedges()
+        .iter()
+        .find(|(_, kind, _)| kind == roster_graph::COALITION)
+        .map(|(_, _, members)| members.clone())
+        .unwrap_or_default()
+}
+
+/// The organization and its standing partners whose agreements hold in the state's period, by name; empty where
+/// none does.
+fn agreed(session: &Session) -> Vec<String> {
+    let config = session.material().organizer_config().expect("organizer");
+    let state = session.material().organizer_state().expect("organizer");
+    let mut allies: Vec<String> = [
+        (&config.workplace_partner, roster_graph::WORKPLACE_COMMITTEE),
+        (&config.neighborhood_partner, roster_graph::NEIGHBORHOOD),
+    ]
+    .into_iter()
+    .filter(|(partner, _)| state.in_agreement(partner.actor_id, state.period))
+    .map(|(_, name)| name.to_owned())
+    .collect();
+    if !allies.is_empty() {
+        allies.push(roster_graph::COLLECTIVE.to_owned());
+        allies.sort_unstable();
+    }
+    allies
+}
+
+#[test]
+fn the_coalition_lasts_as_long_as_its_agreements() {
+    let foundation = bail::game_foundation("national-organization-coalition");
+    let register = foundation.register.clone();
+    let mut session = fixture::controlled_session(foundation, register, None);
+    assert_eq!(
+        agreed(&session).len(),
+        3,
+        "the campaign opens with both partners in agreement"
+    );
+    for period in 1..=3 {
+        let opened = agreed(&session);
+        detention::advance_ordering(&mut session, None);
+        assert_eq!(coalition(&session), opened, "period {period}");
+    }
+    assert_eq!(
+        coalition(&session).len(),
+        2,
+        "nobody met the workplace committee, and that agreement lapsed"
+    );
+}

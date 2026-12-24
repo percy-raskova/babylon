@@ -1,7 +1,9 @@
 //! The locals the organization holds (ADR420 K3, ADR423), on the organizer's snapshot: where each stands, how many
 //! members it had as the last period opened, and its part of the fight with the police.
 //!
-//! The rules found and end the locals on the graph. This reads them and decides nothing.
+//! Beside them it reads the coalition.
+//!
+//! The rules found and end them all on the graph. This reads them and decides nothing.
 use std::collections::BTreeMap;
 use std::result::Result as StdResult;
 
@@ -119,6 +121,37 @@ pub(crate) fn read(
         .into_iter()
         .map(|(_, local)| local)
         .collect())
+}
+
+/// The partners in one coalition with the organization, by their ids, in ascending order (ADR423).
+///
+/// # Errors
+/// `StorageRefused` where the graph does not hold a group's members or a partner.
+pub(crate) fn allies(session: &MaterialReplaySession<HypergraphStore>) -> Result<Vec<u64>> {
+    let graph = session.graph_session().graph();
+    let refused = |_| RuntimeSessionErrorCode::StorageRefused;
+    let (Some(coalition), Some(config)) = (
+        graph.hyperedges(roster_graph::COALITION).first().copied(),
+        session.material().organizer_config(),
+    ) else {
+        return Ok(Vec::new());
+    };
+    let members = graph.members_of(coalition).map_err(refused)?;
+    let resolver = session.graph_session().stable_resolver();
+    let mut allies = Vec::new();
+    for (partner, name) in [
+        (&config.workplace_partner, roster_graph::WORKPLACE_COMMITTEE),
+        (&config.neighborhood_partner, roster_graph::NEIGHBORHOOD),
+    ] {
+        let node = resolver
+            .node_handle_by_local_name(name)
+            .map_err(|_| RuntimeSessionErrorCode::StorageRefused)?;
+        if members.contains(&node) {
+            allies.push(partner.actor_id);
+        }
+    }
+    allies.sort_unstable();
+    Ok(allies)
 }
 
 /// Each local's part of the police against the organization. A local founded as the last period closed has been

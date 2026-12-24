@@ -653,11 +653,11 @@ fn publish_roster(
     movement: Option<&Movement>,
 ) -> Result<Vec<AuditReceipt>, MaterialBaseError> {
     opening
-        .organizer_state()
-        .and_then(|state| state.organization.as_ref())
+        .organizer_config()
+        .zip(opening.organizer_state())
         .zip(movement)
-        .map_or(Ok(Vec::new()), |(book, movement)| {
-            roster_graph::publish(graph, context, composition, &book.roster, movement)
+        .map_or(Ok(Vec::new()), |(organizer, movement)| {
+            roster_graph::publish(graph, context, composition, organizer, movement)
         })
         .map_err(MaterialBaseError::Roster)
 }

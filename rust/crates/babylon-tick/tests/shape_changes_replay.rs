@@ -93,11 +93,57 @@ const DISSOLVE: &str = r#"(rule organization/dissolve-locals
     (emit EventType/LOCAL_DISSOLVED (who self))
     (remove-node self)))"#;
 
+/// The game's own rule for the coalition, on an organization in touch with two others that both agree with it.
+const COALITION_SCENARIO: &str = r"
+(scenario organization/coalition
+  (defvocabulary NodeType (ORGANIZATION))
+  (defvocabulary HyperedgeType (COALITION))
+  (defvocabulary EdgeType (CONTACT))
+  (manifest growth
+    (ceiling HyperedgeType/COALITION :ceiling 1 :max-members 3))
+  (defenum OrgKind (CIVIL_SOCIETY))
+  (deffield organization/kind enum OrgKind)
+  (deffield organization/in-agreement int extensive)
+  (deffield organization/members int extensive)
+  (deffield organization/agreed-for int extensive)
+  (node ours NodeType/ORGANIZATION
+    (organization/kind OrgKind/CIVIL_SOCIETY)
+    (organization/members 4)
+    (organization/agreed-for 0))
+  (node committee NodeType/ORGANIZATION
+    (organization/kind OrgKind/CIVIL_SOCIETY)
+    (organization/members 0)
+    (organization/in-agreement 1)
+    (organization/agreed-for 3))
+  (node neighbors NodeType/ORGANIZATION
+    (organization/kind OrgKind/CIVIL_SOCIETY)
+    (organization/members 0)
+    (organization/in-agreement 1)
+    (organization/agreed-for 2))
+  (edge EdgeType/CONTACT ours committee 1)
+  (edge EdgeType/CONTACT ours neighbors 1))
+";
+
+/// An agreement holds for so many periods, then lapses.
+const LAPSE: &str = r#"(rule organization/agreements-lapse
+  :role mechanic :evidence designed :material-basis "a test world: agreements lapse"
+  :fuel 64
+  (bindings
+    (binding left :field organization/agreed-for))
+  (when (>= left 1))
+  (effects
+    (update-node self organization/agreed-for (sub 1))
+    (guard (= left 1)
+      (update-node self organization/in-agreement (set 0)))))"#;
+
 fn session(name: &str) -> ReplayTickSession<HypergraphStore> {
-    let rules = format!("{FOUND}\n{LOSE}\n{DISSOLVE}");
+    session_of(name, SCENARIO, &format!("{FOUND}\n{LOSE}\n{DISSOLVE}"))
+}
+
+fn session_of(name: &str, scenario: &str, rules: &str) -> ReplayTickSession<HypergraphStore> {
     let foundation = michigan_dynamic_hex_foundation::michigan_dynamic_hex_foundation()
         .expect("the checked foundation loads");
-    let forms = rule_pipeline::split_content(&rules)
+    let forms = rule_pipeline::split_content(rules)
         .expect("the rules split")
         .1
         .into_iter()
@@ -108,9 +154,9 @@ fn session(name: &str) -> ReplayTickSession<HypergraphStore> {
         rules_hash: canonical_ast::rules_hash_of(&forms).expect("the rules hash"),
     };
     ReplayTickSession::new(
-        SCENARIO,
+        scenario,
         None,
-        &rules,
+        rules,
         HypergraphStore::new(),
         ReplaySessionId::try_from(name).expect("a session name"),
         ReplaySeed::new(11),
@@ -233,4 +279,29 @@ fn a_campaign_reopened_at_any_period_plays_on_as_the_one_that_never_closed() {
             played.graph().allocator_cursors()
         );
     }
+}
+
+fn coalition(session: &ReplayTickSession<HypergraphStore>) -> Vec<Vec<String>> {
+    let state = session.stable_graph_state().expect("the graph encodes");
+    state
+        .rows()
+        .hyperedges()
+        .iter()
+        .map(|(_, _, members)| members.clone())
+        .collect()
+}
+
+#[test]
+fn a_coalition_is_the_partners_whose_agreements_hold_and_ends_with_the_last_of_them() {
+    let rules = format!(
+        "{LAPSE}\n{}",
+        include_str!("../../../../content/scenarios/national/organization-coalition.bsl"),
+    );
+    let mut session = session_of("shape/coalition", COALITION_SCENARIO, &rules);
+    play(&mut session);
+    assert_eq!(coalition(&session), [["committee", "neighbors", "ours"]]);
+    play(&mut session);
+    assert_eq!(coalition(&session), [["committee", "ours"]]);
+    play(&mut session);
+    assert_eq!(coalition(&session), [[""; 0]; 0]);
 }

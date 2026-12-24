@@ -18,9 +18,8 @@ use babylon_persistence::runtime_session::{
     OrganizerBodySource, OrganizerChoice, OrganizerCollectionPreview,
     OrganizerCollectionResolution, OrganizerCommand, OrganizerCommitment, OrganizerEngagementOffer,
     OrganizerFight, OrganizerKnownAidPartner, OrganizerMaterialAidPreview, OrganizerPreview,
-    OrganizerRefusal, OrganizerSnapshot,
-    OrganizerView, RuntimeSessionRequest, RuntimeSessionScope, CITY_PD_ENCOUNTER_SCHEMA_VERSION,
-    RUNTIME_SESSION_PROTOCOL_VERSION,
+    OrganizerRefusal, OrganizerSnapshot, OrganizerView, RuntimeSessionRequest, RuntimeSessionScope,
+    CITY_PD_ENCOUNTER_SCHEMA_VERSION, RUNTIME_SESSION_PROTOCOL_VERSION,
 };
 
 use bevy::prelude::*;
@@ -316,6 +315,8 @@ pub(crate) struct OrganizerClient {
     pub(super) contradictions: Option<ContradictionsPage>,
     /// The locals the organization held as the viewed period closed (ADR423).
     pub(super) locals: Vec<OrganizationLocal>,
+    /// The partners in one coalition with the organization, as the viewed period closed (ADR423).
+    pub(super) allies: Vec<u64>,
     /// God mode's full read of the county's government, for the readings of the government.
     pub(super) government_read: GovernmentRead,
 }
@@ -876,6 +877,7 @@ impl OrganizerClient {
         self.contradictions =
             super::contradictions::held(snapshot.contradictions, context.observation.perspective);
         self.locals = snapshot.locals;
+        self.allies = snapshot.allies;
         if context.observation.tick == context.durable_tick {
             self.contact.follow(snapshot.engagement.as_ref());
             self.engagement = snapshot.engagement;

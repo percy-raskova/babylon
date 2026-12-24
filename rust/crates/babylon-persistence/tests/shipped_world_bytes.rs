@@ -20,22 +20,29 @@ mod national_capture;
 // defines and added organizing at a county workplace (ADR348, ADR360), and #1231 (09215e26b) added
 // `[state_police]` and `[federal_force]` (ADR347, PER-411). The schema 6 cut removes the sections both
 // changed, so V11_FOUNDATION_DIGEST holds.
-const CATALOG_DIGEST: &str = "7903821da19c517b4da5617697b8bf3a7091d599714684b4a43d82f662e447d9";
-const FOUNDATION_DIGEST: &str = "4c0634b477d59665ccb46ec82782072a5e8e22fcf75a2df42eac4b55f58bf7d9";
+// PER-425 moved the six world digests by design, V11_FOUNDATION_DIGEST among them: a company is an
+// organization of kind business (ADR420 R1), so its node's type and fields changed in the structure that
+// every compiler captures. The two State-opponent configs held. PER-425 then moved all eight: a company puts
+// its money where profit is highest (ADR421), so the weights of its old draw left the defines, which every
+// digest binds, and its node carries what money costs it and its order in their place. PER-425 moved the six
+// world digests once more: the structure declares locals and a coalition and the room rules have to
+// found them (ADR423), and every organization opens with its count of members.
+const CATALOG_DIGEST: &str = "73491a5fd95e3f9947785870ecbf41bc0d2c0759cebecd9d60aed72ed6a51e58";
+const FOUNDATION_DIGEST: &str = "73f7e00d3e7f61f0d61d62a54b675c6ac2cf7e9f33601d51f4c86fa8de020a27";
 const CAMPAIGN_CATALOG_DIGEST: &str =
-    "9f3bd508bf39c652f989503b644e0b471343bac8b19387e49241978563b25865";
+    "7c9f120af845501165b1abe3f0fa6895236063e7e8721588aee35d3e61a293e2";
 // The campaign's City PD opens holding the State's tree (ADR344 R3) and the detention act's authored terms
 // (ADR344 R1, PER-385), so its register frame carries the tree and the detention record.
 const CAMPAIGN_FOUNDATION_DIGEST: &str =
-    "cf3065d0f43e74d7f0d514fd7d4c7ec8afdcf72f70215ca8f788ee4fb5e1044a";
+    "55adcb2e90b19a3757481b5575e234792cc0fe60eddddf115339d1bed39d627c";
 const COUNTY_REVIEW_CONFIG_DIGEST: &str =
     "3109d565cb75bf33e6028d5cdb2e3ca781558ae8f3ced6cfdf93e839d796415e";
 const CITY_PD_CONFIG_DIGEST: &str =
     "cbe94ec5b88ce895bb457669d32bfb4f8665866d739fecca61293d134d3018c2";
 const V11_FOUNDATION_DIGEST: &str =
-    "4046433a31ba861f5813e993b9a2c1731b11d553b63a7b8407bcfa38ca1b8008";
+    "6fac1765dcd005a24ac9c35c79e6636624964336e7d4affdde0c699b6ed1ba94";
 const COMPANY_SCALE_FOUNDATION_DIGEST: &str =
-    "d705497de17e7bf390d17742fa3e83bbb881bd527afafe87a72d045b6efb2da8";
+    "1ede1daf99e759fdb3331d04e8aa114405d20a1ec13cf9be63de5f4e212d034e";
 
 fn foundation_digest(catalog: CapturedEconomicCatalog) -> String {
     let foundation = catalog

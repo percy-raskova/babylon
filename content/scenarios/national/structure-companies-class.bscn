@@ -1,13 +1,17 @@
 (scenario economy/national-world
   (defvocabulary NodeType (TERRITORY BUSINESS HOUSEHOLD SOCIAL_CLASS ORGANIZATION PARTICIPANT_BODY CLASS_BODY REGION COUNTRY))
-  (defvocabulary HyperedgeType (ORGANIZATION_BODY WORKFORCE OWNERS CLASS))
+  (defvocabulary HyperedgeType (ORGANIZATION_BODY COALITION WORKFORCE OWNERS CLASS))
   (defvocabulary EdgeType (CONTACT HOLDS ORGANIZES))
   ; The most organizations, and ties of each kind, that a campaign may hold as its rules found locals: room for one
-  ; at every workplace of the county where people can organize.
+  ; at every workplace of the county where people can organize. No rule makes a workplace or a contact; their
+  ; rows bound what a rule reads, so that a mod can be checked before a campaign opens.
   (manifest founding
     (ceiling NodeType/ORGANIZATION :ceiling 512)
+    (ceiling NodeType/BUSINESS :ceiling 16384)
+    (ceiling EdgeType/CONTACT :ceiling 8)
     (ceiling EdgeType/HOLDS :ceiling 64)
-    (ceiling EdgeType/ORGANIZES :ceiling 64))
+    (ceiling EdgeType/ORGANIZES :ceiling 64)
+    (ceiling HyperedgeType/COALITION :ceiling 1 :max-members 3))
   (defenum OrgKind (STATE_APPARATUS BUSINESS POLITICAL_FACTION CIVIL_SOCIETY))
   (deffield organization/kind enum OrgKind)
   ; 0 on a company, which works in many counties.
@@ -16,6 +20,8 @@
   ; at a workplace.
   (deffield organization/members int extensive)
   (deffield business/organized-members int extensive)
+  ; 1 on an organization whose agreement with ours held as the period opened, else 0.
+  (deffield organization/in-agreement int extensive)
   ; The hours an organization's members gave in the last period, and the paid hours that the police spent against
   ; it; on a local, its own part of both.
   (deffield organization/member-hours int extensive)

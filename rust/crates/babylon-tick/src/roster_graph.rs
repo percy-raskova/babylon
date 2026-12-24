@@ -22,13 +22,21 @@ use babylon_bsl::structural_verbs::{EffectExecutor, PendingWrite, WriteOperand};
 use babylon_bsl::write_log::CollectingWriteLog;
 use babylon_graph::stable_element::StableElementKey;
 use babylon_graph::substrate::{GraphSubstrate, NodeId};
-use babylon_practice_contract::OrganizationRoster;
+use babylon_practice_contract::{OrganizationRoster, OrganizerConfig, OrganizerState};
 use std::collections::BTreeMap;
 
 /// The native composition's governed rule identity: the counted roster.
 pub const EVIDENCE_RULE: &str = "organizer/roster";
 /// The node of the organization that the player leads.
 pub const COLLECTIVE: &str = "wayne-organizing-collective";
+/// The node of the workplace committee, the first of its two standing partners.
+pub const WORKPLACE_COMMITTEE: &str = "wayne-workplace-committee";
+/// The node of the neighborhood contact group, the second.
+pub const NEIGHBORHOOD: &str = "wayne-neighborhood-contact-group";
+/// 1 on a partner whose agreement with the organization held as the period opened, else 0 (ADR423).
+pub const IN_AGREEMENT: &str = "organization/in-agreement";
+/// The organization and the partners whose agreements hold, as one group.
+pub const COALITION: &str = "COALITION";
 /// The people on an organization's roster; 0 for an organization whose roster the game does not keep.
 pub const MEMBERS: &str = "organization/members";
 /// The organization's members who work at a workplace.
@@ -73,13 +81,17 @@ pub(crate) fn publish(
     graph: &mut impl GraphSubstrate,
     context: StaffingEffectContext<'_>,
     composition: &StaffingComposition,
-    roster: &OrganizationRoster,
+    organizer: (&OrganizerConfig, &OrganizerState),
     movement: &Movement,
 ) -> Result<Vec<AuditReceipt>, RosterGraphError> {
+    let (config, state) = organizer;
+    let Some(book) = &state.organization else {
+        return Ok(Vec::new());
+    };
     if !context.types.fields.contains_key(MEMBERS) {
         return Ok(Vec::new());
     }
-    let (all, mut workplaces) = counts(roster).ok_or(RosterGraphError::Arithmetic)?;
+    let (all, mut workplaces) = counts(&book.roster).ok_or(RosterGraphError::Arithmetic)?;
     let collective = StableElementKey::Node {
         scenario: context.resolver.scenario_scope().to_owned(),
         local_name: COLLECTIVE.to_owned(),
@@ -93,6 +105,19 @@ pub(crate) fn publish(
         (POLICE_HOURS, movement.repression_hours),
     ] {
         write_changed(graph, node, field, value, &mut writes)?;
+    }
+    for (partner, name) in [
+        (config.workplace_partner.actor_id, WORKPLACE_COMMITTEE),
+        (config.neighborhood_partner.actor_id, NEIGHBORHOOD),
+    ] {
+        let key = StableElementKey::Node {
+            scenario: context.resolver.scenario_scope().to_owned(),
+            local_name: name.to_owned(),
+        };
+        let node = material_staffing::resolve_node(graph, context, &key, "ORGANIZATION")
+            .map_err(RosterGraphError::Graph)?;
+        let holds = u64::from(state.in_agreement(partner, state.period));
+        write_changed(graph, node, IN_AGREEMENT, holds, &mut writes)?;
     }
     let mut sites = BTreeMap::new();
     for row in composition.bindings() {

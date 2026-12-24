@@ -282,15 +282,31 @@ pub(super) fn national_seed(
         )?);
     }
     if sources.companies.is_some() {
-        // The company graph's declarations hold the rosters and locals (ADR423). The engine counts them each period.
-        for node in nodes
-            .iter_mut()
-            .filter(|node| node.node_type == "ORGANIZATION")
-        {
-            node.attributes.push(attribute(roster_graph::MEMBERS, 0)?);
-        }
+        open_rosters(&mut nodes)?;
     }
     GraphSeed::try_new(nodes, edges, hyperedges).map_err(EconomicCatalogError::from)
+}
+
+/// The company graph's declarations hold the rosters and locals (ADR423). The engine counts them each period, so every
+/// organization opens with none.
+fn open_rosters(nodes: &mut [NodeSeed]) -> Result<()> {
+    for node in nodes
+        .iter_mut()
+        .filter(|node| node.node_type == "ORGANIZATION")
+    {
+        node.attributes.push(attribute(roster_graph::MEMBERS, 0)?);
+        // Whether an agreement with a standing partner holds is the engine's to write as each period opens.
+        if [
+            roster_graph::WORKPLACE_COMMITTEE,
+            roster_graph::NEIGHBORHOOD,
+        ]
+        .contains(&node.local_name.as_str())
+        {
+            node.attributes
+                .push(attribute(roster_graph::IN_AGREEMENT, 0)?);
+        }
+    }
+    Ok(())
 }
 
 // Recipient classes have no fabricated staffing. Existing donor membership is
@@ -420,12 +436,12 @@ fn organizer_actors(config: &OrganizerConfig) -> Vec<OrganizerActor> {
         (config.controlled_actor_id, roster_graph::COLLECTIVE, 26163),
         (
             config.workplace_partner.actor_id,
-            "wayne-workplace-committee",
+            roster_graph::WORKPLACE_COMMITTEE,
             26163,
         ),
         (
             config.neighborhood_partner.actor_id,
-            "wayne-neighborhood-contact-group",
+            roster_graph::NEIGHBORHOOD,
             26163,
         ),
         (
@@ -539,8 +555,8 @@ fn ordinary_contacts() -> Vec<EdgeSeed> {
     // Initial ordinary contacts are captured routine relations. Gift consent
     // creates no contact/agreement with an independent aid partner.
     [
-        "wayne-workplace-committee",
-        "wayne-neighborhood-contact-group",
+        roster_graph::WORKPLACE_COMMITTEE,
+        roster_graph::NEIGHBORHOOD,
     ]
     .into_iter()
     .map(|target| EdgeSeed {

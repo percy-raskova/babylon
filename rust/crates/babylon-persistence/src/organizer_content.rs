@@ -10,13 +10,13 @@ use crate::identity::CampaignId;
 use crate::michigan_cohorts::MICHIGAN_COHORT_SCENARIO;
 use crate::michigan_defines::{MichiganDefinesError, OrganizerDefines};
 use babylon_kernel::content_digest;
-use babylon_tick::roster_graph::COLLECTIVE;
+use babylon_tick::roster_graph::{self, COLLECTIVE};
 
 const DECLARATIONS: &str =
     include_str!("../../../../content/scenarios/michigan/organizer-declarations.bscn");
 
-pub(crate) const WORKPLACE_COMMITTEE: &str = "wayne-workplace-committee";
-pub(crate) const NEIGHBORHOOD: &str = "wayne-neighborhood-contact-group";
+pub(crate) const WORKPLACE_COMMITTEE: &str = roster_graph::WORKPLACE_COMMITTEE;
+pub(crate) const NEIGHBORHOOD: &str = roster_graph::NEIGHBORHOOD;
 const CONTRIBUTOR_NAMES: [&str; 3] = [
     "wayne-collective-contributors",
     "wayne-workplace-contributors",

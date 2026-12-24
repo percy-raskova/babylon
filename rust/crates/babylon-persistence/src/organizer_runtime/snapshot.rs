@@ -147,6 +147,9 @@ pub struct OrganizerSnapshot {
     /// from a register alone, which has no graph.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub locals: Vec<OrganizationLocal>,
+    /// The partners that stand in one coalition with the organization, by their ids, in ascending order (ADR423).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub allies: Vec<u64>,
     /// The engagement the next period would deal at the organization's workplace (Contact).
     /// Absent where the campaign has no agitation terms, and on a disclosure made from a register
     /// alone, which has no replay identity to key the dice with.
@@ -414,6 +417,7 @@ pub(crate) fn captured_organizer_snapshot(
         abroad: None,
         contradictions: None,
         locals: Vec::new(),
+        allies: Vec::new(),
         engagement: None,
         view,
         pending,
@@ -885,6 +889,7 @@ impl DurableMaterialRuntime {
         snapshot.abroad = super::abroad::read(graph_session.graph(), snapshot.view.period)?;
         snapshot.contradictions = Some(super::contradictions::read(self.session())?);
         snapshot.locals = super::locals::read(self.session())?;
+        snapshot.allies = super::locals::allies(self.session())?;
         if let Some(terms) = register
             .organizer_config()
             .and_then(|config| config.agitation)

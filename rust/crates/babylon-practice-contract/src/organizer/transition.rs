@@ -375,12 +375,10 @@ fn has_agreement(
     partner_actor_id: u64,
     period: u64,
 ) -> bool {
-    state.agreements.iter().any(|row| {
-        row.actor_id == actor_id
-            && row.partner_actor_id == partner_actor_id
-            && row.valid_from_period <= period
-            && period <= row.valid_through_period
-    })
+    state
+        .agreements
+        .iter()
+        .any(|row| row.actor_id == actor_id && row.holds_with(partner_actor_id, period))
 }
 
 fn add_observation(

@@ -33,7 +33,7 @@ use uuid::Uuid;
 
 /// The stable graph digest of the shipped national world, computed at 8af0c363 before ADR342.
 const SHIPPED_GRAPH_DIGEST: &str =
-    "a9c35870c9c42d09d603d1674d3d1a874f826471a1aed142aecda4f9aadf31dd";
+    "53c12003b6be65e9bd65cfbdb4583534787de0a227a3373d44e69f69ef8cb2dc";
 
 const DEFINES: &[u8] = include_bytes!("../../../../../content/scenarios/national/defines.toml");
 
@@ -123,8 +123,8 @@ fn the_class_declarations_are_the_company_declarations_and_the_class_block() {
             "PARTICIPANT_BODY CLASS_BODY REGION COUNTRY))",
         )
         .replace(
-            "(defvocabulary HyperedgeType (ORGANIZATION_BODY))",
-            "(defvocabulary HyperedgeType (ORGANIZATION_BODY WORKFORCE OWNERS CLASS))",
+            "(defvocabulary HyperedgeType (ORGANIZATION_BODY COALITION))",
+            "(defvocabulary HyperedgeType (ORGANIZATION_BODY COALITION WORKFORCE OWNERS CLASS))",
         );
     let head = widened
         .strip_suffix("))\n")

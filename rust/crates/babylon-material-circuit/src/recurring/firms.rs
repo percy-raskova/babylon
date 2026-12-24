@@ -9,7 +9,7 @@ use babylon_kernel::currency::Currency;
 use super::moved::{self, Moving};
 use super::AttendancePlan;
 use crate::clearing::{LimitIndex, MarketBid, MarketMoment, MarketTable, Offer};
-use crate::transition::MaterialContext;
+use crate::transition::{MaterialContext, SupplierKey};
 use crate::valuation::CostClose;
 use crate::LocalRetailFulfillmentReceipt;
 use crate::MaintenanceReceipt;
@@ -640,6 +640,9 @@ pub(crate) struct OnTerms {
 
 /// Restock every business from its policies.
 ///
+/// `shut` names the ways that a rule holds at nothing in the period: their part of a buyer's purchases goes to its
+/// other makers first (`closed_ways`).
+///
 /// Without a market policy each policy orders what its cash affords at the posted price. With one,
 /// the products in the order of paying clear market by market, sorted by place and seller, and
 /// the others are ordered as before.
@@ -648,8 +651,8 @@ pub(crate) fn replenish(
     state: &mut MaterialCircuitState,
     deferred_local: &[LocalTransferReceipt],
     transfers: &mut Vec<MoneyTransferReceipt>,
-    costs: &CostClose,
-    markets: &mut MarketTable,
+    (costs, markets): (&CostClose, &mut MarketTable),
+    shut: &BTreeSet<SupplierKey>,
 ) -> Result<Restocked, MaterialCircuitError> {
     if !active(state) {
         return Ok((BTreeSet::new(), Vec::new(), Vec::new(), OnTerms::default()));
@@ -657,10 +660,12 @@ pub(crate) fn replenish(
     let (on_hand, pending) = stock_position(state, deferred_local)?;
     let mut policies: Vec<ReplenishmentPolicy> = economy_of(state)?.1.replenishment.clone();
     // Inputs follow the labour employed (PER-379): the pass reads the rows sized to the labour the plan asks.
-    let stored = super::sizing::asked_for(catalog).then(|| policies.clone());
-    if stored.is_some() {
+    let sized = super::sizing::asked_for(catalog);
+    let stored = (sized || !shut.is_empty()).then(|| policies.clone());
+    if sized {
         super::sizing::size(catalog, state, &mut policies)?;
     }
+    super::closed_ways::turn(&mut policies, shut)?;
     let shares = if catalog
         .market_clearing
         .as_ref()

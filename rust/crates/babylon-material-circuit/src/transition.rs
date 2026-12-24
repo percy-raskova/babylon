@@ -11,6 +11,7 @@ mod state;
 #[path = "transition/freight_lots_tests.rs"]
 mod freight_lots_tests;
 
+pub(crate) use state::SupplierKey;
 pub use state::{
     advance_material_circuit, advance_material_circuit_with_aid, close_material_period,
     close_material_period_with_aid, close_material_period_with_inputs,
@@ -24,7 +25,7 @@ pub(crate) use state::{
 };
 use state::{
     freight_lot_id, grams_per_unit, route_stages, site_node, stage_capacities, supplier_routes,
-    CapacityKey, SupplierKey, SupplyPath,
+    CapacityKey, SupplyPath,
 };
 
 use crate::inventory::{credit_inventory, debit_inventory, InventoryKey, InventoryLedger};

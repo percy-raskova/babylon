@@ -1318,14 +1318,15 @@ pub(crate) struct AidResolve<'a> {
 }
 
 pub(crate) fn dispatch_and_replenish(
-    catalog: &MaterialCatalog,
-    state: &mut MaterialCircuitState,
+    context: MaterialContext<'_>,
     dispatches: &mut Vec<RoutedDispatchReceipt>,
     household_demand: &mut [HouseholdDemandReceipt],
     money_transfers: &mut Vec<MoneyTransferReceipt>,
     books: (&mut CostClose, &mut MarketTable),
     aid: AidResolve<'_>,
+    limits: &[SharedCapacitySupply],
 ) -> Result<(OutboundReceipts, Vec<ProcurementReceipt>), MaterialCircuitError> {
+    let MaterialContext { catalog, state } = context;
     let (costs, markets) = books;
     let AidResolve {
         inputs: aid_inputs,
@@ -1366,13 +1367,14 @@ pub(crate) fn dispatch_and_replenish(
         )?;
     }
     crate::payments::settle_deliveries(state, money_transfers)?;
+    let shut = crate::recurring::closed_ways::read(catalog, state, limits);
     let (new_orders, procurement, sizings, mut terms) = crate::recurring::firms::replenish(
         catalog,
         state,
         &outbound.local_transfers,
         money_transfers,
-        costs,
-        markets,
+        (costs, markets),
+        &shut,
     )?;
     outbound.restock_sizings = sizings;
     let mut aid = crate::aid::prepare(
@@ -1986,8 +1988,10 @@ fn close_support_parts(
         orders,
     )?;
     let (mut outbound, procurement) = dispatch_and_replenish(
-        catalog,
-        &mut state,
+        MaterialContext {
+            catalog,
+            state: &mut state,
+        },
         &mut dispatches,
         &mut funded.household_demand,
         &mut money_transfers,
@@ -1998,6 +2002,7 @@ fn close_support_parts(
             receipts: &mut aid_receipts,
             agency: funded.agency.as_ref(),
         },
+        limits,
     )?;
     if let Some(sale) = funded.household_sale.take() {
         let mut fulfillments = sale.fulfillments;

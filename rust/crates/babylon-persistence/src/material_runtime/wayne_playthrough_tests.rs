@@ -424,13 +424,13 @@ fn people_by_economy(runtime: &DurableMaterialRuntime) -> Value {
     )
 }
 
-/// Where the persons who sell labour power stand after the close, by orientation corner (ADR366): the country's,
+/// Where the persons who sell labour power stand after the close, by how they lean (ADR366, ADR425): the country's,
 /// and Wayne's own.
-fn persons_by_corner(runtime: &DurableMaterialRuntime) -> Value {
-    const CORNERS: [&str; 5] = ["unread", "liberal", "revolutionary", "fascist", "stranded"];
+fn persons_by_leaning(runtime: &DurableMaterialRuntime) -> Value {
+    use babylon_tick::class_orientation::LEANINGS;
     let graph = runtime.session().graph_session().graph();
     let wayne: f64 = WAYNE.parse().expect("the county's number");
-    let mut places = [[0.0; CORNERS.len()]; 2];
+    let mut places = [[0.0; LEANINGS.len()]; 2];
     for class in GraphSubstrate::hyperedges(graph, "CLASS") {
         let of_class =
             |field| GraphSubstrate::hyperedge_attribute(graph, class, field).unwrap_or(f64::NAN);
@@ -440,18 +440,9 @@ fn persons_by_corner(runtime: &DurableMaterialRuntime) -> Value {
         }
         let in_wayne = of_class("class/county-fips").total_cmp(&wayne).is_eq();
         for member in GraphSubstrate::members_of(graph, class).unwrap_or_default() {
-            let read = |field| GraphSubstrate::membership_attribute(graph, class, member, field);
-            let (Ok(persons), Ok(without)) = (read("class/persons"), read("class/without")) else {
-                continue;
-            };
-            for (field, count) in [
-                ("class/corner", persons - without),
-                ("class/corner-without", without),
-            ] {
-                let code = read(field).unwrap_or(0.0);
-                let at = (0_u8..5)
-                    .find(|at| f64::from(*at).total_cmp(&code).is_eq())
-                    .map_or(0, usize::from);
+            for (at, field) in LEANINGS.into_iter().enumerate() {
+                let count = GraphSubstrate::membership_attribute(graph, class, member, field)
+                    .unwrap_or(0.0);
                 places[0][at] += count;
                 if in_wayne {
                     places[1][at] += count;
@@ -459,11 +450,16 @@ fn persons_by_corner(runtime: &DurableMaterialRuntime) -> Value {
             }
         }
     }
-    let named = |persons: [f64; CORNERS.len()]| -> Value {
-        CORNERS
+    let named = |persons: [f64; LEANINGS.len()]| -> Value {
+        LEANINGS
             .iter()
             .zip(persons)
-            .map(|(corner, persons)| ((*corner).to_owned(), json!(persons.round())))
+            .map(|(field, persons)| {
+                (
+                    field.trim_start_matches("class/").to_owned(),
+                    json!(persons.round()),
+                )
+            })
             .collect::<Map<_, _>>()
             .into()
     };
@@ -1807,7 +1803,7 @@ fn wayne_playthrough() {
             "organization_cash_close": organization_cash(&runtime),
             "people_close": people_at_work(&runtime, workplace_site),
             "people_by_economy_close": people_by_economy(&runtime),
-            "corners_close": persons_by_corner(&runtime),
+            "leanings_close": persons_by_leaning(&runtime),
             "abroad": serde_json::to_value(&snapshot.abroad).unwrap_or(Value::Null),
             "world_close": world,
             "money_close": total_money(&runtime),

@@ -106,12 +106,8 @@ pub struct ClassNode {
     pub hours: u64,
     /// Income in millionths of the currency unit.
     pub income_micros: u64,
-    /// Hours brought back through wages, in millionths of an hour.
+    /// The hours that their wages command over the world, in millionths of an hour.
     pub hours_commanded_micros: u64,
-    /// Hours of unknown kind, in millionths of an hour.
-    pub hours_unknown_micros: u64,
-    /// Units never measured, in millionths of a unit.
-    pub units_unmeasured_micros: u64,
     /// The hours the class commands through wages past the hours it gives, in millionths of an
     /// hour, as `economics/class-fundamental-theorem` stored it on the class's body (ADR365).
     /// `None` for a period kept before the class bodies were seeded.
@@ -177,15 +173,15 @@ pub struct ClassSurvival {
 /// yet read.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ClassOrientation {
-    /// Persons in households the orientation has not read.
+    /// Persons the orientation has not read.
     pub unread: u64,
-    /// Persons in households that go along while their rent is not threatened.
+    /// Persons who go along, and it holds.
     pub liberal: u64,
-    /// Persons in households that survive with the movement.
+    /// Persons who survive with the movement.
     pub revolutionary: u64,
-    /// Persons in households that go along while their rent is threatened.
+    /// Persons who lost ground and took the fascist offer to win it back.
     pub fascist: u64,
-    /// Persons in households that went without and have no proven way out.
+    /// Persons who went without or lost ground and have no proven way out.
     pub stranded: u64,
 }
 
@@ -197,16 +193,26 @@ impl ClassOrientation {
         self.liberal.saturating_add(self.fascist)
     }
 
-    fn add(&mut self, corner: u64, persons: u64) -> Reading<()> {
-        let total = match corner {
-            0 => &mut self.unread,
-            1 => &mut self.liberal,
-            2 => &mut self.revolutionary,
-            3 => &mut self.fascist,
-            4 => &mut self.stranded,
-            _ => return Err(REFUSED),
-        };
-        add(total, persons)
+    /// Add one membership's persons by how they lean (ADR425). The four counts come to all of its persons, or are all
+    /// nothing before the first period is read.
+    fn add(&mut self, member: &StoredMember) -> Reading<()> {
+        let persons = amount(&member.values, PERSONS)?;
+        let mut read = 0;
+        for (field, total) in LEANINGS.into_iter().zip([
+            &mut self.liberal,
+            &mut self.revolutionary,
+            &mut self.fascist,
+            &mut self.stranded,
+        ]) {
+            let count = amount(&member.values, field)?;
+            add(total, count)?;
+            add(&mut read, count)?;
+        }
+        match read {
+            0 => add(&mut self.unread, persons),
+            all if all == persons => Ok(()),
+            _ => Err(REFUSED),
+        }
     }
 }
 
@@ -420,14 +426,11 @@ const RELATION: &str = "class/relation";
 const COUNTY_FIPS: &str = "class/county-fips";
 const BANDED: &str = "class/banded";
 const PERSONS: &str = "class/persons";
-const CORNER: &str = "class/corner";
-const CORNER_WITHOUT: &str = "class/corner-without";
-const WITHOUT: &str = "class/without";
+/// A membership's persons by how they lean, in the order of [`ClassOrientation`].
+const LEANINGS: [&str; 4] = babylon_tick::class_orientation::LEANINGS;
 const CLASS_HOURS: &str = "class/hours";
 const INCOME: &str = "class/income";
 const COMMANDED: &str = "class/hours-commanded";
-const UNKNOWN: &str = "class/hours-unknown";
-const UNMEASURED: &str = "class/units-unmeasured";
 const EMPLOYED: &str = "workforce/employed";
 const RESERVE: &str = "workforce/reserve";
 const WORKFORCE_HOURS: &str = "workforce/hours";
@@ -499,6 +502,11 @@ fn money(member: &StoredMember, field: &str) -> Reading<u64> {
     u64::try_from(*member.money.get(field).ok_or(REFUSED)?).map_err(|_| REFUSED)
 }
 
+/// Whole hours in millionths of an hour.
+fn micros(hours: u64) -> Reading<u64> {
+    hours.checked_mul(1_000_000).ok_or(REFUSED)
+}
+
 fn add(total: &mut u64, value: u64) -> Reading<()> {
     *total = total.checked_add(value).ok_or(REFUSED)?;
     Ok(())
@@ -553,13 +561,11 @@ fn read_class<'a>(
             (CLASS_HOURS, &mut node.hours),
             (INCOME, &mut node.income_micros),
             (COMMANDED, &mut node.hours_commanded_micros),
-            (UNKNOWN, &mut node.hours_unknown_micros),
-            (UNMEASURED, &mut node.units_unmeasured_micros),
         ] {
-            let value = if field == INCOME {
-                money(member, field)?
-            } else {
-                amount(&member.values, field)?
+            let value = match field {
+                INCOME => money(member, field)?,
+                COMMANDED => micros(amount(&member.values, field)?)?,
+                _ => amount(&member.values, field)?,
             };
             add(total, value)?;
             any |= value != 0;
@@ -567,18 +573,7 @@ fn read_class<'a>(
         if any {
             standing.insert(home);
         }
-        // A world saved before the orientation carries none of its fields: not yet read.
-        let stored = |field| {
-            member
-                .values
-                .get(field)
-                .map_or(Ok(0), |bits| exact_integer(*bits))
-        };
-        let persons = amount(&member.values, PERSONS)?;
-        let without = stored(WITHOUT)?;
-        let along = persons.checked_sub(without).ok_or(REFUSED)?;
-        node.orientation.add(stored(CORNER)?, along)?;
-        node.orientation.add(stored(CORNER_WITHOUT)?, without)?;
+        node.orientation.add(member)?;
     }
     node.households = count(standing.len())?;
     Ok((node, standing))
@@ -592,8 +587,6 @@ const fn empty_class(relation: ClassRelation) -> ClassNode {
         hours: 0,
         income_micros: 0,
         hours_commanded_micros: 0,
-        hours_unknown_micros: 0,
-        units_unmeasured_micros: 0,
         imperial_rent_micros: None,
         survival: None,
         banded: None,
@@ -631,7 +624,7 @@ fn read_rents(
         let bits = rents
             .get(&body_name(county, node.relation))
             .ok_or(REFUSED)?;
-        node.imperial_rent_micros = Some(exact_integer(*bits)?);
+        node.imperial_rent_micros = Some(micros(exact_integer(*bits)?)?);
     }
     Ok(())
 }

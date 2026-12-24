@@ -18,7 +18,7 @@
 use babylon_material_circuit::{
     CapacitySupply, CircuitAccounting, EquipmentCohortId, EquipmentDefinition,
     EquipmentDefinitionId, GoodId, InstallationId, MaterialCatalog, MaterialCircuitState,
-    ProcessId, ProductiveEquipment, RollingProcessSupply, StoringShare, UnitId,
+    ProcessId, ProductiveEquipment, RollingProcessSupply, TradeTerms, UnitId,
 };
 use babylon_recorded_labor::{
     self as labor, Book, LaborBasis, LaborId, LaborNode, Position, RecordedLaborError,
@@ -426,7 +426,7 @@ fn stored_micro(hours: u64, bps: u16) -> Result<u128, RecipeHoursError> {
     u128::from(hours)
         .checked_mul(MICROS_PER_HOUR)
         .and_then(|micro| micro.checked_mul(u128::from(bps)))
-        .map(|micro| micro / u128::from(StoringShare::WHOLE_BPS))
+        .map(|micro| micro / u128::from(TradeTerms::WHOLE_BPS))
         .ok_or(RecipeHoursError::Arithmetic)
 }
 
@@ -453,7 +453,7 @@ impl<'a> RowsByProcess<'a> {
             let bps = catalog
                 .process_outputs
                 .binary_search_by_key(&row.process_id, |output| output.process_id)
-                .map_or(StoringShare::WHOLE_BPS, |index| {
+                .map_or(TradeTerms::WHOLE_BPS, |index| {
                     catalog.storing_bps(catalog.process_outputs[index].site_id)
                 });
             add(

@@ -36,7 +36,7 @@ fn shared_opening() -> Parts {
         }],
         process_outputs: vec![],
         input_coefficients: vec![],
-        storing_shares: vec![],
+        trades: vec![],
         labor_coefficients: vec![],
         commodities: [4, 5]
             .into_iter()

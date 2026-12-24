@@ -522,7 +522,7 @@ impl ServiceFixture {
                 .collect(),
             process_outputs,
             input_coefficients,
-            storing_shares: vec![],
+            trades: vec![],
             labor_coefficients: self
                 .producers()
                 .iter()

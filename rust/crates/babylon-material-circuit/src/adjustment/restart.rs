@@ -1821,7 +1821,7 @@ mod tests {
                     .collect(),
                 process_outputs: vec![],
                 input_coefficients: vec![],
-                storing_shares: vec![],
+                trades: vec![],
                 labor_coefficients: vec![],
                 commodities: vec![CommodityDefinition {
                     good_id: good(),

@@ -98,7 +98,7 @@ fn allocation_catalog(
         route_stages: vec![],
         process_outputs: Vec::new(),
         input_coefficients: Vec::new(),
-        storing_shares: vec![],
+        trades: vec![],
         labor_coefficients: Vec::new(),
         supplier_routes: vec![SupplierRoute {
             buyer_site_id: buyer,
@@ -278,7 +278,7 @@ fn production_catalog(
             unit_id: goods_unit,
             quantity_per_batch: 2,
         }],
-        storing_shares: vec![],
+        trades: vec![],
         labor_coefficients: vec![LaborCoefficient {
             process_id: process,
             unit_id: labor_unit,

@@ -6,7 +6,7 @@ use crate::{
     Position, ReceiptRef, MICROS_PER_HOUR, MICROS_PER_UNIT,
 };
 use babylon_material_circuit::{
-    GoodId, MerchantHandlingReceipt, OrderId, OutboundOrderId, SiteId, StoringShare, UnitId,
+    GoodId, MerchantHandlingReceipt, OrderId, OutboundOrderId, SiteId, TradeTerms, UnitId,
 };
 use std::collections::BTreeMap;
 
@@ -165,9 +165,11 @@ fn a_hand_over_is_recorded_with_its_handling() {
 
 /// A frame in which site 1 stores 7,586 of every 10,000 hours.
 fn mostly_storing() -> Frame {
-    Frame::new(Book::new()).storing_as(&[StoringShare {
-        site_id: SiteId::from_bytes([1; 32]),
-        bps: 7_586,
+    Frame::new(Book::new()).storing_as(&[TradeTerms {
+        making_bps: Some(7_586),
+        sells_a_service: true,
+        pay: vec![],
+        sites: vec![SiteId::from_bytes([1; 32])],
     }])
 }
 

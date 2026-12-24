@@ -458,7 +458,7 @@ pub fn opening_with_cash(
             })
             .collect(),
         input_coefficients: vec![],
-        storing_shares: vec![],
+        trades: vec![],
         labor_coefficients: process_roster()
             .map(|g| LaborCoefficient {
                 process_id: process(g),

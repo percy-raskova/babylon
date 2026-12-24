@@ -9,7 +9,7 @@ use crate::national_cohorts::CohortKey;
 use babylon_material_circuit::CompanyPayoutPolicy;
 use babylon_material_circuit::CompanyPortfolioPolicy;
 use babylon_material_circuit::HouseholdTimePolicy;
-use babylon_material_circuit::StoringShare;
+use babylon_material_circuit::TradeTerms;
 use babylon_practice_contract::CityPdConfig;
 use babylon_practice_contract::CountyReviewConfig;
 
@@ -194,8 +194,8 @@ pub enum CatalogAccounting {
 pub struct CatalogPolicies {
     pub company_portfolios: Option<CompanyPortfolioPolicy>,
     pub company_payouts: Vec<CompanyPayoutPolicy>,
-    /// The workplaces whose hours do not all go into goods (ADR322 H2); every other workplace stores all.
-    pub storing_shares: Vec<StoringShare>,
+    /// Each trade's terms and workplaces (ADR322 H2, ADR461, ADR425).
+    pub trades: Vec<TradeTerms>,
     pub aid_mandates: Vec<AidMandate>,
     pub household_time: HouseholdTimeAccounting,
     pub household_time_policy: Vec<HouseholdTimePolicy>,

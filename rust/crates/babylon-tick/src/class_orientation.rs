@@ -1,50 +1,43 @@
-//! The class orientation (ledger 1.2, "how classes orient"): each period, where each household of
-//! the class hypergraph survives, going along with the order or with the movement.
+//! The class orientation (ledger 1.2, "how classes orient"; ADR366 as amended by ADR425): each period, how many of
+//! each household group survive by going along with the order, how many with the movement, how many took the fascist
+//! offer, and how many nobody has reached.
 //!
-//! A household goes along when going along clears: this period it went without no need and no
-//! service. Revolution would strip what the order pays it beyond its own labour (its rent share:
-//! the share of its wages that commands hours beyond the hours it gave, ADR322 H1 and H4, and its
-//! ownership distributions) and what the State pays it (public programs and transfers, so a reform
-//! the State delivers counts for going along). Revolution clears only for a household with an edge
-//! to the movement (a member on the organization's roster), only once the organization has come
-//! through a City PD action (its first engagement the State failed and the county did not read the
-//! State's way), and only where the movement's provision, discounted by the share of the movement
-//! that survives repression (q = min(1, O ÷ R): the hours its members gave last period over the
-//! paid hours the forces spent against it then, the Director's "Keep O÷R"), covers what the household would lose and what it went
-//! without. Every amount is the period's own exact money; there is no rate, no curve and no draw.
+//! What going along pays decides it (`crate::leaning`). For each household group it is what its people got beyond
+//! their own labour (`crate::transfer`), their share of profit, what the State paid them, and what a won raise adds
+//! that the first does not already count. Each is counted once, and every amount is the period's own exact money.
 //!
-//! A household is a pool of persons. Its persons who went without are the largest share of any one
-//! need or service that went unmet, of its persons in each relation: the fewest it could be, if the
-//! same persons went without everything. They land where going without leaves them, and the rest
-//! where going along does. Each part lands on one corner: revolutionary where revolution clears
-//! and going along does not, or where both clear and the provision is more than what it would lose
-//! (ties go liberal);
-//! stranded where nothing clears (the Warsaw case: it revolts with no proven way out); fascist
-//! where it goes along and its rent share fell this period, or it was fascist and its rent share
-//! still covers it (it spends less beyond its needs than its rent share, so it goes along only with
-//! its rent); liberal otherwise. A fascist household turns revolutionary only once its rent share
-//! no longer covers it (the old f to r gate). A class's shares are its persons by corner,
-//! which the class reading already writes; the spread across households is the S-curve.
+//! - Those who live off the transfer defend it. When a year of what going along pays is worth less than the best year
+//!   of the last two, that part of them is threatened. The ones the movement met beforehand count themselves with the
+//!   people below them; the rest take the offer that fascism makes them.
+//! - Those whom the transfer misses have nothing to lose. They go along only while their needs are met, and meeting
+//!   them wins them (`crate::leaning::meet`).
+//! - A member whom the movement gives at least what they would give up stays with it, at what is left of its provision
+//!   after repression: q = min(1, O ÷ R), the hours its members gave last period over the paid hours the forces spent
+//!   against it then (the Director's "Keep O÷R").
 //!
-//! A raise an organization's strike won (the Director's ruling of 2026-12-17 on trade-union
-//! strikes) is a concession: a trade-union win raises the winners' odds of surviving by going along,
-//! so the rise on every hour paid at the won workplace, member or not (PF11), counts on the order's
-//! side while the contract covers the period, and is taken out of what the household bought beyond
-//! its needs, since the comforts it buys are the order's. The part of it the rent share already
-//! counts is not counted twice. Where the line's raise counts is one switch, [`credit_of`].
-//! Members' struck hours under an anti-imperialist call count in O as hours given to the
-//! organization; a trade-union call's do not. The orientation moves only through these amounts:
-//! no corner is written by a strike.
+//! Two questions are asked in one place each, so that a later rule can narrow or widen them: whom the movement
+//! *reached* ([`Movement::reached_at`]) and whether it has *proven* that it can keep people alive
+//! ([`Movement::has_proven_itself`]).
 //!
-//! The step runs after the class reading, only where the graph carries the class layer, and writes
-//! the corner and the rent share alike on each of a household's memberships through the observed
-//! write log.
+//! A household group is a pool of persons. Its persons who went without are the largest share of any one need or
+//! service that went unmet: the fewest it could be, if the same persons went without everything. Without a movement
+//! that keeps them they are stranded, the Warsaw case: they revolt with no proven way out.
+//!
+//! A raise an organization's strike won (the Director's ruling of 2026-12-17 on trade-union strikes) is a concession:
+//! the rise on every hour paid at the won workplace, member or not (PF11), counts on the order's side while the
+//! contract covers the period, and is taken out of what the household bought beyond its needs. Where the line's raise
+//! counts is one switch, [`credit_of`]. Members' struck hours under an anti-imperialist call count in O as hours given
+//! to the organization; a trade-union call's do not. Nobody's leaning is written by a strike.
+//!
+//! The step runs after the class reading, only where the graph carries the class layer, and writes the four counts on
+//! each of a group's memberships through the observed write log.
 
-use crate::class_reading::{self, ClassReadingError, HouseholdStake};
+use crate::class_reading::{self, ClassReadingError, HouseholdStake, Relation};
+use crate::leaning::{self, GroupLeaning, Leaning, Meeting, Part, Showing};
 use crate::material_staffing::{
     self, MaterialStaffingError, StaffingComposition, StaffingEffectContext,
 };
-use crate::material_world::CityPdRegister;
+use crate::material_world::{CityPdRegister, ClassHoursRegister, PERSON};
 use babylon_bsl::causal_contract::{
     self, AuditReceipt, ContractError, EvidenceClass, RuleContract, RuleRole,
 };
@@ -66,7 +59,7 @@ use babylon_practice_contract::{
     CityPdOutcome, EngagementInformant, EngagementSanctuary, ForceKind, OrganizationBook,
     OrganizationMemberId, OrganizerPeriodJournal, OrganizerState, StateForces, StrikeLine,
 };
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::fmt::Formatter;
 use std::fmt::Result as FmtResult;
 
@@ -74,8 +67,13 @@ use std::fmt::Result as FmtResult;
 pub const CLASS_ORIENTATION_ID: &str = "class/orientation";
 
 const CLASS: &str = "CLASS";
-const CORNER: &str = "class/corner";
-const CORNER_WITHOUT: &str = "class/corner-without";
+/// A membership's people by how they lean: the four come to all of them.
+pub const LEANINGS: [&str; 4] = [
+    "class/liberal",
+    "class/revolutionary",
+    "class/fascist",
+    "class/stranded",
+];
 const WITHOUT: &str = "class/without";
 const PERSONS: &str = "class/persons";
 const RENT_SHARE: &str = "class/rent-share";
@@ -113,48 +111,6 @@ const BODY_HOURS: [(&str, &str); 2] = [
         "class-body/repression-hours-before",
     ),
 ];
-
-/// Where a household survives this period.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub enum Corner {
-    /// The step has not yet read the household.
-    Unread,
-    /// It goes along and its rent is not threatened.
-    Liberal,
-    /// It survives with the movement.
-    Revolutionary,
-    /// It goes along and its rent is threatened.
-    Fascist,
-    /// It went without and no proven provision covers it.
-    Stranded,
-}
-
-impl Corner {
-    /// The code `class/corner` stores.
-    #[must_use]
-    pub const fn code(self) -> u8 {
-        match self {
-            Self::Unread => 0,
-            Self::Liberal => 1,
-            Self::Revolutionary => 2,
-            Self::Fascist => 3,
-            Self::Stranded => 4,
-        }
-    }
-
-    /// The corner a stored code names, if any.
-    #[must_use]
-    pub const fn from_code(code: u8) -> Option<Self> {
-        Some(match code {
-            0 => Self::Unread,
-            1 => Self::Liberal,
-            2 => Self::Revolutionary,
-            3 => Self::Fascist,
-            4 => Self::Stranded,
-            _ => return None,
-        })
-    }
-}
 
 /// Which side of the comparison a won raise counts on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -233,10 +189,12 @@ impl Concession {
 /// its fund brought each household then.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Movement {
-    /// The households with a member on the roster.
-    pub members: BTreeSet<FinalDemandPrincipalId>,
+    /// The households with a member on the roster, by household group: a slice counts all of its households.
+    pub members: BTreeMap<FinalDemandPrincipalId, u64>,
     /// Whether the organization has come through a City PD action.
-    pub proven: bool,
+    pub came_through: bool,
+    /// The people its members talked with at each workplace last period.
+    pub talked_with: BTreeMap<SiteId, u64>,
     /// O: the hours the organization's members gave last period, their assigned work delivered
     /// and their contacts at their own workplaces.
     pub organization_hours: u64,
@@ -250,6 +208,20 @@ pub struct Movement {
 }
 
 impl Movement {
+    /// The people whom the movement reached at `site` last period: those its members met at work. The one place that
+    /// says what reaching somebody takes.
+    #[must_use]
+    pub fn reached_at(&self, site: SiteId) -> u64 {
+        self.talked_with.get(&site).copied().unwrap_or(0)
+    }
+
+    /// Whether the movement has proven that it can keep people alive: it came through a City PD action. The one place
+    /// that says what proof takes.
+    #[must_use]
+    pub const fn has_proven_itself(&self) -> bool {
+        self.came_through
+    }
+
     /// The share of the movement that survives repression, q = min(1, O ÷ R) (the Director's
     /// "Keep O÷R"), as an exact part over a whole: the whole of it where nothing was spent
     /// against it.
@@ -284,7 +256,7 @@ impl Movement {
                 .map(|member| FinalDemandPrincipalId::from_bytes(member.household))
         };
         let mut movement = Self {
-            proven: state
+            came_through: state
                 .engagement
                 .as_ref()
                 .is_some_and(|engagement| engagement.proven.is_some()),
@@ -292,13 +264,15 @@ impl Movement {
             ..Self::default()
         };
         for member in book.roster.members() {
-            movement
+            let households = movement
                 .members
-                .insert(FinalDemandPrincipalId::from_bytes(member.household));
+                .entry(FinalDemandPrincipalId::from_bytes(member.household))
+                .or_default();
+            *households = households.saturating_add(member.slice_households().unwrap_or(1));
         }
         if struck_hours_count(state.strike_call.and_then(|call| call.line)) {
             for row in withheld {
-                if movement.members.contains(&row.payee) {
+                if movement.members.contains_key(&row.payee) {
                     movement.organization_hours = movement
                         .organization_hours
                         .saturating_add(row.withheld_hours);
@@ -316,6 +290,12 @@ impl Movement {
                     movement.organization_hours = movement
                         .organization_hours
                         .saturating_add(contacts.hours_given().unwrap_or(u64::MAX));
+                    // A talk at somebody's door names no workplace where they were met.
+                    if !contacts.at_doors {
+                        let site = SiteId::from_bytes(contacts.workplace.site_id);
+                        let met = movement.talked_with.entry(site).or_default();
+                        *met = met.saturating_add(contacts.households_reached);
+                    }
                 }
             }
             if let Some(pd) = city_pd {
@@ -378,9 +358,6 @@ pub struct OrientationReceipts<'a> {
     pub stakes: &'a BTreeMap<NodeId, HouseholdStake>,
     pub consumption: &'a [HouseholdConsumptionReceipt],
     pub services: &'a [HouseholdServiceReceipt],
-    pub demand: &'a [HouseholdDemandReceipt],
-    /// The period's short markets: what each seller asked for a good before the shortage bid it up.
-    pub markets: &'a [MarketClearingReceipt],
     pub tiers: &'a [HouseholdTierReceipt],
     pub programs: &'a [PublicProgramReceipt],
     /// Each member's waged hours at each workplace, which a won raise is paid on.
@@ -409,8 +386,6 @@ pub enum ClassOrientationError {
     Shape,
     /// A class member no household binding owns.
     UnknownHousehold(NodeId),
-    /// A stored corner is no corner.
-    Corner,
     /// A sum or product leaves its exact range, or a money amount is negative.
     Arithmetic,
     Effect {
@@ -438,24 +413,16 @@ impl From<EvalError> for ClassOrientationError {
 }
 
 /// What one household shows this period, in micro-units.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Standing {
-    /// It went without no need and no service.
-    pub clears: bool,
-    /// It went without a service, which no provision of money covers yet.
-    pub short_of_service: bool,
     /// What it bought beyond its needs: comforts and luxuries.
     pub margin: u128,
-    /// What its shortfall of goods costs to supply: each good at the least price a seller it faced
-    /// posts, not at what a shortage bid it up to (ADR408); none where a good it went without has no
-    /// price it faced.
-    pub shortfall: Option<u128>,
     /// What the order pays it beyond its own labour.
     pub rent_share: u128,
     /// What the State pays it.
     pub social_wage: u128,
     /// The largest share of any one need or service that went unmet: unmet over required.
-    pub without: Share,
+    pub without: Part,
     /// What a won raise the order pays it brought it this period, beyond what its rent share
     /// already counts.
     pub won_order: u128,
@@ -463,48 +430,31 @@ pub struct Standing {
     pub won_movement: u128,
 }
 
-/// A share of two measured quantities, kept as its parts; zero over one when nothing is unmet.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Share {
-    pub part: u128,
-    pub whole: u128,
-}
-
-impl Default for Share {
+impl Default for Standing {
     fn default() -> Self {
-        Self { part: 0, whole: 1 }
+        Self {
+            margin: 0,
+            rent_share: 0,
+            social_wage: 0,
+            without: Part::NONE,
+            won_order: 0,
+            won_movement: 0,
+        }
     }
 }
 
-impl Share {
-    /// The larger of two shares, compared exactly.
-    fn max(self, other: Self) -> Result<Self, ClassOrientationError> {
-        let mine = self
-            .part
-            .checked_mul(other.whole)
-            .ok_or(ClassOrientationError::Arithmetic)?;
-        let theirs = other
-            .part
-            .checked_mul(self.whole)
-            .ok_or(ClassOrientationError::Arithmetic)?;
-        Ok(if theirs > mine { other } else { self })
-    }
-
-    /// The whole persons of `persons` the share covers, rounded down.
-    ///
-    /// # Errors
-    /// `Arithmetic` when the product leaves its exact range.
-    pub fn of(self, persons: u64) -> Result<u64, ClassOrientationError> {
-        let covered = u128::from(persons)
-            .checked_mul(self.part)
-            .ok_or(ClassOrientationError::Arithmetic)?
-            / self.whole;
-        u64::try_from(covered).map_err(|_| ClassOrientationError::Arithmetic)
+impl Standing {
+    /// What going along pays the whole group.
+    fn going_along_pays(&self) -> Result<u128, ClassOrientationError> {
+        self.rent_share
+            .checked_add(self.social_wage)
+            .and_then(|sum| sum.checked_add(self.won_order))
+            .ok_or(ClassOrientationError::Arithmetic)
     }
 }
 
 /// What one household weighed this period, in micro-units: the figures its class body sums for
-/// the class screen, as [`orient`] compares them.
+/// the class screen.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Weighed {
     /// What the order pays it beyond its own labour.
@@ -557,77 +507,212 @@ impl Weighed {
 pub fn movement_code(movement: Option<&Movement>) -> u8 {
     match movement {
         None => 0,
-        Some(movement) if !movement.proven => 1,
+        Some(movement) if !movement.has_proven_itself() => 1,
         Some(_) => 2,
     }
 }
 
-/// Where one household lands, from what it shows, whether it has an edge to the movement, the
-/// movement as the period opened, and where it stood and what its rent share was last period.
-///
-/// # Errors
-/// `Arithmetic` when a product leaves its exact range.
-pub fn orient(
-    standing: &Standing,
-    principal: FinalDemandPrincipalId,
-    movement: Option<&Movement>,
-    before: Corner,
-    rent_before: u128,
-) -> Result<Corner, ClassOrientationError> {
-    let mul = |a: u128, b: u64| {
-        a.checked_mul(u128::from(b))
-            .ok_or(ClassOrientationError::Arithmetic)
-    };
-    let add = |a: u128, b: u128| a.checked_add(b).ok_or(ClassOrientationError::Arithmetic);
-    let reach =
-        movement.filter(|movement| movement.proven && movement.members.contains(&principal));
-    // What the movement's provision is worth, scaled by the share of it that survives repression:
-    // the provision times O over R, kept exact by multiplying the other side by R.
-    let revolution = match reach {
-        None => None,
-        Some(movement) => {
-            let (survived, whole) = movement.survival();
-            let provision = add(
-                movement
-                    .provision
-                    .get(&principal)
-                    .copied()
-                    .unwrap_or_default(),
-                standing.won_movement,
+/// One household group's people in the classes this period: where each count is written, and which of its people the
+/// transfer reaches.
+struct GroupPeople {
+    /// Each membership with its people, and how many of those going along pays.
+    memberships: Vec<(HyperedgeId, u64, u64)>,
+    people: u64,
+    holding: u64,
+}
+
+impl GroupPeople {
+    /// Read a group's memberships. Those in the labour aristocracy live off the transfer and those in the proletariat
+    /// do not. Of the people looking for work, the part that the transfer reaches is the part it reaches of the
+    /// group's people at work, since that is the work they left and look for. The lumpen have none of it.
+    fn read(
+        graph: &impl GraphSubstrate,
+        context: StaffingEffectContext<'_>,
+        household: NodeId,
+        hyperedges: &[HyperedgeId],
+        stake: &HouseholdStake,
+    ) -> Result<Self, ClassOrientationError> {
+        let crews = stake.at_work.values();
+        let (over, at_work) = crews.fold((0_u128, 0_u128), |(over, all), crew| {
+            (over + u128::from(crew.over), all + u128::from(crew.people))
+        });
+        let reaches = Part {
+            part: over,
+            whole: at_work.max(1),
+        };
+        let mut group = Self {
+            memberships: Vec::with_capacity(hyperedges.len()),
+            people: 0,
+            holding: 0,
+        };
+        for hyperedge in hyperedges {
+            let persons = whole_persons(
+                graph
+                    .membership_attribute(*hyperedge, household, PERSONS)
+                    .map_err(ClassOrientationError::Graph)?,
             )?;
-            let offered = mul(provision, survived)?;
-            let order = add(
-                add(standing.rent_share, standing.social_wage)?,
-                standing.won_order,
-            )?;
-            let clears = if standing.clears {
-                add(mul(standing.margin, whole)?, offered)? >= mul(order, whole)?
-            } else {
-                match standing.shortfall.filter(|_| !standing.short_of_service) {
-                    Some(shortfall) => offered >= mul(add(order, shortfall)?, whole)?,
-                    None => false,
-                }
+            let relation = class_reading::relation(graph, context, *hyperedge)
+                .map_err(ClassOrientationError::Body)?;
+            let holding = match relation {
+                Relation::LabourAristocracy => persons,
+                Relation::LabourReserve => reaches.nearest(persons),
+                _ => 0,
             };
-            Some((clears, offered > mul(order, whole)?))
+            for (total, part) in [(&mut group.people, persons), (&mut group.holding, holding)] {
+                *total = total
+                    .checked_add(part)
+                    .ok_or(ClassOrientationError::Arithmetic)?;
+            }
+            group.memberships.push((*hyperedge, persons, holding));
         }
+        Ok(group)
+    }
+
+    /// Give each membership its own people's leanings, so that they come to the group's.
+    fn share_out(&self, mut leaning: GroupLeaning) -> Vec<(HyperedgeId, Leaning)> {
+        self.memberships
+            .iter()
+            .map(|(hyperedge, persons, holding)| {
+                let some = leaning.holding.take(*holding);
+                let none = leaning.nothing_to_lose.take(persons - holding);
+                let both = Leaning {
+                    liberal: some.liberal + none.liberal,
+                    revolutionary: some.revolutionary + none.revolutionary,
+                    fascist: some.fascist + none.fascist,
+                    stranded: some.stranded + none.stranded,
+                };
+                (*hyperedge, both)
+            })
+            .collect()
+    }
+}
+
+/// The part of a group's people living off the transfer whom the movement's members met at work in the last year: at
+/// each workplace, those met over those who work there.
+fn met_part(stake: &HouseholdStake, memory: &ClassHoursRegister, workers: &Workers) -> Part {
+    let (mut met, mut all) = (0_u128, 0_u128);
+    for (site, crew) in &stake.at_work {
+        all += u128::from(crew.over);
+        if let (Some(place), Some(workers)) = (memory.workplaces.get(site), workers.get(site)) {
+            let there = Part {
+                part: u128::from(place.met_in_a_year()),
+                whole: u128::from((*workers).max(1)),
+            };
+            met += u128::from(there.of(crew.over.saturating_mul(PERSON)));
+        }
+    }
+    Part {
+        part: met,
+        whole: (all * u128::from(PERSON)).max(1),
+    }
+}
+
+/// How many of a group's members the movement gives at least what each would give up: what its fund paid them and what
+/// is left of that after repression, over what going along pays one of the people it pays. None until it has proven
+/// itself.
+fn provided_for(
+    movement: Option<&Movement>,
+    principal: FinalDemandPrincipalId,
+    standing: &Standing,
+    group: &GroupPeople,
+) -> Result<u64, ClassOrientationError> {
+    let Some((movement, members)) = movement
+        .filter(|movement| movement.has_proven_itself())
+        .and_then(|movement| Some((movement, *movement.members.get(&principal)?)))
+    else {
+        return Ok(0);
     };
-    // Its rent share still covers it while going along clears only with its rent: it spends less
-    // beyond its needs than its rent share, so losing the rent would cut into its needs.
-    let held =
-        before == Corner::Fascist && standing.clears && standing.margin < standing.rent_share;
-    Ok(match revolution {
-        Some((true, better)) if !held && (!standing.clears || better) => Corner::Revolutionary,
-        _ if !standing.clears => Corner::Stranded,
-        _ if standing.rent_share < rent_before || held => Corner::Fascist,
-        _ => Corner::Liberal,
-    })
+    let bad = ClassOrientationError::Arithmetic;
+    let (survived, whole) = movement.survival();
+    let fund = movement.provision.get(&principal).copied();
+    let left = fund
+        .unwrap_or_default()
+        .checked_add(standing.won_movement)
+        .and_then(|given| given.checked_mul(u128::from(survived)))
+        .and_then(|given| given.checked_div(u128::from(whole)))
+        .ok_or(bad.clone())?;
+    let stake = standing
+        .rent_share
+        .checked_add(standing.won_order)
+        .and_then(|sum| sum.checked_div(u128::from(group.holding.max(1))))
+        .zip(
+            standing
+                .social_wage
+                .checked_div(u128::from(group.people.max(1))),
+        )
+        .and_then(|(own, social)| own.checked_add(social))
+        .ok_or(bad)?;
+    let covered = left.checked_div(stake.max(1)).unwrap_or(0);
+    Ok(u64::try_from(covered).unwrap_or(members).min(members))
+}
+
+/// The part of the people of `principal` to whom the fascist program is made. It offers what the transfer paid, to
+/// everyone who lived off it, until nations are counted (ADR367); the one place that says who it leaves out.
+const fn offered_to(_principal: FinalDemandPrincipalId) -> Part {
+    Part::ALL
+}
+
+/// The people at work at each workplace.
+type Workers = BTreeMap<SiteId, u64>;
+
+/// Every household group's stake, by its principal.
+type Stakes<'a> = BTreeMap<FinalDemandPrincipalId, &'a HouseholdStake>;
+
+/// Meet the people at each workplace the movement reached or still remembers, and count who works everywhere.
+fn meet_at_work(
+    stakes: &Stakes<'_>,
+    movement: Option<&Movement>,
+    memory: &mut ClassHoursRegister,
+) -> Workers {
+    let mut workers = Workers::new();
+    let mut left_out: BTreeMap<SiteId, BTreeMap<FinalDemandPrincipalId, u64>> = BTreeMap::new();
+    for (principal, stake) in stakes {
+        for (site, crew) in &stake.at_work {
+            let all = workers.entry(*site).or_default();
+            *all = all.saturating_add(crew.people);
+            if crew.left_out() > 0 {
+                let there = left_out.entry(*site).or_default();
+                there.insert(*principal, crew.left_out());
+            }
+        }
+    }
+    let reached = movement.map(|movement| movement.talked_with.keys().copied());
+    for site in reached.into_iter().flatten() {
+        memory.workplaces.entry(site).or_default();
+    }
+    let nobody = BTreeMap::new();
+    memory.workplaces.retain(|site, place| {
+        let meeting = Meeting {
+            reached: movement.map_or(0, |movement| movement.reached_at(*site)),
+            workers: workers.get(site).copied().unwrap_or(0),
+            proven: movement.is_some_and(Movement::has_proven_itself),
+        };
+        leaning::meet(place, &meeting, left_out.get(site).unwrap_or(&nobody));
+        !place.is_empty()
+    });
+    workers
+}
+
+/// The people of each household group who came over at every workplace.
+fn won_over(memory: &ClassHoursRegister) -> BTreeMap<FinalDemandPrincipalId, u64> {
+    let mut parts: BTreeMap<FinalDemandPrincipalId, u64> = BTreeMap::new();
+    for place in memory.workplaces.values() {
+        for (group, won) in &place.won {
+            let total = parts.entry(*group).or_default();
+            *total = total.saturating_add(*won);
+        }
+    }
+    for total in parts.values_mut() {
+        *total /= PERSON;
+    }
+    parts
 }
 
 /// The recorded writes and their audit receipts; both empty when the graph has no class layer.
 #[derive(Debug, Default)]
 pub struct ClassOrientationEffects {
     audit_receipts: Vec<AuditReceipt>,
-    corners: BTreeMap<NodeId, (Corner, Corner)>,
+    leanings: BTreeMap<NodeId, GroupLeaning>,
     sanctuary: Vec<EngagementSanctuary>,
     informants: Vec<EngagementInformant>,
 }
@@ -642,13 +727,12 @@ impl ClassOrientationEffects {
     pub fn into_audit_receipts(self) -> Vec<AuditReceipt> {
         self.audit_receipts
     }
-    /// Each household's corners this period, by household node: where its persons who went along
-    /// land, and where its persons who went without land.
+    /// How each household group leans this period, by household node.
     #[must_use]
-    pub fn corners(&self) -> &BTreeMap<NodeId, (Corner, Corner)> {
-        &self.corners
+    pub fn leanings(&self) -> &BTreeMap<NodeId, GroupLeaning> {
+        &self.leanings
     }
-    /// The household pools with persons at the revolutionary corner this period, each with the
+    /// The household pools with persons who stand with the movement this period, each with the
     /// county it lives in, in household node order: the sanctuary the next period's Contact
     /// fights in that county deal (ADR368). A pool that lives in no county is not listed.
     #[must_use]
@@ -656,8 +740,8 @@ impl ClassOrientationEffects {
         &self.sanctuary
     }
     /// The household pools with persons who would inform for City PD this period, each with the
-    /// county it lives in, in household node order: every person at the fascist corner and half
-    /// of those at the liberal corner (ADR369 R3). The State deals them in that county's fights,
+    /// county it lives in, in household node order: every person who took the fascist offer
+    /// and half of those who go along (ADR369 R3). The State deals them in that county's fights,
     /// only while it holds the informant. A pool that lives in no county is not listed.
     #[must_use]
     pub fn informants(&self) -> &[EngagementInformant] {
@@ -706,39 +790,8 @@ fn households(
     Ok((principals, memberships))
 }
 
-/// A membership's persons at `at`: those who went along where going along lands there, and those
-/// who went without where going without does.
-pub(crate) fn persons_at(
-    at: Corner,
-    persons: u64,
-    went_without: u64,
-    (along, without): (Corner, Corner),
-) -> Result<u64, ClassOrientationError> {
-    let went_along = persons
-        .checked_sub(went_without)
-        .ok_or(ClassOrientationError::Arithmetic)?;
-    let mut count = 0_u64;
-    for (corner, part) in [(along, went_along), (without, went_without)] {
-        if corner == at {
-            count = count
-                .checked_add(part)
-                .ok_or(ClassOrientationError::Arithmetic)?;
-        }
-    }
-    Ok(count)
-}
-
-/// A membership's persons at the revolutionary corner (ADR368 R1).
-pub(crate) fn standing_with_the_movement(
-    persons: u64,
-    went_without: u64,
-    corners: (Corner, Corner),
-) -> Result<u64, ClassOrientationError> {
-    persons_at(Corner::Revolutionary, persons, went_without, corners)
-}
-
-/// A pool's persons who would inform for City PD (ADR369 R3): all of its persons at the fascist
-/// corner and [`ENGAGEMENT_LIBERAL_INFORMANT_SHARE`] of those at the liberal corner, rounded down.
+/// A pool's persons who would inform for City PD (ADR369 R3): all of its persons who took the
+/// fascist offer and [`ENGAGEMENT_LIBERAL_INFORMANT_SHARE`] of those who go along, rounded down.
 ///
 /// [`ENGAGEMENT_LIBERAL_INFORMANT_SHARE`]: babylon_practice_contract::ENGAGEMENT_LIBERAL_INFORMANT_SHARE
 pub(crate) fn informing(fascist: u64, liberal: u64) -> Result<u64, ClassOrientationError> {
@@ -752,8 +805,7 @@ pub(crate) fn informing(fascist: u64, liberal: u64) -> Result<u64, ClassOrientat
         .ok_or(ClassOrientationError::Arithmetic)
 }
 
-/// One household pool's persons, counted across its memberships: all of them, and those at the
-/// revolutionary, fascist and liberal corners.
+/// One household pool's persons as the Contact decks read them: all of them, and those of each leaning.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) struct PoolCount {
     pub(crate) all: u64,
@@ -763,32 +815,14 @@ pub(crate) struct PoolCount {
 }
 
 impl PoolCount {
-    /// Add one membership's `persons`, of whom `went_without` went without, landing at `corners`.
-    pub(crate) fn add(
-        &mut self,
-        persons: u64,
-        went_without: u64,
-        corners: (Corner, Corner),
-    ) -> Result<(), ClassOrientationError> {
-        let add = |total: u64, part: u64| {
-            total
-                .checked_add(part)
-                .ok_or(ClassOrientationError::Arithmetic)
-        };
-        self.all = add(self.all, persons)?;
-        self.revolutionary = add(
-            self.revolutionary,
-            standing_with_the_movement(persons, went_without, corners)?,
-        )?;
-        self.fascist = add(
-            self.fascist,
-            persons_at(Corner::Fascist, persons, went_without, corners)?,
-        )?;
-        self.liberal = add(
-            self.liberal,
-            persons_at(Corner::Liberal, persons, went_without, corners)?,
-        )?;
-        Ok(())
+    pub(crate) const fn of(leaning: &GroupLeaning) -> Self {
+        let (some, none) = (leaning.holding, leaning.nothing_to_lose);
+        Self {
+            all: some.people().saturating_add(none.people()),
+            revolutionary: some.revolutionary.saturating_add(none.revolutionary),
+            fascist: some.fascist.saturating_add(none.fascist),
+            liberal: some.liberal.saturating_add(none.liberal),
+        }
     }
 
     /// The Contact cards of `principal`'s pool, dealt in the fights of the county it lives in, as
@@ -827,41 +861,22 @@ impl PoolCount {
     }
 }
 
-/// Queue one household's corners, persons without and rent share on each of its memberships, and
-/// count its persons and those of them at each corner the Contact decks read. Returns the classes
-/// the household has persons in, and that count.
+/// Queue one household group's leanings, persons without and rent share on each of its memberships. Returns the classes
+/// it has persons in.
 fn membership_writes(
-    graph: &impl GraphSubstrate,
     household: NodeId,
-    hyperedges: &[HyperedgeId],
-    (along, without): (Corner, Corner),
-    standing: &Standing,
+    leanings: &[(HyperedgeId, Leaning)],
+    without: Part,
     rent: Currency,
     pending: &mut Vec<PendingWrite>,
-) -> Result<(Vec<HyperedgeId>, PoolCount), ClassOrientationError> {
+) -> Result<Vec<HyperedgeId>, ClassOrientationError> {
     let mut peopled = Vec::new();
-    let mut count = PoolCount::default();
-    for hyperedge in hyperedges {
-        let persons = whole_persons(
-            graph
-                .membership_attribute(*hyperedge, household, PERSONS)
-                .map_err(ClassOrientationError::Graph)?,
-        )?;
+    for (hyperedge, leaning) in leanings {
+        let persons = leaning.people();
         if persons > 0 {
             peopled.push(*hyperedge);
         }
-        let without_persons = standing.without.of(persons)?;
-        count.add(persons, without_persons, (along, without))?;
-        #[allow(
-            clippy::cast_precision_loss,
-            reason = "a count of persons is far below 2^53, so it is exact as a real"
-        )]
-        let went_without = without_persons as f64;
-        for (field, value) in [
-            (CORNER, f64::from(along.code())),
-            (CORNER_WITHOUT, f64::from(without.code())),
-            (WITHOUT, went_without),
-        ] {
+        let mut write = |field: &str, operand| {
             pending.push(PendingWrite {
                 target: WriteTarget::Membership {
                     hyperedge: *hyperedge,
@@ -869,20 +884,17 @@ fn membership_writes(
                 },
                 field: field.to_owned(),
                 op: UpdateOp::Set,
-                operand: WriteOperand::Real(value),
+                operand,
             });
+        };
+        for (field, count) in LEANINGS.into_iter().zip(leaning.counts()) {
+            write(field, WriteOperand::Real(exact_real(count)?));
         }
-        pending.push(PendingWrite {
-            target: WriteTarget::Membership {
-                hyperedge: *hyperedge,
-                member: household,
-            },
-            field: RENT_SHARE.to_owned(),
-            op: UpdateOp::Set,
-            operand: WriteOperand::Currency(rent),
-        });
+        let went_without = exact_real(without.of(persons))?;
+        write(WITHOUT, WriteOperand::Real(went_without));
+        write(RENT_SHARE, WriteOperand::Currency(rent));
     }
-    Ok((peopled, count))
+    Ok(peopled)
 }
 
 /// Queue a class body's sums of what its households weighed and the movement as the period
@@ -928,7 +940,7 @@ fn body_writes(
     Ok(())
 }
 
-/// A count of hours as an exact real: below 2^53.
+/// A count of hours or people as an exact real: below 2^53.
 fn exact_real(value: u64) -> Result<f64, ClassOrientationError> {
     if value >= 1 << 53 {
         return Err(ClassOrientationError::Arithmetic);
@@ -939,29 +951,6 @@ fn exact_real(value: u64) -> Result<f64, ClassOrientationError> {
     )]
     let real = value as f64;
     Ok(real)
-}
-
-/// The corner and the rent share a household's first class membership holds from the period
-/// before.
-fn stored_before(
-    graph: &impl GraphSubstrate,
-    first: HyperedgeId,
-    household: NodeId,
-) -> Result<(Corner, u128), ClassOrientationError> {
-    let stored = graph
-        .membership_attribute(first, household, CORNER)
-        .map_err(ClassOrientationError::Graph)?;
-    let before = whole(stored)
-        .and_then(Corner::from_code)
-        .ok_or(ClassOrientationError::Corner)?;
-    let rent_before = u128::try_from(
-        graph
-            .membership_attribute_currency(first, household, RENT_SHARE)
-            .map_err(ClassOrientationError::Graph)?
-            .micro_units(),
-    )
-    .map_err(|_| ClassOrientationError::Arithmetic)?;
-    Ok((before, rent_before))
 }
 
 /// Refuses a period whose types do not declare every field the orientation reads or writes.
@@ -976,8 +965,9 @@ fn declared(context: StaffingEffectContext<'_>) -> Result<(), ClassOrientationEr
         )
         .flatten()
         .chain([BODY_MOVEMENT]);
-    for field in [CORNER, CORNER_WITHOUT, WITHOUT, RENT_SHARE]
+    for field in LEANINGS
         .into_iter()
+        .chain([WITHOUT, RENT_SHARE])
         .chain(body_fields)
     {
         if !context.types.fields.contains_key(field) {
@@ -1029,35 +1019,27 @@ fn write_bodies(
     Ok(())
 }
 
-/// A household put out of its home, with none it can pay for, goes without (ADR430). No provision of money
-/// houses it, so it stands as one short of a service. `unhoused` is a group's households without a home, of all
-/// its households.
-fn go_without_a_home(
-    standing: &mut Standing,
-    unhoused: Option<&(u64, u64)>,
-) -> Result<(), ClassOrientationError> {
-    let Some((homeless, households)) = unhoused else {
-        return Ok(());
-    };
-    let share = unmet_share(*homeless, (*households).max(1));
-    if standing.without.max(share)? != standing.without {
-        standing.without = share;
-        standing.clears = false;
-        standing.short_of_service = true;
+/// A household put out of its home, with none it can pay for, goes without (ADR430). `unhoused` is a group's households
+/// without a home, of all its households.
+fn go_without_a_home(standing: &mut Standing, unhoused: Option<&(u64, u64)>) {
+    if let Some((homeless, households)) = unhoused {
+        let share = unmet_share(*homeless, (*households).max(1));
+        standing.without = standing.without.max(share);
     }
-    Ok(())
 }
 
-/// Orient every household of the class hypergraph for one closed period.
+/// Orient every household group of the class hypergraph for one closed period, and age `memory`, what the class layer
+/// remembers, by it.
 ///
 /// # Errors
-/// Refuses undeclared fields, unresolved nodes, a class member that is not a household, a stored
-/// corner that is no corner, an amount out of its exact range, or a refused effect.
+/// Refuses undeclared fields, unresolved nodes, a class member that is not a household, an amount out of its exact
+/// range, or a refused effect.
 pub fn apply_class_orientation(
     graph: &mut impl GraphSubstrate,
     context: StaffingEffectContext<'_>,
     composition: &StaffingComposition,
     receipts: OrientationReceipts<'_>,
+    memory: &mut ClassHoursRegister,
 ) -> Result<ClassOrientationEffects, ClassOrientationError> {
     if graph.hyperedges(CLASS).is_empty() {
         return Ok(ClassOrientationEffects::default());
@@ -1066,76 +1048,74 @@ pub fn apply_class_orientation(
     let (principals, memberships) = households(graph, context, composition)?;
     let standings = standings(&receipts)?;
     let counties = counties(receipts.residents);
-    let mut corners = BTreeMap::new();
-    let mut sanctuary = Vec::new();
-    let mut informants = Vec::new();
+    let stakes: Stakes<'_> = receipts
+        .stakes
+        .iter()
+        .filter_map(|(household, stake)| Some((*principals.get(household)?, stake)))
+        .collect();
+    let workers = meet_at_work(&stakes, receipts.movement, memory);
+    let won = won_over(memory);
+    let mut effects = ClassOrientationEffects::default();
     let mut pending = Vec::new();
     let mut classes: BTreeMap<HyperedgeId, Weighed> = BTreeMap::new();
+    let no_stake = HouseholdStake::default();
     for (household, hyperedges) in &memberships {
-        let Some(first) = hyperedges.first() else {
-            continue;
-        };
         let principal = principals
             .get(household)
             .copied()
             .ok_or(ClassOrientationError::UnknownHousehold(*household))?;
-        let (before, rent_before) = stored_before(graph, *first, *household)?;
-        let mut standing = standings.get(&principal).copied().unwrap_or(Standing {
-            clears: true,
-            ..Standing::default()
-        });
-        go_without_a_home(&mut standing, receipts.unhoused.get(&principal))?;
-        let stake = receipts.stakes.get(household).copied().unwrap_or_default();
-        standing.rent_share = rent_share(&stake)?;
+        let stake = stakes.get(&principal).copied().unwrap_or(&no_stake);
+        let mut standing = standings.get(&principal).copied().unwrap_or_default();
+        go_without_a_home(&mut standing, receipts.unhoused.get(&principal));
+        standing.rent_share = rent_share(stake)?;
         let won_raise = standing.won_order;
-        standing.won_order = won_beyond_rent(won_raise, &stake)?;
+        standing.won_order = won_beyond_rent(won_raise, stake)?;
         standing.social_wage = standing
             .social_wage
             .checked_add(u128::from(stake.transfers))
             .ok_or(ClassOrientationError::Arithmetic)?;
         let weighed = weighed(&standing, won_raise, receipts.movement, principal)?;
-        // A pooled household's persons who went without are the largest share of any one need
-        // unmet: the fewest it could be, if the same persons went without everything. They land
-        // where going without leaves them; the rest of its persons where going along does.
-        let along = orient(
-            &Standing {
-                clears: true,
-                ..standing
-            },
-            principal,
-            receipts.movement,
-            before,
-            rent_before,
-        )?;
-        let without = orient(
-            &Standing {
-                clears: false,
-                ..standing
-            },
-            principal,
-            receipts.movement,
-            before,
-            rent_before,
-        )?;
-        corners.insert(*household, (along, without));
+        let group = GroupPeople::read(graph, context, *household, hyperedges, stake)?;
+        let paid_each = standing.going_along_pays()? / u128::from(group.people.max(1));
+        let showing = Showing {
+            people: group.people,
+            holding: group.holding,
+            paid_each: u64::try_from(paid_each).map_err(|_| ClassOrientationError::Arithmetic)?,
+            met: met_part(stake, memory, &workers),
+            without: standing.without.of(group.people),
+            won: won.get(&principal).copied().unwrap_or(0),
+            provided_for: provided_for(receipts.movement, principal, &standing, &group)?,
+            proven: receipts.movement.is_some_and(Movement::has_proven_itself),
+            offered: offered_to(principal),
+        };
+        let leaning = leaning::lean(&showing, memory.groups.entry(principal).or_default());
         let rent = Currency::from_micro_units(
             i128::try_from(standing.rent_share).map_err(|_| ClassOrientationError::Arithmetic)?,
         );
-        let (peopled, count) = membership_writes(
-            graph,
-            *household,
-            hyperedges,
-            (along, without),
-            &standing,
-            rent,
-            &mut pending,
-        )?;
-        for class in peopled {
+        let leanings = group.share_out(leaning);
+        for class in membership_writes(*household, &leanings, standing.without, rent, &mut pending)?
+        {
             classes.entry(class).or_default().add(&weighed)?;
         }
-        count.deal(principal, &counties, &mut sanctuary, &mut informants)?;
+        PoolCount::of(&leaning).deal(
+            principal,
+            &counties,
+            &mut effects.sanctuary,
+            &mut effects.informants,
+        )?;
+        effects.leanings.insert(*household, leaning);
     }
     write_bodies(graph, context, &classes, receipts.movement, &mut pending)?;
+    effects.audit_receipts = write_down(graph, context, &pending)?;
+    Ok(effects)
+}
+
+/// Write what the step decided through the observed write log; returns its audit receipts.
+fn write_down(
+    graph: &mut impl GraphSubstrate,
+    context: StaffingEffectContext<'_>,
+    pending: &[PendingWrite],
+) -> Result<Vec<AuditReceipt>, ClassOrientationError> {
     let mut log = CollectingWriteLog::new();
     log.records
         .try_reserve_exact(pending.len())
@@ -1143,7 +1123,7 @@ pub fn apply_class_orientation(
     {
         let mut executor =
             EffectExecutor::observed(context.types, context.enums, CLASS_ORIENTATION_ID, &mut log);
-        for write in &pending {
+        for write in pending {
             executor.apply_pending_write(write, graph)?;
         }
     }
@@ -1152,14 +1132,8 @@ pub fn apply_class_orientation(
         role: RuleRole::Mechanic,
         evidence: EvidenceClass::Derived,
     };
-    let audit_receipts = causal_contract::reduce_audit_receipts(&contract, &[], &log.records)
-        .map_err(ClassOrientationError::Audit)?;
-    Ok(ClassOrientationEffects {
-        audit_receipts,
-        corners,
-        sanctuary,
-        informants,
-    })
+    causal_contract::reduce_audit_receipts(&contract, &[], &log.records)
+        .map_err(ClassOrientationError::Audit)
 }
 
 /// Each final-demand principal that lives in a county, with its five-digit FIPS code.
@@ -1187,58 +1161,35 @@ fn whole_persons(value: f64) -> Result<u64, ClassOrientationError> {
     Ok(persons)
 }
 
-/// A stored whole number as a byte, if it is one.
-fn whole(value: f64) -> Option<u8> {
-    (value.fract() == 0.0 && (0.0..=f64::from(u8::MAX)).contains(&value)).then(|| {
-        #[allow(
-            clippy::cast_possible_truncation,
-            clippy::cast_sign_loss,
-            reason = "checked above to be a whole number in the byte's range"
-        )]
-        let byte = value as u8;
-        byte
-    })
-}
-
-/// What the order pays a household beyond its own labour: the share of its wages that commands
-/// hours beyond the hours it gave, and its ownership distributions.
+/// What the order pays a household beyond its own labour: what its people who live off the transfer were paid beyond
+/// their own hours, and its ownership distributions.
 ///
 /// # Errors
-/// `Arithmetic` when a product leaves its exact range.
+/// `Arithmetic` when the sum leaves its exact range.
 pub fn rent_share(stake: &HouseholdStake) -> Result<u128, ClassOrientationError> {
-    let wage_share = if stake.commanded > stake.given {
-        u128::from(stake.wages)
-            .checked_mul(stake.commanded - stake.given)
-            .ok_or(ClassOrientationError::Arithmetic)?
-            / stake.commanded
-    } else {
-        0
-    };
-    wage_share
+    stake
+        .gain
         .checked_add(u128::from(stake.distributions))
         .ok_or(ClassOrientationError::Arithmetic)
 }
 
-/// The part of a won raise `won` the order pays a household beyond what its rent share already
-/// counts: the rent share holds the share of its wages, the raise among them, that commands hours
-/// beyond those it gave, so that share of the raise is not counted twice.
+/// The part of a won raise `won` that the rent share does not already count. Every hour at the workplace gets the
+/// raise, and the rent share holds the whole of it for the hours of the people who live off the transfer.
 ///
 /// # Errors
 /// `Arithmetic` when a product leaves its exact range.
 pub fn won_beyond_rent(won: u128, stake: &HouseholdStake) -> Result<u128, ClassOrientationError> {
-    if stake.commanded <= stake.given {
-        return Ok(won);
-    }
     let in_rent = won
-        .checked_mul(stake.commanded - stake.given)
+        .checked_mul(u128::from(stake.clock_over))
         .ok_or(ClassOrientationError::Arithmetic)?
-        / stake.commanded;
-    Ok(won - in_rent)
+        .checked_div(u128::from(stake.clock))
+        .unwrap_or(0);
+    Ok(won - in_rent.min(won))
 }
 
 /// The share of a need that went unmet; a need with nothing required counts whole.
-fn unmet_share(unmet: u64, required: u64) -> Share {
-    Share {
+fn unmet_share(unmet: u64, required: u64) -> Part {
+    Part {
         part: u128::from(unmet),
         whole: u128::from(required.max(unmet).max(1)),
     }
@@ -1285,11 +1236,7 @@ fn standings(
 ) -> Result<BTreeMap<FinalDemandPrincipalId, Standing>, ClassOrientationError> {
     let mut standings: BTreeMap<FinalDemandPrincipalId, Standing> = BTreeMap::new();
     let mut entry = |principal| {
-        standings.entry(principal).or_insert(Standing {
-            clears: true,
-            shortfall: Some(0),
-            ..Standing::default()
-        });
+        standings.entry(principal).or_default();
     };
     for row in receipts.consumption {
         entry(row.principal_id);
@@ -1303,42 +1250,19 @@ fn standings(
     for row in receipts.programs {
         entry(row.recipient);
     }
-    let prices = posted_prices(receipts.markets, receipts.demand)?;
-    for row in receipts.consumption {
-        if row.unmet_quantity == 0 {
-            continue;
-        }
+    let goods = receipts.consumption.iter().map(|row| {
+        let share = unmet_share(row.unmet_quantity, row.required_quantity);
+        (row.principal_id, share)
+    });
+    let services = receipts.services.iter().map(|row| {
+        let share = unmet_share(row.unmet_quantity, row.required_quantity);
+        (row.principal_id, share)
+    });
+    for (principal, share) in goods.chain(services) {
         let standing = standings
-            .get_mut(&row.principal_id)
+            .get_mut(&principal)
             .ok_or(ClassOrientationError::Arithmetic)?;
-        standing.clears = false;
-        standing.without = standing
-            .without
-            .max(unmet_share(row.unmet_quantity, row.required_quantity))?;
-        standing.shortfall = match (
-            standing.shortfall,
-            prices.get(&(row.principal_id, row.good_id, row.unit_id)),
-        ) {
-            (Some(total), Some(price)) => Some(
-                price
-                    .checked_mul(u128::from(row.unmet_quantity))
-                    .and_then(|cost| cost.checked_add(total))
-                    .ok_or(ClassOrientationError::Arithmetic)?,
-            ),
-            _ => None,
-        };
-    }
-    for row in receipts.services {
-        if row.unmet_quantity > 0 {
-            let standing = standings
-                .get_mut(&row.principal_id)
-                .ok_or(ClassOrientationError::Arithmetic)?;
-            standing.clears = false;
-            standing.short_of_service = true;
-            standing.without = standing
-                .without
-                .max(unmet_share(row.unmet_quantity, row.required_quantity))?;
-        }
+        standing.without = standing.without.max(share);
     }
     for row in receipts.tiers {
         let standing = standings
@@ -1386,11 +1310,7 @@ fn won_raises(
                 .rise_micros_per_hour
                 .checked_mul(u128::from(row.attended_hours))
                 .ok_or(ClassOrientationError::Arithmetic)?;
-            let standing = standings.entry(row.payee).or_insert(Standing {
-                clears: true,
-                shortfall: Some(0),
-                ..Standing::default()
-            });
+            let standing = standings.entry(row.payee).or_default();
             let side = match concession.credit {
                 Credit::Order => &mut standing.won_order,
                 Credit::Movement => &mut standing.won_movement,

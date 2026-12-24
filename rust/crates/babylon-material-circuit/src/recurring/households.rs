@@ -1802,7 +1802,7 @@ mod open_want_order_tests {
             site_logistics_nodes: vec![],
             process_outputs: vec![],
             input_coefficients: vec![],
-            storing_shares: vec![],
+            trades: vec![],
             labor_coefficients: vec![],
             commodities: vec![commodity(1), commodity(2), commodity(3)],
             supplier_routes: vec![],

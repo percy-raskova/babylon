@@ -191,9 +191,10 @@ fn assert_matches_session(read: &CountyClassGraph, graph: &HypergraphStore) {
         assert_eq!(node.persons, sum("class/persons"));
         assert_eq!(node.hours, sum("class/hours"));
         assert_eq!(node.income_micros, sum("class/income"));
-        assert_eq!(node.hours_commanded_micros, sum("class/hours-commanded"));
-        assert_eq!(node.hours_unknown_micros, sum("class/hours-unknown"));
-        assert_eq!(node.units_unmeasured_micros, sum("class/units-unmeasured"));
+        assert_eq!(
+            node.hours_commanded_micros,
+            sum("class/hours-commanded") * 1_000_000
+        );
         assert_eq!(
             node.banded.is_some(),
             node.relation == ClassRelation::Lumpen

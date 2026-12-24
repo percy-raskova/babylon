@@ -322,8 +322,10 @@ fn the_setting_on_seeds_workforces_owners_and_six_classes_per_place() {
                 "class/hours",
                 "class/income",
                 "class/hours-commanded",
-                "class/hours-unknown",
-                "class/units-unmeasured",
+                "class/liberal",
+                "class/revolutionary",
+                "class/fascist",
+                "class/stranded",
             ] {
                 assert!(
                     read(&graph, edge, member, field).abs() < f64::EPSILON,

@@ -136,7 +136,7 @@ fn base_catalog() -> MaterialCatalog {
         ],
         process_outputs: Vec::new(),
         input_coefficients: Vec::new(),
-        storing_shares: vec![],
+        trades: vec![],
         labor_coefficients: Vec::new(),
         supplier_routes: vec![SupplierRoute {
             transport_kind: SupplierTransport::Staged,

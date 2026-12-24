@@ -1,0 +1,157 @@
+ADR425_class_from_the_transfer_read_person_by_person:
+  status: accepted
+  date: '2026-12-24'
+  title: A worker is labour aristocracy when their pay commands more hours, at the world's average, than all the hours they give, read along their trade's spread of pay; how people lean is a count, and meeting those with nothing to lose wins them
+  issue: PER-425
+  evidence_class: Derived (pay by trade from BLS, May 2023) and Designed (the rules)
+  authority:
+    - >-
+      Director, 2026-12-24 13:38Z, picking the world's average over the hours
+      in the goods that pay buys: "I actually pick number 2, because that's
+      just the truth of what reality is, and the player has to contend with
+      that when it comes to organizing. Like, most workers are going to profit
+      from imperialism. You have to find the people who are excluded from the
+      benefits of imperialism. That's half the challenge of the game."
+    - >-
+      Director, 2026-12-24 14:24Z: "The labor aristocracy structurally aligns
+      with fascism because the labor aristocracy, by definition, is that
+      section of the proletariat who profits from the international value
+      transfer of wages and whatnot."
+    - >-
+      Director, 2026-12-24 07:46Z, on unpaid work at home: "Making it only for
+      things that are paid kind of dismisses the whole theory we have of the
+      reproductive labor".
+    - >-
+      Director, 2026-12-17: "what determines the orientation of a class is if
+      it rates its probability of survival with a revolutionary movement as
+      being higher than the probability of survival of acquiescence to
+      fascism."
+    - >-
+      Director, 2026-12-24 14:44Z, asked "Should I build the class rules as
+      designed, in this order?": "Build it". The design is "The class rules"
+      of 2026-12-24; this record holds its sections 3, 6 and 7.
+    - ADR194 R1 (brackets from data, no imposed form); ADR305 (nothing pulls the world back to a target); ADR420 (groups never roll dice).
+  context: |
+    The class reading compared a household's wages with the hours in the goods
+    they bought (ADR322 H1), and gave each trade one average wage. On that
+    reading 15 in 100 US wage workers were labour aristocracy, and
+    in a restaurant everybody was read at the average, so nobody the game
+    calls left out could be found where they work.
+
+    Any fall in what the order paid a household, however small, turned all of
+    it (ADR366 R4), so between none and 96 in 100 of Wayne changed sides from
+    one turn to the next. And a household came over to the movement only when
+    the movement's fund covered everything the whole pooled group would give
+    up, so nobody could be won at any price.
+  decision: |
+    THE LINE
+
+    C1. THE LINE. A person lives off the transfer when an hour of their pay
+    commands more hours of labour than the household gives for an hour on the
+    clock, its hours at home included:
+        pay per hour > MELT x (hours on the clock + hours at home) / hours on
+        the clock.
+    Pay at the line or below it is proletarian. Nobody sets the line; in Wayne
+    it opens near $11.30 an hour.
+
+    C2. PERSON BY PERSON. The money flows pay everyone at a workplace its
+    average. Each workplace's people are read along their trade's spread of
+    pay: forty equal parts, lowest first, whose shape is in the scenario's
+    data (`pay_by_trade`) and whose level is the workplace's own wages. No
+    money moves. The class of a sum is not the sum of the classes, so the
+    reading is taken on the parts and only counts of people are added.
+
+    C3. WHOSE LABOUR THE AVERAGE HOLDS. The MELT of C1 is taken over the
+    labour that the country's pay can still buy: every workplace and home but
+    those of the regions that broke away. It is one named choice,
+    `transfer::purchasable`. The accounts of value against price (ADR461) keep
+    their own MELT over the whole world, which measures what price is worth.
+    In a region that broke away nobody is read as living off the transfer.
+    This is the coordinator's reading, told to the Director, who can overrule
+    it.
+
+    C4. ABROAD THE SAME. What a region's people give and get back comes from
+    the same reading, and nobody is counted for more than they gave, so one
+    person's gain never hides another's loss.
+
+    HOW PEOPLE LEAN
+
+    C5. WHAT GOING ALONG PAYS is one sum for each person, in money: pay beyond
+    their own hours (C1), their share of profit, what the State pays them, and
+    what a won raise pays beyond the first. Each is counted once.
+
+    C6. A COUNT AND NOT A SWITCH. The part of that sum that is gone, the last
+    thirteen periods against the best thirteen of the last twenty-six, is the
+    part of the people it pays who are threatened. No fall is read until a
+    whole year is remembered.
+      - It pays and holds: they go along (liberal).
+      - Threatened, and the movement met them at work in the last year: they
+        count themselves with the people below them. They stand with the
+        movement once it is proven, and are stranded until then.
+      - Threatened, and nobody had met them: they take the fascist offer.
+      - It pays nothing: there is nothing to defend. They go along while their
+        needs are met, and are stranded when they are not.
+    A tie made after someone took the offer does not turn them (the gate of
+    ADR366). When ground is won back, both sides empty by their shares.
+
+    C7. MEETING WINS THOSE WITH NOTHING TO LOSE. Of the people whom members
+    reach at a workplace, those whom the transfer misses come over, once the
+    movement is proven. It is the rule that already runs the movements abroad
+    (ADR392). Anyone else still has to be given what they would give up.
+
+    C8. THREE NAMED STEPS, so that a later rule can narrow or widen each in
+    one place: who was reached (`Movement::reached_at`), whether the movement
+    is proven (`Movement::has_proven_itself`), and whom the fascist program is
+    made to (`offered_to`, a part of each group, which is all of it until nations
+    are counted).
+
+    C9. WHAT IS KEPT BETWEEN PERIODS: for each group, what going along paid a
+    person in each of the last twenty-six periods and who looks down or has
+    taken the offer; for each workplace, a year of the people met there and
+    those won. The class layer no longer carries a ledger of hours in stocks.
+  consequences: |
+    Superseded where they differ: ADR366 R1.1, R3 and R4 (the corners, the
+    pooled household and the fund that had to cover all of it) and the class
+    reading of ADR342 and ADR322 H1 (hours commanded through the goods that
+    pay buys). ADR322 H1 stays the measure of hours held in goods. ADR420 K9's
+    second reading of imperial rent is the one the class rules use.
+
+    `class/corner`, `class/corner-without`, `class/hours-unknown` and
+    `class/units-unmeasured` go. `class/liberal`, `class/revolutionary`,
+    `class/fascist` and `class/stranded` hold counts that come to the
+    membership's persons, and `workforce/left-out` says how many of a
+    workplace's people from each group the transfer misses. Hours on classes
+    and regions are whole hours.
+
+    A saved game from before this record does not open, and the game says so.
+
+    The spread leaves out part-year work and pay off the books, so it counts
+    the lowest paid low. Members of the organization with nothing to lose
+    count as won only where they were met at work.
+  verification:
+    - >-
+      transfer_tests, leaning_tests, class_reading_tests,
+      class_orientation_tests, class_orientation_won_tests and
+      class_hours_tests hold the laws: parts come to the whole, four counts
+      come to all the people, no count below nothing, and a period replays.
+    - >-
+      national_class_reading runs the reading on the whole national game and
+      checks every membership against its workforce cells.
+  open:
+    - Class as a kind of thing with one definition, and the rename of `SOCIAL_CLASS` to `WORKFORCE_SHARE`.
+    - What people own and how far they can fall, once homes have prices.
+    - Lasting access to work, once prisons are in.
+    - Counts by nation, which decide whom the fascist program is made to.
+  amends:
+    - ADR366 R1.1, R3 and R4.
+    - ADR342, the split of wage workers into PROLETARIAT and LABOUR_ARISTOCRACY.
+    - ADR420, the open question on which reading of imperial rent leads.
+  related:
+    - ADR194
+    - ADR322
+    - ADR342_class_as_a_hypergraph
+    - ADR366_class_orientation_from_what_each_household_survives_on
+    - ADR367
+    - ADR392_a_rule_cuts_a_region_off
+    - ADR420_one_ontology_for_actors_acts_and_contradictions
+    - ADR461_labour_in_hours_against_labour_in_money

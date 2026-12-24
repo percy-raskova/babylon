@@ -218,7 +218,7 @@ pub(super) fn materials() -> (MaterialCatalog, MaterialCircuitState) {
             })
             .collect(),
         input_coefficients: input_coefficients(),
-        storing_shares: vec![],
+        trades: vec![],
         labor_coefficients: (1..=3)
             .map(|n| LaborCoefficient {
                 process_id: process(n),

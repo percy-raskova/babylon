@@ -66,6 +66,14 @@ fn hours_of(member: &LabourAndMoney) -> f64 {
 }
 
 impl ValueFacts {
+    /// Whether the accounts take the workplace: its trade sells something for a price.
+    fn sells(&self, site: SiteId) -> bool {
+        self.opening
+            .trades
+            .iter()
+            .any(|trade| trade.making_bps.is_some() && trade.sites.contains(&site))
+    }
+
     pub fn read(opening: &EconomicOpening, value: ValueOpening) -> Self {
         Self {
             opening: value,
@@ -97,7 +105,7 @@ impl ValueFacts {
             income: &stepped.receipts.income,
             household_time: &stepped.receipts.household_time,
         };
-        let page = match value_accounts::read(&receipts, &self.opening.terms) {
+        let page = match value_accounts::read(&receipts, &self.opening.trades) {
             Ok(page) => page,
             Err(error) => return vec![format!("VALUE {period}: refused: {error:?}")],
         };
@@ -233,7 +241,7 @@ impl ValueFacts {
         let mut new_money = 0.0;
         for row in &stepped.receipts.income {
             if let AccountId::Site(site) = row.account {
-                if self.opening.terms.contains_key(&site) {
+                if self.sells(site) {
                     sales += real(row.statement.sales.micro_units()) / 1e6;
                 }
             }
@@ -300,7 +308,7 @@ fn bought_and_given(live: &MaterialReplaySession<HypergraphStore>) -> BTreeMap<S
     let graph = live.graph_session().graph();
     let mut hours = BTreeMap::<String, (f64, f64)>::new();
     for node in graph.nodes("CLASS_BODY") {
-        let read = |field: &str| graph.node_attribute(node, field).unwrap_or(0.0) / 1e6;
+        let read = |field: &str| graph.node_attribute(node, field).unwrap_or(0.0);
         let row = hours.entry("united_states".to_owned()).or_default();
         row.0 += read("class-body/hours-given");
         row.1 += read("class-body/hours-commanded");

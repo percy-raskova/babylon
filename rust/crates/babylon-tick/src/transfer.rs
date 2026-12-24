@@ -1,0 +1,360 @@
+//! Who lives off the transfer (ADR425 C2): whether an hour's pay commands more labour, at the world's average, than
+//! all the labour the household gives, the unpaid work at home included.
+//!
+//! A household's line is the pay of an hour on the clock that brings back exactly the hours it gives: its paid hours
+//! and its hours at home, at the money that an hour of labour stands for over the world (`crate::value_price::Melt`).
+//! A person paid above the line lives off the transfer; one paid at it or below gives as much as they get, or more.
+//!
+//! A trade pays each of its workplaces' people differently, and the money flows keep one average. So each
+//! workplace's people are read along their trade's spread of pay (`TradeTerms::pay`), equal part by equal part, and
+//! each part is set against the line on its own: five people whose average is above the line can hold three below it.
+//! Nobody's money moves, and the parts come to the whole.
+//!
+//! The money for an hour is an average over the labour that the country's pay can still buy ([`purchasable`]). A
+//! region that broke away sends nothing, so its labour is out of that average, and each break takes some of what every
+//! hour of pay at home commands. The accounts of value against price keep their own rate over the whole world
+//! (`crate::value_accounts`, ADR461), which measures what price is worth and not what pay can command.
+//!
+//! The same reading holds for a county and for a region abroad. A region's people get back what the line gives those
+//! below it and no more than they gave for the rest, so nobody's gain hides another's loss.
+
+use crate::value_accounts::{self, ValueAccountsError, ValueAgainstPricePage, ValueReceipts};
+use crate::value_price::Melt;
+use babylon_material_circuit::{
+    AccountId, FinalDemandPrincipalId, HouseholdTimeReceipt, IncomeReceipt, MemberLaborUseReceipt,
+    SiteId, TradeTerms, WageAccrualReceipt,
+};
+use babylon_recorded_labor::MICROS_PER_HOUR;
+use std::collections::{BTreeMap, BTreeSet};
+
+/// The receipts of one closed period that the reading takes.
+#[derive(Clone, Copy, Debug)]
+pub struct TransferReceipts<'a> {
+    /// The hours of every member of every workplace.
+    pub labor_use: &'a [MemberLaborUseReceipt],
+    /// The wages accrued.
+    pub wages: &'a [WageAccrualReceipt],
+    /// Every account's statement.
+    pub income: &'a [IncomeReceipt],
+    /// Every household's day.
+    pub household_time: &'a [HouseholdTimeReceipt],
+    /// The workplaces and households of the regions that sell the country nothing any more.
+    pub broken_away: &'a BTreeSet<AccountId>,
+}
+
+/// Closed refusals of the reading.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TransferError {
+    /// The accounts of labour refused the period.
+    Accounts(ValueAccountsError),
+    /// A wage accrued below zero.
+    NegativeWage,
+    /// A figure left the range of the numbers.
+    Arithmetic,
+}
+
+/// A part of a household's paid work at one workplace.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PaidWork {
+    /// Hours on the clock.
+    pub hours: u64,
+    /// In micro-units of money.
+    pub wages: u64,
+    /// The micro-hours that part of the household gave, at home included.
+    pub given: u128,
+    /// The micro-hours its wages command over the world.
+    pub commanded: u128,
+}
+
+/// One household group's work at one workplace, split at its line.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct WorkReading {
+    /// Those whose pay brings back no more than they give.
+    pub under: PaidWork,
+    /// Those who live off the transfer.
+    pub over: PaidWork,
+    /// The equal parts of the workplace's people that stand over the line, and all of its parts.
+    parts: (u32, u32),
+}
+
+impl WorkReading {
+    /// A reading whose people stand `over` the line in that many of `all` equal parts.
+    #[cfg(test)]
+    pub(crate) const fn of_parts(under: PaidWork, over: PaidWork, parts: (u32, u32)) -> Self {
+        Self { under, over, parts }
+    }
+
+    /// How many of `people` here live off the transfer: the nearest whole number, so that a small workplace is not
+    /// always read as having none.
+    #[must_use]
+    pub fn living_off_it(&self, people: u64) -> u64 {
+        let (over, all) = self.parts;
+        let twice = 2 * u128::from(people) * u128::from(over) + u128::from(all);
+        u64::try_from(twice.checked_div(2 * u128::from(all)).unwrap_or(0)).unwrap_or(people)
+    }
+}
+
+/// What one household group gave and got over the period.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct HouseholdReading {
+    /// Hours on the clock.
+    pub clock: u64,
+    /// Those of them worked by people who live off the transfer.
+    pub clock_over: u64,
+    /// The micro-hours it gave, at home included.
+    pub given: u128,
+    /// The micro-hours its wages brought back, nobody counted for more than they gave.
+    pub returned: u128,
+    /// What its people who live off the transfer were paid beyond their own hours, in micro-units of money.
+    pub gain: u128,
+}
+
+/// Who lived off the transfer in one closed period.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct TransferReading {
+    /// Each household group's work at each workplace where it was on the clock or paid.
+    pub work: BTreeMap<(SiteId, FinalDemandPrincipalId), WorkReading>,
+    /// Each household group that was on the clock.
+    pub households: BTreeMap<FinalDemandPrincipalId, HouseholdReading>,
+}
+
+/// A household's hours on the clock and at home, and its wages of the period at one workplace.
+#[derive(Clone, Copy, Default)]
+struct Paid {
+    hours: u64,
+    wages: u64,
+}
+
+/// Read one closed period. Without hours or money over the world there is no rate, and nobody lives off the transfer.
+///
+/// # Errors
+/// `Accounts` where the accounts of labour refuse the period; `NegativeWage`; `Arithmetic`.
+pub fn read(
+    receipts: &TransferReceipts<'_>,
+    trades: &[TradeTerms],
+) -> Result<TransferReading, TransferError> {
+    let page = value_accounts::read(
+        &ValueReceipts {
+            labor_use: receipts.labor_use,
+            wages: receipts.wages,
+            income: receipts.income,
+            household_time: receipts.household_time,
+        },
+        trades,
+    )
+    .map_err(TransferError::Accounts)?;
+    let melt = purchasable(&page, receipts.broken_away);
+    let spreads: BTreeMap<SiteId, &[u32]> = trades
+        .iter()
+        .flat_map(|trade| trade.sites.iter().map(|site| (*site, &*trade.pay)))
+        .collect();
+    let at_home: BTreeMap<_, _> = receipts
+        .household_time
+        .iter()
+        .map(|row| (row.principal_id, row.unpaid_allocated_hours))
+        .collect();
+    let paid = paid_work(receipts)?;
+    let mut clocks = BTreeMap::<FinalDemandPrincipalId, u64>::new();
+    for ((_, household), row) in &paid {
+        add(clocks.entry(*household).or_default(), row.hours)?;
+    }
+    let mut reading = TransferReading::default();
+    for ((site, household), row) in paid {
+        let clock = clocks.get(&household).copied().unwrap_or_default();
+        let home = at_home.get(&household).copied().unwrap_or_default();
+        let line = Line {
+            melt,
+            clock,
+            home,
+            apart: receipts
+                .broken_away
+                .contains(&AccountId::Household(household)),
+        };
+        let spread = spreads.get(&site).copied().unwrap_or_default();
+        let (work, gain) = line.split(row, spread).ok_or(TransferError::Arithmetic)?;
+        reading
+            .households
+            .entry(household)
+            .or_default()
+            .add(&work, gain)
+            .ok_or(TransferError::Arithmetic)?;
+        reading.work.insert((site, household), work);
+    }
+    reading.households.retain(|_, row| row.clock > 0);
+    Ok(reading)
+}
+
+/// The money that an hour of labour stands for among all the labour that the country's pay can buy: everyone's but that
+/// of the regions that broke away. The one place that says whose labour is in the average.
+///
+/// The Director, 2026-12-17: "the first world can have a revolution due to a combination of losing access to
+/// peripheral labor + an organized domestic resistance"; 2026-12-24, on imperial rent: "The differential in labor hours
+/// that can be purchased between the first and the third world". That the two together take a region out of the average
+/// is a reading of them, not a ruling (ADR425).
+fn purchasable(page: &ValueAgainstPricePage, broken_away: &BTreeSet<AccountId>) -> Option<Melt> {
+    let sites = page
+        .workplaces
+        .iter()
+        .filter(|(site, _)| !broken_away.contains(&AccountId::Site(**site)));
+    let homes = page
+        .homes
+        .iter()
+        .filter(|(home, _)| !broken_away.contains(&AccountId::Household(**home)));
+    let members: Vec<_> = sites
+        .map(|(_, member)| *member)
+        .chain(homes.map(|(_, member)| *member))
+        .collect();
+    Melt::of(&members)
+}
+
+/// Each household's attended hours and wages at each workplace. An agency's paid visit stands at no workplace, so its
+/// hours and its wage are both left out.
+fn paid_work(
+    receipts: &TransferReceipts<'_>,
+) -> Result<BTreeMap<(SiteId, FinalDemandPrincipalId), Paid>, TransferError> {
+    let mut paid = BTreeMap::<_, Paid>::new();
+    for row in receipts.labor_use {
+        let row_hours = &mut paid.entry((row.site_id, row.payee)).or_default().hours;
+        add(row_hours, row.attended_hours)?;
+    }
+    for row in receipts.wages {
+        if let (AccountId::Site(site), AccountId::Household(payee)) = (row.employer, row.payee) {
+            let amount =
+                u64::try_from(row.amount.micro_units()).map_err(|_| TransferError::NegativeWage)?;
+            add(&mut paid.entry((site, payee)).or_default().wages, amount)?;
+        }
+    }
+    Ok(paid)
+}
+
+fn add(total: &mut u64, amount: u64) -> Result<(), TransferError> {
+    *total = total.checked_add(amount).ok_or(TransferError::Arithmetic)?;
+    Ok(())
+}
+
+/// A household group's line: the world's money for an hour, and its hours paid and unpaid.
+struct Line {
+    melt: Option<Melt>,
+    clock: u64,
+    home: u64,
+    /// Whether it lives in a region that broke away. Nobody buys its labour there and its pay buys nobody's, so it
+    /// gets back what it gives and nobody lives off anybody.
+    apart: bool,
+}
+
+impl Line {
+    /// The pay of an hour on the clock that brings back all the hours that go with it, in micro-units, rounded down.
+    /// None without a rate or an hour on the clock: then no pay is above it.
+    fn micros_an_hour(&self) -> Option<u128> {
+        let melt = self.melt.filter(|_| !self.apart)?;
+        let whole = u128::from(self.clock) + u128::from(self.home);
+        melt.money_micros
+            .checked_mul(whole)?
+            .checked_mul(MICROS_PER_HOUR)?
+            .checked_div(u128::from(melt.micro_hours).checked_mul(u128::from(self.clock))?)
+    }
+
+    /// The micro-hours that go with `hours` on the clock, at home included.
+    fn given(&self, hours: u64) -> Option<u128> {
+        let whole = u128::from(self.clock) + u128::from(self.home);
+        u128::from(hours)
+            .checked_mul(whole)?
+            .checked_mul(MICROS_PER_HOUR)?
+            .checked_div(u128::from(self.clock))
+    }
+
+    /// The micro-hours that `wages` command over the world.
+    fn commanded(&self, wages: u64) -> Option<u128> {
+        let Some(melt) = self.melt else {
+            return Some(0);
+        };
+        u128::from(wages)
+            .checked_mul(u128::from(melt.micro_hours))?
+            .checked_div(melt.money_micros)
+    }
+
+    /// One workplace's work split along its spread of pay, and what those over the line got beyond their own hours.
+    /// None past the integers' range.
+    fn split(&self, paid: Paid, spread: &[u32]) -> Option<(WorkReading, u128)> {
+        let even = [1];
+        let spread = if spread.is_empty() { &even } else { spread };
+        let parts = u32::try_from(spread.len()).ok()?;
+        let scale: u128 = spread.iter().map(|pay| u128::from(*pay)).sum();
+        // A part is paid wages x pay / scale for hours / parts, so its hour is above the line where
+        // wages x pay x parts exceeds line x hours x scale.
+        let line = match self.micros_an_hour() {
+            Some(line) => Some(
+                line.checked_mul(u128::from(paid.hours))?
+                    .checked_mul(scale)?,
+            ),
+            None => None,
+        };
+        let (mut over, mut over_pay) = (0_u32, 0_u128);
+        for pay in spread {
+            let earned = u128::from(paid.wages)
+                .checked_mul(u128::from(*pay))?
+                .checked_mul(u128::from(parts))?;
+            if line.is_some_and(|line| earned > line) {
+                over += 1;
+                over_pay += u128::from(*pay);
+            }
+        }
+        let hours_over = u128::from(paid.hours) * u128::from(over) / u128::from(parts);
+        let hours_over = u64::try_from(hours_over).ok()?;
+        let wages_over = u128::from(paid.wages)
+            .checked_mul(over_pay)?
+            .checked_div(scale)?;
+        let wages_over = u64::try_from(wages_over).ok()?;
+        let part = |hours, wages| {
+            let given = if hours == 0 { 0 } else { self.given(hours)? };
+            let commanded = if self.apart {
+                given
+            } else {
+                self.commanded(wages)?
+            };
+            Some(PaidWork {
+                hours,
+                wages,
+                given,
+                commanded,
+            })
+        };
+        let own = self
+            .micros_an_hour()
+            .unwrap_or(0)
+            .checked_mul(u128::from(hours_over))?;
+        Some((
+            WorkReading {
+                under: part(paid.hours - hours_over, paid.wages - wages_over)?,
+                over: part(hours_over, wages_over)?,
+                parts: (over, parts),
+            },
+            u128::from(wages_over).saturating_sub(own),
+        ))
+    }
+}
+
+impl HouseholdReading {
+    fn add(&mut self, work: &WorkReading, gain: u128) -> Option<()> {
+        let (under, over) = (work.under, work.over);
+        self.clock = self
+            .clock
+            .checked_add(under.hours)?
+            .checked_add(over.hours)?;
+        self.clock_over = self.clock_over.checked_add(over.hours)?;
+        self.given = self
+            .given
+            .checked_add(under.given)?
+            .checked_add(over.given)?;
+        self.returned = self
+            .returned
+            .checked_add(under.commanded.min(under.given))?
+            .checked_add(over.given)?;
+        self.gain = self.gain.checked_add(gain)?;
+        Some(())
+    }
+}
+
+#[cfg(test)]
+#[path = "transfer_tests.rs"]
+mod tests;

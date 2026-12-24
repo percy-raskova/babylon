@@ -174,9 +174,9 @@ const UNIT_LIMIT_CATALOG_SCHEMA_VERSION: u16 = 49;
 /// writes without it.
 const HANDS_PAY_CATALOG_SCHEMA_VERSION: u16 = 50;
 
-/// A catalog that names workplaces whose hours do not all go into goods (ADR322 H2) writes this version right before
+/// A catalog that names its trades (ADR322 H2, ADR425) writes this version right before
 /// its body's, then every byte the same catalog writes without them, then their rows as the very last tail.
-const STORING_SHARES_CATALOG_SCHEMA_VERSION: u16 = 60;
+const TRADES_CATALOG_SCHEMA_VERSION: u16 = 60;
 
 /// The bytes of a market policy's public debt terms, written last where it carries them: the base rate, the step,
 /// the highest rate and the bound's periods as u32; the opening debt as i128; then the count of borrowers as u32 and each borrower's account
@@ -659,8 +659,8 @@ fn append_tail_versions(
     if shares {
         out.extend_from_slice(&SHARED_CUSTOM_CATALOG_SCHEMA_VERSION.to_be_bytes());
     }
-    if !catalog.storing_shares.is_empty() {
-        out.extend_from_slice(&STORING_SHARES_CATALOG_SCHEMA_VERSION.to_be_bytes());
+    if !catalog.trades.is_empty() {
+        out.extend_from_slice(&TRADES_CATALOG_SCHEMA_VERSION.to_be_bytes());
     }
     (blocks, scales, shares)
 }
@@ -778,23 +778,34 @@ fn append_tails(
     }
     append_mechanization(out, catalog)?;
     append_public_debt(out, catalog)?;
-    append_storing_shares(out, catalog)
+    append_trades(out, catalog)
 }
 
-/// The rows of the workplaces whose hours do not all go into goods: their count as u32, then each site and its share.
-fn append_storing_shares(
+/// The trades: their count as u32, then for each whether it stands in the accounts of labour (one byte) and the part
+/// of its hours that makes value (u16, zero where it does not), whether it sells a service (one byte), the pay of
+/// each part of a workplace's people (their count as u32, then each as u32) and its workplaces (their count as u32,
+/// then each).
+fn append_trades(
     out: &mut Vec<u8>,
     catalog: &MaterialCatalogDefinition,
 ) -> Result<(), MaterialCircuitError> {
-    if catalog.storing_shares.is_empty() {
+    if catalog.trades.is_empty() {
         return Ok(());
     }
-    let count =
-        u32::try_from(catalog.storing_shares.len()).map_err(|_| MaterialCircuitError::WireLimit)?;
-    out.extend_from_slice(&count.to_be_bytes());
-    for row in &catalog.storing_shares {
-        out.extend_from_slice(&row.site_id.as_bytes());
-        out.extend_from_slice(&row.bps.to_be_bytes());
+    let count = |rows: usize| u32::try_from(rows).map_err(|_| MaterialCircuitError::WireLimit);
+    out.extend_from_slice(&count(catalog.trades.len())?.to_be_bytes());
+    for trade in &catalog.trades {
+        out.push(u8::from(trade.making_bps.is_some()));
+        out.extend_from_slice(&trade.making_bps.unwrap_or(0).to_be_bytes());
+        out.push(u8::from(trade.sells_a_service));
+        out.extend_from_slice(&count(trade.pay.len())?.to_be_bytes());
+        for pay in &trade.pay {
+            out.extend_from_slice(&pay.to_be_bytes());
+        }
+        out.extend_from_slice(&count(trade.sites.len())?.to_be_bytes());
+        for site in &trade.sites {
+            out.extend_from_slice(&site.as_bytes());
+        }
     }
     Ok(())
 }

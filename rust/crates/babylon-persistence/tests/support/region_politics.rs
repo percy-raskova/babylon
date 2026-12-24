@@ -3,19 +3,36 @@
 use babylon_graph::hypergraph_store::HypergraphStore;
 use babylon_graph::substrate::GraphSubstrate;
 use babylon_kernel::economic_location::ForeignCounterpart;
+use babylon_tick::class_orientation::LEANINGS;
 use babylon_tick::labour_access;
 use babylon_tick::material_replay::MaterialReplaySession;
 
+const WAYNE_FIPS: f64 = 26163.0;
+
+/// The persons who sell labour power in one place or in all: below the line of the transfer and above it, then by how
+/// they lean (ADR425).
+#[derive(Default)]
+struct Sellers {
+    by_line: [f64; 2],
+    leaning: [f64; LEANINGS.len()],
+}
+
+impl Sellers {
+    fn shown(&self) -> String {
+        let [below, above] = self.by_line;
+        let leaning = LEANINGS
+            .iter()
+            .zip(self.leaning)
+            .map(|(field, persons)| format!("{} {persons:.0}", field.trim_start_matches("class/")))
+            .collect::<Vec<_>>()
+            .join(", ");
+        format!("below the line {below:.0}, above {above:.0}, {leaning}")
+    }
+}
+
 /// The hours of imperial rent on the class bodies, in millions, and the persons who sell labour power (the
-/// proletariat and the labour aristocracy) by corner, a person each: one county's movement turns thousands.
+/// proletariat and the labour aristocracy), in the country and in Wayne: one county's movement turns thousands.
 pub fn rent_line(live: &MaterialReplaySession<HypergraphStore>) -> String {
-    const CORNERS: [(f64, &str); 5] = [
-        (0.0, "unread"),
-        (1.0, "liberal"),
-        (2.0, "revolutionary"),
-        (3.0, "fascist"),
-        (4.0, "stranded"),
-    ];
     let graph = live.graph_session().graph();
     let rent: f64 = graph
         .nodes("CLASS_BODY")
@@ -26,43 +43,39 @@ pub fn rent_line(live: &MaterialReplaySession<HypergraphStore>) -> String {
                 .expect("a class body's rent")
         })
         .sum();
-    let mut persons = [0.0; CORNERS.len()];
+    let [mut country, mut wayne] = [Sellers::default(), Sellers::default()];
     for class in graph.hyperedges("CLASS") {
-        let relation = graph
-            .hyperedge_attribute(class, "class/relation")
-            .expect("a class's relation");
-        if relation > 1.0 {
-            continue;
-        }
+        let of_class = |field| {
+            graph
+                .hyperedge_attribute(class, field)
+                .expect("a class names its relation and place")
+        };
+        let side = match of_class("class/relation") {
+            0.0 => 0,
+            1.0 => 1,
+            _ => continue,
+        };
+        let in_wayne = of_class("class/county-fips").total_cmp(&WAYNE_FIPS).is_eq();
         for member in graph.members_of(class).expect("the class's members") {
-            let read = |field| graph.membership_attribute(class, member, field);
-            let amount = |field| read(field).expect("the orientation's field");
-            if read("class/corner").is_err() {
-                continue;
-            }
-            let without = amount("class/without");
-            for (corner, count) in [
-                ("class/corner", amount("class/persons") - without),
-                ("class/corner-without", without),
-            ] {
-                let at = CORNERS
-                    .iter()
-                    .position(|(code, _)| code.total_cmp(&amount(corner)).is_eq())
-                    .expect("a corner's code");
-                persons[at] += count;
+            let read = |field| {
+                graph
+                    .membership_attribute(class, member, field)
+                    .unwrap_or(0.0)
+            };
+            for sellers in std::iter::once(&mut country).chain(in_wayne.then_some(&mut wayne)) {
+                sellers.by_line[side] += read("class/persons");
+                for (sum, field) in sellers.leaning.iter_mut().zip(LEANINGS) {
+                    *sum += read(field);
+                }
             }
         }
     }
     format!(
-        "RENT {} {:.1}m hours; {}",
+        "RENT {} {:.1}m hours; {}; Wayne {}",
         live.completed_tick(),
-        rent / 1e12,
-        CORNERS
-            .iter()
-            .zip(persons)
-            .map(|((_, name), persons)| format!("{name} {persons:.0}"))
-            .collect::<Vec<_>>()
-            .join(", ")
+        rent / 1e6,
+        country.shown(),
+        wayne.shown()
     )
 }
 

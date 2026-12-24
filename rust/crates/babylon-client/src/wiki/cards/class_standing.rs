@@ -7,11 +7,9 @@
 //! looks at no graph. In the full view each amount is the exact amount the reading stored; a
 //! zero the reading stored stays a zero.
 //!
-//! Three things the reading stores are caveats on its other rows, and the card says each in
-//! plain words only where it changes how to read them. The hours the record cannot trace to a
-//! wage and the goods whose hours were never measured are left out where they are zero. A
-//! county that was banded this period is the usual case and is not stated; a county that
-//! could not be banded is, because its count of lumpen is then a gap and not a zero.
+//! One thing the reading stores is a caveat on its other rows, and the card says it in plain words only where it changes
+//! how to read them. A county that was banded this period is the usual case and is not stated; a county that could not
+//! be banded is, because its count of lumpen is then a gap and not a zero.
 
 use crate::human_numbers;
 use crate::tooltip;
@@ -35,12 +33,6 @@ pub const SPEC: CardSpec = CardSpec {
     question: QUESTION,
     render,
 };
-
-/// What the reading says of the hours the record cannot trace to a wage.
-const UNTRACED_HOURS: &str = "These are hours of work in goods bought with money held from before the period, whose source the record does not show, and hours given on an agency's paid visit. They are not counted in the hours brought back through wages, so that figure is a lower bound.";
-
-/// What the reading says of goods whose hours were never measured.
-const UNMEASURED_GOODS: &str = "These goods were in stock when the period opened, so the hours in them were never measured. No hours figure on this page counts them.";
 
 /// What the reading says of a county it could not band this period.
 const NOT_BANDED: &str = "Only household groups in the bottom half of a county can be read as lumpen. This period the county's household groups could not be sorted into those bands, so the reading counts no lumpen here. That is a gap in the reading, not a finding that there are none.";
@@ -94,7 +86,7 @@ fn node(relation: ClassRelation, graph: &CountyClassGraph) -> Option<&ClassNode>
 }
 
 /// Pure composition: the household groups first, then each amount the reading stores, in the
-/// reading's own order, then each caveat that is not zero.
+/// reading's own order, then the caveat where the county was not banded.
 #[must_use]
 pub(crate) fn compose(
     relation: ClassRelation,
@@ -127,26 +119,10 @@ pub(crate) fn compose(
         ),
         row("Income", human_numbers::money(class.income_micros.into())),
         row(
-            "Hours brought back through wages",
+            "Hours their pay commands over the world",
             human_numbers::micro_hours(class.hours_commanded_micros.into()),
         ),
     ];
-    // The reading stores these beside the hours brought back through wages: what that figure
-    // cannot see (ADR322 H1). A zero changes nothing in how the rows above read.
-    if class.hours_unknown_micros > 0 {
-        rows.push(row(
-            "Hours not traced to a wage",
-            human_numbers::micro_hours(class.hours_unknown_micros.into()),
-        ));
-        rows.push(caveat(UNTRACED_HOURS));
-    }
-    if class.units_unmeasured_micros > 0 {
-        rows.push(row(
-            "Units of goods from stock held before the period",
-            human_numbers::micro_hours(class.units_unmeasured_micros.into()),
-        ));
-        rows.push(caveat(UNMEASURED_GOODS));
-    }
     // Only the lumpen carry the banding. A place the rule of thirds could not band reads no
     // lumpen, and says so instead of reading as zero.
     if class.banded == Some(false) {
@@ -205,8 +181,6 @@ mod tests {
         let CardOutcome::Rows(rows) = render(&full_request(graph)) else {
             panic!("the full view composes rows");
         };
-        // The hours the record cannot trace and the unmeasured goods are zero here, so the
-        // card states neither.
         assert_eq!(
             fixtures::lines(&rows),
             vec![
@@ -214,7 +188,7 @@ mod tests {
                 "Persons | 300,000",
                 "Hours on the clock | 480,000",
                 "Income | $9.9 million",
-                "Hours brought back through wages | 239.921875",
+                "Hours their pay commands over the world | 239.921875",
             ]
         );
     }
@@ -241,32 +215,12 @@ mod tests {
             "Household groups | 10,000 of the 700,000 household groups in the county's class relations"
         );
         assert_eq!(lines.len(), 5, "{lines:?}");
-        for jargon in ["Banded", "unknown kind", "never measured", "not traced"] {
+        for jargon in ["Banded", "bands"] {
             assert!(
                 !lines.iter().any(|line| line.contains(jargon)),
                 "{jargon}: {lines:?}"
             );
         }
-    }
-
-    #[test]
-    fn hours_and_goods_the_record_cannot_trace_are_stated_in_plain_words() {
-        let mut graph = fixture::wayne_graph();
-        graph.classes[1].hours_unknown_micros = 12_500_000;
-        graph.classes[1].units_unmeasured_micros = 3_000_000;
-        let lines = fixtures::lines(&compose(ClassRelation::LabourAristocracy, &graph));
-        assert!(
-            lines.contains(&"Hours not traced to a wage | 12.5".to_owned()),
-            "{lines:?}"
-        );
-        assert!(
-            lines.contains(&"Units of goods from stock held before the period | 3".to_owned()),
-            "{lines:?}"
-        );
-        let shown = lines.join("\n");
-        assert!(shown.contains("a lower bound"), "{shown}");
-        assert!(shown.contains("were never measured"), "{shown}");
-        assert!(!shown.contains("unknown kind"), "{shown}");
     }
 
     #[test]
@@ -294,24 +248,6 @@ mod tests {
         assert_eq!(
             lines[0],
             "Household groups | 1 of the 1 household group in the county's class relations"
-        );
-    }
-
-    #[test]
-    fn a_nonzero_caveat_is_never_left_out() {
-        let mut graph = fixture::wayne_graph();
-        graph.classes[1].hours_unknown_micros = 1;
-        graph.classes[1].units_unmeasured_micros = 1;
-        let lines = fixtures::lines(&compose(ClassRelation::LabourAristocracy, &graph));
-        assert!(
-            lines.contains(&"Hours not traced to a wage | 0.000001".to_owned()),
-            "{lines:?}"
-        );
-        assert!(
-            lines.contains(
-                &"Units of goods from stock held before the period | 0.000001".to_owned()
-            ),
-            "{lines:?}"
         );
     }
 

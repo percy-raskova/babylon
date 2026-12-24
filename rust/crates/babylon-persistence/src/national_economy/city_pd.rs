@@ -637,7 +637,7 @@ pub(super) mod tests {
             policies: CatalogPolicies {
                 company_portfolios: None,
                 company_payouts: vec![],
-                storing_shares: vec![],
+                trades: vec![],
                 aid_mandates: vec![],
                 household_time: HouseholdTimeAccounting::NotModeled,
                 household_time_policy: vec![],

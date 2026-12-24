@@ -210,8 +210,6 @@ fn class(persons: u64, hours: u64) -> ClassNode {
         hours,
         income_micros: 0,
         hours_commanded_micros: 0,
-        hours_unknown_micros: 0,
-        units_unmeasured_micros: 0,
         imperial_rent_micros: None,
         survival: None,
         banded: None,

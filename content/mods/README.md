@@ -98,8 +98,8 @@ Members of the player's organization can tend common land. The engine writes the
 hours they gave in `land/common-hours`. The game's rule turns them into soil and
 into `land/common-food`, the units of food that go to the households of the
 organization's county, first to those that would go without. `land/hand-yield` is
-the food an hour grows, in millionths of a unit, and a mod can set it, or set
-`land/common-food` itself. Anchor the rule `:after metabolism`:
+the food an hour grows, in millionths of a unit, and a mod can set it. Anchor the
+rule `:after metabolism`:
 
 ```lisp
 (rule my-mod/dust-bowl

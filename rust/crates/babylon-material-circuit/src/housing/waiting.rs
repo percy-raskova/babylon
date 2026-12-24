@@ -36,8 +36,8 @@ pub struct AfterTerms {
 /// One household group's households without a home, and its record.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Waiting {
-    /// Those who will have a home once they have the money, by the whole periods they have been without one; the
-    /// last stands for a year and more. The ages are the fewest that must have waited so long: whoever finds a home
+    /// Those who will have a home once they have the money, by how many closes running found them without one, the
+    /// close of the period they lost it being the first; the last stands for a year of 13 and more. The ages are the fewest that must have waited so long: whoever finds a home
     /// is taken from those who waited longest.
     pub since: [u64; WAIT_STEPS],
     /// Those whose pay does not carry any rent asked, by the same ages.

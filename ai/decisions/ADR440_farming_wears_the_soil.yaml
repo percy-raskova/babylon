@@ -125,6 +125,22 @@ ADR440_farming_wears_the_soil:
     wears first: New Mexico is down to 52% of the soil it opened with, of
     which it could get back to 93%; Arizona 71%, Texas 83%, Nevada 90%.
 
+    MEASURED ON THE SHIPPED SETTINGS, 2026-12-24, over 52 periods on dev
+    e14ec4b42 (credit, food stamps, fuel by pipe; before homes), where
+    regions abroad can break away. Up to the first break the two games are
+    never more than 0.4% apart: 160.6 million at work at period 44 with the
+    soil wearing, 160.3 without. The largest fall in a period is 0.5% in
+    both, the largest rise 3.0% (period 2, in both), the worst year -2.4%
+    against -2.3%, and the first 26 periods stay within 3.5% of the opening:
+    inside ADR343's limits. The first region breaks away at period 45 with
+    the soil wearing and 46 without. At period 52, all six regions gone in
+    both, 143.0 million are at work against 145.5; the worst period is then
+    -2.9% against -4.6% and the worst year -11.7% against -10.0%. The fields
+    at home have lost 6.4 billion tons, and food takes 1.6% more work at home
+    and 0.7% abroad. Puerto Rico and the Virgin Islands hold 48% of the soil
+    they opened with, New Mexico 53%, Arizona 72%, Texas 84%; Michigan, where
+    Wayne County lies, 98.9%.
+
     Saves from before this record do not open: the state holds one more table.
   verification: |
     `cargo test -p babylon-persistence --test national_farmland` plays the

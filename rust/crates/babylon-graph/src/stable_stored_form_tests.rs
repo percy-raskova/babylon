@@ -1,6 +1,9 @@
 use crate::stable_element::StableIdentityError;
 use crate::stable_state::{self, StableGraphState, StableGraphStateRowsInput};
 
+/// One edit of a state's rows.
+type Change = fn(&mut StableGraphStateRowsInput);
+
 fn text(value: &str) -> String {
     value.to_owned()
 }
@@ -195,7 +198,7 @@ fn a_state_with_one_node_and_nothing_else_reads_back() {
 #[test]
 fn a_changed_row_changes_the_stored_bytes_and_the_identity() {
     let base = state();
-    let changes: [fn(&mut StableGraphStateRowsInput); 7] = [
+    let changes: [Change; 7] = [
         |rows| rows.nodes[1].1 = text("site"),
         |rows| rows.node_f64[1].2 = 1.0_f64.to_bits(),
         |rows| rows.edges[0].2 = text("clerks"),
@@ -210,21 +213,21 @@ fn a_changed_row_changes_the_stored_bytes_and_the_identity() {
         if place == 2 {
             rows.edge_f64[0].2 = text("clerks");
         }
-        let changed = stable_state::compose_stable_graph_state_from_rows("test/stored", rows)
+        let altered = stable_state::compose_stable_graph_state_from_rows("test/stored", rows)
             .expect("the rows compose");
         assert_ne!(
-            changed.stored_bytes(),
+            altered.stored_bytes(),
             base.stored_bytes(),
             "change {place}"
         );
-        assert_ne!(changed.digest(), base.digest(), "change {place}");
+        assert_ne!(altered.digest(), base.digest(), "change {place}");
     }
 }
 
 /// A row that names an owner the state does not hold has no place to point at.
 #[test]
 fn a_row_with_no_owner_is_refused() {
-    let changes: [(fn(&mut StableGraphStateRowsInput), &str); 5] = [
+    let changes: [(Change, &str); 5] = [
         (
             |rows| rows.node_f64[0].0 = text("ghosts"),
             "stored graph owner",

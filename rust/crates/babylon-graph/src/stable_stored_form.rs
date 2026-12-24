@@ -230,15 +230,7 @@ pub(crate) fn decode(
         stable_state::validate_state_byte_size(bytes.len())?;
     }
     let mut input = Reader(bytes);
-    if input.take(STORED_GRAPH_DOMAIN.len())? != STORED_GRAPH_DOMAIN {
-        return Err(refusal("stored graph domain"));
-    }
-    if input.take(1)? != [0] {
-        return Err(refusal("stored graph header flag"));
-    }
-    if input.u32()? != STORED_GRAPH_LAYOUT_VERSION {
-        return Err(refusal("stored graph layout version"));
-    }
+    input.header()?;
     let scenario = input.name()?;
 
     let node_types = input.table()?;
@@ -269,13 +261,7 @@ pub(crate) fn decode(
             )?,
         ))
     })?;
-    let members = hyperedges.iter().map(|row| row.2.len()).sum();
-    if members > MAX_STABLE_GRAPH_FACT_UNITS {
-        return Err(StableIdentityError::FactUnitLimit {
-            actual: members,
-            maximum: MAX_STABLE_GRAPH_FACT_UNITS,
-        });
-    }
+    let members = fact_units(&hyperedges)?;
     let mut memberships = stable_state::reserve_rows("stored graph memberships", members)?;
     for (name, _, members) in &hyperedges {
         memberships.extend(members.iter().map(|member| (name, member)));
@@ -340,6 +326,18 @@ pub(crate) fn decode(
     ))
 }
 
+/// The number of memberships in `hyperedges`, within the state's bound.
+fn fact_units(hyperedges: &[(String, String, Vec<String>)]) -> Result<usize, StableIdentityError> {
+    let members = hyperedges.iter().map(|row| row.2.len()).sum();
+    if members > MAX_STABLE_GRAPH_FACT_UNITS {
+        return Err(StableIdentityError::FactUnitLimit {
+            actual: members,
+            maximum: MAX_STABLE_GRAPH_FACT_UNITS,
+        });
+    }
+    Ok(members)
+}
+
 /// The stored bytes not yet read.
 struct Reader<'a>(&'a [u8]);
 
@@ -351,6 +349,19 @@ impl<'a> Reader<'a> {
             .ok_or_else(|| refusal("stored graph truncated"))?;
         self.0 = rest;
         Ok(taken)
+    }
+
+    fn header(&mut self) -> Result<(), StableIdentityError> {
+        if self.take(STORED_GRAPH_DOMAIN.len())? != STORED_GRAPH_DOMAIN {
+            return Err(refusal("stored graph domain"));
+        }
+        if self.take(1)? != [0] {
+            return Err(refusal("stored graph header flag"));
+        }
+        if self.u32()? != STORED_GRAPH_LAYOUT_VERSION {
+            return Err(refusal("stored graph layout version"));
+        }
+        Ok(())
     }
 
     fn array<const WIDTH: usize>(&mut self) -> Result<[u8; WIDTH], StableIdentityError> {

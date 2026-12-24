@@ -40,6 +40,18 @@ ADR491_arrests_follow_the_street:
 
     C4. NOBODY IS ADDED. The people taken in are the same people ADR450 counts
     once. How many of them were taken for the street is shown beside them.
+  consequences: |
+    Played for 52 periods in `adjusted/national-homes` with nobody acting.
+    Wayne's jail takes in 119 people a period on average, 32 of them for the
+    street: 197 at most, in period 3, and 88 at least, in period 47. It held
+    1,481 at the opening and holds 1,106 at the end. The street opens at the
+    size of the real county's and runs at about a third of it once jobless
+    benefits are paid, so the jail empties by a quarter in a year of plenty of
+    work.
+
+    Work and money are the same, to the person and the dollar, as in the game
+    without this rule: people in jail are not yet taken out of their homes'
+    hours and pay.
   left_for_later: |
     Records from jail and prison that hiring reads, and the clinic that clears
     them, with the class rules. Other counties have no street economy yet, so

@@ -86,10 +86,10 @@ ADR490_people_who_go_short_turn_to_the_street:
     R7. WHAT THE GAME NEVER SAYS. How a drug is made or sold, how anything is
     stolen, or how anyone keeps from being caught.
   consequences: |
-    Played on 94e01e388 in `adjusted/national-homes` with nobody acting: 49
-    periods closed and none was refused, before the machine's disk filled up.
+    Played for 52 periods in `adjusted/national-homes` with nobody acting, and
+    with the jails and prisons of ADR450 in: none was refused.
     The counties have 159.9 million people at work in period 43, against 159.5
-    million without the street (ADR430). The worst turn is 0.4 per cent down
+    million without the street (ADR430), and 159.9 million in period 52. The worst turn is 0.4 per cent down
     and the worst 13 periods 2.2 (ADR343 allows 6 and 15).
 
     Sellers earned $14 million a period on average and people took $3 million.

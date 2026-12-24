@@ -23,6 +23,7 @@ mod events;
 mod evidence;
 mod hearing;
 mod meeting;
+mod meeting_cards;
 mod membership;
 pub(crate) mod navigation;
 
@@ -35,6 +36,7 @@ mod tooltip;
 
 mod board;
 mod campaign;
+mod campaign_cards;
 mod closing_report;
 mod contact;
 mod contact_table;
@@ -48,6 +50,7 @@ mod doctrine;
 mod doctrine_table;
 mod doctrine_tips;
 mod election_notice;
+mod fund_cards;
 mod government;
 mod government_read;
 mod government_words;
@@ -60,10 +63,12 @@ pub(crate) mod processing_feedback;
 mod reading_entry;
 pub(crate) mod resource_hud;
 mod rule_boxes;
+mod sheets;
 mod strike_cards;
 mod strike_fund;
 mod strike_sites;
 mod table_room;
+mod tenants;
 pub(crate) mod wiki_facts;
 mod withdraw;
 mod workspace;
@@ -198,6 +203,8 @@ pub(crate) mod tests {
             other_strike_workplaces: Vec::new(),
             strike_forecast: Vec::new(),
             county_workplaces: Vec::new(),
+            county_landlords: Vec::new(),
+            landlords: Vec::new(),
             investigated_workplaces: Vec::new(),
             organizing_demands: Vec::new(),
             county_forecast: Vec::new(),

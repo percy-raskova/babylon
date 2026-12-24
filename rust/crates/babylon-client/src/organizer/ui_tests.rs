@@ -199,11 +199,7 @@ fn reinforce_review_distinguishes_contact_purpose_from_contributor_concern() {
             .find_map(|(part, text)| matches!(part, TextPart::Context).then(|| text.0.clone()))
             .expect("context")
     };
-    assert!(
-        context.contains("Contributor concerns (background)"),
-        "{context}"
-    );
-    assert!(context.contains("Households need food"), "{context}");
+    assert!(context.starts_with("Each period we visit "), "{context}");
     press_named(&mut app, REINFORCE_HEADING);
     review_selected(&mut app);
     app.update();
@@ -225,7 +221,7 @@ fn reinforce_review_distinguishes_contact_purpose_from_contributor_concern() {
         "{review}"
     );
     assert!(
-        review.contains("Cost: 8 of 16 organizer-hours")
+        review.contains("Cost: 8 of our 16 promised organizer-hours")
             && review.contains("Our neighborhood work waits this once"),
         "{review}"
     );
@@ -2348,9 +2344,9 @@ fn native_comparison_measures_projected_costs_and_terms_inside_the_visible_cards
                 }
             }
             let cost = if viewport.x > 1400 {
-                "2 of 2"
+                "2 of our 2 promised"
             } else {
-                "8 of 16"
+                "8 of our 16 promised"
             };
             assert!(
                 copy.contains(cost) && copy.contains("When period 4 closes"),
@@ -2760,6 +2756,8 @@ fn navigation_view() -> OrganizerView {
         other_strike_workplaces: Vec::new(),
         strike_forecast: Vec::new(),
         county_workplaces: Vec::new(),
+        county_landlords: Vec::new(),
+        landlords: Vec::new(),
         investigated_workplaces: Vec::new(),
         organizing_demands: Vec::new(),
         county_forecast: Vec::new(),
@@ -4043,7 +4041,7 @@ fn native_review_opens_the_authenticated_terms_before_confirm_can_submit() {
     assert!(panel_has_visible_text(
         &mut app,
         true,
-        "Cost: 8 of 16 organizer-hours"
+        "Cost: 8 of our 16 promised organizer-hours"
     ));
     *app.world_mut()
         .get_mut::<Interaction>(confirm)

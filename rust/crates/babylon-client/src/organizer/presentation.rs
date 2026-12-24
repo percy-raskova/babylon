@@ -51,6 +51,9 @@ pub(super) fn choice(value: OrganizerChoice) -> &'static str {
         OrganizerChoice::CallStrike { asked_steps: 8, .. } => "Call a stoppage · ask 20%",
         OrganizerChoice::CallStrike { .. } => "Call a stoppage",
         OrganizerChoice::WithdrawStrike => "Withdraw the call",
+        OrganizerChoice::MeetTenants { .. } => "Meet a landlord's tenants",
+        OrganizerChoice::CallRentStrike { .. } => "Call a rent strike",
+        OrganizerChoice::EndRentStrike { .. } => "End the rent strike",
         OrganizerChoice::DeclareDoctrine { .. } => super::doctrine::label(value),
         OrganizerChoice::DeclareCampaign { .. } => "Declare a campaign",
         OrganizerChoice::FileCandidacy { .. } => "File for a seat",
@@ -80,6 +83,17 @@ pub(super) fn choice_in(view: Option<&OrganizerView>, value: OrganizerChoice) ->
 
 /// A choice's name in a sentence that has room for the place: an act at one workplace of the county names it.
 pub(super) fn choice_at(view: Option<&OrganizerView>, value: OrganizerChoice) -> String {
+    if let (Some(view), OrganizerChoice::CallStrike { workplace, .. }) = (view, value) {
+        let place = super::strike_sites::workplace_name(view, workplace);
+        return format!("{} at {place}", choice_in(Some(view), value));
+    }
+    if let (Some(view), Some(act)) = (view, babylon_practice_contract::tenant_act(value)) {
+        let name = super::tenants::landlord_name(view, act.landlord);
+        return match value {
+            OrganizerChoice::MeetTenants { .. } => format!("Meet the tenants of {name}"),
+            _ => format!("{} at {name}", choice_in(Some(view), value)),
+        };
+    }
     let place = view.zip(babylon_practice_contract::county_act_workplace(value));
     let Some((view, workplace)) = place else {
         return choice_in(view, value).into();
@@ -90,6 +104,30 @@ pub(super) fn choice_at(view: Option<&OrganizerView>, value: OrganizerChoice) ->
     };
     let name = super::organize_sites::workplace_name(view, workplace);
     format!("{act} at {name}")
+}
+
+/// Whether an act is at our own workplace, with its committee: an act at one workplace of the county names that
+/// one, and our organizer does it alone.
+fn with_the_committee(choice: OrganizerChoice) -> bool {
+    matches!(
+        choice,
+        OrganizerChoice::Inquiry(_) | OrganizerChoice::Reinforce
+    ) && babylon_practice_contract::county_act_workplace(choice).is_none()
+}
+
+/// What an act costs of the organizer's hours: a line draws on the hours that the lines we hold leave free, and
+/// every other act on the hours we promised to work outside, which the head of the screen shows too.
+pub(super) fn cost(choice: OrganizerChoice, hours: u64, available: u64) -> String {
+    let kind = if matches!(choice, OrganizerChoice::DeclareDoctrine { .. }) {
+        "free"
+    } else {
+        "promised"
+    };
+    format!(
+        "{} of our {} {kind} organizer-hours",
+        crate::observer_ui::grouped(hours),
+        crate::observer_ui::grouped(available)
+    )
 }
 
 /// A choice's heading: its verb and cell over the specific act, or the act alone for a
@@ -158,6 +196,15 @@ pub(super) fn flavor(view: &OrganizerView, choice: OrganizerChoice) -> &'static 
             "Put a stoppage to everyone who works there; each household decides whether to stop."
         }
         OrganizerChoice::WithdrawStrike => "Take the call back; whoever stopped goes back to work.",
+        OrganizerChoice::MeetTenants { .. } => {
+            "Sit down with the tenants of one landlord; twelve homes or so join their committee."
+        }
+        OrganizerChoice::CallRentStrike { .. } => {
+            "The committee stops paying rent together until the landlord gives way or the court rules."
+        }
+        OrganizerChoice::EndRentStrike { .. } => {
+            "The committee pays again, and the rent it put aside goes to the landlord."
+        }
     }
 }
 
@@ -211,6 +258,11 @@ pub(super) fn refusal(value: OrganizerRefusal) -> &'static str {
             "No member works there: a call goes only where we have members."
         }
         OrganizerRefusal::NoStrikeCalled => "No call stands to withdraw.",
+        OrganizerRefusal::TenantsUnavailable
+        | OrganizerRefusal::NotACountyLandlord
+        | OrganizerRefusal::NoOrganizedTenants
+        | OrganizerRefusal::RentStrikeStands
+        | OrganizerRefusal::NoRentStrike => super::tenants::refusal_words(value),
         OrganizerRefusal::StrikeUnderContract => {
             "Our contract covers that workplace: no call there until its last period has passed."
         }
@@ -246,6 +298,21 @@ pub(super) fn refusal(value: OrganizerRefusal) -> &'static str {
         OrganizerRefusal::DoctrineLineMissing => {
             "Shut until we take up a line that opens it. Doctrine and the State shows which."
         }
+        OrganizerRefusal::CampaignUnavailable
+        | OrganizerRefusal::NoCampaign
+        | OrganizerRefusal::CampaignStanding
+        | OrganizerRefusal::PastFilingPeriod
+        | OrganizerRefusal::PetitionShort
+        | OrganizerRefusal::FilingFeeUncovered
+        | OrganizerRefusal::NoMemberToName
+        | OrganizerRefusal::CandidacyStands
+        | OrganizerRefusal::NoSeat => election_refusal(value),
+    }
+}
+
+/// Why an act of the election or of our seat cannot be ordered.
+const fn election_refusal(value: OrganizerRefusal) -> &'static str {
+    match value {
         OrganizerRefusal::CampaignUnavailable => {
             "No election is left to run in: the county holds none in this campaign."
         }
@@ -261,6 +328,7 @@ pub(super) fn refusal(value: OrganizerRefusal) -> &'static str {
         OrganizerRefusal::NoMemberToName => "No member of ours to name for this.",
         OrganizerRefusal::CandidacyStands => "We already stand a candidate for this seat.",
         OrganizerRefusal::NoSeat => "We hold no seat to move a bill from.",
+        _ => "This ruling is unavailable under the current action contract.",
     }
 }
 
@@ -478,31 +546,72 @@ pub(super) fn situation(view: &OrganizerView, subject_id: u64, period: u64) -> S
     )
 }
 
+/// The visits our organizers make while no plan takes their place, and whether they stand.
 pub(super) fn context(view: &OrganizerView) -> String {
-    let concern = if view.positions.is_empty() {
-        "No current concern recorded.".into()
-    } else {
-        view.positions
-            .iter()
-            .map(|position| position.concern.as_str())
-            .collect::<Vec<_>>()
-            .join(" ")
-    };
-    let routine = if view.standing.authorized {
-        format!("authorized · {} hours", view.contact_hours)
-    } else {
-        match view.standing.paused_reason {
-            Some(OrganizerPauseReason::InsufficientCommittedTime) => {
-                "paused · insufficient time".into()
-            }
-            Some(OrganizerPauseReason::InsufficientAvailableTime) => {
-                "paused · household time unavailable".into()
-            }
-            Some(OrganizerPauseReason::Explicit) => "paused by your ruling".into(),
-            None => "awaiting authorization".into(),
+    let group = partner(view, view.standing.partner_actor_id);
+    if view.standing.authorized {
+        return format!(
+            "Each period we visit {group}, for {}. A plan we confirm takes the place of the visit for that period. They decide for themselves whether to take part.",
+            organizer_hours(view.contact_hours)
+        );
+    }
+    match view.standing.paused_reason {
+        Some(OrganizerPauseReason::Explicit) => {
+            format!("Our visits to {group} are paused, because we stopped them.")
         }
+        Some(OrganizerPauseReason::InsufficientCommittedTime) => format!(
+            "Our visits to {group} are paused: they take {}, and we have {} a period.",
+            organizer_hours(view.contact_hours),
+            crate::observer_ui::grouped(view.available_hours)
+        ),
+        Some(OrganizerPauseReason::InsufficientAvailableTime) => {
+            format!("Our visits to {group} are paused: the households have no time to give.")
+        }
+        None => format!("We haven't started visiting {group}."),
+    }
+}
+
+fn organizer_hours(hours: u64) -> String {
+    let unit = if hours == 1 {
+        "organizer-hour"
+    } else {
+        "organizer-hours"
     };
-    format!("Contributor concerns (background): {concern}\nCurrent neighborhood routine: {routine}\nPartners choose whether to participate.")
+    format!("{} {unit}", crate::observer_ui::grouped(hours))
+}
+
+/// Who gives our hours, how many of them `period` used, and what they want and object to.
+fn whose_hours(view: &OrganizerView, period: u64) -> String {
+    let mut text = String::new();
+    for position in &view.positions {
+        let used: u64 = view
+            .receipts
+            .iter()
+            .filter(|receipt| receipt.period == period)
+            .flat_map(|receipt| &receipt.time_use)
+            .filter(|time| time.contributor_id == position.contributor_id)
+            .map(|time| time.hours)
+            .sum();
+        let _ = write!(
+            text,
+            "{}\nGives {} a period. Period {period} used {}.",
+            position.label,
+            organizer_hours(position.promised_hours),
+            crate::observer_ui::grouped(used)
+        );
+        for (name, words) in [
+            ("They want", &position.concern),
+            ("They object", &position.objection),
+            ("We talk about it again", &position.review_condition),
+        ] {
+            if !words.is_empty() {
+                let _ = write!(text, "\n{name}: {words}");
+            }
+        }
+        text.push_str("\n\n");
+    }
+    text.push_str("An objection doesn't stop us, because the last word is yours. Nobody gives more hours than they promised.");
+    text
 }
 
 /// The hours an act of agitation at `site` costs and the readiness standing there (PER-56). A campaign
@@ -534,6 +643,8 @@ fn practice_hours(view: &OrganizerView, choice: OrganizerChoice) -> u64 {
         OrganizerChoice::Inquiry(_) => view.inquiry_hours,
         OrganizerChoice::Reinforce
         | OrganizerChoice::OrganizeAt { .. }
+        | OrganizerChoice::MeetTenants { .. }
+        | OrganizerChoice::CallRentStrike { .. }
         | OrganizerChoice::ResumeStanding
         | OrganizerChoice::ReviewContact(_)
         | OrganizerChoice::CallStrike { .. }
@@ -564,6 +675,7 @@ fn practice_hours(view: &OrganizerView, choice: OrganizerChoice) -> u64 {
         | OrganizerChoice::Hold
         | OrganizerChoice::PauseStanding
         | OrganizerChoice::WithdrawStrike
+        | OrganizerChoice::EndRentStrike { .. }
         | OrganizerChoice::SendMembers { .. } => 0,
         OrganizerChoice::InviteToHearing(_) => {
             super::hearing::invitation(view).map_or(0, |hearing| hearing.attendance_hours)
@@ -1057,6 +1169,9 @@ pub(super) fn approach(view: &OrganizerView, choice: OrganizerChoice) -> String 
             let disclosure = if view.public_workplace_contact { "\nA meeting we hold there goes in the workplace desk's public record" } else { "" };
             format!("{hours} organizer-hours\nAt {} · the households paid there\nThose ready to act with us, as readiness stands at our workplace, are invited to join; once members work there, a call may be put there{disclosure}\n{displacement}\nHappens in period {resolves}", super::organize_sites::workplace_name(view, workplace))
         }
+        OrganizerChoice::MeetTenants { landlord } => format!("{hours} organizer-hours\nWith the tenants of {} · our organizer alone\nHomes join the tenants' committee; with some in it, a rent strike may be called there\n{displacement}\nHappens in period {resolves}", super::tenants::landlord_name(view, landlord)),
+        OrganizerChoice::CallRentStrike { landlord } => format!("{hours} organizer-hours\nAt {}\n{}\nThe rent is put aside, not lost; the strike stands until the landlord gives way, the court rules or we end it\n{displacement}\nHappens in period {resolves}", super::tenants::landlord_name(view, landlord), super::tenants::strike_terms(view, landlord)),
+        OrganizerChoice::EndRentStrike { landlord } => format!("{hours} organizer-hours\nEnd the rent strike at {}\nThe rent put aside goes to the landlord\nHappens in period {resolves}", super::tenants::landlord_name(view, landlord)),
         OrganizerChoice::Agitate { site } => format!("{}\nReadiness rises there and next door, and fades each period\n{displacement}\nHappens in period {resolves}", agitation(view, site, &hours)),
         OrganizerChoice::Engage(engagement) => format!("{hours} organizer-hours\n{} · against City PD\n{}\n{displacement}\nHappens in period {resolves}", super::contact::site_name(view, engagement.site), super::contact::hand_line(&engagement)),
         OrganizerChoice::DeclareDoctrine { .. } => format!("{}{}\n{displacement}\nHappens in period {resolves}", super::doctrine::declaration_terms(choice), super::doctrine::study_terms(view, choice).map(|terms| format!("\n{terms}")).unwrap_or_default()),
@@ -1157,6 +1272,9 @@ fn aid_stage_order(outcome: OrganizerOutcome) -> u8 {
         | OrganizerOutcome::WorkplaceInvestigated
         | OrganizerOutcome::StrikeCalled
         | OrganizerOutcome::StrikeWithdrawn
+        | OrganizerOutcome::TenantsMet
+        | OrganizerOutcome::RentStrikeCalled
+        | OrganizerOutcome::RentStrikeEnded
         | OrganizerOutcome::AgitationHeld
         | OrganizerOutcome::Engaged
         | OrganizerOutcome::DoctrineDeclared
@@ -1206,6 +1324,9 @@ fn aid_commitment_summary(rows: &[&DispatchPractice]) -> String {
             | OrganizerOutcome::WorkplaceInvestigated
             | OrganizerOutcome::StrikeCalled
             | OrganizerOutcome::StrikeWithdrawn
+            | OrganizerOutcome::TenantsMet
+            | OrganizerOutcome::RentStrikeCalled
+            | OrganizerOutcome::RentStrikeEnded
             | OrganizerOutcome::AgitationHeld
             | OrganizerOutcome::Engaged
             | OrganizerOutcome::DoctrineDeclared
@@ -1340,25 +1461,6 @@ pub(super) fn encounter_history(
         );
     }
     text
-}
-
-pub(super) fn means(view: &OrganizerView) -> String {
-    let standing = if view.standing.authorized {
-        "AUTHORIZED"
-    } else {
-        match view.standing.paused_reason {
-            Some(OrganizerPauseReason::Explicit) => "PAUSED BY YOUR RULING",
-            Some(OrganizerPauseReason::InsufficientCommittedTime) => {
-                "PAUSED · INSUFFICIENT COMMITTED TIME"
-            }
-            Some(OrganizerPauseReason::InsufficientAvailableTime) => {
-                "PAUSED · HOUSEHOLD TIME UNAVAILABLE"
-            }
-            None => "AWAITING AUTHORIZATION",
-        }
-    };
-    format!("CURRENT ORGANIZATION · committed period {}\n{}\n{} organizer-hours committed for practice\n\nSTANDING WORK · {standing}\n{}\nOne scoped contact practice: {} hours. A special commitment replaces it for one period. Hold continues it; Pause is a separate ruling.\n\nPeople, organizational time, and contact terms are Designed scenario content. Organizer-hours are not industrial jobs or wages.",
-        view.period, view.organization_label, crate::observer_ui::grouped(view.available_hours), partner(view, view.standing.partner_actor_id), crate::observer_ui::grouped(view.contact_hours))
 }
 
 fn resolving_review(client: &OrganizerClient) -> String {
@@ -1558,8 +1660,10 @@ fn preview_review(client: &OrganizerClient, preview: &OrganizerPreview) -> Strin
     if let Some(view) = &client.view {
         let _ = write!(text, "\n{}", flavor(view, preview.choice));
     }
-    if let (OrganizerChoice::Inquiry(_) | OrganizerChoice::Reinforce, Some(view)) =
-        (preview.choice, &client.view)
+    if let Some(view) = client
+        .view
+        .as_ref()
+        .filter(|_| with_the_committee(preview.choice))
     {
         let _ = write!(
             text,
@@ -1614,9 +1718,12 @@ fn preview_review(client: &OrganizerClient, preview: &OrganizerPreview) -> Strin
         _ => {
             let _ = write!(
                 text,
-                "\nCost: {} of {} organizer-hours",
-                crate::observer_ui::grouped(preview.required_hours),
-                crate::observer_ui::grouped(preview.available_hours)
+                "\nCost: {}",
+                cost(
+                    preview.choice,
+                    preview.required_hours,
+                    preview.available_hours
+                )
             );
         }
     }
@@ -1678,6 +1785,8 @@ fn preview_routine(preview: &OrganizerPreview) -> &'static str {
         | OrganizerChoice::FileCandidacy { .. }
         | OrganizerChoice::Canvass { .. }
         | OrganizerChoice::MoveBill { .. }
+        | OrganizerChoice::MeetTenants { .. }
+        | OrganizerChoice::CallRentStrike { .. }
         | OrganizerChoice::CallStrike { .. }
             if preview.replaces_standing_work =>
         {
@@ -1698,10 +1807,12 @@ fn preview_routine(preview: &OrganizerPreview) -> &'static str {
         | OrganizerChoice::FileCandidacy { .. }
         | OrganizerChoice::Canvass { .. }
         | OrganizerChoice::MoveBill { .. }
+        | OrganizerChoice::MeetTenants { .. }
+        | OrganizerChoice::CallRentStrike { .. }
         | OrganizerChoice::CallStrike { .. } => "Our neighborhood routine stays paused.",
-        OrganizerChoice::WithdrawStrike | OrganizerChoice::SendMembers { .. } => {
-            "Our routine goes on as it is."
-        }
+        OrganizerChoice::WithdrawStrike
+        | OrganizerChoice::EndRentStrike { .. }
+        | OrganizerChoice::SendMembers { .. } => "Our routine goes on as it is.",
         OrganizerChoice::PauseStanding => "Our routine stops until we start it again.",
         OrganizerChoice::ResumeStanding => "Our routine starts again now and goes on from then.",
         OrganizerChoice::Hold => "Our routine goes on as it is. If it is paused, it stays paused.",
@@ -1734,6 +1845,9 @@ fn append_preview_result(text: &mut String, client: &OrganizerClient, preview: &
                 | OrganizerChoice::Agitate { .. }
                 | OrganizerChoice::DeclareDoctrine { .. }
                 | OrganizerChoice::CallStrike { .. }
+                | OrganizerChoice::MeetTenants { .. }
+                | OrganizerChoice::CallRentStrike { .. }
+                | OrganizerChoice::EndRentStrike { .. }
                 | OrganizerChoice::WithdrawStrike
                 | OrganizerChoice::Engage(_)
         ) {
@@ -1786,22 +1900,25 @@ fn accepted_review(client: &OrganizerClient, commitment: &OrganizerCommitment) -
         choice_at(client.view.as_ref(), commitment.command.choice)
     );
     if let Some(view) = &client.view {
-        if matches!(
-            commitment.command.choice,
-            OrganizerChoice::Inquiry(_) | OrganizerChoice::Reinforce
-        ) {
+        if with_the_committee(commitment.command.choice) {
             let _ = write!(
                 text,
                 "\nAt {} · with {}",
                 view.workplace_label, view.workplace_partner_label
             );
         }
-        let hours = crate::observer_ui::grouped(practice_hours(view, commitment.command.choice));
-        let _ = write!(
-            text,
-            " · {hours} of {} organizer-hours",
-            crate::observer_ui::grouped(view.available_hours)
-        );
+        let choice = commitment.command.choice;
+        let hours = practice_hours(view, choice);
+        // The view holds the hours promised to work outside, which a line doesn't draw on.
+        let _ = if matches!(choice, OrganizerChoice::DeclareDoctrine { .. }) {
+            write!(
+                text,
+                " · {} organizer-hours",
+                crate::observer_ui::grouped(hours)
+            )
+        } else {
+            write!(text, " · {}", cost(choice, hours, view.available_hours))
+        };
     }
     if commitment.command.choice == OrganizerChoice::Reinforce {
         let _ = write!(text, "\n{REINFORCE_PURPOSE}\n{REINFORCE_CONSEQUENCE}");
@@ -1843,6 +1960,13 @@ pub(super) fn outcome(value: OrganizerOutcome) -> &'static str {
             "Call put to everyone who works there; each household decides whether to stop"
         }
         OrganizerOutcome::StrikeWithdrawn => "Call withdrawn",
+        OrganizerOutcome::TenantsMet => "The tenants met: homes join their committee next period",
+        OrganizerOutcome::RentStrikeCalled => {
+            "Rent strike called: the committee withholds its rent from the next collection"
+        }
+        OrganizerOutcome::RentStrikeEnded => {
+            "Rent strike ended: the rent put aside goes to the landlord"
+        }
         OrganizerOutcome::WorkplaceContactMade => {
             "Contact made at the workplace; the households ready to act with us there are invited to join"
         }
@@ -1970,6 +2094,7 @@ const fn plain_title(open: OrganizerInspector) -> &'static str {
         OrganizerInspector::Abroad => super::abroad::TITLE,
         OrganizerInspector::StrikeSites => super::strike_sites::TITLE,
         OrganizerInspector::OrganizeSites => super::organize_sites::TITLE,
+        OrganizerInspector::Tenants => super::tenants::TITLE,
         OrganizerInspector::Detention => super::detention::TITLE,
         OrganizerInspector::Doctrine => super::doctrine::TITLE,
         OrganizerInspector::Campaign => super::campaign::TITLE,
@@ -2029,23 +2154,7 @@ pub(super) fn inspector(
             }
             ("Relationships and cooperation".into(), text)
         }
-        OrganizerInspector::Direction => {
-            let mut text = means(view);
-            text.push_str("\n\nCURRENT DIRECTION AND DISAGREEMENTS\nThe commitments below describe the current organization; the usage receipt is filtered to the inspected period. You make the organization's final ruling. A recorded objection is neither a veto nor universal agreement. Participants' committed time limits what can be carried out.\n\n");
-            for position in &view.positions {
-                let used: u64 = view
-                    .receipts
-                    .iter()
-                    .filter(|receipt| receipt.period == period)
-                    .flat_map(|receipt| &receipt.time_use)
-                    .filter(|time| time.contributor_id == position.contributor_id)
-                    .map(|time| time.hours)
-                    .sum();
-                let _ = writeln!(text, "{} · {} hours committed; {used} used in period {period}\nConcern: {}\nPreserved objection: {}\nReview when: {}\n", position.label, position.promised_hours, position.concern, position.objection, position.review_condition);
-            }
-            text.push_str("Compare these commitments with the receipts. A production recovery does not settle unanswered income or participation questions. No score certifies political correctness.");
-            ("Direction and disagreements".into(), text)
-        }
+        OrganizerInspector::Direction => ("Our routine".into(), whose_hours(view, period)),
         OrganizerInspector::Receipts => {
             let visible = view
                 .receipts
@@ -2187,6 +2296,9 @@ pub(super) fn inspector_text(
     }
     if open == OrganizerInspector::StrikeSites {
         inspector_body = super::strike_sites::reading(client, session, view_shown, god_mode);
+    }
+    if open == OrganizerInspector::Tenants {
+        inspector_body = super::tenants::reading(client, session);
     }
     if open == OrganizerInspector::OrganizeSites {
         inspector_body = super::organize_sites::reading(client, session, view_shown, god_mode);
@@ -3470,7 +3582,7 @@ mod tests {
                     .choice = choice;
                 let practice = review(&client, false, false, false);
                 assert!(
-                    practice.contains(&format!("{hours} of 16 organizer-hours")),
+                    practice.contains(&format!("{hours} of our 16 promised organizer-hours")),
                     "{practice}"
                 );
                 assert!(practice.contains("SET FOR PERIOD 6"), "{practice}");
@@ -3586,6 +3698,8 @@ mod tests {
             other_strike_workplaces: Vec::new(),
             strike_forecast: Vec::new(),
             county_workplaces: Vec::new(),
+            county_landlords: Vec::new(),
+            landlords: Vec::new(),
             investigated_workplaces: Vec::new(),
             organizing_demands: Vec::new(),
             county_forecast: Vec::new(),
@@ -3996,13 +4110,15 @@ mod tests {
         assert!(renewed.contains("IN SCOPE AT CURRENT PERIOD"));
         assert!(renewed.contains("periods 4–6"));
         assert!(renewed.contains("current committed period"));
-        assert!(means(
-            client
-                .view
-                .as_ref()
-                .expect("the fixture set the optional field before this read")
-        )
-        .contains("CURRENT ORGANIZATION · committed period 5"));
+        let view = client
+            .view
+            .as_mut()
+            .expect("the fixture set the optional field before this read");
+        view.standing.authorized = true;
+        assert!(context(view).starts_with("Each period we visit "));
+        view.standing.authorized = false;
+        view.standing.paused_reason = Some(OrganizerPauseReason::Explicit);
+        assert!(context(view).ends_with(" are paused, because we stopped them."));
     }
 
     #[test]
@@ -4061,7 +4177,7 @@ mod tests {
             };
             let text = review(&client, false, false, false);
             assert!(text.contains(explanation), "{text}");
-            assert!(text.contains(&format!("Cost: {hours} of 16 organizer-hours")));
+            assert!(text.contains(&format!("Cost: {hours} of our 16 promised organizer-hours")));
             assert!(text.contains("It happens in period 6"));
             assert!(!text.contains("preserves the explicit standing-work authorization"));
         }

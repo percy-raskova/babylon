@@ -3,7 +3,9 @@
 use super::super::{tests, ActionButton, OrganizerAction, TextPart};
 use crate::navigation::support;
 use crate::observer::ObserverSession;
-use crate::organizer::{presentation, strike_fund, OrganizerClient, OrganizerInspector};
+use crate::organizer::{
+    fund_cards, presentation, strike_fund, OrganizerClient, OrganizerInspector,
+};
 use babylon_persistence::runtime_session::{
     OrganizerChoice, OrganizerStrikeNotice, OrganizerStrikePay,
 };
@@ -86,6 +88,15 @@ fn reading(app: &App) -> String {
     )
 }
 
+/// Every word of the page's cards, or what the page says where it has none.
+fn told(app: &App) -> String {
+    fund_cards::shown(
+        app.world().resource::<OrganizerClient>(),
+        app.world().resource::<ObserverSession>(),
+    )
+    .map_or_else(|| reading(app), |shown| shown.words())
+}
+
 fn painted(app: &mut App, part: fn(&TextPart) -> bool) -> String {
     let world = app.world_mut();
     world
@@ -134,24 +145,20 @@ fn the_board_opens_the_strike_fund_with_its_question_and_every_figure() {
         painted(&mut app, |part| matches!(part, TextPart::InspectorTitle)),
         "Strike fund"
     );
-    let body = painted(&mut app, |part| matches!(part, TextPart::InspectorBody));
-    assert_eq!(body, reading(&app));
-    assert!(
-        body.starts_with("How long can we pay the members who stop?\n"),
-        "the reading opens with its question: {body}"
+    assert_eq!(
+        painted(&mut app, |part| matches!(part, TextPart::InspectorBody)),
+        "",
+        "the cards tell all of it"
     );
-    assert_lines(
-        &body,
-        &[
-            "Our account · $40,000 as period 3 opens",
-            "Dues · 1.5% of each member household's pay, every period",
-            "Dues ordered for period 3 · 4 member households pay. The amount is not known until their wages are paid.",
-            "Strike pay ordered for period 3 · $3,100 to 2 member households",
-            "Dues collected last period · $12.50 from 4 member households in period 3",
-            "Strike pay paid last period · $3,100 to 2 member households in period 3",
-            "Members' lost pay · $16,096 a period if every one of our households stops ($25.15 an hour × 640 hours)",
-            "The fund lasts · 2 full periods if every one of our households stops and no dues or collections come in",
-        ],
+    assert_eq!(
+        told(&app).lines().collect::<Vec<_>>(),
+        [
+            "Our fund can pay all our households for 2 full periods on strike.",
+            "We have $40,000: That's as period 3 opens. Dues are 1.5% of each member household's pay, every period.",
+            "Dues in: $12.50: From 4 member households in period 3. 4 member households pay dues in period 3.",
+            "Strike pay out: $3,100: To 2 member households in period 3. $3,100 is ordered for period 3, to 2 member households.",
+            "All out costs us $16,096: That's a period's pay for our households: 640 hours at $25.15 an hour.",
+        ]
     );
 }
 
@@ -181,6 +188,7 @@ fn fixture_with_slices(strike: Option<OrganizerStrikeNotice>) -> App {
             detentions: Vec::new(),
             cold: Vec::new(),
             slices: vec![slice(1, 3), slice(2, 34)],
+            left: Vec::new(),
         });
     }
     app.update();
@@ -198,18 +206,12 @@ fn the_fund_counts_our_members_by_the_households_our_slices_hold() {
             closed: None,
         }),
     )));
-    assert_lines(
-        &reading(&app),
-        &[
-            "Our members · 3 on the roster: 1 household group taken whole, and 37 households in 2 slices of the workplace's groups, one worker each",
-            "Members' lost pay · $16,096 a period if every one of our households stops ($25.15 an hour × 640 hours)",
-            "Our slices' lost pay · not known. The world discloses the hours of the groups we hold whole, not the 37 households we hold in slices.",
-        ],
-    );
-    let app = fixture(Some(notice(Some(PAY), None)));
-    assert_lines(
-        &reading(&app),
-        &["Our members · not known. This campaign keeps no organization book, so the view carries no member count."],
+    assert!(
+        told(&app).ends_with(
+            "640 hours at $25.15 an hour. It leaves out 37 households who joined at work: we don't know their hours."
+        ),
+        "{}",
+        told(&app)
     );
 }
 
@@ -232,22 +234,18 @@ fn a_campaign_that_offers_no_call_has_no_strike_fund_reading() {
 #[test]
 fn a_figure_the_view_does_not_carry_is_not_known_and_never_zero() {
     let app = fixture(Some(notice(None, None)));
-    let body = reading(&app);
-    assert_lines(
-        &body,
-        &[
-            "Our account · not known. The world did not disclose the fund's money for this period.",
-            "Dues · none. This campaign takes no dues from its members.",
-            "Dues ordered · not known. The world did not disclose the orders on the fund for this period.",
-            "Strike pay ordered · not known. The world did not disclose the orders on the fund for this period.",
-            "Dues collected last period · not known. The world did not disclose the receipts of the period that closed.",
-            "Strike pay paid last period · not known. The world did not disclose the receipts of the period that closed.",
-            "Members' lost pay · not known. The world did not disclose our members' rate and hours at Fixture workplace.",
-            "The fund lasts · not known. It needs the fund's money and our members' lost pay, and the view carries neither.",
-        ],
+    let words = told(&app);
+    assert_eq!(
+        words.lines().collect::<Vec<_>>(),
+        [
+            "We can't tell how long our fund lasts. We don't know the fund's money or the pay our members would give up.",
+            "What we have: Not known: the fund's money for this period. This campaign takes no dues from its members.",
+            "Dues in: Not known: the receipts of the period that closed. Not known: the orders on the fund for this period.",
+            "Strike pay out: Not known: the receipts of the period that closed. Not known: the orders on the fund for this period.",
+            "What a strike costs us: Not known: our members' rate and hours at Fixture workplace.",
+        ]
     );
-    assert!(!body.contains("$0"), "{body}");
-    assert!(!body.contains(" 0 "), "{body}");
+    assert!(!words.contains("$0") && !words.contains(" 0 "), "{words}");
 
     // The money without the pay, and the pay without the money: each names what is missing.
     let app = fixture(Some(notice(
@@ -258,15 +256,9 @@ fn a_figure_the_view_does_not_carry_is_not_known_and_never_zero() {
             closed: None,
         }),
     )));
-    assert_lines(
-        &reading(&app),
-        &["The fund lasts · not known. It needs our members' lost pay, and the world did not disclose their rate and hours."],
-    );
+    assert!(told(&app).contains("We don't know the pay our members would give up."));
     let app = fixture(Some(notice(Some(PAY), None)));
-    assert_lines(
-        &reading(&app),
-        &["The fund lasts · not known. It needs the fund's money, and the world did not disclose it for this period."],
-    );
+    assert!(told(&app).contains("We don't know the fund's money."));
 }
 
 #[test]
@@ -285,19 +277,17 @@ fn a_fund_that_cannot_carry_one_period_says_how_much_of_it_it_pays() {
     };
     let app = fixture(Some(notice(Some(PAY), fund(9_420_000_000))));
     assert_lines(
-        &reading(&app),
+        &told(&app),
         &[
-            "Dues ordered for period 3 · no member household is ordered to pay dues.",
-            "Strike pay ordered for period 3 · none. No member household is ordered strike pay.",
-            "Dues collected last period · none. No member household's dues took money in period 3.",
-            "Strike pay paid last period · none. No member household was paid strike pay in period 3.",
-            "The fund lasts · less than one period. If every one of our households stops, it pays $9,420 of the $16,096 they give up in the first period out.",
+            "Our fund can't carry one period. If all our households stop, it covers $9,420 of the $16,096 they give up.",
+            "Dues in: We took no dues in period 3. No household is ordered to pay in period 3.",
+            "Strike pay out: We paid nobody in period 3. None is ordered for period 3.",
         ],
     );
     let app = fixture(Some(notice(Some(PAY), fund(16_095_982_720))));
     assert_lines(
-        &reading(&app),
-        &["The fund lasts · 1 full period if every one of our households stops and no dues or collections come in"],
+        &told(&app),
+        &["Our fund can pay all our households for one full period on strike."],
     );
 
     // Members with no hours at the workplace give up no pay, so no length is counted.
@@ -307,8 +297,8 @@ fn a_fund_that_cannot_carry_one_period_says_how_much_of_it_it_pays() {
     };
     let app = fixture(Some(notice(Some(idle), fund(9_420_000_000))));
     assert_lines(
-        &reading(&app),
-        &["The fund lasts · not counted. Our member households have no hours at Fixture workplace in this period, so a stoppage costs them no pay."],
+        &told(&app),
+        &["A stoppage costs our households no pay: they have no hours at Fixture workplace this period."],
     );
 }
 
@@ -322,12 +312,11 @@ fn one_household_that_paid_dues_or_drew_strike_pay_is_counted_as_one() {
             closed: Some(closed(310_000, 1, 16_095_980_000, 1)),
         }),
     )));
-    assert_lines(
-        &reading(&app),
-        &[
-            "Dues collected last period · $0.31 from 1 member household in period 3",
-            "Strike pay paid last period · $16,096 to 1 member household in period 3",
-        ],
+    let words = told(&app);
+    assert!(
+        words.contains("Dues in: $0.31: From 1 member household in period 3.")
+            && words.contains("Strike pay out: $16,096: To 1 member household in period 3."),
+        "{words}"
     );
 }
 
@@ -415,3 +404,22 @@ mod government_tests;
 
 #[path = "election_notice_tests.rs"]
 mod election_notice_tests;
+
+/// A strike took our account from $4,745 to $244.50 in one period, and the news never said why.
+#[test]
+fn the_news_says_what_our_fund_paid_the_members_who_stopped() {
+    let told = |closed: OrganizerStrikeFundClosed| {
+        let mut app = fixture(Some(notice(
+            None,
+            Some(OrganizerStrikeFund {
+                dues_share_bps: Some(200),
+                flows: None,
+                closed: Some(closed),
+            }),
+        )));
+        painted(&mut app, |part| matches!(part, TextPart::Aftermath))
+    };
+    assert!(told(closed(0, 0, 4_745_000_000, 2))
+        .contains("Our strike fund paid $4,745 to 2 member households on strike."));
+    assert!(!told(closed(244_500_000, 1, 0, 0)).contains("strike fund paid"));
+}

@@ -33,12 +33,12 @@ fn counted(count: u64, one: &str, many: &str) -> String {
     )
 }
 
-/// The line every view of this slice carries.
-pub(super) const STANDING_LINE: &str = "This slice has no nation, no solidarity and no consciousness. Households act on their own money only.";
+/// The line every county page ends on: what its figures leave out (ADR303).
+pub(super) const STANDING_LINE: &str = "These county pages leave out nation, solidarity and consciousness. A household here acts on its own money only.";
 
-const WAGE_READING: &str = "MIM reads wage and salary income inside U.S. borders as labor-aristocracy income or higher, unless the earner is undocumented. Legal status and the wage-against-value term are not in this slice.";
+const WAGE_READING: &str = "MIM reads wage and salary income inside U.S. borders as labor-aristocracy income or higher, unless the earner is undocumented. These pages know nobody's legal status, and they don't weigh the wage against value.";
 const OWNERSHIP_READING: &str = "\"What is important is not the literal ownership of means of production but access\" (MIM, on the bourgeoisie). The accounts hold only income received from ownership. They hold no access to credit and no net worth.";
-const NO_WAGE_READING: &str = "No wage in this period. MIM's reading here turns on nation and legal status, which are not in this slice.";
+const NO_WAGE_READING: &str = "No wage in this period. MIM's reading here turns on nation and legal status, and these pages leave both out.";
 
 /// Why a roster slot cannot be chosen.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -120,7 +120,7 @@ pub(super) fn who_works(view: &CountyReviewProjection) -> String {
     for count in &view.bands {
         let _ = write!(text, "\n{}", band_line(count));
     }
-    text.push_str("\nBands are set at the opening. Homes and wealth are not in this slice.");
+    text.push_str("\nBands are set at the opening. Homes and wealth are left out here.");
     text
 }
 
@@ -850,10 +850,13 @@ pub(super) fn contact_review(
         return unavailable(CountyUnavailable::NoReview);
     };
     format!(
-        "Target: {}\nCost: {} of {} organizer-hours\nThe contact lands in period {}, the period of the county's next session.\n{}\n\n{STANDING_LINE}",
+        "Target: {}\nCost: {}\nThe contact lands in period {}, the period of the county's next session.\n{}\n\n{STANDING_LINE}",
         name_of(view, key),
-        human_numbers::grouped(u128::from(reviewed.required_hours)),
-        human_numbers::grouped(u128::from(reviewed.available_hours)),
+        super::presentation::cost(
+            reviewed.choice,
+            reviewed.required_hours,
+            reviewed.available_hours
+        ),
         reviewed.resolves_period,
         preview(reviewed.review.as_ref(), view),
     )

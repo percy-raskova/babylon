@@ -8,7 +8,9 @@ use super::doctrine;
 use super::scene::OrganizerSubject;
 use super::ui::{self, OrganizerAction, Scope};
 use super::workspace::{self, AGITATE_AT_WORKPLACE};
-use super::{organize_sites, presentation, strike_sites, OrganizerClient, OrganizerInspector};
+use super::{
+    organize_sites, presentation, strike_sites, tenants, OrganizerClient, OrganizerInspector,
+};
 use crate::observer::{ObserverSession, SessionPhase};
 use crate::observer_io::ObserverSet;
 use crate::observer_theme as theme;
@@ -18,7 +20,6 @@ use babylon_kernel::clock::CampaignDuration;
 use babylon_persistence::runtime_session::{OrganizerChoice, OrganizerView};
 use babylon_practice_contract::{
     OrganizerDoctrineNotice, PracticeId, PracticeTargetTag, TreeCatalog, TreeNode, TreeNodeId,
-    ORGANIZER_MAX_ASKED_STEPS,
 };
 use bevy::prelude::*;
 use std::collections::BTreeSet;
@@ -34,10 +35,18 @@ pub(super) enum Step {
     Call,
     /// Find a workplace of the county to organize at.
     Organize,
+    /// Call a rent strike where the tenants' committee is large enough.
+    Tenants,
 }
 
 impl Step {
-    const ALL: [Self; 4] = [Self::Line, Self::Agitate, Self::Call, Self::Organize];
+    const ALL: [Self; 5] = [
+        Self::Line,
+        Self::Agitate,
+        Self::Call,
+        Self::Organize,
+        Self::Tenants,
+    ];
 
     const fn caption(self) -> &'static str {
         match self {
@@ -45,6 +54,7 @@ impl Step {
             Self::Agitate => "Plan to agitate",
             Self::Call => "See where a strike would win",
             Self::Organize => "See where to organize",
+            Self::Tenants => "See the tenants' committee",
         }
     }
 
@@ -54,6 +64,7 @@ impl Step {
             Self::Agitate => OrganizerAction::Choose(AGITATE_AT_WORKPLACE),
             Self::Call => OrganizerAction::Inspect(OrganizerInspector::StrikeSites),
             Self::Organize => OrganizerAction::Inspect(OrganizerInspector::OrganizeSites),
+            Self::Tenants => OrganizerAction::Inspect(OrganizerInspector::Tenants),
         }
     }
 }
@@ -182,6 +193,8 @@ pub(super) fn of(client: &OrganizerClient, session: &ObserverSession) -> Option<
         OrganizerChoice::DeclareDoctrine { .. }
             | OrganizerChoice::Agitate { .. }
             | OrganizerChoice::CallStrike { .. }
+            | OrganizerChoice::MeetTenants { .. }
+            | OrganizerChoice::CallRentStrike { .. }
     ) && workspace::reviewable(client, session, client.choice())
     {
         // The plan is carried from period to period, so agitation picked long ago hides nothing it has opened.
@@ -192,6 +205,17 @@ pub(super) fn of(client: &OrganizerClient, session: &ObserverSession) -> Option<
                 return Some(NextMove {
                     words: format!(
                         "{} The plan picked now is to agitate again: confirm it, or change it.",
+                        next.words
+                    ),
+                    ..next
+                });
+            }
+        }
+        if matches!(client.choice(), OrganizerChoice::MeetTenants { .. }) {
+            if let Some(next) = tenants_move(view) {
+                return Some(NextMove {
+                    words: format!(
+                        "{} The plan picked now is to meet tenants again: confirm it, or change it.",
                         next.words
                     ),
                     ..next
@@ -221,21 +245,28 @@ pub(super) fn offers(
         && of(client, session).is_some_and(|next| next.step == Some(Step::Agitate))
 }
 
+/// The move a tenants' committee opens once it is large enough to leave its landlord short.
+fn tenants_move(view: &OrganizerView) -> Option<NextMove> {
+    Some(NextMove {
+        words: tenants::ready_committee(view)?,
+        step: Some(Step::Tenants),
+    })
+}
+
 fn from_view(view: &OrganizerView) -> Option<NextMove> {
     let notice = view.doctrine.as_ref()?;
     let agitation = view.agitation?;
     view.strike.as_ref()?;
     let agitates = notice.opens(AGITATION.0, AGITATION.1);
     let calls = notice.opens(CALL.0, CALL.1);
-    if view
-        .strike
-        .as_ref()
-        .is_some_and(|strike| strike.call.is_some())
-    {
+    if strike_sites::call_stands(view) {
         return Some(NextMove {
-            words: "Our strike call stands. Each household decides whether to stop, and we learn it when the period closes.".into(),
-            step: Some(Step::Call),
+            words: "Our strike call stands. Each household decides whether to stop, and we learn it when the period closes. Meanwhile, look into the workplace we could strike next.".into(),
+            step: Some(Step::Organize),
         });
+    }
+    if let Some(next) = tenants_move(view) {
+        return Some(next);
     }
     Some(if !agitates {
         line_move(
@@ -273,10 +304,18 @@ fn from_view(view: &OrganizerView) -> Option<NextMove> {
             words,
             step: Some(Step::Organize),
         }
+    } else if let Some((row, least)) = strike_sites::waits_for_readiness(view) {
+        NextMove {
+            words: format!(
+                "A strike would win at {} if we ask for {}. {} Agitate, and we can call it.",
+                strike_sites::workplace_name(view, Some(row.workplace)),
+                presentation::asked_percent(least),
+                strike_sites::ready_words(view)
+            ),
+            step: Some(Step::Agitate),
+        }
     } else {
-        let asked = u16::try_from(agitation.workplace_readiness_after_fade)
-            .unwrap_or(ORGANIZER_MAX_ASKED_STEPS)
-            .min(ORGANIZER_MAX_ASKED_STEPS);
+        let asked = strike_sites::ready_steps(view)?;
         NextMove {
             words: format!(
                 "We can call a strike. People are ready enough for us to ask for up to {} more pay.",
@@ -296,10 +335,7 @@ enum Told {
 
 /// Lays the two lines and the control under them. The control shown is the one the next move is made with.
 pub(super) fn spawn(panel: &mut ChildSpawnerCommands) {
-    panel
-        .spawn((ui::text("", 18.0, theme::PAPER), Told::Stakes))
-        .insert(ObserverFontRole::Display);
-    panel.spawn((ui::text("", 14.0, theme::PAPER), Told::Next));
+    panel.spawn((ui::text("", 15.0, theme::PAPER), Told::Next));
     for step in Step::ALL {
         panel
             .spawn((lay_out::rank(0.0), step))
@@ -309,8 +345,20 @@ pub(super) fn spawn(panel: &mut ChildSpawnerCommands) {
     }
 }
 
-/// Says both while our own organization is what the panel is about, at the live period.
-fn paint(scope: Scope, mut lines: Query<(&Told, &mut Text)>, mut steps: Query<(&Step, &mut Node)>) {
+/// What is at stake stands under the panel's picture, so the move and its button stay in view above both.
+pub(super) fn spawn_stakes(panel: &mut ChildSpawnerCommands) {
+    panel
+        .spawn((ui::text("", 18.0, theme::PAPER), Told::Stakes))
+        .insert(ObserverFontRole::Display);
+}
+
+/// Says both while our own organization is what the panel is about, at the live period. A line with nothing to say
+/// takes no room.
+fn paint(
+    scope: Scope,
+    mut lines: Query<(&Told, &mut Text, &mut Node), Without<Step>>,
+    mut steps: Query<(&Step, &mut Node), Without<Told>>,
+) {
     let ours = scope.client.view.as_ref().is_some_and(|view| {
         scope
             .client
@@ -318,7 +366,7 @@ fn paint(scope: Scope, mut lines: Query<(&Told, &mut Text)>, mut steps: Query<(&
             .is_none_or(|subject| subject == OrganizerSubject::Collective(view.actor_id))
     }) && scope.session.viewed_tick == scope.session.durable_tick;
     let next = ours.then(|| of(&scope.client, &scope.session)).flatten();
-    for (told, mut text) in &mut lines {
+    for (told, mut text, mut node) in &mut lines {
         let words = match told {
             Told::Stakes if ours => stakes(&scope.session),
             Told::Next => next
@@ -326,18 +374,19 @@ fn paint(scope: Scope, mut lines: Query<(&Told, &mut Text)>, mut steps: Query<(&
                 .map_or_else(String::new, |next| next.words.clone()),
             Told::Stakes => String::new(),
         };
+        show(&mut node, !words.is_empty());
         text.set_if_neq(Text::new(words));
     }
     let step = next.and_then(|next| next.step);
     for (own, mut node) in &mut steps {
-        let display = if step == Some(*own) {
-            Display::Flex
-        } else {
-            Display::None
-        };
-        if node.display != display {
-            node.display = display;
-        }
+        show(&mut node, step == Some(*own));
+    }
+}
+
+fn show(node: &mut Mut<Node>, shown: bool) {
+    let display = if shown { Display::Flex } else { Display::None };
+    if node.display != display {
+        node.display = display;
     }
 }
 

@@ -377,7 +377,8 @@ fn spawn_scene(commands: &mut Commands) {
                 display: Display::None,
                 ..column()
             },
-            ZIndex(8),
+            // Under the plan (7): the list follows the plan's height a frame late, and must not stand over it.
+            ZIndex(6),
             SceneRoot,
             Name::new("wayne.subject"),
             Pickable::IGNORE,
@@ -670,8 +671,9 @@ fn spawn_places(parent: &mut ChildSpawnerCommands, scene: &OrganizerScene) {
                 width: px(255),
                 max_height: percent(100),
                 overflow: Overflow::scroll_y(),
-                padding: UiRect::all(px(12)),
-                row_gap: px(6),
+                // Five groups with names of two lines stand in full above a plan card with a long sentence.
+                padding: UiRect::axes(px(12), px(8)),
+                row_gap: px(4),
                 ..column()
             },
             Overlay,
@@ -683,7 +685,7 @@ fn spawn_places(parent: &mut ChildSpawnerCommands, scene: &OrganizerScene) {
             BackgroundColor(theme::INK.with_alpha(0.9)),
         ))
         .with_children(|dock| {
-            dock.spawn(text("Groups and places", 28.0, theme::PAPER))
+            dock.spawn(text("Groups and places", 20.0, theme::PAPER))
                 .insert(ObserverFontRole::Display);
             if scene.mapped_aid_partners > 1 {
                 button(
@@ -2493,7 +2495,6 @@ pub(super) fn install(app: &mut App) {
         Update,
         super::county::paint_labels.in_set(ObserverSet::Paint),
     );
-    app.add_systems(Update, super::meeting::sync_rows.in_set(ObserverSet::Paint));
     app.add_systems(
         Update,
         (

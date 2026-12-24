@@ -18,12 +18,12 @@ use babylon_persistence::runtime_session::{
 };
 use babylon_practice_contract::{
     DoctrineAdoption, DoctrineLines, DoctrineStudy, OrganizerAgitationNotice,
-    OrganizerCountyWorkplace, OrganizerDoctrineNotice, OrganizerInvestigatedWorkplace,
-    OrganizerStateNodeUse, OrganizerStrikeAskForecast, OrganizerStrikeCall,
-    OrganizerStrikeForecast, OrganizerStrikeTerms, TreeKind, TreeNodeId, BINDING_MEETINGS,
-    CRITICISM_AND_SELF_CRITICISM, DETAIN_KNOWN_ORGANIZERS, DOCTRINE_NOT_OPEN,
-    FROM_THE_MASSES_TO_THE_MASSES, LABOUR_ARISTOCRACY_THESIS, OBSERVE_PUBLIC_ACTIVITY,
-    SOCIAL_INVESTIGATION, WAGE_DEMANDS, WORKPLACE_COMMITTEES,
+    OrganizerCountyLandlord, OrganizerCountyWorkplace, OrganizerDoctrineNotice,
+    OrganizerInvestigatedWorkplace, OrganizerLandlord, OrganizerStateNodeUse,
+    OrganizerStrikeAskForecast, OrganizerStrikeCall, OrganizerStrikeForecast, OrganizerStrikeTerms,
+    TreeKind, TreeNodeId, BINDING_MEETINGS, CRITICISM_AND_SELF_CRITICISM, DETAIN_KNOWN_ORGANIZERS,
+    DOCTRINE_NOT_OPEN, FROM_THE_MASSES_TO_THE_MASSES, LABOUR_ARISTOCRACY_THESIS,
+    OBSERVE_PUBLIC_ACTIVITY, SOCIAL_INVESTIGATION, WAGE_DEMANDS, WORKPLACE_COMMITTEES,
 };
 use bevy::prelude::*;
 
@@ -783,6 +783,39 @@ fn forecast(site: u8, wins_after: Option<u32>) -> OrganizerStrikeForecast {
     }
 }
 
+/// A call wins with four steps, and people are ready for two: the next move is to agitate, not to call.
+#[test]
+fn a_win_out_of_reach_sends_us_to_agitate_first() {
+    let lines = [
+        (SOCIAL_INVESTIGATION, 1),
+        (FROM_THE_MASSES_TO_THE_MASSES, 2),
+        (LABOUR_ARISTOCRACY_THESIS, 3),
+    ];
+    let told = |readiness| {
+        let mut app = playing(&lines, 2);
+        let mut row = forecast(1, Some(1));
+        row.asks[0].asked_steps = 4;
+        app.world_mut()
+            .resource_mut::<OrganizerClient>()
+            .view
+            .as_mut()
+            .expect("fixture status")
+            .strike_forecast = vec![row];
+        next(&mut app, readiness, None)
+    };
+    let short = told(2);
+    assert_eq!(short.step, Some(Step::Agitate));
+    assert!(
+        short.words.contains("if we ask for 10%.")
+            && short
+                .words
+                .contains("People there are ready to ask for 5%."),
+        "{}",
+        short.words
+    );
+    assert_eq!(told(4).step, Some(Step::Call));
+}
+
 #[test]
 fn a_call_that_cannot_win_at_our_workplace_sends_us_to_the_countys_others() {
     let lines = [
@@ -830,6 +863,53 @@ fn a_call_that_cannot_win_at_our_workplace_sends_us_to_the_countys_others() {
         "{}",
         known.words
     );
+}
+
+#[test]
+fn a_tenants_committee_large_enough_to_break_its_landlord_is_the_next_move() {
+    let told = |organized, striking| {
+        let mut app = playing(&[], 0);
+        {
+            let mut client = app.world_mut().resource_mut::<OrganizerClient>();
+            let view = client.view.as_mut().expect("fixture status");
+            view.county_landlords = vec![OrganizerCountyLandlord {
+                landlord: 7,
+                label: "Linwood".into(),
+                many: false,
+            }];
+            // 45 homes let and 3 behind leave 42 paying, and the lender needs the rent of 36.
+            view.landlords = vec![OrganizerLandlord {
+                landlord: 7,
+                homes: 48,
+                let_homes: 45,
+                behind: 3,
+                filed: 0,
+                ordered: 0,
+                evicted: 0,
+                organized,
+                striking,
+                strike_periods: u64::from(striking > 0),
+                strike_end: None,
+                sitting_rent_micros: 780_000_000,
+                asking_rent_micros: 780_000_000,
+                mortgage_due_micros: 36 * 780_000_000,
+                withheld_micros: 0,
+                receiver: false,
+            }];
+        }
+        next(&mut app, 0, None)
+    };
+    assert_eq!(told(6, 0).step, Some(Step::Line), "six homes break nobody");
+    let ready = told(12, 0);
+    assert_eq!(ready.step, Some(Step::Tenants));
+    assert!(
+        ready
+            .words
+            .starts_with("12 of 45 homes at Linwood are in the tenants' committee."),
+        "{}",
+        ready.words
+    );
+    assert_eq!(told(12, 12).step, Some(Step::Line), "one strike at a time");
 }
 
 #[test]

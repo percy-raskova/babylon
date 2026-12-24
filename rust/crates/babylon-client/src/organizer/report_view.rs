@@ -29,7 +29,7 @@ pub(super) fn spawn(commands: &mut Commands) {
                 left: percent(14),
                 right: percent(14),
                 top: px(106),
-                bottom: px(48),
+                bottom: px(16),
                 padding: UiRect::all(px(20)),
                 display: Display::None,
                 ..ui::column()
@@ -71,6 +71,9 @@ pub(super) fn spawn(commands: &mut Commands) {
                 crate::organizer::strike_cards::spawn(body);
                 crate::organizer::organize_cards::spawn(body);
                 crate::organizer::abroad_cards::spawn(body);
+                crate::organizer::meeting_cards::spawn(body);
+                crate::organizer::campaign_cards::spawn(body);
+                crate::organizer::fund_cards::spawn(body);
                 body.spawn((
                     lay_out::upright(lay_out::file(0.0), 0.0),
                     ImageNode::default(),
@@ -83,9 +86,8 @@ pub(super) fn spawn(commands: &mut Commands) {
                     ObserverFocusTarget::reading(None),
                 ));
                 crate::organizer::hearing::spawn_choices(body);
-                crate::organizer::meeting::spawn_rows(body);
                 crate::organizer::county::spawn_roster(body);
-                crate::organizer::campaign::spawn_rows(body);
+                crate::organizer::tenants::spawn_rows(body);
                 crate::organizer::government::spawn_rows(body);
                 body.spawn((ui::column(), DetailControls(OrganizerInspector::Evidence)))
                     .with_children(|controls| {

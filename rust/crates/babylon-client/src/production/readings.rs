@@ -64,6 +64,24 @@ pub(crate) fn retailer_name(captured: &str) -> String {
         .map_or_else(|| captured.to_owned(), |(_, label)| label)
 }
 
+/// The name of a business in a sentence: a workplace that stands for the businesses of an area is named by its
+/// trade and that area, and every other keeps its own name.
+pub(crate) fn business_name(captured: &str) -> String {
+    let name = captured.trim_end_matches(" cohort");
+    if !name.starts_with("representative ") {
+        return retailer_name(captured);
+    }
+    national_site_name(name)
+        .zip(name.split_once(" — "))
+        .map_or_else(
+            || captured.to_owned(),
+            |((function, _), (_, place))| {
+                let county = place.rsplit_once('/').map_or(place, |(county, _)| county);
+                format!("{} around {county}", function.label())
+            },
+        )
+}
+
 pub(crate) fn site_subject(site: &ProductionSite) -> String {
     let name = site.name.trim_end_matches(" cohort");
     let Some(function) = EconomicFunction::from_source_key(&site.function) else {

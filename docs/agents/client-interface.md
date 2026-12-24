@@ -471,9 +471,12 @@ Stage 3 built `Workspace`, its three rails and `Perspective`. These points say h
   "Organization meeting" button opens it with `Navigate::Show`, at the live period of a
   campaign that keeps an organization book. Its word in the control protocol is `"Meeting"`.
   The answers stay in the personal draft, and a reviewed ruling carries them. In god mode the
-  reading adds the contract's rule and consequence texts. The reading also lists each detention
-  of a member with the price of support and the answers "Pay support" and "Absorb", which the
-  ruling's meeting order carries as its supported members, and each member's cold contacts.
+  reading adds the contract's rule and consequence texts. `organizer/meeting_cards.rs` lays a
+  card for each act and each unanswered detention, with its two answers under it, and a
+  membership card for each member the notice names. "Pay support" and "Absorb" answer a
+  detention, and the ruling's meeting order carries the supported members. A detention that
+  allows no support offers neither. Under the cards the reading adds up the answers and lists
+  each member's cold contacts.
 - **The events** (PER-381, ADR340) are the reading `OrganizerInspector::Events`. The board's
   "Events of the period" button opens it with `Navigate::Show`. It lists the events of the
   viewed period and what each came after. The read is the full observer's, so the reading
@@ -490,15 +493,19 @@ Stage 3 built `Workspace`, its three rails and `Perspective`. These points say h
   board's "Closing report" button reopens it. It reads the session and the last committed
   organizer snapshot. A value the client does not hold is stated as not known, with the
   reason (UI-07). Its word in the control protocol is `"ClosingReport"`.
-- **The strike fund** (PER-403) is the reading `OrganizerInspector::StrikeFund`. The board's
+- **The strike fund** (PER-403) is the page `OrganizerInspector::StrikeFund`. The board's
   "Strike fund" button opens it at the live period of a campaign that offers a call of a
   stoppage. It answers "How long can we pay the members who stop?" from the committed organizer
-  view: the fund's money, the dues share, the orders for the period, the dues collected and the
-  strike pay paid in the period that closed, our members' lost pay and how long the fund lasts
-  if every member household stops. The collected and paid figures come from the closed period's
-  committed receipts, and the closing report repeats them for the final period. A figure the
-  view does not carry is stated as not known, with what is missing (UI-07). Its word in the
-  control protocol is `"StrikeFund"`.
+  view. One sentence says how long the fund lasts if every member household stops, and four
+  cards (`organizer/fund_cards.rs`) say what we have, the dues in, the strike pay out and the
+  pay a strike would cost us; the rules are in boxes. What came in and went out comes from the
+  closed period's committed receipts, and the closing report repeats them for the final period.
+  A figure the view does not carry is stated as not known, with what is missing (UI-07). Its
+  word in the control protocol is `"StrikeFund"`. The news of a period says what the fund paid in
+  strike pay (`strike_fund::paid_news`).
+- **An ask people aren't ready for** (`strike_sites::out_of_reach`): a strike can win only with an
+  ask that needs more agitation than there's been. Where to strike then says so on the card and in
+  its first sentence, and the home screen sends the player to agitate, not to call.
 - **Where to organize** (ADR360) is the reading `OrganizerInspector::OrganizeSites`. The
   board's "Where to organize" button opens it at the live period of a campaign that captured the
   workplaces of its county. It answers "Where do we organize next, and what do we know of each
@@ -532,9 +539,12 @@ Stage 3 built `Workspace`, its three rails and `Perspective`. These points say h
   must we reach before its count, and what does it cost us?": each seat with its holder and line,
   the cycle's dates with the periods left to each, our hours and fund, our programme, filings,
   door order and reach, a petition's signatures against the statute's minimum, the roads and the
-  closed road of a new party, and each count the page holds, opened on its rows. Its controls
-  draft the campaign's acts (declare, file for a seat on each road, canvass, send the members to
-  doors or back to work); a control the contract would refuse says so by the refusal's name. The
+  closed road of a new party, and each count the page holds, opened on its rows.
+  `organizer/campaign_cards.rs` lays the dates, the programmes, the doors, the members' hours and
+  the seats as cards, with the campaign's acts under them (declare, file for a seat on each open
+  road, canvass, send the members to doors or back to work). An act the contract would refuse has
+  no button, and its card says why by the refusal's name. `organizer/sheets.rs` is the card that
+  this board, the meeting and Where to organize share: use it for a new board. The
   known page comes on the organizer's snapshot; in god mode the full view reads
   `ObserverEconomyReader::county_government` (`organizer/government_read.rs`). A value the page
   does not hold is stated as not held, by name (UI-07). Its word in the control protocol is

@@ -13,15 +13,14 @@
 use std::fmt::Write as _;
 
 use babylon_persistence::national_economy::government::{
-    ClosedRoadKind, ContestPage, CountyGovernmentPage, CountyLedgerPage, CyclePage, Known, LawLine,
-    NotHeld, PrimaryPage,
+    ClosedRoadKind, ContestPage, CountyGovernmentPage, CountyLedgerPage, Known, LawLine, NotHeld,
+    PrimaryPage,
 };
 use babylon_persistence::runtime_session::{self, CountyReviewProjection};
 use babylon_practice_contract::{
     Candidacy, CountyLapsedMotion, CountyMotion, CountyRollCall, EnactingAct, Filing,
     LawJurisdiction, LawRow, LawRowId, LawStatus, LawValue, Lever, Nominee, OrganizerBill,
-    OrganizerElectionBook, OrganizerStrikeTerms, PartyLine, PositionKey, Road, RowCount, SeatVote,
-    MICHIGAN,
+    PartyLine, PositionKey, Road, RowCount, SeatVote, MICHIGAN,
 };
 
 use crate::human_numbers;
@@ -121,7 +120,7 @@ pub(super) const fn lever_words(lever: Lever) -> &'static str {
         Lever::MinimumWage => "the minimum wage",
         Lever::LocalLabourPreemption => "no local labour rule for private employers",
         Lever::PublicStrikeBan => "no strike by a public employee",
-        Lever::CountyRelief => "what the county's relief pays for a unit",
+        Lever::CountyRelief => "what the county's relief pays each person on it",
     }
 }
 
@@ -156,7 +155,7 @@ pub(super) fn value_words(value: &LawValue) -> String {
             .iter()
             .map(|step| {
                 format!(
-                    "{} a unit a period from period {}",
+                    "{} a period for each person on it, from period {}",
                     human_numbers::money(step.unit_micros),
                     step.from_period
                 )
@@ -182,7 +181,7 @@ pub(super) fn bill_words(bill: OrganizerBill) -> String {
             human_numbers::money(rate.hourly_micros)
         ),
         OrganizerBill::CountyRelief(unit) => format!(
-            "county relief of {} a unit a period",
+            "county relief of {} a period for each person on it",
             human_numbers::money(unit.unit_micros)
         ),
     }
@@ -294,7 +293,7 @@ pub(super) fn seats(text: &mut String, page: &CountyGovernmentPage, names: Names
 }
 
 /// Seat numbers in order as their runs: "Seat 9", "Seats 1 to 8, 10 to 15".
-fn seat_numbers(numbers: &[u16]) -> String {
+pub(super) fn seat_numbers(numbers: &[u16]) -> String {
     let runs: Vec<_> = numbers
         .chunk_by(|low, high| low.checked_add(1) == Some(*high))
         .filter_map(|run| match run {
@@ -309,37 +308,12 @@ fn seat_numbers(numbers: &[u16]) -> String {
 
 /// When a date of the cycle falls against the page's period: the periods left to it, or that it
 /// has passed.
-fn left(period: u64, at: u64) -> String {
+pub(super) fn left(period: u64, at: u64) -> String {
     match at.checked_sub(period) {
         Some(0) => "this period".into(),
         Some(periods) => format!("{} left", counted(periods, "period", "periods")),
         None => "passed".into(),
     }
-}
-
-/// The cycle's dates, each with the periods left to it from `period`.
-pub(super) fn cycle(text: &mut String, cycle: Option<&CyclePage>, period: u64) {
-    let Some(cycle) = cycle else {
-        text.push_str("\n\nTHE CYCLE · the game holds no election after this period.");
-        return;
-    };
-    let _ = write!(
-        text,
-        "\n\nTHE CYCLE OF {} · read at period {period}\nFiling in a party's primary closes · period {} · {}\nQualifying petitions without party affiliation close · period {} · {}\nThe primary is counted · period {} · {}; its nominees are news in period {}\nThe general election is counted · period {} · {}; news in period {}\nThe members elected take their seats · period {} · {}",
-        cycle.election_year,
-        cycle.filing_closes,
-        left(period, cycle.filing_closes),
-        cycle.qualifying_closes,
-        left(period, cycle.qualifying_closes),
-        cycle.primary,
-        left(period, cycle.primary),
-        cycle.nominees_news,
-        cycle.count,
-        left(period, cycle.count),
-        cycle.count_news,
-        cycle.seated,
-        left(period, cycle.seated)
-    );
 }
 
 /// A count's totals: each slate's votes and the winner, or the totals not held, by name.
@@ -721,90 +695,5 @@ pub(super) fn ledger(text: &mut String, page: &CountyGovernmentPage) {
         Known::NotHeld(refusal) => {
             let _ = write!(text, "\nNot known: {refusal}.");
         }
-    }
-}
-
-/// Our election book: the campaign, its programme, its candidacies, the members' order, its
-/// reach, and the seats we hold.
-pub(super) fn book(
-    text: &mut String,
-    book: Option<&OrganizerElectionBook>,
-    workplace: &dyn Fn(OrganizerStrikeTerms) -> String,
-) {
-    text.push_str("\n\nOUR CAMPAIGN");
-    let Some(book) = book else {
-        text.push_str("\nThis game has no organizer campaigning in the county.");
-        return;
-    };
-    match &book.campaign {
-        None => text.push_str(
-            "\nWe have declared no campaign. Declaring one pledges a programme and opens filing, the canvass and the members' door order.",
-        ),
-        Some(campaign) => {
-            let _ = write!(
-                text,
-                "\nDeclared in period {} for the election of {}\nProgramme · {}",
-                campaign.declared_period,
-                campaign.election_year,
-                campaign
-                    .programme
-                    .bills()
-                    .into_iter()
-                    .map(bill_words)
-                    .collect::<Vec<_>>()
-                    .join(" · ")
-            );
-            for candidacy in &campaign.candidacies {
-                let _ = write!(
-                    text,
-                    "\nWe stand for seat {} · {} · naming {} · filed in period {}",
-                    candidacy.seat,
-                    road_words(candidacy.road),
-                    candidacy.member.party_name(),
-                    candidacy.filed_period
-                );
-            }
-            if campaign.candidacies.is_empty() {
-                text.push_str("\nWe have filed for no seat.");
-            }
-            let _ = write!(
-                text,
-                "\nThe members' contact hours go to · {}",
-                match campaign.members_to {
-                    babylon_practice_contract::OrganizerMemberHours::Doors => {
-                        "doors in our home district"
-                    }
-                    babylon_practice_contract::OrganizerMemberHours::Workplaces => {
-                        "their workplaces"
-                    }
-                }
-            );
-            let _ = write!(
-                text,
-                "\nReached at doors in our home district · {}",
-                counted(campaign.doors, "household", "households")
-            );
-            for reach in &campaign.workplaces {
-                let _ = write!(
-                    text,
-                    "\nReached at work · {} · {}",
-                    workplace(reach.workplace),
-                    counted(reach.households, "household", "households")
-                );
-            }
-        }
-    }
-    if book.seats.is_empty() {
-        text.push_str("\nWe hold no seat.");
-    } else {
-        let _ = write!(
-            text,
-            "\nWe hold seats · {}",
-            book.seats
-                .iter()
-                .map(u16::to_string)
-                .collect::<Vec<_>>()
-                .join(", ")
-        );
     }
 }

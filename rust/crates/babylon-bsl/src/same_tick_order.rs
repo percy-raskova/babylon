@@ -161,7 +161,7 @@ pub struct GovernedE059Disposition {
 const DISPOSITION_OWNER: &str = "Director";
 const DISPOSITION_DATE: &str = "2026-08-23";
 const DISPOSITION_ADR: &str = "ADR224";
-const GOVERNED_E059_CARDINALITY: usize = 4;
+const GOVERNED_E059_CARDINALITY: usize = 3;
 const CONDITIONAL_SET: EarliestWriterSemantics = EarliestWriterSemantics {
     unconditional: false,
     has_set: true,
@@ -175,21 +175,6 @@ const CONDITIONAL_NON_SET: EarliestWriterSemantics = EarliestWriterSemantics {
 
 /// The complete field-keyed E059 disposition table ratified by ADR224.
 pub const GOVERNED_E059_DISPOSITIONS: &[GovernedE059Disposition] = &[
-    GovernedE059Disposition {
-        field: "institution/rent-pool",
-        allowed_writers: &[
-            "imperial-rent/r02-extraction-credit",
-            "imperial-rent/r04-tribute-credit",
-        ],
-        allowed_earliest_writers: &[GovernedEarliestWriter {
-            rule_id: "imperial-rent/r02-extraction-credit",
-            semantics: CONDITIONAL_NON_SET,
-        }],
-        reason: "the durable rent pool receives separate extraction and tribute credits",
-        owner: DISPOSITION_OWNER,
-        date: DISPOSITION_DATE,
-        adr: DISPOSITION_ADR,
-    },
     GovernedE059Disposition {
         field: "social-class/active",
         allowed_writers: &[
@@ -226,19 +211,11 @@ pub const GOVERNED_E059_DISPOSITIONS: &[GovernedE059Disposition] = &[
         allowed_writers: &[
             "decomposition/p04-enforcer-intake",
             "decomposition/p05-ip-intake",
-            "imperial-rent/r01-extraction",
-            "imperial-rent/r03-tribute",
         ],
-        allowed_earliest_writers: &[
-            GovernedEarliestWriter {
-                rule_id: "decomposition/p04-enforcer-intake",
-                semantics: CONDITIONAL_NON_SET,
-            },
-            GovernedEarliestWriter {
-                rule_id: "imperial-rent/r01-extraction",
-                semantics: CONDITIONAL_NON_SET,
-            },
-        ],
+        allowed_earliest_writers: &[GovernedEarliestWriter {
+            rule_id: "decomposition/p04-enforcer-intake",
+            semantics: CONDITIONAL_NON_SET,
+        }],
         reason: "wealth is a durable stock changed by transfers and decomposition",
         owner: DISPOSITION_OWNER,
         date: DISPOSITION_DATE,
@@ -1643,8 +1620,6 @@ mod tests {
     const DISPOSSESSION_BSL: &str =
         include_str!("../../babylon-tick/content/rules/dispossession.bsl");
     const METABOLISM_BSL: &str = include_str!("../../babylon-tick/content/rules/metabolism.bsl");
-    const IMPERIAL_RENT_BSL: &str =
-        include_str!("../../babylon-tick/content/rules/imperial-rent.bsl");
     const VITALITY_ATTRITION_BSL: &str =
         include_str!("../../babylon-tick/content/rules/vitality-attrition.bsl");
     const AUDITED_SOLO_PACKS: &[(&str, &str)] = &[
@@ -1652,10 +1627,9 @@ mod tests {
         ("control-ratio", CONTROL_RATIO_BSL),
         ("dispossession", DISPOSSESSION_BSL),
         ("metabolism", METABOLISM_BSL),
-        ("imperial-rent", IMPERIAL_RENT_BSL),
         ("vitality-attrition", VITALITY_ATTRITION_BSL),
     ];
-    const GOVERNED_DISPOSITION_PACKS: &[&str] = &[DECOMPOSITION_BSL, IMPERIAL_RENT_BSL];
+    const GOVERNED_DISPOSITION_PACKS: &[&str] = &[DECOMPOSITION_BSL];
 
     fn append_fan_ins(
         findings: &mut Vec<(&'static str, String)>,
@@ -1678,8 +1652,6 @@ mod tests {
             ("decomposition+control-ratio", "social-class/active"),
             ("decomposition+control-ratio", "social-class/population"),
             ("decomposition+control-ratio", "social-class/wealth"),
-            ("imperial-rent", "institution/rent-pool"),
-            ("imperial-rent", "social-class/wealth"),
         ]
         .into_iter()
         .map(|(pack, field)| (pack, field.to_owned()))
@@ -1793,8 +1765,8 @@ mod tests {
     fn refusal_2_inventory_over_the_whole_landed_corpus() {
         assert_eq!(
             AUDITED_SOLO_PACKS.len(),
-            6,
-            "six landed rule-bearing packs are auditable as solo content sets"
+            5,
+            "five landed rule-bearing packs are auditable as solo content sets"
         );
 
         let mut got: Vec<(&str, String)> = Vec::new();
@@ -1826,7 +1798,7 @@ mod tests {
 
     #[test]
     fn the_governed_table_has_exact_cardinality_unique_keys_and_provenance() {
-        assert_eq!(GOVERNED_E059_DISPOSITIONS.len(), 4);
+        assert_eq!(GOVERNED_E059_DISPOSITIONS.len(), 3);
         assert!(e059_table_is_valid(GOVERNED_E059_DISPOSITIONS));
 
         let e059_keys: HashSet<&str> = GOVERNED_E059_DISPOSITIONS

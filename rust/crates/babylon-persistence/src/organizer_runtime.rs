@@ -1,5 +1,6 @@
 //! Durable organizer admission and actor-safe snapshots on the existing runtime.
 
+mod abroad;
 mod collection_preview;
 pub(crate) mod county_debt;
 pub(crate) mod county_review;
@@ -19,6 +20,9 @@ pub(crate) mod state_nodes;
 mod strike_fund;
 mod strike_pay;
 
+pub use abroad::{
+    AbroadPage, BreakCause, HomeMeasures, RegionAbroad, RegionHolder, RegionLoss, RegionStanding,
+};
 pub use collection_preview::OrganizerCollectionPreview;
 
 pub(crate) use material_preview::decimal_i128;

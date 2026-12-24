@@ -39,15 +39,14 @@ ADR441_members_tend_common_land:
 
     C3. THE SOIL. The engine writes the hours onto the land of the state that
     the organization works in (`land/common-hours`), and the soil rule reads
-    them. An hour given to the land undoes what an hour of the opening's farm
-    work there wears. So half as many hours as the farms take undo half the
-    opening's wear, and no number of ours says how many are enough. The soil
-    never passes the most it can come back to, and what is gone for good stays
-    gone.
-    Hour for hour is designed for play (Amendment AO): it comes to about
-    1.3 acres kept for a period by an hour's work, and no published rate for
-    tending by hand was found to set it against. It runs at the soil's own
-    pace, so mending is never faster than the wear it undoes.
+    them. An hour given to the land saves what an hour of the opening's farm
+    work there wears. So half as many hours as the farms take save half the
+    opening's wear. Their work keeps soil and makes none: it never saves more
+    than the farms wear, and only what forms by itself comes back.
+    Hour for hour is DESIGNED for play (Amendment AO): it comes to about 1.3
+    acres kept for a period by an hour's work, and a search found no
+    published rate for tending land by hand, with cover crops, terraces or
+    compost, to set it against.
 
     C4. THE FOOD. The same hours grow food by hand: 1.29 kilograms an hour, a
     measured mean of thirteen gardens over a year, less on worn soil. That is
@@ -72,7 +71,7 @@ ADR441_members_tend_common_land:
     turns when the hours of farming itself are ours to give. That follows from
     C3 and nothing else is written to make it so.
   consequences: |
-    The hours of one period grow food and mend soil two periods later: the
+    The hours of one period grow food and save soil two periods later: the
     meeting closes a period, the engine reads it in the next, and the rule and
     the harvest come in the one after.
 

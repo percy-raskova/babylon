@@ -43,21 +43,23 @@ ADR440_farming_wears_the_soil:
 
     L2. WEAR. The rule `metabolism/soil` runs in the metabolism slot, before
     the material period, on what the last harvest was:
-      use   = batches the farms made / batches they were planned to make as
-              the game opened
-      wear  = pace x open wear x use x soil
-      back  = pace x ceiling
-      the ceiling falls by a tenth of the wear, and the soil goes to
-      soil + back - wear, never over the ceiling.
+      use    = batches the farms made / batches they were planned to make as
+               the game opened
+      wear   = pace x open wear x use x soil
+      formed = pace x the opening's soil
+      the soil goes to soil + formed - wear, never over the opening's.
     `open wear` is measured: the tons that a place's cropland loses to water
-    and wind over the tons it can lose and stay as it is. So there is a line
-    that no number of ours draws. Under one the soil holds; over it the soil
-    falls until it is thin enough to lose no more than comes back. That lower
-    level is a plateau and no recovery, and it keeps sinking with the ceiling,
-    because some of every loss is for good.
+    and wind over the tons that form there. So there is a line that no number
+    of ours draws. Under one the soil holds; over it the soil falls, and
+    every place in the country and abroad is over it. What is lost never
+    comes back in anyone's lifetime, which carries the ruling that part of a
+    loss is for good, because soil forms that slowly and for no other reason: a
+    share set aside as lost for good was tried, changed nothing within a
+    game at the real rate, and was taken out.
 
-    L3. WHAT WORN SOIL COSTS. It does not refuse to grow food. The same food
-    takes more work: hours a batch = (1 - farm share) + farm share / soil,
+    L3. WHAT WORN SOIL COSTS. It does not refuse to grow food. It yields less
+    for the same work: hours a batch = (1 - farm share) + farm share / yield,
+    where yield = 1 - yield loss x the part of the soil that is gone,
     against the opening's. The engine holds that one factor for each process
     (`ProcessGround`) and every plan, hire, cost, price and labour value
     already reads a batch's hours from the one place it enters. Nothing else
@@ -72,55 +74,52 @@ ADR440_farming_wears_the_soil:
     it sent has to come off the land at home, which is worked harder and
     wears faster.
 
-    L5. THE NUMBERS. Measured: acres and erosion by state in 2022 (USDA
-    National Resources Inventory, 5 tons an acre a year as the bearable
-    loss); arable land by country in 2021 (FAO by the World Bank); erosion
-    abroad by continent (Borrelli and others, 2017, against 10 tonnes a
-    hectare). `tools/farmland_2022_sources.json` names each with its license,
-    and `tools/make_farmland_reference.py` writes the table from them.
-    Derived: `farm_share_bps` 3,620, the farm part of the game's food jobs;
-    `pace_ppm` 385, the part of the plough layer that a period of bearable
-    work takes: 5 tons a year of the 1,000 tons in the top 6.7 inches of an
-    acre (Penn State Extension), over thirteen periods. Good care makes
-    about that much topsoil again: an inch of 167 tons an acre in some 30
-    years (Iowa State University Extension).
-    What comes back is the same 5 tons a year, the Department of
-    Agriculture's bearable loss, and that is the kindest published figure:
-    soil left alone forms at 0.036 millimeters a year in the mean of the
-    studies Montgomery gathered (2007, PNAS 104), about a fifth of a ton an
-    acre.
-    Designed for play (Amendment AO), with no source for its size:
-    `lasting_bps` 1,000, a tenth of each loss never comes back; and L3's
-    form, in which farm work rises one for one as the plough layer thins.
-    Field trials find less: about 4% lower yields for every 10 centimeters
-    lost (Bakker, Govers and Rounsevell, 2004).
-    Abroad the erosion is by water alone, a continent's mean brought to
-    cropland by the world's ratio of the two.
+    L5. THE NUMBERS, all sourced. Measured: acres and erosion by state in
+    2022 (USDA National Resources Inventory, tables 2, 15 and 16); arable
+    land by country in 2021 (FAO by the World Bank); erosion abroad by
+    continent (Borrelli and others, 2017), which is by water alone, so windy
+    land abroad wears faster than the game says.
+    `tools/farmland_2022_sources.json` names each with its license, and
+    `tools/make_farmland_reference.py` writes the table from them.
+    Derived: `farm_share_bps` 3,620, the farm part of the game's food jobs.
+    `formed_pounds` 423 an acre a year: soil forms at 0.036 millimeters a
+    year in the mean of the studies Montgomery gathered (2007, PNAS), of a
+    plough layer of 6.7 inches that weighs 1,000 tons an acre (Penn State
+    Extension). `pace_ppb` 16,272, the same soil as a part of the plough
+    layer in a period. It is the one number that sets the speed, wear and
+    forming alike, so a mod turns it up there. `yield_loss_bps` 681: about 4%
+    of the harvest for every 10 centimeters of soil, which a review of field
+    trials calls realistic (Bakker, Govers and Rounsevell, 2004). The review
+    finds that the loss steepens as more soil goes, and its summary gives no
+    curve, so ours is a straight line.
 
-    OVER A WHOLE GAME, by estimate at the opening's work: at period 260 New
-    Mexico keeps 71% of its plough layer, Texas 92% and Michigan 99.5%, and
-    food takes about 0.7% more work at home and 1.6% abroad. Farms worked a
-    quarter harder from period 45 keep 65%, 89% and 99.3%. So in twenty
-    years the rift is read in tons and on the worst land, and hardly in what
-    food costs.
+    CORRECTED, 2026-12-24. Until this day the soil ran at ten times the
+    measured pace, so that worn soil would show within a year; what came back
+    was the Department of Agriculture's tolerable loss, 5 tons an acre a
+    year, which is a limit for planning and not soil that grows; a tenth of
+    each loss was set aside as lost for good; and farm work rose one for one
+    as the soil went. The board then said New Mexico had 53% of its soil left
+    after four years, beside tons that say otherwise: the survey's 23.1 tons
+    an acre a year (0.56 by water and 22.5, give or take 2.6, by wind, on
+    cropland alone) are 92 tons in four years, 9% of the plough layer. A
+    share on the map has to agree with the tons beside it, and the Director asked
+    the same day for a realistic simulation. No number of the soil's is now
+    set for play.
 
-    CORRECTED, 2026-12-24. Until this day the pace ran at 4,000, ten times
-    the measured one, so that worn soil would show within a year. The board then
-    said New Mexico had 53% of its soil left after four years, beside tons
-    that say otherwise: the survey's 23.1 tons an acre a year (0.56 by water
-    and 22.5, give or take 2.6, by wind, on cropland alone; the 2022
-    inventory, tables 15 and 16) are 92 tons in four years, 9% of the plough
-    layer before any comes back. That 47% stands for about forty years of
-    the same farming. A share on the map has to agree with the tons beside
-    it, so the pace is the measured one. The rift is slow and it adds up: a
-    mod can make it faster with one number.
+    OVER A WHOLE GAME, by estimate at the opening's work: at period 260, twenty
+    years, New Mexico keeps 63% of its plough layer, Texas 83% and Michigan
+    95%; the country 91% and the regions abroad 90%. Farms worked a quarter
+    harder from period 45 keep 58%, 80% and 94%. Food takes about 0.2% more
+    work at home and 0.3% abroad. So the rift is read in soil and tons, and
+    hardly in what food costs: dry years are where land will bite, and water
+    and climate are their own record.
 
     L6. THE PLAYER. Once a year, every thirteenth period, the news says what
-    the country's fields lost and what can come back, how much more work the
+    the country's fields lost and what can form, how much more work the
     same food takes, how much of other people's soil the food bought abroad
     cost, and which place here is worn most. The board The land lists the
     most worn places, Michigan, and the twelve regions abroad, each with the
-    soil it has left, the most it could come back to and what it lost. These
+    soil it has left, what it lost and the years that takes to form. These
     are published figures, so every view shows them. The act that heals land
     is ADR441, in the form ADR190 ruled: mutual aid that happens to raise
     soil, as large as the hours the members have to give, with no threshold. On the World map the key 9 colors every county by
@@ -133,7 +132,7 @@ ADR440_farming_wears_the_soil:
     county: the survey publishes states. Alaska, the District of Columbia and
     the Pacific dependencies have no figures, so no soil wears there.
   consequences: |
-    The three games below ran at the first pace, 4,000.
+    The three games below ran on the first numbers (see CORRECTED).
 
     MEASURED, 2026-12-23, the game's own country with every region abroad held
     (`police_bps` 10000) so that nothing else moves, with the soil's pace and

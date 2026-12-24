@@ -66,6 +66,7 @@ pub(super) fn availability(term: ChoiceAvailability) -> String {
         ChoiceAvailability::Historical => "This is the past · go back to now to decide".into(),
         ChoiceAvailability::Complete => "Campaign complete".into(),
         ChoiceAvailability::Busy => "The period is playing out".into(),
+        ChoiceAvailability::Waiting => "One moment".into(),
         ChoiceAvailability::Accepted { resolves_period } => {
             format!("Set for period {resolves_period}")
         }
@@ -213,7 +214,9 @@ pub(super) fn review_reason(
             .err()
             .unwrap_or_default(),
         // A set plan is not held up: its card says the period it is set for.
-        ChoiceAvailability::Accepted { .. } | ChoiceAvailability::Busy => String::new(),
+        ChoiceAvailability::Accepted { .. }
+        | ChoiceAvailability::Busy
+        | ChoiceAvailability::Waiting => String::new(),
         blocked => format!(
             "We cannot confirm this now: {}. {saving}",
             availability(blocked).trim_end_matches('.')

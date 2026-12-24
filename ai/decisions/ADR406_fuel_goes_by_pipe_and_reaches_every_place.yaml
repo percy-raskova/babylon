@@ -52,7 +52,27 @@ ADR406_fuel_goes_by_pipe_and_reaches_every_place:
     R4. The way that costs least still decides among the ways that are open
     (ADR405), and a lane's room still counts what is asked of it.
   measured: |
-    Pending the games.
+    Two games of 52 periods with nobody acting, alike but for this record.
+
+    In period 7 Nantucket works 1.31 million hours with it and 191 thousand
+    without, the North Slope 934 thousand and 528 thousand, and Kalawao 8.0
+    thousand and 4.2 thousand. Over half of the food need goes unmet somewhere in
+    41 of the 52 periods without it (the North Slope from period 12, Nantucket
+    from 19, Kalawao from 33, the Minor Outlying Islands from 42, Sitka in 20 and
+    21). With it only Kalawao (67 people) goes short, from period 41.
+
+    At home 158.6 million people work at the end with it and 157.9 million
+    without. The worst 13 periods are 2.2 in 100 down and 2.3, against a limit
+    of 15. Puerto Rico ends with 1.46 million at work and 1.38 million.
+
+    The part of each region's hours that goes to others, in points of 100, averaged
+    over periods 16 to 30 and over 40 to 52, without it and then with it:
+    Sub-Saharan Africa 42.2 and 42.0, then 15.1 and 18.9; Mexico 38.6 and 38.6,
+    then 37.8 and 36.9; Russia 45.6 and 45.0, then 48.7 and 45.4; China 47.0 and
+    47.4, then 40.8 and 42.5; India 59.4 and 59.5, then 56.9 and 56.4; Latin
+    America 40.1 and 39.8, then 36.9 and 36.7; the rest of Asia 41.8 and 42.7,
+    then 33.3 and 33.5; West Asia and North Africa 48.4 and 48.4, then 49.7 and
+    49.3. ADR405 has how far games alike but for their session's name differ.
   alternatives_rejected:
     - >-
       Leave it to food stamps, a rule of their own that is built and waits. With them the people of the North Slope

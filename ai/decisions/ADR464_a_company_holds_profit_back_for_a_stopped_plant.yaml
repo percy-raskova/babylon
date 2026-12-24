@@ -1,0 +1,83 @@
+ADR464_a_company_holds_profit_back_for_a_stopped_plant:
+  status: accepted
+  date: '2026-12-24'
+  title: Before it pays its shareholders, a company holds back what it takes to restart a stopped plant of its own that would pay
+  issue: PER-370
+  evidence_class: Derived (ADR314 A19, ADR318 L1); the least return of ten per cent a year is Designed, the same as growth out of surplus asks
+  authority:
+    - >-
+      The Director, 2026-11-21, on the design of how the economy adjusts:
+      "Approve: plan and build". Its A19: "A company or an owner puts
+      earnings and credit into uses in order of their rate of profit: adding
+      to a workplace that sold out, buying a shut or failing one, founding a
+      new one, in any place, at home or abroad. The order and the budget
+      decide. Nothing is put where it would earn less than money costs."
+    - >-
+      The Director, 2026-11-22, asked whether an owner may keep a losing
+      workplace open with their own money: "While it's their best use".
+      ADR318 L1, written from it: "A company has other uses, so it puts in
+      nothing and cuts its losses."
+  context: |
+    A stopped workplace is tested at the very end of a close (ADR380): would
+    its buyers pay for what they were turned away from, and can its inputs be
+    had? Its owner then puts in money from its own spare. By that time a
+    company has paid its shareholders everything its workplaces paid it at
+    the same close, so its spare is nothing and stays nothing. At turn 30 of
+    a game played with ADR380 R4 and R5, 53 stopped makers of goods were
+    tested, 24 passed, and not one got any money. Their companies had paid
+    their shareholders in the same turn.
+
+    So the rate of profit ordered nothing here: the money left before the
+    question was asked.
+  decision: |
+    R1. A PLANT ASKS. A stopped workplace that passes the test, whose owner is
+    a company that has not the money, leaves on record what its restart takes.
+    The record lasts one close.
+
+    R2. THE COMPANY HOLDS BACK BEFORE IT PAYS OUT. At its next payout it keeps
+    the sum of what its plants asked, or all it has where that is less, and
+    pays its shareholders the rest.
+
+    R3. EVERY PLANT IS JUDGED AGAIN. The test runs at the end of the same
+    close with that close's figures. The money goes to the plants that pass,
+    best earning on its money first (ADR380's order). What none takes stays in
+    the company's own cash. It is held again only if a plant asks again, and
+    paid out at the next payout otherwise. Nothing is kept for good.
+
+    R4. A LOSING PLANT GETS NOTHING. A company puts money into a restart only
+    where the plant would earn at least `company_restart_return_bps` a year on
+    it: 1000, ten per cent. Money held for a stopped plant pays no other
+    workplace's wages.
+
+    R5. THE MONEY IS IN THE BOOKS ALL THE WHILE. It is cash of the company, in
+    its accounts and in every national sum. Each company that was asked has a
+    receipt: how many plants asked, what they asked, what it held and what
+    they took. The workplace's page shows it beside the company's accounts.
+
+    R6. Households that own a business, and public bodies, are as before: they
+    pay from what they have beyond their own needs.
+  not_decided: |
+    A company still weighs no restart against machines for a plant that sold
+    out, and founds no new workplace. That is the ranking of ADR314 A19 among
+    all of a company's uses (ADR420's second step). It would take this rule's
+    record as one of the uses it ranks.
+  consequences: |
+    A stopped plant waits at least one turn longer than its test: it asks at
+    one close and is paid at the next. Shareholders get less in the turns when
+    a plant of theirs could start again. A game saved without the setting
+    plays on as it did. Catalogs that do not set it keep every byte.
+  verification:
+    - >-
+      adjustment/restart.rs a_plant_that_would_pay_asks_its_company_until_it_is_paid,
+      a_plant_that_would_earn_too_little_gets_nothing_and_asks_nothing and
+      money_held_for_a_stopped_plant_pays_no_wages
+    - >-
+      tests/company_restarts.rs a_company_holds_back_what_a_plant_asked_and_pays_out_the_rest
+      and what_no_plant_took_is_paid_out_at_the_next_close
+    - material_staffing/tests.rs what_a_restart_asked_of_a_company_is_read_where_the_world_keeps_it
+  related:
+    - ADR297_company_consolidation_and_finite_choice
+    - ADR314_how_the_economy_adjusts
+    - ADR318_who_carries_a_losing_workplace
+    - ADR380_an_owner_restarts_the_part_it_can_pay
+    - ADR383_owners_are_paid_after_the_money_a_workplace_opens_on

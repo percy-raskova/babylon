@@ -1667,7 +1667,8 @@ fn counted(period: &BenchPeriod) -> [u64; 8] {
             | AdjustmentReceipt::DeliveryPayment(_)
             | AdjustmentReceipt::RestockSizing(_)
             | AdjustmentReceipt::Bill(_)
-            | AdjustmentReceipt::PublicDebt(_) => continue,
+            | AdjustmentReceipt::PublicDebt(_)
+            | AdjustmentReceipt::HeldForRestart(_) => continue,
         };
         counts[at] += 1;
     }
@@ -3443,7 +3444,8 @@ fn a_strike_moves_its_suppliers_and_buyers_on_the_tick() {
     }
 }
 
-/// The country a new national game plays, as the runs on the tick read it. `BABYLON_TICK_BILLS` (`on` or `off`)
+/// The country a new national game plays, as the runs on the tick read it. `BABYLON_TICK_COMPANY_RESTARTS` (a return in
+/// basis points or `off`) sets what companies hold back for stopped plants. `BABYLON_TICK_BILLS` (`on` or `off`)
 /// sets bills between businesses (PER-393) for a measuring run; unset, the game's own setting stands.
 fn captured_game() -> CapturedEconomicCatalog {
     captured_from(&game_defines())
@@ -3464,6 +3466,7 @@ fn captured_game_with_orders_given() -> CapturedEconomicCatalog {
 fn game_defines() -> Vec<u8> {
     let defines = String::from_utf8(RecordedWorld::Game.defines(OPENING_GAME))
         .expect("the game's defines are text");
+    let defines = with_company_restarts_asked(defines);
     let Ok(asked) = std::env::var("BABYLON_TICK_BILLS") else {
         return defines.into_bytes();
     };
@@ -3479,6 +3482,22 @@ fn game_defines() -> Vec<u8> {
         other => panic!("BABYLON_TICK_BILLS is on or off, not {other}"),
     }
     .into_bytes()
+}
+
+/// The defines with the least yearly return for which a company holds money back for its stopped plants (ADR464) that
+/// `BABYLON_TICK_COMPANY_RESTARTS` asks for, or without the line where it is `off`.
+fn with_company_restarts_asked(defines: String) -> String {
+    let Ok(asked) = std::env::var("BABYLON_TICK_COMPANY_RESTARTS") else {
+        return defines;
+    };
+    let line = "company_restart_return_bps = 1000\n";
+    assert_eq!(defines.matches(line).count(), 1, "the game's one return");
+    let written = if asked == "off" {
+        String::new()
+    } else {
+        format!("company_restart_return_bps = {asked}\n")
+    };
+    defines.replace(line, &written)
 }
 
 fn captured_from(defines: &[u8]) -> CapturedEconomicCatalog {

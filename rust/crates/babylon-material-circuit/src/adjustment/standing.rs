@@ -35,6 +35,9 @@ pub struct WorkplaceStandingRow {
     pub periods_since_work: u64,
     /// The same, counted again from 0 at a restart: the restart's test reads it.
     pub quiet_periods: u64,
+    /// The whole dollars its restart asked of the company that owns it at the last close and did not get, 0 where it
+    /// asked nothing: the company holds them back at the next close before it pays its shareholders (ADR464).
+    pub restart_asks: u64,
 }
 
 impl WorkplaceStandingRow {
@@ -45,6 +48,7 @@ impl WorkplaceStandingRow {
             hold: StopHold::Free,
             periods_since_work: 0,
             quiet_periods: 0,
+            restart_asks: 0,
         }
     }
 }
@@ -100,6 +104,13 @@ impl WorkplaceStanding {
                 |_| WorkplaceStandingRow::new(site),
                 |index| self.rows[index],
             )
+    }
+
+    /// Every workplace's restart asks nothing: what was asked at the last close is judged again.
+    pub(crate) fn clear_asks(&mut self) {
+        for row in &mut self.rows {
+            row.restart_asks = 0;
+        }
     }
 
     /// The row of a workplace for change, made at the opening's values when there is none; rows stay in site

@@ -1,9 +1,10 @@
 //! Frozen parent budgets and exact ultimate distributions.
+use super::hold_back::{self, Asked};
 use super::{CompanyDistributionReceipt, CompanyPayoutPolicy, Result};
 use crate::valuation::CostClose;
 use crate::{
-    AccountId, CashTransferPurpose, CompanyId, MaterialCatalog, MaterialCircuitError,
-    MonetaryCircuit, MoneyTransferReceipt,
+    AccountId, CashTransferPurpose, CompanyId, HeldForRestartReceipt, MaterialCatalog,
+    MaterialCircuitError, MonetaryCircuit, MoneyTransferReceipt,
 };
 use babylon_kernel::currency::Currency;
 use std::collections::{BTreeMap, BTreeSet};
@@ -61,15 +62,18 @@ pub(crate) fn validate_company_accounts(
     }
     Ok(())
 }
+/// What the companies paid their shareholders, and what they held back for their stopped plants first (ADR464).
+pub(super) type Paid = (Vec<CompanyDistributionReceipt>, Vec<HeldForRestartReceipt>);
+
 pub(super) fn pay(
     catalog: &MaterialCatalog,
     period: u64,
-    e: &mut MonetaryCircuit,
+    (e, asked): (&mut MonetaryCircuit, &Asked),
     costs: &mut CostClose,
     movements: &mut Vec<MoneyTransferReceipt>,
-) -> Result<Vec<CompanyDistributionReceipt>> {
+) -> Result<Paid> {
     if catalog.company_payouts.is_empty() {
-        return Ok(Vec::new());
+        return Ok((Vec::new(), Vec::new()));
     }
     let mut commitments = BTreeMap::<CompanyId, Currency>::new();
     for order in &e.financial.contributions {
@@ -78,15 +82,21 @@ pub(super) fn pay(
             *reserved = super::add(*reserved, order.amount)?;
         }
     }
-    let mut receipts = Vec::new();
+    let (mut receipts, mut holds) = (Vec::new(), Vec::new());
     // Take every issuer's budget before either tier credits a beneficiary.
     for policy in &catalog.company_payouts {
         let payer = AccountId::Company(policy.company);
         let eligible = costs.eligible_earnings(payer)?;
-        let protected = commitments
+        let mut protected = commitments
             .get(&policy.company)
             .copied()
             .unwrap_or_else(super::zero);
+        if let Some(&asks) = asked.get(&policy.company) {
+            let has = super::available(e.book.cash(payer)?, protected)?;
+            let hold = hold_back::held(period, policy.company, asks, has);
+            protected = super::add(protected, hold.held)?;
+            holds.push(hold);
+        }
         let declared = super::fraction(eligible, u64::from(policy.earnings_bps), 10_000)?
             .min(super::available(e.book.cash(payer)?, protected)?);
         let total = total_weight(&policy.claims)?;
@@ -130,7 +140,7 @@ pub(super) fn pay(
             costs.distribution(payer, row.beneficiary, row.paid)?;
         }
     }
-    Ok(receipts)
+    Ok((receipts, holds))
 }
 
 /// Authenticate canonical company group totals and the exact stable micro-unit residual.

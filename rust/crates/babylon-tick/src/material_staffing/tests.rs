@@ -945,7 +945,10 @@ fn one_workplace_updates_two_resident_partitions_and_memory_without_duplicate_pe
 /// A fixture whose two workplaces declare what the stop rule remembers (PER-371). Workplace `a` is held, with
 /// three periods since it worked and two quiet ones; member `a` holds five people where four were captured.
 fn standing_fixture() -> Fixture {
-    let source = "(scenario staffing/fixture
+    fixture_from(STANDING_WORLD)
+}
+
+const STANDING_WORLD: &str = "(scenario staffing/fixture
           (deffield social-class/employed-population int extensive)
           (deffield social-class/reserve-population int extensive)
           (deffield business/previous-unretained-labor-hours int extensive)
@@ -959,6 +962,8 @@ fn standing_fixture() -> Fixture {
           (node b-workplace NodeType/BUSINESS (business/previous-unretained-labor-hours 160)
             (business/stop-hold 0) (business/periods-since-work 0) (business/quiet-periods 0))
           (node land NodeType/TERRITORY))";
+
+fn fixture_from(source: &str) -> Fixture {
     let mut graph = HypergraphStore::new();
     let scenario =
         scenario::load_scenario(source, &mut graph).expect("the authored scenario compiles");
@@ -1065,6 +1070,39 @@ fn the_stop_rule_s_memory_is_read_from_the_workplace_nodes() {
         super::read_standing(&plain.graph, context, &two_pools()).err(),
         Some(MaterialStaffingError::FieldDeclaration(super::STOP_HOLD))
     );
+}
+
+#[test]
+fn what_a_restart_asked_of_a_company_is_read_where_the_world_keeps_it() {
+    let asked = |source: &str| {
+        let fixture = fixture_from(source);
+        let context = StaffingEffectContext {
+            types: &fixture.types,
+            enums: &fixture.enums,
+            resolver: &fixture.resolver,
+        };
+        let standing =
+            super::read_standing(&fixture.graph, context, &two_pools()).expect("the standing");
+        let rows = standing.rows();
+        (rows[0].restart_asks, rows[1].restart_asks)
+    };
+    let quiet = "(deffield business/quiet-periods int extensive)";
+    let keeps = STANDING_WORLD
+        .replace(
+            quiet,
+            &format!("{quiet} (deffield business/restart-asks int extensive)"),
+        )
+        .replace(
+            "(business/quiet-periods 2)",
+            "(business/quiet-periods 2) (business/restart-asks 125000000)",
+        )
+        .replace(
+            "(business/quiet-periods 0)",
+            "(business/quiet-periods 0) (business/restart-asks 0)",
+        );
+    assert_eq!(asked(&keeps), (125_000_000, 0));
+    // A game saved before ADR464 keeps nothing, and reads as asking nothing.
+    assert_eq!(asked(STANDING_WORLD), (0, 0));
 }
 
 #[test]

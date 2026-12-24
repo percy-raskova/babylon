@@ -563,6 +563,21 @@ market_clearing:
     plan alone. A catalog that sets the flag writes u16 54 after version 50 where that is written, else after every
     version before it, and before every other version, then the bytes the same catalog writes without it. A catalog that
     does not set the flag reads the markets alone
+  ADR464_companies_hold_back_for_restarts: >-
+    company_restart_return_bps, a return in basis points of at most 10000 and no stored field of the state; it needs
+    OwnerRestart. Where it is set, a stopped workplace whose owner is a company passes the restart's test only where
+    what it would earn a period, 13 times, is at least that return on its plan; below it the company puts in nothing.
+    What the money of a workplace that passed and got none came to, in whole dollars rounded up, is kept with the
+    workplace's standing (restart_asks) for one close; every other workplace's is 0. At the next close, when a company
+    is about to pay its shareholders, it holds back the sum of what its workplaces asked, or what it has beyond the
+    contributions it promised where that is less; protected_contributions of its distribution receipts counts it. The
+    test then runs with the figures of that close and the money goes to the workplaces that pass, in the test's order.
+    What none took is the company's cash, puts in no wages of a workplace without cash (PER370_owners_put_in_wages) at
+    that close, and is paid out at the next payout unless a workplace asked again. Each company whose workplaces asked
+    has a receipt (HeldForRestart): the workplaces, what they asked, what it held and what they took of it. A catalog
+    that sets it writes u16 55, then the return as u16, after version 54 where that is written, else after every
+    version before it, and before every other version, then the bytes the same catalog writes without it. A catalog
+    without it has companies pay out all they may
   PER370_restart_prices_unoffered_input_free: >-
     one asking and no stored field. One batch's cost of a maker, as the restart and the raise of resting prices
     read it, counts at price zero an input that has no service input row of the workplace, no offer of any

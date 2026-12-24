@@ -14,7 +14,7 @@ use babylon_practice_contract::CityPdConfig;
 use babylon_practice_contract::OrganizerConfig;
 use babylon_tick::company_graph;
 use babylon_tick::labour_access::{self, Holder};
-use babylon_tick::material_staffing::STANDING_FIELDS;
+use babylon_tick::material_staffing::{RESTART_ASKS, STANDING_FIELDS};
 use std::collections::{BTreeMap, BTreeSet};
 use std::result::Result as StdResult;
 
@@ -208,6 +208,9 @@ pub(super) fn national_seed(
             // What the stop rule remembers of a workplace (PER-371): free, with nothing counted.
             for field in STANDING_FIELDS {
                 fields.push(attribute(field, 0)?);
+            }
+            if opening.companies_hold_back() {
+                fields.push(attribute(RESTART_ASKS, 0)?);
             }
         }
         nodes.push(node(scope, &site.subject, "BUSINESS", fields)?);

@@ -26,6 +26,8 @@ pub struct CompanyDistributionReceipt {
     pub weight: u128,
     pub total_weight: u128,
     pub eligible_earnings: Currency,
+    /// What the company keeps for its own workplaces: the contributions it has promised, and what it holds back for
+    /// its stopped plants (ADR464).
     pub protected_contributions: Currency,
     pub declared: Currency,
     pub paid: Currency,

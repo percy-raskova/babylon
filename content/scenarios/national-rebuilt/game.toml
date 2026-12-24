@@ -174,7 +174,11 @@ pool = [
 also_by = ["crude_oil", "refined_liquid"]
 last_leg = "general"
 
+# `company_restart_return_bps` (ADR464): a company holds back profit, before it pays its shareholders, for a plant of its
+# own that stopped and would pay again. It holds what restarting the plant takes, where the plant would earn at least
+# this much a year on it, and pays out the rest. A plant that would go on losing gets nothing. 1000 is ten per cent.
 [economy_adjustment]
 enabled = true
 pay_fight_weighings = true
 member_dues = true
+company_restart_return_bps = 1000

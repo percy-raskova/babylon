@@ -524,7 +524,7 @@ mod defines_tests {
         let text = std::str::from_utf8(asked.bytes()).expect("the defines are text");
         assert!(
             text.ends_with(
-                "\n[economy_adjustment]\nenabled = true\npay_fight_weighings = true\nmember_dues = true\n"
+                "\n[economy_adjustment]\nenabled = true\npay_fight_weighings = true\nmember_dues = true\ncompany_restart_return_bps = 1000\n"
             )
         );
         assert!(captured.organizer_config().is_some());

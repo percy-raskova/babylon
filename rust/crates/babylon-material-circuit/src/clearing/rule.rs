@@ -112,6 +112,10 @@ pub struct MarketClearingPolicy {
     /// supplier that lacks nothing but buyers for what all its machines could make, not for its plan alone, which
     /// follows what it sold (ADR380 R5). `false` keeps bytes.
     pub restart_counts_orders_and_idle_machines: bool,
+    /// The least a stopped plant must earn a year on the money its restart takes, in basis points, for the company that
+    /// owns it to hold that money back before it pays its shareholders (ADR464). Without it a company pays out all it
+    /// may and has nothing left when the restart asks.
+    pub company_restart_return_bps: Option<u16>,
     /// The restart prices an input nobody offers at nothing (PER-370): a batch's cost counts an input that has no
     /// restocking row and no offer anywhere (a resource deposit) as free, so a maker that draws on one is tested
     /// for restart like every other. `false` leaves such a maker untested and keeps bytes.

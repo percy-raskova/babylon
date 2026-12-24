@@ -31,6 +31,9 @@ pub const PERIODS_SINCE_WORK: &str = "business/periods-since-work";
 /// The same, counted again from 0 at a restart.
 pub const QUIET_PERIODS: &str = "business/quiet-periods";
 
+/// The whole dollars its restart asked of the company that owns it at the last close and did not get (ADR464).
+pub const RESTART_ASKS: &str = "business/restart-asks";
+
 /// What the stop rule remembers of a workplace from one close to the next, on its BUSINESS node.
 pub const STANDING_FIELDS: [&str; 3] = [STOP_HOLD, PERIODS_SINCE_WORK, QUIET_PERIODS];
 
@@ -45,6 +48,18 @@ fn validate_standing_fields(
         }
     }
     Ok(())
+}
+
+/// Whether the world declares what a restart asked of a company. A game saved before ADR464 does not, and its catalog
+/// has no company hold money back.
+fn keeps_asks(context: StaffingEffectContext<'_>) -> bool {
+    context
+        .types
+        .fields
+        .get(RESTART_ASKS)
+        .is_some_and(|declaration| {
+            declaration.ty == BslType::Int && declaration.kind == FieldKind::Extensive
+        })
 }
 
 /// What the stop rule remembers of every workplace, read from the BUSINESS nodes before the close.
@@ -72,6 +87,11 @@ pub fn read_standing(
             hold,
             periods_since_work: composition::read_stock(graph, node, PERIODS_SINCE_WORK, &context)?,
             quiet_periods: composition::read_stock(graph, node, QUIET_PERIODS, &context)?,
+            restart_asks: if keeps_asks(context) {
+                composition::read_stock(graph, node, RESTART_ASKS, &context)?
+            } else {
+                0
+            },
         });
     }
     WorkplaceStanding::from_rows(rows).map_err(|_| MaterialStaffingError::Standing)
@@ -130,10 +150,11 @@ fn pool_writes(
     Ok(())
 }
 
-/// The writes of what the stop rule remembers after the close, one workplace a row.
+/// The writes of what the stop rule remembers after the close, one workplace a row; with what its restart asked of its
+/// company where the world keeps that (ADR464).
 fn standing_writes(
     workplaces: &BTreeMap<SiteId, NodeId>,
-    standing: &WorkplaceStanding,
+    (standing, keeps_asks): (&WorkplaceStanding, bool),
     writes: &mut Vec<PendingWrite>,
 ) -> Result<(), MaterialStaffingError> {
     for row in standing.rows() {
@@ -156,6 +177,15 @@ fn standing_writes(
             QUIET_PERIODS,
             row.quiet_periods,
         )?);
+        if keeps_asks {
+            writes.push(composition::typed_write(
+                node,
+                RESTART_ASKS,
+                row.restart_asks,
+            )?);
+        } else if row.restart_asks > 0 {
+            return Err(MaterialStaffingError::Standing);
+        }
     }
     Ok(())
 }
@@ -221,7 +251,11 @@ pub fn apply_place_staffing(
         )?);
         workplaces.insert(receipt.binding().site_id(), opening.workplaces[index]);
     }
-    standing_writes(&workplaces, &placed.standing, &mut pending)?;
+    standing_writes(
+        &workplaces,
+        (&placed.standing, keeps_asks(context)),
+        &mut pending,
+    )?;
     let mut log = CollectingWriteLog::new();
     log.records
         .try_reserve_exact(pending.len())

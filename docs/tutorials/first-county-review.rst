@@ -36,11 +36,11 @@ Step 1. Start the campaign
 --------------------------
 
 Acknowledge the opening warning, then watch or skip the production card. On the Liberty start
-menu, choose **New Game · Wayne in the national world**.
+menu, choose **New game · organize in Wayne County**.
 
 The game opens the Wayne organizer workspace. You see:
 
-* the header **Wayne Organizing Collective**, with the line "P0 committed" under it, and the button
+* the header **Wayne Organizing Collective**, with the line "to begin with" under your cash, and the button
   **Advance one period** at the top right of the window;
 * a board headed "Work for period 1";
 * at the bottom right, a panel headed "Period 0 dispatch". The button **Wayne hearing** is at the
@@ -130,12 +130,12 @@ press it again, and again: three presses in all. Choose nothing else. The routin
 already has runs by itself.
 
 While you advance, a notice at the foot of the board may mention the Wayne hearing. It may read
-"Invitation window open", "Wayne hearing minutes arrived" or, when period 3 closes, "The county
-review report arrived". The map may mark "County review · P3". All of these belong to the Wayne
+"A hearing is coming in Wayne County", "The minutes of the Wayne hearing are in" or, when period 3
+closes, "The county review is in". The map may mark "County review · P3". All of these belong to the Wayne
 hearing. None of them is the county's session, which holds its first in period 4. You do not need
 to open the hearing, and you can advance without opening it.
 
-When the third period closes you see "P3 committed" under the header, and the panel at the bottom
+When the third period closes you see "when period 3 closed" under your cash, and the panel at the bottom
 right is headed "Period 3 dispatch". Under the four county buttons it starts with "Period 3 · saved
 routine".
 
@@ -174,15 +174,15 @@ Press **Reach a household here (8)**.
 
 The roster closes. The board now shows a card headed **County review contact**. It reads "Reach a
 household at Bottom 50% · earning-nonowner · Wayne County: extraction (5) (wage)", costs "2 of 2
-organizer-hours", and resolves in P4. The contact takes the period's two hours and replaces your
+organizer-hours", and is done "When period 4 closes". The contact takes the period's two hours and replaces your
 routine for that period.
 
-Step 9. Review the choice
--------------------------
+Step 9. Look over the plan
+--------------------------
 
-Press **Review choice**, at the top right of the board.
+Press **Look over the plan**, at the top right of the board.
 
-You see a view headed "Review the ruling". You find these lines in it:
+You see a view headed "Look over the plan". You find these lines in it:
 
 * "Target: Bottom 50% · earning-nonowner · Wayne County: extraction (5) (wage)".
 * "Cost: 2 of 2 organizer-hours".
@@ -193,13 +193,13 @@ You see a view headed "Review the ruling". You find these lines in it:
 
 Remember the position named in the fourth line. You meet it again in step 12.
 
-Step 10. Confirm the ruling
----------------------------
+Step 10. Confirm the plan
+-------------------------
 
-Press **Confirm ruling**, the button at the top of the review, under **Return to decision [Esc]**.
+Press **Confirm the plan**, the button at the top of the review, under **Return to decision [Esc]**.
 
-The review closes. The **County review contact** card is now marked as accepted for P4, and
-**Review choice** shows UNAVAILABLE. Nothing has happened in the county yet. The contact is carried
+The review closes. The **County review contact** card is now marked "Set for period 4", and
+**Look over the plan** shows UNAVAILABLE. Nothing has happened in the county yet. The contact is carried
 out when the period closes.
 
 Step 11. Advance to period 4
@@ -207,7 +207,7 @@ Step 11. Advance to period 4
 
 Press **Advance one period**. Wait about ten seconds.
 
-You see "P4 committed" under the header. At the foot of the board, after "Personal draft saved", a
+You see "when period 4 closed" under your cash. At the foot of the board, after "Your plan is saved", a
 notice tells you that the county's session record arrived and that your contact was heard: "The
 county's session record arrived: your contact was heard."
 
@@ -260,10 +260,10 @@ Step 13. Advance to period 5 and read why the claim stops
 ---------------------------------------------------------
 
 The board is now headed "Work for period 5". It still shows the **County review contact** card,
-marked "Available to review". That is a draft. A draft does nothing until you review and confirm
+marked "Ready to do". That is a draft. A draft does nothing until you review and confirm
 it. Leave it.
 
-Press **Advance one period**. Wait about ten seconds. Choose nothing. You see "P5 committed".
+Press **Advance one period**. Wait about ten seconds. Choose nothing. You see "when period 5 closed" under your cash.
 
 Press **County session**.
 

@@ -97,7 +97,7 @@ pub(super) fn spawn_choices(body: &mut ChildSpawnerCommands) {
             ] {
                 ui::button(
                     panel,
-                    &super::presentation::heading(OrganizerChoice::InviteToHearing(offer)),
+                    super::presentation::choice(OrganizerChoice::InviteToHearing(offer)),
                     OrganizerAction::Choose(OrganizerChoice::InviteToHearing(offer)),
                 );
             }
@@ -223,7 +223,7 @@ fn append_seat(text: &mut String, role: &str, seat: &OrganizerHearingSeat) {
     let detail = match seat.response {
         OrganizerHearingResponse::NotInvited => "No invitation was issued.",
         OrganizerHearingResponse::Withheld => "Members did not authorize attendance.",
-        OrganizerHearingResponse::NoTime => "The group lacked the committed time to attend.",
+        OrganizerHearingResponse::NoTime => "The group did not have the hours to attend.",
         OrganizerHearingResponse::Attended => match seat.mandate {
             Some(OrganizerHearingMandate::Withhold) | None => "Attendance was recorded.",
             Some(OrganizerHearingMandate::EitherProceduralOffer) => {

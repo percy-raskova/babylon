@@ -2,10 +2,11 @@
 //! it is and how far it has fallen since the campaign opened, and the board to answer it from.
 //!
 //! A close can cut pay at most workplaces of the county, period after period, so the news is ordered by reach and
-//! by what is new, as E5 orders it. A cut where our members work is told whole, each time. A workplace's first cut
-//! is told by its rates. A workplace that cut before is counted with the others that did, and the ones whose pay
-//! has fallen furthest are told by what they are down to. The rest of the country is one line. Every figure is the committed view's: the
-//! client divides two of its rates for a share and computes nothing else.
+//! by what is new, as E5 orders it. A cut where our members work is told whole, each time. The county's other cuts
+//! are two sentences (ADR410 L11): how many workplaces cut and whom it hit, and the one that weighs most, the
+//! first cuts by the people and the others by how far pay has fallen. Where to organize states the cut at every
+//! workplace. The rest of the country is one line. Every figure is the committed view's: the client divides two of
+//! its rates for a share, adds up the people, and computes nothing else.
 use super::strike_sites;
 use super::workspace::DispatchDestination;
 use super::OrganizerInspector;
@@ -14,10 +15,6 @@ use babylon_persistence::runtime_session::OrganizerView;
 use babylon_practice_contract::{OrganizerCountyWorkplace, OrganizerPayCut, OrganizerStrikeTerms};
 use std::cmp::Reverse;
 use std::fmt::Write as _;
-
-/// How many workplaces a line names before it counts the rest: a bound of what a line can hold, not of what is
-/// known. Where to organize states the cut at every workplace.
-const NAMED: usize = 3;
 
 /// The news of the close's pay cuts, and the boards that answer it.
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -149,37 +146,43 @@ fn our_line(view: &OrganizerView, cut: &OrganizerPayCut) -> String {
     line
 }
 
-/// The first of `rows` told by `words`, and the rest counted.
-fn list(rows: &[&OrganizerPayCut], words: impl Fn(&OrganizerPayCut) -> String) -> String {
-    let mut parts: Vec<String> = rows.iter().take(NAMED).map(|cut| words(cut)).collect();
-    if rows.len() > NAMED {
-        let rest = &rows[NAMED..];
-        // A sum of the view's counts of people cannot leave `u128`.
-        parts.push(format!(
-            "{} more, {}",
-            human_numbers::grouped(rest.len() as u128),
-            total(rest)
-        ));
-    }
-    parts.join("; ")
-}
-
 fn total(rows: &[&OrganizerPayCut]) -> String {
+    // A sum of the view's counts of people cannot leave `u128`.
     let sum: u128 = rows.iter().map(|cut| u128::from(cut.workers)).sum();
     format!("{} people", human_numbers::grouped(sum))
 }
 
-/// A workplace that cut pay before: its people, the rate they are down to and the fall since the campaign opened.
-fn cut_again(view: &OrganizerView, cut: &OrganizerPayCut) -> String {
+/// What a workplace that cut pay before pays now: the rate and the fall since the campaign opened.
+fn down_to(cut: &OrganizerPayCut) -> String {
     let fall = since_opening(cut).map_or_else(String::new, |tenths| {
         format!(", {} less than when the campaign opened", share(tenths))
     });
     format!(
-        "{}, {} down to {} an hour{fall}",
-        short_name(view, cut.workplace),
-        people(cut.workers),
+        "down to {} an hour{fall}",
         human_numbers::currency_to_cent(cut.new_rate_micros_per_hour),
     )
+}
+
+/// One sentence on how many workplaces of the county did `what` and whom it hit, and one on the first of `rows`,
+/// which `lead` introduces and `words` tells. The board holds the figures of every other.
+fn county_line(
+    view: &OrganizerView,
+    rows: &[&OrganizerPayCut],
+    [what, lead]: [&str; 2],
+    words: impl Fn(&OrganizerPayCut) -> String,
+) -> Option<String> {
+    let told = *rows.first()?;
+    let (place, hit) = (short_name(view, told.workplace), people(told.workers));
+    let words = words(told);
+    Some(if rows.len() == 1 {
+        format!("{place} {what}: {hit} there {words}.")
+    } else {
+        format!(
+            "{} in the county {what}, for {}. {lead} {place}: {hit} there {words}.",
+            workplaces(rows.len() as u128),
+            total(rows)
+        )
+    })
 }
 
 /// The county's cuts where we have no members: the first cuts by their rates, those of the most people first; then
@@ -195,27 +198,29 @@ fn county_lines(view: &OrganizerView, cuts: &[&OrganizerPayCut]) -> Vec<String> 
             cut.workplace.site_id,
         )
     });
-    let mut lines = Vec::new();
-    if !firsts.is_empty() {
-        lines.push(format!(
-            "FIRST PAY CUT at {} in the county: {}.",
-            workplaces(firsts.len() as u128),
-            list(&firsts, |cut| format!(
-                "{}, {} {}",
-                short_name(view, cut.workplace),
-                people(cut.workers),
-                rates(cut)
-            ))
-        ));
-    }
-    if !again.is_empty() {
-        lines.push(format!(
-            "PAY CUT AGAIN at {} in the county: {}.",
-            workplaces(again.len() as u128),
-            list(&again, |cut| cut_again(view, cut))
-        ));
-    }
-    lines
+    [
+        county_line(
+            view,
+            &firsts,
+            ["cut pay for the first time", "The biggest is"],
+            |cut| {
+                let went = if cut.workers == 1 { "goes" } else { "go" };
+                format!("{went} {}", rates(cut))
+            },
+        ),
+        county_line(
+            view,
+            &again,
+            ["cut pay again", "Pay has fallen furthest at"],
+            |cut| {
+                let are = if cut.workers == 1 { "is" } else { "are" };
+                format!("{are} {}", down_to(cut))
+            },
+        ),
+    ]
+    .into_iter()
+    .flatten()
+    .collect()
 }
 
 /// The news of the pay cuts at the close the view is of.

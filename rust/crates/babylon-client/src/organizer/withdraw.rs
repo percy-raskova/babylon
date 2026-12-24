@@ -2,7 +2,7 @@
 //!
 //! An accepted ruling stays fixed until its period commits. Withdrawing it before then deletes it
 //! whole, so the player can review and confirm another, and a ruling the next advance refuses
-//! never holds the campaign. The control sits on the board beside "Review choice", under the
+//! never holds the campaign. The control sits on the board beside "Look over the plan", under the
 //! choice marked ACCEPTED.
 use super::{OrganizerClient, RequestKind};
 use crate::observer::{ObserverSession, SessionPhase};
@@ -39,7 +39,7 @@ pub(super) fn request(client: &mut OrganizerClient, session: &mut ObserverSessio
 /// The line the player reads once the runtime has withdrawn `ruling`.
 pub(super) fn withdrawn_message(ruling: &OrganizerCommitment) -> String {
     format!(
-        "Ruling withdrawn · choose and confirm another to resolve P{}",
+        "We took the plan back. Choose another for period {}.",
         ruling.resolves_period
     )
 }

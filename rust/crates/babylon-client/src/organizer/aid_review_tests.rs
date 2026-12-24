@@ -113,14 +113,14 @@ fn aid_cards_show_what_each_partner_shared_before_choosing_a_gift() {
     assert!(panel_has_visible_text(
         &mut app,
         true,
-        "Wayne Local Aid Partners\nP0 pantry report · 0 parcels on hand, 4 needed"
+        "Wayne Local Aid Partners\nTheir pantry in period 0 · 0 parcels on hand, 4 needed"
     ));
     ordinary(
         &mut app,
         OrganizerAction::Choose(OrganizerChoice::RemoteAid),
     );
     assert!(panel_has_visible_text(&mut app, false,
-        "Partner: Cook Independent Solidarity Partners\nP0 pantry report · 0 parcels on hand, 4 needed\nTiming: P1 · freight · delay and loss possible"));
+        "Who: With Cook Independent Solidarity Partners\nTheir pantry in period 0 · 0 parcels on hand, 4 needed\nDone: when period 1 closes · by freight, which can be late or lost"));
     // The card states its cost in a span of its own, beside the title.
     let world = app.world_mut();
     assert!(
@@ -134,9 +134,9 @@ fn aid_cards_show_what_each_partner_shared_before_choosing_a_gift() {
     let (local, remote) = install_dated_food_reports(&mut app);
     app.update();
     assert!(panel_has_visible_text(&mut app, false,
-        "Partner: Wayne Local Aid Partners\nP2 food report (received P3) · ate 0 of 4 parcels needed\nTiming: P4 · local handoff"));
+        "Who: With Wayne Local Aid Partners\nTheir food in period 2 (we heard in period 3) · ate 0 of 4 parcels needed\nDone: when period 4 closes · handed over nearby"));
     assert!(panel_has_visible_text(&mut app, false,
-        "Partner: Cook Independent Solidarity Partners\nP3 food report · ate 4 of 4 parcels needed\nTiming: P4 · freight · delay and loss possible"));
+        "Who: With Cook Independent Solidarity Partners\nTheir food in period 3 · ate 4 of 4 parcels needed\nDone: when period 4 closes · by freight, which can be late or lost"));
 
     let mut client = app.world_mut().resource_mut::<OrganizerClient>();
     let view = client.view.as_mut().expect("admitted view");
@@ -162,12 +162,12 @@ fn aid_cards_show_what_each_partner_shared_before_choosing_a_gift() {
     }
     app.update();
     assert!(panel_has_visible_text(&mut app, false,
-        "Partner: Cook Independent Solidarity Partners\nNo food report available.\nTiming: P4 · freight · delay and loss possible"));
+        "Who: With Cook Independent Solidarity Partners\nNo food report available.\nDone: when period 4 closes · by freight, which can be late or lost"));
     app.world_mut()
         .resource_mut::<ObserverSession>()
         .viewed_tick = 1;
     app.update();
-    assert!(!panel_has_visible_text(&mut app, false, "P2 food report"));
+    assert!(!panel_has_visible_text(&mut app, false, "Their food in period 2"));
 }
 
 fn install_dated_food_reports(app: &mut App) -> (u64, u64) {
@@ -246,7 +246,7 @@ fn aid_cards_wait_for_current_terms_after_advancing_past_the_installed_view() {
     assert!(panel_has_visible_text(
         &mut app,
         true,
-        "Partner: Wayne Local Aid Partners\nP2 food report"
+        "With: Wayne Local Aid Partners\nTheir food in period 2"
     ));
 
     let mut session = app.world_mut().resource_mut::<ObserverSession>();
@@ -256,12 +256,12 @@ fn aid_cards_wait_for_current_terms_after_advancing_past_the_installed_view() {
     assert!(!panel_has_visible_text(
         &mut app,
         true,
-        "Partner: Wayne Local Aid Partners"
+        "With: Wayne Local Aid Partners"
     ));
     assert!(panel_has_visible_text(
         &mut app,
         true,
-        "Awaiting current terms"
+        "Reading what we can do"
     ));
 }
 
@@ -386,13 +386,13 @@ fn aid_review_names_captured_terms_and_routine_after_selection_changes() {
             OrganizerChoice::LocalAid,
             OrganizerAidKind::Local,
             "Fixture local recipient",
-            "Mutual aid · Manage resources / Population\nOrganize local aid",
+            "Organize local aid",
         ),
         (
             OrganizerChoice::RemoteAid,
             OrganizerAidKind::Remote,
             "Fixture remote recipient",
-            "Mutual aid · Manage resources / Population\nOrganize remote solidarity",
+            "Organize remote solidarity",
         ),
     ] {
         for active in [true, false] {
@@ -424,7 +424,7 @@ fn aid_review_names_captured_terms_and_routine_after_selection_changes() {
             }
             assert!(review.contains("consent: accepted"), "{review}");
             assert!(
-                review.contains("material resolution") && review.contains("period 4"),
+                review.contains("The goods are due to move in period 4"),
                 "{review}"
             );
             assert!(
@@ -433,9 +433,9 @@ fn aid_review_names_captured_terms_and_routine_after_selection_changes() {
             );
             assert!(
                 review.contains(if active {
-                    "Replaces neighborhood work once"
+                    "Our neighborhood work waits this once"
                 } else {
-                    "neighborhood routine remains paused"
+                    "neighborhood routine stays paused"
                 }),
                 "{review}"
             );
@@ -475,7 +475,7 @@ fn collection_review_names_captured_gift_and_paused_or_displaced_routine() {
                 organization_cash_micros: 1_000_000,
             });
         }
-        press_named(&mut app, "Mutual aid · Manage resources / Population\nCollect a voluntary contribution");
+        press_named(&mut app, "Collect a voluntary contribution");
         review_selected(&mut app);
         {
             let mut client = app.world_mut().resource_mut::<OrganizerClient>();
@@ -509,9 +509,9 @@ fn collection_review_names_captured_gift_and_paused_or_displaced_routine() {
         );
         assert!(
             review.contains(if active {
-                "Replaces neighborhood work once"
+                "Our neighborhood work waits this once"
             } else {
-                "neighborhood routine remains paused"
+                "neighborhood routine stays paused"
             }),
             "{review}"
         );
@@ -535,9 +535,9 @@ fn collection_review_names_captured_gift_and_paused_or_displaced_routine() {
         );
         assert!(
             accepted.contains(if active {
-                "Replaces neighborhood work once"
+                "Our neighborhood work waits this once"
             } else {
-                "neighborhood routine remains paused"
+                "neighborhood routine stays paused"
             }),
             "{accepted}"
         );
@@ -577,12 +577,12 @@ fn native_collection_card_is_reachable_and_history_navigation_cannot_act() {
         });
     }
     app.update();
-    press_named(&mut app, "All practices");
+    press_named(&mut app, "Everything we can do");
     assert_eq!(
         support::position(&app).inspector(),
         OrganizerInspector::Practices
     );
-    press_named(&mut app, "Mutual aid · Manage resources / Population\nCollect a voluntary contribution");
+    press_named(&mut app, "Collect a voluntary contribution");
     assert_eq!(
         app.world().resource::<OrganizerClient>().choice(),
         OrganizerChoice::Collect
@@ -609,7 +609,7 @@ fn native_collection_card_is_reachable_and_history_navigation_cannot_act() {
     inspect_period(&mut app, 2);
     app.update();
     assert!(!confirmation_enabled(&app));
-    press_named(&mut app, "Confirm ruling");
+    press_named(&mut app, "Confirm the plan");
     assert!(app.world().resource::<OrganizerClient>().outbox.is_none());
     press_named(&mut app, "Practice history");
     assert_eq!(
@@ -652,7 +652,7 @@ fn pending_route_navigation_keeps_the_draft_and_pause_needs_its_own_review() {
         );
         assert!(!confirmation_enabled(&app));
     }
-    press_named(&mut app, "Direction / routine");
+    press_named(&mut app, "Our routine");
     assert_eq!(
         support::position(&app).inspector(),
         OrganizerInspector::Direction
@@ -679,7 +679,7 @@ fn pending_route_navigation_keeps_the_draft_and_pause_needs_its_own_review() {
             "authenticated Review is still required"
         );
     }
-    press_named(&mut app, "Review choice");
+    press_named(&mut app, "Look over the plan");
     app.world_mut()
         .resource_scope(|world, mut client: Mut<OrganizerClient>| {
             let Some(RuntimeSessionRequest::PreviewOrganizer {
@@ -704,7 +704,7 @@ fn pending_route_navigation_keeps_the_draft_and_pause_needs_its_own_review() {
             .is_none(),
         "Review does not Confirm"
     );
-    press_named(&mut app, "Confirm ruling");
+    press_named(&mut app, "Confirm the plan");
     let client = app.world().resource::<OrganizerClient>();
     assert!(
         client

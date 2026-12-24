@@ -10,6 +10,7 @@ use babylon_kernel::replay::{ReplaySeed, ReplaySessionId};
 use babylon_material_circuit::{CashTransferPurpose, MoneyTransferPurpose};
 use babylon_persistence::economic_catalog::{self, CapturedEconomicCatalog};
 use babylon_persistence::identity::CampaignId;
+use babylon_tick::food_stamps;
 use babylon_tick::material_replay::MaterialReplaySession;
 use babylon_tick::material_world::{self, MaterialTickReceipts, PlaceMoves};
 use babylon_tick::replay_session::ReplayCommitDisposition;
@@ -103,6 +104,8 @@ struct Reading {
 
 struct Group {
     name: String,
+    /// What the rules read, in the order of `street::EVIDENCE`, and what the group needs, in whole dollars and people.
+    evidence: String,
     part: f64,
     short: f64,
     spent: i128,
@@ -138,6 +141,7 @@ fn read(live: &Session) -> Reading {
             let [spent, earned, took, robbed] = street::GROUP_MONEY.map(money);
             Group {
                 name: name(live, member),
+                evidence: evidence(live, member),
                 part: graph
                     .membership_attribute(trade, member, street::PART)
                     .expect("a group's part"),
@@ -162,6 +166,19 @@ fn read(live: &Session) -> Reading {
             .expect("the hours"),
         groups,
     }
+}
+
+fn evidence(live: &Session, member: NodeId) -> String {
+    let graph = live.graph_session().graph();
+    [food_stamps::NEEDS_COST, food_stamps::STAMPS]
+        .into_iter()
+        .chain(street::EVIDENCE)
+        .map(|field| {
+            let value = graph.node_attribute(member, field).unwrap_or(-1.0);
+            let name = field.trim_start_matches("household/");
+            format!(" {name} {value:.0}")
+        })
+        .collect()
 }
 
 fn name(live: &Session, node: NodeId) -> String {
@@ -199,14 +216,15 @@ fn say(reading: &Reading, period: u64) {
     );
     for row in &reading.groups {
         println!(
-            "  {} part {:.0} next short ${:.0} spent ${} earned ${} took ${} robbed ${}",
+            "  {} part {:.0} next short ${:.0} spent ${} earned ${} took ${} robbed ${}{}",
             row.name,
             row.part,
             row.short,
             dollars(row.spent),
             dollars(row.earned),
             dollars(row.took),
-            dollars(row.robbed)
+            dollars(row.robbed),
+            row.evidence
         );
     }
 }

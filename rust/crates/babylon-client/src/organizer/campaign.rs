@@ -141,8 +141,8 @@ pub(super) fn refusal(
     if !drafts(choice) && !matches!(choice, OrganizerChoice::MoveBill { .. }) {
         return None;
     }
-    if let Some(refusal) = super::land::refusal(view, choice) {
-        return refusal;
+    if let Some(admitted) = super::land::admits(view, choice) {
+        return admitted.err();
     }
     let Some(page) = client.government.as_ref() else {
         return Some(OrganizerRefusal::CampaignUnavailable);

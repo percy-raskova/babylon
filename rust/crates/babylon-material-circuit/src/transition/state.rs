@@ -39,7 +39,7 @@ use crate::custom::SharedCustom;
 use crate::financial::FinancialClose;
 use crate::inventory;
 use crate::inventory::InventoryLedger;
-use crate::orders::OrderedHours;
+use crate::orders::{share_harvests, OrderedHours};
 use crate::production;
 use crate::production::ServiceStageBooks;
 use crate::recurring::firms::Wanted;
@@ -1958,6 +1958,33 @@ struct SupportClose {
     due: DueFreightReceipts,
 }
 
+/// What each merchant's crews will be owed for the hours it asks of them in the next period, where the game hires
+/// them.
+fn handling_bills(
+    catalog: &MaterialCatalog,
+    state: &MaterialCircuitState,
+    wanted: Wanted<'_>,
+    dispatches: &[RoutedDispatchReceipt],
+    outbound: &OutboundReceipts,
+) -> Result<BTreeMap<SiteId, i128>, MaterialCircuitError> {
+    if !crate::recurring::crews::asked_for(catalog) {
+        return Ok(BTreeMap::new());
+    }
+    let hours = crate::recurring::firms::merchant_hours(
+        catalog,
+        state,
+        wanted,
+        dispatches,
+        (&outbound.local_transfers, &outbound.local_fulfillments),
+        &BTreeMap::new(),
+        state
+            .period
+            .checked_add(1)
+            .ok_or(MaterialCircuitError::Arithmetic)?,
+    )?;
+    crate::recurring::crews::wage_bills(state, &hours.asked)
+}
+
 fn close_support_parts(
     catalog: &MaterialCatalog,
     opening: &MaterialCircuitState,
@@ -2012,32 +2039,21 @@ fn close_support_parts(
         outbound.local_fulfillments = fulfillments;
         outbound.handling.extend(sale.handling);
     }
-    let handling = if crate::recurring::crews::asked_for(catalog) {
-        let hours = crate::recurring::firms::merchant_hours(
-            catalog,
-            &state,
-            Wanted {
-                demand: &funded.household_demand,
-                markets: &funded.markets,
-                services: &funded.services.markets,
-                procurement: &procurement,
-            },
-            &dispatches,
-            (&outbound.local_transfers, &outbound.local_fulfillments),
-            &BTreeMap::new(),
-            state
-                .period
-                .checked_add(1)
-                .ok_or(MaterialCircuitError::Arithmetic)?,
-        )?;
-        crate::recurring::crews::wage_bills(&state, &hours.asked)?
-    } else {
-        BTreeMap::new()
-    };
-    if let Some(orders) = orders {
-        let grown = crate::orders::share_harvests(catalog, &mut state, orders)?;
-        funded.orders.extend(grown);
-    }
+    let handling = handling_bills(
+        catalog,
+        &state,
+        Wanted {
+            demand: &funded.household_demand,
+            markets: &funded.markets,
+            services: &funded.services.markets,
+            procurement: &procurement,
+        },
+        &dispatches,
+        &outbound,
+    )?;
+    funded
+        .orders
+        .extend(share_harvests(catalog, &mut state, orders)?);
     let (households, collections) = close_household_finance(
         MaterialContext {
             catalog,

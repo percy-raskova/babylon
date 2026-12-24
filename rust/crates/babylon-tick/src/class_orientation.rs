@@ -57,7 +57,7 @@ use babylon_graph::substrate::{GraphError, GraphSubstrate, HyperedgeId, NodeId};
 use babylon_kernel::currency::Currency;
 use babylon_kernel::economic_location::EconomicLocation;
 use babylon_material_circuit::{
-    CommonHarvestReceipt, FinalDemandPrincipal, FinalDemandPrincipalId,
+    CommonHarvestReceipt, FinalDemandPrincipal, FinalDemandPrincipalId, GoodId,
     HouseholdConsumptionReceipt, HouseholdDemandReceipt, HouseholdServiceReceipt,
     HouseholdTierReceipt, LaborCompensation, MarketClearingReceipt, MarketMoment,
     MemberLaborUseReceipt, PublicProgramReceipt, SiteId, UnitId, WithheldReceipt,
@@ -1233,6 +1233,33 @@ fn micros(amount: Currency) -> Result<u128, ClassOrientationError> {
     u128::try_from(amount.micro_units()).map_err(|_| ClassOrientationError::Arithmetic)
 }
 
+/// The least price in micros that a seller each household faced posts for each good and unit. A short market's price
+/// is what its buyers could pay, not what the good costs to bring them.
+fn least_prices(
+    receipts: &OrientationReceipts<'_>,
+) -> Result<BTreeMap<(FinalDemandPrincipalId, GoodId, UnitId), u128>, ClassOrientationError> {
+    let posted: BTreeMap<_, _> = receipts
+        .markets
+        .iter()
+        .filter(|row| row.moment == MarketMoment::HouseholdGoods)
+        .map(|row| ((row.site_id, row.good_id, row.unit_id), row.quote_price))
+        .collect();
+    let mut prices = BTreeMap::new();
+    for row in receipts.demand {
+        let price = micros(
+            posted
+                .get(&(row.retailer_site_id, row.good_id, row.unit_id))
+                .copied()
+                .unwrap_or(row.unit_price),
+        )?;
+        prices
+            .entry((row.principal_id, row.good_id, row.unit_id))
+            .and_modify(|least: &mut u128| *least = (*least).min(price))
+            .or_insert(price);
+    }
+    Ok(prices)
+}
+
 /// What each household with a receipt shows this period, but its rent share and transfers, which
 /// the class reading's stakes carry.
 fn standings(
@@ -1258,27 +1285,7 @@ fn standings(
     for row in receipts.programs {
         entry(row.recipient);
     }
-    // The least price a seller each household faced posts for each good and unit. A short market's price
-    // is what its buyers could pay, not what the good costs to bring them.
-    let posted: BTreeMap<_, _> = receipts
-        .markets
-        .iter()
-        .filter(|row| row.moment == MarketMoment::HouseholdGoods)
-        .map(|row| ((row.site_id, row.good_id, row.unit_id), row.quote_price))
-        .collect();
-    let mut prices: BTreeMap<_, u128> = BTreeMap::new();
-    for row in receipts.demand {
-        let price = micros(
-            posted
-                .get(&(row.retailer_site_id, row.good_id, row.unit_id))
-                .copied()
-                .unwrap_or(row.unit_price),
-        )?;
-        prices
-            .entry((row.principal_id, row.good_id, row.unit_id))
-            .and_modify(|least| *least = (*least).min(price))
-            .or_insert(price);
-    }
+    let prices = least_prices(receipts)?;
     for row in receipts.consumption {
         if row.unmet_quantity == 0 {
             continue;

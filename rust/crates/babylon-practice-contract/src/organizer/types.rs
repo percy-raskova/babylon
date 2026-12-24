@@ -22,8 +22,8 @@ use super::{
 };
 use super::{
     OrganizationBook, OrganizationContract, OrganizerMeetingNotice, OrganizerMeetingOrder,
-    OrganizerMeetingReceipt, OrganizerOrganizationTerms, OrganizerOrganizingDemand,
-    OrganizerStateNodeUse,
+    OrganizerMeetingReceipt, OrganizerMemberContacts, OrganizerOrganizationTerms,
+    OrganizerOrganizingDemand, OrganizerStateNodeUse,
 };
 use super::{
     OrganizerBill, OrganizerCampaignPayment, OrganizerElectionBook, OrganizerElectionTerms,
@@ -1134,7 +1134,7 @@ impl OrganizerPeriodJournal {
             .iter()
             .flat_map(|meeting| &meeting.member_contacts)
             .filter(|made| made.on_common_land)
-            .filter_map(super::OrganizerMemberContacts::hours_given)
+            .filter_map(OrganizerMemberContacts::hours_given)
             .sum()
     }
 

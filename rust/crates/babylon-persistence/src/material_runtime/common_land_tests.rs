@@ -153,6 +153,6 @@ fn members_sent_to_common_land_feed_their_county_and_undo_wear_until_they_are_br
     assert!(harvest.iter().all(|row| neighbors.contains(&row.household)));
     // Nobody tended the land in the period after that.
     let receipts = play(&mut session, OrganizerChoice::Hold);
-    assert!(receipts.common_harvests.is_empty());
+    assert_eq!(receipts.common_harvests, []);
     assert_eq!(michigan(&session, farmland::ACRES_KEPT), 0);
 }

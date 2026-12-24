@@ -682,8 +682,8 @@ pub(super) fn refusal(
     period: u64,
 ) -> Option<OrganizerRefusal> {
     act_hours(config, choice)?;
-    if let Some(refusal) = common_land_refusal(config, state, choice) {
-        return refusal;
+    if let Some(admitted) = common_land_order(config, state, choice) {
+        return admitted.err();
     }
     let (Some(terms), Some(book)) = (&config.election, &state.election) else {
         return Some(OrganizerRefusal::CampaignUnavailable);
@@ -719,13 +719,13 @@ pub(super) fn refusal(
     }
 }
 
-/// The refusal of an order that sends the members to common land or brings them back from it (ADR441), which needs
-/// no campaign. `None` for every other choice.
-fn common_land_refusal(
+/// Whether an order that sends the members to common land, or brings them back from it, is admitted (ADR441); it
+/// needs no campaign. `None` for every other choice.
+fn common_land_order(
     config: &OrganizerConfig,
     state: &OrganizerState,
     choice: OrganizerChoice,
-) -> Option<Option<OrganizerRefusal>> {
+) -> Option<Result<(), OrganizerRefusal>> {
     let OrganizerChoice::SendMembers { to } = choice else {
         return None;
     };
@@ -734,12 +734,14 @@ fn common_land_refusal(
         .is_some_and(|terms| terms.common_land_hours > 0);
     match to {
         OrganizerMemberHours::CommonLand if !common_land => {
-            Some(Some(OrganizerRefusal::InvalidCommand))
+            Some(Err(OrganizerRefusal::InvalidCommand))
         }
-        OrganizerMemberHours::CommonLand => {
-            Some((!has_members_to_send(config, state)).then_some(OrganizerRefusal::NoMemberToName))
-        }
-        OrganizerMemberHours::Workplaces if state.members_on_common_land => Some(None),
+        OrganizerMemberHours::CommonLand => Some(if has_members_to_send(config, state) {
+            Ok(())
+        } else {
+            Err(OrganizerRefusal::NoMemberToName)
+        }),
+        OrganizerMemberHours::Workplaces if state.members_on_common_land => Some(Ok(())),
         OrganizerMemberHours::Workplaces | OrganizerMemberHours::Doors => None,
     }
 }

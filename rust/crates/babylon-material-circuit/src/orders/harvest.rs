@@ -9,8 +9,9 @@ use crate::{
     MaterialCatalog, MaterialCircuitError, MaterialCircuitState,
 };
 use std::collections::{BTreeMap, BTreeSet};
+use std::result::Result as StdResult;
 
-type Result<T> = std::result::Result<T, MaterialCircuitError>;
+type Result<T> = StdResult<T, MaterialCircuitError>;
 
 /// Part `quantity` by `weights`: each its share rounded down, then one more unit each to the largest parts cut off,
 /// the first of equals first, so the whole of it is parted. Nothing where nobody weighs anything.
@@ -62,17 +63,18 @@ fn shares(quantity: u64, needs: &[&HouseholdConsumptionReceipt]) -> Result<Vec<u
         .collect()
 }
 
-/// Hand each harvest to the households where it was grown, in key order, with a receipt for each that took some.
+/// Hand each harvest to the households where it was grown, in key order, with a receipt for each that took some. A
+/// period without orders has none.
 ///
 /// # Errors
 /// `MonetaryInvariant` for a state without recurring households; `Arithmetic`.
 pub(crate) fn share_harvests(
     catalog: &MaterialCatalog,
     state: &mut MaterialCircuitState,
-    orders: &PeriodOrders,
+    orders: Option<&PeriodOrders>,
 ) -> Result<Vec<OrderReceipt>> {
     let mut receipts = Vec::new();
-    for harvest in &orders.common_harvests {
+    for harvest in orders.iter().flat_map(|orders| &orders.common_harvests) {
         receipts.extend(share_harvest(catalog, state, harvest)?);
     }
     Ok(receipts)

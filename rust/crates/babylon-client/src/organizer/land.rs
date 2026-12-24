@@ -74,21 +74,23 @@ pub(super) const fn drafts(choice: OrganizerChoice) -> bool {
     )
 }
 
-/// Why the contract would refuse to send the members to common land, or to bring them back from it. `None` for any
-/// other choice, and for one that a campaign's order decides.
-pub(super) fn refusal(
+/// Whether the contract would admit an order that sends the members to common land, or brings them back from it.
+/// `None` for any other choice, and for one that a campaign's order decides.
+pub(super) fn admits(
     view: &OrganizerView,
     choice: OrganizerChoice,
-) -> Option<Option<OrganizerRefusal>> {
+) -> Option<Result<(), OrganizerRefusal>> {
     let OrganizerChoice::SendMembers { to } = choice else {
         return None;
     };
     match (to, view.common_land) {
-        (OrganizerMemberHours::CommonLand, None) => Some(Some(OrganizerRefusal::InvalidCommand)),
-        (OrganizerMemberHours::CommonLand, Some(land)) => {
-            Some((!land.members).then_some(OrganizerRefusal::NoMemberToName))
-        }
-        (OrganizerMemberHours::Workplaces, Some(land)) if land.ordered => Some(None),
+        (OrganizerMemberHours::CommonLand, None) => Some(Err(OrganizerRefusal::InvalidCommand)),
+        (OrganizerMemberHours::CommonLand, Some(land)) => Some(if land.members {
+            Ok(())
+        } else {
+            Err(OrganizerRefusal::NoMemberToName)
+        }),
+        (OrganizerMemberHours::Workplaces, Some(land)) if land.ordered => Some(Ok(())),
         _ => None,
     }
 }

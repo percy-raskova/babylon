@@ -56,6 +56,31 @@ pub(crate) fn currency_to_dollar(micros: i128) -> String {
     format!("{sign}${}", grouped(units))
 }
 
+/// Display common-currency micros for a glance: whole units under a million, and past it millions or billions to
+/// one decimal place, rounded half away from zero.
+pub(crate) fn currency_at_a_glance(micros: i128) -> String {
+    const UNIT: u128 = 1_000_000;
+    let amount = micros.unsigned_abs();
+    // Past the million, a sum that would round up to a thousand of them is already told in billions.
+    let (scale, word) = if amount >= 999_950_000 * UNIT {
+        (1_000_000_000 * UNIT, "billion")
+    } else if amount >= 1_000_000 * UNIT {
+        (1_000_000 * UNIT, "million")
+    } else {
+        return currency_to_dollar(micros);
+    };
+    let tenth = scale / 10;
+    // A u128 divided by 10^11 at least, plus one, cannot overflow.
+    let tenths = amount / tenth + u128::from(amount % tenth >= tenth / 2);
+    let sign = if micros < 0 { "-" } else { "" };
+    let (whole, part) = (grouped(tenths / 10), tenths % 10);
+    if part == 0 {
+        format!("{sign}${whole} {word}")
+    } else {
+        format!("{sign}${whole}.{part} {word}")
+    }
+}
+
 /// Micro-hours as an exact decimal of hours, trailing zeros dropped, the whole hours grouped:
 /// `239_921_875` is "239.921875".
 pub(crate) fn micro_hours(value: u128) -> String {
@@ -100,6 +125,18 @@ mod tests {
         assert_eq!(currency_to_dollar(-2_500_000), "-$3");
         assert_eq!(currency_to_dollar(-499_999), "$0");
         assert!(currency_to_dollar(i128::MIN).starts_with("-$"));
+    }
+
+    #[test]
+    fn money_at_a_glance_is_told_in_millions_and_billions() {
+        assert_eq!(currency_at_a_glance(9_125_000_000), "$9,125");
+        assert_eq!(currency_at_a_glance(999_999_499_999), "$999,999");
+        assert_eq!(currency_at_a_glance(32_450_000_000_000), "$32.5 million");
+        assert_eq!(currency_at_a_glance(63_000_000_000_000), "$63 million");
+        assert_eq!(currency_at_a_glance(999_949_999_999_999), "$999.9 million");
+        assert_eq!(currency_at_a_glance(999_950_000_000_000), "$1 billion");
+        assert_eq!(currency_at_a_glance(-1_250_000_000_000), "-$1.3 million");
+        assert!(currency_at_a_glance(i128::MIN).ends_with(" billion"));
     }
 
     #[test]

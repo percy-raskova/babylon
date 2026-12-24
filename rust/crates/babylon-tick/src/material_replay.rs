@@ -521,22 +521,29 @@ impl MaterialBaseInputs<'_> {
         )
     }
 
+    /// That `tick` is the period after the opening, and that the graph holds the opening's own people at work.
+    fn follows_its_opening(
+        &self,
+        graph: &impl GraphSubstrate,
+        context: StaffingEffectContext<'_>,
+        tick: i64,
+    ) -> Result<(), MaterialBaseError> {
+        if u64::try_from(tick).ok() != self.opening.completed_tick().checked_add(1) {
+            return Err(MaterialBaseError::Period);
+        }
+        let opening = self.opening.state();
+        material_staffing::validate_opening_labor(graph, context, self.labor, opening)?;
+        Ok(())
+    }
+
     pub(crate) fn prepare(
         self,
         graph: &mut impl GraphSubstrate,
         context: StaffingEffectContext<'_>,
         tick: i64,
     ) -> Result<MaterialBaseClose, MaterialBaseError> {
-        if u64::try_from(tick).ok() != self.opening.completed_tick().checked_add(1) {
-            return Err(MaterialBaseError::Period);
-        }
+        self.follows_its_opening(graph, context, tick)?;
         let composition = self.labor;
-        material_staffing::validate_opening_labor(
-            graph,
-            context,
-            composition,
-            self.opening.state(),
-        )?;
         let aid_inputs = self.aid_inputs()?;
         let agency_inputs = self.agency_inputs(context.resolver)?;
         let collection_inputs = self.collection_inputs()?;
@@ -598,13 +605,7 @@ impl MaterialBaseInputs<'_> {
         )?;
         class_writes.extend(home_writes);
         let lives = RegionLife::read(&access, self.opening.state(), &transition, &wage_hours)?;
-        let prison_writes = prisons::publish(
-            graph,
-            context,
-            self.opening.state(),
-            &transition,
-            self.opening.organizer_journal(),
-        )?;
+        let prison_writes = prisons::publish(graph, context, self.opening, &transition)?;
         let mut world = self.opening.prepare_transition(
             self.catalog,
             transition,

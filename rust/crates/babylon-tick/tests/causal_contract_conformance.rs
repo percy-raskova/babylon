@@ -487,8 +487,8 @@ fn production_rule_pack_selection_filters_before_applying_the_bsl_bound() {
     assert_eq!(bounded_rule_pack_paths(paths), vec![late_rule]);
 }
 
-#[test]
-fn every_production_rule_identity_is_governed_independently_of_its_content() {
+/// Every rule file that ships: the workspace's own packs and the scenarios'.
+fn shipped_rule_files() -> Vec<PathBuf> {
     let rules_dir = concat!(env!("CARGO_MANIFEST_DIR"), "/content/rules");
     let paths = std::fs::read_dir(rules_dir)
         .unwrap_or_else(|error| panic!("cannot read {rules_dir}: {error}"))
@@ -497,7 +497,7 @@ fn every_production_rule_identity_is_governed_independently_of_its_content() {
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../content/scenarios/michigan");
     let national =
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../content/scenarios/national");
-    let files = bounded_rule_pack_paths(paths.chain([
+    bounded_rule_pack_paths(paths.chain([
         michigan.join("material-cycle.bsl"),
         michigan.join("organizer-cycle.bsl"),
         national.join("state-opponent-cycle.bsl"),
@@ -508,12 +508,15 @@ fn every_production_rule_identity_is_governed_independently_of_its_content() {
         national.join("labour-access.bsl"),
         national.join("food-stamps.bsl"),
         national.join("prisons.bsl"),
-    ]));
+    ]))
+}
 
+#[test]
+fn every_production_rule_identity_is_governed_independently_of_its_content() {
     let mut parsed_rule_count = 0_usize;
     let mut production_ids = BTreeSet::new();
     let mut production_restricted_effects = BTreeMap::new();
-    for path in files {
+    for path in shipped_rule_files() {
         let source = std::fs::read_to_string(&path)
             .unwrap_or_else(|error| panic!("cannot read {}: {error}", path.display()));
         let forms = reader::read_all(source.as_bytes())

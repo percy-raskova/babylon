@@ -6,7 +6,7 @@
 //! and a state prison across its state, so that is where each is measured. The hours of the first close stay on the
 //! node beside those of the last, so that a rule can read how much of what was paid for then still is.
 use crate::material_staffing::{self, MaterialStaffingError, StaffingEffectContext};
-use crate::material_world::PlaceMoves;
+use crate::material_world::{MaterialWorldRegister, PlaceMoves};
 use babylon_bsl::causal_contract::{
     self, AuditReceipt, ContractError, EvidenceClass, RuleContract, RuleRole,
 };
@@ -213,9 +213,8 @@ fn public_sites(opening: &MaterialCircuitState) -> BTreeMap<SiteId, BTreeSet<u64
 pub(crate) fn publish(
     graph: &mut impl GraphSubstrate,
     context: StaffingEffectContext<'_>,
-    opening: &MaterialCircuitState,
+    opening: &MaterialWorldRegister,
     transition: &MaterialCircuitTransition,
-    journal: Option<&OrganizerPeriodJournal>,
 ) -> Result<Vec<AuditReceipt>, PrisonError> {
     let nodes: Vec<NodeId> = graph.nodes(PRISON);
     if nodes.is_empty() {
@@ -236,8 +235,8 @@ pub(crate) fn publish(
         ));
     }
     let payers = prisons.iter().map(|row| row.2).collect();
-    let given = HoursGiven::read(journal);
-    let places = places(&payers, opening, transition).ok_or(PrisonError::Measure)?;
+    let given = HoursGiven::read(opening.organizer_journal());
+    let places = places(&payers, opening.state(), transition).ok_or(PrisonError::Measure)?;
     let mut writes = Vec::new();
     for (node, code, payer, hours_open, workless_open) in prisons {
         let place = places.get(&payer).copied().unwrap_or_default();

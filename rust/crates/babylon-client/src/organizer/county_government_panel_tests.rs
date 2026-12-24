@@ -4,13 +4,14 @@
 //! a decision is only its kind.
 use crate::navigation::GodMode;
 use crate::organizer::event_page::{self, PeriodRecord};
+use babylon_persistence::CampaignNames;
 use babylon_practice_contract::{
     Band, BodyCount, Candidacy, CausalEvent, CountyCount, CountyDebtOrder, CountyLapsedMotion,
     CountyMotion, CountyPrimary, CountyRollCall, DecisionKind, Elected, EnactingAct, EventActor,
-    EventCause, EventCost, EventDecision, EventId, EventKind, Filing, IncumbentsFiling,
-    LapseReason, LawEffective, LawJurisdiction, LawRow, LawValue, Lever, Nominee, PartyLine,
-    PositionKey, PrimaryCount, Road, RollCall, RowCount, SeatCount, SeatRollCall, SeatVote,
-    SlateVotes,
+    EventCause, EventCost, EventDecision, EventId, EventKind, EventTarget, Filing,
+    IncumbentsFiling, LapseReason, LawEffective, LawJurisdiction, LawRow, LawValue, Lever, Nominee,
+    PartyLine, PositionKey, PrimaryCount, Road, RollCall, RowCount, SeatCount, SeatRollCall,
+    SeatVote, SlateVotes,
 };
 use serde::Serialize;
 
@@ -27,7 +28,7 @@ fn page_of<T: Serialize>(kind: DecisionKind, body: &T, god_mode: GodMode) -> Str
         actor: Some(EventActor::StateApparatus(4)),
         cell: None,
         practice: None,
-        target: None,
+        target: Some(EventTarget::Actor(EventActor::StateApparatus(4))),
         site: None,
         causes: vec![EventCause::Decision(DIGEST)],
         draws: vec![],
@@ -44,6 +45,7 @@ fn page_of<T: Serialize>(kind: DecisionKind, body: &T, god_mode: GodMode) -> Str
             period: 48,
             events: &[event],
             decisions: &[decision],
+            names: &CampaignNames::default(),
         },
         None,
         god_mode,

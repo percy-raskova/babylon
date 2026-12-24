@@ -1180,6 +1180,8 @@ impl Plugin for OrganizerPlugin {
         super::tooltip::install(app);
         super::strike_cards::install_tips(app);
         super::organize_cards::install_tips(app);
+        super::meeting_cards::install_tips(app);
+        super::campaign_cards::install_tips(app);
         super::abroad_cards::install_tips(app);
         super::contact_tips::install(app);
         super::doctrine_tips::install(app);

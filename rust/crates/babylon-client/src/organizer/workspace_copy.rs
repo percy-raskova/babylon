@@ -192,6 +192,15 @@ pub(super) fn review_reason(
 const DOCTRINE_STUDY_BENEFIT: &str =
     "The hours go toward it and are kept. We hold it once they are all paid.";
 
+/// Whom an act at a place reaches: it names no party, so the card names the place.
+fn whom_it_reaches(view: &OrganizerView, choice: OrganizerChoice) -> &'static str {
+    match workspace::placed(view, choice) {
+        workspace::AGITATE_AT_WORKPLACE => "Everyone at our workplace",
+        workspace::AGITATE_IN_NEIGHBOURHOOD => "Everyone in our neighbourhood",
+        _ => "Whoever is there",
+    }
+}
+
 pub(super) fn terms(view: &OrganizerView, choice: &PracticeChoice) -> String {
     if let Some(terms) = aid_card_terms(view, choice) {
         return terms;
@@ -202,7 +211,7 @@ pub(super) fn terms(view: &OrganizerView, choice: &PracticeChoice) -> String {
             PossibleBenefit::Agitation | PossibleBenefit::Engagement
         ) =>
         {
-            "No named party; the act addresses a hex".into()
+            whom_it_reaches(view, choice.choice).into()
         }
         _ if matches!(
             choice.benefit,
@@ -312,7 +321,7 @@ fn benefit_text(view: &OrganizerView, choice: &PracticeChoice) -> String {
         }
         PossibleBenefit::DoctrineStudy => DOCTRINE_STUDY_BENEFIT.into(),
         PossibleBenefit::Agitation => format!(
-            "{}. It rises at this hex and next door, and fades each period; a ready workplace reaches further and can back a call.",
+            "{}. It rises here and next door, and fades each period. A ready workplace can back a strike call.",
             readiness(view, choice.choice)
         ),
         PossibleBenefit::Engagement => {

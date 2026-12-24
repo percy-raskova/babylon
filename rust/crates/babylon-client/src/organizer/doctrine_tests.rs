@@ -7,6 +7,7 @@ use crate::navigation::{support, GodMode, Perspective};
 use crate::observer::ObserverSession;
 use crate::organizer::doctrine_table::{Pamphlet, StateSide};
 use crate::organizer::next_move::{NextMove, Step};
+use crate::organizer::workspace::{self, AGITATE_AT_WORKPLACE};
 use crate::organizer::{
     doctrine, doctrine_table, next_move, table_room, OrganizerClient, OrganizerInspector,
 };
@@ -698,4 +699,43 @@ fn a_campaign_without_a_tree_names_no_next_move() {
         ),
         None
     );
+}
+
+#[test]
+fn the_home_screens_control_drafts_the_agitation_it_names() {
+    let masses = [
+        (SOCIAL_INVESTIGATION, 1),
+        (FROM_THE_MASSES_TO_THE_MASSES, 2),
+    ];
+    let mut app = playing(&masses, 2);
+    assert_eq!(next(&mut app, 0, None).step, Some(Step::Agitate));
+    app.update();
+    app.update();
+    let client = app.world().resource::<OrganizerClient>();
+    let here = workspace::sited(
+        client.view.as_ref().expect("fixture status"),
+        AGITATE_AT_WORKPLACE,
+    );
+    let agitate = OrganizerAction::Choose(here);
+    let client = app.world().resource::<OrganizerClient>();
+    let session = app.world().resource::<ObserverSession>();
+    assert!(
+        ui::enabled(agitate, client, session),
+        "the act is open to us"
+    );
+    assert!(
+        next_move::offers(here, client, session),
+        "the home screen offers it"
+    );
+    app.world_mut().write_message(agitate);
+    app.update();
+    app.update();
+    let client = app.world().resource::<OrganizerClient>();
+    assert!(
+        matches!(client.choice(), OrganizerChoice::Agitate { .. }),
+        "the control drafts the act: {:?}",
+        client.choice()
+    );
+    let told = next(&mut app, 0, None);
+    assert_eq!(told.step, None, "a picked plan is looked over next");
 }

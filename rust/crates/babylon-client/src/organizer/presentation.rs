@@ -34,7 +34,7 @@ pub(super) fn choice(value: OrganizerChoice) -> &'static str {
         OrganizerChoice::OrganizeAt { .. } => "Organize at a workplace of the county",
         super::workspace::AGITATE_AT_WORKPLACE => "Agitate at the workplace",
         super::workspace::AGITATE_IN_NEIGHBOURHOOD => "Agitate in the neighbourhood",
-        OrganizerChoice::Agitate { .. } => "Agitate at a hex",
+        OrganizerChoice::Agitate { .. } => "Agitate nearby",
         OrganizerChoice::Engage(_) => "Meet the State in the street",
         OrganizerChoice::Collect => "Collect a voluntary contribution",
         OrganizerChoice::LocalAid => "Organize local aid",
@@ -490,7 +490,7 @@ fn agitation(view: &OrganizerView, site: u64, hours: &str) -> String {
             notice.neighbourhood_readiness
         )
     } else {
-        format!("At a hex next to the organization's own\n{workplace}")
+        format!("Next door to our own workplace\n{workplace}")
     };
     format!("{hours} organizer-hours\n{place}")
 }
@@ -2208,7 +2208,7 @@ mod tests {
     #[test]
     fn agitation_and_its_refusals_are_named_in_plain_words() {
         let act = OrganizerChoice::Agitate { site: 7 };
-        assert_eq!(choice(act), "Agitate at a hex");
+        assert_eq!(choice(act), "Agitate nearby");
         assert_eq!(
             outcome(OrganizerOutcome::AgitationHeld),
             "Agitation held: readiness rises here and next door"
@@ -2280,7 +2280,7 @@ mod tests {
             choice_in(Some(&view), neighbourhood),
             "Agitate in the neighbourhood"
         );
-        assert_eq!(choice_in(None, workplace), "Agitate at a hex");
+        assert_eq!(choice_in(None, workplace), "Agitate nearby");
         let card = approach(&view, workplace);
         assert!(
             card.starts_with(

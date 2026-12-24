@@ -490,7 +490,7 @@ fn practice<'a>(
             },
         ),
         choice,
-        title: presentation::choice(choice).into(),
+        title: presentation::choice_in(Some(view), choice).into(),
         target,
         partner,
         hours,

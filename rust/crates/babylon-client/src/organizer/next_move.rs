@@ -194,7 +194,12 @@ pub(super) fn offers(
     client: &OrganizerClient,
     session: &ObserverSession,
 ) -> bool {
-    choice == AGITATE_AT_WORKPLACE
+    // A control of agitation takes the hex of its place once a view names it.
+    let placed = client
+        .view
+        .as_ref()
+        .map_or(choice, |view| workspace::placed(view, choice));
+    placed == AGITATE_AT_WORKPLACE
         && of(client, session).is_some_and(|next| next.step == Some(Step::Agitate))
 }
 

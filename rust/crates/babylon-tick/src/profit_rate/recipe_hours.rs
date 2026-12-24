@@ -7,7 +7,8 @@
 //! (the hours of a batch + the inputs of a batch at their λ + the equipment a batch wears + the maintenance a
 //! batch uses) / the units a batch makes. Equipment wears one service batch per process batch, and a
 //! maintained process uses one service batch of maintenance per batch, as the engine's wear and maintenance
-//! receipts count them.
+//! receipts count them. At a workplace whose hours do not all go into goods, only the part that does is counted
+//! (ADR322 H2), as the ledger counts it from then on.
 //!
 //! The solve is a monotone Jacobi iteration from zero in whole micro-hours with floor division; it stops when
 //! no value changes and refuses when that does not happen within `MAX_ROUNDS`. A good no process makes (an
@@ -17,7 +18,7 @@
 use babylon_material_circuit::{
     CapacitySupply, CircuitAccounting, EquipmentCohortId, EquipmentDefinition,
     EquipmentDefinitionId, GoodId, InstallationId, MaterialCatalog, MaterialCircuitState,
-    ProcessId, ProductiveEquipment, RollingProcessSupply, UnitId,
+    ProcessId, ProductiveEquipment, RollingProcessSupply, StoringShare, UnitId,
 };
 use babylon_recorded_labor::{
     self as labor, Book, LaborBasis, LaborId, LaborNode, Position, RecordedLaborError,
@@ -420,9 +421,12 @@ impl Holders {
     }
 }
 
-fn hours_micro(hours: u64) -> Result<u128, RecipeHoursError> {
+/// The micro-hours of `hours` that go into goods at a workplace that stores `bps` ten-thousandths of them.
+fn stored_micro(hours: u64, bps: u16) -> Result<u128, RecipeHoursError> {
     u128::from(hours)
         .checked_mul(MICROS_PER_HOUR)
+        .and_then(|micro| micro.checked_mul(u128::from(bps)))
+        .map(|micro| micro / u128::from(StoringShare::WHOLE_BPS))
         .ok_or(RecipeHoursError::Arithmetic)
 }
 
@@ -446,10 +450,16 @@ impl<'a> RowsByProcess<'a> {
     ) -> Result<Self, RecipeHoursError> {
         let mut hours = BTreeMap::new();
         for row in &catalog.labor_coefficients {
+            let bps = catalog
+                .process_outputs
+                .binary_search_by_key(&row.process_id, |output| output.process_id)
+                .map_or(StoringShare::WHOLE_BPS, |index| {
+                    catalog.storing_bps(catalog.process_outputs[index].site_id)
+                });
             add(
                 &mut hours,
                 row.process_id,
-                hours_micro(row.quantity_per_batch)?,
+                stored_micro(row.quantity_per_batch, bps)?,
             )?;
         }
         let content = catalog.equipment_content();
@@ -527,7 +537,10 @@ pub(crate) fn recipes_of(
                         per_unit: std::iter::once(machine)
                             .chain(materials.into_iter().flatten().copied())
                             .collect(),
-                        hours_micro: hours_micro(definition.installation_hours_per_unit)?,
+                        hours_micro: stored_micro(
+                            definition.installation_hours_per_unit,
+                            catalog.storing_bps(output.site_id),
+                        )?,
                         service_batches_per_unit: definition.service_batches_per_unit,
                     })
                 })
@@ -540,7 +553,10 @@ pub(crate) fn recipes_of(
                     Ok(Upkeep {
                         spare: (b.spare_good_id, b.spare_unit_id),
                         spare_units: b.spare_units_per_job,
-                        hours_micro: hours_micro(b.labor_units_per_job)?,
+                        hours_micro: stored_micro(
+                            b.labor_units_per_job,
+                            catalog.storing_bps(b.provider_site_id),
+                        )?,
                         batches_per_job: b.enabled_batches_per_job,
                     })
                 })

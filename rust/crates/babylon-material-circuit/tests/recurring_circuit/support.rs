@@ -184,6 +184,7 @@ pub(crate) fn opening() -> (MaterialCatalog, MaterialCircuitState) {
                 quantity_per_batch: 1,
             })
             .collect(),
+        storing_shares: vec![],
         labor_coefficients: [(1, 1), (2, 2)]
             .into_iter()
             .map(|(owner, quantity_per_batch)| LaborCoefficient {

@@ -161,6 +161,7 @@ fn opening(parts: u64, provider_hours: u64) -> (MaterialCatalog, MaterialCircuit
                     unit_id: unit(1),
                     quantity_per_batch: 80,
                 }],
+                storing_shares: vec![],
                 labor_coefficients: vec![LaborCoefficient {
                     process_id: process(),
                     unit_id: unit(2),

@@ -57,6 +57,7 @@ fn empty() -> (MaterialCatalog, MaterialCircuitState) {
                 site_logistics_nodes: Vec::new(),
                 process_outputs: Vec::new(),
                 input_coefficients: Vec::new(),
+                storing_shares: vec![],
                 labor_coefficients: Vec::new(),
                 supplier_routes: Vec::new(),
                 commodities: Vec::new(),

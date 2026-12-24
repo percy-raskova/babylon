@@ -5,6 +5,7 @@ use crate::CompletedMaterialBalance;
 use crate::ProductionGoodsPriceAccount;
 use crate::ProductionHouseholdAccount;
 use crate::ProductionHouseholdServiceAccount;
+use crate::ProductionValueAgainstPrice;
 use crate::ProductionWorkplaceCause;
 use babylon_kernel::clock::CampaignDuration;
 use babylon_kernel::economic_location::EconomicLocation;
@@ -64,6 +65,10 @@ pub struct ProductionSnapshot {
     /// foundation and where nothing acted; left out of the record when empty.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub workplace_causes: Vec<ProductionWorkplaceCause>,
+    /// Hours given against money got, by country, over the completed period (ADR461). Absent at foundation and in
+    /// scenarios that keep no accounts of value; left out of the record when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub value_against_price: Option<ProductionValueAgainstPrice>,
 }
 
 /// The exact authored BUSINESS node in an admitted cohort foundation.

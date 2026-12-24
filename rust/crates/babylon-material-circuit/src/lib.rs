@@ -105,8 +105,8 @@ pub use financial::{
 };
 pub use household_time::{
     consume_household_contributions, HouseholdContributionReceipt, HouseholdContributionUse,
-    HouseholdTimeAccounting, HouseholdTimeBook, HouseholdTimeCommitment, HouseholdTimePolicy,
-    HouseholdTimeReceipt, HouseholdUnmetTimeBurden,
+    HouseholdTimeAccounting, HouseholdTimeBasis, HouseholdTimeBook, HouseholdTimeCommitment,
+    HouseholdTimePolicy, HouseholdTimeReceipt, HouseholdUnmetTimeBurden,
 };
 pub use model::*;
 pub use orders::{

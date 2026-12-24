@@ -691,7 +691,7 @@ fn struggle_past_the_free_hours_slides_and_never_refuses_the_period() {
 #[test]
 fn a_period_of_doctrine_study_leaves_the_meeting_no_organizer_hour_to_struggle_with() {
     let mut config = config();
-    config.doctrine = Some(OrganizerDoctrineTerms {});
+    config.doctrine = Some(OrganizerDoctrineTerms::default());
     practice_contract::validate_organizer_config(&config).expect("the campaign plays the tree");
     let (state, journal, _) = skipped_work(&config, 0);
     // The organizer household has 7 hours this period, short of the thesis's 8.

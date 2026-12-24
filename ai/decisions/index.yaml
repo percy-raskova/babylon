@@ -204,6 +204,11 @@ decisions:
     status: accepted
     date: '2026-12-24'
     file: ADR411_a_line_opens_only_when_it_has_work_to_do.yaml
+  ADR500_the_other_side_of_the_class_plate:
+    title: The other side of the class plate shows where a county's people stand, who pulls them and who they work beside, and computes nothing of its own
+    status: accepted
+    date: '2026-12-24'
+    file: ADR500_the_other_side_of_the_class_plate.yaml
   ADR392_a_rule_cuts_a_region_off:
     title: A region abroad breaks away once its people live better with their own movement than by going along, and imperial rent falls with its goods
     status: accepted

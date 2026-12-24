@@ -51,7 +51,7 @@ use super::{living, ClassesScene};
 use crate::class_graph::read::{self, ClassGraph, ClassGraphReading};
 use crate::class_layout::{LayoutFrame, LayoutGraph, LayoutPositions, LayoutSettings, NodeKind};
 use crate::decision_surface::{DeclaredSurface, SurfaceId};
-use crate::navigation::{Navigation, Perspective, Workspace};
+use crate::navigation::{ClassesPlate, Navigation, Perspective, Workspace};
 use crate::observer::ObservationContext;
 use crate::observer_focus::ObserverKeyboardClaim;
 use crate::observer_io::ObserverSet;
@@ -77,7 +77,7 @@ const UNMEASURED_ASPECT: f32 = 16.0 / 9.0;
 const NEAREST: f32 = 0.15;
 const FARTHEST: f32 = 3.0;
 /// The yaw and the pitch the camera starts from and returns to with Home, in radians.
-const HOME_YAW: f32 = 0.6;
+pub(super) const HOME_YAW: f32 = 0.6;
 const HOME_PITCH: f32 = 0.5;
 
 /// How much of a class hull the eye sees through. The labels and the rods inside stay legible.
@@ -85,7 +85,7 @@ const HULL_ALPHA: f32 = 0.16;
 /// How much of the paper shows through the wash behind a class, from 0 to 1.
 const WASH_PAPER: f32 = 0.62;
 /// The radius of the contour of an organ and of an owner's coin, as a multiple of its own.
-const ORGAN_CONTOUR: f32 = 1.035;
+pub(super) const ORGAN_CONTOUR: f32 = 1.035;
 const COIN_CONTOUR: f32 = 1.10;
 /// How far behind the graph the sheet it is printed on hangs from the camera.
 const SHEET_DISTANCE: f32 = 1500.0;
@@ -422,7 +422,7 @@ pub(crate) fn hull(colour: Color) -> StandardMaterial {
 
 /// The far side of a sphere alone, unlit: what stands before it and inside the sphere still shows. A
 /// shell a little wider than a body draws the contour of the body.
-fn shell(colour: Color) -> StandardMaterial {
+pub(super) fn shell(colour: Color) -> StandardMaterial {
     StandardMaterial {
         base_color: colour,
         unlit: true,
@@ -432,7 +432,7 @@ fn shell(colour: Color) -> StandardMaterial {
 }
 
 /// A solid body that keeps its colour on its unlit side.
-fn solid(colour: Color) -> StandardMaterial {
+pub(super) fn solid(colour: Color) -> StandardMaterial {
     StandardMaterial {
         base_color: colour,
         emissive: colour.to_linear() * 0.25,
@@ -451,7 +451,7 @@ fn organ(materials: &mut Assets<StandardMaterial>, colour: Color) -> [Handle<Sta
 }
 
 /// A relation: lighter than a body, so the eye reads the bodies first.
-fn relation(colour: Color) -> StandardMaterial {
+pub(super) fn relation(colour: Color) -> StandardMaterial {
     StandardMaterial {
         base_color: colour.with_alpha(0.7),
         emissive: colour.to_linear() * 0.15,
@@ -925,13 +925,16 @@ fn spawn_edge(
     }
 }
 
-/// Shows the graph only while no words stand in its place.
+/// Shows the graph only on its own side of the plate, while no words stand in its place.
 fn show_graph(
+    position: Navigation,
     reading: Res<ClassGraphReading>,
     model: Res<ClassSceneModel>,
     mut roots: Query<&mut Visibility, With<GraphRoot>>,
 ) {
-    let next = if words(&reading, &model).is_none() {
+    let next = if position.classes_plate() != Some(ClassesPlate::Standing)
+        && words(&reading, &model).is_none()
+    {
         Visibility::Inherited
     } else {
         Visibility::Hidden

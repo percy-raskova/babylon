@@ -388,6 +388,10 @@ fn refused_cases() -> Vec<(Navigate, At)> {
             Navigate::CloseState,
             At::pause_menu().with_map_level(MapLevel::State(state("26163"))),
         ),
+        // The plate that turns over belongs to the class workspace.
+        (Navigate::TurnPlate, At::in_game()),
+        (Navigate::TurnPlate, At::pause_menu()),
+        (Navigate::TurnPlate, At::title_home()),
     ]
 }
 

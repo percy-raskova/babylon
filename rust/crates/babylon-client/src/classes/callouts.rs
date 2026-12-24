@@ -50,21 +50,33 @@ pub(super) fn columns(names: &[Name], taken: &[Rect], bounds: Vec2) -> Vec<Rect>
     across.sort_by(|&a, &b| names[a].anchor.x.total_cmp(&names[b].anchor.x));
     let (left, right) = across.split_at(names.len() / 2);
     let mut placed = vec![Rect::default(); names.len()];
-    for (column, on_the_left) in [(left, true), (right, false)] {
-        for (index, rect) in stacked(column, names, taken, bounds, on_the_left) {
+    for (column, edge) in [
+        (left, Edge::Left(LEFT_COLUMN)),
+        (right, Edge::Right(RIGHT_COLUMN)),
+    ] {
+        for (index, rect) in stacked(column, names, taken, bounds, edge) {
             placed[index] = rect;
         }
     }
     placed
 }
 
-/// One column of [`columns`], from the top.
-fn stacked(
+/// Where a column of names stands, in parts of the scene's width.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum Edge {
+    /// The names end here, and their nodes lie to the right.
+    Left(f32),
+    /// The names begin here, and their nodes lie to the left.
+    Right(f32),
+}
+
+/// One column of names, from the top, in the order of their nodes.
+pub(super) fn stacked(
     column: &[usize],
     names: &[Name],
     taken: &[Rect],
     bounds: Vec2,
-    on_the_left: bool,
+    edge: Edge,
 ) -> Vec<(usize, Rect)> {
     let mut order = column.to_vec();
     order.sort_by(|&a, &b| names[a].anchor.y.total_cmp(&names[b].anchor.y));
@@ -81,10 +93,9 @@ fn stacked(
     let mut stood = Vec::with_capacity(order.len());
     for index in order {
         let size = names[index].size;
-        let x = if on_the_left {
-            (bounds.x * LEFT_COLUMN - size.x).max(0.0)
-        } else {
-            (bounds.x * RIGHT_COLUMN).min((bounds.x - size.x).max(0.0))
+        let x = match edge {
+            Edge::Left(end) => (bounds.x * end - size.x).max(0.0),
+            Edge::Right(start) => (bounds.x * start).min((bounds.x - size.x).max(0.0)),
         };
         let at = |top: f32| Rect::from_corners(Vec2::new(x, top), Vec2::new(x, top) + size);
         let mut rect = at(top);
@@ -118,16 +129,16 @@ pub(super) fn ends(rect: Rect, anchor: Vec2) -> (Vec2, Vec2) {
     (Vec2::new(side, rect.center().y), anchor)
 }
 
-/// The leader of the node `id`, unruled and hidden. It lies under every name.
-pub(super) fn leader(theme: Theme, id: &str) -> impl Bundle {
+/// The leader of the node `id` in `ink`, unruled and hidden. It lies under every name.
+pub(super) fn leader(theme: Theme, id: &str, ink: ColorToken) -> impl Bundle {
     (
         Leader {
             node: id.to_owned(),
         },
         card_table::headed(card_table::high(Node::default(), LEADER), 0.0),
         UiTransform::IDENTITY,
-        BackgroundColor(theme.color(ColorToken::Print)),
-        ThemedBackground(ColorToken::Print),
+        BackgroundColor(theme.color(ink)),
+        ThemedBackground(ink),
         ZIndex(-1),
         Visibility::Hidden,
         Pickable::IGNORE,

@@ -21,6 +21,7 @@ use crate::graph_keyframe::{GraphSectionReference, StoredKeyframe};
 use crate::identity::CampaignId;
 use crate::michigan_economy;
 use crate::national_economy::companies::CompanyKey;
+use crate::national_household_allocation::HouseholdBudgetKey;
 use crate::stored_tick::{self, StoredTickReadSource, StoredTickRelation};
 use babylon_graph::stable_element::StableElementKey;
 use babylon_graph::stable_state::StableGraphState;
@@ -197,6 +198,15 @@ impl ClassOrientation {
         self.liberal.saturating_add(self.fascist)
     }
 
+    /// Adds the persons of `other`, corner by corner.
+    fn gather(&mut self, other: &Self) -> Reading<()> {
+        add(&mut self.unread, other.unread)?;
+        add(&mut self.liberal, other.liberal)?;
+        add(&mut self.revolutionary, other.revolutionary)?;
+        add(&mut self.fascist, other.fascist)?;
+        add(&mut self.stranded, other.stranded)
+    }
+
     fn add(&mut self, corner: u64, persons: u64) -> Reading<()> {
         let total = match corner {
             0 => &mut self.unread,
@@ -284,6 +294,45 @@ pub struct ClassLink {
     pub households: u64,
 }
 
+/// One household group of the county: what it shows in every class it stands in.
+///
+/// Its persons, hours and wages are split over its classes, so they add up. Its rent share is
+/// one figure of the whole group, which the orientation writes on each of its memberships.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HouseholdGroup {
+    /// The local name of the group's graph node.
+    pub name: String,
+    /// The opening budget the group was formed from; `None` where the foundation names none.
+    pub budget: Option<HouseholdBudgetKey>,
+    /// The classes its persons stand in with their count, in declaration order.
+    pub classes: Vec<(ClassRelation, u64)>,
+    /// Where its persons survive this period, over all its classes.
+    pub orientation: ClassOrientation,
+    /// Hours on the clock, whole.
+    pub hours: u64,
+    /// What it was paid for its labour, in millionths of the currency unit.
+    pub wages_micros: u64,
+    /// Hours brought back through wages, in millionths of an hour.
+    pub hours_commanded_micros: u64,
+    /// What the order pays it beyond its own labour, its share of profit with it, in millionths
+    /// of the currency unit. `None` for a period kept before the orientation was read.
+    pub rent_share_micros: Option<u64>,
+    /// What the public budgets transferred to it, in millionths of the currency unit.
+    pub transfers_micros: u64,
+}
+
+/// Two household groups of the county with workers at one workplace or more in common.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HouseholdTie {
+    /// The group whose name sorts first.
+    pub first: String,
+    pub second: String,
+    /// The workplaces where both have a worker.
+    pub workplaces: u64,
+    /// The workers each has at those workplaces.
+    pub workers: (u64, u64),
+}
+
 /// One county's class hypergraph for one committed period.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CountyClassGraph {
@@ -299,6 +348,11 @@ pub struct CountyClassGraph {
     pub other_owners: Option<OtherOwners>,
     /// In class order, then in target order.
     pub links: Vec<ClassLink>,
+    /// The household groups with a person in any class, in name order. One group's figures are
+    /// no public statistic, so [`PublicClassGraph`] holds none.
+    pub groups: Vec<HouseholdGroup>,
+    /// In name order. The public reading holds none.
+    pub ties: Vec<HouseholdTie>,
 }
 
 /// The least count of units over which a sum is a public statistic.
@@ -423,6 +477,7 @@ const PERSONS: &str = "class/persons";
 const CORNER: &str = "class/corner";
 const CORNER_WITHOUT: &str = "class/corner-without";
 const WITHOUT: &str = "class/without";
+const RENT_SHARE: &str = "class/rent-share";
 const CLASS_HOURS: &str = "class/hours";
 const INCOME: &str = "class/income";
 const COMMANDED: &str = "class/hours-commanded";
@@ -567,18 +622,9 @@ fn read_class<'a>(
         if any {
             standing.insert(home);
         }
-        // A world saved before the orientation carries none of its fields: not yet read.
-        let stored = |field| {
-            member
-                .values
-                .get(field)
-                .map_or(Ok(0), |bits| exact_integer(*bits))
-        };
         let persons = amount(&member.values, PERSONS)?;
-        let without = stored(WITHOUT)?;
-        let along = persons.checked_sub(without).ok_or(REFUSED)?;
-        node.orientation.add(stored(CORNER)?, along)?;
-        node.orientation.add(stored(CORNER_WITHOUT)?, without)?;
+        node.orientation
+            .gather(&member_orientation(member, persons)?)?;
     }
     node.households = count(standing.len())?;
     Ok((node, standing))
@@ -869,6 +915,117 @@ fn sums<'a>(
     })
 }
 
+/// The persons of one membership by where they survive: those who go along, then those who went
+/// without. A world saved before the orientation carries none of its fields: not yet read.
+fn member_orientation(member: &StoredMember, persons: u64) -> Reading<ClassOrientation> {
+    let stored = |field| {
+        member
+            .values
+            .get(field)
+            .map_or(Ok(0), |bits| exact_integer(*bits))
+    };
+    let without = stored(WITHOUT)?;
+    let along = persons.checked_sub(without).ok_or(REFUSED)?;
+    let mut orientation = ClassOrientation::default();
+    orientation.add(stored(CORNER)?, along)?;
+    orientation.add(stored(CORNER_WITHOUT)?, without)?;
+    Ok(orientation)
+}
+
+/// The household groups with a person in any class, in name order.
+///
+/// `edges` passed [`read_classes`], so each class stands once. The wages of a group are its
+/// income where it sells its labour, and its transfers its income out of the public budgets.
+fn read_groups(county: CountyGeoid, edges: &[StoredHyperedge]) -> Reading<Vec<HouseholdGroup>> {
+    let mut groups: BTreeMap<&str, HouseholdGroup> = BTreeMap::new();
+    for relation in ClassRelation::ALL {
+        let name = format!("class-{}-{}", county.as_str(), relation.tag());
+        for member in edges
+            .iter()
+            .filter(|edge| edge.local_name == name)
+            .flat_map(|edge| &edge.members)
+        {
+            let first = !groups.contains_key(member.name.as_str());
+            let rent = member
+                .money
+                .contains_key(RENT_SHARE)
+                .then(|| money(member, RENT_SHARE))
+                .transpose()?;
+            let group = groups
+                .entry(&member.name)
+                .or_insert_with(|| HouseholdGroup {
+                    name: member.name.clone(),
+                    budget: None,
+                    classes: Vec::new(),
+                    orientation: ClassOrientation::default(),
+                    hours: 0,
+                    wages_micros: 0,
+                    hours_commanded_micros: 0,
+                    rent_share_micros: rent,
+                    transfers_micros: 0,
+                });
+            if !first && group.rent_share_micros != rent {
+                return Err(REFUSED);
+            }
+            let persons = amount(&member.values, PERSONS)?;
+            if persons != 0 {
+                group.classes.push((relation, persons));
+            }
+            group
+                .orientation
+                .gather(&member_orientation(member, persons)?)?;
+            add(&mut group.hours, amount(&member.values, CLASS_HOURS)?)?;
+            add(
+                &mut group.hours_commanded_micros,
+                amount(&member.values, COMMANDED)?,
+            )?;
+            let income = money(member, INCOME)?;
+            match relation {
+                ClassRelation::Proletariat | ClassRelation::LabourAristocracy => {
+                    add(&mut group.wages_micros, income)?;
+                }
+                ClassRelation::PublicRevenue => add(&mut group.transfers_micros, income)?,
+                ClassRelation::LabourReserve | ClassRelation::Lumpen | ClassRelation::Ownership => {
+                }
+            }
+        }
+    }
+    Ok(groups
+        .into_values()
+        .filter(|group| !group.classes.is_empty())
+        .collect())
+}
+
+/// Every pair of the county's household groups that both have a worker at one workplace or more,
+/// in name order.
+fn read_ties(edges: &[StoredHyperedge], homes: &BTreeSet<&str>) -> Reading<Vec<HouseholdTie>> {
+    let mut ties: BTreeMap<(&str, &str), HouseholdTie> = BTreeMap::new();
+    for edge in edges {
+        let (_, members) = county_members(edge, homes)?;
+        let mut workers: BTreeMap<&str, u64> = BTreeMap::new();
+        for member in members {
+            let employed = amount(&member.values, EMPLOYED)?;
+            if employed != 0 {
+                workers.insert(&member.name, employed);
+            }
+        }
+        for (first, first_workers) in &workers {
+            for (second, second_workers) in workers.range(*first..).skip(1) {
+                let tie = ties.entry((first, second)).or_insert_with(|| HouseholdTie {
+                    first: (*first).to_owned(),
+                    second: (*second).to_owned(),
+                    workplaces: 0,
+                    workers: (0, 0),
+                });
+                add(&mut tie.workplaces, 1)?;
+                add(&mut tie.workers.0, *first_workers)?;
+                add(&mut tie.workers.1, *second_workers)?;
+            }
+        }
+    }
+    Ok(ties.into_values().collect())
+}
+
 /// The households each class shares with each target, in class order and then in the order
 /// of `targets`; a pair that shares none is left out.
 fn link_counts<T: Clone + Ord>(
@@ -958,6 +1115,8 @@ pub fn aggregate(
             households,
         })
         .collect();
+    let household_groups = read_groups(county, &stored.classes)?;
+    let ties = read_ties(&stored.workforces, &classes.homes)?;
     Ok(CountyClassGraph {
         county,
         households: count(classes.homes.len())?,
@@ -987,6 +1146,8 @@ pub fn aggregate(
             })
         },
         links,
+        groups: household_groups,
+        ties,
     })
 }
 
@@ -1559,6 +1720,26 @@ fn full_reading(
         .into_iter()
         .flat_map(|roster| roster.companies.iter().map(|company| company.key));
     label_owners(&mut graph, &company_labels(scope, roster));
+    let catalog = expected
+        .foundation()
+        .graph_foundation()
+        .content_bundle()
+        .economic_catalog();
+    let budgets: BTreeMap<&str, HouseholdBudgetKey> = view
+        .opening
+        .households
+        .iter()
+        .filter_map(|home| match &home.subject {
+            StableElementKey::Node { local_name, .. } => Some((
+                local_name.as_str(),
+                catalog?.national_household_budget(home.principal_id)?,
+            )),
+            _ => None,
+        })
+        .collect();
+    for group in &mut graph.groups {
+        group.budget = budgets.get(group.name.as_str()).copied();
+    }
     Ok(graph)
 }
 

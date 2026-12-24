@@ -220,6 +220,12 @@ for the lines and `Tip::Arrows` in
 an ink on the plate is the ink in the file. A label stands on a slip of the same paper. The classes
 carry their names; `classes/callouts.rs` sets every other name at the side with a ruled line.
 
+**Its other side.** `ClassesPlate::Standing` shows where the county's people stand (ADR500).
+`classes/standing.rs` says what one reading holds and where each part goes, with no system in it, and
+`classes/wells.rs` draws it. A part is placed by a count and never by a force. Hang what you add under
+`WellsRoot`, which carries the scale, and name a group by its `Particle::id`: a new period replaces the
+parts, so an entity or an index does not last. `Navigate::TurnPlate` alone changes the side.
+
 **Adding to a screen that already wears the look.** Use these pieces and bring no colour, border or
 painter of your own.
 
@@ -357,7 +363,8 @@ Screen                          replaces OpeningStage and splash_visible
       ├─ Organizer
       │  └─ OrganizerInspector  Closed · the twenty-three readings · History; built at stage 3
       └─ Classes                the class hypergraph of one county (ADR342)
-         └─ ClassesRail         Closed · History
+         ├─ ClassesRail         Closed · History
+         └─ ClassesPlate        Economy · Standing; the side of the plate (ADR500)
 Perspective                     FullObserver · PlayerKnowledge; a root state, built at stage 3
 ```
 

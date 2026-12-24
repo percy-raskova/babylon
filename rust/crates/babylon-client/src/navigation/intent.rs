@@ -119,6 +119,9 @@ pub enum Navigate {
     OpenState(UsState),
     /// Close the state open on the map: the whole country shows again.
     CloseState,
+    /// Turn the plate of the class workspace over. Only that workspace, with a live world,
+    /// allows it.
+    TurnPlate,
     /// The player switches to the other view. The reducer re-keys the session, which pauses
     /// playback and invalidates its reads, and the `Perspective` state follows in that step.
     SwitchPerspective,

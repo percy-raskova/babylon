@@ -9,7 +9,7 @@ use super::god_mode::GodMode;
 use super::intent::Navigate;
 use super::place::Place;
 use super::snapshot::NavigationSnapshot;
-use super::state::{Launch, MapLevel, Overlay, Popover, Screen, TitleMenu};
+use super::state::{Launch, MapLevel, Overlay, Popover, Screen, TitleMenu, Workspace};
 
 /// The next state values of one allowed transition. A field left `None` stays as Bevy leaves it.
 ///
@@ -25,6 +25,8 @@ pub(super) struct Move {
     pub(super) popover: Option<Popover>,
     pub(super) place: Option<Place>,
     pub(super) map_level: Option<MapLevel>,
+    /// Whether the plate of the class workspace turns over.
+    pub(super) turn_plate: bool,
     /// Whether the session is keyed to the other view.
     pub(super) switch_view: bool,
 }
@@ -53,8 +55,18 @@ impl Move {
             popover: None,
             place: None,
             map_level: None,
+            turn_plate: false,
             switch_view: false,
         }
+    }
+
+    /// Turns the plate over, where the class workspace takes input.
+    fn turned_plate(position: NavigationSnapshot) -> Option<Self> {
+        let shown = position.workspace() == Some(Workspace::Classes);
+        (shown && position.world_takes_input()).then(|| Self {
+            turn_plate: true,
+            ..Self::stay()
+        })
     }
 
     /// Entering the game: the workspace the campaign opens in, with its rail closed.
@@ -222,6 +234,7 @@ pub(super) fn decide(
             Screen::Warning | Screen::Intro | Screen::Title => None,
         },
         Navigate::OpenState(_) | Navigate::CloseState => map_level(position, intent),
+        Navigate::TurnPlate => Move::turned_plate(position),
         Navigate::TogglePopover(_)
         | Navigate::ClosePopover
         | Navigate::ReplayInterfaceTour

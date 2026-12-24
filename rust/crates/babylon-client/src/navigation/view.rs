@@ -7,8 +7,8 @@ use super::god_mode::GodMode;
 use super::place::Place;
 use super::snapshot::NavigationSnapshot;
 use super::state::{
-    ClassesRail, Comparing, Launch, MapLevel, MapRail, OrganizerInspector, Overlay, Perspective,
-    Popover, ProductionRail, Screen, TitleMenu, Workspace, WorldLive,
+    ClassesPlate, ClassesRail, Comparing, Launch, MapLevel, MapRail, OrganizerInspector, Overlay,
+    Perspective, Popover, ProductionRail, Screen, TitleMenu, Workspace, WorldLive,
 };
 use crate::map::UsState;
 
@@ -30,6 +30,7 @@ pub struct Navigation<'w> {
     production_rail: Option<Res<'w, State<ProductionRail>>>,
     organizer_inspector: Option<Res<'w, State<OrganizerInspector>>>,
     classes_rail: Option<Res<'w, State<ClassesRail>>>,
+    classes_plate: Option<Res<'w, State<ClassesPlate>>>,
     world_live: Option<Res<'w, State<WorldLive>>>,
     comparing: Option<Res<'w, State<Comparing>>>,
     perspective: Res<'w, State<Perspective>>,
@@ -137,6 +138,12 @@ impl Navigation<'_> {
     #[must_use]
     pub fn organizer_inspector(&self) -> Option<OrganizerInspector> {
         self.organizer_inspector.as_ref().map(|state| *state.get())
+    }
+
+    /// The side of the plate the class workspace shows; `None` outside it.
+    #[must_use]
+    pub fn classes_plate(&self) -> Option<ClassesPlate> {
+        self.classes_plate.as_ref().map(|state| *state.get())
     }
 
     /// The rail of the class hypergraph; `None` outside it.

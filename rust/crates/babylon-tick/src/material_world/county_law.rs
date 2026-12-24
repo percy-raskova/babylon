@@ -35,6 +35,7 @@ use babylon_practice_contract::{
     CountyMotion, CountyReviewConfig, CountyRollCall, DecisionKind, EventDecision, EventError,
     EventId, LapseReason, LawJurisdiction, LawRegister, LawScope, LawStatus, LawValue, Lever,
     OrganizerConfig, OrganizerPeriodJournalEntries, PerceivedThreat, PeriodEventsError,
+    StreetPolicing,
 };
 
 use std::borrow::Cow;
@@ -181,6 +182,43 @@ pub(crate) fn order_in_force(
         };
         let in_force = register.status_at(row, period)? == Some(LawStatus::InForce);
         if in_force && last.is_none_or(|(from, _)| row.effective.from >= from) {
+            last = Some((row.effective.from, value));
+        }
+    }
+    Ok(last.map(|(_, value)| value))
+}
+
+/// How the police of `county` go after the street during `period`, where a row of the county's law sets it (ADR492):
+/// the row in force that took effect last, and of two from one period the later in the register's order. None where no
+/// row is in force.
+///
+/// # Errors
+///
+/// The register's refusals.
+pub(crate) fn policing_in_force(
+    government: &CountyGovernment,
+    county: LawJurisdiction,
+    period: u64,
+) -> Result<Option<StreetPolicing>, MaterialWorldError> {
+    let mut last: Option<(u64, StreetPolicing)> = None;
+    let mut register = None;
+    for row in &government.law.enacted {
+        let LawValue::Policing(value) = row.value else {
+            continue;
+        };
+        if row.jurisdiction != county {
+            continue;
+        }
+        if register.is_none() {
+            register = Some(register_of(Some(government))?);
+        }
+        let status = match &register {
+            Some(register) => register.status_at(row, period)?,
+            None => None,
+        };
+        if status == Some(LawStatus::InForce)
+            && last.is_none_or(|(from, _)| row.effective.from >= from)
+        {
             last = Some((row.effective.from, value));
         }
     }

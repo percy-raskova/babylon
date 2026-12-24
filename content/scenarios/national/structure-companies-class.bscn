@@ -182,6 +182,8 @@
   ; other counties' courts and from parole, arrived here, and gone home. A retaken prison's people are on their way for
   ; a period.
   (deffield prison/taken int extensive)
+  ; Those of them for selling or taking (ADR491).
+  (deffield prison/taken-street int extensive)
   (deffield prison/leaving int extensive)
   (deffield prison/sent int extensive)
   (deffield prison/elsewhere int extensive)
@@ -203,13 +205,16 @@
   (deffield prison/freed int extensive)
   (deffield prison/dead int extensive)
   (deffield prison/deaths int extensive)
-  ; What the engine measures at each close: the hours of public work paid for in the prison's county or state and the
-  ; people out of work there, now and at the first close, and the hours the organization sent here, for study and for
-  ; families.
+  ; What the engine measures at each close: the hours of public work paid for in the prison's county or state, now and at
+  ; the first close; the hours people there put into the street, now and those that go with the arrests of the opening;
+  ; and the hours the organization sent here, for study and for families.
   (deffield prison/public-hours int extensive)
   (deffield prison/public-hours-open int extensive)
-  (deffield prison/workless int extensive)
-  (deffield prison/workless-open int extensive)
+  (deffield prison/street-hours int extensive)
+  (deffield prison/street-hours-open int extensive)
+  ; How the police of the jail's county go after the street (ADR492): 0 where no law says, so as at the opening; 1 by
+  ; sweeps; 2 only for reported thefts; 3 not to jail.
+  (deffield prison/policing int extensive)
   (deffield prison/study-hours int extensive)
   (deffield prison/family-hours int extensive)
   ; Counts at the opening, from public records (`prisons.toml`), in parts of 10,000 where they are shares.
@@ -217,7 +222,8 @@
   (deffield prison/leave-bps int intensive)
   (deffield prison/sent-bps int intensive)
   (deffield prison/elsewhere-bps int intensive)
-  (deffield prison/workless-bps int intensive)
+  (deffield prison/drug-bps int intensive)
+  (deffield prison/theft-bps int intensive)
   (deffield prison/share-from int intensive)
   (deffield prison/share-to int intensive)
   (deffield prison/visited-bps int intensive)

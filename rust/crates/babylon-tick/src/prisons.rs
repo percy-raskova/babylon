@@ -1,12 +1,13 @@
-//! What the engine measures for the jails and prisons (ADR450): the hours of public work paid for and the people out
-//! of work where each stands, and the hours the organization sent there.
+//! What the engine measures for the jails and prisons (ADR450): the hours of public work paid for where each stands, the
+//! hours people there put into the street (ADR491), and the hours the organization sent there.
 //!
 //! Each jail and prison is a `PRISON` node. The rules (`content/scenarios/national/prisons.bsl`) keep who is held, who
 //! is organized and how an uprising goes; the engine decides none of it. A county's jail is paid for in its own county,
 //! and a state prison across its state, so that is where each is measured. The hours of the first close stay on the
 //! node beside those of the last, so that a rule can read how much of what was paid for then still is.
 use crate::material_staffing::{self, MaterialStaffingError, StaffingEffectContext};
-use crate::material_world::{MaterialWorldRegister, PlaceMoves};
+use crate::material_world::{county_law, MaterialWorldRegister};
+use crate::street;
 use babylon_bsl::causal_contract::{
     self, AuditReceipt, ContractError, EvidenceClass, RuleContract, RuleRole,
 };
@@ -15,11 +16,13 @@ use babylon_bsl::write_log::CollectingWriteLog;
 use babylon_graph::stable_element::StableElementKey;
 use babylon_graph::substrate::{GraphSubstrate, NodeId};
 use babylon_kernel::economic_location::EconomicLocation;
+use babylon_material_circuit::PublicTransferTreatment;
 use babylon_material_circuit::{
     AccountId, CircuitAccounting, MaterialCircuitState, MaterialCircuitTransition, SiteId,
 };
-use babylon_material_circuit::{PublicTransferTreatment, StaffingMemberReceipt};
-use babylon_practice_contract::{OrganizerPeriodJournal, OrganizerPrisonHours};
+use babylon_practice_contract::{
+    LawJurisdiction, OrganizerPeriodJournal, OrganizerPrisonHours, StreetPolicing,
+};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// The native composition's governed rule identity: what the engine measures.
@@ -40,20 +43,24 @@ pub const STATE_PRISON: u64 = 2;
 pub const PUBLIC_HOURS: &str = "prison/public-hours";
 /// Those of the first closed period.
 pub const PUBLIC_HOURS_OPEN: &str = "prison/public-hours-open";
-/// The people out of work there as the last period closed.
-pub const WORKLESS: &str = "prison/workless";
-/// Those as the first period closed.
-pub const WORKLESS_OPEN: &str = "prison/workless-open";
+/// The hours people there put into the street over the last closed period (ADR491).
+pub const STREET_HOURS: &str = "prison/street-hours";
+/// Those that go with the arrests the jail opened with.
+pub const STREET_HOURS_OPEN: &str = "prison/street-hours-open";
+/// How the police there go after the street (ADR492): 0 where no law says, so as at the opening; 1 by sweeps; 2 only
+/// for reported thefts; 3 not to jail.
+pub const POLICING: &str = "prison/policing";
 /// The hours that the organization's members gave to study with the people held, in the last period.
 pub const STUDY_HOURS: &str = "prison/study-hours";
 /// The hours they gave to the families outside.
 pub const FAMILY_HOURS: &str = "prison/family-hours";
 /// The fields that only the engine writes.
-pub const ENGINE_FIELDS: [&str; 6] = [
+pub const ENGINE_FIELDS: [&str; 7] = [
     PUBLIC_HOURS,
     PUBLIC_HOURS_OPEN,
-    WORKLESS,
-    WORKLESS_OPEN,
+    STREET_HOURS,
+    STREET_HOURS_OPEN,
+    POLICING,
     STUDY_HOURS,
     FAMILY_HOURS,
 ];
@@ -140,46 +147,78 @@ impl HoursGiven {
     }
 }
 
-/// What the places that pay for a prison gave in a closed period.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-struct Place {
-    public_hours: u64,
-    workless: u64,
-}
-
-/// The public hours and the people out of work of each payer, from a closed period's receipts.
-fn places(
+/// The public hours of each payer, from a closed period's receipts.
+fn public_hours(
     payers: &BTreeSet<Payer>,
     opening: &MaterialCircuitState,
     transition: &MaterialCircuitTransition,
-) -> Option<BTreeMap<Payer, Place>> {
-    let mut places: BTreeMap<Payer, Place> = payers
-        .iter()
-        .map(|payer| (*payer, Place::default()))
-        .collect();
+) -> Option<BTreeMap<Payer, u64>> {
+    let mut places: BTreeMap<Payer, u64> = payers.iter().map(|payer| (*payer, 0)).collect();
     let public = public_sites(opening);
     for row in &transition.labor_use {
         if let Some(counties) = public.get(&row.site_id) {
-            for (payer, place) in &mut places {
+            for (payer, hours) in &mut places {
                 if counties.iter().any(|county| payer.holds(*county)) {
-                    place.public_hours = place.public_hours.checked_add(row.funded_hours)?;
+                    *hours = hours.checked_add(row.funded_hours)?;
                 }
             }
         }
     }
-    let moves = PlaceMoves::new(&transition.adjustments).ok()?;
-    let looking = |row: &StaffingMemberReceipt| moves.closing(row).ok().map(|(_, looking)| looking);
-    for row in &transition.staffing_members {
-        let Some(county) = county_of(row.member.residence()) else {
-            continue;
+    Some(places)
+}
+
+/// The hours the people of each payer's places put into the street over the closed period, and the hours that go with
+/// the arrests its jail opened with. In the first period the rules of the street had nothing to read yet, so the
+/// second stands for both. None where the country has no street economy.
+fn street_hours(
+    graph: &impl GraphSubstrate,
+    context: StaffingEffectContext<'_>,
+    payer: Payer,
+    first: bool,
+) -> Result<(u64, u64), PrisonError> {
+    let (mut hours, mut known) = (0_u64, 0_u64);
+    for node in graph.nodes(street::STREET) {
+        let read = |field| {
+            material_staffing::read_stock(graph, node, field, &context).map_err(PrisonError::Field)
         };
-        for (payer, place) in &mut places {
-            if payer.holds(county) {
-                place.workless = place.workless.checked_add(looking(row)?)?;
-            }
+        if payer.holds(read(street::COUNTY)?) {
+            let opened = read(street::HOURS_KNOWN)?;
+            let worked = if first { opened } else { read(street::HOURS)? };
+            hours = hours.checked_add(worked).ok_or(PrisonError::Measure)?;
+            known = known.checked_add(opened).ok_or(PrisonError::Measure)?;
         }
     }
-    Some(places)
+    Ok((hours, known))
+}
+
+/// The code of the policy the police of the payer's county go by as the next period opens (ADR492), by the law that
+/// stood as this one opened: a new row reaches them a period after the county's session. A state's prisons are sent
+/// people by the counties' jails and hold no policy of their own.
+fn policing(opening: &MaterialWorldRegister, payer: Payer) -> Result<u64, PrisonError> {
+    let government = opening
+        .county_review()
+        .and_then(|review| review.state().government.as_ref());
+    let (Payer::County(county), Some(government)) = (payer, government) else {
+        return Ok(0);
+    };
+    let code: [u8; 5] = format!("{county:05}")
+        .into_bytes()
+        .try_into()
+        .map_err(|_| PrisonError::Measure)?;
+    let next = opening
+        .completed_tick()
+        .checked_add(2)
+        .ok_or(PrisonError::Measure)?;
+    Ok(
+        match county_law::policing_in_force(government, LawJurisdiction::Place(code), next)
+            .map_err(|_| PrisonError::Measure)?
+        {
+            None => 0,
+            Some(StreetPolicing::Sweeps) => 1,
+            Some(StreetPolicing::ReportedThefts) => 2,
+            Some(StreetPolicing::NoJail) => 3,
+        },
+    )
 }
 
 /// The workplaces that public money runs, each with the counties whose public accounts grant its running costs.
@@ -231,22 +270,26 @@ pub(crate) fn publish(
             read(CODE)?,
             Payer::of(read(KIND)?, read(COUNTY)?),
             read(PUBLIC_HOURS_OPEN)?,
-            read(WORKLESS_OPEN)?,
         ));
     }
     let payers = prisons.iter().map(|row| row.2).collect();
     let given = HoursGiven::read(opening.organizer_journal());
-    let places = places(&payers, opening.state(), transition).ok_or(PrisonError::Measure)?;
+    let public = public_hours(&payers, opening.state(), transition).ok_or(PrisonError::Measure)?;
     let mut writes = Vec::new();
-    for (node, code, payer, hours_open, workless_open) in prisons {
-        let place = places.get(&payer).copied().unwrap_or_default();
+    let first = opening.completed_tick() == 0;
+    for (node, code, payer, hours_open) in prisons {
+        let paid = public.get(&payer).copied().unwrap_or_default();
+        let (street, street_open) = street_hours(&*graph, context, payer, first)?;
         let (study, families) = given.0.get(&code).copied().unwrap_or_default();
-        let first = |open: u64, now: u64| if open == 0 { now } else { open };
         for (field, value) in [
-            (PUBLIC_HOURS, place.public_hours),
-            (PUBLIC_HOURS_OPEN, first(hours_open, place.public_hours)),
-            (WORKLESS, place.workless),
-            (WORKLESS_OPEN, first(workless_open, place.workless)),
+            (PUBLIC_HOURS, paid),
+            (
+                PUBLIC_HOURS_OPEN,
+                if hours_open == 0 { paid } else { hours_open },
+            ),
+            (STREET_HOURS, street),
+            (STREET_HOURS_OPEN, street_open),
+            (POLICING, policing(opening, payer)?),
             (STUDY_HOURS, study),
             (FAMILY_HOURS, families),
         ] {

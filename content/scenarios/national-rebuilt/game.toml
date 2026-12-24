@@ -198,6 +198,10 @@ hour_pay_source = "Derived: the lowest sellers of Levitt and Venkatesh's organiz
 # pay again: the game's pay comes from payroll records, which hold what was paid.
 stolen_pay_bps = 14
 stolen_pay_source = "Derived: $429 million a year in Michigan (Economic Policy Institute, 2017), about $5.6 million a period for Wayne's 17 per cent of the state's people, of about $4.0 billion of pay a period"
+# The hours on the street that go with the 153 people Wayne's jail takes in a period, so that arrests rise and fall with
+# them (ADR491).
+hours_known = 3900000
+hours_known_source = "Derived: the sellers' half of the $41 million a period that people spend on drugs in a county of Wayne's size (RAND, RR3140) and the $6.6 million taken (FBI, 2019), at $7 an hour"
 
 # The other ways fuel and ore may go (ADR470). The game counts coal, ore, oil and gas as one good, the output of a
 # minute of extraction, which goes as dry bulk. Without this it had only the railways, barges and ore docks: northern

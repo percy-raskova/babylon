@@ -4,9 +4,10 @@
 //! The page reads only the organizer view of the live period and orders nothing. It opens with the stolen pay, because
 //! that is as large as what is stolen on the street and almost nobody polices it. It names nobody.
 use super::ui::OrganizerAction;
-use super::{OrganizerClient, OrganizerInspector};
+use super::{government_words as words, prisons, OrganizerClient, OrganizerInspector};
 use crate::human_numbers;
 use crate::observer::ObserverSession;
+use babylon_persistence::runtime_session::PrisonRow;
 use babylon_practice_contract::OrganizerStreet;
 use std::fmt::Write as _;
 
@@ -16,6 +17,9 @@ pub(super) const TITLE: &str = "Living off the books";
 /// The decision question the page answers (UI-10).
 pub(super) const QUESTION: &str =
     "How many people here can't live on wages and relief, and what would they gain from us?";
+
+/// What the page leaves the reader with.
+const CLOSE: &str = "People who live this way owe the order nothing, and they aren't ours yet either. Relief, jobs and mutual aid make the street smaller.";
 
 /// Whether the board offers the page: the live view holds the county's street economy.
 pub(super) fn has_entry(client: &OrganizerClient, session: &ObserverSession) -> bool {
@@ -73,10 +77,21 @@ fn figures(street: &OrganizerStreet) -> String {
         dollars(street.runners_micros),
         dollars(street.supplier_micros),
     );
-    text.push_str(
-        "\n\nPeople who live this way owe the order nothing, and they aren't ours yet either. Relief, jobs and mutual aid make the street smaller.",
-    );
     text
+}
+
+/// What the police made of it: the people taken to the county's jail, those of them for selling or stealing, and the
+/// policy the police go by from here on (ADR491, ADR492).
+pub(super) fn arrests(jail: &PrisonRow) -> String {
+    let policy = jail.policing.map_or(
+        "jail for selling and for stealing, as before. The county's board can change it.",
+        words::policing_words,
+    );
+    format!(
+        "\n\nTAKEN TO JAIL · {}\nFor selling or stealing · {}\nHow the police go about it · {policy}",
+        human_numbers::grouped(u128::from(jail.taken)),
+        human_numbers::grouped(u128::from(jail.taken_street)),
+    )
 }
 
 /// The body of the page.
@@ -88,9 +103,13 @@ pub(super) fn reading(client: &OrganizerClient, session: &ObserverSession) -> St
         || "This shows once the first period closes.".into(),
         |street| {
             format!(
-                "{QUESTION}\n\nRead at period {}\n\n{}",
+                "{QUESTION}\n\nRead at period {}\n\n{}{}\n\n{CLOSE}",
                 view.period,
-                figures(street)
+                figures(street),
+                prisons::page_at(client, view.period)
+                    .and_then(|page| page.prisons.iter().find(|row| row.jail))
+                    .map(arrests)
+                    .unwrap_or_default(),
             )
         },
     )

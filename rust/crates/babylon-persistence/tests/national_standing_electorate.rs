@@ -334,6 +334,7 @@ fn relief_race(
         county_pay_floor: None,
         order_when_short: None,
         private_pay_floor: None,
+        street_policing: None,
         county_relief: Some(OrganizerReliefUnit {
             unit_micros: config.unit_price_micros * 2,
         }),

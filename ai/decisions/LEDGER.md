@@ -186,6 +186,8 @@ see how much.
 
 | ADR | Date | Status | Ruling | Later ADRs that supersede it in whole or part |
 | --- | --- | --- | --- | --- |
+| [ADR492](ADR492_policing_the_street_is_a_vote.yaml) | 2026-12-24 | accepted | How the police go after the street is a policy with a name that the county's board can vote: sweeps, only reported thefts, or no jail for selling or stealing |  |
+| [ADR491](ADR491_arrests_follow_the_street.yaml) | 2026-12-24 | accepted | Arrests follow the hours people put into the street: the half of a jail's intake that was held for drugs or property rises and falls with them, and the rest with the hours the police are paid for |  |
 | [ADR490](ADR490_people_who_go_short_turn_to_the_street.yaml) | 2026-12-24 | accepted | In Wayne County people who still go short after wages, relief and rent sell drugs or take part of what they lack, every dollar of it comes from someone, and living by the street counts for neither the order nor the organization |  |
 | [ADR470](ADR470_fuel_goes_by_pipe_and_reaches_every_place.yaml) | 2026-12-24 | accepted | Fuel and ore go by pipeline and tanker as well as by rail and barge, and into a place none of those reaches they go as ordinary freight |  |
 | [ADR465](ADR465_the_game_plays_on_a_sixteen_gigabyte_computer.yaml) | 2026-12-24 | accepted | The whole game plays on a computer with 16 GB of memory, so each part holds what it needs only while it works, and only one part at a time reads the world again |  |

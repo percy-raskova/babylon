@@ -37,6 +37,7 @@ fn campaign(doors: u64, workplaces: Vec<OrganizerWorkplaceReach>) -> OrganizerCa
             }),
             order_when_short: None,
             private_pay_floor: None,
+            street_policing: None,
             county_relief: None,
         },
         candidacies: vec![OrganizerCandidacy {
@@ -236,6 +237,7 @@ fn relief_campaign(config: &CountyReviewConfig, doors: u64) -> OrganizerCampaign
             county_pay_floor: None,
             order_when_short: None,
             private_pay_floor: None,
+            street_policing: None,
             county_relief: Some(OrganizerReliefUnit {
                 unit_micros: config.unit_price_micros * 2,
             }),

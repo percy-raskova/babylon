@@ -60,6 +60,8 @@ pub const FIGURES: [&str; 6] = [
     "street/stolen-pay-bps",
 ];
 pub const COUNTY: &str = "street/county-fips";
+/// The hours on the street that go with the arrests of the opening (ADR491).
+pub const HOURS_KNOWN: &str = "street/hours-known";
 /// What an hour on the street brings.
 pub const HOUR_PAY: &str = "street/hour-pay";
 /// The hours all its people put in over the period.
@@ -124,7 +126,10 @@ pub struct Street {
 }
 
 fn validate_fields(context: StaffingEffectContext<'_>) -> Result<()> {
-    let ints = FIGURES.into_iter().chain([COUNTY, HOURS]).chain(EVIDENCE);
+    let ints = FIGURES
+        .into_iter()
+        .chain([COUNTY, HOURS, HOURS_KNOWN])
+        .chain(EVIDENCE);
     for field in ints {
         homes::declared(context, field, &BslType::Int, false)?;
     }

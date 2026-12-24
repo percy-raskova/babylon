@@ -705,7 +705,8 @@ const fn read_by_economy(lever: Lever) -> bool {
         Lever::CountyPayFloor
         | Lever::OrderWhenShort
         | Lever::LocalLabourPreemption
-        | Lever::CountyRelief => true,
+        | Lever::CountyRelief
+        | Lever::StreetPolicing => true,
         Lever::PrivatePayFloor | Lever::MinimumWage | Lever::PublicStrikeBan => false,
     }
 }

@@ -14,6 +14,8 @@ pub struct GameStreetPolicy {
     /// part of whoever runs the trade; of what people lack, the most that selling makes up; of what they still lack,
     /// the part they take; the part of that from shops; and of all pay, what employers keep by paying under the legal minimum.
     pub figures: [u64; 6],
+    /// The hours on the street that go with the arrests the county's jail opens with (ADR491).
+    pub hours_known: u64,
     /// What an hour on the street brings.
     pub hour_pay: Currency,
     /// The household group that runs the trade, by its budget label.
@@ -40,6 +42,8 @@ pub(super) struct RawStreet {
     hour_pay_source: String,
     stolen_pay_bps: u64,
     stolen_pay_source: String,
+    hours_known: u64,
+    hours_known_source: String,
 }
 
 impl RawStreet {
@@ -53,6 +57,7 @@ impl RawStreet {
             &self.split_source,
             &self.hour_pay_source,
             &self.stolen_pay_source,
+            &self.hours_known_source,
         ];
         let sound = sources.iter().all(|text| !text.trim().is_empty())
             && self.sellers_bps > 0
@@ -65,6 +70,7 @@ impl RawStreet {
             ]
             .into_iter()
             .all(|share| share <= 10_000)
+            && self.hours_known > 0
             && (1..=1_000).contains(&self.hour_pay_usd)
             && matches!(self.supplier, EconomicLocation::Foreign(_));
         if !sound {
@@ -80,6 +86,7 @@ impl RawStreet {
                 self.shops_bps,
                 self.stolen_pay_bps,
             ],
+            hours_known: self.hours_known,
             hour_pay: Currency::from_micro_units(i128::from(self.hour_pay_usd) * 1_000_000),
             runners: self.runners,
             supplier: self.supplier,
@@ -106,6 +113,8 @@ hour_pay_usd = 7
 hour_pay_source = "a source"
 stolen_pay_bps = 14
 stolen_pay_source = "a source"
+hours_known = 3900000
+hours_known_source = "a source"
 "#;
 
     fn admitted(table: &str) -> Result<GameStreetPolicy, Error> {
@@ -128,6 +137,7 @@ stolen_pay_source = "a source"
             ("selling_bps = 4000", "selling_bps = 10001"),
             ("taken_bps = 2500", "taken_bps = 10001"),
             ("hour_pay_usd = 7", "hour_pay_usd = 0"),
+            ("hours_known = 3900000", "hours_known = 0"),
             ("split_source = \"a source\"", "split_source = \" \""),
             ("foreign:mexico", "county:26125"),
             ("\"Designed\"", "\"Observed\""),

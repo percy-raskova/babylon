@@ -7,6 +7,7 @@
 
 use babylon_graph::substrate::{GraphSubstrate, NodeId};
 use babylon_kernel::opposition::Sides;
+use babylon_practice_contract::StreetPolicing;
 use babylon_tick::prisons;
 use serde::{Deserialize, Serialize};
 use std::result::Result as StdResult;
@@ -54,12 +55,16 @@ pub struct PrisonRow {
     /// The officers' posts, and the officers at work.
     pub posts: u64,
     pub officers: u64,
-    /// The people taken in from the street, those who came from another jail or prison, those who went home, and those
-    /// whom the last settlement let go.
+    /// The people taken in.
     pub taken: u64,
+    /// Those taken in for selling or taking on the street (ADR491).
+    pub taken_street: u64,
+    /// Those who came from another jail or prison, those who went home, and those whom the last settlement let go.
     pub arrived: u64,
     pub released: u64,
     pub freed: u64,
+    /// How the police of a jail's county go after the street from here on (ADR492); none where no law says.
+    pub policing: Option<StreetPolicing>,
     pub standing: PrisonStanding,
     /// The period in which that began; 0 before any uprising.
     pub since: u64,
@@ -136,6 +141,14 @@ fn row(graph: &impl GraphSubstrate, node: NodeId) -> Result<PrisonRow> {
         posts: read("prison/posts")?,
         officers: read("prison/officers")?,
         taken: read("prison/taken")?,
+        taken_street: read("prison/taken-street")?,
+        policing: match read(prisons::POLICING)? {
+            0 => None,
+            1 => Some(StreetPolicing::Sweeps),
+            2 => Some(StreetPolicing::ReportedThefts),
+            3 => Some(StreetPolicing::NoJail),
+            _ => return Err(refused),
+        },
         arrived: read("prison/arrived")?,
         released: read("prison/released")?,
         freed: read("prison/freed")?,

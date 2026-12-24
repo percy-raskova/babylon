@@ -3,13 +3,13 @@
 use super::super::{tests, ActionButton, OrganizerAction};
 use crate::navigation::{support, GodMode, Perspective};
 use crate::observer::ObserverSession;
-use crate::organizer::{presentation, prisons, OrganizerClient, OrganizerInspector};
+use crate::organizer::{off_the_books, presentation, prisons, OrganizerClient, OrganizerInspector};
 use babylon_persistence::runtime_session::{
     PrisonOrganizing, PrisonRow, PrisonStanding, PrisonsPage,
 };
 use babylon_practice_contract::{
     OrganizerChoice, OrganizerPrisonHours, OrganizerPrisonNotice, OrganizerPrisonWork,
-    OrganizerRefusal,
+    OrganizerRefusal, StreetPolicing,
 };
 use bevy::prelude::*;
 
@@ -27,6 +27,8 @@ fn row(prison: u16, standing: PrisonStanding, since: u64) -> PrisonRow {
         posts: if jail { 925 } else { 180 },
         officers: if jail { 750 } else { 120 },
         taken: if jail { 153 } else { 0 },
+        taken_street: if jail { 74 } else { 0 },
+        policing: None,
         arrived: if jail { 0 } else { 40 },
         released: 30,
         freed: 300,
@@ -426,4 +428,20 @@ fn a_place_says_why_no_order_can_be_given() {
     assert_eq!(acts, []);
     let why = presentation::refusal(OrganizerRefusal::NoMemberToName);
     assert_eq!(words.iter().filter(|words| *words == why).count(), 2);
+}
+
+/// The page on living off the books says whom the jail took and by which policy (ADR491, ADR492).
+#[test]
+fn the_street_page_says_whom_the_jail_took_and_by_which_policy() {
+    let mut jail = row(1, PrisonStanding::Quiet, 0);
+    let text = off_the_books::arrests(&jail);
+    for words in [
+        "TAKEN TO JAIL · 153",
+        "For selling or stealing · 74",
+        "The county's board can change it.",
+    ] {
+        assert!(text.contains(words), "{words}: {text}");
+    }
+    jail.policing = Some(StreetPolicing::NoJail);
+    assert!(off_the_books::arrests(&jail).contains("no jail for selling or stealing"));
 }

@@ -53,7 +53,7 @@ use super::{
 use crate::{
     CountyDebtOrder, CountyGovernmentTerms, EnactingAct, EventId, FloorStep, GovernmentError,
     LawEffective, LawJurisdiction, LawRow, LawValue, Lever, OrganizationMemberId, PartyLine,
-    Programme, ReliefStep, Road,
+    Programme, ReliefStep, Road, StreetPolicing,
 };
 
 /// Observed: the fee a candidate for a county commission pays the county clerk with the filing,
@@ -281,6 +281,8 @@ pub enum OrganizerBill {
     OrderWhenShort(CountyDebtOrder),
     PrivatePayFloor(OrganizerRate),
     CountyRelief(OrganizerReliefUnit),
+    /// How the police go after the street (ADR492).
+    StreetPolicing(StreetPolicing),
 }
 
 impl OrganizerBill {
@@ -289,7 +291,7 @@ impl OrganizerBill {
     pub const fn is_valid(self) -> bool {
         match self {
             Self::CountyPayFloor(rate) | Self::PrivatePayFloor(rate) => rate.hourly_micros > 0,
-            Self::OrderWhenShort(_) => true,
+            Self::OrderWhenShort(_) | Self::StreetPolicing(_) => true,
             Self::CountyRelief(unit) => unit.unit_micros > 0,
         }
     }
@@ -302,6 +304,7 @@ impl OrganizerBill {
             Self::OrderWhenShort(_) => Lever::OrderWhenShort,
             Self::PrivatePayFloor(_) => Lever::PrivatePayFloor,
             Self::CountyRelief(_) => Lever::CountyRelief,
+            Self::StreetPolicing(_) => Lever::StreetPolicing,
         }
     }
 
@@ -325,6 +328,7 @@ impl OrganizerBill {
         let value = match self {
             Self::CountyPayFloor(rate) | Self::PrivatePayFloor(rate) => floor(rate),
             Self::OrderWhenShort(order) => LawValue::DebtOrder(order),
+            Self::StreetPolicing(policy) => LawValue::Policing(policy),
             Self::CountyRelief(unit) => LawValue::ReliefUnit(vec![ReliefStep {
                 from_period,
                 unit_micros: unit.unit_micros,
@@ -360,6 +364,8 @@ pub struct OrganizerProgramme {
     pub private_pay_floor: Option<OrganizerRate>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub county_relief: Option<OrganizerReliefUnit>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub street_policing: Option<StreetPolicing>,
 }
 
 impl OrganizerProgramme {
@@ -372,6 +378,7 @@ impl OrganizerProgramme {
             .chain(self.order_when_short.map(OrganizerBill::OrderWhenShort))
             .chain(self.private_pay_floor.map(OrganizerBill::PrivatePayFloor))
             .chain(self.county_relief.map(OrganizerBill::CountyRelief))
+            .chain(self.street_policing.map(OrganizerBill::StreetPolicing))
             .collect()
     }
 

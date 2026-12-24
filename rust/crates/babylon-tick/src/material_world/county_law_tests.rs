@@ -16,7 +16,7 @@ use babylon_practice_contract::{
     CountyGovernmentTerms, CountyLapsedMotion, CountyMotion, CountyReviewConfig, CountyReviewState,
     DecisionKind, EnactingAct, EventActor, EventCause, EventId, EventKind, FloorStep, LapseReason,
     LawEffective, LawJurisdiction, LawRow, LawStatus, LawValue, Lever, PerceivedThreat, ReliefStep,
-    StateForces, GOVERNMENT_OPENING,
+    StateForces, StreetPolicing, GOVERNMENT_OPENING,
 };
 
 use super::county_debt_bind_tests as bind;
@@ -433,6 +433,40 @@ fn a_private_pay_floor_passes_and_is_void_at_once_naming_the_row_that_voids_it()
     assert_eq!(
         register.status_at(&voted.law.enacted[0], MOVED + 2),
         Ok(Some(LawStatus::Preempted { by }))
+    );
+}
+
+/// How the police go after the street (ADR492) is the county's to vote: in force two periods after the motion, for its
+/// own county alone, and a later row takes its place.
+#[test]
+fn a_policing_policy_in_force_is_the_countys_last() {
+    let row = |policy, moved| bill(Lever::StreetPolicing, LawValue::Policing(policy), moved);
+    let (_, mut voted) = moved_and_voted(10, row(StreetPolicing::ReportedThefts, MOVED));
+    let wayne = LawJurisdiction::Place(*b"26163");
+    let policy = |held: &CountyGovernment, county, period| {
+        county_law::policing_in_force(held, county, period).expect("the register reads")
+    };
+    assert_eq!(policy(&voted, wayne, MOVED + 1), None);
+    assert_eq!(
+        policy(&voted, wayne, MOVED + 2),
+        Some(StreetPolicing::ReportedThefts)
+    );
+    assert_eq!(
+        policy(&voted, LawJurisdiction::Place(*b"26125"), MOVED + 2),
+        None,
+        "another county's police go by their own"
+    );
+    voted
+        .law
+        .enacted
+        .push(row(StreetPolicing::NoJail, MOVED + 5));
+    assert_eq!(
+        policy(&voted, wayne, MOVED + 6),
+        Some(StreetPolicing::ReportedThefts)
+    );
+    assert_eq!(
+        policy(&voted, wayne, MOVED + 7),
+        Some(StreetPolicing::NoJail)
     );
 }
 

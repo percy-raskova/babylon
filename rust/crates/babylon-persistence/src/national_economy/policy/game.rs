@@ -336,8 +336,10 @@ pub struct GamePrisonPrices {
     pub terms_periods: u16,
     /// The part of the people held who are organized at the opening, and of those who come in from outside.
     pub organized_bps: u16,
-    /// The part of the people arrested who were out of work, at the opening.
-    pub workless_bps: u16,
+    /// The part of the people in jail who are held for drugs, whose arrests follow the hours on the street (ADR491).
+    pub drug_bps: u16,
+    /// The part held for property, whose arrests follow them too.
+    pub theft_bps: u16,
     /// The part of the people held whose family still visits.
     pub visited_bps: u16,
     /// The part of those who rose who die when the State retakes a prison.

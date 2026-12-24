@@ -1,0 +1,46 @@
+ADR492_policing_the_street_is_a_vote:
+  status: accepted
+  date: '2026-12-24'
+  title: "How the police go after the street is a policy with a name that the county's board can vote: sweeps, only reported thefts, or no jail for selling or stealing"
+  issue: PER-427
+  evidence_class: Designed (which arrests each policy leaves out)
+  authority:
+    - >-
+      Director, 2026-12-24, on the design ("Build with both picks"): policing is
+      a policy with a name, one at a time, which the county can change, and the
+      page shows what it did.
+  context: |
+    The county's board could vote on pay, on whom the county pays first and on
+    relief (ADR364). It could not say what its police do.
+  decision: |
+    V1. THREE POLICIES, ONE AT A TIME. Street sweeps jail people for selling and
+    for taking, as at the opening. Answering reported thefts jails nobody for
+    selling. No jail for the street jails nobody for either. Each says only
+    which arrests are made. The policy is a row of the county's law like any
+    other: a member with a seat moves it, the board votes, and a later row takes
+    its place.
+
+    V2. WHAT IT DOES NOT CLAIM. No policy changes how many people go short, so
+    none makes the street smaller by itself. It changes how many of them are
+    jailed for it. The hours the police are paid for stay as they are.
+
+    V3. WHEN. The police go by a new row a period after it is in force, because
+    the engine reads the law that stood as the period opened.
+
+    V4. IN A RACE. A programme may pledge a policy. It changes no household's
+    books, so it lifts nobody's vote by itself, as with whom the county pays
+    first (ADR364 D.2).
+  left_for_later: |
+    What a policy does to the people who were not jailed: they keep their place
+    at work, which matters once a record costs people their jobs.
+  alternatives_rejected:
+    - >-
+      Give each policy a rate at which it stops theft. No source supports one,
+      and ADR490 says who steals and why.
+    - >-
+      Let City PD choose the policy. The Director's design gives it to the
+      county.
+  related:
+    - ADR364_seats_laws_and_the_county_election
+    - ADR450_people_held_are_counted_once
+    - ADR491_arrests_follow_the_street

@@ -16,13 +16,14 @@
 (intrinsic floor :params (real) :returns int :cost 5)
 
 ; What each jail and prison opens the period with. Officers are the posts filled at the opening, by the part of that
-; time's public hours that is still paid for. The police find people the same way, by their paid hours. The part of them
-; who were out of work rises and falls with the number who are, and the rest does not. It also carries the fields that a mod may write into the period as they stand: a field that
-; two rules write needs one that always sets it first.
+; time's public hours that is still paid for. The police find people the same way, by their paid hours. The part of
+; them held for selling or taking rises and falls with the hours people put into the street (ADR491), and the rest does
+; not. A policy that the county votes in says whom of them the police still jail (ADR492). It also carries the fields that a mod may write into the period as they stand: a field that two rules write needs
+; one that always sets it first.
 (rule control-ratio/prison-p1-doors
   :role mechanic
   :evidence designed
-  :material-basis "Public money pays the hours of the police and of the officers. The police's hours fill the jails, more so where more people are out of work, a jail sends part of its people on to prison, and a prison lets people go as their terms end."
+  :material-basis "Public money pays the hours of the police and of the officers. The police's hours fill the jails, more so where more people live by the street, a jail sends part of its people on to prison, and a prison lets people go as their terms end."
   :fuel 512
   (bindings
     (binding held :field prison/held)
@@ -40,12 +41,15 @@
     (binding elsewhere-bps :field prison/elsewhere-bps)
     (binding paid :field prison/public-hours)
     (binding paid-open :field prison/public-hours-open)
-    (binding workless :field prison/workless)
-    (binding workless-open :field prison/workless-open)
+    (binding street :field prison/street-hours)
+    (binding street-open :field prison/street-hours-open)
     (binding paid-for :expr (if (> paid-open 0) (/ paid paid-open) (- 1 0c)))
-    (binding workless-bps :field prison/workless-bps)
-    (binding more :expr (if (> workless-open 0) (/ workless workless-open) (- 1 0c)))
-    (binding met :expr (/ (+ (- 10000 workless-bps) (* workless-bps more)) 10000))
+    (binding drug-bps :field prison/drug-bps)
+    (binding theft-bps :field prison/theft-bps)
+    (binding policing :field prison/policing)
+    (binding jailed-bps :expr (if (= policing 3) 0 (if (= policing 2) theft-bps (+ drug-bps theft-bps))))
+    (binding more :expr (if (> street-open 0) (/ street street-open) (- 1 0c)))
+    (binding met :expr (/ (+ (- (- 10000 drug-bps) theft-bps) (* jailed-bps more)) 10000))
     (binding leaving :expr (if (= standing 1) 0 (floor (/ (+ (* held leave-bps) 5000) 10000))))
     (binding sent :expr (floor (/ (+ (* leaving sent-bps) 5000) 10000))))
   (when #t)
@@ -58,6 +62,8 @@
     (update-node self prison/deaths (set deaths))
     (update-node self prison/officers (set (floor (* filled paid-for))))
     (update-node self prison/taken (set (if (= standing 1) 0 (floor (* intake (* paid-for met))))))
+    (update-node self prison/taken-street
+      (set (if (= standing 1) 0 (floor (/ (* intake (* paid-for (* jailed-bps more))) 10000)))))
     (update-node self prison/leaving (set leaving))
     (update-node self prison/sent (set sent))
     (update-node self prison/elsewhere (set (floor (/ (+ (* sent elsewhere-bps) 5000) 10000))))

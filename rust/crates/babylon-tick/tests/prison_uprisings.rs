@@ -46,7 +46,9 @@ struct Prison {
     /// Of those who come in from outside, the organized, in 10,000.
     organized_bps: u64,
     /// The people out of work, of 500 in the first period.
-    workless: u64,
+    street: u64,
+    /// How the police go after the street (ADR492).
+    policing: u64,
 }
 
 const QUIET: Prison = Prison {
@@ -64,7 +66,8 @@ const QUIET: Prison = Prison {
     intake: 0,
     share: (0, 0),
     organized_bps: 0,
-    workless: 500,
+    street: 500,
+    policing: 0,
 };
 
 struct World(ReplayTickSession<HypergraphStore>, ReplaySessionId);
@@ -96,6 +99,7 @@ impl World {
                 ("held-open", 1_200),
                 ("year-dollars", 0),
                 ("taken", 0),
+                ("taken-street", 0),
                 ("leaving", 0),
                 ("sent", 0),
                 ("elsewhere", 0),
@@ -116,8 +120,9 @@ impl World {
                 ("deaths", 0),
                 ("public-hours", row.paid),
                 ("public-hours-open", 100),
-                ("workless", row.workless),
-                ("workless-open", 500),
+                ("street-hours", row.street),
+                ("street-hours-open", 500),
+                ("policing", row.policing),
                 ("study-hours", row.study_hours),
                 ("family-hours", row.family_hours),
                 ("intake-open", row.intake),
@@ -127,7 +132,8 @@ impl World {
                 ("share-from", row.share.0),
                 ("share-to", row.share.1),
                 ("organized-bps", row.organized_bps),
-                ("workless-bps", 2_900),
+                ("drug-bps", 2_500),
+                ("theft-bps", 2_400),
                 ("visited-bps", 3_100),
                 ("death-bps", 226),
                 ("post-hours", 160),
@@ -287,19 +293,37 @@ fn less_public_money_leaves_fewer_officers_and_fewer_arrests() {
     assert_eq!(world.read("taken"), [80]);
 }
 
-/// The part of the people arrested who were out of work follows the number who are; the rest does not.
+/// The part of the people arrested for selling or taking follows the hours put into the street; the rest does not.
 #[test]
-fn arrests_rise_and_fall_with_the_people_out_of_work_for_their_part_alone() {
-    for (workless, taken) in [(0, 71), (500, 100), (1_500, 158)] {
+fn arrests_rise_and_fall_with_the_street_for_its_part_alone() {
+    for (street, taken) in [(0, 51), (500, 100), (1_500, 198)] {
         let jail = Prison {
             kind: JAIL,
             intake: 100,
-            workless,
+            street,
             ..QUIET
         };
-        let mut world = World::open("prison/workless", &[jail]);
+        let mut world = World::open("prison/street", &[jail]);
         world.close(1);
-        assert_eq!(world.read("taken"), [taken], "{workless} out of work");
+        assert_eq!(world.read("taken"), [taken], "{street} hours");
+    }
+}
+
+/// The policy the county votes in says whom the police still jail (ADR492): sweeps as at the opening, only the people
+/// who take where they answer reported thefts, and nobody of the street where there is no jail for it.
+#[test]
+fn the_countys_policy_says_which_of_the_street_goes_to_jail() {
+    for (policing, taken, street) in [(0, 100, 49), (1, 100, 49), (2, 75, 24), (3, 51, 0)] {
+        let jail = Prison {
+            kind: JAIL,
+            intake: 100,
+            policing,
+            ..QUIET
+        };
+        let mut world = World::open("prison/policing", &[jail]);
+        world.close(1);
+        assert_eq!(world.read("taken"), [taken], "policy {policing}");
+        assert_eq!(world.read("taken-street"), [street], "policy {policing}");
     }
 }
 

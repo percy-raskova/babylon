@@ -20,7 +20,7 @@ use babylon_persistence::runtime_session::{self, CountyReviewProjection};
 use babylon_practice_contract::{
     Candidacy, CountyLapsedMotion, CountyMotion, CountyRollCall, EnactingAct, Filing,
     LawJurisdiction, LawRow, LawRowId, LawStatus, LawValue, Lever, Nominee, OrganizerBill,
-    PartyLine, PositionKey, Road, RowCount, SeatVote, MICHIGAN,
+    PartyLine, PositionKey, Road, RowCount, SeatVote, StreetPolicing, MICHIGAN,
 };
 
 use crate::human_numbers;
@@ -121,6 +121,18 @@ pub(super) const fn lever_words(lever: Lever) -> &'static str {
         Lever::LocalLabourPreemption => "no local labour rule for private employers",
         Lever::PublicStrikeBan => "no strike by a public employee",
         Lever::CountyRelief => "what the county's relief pays for a unit",
+        Lever::StreetPolicing => "how the police go after the street",
+    }
+}
+
+/// How the police go after the street, in words.
+pub(super) const fn policing_words(policy: StreetPolicing) -> &'static str {
+    match policy {
+        StreetPolicing::Sweeps => "street sweeps: jail for selling and for stealing",
+        StreetPolicing::ReportedThefts => {
+            "the police answer reported thefts, and nobody is jailed for selling"
+        }
+        StreetPolicing::NoJail => "no jail for selling or stealing",
     }
 }
 
@@ -151,6 +163,7 @@ pub(super) fn value_words(value: &LawValue) -> String {
                 .join("; ")
         ),
         LawValue::Prohibition => "it forbids it".into(),
+        LawValue::Policing(policy) => policing_words(*policy).into(),
         LawValue::ReliefUnit(steps) => steps
             .iter()
             .map(|step| {
@@ -184,6 +197,7 @@ pub(super) fn bill_words(bill: OrganizerBill) -> String {
             "county relief of {} a unit a period",
             human_numbers::money(unit.unit_micros)
         ),
+        OrganizerBill::StreetPolicing(policy) => policing_words(policy).into(),
     }
 }
 

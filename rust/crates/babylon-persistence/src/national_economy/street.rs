@@ -12,8 +12,8 @@ use babylon_kernel::currency::Currency;
 use babylon_kernel::economic_location::EconomicLocation;
 use babylon_material_circuit::FinalDemandPrincipalId;
 use babylon_tick::street::{
-    COUNTY, EVIDENCE, FIGURES, GOES_SHORT, GROUP_HOURS, GROUP_MONEY, HOURS, HOUR_PAY, LIVES, MONEY,
-    PART, RUNS, SPENDING, STREET, SUPPLIES, TRADE,
+    COUNTY, EVIDENCE, FIGURES, GOES_SHORT, GROUP_HOURS, GROUP_MONEY, HOURS, HOURS_KNOWN, HOUR_PAY,
+    LIVES, MONEY, PART, RUNS, SPENDING, STREET, SUPPLIES, TRADE,
 };
 use std::collections::BTreeMap;
 use std::result::Result as StdResult;
@@ -26,6 +26,8 @@ pub struct StreetOpening {
     pub county_fips: u64,
     /// The figures, in the order of `FIGURES`.
     pub figures: [u64; FIGURES.len()],
+    /// The hours that go with the arrests the county's jail opens with.
+    pub hours_known: u64,
     pub hour_pay: Currency,
     /// The county's household groups, each with its part in the trade.
     pub groups: Vec<(FinalDemandPrincipalId, u64)>,
@@ -73,6 +75,7 @@ pub(super) fn wire(
             .parse()
             .map_err(|_| NationalOpeningError::Identity)?,
         figures: policy.figures,
+        hours_known: policy.hours_known,
         hour_pay: policy.hour_pay,
         groups,
         supplier,
@@ -117,7 +120,11 @@ impl StreetOpening {
     /// # Errors
     /// `Arithmetic` for a figure past its range.
     pub(crate) fn node(&self) -> Result<NodeSeed> {
-        let mut attributes = vec![integer(COUNTY, self.county_fips)?, nothing(HOURS)];
+        let mut attributes = vec![
+            integer(COUNTY, self.county_fips)?,
+            integer(HOURS_KNOWN, self.hours_known)?,
+            nothing(HOURS),
+        ];
         for (field, value) in FIGURES.into_iter().zip(self.figures) {
             attributes.push(integer(field, value)?);
         }

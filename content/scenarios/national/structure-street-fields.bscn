@@ -9,6 +9,8 @@
   (deffield street/shops-bps int intensive)
   (deffield street/stolen-pay-bps int intensive)
   (deffield street/hour-pay currency intensive)
+  ; The hours on the street that go with the arrests the county's jail opens with.
+  (deffield street/hours-known int extensive)
   ; What the period did.
   (deffield street/hours int extensive)
   (deffield street/sold currency extensive)

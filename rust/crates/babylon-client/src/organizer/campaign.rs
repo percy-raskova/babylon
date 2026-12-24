@@ -24,7 +24,7 @@ use babylon_persistence::national_economy::government::{CountyGovernmentPage, Cy
 use babylon_persistence::runtime_session::OrganizerView;
 use babylon_practice_contract::{
     CountyDebtOrder, OrganizationMemberId, OrganizerBill, OrganizerCampaign, OrganizerChoice,
-    OrganizerProgramme, OrganizerRefusal, OrganizerReliefUnit, Road,
+    OrganizerProgramme, OrganizerRefusal, OrganizerReliefUnit, Road, StreetPolicing,
     MICHIGAN_QUALIFYING_PETITION_MINIMUM,
 };
 use std::cmp::Ordering;
@@ -246,14 +246,15 @@ pub(super) fn members(view: &OrganizerView) -> Vec<OrganizationMemberId> {
 pub(super) const RELIEF_PLEDGE_TIMES: i128 = 2;
 
 /// The programmes the reading offers to declare. A pay floor needs a rate, and the client has no
-/// rate editor for it yet, so the programmes offered are the order when short, which takes none,
-/// and, where the county's unit of relief is known, county relief at [`RELIEF_PLEDGE_TIMES`] what
+/// rate editor for it yet, so the programmes offered are the order when short and how the police go
+/// after the street, which take none, and, where the county's unit of relief is known, county relief at [`RELIEF_PLEDGE_TIMES`] what
 /// a unit pays now.
 pub(super) fn programmes(unit_price_micros: Option<i128>) -> Vec<OrganizerProgramme> {
     let none = OrganizerProgramme {
         county_pay_floor: None,
         order_when_short: None,
         private_pay_floor: None,
+        street_policing: None,
         county_relief: None,
     };
     let mut offered: Vec<OrganizerProgramme> = [CountyDebtOrder::Creditors, CountyDebtOrder::Force]
@@ -262,6 +263,12 @@ pub(super) fn programmes(unit_price_micros: Option<i128>) -> Vec<OrganizerProgra
             ..none
         })
         .into();
+    offered.extend(
+        [StreetPolicing::ReportedThefts, StreetPolicing::NoJail].map(|policy| OrganizerProgramme {
+            street_policing: Some(policy),
+            ..none
+        }),
+    );
     if let Some(unit_micros) = unit_price_micros
         .filter(|price| *price > 0)
         .and_then(|price| price.checked_mul(RELIEF_PLEDGE_TIMES))

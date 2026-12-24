@@ -1,0 +1,57 @@
+ADR491_arrests_follow_the_street:
+  status: accepted
+  date: '2026-12-24'
+  title: "Arrests follow the hours people put into the street: the half of a jail's intake that was held for drugs or property rises and falls with them, and the rest with the hours the police are paid for"
+  issue: PER-427
+  evidence_class: Derived (the hours of the opening); Observed (what people in jail were held for)
+  authority:
+    - >-
+      Director, 2026-12-24, on the design ("Build with both picks"), which says
+      that about half of the 153 people the jail takes in a period would come
+      from the street, that nobody is added, and that the part of arrests that
+      followed the number out of work would follow street hours instead.
+    - >-
+      Director, 2026-12-24: "the lumpen proletariat is not defined by
+      criminality, it's defined by exclusion from the labor market".
+  context: |
+    ADR450 let 29.0% of a jail's intake follow the number of people out of work,
+    because that many were not employed before their arrest and the game had
+    nothing nearer to what they were arrested for. ADR490 now measures the hours
+    people put into the street.
+  decision: |
+    C1. WHICH ARRESTS. Of the people in local jails in 2002, 25% were held for
+    drugs and 24% for property (Bureau of Justice Statistics, "Profile of Jail
+    Inmates, 2002"). That part of a jail's intake follows the hours of the
+    street in its county. The rest does not. Both parts still follow the hours
+    of public work paid for, so a county that goes broke arrests fewer people.
+    This takes the place of the part that followed the number out of work in
+    ADR450 A4.
+
+    C2. AGAINST WHAT. The 153 people a period that Wayne's jail takes in are a
+    count of the real county, so they go with the real county's street: half of
+    the $41 million a period that people spend on drugs there, and the $6.6
+    million taken, at the street's $7 an hour. That is 3.9 million hours. The
+    hours of the first periods in play are not used, since the street has only
+    just opened in them.
+
+    C3. A PERIOD LATE. The engine writes the hours of the period that closed,
+    and the rule reads them in the next. In the first period there is nothing
+    to read yet, so the jail opens with the arrests of the count.
+
+    C4. NOBODY IS ADDED. The people taken in are the same people ADR450 counts
+    once. How many of them were taken for the street is shown beside them.
+  left_for_later: |
+    Records from jail and prison that hiring reads, and the clinic that clears
+    them, with the class rules. Other counties have no street economy yet, so
+    their arrests follow public money alone.
+  alternatives_rejected:
+    - >-
+      Keep the part that follows the number out of work beside this one. The
+      same people would be counted twice.
+    - >-
+      Read the hours against the street's own first period. The street runs
+      high in its second period and low once relief is paid, so the number of
+      arrests would hang on when it was read.
+  related:
+    - ADR450_people_held_are_counted_once
+    - ADR490_people_who_go_short_turn_to_the_street

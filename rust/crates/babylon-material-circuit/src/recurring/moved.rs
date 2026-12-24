@@ -9,7 +9,8 @@
 //!   its makers of the good that still have units on offer and whose market cleared at the posted price,
 //!   split over them by their rows' caps (largest remainder), and no more than its cash above the rows' floor
 //!   pays at the posted prices: the asks of all the buyer's goods in a round are paid from that one purse, and
-//!   each is cut in the same proportion;
+//!   each is cut in the same proportion. No row asks past its own target, which may be under the largest target
+//!   of the buyer's rows of the good;
 //! - a maker asked for no more than it has left sells every ask; one asked for more divides what it has left
 //!   among the buyers in proportion to what each asked, rounded down, and sells no more in this pass;
 //! - what a buyer was still not sold is asked again of its makers that are left, until nothing moves.
@@ -24,7 +25,7 @@ use std::result::Result as StdResult;
 
 use babylon_kernel::currency::Currency;
 
-use super::firms::{self, Accepted, Market, StockKey};
+use super::firms::{self, Accepted, Market, ProcurementReceipt, StockKey};
 use crate::clearing::MarketMoment;
 use crate::{
     CircuitAccounting, MaterialCatalog, MaterialCircuitError, MaterialCircuitState, OrderId,
@@ -122,6 +123,16 @@ fn divided(left: u64, asks: &[u64]) -> Result<(Vec<u64>, bool)> {
     Ok((sold, true))
 }
 
+/// What a row's own target leaves it to ask past its stock, what is inbound and what it already asked. The rows
+/// of a buyer's good may hold different targets, and the order dealt over them is sized to the largest.
+const fn room_of(receipt: &ProcurementReceipt) -> u64 {
+    receipt
+        .target_stock
+        .saturating_sub(receipt.on_hand)
+        .saturating_sub(receipt.outstanding_inbound)
+        .saturating_sub(receipt.desired_quantity)
+}
+
 /// One buyer's good in the pass: what it is still not sold, and its rows with their makers.
 struct Wanting {
     unmet: u64,
@@ -158,6 +169,9 @@ struct Pass {
     spent: BTreeMap<SiteId, i128>,
     /// By row: the units moved to it, and the most it was asked with what it had been sold in the pass.
     moved: BTreeMap<usize, (u64, u64)>,
+    /// By row: what its own target leaves it to ask in the pass, past its stock, what is inbound and what it
+    /// asked in the first pass.
+    room: BTreeMap<usize, u64>,
 }
 
 impl Pass {
@@ -175,13 +189,15 @@ impl Pass {
             }
         }
         let mut wanting = BTreeMap::new();
+        let mut room = BTreeMap::new();
         for (&key, group) in &accepted.shares {
             let (mut dealt, mut sold) = (0_u64, 0_u64);
             let mut rows = Vec::new();
             for (&index, &part) in &group.parts {
-                let Some(&(_, row_sold)) = moving.rows.get(&index) else {
+                let Some(&(receipt_at, row_sold)) = moving.rows.get(&index) else {
                     continue;
                 };
+                room.insert(index, room_of(&accepted.receipts[receipt_at].1));
                 dealt = dealt.saturating_add(part);
                 sold = sold.saturating_add(row_sold);
                 let policy = &policies[index];
@@ -201,7 +217,15 @@ impl Pass {
             quotes: moving.open.clone(),
             spent: BTreeMap::new(),
             moved: BTreeMap::new(),
+            room,
         })
+    }
+
+    /// What a row may still ask: its room less the units moved to it.
+    fn room_left(&self, index: usize) -> u64 {
+        let moved = self.moved.get(&index).map_or(0, |&(units, _)| units);
+        let room = self.room.get(&index).copied().unwrap_or(0);
+        room.saturating_sub(moved)
     }
 
     /// One round: every buyer asks, every maker sells. Gives whether anything moved.
@@ -217,7 +241,9 @@ impl Pass {
             let open: Vec<_> = wanting
                 .rows
                 .iter()
-                .filter(|(_, seller)| self.left.contains_key(seller))
+                .filter(|(index, seller)| {
+                    self.left.contains_key(seller) && self.room_left(*index) > 0
+                })
                 .copied()
                 .collect();
             if wanting.unmet == 0 || open.is_empty() {
@@ -231,7 +257,7 @@ impl Pass {
             for (&(index, seller), part) in open.iter().zip(split(wanting.unmet, &weights)) {
                 asking.purse = asking.purse.min(firms::spendable(state, &policies[index])?);
                 asking.rows.push((key, index, seller));
-                asking.parts.push(part);
+                asking.parts.push(part.min(self.room_left(index)));
                 asking.quotes.push(self.quotes[&seller].micro_units());
             }
         }

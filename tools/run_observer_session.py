@@ -51,7 +51,7 @@ ADVANCE_STAGES = (
 CHILD_SIGNAL_WAIT_SECONDS = 10
 # How often the open window's helper is looked at, and the least time between two starts of it.
 PUBLISHER_LOOK_SECONDS = 1.0
-PUBLISHER_REST_SECONDS = 30.0
+PUBLISHER_REST_SECONDS = 10.0
 READ_LOGINS = (
     ("babylon_observer_game", "babylon_observer", "babylon_observer_game"),
     ("babylon_preview_game", "babylon_reader", "babylon_preview_game"),

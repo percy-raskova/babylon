@@ -72,7 +72,7 @@ ADR399_the_full_view_is_saved_as_each_period_closes:
     A window that waits for a view whose maker has stopped says that the view
     couldn't be opened, and goes back to the organization's own view, from
     where the game is played. The player can ask for it again. The launcher
-    starts a journal's process that has stopped again, at most every 30
+    starts a journal's process that has stopped again, at most every ten
     seconds. A game without an organization has no other view, and there the
     window reads the save.
     Nobody saves a view of a game's opening, so before the first period

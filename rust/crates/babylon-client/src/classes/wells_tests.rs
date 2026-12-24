@@ -2,29 +2,31 @@
 
 use babylon_interface::kit::missing_state::MissingState;
 use babylon_persistence::identity::CampaignId;
-use babylon_persistence::observer_reader::{ClassOrientation, ObserverEconomyReader};
+use babylon_persistence::observer_reader::{
+    ClassOrientation, CountyClassGraph, ObserverEconomyReader,
+};
 use bevy::prelude::*;
 use uuid::Uuid;
 
 use super::{
-    ball_names, compose, names, plate_lines, surface_colour, PartName, ParticleBall, PullLine,
-    StandingModel, StandingTip, TailLine, TieLine, WellsRoot, READING,
+    PartName, ParticleBall, PullLine, StandingModel, StandingTip, TailLine, TieLine, WellsRoot,
+    READING,
 };
 use crate::class_graph::read::support as reading;
 use crate::class_graph::read::{Answer, ClassGraph, ClassGraphKey};
 use crate::class_layout::NodeKind;
 use crate::classes::labels::{ClassesOverlay, LabelBox, TurnKey};
-use crate::classes::standing::{
-    tests::county, BodyKind, Side, Standing, WellKind, DEEPEST, PLATE_REACH,
-};
-use crate::classes::{mapping::fixture, support, survival, ClassesCommand};
+use crate::classes::mapping::fixture;
+use crate::classes::standing::tests as plates;
+use crate::classes::standing::{BodyKind, Side, Standing, WellKind, DEEPEST, PLATE_REACH};
+use crate::classes::{support, survival, wells, ClassesCommand};
 use crate::navigation::{
     support as navigation, ClassesPlate, NavigationSnapshot as At, Perspective, Place,
 };
 use crate::observer_theme as theme;
 use crate::tooltip::{Composed, Span};
 
-/// The county of [`county`]; from period 2 on, ten of its people have turned to fascism.
+/// The county of [`plates::county`]; from period 2 on, ten of its people have turned to fascism.
 #[expect(
     clippy::unnecessary_wraps,
     reason = "the function stands in for the read, which can refuse"
@@ -32,7 +34,7 @@ use crate::tooltip::{Composed, Span};
 fn wayne(_: Option<ObserverEconomyReader>, key: &ClassGraphKey) -> Answer {
     Ok(match key.context.perspective {
         Perspective::FullObserver => ClassGraph::Full(Box::new(if key.context.tick < 2 {
-            county()
+            plates::county()
         } else {
             later()
         })),
@@ -40,8 +42,8 @@ fn wayne(_: Option<ObserverEconomyReader>, key: &ClassGraphKey) -> Answer {
     })
 }
 
-fn later() -> babylon_persistence::observer_reader::CountyClassGraph {
-    let mut graph = county();
+fn later() -> CountyClassGraph {
+    let mut graph = plates::county();
     graph.groups[0].orientation = ClassOrientation {
         liberal: 65,
         fascist: 10,
@@ -154,7 +156,7 @@ fn a_tail_shows_only_the_group_whose_people_changed_sides() {
     assert_eq!(tails, [(0, Side::Well(WellKind::Fascism))]);
     assert_eq!(count::<ParticleBall>(&mut app), 4, "the parts are replaced");
     let model = app.world().resource::<StandingModel>();
-    let said = compose(&StandingTip::Group("lower".into()), model, true);
+    let said = wells::compose(&StandingTip::Group("lower".into()), model, true);
     assert!(
         lines(&said).contains(
             &"Fascism gained 10 of them this turn, and going along lost the most".to_owned()
@@ -182,7 +184,7 @@ fn the_known_only_view_shows_words_and_no_figure() {
 fn a_reading_is_set_against_the_period_before_it_alone() {
     let campaign = CampaignId::from_uuid(Uuid::from_u128(7));
     let other = CampaignId::from_uuid(Uuid::from_u128(8));
-    let (first, second) = (Standing::of(&county()), Standing::of(&later()));
+    let (first, second) = (Standing::of(&plates::county()), Standing::of(&later()));
     let mut model = StandingModel::default();
     model.take(campaign, 4, first.clone());
     model.take(campaign, 6, second.clone());
@@ -206,32 +208,38 @@ fn a_reading_is_set_against_the_period_before_it_alone() {
 #[test]
 fn every_name_opens_its_own_box_and_a_box_makes_nothing_up() {
     let campaign = CampaignId::from_uuid(Uuid::from_u128(7));
-    let standing = Standing::of(&county());
+    let standing = Standing::of(&plates::county());
     let mut model = StandingModel::default();
     model.take(campaign, 1, standing.clone());
-    for (_, tip, _) in names(&standing) {
+    for (_, tip, _) in wells::names(&standing) {
         assert_eq!(StandingTip::from_key(&tip.key()), Some(tip.clone()));
-        assert_ne!(compose(&tip, &model, true).heading, "Not in this reading");
-        assert_eq!(compose(&tip, &model, false).heading, "Not in this reading");
+        assert_ne!(
+            wells::compose(&tip, &model, true).heading,
+            "Not in this reading"
+        );
+        assert_eq!(
+            wells::compose(&tip, &model, false).heading,
+            "Not in this reading"
+        );
     }
     for tip in [
         StandingTip::Group("nobody".into()),
         StandingTip::Group("unread".into()),
     ] {
-        let named = compose(&tip, &model, true).heading;
+        let named = wells::compose(&tip, &model, true).heading;
         assert_eq!(
             named == "Not in this reading",
             tip.key().as_str().ends_with("nobody")
         );
     }
-    let how = compose(&StandingTip::HowTo, &model, true);
+    let how = wells::compose(&StandingTip::HowTo, &model, true);
     assert_eq!(lines(&how), READING.map(str::to_owned));
 }
 
 #[test]
 fn the_plate_keeps_phis_place_and_gives_its_number() {
-    let standing = Standing::of(&county());
-    let (part, _, words) = names(&standing)
+    let standing = Standing::of(&plates::county());
+    let (part, _, words) = wells::names(&standing)
         .into_iter()
         .find(|(_, tip, _)| *tip == StandingTip::Body(BodyKind::Phi))
         .expect("Φ always has its place");
@@ -241,13 +249,13 @@ fn the_plate_keeps_phis_place_and_gives_its_number() {
 
 #[test]
 fn the_lines_of_the_plate_dip_only_at_the_wells() {
-    let level = plate_lines([0.0; 3]);
+    let level = wells::plate_lines([0.0; 3]);
     assert_eq!(level.len() % 2, 0);
     assert!(level.iter().all(|point| point.y.abs() < f32::EPSILON));
     assert!(level
         .iter()
         .all(|point| Vec2::new(point.x, point.z).length() < PLATE_REACH + 1e-3));
-    let one = plate_lines([2.0, 0.0, 0.0]);
+    let one = wells::plate_lines([2.0, 0.0, 0.0]);
     let lowest = one
         .iter()
         .min_by(|a, b| a.y.total_cmp(&b.y))
@@ -277,7 +285,7 @@ fn the_names_of_the_balls_stand_clear_of_one_another_beside_the_plate() {
             (side, label)
         })
         .collect();
-    let placed = ball_names(&boxes, &[], bounds);
+    let placed = wells::ball_names(&boxes, &[], bounds);
     for (index, ((side, _), rect)) in boxes.iter().zip(&placed).enumerate() {
         if *side == Side::Stranded {
             assert!(
@@ -297,8 +305,9 @@ fn the_names_of_the_balls_stand_clear_of_one_another_beside_the_plate() {
 fn a_well_takes_the_ink_of_its_side_as_far_as_it_is_deep_and_an_empty_side_none() {
     let paper = Vec4::from_array(theme::SHEET.to_linear().to_f32_array());
     let depths = [DEEPEST, DEEPEST * 0.5, 0.0];
-    let ink =
-        |kind: WellKind| Vec4::from_array(surface_colour(depths, kind.centre())).distance(paper);
+    let ink = |kind: WellKind| {
+        Vec4::from_array(wells::surface_colour(depths, kind.centre())).distance(paper)
+    };
     assert!(ink(WellKind::GoingAlong) > 0.05);
     assert!(ink(WellKind::Fascism) > 0.05);
     assert!(ink(WellKind::Movement) < 0.02, "nobody stands there");

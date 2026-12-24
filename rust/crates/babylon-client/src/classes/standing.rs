@@ -23,7 +23,7 @@ use babylon_persistence::national_household_allocation::HouseholdBudgetKey;
 use babylon_persistence::observer_reader::{
     ClassOrientation, ClassRelation, CountyClassGraph, HouseholdGroup, MovementStanding,
 };
-use babylon_practice_contract::split_by_largest_remainder;
+use babylon_practice_contract as contract;
 use bevy::prelude::{Vec2, Vec3};
 use std::collections::BTreeMap;
 use std::f32::consts::{PI, TAU};
@@ -350,7 +350,7 @@ fn hours_by_well(particle: &Particle) -> [u64; 3] {
         split.stranded,
         split.unread,
     ];
-    let parts = split_by_largest_remainder(u128::from(particle.hours), &weights);
+    let parts = contract::split_by_largest_remainder(u128::from(particle.hours), &weights);
     let mut hours = [0; 3];
     if let Ok(parts) = parts {
         for (into, part) in hours.iter_mut().zip(parts) {

@@ -3,6 +3,7 @@ use super::driver::{
 };
 use super::run;
 use crate::identity::CampaignId;
+use crate::organizer_archive::ClosedPeriodPages;
 use crate::ArchiveKnowledge;
 use crate::PendingArchiveReceipt;
 use crate::{ArchiveWorker, NullArchiveDossierProducer};
@@ -94,6 +95,7 @@ fn full_commands_do_not_block_stop_or_try_to_join_active_worker() {
     });
     let mut driver = ArchiveDriver {
         requests: sender,
+        closed: mpsc::channel().0,
         cancellation: ArchiveWorkerCancellation::default(),
         thread: Some(handle),
     };
@@ -179,6 +181,7 @@ fn settled_sweep_does_not_admit_a_producer() {
             calls.set(calls.get() + 1);
             Ok(NullArchiveDossierProducer)
         },
+        |_, _| Ok(()),
         |_| Ok(()),
     );
     assert_eq!(result, Ok(()));
@@ -203,6 +206,7 @@ fn pending_sweeps_admit_once_and_reuse_after_production_refusal() {
                 calls.set(calls.get() + 1);
                 Ok(NullArchiveDossierProducer)
             },
+            |_, _| Ok(()),
             |producer| {
                 producer.produce(Uuid::nil(), &receipt, &knowledge, 1)?;
                 Err::<(), _>(SemanticArchiveError::ReceiptConflict)
@@ -223,6 +227,7 @@ fn cancellation_never_starts_factory_and_stop_during_admission_refuses_productio
             &owner,
             &cancellation,
             || panic!("stopped driver must not admit"),
+            |_, _| Ok(()),
             |_| Ok(())
         ),
         Err(SemanticArchiveError::WorkerCanceled)
@@ -239,7 +244,55 @@ fn cancellation_never_starts_factory_and_stop_during_admission_refuses_productio
             cancellation.request_stop();
             Ok(NullArchiveDossierProducer)
         },
+        |_, _| Ok(()),
         |producer| producer.produce(Uuid::nil(), &receipt, &knowledge, 1),
     );
     assert_eq!(result, Err(SemanticArchiveError::WorkerCanceled));
+}
+
+/// The worker takes the very period its receipt was written for, waits for one the game is about to hand over, and
+/// otherwise goes on without (ADR465 R4).
+#[test]
+fn the_worker_takes_the_period_its_receipt_names_and_waits_for_no_other() {
+    let receipt = |tick| {
+        PendingArchiveReceipt::try_new(tick, [7; 32])
+            .expect("the authored fixture satisfies the constructor invariants")
+    };
+    let cancellation = ArchiveWorkerCancellation::default();
+    let (hand, from) = mpsc::channel();
+    let mut handed = run::HandedPeriods::new(from);
+    for (tick, content) in [(3, 7), (4, 8), (5, 7)] {
+        hand.send(ClosedPeriodPages::without_pages(tick, [content; 32]))
+            .expect("the worker listens");
+    }
+    let mut taken = |tick, patience| {
+        handed
+            .take(&receipt(tick), patience, &cancellation)
+            .expect("nobody stops the worker")
+            .map(|closed| closed.tick())
+    };
+    assert_eq!(taken(3, Duration::ZERO), Some(3));
+    assert_eq!(
+        taken(3, Duration::ZERO),
+        Some(3),
+        "until its pages are written"
+    );
+    assert_eq!(
+        taken(4, Duration::ZERO),
+        None,
+        "another content is not its period"
+    );
+    assert_eq!(taken(5, Duration::ZERO), Some(5));
+    assert_eq!(taken(6, Duration::ZERO), None);
+    thread::scope(|scope| {
+        scope.spawn(|| {
+            thread::sleep(Duration::from_millis(200));
+            hand.send(ClosedPeriodPages::without_pages(6, [7; 32]))
+                .expect("the worker listens");
+        });
+        assert_eq!(taken(6, Duration::from_secs(20)), Some(6));
+    });
+    cancellation.request_stop();
+    let stopped = handed.take(&receipt(7), Duration::from_secs(20), &cancellation);
+    assert!(matches!(stopped, Err(SemanticArchiveError::WorkerCanceled)));
 }

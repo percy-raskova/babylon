@@ -74,6 +74,15 @@ ADR393_hunger_kills_those_who_go_without_twice:
     - Minnesota Starvation Experiment, two accounts read on 2026-12-23:
       https://en.wikipedia.org/wiki/Minnesota_Starvation_Experiment and
       https://www.apa.org/monitor/2013/10/hunger
+  measured: |
+    2026-12-24, the class game with credit, food stamps and fuel by pipeline
+    in it (cd4f6c3ff), nobody acting, 52 turns: nobody starves, in the
+    country, in the dependencies or abroad, and no household account is ever
+    short of more than half its food. The worst region in any turn is India,
+    27.3% short in turn 10. 162.2 million people work in the country at turn
+    1 and 158.3 million at turn 52. The worst 13 turns lose 2.1% of the jobs.
+    Before credit, 67 people starved in Kalawao (15005), whose one shop ran
+    out of money for a turn. With credit it stays open.
   owed: |
     - Moving away. No household moves between places in the game, and the homes
       work (PER-426) finds an evicted household another home in its own place.

@@ -88,7 +88,7 @@ pub fn lines(live: &MaterialReplaySession<HypergraphStore>) -> Vec<String> {
             .expect("a region's code");
         lines.push(format!(
             "POLITICS {period} {}: movement/police {:.4}, back/given {:.3}, members {:.3}m of {:.1}m, police {:.1}m h, \
-             aid {:.1}m h, cause {}, since {}",
+             aid {:.1}m h, needs unmet {:.1}%, cause {}, since {}",
             region.as_str(),
             read("region/movement-hours") / read("region/police-hours").max(1.0),
             read("region/hours-back") / read("region/hours-given").max(1.0),
@@ -96,6 +96,7 @@ pub fn lines(live: &MaterialReplaySession<HypergraphStore>) -> Vec<String> {
             read("region/persons") / 1e6,
             read("region/police-hours") / 1e6,
             read("region/aid-hours") / 1e6,
+            read("region/needs-unmet-bps") / 100.0,
             read("region/cause"),
             read("region/limited-since"),
         ));

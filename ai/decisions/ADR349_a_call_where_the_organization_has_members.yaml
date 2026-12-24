@@ -14,6 +14,12 @@ ADR349_a_call_where_the_organization_has_members:
       year": the ask is priced on the mean waged hours over the same last
       thirteen unstruck periods L uses, in the forecast and the real call
       (R11).
+    - >-
+      Director, 2026-12-24 07:33Z ("option 1"), choosing from two ways to count
+      what a strike costs an employer: only what the walkout stops, measured
+      from the hours and goods it stops, over the whole fall of the workplace's
+      profit (R13). It replaces "Count the actual profit drop" (2026-12-15
+      18:27Z, ADR363 R3.3).
     - ADR323 (the pay fight; PF5, PF7, PF10, PF15, PF16), ADR348 (member slices; R4, R6, R9), ADR344 R3 (City PD's case from a stoppage), ADR345 (Amendment AO)
   context: |
     The organization can call a stoppage only at its own workplace (its
@@ -107,10 +113,11 @@ ADR349_a_call_where_the_organization_has_members:
     2. The employer's ask is on the hours its waged people worked in the
        last period with no hours withheld there, as PF7 fixes it when the
        call is first put (amended 2026-12-13, R8).
-    3. A period with every waged hour there withheld makes the workplace no
-       profit. A period with only some hours withheld is struck too, and
-       its cost is shown both ways: as if it made no profit and as if it
-       made the usual profit (amended 2026-12-13, R9).
+    3. A period costs the employer what the hours withheld in it stop: the
+       part they make, among all the hours there, of the usual profit and of
+       the machines' wear, less the usual profit on what it still sells from
+       stock (ADR406). With everyone out that is all of it. The struck close
+       counts the same (amended 2026-12-24, R13).
     4. The fund holds its cash as the period opens and takes nothing more.
     5. It looks one year ahead, the year PF5 and PF7 count within.
 
@@ -122,8 +129,14 @@ ADR349_a_call_where_the_organization_has_members:
     the employer's take there is what a union reads (PF16). It is shown in
     the known view for those workplaces and is not computed for any other.
     The full view (god mode) adds the inputs and rules each figure comes
-    from: the unstruck periods counted, the employer's count so far, the
-    year of each ask, and the PF5 and PF7 tests in words.
+    from: the unstruck periods counted, the employer's count so far, and
+    the PF5 and PF7 tests in words. Amended 2026-12-24: the known view
+    leads with a card for each workplace, best chance first, that says who
+    walks out, how long they hold out and how much of the year of the ask
+    the stoppage costs the employer. Under the cards it gives the figures of the asks the
+    cards' buttons draft. Who decides, each period's hours and counts, and
+    the premises are in the full view; the rules stand in boxes over the
+    cards. A card says what the forecast says and never that a call wins.
 
     R7. HOW IT REACHES THE ORGANIZER. The register holds the pay fight's
     book and the state as the period opens. A member slice's hours need its
@@ -268,6 +281,40 @@ ADR349_a_call_where_the_organization_has_members:
     hours are all nothing is dropped. Its bytes move to
     babylon.pay-fight-book.v4. No new number: thirteen is YEAR_PERIODS, the
     horizon L already reads (ADR323).
+
+    R12. AMENDMENT, 2026-12-24. THE ORDER OF THE CARDS. "Where to strike" puts
+    the workplaces where a call wins first, then the rest. Among those of the
+    first it puts the one with the least finished
+    stock first (ADR406 R3 counts what the employer sells from it), by whole
+    periods of sales, then the biggest raise.
+
+    R13. AMENDMENT, 2026-12-24. A STRIKE COSTS WHAT THE WALKOUT STOPS. The
+    Director's ruling. PF7 counted the whole fall of a struck period's profit
+    from the usual, so whatever else moved that profit was counted too. At the
+    workplace where a newcomer has the best chance, such moves decided the
+    strike. In one play the whole crew walked out in period 11 and the close
+    counted nothing; the employer gave way in period 13 with 960 of the 151,840
+    hours there withheld, because the workplace's profit was falling anyway,
+    from $272 million to $260 million a period.
+
+    The struck close now counts the profit the period would have made if
+    nothing but the hours withheld were different from the workplace's
+    unstruck periods: premise 3's own code, on the hours in fact withheld, the
+    hours in fact worked, the wear of the period and the goods in fact sold
+    from stock. Where nobody worked, the services the workplace bought for the
+    period and could not use are lost with the wear, whichever is more. The
+    test for giving way, the year it counts within and L are as they were.
+
+    So the forecast of a part walkout is no longer a range, and R9's two
+    counts, its two outcomes and the cards that said a call may win are gone.
+    A few members of a large workforce cost their employer little and win only
+    by bringing others out. No new number.
+
+    A chance rise of profit in a struck period no longer hides what the strike
+    cost, and a chance fall no longer wins it. The profit itself is untouched:
+    it is what the economy makes, and the next year's usual profit reads the
+    unstruck periods as before.
+
   lead_readings_for_the_director_to_check:
     - >-
       A workplace run by its owners (found 2026-12-13). The economy places
@@ -392,9 +439,8 @@ ADR349_a_call_where_the_organization_has_members:
     forecast shows each decider's periods out, the struck periods, each
     period's hours withheld and the employer's count over the year both
     ways premise 3 leaves open, and the win each way. The view carries
-    them, and "Where to strike" shows them: in the known view the deciders
-    who stop and the periods up to the last with hours withheld, in the
-    full view every decider and every period.
+    them, and "Where to strike" shows them in the full view: every decider
+    and every period. The known view told them too until 2026-12-24 (R6).
 
     R10, 2026-12-13: the organization's book keeps where its whole member
     groups are paid a wage as the period opens (whole_member_workplaces,

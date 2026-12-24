@@ -2,10 +2,11 @@
 //! formula behind an adoption of a node of the State's tree.
 use crate::navigation::GodMode;
 use crate::organizer::event_page::{self, PeriodRecord};
+use babylon_persistence::CampaignNames;
 use babylon_practice_contract::{
     CausalEvent, CityPdDecision, CityPdDecisionReceipt, CityPdDetentionIntent, DecisionKind,
     DetentionDecisionBody, DetentionDraw, DrawOdds, DrawOutcomeOdds, EventActor, EventCause,
-    EventCost, EventDecision, EventKind, ForceKind, PendingDetention, PerceivedThreat,
+    EventCost, EventDecision, EventKind, EventTarget, ForceKind, PendingDetention, PerceivedThreat,
     RankedParticipant, StateTreeDecisionBasis, StateTreeMemory,
 };
 use serde_json::json;
@@ -20,7 +21,7 @@ fn act(ordinal: u32, digest: [u8; 32]) -> CausalEvent {
         actor: Some(EventActor::StateApparatus(4)),
         cell: None,
         practice: None,
-        target: None,
+        target: Some(EventTarget::Actor(EventActor::StateApparatus(4))),
         site: None,
         causes: vec![EventCause::Decision(digest)],
         draws: vec![],
@@ -126,6 +127,7 @@ fn page(events: &[CausalEvent], decisions: &[EventDecision], god_mode: GodMode) 
             period: 15,
             events,
             decisions,
+            names: &CampaignNames::default(),
         },
         None,
         god_mode,
@@ -149,11 +151,11 @@ fn a_detention_shows_who_was_chosen_from_the_ranking_in_order() {
         &[
             "WHO WAS CHOSEN",
             "City PD ranks the members its file documents by their documented ties, most first, and takes the first. A tie breaks to the lower member id.",
-            "1 · Member a1a1a1a1 · organization 90 · 5 documented ties · 0 records in the last 3 periods · CHOSEN",
-            "2 · Member b2b2b2b2 · organization 90 · 3 documented ties · 1 record in the last 3 periods",
-            "3 · Member c3c3c3c3 · organization 90 · 3 documented ties · 0 records in the last 3 periods",
+            "1 · Leslie Anvil · organization 90 · 5 documented ties · 0 records in the last 3 periods · CHOSEN",
+            "2 · Rowan Kiln · organization 90 · 3 documented ties · 1 record in the last 3 periods",
+            "3 · Avery Arrow · organization 90 · 3 documented ties · 0 records in the last 3 periods",
             "Decided at the close of period 14 · the detention begins in period 15",
-            "Price · 24 hours and $576.00 · the force had 120 hours and $2,880.00",
+            "Price · 24 hours and $576.00 · the force had 120 hours and $2,880",
         ],
     );
     assert_eq!(text.matches("· CHOSEN").count(), 1, "{text}");
@@ -167,7 +169,7 @@ fn a_chosen_member_the_ranking_does_not_hold_is_said_and_no_row_is_marked() {
     assert_eq!(text.matches("· CHOSEN").count(), 0, "{text}");
     assert_lines(
         &text,
-        &["The ranking does not hold the member the decision names, Member eeeeeeee."],
+        &["The ranking does not hold the member the decision names, Rene Cable."],
     );
 }
 
@@ -192,7 +194,7 @@ fn an_adoption_shows_the_formula_and_the_threat_now_against_the_last_adoption() 
             "Known members · 7 → 9 · higher",
             "Public acts documented in the last 13 turns · 0 → 0 · the same",
             "The threat has grown: no count is lower and 2 are higher.",
-            "The force had · 160 hours and $3,840.00",
+            "The force had · 160 hours and $3,840",
         ],
     );
     assert!(!text.contains("remembered_open_cases"), "{text}");
@@ -257,7 +259,7 @@ fn a_detention_shows_the_odds_of_its_length_and_the_length_drawn() {
         &text,
         &[
             "WHO WAS CHOSEN",
-            "1 · Member a1a1a1a1 · organization 90 · 5 documented ties · 0 records in the last 3 periods · CHOSEN",
+            "1 · Leslie Anvil · organization 90 · 5 documented ties · 0 records in the last 3 periods · CHOSEN",
             "ODDS",
             "Length of the detention · drawn from the campaign's seed, keyed by the session, the period and the member · draw detention-length",
             "1 period · 1 in 3 · 33.33%",

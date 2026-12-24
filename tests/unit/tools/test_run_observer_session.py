@@ -340,6 +340,21 @@ def test_observer_capture_targets_override_exact_ambient_filters_only_for_client
     assert environment.get("RUST_LOG") == ambient
 
 
+def test_a_new_version_names_the_newest_earlier_one_that_holds_a_game(tmp_path: Path) -> None:
+    def save(version: str) -> None:
+        pointer = launcher.preference_path({"XDG_STATE_HOME": str(tmp_path / version)})
+        pointer.parent.mkdir(parents=True)
+        pointer.write_text(f"{CAMPAIGN}\n")
+
+    environment = {"XDG_STATE_HOME": str(tmp_path / "0.10.0")}
+    assert launcher.earlier_game_version(environment, "0.10.0") is None
+    (tmp_path / "0.9.9").mkdir()  # Launched, and no game was started in it.
+    for version in ("0.5.0", "0.6.2", "0.10.0", "0.11.0", "not-a-version"):
+        save(version)
+    assert launcher.earlier_game_version(environment, "0.10.0") == "0.6.2"
+    assert launcher.earlier_game_version(environment, "0.5.0") is None
+
+
 def test_campaign_selection_and_new_preserve_existing_preference(tmp_path: Path) -> None:
     state = tmp_path / "campaign"
     first = launcher.select_initial_target({}, state_file=state)
@@ -533,7 +548,11 @@ def test_two_anonymous_pipes_connect_children_without_parent_forwarding(
         initial_target=(
             launcher.OpenCampaignTarget(CAMPAIGN)
             if preset is None
-            else replace(launcher._new_target(CAMPAIGN, preset), first_launch=preset == "standard")
+            else replace(
+                launcher._new_target(CAMPAIGN, preset),
+                first_launch=preset == "standard",
+                earlier_version="0.5.0" if preset == "standard" else None,
+            )
         ),
         mods_path=tmp_path / "my mods",
     )
@@ -553,7 +572,7 @@ def test_two_anonymous_pipes_connect_children_without_parent_forwarding(
         [str(tmp_path / "client"), "--campaign", str(CAMPAIGN)]
         if preset is None
         else [str(tmp_path / "client"), "--new-campaign", str(CAMPAIGN), "--preset", preset]
-        + (["--first-launch"] if preset == "standard" else [])
+        + (["--first-launch", "--earlier-game", "0.5.0"] if preset == "standard" else [])
     )
     assert runtime["stdin"] == fds[0] and client["stdout"] == fds[1]
     assert client["stdin"] == fds[2] and runtime["stdout"] == fds[3]
@@ -588,12 +607,12 @@ def test_local_auto_publication_uses_separate_credentials_and_reaps_its_child(
             return self.returncode
 
     monkeypatch.setattr(launcher.subprocess, "Popen", Child)
+    view_place = {"HOME": "/home/player", "XDG_CACHE_HOME": "/cache", "BABYLON_GAME_VERSION": "9"}
     writer, reader = launcher.child_environments(
         {
             "BABYLON_RUNTIME_DSN": "owner",
-            "BABYLON_REOPEN_CAMPAIGN": "untrusted ambient campaign",
-            "BABYLON_NEW_CAMPAIGN": "untrusted ambient campaign",
             "PGPASSWORD": "unwanted",
+            **view_place,
         },
         launcher.ReaderCredentials("observer", "known"),
     )
@@ -618,18 +637,13 @@ def test_local_auto_publication_uses_separate_credentials_and_reaps_its_child(
         "watch-database",
         "--session-stdin",
     ]
-    assert worker.options["env"].get("BABYLON_REOPEN_CAMPAIGN") == (
-        str(CAMPAIGN) if preset is None else None
-    )
-    assert worker.options["env"].get("BABYLON_NEW_CAMPAIGN") == (
-        str(CAMPAIGN) if preset in launcher.HOUSEHOLD_LOCATIONS else None
-    )
-    assert "BABYLON_NEW_CAMPAIGN" not in runtime.options["env"]
-    assert "BABYLON_NEW_CAMPAIGN" not in client.options["env"]
-    assert "BABYLON_REOPEN_CAMPAIGN" not in runtime.options["env"]
-    assert "BABYLON_REOPEN_CAMPAIGN" not in client.options["env"]
+    for child in children:
+        assert child.options["env"]["MIMALLOC_PURGE_DELAY"] == "0", "freed memory goes back at once"
     assert worker.options["env"]["BABYLON_RUNTIME_DSN"] == "owner"
     assert worker.options["env"]["BABYLON_OBSERVER_DSN"] == "observer"
+    # The two name one folder of saved full views, for one version of the game (ADR399).
+    assert view_place.items() <= worker.options["env"].items()
+    assert view_place.items() <= client.options["env"].items()
     assert (
         not {"PGPASSWORD", "BABYLON_READER_DSN", "BABYLON_SESSION_STDIO"}
         & worker.options["env"].keys()

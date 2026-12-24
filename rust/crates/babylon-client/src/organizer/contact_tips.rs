@@ -101,7 +101,7 @@ impl Rule {
                 &["A sealed hand is final. There is no starting over."],
             ),
             Self::Engine => (
-                "Leave it to the engine",
+                "Play it for us",
                 &["The hand is played for us, with the same dice."],
             ),
             Self::Pass => (
@@ -198,7 +198,7 @@ mod tests {
                 "A sealed hand is final",
             ),
             (
-                "leave it to the engine with the same dice",
+                "have it played for you, with the same dice",
                 "with the same dice",
             ),
         ] {

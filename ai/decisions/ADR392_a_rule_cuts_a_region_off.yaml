@@ -21,6 +21,11 @@ ADR392_a_rule_cuts_a_region_off:
       of these trade alliances is their own nation, has their own
       contradictions, everything is interconnected, right? That's the idea."
     - >-
+      Director, 2026-12-23, asked when the first part of the periphery should
+      break away, slower (around turn 45) or as built (around turn 26), and
+      told that both cost close to 30% of jobs in the worst year and that the
+      15% limit would hold only until the first break: "Slower breaks".
+    - >-
       Director, 2026-12-17: a class orients by whether it "rates its
       probability of survival with a revolutionary movement as being higher
       than the probability of survival of acquiescence to fascism", and
@@ -78,10 +83,17 @@ ADR392_a_rule_cuts_a_region_off:
     money for units received, not prices on units asked for: a shop with a few
     units left sells them very dear (ADR312), and a first version that counted
     every unit asked read millions of dollars a person where little was sold.
-    No rule reads these figures. The period's news names a region that breaks away and says what
-    changed at home since the first one did; the board The world abroad lists
-    every region and, in the full view, where the county's households stand.
-    Customs, employment and prices are public, so the news needs no fog. A
+    No rule reads these figures. The period's news says in a sentence which region broke away and
+    why, and how many fewer people have work since the first did (ADR410 L10).
+    The board The world abroad leads with one sentence and lays a freight
+    ticket for each region that can break away or has. The box over a ticket
+    tells what the region sent, the part of its hours that went to others while
+    it is held and, of the goods its people needed, the part they went without, counted at the
+    prices that shops post (ADR408); boxes tell the rules (ADR410 L8). Under
+    the tickets stand the four figures of home. In the full view a ticket says
+    how near its movement is to winning, and the board shows where the
+    county's households stand.
+    Customs, employment, prices and shortages are public, so the news needs no fog. A
     household's orientation is not (ADR366), so only the full view counts it.
 
     A8. The old pack `content/rules/imperial-rent.bsl` is deleted with its
@@ -134,12 +146,12 @@ ADR392_a_rule_cuts_a_region_off:
     organizer's `member_assignment_hours`), a person takes 4 to win over (a
     contact and its answer), an arrest takes 8 (`detention_hours`). Two are
     Designed for play (Amendment AO):
-    - `police_bps` 200: two of every 100 hours of tax pay for police. It
-      makes the race between organizing and policing one a player can follow;
-      states and localities in the United States spent 4% of their direct
-      spending on police in 2021 (Urban Institute), about half that share
-      once the central government's budget is counted; and police budgets for
-      twelve regions would take a data source the game does not hold.
+    - `police_bps` 400: four of every 100 hours of tax pay for police. It is
+      what sets when the first region leaves, and the Director chose the turn
+      (B10): near 45, where 200 gives 26. States and localities in the United
+      States spent the same 4% of their direct spending on police in 2021
+      (Urban Institute); police budgets for twelve regions would take a data
+      source the game does not hold.
     - `opening_members_per_million` 1,000: where a movement opens (ADR334
       V5), one person in a thousand is in it. It gives every movement a start
       that can still fail; it claims no real organization's size; and nobody
@@ -175,44 +187,55 @@ ADR392_a_rule_cuts_a_region_off:
     can register there: pole A the hours of the order (its police), pole B
     the hours of the movement.
 
-    B10. MEASURED, 2026-12-23, with nobody acting, 52 periods, three session
-    names. All six regions break away in each, in other orders:
-    - adjusted/national-tick: Africa south of the Sahara in 27, Mexico 28,
-      India 33, the other three 34. Counties' people at work: 153.4 million in
-      27, 72.6 million in 52.
-    - adjusted/tick-read: Africa 25, Mexico 26, Latin America 29, India 32,
-      the other two 33; 160.8 million in 25, 79.8 million in 52.
-    - adjusted/tick-third: Africa 28, India 30, three more 31, the last 32;
-      71.2 million in 52.
-    Imperial rent falls by about nine tenths between 26 and 52. The workers
-    who side with the order go from about 130 million to 8 to 13 million, and
-    62 to 66 million stand with nobody: no movement at home reaches them. That
+    B10. MEASURED, 2026-12-23, with nobody acting, 65 periods, on the economy
+    of ADR405, ADR407 and ADR409. Turns when the regions leave, the counties'
+    people at work in millions, and the worst 13 periods from the first break
+    on. Before it no game passes -3.0%.
+    - `police_bps` 200 (before ADR405): 27 to 33, 162.9 before the break and
+      104.7 in 52, -30.8% (adjusted/national-tick); 26 to 32, 164.3 and
+      109.1, -28.8% (adjusted/tick-read).
+    - `police_bps` 400 (before ADR405): 47 to 56, 159.0 and 108.7 in 65,
+      -28.6% (adjusted/national-tick); 43 to 55, 160.0 and 104.8 in 65,
+      -26.6% (adjusted/tick-read).
+    - `police_bps` 400 with ADR405, the shipped game: 48 first
+      (adjusted/national-tick, read to 48); 34 to 51, 161.7 and 103.7 in 64,
+      -29.7% (adjusted/tick-read); 50 to 56, 159.6 and 110.0 in 63, -30.9%
+      (adjusted/tick-third).
+    Africa south of the Sahara leaves first in each: its government collects
+    the fewest hours of tax a person. The others follow over about ten turns,
+    most of them carried by the hours that earlier winners send. So the
+    number of police moves the fall and barely makes it smaller.
+    The hours of imperial rent fall from about 860 million a period to 130.
+    The workers who side with the order go from 138 million to 31 to 34, and
+    67 to 72 million stand with nobody: no movement at home reaches them. That
     is the Director's cascade of 2026-12-17, with its second half missing.
-    Before the first break the country keeps ADR343 G6 (worst 13 periods
-    -6.5%). After it the country does not: the worst turn is -5.8% to -11.6%
-    against 6%, and the worst 13 periods -32% to -38% against 15%. Without
-    breaks the worst 13 periods are -4.0%. With `police_bps` 400 in the first
-    of these games, Africa goes in 47 and the last region in 62.
     With a movement at home (`national_elections_play.rs`, the larger party's
-    road, adjusted/national-tick) the regions leave on the same turns and work
-    falls the same way, to 73.4 million. The organization reaches 3,412
-    members in Wayne County, wins no primary, and turns nobody: 64.4 million
-    workers stand with nobody and none with it. That is the orientation of
-    ADR366 as it stands: a household goes over only once the organization has
-    come through a police action and its aid covers what the household would
-    lose, and this play's organizer gives no aid. So the loss abroad opens the
-    way, and the organizing at home has to be the kind that feeds people.
-    With nobody acting no game keeps every region. A movement loses people
-    only to arrests, and the hours that wages do not bring back (40 to 55 of
-    100) win more people a period than the police find, so its growth is above
-    zero on average at 200 and at 400: the draw sets the pace, not the end.
-    A sketch that resamples these games' measures over 260 periods, 400 times
-    a setting, meets the played games (first break in 27 in the middle case at
-    200, 45 at 400) and finds no game without a break until about 700, one in
-    25, and three in four at 800. What would leave the end open is a
+    road, read before ADR407) the regions leave on the same turns. The
+    organization reaches 3,412 members in Wayne County, wins no primary, and
+    turns nobody: a household goes over only once the organization has come
+    through a police action and its aid covers what the household would lose
+    (ADR366), and this play's organizer gives no aid. So the loss abroad opens
+    the way, and the organizing at home has to be the kind that feeds people.
+    THE DICE. Two of every four draws are steady, one brings nobody and one
+    twice as many, so a movement can run ahead of the middle game by ten turns
+    or fall behind it. Replaying the measured lives of the three shipped games
+    under 500 other sets of draws each puts the middle game's first break in
+    48 to 51 at 400, and before 40 in 2 to 13 of 100. At 350 it comes in 44 or
+    45, and before 40 in 13 to 35 of 100. The Director asked for slower breaks,
+    near 45. 350 sits nearer on average and lets more games break early, so
+    400 stands (Designed).
+    With nobody acting every region goes in the end: a movement loses people
+    only to arrests, and what wages do not bring back wins more a period than
+    the police find, up to about 600. What would leave the end open is a
     government that answers and can win people back, which is B9's next level.
-    OPEN: whether the G6 limits hold after a region breaks away, and when the
-    breaks should come, is the Director's. Nothing is tuned to hide the fall.
+
+    B11. THE JOB LIMITS HOLD UNTIL THE FIRST BREAK. ADR343 G6 (the worst turn
+    6%, the worst 13 periods 15%, the first 26 within 15% of the opening)
+    judges the turns before a region abroad breaks away. The nightly check
+    (`tools/adr343_check.py`) reads the first break from the play-through's
+    record, judges the closes before it, and reports the ones from then on
+    without failing them. A run in which no region leaves is judged whole, as
+    before.
 
   alternatives_rejected:
     - >-

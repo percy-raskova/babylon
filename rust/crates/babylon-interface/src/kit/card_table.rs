@@ -1,8 +1,8 @@
 //! How cards are laid out: ranks, files, and the places that wait for a card.
 
 use bevy::prelude::{
-    AlignContent, AlignItems, AlignSelf, BackgroundColor, BorderColor, Bundle, FlexDirection,
-    FlexWrap, JustifyContent, Node, PositionType, UiRect, Val,
+    children, AlignContent, AlignItems, AlignSelf, BackgroundColor, BorderColor, Bundle,
+    FlexDirection, FlexWrap, JustifyContent, Node, PositionType, UiRect, Val,
 };
 use bevy::ui::Overflow;
 
@@ -132,6 +132,16 @@ pub fn pinned(node: Node, inset: f32) -> Node {
     }
 }
 
+/// `node`, in the lower right corner of what it stands on, `inset` pixels in from its edges.
+#[must_use]
+pub fn pinned_low(node: Node, inset: f32) -> Node {
+    Node {
+        top: Val::Auto,
+        bottom: Val::Px(inset),
+        ..pinned(node, inset)
+    }
+}
+
 /// `node`, scrolling up and down, with room for a card to lift at its edges.
 #[must_use]
 pub fn scrolling(node: Node) -> Node {
@@ -257,6 +267,35 @@ pub fn lane(theme: &Theme, deciding: bool) -> impl Bundle {
         ThemedBackground(face),
         BorderColor::all(theme.color(edge)),
         ThemedBorder::all(edge),
+    )
+}
+
+/// The height of a [`gauge`].
+const GAUGE: f32 = 14.0;
+
+/// How far something gets toward a mark at the right edge, as a bar printed on a sheet, inked `share`
+/// percent of the way. Past the mark it is full.
+#[must_use]
+pub fn gauge(theme: &Theme, share: u8) -> impl Bundle {
+    (
+        Node {
+            width: Val::Percent(100.0),
+            height: Val::Px(GAUGE),
+            border: UiRect::all(Val::Px(STROKE_FRAME)),
+            flex_shrink: 0.0,
+            ..Node::default()
+        },
+        BorderColor::all(theme.color(ColorToken::Print)),
+        ThemedBorder::all(ColorToken::Print),
+        children![(
+            Node {
+                width: Val::Percent(f32::from(share.min(100))),
+                height: Val::Percent(100.0),
+                ..Node::default()
+            },
+            BackgroundColor(theme.color(ColorToken::PrintRed)),
+            ThemedBackground(ColorToken::PrintRed),
+        )],
     )
 }
 

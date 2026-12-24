@@ -106,6 +106,7 @@ pub(super) fn controlled_session(
         foundation.labor,
     )
     .expect("controlled material host")
+    .with_food(crate::national_economy::commodity_good_id("food"))
 }
 
 pub(super) fn actions(

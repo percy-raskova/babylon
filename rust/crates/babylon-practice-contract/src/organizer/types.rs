@@ -299,9 +299,9 @@ pub struct OrganizerStrikeFund {
 /// premises the record states: each group's cash, hours on the rolls and rate held as the period opens; the ask on
 /// the mean hours the workplace's waged people worked over its last thirteen periods with no hours withheld there
 /// (ADR349 R11), and no forecast where it has none; a period with
-/// every waged hour there withheld makes the workplace no profit, or, where owners or unpaid family work there
-/// too and keep working, the usual profit less the part the waged hours make of it by hours on the rolls (ADR363
-/// R3.3); one with only some withheld is struck, its cost shown both where it costs what a full stoppage does and
+/// every waged hour there withheld loses the workplace its usual profit and the wear of its machines (ADR406), or,
+/// where owners or unpaid family work there too and keep working, the part of both that the waged hours make by
+/// hours on the rolls (ADR363 R3.3); one with only some withheld is struck, its cost shown both where it costs what a full stoppage does and
 /// where it makes the usual profit; the fund keeps its cash as the period opens and takes nothing more; one year
 /// ahead.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -317,11 +317,19 @@ pub struct OrganizerStrikeForecast {
     /// W: the strikers' pay a period, those hours at their rates, in micros.
     #[serde(with = "super::nonnegative_decimal_i128")]
     pub strikers_pay_micros: i128,
-    /// L: what a period with every waged hour there withheld costs its employer on PF7's count (no profit while
-    /// struck; where owners or unpaid family work there too, the waged part of the fall in profit expected while
-    /// they keep working, as the struck close counts it, ADR363 R3.3), in micros.
+    /// L: what a period with every waged hour there withheld costs its employer on PF7's count (its usual
+    /// profit and its machines' wear, ADR406; where owners or unpaid family work there too, the waged part of them,
+    /// as the struck close counts it, ADR363 R3.3), in micros.
     #[serde(with = "super::nonnegative_decimal_i128")]
     pub lost_profit_micros: i128,
+    /// The part of L that is the workplace's usual profit, in micros; the rest is its idle machines' wear.
+    #[serde(with = "super::nonnegative_decimal_i128")]
+    pub lost_usual_profit_micros: i128,
+    /// The finished goods the workplace holds as the period opens, in basis points of what it sent in the period
+    /// that closed (ADR406 R3): it sells from them while its people are out, and L starts as they run out. Absent
+    /// where it makes nothing that can be held.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub finished_goods_bps: Option<u64>,
     /// The unstruck periods L is the mean of, at most a year's.
     pub unstruck_periods: u32,
     /// What stoppages there have cost the employer within the year already, in micros.
@@ -352,11 +360,9 @@ pub struct OrganizerStrikeAskForecast {
     pub deciders: Vec<OrganizerStrikeDeciderForecast>,
     /// Each period of the year with the fund behind the call: the hours withheld and the employer's count.
     pub periods: Vec<OrganizerStrikePeriodForecast>,
-    /// The period of the call at whose close the employer gives way with the fund, where a period with any
-    /// hours withheld makes the workplace no profit; none where it does not within the year.
+    /// The period of the call at whose close the employer gives way with the fund; none where it does not within the
+    /// year.
     pub wins_after: Option<u32>,
-    /// The same where a period with only some hours withheld makes the workplace its usual profit.
-    pub wins_after_full_only: Option<u32>,
 }
 
 /// One decider at a workplace under one ask (ADR349 R5, PF5): a household group deciding whole, a member share of
@@ -379,19 +385,16 @@ pub struct OrganizerStrikeDeciderForecast {
 }
 
 /// One period of a call run with the fund behind it (ADR349 R5): the hours withheld, and the employer's count at
-/// its close both ways the forecast reads a period with only some hours withheld.
+/// its close.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct OrganizerStrikePeriodForecast {
     /// The hours withheld at the workplace in the period.
     pub withheld_hours: u64,
-    /// What stoppages there have cost the employer within the year at its close, where a period with any hours
-    /// withheld makes no profit, in micros.
+    /// What stoppages there have cost the employer within the year at its close, in micros: each struck period costs
+    /// what the hours withheld in it stop.
     #[serde(with = "super::nonnegative_decimal_i128")]
-    pub count_if_no_profit_micros: i128,
-    /// The same where a period with only some hours withheld makes the usual profit, in micros.
-    #[serde(with = "super::nonnegative_decimal_i128")]
-    pub count_if_full_only_micros: i128,
+    pub count_micros: i128,
 }
 
 /// What the strike fund took and paid in the period that closed (PF3), from that period's committed receipts:
@@ -643,6 +646,8 @@ pub enum OrganizerRefusal {
     DoctrineUnavailable,
     /// The organization already holds the node.
     DoctrineAlreadyHeld,
+    /// Nothing in play reads the node yet, so no hour can be spent on it (ADR411 N1).
+    DoctrineNotOpen,
     /// The organization does not hold a node this one requires.
     DoctrineRequirementMissing,
     /// The organization holds a node that excludes this one.
@@ -820,7 +825,8 @@ pub enum OrganizerOutcome {
     /// The period's hours went toward the node without completing it: the organization keeps them
     /// and does not hold the node yet (the Director's ruling of 2026-12-12).
     DoctrineStudied,
-    /// A requirement of the node lapsed before the declaration resolved, so nothing was declared.
+    /// A requirement of the node lapsed before the declaration resolved, or the node is not open yet and
+    /// an earlier build took the order, so nothing was declared.
     DoctrineNotDeclared,
     /// The organization's account could not pay the node's money price from what the period left
     /// it, so nothing was declared and nothing was spent (PER-409).

@@ -25,6 +25,7 @@ use babylon_tick::class_orientation;
 use babylon_tick::class_reading;
 use babylon_tick::company_graph;
 use babylon_tick::farmland;
+use babylon_tick::food_stamps;
 use babylon_tick::labour_access;
 use babylon_tick::material_staffing::STAFFING_COMPOSITION_ID;
 use babylon_tick::ContentRuleSource;
@@ -504,6 +505,7 @@ fn every_production_rule_identity_is_governed_independently_of_its_content() {
         national.join("class-theory.bsl"),
         national.join("labour-access.bsl"),
         national.join("soil.bsl"),
+        national.join("food-stamps.bsl"),
     ]));
 
     let mut parsed_rule_count = 0_usize;
@@ -556,17 +558,18 @@ fn every_production_rule_identity_is_governed_independently_of_its_content() {
         production_ids.len(),
         "duplicate production rule ID"
     );
-    for (native, what) in [
-        (STAFFING_COMPOSITION_ID, "staffing composition"),
-        (company_graph::EVIDENCE_RULE, "company evidence"),
-        (labour_access::EVIDENCE_RULE, "measure of shipments"),
-        (farmland::EVIDENCE_RULE, "measure of harvests"),
-        (class_reading::CLASS_READING_ID, "class reading"),
-        (class_orientation::CLASS_ORIENTATION_ID, "class orientation"),
+    for native in [
+        STAFFING_COMPOSITION_ID,
+        company_graph::EVIDENCE_RULE,
+        labour_access::EVIDENCE_RULE,
+        farmland::EVIDENCE_RULE,
+        food_stamps::EVIDENCE_RULE,
+        class_reading::CLASS_READING_ID,
+        class_orientation::CLASS_ORIENTATION_ID,
     ] {
         assert!(
             production_ids.insert(native.to_owned()),
-            "the native {what} duplicates a production BSL rule ID"
+            "the native identity {native} duplicates a production BSL rule ID"
         );
     }
     let fixture_effects = restricted_effects_of(CHOICE_FIXTURE);

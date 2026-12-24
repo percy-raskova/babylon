@@ -3,6 +3,7 @@
 //! leaf module: cards import the module and call it qualified, so a card file
 //! never imports a free function directly.
 
+use std::cell::RefCell;
 use std::collections::BTreeSet;
 use std::fmt::Display;
 
@@ -10,15 +11,16 @@ use std::fmt::Display;
 use babylon_kernel::clock::CampaignDuration;
 use babylon_kernel::geography::CountyGeoid;
 use babylon_material_circuit::CompanyId;
+use babylon_persistence::company_statements::{CompanyOpeningReport, CompanyStatementsError};
 use babylon_persistence::money_journal::PublishedSitePeriod;
 use babylon_persistence::observer_reader::{
-    CountyClassGraph, ObserverEconomyError, ObserverEconomyReader, ObserverEconomySnapshot,
-    ObserverVisibility,
+    CountyClassGraph, FrameEvidence, ObserverEconomyError, ObserverEconomyReader,
+    ObserverEconomySnapshot, ObserverMaterialCursor, ObserverVisibility, SavedReadings,
 };
 #[cfg(test)]
 use babylon_persistence::production_observation::ProductionSnapshot;
 use babylon_persistence::production_observation::{self, WorkChangeScope};
-use babylon_persistence::CausalEventError;
+use babylon_persistence::{CampaignNames, CausalEventError};
 use babylon_practice_contract::{CausalEvent, EventCause, EventDecision, EventId};
 
 use crate::class_graph::read::{ClassGraphReading, ClassGraphRefusal, PageObservation};
@@ -39,18 +41,226 @@ const NO_PRODUCTION: &str = "The committed period publishes no production in thi
 /// ambiguous — stays an unbound company; the page never guesses one.
 pub(crate) fn owning_company_read(request: &CardRequest) -> Option<CompanyId> {
     let site = request.workplace_site?;
-    let reader = economy_reader(request.visibility).ok()?;
-    let report = reader.company_opening_statements(request.campaign).ok()?;
+    let report = opening_companies(request).ok()?;
     crate::wiki::workplace::select_owning_company(&report, site, request.foundation)
 }
 
-/// The economy reader capability this page is showing; the two never mix.
+/// The companies as the campaign founded them, from what was saved beside the view where the page holds it: the reader
+/// admits the whole founding to answer.
+pub(crate) fn opening_companies(
+    request: &CardRequest,
+) -> Result<CompanyOpeningReport, CompanyStatementsError> {
+    let saved = PAGE_READS.with_borrow(|page| {
+        let readings = page.as_ref()?.saved(request)?;
+        Some(readings.companies())
+    });
+    match saved.transpose()?.flatten() {
+        Some(report) => Ok(report),
+        None => economy_reader(request.visibility)?.company_opening_statements(request.campaign),
+    }
+}
+
+/// The economy reader capability this page is showing; the two never mix. The cards of a page share one, because a
+/// reader admits the campaign's whole foundation the first time it reads and keeps it.
 pub(crate) fn economy_reader(
     visibility: ObserverVisibility,
 ) -> Result<ObserverEconomyReader, ObserverEconomyError> {
-    match visibility {
+    let shared = PAGE_READS.with_borrow(|page| page.as_ref()?.reader.clone());
+    if let Some(reader) = shared.filter(|reader| reader.visibility() == visibility) {
+        return Ok(reader);
+    }
+    let reader = match visibility {
         ObserverVisibility::FullObserver => ObserverEconomyReader::from_observer_env(),
         ObserverVisibility::KnownPreview => ObserverEconomyReader::from_known_env(),
+    }?;
+    PAGE_READS.with_borrow_mut(|page| {
+        if let Some(page) = page {
+            page.reader.get_or_insert_with(|| reader.clone());
+        }
+    });
+    Ok(reader)
+}
+
+/// One segment of a card's row.
+pub(crate) fn segment(text: String, tone: DossierTone) -> DossierSegment {
+    DossierSegment { text, tone }
+}
+
+/// The honest line at the foundation, where no period has closed.
+const NO_CLOSED_PERIOD: &str = "This reading begins with the first committed period.";
+
+/// The honest line when the authenticated read carries no material frame this view may read.
+const NO_MATERIAL_FRAME: &str = "This view holds no material frame for the committed period.";
+
+thread_local! {
+    /// What the page being composed on this thread has read of the country, and `None` while no page is. A page is
+    /// composed on one thread, from its first card to its last.
+    static PAGE_READS: RefCell<Option<PageReads>> = const { RefCell::new(None) };
+}
+
+/// What the cards of a page share: the reader, and the one reading of the country, which takes the whole country's
+/// books. The client hands a page what its own reading of the period left, which spares the page that reading.
+///
+/// The reader stands beside the cursor because it owns the foundation the cursor points to: a cursor without its
+/// reader answers nothing.
+#[derive(Default)]
+pub(crate) struct PageReads {
+    pub(crate) reader: Option<ObserverEconomyReader>,
+    /// The full view's evidence. The known-only view never holds it.
+    pub(crate) cursor: Option<ObserverMaterialCursor>,
+    /// What was saved from the period beside its view, where the client read that and not the period itself.
+    pub(crate) saved: Option<SavedReadings>,
+    pub(crate) snapshot: Option<ObserverEconomySnapshot>,
+}
+
+impl PageReads {
+    /// Whether the page holds the committed snapshot of the request.
+    fn holds_snapshot(&self, request: &CardRequest) -> bool {
+        self.snapshot.as_ref().is_some_and(|read| {
+            read.visibility == request.visibility && snapshot_drift(read, request).is_none()
+        })
+    }
+
+    /// The saved readings of the request's period.
+    fn saved(&self, request: &CardRequest) -> Option<&SavedReadings> {
+        self.saved.as_ref().filter(|saved| {
+            request.visibility == ObserverVisibility::FullObserver
+                && request.tick_hash.is_some_and(|hash| {
+                    saved.are_of(request.campaign, request.tick, request.foundation, hash)
+                })
+        })
+    }
+
+    /// The evidence of the request's period. The known-only view has none to read.
+    fn source(&self, request: &CardRequest) -> Option<FrameEvidence<'_>> {
+        self.saved(request).map(FrameEvidence::Saved).or_else(|| {
+            self.cursor
+                .as_ref()
+                .filter(|cursor| {
+                    request.visibility == ObserverVisibility::FullObserver
+                        && cursor.completed_tick() == request.tick
+                })
+                .map(FrameEvidence::Cursor)
+        })
+    }
+
+    /// Whether the page holds what a card reads evidence from.
+    fn holds_evidence(&self, request: &CardRequest) -> bool {
+        match request.visibility {
+            ObserverVisibility::FullObserver => self.source(request).is_some(),
+            ObserverVisibility::KnownPreview => self.holds_snapshot(request),
+        }
+    }
+}
+
+/// Ends a page's hold on what it read, also when a card panics: the thread goes on to other work.
+struct PageEnds;
+
+impl Drop for PageEnds {
+    fn drop(&mut self) {
+        PAGE_READS.set(None);
+    }
+}
+
+/// Composes one page whose cards share one reading of the country, beginning with what the client holds of it.
+pub(crate) fn over_one_reading<T>(held: PageReads, compose: impl FnOnce() -> T) -> T {
+    let _ends = PageEnds;
+    PAGE_READS.set(Some(held));
+    compose()
+}
+
+/// Reads the country for the page being composed unless it `holds` what the card asks. The page keeps the committed
+/// snapshot and, in the full view, the evidence that authenticates it for its next card.
+fn read_country(
+    request: &CardRequest,
+    holds: fn(&PageReads, &CardRequest) -> bool,
+) -> Result<(), ObserverEconomyError> {
+    if PAGE_READS.with_borrow(|page| page.as_ref().is_some_and(|page| holds(page, request))) {
+        return Ok(());
+    }
+    let reader = economy_reader(request.visibility)?;
+    let full = request.visibility == ObserverVisibility::FullObserver;
+    let mut cursor = PAGE_READS
+        .with_borrow_mut(|page| page.as_mut()?.cursor.take())
+        .filter(|_| full);
+    let snapshot = reader.snapshot_with_cursor(request.campaign, request.tick, &mut cursor)?;
+    PAGE_READS.with_borrow_mut(|page| {
+        if let Some(page) = page {
+            page.reader = Some(reader);
+            page.cursor = cursor.filter(|_| full);
+            page.snapshot = Some(snapshot);
+        }
+    });
+    Ok(())
+}
+
+/// Composes a card from what the page holds once it holds what the card asks. A card composed alone is a page of one.
+fn from_country<T>(
+    request: &CardRequest,
+    holds: fn(&PageReads, &CardRequest) -> bool,
+    compose: impl FnOnce(&PageReads) -> T,
+) -> Result<T, ObserverEconomyError> {
+    if PAGE_READS.with_borrow(Option::is_none) {
+        return over_one_reading(PageReads::default(), || {
+            from_country(request, holds, compose)
+        });
+    }
+    read_country(request, holds)?;
+    PAGE_READS.with_borrow(|page| {
+        page.as_ref()
+            .map(compose)
+            .ok_or(ObserverEconomyError::SourceChanged)
+    })
+}
+
+/// Composes a card from the committed snapshot of the request, which all the cards of a page read once. Each card
+/// checks its identity.
+pub(crate) fn with_committed_snapshot(
+    request: &CardRequest,
+    compose: impl FnOnce(&ObserverEconomySnapshot) -> CardOutcome,
+) -> CardOutcome {
+    let composed = from_country(request, PageReads::holds_snapshot, |page| {
+        page.snapshot.as_ref().map(compose)
+    });
+    match composed {
+        Ok(Some(outcome)) => outcome,
+        Ok(None) => CardOutcome::Refused(ObserverEconomyError::SourceChanged.to_string()),
+        Err(error) => CardOutcome::Refused(error.to_string()),
+    }
+}
+
+/// Read the page's committed frame through the material cursor that authenticates it. The snapshot read with the
+/// cursor authenticates campaign, period, foundation and tick identity, and `read` checks them against the cursor
+/// again; the snapshot is not content here.
+pub(crate) fn with_material_cursor(
+    request: &CardRequest,
+    read: impl FnOnce(FrameEvidence<'_>, [u8; 32]) -> Result<CardOutcome, ObserverEconomyError>,
+) -> CardOutcome {
+    let Some(tick_hash) = request.tick_hash else {
+        return CardOutcome::Missing(NO_CLOSED_PERIOD.to_owned());
+    };
+    let composed = from_country(request, PageReads::holds_evidence, |page| {
+        page.source(request).map(|source| read(source, tick_hash))
+    });
+    match composed {
+        Ok(Some(Ok(outcome))) => outcome,
+        Ok(None) => CardOutcome::Missing(NO_MATERIAL_FRAME.to_owned()),
+        Ok(Some(Err(error))) | Err(error) => CardOutcome::Refused(error.to_string()),
+    }
+}
+
+/// Who stands on the other side of a payment or of labor passed on. The read names a company in words and any other
+/// account by its kind and code; the page says the kind.
+pub(crate) fn counterparty_words(label: Option<&str>) -> &str {
+    let Some(label) = label else {
+        return "Counterparty unnamed";
+    };
+    match label.split_once(':') {
+        Some(("site_cash", _)) => "A workplace no company owns",
+        Some(("household_cash", _)) => "A group of households",
+        Some(("public_cash", _)) => "A government",
+        Some(("organization_cash", _)) => "An organization",
+        _ => label,
     }
 }
 
@@ -101,14 +311,9 @@ pub(crate) fn snapshot_drift(
 /// Why work changed at the committed period (ADR343, criterion 5), read for one scope: refused when the read
 /// fails or is not the page's committed observation, missing when the period publishes no production.
 pub(crate) fn work_change_read(request: &CardRequest, scope: WorkChangeScope<'_>) -> CardOutcome {
-    let reader = match economy_reader(request.visibility) {
-        Ok(reader) => reader,
-        Err(error) => return CardOutcome::Refused(error.to_string()),
-    };
-    match reader.snapshot(request.campaign, request.tick) {
-        Ok(snapshot) => work_change_outcome(&snapshot, request, scope),
-        Err(error) => CardOutcome::Refused(error.to_string()),
-    }
+    with_committed_snapshot(request, |snapshot| {
+        work_change_outcome(snapshot, request, scope)
+    })
 }
 
 /// The reading of a snapshot already in hand.
@@ -250,6 +455,8 @@ pub(crate) struct PeriodEventsRead {
     pub(crate) events: Vec<CausalEvent>,
     /// The body of each decision a cause names, where a period stored one.
     pub(crate) decisions: Vec<EventDecision>,
+    /// The campaign's name for each id the events carry.
+    pub(crate) names: CampaignNames,
 }
 
 /// The committed events of the page's period through the full observer's reader, bound to the
@@ -267,7 +474,7 @@ pub(crate) fn period_events_read(request: &CardRequest) -> Result<PeriodEventsRe
         ));
     }
     let refused = |error: &dyn Display| CardOutcome::Refused(error.to_string());
-    let reader = ObserverEconomyReader::from_observer_env().map_err(|error| refused(&error))?;
+    let reader = economy_reader(request.visibility).map_err(|error| refused(&error))?;
     let committed = reader
         .committed_period_events(request.campaign, request.tick)
         .map_err(|error| refused(&error))?;
@@ -297,10 +504,14 @@ pub(crate) fn period_events_read(request: &CardRequest) -> Result<PeriodEventsRe
             Err(error) => return Err(refused(&error)),
         }
     }
+    let names = reader
+        .campaign_names(request.campaign)
+        .map_err(|error| refused(&error))?;
     Ok(PeriodEventsRead {
         period: committed.period,
         events: committed.events,
         decisions,
+        names,
     })
 }
 
@@ -343,6 +554,7 @@ pub(crate) fn event_rows(
         period: period.period,
         events: &period.events,
         decisions: &period.decisions,
+        names: &period.names,
     };
     let chosen = with_what_came_after(&period.events, own);
     let mut rows = Vec::new();
@@ -488,6 +700,27 @@ mod tests {
     }
 
     #[test]
+    fn an_account_no_company_owns_is_named_by_its_kind_and_never_by_its_code() {
+        assert_eq!(
+            counterparty_words(Some("Food · National 1")),
+            "Food · National 1"
+        );
+        assert_eq!(
+            counterparty_words(Some("public_cash:0c9ae50b")),
+            "A government"
+        );
+        assert_eq!(
+            counterparty_words(Some("household_cash:85e6cef4")),
+            "A group of households"
+        );
+        assert_eq!(
+            counterparty_words(Some("site_cash:45879977")),
+            "A workplace no company owns"
+        );
+        assert_eq!(counterparty_words(None), "Counterparty unnamed");
+    }
+
+    #[test]
     fn the_exact_committed_period_matches_and_drift_refuses() {
         let request = request();
         assert!(published_identity_matches(&period(&request), &request));
@@ -564,7 +797,7 @@ mod tests {
     #[test]
     fn the_opening_line_and_each_listing_heading_stand_out() {
         let lines = [
-            "10 at work at the open, 9 at the close (-10.0%); hired 0, let go 1.".to_owned(),
+            "10 at work at the open, 9 at the close (-10.0%): 1 let go.".to_owned(),
             "The workplaces that let the most go:".to_owned(),
             "  Detroit Bakery (bakery, county 26163): -1; could not pay".to_owned(),
         ];
@@ -730,5 +963,13 @@ mod tests {
             class_graph(&request),
             Err(CardOutcome::Refused(_))
         ));
+    }
+
+    #[test]
+    fn a_page_shares_its_reading_only_while_it_is_composed() {
+        let composing = || PAGE_READS.with_borrow(Option::is_some);
+        assert!(!composing());
+        assert!(over_one_reading(PageReads::default(), composing));
+        assert!(!composing());
     }
 }

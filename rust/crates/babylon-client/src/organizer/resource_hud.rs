@@ -84,7 +84,7 @@ impl ResourceChip {
             Self::Cash => (
                 means
                     .cash_micros
-                    .map_or_else(|| UNKNOWN.into(), crate::human_numbers::currency_to_cent),
+                    .map_or_else(|| UNKNOWN.into(), crate::human_numbers::money),
                 as_of(means.period),
             ),
             Self::OrganizerHours => (
@@ -296,8 +296,8 @@ mod tests {
         };
         let (cash, _) = ResourceChip::Cash.reading(Some(means), 3);
         assert_eq!(
-            cash, "-$170,141,183,460,469,231,731,687,303,715,884.11",
-            "the balance to the cent"
+            cash, "-$170,141,183,460,469,231,731,687.3 billion",
+            "the balance, rounded for reading"
         );
         let (hours, _) = ResourceChip::OrganizerHours.reading(Some(means), 3);
         assert_eq!(

@@ -143,13 +143,13 @@ fn the_board_opens_the_strike_fund_with_its_question_and_every_figure() {
     assert_lines(
         &body,
         &[
-            "Our account · $40,000.00 as period 3 opens",
+            "Our account · $40,000 as period 3 opens",
             "Dues · 1.5% of each member household's pay, every period",
             "Dues ordered for period 3 · 4 member households pay. The amount is not known until their wages are paid.",
-            "Strike pay ordered for period 3 · $3,100.00 to 2 member households",
+            "Strike pay ordered for period 3 · $3,100 to 2 member households",
             "Dues collected last period · $12.50 from 4 member households in period 3",
-            "Strike pay paid last period · $3,100.00 to 2 member households in period 3",
-            "Members' lost pay · $16,095.98 a period if every one of our households stops ($25.149973 an hour × 640 hours)",
+            "Strike pay paid last period · $3,100 to 2 member households in period 3",
+            "Members' lost pay · $16,096 a period if every one of our households stops ($25.15 an hour × 640 hours)",
             "The fund lasts · 2 full periods if every one of our households stops and no dues or collections come in",
         ],
     );
@@ -201,8 +201,8 @@ fn the_fund_counts_our_members_by_the_households_our_slices_hold() {
     assert_lines(
         &reading(&app),
         &[
-            "Our members · 3 on the roster: 1 household group taken whole, and 37 households in 2 slices of the workplace's groups, one worker each",
-            "Members' lost pay · $16,095.98 a period if every one of our households stops ($25.149973 an hour × 640 hours)",
+            "Our members · 3 on the roster: 1 whole household group, and 2 members who joined at work with 37 households, one worker each",
+            "Members' lost pay · $16,096 a period if every one of our households stops ($25.15 an hour × 640 hours)",
             "Our slices' lost pay · not known. The world discloses the hours of the groups we hold whole, not the 37 households we hold in slices.",
         ],
     );
@@ -291,7 +291,7 @@ fn a_fund_that_cannot_carry_one_period_says_how_much_of_it_it_pays() {
             "Strike pay ordered for period 3 · none. No member household is ordered strike pay.",
             "Dues collected last period · none. No member household's dues took money in period 3.",
             "Strike pay paid last period · none. No member household was paid strike pay in period 3.",
-            "The fund lasts · less than one period. If every one of our households stops, it pays $9,420.00 of the $16,095.98 they give up in the first period out.",
+            "The fund lasts · less than one period. If every one of our households stops, it pays $9,420 of the $16,096 they give up in the first period out.",
         ],
     );
     let app = fixture(Some(notice(Some(PAY), fund(16_095_982_720))));
@@ -326,7 +326,7 @@ fn one_household_that_paid_dues_or_drew_strike_pay_is_counted_as_one() {
         &reading(&app),
         &[
             "Dues collected last period · $0.31 from 1 member household in period 3",
-            "Strike pay paid last period · $16,095.98 to 1 member household in period 3",
+            "Strike pay paid last period · $16,096 to 1 member household in period 3",
         ],
     );
 }
@@ -415,3 +415,22 @@ mod government_tests;
 
 #[path = "election_notice_tests.rs"]
 mod election_notice_tests;
+
+/// A strike took our account from $4,745 to $244.50 in one period, and the news never said why.
+#[test]
+fn the_news_says_what_our_fund_paid_the_members_who_stopped() {
+    let told = |closed: OrganizerStrikeFundClosed| {
+        let mut app = fixture(Some(notice(
+            None,
+            Some(OrganizerStrikeFund {
+                dues_share_bps: Some(200),
+                flows: None,
+                closed: Some(closed),
+            }),
+        )));
+        painted(&mut app, |part| matches!(part, TextPart::Aftermath))
+    };
+    assert!(told(closed(0, 0, 4_745_000_000, 2))
+        .contains("Our strike fund paid $4,745 to 2 member households on strike."));
+    assert!(!told(closed(244_500_000, 1, 0, 0)).contains("strike fund paid"));
+}

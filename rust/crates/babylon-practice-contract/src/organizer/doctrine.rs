@@ -55,6 +55,10 @@
 //!   outcome `organizer/DoctrineStudied`. The adoption act costs the node's whole price, its hours and
 //!   its money, whatever periods paid the hours.
 //!
+//! Not every node has work yet (ADR411 N1). A campaign plays [`DoctrineLines::WithWork`] unless its terms
+//! say otherwise: a node that nothing in play reads cannot be declared, and one a saved campaign
+//! already holds, or studies, is kept and takes no hours.
+//!
 //! What the line changes: agitation and the strike are not in the base loop, so an organization that
 //! plays the tree may take them only once a held node opens them. A node never writes a number.
 
@@ -70,15 +74,24 @@ use super::{
     OrganizerTimeUse,
 };
 use crate::{
-    AdoptionRefusal, EventCost, PracticeId, PracticeTargetTag, TreeCatalog, TreeHolding, TreeNode,
-    TreeNodeId,
+    AdoptionRefusal, DoctrineLines, EventCost, PracticeId, PracticeTargetTag, TreeCatalog,
+    TreeHolding, TreeNode, TreeNodeId,
 };
 
 /// The campaign plays the doctrine tree (PER-403). The tree's nodes, costs and upkeep are the authored
-/// catalog, so the terms carry no number.
+/// catalog, so the terms carry no number, only which of its nodes are open (ADR411 N1).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct OrganizerDoctrineTerms {}
+pub struct OrganizerDoctrineTerms {
+    /// Left off the wire at its default, so a campaign saved before it keeps its bytes.
+    #[serde(default, skip_serializing_if = "DoctrineLines::is_default")]
+    pub lines: DoctrineLines,
+}
+
+/// The nodes `config`'s campaign plays.
+fn lines(config: &OrganizerConfig) -> DoctrineLines {
+    config.doctrine.unwrap_or_default().lines
+}
 
 /// One held node and the period the organization declared it: a row of its chronology.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -204,6 +217,9 @@ pub struct OrganizerDoctrineNotice {
     /// The nodes in study with the hours paid toward each, in node order.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub studying: Vec<DoctrineStudy>,
+    /// Which nodes of the tree the campaign plays.
+    #[serde(default, skip_serializing_if = "DoctrineLines::is_default")]
+    pub lines: DoctrineLines,
 }
 
 /// One period's study of a node: the hours the period's declaration paid toward it and the hours
@@ -289,8 +305,8 @@ impl OrganizerDoctrineNotice {
     }
 
     /// Why the organization cannot declare the node `identity` names now, as admission will refuse
-    /// it, or `None` when it can: an unknown node, one already held, a missing requirement, an
-    /// excluding node, a money price with no account to pay it, or no standing hour left after the
+    /// it, or `None` when it can: an unknown node, one already held, one that is not open yet, a
+    /// missing requirement, an excluding node, a money price with no account to pay it, or no standing hour left after the
     /// upkeep. A node that costs more hours than the period leaves is studied, not refused. Whether
     /// the account holds the price is known only when the period resolves.
     #[must_use]
@@ -299,12 +315,10 @@ impl OrganizerDoctrineNotice {
         let Some(holding) = self.holding(&catalog) else {
             return Some(OrganizerRefusal::InvalidCommand);
         };
-        declaration_refusal(&catalog, &holding, identity, self.organization_account_id).or_else(
-            || {
-                (self.hours_after_upkeep() == 0)
-                    .then_some(OrganizerRefusal::InsufficientCommittedTime)
-            },
-        )
+        let account = self.organization_account_id;
+        declaration_refusal(&catalog, &holding, self.lines, identity, account).or_else(|| {
+            (self.hours_after_upkeep() == 0).then_some(OrganizerRefusal::InsufficientCommittedTime)
+        })
     }
 
     /// Whether the declared line lets the organization aim `practice` at `target`.
@@ -498,10 +512,11 @@ pub(super) fn notice(
     };
     Ok(Some(OrganizerDoctrineNotice {
         held: book.adoptions.clone(),
-        upkeep_hours: upkeep_hours(&crate::doctrine_tree_catalog(), book)?,
+        upkeep_hours: upkeep_hours(&lines(config).catalog(), book)?,
         hours_available: body(config)?.available_hours,
         organization_account_id: organization_account(config),
         studying: book.study.clone(),
+        lines: lines(config),
     }))
 }
 
@@ -536,7 +551,7 @@ pub(super) fn hours_after_upkeep(
     state: &OrganizerState,
 ) -> Result<u64, OrganizerError> {
     let upkeep = match &state.doctrine {
-        Some(book) => upkeep_hours(&crate::doctrine_tree_catalog(), book)?,
+        Some(book) => upkeep_hours(&lines(config).catalog(), book)?,
         None => 0,
     };
     Ok(body(config)?.available_hours.saturating_sub(upkeep))
@@ -565,12 +580,16 @@ const fn gated_pair(
 fn declaration_refusal(
     catalog: &TreeCatalog,
     holding: &TreeHolding,
+    lines: DoctrineLines,
     identity: [u8; 32],
     account: Option<[u8; 32]>,
 ) -> Option<OrganizerRefusal> {
     let Some(node) = node_of(catalog, identity) else {
         return Some(OrganizerRefusal::InvalidCommand);
     };
+    if !lines.opens(&node.id) && !holding.contains(&node.id) {
+        return Some(OrganizerRefusal::DoctrineNotOpen);
+    }
     let unjudged = EventCost {
         hours: u64::MAX,
         money_micros: account.map_or(0, |_| node.cost.money_micros),
@@ -604,11 +623,13 @@ pub(super) fn refusal(
     };
     if let OrganizerChoice::DeclareDoctrine { node } = choice {
         // A node that costs more than the period leaves is studied; only no hour at all refuses.
-        return declaration_refusal(&catalog, &holding, node, organization_account(config))
-            .or_else(|| {
+        let account = organization_account(config);
+        return declaration_refusal(&catalog, &holding, lines(config), node, account).or_else(
+            || {
                 (hours_after_upkeep(config, state).unwrap_or(0) == 0)
                     .then_some(OrganizerRefusal::InsufficientCommittedTime)
-            });
+            },
+        );
     }
     let (practice, target) = gated_pair(config, choice)?;
     (!crate::doctrine_opens(&catalog, &holding, practice, target))
@@ -616,8 +637,8 @@ pub(super) fn refusal(
 }
 
 /// Pay the held nodes' upkeep for `period` from the body's hours in `resources`, before the period's
-/// act. A node that cannot be paid lapses with every node that needs it. A book that holds nothing
-/// writes no receipt.
+/// act. A node that cannot be paid lapses with every node that needs it. A period in which nothing is
+/// paid and nothing lapses writes no receipt.
 pub(super) fn pay_upkeep(
     config: &OrganizerConfig,
     next: &mut OrganizerState,
@@ -631,7 +652,7 @@ pub(super) fn pay_upkeep(
     if book.adoptions.is_empty() {
         return Ok(());
     }
-    let catalog = crate::doctrine_tree_catalog();
+    let catalog = lines(config).catalog();
     let holding = book.holding(&catalog)?;
     let available = EventCost {
         hours: free_hours(config, resources, entries)?,
@@ -640,6 +661,10 @@ pub(super) fn pay_upkeep(
     let settlement = crate::settle_upkeep(&catalog, &holding, available);
     book.adoptions
         .retain(|row| settlement.holding.contains(&row.node));
+    // Nodes that are not open take no hours: where they are all we hold, the period has nothing to say.
+    if settlement.paid.hours == 0 && settlement.lapsed.is_empty() {
+        return Ok(());
+    }
     entries.doctrine = Some(OrganizerDoctrineReceipt {
         receipt_id: super::contract::identity(
             b"babylon.organizer-doctrine-upkeep.v1",
@@ -678,6 +703,11 @@ pub(super) fn declare(
         .ok_or(OrganizerError::InvalidCommitment)?;
     let catalog = crate::doctrine_tree_catalog();
     let node = node_of(&catalog, identity).ok_or(OrganizerError::InvalidCommitment)?;
+    // An order that an earlier build admitted for a node that is not open spends nothing.
+    if !lines(config).opens(&node.id) {
+        receipt.outcome = OrganizerOutcome::DoctrineNotDeclared;
+        return Ok(());
+    }
     let holding = book.holding(&catalog)?;
     let account = organization_account(config);
     let price = node.cost.money_micros;

@@ -2541,6 +2541,7 @@ where
             audit_receipts.extend(close.company_writes);
             audit_receipts.extend(close.region_writes);
             audit_receipts.extend(close.land_writes);
+            audit_receipts.extend(close.need_writes);
             audit_receipts.extend(close.class_writes);
             sanctuary = close.sanctuary;
             informants = close.informants;

@@ -68,6 +68,11 @@ pub(super) fn spawn(commands: &mut Commands) {
                     .with_children(board::history_links);
                 ui::spawn_notes(body);
                 crate::organizer::closing_report::spawn_head(body);
+                crate::organizer::strike_cards::spawn(body);
+                crate::organizer::organize_cards::spawn(body);
+                crate::organizer::abroad_cards::spawn(body);
+                crate::organizer::meeting_cards::spawn(body);
+                crate::organizer::campaign_cards::spawn(body);
                 body.spawn((
                     lay_out::upright(lay_out::file(0.0), 0.0),
                     ImageNode::default(),
@@ -80,11 +85,7 @@ pub(super) fn spawn(commands: &mut Commands) {
                     ObserverFocusTarget::reading(None),
                 ));
                 crate::organizer::hearing::spawn_choices(body);
-                crate::organizer::meeting::spawn_rows(body);
                 crate::organizer::county::spawn_roster(body);
-                crate::organizer::strike_sites::spawn_rows(body);
-                crate::organizer::organize_sites::spawn_rows(body);
-                crate::organizer::campaign::spawn_rows(body);
                 crate::organizer::government::spawn_rows(body);
                 body.spawn((ui::column(), DetailControls(OrganizerInspector::Evidence)))
                     .with_children(|controls| {

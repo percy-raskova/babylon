@@ -7,6 +7,7 @@
 //! Every field is a returned value: an optional source field that was not
 //! published says so, and never becomes an invented value or a zero.
 
+use babylon_kernel::economic_identity::EconomicFunction;
 use babylon_material_circuit::SiteId;
 use babylon_persistence::observer_reader::ObserverEconomySnapshot;
 use babylon_persistence::production_observation::{
@@ -73,15 +74,7 @@ fn render(request: &CardRequest) -> CardOutcome {
     let Some(site) = request.workplace_site else {
         return CardOutcome::Missing(NO_BOUND_SITE.to_owned());
     };
-    let reader = match access::economy_reader(request.visibility) {
-        Ok(reader) => reader,
-        Err(error) => return CardOutcome::Refused(error.to_string()),
-    };
-    let snapshot = match reader.snapshot(request.campaign, request.tick) {
-        Ok(snapshot) => snapshot,
-        Err(error) => return CardOutcome::Refused(error.to_string()),
-    };
-    identify(&snapshot, request, site)
+    access::with_committed_snapshot(request, |snapshot| identify(snapshot, request, site))
 }
 
 /// The identity outcome of one matching snapshot; no reader is consulted.
@@ -164,11 +157,13 @@ pub(crate) fn compose(site: &ProductionSite) -> Vec<Vec<DossierSegment>> {
         .map(|role| role_label(*role))
         .collect::<Vec<_>>()
         .join(" | ");
+    let trade = EconomicFunction::from_source_key(&site.function)
+        .map_or(site.function.as_str(), |function| function.label());
     vec![
         labelled("Name", &site.name),
-        labelled("Function", &site.function),
+        labelled("Trade", trade),
         labelled_optional("Sector", site.sector_code.as_deref()),
-        labelled_optional("Trade (label)", site.industry_code.as_deref()),
+        labelled_optional("Industry code", site.industry_code.as_deref()),
         labelled_optional("Observed employment", employment.as_deref()),
         labelled_optional("Roles", (!roles.is_empty()).then_some(roles.as_str())),
     ]
@@ -326,9 +321,9 @@ mod tests {
         let rows = compose(&site());
         assert_eq!(rows.len(), 6);
         assert_eq!(row_text(&rows[0]), "Name  Wayne metal-machining works");
-        assert_eq!(row_text(&rows[1]), "Function  metal-working");
+        assert_eq!(row_text(&rows[1]), "Trade  metal-working");
         assert_eq!(row_text(&rows[2]), "Sector  31-33");
-        assert_eq!(row_text(&rows[3]), "Trade (label)  3327");
+        assert_eq!(row_text(&rows[3]), "Industry code  3327");
         assert_eq!(row_text(&rows[4]), "Observed employment  1,284");
         assert_eq!(row_text(&rows[5]), "Roles  production | wholesale");
     }
@@ -346,7 +341,7 @@ mod tests {
         assert_eq!(row_text(&rows[2]), format!("Sector  {NOT_PUBLISHED}"));
         assert_eq!(
             row_text(&rows[3]),
-            format!("Trade (label)  {NOT_PUBLISHED}")
+            format!("Industry code  {NOT_PUBLISHED}")
         );
         assert_eq!(
             row_text(&rows[4]),

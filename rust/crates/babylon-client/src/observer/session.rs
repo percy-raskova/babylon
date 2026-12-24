@@ -60,6 +60,13 @@ impl Continuation {
     }
 }
 
+/// A launch that found no saved game of this version.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct FirstLaunch {
+    /// The version that holds the player's earlier game, where another one does.
+    pub earlier_version: Option<String>,
+}
+
 /// Scheduling state only. Authoritative time changes solely on acknowledgement.
 #[derive(Resource, Debug)]
 pub struct ObserverSession {
@@ -88,7 +95,7 @@ pub struct ObserverSession {
     pub(crate) lifecycle: LifecycleState,
     /// The small campaign that a first launch opens behind the title, when the player has none.
     /// It is never the player's saved game.
-    placeholder: Option<CampaignId>,
+    placeholder: Option<(CampaignId, FirstLaunch)>,
 }
 
 impl ObserverSession {
@@ -120,13 +127,21 @@ impl ObserverSession {
     }
 
     /// Mark the campaign of a first launch as one that the player never started.
-    pub(crate) const fn mark_placeholder(&mut self) {
-        self.placeholder = Some(self.campaign);
+    pub(crate) fn mark_placeholder(&mut self, launch: FirstLaunch) {
+        self.placeholder = Some((self.campaign, launch));
     }
 
     /// Whether the open campaign is the one that a first launch put behind the title.
     pub(crate) fn is_placeholder(&self) -> bool {
-        self.placeholder == Some(self.campaign)
+        self.first_launch().is_some()
+    }
+
+    /// What the launch found, while the open campaign is the one it put behind the title.
+    pub(crate) fn first_launch(&self) -> Option<&FirstLaunch> {
+        self.placeholder
+            .as_ref()
+            .filter(|(campaign, _)| *campaign == self.campaign)
+            .map(|(_, launch)| launch)
     }
 
     #[must_use]

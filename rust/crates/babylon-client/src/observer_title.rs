@@ -6,7 +6,7 @@ use bevy::window::PrimaryWindow;
 
 use crate::decision_surface::{DeclaredSurface, SurfaceId};
 use crate::navigation::{Launch, Navigate, Navigation, Overlay, Screen, TitleMenu, TitlePage};
-use crate::observer::{ObserverSession, SessionPhase};
+use crate::observer::{FirstLaunch, ObserverSession, SessionPhase};
 use crate::observer_controls;
 use crate::observer_controls::ControlAvailability;
 use crate::observer_focus::{
@@ -20,6 +20,7 @@ use crate::ui;
 use crate::ui::Interaction;
 use crate::visual_assets::VisualAssets;
 use babylon_interface::kit::{MenuRow, RowUnavailable};
+use babylon_persistence::runtime_session::RuntimeSessionErrorCode;
 use bevy::picking::pointer::PointerButton;
 use bevy::ui_widgets::Activate;
 use std::path::Path;
@@ -351,6 +352,14 @@ const NOT_AVAILABLE: &str = "Not available now";
 /// Why Continue is closed before the player's first game.
 const NO_SAVED_GAME: &str = "You have no saved game yet";
 
+/// Why Continue is closed after a launch that found no saved game of this version.
+fn no_saved_game(launch: &FirstLaunch) -> String {
+    launch.earlier_version.as_ref().map_or_else(
+        || NO_SAVED_GAME.to_owned(),
+        |version| format!("Your saved game is from version {version} and only opens in it"),
+    )
+}
+
 /// What decides whether a row can run: the position, the session and the running operation.
 #[derive(SystemParam)]
 pub(crate) struct Standing<'w> {
@@ -388,16 +397,19 @@ impl Standing<'_> {
             return None;
         }
         Some(if sentence.is_empty() {
-            if action == TitleAction::Continue && self.session.is_placeholder() {
-                NO_SAVED_GAME.to_owned()
-            } else {
-                NOT_AVAILABLE.to_owned()
+            match self.session.first_launch() {
+                Some(launch) if action == TitleAction::Continue => no_saved_game(launch),
+                _ => NOT_AVAILABLE.to_owned(),
             }
         } else {
             sentence.to_owned()
         })
     }
 }
+
+/// What the title says of a saved game that this build cannot read. It has one line to say it in: the
+/// keys stand right under it.
+const SAVE_NOT_OPENED: &str = "This save won't open. It may be from an older version.";
 
 /// The sentence under the title's controls: why the game is waiting, or nothing.
 ///
@@ -413,10 +425,13 @@ pub(crate) fn status_sentence(
     } else if position.launch() == Some(Launch::Pending) {
         "Starting your game…"
     } else if matches!(session.phase, SessionPhase::Failed | SessionPhase::Closed) {
-        session
-            .error
-            .as_deref()
-            .unwrap_or("Campaign unavailable. Load a saved game or start a new one.")
+        match session.error.as_deref() {
+            Some(error) if error == RuntimeSessionErrorCode::StorageRefused.to_string() => {
+                SAVE_NOT_OPENED
+            }
+            Some(error) => error,
+            None => "Campaign unavailable. Load a saved game or start a new one.",
+        }
     } else if session.advance_pending() {
         "Finishing the current period…"
     } else if session.lifecycle_pending()
@@ -680,6 +695,21 @@ mod tests {
     /// Opens of the small world, counted by the test's observer.
     #[derive(Resource, Default)]
     struct SmallWorldOpened(u32);
+
+    #[test]
+    fn a_closed_continue_says_which_version_holds_the_players_game() {
+        assert_eq!(
+            super::no_saved_game(&FirstLaunch::default()),
+            "You have no saved game yet"
+        );
+        let earlier = FirstLaunch {
+            earlier_version: Some("0.5.0".into()),
+        };
+        assert_eq!(
+            super::no_saved_game(&earlier),
+            "Your saved game is from version 0.5.0 and only opens in it"
+        );
+    }
 
     #[test]
     fn the_small_world_action_opens_it_once_and_sends_no_command() {

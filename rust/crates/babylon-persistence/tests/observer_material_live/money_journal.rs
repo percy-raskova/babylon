@@ -135,14 +135,6 @@ fn money_journal_retains_thirteen_periods_and_rebuilds_authenticated_history() {
         JournalQueue::connect(&preview, &writer, None),
         Err(JournalError::Authority)
     ));
-    let mut regional = JournalQueue::connect(&observer, &writer, None).expect("regional queue");
-    assert_eq!(
-        regional
-            .warm_new_opening(Some(campaign))
-            .expect("regional P0"),
-        None
-    );
-
     assert!(
         matches!(
             writer.publish(&preview, campaign, 1),
@@ -449,27 +441,14 @@ fn national_money_journal_matches_nonzero_source_and_sql_aggregation() {
         .expect("returning session has ordinary database-wide catchup");
     assert_eq!(
         returning_session
-            .warm_reopened_campaign(campaign)
-            .expect("authenticate the reopened covered national period"),
-        Some(1)
-    );
-    assert_eq!(
-        returning_session
-            .warm_reopened_campaign(campaign)
-            .expect("check the admitted period on repeated warmup"),
-        None
+            .publish_batch()
+            .expect("every period is covered"),
+        0
     );
     super::projection_recovery::commit_after_projection(
         &target.writer,
         campaign,
         &next_without_projection,
-    );
-    assert_eq!(
-        returning_session
-            .warm_reopened_campaign(campaign)
-            .expect("discover the newly committed uncovered period"),
-        None,
-        "a new uncovered head is left to the normal writer"
     );
     super::projection_recovery::interrupt_and_retry(
         &mut owner,
@@ -507,34 +486,16 @@ fn advance_new_national_campaign(
     foundation: MaterialRuntimeFoundation,
 ) -> (DurableMaterialRuntime, SiteFinancialStatements) {
     let mut watching = JournalQueue::connect(observer, writer, None).expect("registered watcher");
-    assert_eq!(
-        watching
-            .warm_new_opening(None)
-            .expect("baseline before New"),
-        None
-    );
     let mut runtime = DurableMaterialRuntime::create(owner_config, campaign, foundation)
         .expect("national opening commits");
     assert!(watching
         .wait(std::time::Duration::from_secs(3))
         .expect("actual enrollment wake"));
     assert_eq!(
-        watching.warm_new_opening(None).expect("discover menu New"),
-        Some(campaign)
-    );
-    assert_eq!(
-        watching.warm_new_opening(None).expect("repeated wake"),
-        None
-    );
-    let mut late = JournalQueue::connect(observer, writer, None).expect("late session watcher");
-    assert_eq!(
-        late.warm_new_opening(None).expect("existing P0 stays cold"),
-        None
-    );
-    assert_eq!(
-        late.warm_new_opening(Some(campaign))
-            .expect("launcher-minted initial New"),
-        Some(campaign)
+        watching
+            .publish_batch()
+            .expect("a founding alone has no period to publish"),
+        0
     );
     let rows: i64 = owner_config.connect(NoTls).expect("owner").query_one(
         "SELECT (SELECT count(*) FROM babylon_state.money_journal_period_v1 WHERE campaign_id=$1)
@@ -545,18 +506,11 @@ fn advance_new_national_campaign(
     ).expect("inspect durable parents, children and canonical periods").get(0);
     assert_eq!(
         rows, 0,
-        "warming a newly founded campaign only admits its source in memory"
+        "a pass over a newly founded campaign writes nothing"
     );
     let site_opening = super::site_statements::opening(observer, owner_config, campaign, &runtime);
     super::advance_material_period(&mut runtime);
-    assert_eq!(
-        watching
-            .warm_new_opening(Some(campaign))
-            .expect("uncovered P1 wins"),
-        None
-    );
     drop(watching);
-    drop(late);
     (runtime, site_opening)
 }
 

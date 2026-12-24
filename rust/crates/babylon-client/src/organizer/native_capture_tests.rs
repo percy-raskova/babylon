@@ -5,6 +5,7 @@
 //! `--test-threads=1`, a task-owned `DISPLAY`, and `BABYLON_NATIVE_CAPTURE_DIR` pointing
 //! to a new evidence directory. No runtime process or database is involved.
 
+use crate::kit_surface::KitClientPlugin;
 use crate::navigation::Workspace;
 use crate::navigation::{GodMode, Place};
 use std::collections::VecDeque;
@@ -791,6 +792,7 @@ fn install_native_app(
             // The command app's navigation already added the state machinery.
             .disable::<StatesPlugin>(),
     )
+    .add_plugins(KitClientPlugin::default())
     .add_plugins(VisualAssetsPlugin)
     .add_plugins(MapPlugin)
     .add_plugins(ObserverFocusPlugin)
@@ -882,7 +884,7 @@ fn fixture_based_native_election_screens() {
         (
             OrganizerInspector::Campaign,
             "campaign",
-            &[0.0, 2400.0, 4400.0][..],
+            &[0.0, 560.0, 1700.0][..],
         ),
         (
             OrganizerInspector::Government,
@@ -935,6 +937,80 @@ fn fixture_based_native_election_screens() {
                 site_id: [4; 32],
                 unit_id: [5; 32],
                 households: 2,
+                joined_period: 1,
+            }],
+        });
+    });
+}
+
+/// The meeting with acts to answer, a detention that takes support and one that takes none.
+#[test]
+#[ignore = "requires task-owned native X11 renderer and explicit evidence directory"]
+fn fixture_based_native_meeting_cards() {
+    use babylon_practice_contract::{
+        AgendaItemId, DetentionSupportBar, LiberalActKind, OrganizationMemberId,
+        OrganizerDetentionNotice, OrganizerMeetingNotice, OrganizerMeetingNoticeItem,
+        OrganizerMemberSlides, OrganizerSliceNotice,
+    };
+    let member = |byte| OrganizationMemberId::from_bytes([byte; 32]);
+    let item = |byte, kind| OrganizerMeetingNoticeItem {
+        id: AgendaItemId::from_bytes([byte; 32]),
+        member: member(byte),
+        kind,
+    };
+    let taken = |byte, no_support| OrganizerDetentionNotice {
+        member: member(byte),
+        from_period: 1,
+        periods: 3,
+        release_period: 4,
+        held: true,
+        meeting_period: 2,
+        support_micros: 40_000_000,
+        answer: None,
+        force: None,
+        no_support,
+    };
+    let steps = VecDeque::from([
+        Step::Size(UVec2::new(1366, 768), false),
+        Step::GodMode(GodMode::Off),
+        Step::Tour(true),
+        Step::Named("Skip [Esc]", Activation::Keyboard),
+        Step::Tour(false),
+        Step::Organizer(
+            OrganizerAction::Inspect(OrganizerInspector::Meeting),
+            Activation::Pointer,
+        ),
+        Step::Inspector(OrganizerInspector::Meeting),
+        Step::Capture("1366x768-meeting-1".into()),
+        Step::Scroll(500.0),
+        Step::Capture("1366x768-meeting-2".into()),
+        Step::Unchanged,
+    ]);
+    run_capture_with(steps, &["26"], |client| {
+        client.view.as_mut().expect("the fixture view").meeting = Some(OrganizerMeetingNotice {
+            items: vec![
+                item(1, LiberalActKind::SkippedAssignedWork),
+                item(2, LiberalActKind::ActedWithoutDecision),
+            ],
+            struggle_hours_per_item: 2,
+            hours_available: 8,
+            slides: vec![OrganizerMemberSlides {
+                member: member(2),
+                slides: 2,
+            }],
+            split_threshold: 3,
+            member_count: 5,
+            detentions: vec![
+                taken(3, None),
+                taken(4, Some(DetentionSupportBar::FederalDetention)),
+            ],
+            cold: Vec::new(),
+            slices: vec![OrganizerSliceNotice {
+                member: member(2),
+                household: [6; 32],
+                site_id: [4; 32],
+                unit_id: [5; 32],
+                households: 12,
                 joined_period: 1,
             }],
         });

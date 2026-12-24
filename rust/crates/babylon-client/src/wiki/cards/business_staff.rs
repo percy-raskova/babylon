@@ -43,15 +43,7 @@ fn render(request: &CardRequest) -> CardOutcome {
     let Some(site) = request.workplace_site else {
         return CardOutcome::Missing(NO_BOUND_SITE.to_owned());
     };
-    let reader = match access::economy_reader(request.visibility) {
-        Ok(reader) => reader,
-        Err(error) => return CardOutcome::Refused(error.to_string()),
-    };
-    let snapshot = match reader.snapshot(request.campaign, request.tick) {
-        Ok(snapshot) => snapshot,
-        Err(error) => return CardOutcome::Refused(error.to_string()),
-    };
-    card_outcome(&snapshot, request, site)
+    access::with_committed_snapshot(request, |snapshot| card_outcome(snapshot, request, site))
 }
 
 /// The page's outcome once the exact committed snapshot is in hand: identity
@@ -101,7 +93,7 @@ fn rows_or_missing(accounts: &[&ProductionStaffingAccount]) -> CardOutcome {
 }
 
 /// Pure composition: one row per returned staffing account, in returned order,
-/// with the subject label and the account's exact published counts.
+/// with the account's exact published counts. The page names the workplace already.
 #[must_use]
 pub(crate) fn compose(accounts: &[&ProductionStaffingAccount]) -> Vec<Vec<DossierSegment>> {
     accounts
@@ -110,42 +102,29 @@ pub(crate) fn compose(accounts: &[&ProductionStaffingAccount]) -> Vec<Vec<Dossie
             vec![
                 DossierSegment {
                     text: format!(
-                        "{} / {}  ",
-                        account.subject.scenario, account.subject.local_name
+                        "{} at work",
+                        human_numbers::grouped(u128::from(account.employed))
                     ),
-                    tone: DossierTone::BoneDim,
-                },
-                DossierSegment {
-                    text: "| labor force ".to_owned(),
-                    tone: DossierTone::Dim,
-                },
-                DossierSegment {
-                    text: human_numbers::grouped(u128::from(account.labor_force)),
-                    tone: DossierTone::Bone,
-                },
-                DossierSegment {
-                    text: " | employed ".to_owned(),
-                    tone: DossierTone::Dim,
-                },
-                DossierSegment {
-                    text: human_numbers::grouped(u128::from(account.employed)),
-                    tone: DossierTone::Bone,
-                },
-                DossierSegment {
-                    text: " | reserve ".to_owned(),
-                    tone: DossierTone::Dim,
-                },
-                DossierSegment {
-                    text: human_numbers::grouped(u128::from(account.reserve)),
                     tone: DossierTone::Bone,
                 },
                 DossierSegment {
                     text: " | ".to_owned(),
-                    tone: DossierTone::Dim,
+                    tone: DossierTone::Gold,
                 },
                 DossierSegment {
                     text: format!(
-                        "{} hours per person / period",
+                        "{} looking for work here",
+                        human_numbers::grouped(u128::from(account.reserve))
+                    ),
+                    tone: DossierTone::Bone,
+                },
+                DossierSegment {
+                    text: " | ".to_owned(),
+                    tone: DossierTone::Gold,
+                },
+                DossierSegment {
+                    text: format!(
+                        "{} hours a person each period",
                         human_numbers::grouped(u128::from(account.hours_per_person))
                     ),
                     tone: DossierTone::Bone,
@@ -235,13 +214,11 @@ mod tests {
         assert_eq!(rows.len(), 2);
         assert_eq!(
             row_text(&rows[0]),
-            "michigan / Detroit Bakery  | labor force 1,204 | employed 1,150 | reserve 54 | \
-             36 hours per person / period"
+            "1,150 at work | 54 looking for work here | 36 hours a person each period"
         );
         assert_eq!(
             row_text(&rows[1]),
-            "michigan / Detroit Cannery  | labor force 87 | employed 80 | reserve 7 | \
-             36 hours per person / period"
+            "80 at work | 7 looking for work here | 36 hours a person each period"
         );
     }
 

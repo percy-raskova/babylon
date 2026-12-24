@@ -126,7 +126,7 @@ pub(crate) fn compose(facts: &StoppageFacts) -> Vec<Vec<DossierSegment>> {
             "Pay now",
             format!(
                 "{} an hour on {} a period",
-                human_numbers::currency(i128::from(pay.rate_micros_per_hour)),
+                human_numbers::money(i128::from(pay.rate_micros_per_hour)),
                 tooltip::counted(u128::from(pay.member_hours), "member hour", "member hours")
             ),
         ),
@@ -148,7 +148,7 @@ fn fund_rows(rows: &mut Vec<Vec<DossierSegment>>, fund: Option<OrganizerStrikeFu
                 "Fund",
                 format!(
                     "{} as period {} opens",
-                    human_numbers::currency_to_cent(flows.cash_micros),
+                    human_numbers::money(flows.cash_micros),
                     flows.period
                 ),
             ));
@@ -156,7 +156,7 @@ fn fund_rows(rows: &mut Vec<Vec<DossierSegment>>, fund: Option<OrganizerStrikeFu
                 "Strike pay ordered",
                 format!(
                     "{} to {} in period {}",
-                    human_numbers::currency_to_cent(flows.strike_pay_micros),
+                    human_numbers::money(flows.strike_pay_micros),
                     households(flows.strike_pay_households),
                     flows.period
                 ),
@@ -185,21 +185,21 @@ fn forecast_rows(rows: &mut Vec<Vec<DossierSegment>>, forecast: Option<&Stoppage
         "A period out costs the strikers",
         format!(
             "{} of pay",
-            human_numbers::currency_to_cent(forecast.strikers_pay_micros)
+            human_numbers::money(forecast.strikers_pay_micros)
         ),
     ));
     rows.push(known(
         "A period out costs the employer",
         format!(
             "{} of profit",
-            human_numbers::currency_to_cent(forecast.lost_profit_micros)
+            human_numbers::money(forecast.lost_profit_micros)
         ),
     ));
     match &forecast.ask {
         Some(ask) => {
             rows.push(known(
                 "A year of what is asked",
-                human_numbers::currency_to_cent(ask.year_of_ask_micros),
+                human_numbers::money(ask.year_of_ask_micros),
             ));
             rows.push(known("Forecast", ask.outcome.clone()));
         }
@@ -269,12 +269,12 @@ mod tests {
                 "Called at | Fixture workplace in period 3",
                 "Asked | 5% more pay (2 steps)",
                 "Pay now | $21.50 an hour on 1,200 member hours a period",
-                "Fund | $1,234.56 as period 3 opens",
+                "Fund | $1,235 as period 3 opens",
                 "Strike pay ordered | $86.00 to 1 member household in period 3",
                 "Dues | 2.50% of each member household's pay, every period",
-                "A period out costs the strikers | $8,000.00 of pay",
-                "A period out costs the employer | $5,000.00 of profit",
-                "A year of what is asked | $2,000.00",
+                "A period out costs the strikers | $8,000 of pay",
+                "A period out costs the employer | $5,000 of profit",
+                "A year of what is asked | $2,000",
                 "Forecast | WINS after 3 periods",
             ]
         );

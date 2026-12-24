@@ -359,6 +359,7 @@ fn new_national_developments_pause_with_short_feedback_and_retain_full_dated_fac
             view: row.view,
             collection_resolutions: row.collection_resolutions,
             aid_resolutions: row.aid_resolutions,
+            fights: Vec::new(),
             body: OrganizerBodyDisclosure::Unavailable,
             body_scope,
             duration: opening.duration,
@@ -404,14 +405,14 @@ fn new_national_developments_pause_with_short_feedback_and_retain_full_dated_fac
             .join("\n");
         if period == 1 {
             assert!(
-                practices.contains("$1,450.00") && practices.contains("2 shared material hours"),
+                practices.contains("$1,450") && practices.contains("2 shared material hours"),
                 "{practices}"
             );
         }
         if period == 2 {
             let support = super::developments::current_support(&client.aid_resolutions, period);
             assert!(
-                support.contains("$1,450.00") && support.contains("P2 partner response"),
+                support.contains("$1,450") && support.contains("P2 partner response"),
                 "{support}"
             );
         }

@@ -7,12 +7,12 @@
 use babylon_kernel::currency::Currency;
 use babylon_material_circuit::{
     AccountId, CircuitAccounting, FinalDemandPrincipalId, FundPaymentOrder, FundPaymentReceipt,
-    GaveWay, HouseholdDecision, IncomeReceipt, MaterialCircuitState, MaterialCircuitTransition,
-    MemberDues, MemberLaborUseReceipt, MemberShare, OrderReceipt, OrganizationAccountId,
-    OrganizationPaymentOrder, PayFightAsked, PayFightBook, PayFightReading, PayFightWeighings,
-    PeriodOrders, RateOrder, ShareDuesOrder, SiteId, StaffingMemberId, StaffingMemberReceipt,
-    StrikeCall, StrikeFund, UnitId, WageShareOrder, WageShareReceipt, WithheldHoursOrder,
-    WithheldOrder, WithheldReceipt,
+    GaveWay, HouseholdDecision, IncomeReceipt, MaterialCatalog, MaterialCircuitState,
+    MaterialCircuitTransition, MemberDues, MemberLaborUseReceipt, MemberShare, OrderReceipt,
+    OrganizationAccountId, OrganizationPaymentOrder, PayFightAsked, PayFightBook, PayFightReading,
+    PayFightWeighings, PeriodOrders, RateOrder, ShareDuesOrder, SiteId, StaffingMemberId,
+    StaffingMemberReceipt, StockCover, StrikeCall, StrikeFund, UnitId, WageShareOrder,
+    WageShareReceipt, WithheldHoursOrder, WithheldOrder, WithheldReceipt,
 };
 use babylon_practice_contract::{
     OrganizationContract, OrganizerChoice, OrganizerCommitment, OrganizerConfig, OrganizerState,
@@ -129,6 +129,10 @@ pub(super) struct PayFightReceipts {
     pub(super) share_pay: Vec<SharePay>,
     /// Each household group's workers at each workplace as the next period opens.
     pub(super) workers: Vec<GroupWorkers>,
+    /// The wear of each workplace's machines in the period.
+    wear: Vec<(SiteId, Currency)>,
+    /// What each maker sold from goods made before the period, against what it meant to make in it.
+    sold_from_stock: Vec<(SiteId, StockCover)>,
 }
 
 /// The pay of one member share's own hours in a closed period, net of the wage tax to come, as the close took its
@@ -205,6 +209,7 @@ impl PayFightReceipts {
     /// # Errors
     /// `Wire` where the shares' receipts do not answer `applied`.
     pub(super) fn of(
+        catalog: &MaterialCatalog,
         transition: &MaterialCircuitTransition,
         applied: &[ShareDuesOrder],
     ) -> Result<Self, MaterialWorldError> {
@@ -218,6 +223,13 @@ impl PayFightReceipts {
             .collect();
         Ok(Self {
             share_pay: share_pay(transition, &wage_shares, applied)?,
+            sold_from_stock: babylon_material_circuit::sold_from_stock(catalog, transition)
+                .map_err(MaterialWorldError::PayFight)?,
+            wear: transition
+                .equipment_wear
+                .iter()
+                .map(|row| (row.site_id, row.transferred))
+                .collect(),
             wage_shares,
             workers: transition
                 .staffing_members
@@ -702,6 +714,8 @@ pub(super) fn weigh(
         member_labor_use: &receipts.member_labor_use,
         withheld: &receipts.withheld,
         fund_payments: &receipts.fund_payments,
+        wear: &receipts.wear,
+        sold_from_stock: &receipts.sold_from_stock,
     };
     let weighed = babylon_material_circuit::weigh_pay_fight(
         &opening.book,

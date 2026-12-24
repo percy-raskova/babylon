@@ -121,6 +121,7 @@ fn reply(payer: i128, gift: i128, price: i128) -> RuntimeSessionResponse {
             aid: vec![aid_preview(payer, gift, price)],
             pending_aid: vec![],
             aid_resolutions: vec![],
+            fights: vec![],
             collection: None,
             collection_resolutions: vec![],
         }),

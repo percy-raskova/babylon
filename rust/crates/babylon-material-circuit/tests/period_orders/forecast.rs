@@ -17,7 +17,7 @@ use babylon_material_circuit::{
     ForecastReading, FundPaymentReceipt, HistoricalCostBook, IncomeReceipt, LaborCompensation,
     MaterialCircuitState, MemberLaborUseReceipt, MemberShare, MonetaryBook, PayFightAsked,
     PayFightBook, PayFightReading, PayFightWeighings, PeriodOrders, SiteForecast, StaffingMemberId,
-    Stoppage, StrikeCall, StrikeFund, Weighed, WithheldReceipt,
+    StockCover, Stoppage, StrikeCall, StrikeFund, Weighed, WithheldReceipt,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::RangeInclusive;
@@ -33,7 +33,7 @@ const HISTORY: RangeInclusive<u64> = 2..=5;
 const CALLED: u64 = 6;
 
 /// The profit of a period with only some of the workplace's waged hours withheld, as the held world sets it: the
-/// two ways the forecast's premise 3 reads such a period.
+/// employer's count must be the same either way, since it counts what the walkout stops.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum PartStruck {
     /// It makes what a full stoppage does: no profit, or the owner's hours' part of it where an owner works.
@@ -408,6 +408,8 @@ fn weigh_close(
             member_labor_use: &labor,
             withheld: &withheld,
             fund_payments: &fund_payments,
+            wear: &[],
+            sold_from_stock: &[],
         },
         &PayFightAsked {
             calls,
@@ -439,6 +441,16 @@ fn history(held: &Held, cash: Currency) -> PayFightBook {
 
 /// The forecast read as period `CALLED` opens.
 fn forecast(held: &Held, book: &PayFightBook, cash: Currency) -> SiteForecast {
+    forecast_with_stock(held, book, cash, StockCover::default())
+}
+
+/// The same with finished goods on hand.
+fn forecast_with_stock(
+    held: &Held,
+    book: &PayFightBook,
+    cash: Currency,
+    stock: StockCover,
+) -> SiteForecast {
     let state = held.state(CALLED, cash);
     engine::forecast_strike(
         &ForecastReading {
@@ -446,6 +458,8 @@ fn forecast(held: &Held, book: &PayFightBook, cash: Currency) -> SiteForecast {
             state: &state,
             site_id: held.workplace.site_id(),
             unit_id: ids::hours_unit(),
+            wear: Currency::from_micro_units(0),
+            stock,
             fund: Some(&held.fund),
             shares: &held.shares,
         },
@@ -564,8 +578,7 @@ fn check(held: &Held, endless: &Held, cash: Currency) -> SiteForecast {
             "ask {steps}: the households stay out as long whatever the employer loses"
         );
         assert_eq!(
-            (same.wins_after, same.wins_after_full_only),
-            (None, None),
+            same.wins_after, None,
             "ask {steps}: an employer who loses nothing never gives way"
         );
         let funded = play(endless, &endless_book, cash, steps, Funding::FromTheFund);
@@ -599,24 +612,9 @@ fn check(held: &Held, endless: &Held, cash: Currency) -> SiteForecast {
         for part_struck in [PartStruck::NoProfit, PartStruck::UsualProfit] {
             let world = held.reading_part_struck(part_struck);
             let played = play(&world, &book, cash, steps, Funding::FromTheFund);
-            let (won, counts): (Option<u64>, Vec<Currency>) = match part_struck {
-                PartStruck::NoProfit => (
-                    row.wins_after,
-                    row.periods
-                        .iter()
-                        .map(|period| period.count_if_no_profit)
-                        .collect(),
-                ),
-                PartStruck::UsualProfit => (
-                    row.wins_after_full_only,
-                    row.periods
-                        .iter()
-                        .map(|period| period.count_if_full_only)
-                        .collect(),
-                ),
-            };
+            let counts: Vec<Currency> = row.periods.iter().map(|period| period.count).collect();
             assert_eq!(
-                won, played.won,
+                row.wins_after, played.won,
                 "ask {steps}, {part_struck:?}: the employer gives way when the forecast says"
             );
             assert_eq!(
@@ -669,10 +667,9 @@ fn where_the_employer_loses_three_times_the_strikers_pay_the_call_wins_as_foreca
             eight.periods_needed,
             eight.struck_without_fund,
             eight.struck_with_fund,
-            eight.wins_after,
-            eight.wins_after_full_only
+            eight.wins_after
         ),
-        (Some(1), 2, 2, Some(1), Some(1)),
+        (Some(1), 2, 2, Some(1)),
         "{eight:?}"
     );
     // A year of three steps is less than a period's pay: nobody goes without it, though one period would do.
@@ -719,10 +716,10 @@ fn where_the_employer_loses_little_against_the_strikers_pay_the_call_loses_as_fo
 /// the shop's people's four households is a member share, with ten of their forty hours, and the fund pays it
 /// alone. The rest of the group holds no money and works; the share stops on its strike pay. So a quarter of the
 /// shop's hours are out in each period of the call, as the forecast says, and PF7 counts each such period as
-/// struck. Its profit is unknown to the forecast, which shows the employer's count both ways, and the weighings in
-/// a world held to either do what it says. The employer loses the strikers' whole pay a period in a full stoppage.
+/// struck. It costs the employer the quarter of a full stoppage that those hours make, whatever its profit comes to
+/// in the period, and the weighings count what the forecast says.
 #[test]
-fn a_part_stoppage_is_struck_and_the_forecast_counts_it_both_ways_as_the_weighings_do() {
+fn a_part_stoppage_costs_the_part_its_hours_make_whatever_the_profit_does() {
     let nothing = Currency::from_micro_units(0);
     let pay = strikers_pay(SHOP_A, nothing);
     let held = Held::of(SHOP_A, 0, pay, nothing, Members::OneHousehold);
@@ -765,24 +762,19 @@ fn a_part_stoppage_is_struck_and_the_forecast_counts_it_both_ways_as_the_weighin
             row.asked_steps,
             row.periods
         );
-        assert_eq!(
-            (row.wins_after_full_only, row.periods_needed.is_some()),
-            (None, true),
-            "ask {}: where a part-struck period makes its usual profit, nothing is counted and the call loses, \
-             though full stoppages would win",
-            row.asked_steps
-        );
     }
-    // Where a part-struck period makes no profit each costs L, the strikers' whole pay: a year of eight steps is
-    // 2.6 periods of it, so the employer gives way at the third struck close; a year of one step at the first.
-    assert_eq!(ask(&forecast, 8).wins_after, Some(3));
-    assert_eq!(ask(&forecast, 1).wins_after, Some(1));
+    // A full stoppage costs the strikers' whole pay, so each of these periods costs a quarter of it. A year of eight
+    // steps is 2.6 periods of that pay, and the employer gives way at the eleventh struck close; a year of one step
+    // is 0.325 of it, and it gives way at the second.
+    assert_eq!(ask(&forecast, 8).periods_needed, Some(3));
+    assert_eq!(ask(&forecast, 8).wins_after, Some(11));
+    assert_eq!(ask(&forecast, 1).wins_after, Some(2));
     assert_eq!(
         ask(&forecast, 8).periods[..3]
             .iter()
-            .map(|period| period.count_if_no_profit)
+            .map(|period| period.count)
             .collect::<Vec<_>>(),
-        vec![pay, times(pay, 2, 1), times(pay, 3, 1)]
+        vec![times(pay, 1, 4), times(pay, 2, 4), times(pay, 3, 4)]
     );
 }
 
@@ -808,6 +800,8 @@ fn reading_the_forecast_changes_nothing_the_weighings_read() {
                 state: &state,
                 site_id: engine::SiteId::from_bytes([0xee; 32]),
                 unit_id: ids::hours_unit(),
+                wear: Currency::from_micro_units(0),
+                stock: StockCover::default(),
                 fund: None,
                 shares: &[],
             },
@@ -815,6 +809,36 @@ fn reading_the_forecast_changes_nothing_the_weighings_read() {
         ),
         Ok(None)
     );
+}
+
+#[test]
+fn an_employer_that_sells_from_stock_gives_way_later() {
+    let profit = times(strikers_pay(SHOP_A, savings()), 3, 1);
+    let held = Held::new(SHOP_A, 0, profit, savings());
+    let cash = Currency::from_micro_units(0);
+    let book = history(&held, cash);
+    let bare = forecast(&held, &book, cash);
+    let stocked = forecast_with_stock(&held, &book, cash, StockCover(StockCover::PERIOD));
+    assert_eq!(
+        stocked.lost_profit, bare.lost_profit,
+        "L is what it loses once the goods run out"
+    );
+    assert_eq!(
+        bare.lost_usual_profit, bare.lost_profit,
+        "with no machines, L is all profit"
+    );
+    for (with, without) in stocked.asks.iter().zip(&bare.asks) {
+        assert_eq!(
+            with.periods_needed,
+            without.periods_needed.map(|periods| periods + 1),
+            "ask {}: one period of sales on hand holds it out one period more",
+            with.asked_steps
+        );
+        assert_eq!(
+            with.deciders, without.deciders,
+            "the households weigh their own costs"
+        );
+    }
 }
 
 #[test]
@@ -860,6 +884,8 @@ fn after_a_part_stoppage_the_forecast_asks_on_the_hours_worked_before_it() {
             state: &state,
             site_id: held.workplace.site_id(),
             unit_id: ids::hours_unit(),
+            wear: Currency::from_micro_units(0),
+            stock: StockCover::default(),
             fund: Some(&held.fund),
             shares: &[],
         },
@@ -962,10 +988,9 @@ fn where_an_owner_works_the_forecast_reads_no_more_than_the_struck_close_counts(
         (
             eight.periods_needed,
             eight.struck_without_fund,
-            eight.wins_after,
-            eight.wins_after_full_only
+            eight.wins_after
         ),
-        (Some(1), 2, Some(1), Some(1)),
+        (Some(1), 2, Some(1)),
         "{eight:?}"
     );
     assert_eq!(played.won, Some(1), "{played:?}");
@@ -986,10 +1011,9 @@ fn where_an_owner_works_the_forecast_reads_no_more_than_the_struck_close_counts(
 
 /// A part stoppage where an owner works (the play of ADR363 stopped 178 of the 237 helpers' households at
 /// 5a0e9063): one of the helpers' four households is a member share on strike pay, and the owner works three hours
-/// for each waged hour. Each struck period is counted both ways, and neither way reads more than the weighings
-/// count at its close in a world held that way.
+/// for each waged hour. Each struck period costs the part of the profit its hours make, among all the hours there.
 #[test]
-fn a_part_stoppage_where_an_owner_works_is_counted_both_ways_as_the_weighings_do() {
+fn a_part_stoppage_where_an_owner_works_costs_the_part_its_hours_make() {
     let nothing = Currency::from_micro_units(0);
     let pay = strikers_pay(SHOP_A, nothing);
     let profit = times(pay, 16, 1);
@@ -1007,13 +1031,12 @@ fn a_part_stoppage_where_an_owner_works_is_counted_both_ways_as_the_weighings_do
     );
     for row in &forecast.asks {
         assert_eq!(
-            (row.struck_with_fund, row.wins_after_full_only),
-            (13, None),
+            row.struck_with_fund, 13,
             "ask {}: every period is part struck and none is a full stoppage",
             row.asked_steps
         );
     }
-    // Where a part-struck period costs what a full one does, each adds L: a year of eight steps is 2.6 periods
-    // of the strikers' pay and L is four, so the employer gives way at the first struck close.
-    assert_eq!(ask(&forecast, 8).wins_after, Some(1));
+    // L is four periods of the strikers' pay and the member share's hours are a quarter of the waged ones, so each
+    // period costs one. A year of eight steps is 2.6, and the employer gives way at the third struck close.
+    assert_eq!(ask(&forecast, 8).wins_after, Some(3));
 }

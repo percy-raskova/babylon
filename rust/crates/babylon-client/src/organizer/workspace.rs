@@ -2,15 +2,15 @@
 
 use babylon_persistence::runtime_session::{
     CityPdEncounter, OrganizerAidKind, OrganizerAidResolution, OrganizerChoice,
-    OrganizerCollectionPreview, OrganizerCollectionResolution, OrganizerGiftConsent,
-    OrganizerInquiry, OrganizerMaterialAidPreview, OrganizerObservation, OrganizerReceipt,
-    OrganizerRefusal, OrganizerView,
+    OrganizerCollectionPreview, OrganizerCollectionResolution, OrganizerFight,
+    OrganizerGiftConsent, OrganizerInquiry, OrganizerMaterialAidPreview, OrganizerObservation,
+    OrganizerReceipt, OrganizerRefusal, OrganizerView,
 };
 
 use crate::observer::{ObserverSession, SessionPhase};
 
 use super::scene::OrganizerSubject;
-use super::{presentation, OrganizerClient, OrganizerInspector};
+use super::{contact, presentation, OrganizerClient, OrganizerInspector};
 
 /// Current disclosed means; absence never stands for a zero balance.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -203,6 +203,8 @@ pub(super) enum PossibleBenefit {
     Doctrine,
     /// A declaration whose hours next period would study the node, not complete it.
     DoctrineStudy,
+    /// A saved order for a line that is not open yet (ADR411 N2): it spends nothing.
+    DoctrineNotOpen,
     /// An act of the organization's campaign for the county's body (ADR364).
     Campaign,
     PauseRoutine,
@@ -214,7 +216,10 @@ pub(super) enum ChoiceAvailability {
     Reviewable,
     Historical,
     Complete,
+    /// The period is playing out.
     Busy,
+    /// An answer to what we just asked is on its way.
+    Waiting,
     Accepted {
         resolves_period: u64,
     },
@@ -415,6 +420,9 @@ fn possible_benefit(view: &OrganizerView, choice: OrganizerChoice) -> PossibleBe
         OrganizerChoice::WithdrawStrike => PossibleBenefit::StrikeWithdrawal,
         OrganizerChoice::Agitate { .. } => PossibleBenefit::Agitation,
         OrganizerChoice::Engage(_) => PossibleBenefit::Engagement,
+        OrganizerChoice::DeclareDoctrine { .. } if super::doctrine::not_open(view, choice) => {
+            PossibleBenefit::DoctrineNotOpen
+        }
         OrganizerChoice::DeclareDoctrine { .. } if super::doctrine::studies(view, choice) => {
             PossibleBenefit::DoctrineStudy
         }
@@ -602,7 +610,11 @@ fn availability(
         };
     }
     if !client.available(session) {
-        return ChoiceAvailability::Busy;
+        return if session.advance_pending() {
+            ChoiceAvailability::Busy
+        } else {
+            ChoiceAvailability::Waiting
+        };
     }
     if view.period.checked_add(1).is_none() {
         return ChoiceAvailability::PeriodOverflow;
@@ -703,9 +715,13 @@ pub(super) enum DispatchCoverage {
 #[derive(Debug)]
 pub(super) struct DispatchPractice<'a> {
     pub receipt: &'a OrganizerReceipt,
+    /// What we did, by name, with the workplace of the county where we did it.
+    pub did: String,
     pub partner: Option<NamedPartner<'a>>,
     pub collection: Option<&'a OrganizerCollectionResolution>,
     pub aid: Option<&'a OrganizerAidResolution>,
+    /// How the fight this receipt names ended, and where it was fought.
+    pub fight: Option<(&'static str, &'a OrganizerFight)>,
     pub destination: DispatchDestination,
 }
 
@@ -786,6 +802,7 @@ fn collect_practices<'a>(
         }
         let row = DispatchPractice {
             receipt,
+            did: presentation::choice_at(Some(view), receipt.choice),
             partner: receipt
                 .partner_actor_id
                 .map(|actor| known_partner(view, actor)),
@@ -800,6 +817,14 @@ fn collect_practices<'a>(
                     && row.support.period == receipt.period
                     && Some(row.pending.original_commitment_id) == receipt.commitment_id
             }),
+            fight: client
+                .fights
+                .iter()
+                .find(|fight| {
+                    matches!(receipt.choice, OrganizerChoice::Engage(_))
+                        && fight.period == receipt.period
+                })
+                .map(|fight| (contact::site_name(view, fight.site), fight)),
             destination: DispatchDestination::Inspector(OrganizerInspector::Receipts),
         };
         if receipt.period == period {
@@ -1085,7 +1110,10 @@ mod tests {
             OrganizerChoice::Reinforce,
             "when none are reviewable, retain the default and explain unavailability"
         );
-        assert_eq!(cards.alternatives[0].availability, ChoiceAvailability::Busy);
+        assert_eq!(
+            cards.alternatives[0].availability,
+            ChoiceAvailability::Waiting
+        );
         assert_eq!(client.choice(), OrganizerChoice::Hold);
     }
 
@@ -1121,7 +1149,7 @@ mod tests {
                 .expect("pending comparison")
                 .alternatives[0]
                 .availability,
-            ChoiceAvailability::Busy
+            ChoiceAvailability::Waiting
         );
         session.set_organizer_control_pending(false);
         session.inspect_tick(2);

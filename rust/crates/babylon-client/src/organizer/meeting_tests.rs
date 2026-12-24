@@ -1,5 +1,5 @@
 //! The meeting reading: its agenda rows, the answers in the draft and the order a command carries.
-use super::super::{meeting, OrganizerClient, OrganizerInspector};
+use super::super::{meeting, meeting_cards, OrganizerClient, OrganizerInspector};
 use super::{tests, OrganizerAction};
 use crate::navigation::{support, GodMode};
 use crate::observer::ObserverSession;
@@ -8,7 +8,8 @@ use babylon_persistence::runtime_session::{
     OrganizerMeetingNotice, OrganizerMeetingNoticeItem,
 };
 use babylon_practice_contract::{
-    DetentionAnswer, OrganizerColdContactsNotice, OrganizerDetentionNotice, OrganizerMemberSlides,
+    DetentionAnswer, DetentionSupportBar, OrganizerColdContactsNotice, OrganizerDetentionNotice,
+    OrganizerMemberSlides,
 };
 use bevy::prelude::App;
 use std::collections::BTreeSet;
@@ -95,6 +96,16 @@ fn order(app: &App) -> BTreeSet<AgendaItemId> {
         .struggle
 }
 
+/// The words of the cards on the live period's board.
+fn board(app: &App) -> String {
+    meeting_cards::shown(
+        app.world().resource::<OrganizerClient>(),
+        app.world().resource::<ObserverSession>(),
+    )
+    .expect("the live period has a notice")
+    .words()
+}
+
 #[test]
 fn the_board_opens_the_meeting_and_each_agenda_item_has_its_two_answers() {
     let mut app = meeting_fixture();
@@ -122,22 +133,20 @@ fn the_board_opens_the_meeting_and_each_agenda_item_has_its_two_answers() {
 
     let reading = tests::painted_text(&mut app, true);
     for words in [
-        "Meeting in period 4 · notice at period 3",
-        "Members · 4",
-        "Organizer's standing hours · 16 a period",
-        "Struggle over one item · 2 organizer-hours",
-        "Split pressure is named on a member at 3 slides",
-        "Member b2b2b2b2 · 2 of 3 slides",
         "Agenda · 3 to answer",
         "struggle over 0 · let 3 slide · 0 of 16 standing organizer-hours",
     ] {
         assert!(reading.contains(words), "{words:?} is missing: {reading}");
     }
-    let item = notice().items[1];
-    assert_eq!(
-        meeting::row_words(&item, 3),
-        "Member b2b2b2b2 · Loose talk · evidence from period 3"
-    );
+    let cards = board(&app);
+    for words in [
+        "3 things need your answer before the meeting of period 4.",
+        "With us: 4 whole household groups. To struggle over one act takes 2 of our organizer's 16 hours a period.",
+        "Loose talk: Rowan Kiln The evidence is from period 3.",
+        "Rowan Kiln: A whole household group. 2 of 3 slides.",
+    ] {
+        assert!(cards.contains(words), "{words:?} is missing: {cards}");
+    }
 
     // A notice that names other items rebuilds the rows.
     app.world_mut()
@@ -418,19 +427,21 @@ fn the_meeting_shows_each_detention_with_its_price_and_the_cold_contacts() {
         ],
         "two controls for each detention the meeting has yet to answer, and none for one it answered"
     );
-    assert_eq!(
-        meeting::detention_row_words(&held(0xa1), 3),
-        "Member a1a1a1a1 · taken in period 2 · held for 2 more periods, counting this one · free again in period 5\nSupport costs $40.00 and frees them one period sooner"
-    );
+    let cards = board(&app);
+    for words in [
+        "5 things need your answer before the meeting of period 4.",
+        "Leslie Anvil: Taken in period 2, and free again in period 5. Support costs $40.00 and frees them one period sooner.",
+        "Leslie Anvil: A whole household group. Held now.",
+    ] {
+        assert!(cards.contains(words), "{words:?} is missing: {cards}");
+    }
     let reading = tests::painted_text(&mut app, true);
     for words in [
         "Detentions · 2 to answer",
         "Your answers · pay support for 0 · absorb 2",
         "A detention you do not answer is absorbed.",
-        "Member a1a1a1a1 · taken in period 2 · held for 2 more periods, counting this one · free again in period 5\nSupport costs $40.00 and frees them one period sooner · your answer: absorb",
-        "Member b2b2b2b2 · taken in period 2 · held for 2 more periods, counting this one · free again in period 5\nSupport costs $25.50 and frees them one period sooner · your answer: absorb",
-        "Member c3c3c3c3 · taken in period 1 · held for 1 more period, counting this one · free again in period 4\nThe meeting of period 3 absorbed the loss and paid nothing.",
-        "Contacts gone cold\nMember a1a1a1a1 · household 05050505 · quiet since period 2 · open again in period 5",
+        "Avery Arrow · taken in period 1 · held for 1 more period, counting this one · free again in period 4\nThe meeting of period 3 absorbed the loss and paid nothing.",
+        "Contacts gone cold\nLeslie Anvil · one household · quiet since period 2 · open again in period 5",
     ] {
         assert!(reading.contains(words), "{words:?} is missing: {reading}");
     }
@@ -447,6 +458,43 @@ fn the_meeting_shows_each_detention_with_its_price_and_the_cold_contacts() {
         "{reading}"
     );
     assert_eq!(meeting::shown_support(app.world_mut()), Vec::new());
+}
+
+/// A federal detention can only be absorbed (ADR347 C.7), so its card offers no support, and an answer to it is
+/// refused.
+#[test]
+fn a_member_in_federal_custody_has_a_card_that_offers_no_support() {
+    let mut app = detention_fixture();
+    app.world_mut()
+        .resource_mut::<OrganizerClient>()
+        .view
+        .as_mut()
+        .expect("fixture status")
+        .meeting
+        .as_mut()
+        .expect("fixture notice")
+        .detentions[1]
+        .no_support = Some(DetentionSupportBar::FederalDetention);
+    app.update();
+    app.update();
+    let cards = board(&app);
+    assert!(
+        cards.contains("4 things need your answer")
+            && cards.contains("A federal court holds them, and no money can free them sooner."),
+        "{cards}"
+    );
+    assert_eq!(
+        meeting::shown_support(app.world_mut())
+            .iter()
+            .filter(|(taken, _)| *taken == member(0xb2))
+            .count(),
+        0
+    );
+    act(
+        &mut app,
+        OrganizerAction::DetentionAnswer(member(0xb2), DetentionAnswer::PaySupport),
+    );
+    assert!(supported(&app).is_empty());
 }
 
 #[test]
@@ -478,12 +526,10 @@ fn the_draft_records_pay_support_and_the_command_orders_exactly_those_members() 
         );
     }
     let reading = tests::painted_text(&mut app, true);
-    for words in [
-        "Your answers · pay support for 1 · absorb 1 · $25.50 of support ordered",
-        "Support costs $25.50 and frees them one period sooner · your answer: pay support",
-    ] {
-        assert!(reading.contains(words), "{words:?} is missing: {reading}");
-    }
+    assert!(
+        reading.contains("Your answers · pay support for 1 · absorb 1 · $25.50 of support ordered"),
+        "{reading}"
+    );
     assert_eq!(
         order(&app),
         BTreeSet::new(),

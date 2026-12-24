@@ -7,16 +7,14 @@
 //! absorbed, as they are when the period resolves.
 #[cfg(test)]
 use super::ui::ActionButton;
-use super::ui::{self, DetailControls, OrganizerAction};
+use super::ui::OrganizerAction;
 use super::{OrganizerClient, OrganizerInspector};
 use crate::human_numbers;
 use crate::navigation::GodMode;
 use crate::observer::ObserverSession;
-use crate::observer_theme as theme;
 use babylon_persistence::runtime_session::{
     AgendaItemId, LiberalActKind, MeetingChoice, OrganizationMemberId, OrganizerMeetingNotice,
-    OrganizerMeetingNoticeItem, OrganizerMeetingOrder, OrganizerView,
-    ORGANIZER_MEETING_ORDER_MAX_ITEMS,
+    OrganizerMeetingOrder, OrganizerView, ORGANIZER_MEETING_ORDER_MAX_ITEMS,
 };
 use babylon_practice_contract::{DetentionAnswer, OrganizerDetentionNotice};
 use bevy::prelude::*;
@@ -42,22 +40,12 @@ pub(super) const fn label(choice: MeetingChoice) -> &'static str {
 }
 
 /// The kind of a liberal act, as the agenda names it.
-const fn kind_words(kind: LiberalActKind) -> &'static str {
+pub(super) const fn kind_words(kind: LiberalActKind) -> &'static str {
     match kind {
         LiberalActKind::SkippedAssignedWork => "Skipped assigned work",
         LiberalActKind::LooseTalk => "Loose talk",
         LiberalActKind::ActedWithoutDecision => "Acted without a decision",
     }
-}
-
-/// A member's name on this page: the first four bytes of its identity. The view carries no
-/// other name for a member.
-pub(super) fn member_words(member: OrganizationMemberId) -> String {
-    let bytes = member.to_bytes();
-    format!(
-        "Member {:02x}{:02x}{:02x}{:02x}",
-        bytes[0], bytes[1], bytes[2], bytes[3]
-    )
 }
 
 /// The notice the organizer can answer now: the session shows the live period of this
@@ -89,15 +77,25 @@ fn on_agenda(notice: &OrganizerMeetingNotice, item: AgendaItemId) -> bool {
 
 /// The detentions the next meeting answers: those no meeting has answered yet. An order may
 /// name only these.
-fn unanswered(notice: &OrganizerMeetingNotice) -> impl Iterator<Item = &OrganizerDetentionNotice> {
+pub(super) fn unanswered(
+    notice: &OrganizerMeetingNotice,
+) -> impl Iterator<Item = &OrganizerDetentionNotice> {
     notice
         .detentions
         .iter()
         .filter(|taken| taken.answer.is_none())
 }
 
+/// The unanswered detentions the organizer has a choice about. The meeting can only absorb one
+/// whose force allows no support (ADR347 C.7).
+pub(super) fn answerable(
+    notice: &OrganizerMeetingNotice,
+) -> impl Iterator<Item = &OrganizerDetentionNotice> {
+    unanswered(notice).filter(|taken| taken.no_support.is_none())
+}
+
 fn awaits_answer(notice: &OrganizerMeetingNotice, member: OrganizationMemberId) -> bool {
-    unanswered(notice).any(|taken| taken.member == member)
+    answerable(notice).any(|taken| taken.member == member)
 }
 
 /// The meeting part of a command: the draft's struggled items that the view's agenda holds, and
@@ -115,7 +113,7 @@ pub(super) fn order(client: &OrganizerClient, view: &OrganizerView) -> Organizer
             .map(|row| row.id)
             .filter(|id| draft.meeting_struggle.contains(id))
             .collect(),
-        support: unanswered(notice)
+        support: answerable(notice)
             .map(|taken| taken.member)
             .filter(|member| draft.meeting_support.contains(member))
             .collect(),
@@ -312,7 +310,7 @@ fn perform_answer(
     true
 }
 
-/// The reading of the meeting for the viewed period.
+/// The reading of the meeting for the viewed period: how the answers on the cards add up.
 ///
 /// In god mode the reading also gives each kind's recognition rule and each choice's
 /// consequence, in the contract's own words. The rule text is what god mode shows as the odds:
@@ -336,9 +334,7 @@ pub(super) fn reading(
         return "The meeting notice belongs to the live period. Return Live to read the agenda and answer it.".into();
     }
     let mut text = String::new();
-    append_terms(&mut text, view, notice);
-    append_slides(&mut text, notice);
-    append_agenda(&mut text, client, view, notice);
+    append_agenda(&mut text, client, notice);
     append_detentions(&mut text, client, view, notice);
     append_cold(&mut text, notice);
     if god_mode == GodMode::On {
@@ -347,46 +343,9 @@ pub(super) fn reading(
     text
 }
 
-fn append_terms(text: &mut String, view: &OrganizerView, notice: &OrganizerMeetingNotice) {
-    let meets = view
-        .period
-        .checked_add(1)
-        .map_or_else(|| "the next period".into(), |next| format!("period {next}"));
-    let _ = write!(
-        text,
-        "Meeting in {meets} · notice at period {}\n\nMembers · {}\nOrganizer's standing hours · {} a period\nStruggle over one item · {} organizer-hours\nSplit pressure is named on a member at {} slides\n\nThe hours really free for struggle are known when the period resolves. The meeting struggles while they last, and an ordered item past them slides.",
-        view.period,
-        super::membership::members(notice),
-        notice.hours_available,
-        notice.struggle_hours_per_item,
-        notice.split_threshold,
-    );
-}
-
-fn append_slides(text: &mut String, notice: &OrganizerMeetingNotice) {
-    text.push_str("\n\nSlides so far");
-    if notice.slides.is_empty() {
-        text.push_str("\nNo member has a slide.");
-    }
-    for row in &notice.slides {
-        let _ = write!(
-            text,
-            "\n{} · {} of {} slides",
-            member_words(row.member),
-            row.slides,
-            notice.split_threshold
-        );
-    }
-}
-
-fn append_agenda(
-    text: &mut String,
-    client: &OrganizerClient,
-    view: &OrganizerView,
-    notice: &OrganizerMeetingNotice,
-) {
+fn append_agenda(text: &mut String, client: &OrganizerClient, notice: &OrganizerMeetingNotice) {
     if notice.items.is_empty() {
-        text.push_str("\n\nAgenda\nNothing is on the agenda of the next meeting.");
+        text.push_str("No act of a member is raised at the next meeting.");
         return;
     }
     let struggled = notice
@@ -397,7 +356,7 @@ fn append_agenda(
     let slid = notice.items.len() - struggled;
     let _ = write!(
         text,
-        "\n\nAgenda · {} to answer\nYour answers · struggle over {struggled} · let {slid} slide",
+        "Agenda · {} to answer\nYour answers · struggle over {struggled} · let {slid} slide",
         notice.items.len()
     );
     let hours = u64::try_from(struggled)
@@ -424,20 +383,6 @@ fn append_agenda(
             "\nAn item you do not answer slides. The answers go with the next ruling you review and confirm. With no accepted ruling, every item slides.",
         );
     }
-    let _ = write!(
-        text,
-        "\nEach item below gives the member, the act and the period of its evidence, which is period {}.",
-        view.period
-    );
-}
-
-/// The words of one detention row: who was taken and for how long, and what support costs.
-pub(super) fn detention_row_words(taken: &OrganizerDetentionNotice, period: u64) -> String {
-    format!(
-        "{}\nSupport costs {} and frees them one period sooner",
-        super::detention::taken_words(taken, period),
-        human_numbers::currency_to_cent(taken.support_micros)
-    )
 }
 
 fn append_detentions(
@@ -449,47 +394,42 @@ fn append_detentions(
     if notice.detentions.is_empty() {
         return;
     }
-    let paid: Vec<_> = unanswered(notice)
+    let paid: Vec<_> = answerable(notice)
         .filter(|taken| support_answer(client, taken.member) == DetentionAnswer::PaySupport)
         .collect();
-    let waiting = unanswered(notice).count();
-    let _ = write!(
-        text,
-        "\n\nDetentions · {waiting} to answer\nYour answers · pay support for {} · absorb {}",
-        paid.len(),
-        waiting - paid.len()
-    );
-    let ordered = paid
-        .iter()
-        .try_fold(0_i128, |sum, taken| sum.checked_add(taken.support_micros));
-    if let Some(ordered) = ordered.filter(|_| !paid.is_empty()) {
+    let waiting = answerable(notice).count();
+    let _ = write!(text, "\n\nDetentions · {waiting} to answer");
+    if waiting > 0 {
         let _ = write!(
             text,
-            " · {} of support ordered",
-            human_numbers::currency_to_cent(ordered)
+            "\nYour answers · pay support for {} · absorb {}",
+            paid.len(),
+            waiting - paid.len()
         );
-    }
-    text.push_str(
-        "\nA detention you do not answer is absorbed. Support is paid at the meeting from our own money. If the money does not cover it, or the member is already free, the loss is absorbed.",
-    );
-    for taken in &notice.detentions {
-        if taken.answer.is_some() {
+        let ordered = paid
+            .iter()
+            .try_fold(0_i128, |sum, taken| sum.checked_add(taken.support_micros));
+        if let Some(ordered) = ordered.filter(|_| !paid.is_empty()) {
             let _ = write!(
                 text,
-                "\n\n{}\n{}",
-                super::detention::taken_words(taken, view.period),
-                super::detention::answer_words(taken)
+                " · {} of support ordered",
+                human_numbers::money(ordered)
             );
-            continue;
         }
-        let answer = match support_answer(client, taken.member) {
-            DetentionAnswer::PaySupport => "pay support",
-            DetentionAnswer::Absorb => "absorb",
-        };
+        text.push_str(
+            "\nA detention you do not answer is absorbed. Support is paid at the meeting from our own money. If the money does not cover it, or the member is already free, the loss is absorbed.",
+        );
+    }
+    for taken in notice
+        .detentions
+        .iter()
+        .filter(|taken| taken.answer.is_some())
+    {
         let _ = write!(
             text,
-            "\n\n{} · your answer: {answer}",
-            detention_row_words(taken, view.period)
+            "\n\n{}\n{}",
+            super::detention::taken_words(taken, view.period),
+            super::detention::answer_words(taken)
         );
     }
 }
@@ -518,117 +458,6 @@ fn append_rules(text: &mut String) {
     for choice in [MeetingChoice::Struggle, MeetingChoice::LetSlide] {
         let _ = write!(text, "\n\n{}", choice.consequence_text());
     }
-}
-
-/// The words of one agenda row: the member, the kind and the period of the evidence.
-///
-/// The notice carries no period for an item. The contract admits a book only when every
-/// agenda item is raised for the period after the state's, and an item is raised for the
-/// period after its act, so the evidence of each item on the notice is of the view's period.
-pub(super) fn row_words(item: &OrganizerMeetingNoticeItem, evidence_period: u64) -> String {
-    format!(
-        "{} · {} · evidence from period {evidence_period}",
-        member_words(item.member),
-        kind_words(item.kind)
-    )
-}
-
-/// The agenda the rows on screen were built from.
-#[derive(Clone, Debug, PartialEq, Eq)]
-struct ShownAgenda {
-    period: u64,
-    items: Vec<OrganizerMeetingNoticeItem>,
-    /// The detentions the next meeting answers.
-    detentions: Vec<OrganizerDetentionNotice>,
-}
-
-/// The panel that holds one row for each agenda item, and the agenda its rows show.
-#[derive(Component, Default)]
-pub(super) struct MeetingRows {
-    shown: Option<ShownAgenda>,
-}
-
-/// The panel of agenda rows, empty until the first notice arrives.
-pub(super) fn spawn_rows(body: &mut ChildSpawnerCommands) {
-    body.spawn((
-        ui::column(),
-        DetailControls(OrganizerInspector::Meeting),
-        MeetingRows::default(),
-    ));
-}
-
-/// Rebuilds the agenda rows when the committed notice names other items. An answer changes
-/// the draft and not the notice, so it rebuilds nothing and the pressed control keeps focus.
-pub(super) fn sync_rows(
-    client: Res<OrganizerClient>,
-    mut panels: Query<(Entity, &mut MeetingRows)>,
-    mut commands: Commands,
-) {
-    let agenda = client.view.as_ref().and_then(|view| {
-        view.meeting.as_ref().map(|notice| ShownAgenda {
-            period: view.period,
-            items: notice.items.clone(),
-            detentions: unanswered(notice).copied().collect(),
-        })
-    });
-    for (panel, mut rows) in &mut panels {
-        if rows.shown == agenda {
-            continue;
-        }
-        rows.shown.clone_from(&agenda);
-        commands
-            .entity(panel)
-            .despawn_related::<Children>()
-            .with_children(|panel| {
-                let Some(agenda) = &agenda else {
-                    return;
-                };
-                for item in &agenda.items {
-                    spawn_row(panel, item, agenda.period);
-                }
-                for taken in &agenda.detentions {
-                    spawn_detention_row(panel, taken, agenda.period);
-                }
-            });
-    }
-}
-
-fn spawn_row(panel: &mut ChildSpawnerCommands, item: &OrganizerMeetingNoticeItem, period: u64) {
-    panel.spawn(ui::column()).with_children(|entry| {
-        entry.spawn(ui::text(row_words(item, period), 15.0, theme::PAPER));
-        entry.spawn(ui::row()).with_children(|answers| {
-            for choice in [MeetingChoice::Struggle, MeetingChoice::LetSlide] {
-                ui::button(
-                    answers,
-                    label(choice),
-                    OrganizerAction::MeetingAnswer(item.id, choice),
-                );
-            }
-        });
-    });
-}
-
-fn spawn_detention_row(
-    panel: &mut ChildSpawnerCommands,
-    taken: &OrganizerDetentionNotice,
-    period: u64,
-) {
-    panel.spawn(ui::column()).with_children(|entry| {
-        entry.spawn(ui::text(
-            detention_row_words(taken, period),
-            15.0,
-            theme::PAPER,
-        ));
-        entry.spawn(ui::row()).with_children(|answers| {
-            for answer in [DetentionAnswer::PaySupport, DetentionAnswer::Absorb] {
-                ui::button(
-                    answers,
-                    support_label(answer),
-                    OrganizerAction::DetentionAnswer(taken.member, answer),
-                );
-            }
-        });
-    });
 }
 
 /// Whether the control shows the answer that stands for its item or its member's detention.

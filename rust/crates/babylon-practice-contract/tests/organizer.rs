@@ -25,11 +25,17 @@ mod support;
 #[path = "organizer/strike.rs"]
 mod strike;
 
+#[path = "organizer/targets.rs"]
+mod targets;
+
 #[path = "organizer/detention.rs"]
 mod detention;
 
 #[path = "organizer/doctrine.rs"]
 mod doctrine;
+
+#[path = "organizer/doctrine_open.rs"]
+mod doctrine_open;
 
 #[path = "organizer/doctrine_study.rs"]
 mod doctrine_study;

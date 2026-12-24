@@ -16,7 +16,7 @@ use babylon_persistence::runtime_session::{
     AbroadPage, CityPdEncounter, CountyReviewProjection, LandPage, OrganizerAidPending,
     OrganizerAidResolution, OrganizerBodyDisclosure, OrganizerBodyScope, OrganizerBodySource,
     OrganizerChoice, OrganizerCollectionPreview, OrganizerCollectionResolution, OrganizerCommand,
-    OrganizerCommitment, OrganizerEngagementOffer, OrganizerKnownAidPartner,
+    OrganizerCommitment, OrganizerEngagementOffer, OrganizerFight, OrganizerKnownAidPartner,
     OrganizerMaterialAidPreview, OrganizerPreview, OrganizerRefusal, OrganizerSnapshot,
     OrganizerView, RuntimeSessionRequest, RuntimeSessionScope, CITY_PD_ENCOUNTER_SCHEMA_VERSION,
     RUNTIME_SESSION_PROTOCOL_VERSION,
@@ -273,6 +273,8 @@ pub(crate) struct OrganizerClient {
     pub aid: Vec<OrganizerMaterialAidPreview>,
     pub pending_aid: Vec<OrganizerAidPending>,
     pub aid_resolutions: Vec<OrganizerAidResolution>,
+    /// How the fights our receipts name ended.
+    pub(super) fights: Vec<OrganizerFight>,
     pub collection: Option<OrganizerCollectionPreview>,
     pub collection_resolutions: Vec<OrganizerCollectionResolution>,
     /// The county as the player sees it this period, absent for a campaign with no county review.
@@ -438,11 +440,14 @@ impl OrganizerClient {
         }
     }
 
-    /// A plan to take up a line that we hold by now is over, so the routine is the plan again.
-    fn drop_a_plan_for_a_held_line(&mut self) {
+    /// A plan to take up a line that we hold by now is over, and so is an investigation that the period since
+    /// `last` carried out, so the routine is the plan again.
+    fn drop_a_plan_that_is_over(&mut self, last: Option<u64>) {
         let choice = self.choice();
         let over = self.view.as_ref().is_some_and(|view| {
             super::doctrine::refusal(view, choice) == Some(OrganizerRefusal::DoctrineAlreadyHeld)
+                || last.is_some_and(|last| last < view.period)
+                    && super::organize_sites::just_investigated(view, choice)
         });
         if let Some(draft) = self.draft.as_mut().filter(|_| over) {
             draft.choice = OrganizerChoice::Hold;
@@ -876,10 +881,11 @@ impl OrganizerClient {
         self.aid = snapshot.aid;
         self.pending_aid = snapshot.pending_aid;
         self.aid_resolutions = snapshot.aid_resolutions;
+        self.fights = snapshot.fights;
         self.install_body(context, snapshot.body, snapshot.body_scope);
-        self.view = Some(snapshot.view);
+        let last = self.view.replace(snapshot.view).map(|view| view.period);
         self.commitment = snapshot.pending;
-        self.drop_a_plan_for_a_held_line();
+        self.drop_a_plan_that_is_over(last);
         self.status_due = false;
         session.set_organizer_control_pending(false);
         // The fixed footer renders acknowledgement. Keep the message line for
@@ -1175,6 +1181,11 @@ impl Plugin for OrganizerPlugin {
         super::events::install(app);
         super::interface_tour::install(app);
         super::tooltip::install(app);
+        super::strike_cards::install_tips(app);
+        super::organize_cards::install_tips(app);
+        super::meeting_cards::install_tips(app);
+        super::campaign_cards::install_tips(app);
+        super::abroad_cards::install_tips(app);
         super::contact_tips::install(app);
         super::doctrine_tips::install(app);
     }

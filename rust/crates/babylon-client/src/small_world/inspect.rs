@@ -157,7 +157,7 @@ fn money_rows(picture: &Picture, party: Party, rows: &mut Rows) -> Result<(), Fr
             if sum != 0 {
                 rows.push((
                     format!("{word} · {}", kind.label()),
-                    human_numbers::currency(sum),
+                    human_numbers::money(sum),
                 ));
             }
         }
@@ -174,7 +174,7 @@ fn cash_row(result: &PeriodResult, party: Party, rows: &mut Rows) -> Result<(), 
         .find(|(held, _)| *held == account)
         .map(|(_, amount)| amount.micro_units())
         .ok_or_else(|| missing(&format!("no cash for {}", party.label())))?;
-    rows.push(row("Cash at the close", human_numbers::currency(cash)));
+    rows.push(row("Cash at the close", human_numbers::money(cash)));
     Ok(())
 }
 
@@ -280,7 +280,7 @@ fn workplace_rows(
             if let Some(good) = Good::from_good(*good) {
                 rows.push((
                     format!("Posted price · {}", good_name(good)),
-                    human_numbers::currency(*price),
+                    human_numbers::money(*price),
                 ));
             }
         }
@@ -370,7 +370,7 @@ fn set_members(picture: &Picture, id: &str) -> Option<Vec<(String, String)>> {
             members
                 .into_iter()
                 .filter(|(_, v)| **v > 0)
-                .map(|(m, v)| (m, human_numbers::currency(*v)))
+                .map(|(m, v)| (m, human_numbers::money(*v)))
                 .collect(),
         )
     }

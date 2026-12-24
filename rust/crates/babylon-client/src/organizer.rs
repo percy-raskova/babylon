@@ -7,6 +7,7 @@ use crate::observer::Perspective;
 #[cfg(test)]
 use babylon_persistence::ArchiveEvidenceClass;
 mod abroad;
+mod abroad_cards;
 mod action_style;
 mod amount_editor;
 mod archive_nav;
@@ -23,9 +24,11 @@ mod evidence;
 mod hearing;
 pub(crate) mod land;
 mod meeting;
+mod meeting_cards;
 mod membership;
 pub(crate) mod navigation;
 
+mod part_walkout;
 mod partner_copy;
 mod presentation;
 
@@ -34,6 +37,7 @@ mod tooltip;
 
 mod board;
 mod campaign;
+mod campaign_cards;
 mod closing_report;
 mod contact;
 mod contact_table;
@@ -51,12 +55,16 @@ mod government;
 mod government_read;
 mod government_words;
 mod next_move;
+mod organize_cards;
 mod organize_sites;
 mod organizing_demand;
 mod pay_cuts;
 pub(crate) mod processing_feedback;
 mod reading_entry;
 pub(crate) mod resource_hud;
+mod rule_boxes;
+mod sheets;
+mod strike_cards;
 mod strike_fund;
 mod strike_sites;
 mod table_room;
@@ -543,6 +551,7 @@ pub(crate) mod tests {
             aid: Vec::new(),
             pending_aid: Vec::new(),
             aid_resolutions: Vec::new(),
+            fights: Vec::new(),
             city_pd_encounters: vec![encounter_fixture()],
             view,
             pending: None,
@@ -1068,6 +1077,7 @@ pub(crate) mod tests {
                     aid: Vec::new(),
                     pending_aid: Vec::new(),
                     aid_resolutions: Vec::new(),
+                    fights: Vec::new(),
                     city_pd_encounters: Vec::new(),
                     view: client.view.clone().expect("the fixture value clones"),
                     pending: Some(accepted.clone()),
@@ -1203,6 +1213,7 @@ pub(crate) mod tests {
                         aid: Vec::new(),
                         pending_aid: Vec::new(),
                         aid_resolutions: Vec::new(),
+                        fights: Vec::new(),
                         city_pd_encounters: Vec::new(),
                         view: client.view.clone().expect("the fixture value clones"),
                         pending: None,

@@ -103,7 +103,7 @@ pub(crate) fn compose(statement: &SiteStatementSummary) -> Vec<Vec<DossierSegmen
                     tone: DossierTone::BoneDim,
                 },
                 DossierSegment {
-                    text: human_numbers::currency(opening.micro_units()),
+                    text: human_numbers::money(opening.micro_units()),
                     tone: DossierTone::Bone,
                 },
                 DossierSegment {
@@ -111,7 +111,7 @@ pub(crate) fn compose(statement: &SiteStatementSummary) -> Vec<Vec<DossierSegmen
                     tone: DossierTone::Gold,
                 },
                 DossierSegment {
-                    text: human_numbers::currency(closing.micro_units()),
+                    text: human_numbers::money(closing.micro_units()),
                     tone: DossierTone::Bone,
                 },
             ]

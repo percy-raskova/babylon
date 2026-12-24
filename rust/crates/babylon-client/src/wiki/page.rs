@@ -27,6 +27,7 @@
 //! first card is painted with the line that says the page is being read
 //! under it.
 
+use babylon_interface::kit::card_table;
 use babylon_material_circuit::{CompanyId, SiteId};
 use babylon_persistence::archive_revision::{
     ArchiveDossierBounds, ArchiveDossierLink, ArchiveDossierRead, ArchiveDossierState,
@@ -45,10 +46,12 @@ use bevy::text::LineBreak;
 use crate::class_graph::read::ClassGraphReading;
 use crate::decision_surface::{DeclaredSurface, SurfaceId};
 use crate::dossier;
-use crate::navigation::{Navigation, NavigationSnapshot, Place};
+use crate::navigation::{Navigation, NavigationSnapshot, Place, PopoverKind};
 use crate::observer::{ObservationContext, ObserverSession, Perspective};
-use crate::observer_focus::{ObserverFocusSystems, ObserverFocusTarget, ObserverKeyboardActivate};
-use crate::observer_io::ObserverSet;
+use crate::observer_focus::{
+    ObserverFocusSystems, ObserverFocusTarget, ObserverKeyboardActivate, ObserverKeyboardClaim,
+};
+use crate::observer_io::{ObservationCache, ObserverSet};
 use crate::observer_ui::{ObserverFontRole, ObserverFrame, ObserverUiState};
 use crate::organizer::{wiki_facts, OrganizerClient};
 use crate::palette;
@@ -228,6 +231,10 @@ pub enum WikiZone {
 #[derive(Component, Debug)]
 pub struct WikiPageRoot;
 
+/// The part of the panel that scrolls. The controls stand over it, so Close stays in view on a long page.
+#[derive(Component, Debug)]
+struct WikiPageBody;
+
 /// The places-panel container; the repaint shows it only when the page has
 /// subject links.
 #[derive(Component, Debug)]
@@ -392,10 +399,15 @@ impl WikiReadIdentity<'_> {
         Some(request)
     }
 
+    /// The committed observation the session shows now.
+    fn committed_snapshot(&self) -> Option<&ObserverEconomySnapshot> {
+        self.frame.as_ref()?.for_session(self.session.as_ref()?)
+    }
+
     /// The request of the page of `target` before the class reading joins it.
     fn asked(&self, target: &WikiPageTarget) -> Option<CardRequest> {
         let session = self.session.as_ref()?;
-        let snapshot = self.frame.as_ref()?.for_session(session)?;
+        let snapshot = self.committed_snapshot()?;
         let mut request = page_request(target, self.campaign.0, session, snapshot)?;
         if let Some(organizer) = self.organizer.as_ref() {
             request.known = wiki_facts::known(organizer, session, &request.subject, request.tick);
@@ -497,6 +509,7 @@ fn drive_wiki_page(
     navigation: Res<WikiNavigation>,
     mut fetch: ResMut<WikiFetchState>,
     installed: Res<InstalledWikiPage>,
+    observation: Option<Res<ObservationCache>>,
     position: Navigation,
 ) {
     if !page_conditions_open(position.snapshot()) {
@@ -523,7 +536,24 @@ fn drive_wiki_page(
         return;
     }
     let read_request = request.clone();
-    let task = AsyncComputeTaskPool::get().spawn(async move { fetch_page(read_request) });
+    // The page starts from what the client already read of this period: reading the country again takes most of a
+    // minute. Each card still checks that what it is handed is of the period the page asks for.
+    let (reader, cursor) = observation
+        .as_ref()
+        .filter(|_| request.visibility == ObserverVisibility::FullObserver)
+        .and_then(|observation| observation.full_evidence(request.campaign))
+        .unzip();
+    let saved = observation.and_then(|observation| observation.saved_readings(request.campaign));
+    let snapshot = identity.committed_snapshot().cloned();
+    let task = AsyncComputeTaskPool::get().spawn(async move {
+        let held = access::PageReads {
+            reader,
+            cursor,
+            saved,
+            snapshot,
+        };
+        access::over_one_reading(held, || fetch_page(read_request))
+    });
     *fetch = WikiFetchState::InFlight {
         target,
         request,
@@ -607,6 +637,26 @@ fn apply_wiki_controls(
     }
 }
 
+/// Escape closes the page that is open, before any other owner of the key reads it: the game's menu is one more
+/// press away.
+fn escape_closes_the_page(
+    keys: Res<ButtonInput<KeyCode>>,
+    navigation: Res<WikiNavigation>,
+    position: Navigation,
+    mut claimed: ResMut<ObserverKeyboardClaim>,
+    mut controls: MessageWriter<WikiControl>,
+) {
+    if keys.just_pressed(KeyCode::Escape)
+        && !claimed.claimed(KeyCode::Escape)
+        && position.popover().and_then(PopoverKind::of).is_none()
+        && !position.touring()
+        && page_visible(&navigation, position.snapshot())
+    {
+        claimed.claim(KeyCode::Escape);
+        controls.write(WikiControl::Close);
+    }
+}
+
 /// Repaint the page panel from the installed read and navigation.
 #[allow(clippy::too_many_arguments, reason = "system parameters")]
 fn repaint_wiki_page(
@@ -619,11 +669,12 @@ fn repaint_wiki_page(
     position: Navigation,
     zones: Query<(Entity, &WikiZone)>,
     mut panels: Query<&mut Node, With<WikiPlacesPanel>>,
-    mut roots: Query<(&mut Visibility, &mut ScrollPosition), With<WikiPageRoot>>,
+    mut roots: Query<&mut Visibility, With<WikiPageRoot>>,
+    mut bodies: Query<&mut ScrollPosition, With<WikiPageBody>>,
     mut shown: Local<Option<WikiPageTarget>>,
 ) {
     let visible = page_visible(&navigation, position.snapshot());
-    let Ok((mut root, mut scroll)) = roots.single_mut() else {
+    let (Ok(mut root), Ok(mut scroll)) = (roots.single_mut(), bodies.single_mut()) else {
         return;
     };
     start_new_page_at_top(&mut shown, navigation.current(), &mut scroll);
@@ -1390,7 +1441,6 @@ fn spawn_wiki_page(mut commands: Commands) {
                 flex_direction: FlexDirection::Column,
                 row_gap: px(12),
                 padding: UiRect::all(px(24)),
-                overflow: Overflow::scroll_y(),
                 ..default()
             },
             // Opaque: the page covers the map and the dossier, and their text
@@ -1402,77 +1452,90 @@ fn spawn_wiki_page(mut commands: Commands) {
             WikiPageRoot,
             TabGroup::new(21),
         ))
-        .with_children(|page| {
-            page.spawn((
-                Text::new(""),
-                TextColor(palette::BONE),
-                TextFont {
-                    font_size: FontSize::Px(24.0),
-                    ..default()
-                },
-                ObserverFontRole::Display,
-                zone(WikiZone::Title),
-                ObserverFocusTarget::reading(None),
-            ));
-            page.spawn((
-                Text::new(""),
-                TextColor(palette::GOLD),
-                TextFont {
-                    font_size: FontSize::Px(13.0),
-                    ..default()
-                },
-                ObserverFontRole::Body,
-                zone(WikiZone::Question),
-            ));
-            page.spawn((
-                Text::new(""),
-                TextFont::default(),
-                ObserverFontRole::Body,
-                zone(WikiZone::Status),
-            ));
-            page.spawn(wiki_gold_rule());
-            page.spawn(wiki_section_header("C A R D S"));
-            page.spawn((
-                Text::new(""),
-                TextFont::default(),
-                CARDS_FACE,
-                zone(WikiZone::Cards),
-            ));
-            page.spawn((
-                Node {
-                    display: Display::None,
-                    flex_direction: FlexDirection::Column,
-                    row_gap: px(12.0),
-                    flex_shrink: 0.0,
-                    ..default()
-                },
-                DeclaredSurface::new(WIKI_SURFACE),
-                WikiPlacesPanel,
-            ))
-            .with_children(|places| {
-                places.spawn(wiki_gold_rule());
-                places.spawn(wiki_section_header("S U B J E C T S"));
-                places.spawn((
-                    Node {
-                        flex_direction: FlexDirection::Row,
-                        flex_wrap: FlexWrap::Wrap,
-                        column_gap: px(6.0),
-                        row_gap: px(6.0),
-                        ..default()
-                    },
-                    zone(WikiZone::Places),
-                ));
-            });
-            page.spawn(wiki_gold_rule());
-            page.spawn((
+        .with_children(|panel| {
+            panel.spawn((
                 Node {
                     flex_direction: FlexDirection::Row,
                     column_gap: px(8.0),
+                    flex_shrink: 0.0,
                     ..default()
                 },
                 zone(WikiZone::Actions),
             ));
+            panel.spawn(wiki_gold_rule());
+            panel
+                .spawn((
+                    card_table::scrolling(card_table::filling(card_table::file(12.0))),
+                    DeclaredSurface::new(WIKI_SURFACE),
+                    WikiPageBody,
+                ))
+                .with_children(spawn_page_body);
         });
+}
+
+/// The zones of the page itself, which scroll under its controls.
+fn spawn_page_body(page: &mut ChildSpawnerCommands) {
+    let zone = |kind: WikiZone| (kind, DeclaredSurface::new(WIKI_SURFACE));
+    page.spawn((
+        Text::new(""),
+        TextColor(palette::BONE),
+        TextFont {
+            font_size: FontSize::Px(24.0),
+            ..default()
+        },
+        ObserverFontRole::Display,
+        zone(WikiZone::Title),
+        ObserverFocusTarget::reading(None),
+    ));
+    page.spawn((
+        Text::new(""),
+        TextColor(palette::GOLD),
+        TextFont {
+            font_size: FontSize::Px(13.0),
+            ..default()
+        },
+        ObserverFontRole::Body,
+        zone(WikiZone::Question),
+    ));
+    page.spawn((
+        Text::new(""),
+        TextFont::default(),
+        ObserverFontRole::Body,
+        zone(WikiZone::Status),
+    ));
+    page.spawn(wiki_gold_rule());
+    page.spawn(wiki_section_header("C A R D S"));
+    page.spawn((
+        Text::new(""),
+        TextFont::default(),
+        CARDS_FACE,
+        zone(WikiZone::Cards),
+    ));
+    page.spawn((
+        Node {
+            display: Display::None,
+            flex_direction: FlexDirection::Column,
+            row_gap: px(12.0),
+            flex_shrink: 0.0,
+            ..default()
+        },
+        DeclaredSurface::new(WIKI_SURFACE),
+        WikiPlacesPanel,
+    ))
+    .with_children(|places| {
+        places.spawn(wiki_gold_rule());
+        places.spawn(wiki_section_header("S U B J E C T S"));
+        places.spawn((
+            Node {
+                flex_direction: FlexDirection::Row,
+                flex_wrap: FlexWrap::Wrap,
+                column_gap: px(6.0),
+                row_gap: px(6.0),
+                ..default()
+            },
+            zone(WikiZone::Places),
+        ));
+    });
 }
 
 /// The shown page panel, as the world behind it meets it.
@@ -1526,6 +1589,7 @@ impl Plugin for WikiPlugin {
         app.init_resource::<WikiNavigation>()
             .init_resource::<InstalledWikiPage>()
             .init_resource::<WikiFetchState>()
+            .init_resource::<ObserverKeyboardClaim>()
             .add_message::<WikiControl>()
             .add_systems(Startup, spawn_wiki_page)
             .add_systems(
@@ -1543,6 +1607,13 @@ impl Plugin for WikiPlugin {
                     .before(ObserverSet::Paint),
             )
             .add_systems(
+                Update,
+                escape_closes_the_page
+                    .run_if(resource_exists::<ButtonInput<KeyCode>>)
+                    .in_set(ObserverSet::Input)
+                    .before(crate::observer_ui::keyboard),
+            )
+            .add_systems(
                 PreUpdate,
                 wiki_focus_eligibility.in_set(ObserverFocusSystems::Eligibility),
             )
@@ -1555,7 +1626,7 @@ impl Plugin for WikiPlugin {
 mod tests {
     use super::*;
     use crate::atlas::CountyAtlas;
-    use crate::navigation::{support, MapRail, NavigationSnapshot, PopoverKind};
+    use crate::navigation::{support, MapRail, NavigationSnapshot};
     use crate::organizer::tests as organizer_fixtures;
     use crate::test_support::{EnvVarGuard, HeadlessVisibilityPlugin};
     use crate::ui::dossier_card::DossierCampaignId;
@@ -2701,7 +2772,7 @@ mod tests {
         );
         assert!(shown.contains(fixtures::USED_METHOD), "{shown}");
         assert!(
-            shown.contains("Member 0a0b0c0d | taken in period 3"),
+            shown.contains("Dale Brook | taken in period 3"),
             "our own detained member is ours to know:\n{shown}"
         );
         assert!(
@@ -2724,7 +2795,7 @@ mod tests {
             assert!(!shown.contains(hidden), "{hidden} shows in play:\n{shown}");
         }
         assert!(
-            shown.contains("known-only view | campaign"),
+            shown.contains("known-only view | committed"),
             "the page cites the view its cards read:\n{shown}"
         );
     }
@@ -3099,16 +3170,16 @@ mod tests {
                 })
             }),
         );
-        assert_eq!(read.cards.len(), 12);
+        assert_eq!(read.cards.len(), 13);
         let lines = fixtures::lines(&wiki_card_rows(Some(&read), "Wayne metal-parts workplace"));
         let shown = lines.join("\n");
         assert_eq!(
             count_of(&lines, MISSING_TEXT),
             1,
-            "eleven cards share one absence, and it is said once:\n{shown}"
+            "twelve cards share one absence, and it is said once:\n{shown}"
         );
         assert_eq!(
-            count_of(&lines, "The same holds for 10 other cards on this page."),
+            count_of(&lines, "The same holds for 11 other cards on this page."),
             1,
             "the page says how many cards the one line stands for:\n{shown}"
         );
@@ -3631,12 +3702,49 @@ mod tests {
         );
     }
 
+    #[test]
+    fn escape_closes_the_open_page_and_is_claimed_from_the_game_menu() {
+        let mut app = plugin_app(current_read(), WikiFetchState::Idle);
+        let press = |app: &mut App| {
+            let mut keys = ButtonInput::<KeyCode>::default();
+            keys.press(KeyCode::Escape);
+            app.insert_resource(keys)
+                .insert_resource(ObserverKeyboardClaim::default());
+            app.update();
+            app.world()
+                .resource::<ObserverKeyboardClaim>()
+                .claimed(KeyCode::Escape)
+        };
+        assert!(press(&mut app), "the page takes the key");
+        assert_eq!(app.world().resource::<WikiNavigation>().current(), None);
+        assert!(!press(&mut app), "with no page open the menu gets it");
+    }
+
+    #[test]
+    fn close_stands_over_the_part_that_scrolls() {
+        let mut app = plugin_app(current_read(), WikiFetchState::Idle);
+        let close = control_entity(&mut app, &WikiControl::Close);
+        let world = app.world_mut();
+        let body = world
+            .query_filtered::<Entity, With<WikiPageBody>>()
+            .single(world)
+            .expect("one page body");
+        let mut above = Vec::new();
+        let mut at = close;
+        while let Some(parent) = world.get::<ChildOf>(at) {
+            at = parent.parent();
+            above.push(at);
+        }
+        assert!(!above.contains(&body), "Close would scroll away");
+        assert!(world.get::<WikiPageRoot>(at).is_some());
+    }
+
     // Fault 14: a newly opened page starts at the top.
 
     fn page_scroll(app: &mut App) -> f32 {
         let world = app.world_mut();
         world
-            .query_filtered::<&ScrollPosition, With<WikiPageRoot>>()
+            .query_filtered::<&ScrollPosition, With<WikiPageBody>>()
             .single(world)
             .expect("one page panel")
             .y
@@ -3645,7 +3753,7 @@ mod tests {
     fn scroll_page_to(app: &mut App, y: f32) {
         let world = app.world_mut();
         world
-            .query_filtered::<&mut ScrollPosition, With<WikiPageRoot>>()
+            .query_filtered::<&mut ScrollPosition, With<WikiPageBody>>()
             .single_mut(world)
             .expect("one page panel")
             .y = y;

@@ -3,7 +3,7 @@
 
 use super::{aid, doctrine, support};
 use babylon_practice_contract::{
-    DoctrineStudy, OrganizerChoice, OrganizerConfig, OrganizerDoctrinePayment,
+    DoctrineStudy, OrganizerActParties, OrganizerChoice, OrganizerConfig, OrganizerDoctrinePayment,
     OrganizerDoctrineStudy, OrganizerError, OrganizerOutcome, OrganizerPeriodJournal,
     OrganizerPeriodJournalEntries, OrganizerRefusal, OrganizerState, OrganizerTimeUse, TreeKind,
     BINDING_MEETINGS, CLOSED_CELLS, CRITICISM_AND_SELF_CRITICISM, FROM_THE_MASSES_TO_THE_MASSES,
@@ -16,21 +16,21 @@ const STANDING_HOURS: u64 = 8;
 
 /// The body's household hours a period: more than the body's standing hours, so the standing hours
 /// bind.
-const HOUSEHOLD_HOURS: u64 = 40;
+pub(super) const HOUSEHOLD_HOURS: u64 = 40;
 
 /// Closed cells' money price, in micros: 100 dollars.
 const CLOSED_CELLS_PRICE: i128 = 100_000_000;
 
 /// A campaign played period by period from its opening, keeping the whole journal.
-struct Campaign {
-    config: OrganizerConfig,
-    state: OrganizerState,
-    journal: OrganizerPeriodJournal,
+pub(super) struct Campaign {
+    pub(super) config: OrganizerConfig,
+    pub(super) state: OrganizerState,
+    pub(super) journal: OrganizerPeriodJournal,
 }
 
 impl Campaign {
     /// The doctrine campaign with the organizer body shaped as the national campaign's.
-    fn open() -> Self {
+    pub(super) fn open() -> Self {
         let mut config = doctrine::declaring();
         config.participants[0].available_hours = STANDING_HOURS;
         config.participants[0].commitments[0].hours = STANDING_HOURS;
@@ -50,7 +50,7 @@ impl Campaign {
 
     /// Resolve the next period with `choice`, the body's household giving `household` hours and the
     /// organization's account able to pay `funds_micros`; check the evidence and keep it.
-    fn play_with(
+    pub(super) fn play_with(
         &mut self,
         choice: Option<OrganizerChoice>,
         household: u64,
@@ -97,11 +97,11 @@ impl Campaign {
         resolved.journal
     }
 
-    fn play(&mut self, choice: OrganizerChoice) -> OrganizerPeriodJournalEntries {
+    pub(super) fn play(&mut self, choice: OrganizerChoice) -> OrganizerPeriodJournalEntries {
         self.play_with(Some(choice), HOUSEHOLD_HOURS, 0)
     }
 
-    fn refusal(&self, choice: OrganizerChoice) -> Option<OrganizerRefusal> {
+    pub(super) fn refusal(&self, choice: OrganizerChoice) -> Option<OrganizerRefusal> {
         babylon_practice_contract::preview_organizer(
             &self.config,
             &self.state,
@@ -113,16 +113,20 @@ impl Campaign {
 }
 
 /// The period's one receipt: its outcome and the hours it paid.
-fn paid(entries: &OrganizerPeriodJournalEntries) -> (OrganizerOutcome, u64) {
+pub(super) fn paid(entries: &OrganizerPeriodJournalEntries) -> (OrganizerOutcome, u64) {
     let receipt = &entries.receipts[0];
     (receipt.outcome, receipt.hours_spent)
 }
 
 /// The act's cost and the outcome's writes of the period's receipt, as the event store files them.
-fn act(entries: &OrganizerPeriodJournalEntries) -> ((u64, i128), Vec<String>) {
+fn act(
+    config: &OrganizerConfig,
+    entries: &OrganizerPeriodJournalEntries,
+) -> ((u64, i128), Vec<String>) {
     let events = babylon_practice_contract::organizer_receipt_events(
         &entries.receipts[0],
         Some(entries),
+        &OrganizerActParties::of(config),
         [7; 32],
         0,
     )
@@ -195,7 +199,7 @@ fn a_node_the_period_cannot_pay_is_studied_and_adopted_when_its_hours_are_paid()
         vec![(CRITICISM_AND_SELF_CRITICISM, 7)]
     );
     assert_eq!(
-        act(&first),
+        act(&campaign.config, &first),
         ((7, 0), vec!["organizer/DoctrineStudied".to_owned()]),
         "a study period is an act of the node costing the hours it paid"
     );
@@ -216,7 +220,7 @@ fn a_node_the_period_cannot_pay_is_studied_and_adopted_when_its_hours_are_paid()
     );
     assert_eq!(doctrine::studying(&campaign.state), vec![]);
     assert_eq!(
-        act(&second),
+        act(&campaign.config, &second),
         ((8, 0), vec!["organizer/DoctrineDeclared".to_owned()]),
         "the adoption act costs the node's whole price"
     );
@@ -241,7 +245,7 @@ fn a_twelve_hour_node_with_six_hours_free_is_adopted_on_its_second_study_period(
         first.doctrine_payment, None,
         "no money moves while the node is studied"
     );
-    assert_eq!(act(&first).0, (6, 0));
+    assert_eq!(act(&campaign.config, &first).0, (6, 0));
     assert_eq!(doctrine::studying(&campaign.state), vec![(CLOSED_CELLS, 6)]);
 
     let second = campaign.play_with(
@@ -266,7 +270,7 @@ fn a_twelve_hour_node_with_six_hours_free_is_adopted_on_its_second_study_period(
     );
     assert_eq!(doctrine::studying(&campaign.state), vec![]);
     assert_eq!(
-        act(&second).0,
+        act(&campaign.config, &second).0,
         (12, CLOSED_CELLS_PRICE),
         "the adoption act carries the node's whole hours and money"
     );

@@ -70,7 +70,7 @@ fn money_row(label: &str, value: &Currency) -> Vec<DossierSegment> {
             tone: DossierTone::BoneDim,
         },
         DossierSegment {
-            text: human_numbers::currency(value.micro_units()),
+            text: human_numbers::money(value.micro_units()),
             tone: DossierTone::Bone,
         },
     ]
@@ -99,7 +99,7 @@ pub(crate) fn compose(statement: &SiteStatementSummary) -> Vec<Vec<DossierSegmen
         ("Tax income", &lines.tax_income),
         ("Public transfers received", &lines.public_transfer_income),
         ("Distributions received", &lines.distribution_income),
-        ("Gifts received", &lines.gift_income),
+        ("Debts written off by its makers", &lines.gift_income),
         ("Idle labor expense", &lines.idle_labor_expense),
         ("Handling expense", &lines.handling_expense),
         (
@@ -115,7 +115,7 @@ pub(crate) fn compose(statement: &SiteStatementSummary) -> Vec<Vec<DossierSegmen
         ("Final demand outlay", &lines.final_demand_outlay),
         ("Unused service expense", &lines.unused_service_expense),
         ("Public transfers paid", &lines.public_transfer_expense),
-        ("Gift expense", &lines.gift_expense),
+        ("Unpaid bills written off", &lines.gift_expense),
         (
             "Agency observation labor expense",
             &lines.agency_observation_labor_expense,

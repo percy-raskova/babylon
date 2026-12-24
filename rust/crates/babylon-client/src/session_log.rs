@@ -194,6 +194,7 @@ fn log_requests(
             },
             CampaignBrowserCommand::CloseComparison => "comparison_close",
             CampaignBrowserCommand::Refresh => "campaign_refresh",
+            CampaignBrowserCommand::Save(_) => "campaign_row",
         };
         scoped_info!(session, command = name, "observer command requested");
     }

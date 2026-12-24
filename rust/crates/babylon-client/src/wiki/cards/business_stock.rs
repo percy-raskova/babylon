@@ -49,17 +49,13 @@ fn render(request: &CardRequest) -> CardOutcome {
     let Some(site) = request.workplace_site else {
         return CardOutcome::Missing(NO_BOUND_SITE.to_owned());
     };
-    let reader = match access::economy_reader(request.visibility) {
-        Ok(reader) => reader,
-        Err(error) => return CardOutcome::Refused(error.to_string()),
-    };
-    match reader.snapshot(request.campaign, request.tick) {
-        Ok(snapshot) if snapshot_identity_matches(&snapshot, request) => {
-            inventory_outcome(bound_site_inventory(&snapshot, site))
+    access::with_committed_snapshot(request, |snapshot| {
+        if snapshot_identity_matches(snapshot, request) {
+            inventory_outcome(bound_site_inventory(snapshot, site))
+        } else {
+            CardOutcome::Refused(SOURCE_CHANGED.to_owned())
         }
-        Ok(_) => CardOutcome::Refused(SOURCE_CHANGED.to_owned()),
-        Err(error) => CardOutcome::Refused(error.to_string()),
-    }
+    })
 }
 
 /// The returned snapshot must be the exact committed observation the page
@@ -108,15 +104,14 @@ fn inventory_outcome(inventory: Option<&[ProductionStock]>) -> CardOutcome {
     }
 }
 
-/// Pure composition: one row per returned stock row, in the returned order,
-/// with every published field.
+/// Pure composition: one row per returned stock row, in the returned order.
 #[must_use]
 pub(crate) fn compose(inventory: &[ProductionStock]) -> Vec<Vec<DossierSegment>> {
     inventory.iter().map(stock_row).collect()
 }
 
 /// One published stock row: the material label, its exact quantity and unit,
-/// then the material identities the row carries.
+/// and no code: the label names the good.
 fn stock_row(stock: &ProductionStock) -> Vec<DossierSegment> {
     vec![
         DossierSegment {
@@ -126,10 +121,6 @@ fn stock_row(stock: &ProductionStock) -> Vec<DossierSegment> {
         DossierSegment {
             text: quantity_text(stock),
             tone: DossierTone::Bone,
-        },
-        DossierSegment {
-            text: format!(" | good {} | unit {}", stock.good_id, stock.unit_id),
-            tone: DossierTone::Dim,
         },
     ]
 }
@@ -203,25 +194,11 @@ mod tests {
     }
 
     #[test]
-    fn stock_rows_keep_the_returned_order_with_every_published_field() {
+    fn stock_rows_keep_the_returned_order_and_show_no_codes() {
         let rows = compose(&inventory());
         assert_eq!(rows.len(), 2);
-        assert_eq!(
-            row_text(&rows[0]),
-            format!(
-                "Flour  1,200 kg | good {} | unit {}",
-                identity_hex(0x3f),
-                identity_hex(0x9a)
-            )
-        );
-        assert_eq!(
-            row_text(&rows[1]),
-            format!(
-                "Bottled water  0 case | good {} | unit {}",
-                identity_hex(0x2b),
-                identity_hex(0x77)
-            )
-        );
+        assert_eq!(row_text(&rows[0]), "Flour  1,200 kg");
+        assert_eq!(row_text(&rows[1]), "Bottled water  0 case");
     }
 
     #[test]
@@ -244,14 +221,7 @@ mod tests {
     #[test]
     fn an_empty_published_unit_adds_no_trailing_space() {
         let rows = compose(&[stock(0x3f, 0x9a, "Flour", "", 7)]);
-        assert_eq!(
-            row_text(&rows[0]),
-            format!(
-                "Flour  7 | good {} | unit {}",
-                identity_hex(0x3f),
-                identity_hex(0x9a)
-            )
-        );
+        assert_eq!(row_text(&rows[0]), "Flour  7");
     }
 
     #[test]

@@ -13,13 +13,13 @@ use babylon_practice_contract as practice_contract;
 use practice_contract::{
     CountyDebtOrder, EventActor, EventCost, EventPractice, GridCell, LawJurisdiction, LawValue,
     Lever, MembershipDecision, OrganizationDetentions, OrganizationMemberId, OrganizationWorkplace,
-    OrganizerBill, OrganizerCampaignPayment, OrganizerChoice, OrganizerConfig,
-    OrganizerElectionBook, OrganizerElectionCycle, OrganizerElectionTerms, OrganizerError,
-    OrganizerMaterialSupport, OrganizerMemberHours, OrganizerOutcome, OrganizerPartyTerms,
-    OrganizerPeriodJournal, OrganizerProgramme, OrganizerRate, OrganizerRefusal, OrganizerState,
-    OrganizerWorkplaceReach, PartyLine, PracticeId, PublicVenuePolicy, PublicVenueRecord,
-    PublicVenueRecordKind, ResolvedOrganizerPeriod, Road, MICHIGAN_COUNTY_FILING_FEE_MICROS,
-    MICHIGAN_QUALIFYING_PETITION_MINIMUM, SOCIAL_INVESTIGATION,
+    OrganizerActParties, OrganizerBill, OrganizerCampaignPayment, OrganizerChoice, OrganizerConfig,
+    OrganizerDoctrineTerms, OrganizerElectionBook, OrganizerElectionCycle, OrganizerElectionTerms,
+    OrganizerError, OrganizerMaterialSupport, OrganizerMemberHours, OrganizerOutcome,
+    OrganizerPartyTerms, OrganizerPeriodJournal, OrganizerProgramme, OrganizerRate,
+    OrganizerRefusal, OrganizerState, OrganizerWorkplaceReach, PartyLine, PracticeId,
+    PublicVenuePolicy, PublicVenueRecord, PublicVenueRecordKind, ResolvedOrganizerPeriod, Road,
+    MICHIGAN_COUNTY_FILING_FEE_MICROS, MICHIGAN_QUALIFYING_PETITION_MINIMUM, SOCIAL_INVESTIGATION,
 };
 
 use super::{agitation, aid, doctrine, growth, organization, slices, support};
@@ -539,9 +539,14 @@ fn a_filing_pays_the_fee_from_the_organizations_account() {
     assert_eq!(campaign.candidacies[0].receipt_id, receipt.receipt_id);
     practice_contract::validate_organizer_period_entries(&config, &filed.journal)
         .expect("the period's evidence is valid");
-    let events =
-        practice_contract::organizer_receipt_events(receipt, Some(&filed.journal), [7; 32], 0)
-            .expect("the receipt's events");
+    let events = practice_contract::organizer_receipt_events(
+        receipt,
+        Some(&filed.journal),
+        &OrganizerActParties::of(&config),
+        [7; 32],
+        0,
+    )
+    .expect("the receipt's events");
     assert_eq!(
         events.act.cost,
         EventCost {
@@ -672,7 +677,7 @@ fn a_canvass_reaches_a_door_and_the_readiness_at_its_hex_reaches_more() {
 #[test]
 fn every_doctrine_trunk_may_campaign_and_no_node_changes_an_act_of_the_campaign() {
     let mut config = campaigning();
-    config.doctrine = Some(practice_contract::OrganizerDoctrineTerms {});
+    config.doctrine = Some(OrganizerDoctrineTerms::default());
     config.strike = Some(practice_contract::OrganizerStrikeTerms {
         site_id: [21; 32],
         unit_id: [22; 32],
@@ -766,6 +771,8 @@ fn each_act_of_the_campaign_files_in_its_cell_of_the_grid() {
             cell(GridCell::ROW_PROJECT_POWER, GridCell::COLUMN_OTHER_ACTORS),
         ),
     ];
+    let config = support::config();
+    let parties = OrganizerActParties::of(&config);
     for (choice, practice, expected) in cases {
         assert_eq!(
             practice_contract::organizer_choice_cell(choice),
@@ -792,8 +799,9 @@ fn each_act_of_the_campaign_files_in_its_cell_of_the_grid() {
             contact_product_id: None,
             time_use: vec![],
         };
-        let events = practice_contract::organizer_receipt_events(&receipt, None, [7; 32], 0)
-            .expect("the receipt's events");
+        let events =
+            practice_contract::organizer_receipt_events(&receipt, None, &parties, [7; 32], 0)
+                .expect("the receipt's events");
         assert_eq!(events.act.cell, Some(expected), "{choice:?}");
         assert_eq!(
             events.act.practice,

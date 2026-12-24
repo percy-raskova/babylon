@@ -5,6 +5,7 @@
 //! keeps the difference. The rule is one pure function over exact integers.
 
 pub(crate) mod budget;
+pub(crate) mod hands;
 mod ladder;
 mod limit;
 mod rule;

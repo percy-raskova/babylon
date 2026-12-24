@@ -290,7 +290,7 @@ fn append_call(text: &mut String, view: &OrganizerView, notice: OrganizerStrikeN
                 text,
                 "Our members' pay at {} · {} an hour · {} hours in the period",
                 view.workplace_label,
-                human_numbers::currency(i128::from(pay.rate_micros_per_hour)),
+                human_numbers::money(i128::from(pay.rate_micros_per_hour)),
                 human_numbers::grouped(u128::from(pay.member_hours))
             );
         }
@@ -316,7 +316,7 @@ fn append_pay_fight(text: &mut String, client: &OrganizerClient, view: &Organize
             let _ = writeln!(
                 text,
                 "Strike fund · {}",
-                human_numbers::currency_to_cent(terms.organization_cash_micros)
+                human_numbers::money(terms.organization_cash_micros)
             );
         }
         None => text.push_str(
@@ -351,7 +351,7 @@ fn append_fund_receipts(text: &mut String, closed: Option<OrganizerStrikeFundClo
             let _ = writeln!(
                 text,
                 "Dues collected in the final period · {} from {}",
-                human_numbers::currency_to_cent(closed.dues_micros),
+                human_numbers::money(closed.dues_micros),
                 strike_fund::households(closed.dues_households)
             );
         }
@@ -367,7 +367,7 @@ fn append_fund_receipts(text: &mut String, closed: Option<OrganizerStrikeFundClo
             let _ = writeln!(
                 text,
                 "Strike pay paid in the final period · {} to {}",
-                human_numbers::currency_to_cent(closed.strike_pay_micros),
+                human_numbers::money(closed.strike_pay_micros),
                 strike_fund::households(closed.strike_pay_households)
             );
         }
@@ -409,7 +409,7 @@ fn append_county(text: &mut String, county: Option<&CountyReviewProjection>) {
         "{} · roster of period {}\nCounty cash · {}",
         county.administration_label,
         county.roster_period,
-        human_numbers::currency_to_cent(county.cash_micros)
+        human_numbers::money(county.cash_micros)
     );
     match county.session_period {
         Some(held) => {
@@ -428,7 +428,7 @@ fn append_county(text: &mut String, county: Option<&CountyReviewProjection>) {
             let _ = writeln!(
                 text,
                 "Money for relief at the last session · {}",
-                human_numbers::currency_to_cent(relief)
+                human_numbers::money(relief)
             );
         }
         None => text

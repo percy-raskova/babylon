@@ -8,13 +8,14 @@ use babylon_practice_contract as practice_contract;
 use babylon_practice_contract::{
     AgendaItemId, Band, EventCause, EventKind, EventLog, LiberalActKind, MeetingChoice, MemberRole,
     MembershipDecision, OrganizationDetentions, OrganizationHouseholdFacts, OrganizationMember,
-    OrganizationMemberId, OrganizationWorkplace, OrganizerAidCashStatus, OrganizerAidSupportStatus,
-    OrganizerAllocation, OrganizerChoice, OrganizerCommitment, OrganizerConfig,
-    OrganizerDoctrineTerms, OrganizerDuesTerms, OrganizerError, OrganizerMaterialSupport,
-    OrganizerMeetingChoiceBasis, OrganizerMeetingOrder, OrganizerOrganizationTerms,
-    OrganizerOutcome, OrganizerPeriodJournal, OrganizerPeriodTimeResources, OrganizerReceipt,
-    OrganizerRefusal, OrganizerReviewConfig, OrganizerState, OrganizerStrikeTerms, PositionKey,
-    PublicContactRecord, ResolvedOrganizerPeriod, TreeKind, TreeNodeId,
+    OrganizationMemberId, OrganizationWorkplace, OrganizerActParties, OrganizerAidCashStatus,
+    OrganizerAidSupportStatus, OrganizerAllocation, OrganizerChoice, OrganizerCommitment,
+    OrganizerConfig, OrganizerDoctrineTerms, OrganizerDuesTerms, OrganizerError,
+    OrganizerMaterialSupport, OrganizerMeetingChoiceBasis, OrganizerMeetingOrder,
+    OrganizerOrganizationTerms, OrganizerOutcome, OrganizerPeriodJournal,
+    OrganizerPeriodTimeResources, OrganizerReceipt, OrganizerRefusal, OrganizerReviewConfig,
+    OrganizerState, OrganizerStrikeTerms, PositionKey, PublicContactRecord,
+    ResolvedOrganizerPeriod, TreeKind, TreeNodeId,
 };
 
 use super::agitation;
@@ -690,7 +691,7 @@ fn struggle_past_the_free_hours_slides_and_never_refuses_the_period() {
 #[test]
 fn a_period_of_doctrine_study_leaves_the_meeting_no_organizer_hour_to_struggle_with() {
     let mut config = config();
-    config.doctrine = Some(OrganizerDoctrineTerms {});
+    config.doctrine = Some(OrganizerDoctrineTerms::default());
     practice_contract::validate_organizer_config(&config).expect("the campaign plays the tree");
     let (state, journal, _) = skipped_work(&config, 0);
     // The organizer household has 7 hours this period, short of the thesis's 8.
@@ -1030,8 +1031,14 @@ fn the_meeting_events_of_consecutive_periods_validate_in_one_log() {
         let mut ordinal = 0;
         for receipt in &entries.receipts {
             let digest = receipt.commitment_id.unwrap_or(receipt.receipt_id);
-            let act = practice_contract::organizer_receipt_events(receipt, None, digest, ordinal)
-                .expect("a receipt is an act and its outcome");
+            let act = practice_contract::organizer_receipt_events(
+                receipt,
+                None,
+                &OrganizerActParties::of(&config),
+                digest,
+                ordinal,
+            )
+            .expect("a receipt is an act and its outcome");
             log.append(act.act).expect("the act appends");
             log.append(act.outcome.expect("a receipt has an outcome"))
                 .expect("the outcome appends");

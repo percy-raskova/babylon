@@ -171,9 +171,10 @@
         :mass 0.25m
         (effects (update-node self prison/members (set surge)))))))
 
-; The rising. It is no draw: it is settled by what each side has. A tie goes to the order, and so does a prison whose
-; officers still deliver everything they did when every post was filled. A settlement holds for its term. The rule also
-; writes the number of organized people it would take, 0 where none would do.
+; The rising. It is no draw: it is settled by what each side has. A tie goes to the order, so where the officers still
+; deliver everything they did when every post was filled, more people have to be organized than they can hold by force. A
+; settlement holds for its term. The rule also writes the number of organized people it would take, 0 where it is more
+; than are held.
 ; People who are alone rise as soon as that holds, often too few to keep what they take. Where the organization gives its
 ; hours, to study or to the families, there is a line to the outside, and with it they wait until half are organized.
 (rule control-ratio/prison-p4-rising
@@ -207,9 +208,9 @@
       (if (and (> (+ study visits) 0) (> half better-from)) half better-from)))
   (when (> held 0))
   (effects
-    (update-node self prison/rises-from (set (if (< going-along 1) from 0)))
+    (update-node self prison/rises-from (set (if (> from held) 0 from)))
     (guard (and (and (> members 0) (not (= standing 1)))
-                (and quiet (and (< going-along 1) (>= members from))))
+                (and quiet (>= members from)))
       (update-node self prison/standing (set 1))
       (update-node self prison/since (set period))
       (update-node self prison/rose-with (set members)))))

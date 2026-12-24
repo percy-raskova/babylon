@@ -262,7 +262,7 @@ fn inside(row: &PrisonRow) -> String {
             count(organizing.holds_from)
         )
     } else if organizing.rises_from == 0 {
-        format!("{organized} are organized. With every post filled, no number would rise.")
+        format!("{organized} are organized. The officers can hold everyone here by force, so no number would rise.")
     } else {
         format!(
             "{organized} are organized. They can rise from {} and hold it from {}.",

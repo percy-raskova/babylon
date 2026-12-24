@@ -229,7 +229,7 @@ mod tests {
         // Risen: half of the 500 hold it, however few it took to rise (B3).
         assert_eq!(leads(PrisonStanding::Risen, 248, 120), Some(Pole::A));
         assert_eq!(leads(PrisonStanding::Risen, 250, 120), Some(Pole::B));
-        // Every post filled: no number would rise, so everyone held stands on the guards' side.
+        // The officers can hold them all by force: no number would rise, so everyone held stands on the guards' side.
         assert_eq!(
             row(PrisonStanding::Quiet, 300, 0).sides(),
             Sides { a: 500, b: 300 }

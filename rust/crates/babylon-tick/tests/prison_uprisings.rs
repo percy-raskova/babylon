@@ -304,12 +304,14 @@ fn arrests_rise_and_fall_with_the_people_out_of_work_for_their_part_alone() {
 }
 
 /// The people held rise once the organized among them, over those the officers can hold by force, pass the part of
-/// what they need that serving time quietly still gives them. A prison with every post filled does not rise.
+/// what they need that serving time quietly still gives them. Where every post is filled that part is all of it, so
+/// more have to be organized than the officers can hold by force.
 #[test]
 fn a_prison_rises_once_rising_carries_more_through_than_serving_time() {
     let organized = |members| Prison { members, ..QUIET };
-    let staffed = Prison {
-        members: 900,
+    let staffed = |members, study_hours| Prison {
+        members,
+        study_hours,
         officers: 160,
         ..QUIET
     };
@@ -320,17 +322,25 @@ fn a_prison_rises_once_rising_carries_more_through_than_serving_time() {
     };
     let mut world = World::open(
         "prison/rise",
-        &[organized(500), organized(200), staffed, cut],
+        &[
+            organized(500),
+            organized(200),
+            staffed(600, 0),
+            cut,
+            staffed(1_000, 8_000),
+        ],
     );
     world.close(1);
     assert_eq!(
         world.read("standing"),
-        [1, 0, 0, 1],
+        [1, 0, 0, 1, 1],
         "{:?}",
         world.read("members")
     );
-    assert_eq!(world.read("since"), [1, 0, 0, 1]);
-    assert_eq!(world.read("deaths"), [0; 4]);
+    assert_eq!(world.read("since"), [1, 0, 0, 1, 1]);
+    assert_eq!(world.read("deaths"), [0; 5]);
+    // 160 officers can hold 640 people by force.
+    assert_eq!(world.read("rises-from")[2..], [641, 177, 641]);
     assert!(world.read("rose-with")[0] > 360);
 }
 

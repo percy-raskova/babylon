@@ -77,8 +77,8 @@ fn weigh_after(
         member_labor_use: &closed.transition.member_labor_use,
         withheld: &withheld,
         fund_payments: &fund_payments,
-        wear: &[],
-        sold_from_stock: &[],
+        wear: &closed.wear,
+        sold_from_stock: &closed.sold_from_stock,
     };
     let funds = if asked.funded && !calls.is_empty() {
         vec![share_fund()]
@@ -461,8 +461,8 @@ fn member_shares_out_of_order_empty_whole_or_past_their_groups_hours_are_refused
         member_labor_use: &closed.transition.member_labor_use,
         withheld: &withheld,
         fund_payments: &[],
-        wear: &[],
-        sold_from_stock: &[],
+        wear: &closed.wear,
+        sold_from_stock: &closed.sold_from_stock,
     };
     assert_eq!(
         engine::weigh_pay_fight(

@@ -163,7 +163,9 @@ ADR363_the_organization_grows_before_a_call:
     reaches no one, and no call can be put there. Wayne's list goes from
     24 workplaces to 25.
 
-    R3.3 What a stoppage of the helpers costs. PF7 read a struck period's
+    R3.3 What a stoppage of the helpers costs. (Since 2026-12-24 the cost is
+    what the walkout stops, ADR349 R13; the waged part below still holds.)
+    PF7 read a struck period's
     cost as the workplace's mean unstruck profit less its profit that
     period, and the forecast's L as that mean (no profit while every waged
     hour is out, ADR349 premise 3). Where owners or unpaid family have

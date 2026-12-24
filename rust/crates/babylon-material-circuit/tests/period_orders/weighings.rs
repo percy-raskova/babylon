@@ -80,8 +80,8 @@ fn weigh_with_dues(
         member_labor_use: &closed.transition.member_labor_use,
         withheld: &withheld,
         fund_payments: &fund_payments,
-        wear: &[],
-        sold_from_stock: &[],
+        wear: &closed.wear,
+        sold_from_stock: &closed.sold_from_stock,
     };
     let standing: Vec<StrikeFund> = funds
         .iter()
@@ -373,10 +373,12 @@ fn the_people_stop_and_the_employer_gives_way_once_the_stoppage_costs_it_a_year_
 
 #[test]
 fn owners_who_lose_less_than_a_year_of_the_ask_never_give_way_and_the_people_go_back() {
-    // The farm's own profit over the twelve periods before the call averages $55. A stoppage stops that profit and
-    // costs the owners the inputs that go unused: $1,301 over the first three periods out and little after. That
-    // is under a year of the ask ($5,200), so they never give way; the farm's people stay out until what it has
-    // cost them passes a year of the ask.
+    // The farm's own profit over the twelve periods before the call averages $70. A stoppage stops that profit, but
+    // for the part on the three quarters of a period's food that the first period out still sells from stock, and
+    // costs the owners the services they bought and could not use: $520, $520 and $560 in the first three periods
+    // out, and little after the fourth. That is under a year of the ask ($5,200), so they never give way; the
+    // farm's people stay out until what it has cost them passes a year of the ask. What that food sold for, dear as
+    // it was, is no part of the count.
     let steps = run(
         with_savings(FARM_A, 100_000),
         PayFightWeighings::On,
@@ -392,8 +394,8 @@ fn owners_who_lose_less_than_a_year_of_the_ask_never_give_way_and_the_people_go_
     assert!(steps.iter().all(|step| step.weighed.gave_way.is_empty()));
     assert_eq!(
         steps[14].weighed.book.employer_count(FARM_A.site_id(), 15),
-        Ok(Currency::from_micro_units(1_300_613_859)),
-        "three periods out cost the owners the farm's own loss and the profit it made at work"
+        Ok(Currency::from_micro_units(1_757_717_076)),
+        "three periods out cost the owners the services they could not use and the profit on what they did not make"
     );
     let decisions: Vec<Option<Stoppage>> = steps
         .iter()
@@ -551,8 +553,8 @@ fn run_paying(opening: Period, payment: OrganizationPaymentOrder) -> Vec<Step> {
             member_labor_use: &closed.transition.member_labor_use,
             withheld: &withheld,
             fund_payments: &fund_payments,
-            wear: &[],
-            sold_from_stock: &[],
+            wear: &closed.wear,
+            sold_from_stock: &closed.sold_from_stock,
         };
         let (calls, funds) = if number >= 3 {
             (vec![call(SHOP_A, NATIONAL_STEPS)], vec![fund(SHOP_A)])
@@ -677,8 +679,8 @@ fn payments_past_the_organization_cash_refuse_the_weighing() {
         member_labor_use: &closed.transition.member_labor_use,
         withheld: &[],
         fund_payments: &[],
-        wear: &[],
-        sold_from_stock: &[],
+        wear: &closed.wear,
+        sold_from_stock: &closed.sold_from_stock,
     };
     let held = support::cash(
         &closed.transition.state,
@@ -894,8 +896,8 @@ fn dues_out_of_order_with_no_share_or_with_no_account_are_refused() {
         member_labor_use: &closed.transition.member_labor_use,
         withheld: &[],
         fund_payments: &[],
-        wear: &[],
-        sold_from_stock: &[],
+        wear: &closed.wear,
+        sold_from_stock: &closed.sold_from_stock,
     };
     let book = PayFightBook::default();
     let weigh = |rows: &[MemberDues]| {
@@ -973,8 +975,8 @@ fn a_fund_with_no_call_or_no_account_is_refused() {
         member_labor_use: &closed.transition.member_labor_use,
         withheld: &[],
         fund_payments: &[],
-        wear: &[],
-        sold_from_stock: &[],
+        wear: &closed.wear,
+        sold_from_stock: &closed.sold_from_stock,
     };
     let book = PayFightBook::default();
     let on = PayFightWeighings::On;
@@ -1026,8 +1028,8 @@ fn calls_out_of_order_or_asking_nothing_and_a_stale_state_are_refused() {
         member_labor_use: &closed.transition.member_labor_use,
         withheld: &withheld,
         fund_payments: &[],
-        wear: &[],
-        sold_from_stock: &[],
+        wear: &closed.wear,
+        sold_from_stock: &closed.sold_from_stock,
     };
     let book = PayFightBook::default();
     let on = PayFightWeighings::On;

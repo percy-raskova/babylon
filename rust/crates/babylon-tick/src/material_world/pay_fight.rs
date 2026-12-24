@@ -135,39 +135,6 @@ pub(super) struct PayFightReceipts {
     sold_from_stock: Vec<(SiteId, StockCover)>,
 }
 
-/// What each maker of `transition` sold from goods made before the period, against what it meant to make in it.
-///
-/// # Errors
-/// `Wire` for a plan of a process the catalog does not hold or no production receipt answers.
-fn sold_from_stock(
-    catalog: &MaterialCatalog,
-    transition: &MaterialCircuitTransition,
-) -> Result<Vec<(SiteId, StockCover)>, MaterialWorldError> {
-    transition
-        .production_plans
-        .iter()
-        .map(|plan| {
-            let output = catalog
-                .process_outputs
-                .iter()
-                .find(|row| row.process_id == plan.process_id)
-                .ok_or(MaterialWorldError::Wire)?;
-            let (planned, produced) = transition
-                .production
-                .iter()
-                .find(|row| row.process_id == plan.process_id)
-                .map_or((0, 0), |row| (row.planned_batches, row.produced_batches));
-            let goods = |batches: u64| {
-                batches
-                    .checked_mul(output.quantity_per_batch)
-                    .ok_or(MaterialWorldError::Arithmetic)
-            };
-            let sold = plan.dispatched_quantity.saturating_sub(goods(produced)?);
-            Ok((plan.site_id, StockCover::of(sold, goods(planned)?)))
-        })
-        .collect()
-}
-
 /// The pay of one member share's own hours in a closed period, net of the wage tax to come, as the close took its
 /// dues on it (ADR348 R6): the receipt of its share of wages, at the workplace of the member its order named.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -256,7 +223,8 @@ impl PayFightReceipts {
             .collect();
         Ok(Self {
             share_pay: share_pay(transition, &wage_shares, applied)?,
-            sold_from_stock: sold_from_stock(catalog, transition)?,
+            sold_from_stock: babylon_material_circuit::sold_from_stock(catalog, transition)
+                .map_err(MaterialWorldError::PayFight)?,
             wear: transition
                 .equipment_wear
                 .iter()

@@ -779,7 +779,6 @@ fn forecast(site: u8, wins_after: Option<u32>) -> OrganizerStrikeForecast {
             deciders: Vec::new(),
             periods: Vec::new(),
             wins_after,
-            wins_after_full_only: wins_after,
         }],
     }
 }

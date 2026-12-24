@@ -44,6 +44,27 @@ fn a_landlords_lender_needs_whole_homes_of_rent() {
 }
 
 #[test]
+fn the_reading_says_how_many_homes_must_withhold_before_the_lender_goes_short() {
+    // 45 homes let and 3 behind leave 42 paying, and the lender needs 36: a seventh home breaks it.
+    let mut row = landlord(0, 0);
+    let mut text = String::new();
+    tenants::append_landlord(&mut text, Some(&row), &named());
+    assert!(
+        text.contains("With 7 homes withholding, the rent no longer covers it"),
+        "{text}"
+    );
+    row.behind = 12;
+    assert_eq!(
+        tenants::homes_that_break_it(&row),
+        None,
+        "it is short already"
+    );
+    row.mortgage_due_micros = 0;
+    row.behind = 0;
+    assert_eq!(tenants::homes_that_break_it(&row), None, "it owes nobody");
+}
+
+#[test]
 fn the_reading_says_who_was_put_out_and_what_a_strike_weighs() {
     let mut text = String::new();
     tenants::append_landlord(&mut text, Some(&landlord(24, 24)), &named());

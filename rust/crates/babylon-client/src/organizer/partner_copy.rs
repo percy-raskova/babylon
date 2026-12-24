@@ -303,24 +303,24 @@ pub(super) fn detail(facts: &OrganizerPartnerFacts) -> String {
     };
     match facts {
         OpeningAssessment { commodity, required, opening_stock } => format!(
-            "Opening food assessment. {} {} on hand. Current requirement {}.",
+            "They had {} {} in the house, and need {} a period.",
             observer_ui::grouped(*opening_stock),commodity.unit_label,observer_ui::grouped(*required)
         ),
         FoodProvision { commodity,required,consumed,unmet,closing,purchased,settled_micros } => format!(
-            "Food provision · {} {} unmet. Consumed {} of {} required; {} in closing stock. Ordinary purchases: {} parcels, {} settled.",
+            "They went {} {} short on food: they ate {} of the {} they needed, and had {} left. They bought {} for {}.",
             observer_ui::grouped(*unmet), commodity.unit_label, observer_ui::grouped(*consumed),
             observer_ui::grouped(*required),observer_ui::grouped(*closing),observer_ui::grouped(*purchased),
             human_numbers::money(*settled_micros)
         ),
         EssentialServices { services } => services.iter().map(|service| format!(
-            "{} · {} {} unmet. Required {}, performed {}, satisfied {}, unused {}, expired {}. Settled {}, refunded {}.",
+            "{}: they went {} {} short. They needed {}; {} were provided, and they used {}. {} were left over, and {} ran out. They paid {} and got {} back.",
             service.commodity.label,observer_ui::grouped(service.unmet),service.commodity.unit_label,
             observer_ui::grouped(service.required),observer_ui::grouped(service.performed),observer_ui::grouped(service.satisfied),
             observer_ui::grouped(service.unused),observer_ui::grouped(service.expired),
             human_numbers::money(service.settled_micros),human_numbers::money(service.refunded_micros)
         )).collect::<Vec<_>>().join("\n"),
         ParticipationTime { attended,protected,unpaid,contributed,remaining,.. } => format!(
-            "Completed participation time · {} household hours remaining. Attended {}, protected {}, unpaid work {}, contributions {}.",
+            "They have {} hours left in a period. They spend {} at work, keep {} for themselves, spend {} on unpaid work at home and give {} to others.",
             observer_ui::grouped(*remaining),observer_ui::grouped(*attended),observer_ui::grouped(*protected),
             observer_ui::grouped(*unpaid),observer_ui::grouped(*contributed)
         ),

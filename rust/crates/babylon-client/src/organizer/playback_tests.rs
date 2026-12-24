@@ -404,7 +404,7 @@ fn new_national_developments_pause_with_short_feedback_and_retain_full_dated_fac
             .join("\n");
         if period == 1 {
             assert!(
-                practices.contains("$1,450") && practices.contains("2 shared material hours"),
+                practices.contains("$1,450") && practices.contains("2 shared hours"),
                 "{practices}"
             );
         }
@@ -416,7 +416,7 @@ fn new_national_developments_pause_with_short_feedback_and_retain_full_dated_fac
             );
         }
         assert!(
-            reports.contains("unmet") && reports.contains(&format!("{period}")),
+            reports.contains("short") && reports.contains(&format!("{period}")),
             "exact current reports remain: {reports}"
         );
     }

@@ -832,7 +832,7 @@ fn paint_history_links(
             let observation = report.observation;
             links.push((
                 format!(
-                    "{} · observed P{} / acquired P{}",
+                    "{} · seen in period {}, heard in period {}",
                     report.source.label, observation.observed_period, observation.acquired_period
                 ),
                 DatedLink::new(

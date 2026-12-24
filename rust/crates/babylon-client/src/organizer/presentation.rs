@@ -347,16 +347,16 @@ pub(super) fn report(value: &OrganizerReport) -> String {
     match value {
         OrganizerReport::Partner { facts, .. } => super::partner_copy::detail(facts),
         OrganizerReport::ReducedWork { previous_labor_hours, performed_labor_hours } => format!(
-            "Less work was performed: {} labor-hours, compared with {} in the previous period.", crate::observer_ui::grouped(*performed_labor_hours), crate::observer_ui::grouped(*previous_labor_hours)
+            "The people there worked {} hours, down from {} the period before.", crate::observer_ui::grouped(*performed_labor_hours), crate::observer_ui::grouped(*previous_labor_hours)
         ),
         OrganizerReport::Work { performed_labor_hours, output_kg, previous_labor_hours, previous_output_kg } => {
-            let mut text = format!("Work performed: {} labor-hours. Output: {} kg.", crate::observer_ui::grouped(*performed_labor_hours), crate::observer_ui::grouped(*output_kg));
-            if let Some(hours) = previous_labor_hours { let _ = write!(text, " Previous work: {} labor-hours.", crate::observer_ui::grouped(*hours)); }
-            if let Some(output) = previous_output_kg { let _ = write!(text, " Previous output: {} kg.", crate::observer_ui::grouped(*output)); } else { text.push_str(" Earlier output was not reported."); }
+            let mut text = format!("The people there worked {} hours and made {} kg.", crate::observer_ui::grouped(*performed_labor_hours), crate::observer_ui::grouped(*output_kg));
+            if let Some(hours) = previous_labor_hours { let _ = write!(text, " The period before, they worked {} hours.", crate::observer_ui::grouped(*hours)); }
+            if let Some(output) = previous_output_kg { let _ = write!(text, " They made {} kg then.", crate::observer_ui::grouped(*output)); } else { text.push_str(" Nobody told us what they made before."); }
             text
         },
         OrganizerReport::Maintenance { enabled_batches, consumed_batches, expired_batches } => format!(
-            "Maintenance service received: {} enabled batches; {} used; {} expired. These are consumer records, not the provider's private accounts.", crate::observer_ui::grouped(*enabled_batches), crate::observer_ui::grouped(*consumed_batches), crate::observer_ui::grouped(*expired_batches)
+            "Repairs covered {} batches of work there: {} were used and {} ran out unused. This is what the workplace says; whoever does the repairs keeps their own accounts.", crate::observer_ui::grouped(*enabled_batches), crate::observer_ui::grouped(*consumed_batches), crate::observer_ui::grouped(*expired_batches)
         ),
     }
 }
@@ -423,19 +423,19 @@ pub(super) const fn report_topic(value: &OrganizerReport) -> &'static str {
 
 pub(super) fn report_origin(item: &OrganizerObservation) -> &'static str {
     if matches!(item.report, OrganizerReport::Partner { .. }) {
-        "Shared partner report · derived from captured material evidence"
+        "They share this with us"
     } else if item.receipt_id.is_some() {
-        "Requested inquiry"
+        "We asked for it"
     } else if item.observed_period == 0 && item.acquired_period == 0 {
-        "Captured initial report · period 0"
+        "It's from before our first period"
     } else {
-        "Automatic report"
+        "It came without our asking"
     }
 }
 
 pub(super) fn report_caption(item: &OrganizerObservation) -> String {
     format!(
-        "{} · observed P{}, received P{} · {}",
+        "{} · seen in period {}, heard in period {} · {}",
         match &item.report {
             OrganizerReport::Partner { facts, .. } => super::partner_copy::headline(facts),
             other => report_kind(other).to_owned(),
@@ -452,7 +452,7 @@ pub(super) fn observation(
     current_period: u64,
 ) -> String {
     let mut text = format!(
-        "{}\n\nSource: {}\nObserved period {} · Received period {}\n{}\nSubject: {}",
+        "{}\n\nIt comes from {}. They saw it in period {}, and we heard in period {}.\n{}.\nIt's about {}.",
         report(&item.report),
         partner(view, item.source_actor_id),
         item.observed_period,
@@ -469,20 +469,20 @@ pub(super) fn observation(
         if let Some((r, previous)) = prior {
             let _ = write!(
                 text,
-                "\nEarlier shared report P{}. {}",
+                "\nBefore that, in period {}: {}",
                 r.observed_period,
                 super::partner_copy::detail(previous)
             );
         } else {
-            text.push_str("\nEarlier comparable report unknown.");
+            text.push_str("\nWe have no earlier report to compare it with.");
         }
-        text.push_str("\nShared topics cover the named requirements only. Other purchases and the uses of any particular gift remain unknown.");
+        text.push_str("\nThey tell us only what's named here. We don't know what else they buy, or what they do with a gift.");
     }
     if item.observed_period < current_period {
-        text.push_str("\nHISTORICAL REPORT · These facts describe the earlier observed period.");
+        text.push_str("\nThis is an old report. It says how things stood then.");
     }
     if item.receipt_id.is_some() {
-        text.push_str("\nReceived through your inquiry. Acquiring this report did not cause its work or output.");
+        text.push_str("\nIt reached us because we asked. Asking changed nothing about the work.");
     }
     text
 }
@@ -502,38 +502,32 @@ pub(super) fn situation(view: &OrganizerView, subject_id: u64, period: u64) -> S
     latest.map_or_else(
         || {
             if subject_id != view.workplace_id {
-                format!("{} · No report from this partner is available at period {period}.",partner(view,subject_id))
+                format!("{} hadn't told us anything by period {period}.",partner(view,subject_id))
             } else if period == 0 {
                 "No period has closed yet, so there is nothing for them to report. Asking now still costs the hours.".into()
             } else if period != view.period {
-                "Open Cited workplace Archive to review earned reports at the inspected period.".into()
+                "Open Cited workplace Archive for what we knew of it then.".into()
             } else if view.total_observation_count > 0 {
-                "The recent snapshot includes no workplace report for this inspected period. Open Cited workplace Archive to review earned older reports.".into()
+                "We have no report on the workplace for this period. Open Cited workplace Archive for the older ones.".into()
             } else {
-                "No workplace report obtained at this period. An inquiry requests a report; participation and evidence are not guaranteed.".into()
+                "We have no report on the workplace yet. We can ask for one, and they may say no.".into()
             }
         },
         |item| {
             let age = if item.observed_period == 0 && item.acquired_period == 0 {
-                "opening report"
+                "from before our first period"
             } else if item.observed_period < period {
-                "historical report"
+                "an old report"
             } else {
-                "latest completed period"
-            };
-            let source = if item.receipt_id.is_some() {
-                "inquiry"
-            } else if item.observed_period == 0 && item.acquired_period == 0 {
-                "captured opening report"
-            } else {
-                "automatic report"
+                "the newest there is"
             };
             format!(
-                "{}\nObserved period {} · {age}\n{} · {source} · acquired period {}",
+                "{}\nSeen in period {}, {age}.\nIt comes from {}, and we heard in period {}. {}.",
                 report(&item.report),
                 item.observed_period,
                 partner(view, item.source_actor_id),
                 item.acquired_period,
+                report_origin(item),
             )
         },
     )
@@ -972,15 +966,51 @@ fn aid_cash_text(funding: OrganizerAidFunding) -> String {
     }
 }
 
+/// Whom we ask for money, how much, and what they said to it.
+fn asking_words(who: &str, most: i128, hours: u64, consent: OrganizerGiftConsent) -> String {
+    let answer = match consent {
+        OrganizerGiftConsent::Accept => "They've agreed to give.",
+        OrganizerGiftConsent::Refuse => "They've said they won't give.",
+    };
+    format!(
+        "We ask {who} for up to {}. It takes {}, spent with them. {answer}",
+        crate::human_numbers::money(most),
+        shared_hours(hours)
+    )
+}
+
+/// "2 hours shared with them".
+pub(super) fn shared_hours(hours: u64) -> String {
+    if hours == 1 {
+        "1 shared hour".into()
+    } else {
+        format!("{} shared hours", crate::observer_ui::grouped(hours))
+    }
+}
+
+/// What a household sees to before it gives.
+fn keeping_words(floor: i128) -> String {
+    format!(
+        "They keep at least {}, and see to their own needs, their stocks and their bills first. If something they paid for doesn't come, they keep the money they get back. If they can't pay for something they need, they give nothing. They may give less than we ask, for the same hours.",
+        crate::human_numbers::money(floor)
+    )
+}
+
 fn collection_review_terms(client: &OrganizerClient) -> String {
     let Some(terms) = client.collection_preview() else {
-        return "UNAVAILABLE · Current collection terms are unavailable. Refresh before choosing collection.".into();
+        return "We don't know yet what they could give. Open this again in a moment.".into();
     };
-    let consent = match terms.cash_consent {
-        OrganizerGiftConsent::Accept => "accepted independently",
-        OrganizerGiftConsent::Refuse => "refused independently",
-    };
-    format!("Contributor: {}\nVoluntary gift: up to {}; {} shared material hours. Cash consent: {consent}.\nProtected cash floor: {}. Protected consumption, closing stocks and due payments come first. If a fully funded essential need remains unmet, the household keeps its refund. An unmet service without full funding blocks the gift. A partial gift still costs the fixed hours. Organization cash: {}. No cash or time is reserved.", terms.contributor_label, crate::human_numbers::money(terms.maximum_cash_micros), crate::observer_ui::grouped(terms.collection_hours), crate::human_numbers::money(terms.protected_cash_floor_micros), crate::human_numbers::money(terms.organization_cash_micros))
+    let asking = asking_words(
+        &terms.contributor_label,
+        terms.maximum_cash_micros,
+        terms.collection_hours,
+        terms.cash_consent,
+    );
+    let keeping = keeping_words(terms.protected_cash_floor_micros);
+    format!(
+        "{asking}\n{keeping} We have {} now, and nothing is set aside until the period closes.",
+        crate::human_numbers::money(terms.organization_cash_micros)
+    )
 }
 
 fn aid_terms(preview: &OrganizerMaterialAidPreview) -> String {
@@ -1522,13 +1552,13 @@ fn accepted_collection_review(
     commitment: &OrganizerCommitment,
 ) -> String {
     let terms = client.collection_preview().map_or_else(
-        || "Captured original collection ruling".into(),
+        || "We ask for money".into(),
         |m| {
             format!(
-                "{} · up to {} · {} shared material hours",
+                "{} · up to {} · {}",
                 m.contributor_label,
                 crate::human_numbers::money(m.maximum_cash_micros),
-                crate::observer_ui::grouped(m.collection_hours)
+                shared_hours(m.collection_hours)
             )
         },
     );
@@ -1927,7 +1957,7 @@ pub(super) fn outcome(value: OrganizerOutcome) -> &'static str {
             "Reached out to one household for the county review."
         }
         OrganizerOutcome::CollectionCompleted => {
-            "Voluntary contribution collected; funds available for later aid"
+            "They gave. The money can pay for help we give later"
         }
         OrganizerOutcome::CollectionRefused => {
             "Collection refused; original ruling resolved without standing fallback"
@@ -2193,55 +2223,65 @@ fn collection_detail(client: &OrganizerClient, view: &OrganizerView) -> String {
         .collection_preview()
         .filter(|m| m.period == view.period && m.actor_id == view.actor_id)
     else {
-        return "No authenticated current collection terms. Refresh before choosing collection."
-            .into();
+        return "We don't know yet what they could give. Open this again in a moment.".into();
     };
     let Some(resolves) = view.period.checked_add(1) else {
-        return "Collection period exceeds the campaign bound.".into();
-    };
-    let consent = match m.cash_consent {
-        OrganizerGiftConsent::Accept => "accepted independently",
-        OrganizerGiftConsent::Refuse => "refused independently",
+        return "The game ends before they could answer.".into();
     };
     let displacement = if view.standing.authorized {
         format!(
-            "Replaces saved neighborhood work this period ({} organizer-hours if eligible).",
-            view.contact_hours
+            "It takes the place of our visit to the neighborhood group, which costs {}.",
+            organizer_hours(view.contact_hours)
         )
     } else {
-        "Saved neighborhood work is paused; collection runs once.".into()
+        "Our visits to the neighborhood group are paused, so nothing waits for it.".into()
     };
-    let mut source = String::with_capacity(64);
-    for byte in m.source_hash {
-        let _ = write!(source, "{byte:02x}");
-    }
-    format!("Contributor: {} (participant {}). Designed terms verified at period {}; source {}.\nVoluntary household gift: up to {}; {} shared material hours. Independent cash consent: {}. Protected cash floor: {}; mandatory protected needs and due payments are checked at close. Protected consumption and closing stocks come first. If a fully funded essential need remains unmet, the household keeps its refund. An unmet service without full funding blocks the gift. A positive amount below the cap is a partial gift and still uses the fixed hours. Organization cash now: {}.\nResolves period {}. {} No cash or time is reserved. Later aid needs its own ruling; no immediate membership, agreement or time gain.", m.contributor_label, m.contributor_id, m.period, source, crate::human_numbers::money(m.maximum_cash_micros), crate::observer_ui::grouped(m.collection_hours), consent, crate::human_numbers::money(m.protected_cash_floor_micros), crate::human_numbers::money(m.organization_cash_micros), resolves, displacement)
+    let asking = asking_words(
+        &m.contributor_label,
+        m.maximum_cash_micros,
+        m.collection_hours,
+        m.cash_consent,
+    );
+    let keeping = keeping_words(m.protected_cash_floor_micros);
+    format!(
+        "{asking}\n{keeping}\nIt happens in period {resolves}. {displacement} Nothing is set aside until then. We have {} now.\nThe money can pay for help we give later. It doesn't make them members, or bind them to agree with us. These terms are the game's own design, as they stand in period {}.",
+        crate::human_numbers::money(m.organization_cash_micros),
+        m.period
+    )
 }
 
 fn collection_outcome(outcome: OrganizerCollectionOutcome) -> &'static str {
     match outcome {
-        OrganizerCollectionOutcome::Collected => "Collected in full",
-        OrganizerCollectionOutcome::PartiallyCollected => "Partially collected",
-        OrganizerCollectionOutcome::CashConsentRefused => "Household cash consent was refused",
-        OrganizerCollectionOutcome::ProtectedConsumptionUnmet => "Household consumption is unmet",
+        OrganizerCollectionOutcome::Collected => "They gave all we asked for.",
+        OrganizerCollectionOutcome::PartiallyCollected => "They gave part of it.",
+        OrganizerCollectionOutcome::CashConsentRefused => "They said no.",
+        OrganizerCollectionOutcome::ProtectedConsumptionUnmet => {
+            "They couldn't get all they need themselves, so they gave nothing."
+        }
         OrganizerCollectionOutcome::ProtectedServiceUnmet => {
-            "An unmet essential service lacked full funding"
+            "They couldn't pay for all the services they need, so they gave nothing."
         }
         OrganizerCollectionOutcome::ProtectedClosingStockUnmet => {
-            "Protected closing pantry or stocks are unmet"
+            "They had too little put by at home, so they gave nothing."
         }
-        OrganizerCollectionOutcome::DuePaymentUnmet => "Outstanding protected payments remain due",
+        OrganizerCollectionOutcome::DuePaymentUnmet => {
+            "They had bills they couldn't pay, so they gave nothing."
+        }
         OrganizerCollectionOutcome::InsufficientCash => {
-            "No eligible cash remains after the protected floor and service refunds"
+            "They had no money to spare beyond what they keep."
         }
-        OrganizerCollectionOutcome::InsufficientContributionTime => {
-            "Insufficient actual authorized household time"
-        }
+        OrganizerCollectionOutcome::InsufficientContributionTime => "They didn't have the time.",
     }
 }
 
 pub(super) fn collection_result(row: &OrganizerCollectionResolution) -> String {
-    format!("Requested {}; collected {}; {} shared material hours. Result: {}. Original ruling resolved; no standing fallback. A collected gift can fund later aid; no membership, agreement or time gain is credited.", crate::human_numbers::money(row.fact.requested_cash_micros), crate::human_numbers::money(row.fact.collected_cash_micros), crate::observer_ui::grouped(row.fact.performed_hours), collection_outcome(row.fact.outcome))
+    format!(
+        "We asked for {} and got {}, for {}. {} The money can pay for help we give later. It doesn't make them members, or bind them to agree with us.",
+        crate::human_numbers::money(row.fact.requested_cash_micros),
+        crate::human_numbers::money(row.fact.collected_cash_micros),
+        shared_hours(row.fact.performed_hours),
+        collection_outcome(row.fact.outcome)
+    )
 }
 
 fn collection_history(client: &OrganizerClient, view: &OrganizerView, period: u64) -> String {
@@ -2254,7 +2294,7 @@ fn collection_history(client: &OrganizerClient, view: &OrganizerView, period: u6
     }) {
         let _ = writeln!(
             text,
-            "COLLECTION · original admission {}; actual resolution {}. {}",
+            "We decided to ask in period {}, and this came of it in period {}. {}",
             row.fact.admitted_period,
             row.fact.period,
             collection_result(row)
@@ -3980,12 +4020,12 @@ mod tests {
         };
         view.observations.push(report);
         let text = situation(&view, view.workplace_id, 3);
+        assert!(text.contains("Seen in period 2, an old report"), "{text}");
+        assert!(text.contains("Fixture workplace contacts"), "{text}");
         assert!(
-            text.contains("Observed period 2 · historical report"),
+            text.contains("we heard in period 3. We asked for it"),
             "{text}"
         );
-        assert!(text.contains("Fixture workplace contacts"), "{text}");
-        assert!(text.contains("inquiry · acquired period 3"), "{text}");
         assert!(text.contains("320 kg"), "{text}");
         assert!(!text.contains("999"), "{text}");
         assert!(!text.contains("source actor"), "{text}");
@@ -4131,15 +4171,15 @@ mod tests {
             },
         };
         let automatic = observation(&view, &item, 5);
-        assert!(automatic.contains("Automatic report"));
+        assert!(automatic.contains("It came without our asking"));
         assert!(automatic.contains("Source: Fixture workplace contacts"));
         assert!(!automatic.contains("source actor 92"));
-        assert!(!automatic.contains("Captured initial report"));
+        assert!(!automatic.contains("before our first period"));
         item.observed_period = 0;
         item.acquired_period = 0;
-        assert!(observation(&view, &item, 5).contains("Captured initial report · period 0"));
+        assert!(observation(&view, &item, 5).contains("It's from before our first period"));
         item.receipt_id = Some([7; 32]);
-        assert!(observation(&view, &item, 5).contains("Received through your inquiry"));
+        assert!(observation(&view, &item, 5).contains("It reached us because we asked"));
         assert!(!observation(&view, &item, 5).contains(&"07".repeat(32)));
     }
 
@@ -4247,7 +4287,7 @@ mod tests {
                 .expect("the fixture set the optional field before this read"),
             3
         )
-        .contains("Household consumption is unmet"));
+        .contains("They couldn't get all they need themselves"));
         assert!(!aftermath(
             &client,
             client
@@ -4256,12 +4296,12 @@ mod tests {
                 .expect("the fixture set the optional field before this read"),
             2
         )
-        .contains("collected $0.00"));
+        .contains("got $0.00"));
         let text = collection_history(&client, &view, 3);
-        assert!(text.contains("original admission 2; actual resolution 3"));
-        assert!(text.contains("collected $0.00; 0 shared material hours"));
-        assert!(text.contains("Household consumption is unmet"));
-        assert!(text.contains("no standing fallback"));
+        assert!(text.contains("We decided to ask in period 2, and this came of it in period 3"));
+        assert!(text.contains("got $0.00, for 0 shared hours"));
+        assert!(text.contains("They couldn't get all they need themselves"));
+        assert!(text.contains("doesn't make them members"));
         assert_eq!(collection_history(&client, &view, 2).len(), 0);
         client.collection_resolutions[0].practice.actor_id = view.actor_id + 1;
         assert_eq!(collection_history(&client, &view, 3).len(), 0);
@@ -4282,11 +4322,11 @@ mod tests {
             },
         );
         let card = client_approach(&client, &view, OrganizerChoice::Collect);
-        assert!(card.contains("up to $0.40; 2 shared material hours"));
-        assert!(card.contains("terms verified at period 3"));
-        assert!(card.contains("Designed"));
-        assert!(card.contains("mandatory protected needs"));
-        assert!(card.contains("No cash or time is reserved"));
+        assert!(card.contains("for up to $0.40. It takes 2 shared hours"));
+        assert!(card.contains("as they stand in period 3"));
+        assert!(card.contains("the game's own design"));
+        assert!(card.contains("see to their own needs"));
+        assert!(card.contains("Nothing is set aside until then"));
         assert!(!card.contains("household cash now"));
     }
     #[test]
@@ -4310,11 +4350,11 @@ mod tests {
             ..OrganizerClient::default()
         };
         let actual = aftermath(&partially_collected, &partial_view, resolved_period);
-        assert!(actual.contains("collected $0.000004; 2 shared material hours"));
-        assert!(actual.contains("Partially collected"));
+        assert!(actual.contains("got $0.000004, for 2 shared hours"));
+        assert!(actual.contains("They gave part of it."));
         assert!(
             collection_history(&partially_collected, &partial_view, resolved_period)
-                .contains("Partially collected")
+                .contains("They gave part of it.")
         );
         assert_eq!(
             collection_history(&partially_collected, &partial_view, resolved_period - 1).len(),
@@ -4331,9 +4371,9 @@ mod tests {
             previous_output_kg: Some(9_000_000),
         });
         for quantity in [
-            "1,234,567 labor-hours",
+            "1,234,567 hours",
             "9,876,543 kg",
-            "1,000,000 labor-hours",
+            "1,000,000 hours",
             "9,000,000 kg",
         ] {
             assert!(

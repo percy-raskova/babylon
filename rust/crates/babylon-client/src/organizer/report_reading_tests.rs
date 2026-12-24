@@ -127,7 +127,7 @@ fn inquiry_dispatch_opens_its_exact_answer_beside_a_newer_automatic_report() {
         "{text}"
     );
     assert!(
-        text.contains("Observed period 2") && text.contains("Received period 3"),
+        text.contains("They saw it in period 2, and we heard in period 3"),
         "{text}"
     );
     assert!(
@@ -459,18 +459,18 @@ fn partner_comparison_requires_a_prior_acquired_topic_for_the_same_reader() {
         .expect("first completed food report")
         .clone();
     assert!(super::presentation::observation(&view, &prior, 1)
-        .contains("Earlier comparable report unknown"));
+        .contains("We have no earlier report to compare it with"));
     let mut current = prior.clone();
     current.observed_period = 2;
     current.acquired_period = 2;
     let detail = |view: &_| super::presentation::observation(view, &current, 2);
     view.observations = vec![prior.clone()];
-    assert!(detail(&view).contains("Earlier shared report P1"));
+    assert!(detail(&view).contains("Before that, in period 1"));
     view.observations[0].acquired_period = 3;
-    assert!(detail(&view).contains("Earlier comparable report unknown"));
+    assert!(detail(&view).contains("We have no earlier report to compare it with"));
     view.observations[0] = prior;
     view.observations[0].actor_id += 1;
-    assert!(detail(&view).contains("Earlier comparable report unknown"));
+    assert!(detail(&view).contains("We have no earlier report to compare it with"));
 }
 
 #[test]
@@ -536,7 +536,7 @@ fn scoped_opening_dossier_selects_only_the_known_subject_and_world_names_its_sco
                 id
             );
             assert!(
-                reading.contains("Opening food assessment") && reading.contains(&expected.label),
+                reading.contains("in the house, and need") && reading.contains(&expected.label),
                 "{reading}"
             );
             assert!(!reading.contains(
@@ -548,7 +548,7 @@ fn scoped_opening_dossier_selects_only_the_known_subject_and_world_names_its_sco
             ));
         } else {
             assert_eq!(visible.len(), 0);
-            assert!(!reading.contains("Opening food assessment"), "{reading}");
+            assert!(!reading.contains("in the house, and need"), "{reading}");
         }
     }
     let world = super::copy::world_reports(

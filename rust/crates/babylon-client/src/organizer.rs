@@ -1169,8 +1169,8 @@ pub(crate) mod tests {
         assert!(!held.contains("999"));
         let (_, current) = presentation::inspector(&client, OrganizerInspector::Evidence, 3);
         assert!(current.contains("999 kg"));
-        assert!(current.contains("Received period 3"));
-        assert!(current.contains("HISTORICAL REPORT"));
+        assert!(current.contains("we heard in period 3"));
+        assert!(current.contains("This is an old report"));
         let (_, held_relationships) =
             presentation::inspector(&client, OrganizerInspector::Relationships, 2);
         assert!(

@@ -167,7 +167,11 @@ fn aid_cards_show_what_each_partner_shared_before_choosing_a_gift() {
         .resource_mut::<ObserverSession>()
         .viewed_tick = 1;
     app.update();
-    assert!(!panel_has_visible_text(&mut app, false, "Their food in period 2"));
+    assert!(!panel_has_visible_text(
+        &mut app,
+        false,
+        "Their food in period 2"
+    ));
 }
 
 fn install_dated_food_reports(app: &mut App) -> (u64, u64) {
@@ -493,12 +497,12 @@ fn collection_review_names_captured_gift_and_paused_or_displaced_routine() {
         for term in [
             "Fixture contributor",
             "up to $280.00",
-            "2 shared material hours",
-            "consent: accepted",
-            "Protected consumption",
-            "If a fully funded essential need remains unmet, the household keeps its refund",
-            "An unmet service without full funding blocks the gift",
-            "No cash or time is reserved",
+            "2 shared hours",
+            "They've agreed to give",
+            "see to their own needs",
+            "they keep the money they get back",
+            "If they can't pay for something they need, they give nothing",
+            "nothing is set aside until the period closes",
             "period 4",
         ] {
             assert!(review.contains(term), "missing {term:?}: {review}");
@@ -595,10 +599,10 @@ fn native_collection_card_is_reachable_and_history_navigation_cannot_act() {
             matches!(part, TextPart::Approach(OrganizerChoice::Collect)).then(|| text.0.clone())
         })
         .expect("the fixture yields the searched value");
-    assert!(card.contains("up to $280.00; 2 shared material hours"));
-    assert!(card.contains(
-        "If a fully funded essential need remains unmet, the household keeps its refund"
-    ));
+    assert!(card.contains("up to $280.00. It takes 2 shared hours"));
+    assert!(
+        card.contains("If something they paid for doesn't come, they keep the money they get back")
+    );
     review_selected(&mut app);
     // Paint the reviewed model before inspecting the actual native text.
     app.update();

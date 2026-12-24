@@ -283,7 +283,7 @@ pub(super) fn terms(view: &OrganizerView, choice: &PracticeChoice) -> String {
                 HourUse::Organizer => {
                     super::presentation::cost(choice.choice, hours, choice.available_hours)
                 }
-                HourUse::SharedMaterial => format!("{counted} shared material hours"),
+                HourUse::SharedMaterial => super::presentation::shared_hours(hours),
                 HourUse::LaterCoordination => format!("{counted} later coordination hours"),
             }
         },
@@ -320,10 +320,10 @@ fn benefit_text(view: &OrganizerView, choice: &PracticeChoice) -> String {
         }
         PossibleBenefit::NeighborhoodContact => "We stay in touch with them, if they take part.".into(),
         PossibleBenefit::Collection => choice.collection.map_or_else(
-            || "Collection terms unknown.".into(),
+            || "We don't know yet what they could give.".into(),
             |row| {
                 format!(
-                    "Voluntary gift up to {} after protected needs.",
+                    "Up to {}, once their own needs are met.",
                     crate::human_numbers::money(match choice.allocation {
                         OrganizerAllocation::Collection { target_cash_micros } =>
                             target_cash_micros,
@@ -845,9 +845,9 @@ pub(super) fn unavailable_message(
             .collection_preview()
             .is_some_and(|terms| terms.cash_consent == OrganizerGiftConsent::Refuse)
         {
-            "The household independently refused cash consent. Other work does not grant that permission."
+            "They've said they won't give money. Other work we do with them doesn't change that."
         } else {
-            "Refresh the current attributed collection terms before reviewing this ruling."
+            "We don't know yet what they could give. Try again in a moment."
         }
     } else {
         "Wait for the committed situation or review the selected approach."

@@ -1,6 +1,7 @@
 //! Source-compatible directed paths, finite shared pools and coarse game journeys.
 use super::{Builder, NationalOpeningError, Result};
 use crate::economic_catalog::CatalogCapacity;
+use crate::national_economy::GameGoodsWay;
 use crate::national_transport::{CargoClass, NationalTransportReference};
 use babylon_kernel::economic_identity::TradeSet;
 use babylon_kernel::economic_location::EconomicLocation;
@@ -33,10 +34,13 @@ pub(super) struct Network<'a> {
     trees: BTreeMap<(EconomicLocation, CargoClass), PathTree>,
 }
 impl<'a> Network<'a> {
-    /// The network of a scenario. Where goods go by cost (`goods_go_by_cost`) they take the way that costs least a
+    /// The network of a scenario. Where goods go by cost (`goods_way`) they take the way that costs least a
     /// tonne, so that a ship is taken before a plane; else the way of the fewest links, of any kind.
     pub(super) fn of(builder: &Builder<'a>) -> Result<Self> {
-        Self::new(builder.transport, builder.policy.goods_go_by_cost)
+        Self::new(
+            builder.transport,
+            builder.policy.goods_way == GameGoodsWay::LeastCost,
+        )
     }
     fn new(source: &'a NationalTransportReference, by_cost: bool) -> Result<Self> {
         let nodes: BTreeMap<_, _> = source

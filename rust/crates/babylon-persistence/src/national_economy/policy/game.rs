@@ -117,10 +117,9 @@ pub struct NationalGamePolicy {
     /// adjustment rules of ADR314, plans from spare money and the mends of PER-370, PER-378 and PER-379.
     /// Off when absent; admitted under schema 8 only.
     pub economy_adjustment: bool,
-    /// Whether goods go the way that costs least a tonne (ADR405) and not the way of the fewest links: as
-    /// `[freight] way` says (`least_cost` or `fewest_links`, under schema 8 only), else exactly under the adjusted
-    /// economy.
-    pub goods_go_by_cost: bool,
+    /// The way goods go from a maker to a buyer (ADR405): as `[freight] way` says (`least_cost` or `fewest_links`,
+    /// under schema 8 only), else by cost exactly under the adjusted economy.
+    pub goods_way: GameGoodsWay,
     /// Mechanization on reinvestment (PER-388), an experiment switch: `Some` exactly where `[economy_adjustment]
     /// mechanize_on_reinvest = true` and the side file's `[mechanization]` table are both written; absent in the
     /// shipped game. The opening derives each trade's range from it.
@@ -138,6 +137,15 @@ pub struct NationalGamePolicy {
     pub member_dues_bps: Option<u16>,
     pub counterparts: BTreeMap<ForeignCounterpart, GameProfile>,
     pub dependency: GameDependencyProfile,
+}
+
+/// How the way from a maker to a buyer is chosen (ADR405).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GameGoodsWay {
+    /// The way that costs least a tonne by the transport reference's figures, and of equals the fewest links.
+    LeastCost,
+    /// The way of the fewest links, of any kind.
+    FewestLinks,
 }
 
 /// Credit between accounts (`[credit]`, PER-393): each instrument is an experiment switch, off when absent, and none

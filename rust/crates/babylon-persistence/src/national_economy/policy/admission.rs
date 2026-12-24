@@ -4,7 +4,7 @@ use super::builder_keys::{
 };
 use super::{
     GameCommodity, GameCreditPolicy, GameDependencyProfile, GameEquipmentPolicy,
-    GameFinancialPolicy, GameHouseholdLifecyclePolicy, GameHouseholdPolicy,
+    GameFinancialPolicy, GameGoodsWay, GameHouseholdLifecyclePolicy, GameHouseholdPolicy,
     GameHouseholdTimePolicy, GameJourneyTiming, GameMachines, GameMarketPolicy, GameMechanization,
     GameNeed, GameOwnershipClaim, GamePeripheryTechnique, GamePrice, GameProcurement, GameProfile,
     GameProfileWage, GamePublicDebt, GameRecipe, GameServiceReach, GameWages,
@@ -844,16 +844,15 @@ struct RawFreight {
     way: String,
 }
 
-/// Whether goods go the way that costs least a tonne: as the table says, else exactly under the adjusted economy.
-fn goods_go_by_cost(
-    raw: Option<&RawFreight>,
-    adjusted: bool,
-    trades: TradeSet,
-) -> Result<bool, Error> {
-    match raw.map(|table| table.way.as_str()) {
-        None => Ok(adjusted),
-        Some("least_cost") if trades == TradeSet::Twelve => Ok(true),
-        Some("fewest_links") if trades == TradeSet::Twelve => Ok(false),
+/// The way goods go: as the table says, else by cost exactly under the adjusted economy.
+fn goods_way(raw: &RawPolicy, trades: TradeSet) -> Result<GameGoodsWay, Error> {
+    match raw.freight.as_ref().map(|table| table.way.as_str()) {
+        None if economy_adjustment(raw.economy_adjustment.as_ref(), trades)? => {
+            Ok(GameGoodsWay::LeastCost)
+        }
+        None => Ok(GameGoodsWay::FewestLinks),
+        Some("least_cost") if trades == TradeSet::Twelve => Ok(GameGoodsWay::LeastCost),
+        Some("fewest_links") if trades == TradeSet::Twelve => Ok(GameGoodsWay::FewestLinks),
         Some(_) => Err(Error::Profile("freight".to_owned())),
     }
 }
@@ -980,6 +979,7 @@ pub(super) fn parse(source: &str) -> Result<NationalGamePolicy, Error> {
     let raw_keys = raw_keys(&mut raw);
     let trades = trade_set(raw.schema_version);
     let wages = wages(&raw, trades)?;
+    let goods_way = goods_way(&raw, trades)?;
     let grain = grain(&raw.grain)?;
     let (county_review, county_government) = county_and_aid(&mut raw)?;
     let households = households(&raw.households, trades)?;
@@ -1065,11 +1065,7 @@ pub(super) fn parse(source: &str) -> Result<NationalGamePolicy, Error> {
         periphery_technique,
         abroad_ownership: abroad_ownership(raw.abroad.as_mut(), trades)?,
         credit: admit_credit(raw.credit)?,
-        goods_go_by_cost: goods_go_by_cost(
-            raw.freight.as_ref(),
-            economy_adjustment(raw.economy_adjustment.as_ref(), trades)?,
-            trades,
-        )?,
+        goods_way,
         economy_adjustment: economy_adjustment(raw.economy_adjustment.as_ref(), trades)?,
         mechanization: mechanization(raw.mechanization.take(), raw.economy_adjustment.as_ref())?,
         pay_fight_weighings: pay_fight_weighings(raw.economy_adjustment.as_ref()),

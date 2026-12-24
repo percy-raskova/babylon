@@ -3694,24 +3694,10 @@ fn a_buyer_abroad_can_order_from_every_region() {
     assert!(trading > 500, "{trading} buyers of a good abroad");
 }
 
-/// ADR471: a public workplace abroad opens asking its government for what its fees leave of its own costs: its pay,
-/// its inputs at the prices of the sellers it buys from, and the wear of its machines. Each region's government
-/// keeps a debt book and borrows from the region's own businesses alone.
-#[test]
-fn a_government_abroad_pays_its_own_prices_and_borrows_at_home() {
-    let defines = game_defines();
-    let policy = NationalGamePolicy::parse(std::str::from_utf8(&defines).expect("text"))
-        .expect("the defines admit");
-    let game = captured_from(&defines);
-    let opening = game.opening();
-    let price = |key: &str| {
-        policy.commodities[key]
-            .price
-            .as_ref()
-            .expect("a priced good")
-            .opening
-            .micro_units()
-    };
+/// The most each workplace may take of each good and service, and what all of it costs at the prices its sellers post.
+fn taken_from_sellers(
+    opening: &EconomicOpening,
+) -> BTreeMap<(SiteId, GoodId, UnitId), (i128, i128)> {
     let posted: BTreeMap<_, _> = opening
         .policies
         .offers
@@ -3737,6 +3723,67 @@ fn a_government_abroad_pays_its_own_prices_and_borrows_at_home() {
         row.0 += i128::from(most);
         row.1 += i128::from(most) * posted[&(seller, good, unit)];
     }
+    taken
+}
+
+/// The regions abroad whose government keeps a debt book; every book's lenders are the place's own businesses.
+fn regions_that_borrow(opening: &EconomicOpening) -> BTreeSet<EconomicLocation> {
+    let terms = opening
+        .market_clearing
+        .as_ref()
+        .and_then(|market| market.public_debt.as_ref())
+        .expect("the game has public debt");
+    let governments: BTreeMap<_, _> = opening
+        .institutions
+        .locations
+        .iter()
+        .map(|row| (row.account, row.location))
+        .collect();
+    let sites: BTreeMap<_, _> = opening
+        .sites
+        .iter()
+        .map(|site| (site.site_id, (site.location, site.function)))
+        .collect();
+    let mut borrowing = BTreeSet::new();
+    for borrower in &terms.borrowers {
+        let at = governments[&AccountId::Public(borrower.account)];
+        assert_ne!(borrower.lenders.len(), 0);
+        for lender in &borrower.lenders {
+            let (home, function) = sites[lender];
+            assert_eq!(home, at, "a government borrows at home");
+            assert_ne!(function, EconomicFunction::PublicProvisioning);
+        }
+        if matches!(at, EconomicLocation::Foreign(_)) {
+            borrowing.insert(at);
+        }
+    }
+    assert_eq!(
+        terms.borrowers.len(),
+        13,
+        "the twelve regions and Wayne County"
+    );
+    borrowing
+}
+
+/// ADR471: a public workplace abroad opens asking its government for what its fees leave of its own costs: its pay,
+/// its inputs at the prices of the sellers it buys from, and the wear of its machines. Each region's government
+/// keeps a debt book and borrows from the region's own businesses alone.
+#[test]
+fn a_government_abroad_pays_its_own_prices_and_borrows_at_home() {
+    let defines = game_defines();
+    let policy = NationalGamePolicy::parse(std::str::from_utf8(&defines).expect("text"))
+        .expect("the defines admit");
+    let game = captured_from(&defines);
+    let opening = game.opening();
+    let price = |key: &str| {
+        policy.commodities[key]
+            .price
+            .as_ref()
+            .expect("a priced good")
+            .opening
+            .micro_units()
+    };
+    let taken = taken_from_sellers(opening);
     let employed: BTreeMap<_, _> = opening
         .staffing
         .iter()
@@ -3794,41 +3841,7 @@ fn a_government_abroad_pays_its_own_prices_and_borrows_at_home() {
         saved * 2 > granted,
         "at the country's prices the grants would be half as large again and more"
     );
-    let terms = opening
-        .market_clearing
-        .as_ref()
-        .and_then(|market| market.public_debt.as_ref())
-        .expect("the game has public debt");
-    let governments: BTreeMap<_, _> = opening
-        .institutions
-        .locations
-        .iter()
-        .map(|row| (row.account, row.location))
-        .collect();
-    let sites: BTreeMap<_, _> = opening
-        .sites
-        .iter()
-        .map(|site| (site.site_id, (site.location, site.function)))
-        .collect();
-    let mut borrowing = BTreeSet::new();
-    for borrower in &terms.borrowers {
-        let at = governments[&AccountId::Public(borrower.account)];
-        assert_ne!(borrower.lenders.len(), 0);
-        for lender in &borrower.lenders {
-            let (home, function) = sites[lender];
-            assert_eq!(home, at, "a government borrows at home");
-            assert_ne!(function, EconomicFunction::PublicProvisioning);
-        }
-        if matches!(at, EconomicLocation::Foreign(_)) {
-            borrowing.insert(at);
-        }
-    }
-    assert_eq!(borrowing, regions);
-    assert_eq!(
-        terms.borrowers.len(),
-        13,
-        "the twelve regions and Wayne County"
-    );
+    assert_eq!(regions_that_borrow(opening), regions);
 }
 
 /// ADR471: businesses in Africa south of the Sahara pay their region's own rate on operating income, and every

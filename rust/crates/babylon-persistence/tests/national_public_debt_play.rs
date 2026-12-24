@@ -245,7 +245,7 @@ fn ledger(
     let (receipts_m, owed, rate, skips, protects, memory) =
         book.map_or((0, 0, 0, 0, "-".to_owned(), "-".to_owned()), |b| {
             (
-                b.receipts.micro_units(),
+                b.receipts().micro_units(),
                 b.owed().expect("owed").micro_units(),
                 b.rate_bps,
                 b.skips_in_year(),

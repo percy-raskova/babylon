@@ -88,6 +88,7 @@ pub(super) fn period(
     campaign: CampaignId,
     target: u64,
     cursor: &mut Option<ObserverMaterialCursor>,
+    purpose: ReceiptPurpose,
 ) -> Result<(JournalPeriodSource, LaborPublication), JournalError> {
     labor_replay::through(
         observer,
@@ -95,7 +96,7 @@ pub(super) fn period(
         target,
         cursor,
         None,
-        ReceiptPurpose::Publication,
+        purpose,
         |at, foundation, source, report, ledger| {
             let facts = LaborFacts::from_report(foundation, &report)
                 .map_err(|_| ObserverEconomyError::InvalidProjection)?;

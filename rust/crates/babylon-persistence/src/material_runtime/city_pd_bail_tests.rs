@@ -138,6 +138,17 @@ fn walk_to_a_detention(
     panic!("a force holds the supporter until the next meeting");
 }
 
+/// The hours the force spent on the supporter it holds are read as its side of the fight with the organization.
+fn assert_police_hours_are_read(session: &Session) {
+    let police = detention::contradictions_of(session)
+        .police
+        .expect("the game has a movement");
+    assert!(
+        police.police_hours > 0,
+        "City PD's hours are read; the members gave none while the supporter was held: {police:?}"
+    );
+}
+
 #[test]
 fn a_meeting_that_pays_support_frees_the_member_sooner_and_pays_the_county_bail() {
     let foundation = game_foundation("national-city-pd-bail");
@@ -155,13 +166,7 @@ fn a_meeting_that_pays_support_frees_the_member_sooner_and_pays_the_county_bail(
     );
     let mut session = fixture::controlled_session(foundation, register, None);
     let (supporter, began) = walk_to_a_detention(&mut session, household, Named::EachPeriod);
-    let police = detention::contradictions_of(&session)
-        .police
-        .expect("the game has a movement");
-    assert!(
-        police.police_hours > 0,
-        "City PD's hours are read; the members gave none while the supporter was held: {police:?}"
-    );
+    assert_police_hours_are_read(&session);
     let support = terms.support_hourly_micros * 8;
     assert!(
         organization_cash(&session) >= support,

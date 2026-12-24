@@ -47,6 +47,8 @@ pub const GOD_MODE_ENV: &str = "BABYLON_GOD_MODE";
 pub const STORY_FLAG: &str = "--story";
 /// Open the small test economy in this window; no campaign, no runtime, nothing saved.
 pub const SMALL_WORLD_FLAG: &str = "--small-world";
+/// Opens the card table on made-up numbers; a word after it is the seed of its first game.
+pub const CARD_TABLE_FLAG: &str = "--card-table";
 /// A file of commands the small world's scene runs by itself; needs [`SMALL_WORLD_FLAG`].
 pub const SMALL_WORLD_SCRIPT_FLAG: &str = "--small-world-script";
 
@@ -292,6 +294,11 @@ pub enum CliRequest {
         /// A file of commands the scene runs by itself, an absolute normalized path.
         script: Option<PathBuf>,
     },
+    /// Open the card table on made-up numbers: no campaign, no runtime, no database.
+    CardTable {
+        /// The seed of the first game.
+        seed: Option<String>,
+    },
     /// A help topic; `main` renders it with [`render_help`].
     Help(HelpTopic),
 }
@@ -356,6 +363,14 @@ fn resolve_first_launch(
 /// headless command, or one help topic.
 pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<CliRequest, CliError> {
     let words = into_words(args)?;
+    if words.first().is_some_and(|word| word == CARD_TABLE_FLAG) {
+        return card_table_request(&words[1..]);
+    }
+    parse_words(words)
+}
+
+/// Parses every request but the card table's.
+fn parse_words(words: Vec<String>) -> Result<CliRequest, CliError> {
     let mut headless = false;
     let mut campaign: Option<String> = None;
     let mut new_campaign: Option<String> = None;
@@ -453,6 +468,20 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<CliRequest, Cli
         command,
         campaign_id,
     })
+}
+
+/// The card table's request: nothing after its flag but the seed of a game.
+fn card_table_request(rest: &[String]) -> Result<CliRequest, CliError> {
+    match rest {
+        [] => Ok(CliRequest::CardTable { seed: None }),
+        [seed] if !seed.starts_with('-') => Ok(CliRequest::CardTable {
+            seed: Some(seed.clone()),
+        }),
+        _ => Err(CliError::at(
+            concat!(file!(), ":", line!()),
+            format!("{CARD_TABLE_FLAG} opens a table with no campaign; it takes one seed at most"),
+        )),
+    }
 }
 
 /// The small world's request, refused with every flag that belongs to a campaign or a command.

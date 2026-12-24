@@ -2,6 +2,7 @@
 
 use bevy::prelude::*;
 
+use super::standing::MadeUpPlate;
 use super::{drawn, labels, mapping, scene, tooltip, wells};
 use crate::atlas::CountyAtlas;
 use crate::class_graph;
@@ -83,9 +84,11 @@ fn inputs(
     keys: Res<ButtonInput<KeyCode>>,
     position: Navigation,
     claim: Option<Res<ObserverKeyboardClaim>>,
+    made_up: Option<Res<MadeUpPlate>>,
     mut commands: MessageWriter<ClassesCommand>,
 ) {
-    if position.world_takes_input()
+    if made_up.is_none()
+        && position.world_takes_input()
         // A focused button keeps Enter and Space alone, so a click on one takes no key away.
         && !claim.is_some_and(|claim| claim.claimed(ENTRY_KEY))
         && keys.just_pressed(ENTRY_KEY)

@@ -23,11 +23,13 @@ pub enum SurfaceId {
     ClassHypergraph,
     /// The small test economy's own scene, opened by `--small-world`.
     SmallWorld,
+    /// The card table on made-up numbers, opened by `--card-table`.
+    CardTable,
 }
 
 impl SurfaceId {
     /// Complete closed set used by the manifest-exhaustiveness sentinel.
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 9] = [
         Self::TitleLockup,
         Self::CountyDossier,
         Self::ObserverShell,
@@ -36,6 +38,7 @@ impl SurfaceId {
         Self::ArchiveWiki,
         Self::ClassHypergraph,
         Self::SmallWorld,
+        Self::CardTable,
     ];
 }
 
@@ -50,6 +53,7 @@ impl fmt::Display for SurfaceId {
             Self::ArchiveWiki => "archive-wiki",
             Self::ClassHypergraph => "class-hypergraph",
             Self::SmallWorld => "small-world",
+            Self::CardTable => "card-table",
         })
     }
 }
@@ -459,6 +463,11 @@ pub const SHIPPED_SURFACE_MANIFEST: &[DecisionSurfaceContract] = &[
         SMALL_WORLD_SIGNALS,
         SMALL_WORLD_UNCERTAINTY,
     ),
+    admin_surface(
+        SurfaceId::CardTable,
+        &["where six made-up groups stand, their ties, and the next step of the State and the fascists"],
+        &["every number is made up; no campaign is read"],
+    ),
 ];
 
 /// Resolves one surface id to its sole manifest declaration.
@@ -592,7 +601,7 @@ mod tests {
             .decision_question
             .is_some_and(|question| question.ends_with('?')));
         assert!(SurfaceId::ALL.contains(&SurfaceId::ArchiveWiki));
-        assert_eq!(SurfaceId::ALL.len(), 8);
+        assert_eq!(SurfaceId::ALL.len(), 9);
         assert!(
             !contract.satisfies_gameplay_gate(),
             "no wiki display claims a gameplay gate before Gate 5"

@@ -65,7 +65,11 @@ impl Plugin for KitClientPlugin {
                 .after(NavigationSet::AfterInstall)
                 .before(InterfaceSystems::Follow),
         );
-        app.add_systems(Startup, spawn_warm_up);
+        // The warning covers the plate. A window that starts past it would show the plate.
+        app.add_systems(
+            Startup,
+            spawn_warm_up.run_if(bevy::prelude::in_state(Screen::Warning)),
+        );
     }
 }
 

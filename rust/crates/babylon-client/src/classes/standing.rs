@@ -24,7 +24,7 @@ use babylon_persistence::observer_reader::{
     ClassOrientation, ClassRelation, CountyClassGraph, HouseholdGroup, MovementStanding,
 };
 use babylon_practice_contract as contract;
-use bevy::prelude::{Vec2, Vec3};
+use bevy::prelude::{Resource, Vec2, Vec3};
 use std::collections::BTreeMap;
 use std::f32::consts::{PI, TAU};
 
@@ -55,6 +55,11 @@ const TRY_TURN: f32 = 2.399_963;
 pub(crate) const PLATE_REACH: f32 = 10.5;
 /// The direction of the edge of the plate that faces the camera at its home pose.
 pub(crate) const FRONT: f32 = PI / 2.0 - super::scene::HOME_YAW;
+
+/// The plate shows made-up numbers, and no campaign stands behind it. Its title says so, and
+/// it has no other side.
+#[derive(Clone, Copy, Debug, Resource)]
+pub(crate) struct MadeUpPlate;
 
 /// A side people can stand on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -237,6 +242,10 @@ pub(crate) enum TieKind {
     SideBySide,
     /// One side's pay buys more hours than it works and the other's does not.
     BoughtOff,
+    /// They are set against each other. No committed reading holds one yet.
+    SetAgainst,
+    /// They did something together. No committed reading holds one yet.
+    Solidarity,
 }
 
 impl TieKind {
@@ -244,6 +253,8 @@ impl TieKind {
         match self {
             Self::SideBySide => "Side by side",
             Self::BoughtOff => "Bought off",
+            Self::SetAgainst => "Against each other",
+            Self::Solidarity => "Solidarity",
         }
     }
 }
@@ -275,6 +286,9 @@ pub(crate) struct Standing {
     pub(crate) movement: Option<MovementStanding>,
     /// The paid hours the forces spent against the organization.
     pub(crate) repression_hours: u64,
+    /// How many times deeper than usual the wells are drawn; 1 in every reading. The card table
+    /// is seen from higher up, where a shallow well does not show.
+    pub(crate) relief: f32,
 }
 
 /// The plain name of a household group.
@@ -514,12 +528,13 @@ impl Standing {
             ties,
             movement: survival.map(|found| found.movement),
             repression_hours: survival.map_or(0, |found| found.now.repression_hours),
+            relief: 1.0,
         }
     }
 
     /// How deep each well is drawn: its hours' share of the hours in the fullest one.
     pub(crate) fn depths(&self) -> [f32; 3] {
-        depths_of(&self.wells)
+        depths_of(&self.wells).map(|depth| depth * self.relief)
     }
 
     /// The height of the plate at `at`: level far from every well.

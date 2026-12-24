@@ -36,6 +36,7 @@ use babylon_persistence::observer_reader::{
 use bevy::prelude::*;
 use bevy::tasks::{self, IoTaskPool, Task, TaskPool};
 
+use crate::classes::standing::MadeUpPlate;
 use crate::cli;
 use crate::navigation::{Navigation, OrganizerInspector, Perspective, Workspace, WorldLive};
 use crate::observer::{ObservationContext, ObserverSession, SessionPhase};
@@ -48,6 +49,11 @@ pub(crate) const WAYNE_FIPS: [u8; 5] = *b"26163";
 
 /// What the workspace says while no observation is asked for.
 pub(crate) const NOT_READ: &str = "The class hypergraph of Wayne County is not read yet.";
+
+/// The campaign that made-up numbers name: none has this id.
+pub(crate) fn made_up_campaign() -> CampaignId {
+    CampaignId::from_uuid(uuid::Uuid::nil())
+}
 
 /// The county the workspace shows.
 pub(crate) fn wayne() -> CountyGeoid {
@@ -192,6 +198,26 @@ impl ClassGraphReading {
         Self {
             key: Some(key),
             result: Some(result),
+            held: None,
+        }
+    }
+
+    /// A reading of made-up numbers: no campaign stands behind it, and nothing reads again.
+    pub(crate) fn made_up(graph: CountyClassGraph) -> Self {
+        let key = ClassGraphKey {
+            context: ObservationContext {
+                campaign: made_up_campaign(),
+                perspective: Perspective::FullObserver,
+                tick: 0,
+                generation: 0,
+            },
+            county: graph.county,
+            foundation: String::new(),
+            tick_hash: None,
+        };
+        Self {
+            key: Some(key),
+            result: Some(Ok(ClassGraph::Full(Box::new(graph)))),
             held: None,
         }
     }
@@ -515,7 +541,8 @@ pub(crate) fn install(app: &mut App) {
             follow
                 .after(ObserverSet::Install)
                 .before(ObserverSet::Paint)
-                .run_if(in_state(WorldLive)),
+                .run_if(in_state(WorldLive))
+                .run_if(not(resource_exists::<MadeUpPlate>)),
         );
 }
 

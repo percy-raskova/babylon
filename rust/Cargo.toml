@@ -10,6 +10,7 @@ members = [
     "crates/babylon-evidence",
     "crates/babylon-tick",
     "crates/babylon-persistence",
+    "crates/babylon-card-table",
     "crates/babylon-client",
     "crates/babylon-interface",
     "crates/babylon-rtd",

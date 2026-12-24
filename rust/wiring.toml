@@ -79,6 +79,14 @@ consumer = "rust/crates/babylon-client/src/small_world/reading.rs::babylon_circu
 effect = "The title row 'A test economy · the small world'."
 
 [[subsystem]]
+id = "crate/babylon-card-table"
+kind = "crate"
+status = "live"
+producer = "rust/crates/babylon-card-table"
+consumer = "rust/crates/babylon-client/src/card_table/play.rs::babylon_card_table"
+effect = "The card table that `babylon-client --card-table` opens: a trial of the turn, on made-up numbers."
+
+[[subsystem]]
 id = "crate/babylon-recorded-labor"
 kind = "crate"
 status = "live"

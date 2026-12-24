@@ -1,0 +1,11 @@
+[package]
+name = "babylon-card-table"
+description = "The rules of the card table: a hand, a turn and the other side, on made-up numbers"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[lints]
+workspace = true

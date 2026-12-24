@@ -35,7 +35,7 @@ use super::callouts::{self, Edge, Leader, Name};
 use super::labels::{self, LabelBox};
 use super::scene::{self, ClassesCamera};
 use super::standing::{
-    self, BodyKind, Side, Standing, TieKind, WellKind, DEEPEST, FRONT, PLATE_REACH,
+    self, BodyKind, MadeUpPlate, Side, Standing, TieKind, WellKind, DEEPEST, FRONT, PLATE_REACH,
 };
 use super::{mapping, ropes, survival, ClassesScene};
 use crate::class_graph::read::{self, ClassGraph, ClassGraphReading};
@@ -51,6 +51,8 @@ use crate::tooltip::{self, Composed, Span};
 
 /// The name of this side of the plate.
 const PLATE_TITLE: &str = "Where the people of Wayne County stand";
+/// Its name while it shows made-up numbers.
+const MADE_UP_TITLE: &str = "Where people stand · made-up numbers";
 /// The words of the key that turns the plate back.
 const TURN_LABEL: &str = "The county's body [G]";
 /// The name of the box that says how to read the plate.
@@ -268,6 +270,8 @@ struct WellsAssets {
     pull: Handle<StandardMaterial>,
     side_by_side: Handle<StandardMaterial>,
     bought_off: Handle<StandardMaterial>,
+    set_against: Handle<StandardMaterial>,
+    solidarity: Handle<StandardMaterial>,
     tail: Handle<StandardMaterial>,
     businesses: Handle<StandardMaterial>,
     state: Handle<StandardMaterial>,
@@ -287,6 +291,8 @@ impl WellsAssets {
         match kind {
             TieKind::SideBySide => &self.side_by_side,
             TieKind::BoughtOff => &self.bought_off,
+            TieKind::SetAgainst => &self.set_against,
+            TieKind::Solidarity => &self.solidarity,
         }
     }
 }
@@ -312,6 +318,8 @@ fn setup(
         pull: materials.add(scene::flow(theme::CLASS_OWNER, PULL_INK)),
         side_by_side: materials.add(scene::relation(theme::PRINT_MUTED)),
         bought_off: materials.add(scene::relation(theme::CLASS_OWNER)),
+        set_against: materials.add(scene::relation(theme::PRINT)),
+        solidarity: materials.add(scene::relation(theme::PRINT_RED)),
         tail: materials.add(scene::flow(theme::PRINT, 0.6)),
         businesses: materials.add(scene::solid(theme::CLASS_OWNER)),
         state: materials.add(scene::solid(theme::CLASS_PUBLIC_REVENUE)),
@@ -643,7 +651,7 @@ fn spawn_ties(
 
 /// Where the plate stands and how large it is drawn: the camera is fitted to the layout of the
 /// other side.
-fn plate_transform(positions: &LayoutPositions) -> Transform {
+pub(crate) fn plate_transform(positions: &LayoutPositions) -> Transform {
     let scale = scene::layout_extent(positions) / PLATE_REACH * FILL;
     Transform::from_xyz(0.0, LIFT * scale, 0.0).with_scale(Vec3::splat(scale))
 }
@@ -932,7 +940,7 @@ fn spawn_name(
 fn spawn_title(
     commands: &mut Commands,
     root: Entity,
-    standing: &Standing,
+    (standing, made_up): (&Standing, bool),
     theme: Theme,
     fonts: &InterfaceFonts,
 ) {
@@ -942,7 +950,9 @@ fn spawn_title(
         let drawn = standing
             .balls
             .iter()
-            .any(|ball| standing.particles[ball.particle].class == class);
+            .any(|ball| standing.particles[ball.particle].class == class)
+            // The table inks its balls by whom they stand with.
+            && !made_up;
         let words = format!("Mostly {}", mapping::class_name(class).to_lowercase());
         (drawn, BALL_KEY, scene::class_colour(class), words)
     });
@@ -958,6 +968,12 @@ fn spawn_title(
             "Side by side",
         ),
         (tied(TieKind::BoughtOff), theme::CLASS_OWNER, "Bought off"),
+        (
+            tied(TieKind::SetAgainst),
+            theme::PRINT,
+            "Against each other",
+        ),
+        (tied(TieKind::Solidarity), theme::PRINT_RED, "Solidarity"),
     ]
     .map(|(drawn, ink, words)| (drawn, labels::KEY_HEIGHT, ink, words.to_owned()));
     let keys: Vec<_> = classes.chain(lines).collect();
@@ -975,7 +991,7 @@ fn spawn_title(
                     fonts,
                     TypeStyle::CardHeading,
                     ColorToken::Print,
-                    PLATE_TITLE,
+                    if made_up { MADE_UP_TITLE } else { PLATE_TITLE },
                 ),
                 Pickable::IGNORE,
             ));
@@ -1061,6 +1077,7 @@ fn fill(
     mut commands: Commands,
     (reading, model): (Res<ClassGraphReading>, Res<StandingModel>),
     (theme, fonts): (Res<Theme>, Res<InterfaceFonts>),
+    made_up: Option<Res<MadeUpPlate>>,
     mut overlays: Query<(Entity, &mut Shown), With<StandingOverlay>>,
     parts: Query<Entity, With<OverlayPart>>,
 ) {
@@ -1074,8 +1091,11 @@ fn fill(
     for part in &parts {
         commands.entity(part).despawn();
     }
-    let turn = labels::spawn_turn_key(&mut commands, root, *theme, &fonts, TURN_LABEL);
-    commands.entity(turn).insert(OverlayPart);
+    let made_up = made_up.is_some();
+    if !made_up {
+        let turn = labels::spawn_turn_key(&mut commands, root, *theme, &fonts, TURN_LABEL);
+        commands.entity(turn).insert(OverlayPart);
+    }
     match &wanted {
         Shown::Nothing => {}
         Shown::Words(words) => {
@@ -1084,11 +1104,14 @@ fn fill(
         }
         Shown::Names(_) => {
             if let Some(standing) = model.standing() {
-                for name in names(standing) {
-                    spawn_name(&mut commands, root, &name, *theme, &fonts);
+                // The table writes its own signs and slips.
+                if !made_up {
+                    for name in names(standing) {
+                        spawn_name(&mut commands, root, &name, *theme, &fonts);
+                    }
+                    spawn_note(&mut commands, root, standing, *theme, &fonts);
                 }
-                spawn_title(&mut commands, root, standing, *theme, &fonts);
-                spawn_note(&mut commands, root, standing, *theme, &fonts);
+                spawn_title(&mut commands, root, (standing, made_up), *theme, &fonts);
             }
         }
     }

@@ -16,6 +16,7 @@ import card_prints
 import card_sheets
 import card_sounds
 import numpy as np
+import table_prints
 from PIL import Image
 
 RUNTIME = card_prints.REPOSITORY / "assets" / "cards"
@@ -90,6 +91,7 @@ def glyphs() -> Image.Image:
 MADE_FROM = {
     "glyphs.png": "design/bevy-assets/cards/card_glyphs.py",
     "prints.png": "design/bevy-assets/cards/card_prints.py",
+    "table-prints.png": "design/bevy-assets/cards/table_prints.py",
 }
 
 
@@ -156,6 +158,7 @@ def main() -> None:
     card_sheets.plate().quantize(48, dither=Image.Dither.NONE).save(
         RUNTIME / "plate.png", optimize=True
     )
+    table_prints.write()
     card_sounds.main()
     (card_prints.REPOSITORY / "design/bevy-assets/cards/cards.toml").write_text(record())
 

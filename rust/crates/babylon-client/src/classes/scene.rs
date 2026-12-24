@@ -77,7 +77,7 @@ const UNMEASURED_ASPECT: f32 = 16.0 / 9.0;
 const NEAREST: f32 = 0.15;
 const FARTHEST: f32 = 3.0;
 /// The yaw and the pitch the camera starts from and returns to with Home, in radians.
-pub(super) const HOME_YAW: f32 = 0.6;
+pub(crate) const HOME_YAW: f32 = 0.6;
 const HOME_PITCH: f32 = 0.5;
 
 /// How much of a class hull the eye sees through. The labels and the rods inside stay legible.
@@ -261,6 +261,17 @@ impl ClassesOrbit {
         }
     }
 
+    /// Holds the camera at this pose, looking at `target` in scene units, `share` of the distance at which the whole layout fits.
+    pub(crate) fn hold(&mut self, target: Vec3, yaw: f32, pitch: f32, share: f32) {
+        self.rig = OrbitRig::new(target, yaw, pitch, self.fitted_distance * share);
+        self.framing = Framing::Held;
+    }
+
+    /// The distance at which the whole layout fits.
+    pub(crate) const fn fitted(&self) -> f32 {
+        self.fitted_distance
+    }
+
     /// Takes the extent of the layout and the shape of the viewport. A fitted camera follows
     /// them. A held camera keeps its pose inside the new bounds.
     fn frame(&mut self, extent: f32, aspect: f32) {
@@ -432,7 +443,7 @@ pub(super) fn shell(colour: Color) -> StandardMaterial {
 }
 
 /// A solid body that keeps its colour on its unlit side.
-pub(super) fn solid(colour: Color) -> StandardMaterial {
+pub(crate) fn solid(colour: Color) -> StandardMaterial {
     StandardMaterial {
         base_color: colour,
         emissive: colour.to_linear() * 0.25,

@@ -214,14 +214,20 @@ const fn still() -> (Pickable, FocusPolicy) {
     (Pickable::IGNORE, FocusPolicy::Pass)
 }
 
+/// The width of a card's head under which a name is set smaller.
+const NARROW: f32 = 118.0;
+
 /// The size of a name that has to fit a card's head on one line.
-fn name_size(name: &str, hand: Hand) -> f32 {
-    let long = name.chars().count();
-    match hand {
+fn name_size(name: &str, set: &Setting) -> f32 {
+    // A stock with wide margins has the room of two letters less.
+    let narrow = CARD_WIDTH - set.margins.0 - set.margins.1 < NARROW;
+    let long = name.chars().count() + if narrow { 2 } else { 0 };
+    match set.hand {
         Hand::Poster => match long {
             0..=11 => 23.0,
             12..=15 => 20.0,
-            _ => 17.0,
+            16..=18 => 17.0,
+            _ => 14.0,
         },
         Hand::Typed => match long {
             0..=9 => 16.0,
@@ -265,7 +271,7 @@ pub fn print_face(
             .with_child(line(
                 press,
                 &spec.name.to_uppercase(),
-                name_size(&spec.name, set.hand),
+                name_size(&spec.name, &set),
                 set.name_ink,
                 set.hand,
             ));
@@ -475,7 +481,7 @@ pub fn print_strip(
             .with_child(line(
                 press,
                 &spec.name.to_uppercase(),
-                name_size(&spec.name, set.hand),
+                name_size(&spec.name, &set),
                 set.name_ink,
                 set.hand,
             ));

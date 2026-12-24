@@ -67,6 +67,14 @@ impl Plugin for NavigationPlugin {
 }
 
 impl NavigationPlugin {
+    /// Starts an app that has no title and no campaign on the plate where people stand.
+    pub(crate) fn start_on_the_plate(app: &mut App) {
+        app.insert_state(Screen::InGame);
+        let world = app.world_mut();
+        world.insert_resource(NextState::Pending(Workspace::Classes));
+        world.insert_resource(NextState::Pending(ClassesPlate::Standing));
+    }
+
     /// One point of a frame: the reducer, when an intent waits or the view must follow the
     /// session.
     fn point(set: NavigationSet) -> ScheduleConfigs<ScheduleSystem> {

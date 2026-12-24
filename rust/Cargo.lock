@@ -471,6 +471,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "babylon-card-table"
+version = "0.1.0"
+
+[[package]]
 name = "babylon-circuit-worlds"
 version = "0.1.0"
 dependencies = [
@@ -484,6 +488,7 @@ name = "babylon-client"
 version = "0.1.0"
 dependencies = [
  "babylon-bsl",
+ "babylon-card-table",
  "babylon-circuit-worlds",
  "babylon-graph",
  "babylon-interface",

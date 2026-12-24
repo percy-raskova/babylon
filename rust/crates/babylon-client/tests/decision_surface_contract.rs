@@ -164,6 +164,49 @@ fn small_world_app() -> App {
     app
 }
 
+/// The card table's composition: the headless base with a window's inputs, and its first turn,
+/// with a card held.
+fn card_table_app() -> App {
+    let mut app = App::new();
+    app.add_plugins((
+        MinimalPlugins,
+        TransformPlugin,
+        bevy::input::InputPlugin,
+        bevy::input_focus::InputDispatchPlugin,
+        bevy::input_focus::InputFocusPlugin,
+        bevy::input_focus::pointer_focus::PointerFocusPlugin,
+        bevy::input_focus::tab_navigation::TabNavigationPlugin,
+        AssetPlugin::default(),
+        ImagePlugin::default(),
+        bevy::text::TextPlugin,
+        TexturePlugin,
+        WindowPlugin {
+            exit_condition: ExitCondition::DontExit,
+            ..default()
+        },
+        bevy::picking::DefaultPickingPlugins,
+    ))
+    .init_asset::<Mesh>()
+    .init_asset::<StandardMaterial>()
+    .init_resource::<UiScale>()
+    .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
+        250,
+    )));
+    babylon_client::card_table::install(&mut app, Some("surfaces".to_owned()));
+    app.finish();
+    app.cleanup();
+    for _ in 0..40 {
+        app.update();
+    }
+    app.world_mut()
+        .resource_mut::<ButtonInput<KeyCode>>()
+        .press(KeyCode::Digit1);
+    for _ in 0..3 {
+        app.update();
+    }
+    app
+}
+
 fn surface_site(id: &str) -> babylon_persistence::production_observation::ProductionSite {
     use babylon_persistence::production_observation::ProductionSite;
     ProductionSite {
@@ -490,10 +533,19 @@ fn every_shipped_visual_entity_declares_a_manifest_surface() {
     let mut scene = small_world_app();
     let scene_ids = visual_surface_ids(scene.world_mut());
     assert_eq!(scene_ids, HashSet::from([SurfaceId::SmallWorld]));
+    // The card table lies over the plate where the people stand, and shows no other part of
+    // the campaign.
+    let mut table = card_table_app();
+    let table_ids = visual_surface_ids(table.world_mut());
+    assert_eq!(
+        table_ids,
+        HashSet::from([SurfaceId::CardTable, SurfaceId::ClassHypergraph])
+    );
     assert_eq!(
         observer_ids
             .union(&scene_ids)
             .copied()
+            .chain(table_ids)
             .collect::<HashSet<_>>(),
         SurfaceId::ALL.into_iter().collect()
     );

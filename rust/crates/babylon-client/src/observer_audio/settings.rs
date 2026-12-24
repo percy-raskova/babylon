@@ -48,6 +48,13 @@ impl ObserverAudioSettings {
         self.track = (self.track + 1) % MUSIC_TRACKS.len();
     }
 
+    /// Goes to the recording of this title. A title the soundtrack lacks changes nothing.
+    pub(crate) fn choose(&mut self, title: &str) {
+        if let Some(track) = MUSIC_TRACKS.iter().position(|track| track.title == title) {
+            self.track = track;
+        }
+    }
+
     #[must_use]
     pub fn track_title(&self) -> &'static str {
         MUSIC_TRACKS
@@ -252,6 +259,19 @@ fn organizer_feedback(
     let _ = effect(&mut commands, cue.clone(), settings.effects_volume);
 }
 
+/// A turn is over, where no campaign says so.
+#[derive(Clone, Copy, Debug, Event)]
+pub(crate) struct TurnOver;
+
+fn turn_feedback(
+    _: On<TurnOver>,
+    mut commands: Commands,
+    settings: Res<ObserverAudioSettings>,
+    bank: Res<AudioBank>,
+) {
+    let _ = effect(&mut commands, bank.tick.clone(), settings.effects_volume);
+}
+
 /// A card is heard: ours lands on wood, the State's is fed by a machine, a stamp comes down.
 fn card_feedback(
     event: On<CardCue>,
@@ -331,6 +351,11 @@ pub(crate) fn register_audio(registry: &EmbeddedAssetRegistry, name: &str, bytes
         Path::new(name),
         bytes,
     );
+}
+
+/// Whether a campaign is on screen. A window with none has no session to answer.
+fn a_campaign_plays(position: Navigation, session: Option<Res<ObserverSession>>) -> bool {
+    position.screen() == Screen::InGame && session.is_some()
 }
 
 pub struct ObserverAudioPlugin;
@@ -422,17 +447,14 @@ impl Plugin for ObserverAudioPlugin {
         ] {
             register_audio(registry, name, bytes);
         }
-        app.add_observer(organizer_feedback)
+        app.add_observer(turn_feedback)
+            .add_observer(organizer_feedback)
             .add_observer(card_feedback)
             .init_resource::<ObserverAudioSettings>()
             .add_systems(Startup, setup)
             .add_systems(
                 Update,
-                (
-                    opening_fanfare,
-                    feedback.run_if(in_state(Screen::InGame)),
-                    mix,
-                )
+                (opening_fanfare, feedback.run_if(a_campaign_plays), mix)
                     .chain()
                     .after(ObserverSet::Install),
             );

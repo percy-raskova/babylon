@@ -6,4 +6,5 @@ mod catalog;
 #[path = "observer_audio/settings.rs"]
 mod settings;
 
+pub(crate) use settings::TurnOver;
 pub use settings::{ObserverAudioPlugin, ObserverAudioSettings};

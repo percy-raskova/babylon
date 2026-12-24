@@ -55,6 +55,12 @@ pub enum AppMode {
         /// A file of commands the scene runs by itself.
         script: Option<PathBuf>,
     },
+    /// The card table on made-up numbers: no campaign, runtime, pipe or database, and nothing
+    /// saved.
+    CardTable {
+        /// The seed of the first game; `None` for one from the clock.
+        seed: Option<String>,
+    },
 }
 
 /// Assemble the Bevy `App` for one mode. Windowed keeps the pinned
@@ -84,28 +90,16 @@ pub fn build_app(mode: AppMode) -> Result<App, String> {
                 None
             };
             let campaign_id = session.campaign;
-            app.add_plugins(
-                DefaultPlugins
-                    .set(LogPlugin {
-                        filter: format!(
-                            "{},babylon_client=debug,session=debug",
-                            bevy::log::DEFAULT_FILTER
-                        ),
-                        custom_layer: logging::file_layer,
-                        fmt_layer: logging::stderr_fmt_layer,
-                        ..default()
-                    })
-                    .set(WindowPlugin {
-                        close_when_requested: false,
-                        primary_window: Some(Window {
-                            title: "Babylon — The Fall of America".into(),
-                            resolution: (1366, 768).into(),
-                            position: WindowPosition::Centered(MonitorSelection::Primary),
-                            ..default()
-                        }),
-                        ..default()
-                    }),
-            );
+            app.add_plugins(DefaultPlugins.set(client_log()).set(WindowPlugin {
+                close_when_requested: false,
+                primary_window: Some(Window {
+                    title: "Babylon — The Fall of America".into(),
+                    resolution: (1366, 768).into(),
+                    position: WindowPosition::Centered(MonitorSelection::Primary),
+                    ..default()
+                }),
+                ..default()
+            }));
             install_window_camera_coherence(&mut app);
             // Nothing listens before LogPlugin::build installs the
             // subscriber, so the startup line stays after add_plugins. The
@@ -152,20 +146,13 @@ pub fn build_app(mode: AppMode) -> Result<App, String> {
             }
         }
         AppMode::SmallWorld { script } => build_small_world(&mut app, script)?,
+        AppMode::CardTable { seed } => build_card_table(&mut app, seed),
         AppMode::Headless {
             command,
             campaign_id,
         } => {
             app.add_plugins(MinimalPlugins)
-                .add_plugins(LogPlugin {
-                    filter: format!(
-                        "{},babylon_client=debug,session=debug",
-                        bevy::log::DEFAULT_FILTER
-                    ),
-                    custom_layer: logging::file_layer,
-                    fmt_layer: logging::stderr_fmt_layer,
-                    ..default()
-                })
+                .add_plugins(client_log())
                 .insert_resource(HeadlessInvocation::new(command, campaign_id))
                 .add_systems(Startup, crate::dossier::run_headless_command);
         }
@@ -189,31 +176,45 @@ fn player_settings(
     (settings, god_mode)
 }
 
-/// The small world is `DefaultPlugins`, the camera coherence and the scene alone.
-fn build_small_world(app: &mut App, script: Option<PathBuf>) -> Result<(), String> {
-    app.add_plugins(
-        DefaultPlugins
-            .set(LogPlugin {
-                filter: format!(
-                    "{},babylon_client=debug,session=debug",
-                    bevy::log::DEFAULT_FILTER
-                ),
-                custom_layer: logging::file_layer,
-                fmt_layer: logging::stderr_fmt_layer,
-                ..default()
-            })
+/// The client's log: what Bevy logs by default, and everything of the client's own.
+fn client_log() -> LogPlugin {
+    LogPlugin {
+        filter: format!(
+            "{},babylon_client=debug,session=debug",
+            bevy::log::DEFAULT_FILTER
+        ),
+        custom_layer: logging::file_layer,
+        fmt_layer: logging::stderr_fmt_layer,
+        ..default()
+    }
+}
+
+/// A window of its own with Bevy's plugins, the client's log and the camera coherence.
+fn add_windowed_defaults(app: &mut App, title: &str) {
+    app.add_plugins(DefaultPlugins
+            .set(client_log())
             // The window's close is left at its default: nothing here handles a quit.
             .set(WindowPlugin {
                 primary_window: Some(Window {
-                    title: "Babylon — a test economy".into(),
+                    title: title.into(),
                     resolution: (1366, 768).into(),
                     position: WindowPosition::Centered(MonitorSelection::Primary),
                     ..default()
                 }),
                 ..default()
-            }),
-    );
+            }));
     install_window_camera_coherence(app);
+}
+
+/// The card table is `DefaultPlugins`, the camera coherence, the plate of the people and the table.
+fn build_card_table(app: &mut App, seed: Option<String>) {
+    add_windowed_defaults(app, "Babylon — the card table");
+    crate::card_table::install(app, seed);
+}
+
+/// The small world is `DefaultPlugins`, the camera coherence and the scene alone.
+fn build_small_world(app: &mut App, script: Option<PathBuf>) -> Result<(), String> {
+    add_windowed_defaults(app, "Babylon — a test economy");
     log::info!("babylon-client starting (small world)");
     let scripted = script.is_some();
     crate::small_world::install_scene(app, script)?;

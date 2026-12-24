@@ -27,6 +27,7 @@ fn main() {
             god_mode,
         },
         CliRequest::SmallWorld { script } => AppMode::SmallWorld { script },
+        CliRequest::CardTable { seed } => AppMode::CardTable { seed },
         CliRequest::Headless {
             command,
             campaign_id,

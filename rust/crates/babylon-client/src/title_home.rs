@@ -30,13 +30,13 @@ const SAVED_AUTOMATICALLY: &str = "Completed periods are saved automatically.";
 /// The rows of the home page, in order, each with the action it carries.
 const ROWS: [(TitleAction, &str); 8] = [
     (TitleAction::Continue, "Continue"),
+    (TitleAction::NewGame, "New game · organize in Wayne County"),
     (
-        TitleAction::NewGame,
-        "New Game · Wayne in the national world",
+        TitleAction::MichiganControl,
+        "New game · organize across Michigan",
     ),
-    (TitleAction::MichiganControl, "Michigan · organizer control"),
-    (TitleAction::LoadGame, "Load Game"),
-    (TitleAction::Campaigns, "Observer Campaigns"),
+    (TitleAction::LoadGame, "Load game"),
+    (TitleAction::Campaigns, "Games to watch"),
     (TitleAction::SmallWorld, "A test economy · the small world"),
     (TitleAction::Settings, "Settings"),
     (TitleAction::Quit, "Quit"),
@@ -342,10 +342,10 @@ mod tests {
 
     const CAPTIONS: [&str; 8] = [
         "Continue",
-        "New Game · Wayne in the national world",
-        "Michigan · organizer control",
-        "Load Game",
-        "Observer Campaigns",
+        "New game · organize in Wayne County",
+        "New game · organize across Michigan",
+        "Load game",
+        "Games to watch",
         "A test economy · the small world",
         "Settings",
         "Quit",
@@ -520,12 +520,12 @@ mod tests {
                 NavigationSnapshot::title_home(),
             ),
             (
-                "New Game · Wayne in the national world",
+                "New game · organize in Wayne County",
                 vec![ObserverCommand::NewNationalCampaign],
                 NavigationSnapshot::title_home(),
             ),
             (
-                "Michigan · organizer control",
+                "New game · organize across Michigan",
                 vec![ObserverCommand::NewOrganizerCampaign],
                 NavigationSnapshot::title_home(),
             ),
@@ -535,12 +535,12 @@ mod tests {
                 NavigationSnapshot::title_home(),
             ),
             (
-                "Load Game",
+                "Load game",
                 vec![],
                 NavigationSnapshot::title(TitleMenu::SavedGames, Launch::Idle),
             ),
             (
-                "Observer Campaigns",
+                "Games to watch",
                 vec![],
                 NavigationSnapshot::title(TitleMenu::Campaigns, Launch::Idle),
             ),
@@ -604,7 +604,7 @@ mod tests {
                 fresh_session(),
                 NavigationSnapshot::title_home(),
                 [true, false, false, false, false, false, false, false],
-                "Opening campaign…",
+                "Opening your game…",
             ),
             (
                 "a campaign nothing admitted",
@@ -837,7 +837,7 @@ mod tests {
             NavigationSnapshot::title_home(),
         );
         let continue_row = row_named(&mut app, "Continue");
-        let new_game = row_named(&mut app, "New Game · Wayne in the national world");
+        let new_game = row_named(&mut app, "New game · organize in Wayne County");
         assert_eq!(selected(&mut app), Some(continue_row));
         app.world_mut()
             .resource_mut::<ObserverSession>()
@@ -875,7 +875,7 @@ mod tests {
         opened.mark_placeholder();
         let mut app = app_at(waiting, NavigationSnapshot::title_home());
         app.update();
-        let new_game = row_named(&mut app, "New Game · Wayne in the national world");
+        let new_game = row_named(&mut app, "New game · organize in Wayne County");
         let continue_row = row_named(&mut app, "Continue");
         app.insert_resource(opened);
         app.update();
@@ -912,7 +912,7 @@ mod tests {
             NavigationSnapshot::launching(),
         );
         app.update();
-        let load = row_named(&mut app, "Load Game");
+        let load = row_named(&mut app, "Load game");
         assert_eq!(selected(&mut app), Some(load));
     }
 
@@ -994,7 +994,7 @@ mod tests {
                 "loading",
                 loading,
                 NavigationSnapshot::title_home(),
-                "Opening campaign…",
+                "Opening your game…",
             ),
             (
                 "ready",

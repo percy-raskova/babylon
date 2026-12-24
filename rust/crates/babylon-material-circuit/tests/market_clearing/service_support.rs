@@ -77,6 +77,8 @@ pub(crate) enum ServiceInputs {
     FromOwnProviders,
     /// From every provider of the product (PER-370).
     FromTheMarket,
+    /// From every provider too, and the bound on hiring reads what the business was refused (ADR392 B15).
+    ReadingRefusals,
 }
 
 #[derive(Clone)]
@@ -452,7 +454,7 @@ impl ServiceFixture {
                 .map(|order| MarketClearingPolicy {
                     plans_from_spare_money: false,
                     service_inputs_from_the_market: self.service_inputs
-                        == ServiceInputs::FromTheMarket,
+                        != ServiceInputs::FromOwnProviders,
                     equipment_from_free_cash: false,
                     equipment_from_any_maker: false,
                     inputs_follow_labour: self.inputs_follow_labour,
@@ -476,6 +478,8 @@ impl ServiceFixture {
                     mechanization: Vec::new(),
                     mechanization_industries: Vec::new(),
                     services_follow_hours_worked: false,
+                    hiring_reads_refused_services: self.service_inputs
+                        == ServiceInputs::ReadingRefusals,
                     services_serve_workplaces_first: self.workplaces_first,
                     bills_between_businesses: false,
                     limits_share_the_margin: false,

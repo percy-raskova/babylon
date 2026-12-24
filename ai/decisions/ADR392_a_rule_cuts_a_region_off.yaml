@@ -263,6 +263,22 @@ ADR392_a_rule_cuts_a_region_off:
     47, and part at turn 48, when the first region leaves. The figures of B10
     were read before it.
 
+    B15. A WORKPLACE THAT WAS REFUSED A SERVICE HIRES FOR LESS (2026-12-24).
+    A workplace that gets no space makes nothing, whatever else it bought. The
+    bound on hiring asked only whether the providers of the whole country plan
+    enough, so a refusal never cut it. In a game in which all six regions had
+    left, the food maker of St. Louis County, Minnesota, got no space at turns
+    57 and 58, paid 209 and then 236 million dollars for a crew and for
+    services it could not use, and had no money left at turn 59.
+    A maker that got less of a service than it asked for now hires for what
+    it got and half of what it was refused, and for one batch at least
+    (`hiring_reads_refused_services`). Refused again and again, it halves each
+    period. It does not stop at once, because a workplace that works no batch
+    bids for nothing, and in a full market it would then be shut out for good,
+    whatever it could pay (ADR312). The turn it is refused in is paid whole:
+    its crew has worked it, and its other services are bought by then. A
+    public provider keeps its staff.
+
   alternatives_rejected:
     - >-
       Port the old pack's extraction and tribute: it moves wealth between

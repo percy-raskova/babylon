@@ -159,6 +159,12 @@ pub struct MarketClearingPolicy {
     /// the provider keeps its people for the workplace's return. A workplace with no hours withheld bids for its
     /// whole requirement. `false` bids for the whole requirement and keeps bytes.
     pub services_follow_hours_worked: bool,
+    /// The bound on hiring reads the services a workplace was refused (ADR392 B15): a private maker that asked its
+    /// providers of a service it uses for more than it got in the closed period hires for what it got and half of
+    /// what it was refused, and for one batch at least. A public provider keeps its staff as before. Without it a
+    /// maker counted on what every provider in the country plans, and went on paying a whole crew and its other
+    /// services while it had no space to work in. `false` keeps bytes.
+    pub hiring_reads_refused_services: bool,
     /// Workplaces' standing orders first (PER-395): in a service market whose supply covers less than half of what
     /// its buyers ask, each workplace's request for a service it uses is served at the posted price before anyone
     /// bids, as far as its cash above its floor pays; where they ask for more than is on offer, each gets its

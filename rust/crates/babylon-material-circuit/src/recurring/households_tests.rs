@@ -714,6 +714,7 @@ fn plain_policy() -> MarketClearingPolicy {
         equipment_ordered_ahead: false,
         mechanize_on_reinvest: false,
         services_follow_hours_worked: false,
+        hiring_reads_refused_services: false,
         services_serve_workplaces_first: false,
         bills_between_businesses: false,
         limits_share_the_margin: false,

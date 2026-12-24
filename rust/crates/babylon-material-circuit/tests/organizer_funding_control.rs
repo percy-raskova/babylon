@@ -1245,6 +1245,7 @@ fn market_policy_opening(
         mechanization: Vec::new(),
         mechanization_industries: Vec::new(),
         services_follow_hours_worked: false,
+        hiring_reads_refused_services: false,
         services_serve_workplaces_first: false,
         bills_between_businesses: false,
         limits_share_the_margin: false,

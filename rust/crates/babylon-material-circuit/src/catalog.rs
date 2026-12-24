@@ -682,6 +682,7 @@ mod tests {
             mechanization: Vec::new(),
             mechanization_industries: Vec::new(),
             services_follow_hours_worked: false,
+            hiring_reads_refused_services: false,
             services_serve_workplaces_first: false,
             bills_between_businesses: false,
             limits_share_the_margin: false,
@@ -1005,6 +1006,23 @@ mod tests {
         order.adjustments = rules.to_vec();
         definition.market_clearing = Some(order);
         definition
+    }
+
+    #[test]
+    fn a_hiring_bound_that_reads_refusals_writes_version_fifty_five() {
+        let quiet = MaterialCatalog::try_new(asking(&[])).expect("valid");
+        let mut definition = asking(&[]);
+        definition
+            .market_clearing
+            .as_mut()
+            .expect("a policy")
+            .hiring_reads_refused_services = true;
+        let reading = MaterialCatalog::try_new(definition).expect("valid");
+        let plain = crate::wire::catalog_bytes(&quiet).expect("bytes");
+        let bytes = crate::wire::catalog_bytes(&reading).expect("bytes");
+        let head = crate::wire::MATERIAL_CATALOG_DOMAIN_BYTES.len() + 1;
+        assert_eq!(bytes[head..head + 2], 55_u16.to_be_bytes());
+        assert_eq!(&bytes[head + 2..], &plain[head..]);
     }
 
     #[test]

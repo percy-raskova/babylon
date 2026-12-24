@@ -1,4 +1,4 @@
-## v0.6.0 (2026-12-24)
+## v0.6.0 (unreleased)
 
 ### What is new in play
 

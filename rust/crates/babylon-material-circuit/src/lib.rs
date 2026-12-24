@@ -49,8 +49,8 @@ pub use pay_fight::{
     waged_part_of_cost, waged_workplaces, weigh as weigh_pay_fight, year_of_ask, Ask, AskForecast,
     DeciderForecast, Employer, ForecastReading, GaveWay, GoesWithout, HouseholdDecision,
     HouseholdWeighing, MemberDues, MemberShare, PayFightAsked, PayFightBook, PayFightError,
-    PayFightReading, PayFightWeighings, PeriodForecast, SiteForecast, Stoppage, StrikeCall,
-    StrikeFund, Weighed, WorkplaceRow, MEMBER_DUES_BPS, NATIONAL_PAY_STEP_BPS,
+    PayFightReading, PayFightWeighings, PeriodForecast, SiteForecast, StockCover, Stoppage,
+    StrikeCall, StrikeFund, Weighed, WorkplaceRow, MEMBER_DUES_BPS, NATIONAL_PAY_STEP_BPS,
     PAY_FIGHT_BOOK_DOMAIN, STOPPAGE_SHARE_BPS, YEAR_PERIODS,
 };
 mod payments;

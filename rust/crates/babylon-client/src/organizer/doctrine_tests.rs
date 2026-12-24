@@ -766,6 +766,8 @@ fn forecast(site: u8, wins_after: Option<u32>) -> OrganizerStrikeForecast {
         hours: 40,
         strikers_pay_micros: 1_000_000_000,
         lost_profit_micros: 380_000_000,
+        lost_usual_profit_micros: 380_000_000,
+        finished_goods_bps: None,
         unstruck_periods: 13,
         employer_count_micros: 0,
         asks: vec![OrganizerStrikeAskForecast {
@@ -817,8 +819,9 @@ fn a_call_that_cannot_win_at_our_workplace_sends_us_to_the_countys_others() {
         unknown
             .words
             .contains("Investigate the county's other workplaces")
-            && !unknown.words.contains("The mill"),
-        "what we have not investigated is not told: {}",
+            && unknown.words.contains("Start with The mill.")
+            && !unknown.words.contains("would win at"),
+        "we are told where to look first, and not what a call there would do: {}",
         unknown.words
     );
     let known = told(None, true);
@@ -891,7 +894,8 @@ fn agitation_carried_from_period_to_period_does_not_hide_the_call_it_opens() {
         (LABOUR_ARISTOCRACY_THESIS, 3),
     ];
     let mut app = playing(&lines, 2);
-    next(&mut app, 2, None);
+    // The home screen offers agitation while nobody is ready, so the plan is picked then.
+    next(&mut app, 0, None);
     app.update();
     app.update();
     let here = workspace::sited(

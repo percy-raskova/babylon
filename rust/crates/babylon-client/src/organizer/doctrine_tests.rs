@@ -818,8 +818,9 @@ fn a_call_that_cannot_win_at_our_workplace_sends_us_to_the_countys_others() {
         unknown
             .words
             .contains("Investigate the county's other workplaces")
-            && !unknown.words.contains("The mill"),
-        "what we have not investigated is not told: {}",
+            && unknown.words.contains("Start with The mill.")
+            && !unknown.words.contains("would win at"),
+        "we are told where to look first, and not what a call there would do: {}",
         unknown.words
     );
     let known = told(None, true);

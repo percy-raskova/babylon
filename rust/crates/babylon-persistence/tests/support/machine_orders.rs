@@ -31,11 +31,13 @@ struct Trade {
     uses: [u64; 5],
     /// Growing or saving labor, shrinking or keeping, and not judged.
     asked: [Asked; 3],
-    /// The judged businesses that order over a tenth, a quarter and a half of the machines they hold.
+    /// The businesses that order over a tenth, a quarter and a half of the machines they hold.
     large: [u64; 3],
-    /// The largest order of a judged business beside the machines it holds: what it orders and the machines
+    /// The largest order of a business beside the machines it holds: what it orders and the machines
     /// it holds.
     largest: (u64, u64),
+    /// Of the machines ordered, those of the businesses over a half of the machines they hold.
+    in_large: u64,
 }
 
 /// The lines of one close.
@@ -62,9 +64,12 @@ pub fn close(facts: &Facts, stepped: &BenchPeriod) -> Vec<String> {
         if wanted == 0 {
             continue;
         }
-        if chosen.is_some() && row.installed_units > 0 {
+        if row.installed_units > 0 {
             for (count, share) in trade.large.iter_mut().zip([10, 4, 2]) {
                 *count += u64::from(row.admitted_units * share > row.installed_units);
+            }
+            if row.admitted_units * 2 > row.installed_units {
+                trade.in_large += row.admitted_units;
             }
             let (ordered, installed) = trade.largest;
             if u128::from(row.admitted_units) * u128::from(installed.max(1))
@@ -93,7 +98,7 @@ pub fn close(facts: &Facts, stepped: &BenchPeriod) -> Vec<String> {
             let [keep, grow, save, let_go, idle] = trade.uses;
             let [growing, others, unjudged] = trade.asked;
             format!(
-                "MACHINES {} {name}: grow {grow}, save labor {save}, keep {keep}, let go {let_go}, let idle go {idle}; growing: {}; other judged: {}; not judged: {}; judged and ordering over a tenth of their machines {}, a quarter {}, a half {}; the largest order {} on {} machines",
+                "MACHINES {} {name}: grow {grow}, save labor {save}, keep {keep}, let go {let_go}, let idle go {idle}; growing: {}; other judged: {}; not judged: {}; ordering over a tenth of their machines {}, a quarter {}, a half {} with {} ordered; the largest order {} on {} machines",
                 stepped.period,
                 growing.text(),
                 others.text(),
@@ -101,6 +106,7 @@ pub fn close(facts: &Facts, stepped: &BenchPeriod) -> Vec<String> {
                 trade.large[0],
                 trade.large[1],
                 trade.large[2],
+                trade.in_large,
                 trade.largest.0,
                 trade.largest.1,
             )

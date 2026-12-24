@@ -20,6 +20,7 @@ use crate::ui;
 use crate::ui::Interaction;
 use crate::visual_assets::VisualAssets;
 use babylon_interface::kit::{MenuRow, RowUnavailable};
+use babylon_persistence::runtime_session::RuntimeSessionErrorCode;
 use bevy::picking::pointer::PointerButton;
 use bevy::ui_widgets::Activate;
 use std::path::Path;
@@ -406,6 +407,10 @@ impl Standing<'_> {
     }
 }
 
+/// What the title says of a saved game that this build cannot read. It has one line to say it in: the
+/// keys stand right under it.
+const SAVE_NOT_OPENED: &str = "This save won't open. It may be from an older version.";
+
 /// The sentence under the title's controls: why the game is waiting, or nothing.
 ///
 /// The home page and the pause dialog show it under their lists. A caption from the running
@@ -420,10 +425,13 @@ pub(crate) fn status_sentence(
     } else if position.launch() == Some(Launch::Pending) {
         "Starting your game…"
     } else if matches!(session.phase, SessionPhase::Failed | SessionPhase::Closed) {
-        session
-            .error
-            .as_deref()
-            .unwrap_or("Campaign unavailable. Load a saved game or start a new one.")
+        match session.error.as_deref() {
+            Some(error) if error == RuntimeSessionErrorCode::StorageRefused.to_string() => {
+                SAVE_NOT_OPENED
+            }
+            Some(error) => error,
+            None => "Campaign unavailable. Load a saved game or start a new one.",
+        }
     } else if session.advance_pending() {
         "Finishing the current period…"
     } else if session.lifecycle_pending()

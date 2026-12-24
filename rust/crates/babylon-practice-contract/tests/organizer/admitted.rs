@@ -4,9 +4,9 @@
 
 use super::{agitation, aid, support};
 use babylon_practice_contract::{
-    OrganizerChoice, OrganizerCollectionFact, OrganizerCollectionOutcome, OrganizerCommitment,
-    OrganizerConfig, OrganizerContribution, OrganizerDoctrineTerms, OrganizerError,
-    OrganizerHearingConfig, OrganizerHearingDelegation, OrganizerHearingMandate,
+    DoctrineLines, OrganizerChoice, OrganizerCollectionFact, OrganizerCollectionOutcome,
+    OrganizerCommitment, OrganizerConfig, OrganizerContribution, OrganizerDoctrineTerms,
+    OrganizerError, OrganizerHearingConfig, OrganizerHearingDelegation, OrganizerHearingMandate,
     OrganizerHearingOffer, OrganizerHouseholdBinding, OrganizerInquiry, OrganizerMaterialSupport,
     OrganizerParticipant, OrganizerState, OrganizerStrikeTerms, OrganizerTimeBindingMode, TreeKind,
     TreeNodeId,
@@ -26,7 +26,9 @@ fn campaign(promise: u64, hearing_period: u64) -> OrganizerConfig {
         site_id: [21; 32],
         unit_id: [22; 32],
     });
-    config.doctrine = Some(OrganizerDoctrineTerms {});
+    config.doctrine = Some(OrganizerDoctrineTerms {
+        lines: DoctrineLines::Whole,
+    });
     config.participants.push(OrganizerParticipant {
         contributor_id: CLAIMANT_CONTRIBUTOR,
         label: "Claimant delegate".into(),

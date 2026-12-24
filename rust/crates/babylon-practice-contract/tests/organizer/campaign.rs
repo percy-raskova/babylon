@@ -14,12 +14,12 @@ use practice_contract::{
     CountyDebtOrder, EventActor, EventCost, EventPractice, GridCell, LawJurisdiction, LawValue,
     Lever, MembershipDecision, OrganizationDetentions, OrganizationMemberId, OrganizationWorkplace,
     OrganizerBill, OrganizerCampaignPayment, OrganizerChoice, OrganizerConfig,
-    OrganizerElectionBook, OrganizerElectionCycle, OrganizerElectionTerms, OrganizerError,
-    OrganizerMaterialSupport, OrganizerMemberHours, OrganizerOutcome, OrganizerPartyTerms,
-    OrganizerPeriodJournal, OrganizerProgramme, OrganizerRate, OrganizerRefusal, OrganizerState,
-    OrganizerWorkplaceReach, PartyLine, PracticeId, PublicVenuePolicy, PublicVenueRecord,
-    PublicVenueRecordKind, ResolvedOrganizerPeriod, Road, MICHIGAN_COUNTY_FILING_FEE_MICROS,
-    MICHIGAN_QUALIFYING_PETITION_MINIMUM, SOCIAL_INVESTIGATION,
+    OrganizerDoctrineTerms, OrganizerElectionBook, OrganizerElectionCycle, OrganizerElectionTerms,
+    OrganizerError, OrganizerMaterialSupport, OrganizerMemberHours, OrganizerOutcome,
+    OrganizerPartyTerms, OrganizerPeriodJournal, OrganizerProgramme, OrganizerRate,
+    OrganizerRefusal, OrganizerState, OrganizerWorkplaceReach, PartyLine, PracticeId,
+    PublicVenuePolicy, PublicVenueRecord, PublicVenueRecordKind, ResolvedOrganizerPeriod, Road,
+    MICHIGAN_COUNTY_FILING_FEE_MICROS, MICHIGAN_QUALIFYING_PETITION_MINIMUM, SOCIAL_INVESTIGATION,
 };
 
 use super::{agitation, aid, doctrine, growth, organization, slices, support};
@@ -672,7 +672,7 @@ fn a_canvass_reaches_a_door_and_the_readiness_at_its_hex_reaches_more() {
 #[test]
 fn every_doctrine_trunk_may_campaign_and_no_node_changes_an_act_of_the_campaign() {
     let mut config = campaigning();
-    config.doctrine = Some(practice_contract::OrganizerDoctrineTerms {});
+    config.doctrine = Some(OrganizerDoctrineTerms::default());
     config.strike = Some(practice_contract::OrganizerStrikeTerms {
         site_id: [21; 32],
         unit_id: [22; 32],

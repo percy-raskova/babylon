@@ -926,7 +926,7 @@
     "accounts_sha256": "398d48d346a5676413823559a6244c34faa34a5e050f34262872c4c8e0e503b3",
     "builder_sources_sha256": {
       "tools/make_national_opening_numbers.py": "f86518a7b9068d47f6b61c608be083e88eb1c7ff35031e8e6bfcae15a65188bb",
-      "tools/national_opening_abroad.py": "e73ac55bff2d6023f61d4fea0dedb8931deb1a277d27f480f04e7138dbba9372",
+      "tools/national_opening_abroad.py": "37b004e49888cad34c076c511585f23d22367b310d78d34318474ee7c01e6d8e",
       "tools/national_opening_recut.py": "3244d5fb4ced21b9b01547ff2c368cf30d8fe4081a77b407ad276827e50a915d",
       "tools/national_opening_solve.py": "44fe1851b11171a77beed7e81dcb61cdb671b7eeecba751653044e1a3eb19b7b",
       "tools/national_opening_tiers.py": "ae12f3b66d5e2a956a7360a6f3d1aa24ea80d2067cdc5b40bd6442e5f513bdba",
@@ -934,7 +934,7 @@
     },
     "census_text_sha256": "c656ba398cc533dc5dce7b8b63731936f9af3fd2666bc129fd9ab325b6f8d901",
     "pay_sha256": "c88289b106d37a723ab0756e5127b1f71fa665e2b92ba50873d3bc5ed0f03267",
-    "template_sha256": "c4b9f2029b99f4f0c0107be7956dc129c8cc03140218de01e40f10ff982d6a3e"
+    "template_sha256": "dca4d7bed759ef29481c4639b9846c0b8c5f85625e027485a80ef57e9fcc757b"
   },
   "issue": "PER-371",
   "jobs_as_written": {
@@ -7858,7 +7858,7 @@
       }
     ]
   },
-  "scenario_bytes": 51313,
+  "scenario_bytes": 51269,
   "settings": {
     "choices": {
       "accounts_margin_floor": {

@@ -487,6 +487,18 @@ fn production_rule_pack_selection_filters_before_applying_the_bsl_bound() {
     assert_eq!(bounded_rule_pack_paths(paths), vec![late_rule]);
 }
 
+/// The native writers have no BSL rule, and none may take the identity of one.
+const NATIVE_WRITERS: [&str; 8] = [
+    STAFFING_COMPOSITION_ID,
+    company_graph::EVIDENCE_RULE,
+    labour_access::EVIDENCE_RULE,
+    class_reading::CLASS_READING_ID,
+    class_orientation::CLASS_ORIENTATION_ID,
+    food_stamps::EVIDENCE_RULE,
+    hunger::EVIDENCE_RULE,
+    homes::HOMES_ID,
+];
+
 #[test]
 fn every_production_rule_identity_is_governed_independently_of_its_content() {
     let rules_dir = concat!(env!("CARGO_MANIFEST_DIR"), "/content/rules");
@@ -561,17 +573,7 @@ fn every_production_rule_identity_is_governed_independently_of_its_content() {
         production_ids.len(),
         "duplicate production rule ID"
     );
-    // The native writers have no BSL rule, and none may take the identity of one.
-    for native in [
-        STAFFING_COMPOSITION_ID,
-        company_graph::EVIDENCE_RULE,
-        labour_access::EVIDENCE_RULE,
-        class_reading::CLASS_READING_ID,
-        class_orientation::CLASS_ORIENTATION_ID,
-        food_stamps::EVIDENCE_RULE,
-        hunger::EVIDENCE_RULE,
-        homes::HOMES_ID,
-    ] {
+    for native in NATIVE_WRITERS {
         assert!(
             production_ids.insert(native.to_owned()),
             "the native identity {native} duplicates a production BSL rule ID"

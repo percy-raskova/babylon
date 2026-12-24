@@ -526,19 +526,25 @@ impl MaterialBaseInputs<'_> {
         )
     }
 
-    /// Leaves on each household what the rules of the next period read: who went without food (ADR393), and what it
-    /// needs and has (ADR404).
-    fn leave_household_counts(
+    /// Leaves on each household what the rules of the next period read: the law's steps against its home (ADR430),
+    /// who went without food (ADR393), and what it needs and has (ADR404). The law's steps move before the classes
+    /// are read: a household put out of its home goes without.
+    fn leave_households(
         &self,
         graph: &mut impl GraphSubstrate,
         context: StaffingEffectContext<'_>,
         transition: &MaterialCircuitTransition,
-    ) -> Result<(Vec<AuditReceipt>, Vec<AuditReceipt>), MaterialBaseError> {
+        homes: Option<&mut Homes>,
+    ) -> Result<[Vec<AuditReceipt>; 3], MaterialBaseError> {
         let (composition, food) = (self.labor, self.food);
+        let homes = match homes {
+            Some(homes) => homes.close(graph, context, &transition.household_lifecycle)?,
+            None => Vec::new(),
+        };
         let hungry = hunger::publish(graph, context, composition, transition, food)?;
         let needy =
             food_stamps::publish(graph, context, composition, self.catalog, transition, food)?;
-        Ok((hungry, needy))
+        Ok([homes, hungry, needy])
     }
 
     pub(crate) fn prepare(
@@ -592,13 +598,8 @@ impl MaterialBaseInputs<'_> {
         transition
             .resident_workforce_attrition
             .clone_from(&effects.attrition);
-        // The law's steps move before the classes are read: a household put out of its home goes without.
-        let home_writes = match &mut homes {
-            Some(homes) => homes.close(graph, context, &transition.household_lifecycle)?,
-            None => Vec::new(),
-        };
-        let (hunger_writes, need_writes) =
-            self.leave_household_counts(graph, context, &transition)?;
+        let [home_writes, hunger_writes, need_writes] =
+            self.leave_households(graph, context, &transition, homes.as_mut())?;
         // After payments and staffing close, the period's relations are read into the
         // class hypergraph (ADR342). Without the class layer this reads and writes nothing.
         let home = Home::read(&access, self.opening.state(), &transition)?;

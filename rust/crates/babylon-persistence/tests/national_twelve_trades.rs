@@ -1145,7 +1145,7 @@ fn the_fixture_without_wants_keeps_its_rows() {
         .get_or_init(|| captured_text(&without_wants(std::str::from_utf8(FIXTURE).expect("utf8"))));
     let counts = want_sensitive_counts(catalog);
     println!("purchase rows, handling rows, offers: {counts:?}");
-    assert_eq!(counts, (10_876, 2_020, 8_993));
+    assert_eq!(counts, (10_870, 2_018, 8_980));
 }
 
 /// The text with `old` replaced by `new`; `old` must be in it exactly once.
@@ -2746,7 +2746,7 @@ fn a_lone_maker_of_machines_keeps_its_own() {
     println!(
         "lone makers {lone} with {lone_machines} machines; other processes outside the counties with a policy {abroad_policies}; domestic processes with machines and no policy {domestic_without}"
     );
-    assert_eq!(lone, 18, "twelve regions and six dependencies");
+    assert_eq!(lone, 17, "twelve regions and five dependencies");
 }
 
 // ---- Task 6: machines by trade, of every age, for the whole workforce ----
@@ -3848,8 +3848,8 @@ fn no_household_crosses() {
     println!("{checked} household rows of {CROSSING_KEY}");
 }
 
-const CROSSING_SERVICE_INPUTS: usize = 25_211;
-const CROSSING_CONNECTIONS: usize = 34_485;
+const CROSSING_SERVICE_INPUTS: usize = 25_198;
+const CROSSING_CONNECTIONS: usize = 34_472;
 
 #[test]
 fn crossing_rows_fit_their_bounds() {
@@ -4264,7 +4264,7 @@ fn the_dealing_of_goods_fits_its_bounds() {
     println!("restocking rows, supplier routes, route stages, memberships: {counts:?}; {pools} hundredths of a pool a stage on mean");
     assert!(counts.0 <= 262_144 && counts.1 <= 262_144);
     assert!(counts.2 <= 65_536 && counts.3 <= 262_144);
-    assert_eq!(counts, (64_097, 71_739, 10_030, 56_896));
+    assert_eq!(counts, (64_071, 71_703, 10_030, 56_896));
 }
 
 // ---- Task 14b: own prices, the shop's paid price and the refusal under cost ----

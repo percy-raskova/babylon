@@ -147,7 +147,7 @@ pub struct NationalGamePolicy {
     /// of wages the weighings order; nothing of the opening reads it but the organizer's captured terms.
     pub member_dues_bps: Option<u16>,
     pub counterparts: BTreeMap<ForeignCounterpart, GameProfile>,
-    pub dependency: GameDependencyProfile,
+    pub dependency: GameProfile,
 }
 
 /// How goods are carried (`[freight]`).
@@ -603,12 +603,6 @@ pub struct GameProfile {
     pub export_bps: Option<BTreeMap<String, u16>>,
     /// `Ord` order of the scenario's trades (ten or twelve rows), independent of ownership or class.
     pub function_weights_bps: Vec<u16>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct GameDependencyProfile {
-    pub profile: GameProfile,
-    pub missing_population_game_persons: u64,
 }
 
 /// Designed ownership exposure among historical household-earnings margins.

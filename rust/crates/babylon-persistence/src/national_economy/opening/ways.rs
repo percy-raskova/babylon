@@ -5,6 +5,10 @@
 //! buys its machines at home ways to its N nearest makers at home, the dealt one among them, so that a market
 //! policy that lets any maker with stock fill an order (`equipment_from_any_maker`) has makers to choose among.
 //! Nothing is read where the scenario does not set it.
+//!
+//! The adjusted economy (PER-371) also gives a process that buys its machines abroad ways to the makers of every
+//! region a route reaches (PER-388): a region's own maker is often its only one, so an order it could not fill
+//! waited while other regions' machines stood unsold.
 use super::markets::ProviderLocations;
 use super::routes::Network;
 use super::{dealing, ActorContext, Builder, Result};
@@ -21,6 +25,10 @@ pub(super) struct Ways {
     /// larger workplace first: `most + 1` of them, so that a buyer that is one of them, and its dealt maker,
     /// can be left out.
     near: BTreeMap<EconomicLocation, Vec<SiteId>>,
+    /// Whether a process that buys its machines abroad gets ways to every region's makers.
+    every_region: bool,
+    /// By a buyer's location, the makers of the regions a route can be built from, in location order.
+    regions: BTreeMap<EconomicLocation, Vec<SiteId>>,
 }
 
 impl Ways {
@@ -34,7 +42,44 @@ impl Ways {
         builder.policy.equipment_ways.or(adjusted).map(|most| Self {
             most: usize::from(most),
             near: BTreeMap::new(),
+            every_region: builder.policy.economy_adjustment,
+            regions: BTreeMap::new(),
         })
+    }
+
+    /// The makers of machines outside the counties a buyer gets a way to beside the one it was given: those of
+    /// every region from which a route can be built to the buyer's location, the buyer itself never. None outside
+    /// the adjusted economy.
+    ///
+    /// # Errors
+    /// The network's refusals.
+    pub(super) fn abroad(
+        &mut self,
+        builder: &Builder<'_>,
+        network: &mut Network<'_>,
+        (locations, cargo): (&ProviderLocations, CargoClass),
+        buyer: &ActorContext,
+        given: SiteId,
+    ) -> Result<Vec<SiteId>> {
+        if !self.every_region {
+            return Ok(Vec::new());
+        }
+        if !self.regions.contains_key(&buyer.location) {
+            let mut found = Vec::new();
+            for &region in locations.regions() {
+                if region == buyer.location
+                    || dealing::routable(builder, network, region, buyer.location, cargo)?
+                {
+                    found.extend(locations.at(region).iter().copied());
+                }
+            }
+            self.regions.insert(buyer.location, found);
+        }
+        Ok(self.regions[&buyer.location]
+            .iter()
+            .copied()
+            .filter(|&maker| maker != given && maker != buyer.site_id)
+            .collect())
     }
 
     /// The makers a buyer gets a way to beside the one it was dealt: the nearest at home from whose location a

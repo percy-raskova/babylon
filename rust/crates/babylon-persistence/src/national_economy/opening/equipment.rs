@@ -1023,18 +1023,17 @@ fn policies(
         .is_some_and(|dealt| dealt.get(&actor.site_id) == Some(&supplier))
         && matches!(actor.location, EconomicLocation::County(_))
         && !sourcing.abroad.contains(&process);
-    if let (true, Some(ways)) = (was_dealt, sourcing.ways.as_mut()) {
+    if let Some(ways) = sourcing.ways.as_mut() {
         let locations = sourcing
             .providers
             .get(&(good.good_id, good.unit_id))
             .ok_or(NationalOpeningError::MissingObservation)?;
-        makers.extend(ways.beside(
-            builder,
-            sourcing.network,
-            (locations, cargo),
-            actor,
-            supplier,
-        )?);
+        let near = (locations, cargo);
+        makers.extend(if was_dealt {
+            ways.beside(builder, sourcing.network, near, actor, supplier)?
+        } else {
+            ways.abroad(builder, sourcing.network, near, actor, supplier)?
+        });
     }
     for maker in makers {
         let from = builder.actors[&maker].location;

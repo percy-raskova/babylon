@@ -4192,6 +4192,63 @@ fn equipment_ways_add_supply_ways_and_nothing_else() {
     );
 }
 
+/// In the played country a process that buys its machines abroad has a way to the maker of every region a route
+/// reaches, and one that buys at home to its nearest makers, so an order goes where the machines stand (PER-388).
+#[test]
+#[ignore = "compiles the played country once"]
+fn a_buyer_of_machines_has_ways_to_every_region_or_to_its_nearest_makers() {
+    let game = captured_game();
+    let opening = game.opening();
+    let machine = opening
+        .commodity_labels
+        .iter()
+        .find(|row| row.key == "equipment")
+        .expect("the opening names equipment");
+    let place: BTreeMap<_, _> = opening
+        .sites
+        .iter()
+        .map(|site| (site.site_id, site.location))
+        .collect();
+    let mut ways = BTreeMap::<_, BTreeSet<_>>::new();
+    for way in &opening.logistics.supplier_routes {
+        if way.good_id == machine.good_id {
+            ways.entry(way.buyer_site_id)
+                .or_default()
+                .insert(way.supplier_site_id);
+        }
+    }
+    let abroad = |site| matches!(place[site], EconomicLocation::Foreign(_));
+    let regions: BTreeSet<_> = ways
+        .values()
+        .flatten()
+        .copied()
+        .filter(|site| abroad(site))
+        .collect();
+    let (mut at_home, mut elsewhere) = (0_usize, 0_usize);
+    for (buyer, makers) in &ways {
+        assert!(!makers.contains(buyer), "no buyer is its own maker");
+        if abroad(buyer) {
+            elsewhere += 1;
+            let others = regions.iter().filter(|&site| site != buyer).count();
+            assert_eq!(
+                makers.iter().filter(|site| abroad(site)).count(),
+                others,
+                "a buyer abroad reaches the maker of every region"
+            );
+        } else if !makers.iter().any(abroad) {
+            at_home += 1;
+            assert!(makers.len() <= usize::from(ADJUSTED_EQUIPMENT_MAKERS));
+        }
+    }
+    println!(
+        "MACHINE WAYS: {} ways of {} in the opening; {at_home} buyers at home only, {elsewhere} abroad, {} regions with a maker",
+        ways.values().map(BTreeSet::len).sum::<usize>(),
+        opening.logistics.supplier_routes.len(),
+        regions.len(),
+    );
+    assert!(at_home > 0 && elsewhere > 0);
+}
+
 /// Equipment paid at delivery (PER-379) beside the mend.
 #[test]
 #[ignore = "thirteen periods of the rebuilt country, twice: the mend alone and with equipment paid at delivery"]

@@ -17,8 +17,9 @@ pub const ADJUSTMENT_RULES: [AdjustmentRule; 7] = [
 ];
 
 /// The makers of machines a home process gets a way to where the scenario names no number of its own: any
-/// maker fills an order (`equipment_from_any_maker`), so a buyer needs makers to choose among (PER-379).
-pub const ADJUSTED_EQUIPMENT_MAKERS: u8 = 3;
+/// maker fills an order (`equipment_from_any_maker`), so a buyer needs makers to choose among (PER-379). It is the
+/// most a scenario may name: with three, orders waited at short makers while others' machines stood unsold.
+pub const ADJUSTED_EQUIPMENT_MAKERS: u8 = 8;
 
 /// Turn the adjusted economy on in a market policy: the seven rules, plans from spare money, and the mends
 /// of PER-370, PER-378 and PER-379, public accounts that spend their idle cash (PER-380), the restart rules of PER-370,

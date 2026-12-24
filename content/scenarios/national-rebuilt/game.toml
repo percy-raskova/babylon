@@ -231,10 +231,6 @@ source = "The ILO's averages for Southern Asia (164), South-Eastern Asia and the
 [value_accounts]
 evidence_class = "Designed"
 making_bps = { business_services = 7586, capital_goods = 10000, construction_housing = 8183, consumer_goods = 10000, distribution_transport = 10000, energy_utilities = 10000, extraction = 10000, food = 10000, household_services = 10000, leisure_hospitality = 10000, manufacturing = 10000 }
-# On neither side of imperial rent: held by their own owners, who keep the profit made there. The regions held by rulers
-# on a cut (`[abroad.politics]`) are the third world, until they break away; every other country and the United States
-# are the first. The Director's split of 28 November 2026 (ADR334 V1), written down so that no cutoff draws it.
-rivals = ["china", "russia"]
 
 # The other ways fuel and ore may go (ADR470). The game counts coal, ore, oil and gas as one good, the output of a
 # minute of extraction, which goes as dry bulk. Without this it had only the railways, barges and ore docks: northern

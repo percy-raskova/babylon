@@ -91,18 +91,26 @@ ADR461_labour_in_hours_against_labour_in_money:
     only, so for now the long game prints trade and the rest, and the client
     gets profit.
 
-    R9. WHO STANDS WHERE IS DATA FOR NOW, AND IS SAID IN ONE PLACE
-    (`GameValueAccounts::worlds`). The Director's split of 28 November 2026: the
-    regions held by rulers on a cut are the third world (`[abroad.politics]`),
-    China and Russia are rivals on neither side (`rivals`), every other country
-    is of the first. A region leaves the third world only when it breaks away.
-    No cutoff is tried, because one can be tuned to the answer: "more profit
-    from abroad a person than the world's average" would have put the European
-    Union, Japan and the rest of Europe among the rivals, the United States'
-    own profit being in the average.
-    The Director also picked that day to have it read from the books. The rule
-    that does so is worked out with the ontology (ADR420) and takes this
-    table's place there; nothing else here changes with it.
+    R9. WHO STANDS WHERE IS READ FROM THE BOOKS, as the Director picked on 28
+    November 2026 ("Read from the books"). A country that rulers on a cut hold
+    is of the third world, and one its working people hold has broken away. One
+    that its own owners hold is of the first world when they draw more profit
+    from other countries, a person, than was drawn in the countries that rulers
+    on a cut held as the game opened, those that left since included; else it is
+    a rival, on neither side. The line is an average and nothing is tuned.
+
+    It gives the split approved that day, China and Russia the rivals, in every
+    period of a game of 52 with two regions gone (the ontology's measure, ADR420).
+    The lowest of the first world, the European Union, stands 42 times over the
+    line or more, and China 3.7 times under. A dependency is the United States'
+    and has no row. Who owns what abroad is set as the game opens, so today only
+    a break moves a country.
+
+    Tried and rejected: the widest gap between neighbours (it leaves the United
+    States alone in the first world), the world's average (the United States is
+    in it and lifts it over the European Union, Japan and the rest of Europe),
+    profit got less profit sent (the European Union sends more), and a list in
+    the data file.
 
     R10. NOTHING IS STORED AND NO RULE READS IT. The accounts are read from the
     receipts of the period that closed.

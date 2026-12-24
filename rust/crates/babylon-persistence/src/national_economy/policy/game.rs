@@ -163,9 +163,6 @@ pub struct GameStocksByTrade {
 pub struct GameValueAccounts {
     /// By trade: all of its hours at 10,000, and none where it only takes a share.
     pub making_bps: BTreeMap<EconomicFunction, u16>,
-    /// The countries abroad on neither side of imperial rent as the game opens: their own owners hold them and keep
-    /// the profit made there. Those held by rulers on a cut are the third world, and all others the first.
-    pub rivals: BTreeSet<ForeignCounterpart>,
 }
 
 /// Basis points of one period.

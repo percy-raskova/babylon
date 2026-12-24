@@ -8,8 +8,8 @@ use std::collections::BTreeMap;
 
 use bevy::prelude::*;
 
-use super::scene::{geographic_label, GeographicLabel, NameStyle, Seat};
-use super::{scene_point, CountySlab, MapGeometry, MapObservation, MapOrbit};
+use super::scene::{self, GeographicLabel, NameStyle, Seat};
+use super::{CountySlab, MapGeometry, MapObservation, MapOrbit};
 use super::{BASE_HEIGHT, METRES_TO_SCENE};
 use crate::atlas::{Bbox, CountyAtlas};
 use crate::county_palette;
@@ -227,10 +227,10 @@ pub(super) fn frame(
             .copied()
             .max_by(|a, b| a.dot(outward).total_cmp(&b.dot(outward)))
             .unwrap_or(first);
-        scene_point(outermost, geometry.origin, BASE_HEIGHT)
+        super::scene_point(outermost, geometry.origin, BASE_HEIGHT)
     });
     let mut orbit = MapOrbit::new((bounds.size() * METRES_TO_SCENE).max_element());
-    orbit.rig.target = scene_point(bounds.center(), geometry.origin, 0.0);
+    orbit.rig.target = super::scene_point(bounds.center(), geometry.origin, 0.0);
     center(&mut orbit.rig, &rim, aspect);
     orbit.fitted_distance = orbit.rig.distance;
     orbit.framed = Some(Framed {
@@ -321,7 +321,7 @@ pub(super) fn name_the_land(
     // The captions of the insets take rank 0.
     for (rank, (_, name, center)) in (1..).zip(names) {
         commands.spawn((
-            geographic_label(
+            scene::geographic_label(
                 name,
                 NameStyle {
                     size,
@@ -331,7 +331,7 @@ pub(super) fn name_the_land(
                     pad: UiRect::axes(px(4), px(1)),
                 },
                 GeographicLabel {
-                    anchor: scene_point(center, geometry.origin, BASE_HEIGHT),
+                    anchor: super::scene_point(center, geometry.origin, BASE_HEIGHT),
                     view: Workspace::Map,
                     seat: Seat::On,
                     rank,

@@ -5,8 +5,7 @@ use bevy::input_focus::tab_navigation::TabGroup;
 use bevy::prelude::*;
 
 use super::{
-    button, label, role_label, row, ObserverButton, ObserverButtonCaption, ObserverCommand,
-    ObserverFontRole, ObserverUiState,
+    ObserverButton, ObserverButtonCaption, ObserverCommand, ObserverFontRole, ObserverUiState,
 };
 use crate::atlas::CountyAtlas;
 use crate::decision_surface::{DeclaredSurface, SurfaceId};
@@ -32,7 +31,7 @@ pub(super) enum TrailText {
 
 /// The strip over the top left of the map: the land that shows, and the ways in and out of it.
 pub(super) fn spawn(commands: &mut Commands) {
-    let mut strip = row();
+    let mut strip = super::row();
     strip.position_type = PositionType::Absolute;
     strip.left = px(24);
     strip.top = px(114);
@@ -49,17 +48,17 @@ pub(super) fn spawn(commands: &mut Commands) {
             DeclaredSurface::new(SurfaceId::ObserverShell),
         ))
         .with_children(|strip| {
-            button(strip, "United States [Esc]", ObserverCommand::WholeCountry);
+            super::button(strip, "United States [Esc]", ObserverCommand::WholeCountry);
             strip.spawn((
-                role_label("", 22.0, theme::PAPER, ObserverFontRole::Display),
+                super::role_label("", 22.0, theme::PAPER, ObserverFontRole::Display),
                 TrailText::Place,
             ));
-            button(
+            super::button(
                 strip,
                 "Open a state [O]",
                 ObserverCommand::OpenSelectedState,
             );
-            strip.spawn((label("", 14.0, theme::GRAY), TrailText::Hint));
+            strip.spawn((super::label("", 14.0, theme::GRAY), TrailText::Hint));
         });
 }
 

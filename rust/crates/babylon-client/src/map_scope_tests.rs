@@ -1,4 +1,5 @@
 //! Scope is exercised through the scene system with real committed atlas geometry.
+use super::level::{self, LevelName};
 use super::scene;
 use super::CountySlab;
 use super::{MapGeometry, MapOrbit, ObserverMapCamera};
@@ -354,8 +355,8 @@ fn map_scene(counties: &[&str]) -> App {
     .add_systems(
         Update,
         (
-            super::level::keep_selection_in_the_open_state.in_set(ObserverSet::Input),
-            super::level::name_the_land
+            level::keep_selection_in_the_open_state.in_set(ObserverSet::Input),
+            level::name_the_land
                 .after(scene::setup_map)
                 .before(ObserverSet::Paint),
             super::sync_camera.after(ObserverSet::Paint),
@@ -378,7 +379,7 @@ fn open_state(app: &mut App, county: &str) -> UsState {
 fn names(app: &mut App) -> Vec<String> {
     let world = app.world_mut();
     let mut names: Vec<_> = world
-        .query_filtered::<&Text, With<super::level::LevelName>>()
+        .query_filtered::<&Text, With<LevelName>>()
         .iter(world)
         .map(|text| text.0.clone())
         .collect();

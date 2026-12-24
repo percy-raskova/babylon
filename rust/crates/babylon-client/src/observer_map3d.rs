@@ -31,6 +31,7 @@ use crate::wiki::page::WikiPageCover;
 
 #[path = "money_map.rs"]
 pub(crate) mod money_map;
+use self::level::{Framed, SceneLevel, Stand};
 use self::money_map::MoneyView;
 
 #[path = "map_level.rs"]
@@ -90,7 +91,7 @@ pub(crate) struct MapOrbit {
     /// The part of the organizer's scene the camera is fitted to; all the land when `None`.
     framed_extent: Option<Vec2>,
     /// The land of the map's level the camera was last framed for.
-    framed: Option<level::Framed>,
+    framed: Option<Framed>,
 }
 
 impl Default for MapOrbit {
@@ -364,11 +365,11 @@ fn update_observation(
     let maximum = projection.maximum();
     // Outside a game the slabs keep the look of the workspace the campaign opens in.
     let scene = input.view.scene(input.session.organizer_enabled);
-    let level = level::SceneLevel::new(&input, scene, counties.iter().map(|(county, ..)| county));
+    let level = SceneLevel::new(&input, scene, counties.iter().map(|(county, ..)| county));
     for (county, mut transform, material) in &mut counties {
         let value = projection.county(&county.fips).value();
         let stand = level.stand(county);
-        let target_height = if scene == Workspace::Organizer || stand == level::Stand::Outside {
+        let target_height = if scene == Workspace::Organizer || stand == Stand::Outside {
             BASE_HEIGHT
         } else {
             height(value, maximum)
@@ -404,9 +405,9 @@ fn update_observation(
         paint(&mut materials, &material.0, color);
         let outline = if selected {
             theme::PAPER
-        } else if stand == level::Stand::Pointed {
+        } else if stand == Stand::Pointed {
             theme::BLUE
-        } else if county.fips == "26163" && stand != level::Stand::Outside {
+        } else if county.fips == "26163" && stand != Stand::Outside {
             county_palette::WAYNE_OUTLINE
         } else {
             level.seam(color)
@@ -864,7 +865,7 @@ fn sync_camera(
     }
     if scene == Workspace::Map {
         let level = view.map_level().unwrap_or_default();
-        if orbit.framed.as_ref().map(level::Framed::level) != Some(level) {
+        if orbit.framed.as_ref().map(Framed::level) != Some(level) {
             if let (Some(atlas), Some(scope), Some(rect)) =
                 (atlas.as_ref(), scope.as_ref(), viewport.0)
             {
@@ -1641,7 +1642,7 @@ mod tests {
         assert_ne!(look(&app, 1).1, theme::BLUE, "one county answers");
         assert_eq!(
             look(&app, 2).0,
-            level::Stand::Outside.shade(county_palette::color("39095"))
+            Stand::Outside.shade(county_palette::color("39095"))
         );
         app.world_mut().resource_mut::<SelectedCounty>().0 = Some(1);
         app.update();

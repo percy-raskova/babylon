@@ -38,7 +38,7 @@ pub(super) const QUESTION: &str = "Where do we call a stoppage, and would it win
 const ASKS: [u16; 3] = [1, 4, ORGANIZER_MAX_ASKED_STEPS];
 
 /// The forecast's premises, as ADR349 R5 states them on the screen.
-const PREMISES: &str = "The forecast holds the world to five premises:\n1. The economy is held as the period opens: each household's cash, its hours on the rolls and its rate stay as they are.\n2. The employer's ask is on the mean hours its waged people worked over its last thirteen periods with no hours withheld there, the periods its lost profit is read from, as the employer fixes it when the call is first put. A workplace with no such hours has no forecast.\n3. A period with every waged hour there withheld makes the workplace no profit. Where owners or their unpaid family work there too they keep working, and such a period makes the usual profit less the part the waged hours make of it, by hours on the rolls: the employer's loss is the waged part of that fall, as the employer counts a struck period. A period with only some hours withheld is struck too, and what it costs the employer is not known: the forecast counts it both ways, as what a full stoppage costs (no profit) and as the usual profit.\n4. Our fund holds its cash as the period opens and takes nothing more.\n5. It looks one year ahead, the year the households and the employer count within.";
+const PREMISES: &str = "The forecast holds the world to five premises:\n1. The economy is held as the period opens: each household's cash, its hours on the rolls and its rate stay as they are.\n2. The employer's ask is on the mean hours its waged people worked over its last thirteen periods with no hours withheld there, the periods its lost profit is read from, as the employer fixes it when the call is first put. A workplace with no such hours has no forecast.\n3. A period with every waged hour there withheld costs the employer its usual profit and the wear of its machines, which age whether or not anyone runs them. Where owners or their unpaid family work there too they keep working, and the employer loses the part of that profit and wear that the waged hours make, by hours on the rolls. A maker with finished goods on hand sells from them until they run out, and keeps the profit on what it sells. A period with only some hours withheld is struck too, and what it costs the employer is not known: the forecast counts it both ways, as what a full stoppage costs and as nothing.\n4. Our fund holds its cash as the period opens and takes nothing more.\n5. It looks one year ahead, the year the households and the employer count within.";
 
 /// The rules each figure comes from, in words (R6, the full view).
 const RULES: &str = "RULES · FULL VIEW\nA household stops, or stays out, while all three hold: something is asked there; it has money of its own, or a fund pays it, or it goes without already at full work; and what stoppages there have cost it within the last year, with what this period would cost it (its pay there less what a fund pays it, never less than nothing), is less than a year of what is asked on its own hours. A member share decides apart from the rest of its group.\nA period with any hours withheld at the workplace is struck. A struck period's lost profit is the mean of the workplace's profit over its last unstruck periods, a year of them at most, less its profit in the struck period, never less than nothing.\nThe employer gives way at the close of a struck period when what stoppages at the workplace have cost it within the last year, its lost profit, is more than a year of what is asked.";
@@ -170,6 +170,22 @@ pub(super) fn loss_per_dollar(row: &OrganizerStrikeForecast) -> String {
             human_numbers::currency_to_cent(micros)
         ),
         None => "not counted. The figures pass what the client can divide.".into(),
+    }
+}
+
+/// The finished goods the employer holds, in periods of its sales, and what they do to a stoppage (ADR406 R3).
+pub(super) fn stock_words(row: &OrganizerStrikeForecast) -> String {
+    match row.finished_goods_bps {
+        None => "none. It makes nothing it can hold, so a stoppage costs it from the first period.".into(),
+        // Under a hundredth of a period reads as nothing.
+        Some(bps) if bps < 100 => {
+            "none. A stoppage costs it from the first period.".into()
+        }
+        Some(bps) => format!(
+            "{}.{:02} periods of its sales. It sells from them while people are out, so a stoppage costs it little until they run out.",
+            human_numbers::grouped(u128::from(bps / 10_000)),
+            bps % 10_000 / 100
+        ),
     }
 }
 
@@ -425,7 +441,7 @@ fn append_workplace(
     };
     let _ = write!(
         text,
-        "\n\n{}{}\n{}{}\nW, the strikers' pay · {} a period: {} hours on the rolls at {} an hour\nL, the employer's loss · {} a period with every waged hour there withheld\nL against W · {}",
+        "\n\n{}{}\n{}{}\nW, the strikers' pay · {} a period: {} hours on the rolls at {} an hour\nL, the employer's loss · {} a period with every waged hour there withheld\nIts finished goods on hand · {}\nL against W · {}",
         workplace_name(view, workplace),
         if workplace.is_none() { " · our workplace" } else { "" },
         verdict(row),
@@ -435,6 +451,7 @@ fn append_workplace(
         human_numbers::grouped(u128::from(row.hours)),
         human_numbers::currency(row.rate_micros_per_hour),
         human_numbers::currency_to_cent(row.lost_profit_micros),
+        stock_words(row),
         loss_per_dollar(row),
     );
     if shown == Shown::Full {

@@ -53,6 +53,7 @@ fn forecast(workplace: OrganizerStrikeTerms, lost_profit_micros: i128) -> Organi
         hours: 400,
         strikers_pay_micros: 8_000_000_000,
         lost_profit_micros,
+        finished_goods_bps: None,
         unstruck_periods: 13,
         employer_count_micros: 0,
         asks: vec![

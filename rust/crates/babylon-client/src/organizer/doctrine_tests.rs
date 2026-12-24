@@ -766,6 +766,7 @@ fn forecast(site: u8, wins_after: Option<u32>) -> OrganizerStrikeForecast {
         hours: 40,
         strikers_pay_micros: 1_000_000_000,
         lost_profit_micros: 380_000_000,
+        finished_goods_bps: None,
         unstruck_periods: 13,
         employer_count_micros: 0,
         asks: vec![OrganizerStrikeAskForecast {
@@ -902,9 +903,13 @@ fn agitation_carried_from_period_to_period_does_not_hide_the_call_it_opens() {
             .expect("fixture status"),
         AGITATE_AT_WORKPLACE,
     );
-    app.world_mut().write_message(OrganizerAction::Choose(here));
-    app.update();
-    app.update();
+    // The draft as it is carried over, with no preview of it in flight.
+    app.world_mut()
+        .resource_mut::<OrganizerClient>()
+        .draft
+        .as_mut()
+        .expect("personal draft")
+        .choice = here;
     let told = next(&mut app, 2, None);
     assert_eq!(told.step, Some(Step::Call));
     assert!(

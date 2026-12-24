@@ -110,6 +110,7 @@ fn losing() -> OrganizerStrikeForecast {
         hours: 40,
         strikers_pay_micros: 1_000_000_000,
         lost_profit_micros: 380_000_000,
+        finished_goods_bps: None,
         unstruck_periods: 13,
         employer_count_micros: 0,
         asks: vec![
@@ -128,6 +129,7 @@ fn winning() -> OrganizerStrikeForecast {
         hours: 50,
         strikers_pay_micros: 1_000_000_000,
         lost_profit_micros: 3_000_000_000,
+        finished_goods_bps: None,
         unstruck_periods: 1,
         employer_count_micros: 125_000_000,
         asks: vec![
@@ -276,7 +278,7 @@ fn the_board_opens_where_to_strike_with_the_forecast_at_each_workplace_of_our_me
             "L against W · the employer loses $3.00 for each $1 of pay the strikers give up",
             "Ask 10% (4 steps) · the employer gives way after 2 periods of full stoppage · hours are withheld there 2 periods with no strike pay, 3 periods with our fund · WINS after 2 periods",
             "  The employer's count at each close · $3,125.00 · $6,125.00 · $9,125.00",
-            "3. A period with every waged hour there withheld makes the workplace no profit. Where owners or their unpaid family work there too they keep working, and such a period makes the usual profit less the part the waged hours make of it, by hours on the rolls: the employer's loss is the waged part of that fall, as the employer counts a struck period. A period with only some hours withheld is struck too, and what it costs the employer is not known: the forecast counts it both ways, as what a full stoppage costs (no profit) and as the usual profit.",
+            "3. A period with every waged hour there withheld costs the employer its usual profit and the wear of its machines, which age whether or not anyone runs them. Where owners or their unpaid family work there too they keep working, and the employer loses the part of that profit and wear that the waged hours make, by hours on the rolls. A maker with finished goods on hand sells from them until they run out, and keeps the profit on what it sells. A period with only some hours withheld is struck too, and what it costs the employer is not known: the forecast counts it both ways, as what a full stoppage costs and as nothing.",
             "5. It looks one year ahead, the year the households and the employer count within.",
         ],
     );
@@ -502,6 +504,7 @@ fn part_stoppage() -> OrganizerStrikeForecast {
         hours: 40,
         strikers_pay_micros: 1_000_000_000,
         lost_profit_micros: lost,
+        finished_goods_bps: None,
         unstruck_periods: 13,
         employer_count_micros: 0,
         asks: vec![OrganizerStrikeAskForecast {
@@ -700,4 +703,17 @@ fn a_campaign_that_offers_no_call_has_nowhere_to_strike() {
         "This campaign offers no call of a stoppage, so there is nowhere to strike."
     );
     assert_eq!(strike_sites::shown_calls(app.world_mut()), Vec::new());
+}
+
+#[test]
+fn an_employer_s_finished_goods_are_told_in_periods_of_its_sales() {
+    let told = |finished_goods_bps| {
+        strike_sites::stock_words(&OrganizerStrikeForecast {
+            finished_goods_bps,
+            ..losing()
+        })
+    };
+    assert!(told(None).starts_with("none. It makes nothing it can hold"));
+    assert!(told(Some(12)).starts_with("none. A stoppage costs it"));
+    assert!(told(Some(20_450)).starts_with("2.04 periods of its sales."));
 }

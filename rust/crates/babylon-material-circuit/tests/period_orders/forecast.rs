@@ -17,7 +17,7 @@ use babylon_material_circuit::{
     ForecastReading, FundPaymentReceipt, HistoricalCostBook, IncomeReceipt, LaborCompensation,
     MaterialCircuitState, MemberLaborUseReceipt, MemberShare, MonetaryBook, PayFightAsked,
     PayFightBook, PayFightReading, PayFightWeighings, PeriodOrders, SiteForecast, StaffingMemberId,
-    Stoppage, StrikeCall, StrikeFund, Weighed, WithheldReceipt,
+    StockCover, Stoppage, StrikeCall, StrikeFund, Weighed, WithheldReceipt,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::RangeInclusive;
@@ -439,6 +439,16 @@ fn history(held: &Held, cash: Currency) -> PayFightBook {
 
 /// The forecast read as period `CALLED` opens.
 fn forecast(held: &Held, book: &PayFightBook, cash: Currency) -> SiteForecast {
+    forecast_with_stock(held, book, cash, StockCover::default())
+}
+
+/// The same with finished goods on hand.
+fn forecast_with_stock(
+    held: &Held,
+    book: &PayFightBook,
+    cash: Currency,
+    stock: StockCover,
+) -> SiteForecast {
     let state = held.state(CALLED, cash);
     engine::forecast_strike(
         &ForecastReading {
@@ -446,6 +456,8 @@ fn forecast(held: &Held, book: &PayFightBook, cash: Currency) -> SiteForecast {
             state: &state,
             site_id: held.workplace.site_id(),
             unit_id: ids::hours_unit(),
+            wear: Currency::from_micro_units(0),
+            stock,
             fund: Some(&held.fund),
             shares: &held.shares,
         },
@@ -808,6 +820,8 @@ fn reading_the_forecast_changes_nothing_the_weighings_read() {
                 state: &state,
                 site_id: engine::SiteId::from_bytes([0xee; 32]),
                 unit_id: ids::hours_unit(),
+                wear: Currency::from_micro_units(0),
+                stock: StockCover::default(),
                 fund: None,
                 shares: &[],
             },
@@ -815,6 +829,32 @@ fn reading_the_forecast_changes_nothing_the_weighings_read() {
         ),
         Ok(None)
     );
+}
+
+#[test]
+fn an_employer_that_sells_from_stock_gives_way_later() {
+    let profit = times(strikers_pay(SHOP_A, savings()), 3, 1);
+    let held = Held::new(SHOP_A, 0, profit, savings());
+    let cash = Currency::from_micro_units(0);
+    let book = history(&held, cash);
+    let bare = forecast(&held, &book, cash);
+    let stocked = forecast_with_stock(&held, &book, cash, StockCover(StockCover::PERIOD));
+    assert_eq!(
+        stocked.lost_profit, bare.lost_profit,
+        "L is what it loses once the goods run out"
+    );
+    for (with, without) in stocked.asks.iter().zip(&bare.asks) {
+        assert_eq!(
+            with.periods_needed,
+            without.periods_needed.map(|periods| periods + 1),
+            "ask {}: one period of sales on hand holds it out one period more",
+            with.asked_steps
+        );
+        assert_eq!(
+            with.deciders, without.deciders,
+            "the households weigh their own costs"
+        );
+    }
 }
 
 #[test]
@@ -860,6 +900,8 @@ fn after_a_part_stoppage_the_forecast_asks_on_the_hours_worked_before_it() {
             state: &state,
             site_id: held.workplace.site_id(),
             unit_id: ids::hours_unit(),
+            wear: Currency::from_micro_units(0),
+            stock: StockCover::default(),
             fund: Some(&held.fund),
             shares: &[],
         },

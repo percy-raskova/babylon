@@ -1833,8 +1833,8 @@ mod tests {
             GoodsPriceCostEvidence, HouseholdTimeAccounting, LaborCompensation, LogisticsNodeId,
             MarketClearingPolicy, MarketClearingReceipt, MarketMoment, MaterialCatalogDefinition,
             MemberLaborCapacityRow, MerchantHandling, MerchantHandlingCoefficient, MerchantRole,
-            MonetaryBook, OwnershipClaim, PriceDecision, PriceReceipt, ReplenishmentPolicy,
-            SellerOffer, ServiceStage, SiteLogisticsNode, StaffingMemberId,
+            MonetaryBook, OrderAccessMode, OrderId, OwnershipClaim, PriceDecision, PriceReceipt,
+            ReplenishmentPolicy, SellerOffer, ServiceStage, SiteLogisticsNode, StaffingMemberId,
         };
 
         const STOPPED: u32 = 2_500;
@@ -3222,8 +3222,8 @@ mod tests {
             transition.market_clearings.clear();
             for (buyer, ordered, shipped) in [(2, 8, 2), (3, 4, 0)] {
                 transition.state.orders.push(crate::OrderRow {
-                    order_id: crate::OrderId::from_bytes([buyer; 32]),
-                    access_mode: crate::OrderAccessMode::CommoditySale,
+                    order_id: OrderId::from_bytes([buyer; 32]),
+                    access_mode: OrderAccessMode::CommoditySale,
                     buyer_site_id: workplace(u32::from(buyer)),
                     supplier_site_id: workplace(1),
                     good_id: good(),

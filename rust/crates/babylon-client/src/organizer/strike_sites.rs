@@ -11,7 +11,7 @@
 //! the forecast at the workplaces where we have members; the full view adds who decides there, what
 //! each figure is read from, and the premises and rules in words (R6).
 use super::ui::OrganizerAction;
-use super::{OrganizerClient, OrganizerInspector};
+use super::{part_walkout, OrganizerClient, OrganizerInspector};
 use crate::human_numbers;
 use crate::navigation::{GodMode, Perspective};
 use crate::observer::ObserverSession;
@@ -34,7 +34,10 @@ pub(super) const QUESTION: &str = "Where do we call a stoppage, and would it win
 const ASKS: [u16; 3] = [1, 4, ORGANIZER_MAX_ASKED_STEPS];
 
 /// The forecast's premises, as ADR349 R5 states them on the screen.
-const PREMISES: &str = "The forecast holds the world to five premises:\n1. The economy is held as the period opens: each household's cash, its hours on the rolls and its rate stay as they are.\n2. The employer's ask is on the mean hours its waged people worked over its last thirteen periods with no hours withheld there, the periods its lost profit is read from, as the employer fixes it when the call is first put. A workplace with no such hours has no forecast.\n3. A period with every waged hour there withheld costs the employer its usual profit and the wear of its machines, which age whether or not anyone runs them. Where owners or their unpaid family work there too they keep working, and the employer loses the part of that profit and wear that the waged hours make, by hours on the rolls. A maker with finished goods on hand sells from them until they run out, and keeps the profit on what it sells. A period with only some hours withheld is struck too, and what it costs the employer is not known: the forecast counts it both ways, as what a full stoppage costs and as nothing.\n4. Our fund holds its cash as the period opens and takes nothing more.\n5. It looks one year ahead, the year the households and the employer count within.";
+const PREMISES: &str = "The forecast holds the world to five premises:\n1. The economy is held as the period opens: each household's cash, its hours on the rolls and its rate stay as they are.\n2. The employer's ask is on the mean hours its waged people worked over its last thirteen periods with no hours withheld there, the periods its lost profit is read from, as the employer fixes it when the call is first put. A workplace with no such hours has no forecast.\n3. A period with every waged hour there withheld costs the employer its usual profit and the wear of its machines, which age whether or not anyone runs them. Where owners or their unpaid family work there too they keep working, and the employer loses the part of that profit and wear that the waged hours make, by hours on the rolls. A maker with finished goods on hand sells from them until they run out, and keeps the profit on what it sells.";
+
+/// The last two premises. What a part walkout costs ends the third (`part_walkout::PREMISE`).
+const LAST_PREMISES: &str = "4. Our fund holds its cash as the period opens and takes nothing more.\n5. It looks one year ahead, the year the households and the employer count within.";
 
 /// The rules each figure comes from, in words (R6, the full view).
 const RULES: &str = "RULES · FULL VIEW\nA household stops, or stays out, while all three hold: something is asked there; it has money of its own, or a fund pays it, or it goes without already at full work; and what stoppages there have cost it within the last year, with what this period would cost it (its pay there less what a fund pays it, never less than nothing), is less than a year of what is asked on its own hours. A member share decides apart from the rest of its group.\nA period with any hours withheld at the workplace is struck. A struck period's lost profit is the mean of the workplace's profit over its last unstruck periods, a year of them at most, less its profit in the struck period, never less than nothing.\nThe employer gives way at the close of a struck period when what stoppages at the workplace have cost it within the last year, its lost profit, is more than a year of what is asked.";
@@ -208,28 +211,6 @@ enum Shown {
     Full,
 }
 
-/// Whether the call wins, at the close of which period, both ways premise 3 reads a period with only some hours
-/// withheld.
-pub(super) fn outcome_words(ask: &OrganizerStrikeAskForecast) -> String {
-    match (ask.wins_after, ask.wins_after_full_only) {
-        (None, None) => "LOSES".into(),
-        (Some(first), Some(last)) if first == last => format!("WINS after {}", periods(first)),
-        (Some(first), Some(last)) => format!(
-            "WINS after {} if a part stoppage makes no profit, after {} if it makes the usual profit",
-            periods(first),
-            periods(last)
-        ),
-        (Some(first), None) => format!(
-            "WINS after {} if a part stoppage makes no profit; LOSES if it makes the usual profit",
-            periods(first)
-        ),
-        (None, Some(last)) => format!(
-            "LOSES if a part stoppage makes no profit; WINS after {} if it makes the usual profit",
-            periods(last)
-        ),
-    }
-}
-
 /// A household group's number at a workplace, in the order the forecast lists the groups there: the view names no
 /// group.
 fn group_number(ask: &OrganizerStrikeAskForecast, household: &[u8; 32]) -> usize {
@@ -308,8 +289,10 @@ fn period_lines(text: &mut String, ask: &OrganizerStrikeAskForecast) {
     if part {
         let _ = write!(
             text,
-            "\n  The employer's count at each close, if a part stoppage makes no profit · {}\n  The employer's count at each close, if a part stoppage makes the usual profit · {}",
+            "\n  The employer's count at each close, {} · {}\n  The employer's count at each close, {} · {}",
+            part_walkout::MOST,
             joined(&|period| human_numbers::currency_to_cent(period.count_if_no_profit_micros)),
+            part_walkout::LEAST,
             joined(&|period| human_numbers::currency_to_cent(period.count_if_full_only_micros)),
         );
     } else {
@@ -334,7 +317,7 @@ fn known_ask(text: &mut String, ask: &OrganizerStrikeAskForecast) {
         human_numbers::currency_to_cent(ask.year_of_ask_micros),
         periods(ask.struck_with_fund),
         periods(ask.struck_without_fund),
-        outcome_words(ask),
+        part_walkout::outcome(ask),
     );
 }
 
@@ -356,7 +339,7 @@ fn full_ask(text: &mut String, ask: &OrganizerStrikeAskForecast) {
         ask_words(ask.asked_steps),
         periods(ask.struck_without_fund),
         periods(ask.struck_with_fund),
-        outcome_words(ask),
+        part_walkout::outcome(ask),
         human_numbers::currency_to_cent(ask.year_of_ask_micros)
     );
     decider_lines(text, ask);
@@ -410,7 +393,7 @@ fn verdict(row: &OrganizerStrikeForecast) -> String {
         .iter()
         .any(|ask| ask.wins_after.or(ask.wins_after_full_only).is_some())
     {
-        return "No ask is sure to win here now. One may, by how a part stoppage goes.".into();
+        return part_walkout::VERDICT.into();
     }
     format!(
         "No ask wins here now. {} lists the county's other workplaces.",
@@ -594,7 +577,11 @@ pub(super) fn reading(
     append_standing(&mut text, view);
     append_won(&mut text, view);
     if shown == Shown::Full {
-        let _ = write!(text, "\n\n{PREMISES}\n\n{RULES}");
+        let _ = write!(
+            text,
+            "\n\n{PREMISES} {}\n{LAST_PREMISES}\n\n{RULES}",
+            part_walkout::PREMISE
+        );
     }
     text
 }

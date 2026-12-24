@@ -26,6 +26,7 @@ mod meeting;
 mod membership;
 pub(crate) mod navigation;
 
+mod part_walkout;
 mod partner_copy;
 mod presentation;
 

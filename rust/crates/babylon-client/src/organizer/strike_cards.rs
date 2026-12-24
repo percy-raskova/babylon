@@ -8,7 +8,8 @@ use super::strike_sites;
 use super::ui::ActionButton;
 use super::ui::{self, DetailControls, OrganizerAction};
 use super::{
-    board, organize_sites, presentation, strike_fund, OrganizerClient, OrganizerInspector,
+    board, organize_sites, part_walkout, presentation, strike_fund, OrganizerClient,
+    OrganizerInspector,
 };
 use crate::decision_surface::{DeclaredSurface, SurfaceId};
 use crate::human_numbers;
@@ -40,7 +41,7 @@ const RULES: [(&str, &[&str]); 3] = [
         "How a strike wins",
         &[
             "The employer gives in once strikes there have cost them more within a year than the raise would cost them in a year.",
-            "When only some of the people there stop, the forecast can't know what it costs the employer. It shows the least and the most.",
+            part_walkout::RULE,
             "An employer with finished goods in stock goes on selling them while people are out, so a strike there takes longer to hurt. The forecast counts that.",
             "Machines wear out while they stand idle, and that costs the employer too.",
         ],
@@ -389,10 +390,9 @@ fn lead(view: &OrganizerView, prospects: &[Prospect]) -> String {
             presentation::asked_percent(best.steps),
             strike_sites::periods(after)
         ),
-        (Chance::May | Chance::Wins, _) => format!(
-            "Best chance: {}. The forecast can't say whether a strike there would win.",
-            best.name
-        ),
+        (Chance::May | Chance::Wins, _) => {
+            format!("Best chance: {}. {}", best.name, part_walkout::UNSURE)
+        }
         (Chance::Loses, _) if best.reach.most == 0 => {
             format!("Nobody would walk out for us yet.{elsewhere}")
         }

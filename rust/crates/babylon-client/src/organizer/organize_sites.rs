@@ -253,7 +253,7 @@ fn append_forecast(
             text,
             "\n{} · {}",
             super::strike_sites::ask_words(ask.asked_steps),
-            super::strike_sites::outcome_words(ask)
+            super::part_walkout::outcome(ask)
         );
     }
 }

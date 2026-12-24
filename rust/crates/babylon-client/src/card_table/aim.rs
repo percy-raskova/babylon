@@ -5,7 +5,7 @@
 
 use std::f32::consts::TAU;
 
-use babylon_card_table::{Aim, Facing, Group, Mover, Stand, Target};
+use babylon_card_table::{Aim, Board, Facing, Game, Group, Mover, Stand, Target};
 use babylon_interface::kit::card_table as lay_out;
 use babylon_interface::theme::{
     text, ColorToken, InterfaceFonts, Theme, ThemedBackground, TypeStyle,
@@ -15,16 +15,17 @@ use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use bevy::transform::TransformSystems;
 use bevy::ui::UiSystems;
-use bevy::window::PrimaryWindow;
 
-use super::ground::Sign;
+use super::fit;
+use super::ground::{self, Sign};
 use super::lay::HandCard;
 use super::panels::LookedAt;
 use super::play::{Ask, Table};
 use super::press::SIDES;
 use super::ties;
-use super::TableSet;
+use super::{Page, TableSet};
 use crate::class_layout::LayoutPositions;
+use crate::classes::ropes;
 use crate::classes::scene::{self, ClassesCamera, ClassesOrbit, ScenePose};
 use crate::classes::standing::{Standing, FRONT};
 use crate::classes::wells::{self, ParticleBall, PullLine, StandingModel, TailLine, WellsRoot};
@@ -123,31 +124,55 @@ pub(super) fn group_index(group: Group) -> usize {
         .unwrap_or(0)
 }
 
-/// What the camera of the board sees, in the pixels of the window.
+/// What the camera of the board sees, in the pixels of the page.
 #[derive(SystemParam)]
 pub(super) struct Sight<'w, 's> {
     viewport: Res<'w, ObserverViewport>,
-    windows: Query<'w, 's, &'static Window, With<PrimaryWindow>>,
+    page: Page<'w, 's>,
     cameras: Query<'w, 's, (&'static Camera, &'static Transform), With<ClassesCamera>>,
     positions: Res<'w, LayoutPositions>,
     glide: Res<'w, Glide>,
 }
 
 impl Sight<'_, '_> {
-    /// The room of the board in the window.
+    /// The room of the board on the page.
     pub(super) fn room(&self) -> Option<Rect> {
-        self.viewport.0
+        let (room, times) = (self.viewport.0?, self.page.times()?);
+        Some(Rect::from_corners(room.min / times, room.max / times))
     }
 
     /// Where a point of the plate shows.
     pub(super) fn of(&self, at: Vec3) -> Option<Vec2> {
         let (camera, transform) = self.cameras.single().ok()?;
-        camera
+        let shown = camera
             .world_to_viewport(
                 &GlobalTransform::from(*transform),
                 wells::plate_transform(&self.positions).transform_point(at),
             )
-            .ok()
+            .ok()?;
+        Some(shown / self.page.times()?)
+    }
+
+    /// The boxes round the balls, in the order of the groups: where they are now, or where they
+    /// are on their way to.
+    pub(super) fn balls(&self, standing: &Standing, there: bool) -> Option<Vec<Rect>> {
+        let (_, transform) = self.cameras.single().ok()?;
+        let up = transform.up();
+        standing
+            .balls
+            .iter()
+            .enumerate()
+            .map(|(group, ball)| {
+                let at = if there {
+                    ball.at
+                } else {
+                    self.glide.at(group)?
+                };
+                let middle = self.of(at)?;
+                let radius = middle.distance(self.of(at + up * ball.radius)?);
+                Some(Rect::from_center_size(middle, Vec2::splat(radius * 2.0)))
+            })
+            .collect()
     }
 
     /// Where a target stands on the plate.
@@ -157,7 +182,7 @@ impl Sight<'_, '_> {
             Target::Group(group) => self.glide.at(group_index(group)),
             Target::Tie(tie) => {
                 let (first, second) = tie.ends();
-                Some(ties::over(
+                Some(ropes::over(
                     self.glide.depths,
                     self.glide.at(group_index(first))?,
                     self.glide.at(group_index(second))?,
@@ -169,9 +194,8 @@ impl Sight<'_, '_> {
 
     /// The pointer, while it is over the board.
     fn pointer(&self) -> Option<Vec2> {
-        let pointer = self.windows.single().ok()?.cursor_position()?;
-        self.viewport
-            .0
+        let pointer = self.page.pointer()?;
+        self.room()
             .is_some_and(|room| room.contains(pointer))
             .then_some(pointer)
     }
@@ -385,7 +409,7 @@ fn hold_the_marks(
                     .at(group_index(first))
                     .zip(glide.at(group_index(second)))
                     .and_then(|(first, second)| {
-                        let middle = ties::over(glide.depths, first, second, 0.5);
+                        let middle = ropes::over(glide.depths, first, second, 0.5);
                         if knot {
                             Some(
                                 Transform::from_translation(middle)
@@ -471,7 +495,7 @@ fn write_the_slips(
     table: Res<Table>,
     (theme, fonts): (Res<Theme>, Res<InterfaceFonts>),
     slips: Query<(Entity, &Slip)>,
-    mut written: Local<Option<babylon_card_table::Board>>,
+    mut written: Local<Option<Board>>,
 ) {
     if slips.is_empty() {
         for group in Group::ALL {
@@ -547,7 +571,7 @@ fn write_the_slips(
                     ));
                 }
             });
-            let words = holds(&table, slip.0);
+            let words = holds(&table.game, &table.board, slip.0);
             if !words.is_empty() {
                 let mut node = lay_out::rank(0.0);
                 node.padding = UiRect::horizontal(px(4.0));
@@ -573,8 +597,8 @@ fn write_the_slips(
 }
 
 /// What stands at a group, in a few words.
-fn holds(table: &Table, group: Group) -> String {
-    let state = table.board.at(group);
+pub(super) fn holds(game: &Game, board: &Board, group: Group) -> String {
+    let state = board.at(group);
     let many = |count: u8, one: &str, more: &str| match count {
         0 => None,
         1 => Some(format!("1 {one}")),
@@ -590,47 +614,12 @@ fn holds(table: &Table, group: Group) -> String {
         many(state.programs, "program", "programs"),
         state.bail.then(|| "bail".to_owned()),
         facing,
-        table
-            .game
-            .hall(group)
-            .then(|| "they hold the hall".to_owned()),
+        game.hall(group).then(|| "they hold the hall".to_owned()),
     ]
     .into_iter()
     .flatten()
     .collect::<Vec<_>>()
     .join(" · ")
-}
-
-/// The gap between a ball and its slip, in logical pixels.
-const GAP: f32 = 3.0;
-/// What a slip pays for leaving its side, so that it does not flicker between two.
-const STAY: f32 = 260.0;
-
-/// The room two boxes share.
-fn shared(first: Rect, second: Rect) -> f32 {
-    let both = first.intersect(second);
-    if both.is_empty() {
-        0.0
-    } else {
-        both.width() * both.height()
-    }
-}
-
-/// The boxes a slip of `size` can take beside a ball: over it, under it, and at each side.
-fn beside(ball: Rect, size: Vec2) -> [Rect; 6] {
-    let middle = ball.center();
-    let half = size * 0.5;
-    let (over, under) = (ball.min.y - half.y - GAP, ball.max.y + half.y + GAP);
-    let (left, right) = (ball.min.x - half.x - GAP, ball.max.x + half.x + GAP);
-    [
-        Vec2::new(middle.x, over),
-        Vec2::new(middle.x, under),
-        Vec2::new(right, middle.y),
-        Vec2::new(left, middle.y),
-        Vec2::new(right, over),
-        Vec2::new(left, over),
-    ]
-    .map(|at| Rect::from_center_size(at, size))
 }
 
 type Slips<'w, 's> = Query<
@@ -645,33 +634,45 @@ type Slips<'w, 's> = Query<
     Without<Sign>,
 >;
 
-/// Keeps each slip beside its ball, where it covers the least: no ball, no sign, no other slip.
+/// What the sides of the slips were chosen for.
+#[derive(Clone, Debug, Default, PartialEq)]
+struct Fitted {
+    balls: Vec<Rect>,
+    sizes: Vec<Vec2>,
+    kept: Vec<Rect>,
+}
+
+/// Keeps each slip beside its ball, clear of the people, the signs and the other slips.
+///
+/// The sides are chosen for where the people are going, so a slip changes its side once in a
+/// move and not on its way.
 fn hold_the_slips(
     sight: Sight,
     model: Res<StandingModel>,
     signs: Query<(&Node, &ComputedNode), With<Sign>>,
     mut slips: Slips,
-    mut sides: Local<[usize; 6]>,
+    mut fitted: Local<(Fitted, Vec<usize>)>,
 ) {
     let (Some(standing), Some(room)) = (model.standing(), sight.room()) else {
         return;
     };
-    let up = sight
-        .cameras
-        .single()
-        .map_or(Vec3::Y, |(_, transform)| *transform.up());
-    let balls: Vec<Option<Rect>> = standing
-        .balls
+    let (Some(balls), Some(there)) = (sight.balls(standing, false), sight.balls(standing, true))
+    else {
+        return;
+    };
+    let mut found: Vec<_> = slips.iter_mut().collect();
+    found.sort_by_key(|(slip, ..)| group_index(slip.0));
+    let sizes: Vec<Vec2> = found
         .iter()
-        .enumerate()
-        .map(|(group, ball)| {
-            let at = sight.glide.at(group)?;
-            let middle = sight.of(at)?;
-            let radius = middle.distance(sight.of(at + up * ball.radius)?);
-            Some(Rect::from_center_size(middle, Vec2::splat(radius * 2.0)))
-        })
+        .map(|(_, computed, ..)| computed.size() * computed.inverse_scale_factor())
         .collect();
-    let mut taken: Vec<Rect> = signs
+    if found.len() != balls.len() || sizes.iter().any(|size| size.min_element() <= 0.0) {
+        for (.., shown) in &mut found {
+            shown.set_if_neq(Visibility::Hidden);
+        }
+        return;
+    }
+    let mut kept: Vec<Rect> = signs
         .iter()
         .filter_map(|(node, computed)| {
             let (Val::Px(left), Val::Px(top)) = (node.left, node.top) else {
@@ -682,33 +683,18 @@ fn hold_the_slips(
             Some(Rect::from_corners(corner, corner + size))
         })
         .collect();
-    // The board writes its own key in the upper corner.
-    let key = room.min + KEY_AT;
-    taken.push(Rect::from_corners(key, key + KEY_SIZE));
-    let mut found: Vec<_> = slips.iter_mut().collect();
-    found.sort_by_key(|(slip, ..)| group_index(slip.0));
-    for (slip, computed, node, shown) in &mut found {
-        let group = group_index(slip.0);
-        let size = computed.size() * computed.inverse_scale_factor();
-        let Some(ball) = balls[group].filter(|_| size.min_element() > 0.0) else {
-            shown.set_if_neq(Visibility::Hidden);
-            continue;
-        };
-        let boxes = beside(ball, size);
-        let cost = |side: usize| {
-            let at = boxes[side];
-            let covers: f32 = taken.iter().map(|other| shared(at, *other)).sum();
-            let hides: f32 = balls.iter().flatten().map(|other| shared(at, *other)).sum();
-            let outside = size.x * size.y - shared(at, room);
-            let moves = if side == sides[group] { 0.0 } else { STAY };
-            covers * 2.0 + hides + outside * 4.0 + moves
-        };
-        let best = (0..boxes.len())
-            .min_by(|a, b| cost(*a).total_cmp(&cost(*b)))
-            .unwrap_or(0);
-        sides[group] = best;
-        let at = boxes[best];
-        taken.push(at);
+    kept.extend(ground::kept(room));
+    let next = Fitted {
+        balls: there,
+        sizes,
+        kept,
+    };
+    if fitted.0 != next {
+        fitted.1 = fit::names(&next.balls, &next.sizes, &next.kept, room, &fitted.1);
+        fitted.0 = next;
+    }
+    for (group, (_, _, node, shown)) in found.iter_mut().enumerate() {
+        let at = fit::at_side(balls[group], fitted.0.sizes[group], fitted.1[group]);
         let next = (px(at.min.x), px(at.min.y));
         if (node.left, node.top) != next {
             (node.left, node.top) = next;
@@ -716,10 +702,6 @@ fn hold_the_slips(
         shown.set_if_neq(Visibility::Inherited);
     }
 }
-
-/// Where the board writes its name and its key, from the upper left corner of its room.
-const KEY_AT: Vec2 = Vec2::new(24.0, 30.0);
-const KEY_SIZE: Vec2 = Vec2::new(210.0, 150.0);
 
 /// The pose the table is seen from: higher than the plate's own, so that a tie behind a ball
 /// shows, and nearer, since the plate lies flat.
@@ -737,8 +719,12 @@ fn take_the_eye(
         return;
     }
     *fitted = orbit.fitted();
+    hold_the_eye(&mut orbit, &positions);
+}
+
+pub(super) fn hold_the_eye(orbit: &mut ClassesOrbit, positions: &LayoutPositions) {
     let at = Vec2::from_angle(FRONT) * LOOKS_AT;
-    let at = wells::plate_transform(&positions).transform_point(Vec3::new(at.x, 0.0, at.y));
+    let at = wells::plate_transform(positions).transform_point(Vec3::new(at.x, 0.0, at.y));
     orbit.hold(at, EYE.0, EYE.1, EYE.2);
 }
 
@@ -826,7 +812,7 @@ pub(super) fn install(app: &mut App) {
                     ties::lay_the_ties,
                     hold_the_marks,
                     ring_what_happened,
-                    hold_the_slips,
+                    (ground::hold_the_signs, hold_the_slips).chain(),
                     draw_the_line,
                 ),
             )

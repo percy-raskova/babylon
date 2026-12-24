@@ -11,11 +11,13 @@ use babylon_interface::theme::{ColorToken, ThemedBackground, TypeStyle};
 use bevy::prelude::*;
 
 use super::aim::Sight;
+use super::fit;
+use super::lay::NEWS;
 use super::play::Table;
 use super::press::Printer;
 use super::TableSet;
 use crate::classes::scene;
-use crate::classes::standing::{BodyKind, Standing, WellKind};
+use crate::classes::standing::{BodyKind, Standing, WellKind, FRONT};
 use crate::classes::wells::{ParticleBall, StandingModel};
 use crate::decision_surface::SurfaceId;
 use crate::kit_surface::KitSurface;
@@ -24,9 +26,23 @@ use crate::observer_theme as theme;
 /// The pull of nobody, which keeps a group with a weak pull on it near the middle.
 const NOBODY: f32 = 0.4;
 /// The least room between the middles of two balls, so that a slip fits between them.
-const ROOM: f32 = 2.95;
+const ROOM: f32 = 2.8;
+/// How much shorter a step away from the player looks than a step aside, from where they sit.
+const LOOKS_SHORT: f32 = 0.8;
 /// The times every pair makes room for each other.
-const PUSHES: u8 = 30;
+const PUSHES: u8 = 80;
+/// How far each group leans to a side before they make room, so that groups that the same side
+/// pulls don't stand in one line through its well and off the plate.
+const LEANS: [f32; 6] = [-0.5, 0.4, -0.3, 0.3, -0.4, 0.5];
+/// How far from the middle people stand: toward the player, away from the player, and to each
+/// side. The window shows no more of the plate.
+const NEAR: f32 = 4.2;
+const FAR: f32 = 3.4;
+const ASIDE: f32 = 6.6;
+/// How far away they stand under Φ's sign, and how wide of the middle that is.
+const UNDER_PHI: f32 = 2.0;
+const PHI_WIDE: f32 = 1.6;
+
 /// The side of the table a well is.
 const fn side(kind: WellKind) -> Stand {
     match kind {
@@ -68,20 +84,40 @@ pub(super) fn places(board: &Board) -> Vec<Vec2> {
                     });
             toward / all
         })
+        .zip(LEANS)
+        .map(|(at, lean)| in_view(at + Vec2::from_angle(FRONT).perp() * lean))
         .collect();
+    let toward = Vec2::from_angle(FRONT);
     for _ in 0..PUSHES {
         for first in 0..places.len() {
             for second in first + 1..places.len() {
                 let gap = places[second] - places[first];
+                let gap = Vec2::new(gap.dot(toward) * LOOKS_SHORT, gap.dot(toward.perp()));
                 if gap.length() < ROOM {
-                    let push = gap.normalize_or(Vec2::X) * (ROOM - gap.length()) * 0.5;
+                    let push = gap.normalize_or(Vec2::Y) * (ROOM - gap.length()) * 0.5;
+                    let push = toward * push.x / LOOKS_SHORT + toward.perp() * push.y;
                     places[first] -= push;
                     places[second] += push;
                 }
             }
         }
+        for place in &mut places {
+            *place = in_view(*place);
+        }
     }
     places
+}
+
+/// The nearest place to `at` that the window shows and Φ's sign doesn't cover.
+fn in_view(at: Vec2) -> Vec2 {
+    let toward = Vec2::from_angle(FRONT);
+    let aside = at.dot(toward.perp()).clamp(-ASIDE, ASIDE);
+    let far = if aside.abs() < PHI_WIDE {
+        UNDER_PHI
+    } else {
+        FAR
+    };
+    toward * at.dot(toward).clamp(-far, NEAR) + toward.perp() * aside
 }
 
 /// The ink of each ball by whom its group stands with.
@@ -200,9 +236,9 @@ fn write_the_signs(
     }
 }
 
-/// Keeps each sign over its place: a well's past its far side from the middle, Φ's over the
-/// point its lines run from.
-fn hold_the_signs(
+/// Keeps each sign at its place: Φ's over the point its lines run from, and a well's beyond its
+/// far side from the middle, where it covers nobody.
+pub(super) fn hold_the_signs(
     sight: Sight,
     model: Res<StandingModel>,
     mut signs: Query<(&Sign, &ComputedNode, &mut Node, &mut Visibility)>,
@@ -210,25 +246,41 @@ fn hold_the_signs(
     let (Some(standing), Some(room)) = (model.standing(), sight.room()) else {
         return;
     };
+    let Some(balls) = sight.balls(standing, true) else {
+        return;
+    };
     let depths = standing.depths();
-    for (sign, computed, mut node, mut shown) in &mut signs {
+    let mut kept: Vec<Rect> = kept(room).into_iter().chain(balls).collect();
+    let mut found: Vec<_> = signs.iter_mut().collect();
+    // Φ's sign stays where it is, and the others make way for it.
+    found.sort_by_key(|(sign, ..)| match sign {
+        Sign::Phi => 0,
+        Sign::Well(WellKind::GoingAlong) => 1,
+        Sign::Well(WellKind::Fascism) => 2,
+        Sign::Well(WellKind::Movement) => 3,
+    });
+    for (sign, computed, node, shown) in &mut found {
         let size = computed.size() * computed.inverse_scale_factor();
-        let middle = match sign {
-            Sign::Phi => sight
-                .of(BodyKind::Phi.place())
-                .map(|at| at - Vec2::Y * size.y * 0.42),
-            Sign::Well(kind) => {
-                let at = Vec2::from_angle(aside(*kind)).rotate(kind.centre()) * 1.42;
-                sight.of(Vec3::new(at.x, Standing::height(depths, at), at.y))
-            }
-        };
-        let Some(middle) = middle.filter(|_| size.min_element() > 0.0) else {
+        let places: Option<Vec<Rect>> = sign_places(**sign)
+            .into_iter()
+            .map(|at| match sign {
+                Sign::Phi => {
+                    let at = sight.of(at)? - Vec2::Y * size.y * 0.42;
+                    Some(within(at, size, room))
+                }
+                Sign::Well(_) => {
+                    let at = Vec3::new(at.x, Standing::height(depths, at.xz()), at.z);
+                    Some(within(sight.of(at)?, size, room))
+                }
+            })
+            .collect();
+        let place = places.and_then(|places| fit::clearest(&places, &kept));
+        let Some(place) = place.filter(|_| size.min_element() > 0.0) else {
             shown.set_if_neq(Visibility::Hidden);
             continue;
         };
-        let least = room.min + EDGE;
-        let corner = (middle - size * 0.5).clamp(least, (room.max - size - EDGE).max(least));
-        let next = (px(corner.x), px(corner.y));
+        kept.push(place);
+        let next = (px(place.min.x), px(place.min.y));
         if (node.left, node.top) != next {
             (node.left, node.top) = next;
         }
@@ -236,15 +288,64 @@ fn hold_the_signs(
     }
 }
 
-/// How far round the plate a well's sign stands from it, in radians: the two far wells' signs
-/// come nearer to the player, clear of the key and of the people between them.
-const fn aside(kind: WellKind) -> f32 {
-    match kind {
-        WellKind::GoingAlong => -0.55,
-        WellKind::Fascism => 0.55,
-        WellKind::Movement => 0.0,
+/// The box of a sign round `middle`, inside the board.
+pub(super) fn within(middle: Vec2, size: Vec2, room: Rect) -> Rect {
+    let least = room.min + EDGE;
+    let corner = (middle - size * 0.5).clamp(least, (room.max - size - EDGE).max(least));
+    Rect::from_corners(corner, corner + size)
+}
+
+/// Where on the plate a sign can stand, the best place first. A well's sign stands round the
+/// plate from its well: the far wells' nearer to the player, clear of the key.
+pub(super) fn sign_places(sign: Sign) -> Vec<Vec3> {
+    let round = |kind: WellKind, places: &[(f32, f32)]| {
+        places
+            .iter()
+            .map(|(turn, far)| Vec2::from_angle(*turn).rotate(kind.centre()) * *far)
+            .map(|at| Vec3::new(at.x, 0.0, at.y))
+            .collect()
+    };
+    let far = [
+        (0.55, 1.42),
+        (0.75, 1.42),
+        (0.35, 1.42),
+        (0.95, 1.42),
+        (0.55, 1.8),
+        (0.8, 1.8),
+    ];
+    match sign {
+        Sign::Phi => vec![BodyKind::Phi.place()],
+        Sign::Well(WellKind::GoingAlong) => {
+            round(WellKind::GoingAlong, &far.map(|(turn, far)| (-turn, far)))
+        }
+        Sign::Well(WellKind::Fascism) => round(WellKind::Fascism, &far),
+        Sign::Well(WellKind::Movement) => round(
+            WellKind::Movement,
+            &[
+                (0.0, 1.42),
+                (0.45, 1.42),
+                (-0.45, 1.42),
+                (0.8, 1.42),
+                (-0.8, 1.42),
+            ],
+        ),
     }
 }
+
+/// The boxes of the board that other words fill: its name and its key in the upper left corner,
+/// and the news in the lower left one.
+pub(super) fn kept(room: Rect) -> [Rect; 2] {
+    let key = room.min + KEY_AT;
+    let news = Vec2::new(room.min.x, room.max.y) + Vec2::new(EDGE.x, -EDGE.y);
+    [
+        Rect::from_corners(key, key + KEY_SIZE),
+        Rect::from_corners(news, news + Vec2::new(NEWS, -NEWS_HEIGHT)),
+    ]
+}
+
+const KEY_AT: Vec2 = Vec2::new(24.0, 30.0);
+const KEY_SIZE: Vec2 = Vec2::new(210.0, 150.0);
+const NEWS_HEIGHT: f32 = 80.0;
 
 /// The size of Φ's sign, in logical pixels.
 const PHI: f32 = 104.0;
@@ -263,9 +364,7 @@ pub(super) fn install(app: &mut App) {
         .add_systems(Update, write_the_signs.in_set(TableSet::Lay))
         .add_systems(
             PostUpdate,
-            (ink_the_balls, hold_the_signs)
-                .before(bevy::transform::TransformSystems::Propagate)
-                .before(bevy::ui::UiSystems::Layout),
+            ink_the_balls.before(bevy::transform::TransformSystems::Propagate),
         );
 }
 

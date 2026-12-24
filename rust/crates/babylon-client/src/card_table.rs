@@ -16,6 +16,7 @@
 
 mod aim;
 mod county;
+mod fit;
 mod ground;
 mod hear;
 mod lay;
@@ -26,6 +27,7 @@ mod ties;
 mod words;
 
 use bevy::camera::visibility::RenderLayers;
+use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use bevy::ui::UiSystems;
 use bevy::window::PrimaryWindow;
@@ -54,6 +56,33 @@ enum TableSet {
 const LEFT: f32 = 258.0;
 const RIGHT: f32 = 262.0;
 const FOOT: f32 = 252.0;
+
+/// The window the table is drawn for. A larger or a smaller one shows the same table, larger or
+/// smaller, so what fits here fits everywhere.
+const PAGE: Vec2 = Vec2::new(1600.0, 900.0);
+
+/// The window, in the pixels of the page the table is laid out on.
+#[derive(SystemParam)]
+struct Page<'w, 's> {
+    windows: Query<'w, 's, &'static Window, With<PrimaryWindow>>,
+}
+
+impl Page<'_, '_> {
+    /// How many times larger than the page the window shows it.
+    fn times(&self) -> Option<f32> {
+        let size = self.windows.single().ok()?.size();
+        let times = (size / PAGE).min_element();
+        (times > 0.0).then_some(times)
+    }
+
+    fn size(&self) -> Option<Vec2> {
+        Some(self.windows.single().ok()?.size() / self.times()?)
+    }
+
+    fn pointer(&self) -> Option<Vec2> {
+        Some(self.windows.single().ok()?.cursor_position()? / self.times()?)
+    }
+}
 
 /// Installs the table in an app that has Bevy's own plugins.
 pub fn install(app: &mut App, seed: Option<String>) {
@@ -115,11 +144,15 @@ fn eye(mut commands: Commands) {
 }
 
 /// Gives the board what the cards leave of the window.
-fn make_room(windows: Query<&Window, With<PrimaryWindow>>, mut board: ResMut<ObserverViewport>) {
-    let Ok(window) = windows.single() else {
+fn make_room(page: Page, mut scale: ResMut<UiScale>, mut board: ResMut<ObserverViewport>) {
+    let (Some(size), Some(times)) = (page.size(), page.times()) else {
         return;
     };
-    let room = Rect::new(LEFT, 0.0, window.width() - RIGHT, window.height() - FOOT);
+    if scale.0.to_bits() != times.to_bits() {
+        scale.0 = times;
+    }
+    let room = Rect::new(LEFT, 0.0, size.x - RIGHT, size.y - FOOT);
+    let room = Rect::from_corners(room.min * times, room.max * times);
     let next = (room.width() > 80.0 && room.height() > 80.0).then_some(room);
     if board.0 != next {
         board.0 = next;

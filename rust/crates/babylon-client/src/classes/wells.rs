@@ -985,7 +985,16 @@ fn spawn_title(
             ChildOf(root),
         ))
         .with_children(|lines| {
-            lines.spawn((
+            // The ground of the table runs under them, so there they are printed on slips.
+            let slip = |mut line: EntityCommands| {
+                if made_up {
+                    line.insert((
+                        BackgroundColor(theme.color(ColorToken::Paper)),
+                        ThemedBackground(ColorToken::Paper),
+                    ));
+                }
+            };
+            slip(lines.spawn((
                 text::text(
                     &theme,
                     fonts,
@@ -994,7 +1003,7 @@ fn spawn_title(
                     if made_up { MADE_UP_TITLE } else { PLATE_TITLE },
                 ),
                 Pickable::IGNORE,
-            ));
+            )));
             for (_, height, ink, words) in keys.into_iter().filter(|(shown, ..)| *shown) {
                 lines
                     .spawn((card_table::rank(SPACE_8), Pickable::IGNORE))
@@ -1007,7 +1016,7 @@ fn spawn_title(
                             BackgroundColor(ink),
                             Pickable::IGNORE,
                         ));
-                        line.spawn((
+                        slip(line.spawn((
                             text::text(
                                 &theme,
                                 fonts,
@@ -1016,7 +1025,7 @@ fn spawn_title(
                                 &words,
                             ),
                             Pickable::IGNORE,
-                        ));
+                        )));
                     });
             }
         });

@@ -9,19 +9,18 @@ use babylon_interface::kit::{CardMotion, Gait, Pose, CARD_WIDTH};
 use babylon_interface::theme::{ColorToken, ThemedBackground, TypeStyle};
 use bevy::prelude::*;
 use bevy::ui::FocusPolicy;
-use bevy::window::PrimaryWindow;
 
 use super::panels::{self, LookedAt};
 use super::play::{Ask, Table};
 use super::press::{load_prints, small, Printer};
-use super::{TableSet, FOOT, LEFT, RIGHT};
+use super::{Page, TableSet, FOOT, LEFT, PAGE, RIGHT};
 use crate::decision_surface::SurfaceId;
 use crate::kit_surface::KitSurface;
 
 /// The widest step from one card of the hand to the next, in pixels.
 const CARD_STEP: f32 = 160.0;
 /// How wide the news of what just happened is.
-const NEWS: f32 = 330.0;
+pub(super) const NEWS: f32 = 330.0;
 /// The room at the sides of the hand.
 const HAND_SIDE: f32 = 26.0;
 /// How dark a card lies while it can't be played.
@@ -66,10 +65,8 @@ impl HandCard {
     }
 }
 
-fn setup(mut commands: Commands, printer: Printer, windows: Query<&Window, With<PrimaryWindow>>) {
-    let size = windows
-        .single()
-        .map_or(Vec2::new(1366.0, 768.0), Window::size);
+fn setup(mut commands: Commands, printer: Printer, page: Page) {
+    let size = page.size().unwrap_or(PAGE);
     let slab = |commands: &mut Commands, node: Node, parts: &[(Part, Node)]| {
         let slab = commands
             .spawn((
@@ -163,11 +160,11 @@ fn setup(mut commands: Commands, printer: Printer, windows: Query<&Window, With<
 
 /// Keeps the wood as large as the window, each slab showing its own part of it.
 fn boards(
-    windows: Query<&Window, With<PrimaryWindow>>,
+    page: Page,
     mut found: Query<(&mut Node, &ChildOf), With<Boards>>,
     slabs: Query<(&ComputedNode, &UiGlobalTransform)>,
 ) {
-    let Ok(window) = windows.single() else {
+    let Some(size) = page.size() else {
         return;
     };
     for (mut node, slab) in &mut found {
@@ -176,12 +173,7 @@ fn boards(
         };
         let scale = computed.inverse_scale_factor();
         let corner = (at.translation - computed.size() * 0.5) * scale;
-        let next = (
-            px(window.width()),
-            px(window.height()),
-            px(-corner.x),
-            px(-corner.y),
-        );
+        let next = (px(size.x), px(size.y), px(-corner.x), px(-corner.y));
         if (node.width, node.height, node.left, node.top) != next {
             (node.width, node.height, node.left, node.top) = next;
         }
@@ -217,16 +209,16 @@ fn lay_the_hand(
     mut commands: Commands,
     table: Res<Table>,
     printer: Printer,
-    windows: Query<&Window, With<PrimaryWindow>>,
+    page: Page,
     parts: Query<(Entity, &Part)>,
     mut laid: Local<(LaidHand, f32)>,
     mut places: Local<BTreeMap<u16, f32>>,
 ) {
-    let Ok(window) = windows.single() else {
+    let Some(size) = page.size() else {
         return;
     };
     let hand = hand_now(&table);
-    let width = window.width() - HAND_SIDE * 2.0;
+    let width = size.x - HAND_SIDE * 2.0;
     if laid.0 == hand && (laid.1 - width).abs() < 0.5 {
         return;
     }

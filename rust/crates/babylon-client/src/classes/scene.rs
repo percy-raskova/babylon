@@ -66,7 +66,7 @@ use crate::orbit::{self, OrbitRig, PointerDrag, PointerGesture};
 /// Designed, for display only.
 const WON_LANE: f32 = -2.0;
 /// The vertical field of view of the camera, in radians.
-const FIELD_OF_VIEW: f32 = std::f32::consts::FRAC_PI_4;
+pub(crate) const FIELD_OF_VIEW: f32 = std::f32::consts::FRAC_PI_4;
 /// The room the fitted camera leaves around the layout, as a share of its extent.
 const FIT_MARGIN: f32 = 1.04;
 /// The extent the camera is fitted to while no layout exists.
@@ -274,7 +274,7 @@ impl ClassesOrbit {
 
     /// Takes the extent of the layout and the shape of the viewport. A fitted camera follows
     /// them. A held camera keeps its pose inside the new bounds.
-    fn frame(&mut self, extent: f32, aspect: f32) {
+    pub(crate) fn frame(&mut self, extent: f32, aspect: f32) {
         self.extent = extent;
         self.fitted_distance = fitted_distance(extent, FIELD_OF_VIEW, aspect);
         if self.framing == Framing::Fitted {

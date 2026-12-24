@@ -272,13 +272,26 @@ fn turn_feedback(
     let _ = effect(&mut commands, bank.tick.clone(), settings.effects_volume);
 }
 
+/// How long after a card another one that does the same is heard as the same sound, in seconds.
+const TOGETHER: f32 = 0.045;
+
 /// A card is heard: ours lands on wood, the State's is fed by a machine, a stamp comes down.
+///
+/// Cards that land together are heard as one. Six recordings on top of each other are too loud
+/// for a speaker, and a slow frame can land a whole hand at once.
 fn card_feedback(
     event: On<CardCue>,
     mut commands: Commands,
     settings: Res<ObserverAudioSettings>,
     bank: Res<AudioBank>,
+    time: Res<Time<Real>>,
+    mut last: Local<Option<(CardCue, f32)>>,
 ) {
+    let now = time.elapsed_secs();
+    if last.is_some_and(|(cue, at)| cue == *event && now - at < TOGETHER) {
+        return;
+    }
+    *last = Some((*event, now));
     let cue = match *event {
         CardCue::Landed(Gait::Thrown) => &bank.landed,
         CardCue::Landed(Gait::Fed) => &bank.fed,
@@ -498,6 +511,30 @@ mod tests {
         support::place_at(&mut app, position);
         app.update();
         app
+    }
+
+    #[test]
+    fn cards_that_land_together_are_heard_once_and_the_next_one_again() {
+        let mut app = music_app();
+        app.add_observer(card_feedback);
+        let heard = |app: &mut App| {
+            let world = app.world_mut();
+            world.flush();
+            world.query::<&EffectLifetime>().iter(world).count()
+        };
+        let landed = CardCue::Landed(Gait::Thrown);
+        for _ in 0..6 {
+            app.world_mut().trigger(landed);
+        }
+        assert_eq!(heard(&mut app), 1);
+        app.world_mut().trigger(CardCue::Landed(Gait::Fed));
+        assert_eq!(heard(&mut app), 2, "another sound is its own");
+        let later = Duration::from_secs_f32(TOGETHER * 2.0);
+        app.world_mut()
+            .resource_mut::<Time<Real>>()
+            .advance_by(later);
+        app.world_mut().trigger(landed);
+        assert_eq!(heard(&mut app), 3);
     }
 
     #[test]

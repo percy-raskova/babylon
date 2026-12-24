@@ -62,8 +62,12 @@ FALL_MIN = 0.01
 RECOVERY_SHARE = 0.25
 # Criterion 4 (Designed): the stoppage moves a group when its output or its
 # people at work differ from the run without it by at least MOVE within the
-# stoppage and the two closes after it; the effect fades when, in the last
-# FADE_WINDOW closes, both groups' output is within FADE of the run without it.
+# stoppage and the two closes after it; the effect fades when, over the last
+# FADE_WINDOW closes, the buyers' output is within FADE of the run without it at
+# every close and the suppliers' output is within FADE of it in all. The suppliers
+# are few (seven at the country's largest maker of materials), and their output at
+# one close differs by up to 11.6% between two runs that have no stoppage at all
+# (ADR343 G8).
 MOVE = 0.05
 MOVE_AFTER = 2
 FADE = 0.05
@@ -374,20 +378,22 @@ def criterion_4(on: StrikeRun | None, off: StrikeRun | None) -> Result:
                 )
                 peak = max(peak, abs(dev))
         moved[group] = peak
-        faded[group] = max(
-            abs(
-                _deviation(
-                    on.periods[p]["groups"][group]["made"],
-                    off.periods[p]["groups"][group]["made"],
-                )
-            )
+    made = {
+        group: [
+            (on.periods[p]["groups"][group]["made"], off.periods[p]["groups"][group]["made"])
             for p in tail
-        )
+        ]
+        for group in ("suppliers", "buyers")
+    }
+    faded["suppliers"] = abs(
+        _deviation(sum(a for a, _ in made["suppliers"]), sum(b for _, b in made["suppliers"]))
+    )
+    faded["buyers"] = max(abs(_deviation(a, b)) for a, b in made["buyers"])
     detail.update({"moved": moved, "faded": faded})
     measured = (
         f"p{struck[0]}-p{struck[-1]} struck; peak move suppliers {moved['suppliers'] * 100:.1f}%, "
-        f"buyers {moved['buyers'] * 100:.1f}%; last {FADE_WINDOW} closes within "
-        f"{max(faded.values()) * 100:.1f}%"
+        f"buyers {moved['buyers'] * 100:.1f}%; over the last {FADE_WINDOW} closes suppliers "
+        f"{faded['suppliers'] * 100:.1f}% in all, buyers within {faded['buyers'] * 100:.1f}%"
     )
     ok = all(v >= MOVE for v in moved.values()) and all(v <= FADE for v in faded.values())
     return Result(PASS if ok else FAIL, measured, detail)
@@ -500,8 +506,8 @@ CRITERIA: list[tuple[int, str, str]] = [
     (
         4,
         "It answers",
-        f"suppliers and buyers move >= {MOVE:.0%}; last {FADE_WINDOW} closes within "
-        f"{FADE:.0%} (Designed)",
+        f"suppliers and buyers move >= {MOVE:.0%}; over the last {FADE_WINDOW} closes suppliers in all "
+        f"and buyers at each within {FADE:.0%} (Designed, G8)",
     ),
     (5, "It explains itself", "god mode shows why a fall happens"),
     (

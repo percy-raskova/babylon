@@ -121,7 +121,7 @@ pub(in crate::production_projection) fn join(
     }
     let mut admissions = BTreeMap::new();
     admit_households(catalog, prior, receipts, &mut orders, &mut admissions)?;
-    admit_firms(prior, receipts, &mut orders, &mut admissions)?;
+    admit_firms(catalog, prior, receipts, &mut orders, &mut admissions)?;
     investment::admit(catalog, prior, receipts, &mut orders, &mut admissions)?;
     services::admit(
         catalog,
@@ -328,7 +328,50 @@ pub(in crate::production_projection) fn offer_index(
     Ok(result)
 }
 
+/// Whether a procurement receipt that no restocking row stands for is one of a way beside the buyer's rows
+/// (ADR392 B13): the policy asks what moved of the soonest makers, the catalog gives the buyer the way, and its
+/// sizing row says that all it asked had moved, to the largest target of the buyer's own rows of the good.
+fn asked_beside_the_rows(
+    catalog: &MaterialCatalog,
+    row: &ProcurementReceipt,
+    own_target: Option<u64>,
+    sizing: Option<&RestockSizingReceipt>,
+) -> bool {
+    let key = (
+        row.buyer_site_id,
+        row.supplier_site_id,
+        row.good_id,
+        row.unit_id,
+    );
+    let asked_for = catalog.market_clearing.as_ref().is_some_and(|policy| {
+        policy.restock_moves_to_other_makers && policy.restock_soonest_maker_first
+    });
+    let has_way = catalog
+        .supplier_routes
+        .binary_search_by_key(&key, |way| {
+            (
+                way.buyer_site_id,
+                way.supplier_site_id,
+                way.good_id,
+                way.unit_id,
+            )
+        })
+        .is_ok();
+    let held = row.on_hand.checked_add(row.outstanding_inbound);
+    let room = held.map(|held| row.target_stock.saturating_sub(held));
+    asked_for
+        && has_way
+        && own_target == Some(row.target_stock)
+        && row.desired_quantity > 0
+        && room.is_some_and(|room| row.desired_quantity <= room)
+        && sizing.is_some_and(|sizing| {
+            (sizing.target_stock, sizing.maximum_purchase) == (row.target_stock, 0)
+                && sizing.moved_ask == row.desired_quantity
+        })
+}
+
 pub(in crate::production_projection) fn admit_firms(
+    catalog: &MaterialCatalog,
     prior: &MaterialCircuitState,
     receipts: &MaterialTickReceipts,
     orders: &mut PeriodOrders,
@@ -355,6 +398,20 @@ pub(in crate::production_projection) fn admit_firms(
     if expected.len() != policies.len() {
         return Err(ProductionProjectionError::State);
     }
+    // The largest target that each buyer's own rows of a good were read with.
+    let mut targets = BTreeMap::<(SiteId, GoodId, UnitId), u64>::new();
+    for row in &receipts.procurement {
+        let key = (
+            row.buyer_site_id,
+            row.supplier_site_id,
+            row.good_id,
+            row.unit_id,
+        );
+        if expected.contains_key(&key) {
+            let target = targets.entry((key.0, key.2, key.3)).or_default();
+            *target = (*target).max(row.target_stock);
+        }
+    }
     let mut sizings = restock_sizings(receipts)?;
     let cleared = cleared_prices(receipts, MarketMoment::Restocking)?;
     for row in &receipts.procurement {
@@ -364,9 +421,14 @@ pub(in crate::production_projection) fn admit_firms(
             row.good_id,
             row.unit_id,
         );
-        let policy = expected
-            .remove(&key)
-            .ok_or(ProductionProjectionError::State)?;
+        let sizing = sizings.remove(&row.order_id);
+        let decided = match expected.remove(&key) {
+            Some(policy) => sized_as_decided(row, policy, sizing),
+            None => {
+                let own = targets.get(&(key.0, key.2, key.3)).copied();
+                asked_beside_the_rows(catalog, row, own, sizing)
+            }
+        };
         if row.period != prior.period
             || row.order_id
                 != babylon_material_circuit::recurring_procurement_order_id(
@@ -377,7 +439,7 @@ pub(in crate::production_projection) fn admit_firms(
                     key.3,
                 )
             || Some(&row.unit_price) != restocked_at(row, &offers, &cleared)
-            || !sized_as_decided(row, policy, sizings.remove(&row.order_id))
+            || !decided
             || row.admitted_quantity > row.desired_quantity
             || orders.deliveries.contains_key(&row.order_id)
         {

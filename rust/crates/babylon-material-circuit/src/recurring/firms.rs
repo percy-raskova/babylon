@@ -440,6 +440,18 @@ fn procurement_receipt(
     }
 }
 
+/// The receipt of a row that has asked for nothing yet, at the price its maker posts.
+pub(super) fn receipt_of_nothing(
+    period: u64,
+    policy: &ReplenishmentPolicy,
+    (on_hand, pending): (&StockLedger, &StockLedger),
+    quote: Currency,
+) -> Result<ProcurementReceipt, MaterialCircuitError> {
+    let mut held = position(policy, on_hand, pending)?;
+    held.desired = 0;
+    Ok(procurement_receipt(period, policy, &held, (0, quote)))
+}
+
 /// Order one policy by today's rule: what its cash affords at the posted price.
 fn restock_at_posted_price(
     state: &mut MaterialCircuitState,
@@ -473,6 +485,12 @@ pub(super) struct Market<'a> {
     index: &'a LimitIndex,
     pub(super) offer: Offer<'a>,
     pub(super) table: &'a mut MarketTable,
+}
+
+impl<'a> Market<'a> {
+    pub(super) const fn catalog(&self) -> &'a MaterialCatalog {
+        self.catalog
+    }
 }
 
 /// Bills between businesses (PER-393): the maker of one market deals what it may extend on terms over its bidders
@@ -740,14 +758,33 @@ pub(crate) fn replenish(
             });
             restock_at_market_price(state, &on_hand, &mut accepted, &mut market, &members)?;
         }
-        moved::move_unmet(state, &policies, &mut accepted, &mut market)?;
+        moved::move_unmet(
+            state,
+            &mut policies,
+            &mut accepted,
+            &mut market,
+            (&on_hand, shut),
+        )?;
     }
     for index in at_posted_price {
         restock_at_posted_price(state, &on_hand, &mut accepted, index, &policies[index])?;
     }
     state.orders.sort_by_key(|row| row.order_id);
     let mut receipts = accepted.receipts;
-    receipts.sort_by_key(|&(index, _)| index);
+    // The rows stand by buyer, maker, good and unit, and a maker asked over a way beside them takes its place there.
+    let own = economy_of(state)?.1.replenishment.len();
+    if receipts.iter().any(|&(index, _)| index >= own) {
+        receipts.sort_by_key(|(_, row)| {
+            (
+                row.buyer_site_id,
+                row.supplier_site_id,
+                row.good_id,
+                row.unit_id,
+            )
+        });
+    } else {
+        receipts.sort_by_key(|&(index, _)| index);
+    }
     let sizings = sizing_receipts(
         &receipts,
         &policies,
@@ -776,7 +813,7 @@ fn sizing_receipts(
         .iter()
         .filter_map(|(index, receipt)| {
             let read = &policies[*index];
-            let kept = stored.map_or(read, |rows| &rows[*index]);
+            let kept = stored.and_then(|rows| rows.get(*index)).unwrap_or(read);
             let moved_ask = moved_asks.get(index).copied().unwrap_or(0);
             let sized = (read.target_stock, read.maximum_purchase)
                 != (kept.target_stock, kept.maximum_purchase);

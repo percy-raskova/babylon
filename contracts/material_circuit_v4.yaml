@@ -444,6 +444,20 @@ market_clearing:
     version 48 where that is written, else after every version before it, and before every other version, then the
     bytes the same catalog writes without it. A catalog that does not set the flag lets an account of many
     households put all their budgets on one unit
+  ADR392_restock_soonest_maker_first: >-
+    asked only beside restock_moves_to_other_makers, one asking and no stored field (ADR392 B13). Where it is set, the
+    makers asked for what a buyer was not sold of its dealt order are every maker the catalog gives the buyer a supply
+    way of the good to, whether or not a restocking row names it, less a way that passes a corridor held at nothing in
+    the period. They are asked by the periods the way takes, the sum of its stages' travel periods and 0 for a local
+    way: in each round only the buyer's makers of the fewest periods that have units left and whose rows have room,
+    and those of the next periods once these have none for it. Of the makers of the same periods a row weighs its
+    maximum_purchase, and a way beside the rows one unit. Such a way asks under the largest target and the highest
+    cash floor of the buyer's rows of the good. It has a procurement receipt, and a sizing row whose maximum_purchase
+    is 0 and whose moved ask is all it asked, only in a period in which its maker was asked; the receipts keep the
+    order of buyer, maker, good and unit. The restart's test of inputs, where it reads every supplier, reads the
+    makers of the ways with those of the rows. A catalog that sets the flag writes u16 52 after version 50 where that
+    is written, else after every version before it, and before every other version, then the bytes the same catalog
+    writes without it. A catalog that does not set the flag asks the makers of the rows, all at once
   PER370_hands_go_where_they_pay: >-
     one asking and no stored field (ADR409). Where it is set, two things follow. Where merchants sell households'
     goods, each merchant reads, as the period's sales open, the bids its buyers would make for every product it

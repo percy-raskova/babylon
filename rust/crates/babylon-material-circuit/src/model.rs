@@ -43,7 +43,7 @@ pub const MAX_INVENTORY_ROWS: usize = 131_072;
 /// Designed ceiling for the measured 114,680 national recipe inputs.
 pub const MAX_INPUT_COEFFICIENTS: usize = 131_072;
 /// Designed ceiling for the measured 190,505 national supplier relations.
-pub const MAX_SUPPLIER_ROUTES: usize = 262_144;
+pub const MAX_SUPPLIER_ROUTES: usize = 524_288;
 /// Designed ceiling for the measured 247,928 route/capacity memberships.
 pub const MAX_ROUTE_CAPACITY_MEMBERSHIPS: usize = 262_144;
 /// Designed ceiling for the measured 118,881 technical service connections.

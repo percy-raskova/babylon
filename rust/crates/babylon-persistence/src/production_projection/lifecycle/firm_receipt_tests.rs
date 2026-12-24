@@ -3,7 +3,7 @@ use super::period::{self, PeriodOrders};
 use crate::production_projection::{recurring_fixture, ProductionProjectionError};
 use babylon_kernel::currency::Currency;
 use babylon_material_circuit::{
-    AdjustmentReceipt, GoodId, MaterialCircuitState, OrderId, ProcurementReceipt,
+    AdjustmentReceipt, GoodId, MaterialCatalog, MaterialCircuitState, OrderId, ProcurementReceipt,
     ReplenishmentPolicy, RestockSizingReceipt, SiteId, UnitId,
 };
 use babylon_tick::material_world;
@@ -164,7 +164,7 @@ fn a_row_sold_units_pays_what_its_market_cleared_at() {
 }
 
 /// The fixture's opening and the receipts of its first close.
-fn closed() -> (MaterialCircuitState, MaterialTickReceipts) {
+fn closed() -> (MaterialCatalog, MaterialCircuitState, MaterialTickReceipts) {
     let (catalog, state) = recurring_fixture::materials();
     let prior = MaterialWorldRegister::try_new(&catalog, 0, state)
         .expect("the authored fixture satisfies the constructor invariants");
@@ -174,10 +174,12 @@ fn closed() -> (MaterialCircuitState, MaterialTickReceipts) {
     let receipts = material_world::decode_material_receipts(next.receipt_bytes())
         .expect("the canonical bytes decode into the declared type");
     assert_ne!(receipts.procurement.len(), 0);
-    (prior.state().clone(), receipts)
+    let state = prior.state().clone();
+    (catalog, state, receipts)
 }
 
 fn admitted(
+    catalog: &MaterialCatalog,
     prior: &MaterialCircuitState,
     receipts: &MaterialTickReceipts,
 ) -> Result<(), ProductionProjectionError> {
@@ -190,13 +192,13 @@ fn admitted(
         expired: BTreeMap::new(),
         shrunk: BTreeMap::new(),
     };
-    period::admit_firms(prior, receipts, &mut orders, &mut BTreeMap::new())
+    period::admit_firms(catalog, prior, receipts, &mut orders, &mut BTreeMap::new())
 }
 
 #[test]
 fn a_sizing_row_that_names_no_receipt_or_names_one_twice_is_refused() {
-    let (prior, mut receipts) = closed();
-    assert_eq!(admitted(&prior, &receipts), Ok(()));
+    let (catalog, prior, mut receipts) = closed();
+    assert_eq!(admitted(&catalog, &prior, &receipts), Ok(()));
     let first = receipts.procurement[0].clone();
     let row = |order_id| {
         AdjustmentReceipt::RestockSizing(RestockSizingReceipt {
@@ -209,10 +211,10 @@ fn a_sizing_row_that_names_no_receipt_or_names_one_twice_is_refused() {
     };
     // A row of the receipt that keeps its target and lets it ask more is read with it.
     receipts.adjustments.push(row(first.order_id));
-    assert_eq!(admitted(&prior, &receipts), Ok(()));
+    assert_eq!(admitted(&catalog, &prior, &receipts), Ok(()));
     receipts.adjustments.push(row(first.order_id));
     assert_eq!(
-        admitted(&prior, &receipts),
+        admitted(&catalog, &prior, &receipts),
         Err(ProductionProjectionError::State)
     );
     receipts.adjustments.pop();
@@ -221,7 +223,7 @@ fn a_sizing_row_that_names_no_receipt_or_names_one_twice_is_refused() {
         .adjustments
         .push(row(OrderId::from_bytes([200; 32])));
     assert_eq!(
-        admitted(&prior, &receipts),
+        admitted(&catalog, &prior, &receipts),
         Err(ProductionProjectionError::State)
     );
 }

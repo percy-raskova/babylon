@@ -2,6 +2,7 @@ use super::driver::{
     ArchiveDriver, ArchiveDriverEvent, ArchiveDriverFailure, ArchiveDriverRequestError,
 };
 use super::run;
+use super::run::HandedPeriods;
 use crate::identity::CampaignId;
 use crate::organizer_archive::ClosedPeriodPages;
 use crate::ArchiveKnowledge;
@@ -260,7 +261,7 @@ fn the_worker_takes_the_period_its_receipt_names_and_waits_for_no_other() {
     };
     let cancellation = ArchiveWorkerCancellation::default();
     let (hand, from) = mpsc::channel();
-    let mut handed = run::HandedPeriods::new(from);
+    let mut handed = HandedPeriods::new(from);
     for (tick, content) in [(3, 7), (4, 8), (5, 7)] {
         hand.send(ClosedPeriodPages::without_pages(tick, [content; 32]))
             .expect("the worker listens");

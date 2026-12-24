@@ -36,6 +36,7 @@ SLOW_TARGETS: Final = {
     "babylon-persistence": {
         "national_labour_access": "353 s: seven periods of the real country",
         "national_county_government": "204 s: the real country to an election",
+        "national_recorded_labor": "96 s: where hours end in two closes of the real country",
         "simulation_experiment_long": "76 s: a long experiment",
         "national_homes": "67 s: a rent strike on the real country",
         "national_county_review": "48 s: a review session on the real country",

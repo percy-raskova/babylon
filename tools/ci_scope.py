@@ -10,7 +10,8 @@ import subprocess
 from pathlib import Path
 
 # The nightly database shard that runs each live test source. A pull request that edits one runs its
-# shard; every other pull request to dev keeps the smoke alone.
+# shard; every other pull request to dev keeps the smoke alone. The money journal's own code counts too:
+# only its shard runs the queries behind the money map.
 _PERSISTENCE = "rust/crates/babylon-persistence/"
 LIVE_TEST_SHARDS = {
     f"{_PERSISTENCE}src/runtime.rs": "runtime",
@@ -19,18 +20,23 @@ LIVE_TEST_SHARDS = {
     f"{_PERSISTENCE}tests/observer_material_live/organizer.rs": "organizer",
     f"{_PERSISTENCE}tests/observer_material_live/state_opponent_history.rs": "city_pd_history",
     f"{_PERSISTENCE}tests/observer_material_live/state_opponent_nonwitness.rs": "city_pd_nonwitness",
+    f"{_PERSISTENCE}src/money_journal": "money_journal",
+    f"{_PERSISTENCE}tests/observer_material_live/money_journal": "money_journal",
+    f"{_PERSISTENCE}tests/observer_material_live/payment_flows.rs": "money_journal",
+    f"{_PERSISTENCE}tests/observer_material_live/recorded_labor.rs": "money_journal",
     f"{_PERSISTENCE}tests/reader_role_live": "reader",
     "rust/crates/babylon-client/tests/dossier_cli_live": "client",
 }
 
 
 def live_shards(paths: list[str]) -> list[str]:
-    """The shards whose own tests these paths edit, in the table's order."""
-    return [
+    """The shards whose own tests these paths edit, each once, in the table's order."""
+    edited = (
         shard
         for source, shard in LIVE_TEST_SHARDS.items()
         if any(path.startswith(source) for path in paths)
-    ]
+    )
+    return list(dict.fromkeys(edited))
 
 
 def scope(paths: list[str], *, full: bool) -> dict[str, bool]:
@@ -151,6 +157,7 @@ def main() -> None:
             "city_pd_atomic",
             "city_pd_history",
             "city_pd_nonwitness",
+            "money_journal",
         ]
     # A merge has its pull request's tree, which ran every test but the slow ones: here those run too.
     every_rust_test = full or event_name == "push"

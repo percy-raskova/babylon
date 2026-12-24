@@ -65,6 +65,7 @@ def test_release_events_emit_the_complete_database_matrix(tmp_path: Path, event_
         "city_pd_atomic",
         "city_pd_history",
         "city_pd_nonwitness",
+        "money_journal",
     ]
 
 
@@ -111,6 +112,12 @@ def test_a_live_database_test_that_changes_runs_its_own_shard() -> None:
         "city_pd_atomic"
     ]
     assert ci_scope.live_shards([f"{persistence}/src/archive_revision/worker.rs"]) == []
+    assert ci_scope.live_shards(
+        [
+            f"{persistence}/src/money_journal/labor_flows/groups.sql",
+            f"{persistence}/tests/observer_material_live/recorded_labor.rs",
+        ]
+    ) == ["money_journal"]
     root = Path(__file__).resolve().parents[3]
     for source in ci_scope.LIVE_TEST_SHARDS:
         assert list(root.glob(f"{source.rstrip('/')}*")), source

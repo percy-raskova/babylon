@@ -173,6 +173,19 @@ pub(super) fn loss_per_dollar(row: &OrganizerStrikeForecast) -> String {
     }
 }
 
+/// What of L is the wear of machines left idle, where any is (ADR406).
+pub(super) fn wear_words(row: &OrganizerStrikeForecast) -> String {
+    row.lost_profit_micros
+        .checked_sub(row.lost_usual_profit_micros)
+        .filter(|wear| *wear > 0)
+        .map_or_else(String::new, |wear| {
+            format!(
+                ", {} of it the wear of machines left idle",
+                human_numbers::currency_to_cent(wear)
+            )
+        })
+}
+
 /// The finished goods the employer holds, in periods of its sales, and what they do to a stoppage (ADR406 R3).
 pub(super) fn stock_words(row: &OrganizerStrikeForecast) -> String {
     match row.finished_goods_bps {
@@ -441,7 +454,7 @@ fn append_workplace(
     };
     let _ = write!(
         text,
-        "\n\n{}{}\n{}{}\nW, the strikers' pay · {} a period: {} hours on the rolls at {} an hour\nL, the employer's loss · {} a period with every waged hour there withheld\nIts finished goods on hand · {}\nL against W · {}",
+        "\n\n{}{}\n{}{}\nW, the strikers' pay · {} a period: {} hours on the rolls at {} an hour\nL, the employer's loss · {} a period with every waged hour there withheld{}\nIts finished goods on hand · {}\nL against W · {}",
         workplace_name(view, workplace),
         if workplace.is_none() { " · our workplace" } else { "" },
         verdict(row),
@@ -451,6 +464,7 @@ fn append_workplace(
         human_numbers::grouped(u128::from(row.hours)),
         human_numbers::currency(row.rate_micros_per_hour),
         human_numbers::currency_to_cent(row.lost_profit_micros),
+        wear_words(row),
         stock_words(row),
         loss_per_dollar(row),
     );

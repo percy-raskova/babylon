@@ -175,12 +175,12 @@ fn takes_the_most(
     let books = |workplace| {
         forecast_at(view, workplace)
             .filter(|row| row.strikers_pay_micros > 0)
-            .map(|row| (row.lost_profit_micros, row.strikers_pay_micros))
+            .map(|row| (row.lost_usual_profit_micros, row.strikers_pay_micros))
     };
     match (books(a), books(b)) {
-        (Some((lost, pay)), Some((other_lost, other_pay))) => other_lost
+        (Some((profit, pay)), Some((other_profit, other_pay))) => other_profit
             .saturating_mul(pay)
-            .cmp(&lost.saturating_mul(other_pay)),
+            .cmp(&profit.saturating_mul(other_pay)),
         (one, other) => other.is_some().cmp(&one.is_some()),
     }
 }
@@ -239,11 +239,12 @@ fn append_forecast(
     };
     let _ = write!(
         text,
-        "\nW, the strikers' pay · {} a period: {} hours on the rolls at {} an hour\nL, the employer's loss · {} a period with every waged hour there withheld\nIts finished goods on hand · {}\nL against W · {}",
+        "\nW, the strikers' pay · {} a period: {} hours on the rolls at {} an hour\nL, the employer's loss · {} a period with every waged hour there withheld{}\nIts finished goods on hand · {}\nL against W · {}",
         human_numbers::currency_to_cent(row.strikers_pay_micros),
         human_numbers::grouped(u128::from(row.hours)),
         human_numbers::currency(row.rate_micros_per_hour),
         human_numbers::currency_to_cent(row.lost_profit_micros),
+        super::strike_sites::wear_words(row),
         super::strike_sites::stock_words(row),
         super::strike_sites::loss_per_dollar(row),
     );

@@ -79,6 +79,7 @@ fn forecast(
         hours: 40,
         strikers_pay_micros: 1_000_000_000,
         lost_profit_micros: lost * 1_000_000,
+        lost_usual_profit_micros: lost * 1_000_000,
         finished_goods_bps: None,
         unstruck_periods: 13,
         employer_count_micros: 0,

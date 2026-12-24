@@ -322,6 +322,9 @@ pub struct OrganizerStrikeForecast {
     /// as the struck close counts it, ADR363 R3.3), in micros.
     #[serde(with = "super::nonnegative_decimal_i128")]
     pub lost_profit_micros: i128,
+    /// The part of L that is the workplace's usual profit, in micros; the rest is its idle machines' wear.
+    #[serde(with = "super::nonnegative_decimal_i128")]
+    pub lost_usual_profit_micros: i128,
     /// The finished goods the workplace holds as the period opens, in basis points of what it sent in the period
     /// that closed (ADR406 R3): it sells from them while its people are out, and L starts as they run out. Absent
     /// where it makes nothing that can be held.

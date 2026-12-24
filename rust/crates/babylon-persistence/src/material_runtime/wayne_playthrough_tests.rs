@@ -1194,9 +1194,12 @@ fn first_on_the_list(view: &OrganizerView) -> Option<OrganizerStrikeTerms> {
         .into_iter()
         .filter(|row| row.strikers_pay_micros > 0)
         .max_by(|a, b| {
-            a.lost_profit_micros
+            a.lost_usual_profit_micros
                 .saturating_mul(b.strikers_pay_micros)
-                .cmp(&b.lost_profit_micros.saturating_mul(a.strikers_pay_micros))
+                .cmp(
+                    &b.lost_usual_profit_micros
+                        .saturating_mul(a.strikers_pay_micros),
+                )
         })
         .map(|row| row.workplace)
 }

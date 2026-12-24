@@ -202,6 +202,7 @@ fn disclosed(
         hours: forecast.hours,
         strikers_pay_micros: forecast.strikers_pay.micro_units(),
         lost_profit_micros: forecast.lost_profit.micro_units(),
+        lost_usual_profit_micros: forecast.lost_usual_profit.micro_units(),
         finished_goods_bps: stock.map(|cover| cover.0),
         unstruck_periods: count(forecast.unstruck_periods)?,
         employer_count_micros: forecast.employer_count.micro_units(),

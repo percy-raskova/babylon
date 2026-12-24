@@ -110,6 +110,7 @@ fn losing() -> OrganizerStrikeForecast {
         hours: 40,
         strikers_pay_micros: 1_000_000_000,
         lost_profit_micros: 380_000_000,
+        lost_usual_profit_micros: 380_000_000,
         finished_goods_bps: None,
         unstruck_periods: 13,
         employer_count_micros: 0,
@@ -129,6 +130,7 @@ fn winning() -> OrganizerStrikeForecast {
         hours: 50,
         strikers_pay_micros: 1_000_000_000,
         lost_profit_micros: 3_000_000_000,
+        lost_usual_profit_micros: 3_000_000_000,
         finished_goods_bps: None,
         unstruck_periods: 1,
         employer_count_micros: 125_000_000,
@@ -504,6 +506,7 @@ fn part_stoppage() -> OrganizerStrikeForecast {
         hours: 40,
         strikers_pay_micros: 1_000_000_000,
         lost_profit_micros: lost,
+        lost_usual_profit_micros: lost,
         finished_goods_bps: None,
         unstruck_periods: 13,
         employer_count_micros: 0,
@@ -716,4 +719,18 @@ fn an_employer_s_finished_goods_are_told_in_periods_of_its_sales() {
     assert!(told(None).starts_with("none. It makes nothing it can hold"));
     assert!(told(Some(12)).starts_with("none. A stoppage costs it"));
     assert!(told(Some(20_450)).starts_with("2.04 periods of its sales."));
+}
+
+#[test]
+fn the_wear_of_idle_machines_is_told_as_a_part_of_the_loss() {
+    let row = OrganizerStrikeForecast {
+        lost_profit_micros: 380_000_000,
+        lost_usual_profit_micros: 300_000_000,
+        ..losing()
+    };
+    assert_eq!(
+        strike_sites::wear_words(&row),
+        ", $80.00 of it the wear of machines left idle"
+    );
+    assert_eq!(strike_sites::wear_words(&losing()), "");
 }

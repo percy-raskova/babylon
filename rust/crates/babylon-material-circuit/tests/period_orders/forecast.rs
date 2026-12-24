@@ -843,6 +843,10 @@ fn an_employer_that_sells_from_stock_gives_way_later() {
         stocked.lost_profit, bare.lost_profit,
         "L is what it loses once the goods run out"
     );
+    assert_eq!(
+        bare.lost_usual_profit, bare.lost_profit,
+        "with no machines, L is all profit"
+    );
     for (with, without) in stocked.asks.iter().zip(&bare.asks) {
         assert_eq!(
             with.periods_needed,

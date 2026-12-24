@@ -137,6 +137,8 @@ pub struct SiteForecast {
     /// struck, and the wear of idle machines; where owners or unpaid family work there too, the waged part of the fall in profit expected while
     /// they keep working, as the struck close counts it: `full_stoppage_cost`, ADR363 R3.3).
     pub lost_profit: Currency,
+    /// The part of L that is the workplace's usual profit; the rest is the wear of its idle machines (ADR406).
+    pub lost_usual_profit: Currency,
     /// The unstruck periods L is the mean of.
     pub unstruck_periods: u64,
     /// What stoppages there have cost the employer within the year already.
@@ -279,6 +281,12 @@ pub fn forecast(
         hours: total_hours,
         strikers_pay,
         lost_profit: held.lost_profit,
+        lost_usual_profit: weighings::waged_part_of_cost(
+            held.usual_profit.max(Currency::from_micro_units(0)),
+            site_waged,
+            site_all,
+        )?
+        .min(held.lost_profit),
         unstruck_periods: u64::try_from(unstruck.len().min(year))
             .map_err(|_| PayFightError::Arithmetic)?,
         employer_count: reading

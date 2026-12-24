@@ -25,6 +25,7 @@ use super::rest::{self, Product};
 use super::restart_wages;
 use super::standing::{StopHold, WorkplaceStanding, WorkplaceStandingRow};
 use crate::custom::SharedCustom;
+use crate::financial::credit::Owing;
 use crate::{
     AccountId, CashTransferPurpose, CircuitAccounting, FinalDemandPrincipalId, GoodId,
     HistoricalCostBook, IncomeReceipt, LaborCoefficient, MaterialCatalog, MaterialCircuitError,
@@ -574,6 +575,8 @@ pub(super) struct CloseTables {
     pub(super) plant: PlantTables,
     period: PeriodTables,
     pub(super) ledger: LedgerTables,
+    /// What each workplace owes on bills.
+    pub(super) owing: Owing,
 }
 
 impl CloseTables {
@@ -589,6 +592,7 @@ impl CloseTables {
             ),
             period: PeriodTables::of(transition),
             ledger: LedgerTables::of(&transition.state, economy)?,
+            owing: Owing::of(&economy.financial.bills)?,
         })
     }
 
@@ -1303,6 +1307,8 @@ fn try_site(
     };
     let in_part = in_part(catalog);
     let cash = economy.book.cash(AccountId::Site(site))?.micro_units();
+    // The next open pays the workplace's bills before its wages, so the owner's money must carry both (ADR398).
+    let cash = tables.owing.after_bills(site, cash);
     tried.candidate = money_to_put_in(plan, cash).map(|money| Candidate {
         site,
         plan,

@@ -7,6 +7,7 @@ use super::MaterialCircuitState;
 use super::ProcessId;
 use super::ProductiveEquipment;
 use super::Result;
+use crate::financial::credit::Owing;
 use crate::inventory::InventoryLedger;
 use crate::portfolio::CompanyInvestment;
 use crate::technique::MachineRate;
@@ -95,6 +96,8 @@ struct Evidence {
     earnings: BTreeMap<SiteId, i128>,
     /// Each site's need of a period, where the policy buys equipment from free cash (PER-379); else empty.
     need: BTreeMap<SiteId, i128>,
+    /// What each site owes on bills, which is no money to buy machines with (ADR398).
+    owing: Owing,
     /// The makers a buyer may choose, where any maker with stock may fill an order (PER-379); else none, and
     /// the order goes to the maker of the policy.
     makers: Option<Makers>,
@@ -261,6 +264,7 @@ impl Evidence {
             } else {
                 BTreeMap::new()
             },
+            owing: Owing::of(&m.financial.bills)?,
             makers: None,
             unsent: BTreeSet::new(),
             without_ceiling: catalog
@@ -533,9 +537,10 @@ fn decision(
     let (eligible, fraction) = earnings(evidence.from_fund, p, costs, b.site_id)?;
     let available = *evidence.earnings.entry(b.site_id).or_insert(eligible);
     let budget = available.min(fraction);
-    let cash = book
-        .cash(AccountId::Site(b.site_id))?
-        .micro_units()
+    let cash = book.cash(AccountId::Site(b.site_id))?.micro_units();
+    let cash = evidence
+        .owing
+        .after_bills(b.site_id, cash)
         .saturating_sub(p.cash_floor.micro_units())
         .saturating_sub(evidence.need.get(&b.site_id).copied().unwrap_or(0))
         .max(0);

@@ -197,6 +197,10 @@ pub(super) enum PossibleBenefit {
     WorkplaceInvestigation,
     /// The households ready to act with us at a workplace of the county are invited (ADR360 R3).
     CountyContact,
+    /// Homes join the tenants' committee at a landlord (ADR430).
+    TenantCommittee,
+    RentStrike,
+    RentStrikeEnd,
     Agitation,
     /// A duel with the State at the street, fought card by card (Contact).
     Engagement,
@@ -216,7 +220,10 @@ pub(super) enum ChoiceAvailability {
     Reviewable,
     Historical,
     Complete,
+    /// The period is playing out.
     Busy,
+    /// An answer to what we just asked is on its way.
+    Waiting,
     Accepted {
         resolves_period: u64,
     },
@@ -341,6 +348,9 @@ fn captured_parties<'a>(
         // A declaration is the organization working on itself.
         OrganizerChoice::Inquiry(OrganizerInquiry::Workplace(_))
         | OrganizerChoice::OrganizeAt { .. }
+        | OrganizerChoice::MeetTenants { .. }
+        | OrganizerChoice::CallRentStrike { .. }
+        | OrganizerChoice::EndRentStrike { .. }
         | OrganizerChoice::ReviewContact(_)
         | OrganizerChoice::Agitate { .. }
         | OrganizerChoice::Engage(_)
@@ -401,6 +411,9 @@ fn possible_benefit(view: &OrganizerView, choice: OrganizerChoice) -> PossibleBe
             PossibleBenefit::WorkplaceInvestigation
         }
         OrganizerChoice::OrganizeAt { .. } => PossibleBenefit::CountyContact,
+        OrganizerChoice::MeetTenants { .. } => PossibleBenefit::TenantCommittee,
+        OrganizerChoice::CallRentStrike { .. } => PossibleBenefit::RentStrike,
+        OrganizerChoice::EndRentStrike { .. } => PossibleBenefit::RentStrikeEnd,
         OrganizerChoice::Inquiry(_) => PossibleBenefit::Report {
             observed_period: (view.period > 0).then_some(view.period),
         },
@@ -448,6 +461,8 @@ fn practice<'a>(
         OrganizerChoice::Inquiry(_) => Some(view.inquiry_hours),
         OrganizerChoice::Reinforce
         | OrganizerChoice::OrganizeAt { .. }
+        | OrganizerChoice::MeetTenants { .. }
+        | OrganizerChoice::CallRentStrike { .. }
         | OrganizerChoice::ResumeStanding
         | OrganizerChoice::ReviewContact(_)
         | OrganizerChoice::CallStrike { .. }
@@ -459,6 +474,7 @@ fn practice<'a>(
         OrganizerChoice::Hold
         | OrganizerChoice::PauseStanding
         | OrganizerChoice::WithdrawStrike
+        | OrganizerChoice::EndRentStrike { .. }
         | OrganizerChoice::SendMembers { .. } => Some(0),
         OrganizerChoice::InviteToHearing(_) => {
             super::hearing::invitation(view).map(|hearing| hearing.attendance_hours)
@@ -476,10 +492,13 @@ fn practice<'a>(
     let routine = match choice {
         OrganizerChoice::PauseStanding => RoutineEffect::Pauses,
         OrganizerChoice::ResumeStanding => RoutineEffect::Resumes,
-        OrganizerChoice::Hold | OrganizerChoice::WithdrawStrike if view.standing.authorized => {
+        OrganizerChoice::Hold
+        | OrganizerChoice::WithdrawStrike
+        | OrganizerChoice::EndRentStrike { .. }
+            if view.standing.authorized =>
+        {
             RoutineEffect::Continues
         }
-        OrganizerChoice::Hold | OrganizerChoice::WithdrawStrike => RoutineEffect::RemainsPaused,
         _ if view.standing.authorized => RoutineEffect::ReplacesOnce,
         _ => RoutineEffect::RemainsPaused,
     };
@@ -607,7 +626,11 @@ fn availability(
         };
     }
     if !client.available(session) {
-        return ChoiceAvailability::Busy;
+        return if session.advance_pending() {
+            ChoiceAvailability::Busy
+        } else {
+            ChoiceAvailability::Waiting
+        };
     }
     if view.period.checked_add(1).is_none() {
         return ChoiceAvailability::PeriodOverflow;
@@ -634,6 +657,7 @@ fn availability(
     }
     if let Some(refusal) = strike_refusal(view, choice)
         .or_else(|| super::organize_sites::refusal(view, choice))
+        .or_else(|| super::tenants::refusal(view, choice))
         .or_else(|| agitation_refusal(view, choice))
         .or_else(|| super::doctrine::refusal(view, choice))
         .or_else(|| super::campaign::refusal(client, view, choice))
@@ -1103,7 +1127,10 @@ mod tests {
             OrganizerChoice::Reinforce,
             "when none are reviewable, retain the default and explain unavailability"
         );
-        assert_eq!(cards.alternatives[0].availability, ChoiceAvailability::Busy);
+        assert_eq!(
+            cards.alternatives[0].availability,
+            ChoiceAvailability::Waiting
+        );
         assert_eq!(client.choice(), OrganizerChoice::Hold);
     }
 
@@ -1139,7 +1166,7 @@ mod tests {
                 .expect("pending comparison")
                 .alternatives[0]
                 .availability,
-            ChoiceAvailability::Busy
+            ChoiceAvailability::Waiting
         );
         session.set_organizer_control_pending(false);
         session.inspect_tick(2);

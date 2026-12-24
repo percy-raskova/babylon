@@ -218,6 +218,10 @@ pub(super) const CLASS_STRUCTURE: &[u8] =
 /// two settings need no file for each pair.
 const ADJUSTMENT_FIELDS: &[u8] =
     include_bytes!("../../../../../content/scenarios/national/structure-adjustment-fields.bscn");
+/// The fields of a county's homes and landlords (ADR430), added the same way where the policy writes `[homes]`,
+/// which only a policy with both other settings may.
+const HOMES_FIELDS: &[u8] =
+    include_bytes!("../../../../../content/scenarios/national/structure-homes-fields.bscn");
 /// The company graph's declarations: with the class hypergraph's exactly when that setting is on, and with
 /// the adjusted economy's fields exactly when that one is. `None` reads as a policy with both off.
 pub(super) fn company_structure(policy: Option<&NationalGamePolicy>) -> Vec<u8> {
@@ -234,6 +238,10 @@ pub(super) fn company_structure(policy: Option<&NationalGamePolicy>) -> Vec<u8> 
     let mut text = body.to_vec();
     text.push(b'\n');
     text.extend_from_slice(ADJUSTMENT_FIELDS.trim_ascii_end());
+    if policy.is_some_and(|policy| policy.homes.is_some()) {
+        text.push(b'\n');
+        text.extend_from_slice(HOMES_FIELDS.trim_ascii_end());
+    }
     text.extend_from_slice(b")\n");
     text
 }
@@ -243,26 +251,40 @@ const NATIONAL_STRUCTURE: &[u8] =
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum ClassTheory {
     Left,
-    /// The theory rules on the class bodies.
-    Included,
-    /// Those, and the rules by which a region abroad breaks away (ADR392).
-    AndAbroad,
+    /// The theory rules on the class bodies, with the rules by which a region abroad breaks away (ADR392) and the landlords' own (ADR430), each where
+    /// the defines ask for it.
+    Included {
+        abroad: bool,
+        homes: bool,
+    },
 }
 
 impl ClassTheory {
     pub(super) fn of_policy(policy: Option<&NationalGamePolicy>) -> Self {
         policy.map_or(Self::Left, |policy| {
-            Self::of(policy.class_hypergraph, policy.abroad_politics.as_ref())
+            Self::of(
+                policy.class_hypergraph,
+                policy.abroad_politics.as_ref(),
+                policy.homes.is_some(),
+            )
         })
     }
 
-    /// Included exactly when the class hypergraph of ADR342 is on, since only then the bodies stand, and with the
-    /// regions' rules exactly when the defines give the regions a politics: a world without one may hold no region.
-    pub(super) const fn of(class_hypergraph: bool, politics: Option<&GameAbroadPolitics>) -> Self {
-        match (class_hypergraph, politics) {
-            (false, _) => Self::Left,
-            (true, None) => Self::Included,
-            (true, Some(_)) => Self::AndAbroad,
+    /// Included exactly when the class hypergraph of ADR342 is on, since only then the bodies stand; with the
+    /// regions' rules exactly when the defines give the regions a politics, since a world without one may hold no
+    /// region; and with the landlords' exactly when they write `[homes]`.
+    pub(super) const fn of(
+        class_hypergraph: bool,
+        politics: Option<&GameAbroadPolitics>,
+        homes: bool,
+    ) -> Self {
+        if class_hypergraph {
+            Self::Included {
+                abroad: politics.is_some(),
+                homes,
+            }
+        } else {
+            Self::Left
         }
     }
 }
@@ -275,6 +297,8 @@ pub(super) const CLASS_THEORY: &[u8] =
 /// politics.
 pub(super) const LABOUR_ACCESS: &[u8] =
     include_bytes!("../../../../../content/scenarios/national/labour-access.bsl");
+/// The landlords' rules (ADR430), in the roster exactly when the policy writes `[homes]`.
+const HOMES_RULES: &[u8] = include_bytes!("../../../../../content/scenarios/national/homes.bsl");
 
 /// The rule that reads the labour aristocracy's losses off its body (ADR394), in the roster with them.
 pub(super) const CLASS_BREAKUP: &[u8] =
@@ -299,19 +323,19 @@ pub(super) fn national_material_rules(graph: NationalGraph, classes: ClassTheory
         rules.extend_from_slice(include_bytes!(
             "../../../../../content/scenarios/national/company-portfolio.bsl"
         ));
-        if classes != ClassTheory::Left {
-            rules.push(b'\n');
-            rules.extend_from_slice(CLASS_THEORY);
-            rules.push(b'\n');
-            rules.extend_from_slice(CLASS_BREAKUP);
-            rules.push(b'\n');
-            rules.extend_from_slice(FOOD_STAMPS);
-            rules.push(b'\n');
-            rules.extend_from_slice(HUNGER);
-        }
-        if classes == ClassTheory::AndAbroad {
-            rules.push(b'\n');
-            rules.extend_from_slice(LABOUR_ACCESS);
+        if let ClassTheory::Included { abroad, homes } = classes {
+            let parts = [
+                (true, CLASS_THEORY),
+                (true, CLASS_BREAKUP),
+                (true, FOOD_STAMPS),
+                (true, HUNGER),
+                (abroad, LABOUR_ACCESS),
+                (homes, HOMES_RULES),
+            ];
+            for (_, part) in parts.iter().filter(|(asked, _)| *asked) {
+                rules.push(b'\n');
+                rules.extend_from_slice(part);
+            }
         }
     }
     rules

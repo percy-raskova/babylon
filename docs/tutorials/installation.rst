@@ -131,6 +131,11 @@ saved values even if the source file has changed or disappeared. See
 Older development saves with unsupported content versions cannot reopen.
 Use ``mise run play -- --new`` to start a new campaign and keep those saves.
 
+A change to how games are stored closes the whole database to later builds. The
+launcher then says that another version made the saved games, and changes nothing
+in them. Play the new build with an empty database of its own: set
+``BABYLON_RUNTIME_DSN`` to it.
+
 Use ``--campaign UUID`` to reopen a supported campaign, or ``--no-build`` after
 building the current source. The default database is ``babylon_test`` on
 ``127.0.0.1:5433``. A custom ``BABYLON_RUNTIME_DSN`` must point to a

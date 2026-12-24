@@ -74,11 +74,17 @@ meta:
   # machines, in the forecast of a call (all mainline).
   # ADR420-424 = the game ontology (PER-425), claimed 2026-12-23.
   # ADR393 = hunger, ADR394 = the labour aristocracy's break-up,
+  # ADR430 = homes, rent and evictions in Wayne (mainline; ADR430 to ADR439 are this work's).
   # ADR395 = the dependencies' ways out when a maker is short, ADR403 = their food aid and pensions, ADR404 = food
   # stamps, ADR405 = goods go the way that costs least,
   # ADR470 = fuel by pipeline and to every place (PER-405).
   # ADR465 = the whole game on a computer with 16 GB of memory (mainline).
 decisions:
+  ADR430_wayne_has_landlords_tenants_and_evictions:
+    title: Wayne County has landlords, tenants and rent on the game's graph, a home is lost by the law's own steps, and tenants can organize and strike
+    status: accepted
+    date: '2026-12-23'
+    file: ADR430_wayne_has_landlords_tenants_and_evictions.yaml
   ADR465_the_game_plays_on_a_sixteen_gigabyte_computer:
     title: The whole game plays on a computer with 16 GB of memory, so each part holds what it needs only while it works, and only one part at a time reads the world again
     status: accepted
@@ -174,6 +180,11 @@ decisions:
     status: accepted
     date: '2026-12-23'
     file: ADR398_a_maker_sells_on_a_bill_and_takes_the_loss.yaml
+  ADR399_the_full_view_is_saved_as_each_period_closes:
+    title: The running game saves the full view of each period as it closes, and the window opens that copy where it would have read the whole country's books again
+    status: accepted
+    date: '2026-12-24'
+    file: ADR399_the_full_view_is_saved_as_each_period_closes.yaml
   ADR391_the_first_launch_fetches_city_pds_model:
     title: The first launch fetches City PD's decision model, and a computer that cannot run it keeps the rotation
     status: accepted

@@ -46,6 +46,7 @@ const EXC_04_REGISTERED_FILES: &[&str] = &[
     "rust/crates/babylon-persistence/src/economic_content.rs",
     "rust/crates/babylon-persistence/src/state_storage/register.rs",
     "rust/crates/babylon-persistence/src/observer_material/snapshot.rs",
+    "rust/crates/babylon-persistence/src/observer_reader/saved_readings.rs",
     "rust/crates/babylon-persistence/src/economic_catalog/sources.rs",
     "rust/crates/babylon-persistence/src/archive_worker.rs",
     "rust/crates/babylon-client/src/logging.rs",
@@ -628,6 +629,7 @@ impl<'a> StyleVisitor<'a> {
                     | ("EconomicContentHandle", "strong_count", "strong_count")
                     | ("EconomicContentHandle", "downgrade", "downgrade")
                     | ("OpeningRegister", "from_opening", "new")
+                    | ("SavedReadings", "over", "new")
                     | ("RotatingSink", "open", "new")
                     | ("Diagnostics", "writer", "clone")
             )
@@ -647,6 +649,7 @@ impl<'a> StyleVisitor<'a> {
                     Some("#0")
                 ) | ("EconomicAdmissionOwner", Some("candidate"))
                     | ("OpeningRegister", Some("sections" | "lookup"))
+                    | ("SavedReadings", Some("records"))
                     | ("SourceArtifact", Some("bytes"))
                     | ("RotatingSink", Some("inner"))
             )
@@ -1442,6 +1445,10 @@ fn registered_owner(file: &str, owner: &str) -> bool {
             &["PeriodRegister"],
         ),
         (
+            "babylon-persistence/src/observer_reader/saved_readings.rs",
+            &["SavedReadings"],
+        ),
+        (
             "babylon-persistence/src/economic_catalog/sources.rs",
             &["SourceArtifact"],
         ),
@@ -1492,6 +1499,7 @@ fn registered_method(owner: &str, method: &str) -> bool {
             )
             | ("OpeningRegister", "from_opening")
             | ("PeriodRegister", "new")
+            | ("SavedReadings", "over")
             | ("RotatingSink", "open")
             | ("Diagnostics", "writer")
     )

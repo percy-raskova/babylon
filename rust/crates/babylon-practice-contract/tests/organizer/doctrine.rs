@@ -5,13 +5,13 @@ use super::{agitation, aid, support};
 use babylon_practice_contract::OrganizerInquiry;
 use babylon_practice_contract::{
     DoctrineAdoption, DoctrineBook, DoctrineLines, EventActor, EventCause, EventCost,
-    OrganizerChoice, OrganizerConfig, OrganizerDoctrineNotice, OrganizerDoctrinePayment,
-    OrganizerDoctrineTerms, OrganizerError, OrganizerHearingMandate, OrganizerHearingOffer,
-    OrganizerOutcome, OrganizerPeriodJournal, OrganizerRefusal, OrganizerState,
-    OrganizerStrikeTerms, OrganizerTimeUse, PracticeId, PracticeTargetTag, ResolvedOrganizerPeriod,
-    StrikeLine, TreeKind, TreeNodeId, BINDING_MEETINGS, CLOSED_CELLS, CRITICISM_AND_SELF_CRITICISM,
-    DOCTRINE_ADOPTION_CELL, FROM_THE_MASSES_TO_THE_MASSES, LABOUR_ARISTOCRACY_THESIS,
-    SERVE_THE_PEOPLE, SOCIAL_INVESTIGATION, WORKPLACE_COMMITTEES,
+    OrganizerActParties, OrganizerChoice, OrganizerConfig, OrganizerDoctrineNotice,
+    OrganizerDoctrinePayment, OrganizerDoctrineTerms, OrganizerError, OrganizerHearingMandate,
+    OrganizerHearingOffer, OrganizerOutcome, OrganizerPeriodJournal, OrganizerRefusal,
+    OrganizerState, OrganizerStrikeTerms, OrganizerTimeUse, PracticeId, PracticeTargetTag,
+    ResolvedOrganizerPeriod, StrikeLine, TreeKind, TreeNodeId, BINDING_MEETINGS, CLOSED_CELLS,
+    CRITICISM_AND_SELF_CRITICISM, DOCTRINE_ADOPTION_CELL, FROM_THE_MASSES_TO_THE_MASSES,
+    LABOUR_ARISTOCRACY_THESIS, SERVE_THE_PEOPLE, SOCIAL_INVESTIGATION, WORKPLACE_COMMITTEES,
 };
 use serde_json::Value;
 
@@ -368,10 +368,16 @@ fn a_node_the_account_can_pay_is_declared_and_owes_its_exact_price() {
     babylon_practice_contract::validate_organizer_period_entries(&config, &resolved.journal)
         .expect("the period's evidence is valid");
     let act = |entries| {
-        babylon_practice_contract::organizer_receipt_events(receipt, entries, [7; 32], 0)
-            .expect("the receipt's events")
-            .act
-            .cost
+        babylon_practice_contract::organizer_receipt_events(
+            receipt,
+            entries,
+            &OrganizerActParties::of(&config),
+            [7; 32],
+            0,
+        )
+        .expect("the receipt's events")
+        .act
+        .cost
     };
     let paid = act(Some(&resolved.journal));
     assert_eq!(
@@ -419,8 +425,14 @@ fn a_node_the_account_is_one_micro_short_of_is_not_declared_and_spends_nothing()
     assert_eq!(held(&resolved.state), held(&state), "nothing was declared");
     babylon_practice_contract::validate_organizer_period_entries(&config, &resolved.journal)
         .expect("the period's evidence is valid");
-    let events = babylon_practice_contract::organizer_receipt_events(receipt, None, [7; 32], 0)
-        .expect("the receipt's events");
+    let events = babylon_practice_contract::organizer_receipt_events(
+        receipt,
+        None,
+        &OrganizerActParties::of(&config),
+        [7; 32],
+        0,
+    )
+    .expect("the receipt's events");
     assert_eq!(
         events.outcome.expect("an outcome").writes,
         vec!["organizer/DoctrineFundsShort".to_owned()]
@@ -892,8 +904,14 @@ fn a_declaration_is_written_as_the_adoption_act_of_its_node() {
         BODY_HOURS,
     );
     let receipt = &resolved.journal.receipts[0];
-    let events = babylon_practice_contract::organizer_receipt_events(receipt, None, [7; 32], 0)
-        .expect("the receipt's events");
+    let events = babylon_practice_contract::organizer_receipt_events(
+        receipt,
+        None,
+        &OrganizerActParties::of(&config),
+        [7; 32],
+        0,
+    )
+    .expect("the receipt's events");
     let catalog = babylon_practice_contract::doctrine_tree_catalog();
     let node = catalog.get(&id(WORKPLACE_COMMITTEES)).expect("a node");
     let adoption = babylon_practice_contract::adoption_event(

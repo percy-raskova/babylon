@@ -607,10 +607,12 @@ def test_local_auto_publication_uses_separate_credentials_and_reaps_its_child(
             return self.returncode
 
     monkeypatch.setattr(launcher.subprocess, "Popen", Child)
+    view_place = {"HOME": "/home/player", "XDG_CACHE_HOME": "/cache", "BABYLON_GAME_VERSION": "9"}
     writer, reader = launcher.child_environments(
         {
             "BABYLON_RUNTIME_DSN": "owner",
             "PGPASSWORD": "unwanted",
+            **view_place,
         },
         launcher.ReaderCredentials("observer", "known"),
     )
@@ -639,6 +641,9 @@ def test_local_auto_publication_uses_separate_credentials_and_reaps_its_child(
         assert child.options["env"]["MIMALLOC_PURGE_DELAY"] == "0", "freed memory goes back at once"
     assert worker.options["env"]["BABYLON_RUNTIME_DSN"] == "owner"
     assert worker.options["env"]["BABYLON_OBSERVER_DSN"] == "observer"
+    # The two name one folder of saved full views, for one version of the game (ADR399).
+    assert view_place.items() <= worker.options["env"].items()
+    assert view_place.items() <= client.options["env"].items()
     assert (
         not {"PGPASSWORD", "BABYLON_READER_DSN", "BABYLON_SESSION_STDIO"}
         & worker.options["env"].keys()

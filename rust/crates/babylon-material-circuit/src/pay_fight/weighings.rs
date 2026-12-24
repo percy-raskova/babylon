@@ -115,6 +115,26 @@ pub struct HouseholdWeighing {
     pub cost_within_year: Currency,
 }
 
+/// The finished goods a workplace holds against what it sends in a period, in [`Self::PERIOD`]ths of a period.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub struct StockCover(pub u64);
+
+impl StockCover {
+    /// One period's sales.
+    pub const PERIOD: u64 = 10_000;
+
+    /// What `held` covers of the periods that each send `sent`: nothing where none was sent, as no sale is lost.
+    #[must_use]
+    pub fn of(held: u64, sent: u64) -> Self {
+        let parts = u128::from(held) * u128::from(Self::PERIOD);
+        Self(
+            parts
+                .checked_div(u128::from(sent))
+                .map_or(0, |cover| u64::try_from(cover).unwrap_or(u64::MAX)),
+        )
+    }
+}
+
 fn amount(micro: Option<i128>) -> Result<Currency, PayFightError> {
     micro
         .map(Currency::from_micro_units)
@@ -188,43 +208,82 @@ pub fn waged_part_of_cost(
 /// The forecast's L: what a period with every waged hour withheld at a workplace is expected to cost its employer,
 /// read the way the struck close will count it (ADR349 premise 3; the Director's card of 2026-12-15 18:27Z, "Count
 /// the actual profit drop"; ADR363 director question R3.3, settled 2026-12-17). The close counts the actual fall of
-/// the period's profit below the mean of `unstruck` ([`struck_period_cost`]). Where every hour on the rolls is
-/// waged, or none is, the forecast expects no profit while struck, and L is the mean. Where owners or unpaid
-/// family have hours on the rolls too they keep working, and their hours keep making their part of the profit: it
-/// expects the profit to fall by the part the waged hours make of it, by hours on the rolls ([`waged_part_of_cost`]),
-/// and L is that fall, applied once. Derived: the profits are the book's and the hours the state's; no number is
-/// written.
+/// the period's profit below the mean of `unstruck` ([`struck_period_cost`]). A stopped workplace sells nothing it
+/// makes, and its machines still age (ADR371): their wear of a period, `wear`, which its product no longer carries,
+/// is a cost of the period (ADR406). So where every hour on the rolls is waged, or none is, L is the mean and the
+/// wear. Where owners or unpaid family have hours on the rolls too they keep working, and their hours keep making
+/// their part of the product: L is the part the waged hours make of the profit and the wear, by hours on the rolls
+/// ([`waged_part_of_cost`]), applied once. Derived: the profits are the book's, the wear is the receipts' and the
+/// hours the state's; no number is written.
 ///
 /// # Errors
 /// `Arithmetic` on overflow.
 pub fn full_stoppage_cost(
     unstruck: &[Currency],
+    wear: Currency,
     waged_hours: u64,
     all_hours: u64,
 ) -> Result<Currency, PayFightError> {
     struck_period_cost(
         unstruck,
-        full_stoppage_profit(unstruck, waged_hours, all_hours)?,
+        full_stoppage_profit(unstruck, wear, waged_hours, all_hours)?,
     )
 }
 
 /// The profit the forecast expects of a period with every waged hour at a workplace withheld, which the struck
-/// close's own count ([`struck_period_cost`]) turns into [`full_stoppage_cost`]: nothing where every hour on the
-/// rolls is waged, or none is; where owners or unpaid family work there too, the usual profit, never less than
-/// nothing, less the part the waged hours make of it by hours on the rolls ([`waged_part_of_cost`], ADR363 R3.3).
+/// close's own count ([`struck_period_cost`]) turns into [`full_stoppage_cost`]: the usual profit less the part the
+/// waged hours make, by hours on the rolls ([`waged_part_of_cost`], ADR363 R3.3), of that profit and of the `wear`
+/// it is made over (ADR406). Where every hour on the rolls is waged, or none is, that is a loss of the wear. A
+/// workplace whose usual loss is more than its wear loses nothing more by a stoppage.
 ///
 /// # Errors
 /// `Arithmetic` on overflow.
 pub fn full_stoppage_profit(
     unstruck: &[Currency],
+    wear: Currency,
     waged_hours: u64,
     all_hours: u64,
 ) -> Result<Currency, PayFightError> {
-    let usual = usual_profit(unstruck)?.max(Currency::from_micro_units(0));
-    let stopped = waged_part_of_cost(usual, waged_hours, all_hours)?;
+    let usual = usual_profit(unstruck)?;
+    let made = usual
+        .checked_add(wear)
+        .map_err(|_| PayFightError::Arithmetic)?
+        .max(Currency::from_micro_units(0));
+    let stopped = waged_part_of_cost(made, waged_hours, all_hours)?;
     usual
         .checked_sub(stopped)
         .map_err(|_| PayFightError::Arithmetic)
+}
+
+/// The part of a workplace's product its waged hours make, by hours on the rolls, in [`StockCover::PERIOD`]ths:
+/// all of it where every hour on the rolls is waged, or none is ([`waged_part_of_cost`]).
+///
+/// # Errors
+/// `Arithmetic` on overflow.
+pub fn waged_product(waged_hours: u64, all_hours: u64) -> Result<u64, PayFightError> {
+    let period = Currency::from_micro_units(i128::from(StockCover::PERIOD));
+    let part = waged_part_of_cost(period, waged_hours, all_hours)?;
+    u64::try_from(part.micro_units()).map_err(|_| PayFightError::Arithmetic)
+}
+
+/// The profit of a struck period that sells `covered` of a usual period's sales, in [`StockCover::PERIOD`]ths, from
+/// finished goods made before it: a full stoppage's, `stopped`, and that part of the `usual` profit (ADR406 R3).
+/// The goods carry the wear they were made with, so the wear of the machines now idle stays a cost. A workplace
+/// with a usual loss gains nothing by selling.
+///
+/// # Errors
+/// `Arithmetic` on overflow.
+pub fn profit_from_stock(
+    stopped: Currency,
+    usual: Currency,
+    covered: u64,
+) -> Result<Currency, PayFightError> {
+    let kept = usual
+        .micro_units()
+        .max(0)
+        .checked_mul(i128::from(covered))
+        .map(|scaled| scaled / i128::from(StockCover::PERIOD));
+    amount(kept.and_then(|kept| stopped.micro_units().checked_add(kept)))
 }
 
 /// The mean of `amounts`, rounded down; nothing for none.

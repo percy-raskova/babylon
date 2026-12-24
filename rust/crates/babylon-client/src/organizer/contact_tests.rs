@@ -202,7 +202,7 @@ fn a_hand_played_out_on_the_table_is_drafted_and_reviewed() {
 fn the_engine_takes_the_loaded_hand_with_no_plays() {
     let mut app = dealt();
     pick(&mut app, 0);
-    tests::press_named(&mut app, "Leave it to the engine");
+    tests::press_named(&mut app, "Play it for us");
     let OrganizerChoice::Engage(engagement) = app.world().resource::<OrganizerClient>().choice()
     else {
         panic!("the engine drafts the engagement")

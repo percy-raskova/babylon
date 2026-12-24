@@ -1,3 +1,32 @@
+## v0.6.0 (unreleased)
+
+### What is new in play
+
+- The news says who cut pay in the county, how many people it hit and from what rate
+  to what. A cut where our members work leads, with what a strike call there would win.
+- A shop that is short sells what pays it the most, and its last few goods cost what a
+  household can pay, not what a whole country can.
+- Aid that keeps a household fed counts as that, however dear a shortage makes food.
+- People in Puerto Rico and four other colonies get the food aid and the pensions they
+  are paid in fact, and their workplaces can order from outside when a maker is short.
+- Goods go the way that costs least, so ships carry what planes used to.
+- Where to strike counts the wear of an employer's idle machines and shows the goods it
+  could still sell, and Where to organize says where to look first.
+- The first turns say what is at stake and what to do next.
+- A region abroad can break away, over what happens inside it. The news says why it
+  left and what that does to jobs, prices and imperial rent at home, and a board, The
+  world abroad, shows how near each region is.
+- The first launch highlights New Game, and Continue names the version that holds an
+  earlier game.
+
+### Install and save
+
+- The package carries its database finished, so the first launch builds nothing.
+- If the publisher of City PD's model takes it down, the first launch fetches our copy.
+
+Games saved in `v0.5.0` do not open in this version. Installing it removes 0.5.0 and
+keeps those saves; install 0.5.0 again to play them.
+
 ## v0.5.0 (2026-12-23)
 
 ### A game to play

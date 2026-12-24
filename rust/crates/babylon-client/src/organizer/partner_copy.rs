@@ -14,14 +14,24 @@ pub(super) fn parcel_label(quantity: u64) -> &'static str {
     }
 }
 
-/// "4 person-days of care", where the unit is "person-day care"; a unit of another form stands as it is.
+/// "4 days of one person's care", where the unit is "person-day care", and "public services for 2 people" for the
+/// "person-period provision" of a public workplace; a unit of another form stands as it is.
 fn amount_of(count: u64, unit: &str) -> String {
     let number = observer_ui::grouped(count);
-    match unit.split_once("-day ") {
-        Some((whose, what)) if count == 1 => format!("{number} {whose}-day of {what}"),
-        Some((whose, what)) => format!("{number} {whose}-days of {what}"),
-        None => format!("{number} {unit}"),
+    if unit == "person-period provision" {
+        let people = if count == 1 { "person" } else { "people" };
+        return format!("public services for {number} {people}");
     }
+    let Some((whose, what)) = unit.split_once("-day ") else {
+        return format!("{number} {unit}");
+    };
+    let what = if what == "utility" {
+        "power and water"
+    } else {
+        what
+    };
+    let days = if count == 1 { "day" } else { "days" };
+    format!("{number} {days} of one {whose}’s {what}")
 }
 
 #[derive(Clone, Copy)]
@@ -317,11 +327,22 @@ mod tests {
 
     #[test]
     fn a_day_of_a_service_is_counted_in_days() {
-        assert_eq!(amount_of(4, "person-day care"), "4 person-days of care");
+        assert_eq!(
+            amount_of(4, "person-day care"),
+            "4 days of one person’s care"
+        );
         assert_eq!(
             amount_of(1, "household-day housing"),
-            "1 household-day of housing"
+            "1 day of one household’s housing"
+        );
+        assert_eq!(
+            amount_of(3, "person-day utility"),
+            "3 days of one person’s power and water"
         );
         assert_eq!(amount_of(1_200, "parcel"), "1,200 parcel");
+        assert_eq!(
+            amount_of(2, "person-period provision"),
+            "public services for 2 people"
+        );
     }
 }

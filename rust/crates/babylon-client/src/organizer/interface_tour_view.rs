@@ -36,43 +36,43 @@ struct Step {
 fn step(index: usize, client: &OrganizerClient) -> Step {
     match index {
         0 => Step {
-            heading: "Your organization and workspace",
+            heading: "Our table",
             anchor: "wayne.workspace",
-            explanation: "This workspace shows your organization’s disclosed situation in the current period. This tour only explains the interface. It leaves your choices and the world unchanged.",
+            explanation: "This is our table: who we work with, what we have, and what we do next. The tour only points things out. It changes nothing in the game.",
         },
         1 => Step {
-            heading: "Map and selected subject",
+            heading: "The map",
             anchor: "wayne.subject",
-            explanation: "The map locates the work. Select a disclosed subject to read its situation in the field dossier. World, Evidence and Archive offer context; undisclosed information remains unavailable.",
+            explanation: "The map shows where the work is. Pick a place or a group to read what we know about it. World, Evidence and Archive tell you more. What we haven’t learned yet stays hidden.",
         },
         2 => Step {
-            heading: "Three dated resource readings",
+            heading: "What we have to work with",
             anchor: "wayne.resources",
-            explanation: "Cash and organizer-hours are controlled resources. Household time reports remaining hours in a closed period; next-period capacity is unknown. Unavailable means undisclosed, not zero. A draft reserves nothing.",
+            explanation: "Cash and organizer-hours are what we can spend. Household time is what our members had left when the last period closed. Not known yet doesn’t mean zero. A plan you haven’t confirmed uses up nothing.",
         },
         3 => Step {
-            heading: "Choices and amount controls",
+            heading: "What we can do",
             anchor: "wayne.choices",
             explanation: if client.collection_preview().is_some() || !client.aid.is_empty() {
-                "Choice cards show costs, partners and timing. Details expands the explanation. Contribution or aid amounts appear when the selected practice supports them. Editing a draft submits nothing; partner participation and outcomes remain independent."
+                "Each card says what an act costs, who takes part and when it is done. Details tells you more. Where an act takes an amount, you set it here. Picking a card commits us to nothing, and our partners decide for themselves."
             } else {
-                "Choice cards show costs, partners and timing. Details expands the explanation. This campaign has no contribution or aid amount controls. Selecting a draft submits nothing; partner participation and outcomes remain independent."
+                "Each card says what an act costs, who takes part and when it is done. Details tells you more. Picking a card commits us to nothing, and our partners decide for themselves."
             },
         },
         4 => Step {
-            heading: "Review before Confirm",
+            heading: "Look it over, then confirm",
             anchor: "wayne.review",
-            explanation: "Review checks the selected draft and shows its actual terms, warnings and timing. Confirm is a separate action that submits the reviewed choice. This tour performs neither action and promises no outcome.",
+            explanation: "Look over the plan shows what it costs, when it happens and what could go wrong. Confirm the plan sets it. Until you confirm, you can still pick something else.",
         },
         5 => Step {
-            heading: "Advance and processing",
+            heading: "Playing out a period",
             anchor: "wayne.advance",
-            explanation: "Advance one period sits at the far right. While working, the header shows the actual operation stage and elapsed time, including the committed organizer refresh. It is not a percentage or a predicted result.",
+            explanation: "Advance one period, at the far right, plays out the next four weeks for the whole world. It takes a while. The top line says what the game is working on and how long it has taken.",
         },
         _ => Step {
-            heading: "Back, Organizing Home and results",
+            heading: "Finding your way back",
             anchor: "wayne.navigation",
-            explanation: "Back closes a detail or returns to the previous view. Organizing Home returns to the current decision screen. Neither undoes gameplay. Read completed results in the disclosed reports and receipts. Next finishes this tour; replay it in Settings.",
+            explanation: "Back goes to the screen before. Organizing Home brings you to this table. Neither one undoes a move. Read what happened in the dispatch at the lower right. You can take this tour again from Settings.",
         },
     }
 }

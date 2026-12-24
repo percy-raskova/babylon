@@ -70,11 +70,17 @@ meta:
   # Debian package (all mainline).
   # ADR400 = pay cuts in the news (mainline; ADR392 to ADR399 are left to lanes open beside it).
   # ADR407 = what a unit costs a household account; ADR408 = aid weighed at posted prices;
-  # ADR409 = where a short shop's hands go (all mainline).
+  # ADR409 = where a short shop's hands go; ADR406 = the wear a strike leaves the
+  # machines, in the forecast of a call (all mainline).
   # ADR420-424 = the game ontology (PER-425), claimed 2026-12-23.
   # ADR395 = the dependencies' ways out when a maker is short, ADR403 = their food aid and pensions, ADR404 = food
   # stamps, ADR405 = goods go the way that costs least (PER-405).
 decisions:
+  ADR406_a_stoppage_leaves_the_machines_to_wear:
+    title: The forecast of a strike counts the wear of idle machines and the goods the employer still sells from stock, and the county's workplaces are listed by what their books show
+    status: accepted
+    date: '2026-12-24'
+    file: ADR406_a_stoppage_leaves_the_machines_to_wear.yaml
   ADR409_a_shop_short_of_hands_uses_them_where_they_pay:
     title: In the adjusted economy a shop short of hands or room uses them on what brings in the most for each hour or each gram, until all its products pay the same
     status: accepted

@@ -195,7 +195,7 @@ pub(super) fn hand_line(engagement: &OrganizerEngagement) -> String {
         .filter(|slot| **slot != ENGAGEMENT_UNUSED)
         .count();
     let who = if engagement.auto {
-        "left to the engine"
+        "played for us"
     } else {
         "played card by card"
     };
@@ -248,7 +248,7 @@ pub(super) fn state_words(offer: &OrganizerEngagementOffer) -> String {
 }
 
 /// How the fight is decided, and what sealing the hand does.
-pub(super) const RULES: &str = "Street is force, Word is how the county reads it, Eyes is who sees whom. Approach is decided on Eyes, Contact on Street, Break on both; Word is scored over the whole fight. Seal the hand to play it here; a sealed hand is final, with no starting over. Or leave it to the engine with the same dice.";
+pub(super) const RULES: &str = "Street is force, Word is how the county reads it, Eyes is who sees whom. Approach is decided on Eyes, Contact on Street, Break on both; Word is scored over the whole fight. Seal the hand to play it here; a sealed hand is final, with no starting over. Or have it played for you, with the same dice.";
 
 fn append_deck(text: &mut String, table: &ContactTable, offer: &OrganizerEngagementOffer) {
     let _ = writeln!(

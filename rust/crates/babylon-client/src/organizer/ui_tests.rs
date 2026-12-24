@@ -299,6 +299,10 @@ fn accepted_workplace_ruling_keeps_its_target_after_selection_changes() {
         "{accepted}"
     );
     assert!(accepted.contains("The plan is set. Advance"), "{accepted}");
+    assert!(
+        !accepted.contains("not confirmed"),
+        "a set plan is confirmed: {accepted}"
+    );
 }
 
 #[test]

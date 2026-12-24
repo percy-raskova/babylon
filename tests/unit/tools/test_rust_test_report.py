@@ -355,6 +355,8 @@ def test_dev_selection_keeps_light_contracts_and_current_heavy_seams() -> None:
         "national_household_units",
         "national_twelve_trades",
         "national_opening_census",
+        "national_homes_opening",
+        "small_country",
     } <= set(names)
     assert {"heavy_matrix", "external_test", "babylon_rtd"}.isdisjoint(names)
 

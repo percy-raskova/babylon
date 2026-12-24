@@ -7,7 +7,9 @@ use babylon_graph::substrate::{GraphSubstrate, NodeId};
 use babylon_kernel::currency::Currency;
 use babylon_kernel::economic_location::EconomicLocation;
 use babylon_kernel::replay::{ReplaySeed, ReplaySessionId};
-use babylon_material_circuit::{AccountId, FinalDemandPrincipalId, StaffingMemberReceipt};
+use babylon_material_circuit::{
+    AccountId, CircuitAccounting, FinalDemandPrincipalId, StaffingMemberReceipt,
+};
 use babylon_persistence::economic_catalog::{self, CapturedEconomicCatalog};
 use babylon_persistence::identity::CampaignId;
 use babylon_practice_contract::OrderedPracticeActionBatch;
@@ -717,6 +719,7 @@ fn the_game_reads_its_relations_into_the_class_hypergraph() {
         started.elapsed().as_secs(),
         class_hours_frame_bytes(&live)
     );
+    let mut owed = BTreeMap::new();
     for period in 1..=3 {
         let started = Instant::now();
         let (receipts, hash) = advance(&mut live);
@@ -735,7 +738,102 @@ fn the_game_reads_its_relations_into_the_class_hypergraph() {
         println!(
             "class game: period {period} imperial rent {rent} micro-hours on {bribed} classes"
         );
+        owed = assert_food_stamps(&live, &receipts, &owed);
     }
+}
+
+/// ADR404 on the game's own country. This period paid food stamps to the households in `owed` and nobody else.
+/// Returns whom the next period owes, reckoned here from what the close left on each household's node.
+fn assert_food_stamps(
+    live: &MaterialReplaySession<HypergraphStore>,
+    receipts: &MaterialTickReceipts,
+    owed: &BTreeMap<FinalDemandPrincipalId, u128>,
+) -> BTreeMap<FinalDemandPrincipalId, u128> {
+    let paid: BTreeMap<_, _> = receipts
+        .public_programs
+        .iter()
+        .filter(|row| row.program.as_str() == "food_stamps")
+        .map(|row| {
+            assert_eq!(
+                row.paid, row.due,
+                "the fund has the money in ordinary times"
+            );
+            (row.recipient, row.due.micro_units())
+        })
+        .collect();
+    let expected: BTreeMap<_, _> = owed
+        .iter()
+        .map(|(household, dollars)| {
+            (
+                *household,
+                i128::try_from(*dollars).expect("in range") * 1_000_000,
+            )
+        })
+        .collect();
+    assert_eq!(paid, expected);
+    let CircuitAccounting::Monetary(economy) = &live.material().state().accounting else {
+        panic!("the national economy has money");
+    };
+    let recurring = economy.recurring.as_deref().expect("a recurring economy");
+    let cohorts: BTreeMap<_, _> = recurring
+        .households
+        .iter()
+        .map(|cohort| (cohort.principal_id, cohort))
+        .collect();
+    let graph = live.graph_session().graph();
+    let mut next = BTreeMap::new();
+    let mut counties = 0;
+    let mut covered_persons = 0;
+    for household in live.labor().households() {
+        let resident = live
+            .material()
+            .state()
+            .final_demand_principals
+            .iter()
+            .find(|resident| resident.id == household.principal())
+            .expect("a household lives somewhere");
+        let StableElementKey::Node { local_name, .. } = household.subject() else {
+            panic!("a household is a node");
+        };
+        let node = live
+            .graph_session()
+            .stable_resolver()
+            .node_handle_by_local_name(local_name)
+            .expect("the household's node");
+        let read = |field| graph.node_attribute(node, field).map_or(0, integer);
+        let [persons, homes, needs, food, income, savings, children, jobless] =
+            babylon_tick::food_stamps::EVIDENCE.map(read);
+        // The graph's counts are the people alive as the next period opens.
+        let cohort = cohorts[&household.principal()];
+        assert_eq!(
+            (persons, homes),
+            (u128::from(cohort.persons), u128::from(cohort.households))
+        );
+        if !matches!(resident.location, EconomicLocation::County(_)) {
+            assert_eq!((needs, food, income), (0, 0, 0), "{}", resident.location);
+            continue;
+        }
+        counties += 1;
+        assert!(food <= needs && (needs > 0) == (persons > 0));
+        let covered = persons.saturating_sub(jobless.saturating_sub(children));
+        if savings <= 3_000 * homes && needs > income && covered > 0 {
+            // The rule's own arithmetic, in the lane of reals; the close pays whole dollars.
+            let lacked = (needs - income).min(food);
+            let as_real = |count: u128| -> f64 { count.to_string().parse().expect("a number") };
+            let dollars = (as_real(lacked) * (as_real(covered) / as_real(persons))).floor();
+            if dollars >= 1.0 {
+                next.insert(household.principal(), integer(dollars));
+                covered_persons += covered;
+            }
+        }
+    }
+    println!(
+        "food stamps: {} households of {counties}, {covered_persons} persons covered, are owed {} dollars next",
+        next.len(),
+        next.values().sum::<u128>()
+    );
+    assert!(counties > 1_000);
+    next
 }
 
 /// The periods the class print asks for: `CLASS_PERIODS`, else 13.

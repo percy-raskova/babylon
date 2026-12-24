@@ -62,7 +62,7 @@ fn the_payment_page_shows_the_rate_formula_paid_hours_and_lapsed_nodes() {
     for words in [
         "THE COUNTY'S PAYMENT",
         "Protected · its creditors",
-        "City PD's force · paid $0.00 of $19,824,965.40",
+        "City PD's force · paid $0.00 of $19.8 million",
         "Paid hours · 0 of 564,640",
         "Lapsed · patrol-the-county",
         "rate = min(base + step x skips in the last 13 periods, highest)",

@@ -18,6 +18,7 @@ use babylon_kernel::economic_location::EconomicLocation;
 use crate::economic_catalog::EconomicOpening;
 use crate::economic_catalog::HandlingRequirement;
 use crate::national_economy;
+use crate::national_economy::grain::ReservePosition;
 use crate::national_resident_allocation::AllocationError;
 use crate::national_resident_allocation::AssignedResidentWorkplace;
 use babylon_kernel::content_digest;
@@ -36,13 +37,6 @@ fn workplace_label(
     target: &ResidentWorkplaceTarget,
     county_name: &str,
 ) -> String {
-    if let ResidentWorkplaceSource::Representative(key) = &target.source {
-        return format!(
-            "representative {} — {county_name}/{:?}",
-            target.function.source_key(),
-            key.position
-        );
-    }
     if trades == TradeSet::Twelve {
         let trade = target.function.label();
         // A county holds one such place beside the private workplaces of the same trade.
@@ -51,7 +45,24 @@ fn workplace_label(
         } else {
             target.ownership.words()
         };
-        format!("{county_name}: {trade} ({owner})")
+        // One place stands for every county of a freight area whose share of people out of work lies on the same
+        // side of the area's. The county is the area's hub.
+        let counties = match &target.source {
+            ResidentWorkplaceSource::Representative(key) => match key.position {
+                ReservePosition::NoLaborForce => ", where nobody works",
+                ReservePosition::BelowCellReserveRate => ", where fewer are out of work",
+                ReservePosition::AtCellReserveRate => "",
+                ReservePosition::AboveCellReserveRate => ", where more are out of work",
+            },
+            _ => "",
+        };
+        format!("{county_name}: {trade} ({owner}{counties})")
+    } else if let ResidentWorkplaceSource::Representative(key) = &target.source {
+        format!(
+            "representative {} — {county_name}/{:?}",
+            target.function.source_key(),
+            key.position
+        )
     } else {
         format!(
             "{county_name}: {} ({})",

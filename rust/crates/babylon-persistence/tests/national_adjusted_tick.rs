@@ -31,6 +31,10 @@ use std::io::Write as _;
 use std::time::Instant;
 use uuid::Uuid;
 
+#[path = "support/tick_table.rs"]
+mod tick_table;
+use tick_table::Tables;
+
 /// The name of the plain run's session, and another: a run's course must not follow its session's name.
 const PLAIN_SESSION: &str = "adjusted/national-tick";
 const OTHER_SESSION: &str = "adjusted/tick-read";
@@ -39,13 +43,18 @@ const OTHER_SESSION: &str = "adjusted/tick-read";
 const PERIODS: u64 = 13;
 
 fn session() -> MaterialReplaySession<HypergraphStore> {
-    session_and_domestic_sites(PLAIN_SESSION).0
+    session_domestic_sites_and_tables(PLAIN_SESSION).0
 }
 
-/// The session, and the workplaces of the counties (the bench's sellers: not abroad, not a dependency).
-fn session_and_domestic_sites(
+/// The session, the workplaces of the counties (the bench's sellers: not abroad, not a dependency), and the
+/// tables the run asks for.
+fn session_domestic_sites_and_tables(
     name: &str,
-) -> (MaterialReplaySession<HypergraphStore>, BTreeSet<SiteId>) {
+) -> (
+    MaterialReplaySession<HypergraphStore>,
+    BTreeSet<SiteId>,
+    Option<Tables>,
+) {
     let input = economic_catalog::national_game_catalog_input();
     let campaign = CampaignId::from_uuid(Uuid::from_u128(0x0026_1631_7036));
     let captured = CapturedEconomicCatalog::capture_national_campaign(input, campaign)
@@ -58,6 +67,7 @@ fn session_and_domestic_sites(
         .filter(|site| site.location.to_string().starts_with("county:"))
         .map(|site| site.site_id)
         .collect();
+    let opening = captured.opening().clone();
     let live = captured
         .create_foundation(
             ReplaySessionId::try_from(name).expect("session identity"),
@@ -66,7 +76,8 @@ fn session_and_domestic_sites(
         .expect("the adjusted country builds the foundation")
         .into_session()
         .expect("a typed replay session");
-    (live, domestic)
+    let tables = Tables::from_env(&opening, live.catalog());
+    (live, domestic, tables)
 }
 
 /// Total cash and reserves of the state's book, in millionths.
@@ -313,6 +324,7 @@ struct Closed {
     goods: i128,
     services: i128,
     receipts: MaterialTickReceipts,
+    prices: BTreeMap<(SiteId, GoodId, UnitId), i128>,
 }
 
 /// Closes one period on the tick, or says why it is refused.
@@ -363,6 +375,7 @@ fn close(
         goods,
         services,
         receipts,
+        prices,
     })
 }
 
@@ -373,7 +386,7 @@ fn close(
 fn the_adjusted_country_runs_its_periods_on_the_tick() {
     let started = Instant::now();
     let name = std::env::var("BABYLON_TICK_SESSION").unwrap_or_else(|_| PLAIN_SESSION.to_owned());
-    let (mut live, domestic) = session_and_domestic_sites(&name);
+    let (mut live, domestic, mut tables) = session_domestic_sites_and_tables(&name);
     // A run longer than the campaign plays on past its final period, as the player may (ADR370).
     if live
         .duration()
@@ -424,6 +437,14 @@ fn the_adjusted_country_runs_its_periods_on_the_tick() {
             closed.encoded * 10 / 1_048_576 % 10,
         ));
         say(&rows_line(period, &live, &closed.receipts, away_rows));
+        if let Some(tables) = &mut tables {
+            tables.write(
+                period,
+                &closed.receipts,
+                &closed.prices,
+                live.material().state(),
+            );
+        }
         before = employed;
     }
     assert_eq!(
@@ -586,8 +607,8 @@ fn two_names_of_one_country_are_read_side_by_side() {
         text.parse()
             .expect("BABYLON_TICK_PERIODS is a count of periods")
     });
-    let mut ours = session_and_domestic_sites(PLAIN_SESSION).0;
-    let mut theirs = session_and_domestic_sites(OTHER_SESSION).0;
+    let mut ours = session_domestic_sites_and_tables(PLAIN_SESSION).0;
+    let mut theirs = session_domestic_sites_and_tables(OTHER_SESSION).0;
     assert!(
         ours.material().state() == theirs.material().state() && ours.catalog() == theirs.catalog(),
         "a session's name changes nothing of its opening"

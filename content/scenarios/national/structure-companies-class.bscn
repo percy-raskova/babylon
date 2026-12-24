@@ -148,4 +148,17 @@
   ; the people who went without one.
   (deffield country/at-work int extensive)
   (deffield country/needs-paid int intensive)
-  (deffield country/went-without int extensive))
+  (deffield country/went-without int extensive)
+  ; Food stamps (ADR404). What a close leaves on a county's household for the rule vitality/food-stamps, in
+  ; whole dollars and living persons, and what the rule decides: the dollars owed at the next close, and the
+  ; persons they cover. A new game seeds none of them.
+  (deffield household/living-persons int extensive)
+  (deffield household/homes int extensive)
+  (deffield household/needs-cost int extensive)
+  (deffield household/food-cost int extensive)
+  (deffield household/income int extensive)
+  (deffield household/savings int extensive)
+  (deffield household/children int extensive)
+  (deffield household/out-of-work int extensive)
+  (deffield household/food-stamps real extensive)
+  (deffield household/food-stamps-persons int extensive))

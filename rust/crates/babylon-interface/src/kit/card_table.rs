@@ -273,23 +273,10 @@ pub fn lane(theme: &Theme, deciding: bool) -> impl Bundle {
 /// The height of a [`gauge`].
 const GAUGE: f32 = 14.0;
 
-/// How far something gets toward a mark at the right edge, as a bar printed on a sheet: `sure` percent of the way
-/// in solid ink, then on to `may` percent in faded ink. Past the mark it is full.
+/// How far something gets toward a mark at the right edge, as a bar printed on a sheet, inked `share`
+/// percent of the way. Past the mark it is full.
 #[must_use]
-pub fn gauge(theme: &Theme, sure: u8, may: u8) -> impl Bundle {
-    let sure = sure.min(100);
-    let rest = may.min(100).saturating_sub(sure);
-    let ink = |share: u8, token: ColorToken| {
-        (
-            Node {
-                width: Val::Percent(f32::from(share)),
-                height: Val::Percent(100.0),
-                ..Node::default()
-            },
-            BackgroundColor(theme.color(token)),
-            ThemedBackground(token),
-        )
-    };
+pub fn gauge(theme: &Theme, share: u8) -> impl Bundle {
     (
         Node {
             width: Val::Percent(100.0),
@@ -300,10 +287,15 @@ pub fn gauge(theme: &Theme, sure: u8, may: u8) -> impl Bundle {
         },
         BorderColor::all(theme.color(ColorToken::Print)),
         ThemedBorder::all(ColorToken::Print),
-        children![
-            ink(sure, ColorToken::PrintRed),
-            ink(rest, ColorToken::PrintMuted)
-        ],
+        children![(
+            Node {
+                width: Val::Percent(f32::from(share.min(100))),
+                height: Val::Percent(100.0),
+                ..Node::default()
+            },
+            BackgroundColor(theme.color(ColorToken::PrintRed)),
+            ThemedBackground(ColorToken::PrintRed),
+        )],
     )
 }
 

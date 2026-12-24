@@ -351,7 +351,7 @@ fn the_status_line_reads_the_lane_file_when_the_page_opens() {
     app.update();
     support::put_at(&mut app, title_settings());
     app.update();
-    assert!(page_lines(&mut app).contains(&"Running on GPU".to_owned()));
+    assert!(page_lines(&mut app).contains(&"On GPU, only while City PD decides".to_owned()));
     fs::remove_file(&files.status).expect("the fixture file exists");
     support::put_at(&mut app, NavigationSnapshot::title_home());
     app.update();

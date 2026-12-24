@@ -37,7 +37,7 @@ use crate::{
 use crate::adjustment::{GoodsOfferReceipt, HiringBound, RestingPriceReceipt, StopRound};
 use crate::clearing::MarketTable;
 use crate::custom::SharedCustom;
-use crate::financial::FinancialClose;
+use crate::financial::{FinancialClose, FoodAidClaim};
 use crate::inventory;
 use crate::inventory::InventoryLedger;
 use crate::orders::OrderedHours;
@@ -1781,6 +1781,7 @@ pub(crate) fn close_funded_production(
     money_transfers: &mut Vec<MoneyTransferReceipt>,
     wage_accruals: &mut Vec<WageAccrualReceipt>,
     agency_inputs: &[AgencyAttendanceInput],
+    food_aid: &[FoodAidClaim],
     collection_donor: Option<FinalDemandPrincipalId>,
     orders: Option<&PeriodOrders>,
 ) -> Result<FundedProductionReceipts, MaterialCircuitError> {
@@ -1798,7 +1799,7 @@ pub(crate) fn close_funded_production(
     } else {
         Vec::new()
     };
-    let finance = FinancialClose::opening(catalog, state, costs, money_transfers)?;
+    let finance = FinancialClose::opening(catalog, state, costs, money_transfers, food_aid)?;
     if let Some(orders) = orders {
         ordered.extend(crate::orders::pay_at_opening(
             state,
@@ -1976,7 +1977,7 @@ fn close_support_parts(
     portfolios: &mut CompanyInvestment,
     orders: Option<&PeriodOrders>,
 ) -> Result<SupportClose, MaterialCircuitError> {
-    let (aid_inputs, collection_inputs, agency_inputs, limits, kept_at) = support;
+    let (aid_inputs, collection_inputs, agency_inputs, food_aid, limits, kept_at) = support;
     crate::agency_attendance::validate_input(catalog, opening, agency_inputs)?;
     let close = begin_close(catalog, opening)?;
     let (mut state, mut costs) = (close.state, close.costs);
@@ -1994,6 +1995,7 @@ fn close_support_parts(
         &mut money_transfers,
         &mut wage_accruals,
         agency_inputs,
+        food_aid,
         collection_inputs.first().map(|row| row.donor),
         orders,
     )?;
@@ -2115,7 +2117,7 @@ pub fn close_material_period_with_portfolios(
     close_with_rules(
         catalog,
         opening,
-        (aid_inputs, collection_inputs, agency_inputs, &[], &[]),
+        (aid_inputs, collection_inputs, agency_inputs, &[], &[], &[]),
         (previous, selections),
         None,
         None,
@@ -2136,7 +2138,7 @@ pub fn close_material_period_with_standing(
     close_with_rules(
         catalog,
         opening,
-        (&[], &[], &[], &[], &[]),
+        (&[], &[], &[], &[], &[], &[]),
         (None, &[]),
         Some(standing),
         None,
@@ -2161,7 +2163,7 @@ pub fn close_material_period_with_orders(
     let mut closed = close_with_rules(
         catalog,
         opening,
-        (&[], &[], &[], &[], &[]),
+        (&[], &[], &[], &[], &[], &[]),
         (None, &[]),
         standing,
         Some(orders),
@@ -2186,6 +2188,8 @@ pub struct PeriodCloseInputs<'a> {
     pub selections: &'a [CompanyPortfolioSelection],
     /// What the stop rule remembered before this close: `Some` exactly when the catalog asks for the rule.
     pub standing: Option<&'a WorkplaceStanding>,
+    /// The food aid the rule decided for the period (ADR404).
+    pub food_aid: &'a [FoodAidClaim],
     /// The shared corridors that carry less than their installed supply this period, each with its grams.
     pub limits: &'a [SharedCapacitySupply],
     /// The places whose workplaces pay no owner elsewhere this period: the part of such an owner goes to the
@@ -2204,6 +2208,7 @@ impl PeriodCloseInputs<'_> {
             previous: None,
             selections: &[],
             standing: None,
+            food_aid: &[],
             limits: &[],
             kept_at: &[],
         }
@@ -2216,6 +2221,7 @@ impl<'a> PeriodCloseInputs<'a> {
             self.aid,
             self.collections,
             self.agency,
+            self.food_aid,
             self.limits,
             self.kept_at,
         )
@@ -2278,12 +2284,13 @@ pub fn close_material_period_with_ordered_inputs(
     Ok(closed)
 }
 
-/// The inputs of the support closes (aid, collections and agency attendance), the limits on shared corridors, and
-/// the places that pay no owner elsewhere.
+/// The inputs of the support closes (aid, collections, agency attendance and food aid), the limits on shared
+/// corridors, and the places that pay no owner elsewhere.
 type SupportInputs<'a> = (
     &'a [AidResolveInput],
     &'a [CollectionResolveInput],
     &'a [AgencyAttendanceInput],
+    &'a [FoodAidClaim],
     &'a [SharedCapacitySupply],
     &'a [EconomicLocation],
 );

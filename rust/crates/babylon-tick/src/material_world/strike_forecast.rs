@@ -228,7 +228,6 @@ fn ask(row: &AskForecast) -> Result<OrganizerStrikeAskForecast, MaterialWorldErr
             .collect::<Result<Vec<_>, _>>()?,
         periods: row.periods.iter().map(period).collect(),
         wins_after: row.wins_after.map(count).transpose()?,
-        wins_after_full_only: row.wins_after_full_only.map(count).transpose()?,
     })
 }
 
@@ -245,7 +244,6 @@ fn decider(row: &DeciderForecast) -> Result<OrganizerStrikeDeciderForecast, Mate
 fn period(row: &PeriodForecast) -> OrganizerStrikePeriodForecast {
     OrganizerStrikePeriodForecast {
         withheld_hours: row.withheld,
-        count_if_no_profit_micros: row.count_if_no_profit.micro_units(),
-        count_if_full_only_micros: row.count_if_full_only.micro_units(),
+        count_micros: row.count.micro_units(),
     }
 }

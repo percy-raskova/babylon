@@ -183,12 +183,12 @@ fn the_country_reading_names_who_let_people_go_and_why() {
     assert_eq!(
         super::work_change_lines(&country(), WorkChangeScope::Country),
         vec![
-            "1,800 at work at the open, 1,360 at the close (-24.4%); hired 10, let go 450.",
+            "1,800 at work at the open, 1,360 at the close (-24.4%): 10 hired where they were looking for work, 450 let go.",
             "Where work fell most: Manufacturing, 1,000 at work at the open, 600 at the close (-40.0%); Food, 500 at work at the open, 450 at the close (-10.0%).",
             "The rules: 1 workplaces could not pay all their people and 1 are held back; 0 quiet workplaces were tested for a restart: 0 restarted, 0 failed (0 for want of inputs), 0 passed with no owner's money; bounds on hiring cut 0 hours by capacity, 500 by inputs, 0 by money and 0 by another rule; 1 workplaces plan to make less than they made, or nothing while they employ people; 0 service workplaces let people go or plan nothing while they employ people; 1 could not get an input in full.",
             "The workplaces that let the most go:",
-            "  Wayne: mill (Manufacturing, county 26163): 1,000 at work at the open, 600 at the close (-40.0%); could not pay all its people; is held back from hiring until it pays everyone; may employ at most 600; short of steel: had 10 of 40 tonnes wanted.",
-            "  Wayne: farm (Food, county 26163): 500 at work at the open, 450 at the close (-10.0%); plans 6 batches after making 9: sold 30, holds 70 against a buffer of 40.",
+            "  Wayne: mill (Manufacturing): 1,000 at work at the open, 600 at the close (-40.0%); could not pay all its people; is held back from hiring until it pays everyone; may employ at most 600; short of steel: had 10 of 40 tonnes wanted.",
+            "  Wayne: farm (Food): 500 at work at the open, 450 at the close (-10.0%); plans 6 batches after making 9: sold 30, holds 70 against a buffer of 40.",
             "Households went short of: bread, had 1,550 of 1,800 baskets wanted (1 household groups short).",
             "Workplaces went short of inputs: steel, had 10 of 40 tonnes wanted (1 orders short).",
         ]
@@ -201,12 +201,31 @@ fn a_county_reading_keeps_to_its_own_workplaces_and_households() {
     assert_eq!(
         lines,
         vec![
-            "300 at work at the open, 310 at the close (+3.3%); hired 10, let go 0.",
+            "300 at work at the open, 310 at the close (+3.3%): 10 hired where they were looking for work.",
             "No kind of work fell.",
             "The rules: 0 workplaces could not pay all their people and 0 are held back; 0 quiet workplaces were tested for a restart: 0 restarted, 0 failed (0 for want of inputs), 0 passed with no owner's money; bounds on hiring cut 0 hours by capacity, 500 by inputs, 0 by money and 0 by another rule; 0 workplaces plan to make less than they made, or nothing while they employ people; 0 service workplaces let people go or plan nothing while they employ people; 0 could not get an input in full.",
             "Households went short of: nothing.",
             "Workplaces went short of inputs: nothing.",
         ]
+    );
+}
+
+/// People who find work at another workplace of their county come in beside the hires there, and those who died go
+/// out beside those let go: the opening line tells every flow, and they add up.
+#[test]
+fn the_flows_of_the_opening_line_add_up() {
+    let mut snapshot = country();
+    let account = snapshot
+        .staffing_accounts
+        .iter_mut()
+        .find(|account| account.site_id == "cc")
+        .expect("the clinic's people");
+    account.employed = 328;
+    let done = account.completed.as_mut().expect("a closed period");
+    (done.arrived, done.employed_removed, done.hires) = (20, 2, 10);
+    assert_eq!(
+        super::work_change_lines(&snapshot, WorkChangeScope::County("26125"))[0],
+        "300 at work at the open, 328 at the close (+9.3%): 10 hired where they were looking for work, 20 hired by another workplace in the same county, 2 died."
     );
 }
 
@@ -217,7 +236,7 @@ fn a_workplace_reading_has_its_own_people_and_causes_and_no_households() {
         lines[3..],
         [
             "The workplaces that let the most go:",
-            "  Wayne: farm (Food, county 26163): 500 at work at the open, 450 at the close (-10.0%); plans 6 batches after making 9: sold 30, holds 70 against a buffer of 40.",
+            "  Wayne: farm (Food): 500 at work at the open, 450 at the close (-10.0%); plans 6 batches after making 9: sold 30, holds 70 against a buffer of 40.",
             "Workplaces went short of inputs: nothing.",
         ]
     );
@@ -226,9 +245,12 @@ fn a_workplace_reading_has_its_own_people_and_causes_and_no_households() {
 #[test]
 fn a_service_that_let_people_go_says_what_its_people_could_make_and_its_buyers_asked() {
     let mut snapshot = country();
-    snapshot
-        .sites
-        .push(site("ee", "26163", "Wayne: diner", "leisure_hospitality"));
+    snapshot.sites.push(site(
+        "ee",
+        "26163",
+        "Wayne County: Leisure and hospitality (private)",
+        "leisure_hospitality",
+    ));
     snapshot.staffing_accounts.push(pool("ee", 400, 100));
     snapshot.workplace_causes.push(ProductionWorkplaceCause {
         site_id: "ee".to_owned(),
@@ -250,7 +272,7 @@ fn a_service_that_let_people_go_says_what_its_people_could_make_and_its_buyers_a
     );
     assert_eq!(
         lines[4],
-        "  Wayne: diner (Leisure and hospitality, county 26163): 400 at work at the open, 100 at the close (-75.0%); its people at the open could make 4,000; made 900 plates of meals, its buyers asked 1,000, and it plans 1,000 for the next period."
+        "  Wayne County: Leisure and hospitality (private): 400 at work at the open, 100 at the close (-75.0%); its people at the open could make 4,000; made 900 plates of meals, its buyers asked 1,000, and it plans 1,000 for the next period."
     );
 }
 

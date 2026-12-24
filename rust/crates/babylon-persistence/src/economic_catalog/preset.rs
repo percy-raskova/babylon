@@ -276,8 +276,12 @@ pub(super) const CLASS_THEORY: &[u8] =
 pub(super) const LABOUR_ACCESS: &[u8] =
     include_bytes!("../../../../../content/scenarios/national/labour-access.bsl");
 
+/// The rule that decides who is owed food stamps (ADR404), in the roster with the theory rules on the class bodies.
+pub(super) const FOOD_STAMPS: &[u8] =
+    include_bytes!("../../../../../content/scenarios/national/food-stamps.bsl");
+
 /// The material rules: the period, the companies' portfolio choice on the company graph, and the theory
-/// rules on the class bodies when `classes` includes them (the class hypergraph of ADR342, declared only on the company
+/// rules on the class bodies and food stamps when `classes` includes them (the class hypergraph of ADR342, declared only on the company
 /// graph).
 pub(super) fn national_material_rules(graph: NationalGraph, classes: ClassTheory) -> Vec<u8> {
     let mut rules =
@@ -290,6 +294,8 @@ pub(super) fn national_material_rules(graph: NationalGraph, classes: ClassTheory
         if classes != ClassTheory::Left {
             rules.push(b'\n');
             rules.extend_from_slice(CLASS_THEORY);
+            rules.push(b'\n');
+            rules.extend_from_slice(FOOD_STAMPS);
         }
         if classes == ClassTheory::AndAbroad {
             rules.push(b'\n');

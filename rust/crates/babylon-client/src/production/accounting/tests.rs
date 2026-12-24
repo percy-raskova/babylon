@@ -157,23 +157,23 @@ fn cash_dividend_separates_profit_from_cash_change_and_earnings() {
     });
     let text = scope.describe(&published).expect("admitted site and frame");
     assert!(text.contains(concat!(
-        "Net profit or loss  $1.250001\n\n",
+        "Net profit or loss  $1.25\n\n",
         "Capitalized costs\n",
         "Production labor capitalized  $0.75\n\n",
         "Equity movements\n",
         "Distributions paid  $3.00\n",
-        "Change in equity  -$1.749999\n\n",
+        "Change in equity  -$1.75\n\n",
         "Cash flow · spendable cash\n",
     )));
     for line in [
-        "Spendable cash  $10.00 → $7.250001",
-        "Change in cash  -$2.749999",
+        "Spendable cash  $10.00 → $7.25",
+        "Change in cash  -$2.75",
         "Tax expense  $0.50",
-        "Net profit or loss  $1.250001",
+        "Net profit or loss  $1.25",
         "Distributions paid  $3.00",
-        "Assets  $19.75 → $18.000001",
-        "Retained earnings  $0.00 → -$1.749999",
-        "Operating  $1.250001",
+        "Assets  $19.75 → $18.00",
+        "Retained earnings  $0.00 → -$1.75",
+        "Operating  $1.25",
         "Financing  -$3.00",
         "Purchase reserves  $0.00 → $1.00",
         "Payroll reserves  $0.25 → $0.25",

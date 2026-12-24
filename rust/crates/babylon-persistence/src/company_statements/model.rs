@@ -133,6 +133,8 @@ impl CompanyBalance {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EliminatedMember {
     pub site: SiteId,
+    /// The workplace's name, as the opening writes it: its county and its trade.
+    pub name: String,
     pub cash: Currency,
     /// One wholly owned investment, eliminated against this member’s opening equity. The member’s equity is
     /// more than it by the public debt the member opens holding (ADR362).

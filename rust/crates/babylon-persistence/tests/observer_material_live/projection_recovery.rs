@@ -101,10 +101,10 @@ pub(super) fn interrupt_and_retry(
         observer.money_movements(campaign, 2),
         Err(JournalError::CoverageAbsent)
     );
-    check_warm_retry(owner, observer, campaign, queue);
+    check_retry(owner, observer, campaign, queue);
 }
 
-fn check_warm_retry(
+fn check_retry(
     owner: &mut Client,
     observer: &ObserverEconomyReader,
     campaign: CampaignId,
@@ -112,7 +112,7 @@ fn check_warm_retry(
 ) {
     owner
         .execute(
-            "CREATE TEMP TABLE warmup_original_receipt AS SELECT receipt_storage_bytes
+            "CREATE TEMP TABLE original_receipt AS SELECT receipt_storage_bytes
          FROM babylon_state.material_tick_v3 WHERE campaign_id=$1 AND resolve_tick=1",
             &[campaign.as_uuid()],
         )
@@ -139,7 +139,7 @@ fn check_warm_retry(
     let restored = owner
         .execute(
             "UPDATE babylon_state.material_tick_v3 SET receipt_storage_bytes=s.receipt_storage_bytes
-             FROM warmup_original_receipt s WHERE campaign_id=$1 AND resolve_tick=1",
+             FROM original_receipt s WHERE campaign_id=$1 AND resolve_tick=1",
             &[campaign.as_uuid()],
         )
         .expect("restore the exact period-one receipt");
@@ -156,7 +156,7 @@ fn check_warm_retry(
             .publish_batch()
             .expect("publish the one repaired national period"),
         1,
-        "warmed retry fills only the gap"
+        "the retry fills only the gap"
     );
     let fresh = observer
         .committed_material_receipts(campaign, 2)

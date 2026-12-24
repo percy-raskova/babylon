@@ -3,13 +3,14 @@ use super::builder_keys::{
     RawPlaceGrant, RawProgram, RawWant,
 };
 use super::{
-    GameAbroadPolitics, GameCommodity, GameCreditPolicy, GameDependencyProfile,
-    GameEquipmentPolicy, GameFinancialPolicy, GameGoodsWay, GameHouseholdLifecyclePolicy,
-    GameHouseholdPolicy, GameHouseholdTimePolicy, GameJourneyTiming, GameMachines,
-    GameMarketPolicy, GameMechanization, GameNeed, GameOwnershipClaim, GamePeripheryTechnique,
-    GamePrice, GameProcurement, GameProfile, GameProfileWage, GamePublicDebt, GameRecipe,
-    GameServiceReach, GameWages, InitialAgeDistribution, NationalGamePolicy,
-    NationalGamePolicyError, OwnershipIssuer, MAX_POLICY_BYTES, MAX_POLICY_BYTES_SCHEMA_8,
+    GameAbroadPolitics, GameCargoWays, GameCommodity, GameCreditPolicy, GameDependencyProfile,
+    GameEquipmentPolicy, GameFinancialPolicy, GameFreightPolicy, GameGoodsWay,
+    GameHouseholdLifecyclePolicy, GameHouseholdPolicy, GameHouseholdTimePolicy, GameJourneyTiming,
+    GameMachines, GameMarketPolicy, GameMechanization, GameNeed, GameOwnershipClaim,
+    GamePeripheryTechnique, GamePrice, GameProcurement, GameProfile, GameProfileWage,
+    GamePublicDebt, GameRecipe, GameServiceReach, GameWages, InitialAgeDistribution,
+    NationalGamePolicy, NationalGamePolicyError, OwnershipIssuer, MAX_POLICY_BYTES,
+    MAX_POLICY_BYTES_SCHEMA_8,
 };
 use crate::national_economy::grain::NationalGrainError;
 use crate::national_economy::grain::NationalGrainGeneration;
@@ -871,6 +872,54 @@ fn member_dues_bps(raw: Option<&RawEconomyAdjustment>) -> Option<u16> {
         .map(|_| MEMBER_DUES_BPS)
 }
 
+/// A row of `[freight.cargo]` as written: the class of cargo is its key.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawCargoWays {
+    also_by: Vec<String>,
+    last_leg: Option<String>,
+}
+
+fn cargo_class(name: &str) -> Option<CargoClass> {
+    match name {
+        "general" => Some(CargoClass::General),
+        "dry_bulk" => Some(CargoClass::DryBulk),
+        "crude_oil" => Some(CargoClass::CrudeOil),
+        "refined_liquid" => Some(CargoClass::RefinedLiquid),
+        _ => None,
+    }
+}
+
+/// The other ways of each class of cargo, each class once and never its own other way.
+fn cargo_ways(
+    raw: &BTreeMap<String, RawCargoWays>,
+) -> Result<BTreeMap<CargoClass, GameCargoWays>, Error> {
+    let fail = || Error::Profile("freight".to_owned());
+    raw.iter()
+        .map(|(key, row)| {
+            let class = cargo_class(key).ok_or_else(fail)?;
+            let mut also_by = BTreeSet::new();
+            for name in &row.also_by {
+                let other = cargo_class(name).ok_or_else(fail)?;
+                if other == class || !also_by.insert(other) {
+                    return Err(fail());
+                }
+            }
+            let last_leg = match row.last_leg.as_deref() {
+                None => None,
+                Some(name) => {
+                    let other = cargo_class(name).ok_or_else(fail)?;
+                    if other == class || also_by.contains(&other) {
+                        return Err(fail());
+                    }
+                    Some(other)
+                }
+            };
+            Ok((class, GameCargoWays { also_by, last_leg }))
+        })
+        .collect()
+}
+
 /// Whether the adjusted economy is asked for: the table is admitted under schema 8 only.
 fn economy_adjustment(raw: Option<&RawEconomyAdjustment>, trades: TradeSet) -> Result<bool, Error> {
     let Some(raw) = raw else {
@@ -893,24 +942,33 @@ struct RawMechanization {
     floor_hours_bps: u16,
 }
 
-/// The `[freight]` table as written (ADR405).
+/// The `[freight]` table as written (ADR405, ADR470).
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RawFreight {
-    way: String,
+    way: Option<String>,
+    #[serde(default)]
+    cargo: BTreeMap<String, RawCargoWays>,
 }
 
-/// The way goods go: as the table says, else by cost exactly under the adjusted economy.
-fn goods_way(raw: &RawPolicy, trades: TradeSet) -> Result<GameGoodsWay, Error> {
-    match raw.freight.as_ref().map(|table| table.way.as_str()) {
-        None if economy_adjustment(raw.economy_adjustment.as_ref(), trades)? => {
-            Ok(GameGoodsWay::LeastCost)
-        }
-        None => Ok(GameGoodsWay::FewestLinks),
-        Some("least_cost") if trades == TradeSet::Twelve => Ok(GameGoodsWay::LeastCost),
-        Some("fewest_links") if trades == TradeSet::Twelve => Ok(GameGoodsWay::FewestLinks),
-        Some(_) => Err(Error::Profile("freight".to_owned())),
+/// How goods are carried: the way as the table says, else by cost exactly under the adjusted economy. The table is
+/// admitted under schema 8 only.
+fn freight(raw: &RawPolicy, trades: TradeSet) -> Result<GameFreightPolicy, Error> {
+    let fail = || Error::Profile("freight".to_owned());
+    if raw.freight.is_some() && trades != TradeSet::Twelve {
+        return Err(fail());
     }
+    let table = raw.freight.as_ref();
+    let way = match table.and_then(|table| table.way.as_deref()) {
+        None if economy_adjustment(raw.economy_adjustment.as_ref(), trades)? => {
+            GameGoodsWay::LeastCost
+        }
+        None | Some("fewest_links") => GameGoodsWay::FewestLinks,
+        Some("least_cost") => GameGoodsWay::LeastCost,
+        Some(_) => return Err(fail()),
+    };
+    let cargo = table.map_or_else(|| Ok(BTreeMap::new()), |table| cargo_ways(&table.cargo))?;
+    Ok(GameFreightPolicy { way, cargo })
 }
 
 /// The terms of mechanization on reinvestment: `Some` exactly where the switch of `[economy_adjustment]` is on
@@ -1034,7 +1092,7 @@ pub(super) fn parse(source: &str) -> Result<NationalGamePolicy, Error> {
     validate_globals(&raw)?;
     let raw_keys = raw_keys(&mut raw);
     let trades = trade_set(raw.schema_version);
-    let (wages, goods_way) = (wages(&raw, trades)?, goods_way(&raw, trades)?);
+    let (wages, freight) = (wages(&raw, trades)?, freight(&raw, trades)?);
     let grain = grain(&raw.grain)?;
     let (county_review, county_government) = county_and_aid(&mut raw)?;
     let households = households(&raw.households, trades)?;
@@ -1121,7 +1179,7 @@ pub(super) fn parse(source: &str) -> Result<NationalGamePolicy, Error> {
         abroad_ownership: abroad_ownership(raw.abroad.as_mut(), trades)?,
         abroad_politics: abroad_politics(raw.abroad.as_mut())?,
         credit: admit_credit(raw.credit)?,
-        goods_way,
+        freight,
         economy_adjustment: economy_adjustment(raw.economy_adjustment.as_ref(), trades)?,
         mechanization: mechanization(raw.mechanization.take(), raw.economy_adjustment.as_ref())?,
         pay_fight_weighings: pay_fight_weighings(raw.economy_adjustment.as_ref()),
@@ -1716,11 +1774,7 @@ fn commodity(key: &str, raw: RawCommodity) -> Result<GameCommodity, Error> {
     }
     let cargo = match raw.cargo_class.as_deref() {
         None => None,
-        Some("general") => Some(CargoClass::General),
-        Some("dry_bulk") => Some(CargoClass::DryBulk),
-        Some("crude_oil") => Some(CargoClass::CrudeOil),
-        Some("refined_liquid") => Some(CargoClass::RefinedLiquid),
-        _ => return Err(fail()),
+        Some(name) => Some(cargo_class(name).ok_or_else(fail)?),
     };
     if cargo.is_some() != (matches!(kind, CommodityKind::Storable { .. }) && price.is_some()) {
         return Err(fail());

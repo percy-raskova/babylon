@@ -199,8 +199,8 @@ fn summary(order: &SiteProcurementOrder) -> String {
     let funded = count(quantities.funded);
     let unfunded = count(quantities.requested - quantities.funded);
     let delivered = count(quantities.delivered);
-    let price = human_numbers::currency(order.unit_price.micro_units());
-    let reserved = human_numbers::currency(order.reserved_micros);
+    let price = human_numbers::money(order.unit_price.micro_units());
+    let reserved = human_numbers::money(order.reserved_micros);
     let mut lines = format!(
         "{} ({}) · {price} per unit\nRequested {requested} · funded {funded} · unfunded {unfunded}\nFunding at order {reserved}",
         order.good, order.unit,

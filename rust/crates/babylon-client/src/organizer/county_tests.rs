@@ -267,7 +267,7 @@ fn an_uncontacted_position_shows_structure_and_hides_amounts() {
         .iter()
         .find(|l| l.contains("Next 40%"))
         .expect("the fixture has a contacted position");
-    assert!(contacted.contains("$48,000.00 a household"));
+    assert!(contacted.contains("$48,000 a household"));
     assert!(!contacted.contains("Amounts are earned by contact"));
     assert!(contacted.contains("Designed: MIM reads wage and salary income"));
     assert!(contacted.contains("Nation: pending."));

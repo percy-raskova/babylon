@@ -41,15 +41,18 @@ WITH windows(first_tick,last_tick,is_compare) AS (
   SELECT jsonb_object_agg(encode(company_id,'hex'),
       jsonb_build_array('company:'||encode(company_id,'hex'),label)) AS labels
   FROM public.v_observer_economic_company_v1 WHERE campaign_id=$1
-    AND ARRAY['company','counterparty'] && ARRAY[$6::text,$13::text,$14::text]
+    AND ARRAY['account','company','counterparty'] && ARRAY[$6::text,$13::text,$14::text]
 ), ownership AS MATERIALIZED (
   SELECT jsonb_object_agg(encode(site_id,'hex'),encode(company_id,'hex')) AS by_site
   FROM public.v_observer_economic_company_member_v1 WHERE campaign_id=$1
-    AND ARRAY['company','counterparty'] && ARRAY[$6::text,$13::text,$14::text]
+    AND ARRAY['account','company','counterparty'] && ARRAY[$6::text,$13::text,$14::text]
 ), accounts AS (
   SELECT a.account_kind,a.account_id,a.account_kind||':'||encode(a.account_id,'hex') AS principal,
     owner.company->>0 AS company, owner.company->>1 AS company_label,
-    a.location_key,a.catchment_key,a.industry_key,a.industry_label,($8 IS NULL OR v.location_key IS NOT NULL) AS in_view
+    a.location_key,a.catchment_key,a.industry_key,a.industry_label,
+    -- What an account is, for a reader: where it is and whose it is or what it does, apart by a bar.
+    coalesce(a.location_key,'')||'|'||coalesce(owner.company->>1,a.industry_label,'') AS described,
+    ($8 IS NULL OR v.location_key IS NOT NULL) AS in_view
   FROM public.v_observer_economic_flow_account_v1 a LEFT JOIN visible_locations v USING(location_key)
   CROSS JOIN LATERAL (SELECT (SELECT labels FROM companies) -> CASE a.account_kind
     WHEN 'company_cash' THEN encode(a.account_id,'hex')
@@ -71,7 +74,8 @@ WITH windows(first_tick,last_tick,is_compare) AS (
       WHEN 'industry' THEN a.industry_key WHEN 'company' THEN a.company
       WHEN 'counterparty' THEN coalesce(a.company,a.principal) END AS peer_key,
     CASE $6::text WHEN 'industry' THEN a.industry_label
-      WHEN 'company' THEN a.company_label WHEN 'counterparty' THEN a.company_label END AS label
+      WHEN 'company' THEN a.company_label WHEN 'account' THEN a.described
+      WHEN 'counterparty' THEN coalesce(a.company_label,a.described) END AS label
   FROM accounts a
 ), edges AS (
   SELECT w.is_compare, s.amount_micros, p.key AS pk, r.key AS rk, p.label AS pl,r.label AS rl,p.peer_key AS source_peer,r.peer_key AS recipient_peer,

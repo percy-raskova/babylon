@@ -208,14 +208,14 @@ fn the_reading_says_who_was_taken_for_how_long_and_whose_contacts_went_cold() {
         &[
             "City PD detention · read at period 3",
             "TAKEN · 2 members",
-            "Member a1a1a1a1 · taken in period 3 · held for 3 more periods, counting this one · free again in period 6",
+            "Leslie Anvil · taken in period 3 · held for 3 more periods, counting this one · free again in period 6",
             "The meeting of period 4 answers it: pay support of $40.00 to free them one period sooner, or absorb the loss.",
-            "Member b2b2b2b2 · taken in period 2 · held for 1 more period, counting this one · free again in period 4",
+            "Rowan Kiln · taken in period 2 · held for 1 more period, counting this one · free again in period 4",
             "The meeting of period 3 paid support of $40.00, which freed them one period sooner.",
             "A member City PD holds gives the organization no hours.",
             "CONTACTS GONE COLD · 2 members",
-            "Member a1a1a1a1 · household 05050505 · quiet since period 3 · open again in period 6",
-            "Member b2b2b2b2 · household 05050505 · quiet since period 2 · open again in period 5",
+            "Leslie Anvil · one household · quiet since period 3 · open again in period 6",
+            "Rowan Kiln · one household · quiet since period 2 · open again in period 5",
             "While a member's contacts are quiet, we get no hours through that household for a visit or another practice, even if the member is free sooner.",
         ],
     );
@@ -238,7 +238,7 @@ fn the_reading_says_who_was_taken_for_how_long_and_whose_contacts_went_cold() {
             "TAKEN · 1 member",
             "The meeting of period 3 absorbed the loss and paid nothing.",
             "CONTACTS GONE COLD · 1 member",
-            "Member d4d4d4d4 · household 05050505 · quiet since period 1 · open again in period 4",
+            "Hollis Lake · one household · quiet since period 1 · open again in period 4",
         ],
     );
 }

@@ -1,7 +1,7 @@
 //! Source-compatible directed paths, finite shared pools and coarse game journeys.
 use super::{Builder, NationalOpeningError, Result};
 use crate::economic_catalog::CatalogCapacity;
-use crate::national_economy::{GameGoodsWay, NationalGamePolicy};
+use crate::national_economy::{GameCargoWays, GameGoodsWay, NationalGamePolicy};
 use crate::national_transport::{CargoClass, NationalTransportReference};
 use babylon_kernel::economic_identity::TradeSet;
 use babylon_kernel::economic_location::{EconomicLocation, ForeignCounterpart};
@@ -33,18 +33,25 @@ pub(super) struct Network<'a> {
     incoming: Vec<Vec<usize>>,
     /// What a tonne costs over each link (`cost_micros_per_tonne` of its service).
     costs: Vec<u64>,
+    /// The other ways each class of cargo may go (`[freight.cargo]`).
+    ways: BTreeMap<CargoClass, GameCargoWays>,
     trees: BTreeMap<(EconomicLocation, CargoClass), PathTree>,
 }
 impl<'a> Network<'a> {
-    /// The network of a scenario. Where goods go by cost (`goods_way`) they take the way that costs least a
+    /// The network of a scenario. Where goods go by cost (`[freight] way`) they take the way that costs least a
     /// tonne, so that a ship is taken before a plane; else the way of the fewest links, of any kind.
     pub(super) fn of(builder: &Builder<'a>) -> Result<Self> {
         Self::new(
             builder.transport,
-            builder.policy.goods_way == GameGoodsWay::LeastCost,
+            builder.policy.freight.way == GameGoodsWay::LeastCost,
+            builder.policy.freight.cargo.clone(),
         )
     }
-    fn new(source: &'a NationalTransportReference, by_cost: bool) -> Result<Self> {
+    fn new(
+        source: &'a NationalTransportReference,
+        by_cost: bool,
+        ways: BTreeMap<CargoClass, GameCargoWays>,
+    ) -> Result<Self> {
         let nodes: BTreeMap<_, _> = source
             .nodes()
             .iter()
@@ -88,55 +95,78 @@ impl<'a> Network<'a> {
             locations,
             incoming,
             costs,
+            ways,
             trees: BTreeMap::new(),
         })
     }
+    /// The ways into a buyer's place for a class of cargo: over the links that carry the class or one of its other
+    /// ways and, where no place reaches the buyer by those, over the links of its last leg as well.
     fn ensure_tree(&mut self, buyer: EconomicLocation, cargo: CargoClass) -> Result<()> {
-        if !self.trees.contains_key(&(buyer, cargo)) {
-            let destination = *self
-                .locations
-                .get(&buyer)
-                .ok_or(NationalOpeningError::Route)?;
-            let mut tree = PathTree {
-                distance: vec![None; self.node_count],
-                next_link: vec![None; self.node_count],
-            };
-            tree.distance[destination] = Some((0, 0));
-            // The nearest open node first, and of equals the one reached first: with no cost this is the order of
-            // a queue, so a scenario that counts links alone keeps its paths.
-            let mut open = BTreeSet::from([((0_u64, 0_u16), 0_usize, destination)]);
-            let mut reached = 0;
-            while let Some((distance, _, to)) = open.pop_first() {
-                if tree.distance[to] != Some(distance) {
+        if self.trees.contains_key(&(buyer, cargo)) {
+            return Ok(());
+        }
+        let destination = *self
+            .locations
+            .get(&buyer)
+            .ok_or(NationalOpeningError::Route)?;
+        let mut classes = BTreeSet::from([cargo]);
+        let mut last_leg = None;
+        if let Some(ways) = self.ways.get(&cargo) {
+            classes.extend(&ways.also_by);
+            last_leg = ways.last_leg;
+        }
+        let mut tree = self.tree(destination, &classes)?;
+        if let Some(last) = last_leg {
+            let reached = |&place: &usize| place != destination && tree.distance[place].is_some();
+            if !self.locations.values().any(reached) {
+                classes.insert(last);
+                tree = self.tree(destination, &classes)?;
+            }
+        }
+        self.trees.insert((buyer, cargo), tree);
+        Ok(())
+    }
+    /// The nearest way from every node to `destination` over the links that carry one of `classes`.
+    fn tree(&self, destination: usize, classes: &BTreeSet<CargoClass>) -> Result<PathTree> {
+        let mut tree = PathTree {
+            distance: vec![None; self.node_count],
+            next_link: vec![None; self.node_count],
+        };
+        tree.distance[destination] = Some((0, 0));
+        // The nearest open node first, and of equals the one reached first: with no cost this is the order of
+        // a queue, so a scenario that counts links alone keeps its paths.
+        let mut open = BTreeSet::from([((0_u64, 0_u16), 0_usize, destination)]);
+        let mut reached = 0;
+        while let Some((distance, _, to)) = open.pop_first() {
+            if tree.distance[to] != Some(distance) {
+                continue;
+            }
+            for &edge in &self.incoming[to] {
+                let carried = self.source.links()[edge].cargo();
+                if !carried.iter().any(|class| classes.contains(class)) {
                     continue;
                 }
-                for &edge in &self.incoming[to] {
-                    if !self.source.links()[edge].cargo().contains(&cargo) {
-                        continue;
-                    }
-                    let from = self.endpoints[edge].0;
-                    let through = (
-                        distance
-                            .0
-                            .checked_add(self.costs[edge])
-                            .ok_or(NationalOpeningError::Bounds)?,
-                        distance
-                            .1
-                            .checked_add(1)
-                            .ok_or(NationalOpeningError::Bounds)?,
-                    );
-                    if tree.distance[from].is_some_and(|known| known <= through) {
-                        continue;
-                    }
-                    tree.distance[from] = Some(through);
-                    tree.next_link[from] = Some(edge);
-                    reached += 1;
-                    open.insert((through, reached, from));
+                let from = self.endpoints[edge].0;
+                let through = (
+                    distance
+                        .0
+                        .checked_add(self.costs[edge])
+                        .ok_or(NationalOpeningError::Bounds)?,
+                    distance
+                        .1
+                        .checked_add(1)
+                        .ok_or(NationalOpeningError::Bounds)?,
+                );
+                if tree.distance[from].is_some_and(|known| known <= through) {
+                    continue;
                 }
+                tree.distance[from] = Some(through);
+                tree.next_link[from] = Some(edge);
+                reached += 1;
+                open.insert((through, reached, from));
             }
-            self.trees.insert((buyer, cargo), tree);
         }
-        Ok(())
+        Ok(tree)
     }
     pub(super) fn nearest(
         &mut self,
@@ -683,14 +713,16 @@ fn add_route_stages(
 #[cfg(test)]
 mod tests {
     use super::{handled_room, Network};
+    use crate::national_economy::GameCargoWays;
     use crate::national_transport::{self, CargoClass, TransportMode};
     use babylon_kernel::economic_location::EconomicLocation;
+    use std::collections::{BTreeMap, BTreeSet};
 
     /// The kinds of link goods take from one place to another, in order.
     fn way(by_cost: bool, from: &str, to: &str) -> Vec<TransportMode> {
         let reference =
             national_transport::national_transport_reference().expect("the captured reference");
-        let mut network = Network::new(reference, by_cost).expect("a network");
+        let mut network = Network::new(reference, by_cost, BTreeMap::new()).expect("a network");
         let place = |text: &str| -> EconomicLocation { text.parse().expect("a place") };
         network
             .path(place(from), place(to), CargoClass::General)
@@ -719,6 +751,50 @@ mod tests {
         let way = way(true, "county:06037", "county:15005");
         assert!(way.contains(&TransportMode::Sea), "{way:?}");
         assert!(way.contains(&TransportMode::Air), "{way:?}");
+    }
+
+    /// The kinds of link a minute of extraction takes, with or without the game's other ways: `None` for no way.
+    fn fuel(other_ways: bool, from: &str, to: &str) -> Option<Vec<TransportMode>> {
+        let reference =
+            national_transport::national_transport_reference().expect("the captured reference");
+        let ways = GameCargoWays {
+            also_by: BTreeSet::from([CargoClass::CrudeOil, CargoClass::RefinedLiquid]),
+            last_leg: Some(CargoClass::General),
+        };
+        let ways = other_ways.then_some((CargoClass::DryBulk, ways));
+        let mut network =
+            Network::new(reference, true, ways.into_iter().collect()).expect("a network");
+        let place = |text: &str| -> EconomicLocation { text.parse().expect("a place") };
+        Some(
+            network
+                .path(place(from), place(to), CargoClass::DryBulk)
+                .expect("a readable network")?
+                .into_iter()
+                .map(|link| reference.links()[link].mode())
+                .collect(),
+        )
+    }
+
+    #[test]
+    fn northern_alaskas_oil_leaves_by_the_pipeline_and_a_ship() {
+        assert_eq!(fuel(false, "county:02185", "county:53073"), None);
+        let way = fuel(true, "county:02185", "county:53073").expect("a way out");
+        assert!(way.contains(&TransportMode::Pipeline), "{way:?}");
+        assert!(way.contains(&TransportMode::Sea), "{way:?}");
+        assert!(!way.contains(&TransportMode::Air), "{way:?}");
+    }
+
+    #[test]
+    fn fuel_is_flown_only_into_a_place_nothing_else_reaches() {
+        // Nantucket and Kalawao have an airport and nothing else in the reference.
+        for cut_off in ["county:25019", "county:15005"] {
+            assert_eq!(fuel(false, "county:42003", cut_off), None);
+            let way = fuel(true, "county:42003", cut_off).expect("a way in");
+            assert!(way.contains(&TransportMode::Air), "{way:?}");
+        }
+        // Boston has a railway: its fuel comes as it did.
+        let boston = fuel(true, "county:42003", "county:25025").expect("a way in");
+        assert!(!boston.contains(&TransportMode::Air), "{boston:?}");
     }
 
     #[test]

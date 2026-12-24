@@ -116,11 +116,11 @@ fn order_head_row(order: &SiteProcurementOrder) -> Vec<DossierSegment> {
 fn order_funding_row(order: &SiteProcurementOrder) -> Vec<DossierSegment> {
     let mut row = vec![
         label("  price "),
-        value(human_numbers::currency(order.unit_price.micro_units())),
+        value(human_numbers::money(order.unit_price.micro_units())),
         label(format!("/{}", order.unit)),
         separator(),
         label("reserved "),
-        value(human_numbers::currency(order.reserved_micros)),
+        value(human_numbers::money(order.reserved_micros)),
     ];
     match order.quantities.outcome {
         CommodityOutcome::Goods {

@@ -4787,10 +4787,7 @@ AST — a property implementations should exercise as a round-trip property test
    * - ``str``
      - UTF-8 bytes after escape processing, NFC
 
-**Form tags** are the form's head verbatim. For a ``<field-init>``, ``(<qname>
-<expr>)``, that is the field's qualified name (ADR501, D230). It holds a ``/``
-between two names, which no head symbol does, so it cannot be taken for one. For
-every other form it is the head symbol (``rule``, ``bindings``,
+**Form tags** are the form's head symbol verbatim (``rule``, ``bindings``,
 ``binding``, ``when``, ``effects``, ``and``, ``or``, ``not``, ``<``, ``<=``,
 ``>``, ``>=``, ``=``, ``!=``, ``+``, ``-``, ``*``, ``/``, ``if``, ``fold``,
 ``exists``, ``forall``, ``nodes``, ``edges``, ``neighbors``, ``hyperedges``,
@@ -4806,6 +4803,10 @@ every other form it is the head symbol (``rule``, ``bindings``,
 ``intrinsic``, ``manifest``, ``ceiling``, ``rung``, ``adjunction``,
 ``defenum``, ``defvocabulary``), plus the synthetic tag ``opt`` for a
 keyword option.
+
+A ``<field-init>``, ``(<qname> <expr>)``, has no head symbol, and its tag is the
+field's qualified name (ADR501, D230). That name holds a ``/`` between two
+names, which no head symbol does, so it cannot be taken for one.
 
 The six tags the Amendment D revision added — ``hyperedges``, ``members-of``,
 ``hyperedges-of``, ``add-hyperedge``, ``remove-hyperedge``, ``members`` — obey

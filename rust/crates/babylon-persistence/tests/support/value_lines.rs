@@ -9,16 +9,17 @@ use babylon_kernel::economic_identity::EconomicFunction;
 use babylon_kernel::economic_location::{EconomicLocation, ForeignCounterpart};
 use babylon_material_circuit::{AccountId, FinalDemandPrincipalId, MaterialCircuitState, SiteId};
 use babylon_persistence::economic_catalog::EconomicOpening;
-use babylon_persistence::national_economy::GameValueAccounts;
+use babylon_persistence::national_economy::ValueOpening;
+use babylon_persistence::ProductionValueAgainstPrice;
 use babylon_tick::labour_access;
 use babylon_tick::material_replay::MaterialReplaySession;
-use babylon_tick::value_accounts::{self, ValueAgainstPricePage, ValueReceipts, ValueTerms};
-use babylon_tick::value_price::LabourAndMoney;
+use babylon_tick::value_accounts::{self, ValueAgainstPricePage, ValueReceipts};
+use babylon_tick::value_price::{LabourAndMoney, LabourGain};
 use std::collections::BTreeMap;
 
 /// What the lines know of the opening.
 pub struct ValueFacts {
-    terms: BTreeMap<SiteId, ValueTerms>,
+    opening: ValueOpening,
     sites: BTreeMap<SiteId, (EconomicLocation, EconomicFunction)>,
     homes: BTreeMap<FinalDemandPrincipalId, EconomicLocation>,
 }
@@ -30,6 +31,8 @@ pub struct ValueCarried {
     rate: Option<f64>,
     held_hours: f64,
     held_money: f64,
+    /// The hours that came into each country in goods and services this period less those that went out.
+    pub trade: BTreeMap<String, i128>,
 }
 
 /// One place's or one trade's sums.
@@ -63,9 +66,9 @@ fn hours_of(member: &LabourAndMoney) -> f64 {
 }
 
 impl ValueFacts {
-    pub fn read(opening: &EconomicOpening, accounts: &GameValueAccounts) -> Self {
+    pub fn read(opening: &EconomicOpening, value: ValueOpening) -> Self {
         Self {
-            terms: accounts.terms(opening),
+            opening: value,
             sites: opening
                 .sites
                 .iter()
@@ -94,7 +97,7 @@ impl ValueFacts {
             income: &stepped.receipts.income,
             household_time: &stepped.receipts.household_time,
         };
-        let page = match value_accounts::read(&receipts, &self.terms) {
+        let page = match value_accounts::read(&receipts, &self.opening.terms) {
             Ok(page) => page,
             Err(error) => return vec![format!("VALUE {period}: refused: {error:?}")],
         };
@@ -131,6 +134,7 @@ impl ValueFacts {
                         + (sums.wages / rate - bought)),
             ));
         }
+        lines.extend(self.gains(stepped, &carried.trade));
         for (name, sums) in &trades {
             lines.push(format!(
                 "VALUE {period} TRADE {name}: made {:.3}, money stands for {:.3}, gets less gives {:.3} (thousand million hours)",
@@ -140,6 +144,37 @@ impl ValueFacts {
             ));
         }
         lines
+    }
+
+    /// Each country's gain in its three parts, from the rows the client gets and the hours in what crossed borders.
+    /// The parts are not measured alike: profit is money at the world's average, trade is hours in goods.
+    fn gains(&self, stepped: &BenchPeriod, trade: &BTreeMap<String, i128>) -> Vec<String> {
+        let period = stepped.period;
+        let rows = match ProductionValueAgainstPrice::read(&stepped.receipts, &self.opening) {
+            Ok(rows) => rows,
+            Err(error) => return vec![format!("VALUE {period} GAIN refused: {error:?}")],
+        };
+        let Some(melt) = rows.melt() else {
+            return Vec::new();
+        };
+        rows.places
+            .iter()
+            .filter_map(|row| {
+                let name = row.place.map_or_else(|| "united_states".to_owned(), place);
+                let crossed = trade.get(&name).copied().unwrap_or_default();
+                let own = row.labour_and_money()?;
+                let gain =
+                    LabourGain::of(&own, row.profit_from_abroad_micro_units, crossed, &melt)?;
+                Some(format!(
+                    "VALUE {period} GAIN {name} (opened {:?}): profit from abroad {:.4}, trade {:.4}, the rest {:.4}, together {:.4} (thousand million hours)",
+                    row.opened_in,
+                    real(gain.profit_from_abroad) / 1e15,
+                    real(gain.trade) / 1e15,
+                    real(gain.rest) / 1e15,
+                    real(gain.whole()?) / 1e15,
+                ))
+            })
+            .collect()
     }
 
     fn sums(
@@ -198,7 +233,7 @@ impl ValueFacts {
         let mut new_money = 0.0;
         for row in &stepped.receipts.income {
             if let AccountId::Site(site) = row.account {
-                if self.terms.contains_key(&site) {
+                if self.opening.terms.contains_key(&site) {
                     sales += real(row.statement.sales.micro_units()) / 1e6;
                 }
             }

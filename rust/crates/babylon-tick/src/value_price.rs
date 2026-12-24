@@ -135,38 +135,50 @@ impl PayInHours {
     }
 }
 
-/// Where a country stands in the imperial rent of a period (ADR334 V1, V8 and its design's X8).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum World {
-    /// Its own owners hold it and bring profit home from other countries' books.
-    First,
-    /// Its own owners hold it and keep the profit made there. It stands on its own line, on neither side.
-    Rival,
-    /// Rulers on a cut of what leaves hold it.
-    Third,
-    /// Its working people hold it. It sends the country nothing, so it stands on neither side.
-    BrokenAway,
+/// A country's gain in labour over a period, in micro-hours: the labour its money commands on the world's rate, its
+/// profits from abroad included, less the labour it gave, unpaid work included. Over the world each part sums to zero.
+///
+/// The parts are not measured alike. Profit is money turned into hours at the world's average. Trade is the labour
+/// recorded in the goods and services themselves, which counts no unpaid work. So their sizes compare roughly.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct LabourGain {
+    /// Profits that came in from other countries less those that went out.
+    pub profit_from_abroad: i128,
+    /// The hours in the goods and services that came in less the hours in those that went out.
+    pub trade: i128,
+    /// What no border crossing shows: a country's own work selling for more of the world's money than its hours.
+    pub rest: i128,
 }
 
-/// Who holds a country's government, as `region/holder` has it. The country itself has its own owners.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum HeldBy {
-    OwnOwners,
-    RulersOnACut,
-    WorkingPeople,
-}
-
-impl World {
-    /// Where a country stands. Its owners bring profit home where, for each of its people, more profit came to them
-    /// from other countries' books over the last thirteen periods than came to a person of the world on average.
+impl LabourGain {
+    /// `own` is the country's labour and the new money of its workplaces; `profit_micros` is what came in from
+    /// abroad as profit less what went out; `trade_micro_hours` the same of the hours in what crossed its border.
+    /// None past 128 bits.
     #[must_use]
-    pub const fn of(held: HeldBy, brings_profit_home: bool) -> Self {
-        match held {
-            HeldBy::OwnOwners if brings_profit_home => Self::First,
-            HeldBy::OwnOwners => Self::Rival,
-            HeldBy::RulersOnACut => Self::Third,
-            HeldBy::WorkingPeople => Self::BrokenAway,
-        }
+    pub fn of(
+        own: &LabourAndMoney,
+        profit_micros: i128,
+        trade_micro_hours: i128,
+        melt: &Melt,
+    ) -> Option<Self> {
+        let hours = i128::from(melt.micro_hours);
+        let money = i128::try_from(melt.money_micros).ok()?;
+        let at_the_rate = |micros: i128| micros.checked_mul(hours)?.checked_div(money);
+        Some(Self {
+            profit_from_abroad: at_the_rate(profit_micros)?,
+            trade: trade_micro_hours,
+            rest: at_the_rate(own.money_micros)?
+                .checked_sub(i128::from(own.micro_hours))?
+                .checked_sub(trade_micro_hours)?,
+        })
+    }
+
+    /// The three together.
+    #[must_use]
+    pub fn whole(&self) -> Option<i128> {
+        self.profit_from_abroad
+            .checked_add(self.trade)?
+            .checked_add(self.rest)
     }
 }
 

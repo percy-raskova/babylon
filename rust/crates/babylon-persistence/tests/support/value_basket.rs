@@ -107,13 +107,15 @@ impl Basket {
         period: u64,
         receipts: &MaterialTickReceipts,
         live: &Session,
-    ) -> Vec<String> {
+    ) -> (Vec<String>, BTreeMap<String, i128>) {
+        let mut trade = BTreeMap::new();
         let Some(open) = open else {
-            return Vec::new();
+            return (Vec::new(), trade);
         };
         let mut lines = match self.bought(&open, receipts, live) {
-            Ok((rows, across)) => rows
-                .into_iter()
+            Ok((rows, across)) => {
+                trade = net_trade(&across);
+                rows.into_iter()
                 .map(|(good, row)| {
                     format!(
                         "VALUE {period} BASKET {good}: paid {:.3}, of it wages {:.3} (thousand million dollars); holds {:.4}, of it through wages {:.4} and worked abroad {:.4} (thousand million hours)",
@@ -134,12 +136,13 @@ impl Basket {
                         row.profit / 1e9,
                     )
                 }))
-                .collect(),
+                .collect()
+            }
             Err(error) => vec![format!("VALUE {period} BASKET refused: {error}")],
         };
         lines.extend(classes(period, live));
         lines.extend(public_accounts(period, receipts, live));
-        lines
+        (lines, trade)
     }
 
     fn bought(
@@ -245,8 +248,20 @@ struct Crossing {
     goods: (f64, f64),
     services: (f64, f64),
     profit: f64,
+    /// The hours in the goods and the services, to the millionth.
+    micro_hours: i128,
 }
 type Across = BTreeMap<(String, String), Crossing>;
+
+/// The hours that came into each country in goods and services less those that went out, in millionths.
+fn net_trade(across: &Across) -> BTreeMap<String, i128> {
+    let mut net = BTreeMap::<String, i128>::new();
+    for ((from, to), row) in across {
+        *net.entry(from.clone()).or_default() -= row.micro_hours;
+        *net.entry(to.clone()).or_default() += row.micro_hours;
+    }
+    net
+}
 
 fn place(location: EconomicLocation) -> String {
     match location {
@@ -346,7 +361,9 @@ impl Basket {
                         AccountId::Site(lot.source_site_id),
                         AccountId::Site(lot.destination_site_id),
                     ) {
-                        across.entry(pair).or_default().goods.0 += held;
+                        let crossing = across.entry(pair).or_default();
+                        crossing.goods.0 += held;
+                        crossing.micro_hours += row.basis.recorded_micro_hours.cast_signed();
                     }
                 }
                 LaborReceiptFamily::ServicePerformance => {
@@ -354,7 +371,9 @@ impl Basket {
                     if let Some(pair) =
                         self.pair(AccountId::Site(done.provider_site_id), done.buyer)
                     {
-                        across.entry(pair).or_default().services.0 += held;
+                        let crossing = across.entry(pair).or_default();
+                        crossing.services.0 += held;
+                        crossing.micro_hours += row.basis.recorded_micro_hours.cast_signed();
                     }
                 }
                 _ => {}

@@ -575,6 +575,7 @@ struct RawHouseholdTime {
 struct RawValueAccounts {
     evidence_class: String,
     making_bps: BTreeMap<String, u16>,
+    rivals: Vec<String>,
 }
 
 /// The `[unpaid_work]` table as written (ADR461): one survey for each place.
@@ -1212,7 +1213,8 @@ struct RawMarkets {
 }
 
 /// Read the text under its size bound (E4): the schema is known only once the text is parsed, so a
-/// text above the older bound is parsed and refused as `Bounds` unless it is schema 8 or later.
+/// text above the older bound is parsed and refused as `Bounds` unless it is schema 8 or later. Then the figures that
+/// stand alone are checked.
 fn read_raw(source: &str) -> Result<RawPolicy, Error> {
     if source.len() > MAX_POLICY_BYTES_SCHEMA_8 {
         return Err(Error::Bounds);
@@ -1223,6 +1225,7 @@ fn read_raw(source: &str) -> Result<RawPolicy, Error> {
     if large && raw.schema_version < 8 {
         return Err(Error::Bounds);
     }
+    validate_globals(&raw)?;
     Ok(raw)
 }
 
@@ -1237,7 +1240,6 @@ const fn trade_set(schema_version: u16) -> TradeSet {
 
 pub(super) fn parse(source: &str) -> Result<NationalGamePolicy, Error> {
     let mut raw = read_raw(source)?;
-    validate_globals(&raw)?;
     let raw_keys = raw_keys(&mut raw);
     let trades = trade_set(raw.schema_version);
     let (wages, goods_way) = (wages(&raw, trades)?, goods_way(&raw, trades)?);
@@ -1271,6 +1273,7 @@ pub(super) fn parse(source: &str) -> Result<NationalGamePolicy, Error> {
         &household_needs,
         &crossing_services,
     )?;
+    let politics = abroad_politics(raw.abroad.as_mut())?;
     let (source_digest, grain_identity_policy_digest) =
         source_digests(source, raw.companies.as_ref())?;
     Ok(NationalGamePolicy {
@@ -1323,13 +1326,13 @@ pub(super) fn parse(source: &str) -> Result<NationalGamePolicy, Error> {
         abroad_owning_class: raw.abroad.as_ref().is_some_and(|table| table.owning_class),
         periphery_technique,
         abroad_ownership: abroad_ownership(raw.abroad.as_mut(), trades)?,
-        abroad_politics: abroad_politics(raw.abroad.as_mut())?,
         credit: admit_credit(raw.credit)?,
         goods_way,
         economy_adjustment: economy_adjustment(raw.economy_adjustment.as_ref(), trades)?,
         mechanization: mechanization(raw.mechanization.take(), raw.economy_adjustment.as_ref())?,
         stocks_by_trade: stocks_by_trade(raw.stocks_by_trade.take(), raw.mod_figures, trades)?,
-        value_accounts: value_accounts(raw.value_accounts.take(), trades)?,
+        value_accounts: value_accounts(raw.value_accounts.take(), trades, politics.as_ref())?,
+        abroad_politics: politics,
         pay_fight_weighings: pay_fight_weighings(raw.economy_adjustment.as_ref()),
         member_dues_bps: member_dues_bps(raw.economy_adjustment.as_ref()),
         map_basis: keys.map_basis,
@@ -1807,10 +1810,11 @@ fn household_time(
 ///
 /// # Errors
 /// `Evidence` for a table that is not `Designed`; `Profile("value_accounts")` for a trade missing, unknown or out of
-/// place, or a share past the whole.
+/// place, a share past the whole, or a rival unknown, twice or held by rulers on a cut.
 fn value_accounts(
     raw: Option<RawValueAccounts>,
     trades: TradeSet,
+    politics: Option<&GameAbroadPolitics>,
 ) -> Result<Option<GameValueAccounts>, Error> {
     let refused = || Error::Profile("value_accounts".to_owned());
     let Some(raw) = raw else {
@@ -1830,7 +1834,15 @@ fn value_accounts(
     if making_bps.len() + 1 != trades.functions().len() {
         return Err(refused());
     }
-    Ok(Some(GameValueAccounts { making_bps }))
+    let mut rivals = BTreeSet::new();
+    for key in &raw.rivals {
+        let country = ForeignCounterpart::from_key(key).ok_or_else(refused)?;
+        let on_a_cut = politics.is_some_and(|p| p.rulers_on_a_cut.contains_key(&country));
+        if on_a_cut || !rivals.insert(country) {
+            return Err(refused());
+        }
+    }
+    Ok(Some(GameValueAccounts { making_bps, rivals }))
 }
 
 /// The place a survey names when it is the country the game is played in.

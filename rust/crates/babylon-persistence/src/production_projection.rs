@@ -78,7 +78,6 @@ pub(crate) mod value_against_price;
 
 #[cfg(test)]
 pub(crate) use projection::project_material_observation;
-use projection::Result;
 pub(crate) use projection::{project_economic_current, ProductionProjectionError};
 
 pub(crate) use labor::validate_completed_labor;

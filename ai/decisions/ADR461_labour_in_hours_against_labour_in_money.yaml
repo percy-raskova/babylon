@@ -72,13 +72,34 @@ ADR461_labour_in_hours_against_labour_in_money:
     period. Kliman and Freeman's is the total price over the hours in it, those
     carried over in inputs at the rates of the periods they were bought in
     included. Inputs stand at the prices paid for them in both (TSSI), so on
-    neither is a machine's cost worked out again. The long game prints both.
+    neither is a machine's cost worked out again. The long game prints both. The accounts keep the ledger's, because only on
+    it does the world balance: what some get in labour, others gave.
 
     R7. WHAT THE CLIENT GETS. The country's reading of a closed period holds a
-    row a country: hours made in workplaces, hours unpaid at home, and money.
-    The world's rate is taken from the rows together.
+    row a country: hours made in workplaces, hours unpaid at home, money, and
+    profit from other countries less profit to them. The world's rate is taken
+    from the rows together.
 
-    R8. NOTHING IS STORED AND NO RULE READS IT. The accounts are read from the
+    R8. THE GAIN HAS THREE NAMED PARTS. Profit from abroad; trade, the hours in
+    what came in less those in what went out; and the rest, a country's own
+    work selling for more of the world's money than its hours. Each sums to
+    zero over the world. They are not measured alike: profit is money at the
+    world's average, which counts unpaid work, and trade is the hours recorded
+    in the goods, which doesn't. Hours in what crossed a border are read from
+    the class layer's ledger, which the campaign keeps for its last two periods
+    only, so for now the long game prints trade and the rest, and the client
+    gets profit.
+
+    R9. WHO STANDS WHERE IS DATA. The Director's split of 28 November 2026: the
+    regions held by rulers on a cut are the third world (`[abroad.politics]`),
+    China and Russia are rivals on neither side (`rivals`), every other country
+    is of the first. A region leaves the third world only when it breaks away.
+    No cutoff is tried, because one can be tuned to the answer: "more profit
+    from abroad a person than the world's average" would have put the European
+    Union, Japan and the rest of Europe among the rivals, the United States'
+    own profit being in the average.
+
+    R10. NOTHING IS STORED AND NO RULE READS IT. The accounts are read from the
     receipts of the period that closed.
   consequences: |
     Play is the same. One game of 52 periods with the surveyed hours and one

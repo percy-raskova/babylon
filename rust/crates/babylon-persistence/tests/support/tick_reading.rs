@@ -244,7 +244,9 @@ impl TickReaders {
         say(&[people_line(period, &receipts)]);
         let stepped = stepped(period, receipts, started.elapsed());
         if let Some(basket) = &mut self.basket {
-            say(&basket.close(basket_open, period, &stepped.receipts, live));
+            let (lines, crossed) = basket.close(basket_open, period, &stepped.receipts, live);
+            say(&lines);
+            self.value_carried.trade = crossed;
         }
         self.tables(period, &opens, &stepped, live);
         Ok(())

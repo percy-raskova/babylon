@@ -47,6 +47,8 @@ pub enum ValueAccountsError {
     Arithmetic,
     /// A statement whose flows do not add up.
     Statement(SiteId),
+    /// An account that stands in no country.
+    Unplaced(AccountId),
 }
 
 /// Value against price as one period closed.

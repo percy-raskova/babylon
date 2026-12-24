@@ -8,6 +8,7 @@ use crate::michigan_sectors::MichiganCountySectors;
 use crate::national_ages::NationalAgeReference;
 use crate::national_cohorts::NationalCohortReference;
 use crate::national_counties::NationalCountyReference;
+use crate::national_economy::ValueOpening;
 use crate::national_households::NationalHouseholdReference;
 use crate::national_resident_workforce::NationalResidentWorkforceReference;
 use crate::national_trade_pay::NationalTradePayReference;
@@ -15,9 +16,6 @@ use crate::national_transport::NationalTransportReference;
 use crate::world_reference::WorldReference;
 
 use babylon_kernel::clock::CampaignDuration;
-use babylon_material_circuit::SiteId;
-use babylon_tick::value_accounts::ValueTerms;
-use std::collections::BTreeMap;
 
 /// Source observations retain their native missingness and scope. A control
 /// importer never lends its Michigan identities to a national or foreign actor.
@@ -38,8 +36,8 @@ pub enum EconomicSourceView<'a> {
         ages: Option<&'a NationalAgeReference>,
         world: &'a WorldReference,
         transport: &'a NationalTransportReference,
-        /// How much of each workplace's hours makes value (ADR461); none where the scenario keeps no accounts of it.
-        value_terms: Option<&'a BTreeMap<SiteId, ValueTerms>>,
+        /// What the accounts of value against price know of the opening (ADR461); none where the scenario keeps no accounts of it.
+        value: Option<&'a ValueOpening>,
     },
 }
 

@@ -3390,10 +3390,14 @@ fn the_adjusted_country_is_read_on_the_tick() {
         .unwrap_or_else(|_| "adjusted/national-tick".to_owned());
     let mut live = opened_session(captured_game(), &name);
     let defines = String::from_utf8(game_defines()).expect("the game's defines are text");
-    let value = NationalGamePolicy::parse(&defines)
-        .expect("the game's policy")
-        .value_accounts
-        .map(|accounts| ValueFacts::read(opening.opening(), &accounts));
+    let policy = NationalGamePolicy::parse(&defines).expect("the game's policy");
+    let value = policy.value_accounts.map(|accounts| {
+        let politics = policy.abroad_politics.as_ref();
+        ValueFacts::read(
+            opening.opening(),
+            accounts.open(opening.opening(), politics),
+        )
+    });
     let basket = value.is_some().then(|| Basket::read(opening.opening()));
     let mut readers =
         TickReaders::read(opening.opening(), live.catalog()).with_value(value, basket);

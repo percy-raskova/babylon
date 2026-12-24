@@ -1,4 +1,4 @@
-use super::{HeldBy, LabourAndMoney, Melt, PayInHours, World, WHOLE_TRADE_BPS};
+use super::{LabourAndMoney, LabourGain, Melt, PayInHours, WHOLE_TRADE_BPS};
 use babylon_kernel::opposition::{Pole, Reading, Sides};
 
 const DOLLAR: i128 = 1_000_000;
@@ -155,19 +155,37 @@ fn an_hours_pay_in_one_world_is_set_against_an_hours_pay_in_the_other() {
     assert_eq!(idle.an_hour_buys(), None);
 }
 
-/// Who holds a country puts it on a side, and owners who keep the profit made at home are on neither.
+/// Two countries at $10 an hour. The first gave 200 hours for $5,000 and drew $1,000 of profit from the second, which
+/// gave 400 hours for $1,000; goods of 90 hours came in and goods of 30 went out.
 #[test]
-fn a_country_stands_where_its_holder_and_its_owners_profit_put_it() {
-    assert_eq!(World::of(HeldBy::OwnOwners, true), World::First);
-    assert_eq!(World::of(HeldBy::OwnOwners, false), World::Rival);
-    for brings_profit_home in [false, true] {
-        assert_eq!(
-            World::of(HeldBy::RulersOnACut, brings_profit_home),
-            World::Third
-        );
-        assert_eq!(
-            World::of(HeldBy::WorkingPeople, brings_profit_home),
-            World::BrokenAway
-        );
-    }
+fn a_gain_has_three_parts_and_each_sums_to_nothing_over_the_world() {
+    let first = LabourAndMoney {
+        micro_hours: 200 * HOUR,
+        money_micros: 5_000 * DOLLAR,
+    };
+    let third = LabourAndMoney {
+        micro_hours: 400 * HOUR,
+        money_micros: 1_000 * DOLLAR,
+    };
+    let melt = Melt::of(&[first, third]).expect("hours and money");
+    let hour = i128::from(HOUR);
+    let ours = LabourGain::of(&first, 1_000 * DOLLAR, 60 * hour, &melt).expect("in range");
+    let theirs = LabourGain::of(&third, -1_000 * DOLLAR, -60 * hour, &melt).expect("in range");
+    assert_eq!(
+        ours,
+        LabourGain {
+            profit_from_abroad: 100 * hour,
+            trade: 60 * hour,
+            rest: 240 * hour,
+        }
+    );
+    assert_eq!(ours.whole(), Some(400 * hour));
+    assert_eq!(
+        theirs,
+        LabourGain {
+            profit_from_abroad: -100 * hour,
+            trade: -60 * hour,
+            rest: -240 * hour,
+        }
+    );
 }

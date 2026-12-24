@@ -9,7 +9,7 @@ use crate::national_cohorts::NationalCohortReference;
 use crate::national_counties::NationalCountyReference;
 use crate::national_economy::companies::{CompanyCapture, CompanyFinances};
 use crate::national_economy::grain::NationalGenerationWitness;
-use crate::national_economy::{GameAbroadPolitics, NationalGamePolicy};
+use crate::national_economy::{GameAbroadPolitics, NationalGamePolicy, ValueOpening};
 use crate::national_economy::{NationalAidCapture, NationalSupportClaimant};
 use crate::national_household_allocation::HouseholdBudgetKey;
 use crate::national_household_refinement::NationalDetailPartition;
@@ -23,7 +23,6 @@ use babylon_graph::hypergraph_store::HypergraphStore;
 use babylon_kernel::currency::Currency;
 use babylon_kernel::economic_identity::TradeSet;
 use babylon_material_circuit::{FinalDemandPrincipalId, SiteId};
-use babylon_tick::value_accounts::ValueTerms;
 use std::collections::BTreeMap;
 use std::result::Result as StdResult;
 
@@ -45,8 +44,8 @@ pub(super) struct NationalSources {
     pub(super) abroad_politics: Option<GameAbroadPolitics>,
     /// Authored foreground identities and counted background cohorts fixed at opening.
     pub(super) detail: NationalDetailPartition,
-    /// How much of each workplace's hours makes value (ADR461); none where the policy keeps no accounts of it.
-    value_terms: Option<BTreeMap<SiteId, ValueTerms>>,
+    /// What the accounts of value against price know of the opening (ADR461); none where the policy keeps no accounts of it.
+    value: Option<ValueOpening>,
     cohorts: NationalCohortReference,
     /// The pay table: `Some` exactly under `TradeSet::Twelve`.
     pay: Option<NationalTradePayReference>,
@@ -153,10 +152,9 @@ impl NationalSources {
                 class_hypergraph: policy.class_hypergraph,
                 abroad_politics: policy.abroad_politics.clone(),
                 detail: opening.detail,
-                value_terms: policy
-                    .value_accounts
-                    .as_ref()
-                    .map(|accounts| accounts.terms(&opening.opening)),
+                value: policy.value_accounts.as_ref().map(|accounts| {
+                    accounts.open(&opening.opening, policy.abroad_politics.as_ref())
+                }),
                 counties,
                 cohorts,
                 pay,
@@ -183,7 +181,7 @@ impl NationalSources {
             ages: self.ages.as_ref(),
             world: &self.world,
             transport: &self.transport,
-            value_terms: self.value_terms.as_ref(),
+            value: self.value.as_ref(),
         }
     }
 }

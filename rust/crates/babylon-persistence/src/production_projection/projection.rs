@@ -17,6 +17,7 @@ use crate::production_observation::{
 };
 
 use babylon_tick::material_world::{MaterialTickReceipts, MaterialWorldRegister};
+use babylon_tick::value_accounts::ValueAccountsError;
 
 #[cfg(test)]
 use crate::economic_catalog::CapturedEconomicCatalog;
@@ -238,23 +239,18 @@ fn value_against_price(
     done: Option<&MaterialTickReceipts>,
 ) -> Result<Option<ProductionValueAgainstPrice>> {
     let EconomicSourceView::National {
-        value_terms: Some(terms),
-        ..
+        value: Some(value), ..
     } = view.sources
     else {
         return Ok(None);
     };
-    let sites = view.opening.sites.iter();
-    let homes = view.opening.households.iter();
     done.map(|receipts| {
-        super::value_against_price::project(
-            receipts,
-            terms,
-            &sites.map(|site| (site.site_id, site.location)).collect(),
-            &homes
-                .map(|home| (home.principal_id, home.location))
-                .collect(),
-        )
+        ProductionValueAgainstPrice::read(receipts, value).map_err(|error| match error {
+            ValueAccountsError::Arithmetic => ProductionProjectionError::Arithmetic,
+            ValueAccountsError::Statement(_) | ValueAccountsError::Unplaced(_) => {
+                ProductionProjectionError::State
+            }
+        })
     })
     .transpose()
 }

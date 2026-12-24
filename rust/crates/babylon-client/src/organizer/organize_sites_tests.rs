@@ -292,10 +292,10 @@ fn a_cut_in_pay_heads_the_list_and_leaves_the_next_move_where_the_books_point() 
             ..OrganizerPayCuts::default()
         });
     }
-    let text = known(&app);
+    let text = cards(&app);
     let place = |label: &str| text.find(label).expect("the workplace is listed");
     assert!(
-        place("Wayne County: business_services (3)") < place("Wayne County: energy_utilities (5)"),
+        place("\nbusiness_services (3)") < place("\nenergy_utilities (5)"),
         "the workplace that cut pay comes first: {text}"
     );
     let view = &app.world().resource::<OrganizerClient>().view;
@@ -349,11 +349,19 @@ fn where_we_have_members_the_forecast_is_known_without_an_investigation() {
                 site_id: BESIDE.site_id,
                 unit_id: BESIDE.unit_id,
                 households: 2,
-                joined_period: 2,
+                joined_period: view.period,
             }],
         });
     }
     app.update();
+    app.update();
+    let name = OrganizationMemberId::derive(1, [0x0d; 32]).party_name();
+    assert_lines(
+        &painted(&mut app, |part| matches!(part, TextPart::Aftermath)),
+        &[&format!(
+            "2 HOUSEHOLDS JOINED US. {name} with 1 more at Wayne County: energy_utilities (5)."
+        )],
+    );
     let body = known(&app);
     assert_lines(&body, &["Our members there · 2 households"]);
     assert!(body.contains(BESIDE_LOSS), "{body}");

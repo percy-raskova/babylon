@@ -2769,7 +2769,7 @@ mod tests {
         );
         assert!(shown.contains(fixtures::USED_METHOD), "{shown}");
         assert!(
-            shown.contains("Member 0a0b0c0d | taken in period 3"),
+            shown.contains("Dale Brook | taken in period 3"),
             "our own detained member is ours to know:\n{shown}"
         );
         assert!(

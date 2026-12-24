@@ -127,7 +127,7 @@ fn the_board_opens_the_meeting_and_each_agenda_item_has_its_two_answers() {
         "Organizer's standing hours · 16 a period",
         "Struggle over one item · 2 organizer-hours",
         "Split pressure is named on a member at 3 slides",
-        "Member b2b2b2b2 · 2 of 3 slides",
+        "Rowan Kiln · 2 of 3 slides",
         "Agenda · 3 to answer",
         "struggle over 0 · let 3 slide · 0 of 16 standing organizer-hours",
     ] {
@@ -136,7 +136,7 @@ fn the_board_opens_the_meeting_and_each_agenda_item_has_its_two_answers() {
     let item = notice().items[1];
     assert_eq!(
         meeting::row_words(&item, 3),
-        "Member b2b2b2b2 · Loose talk · evidence from period 3"
+        "Rowan Kiln · Loose talk · evidence from period 3"
     );
 
     // A notice that names other items rebuilds the rows.
@@ -420,17 +420,17 @@ fn the_meeting_shows_each_detention_with_its_price_and_the_cold_contacts() {
     );
     assert_eq!(
         meeting::detention_row_words(&held(0xa1), 3),
-        "Member a1a1a1a1 · taken in period 2 · held for 2 more periods, counting this one · free again in period 5\nSupport costs $40.00 and frees them one period sooner"
+        "Leslie Anvil · taken in period 2 · held for 2 more periods, counting this one · free again in period 5\nSupport costs $40.00 and frees them one period sooner"
     );
     let reading = tests::painted_text(&mut app, true);
     for words in [
         "Detentions · 2 to answer",
         "Your answers · pay support for 0 · absorb 2",
         "A detention you do not answer is absorbed.",
-        "Member a1a1a1a1 · taken in period 2 · held for 2 more periods, counting this one · free again in period 5\nSupport costs $40.00 and frees them one period sooner · your answer: absorb",
-        "Member b2b2b2b2 · taken in period 2 · held for 2 more periods, counting this one · free again in period 5\nSupport costs $25.50 and frees them one period sooner · your answer: absorb",
-        "Member c3c3c3c3 · taken in period 1 · held for 1 more period, counting this one · free again in period 4\nThe meeting of period 3 absorbed the loss and paid nothing.",
-        "Contacts gone cold\nMember a1a1a1a1 · one household · quiet since period 2 · open again in period 5",
+        "Leslie Anvil · taken in period 2 · held for 2 more periods, counting this one · free again in period 5\nSupport costs $40.00 and frees them one period sooner · your answer: absorb",
+        "Rowan Kiln · taken in period 2 · held for 2 more periods, counting this one · free again in period 5\nSupport costs $25.50 and frees them one period sooner · your answer: absorb",
+        "Avery Arrow · taken in period 1 · held for 1 more period, counting this one · free again in period 4\nThe meeting of period 3 absorbed the loss and paid nothing.",
+        "Contacts gone cold\nLeslie Anvil · one household · quiet since period 2 · open again in period 5",
     ] {
         assert!(reading.contains(words), "{words:?} is missing: {reading}");
     }

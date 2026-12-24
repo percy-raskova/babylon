@@ -9,6 +9,7 @@
 
 use super::ui::OrganizerAction;
 use super::{OrganizerClient, OrganizerInspector};
+use crate::human_numbers;
 use crate::observer::ObserverSession;
 use babylon_persistence::runtime_session::{
     OrganizerChoice, OrganizerEngagementOffer, OrganizerFight, OrganizerView,
@@ -210,8 +211,11 @@ pub(super) fn card_words(card: &EngagementCard) -> String {
         1 => " · 1 person".into(),
         count => format!(" · {count} people"),
     };
+    let name = card
+        .member
+        .map_or_else(String::new, |member| format!("{} · ", member.party_name()));
     format!(
-        "{} · {} · {}{people}",
+        "{name}{} · {} · {}{people}",
         card.kind.label(),
         card.lane().label(),
         card.strength.label()
@@ -236,7 +240,11 @@ pub(super) fn state_words(offer: &OrganizerEngagementOffer) -> String {
         counted(closed, "closed case")
     );
     if reserves > 0 {
-        let _ = write!(text, ", a reserve of {reserves} it can call");
+        let _ = write!(
+            text,
+            ", a reserve of {} it can call",
+            human_numbers::grouped(u128::from(reserves))
+        );
     } else {
         text.push_str(", no reserve left to call this period");
     }

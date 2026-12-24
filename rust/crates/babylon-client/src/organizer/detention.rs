@@ -99,7 +99,7 @@ fn standing(taken: &OrganizerDetentionNotice, period: u64) -> String {
 pub(super) fn taken_words(taken: &OrganizerDetentionNotice, period: u64) -> String {
     format!(
         "{} · taken in period {} · {}",
-        meeting::member_words(taken.member),
+        taken.member.party_name(),
         taken.from_period,
         standing(taken, period)
     )
@@ -129,7 +129,7 @@ pub(super) fn answer_words(taken: &OrganizerDetentionNotice) -> String {
 pub(super) fn cold_words(row: &OrganizerColdContactsNotice) -> String {
     format!(
         "{} · one household · quiet since period {} · open again in period {}",
-        meeting::member_words(row.member),
+        row.member.party_name(),
         row.from_period,
         row.thaw_period
     )

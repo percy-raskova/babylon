@@ -318,6 +318,38 @@ fn the_board_leads_with_the_best_chance_and_says_why() {
 }
 
 #[test]
+fn a_place_we_have_won_takes_no_call_until_its_contract_ends() {
+    let mut app = both();
+    let contract = OrganizationContract::won(ELSEWHERE.site_id, ELSEWHERE.unit_id, 4, 1_250_000)
+        .expect("a term");
+    {
+        let mut client = app.world_mut().resource_mut::<OrganizerClient>();
+        let view = client.view.as_mut().expect("fixture status");
+        assert!(!strike_sites::none_wins(view));
+        view.won_contracts = vec![contract];
+        assert!(
+            strike_sites::none_wins(view),
+            "no call may go where one would win"
+        );
+    }
+    let (_, told) = cards(&app);
+    assert_eq!(
+        told[1],
+        format!(
+            "Another workplace of our members (site 15151515)\nAlready won\nWe won $1.25 more an hour there. The contract holds through period {}, and we can't call again before it ends.",
+            contract.last_period
+        )
+    );
+    act(&mut app, SITES);
+    assert!(
+        !strike_cards::shown_calls(app.world_mut())
+            .iter()
+            .any(|choice| matches!(choice, OrganizerChoice::CallStrike { workplace: Some(at), .. } if *at == ELSEWHERE)),
+        "no call is offered there"
+    );
+}
+
+#[test]
 fn a_board_with_no_win_says_so_and_promises_nothing() {
     let app = fixture(Some(notice(None)), Vec::new(), vec![losing()]);
     assert_eq!(

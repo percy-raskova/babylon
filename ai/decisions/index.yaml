@@ -184,6 +184,11 @@ decisions:
     status: accepted
     date: '2026-12-23'
     file: ADR410_the_game_is_played_on_the_organizers_table.yaml
+  ADR412_a_member_goes_by_a_party_name:
+    title: A member of the organization goes by a party name made from its own identity, and the money map says what an account is and where
+    status: accepted
+    date: '2026-12-24'
+    file: ADR412_a_member_goes_by_a_party_name.yaml
   ADR411_a_line_opens_only_when_it_has_work_to_do:
     title: A line of the doctrine tree that changes nothing yet is shown as not open and costs nothing, and each such line has written down what it is to do and where that comes from
     status: accepted

@@ -92,7 +92,7 @@ pub(crate) fn known_agency() -> OrganizerKnowledge {
             place: "Fixture workplace".into(),
         }],
         detentions: Some(vec![
-            "Member 0a0b0c0d \u{b7} taken in period 3 \u{b7} held for 2 more periods, counting this one \u{b7} free again in period 5".into(),
+            "Dale Brook \u{b7} taken in period 3 \u{b7} held for 2 more periods, counting this one \u{b7} free again in period 5".into(),
         ]),
     })
 }

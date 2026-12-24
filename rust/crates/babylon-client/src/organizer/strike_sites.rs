@@ -350,12 +350,26 @@ pub(super) fn offered_asks(row: Option<&OrganizerStrikeForecast>) -> Vec<u16> {
     asks
 }
 
-/// Whether the view forecasts a call where our members work, and shows none that could win at any of them.
+/// The contract we won at `workplace` that still holds in the next period, if one does: no call goes there until it
+/// ends (PF11).
+pub(super) fn contract_at(
+    view: &OrganizerView,
+    workplace: OrganizerStrikeTerms,
+) -> Option<&OrganizationContract> {
+    let next = view.period.checked_add(1)?;
+    view.won_contracts
+        .iter()
+        .find(|contract| contract.workplace() == workplace && contract.covers(next))
+}
+
+/// Whether the view forecasts a call where our members work, and shows none that could win at any of them where we
+/// may call.
 pub(super) fn none_wins(view: &OrganizerView) -> bool {
     !view.strike_forecast.is_empty()
         && view
             .strike_forecast
             .iter()
+            .filter(|row| contract_at(view, row.workplace).is_none())
             .flat_map(|row| &row.asks)
             .all(|ask| ask.wins_after.is_none())
 }

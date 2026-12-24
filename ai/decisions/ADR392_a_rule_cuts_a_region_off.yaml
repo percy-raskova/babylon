@@ -269,7 +269,8 @@ ADR392_a_rule_cuts_a_region_off:
     break now sets `region/profits-stay`, and while it stands the part of a
     payout that falls to an owner outside the region goes to the households
     that work in that workplace, share for share
-    (`financial/kept.rs`). The workplace declares and pays what it did, so no
+    (`financial/kept.rs`). A workplace is where those households live: the
+    circuit holds no other place for it. The workplace declares and pays what it did, so no
     money is made or lost, and no claim is struck out: a rule that sets the
     field back to 0 pays the owners again. Owners inside the region keep
     their part; who owns there after a revolution is the region's inside

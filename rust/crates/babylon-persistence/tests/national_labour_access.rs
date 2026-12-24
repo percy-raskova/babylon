@@ -261,16 +261,25 @@ fn paid_to_owners_of_india(receipts: &MaterialTickReceipts) -> [i128; 2] {
         .filter(|site| site.location == india)
         .map(|site| site.site_id)
         .collect();
-    let households: BTreeSet<_> = opening
-        .households
+    // India's households, and its government, which owns the public workplaces.
+    let there: BTreeSet<_> = opening
+        .institutions
+        .locations
         .iter()
         .filter(|row| row.location == india)
-        .map(|row| AccountId::Household(row.principal_id))
+        .map(|row| row.account)
+        .chain(
+            opening
+                .households
+                .iter()
+                .filter(|row| row.location == india)
+                .map(|row| AccountId::Household(row.principal_id)),
+        )
         .collect();
     let mut paid = [0; 2];
     for row in &receipts.distributions {
         if sites.contains(&row.issuer_site_id) {
-            paid[usize::from(!households.contains(&row.beneficiary))] += row.paid.micro_units();
+            paid[usize::from(!there.contains(&row.beneficiary))] += row.paid.micro_units();
         }
     }
     paid
@@ -312,12 +321,14 @@ fn a_region_sends_only_what_a_rule_leaves_from_the_period_it_acts() {
         "nobody orders what the shut lane cannot carry"
     );
     let open = paid_to_owners_of_india(&second);
+    println!("owners in India and elsewhere were paid {open:?} micro-units before the break");
     assert!(open.iter().all(|paid| *paid > 0), "{open:?}");
     only_the_mods_regions_are_limited(&live, &before.0);
     a_limited_region_keeps_its_last_open_period(&live, &before);
     each_region_is_held_and_works(&live);
 
     let broken = paid_to_owners_of_india(&advance(&mut live));
+    println!("and {broken:?} in the period of the break");
     assert!(
         broken[0] > 0 && broken[1] == 0,
         "no owner elsewhere is paid from the period it breaks away: {broken:?}"

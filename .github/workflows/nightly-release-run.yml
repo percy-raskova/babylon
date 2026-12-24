@@ -5,8 +5,11 @@ name: Nightly — Release Run
 # the game, installs the package on a clean Debian 13, plays it and removes it.
 # A fault that comes from outside the repository (a new vulnerability, a
 # package or a model that its publisher moved) then shows here and not on the
-# day of a release. When a release run on dev ends, however it was started, the
-# report job keeps one pinned `nightly-red` issue in step with the result.
+# day of a release. The start job waits for that run, and the report job keeps
+# one pinned `nightly-red` issue in step with its result. They share this
+# workflow because GitHub starts no `workflow_run` workflow after a run that a
+# workflow's own token started. A run that could not be started or followed
+# counts as red.
 # The package it leaves (artifact `native-linux-x86_64`) is a test build. It
 # publishes nothing.
 
@@ -14,40 +17,66 @@ on:
   schedule:
     - cron: "0 7 * * *"  # daily 07:00 UTC, after the full suite and the playthrough start
   workflow_dispatch:
-  workflow_run:
-    workflows: [Main Qualification]
-    types: [completed]
 
 permissions: {}
 
 concurrency:
-  group: nightly-release-run-${{ github.event_name }}
+  group: nightly-release-run
   cancel-in-progress: false
 
 jobs:
   start:
-    name: Start the release run on dev
-    if: github.event_name != 'workflow_run' && github.ref == 'refs/heads/dev'
+    name: Start the release run on dev and wait for it
+    if: github.ref == 'refs/heads/dev'
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 180
     permissions:
-      actions: write  # start main.yml, the one event a workflow token may raise
+      actions: write  # start main.yml, the one event a workflow token may raise, and read its run
+    outputs:
+      run_id: ${{ steps.start.outputs.run_id }}
+      attempt: ${{ steps.wait.outputs.attempt }}
+      conclusion: ${{ steps.wait.outputs.conclusion }}
+      sha: ${{ steps.wait.outputs.sha }}
+    env:
+      GH_TOKEN: ${{ github.token }}
     steps:
       - name: Start Main Qualification
+        id: start
+        # From this version of the API on, the answer names the run that it started.
+        run: |
+          run_id="$(gh api -X POST -H "X-GitHub-Api-Version: 2026-03-10" \
+            "repos/$GITHUB_REPOSITORY/actions/workflows/main.yml/dispatches" \
+            -f ref=dev --jq .workflow_run_id)"
+          [[ "$run_id" =~ ^[0-9]+$ ]] || {
+            echo "GitHub named no run: $run_id" >&2
+            exit 1
+          }
+          echo "run_id=$run_id" >> "$GITHUB_OUTPUT"
+      - name: Wait for it to end
+        id: wait
         env:
-          GH_TOKEN: ${{ github.token }}
-        run: >-
-          gh api -X POST
-          "repos/$GITHUB_REPOSITORY/actions/workflows/main.yml/dispatches"
-          -f ref=dev
+          RUN_ID: ${{ steps.start.outputs.run_id }}
+        run: |
+          status=unknown
+          until [ "$status" = completed ]; do
+            sleep 60
+            # A lost answer is asked for again; the job's time limit bounds the wait.
+            read -r status conclusion attempt sha < <(
+              gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" \
+                --jq '[.status, .conclusion // "none", .run_attempt, .head_sha] | join(" ")' \
+                || echo unknown
+            ) || status=unknown
+          done
+          {
+            echo "conclusion=$conclusion"
+            echo "attempt=$attempt"
+            echo "sha=$sha"
+          } >> "$GITHUB_OUTPUT"
 
   report:
     name: Report to the release-run issue
-    if: >-
-      github.event_name == 'workflow_run' &&
-      github.event.workflow_run.event == 'workflow_dispatch' &&
-      github.event.workflow_run.head_branch == 'dev' &&
-      github.event.workflow_run.head_repository.full_name == github.repository
+    needs: start
+    if: always() && github.ref == 'refs/heads/dev'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -63,8 +92,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           SUITE_NAME: release run
-          SUITE_RESULT: ${{ github.event.workflow_run.conclusion }}
-          SUITE_RUN_ID: ${{ github.event.workflow_run.id }}
-          SUITE_RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
-          SUITE_SHA: ${{ github.event.workflow_run.head_sha }}
+          SUITE_RESULT: ${{ needs.start.outputs.conclusion || 'failure' }}
+          SUITE_RUN_ID: ${{ needs.start.outputs.run_id || github.run_id }}
+          SUITE_RUN_ATTEMPT: ${{ needs.start.outputs.attempt || '1' }}
+          SUITE_SHA: ${{ needs.start.outputs.sha || github.sha }}
         run: python3 tools/nightly_suite_issue.py

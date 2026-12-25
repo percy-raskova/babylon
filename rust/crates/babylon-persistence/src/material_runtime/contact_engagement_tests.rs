@@ -24,7 +24,10 @@ fn session(name: &str) -> Session {
         .with_detention(TERMS);
     let register =
         detention::without_doctrine(&foundation, &detention::register_with(&foundation, pd));
+    let forces = foundation.forces;
     fixture::controlled_session(foundation, register, None)
+        .with_forces(forces)
+        .expect("the State's forces bind")
 }
 
 /// The fights the organizer's page tells of.

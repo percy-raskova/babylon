@@ -5,8 +5,8 @@ use bevy::prelude::*;
 use super::intent::PopoverKind;
 use super::place::Place;
 use super::state::{
-    ClassesRail, Launch, MapRail, OrganizerInspector, Overlay, Popover, ProductionRail, Screen,
-    TitleMenu, Workspace,
+    ClassesRail, Launch, MapLevel, MapRail, OrganizerInspector, Overlay, Popover, ProductionRail,
+    Screen, TitleMenu, Workspace,
 };
 
 /// A position in the state tree that a pure function or a test can hold without a Bevy world.
@@ -22,6 +22,7 @@ pub struct NavigationSnapshot {
     overlay: Option<Overlay>,
     popover: Option<Popover>,
     place: Option<Place>,
+    map_level: Option<MapLevel>,
 }
 
 impl NavigationSnapshot {
@@ -73,6 +74,7 @@ impl NavigationSnapshot {
             overlay: Some(Overlay::None),
             popover: Some(Popover::None),
             place: Some(place),
+            map_level: Some(MapLevel::Country),
             ..Self::on(Screen::InGame)
         }
     }
@@ -84,6 +86,19 @@ impl NavigationSnapshot {
         match self.place {
             Some(_) => Self {
                 place: Some(place),
+                ..self
+            },
+            None => self,
+        }
+    }
+
+    /// This position with the map at another level. A position outside a game has no level and
+    /// stays as it is.
+    #[must_use]
+    pub const fn with_map_level(self, level: MapLevel) -> Self {
+        match self.map_level {
+            Some(_) => Self {
+                map_level: Some(level),
                 ..self
             },
             None => self,
@@ -132,6 +147,7 @@ impl NavigationSnapshot {
             overlay: None,
             popover: None,
             place: None,
+            map_level: None,
         }
     }
 
@@ -140,6 +156,7 @@ impl NavigationSnapshot {
             overlay: Some(overlay),
             popover: None,
             place: Some(Place::MAP),
+            map_level: Some(MapLevel::Country),
             ..Self::on(Screen::InGame)
         }
     }
@@ -163,6 +180,7 @@ impl NavigationSnapshot {
                 Self::current(world),
                 Self::current(world),
             ),
+            Self::current(world),
         )
     }
 
@@ -175,6 +193,7 @@ impl NavigationSnapshot {
         overlay: Option<Overlay>,
         popover: Option<Popover>,
         place: Option<Place>,
+        map_level: Option<MapLevel>,
     ) -> Self {
         Self {
             screen,
@@ -183,6 +202,7 @@ impl NavigationSnapshot {
             overlay,
             popover,
             place,
+            map_level,
         }
     }
 
@@ -233,6 +253,12 @@ impl NavigationSnapshot {
             Some(place) => Some(place.workspace()),
             None => None,
         }
+    }
+
+    /// How close the map stands; `None` outside a game.
+    #[must_use]
+    pub const fn map_level(self) -> Option<MapLevel> {
+        self.map_level
     }
 
     /// The rail of the map; `None` off the map.

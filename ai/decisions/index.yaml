@@ -76,7 +76,7 @@ meta:
   # ADR430 = homes, rent and evictions in Wayne (mainline; ADR430 to ADR439 are this work's).
   # ADR395 = the dependencies' ways out when a maker is short, ADR403 = their food aid and pensions, ADR404 = food
   # stamps, ADR405 = goods go the way that costs least,
-  # ADR470 = fuel by pipeline and to every place (PER-405).
+  # ADR470 = fuel by pipeline and to every place, ADR472 = when a public office cuts pay (PER-405).
   # ADR465 = the whole game on a computer with 16 GB of memory (mainline).
   # ADR450-459 = jails and prisons, claimed 2026-12-23.
   # ADR467 = the stored world writes each name once (mainline).
@@ -91,6 +91,11 @@ decisions:
     status: accepted
     date: '2026-12-24'
     file: ADR433_rent_is_on_its_way_when_the_game_opens.yaml
+  ADR434_the_engine_counts_what_a_rent_strike_takes:
+    title: The engine counts how many homes a rent strike takes to win, by playing it out, and the home screen says whose tenants to meet from the first turns
+    status: accepted
+    date: '2026-12-24'
+    file: ADR434_the_engine_counts_what_a_rent_strike_takes.yaml
   ADR467_a_saved_world_writes_each_name_once:
     title: A saved world writes each name once, so the game's graph takes under a sixth of the room it did and class rules and nation have space to grow
     status: accepted
@@ -136,6 +141,11 @@ decisions:
     status: accepted
     date: '2026-12-23'
     file: ADR408_aid_is_weighed_at_what_the_goods_cost_to_supply.yaml
+  ADR472_a_public_office_cuts_pay_when_its_public_body_left_it_short:
+    title: A public office has no loss of its own to cut pay for; it cuts only where its public body paid less than its grants asked for
+    status: accepted
+    date: '2026-12-24'
+    file: ADR472_a_public_office_cuts_pay_when_its_public_body_left_it_short.yaml
   ADR470_fuel_goes_by_pipe_and_reaches_every_place:
     title: Fuel and ore go by pipeline and tanker as well as by rail and barge, and into a place none of those reaches they go as ordinary freight
     status: accepted
@@ -226,6 +236,21 @@ decisions:
     status: accepted
     date: '2026-12-23'
     file: ADR410_the_game_is_played_on_the_organizers_table.yaml
+  ADR521_three_counts_say_who_holds_the_county:
+    title: Three counts say who holds the organization's county, shown on the World map and changing nothing
+    status: accepted
+    date: '2026-12-24'
+    file: ADR521_three_counts_say_who_holds_the_county.yaml
+  ADR520_the_map_opens_a_state_and_goes_back:
+    title: The World map shows the country by state, a press opens a state by county, and one step leads back
+    status: accepted
+    date: '2026-12-24'
+    file: ADR520_the_map_opens_a_state_and_goes_back.yaml
+  ADR522_a_county_has_gates_to_every_other:
+    title: The class plate has a third side, where a county's money and goods go out through gates to every other place and a press on a gate leads there
+    status: accepted
+    date: '2026-12-24'
+    file: ADR522_a_county_has_gates_to_every_other.yaml
   ADR412_a_member_goes_by_a_party_name:
     title: A member of the organization goes by a party name made from its own identity, and the money map says what an account is and where
     status: accepted
@@ -236,6 +261,11 @@ decisions:
     status: accepted
     date: '2026-12-24'
     file: ADR411_a_line_opens_only_when_it_has_work_to_do.yaml
+  ADR500_the_other_side_of_the_class_plate:
+    title: The other side of the class plate shows where a county's people stand, who pulls them and who they work beside, and computes nothing of its own
+    status: accepted
+    date: '2026-12-24'
+    file: ADR500_the_other_side_of_the_class_plate.yaml
   ADR389_a_want_pays_at_most_twice_its_posted_cost:
     title: In the adjusted economy what a household spends on a comfort or a luxury grows as it gets dear, to twice its posted cost at most, so a market a little short is a little dear and does not take its buyers' spare money
     status: accepted

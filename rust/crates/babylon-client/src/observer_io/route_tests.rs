@@ -1,9 +1,12 @@
 //! The runtime commands that move the state tree, each sent the way the player sends it.
 
 use super::tests;
+use crate::atlas::CountyAtlas;
+use crate::map::{SelectedCounty, UsState};
 use crate::map_economy_lens::{EconomyMetric, MaterialLensKind, WorkforceMetric};
 use crate::navigation::{
-    support, Launch, MapRail, Navigate, NavigationSnapshot as At, Place, PopoverKind, TitleMenu,
+    support, Launch, MapLevel, MapRail, Navigate, NavigationSnapshot as At, Place, PopoverKind,
+    TitleMenu,
 };
 use crate::observer::{ObserverSession, Perspective};
 use crate::observer_controls::{self, ControlAvailability};
@@ -12,6 +15,7 @@ use babylon_persistence::runtime_session::{
     RuntimeSessionRequest, RuntimeSessionResponse, RuntimeSessionScope, RuntimeSessionTarget,
     RUNTIME_SESSION_PROTOCOL_VERSION,
 };
+use bevy::ecs::system::RunSystemOnce as _;
 use bevy::prelude::*;
 use std::sync::mpsc::{Receiver, Sender, TryRecvError};
 use uuid::Uuid;
@@ -182,6 +186,42 @@ fn presentation_commands_close_the_popover_over_the_live_world() {
         );
         assert_no_refusal(&app);
     }
+}
+
+#[test]
+fn the_map_opens_a_state_and_comes_back_to_the_country() {
+    let (mut app, _requests) = tree_app(At::in_game());
+    let michigan = UsState::of_county("26163").expect("a state");
+    let open = At::in_game().with_map_level(MapLevel::State(michigan));
+    tests::dispatch(&mut app, &[ObserverCommand::OpenState(michigan)]);
+    assert_eq!(support::position(&app), open);
+    tests::dispatch(&mut app, &[ObserverCommand::WholeCountry]);
+    assert_eq!(support::position(&app), At::in_game());
+    tests::dispatch(&mut app, &[ObserverCommand::WholeCountry]);
+    assert_eq!(support::position(&app), At::in_game(), "already there");
+    assert_no_refusal(&app);
+}
+
+#[test]
+fn the_selected_countys_state_opens_and_nothing_opens_with_no_county_selected() {
+    let (mut app, _requests) = tree_app(At::in_game());
+    app.world_mut()
+        .run_system_once(crate::map::load_county_atlas)
+        .expect("the embedded atlas loads");
+    let wayne = app.world().resource::<CountyAtlas>().index_of_fips("26163");
+    app.insert_resource(SelectedCounty(None));
+    tests::dispatch(&mut app, &[ObserverCommand::OpenSelectedState]);
+    assert_eq!(support::position(&app), At::in_game());
+    app.insert_resource(SelectedCounty(wayne));
+    tests::dispatch(&mut app, &[ObserverCommand::OpenSelectedState]);
+    assert_eq!(
+        support::position(&app)
+            .map_level()
+            .and_then(MapLevel::state)
+            .map(UsState::name),
+        Some("Michigan")
+    );
+    assert_no_refusal(&app);
 }
 
 #[test]

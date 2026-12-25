@@ -3579,16 +3579,18 @@ fn the_setting_asks_what_the_mended_bench_asks() {
         .iter()
         .map(|site| (site.site_id, site.location))
         .collect();
+    let bench_ways: BTreeSet<_> = ways.logistics.supplier_routes.iter().collect();
     let mut own = adjusted.logistics.supplier_routes.clone();
     own.retain(|way| {
-        // The ways between two regions abroad are ADR378's, and the added ways into a dependency ADR395's.
+        // The ways between two regions abroad are ADR378's, the added ways into a dependency ADR395's and those
+        // between two counties ADR392 B13's.
         let (from, to) = (places[&way.supplier_site_id], places[&way.buyer_site_id]);
-        from == to
-            || match to {
-                EconomicLocation::County(_) => true,
-                EconomicLocation::Foreign(_) => !matches!(from, EconomicLocation::Foreign(_)),
-                EconomicLocation::Dependency(_) => ways.logistics.supplier_routes.contains(way),
-            }
+        match (from, to) {
+            (EconomicLocation::County(_), EconomicLocation::County(_))
+            | (_, EconomicLocation::Dependency(_)) => bench_ways.contains(way),
+            (EconomicLocation::Foreign(_), EconomicLocation::Foreign(_)) => from == to,
+            _ => true,
+        }
     });
     assert!(
         own == ways.logistics.supplier_routes,
@@ -3690,6 +3692,72 @@ fn a_buyer_abroad_can_order_from_every_region() {
         trading += usize::from(ways.own);
     }
     assert!(trading > 500, "{trading} buyers of a good abroad");
+}
+
+/// ADR392 B13: under the setting a buyer in a county of a stored good that it takes from makers at home, a shop as
+/// well as a plant, has a way to each of its eight nearest makers at home, those it was dealt among them. It keeps
+/// the rows it had, so it asks no more in all, and the ways abroad are as they were.
+#[test]
+fn a_buyer_at_home_has_ways_to_its_nearest_makers() {
+    let adjusted = captured_with_adjustment(Adjustment::On);
+    let opening = adjusted.opening();
+    let places: BTreeMap<SiteId, EconomicLocation> = opening
+        .sites
+        .iter()
+        .map(|site| (site.site_id, site.location))
+        .collect();
+    let at_home = |site: &SiteId| matches!(places[site], EconomicLocation::County(_));
+    let mut makers = BTreeMap::<_, (BTreeSet<SiteId>, BTreeSet<SiteId>)>::new();
+    for row in &opening.policies.replenishment {
+        if at_home(&row.buyer_site_id) && at_home(&row.supplier_site_id) {
+            makers
+                .entry((row.good_id, row.buyer_site_id, row.unit_id))
+                .or_default()
+                .0
+                .insert(row.supplier_site_id);
+        }
+    }
+    let mut beside = 0;
+    for way in &opening.logistics.supplier_routes {
+        let key = (way.good_id, way.buyer_site_id, way.unit_id);
+        if let Some(found) = makers.get_mut(&key) {
+            if at_home(&way.supplier_site_id) {
+                found.1.insert(way.supplier_site_id);
+                beside += usize::from(!found.0.contains(&way.supplier_site_id));
+            }
+        }
+    }
+    let shops: BTreeSet<SiteId> = opening
+        .sites
+        .iter()
+        .filter(|site| site.merchant.is_some())
+        .map(|site| site.site_id)
+        .collect();
+    let (mut buyers, mut of_shops, mut full) = (BTreeMap::<GoodId, u64>::new(), 0, 0);
+    for ((good, buyer, _), (rows, ways)) in &makers {
+        assert!(rows.is_subset(ways), "a row has a way");
+        assert!(!ways.contains(buyer), "nobody buys of itself");
+        assert!(ways.len() <= 8.max(rows.len()), "{} ways", ways.len());
+        *buyers.entry(*good).or_default() += 1;
+        of_shops += u64::from(shops.contains(buyer));
+        full += u64::from(ways.len() == 8);
+    }
+    let count = |rows: &BTreeMap<GoodId, u64>| rows.values().sum::<u64>();
+    println!(
+        "HOME-WAYS {} goods, {} buyers of a good, {of_shops} of them shops, {full} with eight makers, {beside} \
+         ways beside the rows, {} supply ways in all, {} memberships of routes in pools",
+        buyers.len(),
+        count(&buyers),
+        opening.logistics.supplier_routes.len(),
+        opening.logistics.memberships.len(),
+    );
+    assert_eq!(
+        buyers.len(),
+        4,
+        "materials, resources, food and consumer goods"
+    );
+    assert!(of_shops > 2_500, "{of_shops} goods of shops");
+    assert!(full * 100 > count(&buyers) * 95, "{full} have eight makers");
 }
 
 /// ADR403: the country's fund owes each dependency's working household a thirteenth of its yearly food aid and
@@ -4785,10 +4853,12 @@ fn a_table_that_does_not_fit_the_opening_is_refused() {
 /// both. Each trade's class life (ADR371), merged with those, moved both again. The labels of the county's
 /// workplaces, written in words (PER-366), then moved both, and so did the name of its households' own business.
 /// The stored graph then wrote each name once (ADR467), which moved the foundation's alone.
+/// What our members and the aid partners say of themselves, written in plain words (PER-372), then moved both. With the
+/// old words put back in `national_economy/organizer.rs`, both hold.
 const DEALT_OPENING_CATALOG_DIGEST: &str =
-    "41c7251289c54f4c86f538e0992e3928a56bf4499e19017caabd2a1e59ae7938";
+    "66495b26eb7549ef6868551265ebaa08c27eacf1954192e9b23540e1fb0cbf2f";
 const DEALT_OPENING_FOUNDATION_DIGEST: &str =
-    "531556e4694f424318c7a5679f3bd0f4e9448b31c8b2cc458629bb449eeb0e24";
+    "3a3cda34a5a9df7da843e825c16bf6afc95dc2636b84c9886d4393717ddadcfe";
 
 /// Task 13, step 1: a side file with no demand row compiles every byte of Task 12's opening, catalog and state.
 #[test]

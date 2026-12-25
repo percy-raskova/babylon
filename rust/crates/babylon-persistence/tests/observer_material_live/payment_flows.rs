@@ -13,7 +13,7 @@ use babylon_persistence::identity::CampaignId;
 use babylon_persistence::money_journal::{
     FlowAmounts, FlowDirection, FlowGroup, FlowPage, FlowPeer, FlowQuery, FlowViewport,
     JournalError, MoneyEndpoint, MoneyLocationKind, MoneyMovement, MoneyPurpose,
-    MoneyReferenceKind, PeriodWindow,
+    MoneyReferenceKind, PaymentSide, PeriodWindow,
 };
 use babylon_persistence::observer_reader::{
     ObserverEconomyError, ObserverEconomyReader, ObserverMaterialCursor,
@@ -366,6 +366,7 @@ pub(super) fn national(
     assert_eq!(stored.companies.len(), 99);
     check_selected_company(observer, &mut sql, campaign, &stored);
     check_county_counterparties(&source, moves, observer, campaign);
+    check_place_payments(&source, moves, observer, campaign, foundation.digest());
     q.offset = 20;
     let next = observer
         .economic_payment_flows(campaign, &q)
@@ -1134,6 +1135,61 @@ fn directional_micros(amounts: &FlowAmounts) -> [i128; 3] {
         micros(&amounts.outflow_micros),
         micros(&amounts.internal_micros),
     ]
+}
+
+/// What Wayne paid and was paid, with its uses, comes to what the settlements themselves say, end by end.
+fn check_place_payments(
+    source: &EconomicPaymentPeriod,
+    moves: &[MoneyMovement],
+    observer: &ObserverEconomyReader,
+    campaign: CampaignId,
+    foundation: [u8; 32],
+) {
+    let hash = *source.source.identity.tick_content_hash().as_bytes();
+    let [foundation, hash] = [foundation, hash].map(super::identity_hex);
+    let home = "county:26163";
+    let stands: BTreeMap<_, _> = source
+        .accounts
+        .iter()
+        .map(|a| ((a.account.kind.as_str(), a.account.id), &a.location))
+        .collect();
+    let mut expected = BTreeMap::<(PaymentSide, Option<String>, String), u128>::new();
+    for s in &source.settlements {
+        let from = stands[&(s.payer.kind.as_str(), s.payer.id)];
+        let to = stands[&(s.recipient.kind.as_str(), s.recipient.id)];
+        let (side, end) = match (from.as_deref() == Some(home), to.as_deref() == Some(home)) {
+            (true, true) => (PaymentSide::Inside, None),
+            (true, false) => (PaymentSide::Out, to.clone()),
+            (false, true) => (PaymentSide::In, from.clone()),
+            (false, false) => continue,
+        };
+        let payment = &moves[usize::try_from(s.ordinal).expect("ordinal")];
+        let amount = u128::try_from(micros(&payment.amount_micros)).expect("a payment is positive");
+        *expected
+            .entry((side, end, format!("{:?}", payment.purpose)))
+            .or_default() += amount;
+    }
+    let place = home.parse().expect("Wayne's key");
+    let read = observer
+        .place_payments_for_frame(campaign, 1, place, &foundation, &hash)
+        .expect("Wayne's payments");
+    let mut found = BTreeMap::new();
+    for row in &read {
+        let end = row.end.map(|end| end.to_string());
+        *found
+            .entry((row.side, end, format!("{:?}", row.purpose)))
+            .or_default() += row.amount_micros;
+        assert_eq!(
+            row.trade.is_some(),
+            row.reference == Some(MoneyReferenceKind::Service),
+            "a service names its trade and nothing else does: {row:?}"
+        );
+    }
+    assert_eq!(found, expected);
+    assert_eq!(
+        observer.place_payments_for_frame(campaign, 1, place, &foundation, &"0".repeat(64)),
+        Err(JournalError::SourceChanged)
+    );
 }
 
 fn check_county_counterparties(

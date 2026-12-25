@@ -228,3 +228,101 @@ fn a_target_that_the_buyer_s_money_keeps_an_ask_under_changes_nothing() {
         .expect("the fixture period closes");
     assert_eq!(rows(&closed), vec![(60, 0), (30, 30), (30, 30)]);
 }
+
+/// Makers with these stocks, caps and periods of travel, the soonest asked first, and one buyer with a gap of 100.
+fn by_periods(makers: &[(u64, u64, u16)], cash: i128) -> Restock {
+    let mut fixture = Restock::new(
+        makers.iter().map(|&(stock, ..)| supplier(stock)).collect(),
+        vec![buyer(cash, 100)],
+    );
+    fixture.by_shares = true;
+    fixture.moves = true;
+    fixture.soonest = true;
+    fixture.caps = makers.iter().map(|&(_, cap, _)| cap).collect();
+    fixture.periods = makers.iter().map(|&(.., periods)| periods).collect();
+    fixture
+}
+
+#[test]
+fn what_a_short_maker_did_not_sell_is_asked_of_the_soonest_maker_first() {
+    // The first maker is dealt the whole gap, but for a unit, and holds nothing. The second is two periods away and
+    // the third one: the third takes all that moves, and the second is asked nothing more.
+    let makers = [(0, 98, 1), (1000, 1, 2), (1000, 1, 1)];
+    let (opening, closed) = close(&by_periods(&makers, 1_000_000));
+    assert_eq!(rows(&closed), vec![(98, 0), (1, 1), (99, 99)]);
+    assert_eq!(total(&opening), total(&closed.state));
+    // Without the switch both makers with units left are asked at once.
+    let mut at_once = by_periods(&makers, 1_000_000);
+    at_once.soonest = false;
+    let (_, closed) = close(&at_once);
+    assert_eq!(rows(&closed), vec![(98, 0), (50, 50), (50, 50)]);
+}
+
+#[test]
+fn only_what_the_soonest_makers_did_not_send_is_asked_farther_away() {
+    // Of the 98 that the first maker did not sell, the near one has 39 past its own part, and the far one is asked
+    // for the 59 left.
+    let makers = [(0, 98, 1), (1000, 1, 2), (40, 1, 1)];
+    let (_, closed) = close(&by_periods(&makers, 1_000_000));
+    assert_eq!(rows(&closed), vec![(98, 0), (60, 60), (99, 40)]);
+    // A near maker that sold all it had to the buyer's own part holds nothing back.
+    let makers = [(0, 98, 1), (1000, 1, 2), (1, 1, 1)];
+    let (_, closed) = close(&by_periods(&makers, 1_000_000));
+    assert_eq!(rows(&closed), vec![(98, 0), (99, 99), (1, 1)]);
+}
+
+#[test]
+fn a_row_that_purchases_nothing_holds_back_no_maker_farther_away() {
+    // The third row's way is shut, so it purchases nothing, though its maker is the nearest and holds units.
+    let makers = [(0, 99, 1), (1000, 1, 2), (1000, 0, 1)];
+    let (_, closed) = close(&by_periods(&makers, 1_000_000));
+    assert_eq!(rows(&closed), vec![(99, 0), (100, 100), (0, 0)]);
+}
+
+#[test]
+fn a_near_maker_s_full_row_passes_the_rest_to_a_farther_one() {
+    // The third row's own target is 11, one unit is on its way from the second maker, so it buys 10 in all; the rest
+    // of what moves goes to the second.
+    let makers = [(0, 98, 1), (1000, 1, 2), (1000, 1, 1)];
+    let (catalog, mut state) = by_periods(&makers, 1_000_000).build();
+    let CircuitAccounting::Monetary(economy) = &mut state.accounting else {
+        panic!("the fixture is monetary")
+    };
+    let recurring = economy.recurring.as_mut().expect("a recurring economy");
+    recurring.replenishment[2].target_stock = 11;
+    let closed = babylon_material_circuit::advance_material_circuit(&catalog, &state)
+        .expect("the fixture period closes");
+    assert_eq!(rows(&closed), vec![(98, 0), (90, 90), (10, 10)]);
+}
+
+#[test]
+fn a_maker_that_no_row_names_is_asked_over_the_buyer_s_way_to_it() {
+    // The buyer has a row for the first maker alone, which holds 10, and ways to three more: the second and the
+    // third at one period, the fourth at two. The second holds 20 and the third 30: each is asked an equal part of
+    // the 90 that moves, and the fourth for the 40 they do not have.
+    let makers = [(10, 100, 1), (20, 0, 1), (30, 0, 1), (1000, 0, 2)];
+    let mut fixture = by_periods(&makers, 1_000_000);
+    fixture.beside = vec![1, 2, 3];
+    let (opening, closed) = close(&fixture);
+    assert_eq!(rows(&closed), vec![(100, 10), (45, 20), (45, 30), (40, 40)]);
+    assert_eq!(total(&opening), total(&closed.state));
+    // Nobody's row held a market of the three, and each sold at the price it posts.
+    assert!(closed.procurement[1..]
+        .iter()
+        .all(|row| row.unit_price == support::dollars(PRICE)));
+    let target = closed.procurement[0].target_stock;
+    let expected: Vec<_> = closed.procurement[1..]
+        .iter()
+        .map(|row| (row.order_id, target, row.desired_quantity))
+        .collect();
+    assert_eq!(moved_asks(&closed), expected);
+    // A maker with a way and no row gets no receipt in a close that does not ask it.
+    let mut enough = by_periods(&[(1000, 100, 1), (1000, 0, 1)], 1_000_000);
+    enough.beside = vec![1];
+    let (_, closed) = close(&enough);
+    assert_eq!(rows(&closed), vec![(100, 100)]);
+    // Without the switch the ways beside the rows are not read.
+    fixture.soonest = false;
+    let (_, closed) = close(&fixture);
+    assert_eq!(rows(&closed), vec![(100, 10)]);
+}

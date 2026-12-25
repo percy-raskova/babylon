@@ -582,6 +582,35 @@ fn a_box_with_room_under_its_anchor_opens_under_it() {
 }
 
 #[test]
+fn a_box_stays_inside_the_window_when_the_interface_is_drawn_larger() {
+    // At a scale of 1.25 the window holds 1024 by 576 pixels of the interface.
+    let mut app = layout_app(ROOM, &[Vec2::new(300.0, 200.0)]);
+    app.world_mut().resource_mut::<UiScale>().0 = 1.25;
+    for (key, from) in [
+        ("right edge", Rect::new(900.0, 100.0, 1000.0, 120.0)),
+        ("lower edge", Rect::new(300.0, 500.0, 400.0, 520.0)),
+    ] {
+        let screen = anchor_at(&mut app, key, from);
+        hover(&mut app, screen, true);
+        for _ in 0..30 {
+            app.update();
+        }
+        let root = boxes(&mut app)[0].0;
+        let at = laid_out(&app, root);
+        assert!(at.intersect(from).is_empty(), "{key}: {at:?}");
+        assert!(
+            inside_the_window(at, UVec2::new(1024, 576)),
+            "{key}: {at:?}"
+        );
+        hover(&mut app, screen, false);
+        app.world_mut().despawn(screen);
+        for _ in 0..30 {
+            app.update();
+        }
+    }
+}
+
+#[test]
 fn a_box_with_no_room_under_its_anchor_opens_above_it_and_never_covers_it() {
     let mut app = layout_app(ROOM, &[Vec2::new(300.0, 200.0)]);
     // Near the bottom of the window, where the play check found the fault.

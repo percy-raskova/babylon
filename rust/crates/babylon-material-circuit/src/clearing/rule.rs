@@ -93,6 +93,11 @@ pub struct MarketClearingPolicy {
     /// has left divides it among the buyers in proportion to what each asked. Each purchase is part of the
     /// buyer's one order with that maker. `false` keeps the shares alone and bytes.
     pub restock_moves_to_other_makers: bool,
+    /// What moves goes first to the makers whose goods come soonest: with `restock_moves_to_other_makers`, what a buyer
+    /// was not sold is asked of its makers whose ways take the fewest periods, none for a maker in its own place, and
+    /// only what they did not sell is asked of the makers of the next periods (ADR392 B13, the rule ADR466 gives
+    /// machines). `false` asks every maker that has units left at once and keeps bytes.
+    pub restock_soonest_maker_first: bool,
     /// Public accounts spend their idle cash (PER-380): at each close a public account that spends in order up to a
     /// cap is given, as its budget for the next period, what it received in the closed period (as
     /// `public_budgets_follow_receipts` counts it) and a thirteenth of its cash above its floor and one period of

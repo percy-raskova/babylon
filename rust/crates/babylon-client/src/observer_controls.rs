@@ -227,6 +227,10 @@ pub(crate) fn availability(
 }
 
 /// How an organizer sees the whole economy: the known-only view shows no network of trades.
+/// The key of the full view, where a reading is missing.
+pub(crate) const FULL_VIEW_KEY: &str =
+    "Press K for the full view of this game, and K again for what your organization knows.";
+
 pub(crate) const FULL_VIEW_ROUTE: &str = "Your organization does not know the whole economy. Press K for the full view of this game, with every workplace, trade and money flow, and K again for what your organization knows.";
 
 /// The availability of a command that god mode cannot change: every command but the switch of

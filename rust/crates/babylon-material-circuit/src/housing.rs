@@ -8,6 +8,7 @@
 
 mod book;
 mod payments;
+mod strike_trial;
 
 pub use book::{
     apportion as apportion_homes, Book as HomesBook, Group as HomesGroup,

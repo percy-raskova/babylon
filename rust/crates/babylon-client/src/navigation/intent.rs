@@ -2,6 +2,8 @@
 
 use bevy::prelude::*;
 
+use crate::map::UsState;
+
 use super::place::Place;
 use super::state::{Popover, TitleMenu};
 
@@ -113,6 +115,10 @@ pub enum Navigate {
     /// Be in this workspace with this rail. Only a game allows it. Entering a workspace
     /// another way gives its rail the default.
     Show(Place),
+    /// Open this state on the map, over the country or from another state.
+    OpenState(UsState),
+    /// Close the state open on the map: the whole country shows again.
+    CloseState,
     /// Turn the plate of the class workspace over. Only that workspace, with a live world,
     /// allows it.
     TurnPlate,

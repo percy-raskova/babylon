@@ -165,6 +165,7 @@ pub(crate) fn put_at(app: &mut App, target: NavigationSnapshot) {
     set_next(world, target.launch());
     set_next(world, target.overlay());
     set_next(world, target.workspace());
+    set_next(world, target.map_level());
     world.run_schedule(StateTransition);
     set_next(world, target.map_rail());
     set_next(world, target.production_rail());

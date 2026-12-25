@@ -33,9 +33,10 @@ const DEFINES: &[u8] = include_bytes!("../../../../content/scenarios/national/de
 /// `[organizer.doctrine]` (PER-403, #1215 at 352243786: 6915bfec), the slices with the flat dues deleted
 /// from the defines (ADR348, 33b3968d6 in #1232 at fd034571e: 0c18d7a1), and the state and federal
 /// forces' `[state_police]` and `[federal_force]` (ADR347, PER-411, #1231 at 09215e26b: 097cf075). Machines
-/// that stand idle in the first period now age too (ADR371: 035ffc43).
+/// that stand idle in the first period now age too (ADR371: 035ffc43). A company is an organization of kind business
+/// (ADR420 R1) and puts its money where profit is highest instead of drawing for it (ADR421, PER-425).
 const SHIPPED_FIRST_WORLD_HASH: &str =
-    "035ffc438de28a266b9bd8ef23e674433fb3ddac5efbd995dccc616672674214";
+    "9abed0fe7bb9634d5d842cf264ff700be80358ea47388d41fe9de53f789a4cc5";
 
 /// Whether the campaign's defines turn the class hypergraph on.
 #[derive(Clone, Copy, PartialEq, Eq)]

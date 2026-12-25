@@ -1016,8 +1016,11 @@ fn wiki_card_rows(read: Option<&WikiPageRead>, title: &str) -> Vec<Vec<DossierSe
 
 /// What opens the line that cites the page's read, for the cards it shows: none where no card reads the period.
 fn cited_by(kinds: impl Iterator<Item = CardKindId>) -> Option<&'static str> {
-    let (dated, reading): (Vec<_>, Vec<_>) =
-        kinds.partition(|kind| *kind == super::cards::county_industries::KIND);
+    let published = [
+        super::cards::county_land::KIND,
+        super::cards::county_industries::KIND,
+    ];
+    let (dated, reading): (Vec<_>, Vec<_>) = kinds.partition(|kind| published.contains(kind));
     match (dated.is_empty(), reading.is_empty()) {
         (_, true) => None,
         (true, false) => Some(CITED),
@@ -1808,11 +1811,11 @@ mod tests {
 
     #[test]
     fn a_published_count_is_not_cited_as_the_period_s() {
-        use crate::wiki::cards::county_industries::KIND;
+        use crate::wiki::cards::{county_industries::KIND, county_land};
         let other = CardKindId::new("county-work");
         assert_eq!(cited_by([other].into_iter()), Some(CITED));
         assert_eq!(cited_by([other, KIND].into_iter()), Some(CITED_OTHERS));
-        assert_eq!(cited_by([KIND].into_iter()), None);
+        assert_eq!(cited_by([county_land::KIND, KIND].into_iter()), None);
         assert_eq!(cited_by(std::iter::empty()), None);
     }
 

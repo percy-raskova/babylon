@@ -1661,6 +1661,22 @@ artifacts:
       the county, its state, the nation, or the nation over all ownerships.
       Placed values are derived shares, never observations. Nothing hydrates a
       campaign, and the reader is babylon-persistence::national_trade_pay.
+  - name: county_land_cover_2024
+    format: csv.gz
+    source_table: null
+    generator: tools/make_county_land_cover_reference.py
+    mode: register
+    rows: 3109
+    sha256: 418aa08710ddb46e5b6ccef4eb75822a808dda47ad6fead821ea5f498497cf80
+    home: src/babylon/data/reference/economy/county_land_cover_2024.csv.gz
+    material_relation: >-
+      Part of PER-405: the 30-meter squares of each land cover class in each
+      county of the lower 48 states and the District of Columbia, for the
+      county page (the land and raw materials design, step 1). Counted from
+      the Geological Survey's Annual National Land Cover Database, 2024, with
+      the Census Bureau's 2024 county shapes, both public domain. Alaska and
+      Hawaii have no yearly map and no row. Nothing hydrates a campaign, and
+      the reader is babylon-persistence::county_land.
   - name: county_industry_reference_2024
     format: csv.gz
     source_table: null

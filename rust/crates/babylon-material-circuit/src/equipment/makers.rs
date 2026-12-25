@@ -12,55 +12,15 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::{ProductiveEquipment, Result};
+use crate::transition::SupplierKey;
 use crate::{
-    CircuitAccounting, CorridorId, GoodId, MaterialCatalog, MaterialCircuitError,
-    MaterialCircuitState, MoneyTransferReceipt, OrderId, OutboundOrderId, ProcessId, RouteId,
-    SharedCapacitySupply, SiteId, SupplierTransport, UnitId,
+    CircuitAccounting, GoodId, MaterialCatalog, MaterialCircuitError, MaterialCircuitState,
+    MoneyTransferReceipt, OrderId, OutboundOrderId, ProcessId, SiteId, SupplierTransport, UnitId,
 };
 use babylon_kernel::currency::Currency;
 
 /// One seller's product, or one buyer's want: the site, the good and the unit.
 type Product = (SiteId, GoodId, UnitId);
-
-/// One supply way: the buyer, the maker, the good and the unit.
-pub(crate) type Way = (SiteId, SiteId, GoodId, UnitId);
-
-/// The supply ways that pass a corridor a rule holds at nothing in the period (`limits`), as
-/// `imperial-rent/labour-access` holds the lane of a region that broke away (ADR392 A3): nothing ordered over them
-/// can be sent.
-pub(crate) fn behind_shut_corridors(
-    catalog: &MaterialCatalog,
-    state: &MaterialCircuitState,
-    limits: &[SharedCapacitySupply],
-) -> BTreeSet<Way> {
-    let shut: BTreeSet<CorridorId> = limits
-        .iter()
-        .filter(|limit| limit.grams_per_period == 0)
-        .map(|limit| limit.corridor_id)
-        .collect();
-    if shut.is_empty() {
-        return BTreeSet::new();
-    }
-    let routes: BTreeSet<RouteId> = state
-        .route_stage_capacities
-        .iter()
-        .filter(|row| shut.contains(&row.corridor_id))
-        .map(|row| row.route_id)
-        .collect();
-    catalog
-        .supplier_routes
-        .iter()
-        .filter(|way| routes.contains(&way.route_id))
-        .map(|way| {
-            (
-                way.buyer_site_id,
-                way.supplier_site_id,
-                way.good_id,
-                way.unit_id,
-            )
-        })
-        .collect()
-}
 
 /// Whether the catalog's market policy lets any maker with stock fill an equipment order.
 pub(crate) fn asked_for(catalog: &MaterialCatalog) -> bool {
@@ -159,7 +119,7 @@ impl Makers {
         state: &MaterialCircuitState,
         content: &ProductiveEquipment,
         offers: &BTreeMap<Product, Currency>,
-        shut: &BTreeSet<Way>,
+        shut: &BTreeSet<SupplierKey>,
     ) -> Result<Self> {
         let goods: BTreeSet<(GoodId, UnitId)> = content
             .definitions

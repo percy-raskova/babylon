@@ -2334,7 +2334,7 @@ fn close_with_rules(
     let mut close =
         close_support_parts(catalog, opening, support, &mut portfolios, orders, standing)?;
     let next_period = following_period(&close.state)?;
-    let shut = crate::equipment::behind_shut_corridors(catalog, &close.state, limits);
+    let shut = crate::recurring::closed_ways::read(catalog, &close.state, limits);
     let invested = crate::equipment::invest(
         catalog,
         &mut close.state,

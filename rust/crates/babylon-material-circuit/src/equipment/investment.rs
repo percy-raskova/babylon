@@ -1,6 +1,6 @@
 //! Cash-limited ordinary purchases; replacement and expansion are decision evidence.
 use super::growth::{MoneyUse, MoneyUseReceipt};
-use super::makers::{Makers, Way};
+use super::makers::Makers;
 use super::InvestmentPolicy;
 use super::InvestmentReceipt;
 use super::MaterialCircuitError;
@@ -12,6 +12,7 @@ use crate::financial::credit::Owing;
 use crate::inventory::InventoryLedger;
 use crate::portfolio::CompanyInvestment;
 use crate::technique::MachineRate;
+use crate::transition::SupplierKey;
 use crate::valuation::CostClose;
 use crate::{
     AccountId, CircuitAccounting, EquipmentPosition, MaterialCatalog, MonetaryBook,
@@ -387,7 +388,7 @@ impl Evidence {
         content: &ProductiveEquipment,
         position: &EquipmentPosition,
         withdrawn: &BTreeSet<OrderId>,
-        shut: &BTreeSet<Way>,
+        shut: &BTreeSet<SupplierKey>,
     ) -> Result<Self> {
         let stock: InventoryLedger = state
             .inventory
@@ -817,7 +818,7 @@ pub(crate) fn invest(
     costs: &CostClose,
     transfers: &mut Vec<MoneyTransferReceipt>,
     portfolios: &CompanyInvestment,
-    shut: &BTreeSet<Way>,
+    shut: &BTreeSet<SupplierKey>,
 ) -> Result<Invested> {
     // A step decided at an earlier close takes effect before any decision reads the process (PER-388).
     super::mechanize::take_effect(catalog, state)?;

@@ -320,6 +320,22 @@ struct DevelopmentPeriod {
     aid_resolutions: Vec<OrganizerAidResolution>,
 }
 
+/// Every report acquired in one period, as its caption and text read on screen.
+fn reports_from(view: &OrganizerView, period: u64) -> String {
+    view.observations
+        .iter()
+        .filter(|row| row.acquired_period == period)
+        .map(|row| {
+            format!(
+                "{} {}",
+                super::presentation::report_caption(row),
+                super::presentation::report(&row.report)
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 /// The reply for one captured period of the campaign that `opening` began.
 fn closed(
     row: DevelopmentPeriod,
@@ -401,19 +417,7 @@ fn new_national_developments_pause_with_short_feedback_and_retain_full_dated_fac
         let view = client.view.as_ref().expect("admitted view");
         let dispatch = super::workspace::dispatch(&client, period).expect("dated dispatch");
         let practices = super::presentation::dispatch_practices(&dispatch);
-        let reports = view
-            .observations
-            .iter()
-            .filter(|row| row.acquired_period == period)
-            .map(|row| {
-                format!(
-                    "{} {}",
-                    super::presentation::report_caption(row),
-                    super::presentation::report(&row.report)
-                )
-            })
-            .collect::<Vec<_>>()
-            .join("\n");
+        let reports = reports_from(view, period);
         if period == 1 {
             assert!(
                 practices.contains("$1,450") && practices.contains("2 shared hours"),

@@ -1,6 +1,7 @@
 //! A company-enabled capture overlays the same generated economic workplaces and workforce.
 use babylon_graph::stable_element::StableElementKey;
 use babylon_graph::substrate::GraphSubstrate;
+use babylon_kernel::content_digest;
 use babylon_kernel::currency::Currency;
 use babylon_kernel::economic_location::{EconomicLocation, ForeignCounterpart};
 use babylon_kernel::replay::{ReplaySeed, ReplaySessionId};
@@ -47,7 +48,14 @@ fn pre_company_input(mut input: EconomicCatalogInput) -> EconomicCatalogInput {
 #[test]
 fn captured_99_company_roster_preserves_sites_and_employment_and_reopens() {
     let mut input = economic_catalog::national_catalog_input();
-    let original = original_sites(input.clone());
+    let original = pre_company_input(input.clone());
+    let source_policy = original
+        .sources
+        .iter()
+        .find(|source| source.kind() == SourceArtifactKind::NationalGamePolicy)
+        .expect("the pre-company policy");
+    let source_digest = content_digest::sha256_of(source_policy.bytes());
+    let original = original_sites(original);
     // Compare the unchanged pre-claimant company opening to its pre-company source.
     let source = input
         .sources
@@ -62,6 +70,7 @@ fn captured_99_company_roster_preserves_sites_and_employment_and_reopens() {
         .expect("current claimant policy starts after the previous source")
         .0
         .replacen("schema_version = 7", "schema_version = 5", 1);
+    let previous = inheriting(&previous, &source_digest);
     *source = SourceArtifact::capture(source.kind(), previous.into_bytes());
     let capture =
         CapturedEconomicCatalog::capture(input, None).expect("company-enabled national opening");
@@ -88,6 +97,17 @@ fn captured_99_company_roster_preserves_sites_and_employment_and_reopens() {
     check_graph(restored, &plan);
 }
 
+/// `policy` with its company table inheriting the workplaces' identity from the source of `digest`. The shipped table
+/// inherits it from the text that stood before the companies, so that the game's workplaces keep their ids when that
+/// text changes, as it did when the Minor Outlying Islands opened with nobody (ADR473).
+fn inheriting(policy: &str, digest: &[u8; 32]) -> String {
+    const KEY: &str = "inherited_grain_policy_sha256 = [";
+    let (before, rest) = policy.split_once(KEY).expect("the inherited digest");
+    let (_, after) = rest.split_once(']').expect("the digest's last byte");
+    let bytes = digest.map(|byte| byte.to_string()).join(", ");
+    format!("{before}{KEY}{bytes}]{after}")
+}
+
 struct OriginalSites {
     sites: Vec<EconomicSiteSeed>,
     staffing: Vec<ResidentStaffingPoolSeed>,
@@ -97,8 +117,7 @@ struct OriginalSites {
 }
 
 fn original_sites(input: EconomicCatalogInput) -> OriginalSites {
-    let legacy = CapturedEconomicCatalog::capture(pre_company_input(input), None)
-        .expect("existing national capture");
+    let legacy = CapturedEconomicCatalog::capture(input, None).expect("existing national capture");
     assert_eq!(legacy.compiler_version(), "national-world-v7");
     assert!(legacy.national_companies().is_none());
     let opening = legacy.opening();

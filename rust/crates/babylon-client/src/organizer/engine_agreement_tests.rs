@@ -249,6 +249,7 @@ fn landlord(landlord: u64, organized: u64, striking: u64) -> OrganizerLandlord {
         mortgage_due_micros: 0,
         withheld_micros: 0,
         receiver: false,
+        homes_to_win: None,
     }
 }
 

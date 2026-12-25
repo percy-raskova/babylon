@@ -30,7 +30,9 @@ const fn order(choice: OrganizerChoice) -> &'static [&'static str] {
         OrganizerChoice::Hold => &["Keep"],
         OrganizerChoice::PauseStanding => &["Pause"],
         OrganizerChoice::ResumeStanding => &["Resume", "Start our routine again"],
-        OrganizerChoice::InviteToHearing(OrganizerHearingOffer::JointMinutes) => &["on equal terms"],
+        OrganizerChoice::InviteToHearing(OrganizerHearingOffer::JointMinutes) => {
+            &["on equal terms"]
+        }
         OrganizerChoice::InviteToHearing(OrganizerHearingOffer::ClaimantOnly) => &["speak last"],
         OrganizerChoice::ReviewContact(_) => &["contact"],
         // A step is 2.5% of pay.

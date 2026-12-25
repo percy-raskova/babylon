@@ -58,6 +58,7 @@ fn reply(payer: i128, gift: i128, price: i128) -> RuntimeSessionResponse {
             government: None,
             abroad: None,
             people_there: Vec::new(),
+            nations: None,
             engagement: None,
             body: OrganizerBodyDisclosure::Unavailable,
             body_scope: OrganizerBodyScope {

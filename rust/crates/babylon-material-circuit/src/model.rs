@@ -111,6 +111,7 @@ use crate::MaterialCatalog;
 use crate::MemberLaborUseReceipt;
 use crate::MoneyTransferReceipt;
 use crate::OrderReceipt;
+use crate::PreferenceTaking;
 use crate::PriceReceipt;
 use crate::ProcurementReceipt;
 use crate::ProductionPlanReceipt;
@@ -867,6 +868,8 @@ pub struct MaterialCircuitTransition {
     pub public_budgets: Vec<PublicBudgetReceipt>,
     /// One row for each program and recipient, in (program key, recipient) order.
     pub public_programs: Vec<PublicProgramReceipt>,
+    /// What a preference took out of each program's payment to each account (ADR480), in the dues' order.
+    pub preference_takings: Vec<PreferenceTaking>,
     pub taxes: Vec<TaxReceipt>,
     pub distributions: Vec<DistributionReceipt>,
     pub company_basis: Vec<CompanyBasisMovement>,

@@ -6,7 +6,8 @@ use super::{
 use crate::national_economy::NationalGamePolicy;
 
 use super::{
-    collection_preview, material_preview, AbroadPage, OrganizerCollectionPreview, PeopleThere,
+    collection_preview, material_preview, AbroadPage, NationsPage, OrganizerCollectionPreview,
+    PeopleThere,
 };
 
 use babylon_practice_contract::{
@@ -142,6 +143,10 @@ pub struct OrganizerSnapshot {
     /// without the class layer, and on a disclosure made from a register alone, which has no graph.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub people_there: Vec<PeopleThere>,
+    /// Who lives in the county by nation, and what the settler program took and paid (ADR480). Absent for a world
+    /// that counts no nation, and on a disclosure made from a register alone, which has no graph.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub nations: Option<NationsPage>,
     /// The engagement the next period would deal at the organization's workplace (Contact).
     /// Absent where the campaign has no agitation terms, and on a disclosure made from a register
     /// alone, which has no replay identity to key the dice with.
@@ -408,6 +413,7 @@ pub(crate) fn captured_organizer_snapshot(
         government: None,
         abroad: None,
         people_there: Vec::new(),
+        nations: None,
         engagement: None,
         view,
         pending,
@@ -886,6 +892,11 @@ impl DurableMaterialRuntime {
                 &snapshot.view.county_workplaces,
             )?;
         }
+        snapshot.nations = super::nations::read(
+            graph_session.graph(),
+            graph_session.stable_resolver(),
+            snapshot.view.period,
+        )?;
         if let Some(terms) = register
             .organizer_config()
             .and_then(|config| config.agitation)

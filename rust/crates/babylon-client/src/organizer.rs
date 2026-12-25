@@ -25,6 +25,7 @@ mod hearing;
 mod meeting;
 mod meeting_cards;
 mod membership;
+mod nations;
 pub(crate) mod navigation;
 
 mod part_walkout;
@@ -546,6 +547,7 @@ pub(crate) mod tests {
             government: None,
             abroad: None,
             people_there: Vec::new(),
+            nations: None,
             engagement: None,
             body: OrganizerBodyDisclosure::Unavailable,
             body_scope: body_scope(),
@@ -1072,6 +1074,7 @@ pub(crate) mod tests {
                     government: None,
                     abroad: None,
                     people_there: Vec::new(),
+                    nations: None,
                     engagement: None,
                     body: OrganizerBodyDisclosure::Unavailable,
                     body_scope: body_scope(),
@@ -1208,6 +1211,7 @@ pub(crate) mod tests {
                         government: None,
                         abroad: None,
                         people_there: Vec::new(),
+                        nations: None,
                         engagement: None,
                         body: OrganizerBodyDisclosure::Unavailable,
                         body_scope: body_scope(),

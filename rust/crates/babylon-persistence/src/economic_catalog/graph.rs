@@ -4,6 +4,7 @@ use super::national::NationalSources;
 use super::{EconomicCatalogError, EconomicHouseholdSeed, EconomicOpening};
 use crate::national_economy::companies::CompanyCapture;
 use crate::national_economy::homes::HomesOpening;
+use crate::national_economy::NationalOpeningError;
 use crate::national_economy::{GameAbroadPolitics, NationalAidCapture, NationalSupportClaimant};
 use babylon_bsl::scenario_seed::{
     EdgeSeed, GraphSeed, HyperedgeSeed, MemberSeed, NodeSeed, SeedAttribute, SeedValue,
@@ -241,16 +242,7 @@ pub(super) fn national_seed(
         edges = organizer.edges;
         hyperedges = organizer.hyperedges;
     }
-    if sources.class_hypergraph {
-        hyperedges.extend(super::class_graph::class_hyperedges(
-            scope, opening, sources,
-        )?);
-        nodes.extend(super::class_graph::class_bodies(scope, opening)?);
-        nodes.extend(region_nodes(scope, opening, sources)?);
-    }
-    if let Some(homes) = &sources.homes {
-        append_homes(scope, opening, homes, &mut nodes, &mut hyperedges)?;
-    }
+    append_layers(scope, opening, sources, &mut nodes, &mut hyperedges)?;
     if city_pd.is_some() {
         nodes.push(node(
             scope,
@@ -290,28 +282,45 @@ fn household_fields(
     Ok(fields)
 }
 
-/// The landlords, their court, and what joins them to their tenants, owners and lender (ADR430).
-fn append_homes(
+/// The layers over the households: the class bodies with the regions abroad (ADR342), the homes (ADR430) and the
+/// nations (ADR480), each where the scenario has it.
+fn append_layers(
     scope: &str,
     opening: &EconomicOpening,
-    homes: &HomesOpening,
+    sources: &NationalSources,
     nodes: &mut Vec<NodeSeed>,
     hyperedges: &mut Vec<HyperedgeSeed>,
 ) -> Result<()> {
+    if sources.class_hypergraph {
+        hyperedges.extend(super::class_graph::class_hyperedges(
+            scope, opening, sources,
+        )?);
+        nodes.extend(super::class_graph::class_bodies(scope, opening)?);
+        nodes.extend(region_nodes(scope, opening, sources)?);
+    }
     let mut names = BTreeMap::new();
     for row in &opening.households {
         names.insert(row.principal_id, local(scope, &row.subject)?.to_owned());
     }
-    nodes.extend(
-        homes
-            .nodes()
-            .map_err(EconomicCatalogError::NationalOpening)?,
-    );
-    hyperedges.extend(
-        homes
-            .hyperedges(|principal| names.get(&principal).cloned())
-            .map_err(EconomicCatalogError::NationalOpening)?,
-    );
+    let home = |principal| names.get(&principal).cloned();
+    if let Some(homes) = &sources.homes {
+        append(nodes, hyperedges, homes.nodes(), homes.hyperedges(home))?;
+    }
+    if let Some(nations) = &sources.nations {
+        append(nodes, hyperedges, nations.nodes(), nations.hyperedges(home))?;
+    }
+    Ok(())
+}
+
+/// One layer's nodes and what joins them.
+fn append(
+    nodes: &mut Vec<NodeSeed>,
+    hyperedges: &mut Vec<HyperedgeSeed>,
+    added: StdResult<Vec<NodeSeed>, NationalOpeningError>,
+    joined: StdResult<Vec<HyperedgeSeed>, NationalOpeningError>,
+) -> Result<()> {
+    nodes.extend(added.map_err(EconomicCatalogError::NationalOpening)?);
+    hyperedges.extend(joined.map_err(EconomicCatalogError::NationalOpening)?);
     Ok(())
 }
 

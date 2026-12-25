@@ -10,6 +10,7 @@ use crate::national_counties::NationalCountyReference;
 use crate::national_economy::companies::{CompanyCapture, CompanyFinances};
 use crate::national_economy::grain::NationalGenerationWitness;
 use crate::national_economy::homes::HomesOpening;
+use crate::national_economy::nations::NationsOpening;
 use crate::national_economy::{GameAbroadPolitics, NationalGamePolicy, ValueOpening};
 use crate::national_economy::{NationalAidCapture, NationalSupportClaimant};
 use crate::national_household_allocation::HouseholdBudgetKey;
@@ -43,6 +44,8 @@ pub(super) struct NationalSources {
     pub(super) class_hypergraph: bool,
     /// The county's homes and their landlords (ADR430); `None` where the policy writes none.
     pub(super) homes: Option<HomesOpening>,
+    /// The nations of the county's people (ADR480); `None` where the policy writes none.
+    pub(super) nations: Option<NationsOpening>,
     /// Who holds the regions abroad, and what their movements open with (ADR392).
     pub(super) abroad_politics: Option<GameAbroadPolitics>,
     /// Authored foreground identities and counted background cohorts fixed at opening.
@@ -66,6 +69,7 @@ impl NationalSources {
             self.class_hypergraph,
             self.abroad_politics.as_ref(),
             self.homes.is_some(),
+            self.nations.is_some(),
         )
     }
 }
@@ -158,6 +162,7 @@ impl NationalSources {
                 representation: opening.representation,
                 class_hypergraph: policy.class_hypergraph,
                 homes: opening.homes,
+                nations: opening.nations,
                 abroad_politics: policy.abroad_politics.clone(),
                 detail: opening.detail,
                 value: policy.value_accounts.as_ref().map(|accounts| {

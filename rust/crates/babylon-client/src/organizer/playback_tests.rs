@@ -355,6 +355,7 @@ fn new_national_developments_pause_with_short_feedback_and_retain_full_dated_fac
             government: None,
             abroad: None,
             people_there: Vec::new(),
+            nations: None,
             engagement: None,
             view: row.view,
             collection_resolutions: row.collection_resolutions,

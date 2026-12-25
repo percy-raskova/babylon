@@ -28,6 +28,7 @@ use babylon_tick::food_stamps;
 use babylon_tick::homes;
 use babylon_tick::labour_access;
 use babylon_tick::material_staffing::STAFFING_COMPOSITION_ID;
+use babylon_tick::nations;
 use babylon_tick::ContentRuleSource;
 use babylon_tick::TickReport;
 use std::collections::{BTreeMap, BTreeSet};
@@ -486,6 +487,18 @@ fn production_rule_pack_selection_filters_before_applying_the_bsl_bound() {
     assert_eq!(bounded_rule_pack_paths(paths), vec![late_rule]);
 }
 
+/// The national scenario's rule files.
+const NATIONAL_RULES: [&str; 8] = [
+    "state-opponent-cycle.bsl",
+    "county-review-cycle.bsl",
+    "company-portfolio.bsl",
+    "class-theory.bsl",
+    "homes.bsl",
+    "nations.bsl",
+    "labour-access.bsl",
+    "food-stamps.bsl",
+];
+
 #[test]
 fn every_production_rule_identity_is_governed_independently_of_its_content() {
     let rules_dir = concat!(env!("CARGO_MANIFEST_DIR"), "/content/rules");
@@ -496,17 +509,14 @@ fn every_production_rule_identity_is_governed_independently_of_its_content() {
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../content/scenarios/michigan");
     let national =
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../content/scenarios/national");
-    let files = bounded_rule_pack_paths(paths.chain([
-        michigan.join("material-cycle.bsl"),
-        michigan.join("organizer-cycle.bsl"),
-        national.join("state-opponent-cycle.bsl"),
-        national.join("county-review-cycle.bsl"),
-        national.join("company-portfolio.bsl"),
-        national.join("class-theory.bsl"),
-        national.join("homes.bsl"),
-        national.join("labour-access.bsl"),
-        national.join("food-stamps.bsl"),
-    ]));
+    let files = bounded_rule_pack_paths(
+        paths
+            .chain([
+                michigan.join("material-cycle.bsl"),
+                michigan.join("organizer-cycle.bsl"),
+            ])
+            .chain(NATIONAL_RULES.map(|file| national.join(file))),
+    );
 
     let mut parsed_rule_count = 0_usize;
     let mut production_ids = BTreeSet::new();
@@ -566,6 +576,7 @@ fn every_production_rule_identity_is_governed_independently_of_its_content() {
         class_reading::CLASS_READING_ID,
         class_orientation::CLASS_ORIENTATION_ID,
         homes::HOMES_ID,
+        nations::NATIONS_ID,
     ] {
         assert!(
             production_ids.insert(native.to_owned()),

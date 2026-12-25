@@ -43,7 +43,8 @@ use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::homes::RawHomes;
-use super::GameHomesPolicy;
+use super::nations::RawNations;
+use super::{GameHomesPolicy, GameNationsPolicy};
 
 type Error = NationalGamePolicyError;
 
@@ -77,6 +78,7 @@ struct RawPolicy {
     county_review: Option<RawCountyReview>,
     county_government: Option<RawCountyGovernment>,
     homes: Option<RawHomes>,
+    nations: Option<RawNations>,
     organizer: GameOrganizerPolicy,
     markets: RawMarkets,
     equipment: RawEquipment,
@@ -1311,7 +1313,8 @@ const fn trade_set(schema_version: u16) -> TradeSet {
 pub(super) fn parse(source: &str) -> Result<NationalGamePolicy, Error> {
     let mut raw = read_raw(source)?;
     let raw_keys = raw_keys(&mut raw);
-    let (trades, homes) = (trade_set(raw.schema_version), homes(&mut raw)?);
+    let trades = trade_set(raw.schema_version);
+    let (homes, nations) = people_layers(&mut raw)?;
     let (wages, freight) = (wages(&raw, trades)?, freight(&raw, trades)?);
     let (grain, households) = (grain(&raw.grain)?, households(&raw.households, trades)?);
     let (county_review, county_government) = county_and_aid(&mut raw)?;
@@ -1371,6 +1374,7 @@ pub(super) fn parse(source: &str) -> Result<NationalGamePolicy, Error> {
         county_review,
         county_government,
         homes,
+        nations,
         organizer: raw.organizer,
         financial: financial(raw.financial)?,
         households,
@@ -1411,10 +1415,13 @@ pub(super) fn parse(source: &str) -> Result<NationalGamePolicy, Error> {
     })
 }
 
-/// The county's homes (ADR430), read by the class layer's graph and paid in the adjusted economy, so refused
-/// without either.
-fn homes(raw: &mut RawPolicy) -> Result<Option<GameHomesPolicy>, Error> {
+/// The county's homes (ADR430) and its nations (ADR480), read by the class layer's graph and paid in the adjusted
+/// economy, so refused without either.
+fn people_layers(
+    raw: &mut RawPolicy,
+) -> Result<(Option<GameHomesPolicy>, Option<GameNationsPolicy>), Error> {
     let homes = admit_optional(raw.homes.take(), RawHomes::admit)?;
+    let nations = admit_optional(raw.nations.take(), RawNations::admit)?;
     let classes = raw
         .class_hypergraph
         .as_ref()
@@ -1423,10 +1430,14 @@ fn homes(raw: &mut RawPolicy) -> Result<Option<GameHomesPolicy>, Error> {
         .economy_adjustment
         .as_ref()
         .is_some_and(|table| table.enabled);
-    if homes.is_some() && !(classes && adjusted) {
-        return Err(Error::Profile("homes".into()));
+    if !(classes && adjusted) {
+        for (asked, table) in [(homes.is_some(), "homes"), (nations.is_some(), "nations")] {
+            if asked {
+                return Err(Error::Profile(table.into()));
+            }
+        }
     }
-    Ok(homes)
+    Ok((homes, nations))
 }
 
 /// Admits an optional table: absent stays absent, present must admit.
@@ -1479,6 +1490,7 @@ fn raw_keys(raw: &mut RawPolicy) -> RawKeys {
         wants: raw.household_wants.take(),
         fund: raw.fund.take(),
         programs: raw.programs.take(),
+        nations: raw.nations.is_some(),
         luxury_scale: raw.luxury_scale.take(),
         basis: raw.grain.basis.take(),
         place_services: raw.markets.place_services.take(),

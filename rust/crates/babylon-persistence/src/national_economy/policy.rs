@@ -9,8 +9,11 @@ mod game;
 pub(crate) use admission::{refused_stock, StockTable};
 pub(crate) use game::stock_for;
 mod homes;
+mod nations;
 
 pub use homes::{GameHomesPolicy, GameLandlord, GameLandlordPool};
+pub(crate) use nations::UNNAMED;
+pub use nations::{GameNation, GameNationsPolicy};
 
 pub use game::{
     CashRow, DemandRow, GameAbroadPolitics, GameAidPolicy, GameCargoWays, GameCityPdPolicy,

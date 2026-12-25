@@ -583,7 +583,7 @@ pub(crate) fn read(
 
 /// The classes' imperial rent as the rule stored it on their bodies, in millionths of an hour. The rule runs after
 /// the material period, so during the period's own close this is the rent of the period before.
-fn stored_rent(graph: &impl GraphSubstrate) -> Result<u64, LabourAccessError> {
+pub(crate) fn stored_rent(graph: &impl GraphSubstrate) -> Result<u64, LabourAccessError> {
     let fail = |cause| LabourAccessError::Country(cause);
     let mut total = 0_u64;
     for body in graph.nodes("CLASS_BODY") {
@@ -600,6 +600,26 @@ fn stored_rent(graph: &impl GraphSubstrate) -> Result<u64, LabourAccessError> {
             .ok_or(LabourAccessError::Measure)?;
     }
     Ok(total)
+}
+
+/// The most imperial rent the classes drew in the last open period of a region that has broken away, in the same
+/// unit; 0 while none has.
+pub(crate) fn lost_rent(graph: &impl GraphSubstrate) -> Result<u64, LabourAccessError> {
+    let read = |region, field| {
+        graph
+            .node_attribute(region, field)
+            .map_err(|source| {
+                LabourAccessError::Country(MaterialStaffingError::FieldRead { field, source })
+            })
+            .and_then(|value| whole(value).ok_or(LabourAccessError::Measure))
+    };
+    let mut most = 0;
+    for region in graph.nodes(REGION) {
+        if read(region, LIMITED)? > 0 {
+            most = most.max(read(region, OPEN_RENT)?);
+        }
+    }
+    Ok(most)
 }
 
 /// A stored whole number, if it is one that a real holds exactly.

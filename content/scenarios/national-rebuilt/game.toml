@@ -11,6 +11,16 @@ rank = 0
 recipients = "named_by_rule"
 jobless_periods = 3
 
+# The settler program (R2 of ADR367, ADR480): what the fascists offer, run by the fund that pays relief. While the
+# order draws less rent from abroad than before a region broke away, the rule `nation/settler-program` (nations.bsl)
+# takes a growing part of the relief owed to oppressed nations and migrants and pays it to the Settler nation. It
+# spends no new money. Whom it takes from and pays is the `[nations]` table's.
+[[programs]]
+key = "settler_program"
+kind = "taken_from_oppressed_nations"
+rank = 0
+recipients = "named_by_rule"
+
 # Credit between accounts (PER-393, ADR398). A business short of cash buys its materials on a bill, due before
 # its next payroll; a bill still unpaid a period after it was due is written off as its maker's loss.
 [credit]
@@ -339,6 +349,68 @@ pool = [
 [freight.cargo.dry_bulk]
 also_by = ["crude_oil", "refined_liquid"]
 last_leg = "general"
+
+# The nations of Wayne County's people (ADR480, carrying out ADR315 and ADR367). A nation is who people belong to; it
+# is not a place and it decides nothing by itself. The game's household groups are not split: each holds so many
+# persons of each nation. People no nation of this table is named for are counted as nobody's, never left out.
+[nations]
+evidence_class = "Designed"
+county = "26163"
+# Designed (Amendment AO): how far the settler program moves in a period, a tenth of the relief it takes from.
+# (1) Gameplay: ten periods from nothing to all of it, so the player sees it come and has time to fight it. (2)
+# Realism: no Observed figure was found for how fast relief was taken from one people for another; a tenth stays
+# within what one budget changes. (3) Effort: laws passed step by step come later.
+step_bps = 1000
+groups_source = "Derived: each nation's persons laid over the household groups by the household incomes of its census race (American Community Survey 2023, five-year, B19001A to I), poorest first. The Census prints no incomes for Arab households by bracket: theirs are the mix of the Black and the white tables that has their median, $56,907 (S0201, 2025, one-year). Migrants' incomes are those of the Asian, Black and Hispanic tables. Designed: people in collective residence are dealt by the county's own shares"
+
+# The Settler nation: the one that the settler program pays.
+[[nations.nation]]
+key = "settler"
+oppressed = false
+settler = true
+persons_bps = { no-earner-nonowner = 2453, earning-lower-paid-half = 3854, earning-better-paid-forty = 5156, earning-owner = 6115, no-earner-owner = 6115, collective-residence = 4109 }
+source = "Observed: 848,912 non-Hispanic white residents (American Community Survey 2024, five-year, B03002). Derived: less the 120,640 of Arab ancestry, whom the Census counts as white (R5 of ADR367)"
+
+# New Afrikans, the Black nation.
+[[nations.nation]]
+key = "black"
+oppressed = true
+settler = false
+persons_bps = { no-earner-nonowner = 5447, earning-lower-paid-half = 3993, earning-better-paid-forty = 2538, earning-owner = 1466, no-earner-owner = 1466, collective-residence = 3680 }
+source = "Observed: 36.8 per cent of 1,772,259 residents, Black alone (American Community Survey 2024, five-year, S0501)"
+
+# Chicanos: people of Mexican origin, born here or not.
+[[nations.nation]]
+key = "chicano"
+oppressed = true
+settler = false
+persons_bps = { no-earner-nonowner = 421, earning-lower-paid-half = 527, earning-better-paid-forty = 491, earning-owner = 335, no-earner-owner = 335, collective-residence = 471 }
+source = "Observed: 83,450 residents of Mexican origin (American Community Survey 2024, five-year, B03001)"
+
+# First Nations.
+[[nations.nation]]
+key = "indigenous"
+oppressed = true
+settler = false
+persons_bps = { no-earner-nonowner = 31, earning-lower-paid-half = 41, earning-better-paid-forty = 21, earning-owner = 15, no-earner-owner = 15, collective-residence = 30 }
+source = "Observed: 0.3 per cent of residents, American Indian and Alaska Native alone (American Community Survey 2024, five-year)"
+
+# The Arab community, a national minority of its own (R5 of ADR367).
+[[nations.nation]]
+key = "arab"
+oppressed = true
+settler = false
+persons_bps = { no-earner-nonowner = 762, earning-lower-paid-half = 698, earning-better-paid-forty = 627, earning-owner = 574, no-earner-owner = 574, collective-residence = 681 }
+source = "Observed: 120,640 residents of Arab ancestry, give or take 4,954 (American Community Survey 2024, five-year, B04006). The 2020 Census counts 139,751 of Middle Eastern or North African origin, a wider group. Yemen and Lebanon are the two largest birthplaces"
+
+# Third World migrants (R6 of ADR367): people whose nations are elsewhere and who are held down here.
+[[nations.nation]]
+key = "migrants"
+oppressed = true
+settler = false
+persons_bps = { no-earner-nonowner = 277, earning-lower-paid-half = 289, earning-better-paid-forty = 421, earning-owner = 746, no-earner-owner = 746, collective-residence = 370 }
+also_counted_bps = 1471
+source = "Observed: 65,589 residents born in Latin America outside Mexico, in Africa outside the north, or in Asia outside its west, Japan, Korea, Taiwan and Hong Kong (American Community Survey 2024, five-year, B05006). Derived: 9,649 of them born in Africa or the Caribbean are counted in the Black nation too"
 
 [economy_adjustment]
 enabled = true

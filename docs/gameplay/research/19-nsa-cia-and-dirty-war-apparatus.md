@@ -139,7 +139,7 @@ appropriations unless exposed!).
 #### Mode 4: Phoenix Program / `DENIABLE_LIQUIDATION`
 - **Mechanism:** Where the FBI arrests a leader (creating a public trial that the player can turn into a
   Tribune exposure) and the Army bombs a block (creating massive collateral backfire), the CIA uses a
-  comprador paramilitary (like Dick Wilson's GOONs at Pine Ridge, `reports/heat-system-dossier.md` §1.2) or
+  comprador paramilitary (like Dick Wilson's GOONs at Pine Ridge, `docs/gameplay/research/heat-system-dossier.md` §1.2) or
   a staged "street crime / suicide in custody" to kill a **Sparrow Singleton** (an irreplaceable bridge
   leader) with **zero initial state attribution**.
 - **The Hoover–Dulles Turf War:**

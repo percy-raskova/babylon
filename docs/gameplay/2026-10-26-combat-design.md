@@ -5,7 +5,7 @@ implementation explicitly NOT authorized. This document is the authority
 the implementation plan will argue from. Research briefings it rests on:
 `research/16` (PPW and dual power), `26` (RAND COIN doctrine), `27`
 (endings and violence logic), `30` (people's-war operational grammar),
-plus the kinetic-warfare doctrine (`ai/epochs/epoch3/kinetic-warfare.yaml`)
+plus the kinetic-warfare doctrine (`docs/gameplay/waiting/epoch3-visions/kinetic-warfare.yaml`)
 as superseded-where-noted. Briefings 28, 29, 31 folded 2026-10-26;
 briefing 32 (Lawvere) landed 2026-10-26 with a refutation, recorded
 in O1; briefings 28, 29, 31 folded 2026-10-26.
@@ -238,7 +238,7 @@ Verify and Allocate are Orient; Load out and Seal are Decide; Reckoning
 is Act; the Long Tail is the feedback that re-opens Observe. (Director,
 2026-10-26: "the basic gameplay loop is OODA" — approved as the
 loop's identity.) This instantiates the pre-existing formalism
-(`ai/THE_FORMALISM.md`): OODA is the rate limiter (I.17) — capacity
+(`docs/theory/THE_FORMALISM.md`): OODA is the rate limiter (I.17) — capacity
 per tick paces every verb program, chains sequenced across ticks,
 never burst, which is what the Seal rule enforces; verbs are atomic
 (no macro-verbs, no scripted combos), which is what the atomic

@@ -303,9 +303,9 @@ def _dev_metadata() -> dict[str, object]:
         [
             {
                 "id": "light",
-                "name": "babylon-rtd",
+                "name": "babylon-light",
                 "targets": [
-                    {"kind": ["lib"], "name": "babylon_rtd"},
+                    {"kind": ["lib"], "name": "babylon_light"},
                     {"kind": ["test"], "name": "canonical_vectors"},
                     {"kind": ["test"], "name": "new_contract"},
                 ],

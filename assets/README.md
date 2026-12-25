@@ -133,7 +133,7 @@ the integration guide.
 
 ## Sonic identity
 
-Follows `ai/epochs/epoch3/music-system.yaml`: root note **E**; the Phrygian ♭2
+Root note **E**; the Phrygian ♭2
 (E–F) is denial; the tritone **E–B♭ is the crisis signal**; minor→major resolution
 is reserved for revolutionary outcomes; harmony is solidarity, unison is conformity;
 CC93 chorus = solidarity, CC94 detune = atomization, CC71 resonance = repression.

@@ -197,15 +197,13 @@ pytest_out.txt
 ast_usages.txt
 /kimi-debug-session_*.zip
 
-# Claude's scratch space (ai/ tree is Claude-owned; scratch contents are ephemeral)
-ai/scratch/*
-!ai/scratch/README.md
+# An agent's scratch space
+ai/scratch/
 # Local knowledge-tool state and Percy's private research inbox.
 /ai/.obsidian/
 /ai/_inbox/phil-neel/
 
-# ai/_inbox is the owner's drop-zone (parsed items → ai/_inbox/archive/). Keep the
-# text notes tracked, but babylon_books/ is 555 MB of reference PDFs — never commit it.
+# 555 MB of reference books. Never commit them.
 ai/_inbox/babylon_books/
 
 dev_harness.png

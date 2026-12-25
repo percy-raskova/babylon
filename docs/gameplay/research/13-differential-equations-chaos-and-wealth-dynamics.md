@@ -21,7 +21,7 @@ stipulated response shapes, no new BSL primitive.
 `CONSTITUTION.md:120-122`: "Historical data can set envelopes, scales, priors, and comparison cases. It
 must not silently set a mechanic's response shape or dictate its result."
 
-`ai/THE_FORMALISM.md` §VII.1 turns that into an admission test. There is a **feel** region
+`docs/theory/THE_FORMALISM.md` §VII.1 turns that into an admission test. There is a **feel** region
 $\Theta^{\ast}$ — the coefficient points at which every law of Parts I–V still holds — and the laws are
 $\forall \theta \in \Theta^{\ast}$ statements. A legitimate knob moves the system *inside* $\Theta^{\ast}$
 and changes only tempo: "The theorem is scale-free; the knob is pure tempo. … leaving $\Theta^{\ast}$ is
@@ -620,7 +620,7 @@ Each is reproducible with `sqlite3 -readonly`.
 
 **Repository.** `CONSTITUTION.md` (Art. IV, Art. V) · `docs/reference/class-dynamics.rst` (full) ·
 `docs/reference/formulas.rst:150-260` · `docs/concepts/dpd-lifecycle-circuit.rst` (full) ·
-`docs/commentary/theoretical-foundations.rst:140-200` · `ai/THE_FORMALISM.md:515-535, 780-812` ·
+`docs/commentary/theoretical-foundations.rst:140-200` · `docs/theory/THE_FORMALISM.md:515-535, 780-812` ·
 `ai/bsl-architecture-standard.md:500-680` (emergence diagram, ADR173/ADR175 posture) ·
 `ai/decisions/ADR173_...yaml`, `ADR175_...yaml` · `content/scenarios/michigan/defines.toml` (full) ·
 `content/scenarios/*/*.bsl` (4 files, 44 lines) · `rust/crates/babylon-bsl/src/` and

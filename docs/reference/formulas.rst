@@ -664,7 +664,7 @@ reproduction schema — :py:attr:`~babylon.domain.economics.tensor.ValueTensor4x
 and :py:attr:`~babylon.domain.economics.tensor.ValueTensor4x3.organic_composition` —
 rather than taking bare floats. (The standalone Epoch-2 placeholder
 functions were retired by the fork-reconciliation ledger, F12; the planned
-per-node wiring lives in ``ai/epochs/epoch3/epoch2-trpf.yaml``.)
+per-node wiring lives in ``docs/gameplay/waiting/epoch3-visions/epoch2-trpf.yaml``.)
 
 Formula-to-System Mapping
 -------------------------

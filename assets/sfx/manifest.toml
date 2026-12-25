@@ -11,7 +11,7 @@
 #                                     # multiple points for sweeps
 #   ccs   = [channel, controller, start, value]
 # Channel 9 is GM percussion (program column ignored; pitch = drum map).
-# Sonic identity (ai/epochs/epoch3/music-system.yaml): root E; Phrygian flat-2 = dread;
+# Sonic identity (assets/README.md): root E; Phrygian flat-2 = dread;
 # tritone E-Bb = crisis; minor->major resolution reserved for revolutionary outcomes;
 # CC93 chorus = solidarity, CC94 detune = atomization (semantic record — audible
 # devices always back it, since not every synth renders CC94), CC71 resonance =

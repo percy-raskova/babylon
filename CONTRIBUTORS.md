@@ -203,8 +203,7 @@ made a choice. Add a new ADR for a new architecture decision.
 
 <!-- Vale: this paragraph preserves exact authority and repository path terms. -->
 <!-- vale ste.UnapprovedWords = NO -->
-Linear alone owns current status and work. `ai/state.yaml` is historical
-implementation evidence, and `project/` is non-live context.
+Linear alone owns current status and work.
 <!-- vale ste.UnapprovedWords = YES -->
 
 Do not report a planned system as complete. Check the source behavior and an

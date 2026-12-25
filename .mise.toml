@@ -102,7 +102,7 @@ export PATH="$PWD/rust/target/debug:$PATH"
 BABYLON_RUNTIME_DSN="host=127.0.0.1 port=5433 dbname=babylon_test user=test password=test" babylon-runtime bootstrap
 if [ ! -f data/sqlite/marxist-data-3NF.sqlite ]; then
   echo "WARN: reference DB missing at data/sqlite/marxist-data-3NF.sqlite"
-  echo "      (reference-data tooling needs it; see project/04-data-program-098.md)"
+  echo "      (only the reference-data tools need it)"
 fi
 echo ""
 echo "Setup complete. Validate a disposable database with: mise run test:rust-postgres"

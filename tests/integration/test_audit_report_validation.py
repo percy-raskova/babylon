@@ -17,11 +17,7 @@ import pytest
 
 _REPORTS_DIR = Path(__file__).resolve().parents[2] / "reports" / "ingest"
 _AUDIT_SCHEMA_PATH = (
-    Path(__file__).resolve().parents[2]
-    / "specs"
-    / "067-qcew-ownership-normalization"
-    / "contracts"
-    / "audit_report.schema.json"
+    Path(__file__).resolve().parents[2] / "contracts" / "qcew_normalization_audit.schema.json"
 )
 
 

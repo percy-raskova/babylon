@@ -8,6 +8,7 @@ use crate::michigan_content::MichiganContentPreset;
 use crate::runtime::session;
 use crate::stored_tick::{CapturedGraphState, StoredTickReadSource};
 use babylon_graph::stable_state::{self, StableGraphState, StableGraphStateRowsInput};
+use babylon_kernel::content_digest;
 use uuid::Uuid;
 
 const SCOPE: &str = "membership/proof";
@@ -78,8 +79,8 @@ fn stored_membership_rows_read_back_inside_one_transaction() {
         .expect("the fixture graph composes its component digests");
     let keyframe = GraphKeyframe::compose(&written).expect("the fixture graph compresses");
     let reference = GraphSectionReference {
-        decoded_length: written.canonical_bytes().len(),
-        sha256: written.digest().into_bytes(),
+        decoded_length: written.stored_bytes().len(),
+        sha256: content_digest::sha256_of(written.stored_bytes()),
     };
 
     // The whole exchange stays inside one transaction that is rolled back: the
@@ -105,7 +106,7 @@ fn stored_membership_rows_read_back_inside_one_transaction() {
     // Reload: the keyframe admits against the reference and the stored digests,
     // and gives back the whole graph, every membership value included.
     let reloaded = reload(&mut tx, campaign, reference);
-    assert_eq!(reloaded.canonical_bytes(), written.canonical_bytes());
+    assert_eq!(reloaded, written);
     assert_eq!(
         reloaded.rows().membership_f64(),
         written.rows().membership_f64()

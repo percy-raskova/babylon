@@ -311,7 +311,7 @@ fn qualify_archive_history(
     };
     assert!(page
         .markdown
-        .contains("Observed period 2; acquired period 3"));
+        .contains("Seen in period 2; it reached us in period 3"));
     assert!(!page.markdown.contains("provider inventory"));
     assert!(page.atoms.iter().any(|atom| atom.signal_key() == "subject"
         && atom.evidence_class() == ArchiveEvidenceClass::Designed));
@@ -329,8 +329,8 @@ fn qualify_archive_history(
     else {
         panic!("held organizer evidence is not ready")
     };
-    assert!(!historical.markdown.contains("acquired period 3"));
-    assert!(historical.markdown.contains("decreased"));
+    assert!(!historical.markdown.contains("it reached us in period 3"));
+    assert!(historical.markdown.contains(" hours, down from "));
 }
 
 fn qualify_contact_and_pause(runtime: &mut DurableMaterialRuntime) {
@@ -1129,7 +1129,7 @@ pub(crate) mod state_opponent {
         assert_eq!(
             current_page
                 .markdown
-                .contains("published check-in records a City PD visit"),
+                .contains("public check-in log shows City PD at this workplace"),
             expected_visit
         );
         let historical = ArchiveReadScope::committed(campaign, 1, p1_hash).expect("P1 scope");
@@ -1144,7 +1144,7 @@ pub(crate) mod state_opponent {
         };
         assert!(!prior_page
             .markdown
-            .contains("published check-in records a City PD visit"));
+            .contains("public check-in log shows City PD at this workplace"));
     }
 
     fn assert_paid_encounter(

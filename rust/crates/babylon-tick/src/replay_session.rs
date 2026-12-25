@@ -974,6 +974,7 @@ impl<G: GraphSubstrate + CanonicalState + AllocatorState + DetachedCopy> ReplayT
                     if STAFFING_FIELDS.contains(&field.as_str())
                         || STANDING_FIELDS.contains(&field.as_str())
                         || crate::labour_access::ENGINE_FIELDS.contains(&field.as_str())
+                        || crate::prisons::ENGINE_FIELDS.contains(&field.as_str())
                         || crate::farmland::ENGINE_FIELDS.contains(&field.as_str())
                     {
                         return Err(ReplayTickError::MaterialBase(
@@ -1404,7 +1405,7 @@ impl ReplayTickSession<HypergraphStore> {
         let mut graph = self.graph.detached_copy();
         graph.restore_stable_state(&self.resolver, graph_state)?;
         let restored_graph = stable_state::encode_stable_graph_state(&graph, &self.resolver)?;
-        if restored_graph.canonical_bytes() != graph_state.canonical_bytes() {
+        if restored_graph.stored_bytes() != graph_state.stored_bytes() {
             return Err(ReplayTickError::CheckpointMismatch {
                 section: "stable graph",
             });
@@ -2631,7 +2632,7 @@ mod tests {
                 .advance(&mut sink, &actions)
                 .expect("the fixture advances the authored period");
             (
-                report.result_stable_graph().canonical_bytes().to_vec(),
+                report.result_stable_graph().stored_bytes().to_vec(),
                 report.result_registers().canonical_bytes().to_vec(),
                 report.payload().canonical_bytes().to_vec(),
                 report.tick_content_hash(),
@@ -2702,7 +2703,7 @@ mod tests {
                 .expect("the fixture advances the authored period");
             assert_eq!(
                 (
-                    recovered.result_stable_graph().canonical_bytes(),
+                    recovered.result_stable_graph().stored_bytes(),
                     recovered.result_registers().canonical_bytes(),
                     recovered.payload().canonical_bytes(),
                     recovered.tick_content_hash(),

@@ -348,7 +348,7 @@ fn a_campaign_with_membership_values_restores_them() {
         .stable_graph_state()
         .expect("the committed session has a stable graph state");
     assert_eq!(stored.rows().membership_f64().len(), 2);
-    let bytes = stored.canonical_bytes().to_vec();
+    let bytes = stored.stored_bytes().to_vec();
     let world_hash = runtime
         .session()
         .current_world_hash()
@@ -370,7 +370,7 @@ fn a_campaign_with_membership_values_restores_them() {
         .graph_session()
         .stable_graph_state()
         .expect("the reopened session has a stable graph state");
-    assert_eq!(restored.canonical_bytes(), bytes.as_slice());
+    assert_eq!(restored.stored_bytes(), bytes.as_slice());
     assert_eq!(
         restored.rows().membership_f64(),
         stored.rows().membership_f64()

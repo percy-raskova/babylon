@@ -969,8 +969,11 @@ impl ClosedMaterialPeriod {
             let withheld = crate::orders::withheld_by_site(&self.transition.orders)?;
             staffed.pay_steps = crate::adjustment::employers_decide(
                 economy,
-                self.closing_period(),
-                &self.transition.income,
+                crate::adjustment::ClosedPeriod {
+                    period: self.closing_period(),
+                    income: &self.transition.income,
+                    public_budgets: &self.transition.public_budgets,
+                },
                 &withheld,
                 contracted,
                 &staffed,

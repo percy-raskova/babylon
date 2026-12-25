@@ -21,6 +21,7 @@ use crate::material_world::{
     ClassHoursRegister, CountyReviewRegister, EngagementOffer, MaterialWorldError,
     MaterialWorldRegister, PayFightAsks, PayFightRegister, PreparedMaterialWorld,
 };
+use crate::prisons::{self, PrisonError};
 use crate::public_venue::AdmittedPublicVenueSource;
 use crate::replay_session::{
     IdentifiedTickReport, PreparedReplayCommitError, PreparedReplayTick, ReplayCommitDisposition,
@@ -93,6 +94,8 @@ pub enum MaterialBaseError {
         rule_id: String,
         field: String,
     },
+    /// The jails and prisons (ADR450).
+    Prisons(PrisonError),
     CompanyFieldOwner {
         rule_id: String,
         field: String,
@@ -146,6 +149,11 @@ impl From<FoodStampsError> for MaterialBaseError {
         Self::FoodStamps(Box::new(error))
     }
 }
+impl From<PrisonError> for MaterialBaseError {
+    fn from(error: PrisonError) -> Self {
+        Self::Prisons(error)
+    }
+}
 impl From<MaterialStaffingError> for MaterialBaseError {
     fn from(error: MaterialStaffingError) -> Self {
         Self::Staffing(error)
@@ -171,6 +179,8 @@ pub(crate) struct MaterialBaseClose {
     pub(crate) land_writes: Vec<AuditReceipt>,
     /// The writes of what each household needs and has; empty unless the graph has food stamps (ADR404).
     pub(crate) need_writes: Vec<AuditReceipt>,
+    /// The writes on the jails and prisons; empty unless the graph has them (ADR450).
+    pub(crate) prison_writes: Vec<AuditReceipt>,
     /// The class reading's audit receipts and the homes'; empty unless the graph carries either layer.
     pub(crate) class_writes: Vec<AuditReceipt>,
     /// The household pools with persons at the revolutionary corner this period (ADR368); empty
@@ -179,6 +189,8 @@ pub(crate) struct MaterialBaseClose {
     /// The household pools with persons who would inform for City PD this period (ADR369); empty
     /// unless the graph carries the class layer.
     pub(crate) informants: Vec<EngagementInformant>,
+    /// The county's homes as the period closed, where the graph holds any.
+    pub(crate) homes: Option<Homes>,
 }
 
 pub(crate) struct MaterialBaseInputs<'a> {
@@ -654,6 +666,7 @@ impl MaterialBaseInputs<'_> {
         )?;
         class_writes.extend(home_writes);
         let lives = RegionLife::read(&access, self.opening.state(), &transition, &wage_hours)?;
+        let prison_writes = prisons::publish(graph, context, self.opening, &transition)?;
         let land_writes = self.record_harvests(graph, context, &farmland, &transition)?;
         let mut world = self.opening.prepare_transition(
             self.catalog,
@@ -665,7 +678,6 @@ impl MaterialBaseInputs<'_> {
             class_hours,
         )?;
         world.read_landlords(Homes::disclosed(homes.as_ref(), self.opening));
-        let world = world.with_pay_steps(pay_steps);
         let company_writes = publish_companies(graph, context, &world)?;
         let region_writes = labour_access::publish(
             graph,
@@ -679,15 +691,17 @@ impl MaterialBaseInputs<'_> {
             world.register().completed_tick(),
         )?;
         Ok(MaterialBaseClose {
-            world,
+            world: world.with_pay_steps(pay_steps),
             staffing: effects,
             company_writes,
             region_writes,
             land_writes,
             need_writes,
+            prison_writes,
             class_writes,
             sanctuary,
             informants,
+            homes,
         })
     }
 }

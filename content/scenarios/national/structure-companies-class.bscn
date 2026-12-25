@@ -1,5 +1,5 @@
 (scenario economy/national-world
-  (defvocabulary NodeType (TERRITORY BUSINESS HOUSEHOLD SOCIAL_CLASS ORGANIZATION PARTICIPANT_BODY COMPANY CLASS_BODY REGION COUNTRY LANDLORD HOUSING_COURT LAND))
+  (defvocabulary NodeType (TERRITORY BUSINESS HOUSEHOLD SOCIAL_CLASS ORGANIZATION PARTICIPANT_BODY COMPANY CLASS_BODY REGION COUNTRY LANDLORD HOUSING_COURT LAND PRISON))
   (defvocabulary HyperedgeType (ORGANIZATION_BODY WORKFORCE OWNERS CLASS TENANCY HOLDERS MORTGAGE HOLDING))
   (defvocabulary EdgeType (CONTACT))
   (defenum OrgKind (STATE_APPARATUS BUSINESS POLITICAL_FACTION CIVIL_SOCIETY))
@@ -196,4 +196,79 @@
   (deffield household/children int extensive)
   (deffield household/out-of-work int extensive)
   (deffield household/food-stamps real extensive)
-  (deffield household/food-stamps-persons int extensive))
+  (deffield household/food-stamps-persons int extensive)
+  ; A jail or a prison, a workplace that a public agency holds (ADR450). Its code names it, from 1, in the order of
+  ; `prisons.toml`; its kind is 1 for a county's jail and 2 for a state prison, and its
+  ; county is the five-digit code of the one it stands in. The people it holds stay in their class
+  ; and in their household group. Persons, periods and hours are whole numbers.
+  (defenum OrganizingInside (QUIET STEADY SURGE))
+  (deffield prison/code int intensive)
+  (deffield prison/kind int intensive)
+  (deffield prison/county int intensive)
+  (deffield prison/held int extensive)
+  ; Those of them who are organized, and the families outside who are organized with them.
+  (deffield prison/members int extensive)
+  (deffield prison/families int extensive)
+  ; Officers at work, and what it opened with: the posts there are, those filled, the people held and what a year costs.
+  (deffield prison/officers int extensive)
+  (deffield prison/posts int extensive)
+  (deffield prison/officers-open int extensive)
+  (deffield prison/held-open int extensive)
+  (deffield prison/year-dollars int extensive)
+  ; The last period's doors, in persons: taken in from the street, leaving, sent on to prison, coming to prison from the
+  ; other counties' courts and from parole, arrived here, and gone home. A retaken prison's people are on their way for
+  ; a period.
+  (deffield prison/taken int extensive)
+  (deffield prison/leaving int extensive)
+  (deffield prison/sent int extensive)
+  (deffield prison/elsewhere int extensive)
+  (deffield prison/arrived int extensive)
+  (deffield prison/released int extensive)
+  (deffield prison/moved int extensive)
+  (deffield prison/moved-members int extensive)
+  (deffield prison/in-transit int extensive)
+  (deffield prison/in-transit-members int extensive)
+  ; Where it stands: 0 quiet, 1 the people held have risen and hold it, 2 a settlement, 3 the State retook it; and the
+  ; period in which that began. Then the organized it would take to rise now, 0 where none would do, and what the last
+  ; uprising came to.
+  (deffield prison/standing int intensive)
+  (deffield prison/since int intensive)
+  (deffield prison/rises-from int extensive)
+  (deffield prison/rose-with int extensive)
+  (deffield prison/outside-hours int extensive)
+  (deffield prison/force-hours int extensive)
+  (deffield prison/freed int extensive)
+  (deffield prison/dead int extensive)
+  (deffield prison/deaths int extensive)
+  ; What the engine measures at each close: the hours of public work paid for in the prison's county or state and the
+  ; people out of work there, now and at the first close, and the hours the organization sent here, for study and for
+  ; families.
+  (deffield prison/public-hours int extensive)
+  (deffield prison/public-hours-open int extensive)
+  (deffield prison/workless int extensive)
+  (deffield prison/workless-open int extensive)
+  (deffield prison/study-hours int extensive)
+  (deffield prison/family-hours int extensive)
+  ; Counts at the opening, from public records (`prisons.toml`), in parts of 10,000 where they are shares.
+  (deffield prison/intake-open int extensive)
+  (deffield prison/leave-bps int intensive)
+  (deffield prison/sent-bps int intensive)
+  (deffield prison/elsewhere-bps int intensive)
+  (deffield prison/workless-bps int intensive)
+  (deffield prison/share-from int intensive)
+  (deffield prison/share-to int intensive)
+  (deffield prison/visited-bps int intensive)
+  (deffield prison/death-bps int intensive)
+  ; Designed prices (Amendment AO, ADR451): hours, periods, people an officer can hold by force, and shares.
+  (deffield prison/post-hours int intensive)
+  (deffield prison/member-hours int intensive)
+  (deffield prison/rising-hours int intensive)
+  (deffield prison/recruit-hours int intensive)
+  (deffield prison/search-hours int intensive)
+  (deffield prison/search-bps int intensive)
+  (deffield prison/shift-hours int intensive)
+  (deffield prison/control-capacity int intensive)
+  (deffield prison/organized-bps int intensive)
+  (deffield prison/hold-bps int intensive)
+  (deffield prison/hold-periods int intensive)
+  (deffield prison/terms-periods int intensive))

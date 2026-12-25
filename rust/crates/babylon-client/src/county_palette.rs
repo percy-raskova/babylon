@@ -7,6 +7,7 @@ use bevy::prelude::Color;
 use serde::Deserialize;
 
 use crate::atlas::CountyAtlas;
+use crate::map::UsState;
 use crate::observer_theme as theme;
 
 const ATLAS_BYTES: &[u8] = include_bytes!(concat!(
@@ -111,8 +112,87 @@ pub(crate) fn color(fips: &str) -> Color {
         .color(fips)
 }
 
+/// The fill of a whole state where the map shows the country by state: one of the same four, and
+/// never that of a state it touches.
+///
+/// # Panics
+/// If the embedded atlas is malformed or its states cannot be told apart in four fills.
+pub(crate) fn state_color(state: UsState) -> Color {
+    static FILLS: OnceLock<[usize; UsState::COUNT]> = OnceLock::new();
+    COLORS[FILLS.get_or_init(|| {
+        let atlas = CountyAtlas::parse(ATLAS_BYTES)
+            .unwrap_or_else(|error| panic!("state palette atlas admission failed: {error}"));
+        state_fills(&state_borders(&atlas)).expect("four fills tell the states apart")
+    })[state.row()]]
+}
+
+/// Which states touch, by the counties that touch across their border.
+fn state_borders(atlas: &CountyAtlas) -> [[bool; UsState::COUNT]; UsState::COUNT] {
+    let mut touch = [[false; UsState::COUNT]; UsState::COUNT];
+    let state = |index| {
+        atlas
+            .county(index)
+            .and_then(|county| UsState::of_county(county.fips))
+    };
+    for index in 0..atlas.len() {
+        for &other in atlas.neighbors(index) {
+            if let (Some(a), Some(b)) = (state(index), state(other as usize)) {
+                if a != b {
+                    touch[a.row()][b.row()] = true;
+                    touch[b.row()][a.row()] = true;
+                }
+            }
+        }
+    }
+    touch
+}
+
+/// A fill for each state, no two that touch alike. It fills the most constrained state first and
+/// steps back when none is left, so the same borders always give the same fills.
+fn state_fills(
+    touch: &[[bool; UsState::COUNT]; UsState::COUNT],
+) -> Option<[usize; UsState::COUNT]> {
+    fn fill(
+        touch: &[[bool; UsState::COUNT]; UsState::COUNT],
+        fills: &mut [Option<usize>; UsState::COUNT],
+    ) -> bool {
+        let taken = |fills: &[Option<usize>; UsState::COUNT], state: usize| {
+            let mut taken = [false; COLORS.len()];
+            for (other, fill) in fills.iter().enumerate() {
+                if let Some(fill) = fill.filter(|_| touch[state][other]) {
+                    taken[fill] = true;
+                }
+            }
+            taken
+        };
+        let Some(state) = (0..UsState::COUNT)
+            .filter(|&state| fills[state].is_none())
+            .max_by_key(|&state| {
+                let used = taken(fills, state).iter().filter(|used| **used).count();
+                let borders = touch[state].iter().filter(|touch| **touch).count();
+                (used, borders, std::cmp::Reverse(state))
+            })
+        else {
+            return true;
+        };
+        for (choice, used) in taken(fills, state).into_iter().enumerate() {
+            if !used {
+                fills[state] = Some(choice);
+                if fill(touch, fills) {
+                    return true;
+                }
+            }
+        }
+        fills[state] = None;
+        false
+    }
+    let mut fills = [None; UsState::COUNT];
+    fill(touch, &mut fills).then(|| fills.map(|fill| fill.expect("every state took a fill")))
+}
+
 #[cfg(test)]
 mod tests {
+    use super::{state_borders, state_fills, CountyAtlas, UsState};
     use super::{CountyPalette, ATLAS_BYTES, COLORS, PALETTE_JSON};
     use serde_json::Value;
 
@@ -123,6 +203,20 @@ mod tests {
         for county in &palette.counties {
             assert_eq!(palette.color(&county.fips), super::color(&county.fips));
             assert!(COLORS.contains(&palette.color(&county.fips)));
+        }
+    }
+
+    #[test]
+    fn no_two_states_that_touch_share_a_fill() {
+        let touch = state_borders(&CountyAtlas::parse(ATLAS_BYTES).expect("the embedded atlas"));
+        let fills = state_fills(&touch).expect("four fills are enough");
+        let row = |county| UsState::of_county(county).expect("a state").row();
+        assert!(touch[row("26163")][row("39095")], "Michigan touches Ohio");
+        assert!(!touch[row("26163")][row("48001")], "and not Texas");
+        for (a, borders) in touch.iter().enumerate() {
+            for (b, touches) in borders.iter().enumerate() {
+                assert!(!touches || fills[a] != fills[b], "{a} and {b}");
+            }
         }
     }
 

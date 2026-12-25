@@ -10,7 +10,7 @@ use crate::national_counties::NationalCountyReference;
 use crate::national_economy::companies::{CompanyCapture, CompanyFinances};
 use crate::national_economy::grain::NationalGenerationWitness;
 use crate::national_economy::homes::HomesOpening;
-use crate::national_economy::{GameAbroadPolitics, GameLand, NationalGamePolicy};
+use crate::national_economy::{GameAbroadPolitics, GameLand, GamePrisons, NationalGamePolicy};
 use crate::national_economy::{NationalAidCapture, NationalSupportClaimant};
 use crate::national_household_allocation::HouseholdBudgetKey;
 use crate::national_household_refinement::NationalDetailPartition;
@@ -47,6 +47,8 @@ pub(super) struct NationalSources {
     pub(super) abroad_politics: Option<GameAbroadPolitics>,
     /// Each place's farmland (ADR440).
     pub(super) land: Option<GameLand>,
+    /// The jails and prisons (ADR450).
+    pub(super) prisons: Option<GamePrisons>,
     /// Authored foreground identities and counted background cohorts fixed at opening.
     pub(super) detail: NationalDetailPartition,
     cohorts: NationalCohortReference,
@@ -67,6 +69,7 @@ impl NationalSources {
             self.abroad_politics.as_ref(),
             self.land.is_some(),
             self.homes.is_some(),
+            self.prisons.as_ref(),
         )
     }
 }
@@ -161,6 +164,7 @@ impl NationalSources {
                 homes: opening.homes,
                 abroad_politics: policy.abroad_politics.clone(),
                 land: policy.land.clone(),
+                prisons: policy.prisons.clone(),
                 detail: opening.detail,
                 counties,
                 cohorts,

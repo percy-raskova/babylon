@@ -318,7 +318,7 @@ fn the_report_gives_what_the_last_reading_holds() {
         "Members · 4",
         "Agreements · 2 made · 1 in force at period 3",
         "Contacts · Fixture workplace contacts · Fixture neighborhood contacts",
-        "Practice receipts · 12",
+        "Things we did · 12",
         "Reports · 7",
         "Organizer-hours · 16 a period",
         "THE PAY FIGHT",
@@ -327,7 +327,7 @@ fn the_report_gives_what_the_last_reading_holds() {
         "Strike fund · $1,250",
         "Dues collected in the final period · $12.50 from 4 member households",
         "Strike pay paid in the final period · $3,100 to 2 member households",
-        "Dues and strike pay over the campaign · not known. The view carries the receipts of the final period only.",
+        "Dues and strike pay over the campaign · not known. This save holds the last period's figures only.",
         "THE STATE",
         "City PD · 1 public check-in at Fixture workplace through period 3",
         "THE WORLD",
@@ -376,8 +376,8 @@ fn a_value_the_client_does_not_hold_is_missing_with_its_reason_and_never_zero() 
     });
     let report = self::report(&app);
     for line in [
-        "Dues collected in the final period · not known. The world did not disclose the receipts of the period that closed.",
-        "Strike pay paid in the final period · not known. The world did not disclose the receipts of the period that closed.",
+        "Dues collected in the final period · not known. This save doesn't hold the last period's figures.",
+        "Strike pay paid in the final period · not known. This save doesn't hold the last period's figures.",
     ] {
         assert!(report.contains(line), "missing {line:?} in:\n{report}");
     }
@@ -395,7 +395,7 @@ fn a_value_the_client_does_not_hold_is_missing_with_its_reason_and_never_zero() 
         ),
         "{report}"
     );
-    assert!(!report.contains("Practice receipts"), "{report}");
+    assert!(!report.contains("Things we did"), "{report}");
     assert!(!report.contains("City PD ·"), "{report}");
 }
 
@@ -491,7 +491,7 @@ fn a_complete_campaign_shows_its_end_in_place_of_choices() {
         "{report}"
     );
     assert!(
-        report.contains("Fixture collective at period 260"),
+        report.contains("Fixture collective in period 260"),
         "{report}"
     );
     assert!(card_displays(&mut app)
@@ -507,6 +507,10 @@ pub(crate) mod strike_fund_tests;
 /// The world abroad's tests, here for the same reason.
 #[path = "abroad_tests.rs"]
 mod abroad_tests;
+
+/// The tests of the jails and prisons, here for the same reason.
+#[path = "prisons_tests.rs"]
+pub(super) mod prisons_tests;
 
 /// The land's tests, here for the same reason.
 #[path = "land_tests.rs"]

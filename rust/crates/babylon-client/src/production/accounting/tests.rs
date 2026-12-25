@@ -54,7 +54,7 @@ fn physical_books_keep_cash_unknown_and_replies_follow_the_selected_generation()
     view.receive(&scope, Ok(physical.clone()));
     assert!(!view.text().contains("Physical books only"));
     view.receive(&later, Err(JournalError::CoverageAbsent));
-    assert!(view.text().contains("have not been published"));
+    assert!(view.text().contains("are being written"));
     view.receive(&later, Ok(physical));
     assert!(view.text().contains("Physical books only"));
     let mut investment = later.clone();

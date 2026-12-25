@@ -95,7 +95,7 @@ fn the_cards_of_agitation_take_the_views_hexes_and_state_hours_and_readiness() {
             (
                 neighbourhood,
                 format!(
-                    "Cost: 2 of our {hours} promised organizer-hours\nReadiness: neighbourhood 4 of 16 · workplace 7 of 16"
+                    "Cost: 2 of our {hours} promised organizer-hours\nReadiness: neighborhood 4 of 16 · workplace 7 of 16"
                 )
             ),
         ]

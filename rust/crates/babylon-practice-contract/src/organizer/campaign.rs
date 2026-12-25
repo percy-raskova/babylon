@@ -634,7 +634,7 @@ pub(super) fn members_go(config: &OrganizerConfig, state: &OrganizerState) -> Or
 
 /// Whether the roster holds a member slice that can give contact hours (ADR363 R2): the campaign
 /// keeps a book, writes contact hours, offers a call and takes dues.
-fn has_members_to_send(config: &OrganizerConfig, state: &OrganizerState) -> bool {
+pub(super) fn has_members_to_send(config: &OrganizerConfig, state: &OrganizerState) -> bool {
     let (Some(terms), Some(book)) = (&config.organization, &state.organization) else {
         return false;
     };
@@ -941,6 +941,7 @@ pub(super) fn send_members(
     to: OrganizerMemberHours,
     period: u64,
 ) -> Result<(), OrganizerError> {
+    next.prison_work = None;
     let from_land = next.members_on_common_land;
     next.members_on_common_land = to == OrganizerMemberHours::CommonLand;
     let campaign = if next.members_on_common_land {
@@ -968,7 +969,11 @@ pub(super) fn record_member_contacts(
     }
     let period = state.period;
     let campaign = standing_mut(config, state, period)?;
-    for row in contacts.iter().filter(|row| !row.on_common_land) {
+    // The hours given at a prison or on common land carry no programme (ADR452, ADR441).
+    for row in contacts
+        .iter()
+        .filter(|row| !row.on_common_land && row.at_prison.is_none())
+    {
         if row.at_doors {
             campaign.doors = campaign
                 .doors
@@ -1078,9 +1083,10 @@ pub(super) const fn outcome_without_act(receipt: &OrganizerReceipt) -> bool {
             !matches!(receipt.choice, OrganizerChoice::FileCandidacy { .. })
         }
         OrganizerOutcome::CanvassMade => !matches!(receipt.choice, OrganizerChoice::Canvass { .. }),
-        OrganizerOutcome::MembersSent => {
-            !matches!(receipt.choice, OrganizerChoice::SendMembers { .. })
-        }
+        OrganizerOutcome::MembersSent => !matches!(
+            receipt.choice,
+            OrganizerChoice::SendMembers { .. } | OrganizerChoice::SendToPrison { .. }
+        ),
         OrganizerOutcome::BillMoved => !matches!(receipt.choice, OrganizerChoice::MoveBill { .. }),
         _ => false,
     }

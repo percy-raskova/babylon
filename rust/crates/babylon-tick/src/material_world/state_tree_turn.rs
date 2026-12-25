@@ -69,7 +69,10 @@ impl StateTreeTurn {
 /// The force's paid time in one period: its positions' hours at its payroll, each times the share of the
 /// payroll paid, `paid` over `asked`, rounded down (ADR362 R7, the Director's ruling of 2026-12-10). `None`, a
 /// force whose payroll is paid inside its site's grant, has the whole.
-pub(crate) fn force_budget_paid(
+///
+/// # Errors
+/// Refuses a share that is not a part of what was asked, and a product that does not fit.
+pub fn force_budget_paid(
     config: &CityPdConfig,
     paid: Option<(i128, i128)>,
 ) -> Result<EventCost, CityPdRegisterError> {

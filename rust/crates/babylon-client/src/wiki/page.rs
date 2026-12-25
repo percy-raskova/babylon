@@ -58,7 +58,7 @@ use crate::palette;
 use crate::ui::dossier_card;
 use crate::ui::dossier_compose::{DossierSegment, DossierTone};
 use crate::wiki::card::{
-    self, CardOutcome, CardRequest, CardSpec, ClassReading, OrganizerKnowledge,
+    self, CardKindId, CardOutcome, CardRequest, CardSpec, ClassReading, OrganizerKnowledge,
 };
 use crate::wiki::cards::access;
 use crate::wiki::nav::{WikiNavigation, WikiPageRequested, WikiPageTarget};
@@ -82,6 +82,10 @@ const READ_IN_FLIGHT: &str = "Reading the committed observation…";
 
 /// What opens the one line that cites the read of every card on the page.
 const CITED: &str = "Every card on this page reads: ";
+
+/// The same line on a page with a card that reads a published count and not the period; that card names its
+/// own source and year.
+const CITED_OTHERS: &str = "Every other card on this page reads: ";
 
 /// The decision question of a page of this kind when the Archive holds no page of its subject:
 /// always so for a live kind (ADR354), and for a retained kind when the Archive answers that
@@ -990,14 +994,15 @@ fn wiki_card_rows(read: Option<&WikiPageRead>, title: &str) -> Vec<Vec<DossierSe
             }
         }
     }
-    // Every card of a page reads the page's one request, so one line cites them all. A page
-    // that read no card cites none.
-    if parts
-        .iter()
-        .any(|part| matches!(part, PagePart::Card(_, _)))
-    {
+    // Every card of a page reads the page's one request, so one line cites them all, but for a card
+    // that reads a published count. A page that read no other card cites none.
+    let kinds = parts.iter().filter_map(|part| match part {
+        PagePart::Card(spec, _) => Some(spec.kind),
+        PagePart::Text(_) => None,
+    });
+    if let Some(cited) = cited_by(kinds) {
         card_rows.push(line(
-            format!("{CITED}{}", card::citation(&read.request)),
+            format!("{cited}{}", card::citation(&read.request)),
             DossierTone::BoneDim,
         ));
     }
@@ -1007,6 +1012,17 @@ fn wiki_card_rows(read: Option<&WikiPageRead>, title: &str) -> Vec<Vec<DossierSe
         card_rows.push(line(NO_CARDS_YET, DossierTone::BoneDim));
     }
     card_rows
+}
+
+/// What opens the line that cites the page's read, for the cards it shows: none where no card reads the period.
+fn cited_by(kinds: impl Iterator<Item = CardKindId>) -> Option<&'static str> {
+    let (dated, reading): (Vec<_>, Vec<_>) =
+        kinds.partition(|kind| *kind == super::cards::county_industries::KIND);
+    match (dated.is_empty(), reading.is_empty()) {
+        (_, true) => None,
+        (true, false) => Some(CITED),
+        (false, false) => Some(CITED_OTHERS),
+    }
 }
 
 /// The parts the panel paints, from the template's blocks and the read's outcomes.
@@ -1788,6 +1804,16 @@ mod tests {
             archive: Some(archive_read(subject)),
             cards,
         }
+    }
+
+    #[test]
+    fn a_published_count_is_not_cited_as_the_period_s() {
+        use crate::wiki::cards::county_industries::KIND;
+        let other = CardKindId::new("county-work");
+        assert_eq!(cited_by([other].into_iter()), Some(CITED));
+        assert_eq!(cited_by([other, KIND].into_iter()), Some(CITED_OTHERS));
+        assert_eq!(cited_by([KIND].into_iter()), None);
+        assert_eq!(cited_by(std::iter::empty()), None);
     }
 
     #[test]

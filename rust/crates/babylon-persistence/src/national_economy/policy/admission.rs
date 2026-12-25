@@ -2,15 +2,16 @@ use super::builder_keys::{
     self, RawFund, RawHandling, RawKeys, RawLuxuryScale, RawMapBasis, RawOpeningCustom,
     RawPlaceGrant, RawProgram, RawWant,
 };
+use super::land::RawLand;
 use super::{
     GameAbroadPolitics, GameCargoWays, GameCommodity, GameCreditPolicy, GameDependencyProfile,
     GameEquipmentPolicy, GameFinancialPolicy, GameFreightPolicy, GameGoodsWay,
     GameHouseholdLifecyclePolicy, GameHouseholdPolicy, GameHouseholdTimePolicy, GameJourneyTiming,
     GameMachines, GameMarketPolicy, GameMechanization, GameNeed, GameOwnershipClaim,
-    GamePeripheryTechnique, GamePrice, GameProcurement, GameProfile, GameProfileWage,
-    GamePublicDebt, GameRecipe, GameServiceReach, GameWages, InitialAgeDistribution,
-    NationalGamePolicy, NationalGamePolicyError, OwnershipIssuer, MAX_POLICY_BYTES,
-    MAX_POLICY_BYTES_SCHEMA_8,
+    GamePeripheryTechnique, GamePrice, GamePrison, GamePrisonKind, GamePrisonPrices, GamePrisons,
+    GameProcurement, GameProfile, GameProfileWage, GamePublicDebt, GameRecipe, GameServiceReach,
+    GameWages, InitialAgeDistribution, NationalGamePolicy, NationalGamePolicyError,
+    OwnershipIssuer, MAX_POLICY_BYTES, MAX_POLICY_BYTES_SCHEMA_8,
 };
 use crate::national_economy::grain::NationalGrainError;
 use crate::national_economy::grain::NationalGrainGeneration;
@@ -91,7 +92,9 @@ struct RawPolicy {
     equipment_ways: Option<RawEquipmentWays>,
     class_hypergraph: Option<RawClassHypergraph>,
     abroad: Option<RawAbroad>,
+    land: Option<RawLand>,
     freight: Option<RawFreight>,
+    prisons: Option<RawPrisons>,
     credit: Option<RawCredit>,
     economy_adjustment: Option<RawEconomyAdjustment>,
     mechanization: Option<RawMechanization>,
@@ -647,6 +650,134 @@ fn abroad_politics(abroad: Option<&mut RawAbroad>) -> Result<Option<GameAbroadPo
     }))
 }
 
+/// The `[prisons]` table as written (ADR450): the prices, the counties' jails and the State's prisons.
+#[derive(Deserialize)]
+struct RawPrisons {
+    jail: Vec<RawJail>,
+    state: RawStatePrisons,
+    #[serde(flatten)]
+    prices: GamePrisonPrices,
+}
+
+/// A row of `[[prisons.jail]]` as written.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawJail {
+    key: String,
+    name: String,
+    county: String,
+    held: u64,
+    posts: u64,
+    officers: u64,
+    intake_per_period: u64,
+    leave_bps: u16,
+    sent_bps: u16,
+    elsewhere_bps: u32,
+}
+
+/// The `[prisons.state]` table as written.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawStatePrisons {
+    leave_bps: u16,
+    prison: Vec<RawStatePrison>,
+}
+
+/// A row of `[[prisons.state.prison]]` as written.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawStatePrison {
+    key: String,
+    name: String,
+    county: String,
+    held: u64,
+    posts: u64,
+    officers: u64,
+    year_dollars: u64,
+}
+
+/// The jails and prisons: every price above zero and every share at most the whole, at least one jail and one prison,
+/// each named once, with people held and no more officers than posts.
+fn prisons(raw: RawPrisons) -> Result<GamePrisons, Error> {
+    let bad = || Error::Profile("prisons".to_owned());
+    let prices = raw.prices;
+    if [
+        prices.post_hours,
+        prices.member_hours,
+        prices.rising_hours,
+        prices.recruit_hours,
+        prices.search_hours,
+        prices.shift_hours,
+        prices.control_capacity,
+        prices.hold_bps,
+        prices.hold_periods,
+        prices.terms_periods,
+    ]
+    .contains(&0)
+        || [
+            prices.search_bps,
+            prices.hold_bps,
+            prices.organized_bps,
+            prices.workless_bps,
+            prices.visited_bps,
+            prices.death_bps,
+        ]
+        .iter()
+        .any(|share| *share > 10_000)
+        || raw.jail.is_empty()
+        || raw.state.prison.is_empty()
+    {
+        return Err(bad());
+    }
+    let county = |county: &str| CountyGeoid::try_from(county).map_err(|_| bad());
+    let mut places = Vec::with_capacity(raw.jail.len() + raw.state.prison.len());
+    for row in raw.jail {
+        if row.sent_bps > 10_000 {
+            return Err(bad());
+        }
+        places.push(GamePrison {
+            county: county(&row.county)?,
+            key: row.key,
+            name: row.name,
+            kind: GamePrisonKind::Jail {
+                intake_per_period: row.intake_per_period,
+                sent_bps: row.sent_bps,
+                elsewhere_bps: row.elsewhere_bps,
+            },
+            held: row.held,
+            posts: row.posts,
+            officers: row.officers,
+            leave_bps: row.leave_bps,
+        });
+    }
+    for row in raw.state.prison {
+        places.push(GamePrison {
+            county: county(&row.county)?,
+            key: row.key,
+            name: row.name,
+            kind: GamePrisonKind::StatePrison {
+                year_dollars: row.year_dollars,
+            },
+            held: row.held,
+            posts: row.posts,
+            officers: row.officers,
+            leave_bps: raw.state.leave_bps,
+        });
+    }
+    let mut keys = BTreeSet::new();
+    if places.iter().any(|row| {
+        row.held == 0
+            || row.posts == 0
+            || row.officers > row.posts
+            || row.leave_bps > 10_000
+            || row.name.trim().is_empty()
+            || !keys.insert(row.key.as_str())
+    }) {
+        return Err(bad());
+    }
+    Ok(GamePrisons { prices, places })
+}
+
 /// A row of `[[abroad.ownership]]` as written (PER-378).
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -1097,10 +1228,8 @@ pub(super) fn parse(source: &str) -> Result<NationalGamePolicy, Error> {
     let raw_keys = raw_keys(&mut raw);
     let trades = trade_set(raw.schema_version);
     let (wages, freight) = (wages(&raw, trades)?, freight(&raw, trades)?);
-    let grain = grain(&raw.grain)?;
     let (county_review, county_government) = county_and_aid(&mut raw)?;
-    let homes = homes(&mut raw)?;
-    let households = households(&raw.households, trades)?;
+    let (homes, households) = (homes(&mut raw)?, households(&raw.households, trades)?);
     let mut commodities = commodities(raw.commodity, trades)?;
     let crossing_services = crossing_services(&mut raw.markets, trades, &commodities)?;
     let recipes = recipes(raw.process, &commodities, trades)?;
@@ -1132,7 +1261,7 @@ pub(super) fn parse(source: &str) -> Result<NationalGamePolicy, Error> {
         source_digests(source, raw.companies.as_ref())?;
     Ok(NationalGamePolicy {
         companies: companies(raw.companies, raw.schema_version)?,
-        grain,
+        grain: grain(&raw.grain)?,
         source_digest,
         grain_identity_policy_digest,
         period_days: raw.period_days,
@@ -1182,6 +1311,8 @@ pub(super) fn parse(source: &str) -> Result<NationalGamePolicy, Error> {
         periphery_technique,
         abroad_ownership: abroad_ownership(raw.abroad.as_mut(), trades)?,
         abroad_politics: abroad_politics(raw.abroad.as_mut())?,
+        land: admit_optional(raw.land, RawLand::admit)?,
+        prisons: raw.prisons.take().map(prisons).transpose()?,
         credit: admit_credit(raw.credit)?,
         freight,
         economy_adjustment: economy_adjustment(raw.economy_adjustment.as_ref(), trades)?,
@@ -1671,6 +1802,11 @@ fn household_time(
 }
 
 fn validate_globals(raw: &RawPolicy) -> Result<(), Error> {
+    let politics = |abroad: &RawAbroad| abroad.politics.is_some();
+    if raw.land.is_some() && !raw.abroad.as_ref().is_some_and(politics) {
+        // The farmland stands only beside the politics abroad (ADR440).
+        return Err(Error::Profile("land without abroad.politics".to_owned()));
+    }
     if raw.evidence_class != "Designed" {
         return Err(Error::Evidence);
     }

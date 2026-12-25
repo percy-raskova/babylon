@@ -202,9 +202,9 @@ pub(super) fn of(client: &OrganizerClient, session: &ObserverSession) -> Option<
     {
         // The plan is carried from period to period, so agitation picked long ago hides nothing it has opened.
         if matches!(client.choice(), OrganizerChoice::Agitate { .. }) {
-            if let Some(next) = from_view(view)
-                .filter(|next| matches!(next.step, Some(Step::Call | Step::Organize)))
-            {
+            if let Some(next) = from_view(view).filter(|next| {
+                matches!(next.step, Some(Step::Call | Step::Organize | Step::Tenants))
+            }) {
                 return Some(NextMove {
                     words: format!(
                         "{} The plan picked now is to agitate again: confirm it, or change it.",

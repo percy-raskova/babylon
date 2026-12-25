@@ -40,7 +40,6 @@ RULE_SCENARIO_PAIRS = [
     ("decomposition.bsl", "decomposition-conformance.bscn"),
     ("control-ratio.bsl", "control-ratio-conformance.bscn"),
     ("dispossession.bsl", "dispossession-conformance.bscn"),
-    ("metabolism.bsl", "metabolism-conformance.bscn"),
 ]
 
 

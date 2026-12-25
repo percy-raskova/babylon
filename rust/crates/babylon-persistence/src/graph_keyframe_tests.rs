@@ -6,6 +6,7 @@ use super::{
 use crate::semantic_batches::{self, StableGraphRowRef};
 use crate::storage_compression;
 use babylon_graph::stable_state::{self, StableGraphState, StableGraphStateRowsInput};
+use babylon_kernel::content_digest;
 use sha2::{Digest as _, Sha256};
 
 const SCOPE: &str = "demo/keyframe";
@@ -92,8 +93,8 @@ fn keyframe(graph: &StableGraphState) -> StoredKeyframe {
 
 fn reference(graph: &StableGraphState) -> GraphSectionReference {
     GraphSectionReference {
-        decoded_length: graph.canonical_bytes().len(),
-        sha256: graph.digest().into_bytes(),
+        decoded_length: graph.stored_bytes().len(),
+        sha256: content_digest::sha256_of(graph.stored_bytes()),
     }
 }
 
@@ -253,7 +254,7 @@ fn a_keyframe_that_names_other_bytes_than_the_checkpoint_is_refused() {
         Err(KeyframeRefusal::Frame)
     );
     let mut codec = keyframe(&graph);
-    codec.codec = 2;
+    codec.codec = 1;
     assert_eq!(
         codec.admit(SCOPE, reference(&graph), &digests),
         Err(KeyframeRefusal::Codec)

@@ -19,11 +19,12 @@ use babylon_persistence::runtime_session::{
 use babylon_practice_contract::{
     DoctrineAdoption, DoctrineLines, DoctrineStudy, OrganizerAgitationNotice,
     OrganizerCountyLandlord, OrganizerCountyWorkplace, OrganizerDoctrineNotice,
-    OrganizerInvestigatedWorkplace, OrganizerLandlord, OrganizerStateNodeUse,
-    OrganizerStrikeAskForecast, OrganizerStrikeCall, OrganizerStrikeForecast, OrganizerStrikeTerms,
-    TreeKind, TreeNodeId, BINDING_MEETINGS, CRITICISM_AND_SELF_CRITICISM, DETAIN_KNOWN_ORGANIZERS,
-    DOCTRINE_NOT_OPEN, FROM_THE_MASSES_TO_THE_MASSES, LABOUR_ARISTOCRACY_THESIS,
-    OBSERVE_PUBLIC_ACTIVITY, SOCIAL_INVESTIGATION, WAGE_DEMANDS, WORKPLACE_COMMITTEES,
+    OrganizerInvestigatedWorkplace, OrganizerLandlord, OrganizerOutcome, OrganizerPartnerResponse,
+    OrganizerReceipt, OrganizerStateNodeUse, OrganizerStrikeAskForecast, OrganizerStrikeCall,
+    OrganizerStrikeForecast, OrganizerStrikeTerms, TreeKind, TreeNodeId, BINDING_MEETINGS,
+    CRITICISM_AND_SELF_CRITICISM, DETAIN_KNOWN_ORGANIZERS, DOCTRINE_NOT_OPEN,
+    FROM_THE_MASSES_TO_THE_MASSES, LABOUR_ARISTOCRACY_THESIS, OBSERVE_PUBLIC_ACTIVITY,
+    SOCIAL_INVESTIGATION, WAGE_DEMANDS, WORKPLACE_COMMITTEES,
 };
 use bevy::prelude::*;
 
@@ -865,10 +866,9 @@ fn a_call_that_cannot_win_at_our_workplace_sends_us_to_the_countys_others() {
     );
 }
 
-/// A campaign on its first turns whose county has two landlords a strike can beat, at 22 and at 16 homes, with
-/// `organized` and `striking` homes at the first, and what the home screen says beside its next move.
-fn among_tenants(organized: u64, striking: u64) -> (NextMove, Option<String>, App) {
-    let mut app = playing(&[], 0);
+/// Two landlords a strike can beat in `app`'s view, at 22 and at 16 homes, with `organized` and `striking` homes at
+/// the first, Linwood, and what we did there lately, oldest first.
+fn at_linwood(app: &mut App, organized: u64, striking: u64, acts: &[OrganizerChoice]) {
     let landlord = |landlord, organized, striking, needed| OrganizerLandlord {
         landlord,
         homes: 48,
@@ -888,24 +888,59 @@ fn among_tenants(organized: u64, striking: u64) -> (NextMove, Option<String>, Ap
         withheld_micros: 0,
         receiver: false,
     };
-    {
-        let mut client = app.world_mut().resource_mut::<OrganizerClient>();
-        let view = client.view.as_mut().expect("fixture status");
-        view.county_landlords = [(7, "Linwood"), (8, "The owner of the Seven Mile flats")]
-            .map(|(landlord, label)| OrganizerCountyLandlord {
-                landlord,
-                label: label.into(),
-                many: false,
-            })
-            .to_vec();
-        view.landlords = vec![landlord(7, organized, striking, 22), landlord(8, 0, 0, 16)];
-    }
+    let mut client = app.world_mut().resource_mut::<OrganizerClient>();
+    let view = client.view.as_mut().expect("fixture status");
+    view.county_landlords = [(7, "Linwood"), (8, "The owner of the Seven Mile flats")]
+        .map(|(landlord, label)| OrganizerCountyLandlord {
+            landlord,
+            label: label.into(),
+            many: false,
+        })
+        .to_vec();
+    view.landlords = vec![landlord(7, organized, striking, 22), landlord(8, 0, 0, 16)];
+    let actor_id = view.actor_id;
+    view.receipts = (1..)
+        .zip(acts)
+        .map(|(period, &choice)| OrganizerReceipt {
+            receipt_id: [3; 32],
+            commitment_id: None,
+            actor_id,
+            period,
+            choice,
+            standing_work: false,
+            outcome: OrganizerOutcome::TenantsMet,
+            hours_spent: 2,
+            partner_actor_id: None,
+            partner_response: OrganizerPartnerResponse::NotRequested,
+            observation_ids: vec![],
+            contact_product_id: None,
+            time_use: vec![],
+        })
+        .collect();
+}
+
+/// A campaign on its first turns in that county, and what the home screen says beside its next move.
+fn after_acts(
+    organized: u64,
+    striking: u64,
+    acts: &[OrganizerChoice],
+) -> (NextMove, Option<String>, App) {
+    let mut app = playing(&[], 0);
+    at_linwood(&mut app, organized, striking, acts);
     let told = next(&mut app, 0, None);
     let beside = next_move::beside(
         app.world().resource::<OrganizerClient>(),
         app.world().resource::<ObserverSession>(),
     );
     (told, beside, app)
+}
+
+const MET: OrganizerChoice = OrganizerChoice::MeetTenants { landlord: 7 };
+const CALLED: OrganizerChoice = OrganizerChoice::CallRentStrike { landlord: 7 };
+
+/// The same with the tenants of the first just met.
+fn among_tenants(organized: u64, striking: u64) -> (NextMove, Option<String>, App) {
+    after_acts(organized, striking, &[MET])
 }
 
 #[test]
@@ -925,6 +960,26 @@ fn a_tenants_committee_is_the_next_move_at_the_count_the_engine_gives() {
     let (on_strike, beside, _) = among_tenants(22, 22);
     assert_eq!(on_strike.step, Some(Step::Line), "one strike at a time");
     assert_eq!(beside, None, "one strike at a time");
+}
+
+#[test]
+fn a_committee_is_named_again_only_once_its_tenants_are_met_again() {
+    let told = |acts: &[OrganizerChoice]| after_acts(22, 0, acts).0.step;
+    assert_eq!(
+        told(&[MET, CALLED]),
+        Some(Step::Line),
+        "a strike already called is not named again"
+    );
+    assert_eq!(
+        told(&[]),
+        Some(Step::Line),
+        "an old committee hides nothing once its meetings are long past"
+    );
+    assert_eq!(
+        told(&[CALLED, MET]),
+        Some(Step::Tenants),
+        "tenants met again can strike again"
+    );
 }
 
 #[test]
@@ -1036,6 +1091,16 @@ fn agitation_carried_from_period_to_period_does_not_hide_the_call_it_opens() {
     app.update();
     let told = next(&mut app, 2, None);
     assert_eq!(told.step, Some(Step::Call));
+    assert!(
+        told.words
+            .contains("The plan picked now is to agitate again"),
+        "{}",
+        told.words
+    );
+    // Nor does it hide a tenants' committee that is ready.
+    at_linwood(&mut app, 22, 0, &[MET]);
+    let told = next(&mut app, 2, None);
+    assert_eq!(told.step, Some(Step::Tenants));
     assert!(
         told.words
             .contains("The plan picked now is to agitate again"),

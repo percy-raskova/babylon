@@ -262,7 +262,7 @@ fn dossier(root: &mut ChildSpawnerCommands) {
                 for (label, dest) in [
                     ("Reports we have", OrganizerInspector::Evidence),
                     ("Relationships", OrganizerInspector::Relationships),
-                    ("Practice history", OrganizerInspector::Receipts),
+                    ("What we've done", OrganizerInspector::Receipts),
                     (super::events::TITLE, OrganizerInspector::Events),
                     ("Personal notes", OrganizerInspector::Notes),
                 ] {
@@ -503,7 +503,7 @@ fn comparison_cards(pair: &mut ChildSpawnerCommands) {
 }
 
 /// Every board of the organization: the way in to its line, its strikes, its campaigns and the county.
-const BOARDS: [(&str, OrganizerInspector); 17] = [
+const BOARDS: [(&str, OrganizerInspector); 19] = [
     (super::doctrine::TITLE, OrganizerInspector::Doctrine),
     ("Wayne hearing", OrganizerInspector::Hearing),
     (super::meeting::TITLE, OrganizerInspector::Meeting),
@@ -520,6 +520,8 @@ const BOARDS: [(&str, OrganizerInspector); 17] = [
     (super::government::TITLE, OrganizerInspector::Government),
     (super::election_notice::TITLE, OrganizerInspector::Election),
     (super::abroad::TITLE, OrganizerInspector::Abroad),
+    (super::prisons::TITLE, OrganizerInspector::Prisons),
+    (super::land::TITLE, OrganizerInspector::Land),
     ("County ledger", OrganizerInspector::CountyLedger),
     ("Household roster", OrganizerInspector::CountyRoster),
     ("County session", OrganizerInspector::CountySession),
@@ -832,8 +834,9 @@ fn paint_history_links(
             let observation = report.observation;
             links.push((
                 format!(
-                    "{} · observed P{} / acquired P{}",
-                    report.source.label, observation.observed_period, observation.acquired_period
+                    "{} · {}",
+                    report.source.label,
+                    super::presentation::report_about(observation)
                 ),
                 DatedLink::new(
                     &scope.session,
@@ -1004,8 +1007,11 @@ pub(super) fn install(app: &mut App) {
     super::meeting_cards::install(app);
     super::campaign_cards::install(app);
     super::fund_cards::install(app);
+    super::aid_cards::install(app);
     super::government::install(app);
+    super::prisons::install(app);
     super::government_read::install(app);
+    super::land::install(app);
     app.add_systems(
         Update,
         (

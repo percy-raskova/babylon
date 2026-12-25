@@ -29,7 +29,8 @@ pub(super) fn choice(choice: OrganizerChoice) -> ColorToken {
         | OrganizerChoice::ResumeStanding
         | OrganizerChoice::WithdrawStrike
         | OrganizerChoice::EndRentStrike { .. }
-        | OrganizerChoice::SendMembers { .. } => ColorToken::Chrome3,
+        | OrganizerChoice::SendMembers { .. }
+        | OrganizerChoice::SendToPrison { .. } => ColorToken::Chrome3,
     }
 }
 
@@ -59,7 +60,7 @@ pub(super) const fn glyph(choice: OrganizerChoice) -> Glyph {
         OrganizerChoice::PauseStanding => Glyph::Pause,
         OrganizerChoice::ResumeStanding => Glyph::Resume,
         OrganizerChoice::WithdrawStrike | OrganizerChoice::EndRentStrike { .. } => Glyph::TurnBack,
-        OrganizerChoice::SendMembers { .. } => Glyph::Escort,
+        OrganizerChoice::SendMembers { .. } | OrganizerChoice::SendToPrison { .. } => Glyph::Escort,
     }
 }
 

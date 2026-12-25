@@ -29,8 +29,8 @@ use babylon_practice_contract::OrganizerCollectionMandate;
 use babylon_practice_contract::OrganizerGiftConsent;
 use babylon_practice_contract::{
     OrganizerAidBinding, OrganizerAidKind, OrganizerConfig, OrganizerContribution,
-    OrganizerHouseholdBinding, OrganizerParticipant, OrganizerPartner, OrganizerTimeBindingMode,
-    ORGANIZER_SCHEMA_VERSION,
+    OrganizerHouseholdBinding, OrganizerParticipant, OrganizerPartner, OrganizerPrisonTerms,
+    OrganizerTimeBindingMode, ORGANIZER_SCHEMA_VERSION,
 };
 use std::collections::BTreeSet;
 use std::result::Result as StdResult;
@@ -155,6 +155,10 @@ fn organization_terms(policy: &NationalGamePolicy) -> Option<OrganizerOrganizati
             split_threshold: terms.split_threshold,
             member_contact_hours: terms.member_contact_hours,
             member_contact_cost_hours: terms.member_contact_cost_hours,
+            common_land_hours: policy
+                .land
+                .as_ref()
+                .map_or(0, |land| land.hand_hours_per_household.into()),
         })
 }
 
@@ -164,6 +168,13 @@ fn dues_terms(policy: &NationalGamePolicy) -> Option<OrganizerDuesTerms> {
     policy
         .member_dues_bps
         .map(|share_bps| OrganizerDuesTerms { share_bps })
+}
+
+/// The jails and prisons the members' hours may go to (ADR452): as many as the policy holds, or none.
+fn prison_terms(policy: &NationalGamePolicy) -> Option<OrganizerPrisonTerms> {
+    policy.prisons.as_ref().map(|prisons| OrganizerPrisonTerms {
+        names: prisons.places.iter().map(|row| row.name.clone()).collect(),
+    })
 }
 
 /// Where the organization agitates and what one act costs (PER-56): the Designed terms as written, or
@@ -296,8 +307,8 @@ pub(crate) fn assemble(
     let collection = collection_mandate(campaign, source.digest(), aid, &policy)?;
     let strike = strike_terms(&policy, term);
     let mut config = OrganizerConfig {
-        doctrine: policy
-            .organizer
+        prisons: prison_terms(&policy),
+        doctrine: d
             .doctrine
             .as_ref()
             .map(|_| OrganizerDoctrineTerms::default()),
@@ -531,7 +542,7 @@ fn participants(
         let mut actors=vec![child.actor];
         if i==0{actors.push(workplace)}else if i==1{actors.push(neighborhood)}
         actors.sort_unstable();
-        OrganizerParticipant{contributor_id:child.contributor,label:format!("{} participant body",match i{0=>&d.organization_label,1=>&d.local_partner_label,_=>&d.remote_partner_label}),available_hours:d.contributor_hours_cap,commitments:actors.into_iter().map(|actor_id|OrganizerContribution{actor_id,hours:d.contact_hours}).collect(),concern:"Preserve household needs while deciding whether to help another household.".into(),objection:"A gift does not authorize political participation or promise a response.".into(),review_condition:"Review actual delivery, consumption and independently accepted practice after the period closes.".into()}
+        OrganizerParticipant{contributor_id:child.contributor,label:format!("Members of {}",match i{0=>&d.organization_label,1=>&d.local_partner_label,_=>&d.remote_partner_label}),available_hours:d.contributor_hours_cap,commitments:actors.into_iter().map(|actor_id|OrganizerContribution{actor_id,hours:d.contact_hours}).collect(),concern:"To keep their own homes fed and paid for before they help anyone else's.".into(),objection:"Help comes free: nobody has to join us, or answer us, because of it.".into(),review_condition:"When a period closes, by what arrived, what was eaten, and who chose to work with us.".into()}
     }).collect::<Vec<_>>();
     rows.sort_unstable_by_key(|r| r.contributor_id);
     rows

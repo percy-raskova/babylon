@@ -32,7 +32,7 @@ use crate::navigation::{Navigate, Navigation, Place, Reach, Screen};
 use crate::observer_ui::{ObserverCommand, ObserverFeedback, ObserverFrame, ObserverUiState};
 
 use crate::atlas::CountyAtlas;
-use crate::map::SelectedCounty;
+use crate::map::{SelectedCounty, UsState};
 use crate::map_economy_lens::{CycleDirection, MapLens, ScopeTransition};
 use crate::observer_audio::ObserverAudioSettings;
 use crate::observer_controls;
@@ -1050,6 +1050,16 @@ pub(crate) struct CommandContext<'w> {
     feedback: ResMut<'w, ObserverFeedback>,
     time: Res<'w, Time>,
     navigate: MessageWriter<'w, Navigate>,
+    atlas: Option<Res<'w, CountyAtlas>>,
+    selected: Option<Res<'w, SelectedCounty>>,
+}
+
+impl CommandContext<'_> {
+    /// The state of the selected county.
+    fn selected_state(&self) -> Option<UsState> {
+        let county = self.selected.as_ref()?.0?;
+        UsState::of_county(self.atlas.as_ref()?.county(county)?.fips)
+    }
 }
 
 pub(crate) fn handle_commands(
@@ -1145,6 +1155,9 @@ pub(crate) fn handle_commands(
                 | ObserverCommand::Disclosure(_)
                 | ObserverCommand::Evidence
                 | ObserverCommand::EconomicDetails
+                | ObserverCommand::OpenState(_)
+                | ObserverCommand::OpenSelectedState
+                | ObserverCommand::WholeCountry
         ) {
             if let Some(navigation) = navigation.as_deref_mut() {
                 navigation.accepted();
@@ -1245,6 +1258,9 @@ pub(crate) fn apply_command(
             state.inspect_tick(tick);
             refresh.bump();
         }
+        ObserverCommand::OpenState(_)
+        | ObserverCommand::OpenSelectedState
+        | ObserverCommand::WholeCountry => move_map_level(command, context),
         command
             if command == ObserverCommand::ReopenCampaign || campaign_preset(command).is_some() =>
         {
@@ -1338,6 +1354,19 @@ fn show_road_layer(ui: &mut ObserverUiState, layer: RoadLayer) {
     }
 }
 
+/// Opens a state on the map, or closes the one that is open.
+fn move_map_level(command: ObserverCommand, context: &mut CommandContext) {
+    let intent = match command {
+        ObserverCommand::OpenState(state) => Some(Navigate::OpenState(state)),
+        ObserverCommand::OpenSelectedState => context.selected_state().map(Navigate::OpenState),
+        // The whole country already shows when no state is open.
+        _ => context.position.open_state().map(|_| Navigate::CloseState),
+    };
+    if let Some(intent) = intent {
+        context.navigate.write(intent);
+    }
+}
+
 /// Closes the popover where one can be open. Elsewhere no popover exists, so nothing is sent.
 fn close_popover(navigate: &mut MessageWriter<Navigate>, position: &Navigation) {
     if position.world_live() {
@@ -1376,6 +1405,7 @@ fn plain_lens(command: ObserverCommand) -> MapLens {
     match command {
         ObserverCommand::Money => MapLens::Money,
         ObserverCommand::Readiness => MapLens::Readiness,
+        ObserverCommand::Soil => MapLens::Soil,
         _ => MapLens::Relationships,
     }
 }
@@ -1395,7 +1425,10 @@ pub(crate) fn apply_presentation_command(
         ..
     } = context;
     match command {
-        ObserverCommand::Money | ObserverCommand::Relationships | ObserverCommand::Readiness => {
+        ObserverCommand::Money
+        | ObserverCommand::Relationships
+        | ObserverCommand::Readiness
+        | ObserverCommand::Soil => {
             ui.lens = plain_lens(command);
             close_popover(navigate, position);
         }
@@ -1420,13 +1453,10 @@ pub(crate) fn apply_presentation_command(
         }
         ObserverCommand::MaterialLens(kind) => {
             ui.economic_details_open = true;
-            let good = match &ui.lens {
-                MapLens::Material { good, .. } => good.clone(),
-                MapLens::Money
-                | MapLens::Relationships
-                | MapLens::Readiness
-                | MapLens::Qcew(_)
-                | MapLens::Workforce(_) => None,
+            let good = if let MapLens::Material { good, .. } = &ui.lens {
+                good.clone()
+            } else {
+                None
             };
             ui.lens = MapLens::Material { kind, good };
             ui.lens
@@ -1483,9 +1513,9 @@ pub(crate) fn apply_presentation_command(
             navigate.write(Navigate::TogglePopover(disclosure));
         }
         ObserverCommand::Evidence => ui.evidence_open = !ui.evidence_open,
-        // The Classes plugin reads the same message and opens its workspace; the shell's
+        // The Classes plugin reads the same messages and opens its workspace; the shell's
         // own state does not change.
-        ObserverCommand::Classes => {}
+        ObserverCommand::Classes | ObserverCommand::CountyWeb => {}
         _ => unreachable!("transport commands are applied before presentation dispatch"),
     }
 }
@@ -1498,13 +1528,19 @@ fn views_for(requested: &ObservationContext, qualified: bool) -> Option<SavedVie
         .flatten()
 }
 
+/// Whether the running game saves the full view of a period soon. It saves one for each period it closes, so a game that
+/// has just begun has none to wait for.
+const fn view_is_coming(period: u64, durable: u64) -> bool {
+    period > 0 && period == durable
+}
+
 /// The saved full view of the period. The newest period's is on its way while the game that is running saves one for
 /// each period it closes, and waiting for it spares this process the books of the whole country.
 async fn saved_view(
     reader: &ObserverEconomyReader,
     views: &SavedViews,
     requested: &ObservationContext,
-    newest: bool,
+    coming: bool,
 ) -> Option<SavedView> {
     let started = Instant::now();
     let mut asked = None;
@@ -1514,7 +1550,7 @@ async fn saved_view(
         if views.is_kept() {
             last_kept = Instant::now();
         }
-        let kept = newest
+        let kept = coming
             && last_kept.elapsed() < SAVED_VIEW_KEEPER_GAP
             && started.elapsed() < SAVED_VIEW_PATIENCE;
         match reader.saved_view(views, requested.campaign, requested.tick) {
@@ -1536,10 +1572,10 @@ async fn read_saved_frame(
     reader: &Result<ObserverEconomyReader, ObserverEconomyError>,
     views: Option<SavedViews>,
     requested: &ObservationContext,
-    newest: bool,
+    coming: bool,
 ) -> Option<ObservationRead> {
     let started = Instant::now();
-    let view = saved_view(reader.as_ref().ok()?, &views?, requested, newest).await?;
+    let view = saved_view(reader.as_ref().ok()?, &views?, requested, coming).await?;
     let presentation_read_elapsed_ns = qualification::elapsed(started).ok()?;
     bevy::log::info!(target: "babylon_client::timing",
         stage = "saved_full_view_read",
@@ -1765,9 +1801,9 @@ pub(crate) fn start_observation(
         ReadCursor::Returned(cache.cursor.take().map(Box::new))
     };
     let views = views_for(&requested, qualified);
-    let newest = requested.tick == state.durable_tick;
+    let coming = view_is_coming(requested.tick, state.durable_tick);
     let task = AsyncComputeTaskPool::get().spawn(async move {
-        match read_saved_frame(&reader, views, &requested, newest).await {
+        match read_saved_frame(&reader, views, &requested, coming).await {
             Some(read) => read,
             None => read_frame(reader, audit_work, requested, cursor),
         }
@@ -2174,6 +2210,19 @@ mod proof_tests {
             std::thread::yield_now();
         }
         task
+    }
+
+    #[test]
+    fn only_the_newest_closed_period_has_a_full_view_on_its_way() {
+        assert!(
+            !view_is_coming(0, 0),
+            "nobody saves a view of a game's opening"
+        );
+        assert!(view_is_coming(3, 3));
+        assert!(
+            !view_is_coming(2, 3),
+            "an older period's is there or never comes"
+        );
     }
 
     #[test]

@@ -22,14 +22,15 @@ use super::{
 };
 use super::{
     OrganizationBook, OrganizationContract, OrganizerMeetingNotice, OrganizerMeetingOrder,
-    OrganizerMeetingReceipt, OrganizerOrganizationTerms, OrganizerOrganizingDemand,
-    OrganizerStateNodeUse,
+    OrganizerMeetingReceipt, OrganizerMemberContacts, OrganizerOrganizationTerms,
+    OrganizerOrganizingDemand, OrganizerStateNodeUse,
 };
 use super::{
     OrganizerBill, OrganizerCampaignPayment, OrganizerElectionBook, OrganizerElectionTerms,
     OrganizerMemberHours, OrganizerMotion, OrganizerProgramme,
 };
 use super::{OrganizerCountyLandlord, OrganizerLandlord, OrganizerTenantAct};
+use super::{OrganizerPrisonNotice, OrganizerPrisonTerms, OrganizerPrisonWork};
 use crate::county_review::{ContactPreview, PositionKey};
 use crate::{EngagementBook, OrganizerEngagementRecord};
 use crate::{OrganizationMemberId, Road};
@@ -142,6 +143,10 @@ pub struct OrganizerConfig {
     /// elections the organization may run in.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub election: Option<OrganizerElectionTerms>,
+    /// The jails and prisons the members' hours may go to (ADR452): present only in a campaign whose world holds
+    /// any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prisons: Option<OrganizerPrisonTerms>,
     /// The workplaces of the organization's county besides its own where it may organize and investigate,
     /// captured when the campaign opens, in site and unit order (ADR360 R2). An empty list is not written.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -515,6 +520,12 @@ pub enum OrganizerChoice {
     SendMembers {
         to: OrganizerMemberHours,
     },
+    /// Send the members' contact hours to a jail or a prison, or bring them back with none (ADR452): a standing
+    /// order.
+    SendToPrison {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        work: Option<OrganizerPrisonWork>,
+    },
     /// Move a bill from a seat the organization holds.
     MoveBill {
         bill: OrganizerBill,
@@ -705,6 +716,8 @@ pub enum OrganizerRefusal {
     CandidacyStands,
     /// The organization holds no seat of the body to move a bill from.
     NoSeat,
+    /// The campaign's world holds no jail and no prison to send the members' hours to.
+    PrisonWorkUnavailable,
     /// A contract the organization won covers the workplace in the period the call would resolve:
     /// until its last period the organization calls no stoppage there (PF11, ADR323 F6).
     StrikeUnderContract,
@@ -1019,10 +1032,16 @@ pub struct OrganizerState {
     /// election terms (ADR364).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub election: Option<OrganizerElectionBook>,
+    /// The prison the members' contact hours go to, while the order stands (ADR452).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prison_work: Option<OrganizerPrisonWork>,
     /// What the organization's engagements left: captured materiel, the periods it fought and the
     /// reserves the State spent against it (Contact). Absent until the first engagement.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub engagement: Option<EngagementBook>,
+    /// Whether the members' contact hours go to common land, by the standing order that sent them (ADR441).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub members_on_common_land: bool,
     /// What the organization did at a landlord's homes in the period that closed, which the next collection of
     /// rent reads (ADR430).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1168,6 +1187,18 @@ impl OrganizerPeriodJournal {
         Self { periods: vec![] }
     }
 
+    /// The hours the members gave to common land in the latest period (ADR441); none where they gave none there.
+    #[must_use]
+    pub fn common_land_hours(&self) -> u64 {
+        let meeting = self.latest().and_then(|last| last.meeting.as_ref());
+        meeting
+            .iter()
+            .flat_map(|meeting| &meeting.member_contacts)
+            .filter(|made| made.on_common_land)
+            .filter_map(OrganizerMemberContacts::hours_given)
+            .sum()
+    }
+
     /// Append one resolved period, refusing to rewrite an existing period.
     ///
     /// # Errors
@@ -1258,6 +1289,10 @@ pub struct OrganizerView {
     /// The next meeting, present exactly where the campaign keeps an organization book (PER-401).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub meeting: Option<OrganizerMeetingNotice>,
+    /// The order that sends the members' hours to a prison, present exactly where the campaign's world holds one
+    /// (ADR452).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prison_work: Option<OrganizerPrisonNotice>,
     /// Agitation's terms and readiness, present exactly where the campaign has agitation terms (PER-56).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub agitation: Option<OrganizerAgitationNotice>,
@@ -1317,6 +1352,21 @@ pub struct OrganizerView {
     /// period that closed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pay_cuts: Option<OrganizerPayCuts>,
+    /// The members' work on common land, present exactly where the campaign's members can tend some (ADR441).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub common_land: Option<OrganizerCommonLand>,
+}
+
+/// The organization's own knowledge of its members' work on common land (ADR441).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OrganizerCommonLand {
+    /// Whether the order that sends the members there stands.
+    pub ordered: bool,
+    /// The hours they gave it in the period that closed.
+    pub hours: u64,
+    /// Whether the roster holds a member who can go.
+    pub members: bool,
 }
 
 impl OrganizerView {

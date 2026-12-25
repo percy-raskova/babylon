@@ -62,11 +62,6 @@ const SOLO_PACKS: &[(&str, &str, &str)] = &[
         include_str!("../../content/rules/dispossession.bsl"),
     ),
     (
-        "metabolism",
-        include_str!("../../content/scenarios/metabolism-conformance.bscn"),
-        include_str!("../../content/rules/metabolism.bsl"),
-    ),
-    (
         // #491 T5+T6 (the rung-ladder train): the pack's conformance test
         // loads it solo, no prelude (`vitality_attrition_conformance.rs`'s
         // `run_once(SCENARIO, RULE)`).

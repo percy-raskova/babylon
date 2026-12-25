@@ -294,6 +294,7 @@ fn view_of<'a>(
             household_services: &transition.household_services,
             household_wants: &transition.household_wants,
             household_consumption: &transition.household_consumption,
+            common_harvests: babylon_material_circuit::common_harvests_of(&transition.orders),
         },
     }
 }

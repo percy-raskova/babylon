@@ -67,6 +67,7 @@ fn physical_digest<'a>(rows: impl Iterator<Item = (&'a LaborNode, u64)>) -> Resu
             LaborNode::Process { .. }
             | LaborNode::Work { .. }
             | LaborNode::HouseholdWork { .. }
+            | LaborNode::CommonLand { .. }
             | LaborNode::Sink { .. } => return Err(RecordedLaborError::CheckpointFormat),
         }
         hash.update(quantity.to_be_bytes());

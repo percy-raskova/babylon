@@ -180,18 +180,18 @@ _EXPECTED_SOURCES: Final[dict[str, dict[str, object]]] = {
         "sha256": _SOURCE_HASHES[2][1],
         "evidence_class": "Observed",
         "executable_authority": False,
-        "availability": "repository_file",
-        "repository_path": "ai/_inbox/archive/theory-of-the-party-ill-will.md",
+        "availability": "supplied_external_artifact",
+        "source_url": "https://illwill.com/theory-of-the-party",
         "scope": (
             "Retains only bounded observations about situated practice when "
             "independently corroborated by permitted book findings. Cannot "
             "authorize organization kinds, party relations, or mechanics."
         ),
-        "anchors": ["repository lines 30-42"],
+        "anchors": ["clipping lines 30-42"],
         "admissibility": "bounded_with_independent_corroboration",
         "quarantined_ranges": [
-            "repository lines 44-46",
-            "repository lines 74-130",
+            "clipping lines 44-46",
+            "clipping lines 74-130",
         ],
         "corroborating_findings": [
             "H8",
@@ -489,7 +489,7 @@ def test_human_source_ledger_renders_every_exact_source_field(
     for field in scalar_fields:
         assert _normalized_value(str(expected[field])) in rendered
     assert _normalized_value(str(expected["executable_authority"])) in rendered
-    for locator_field in ("repository_path", "relative_locator"):
+    for locator_field in ("source_url", "relative_locator"):
         if locator_field in expected:
             assert _normalized_value(str(expected[locator_field])) in rendered
     anchors = expected["anchors"]

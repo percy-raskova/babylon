@@ -106,10 +106,6 @@ disposition does not have a ruling. This explicit list prevents an "AGPL by defa
 - **`design/ui_kits/webapp_v2/assets/cover-art.jpg`** — same open question
   as the item above; unclear whether it is the same asset relocated or a
   distinct file.
-- **`docs/examples/ck-intrigue-1.png`, `-2.png`, `-3.png`** — unreferenced
-  anywhere in `docs/`; filenames suggest third-party reference screenshots
-  (not Babylon's copyright to license either way). Pending a Director
-  decision to delete or keep with an explicit third-party/fair-use note.
 - **Reference/data estates** (`src/babylon/data/reference/*.csv`, the built
   `data/sqlite/marxist-data-3NF.sqlite`) derived from Census ACS, BEA, BLS
   QCEW, LODES, IRS SOI, and similar sources. Out of scope for this split —

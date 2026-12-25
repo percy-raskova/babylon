@@ -1,6 +1,6 @@
-; Capital goes where profit is (ADR314 A19). At each close a company's workplaces are ranked by the profit they
-; made on the money tied up in them. The script gives the order: the least rate of profit at which the company
-; puts money in. Its money then goes down the ranking, the best first, until it is gone or the rate is reached.
+; The least rate of profit at which a company's workplace may buy machines (ADR314 A19, ADR421). A workplace that
+; made it on the money tied up in it buys with its own money. One that made less buys none and runs down. What the
+; company itself holds goes to the highest rate first, and today it holds nothing: it passes on all it is paid.
 ; A company is an organization (ADR420). An organization of another kind holds no such evidence and orders nothing.
 (rule company/portfolio-investment
   :role mechanic

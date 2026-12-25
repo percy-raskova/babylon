@@ -1,4 +1,4 @@
-//! Explain where a company puts its money next, and why there: its workplaces by their rate of profit.
+//! Explain which of a company's workplaces may buy machines next and what pays for them, by their rate of profit.
 use crate::human_numbers;
 use crate::observer::{ObservationContext, ObserverSession};
 use crate::observer_io::ObservationCache;
@@ -110,17 +110,22 @@ fn describe(
         .plan(least_rate_ppm)
         .map_err(|_| JournalError::Projection)?;
     let order = if least_rate_ppm == 0 {
-        "to every workplace that made no loss".to_owned()
+        "if it made no loss".to_owned()
+    } else {
+        format!("if it made {} or more", percent(i128::from(least_rate_ppm)))
+    };
+    // A company passes on all it is paid, so today it holds nothing and its ranking shares out nothing (ADR421 C7).
+    let own = evidence.treasury_available.micro_units();
+    let own = if own == 0 {
+        "The company itself has no money to add.".to_owned()
     } else {
         format!(
-            "to every workplace that made {} or more",
-            percent(i128::from(least_rate_ppm))
+            "The company adds up to {}, to the highest rate of profit first.",
+            human_numbers::money(own)
         )
     };
     let mut text = format!(
-        "{company}\nP{period} order · Money goes where profit is highest, {order}.\n\
-         Available treasury  {}\n",
-        human_numbers::money(evidence.treasury_available.micro_units())
+        "{company}\nP{period} order · Each workplace buys machines with its own money, {order}.\n{own}\n"
     );
     match subject {
         Subject::Site(site, labels) => {
@@ -135,7 +140,7 @@ fn describe(
     Ok(text)
 }
 
-/// Each workplace's first use, in the order money reaches them.
+/// Each workplace's first use, the highest rate of profit first.
 fn workplaces(evidence: &CompanyPortfolioEvidence) -> Vec<&CompanyProcessEvidence> {
     let mut uses = evidence.ranked();
     uses.dedup_by_key(|row| row.site);
@@ -156,7 +161,7 @@ fn place_in_line(text: &mut String, evidence: &CompanyPortfolioEvidence, site: S
     };
     writeln!(
         text,
-        "Rate of profit this period  {}\nPlace among the company's workplaces  {} of {}",
+        "Rate of profit this period  {}\nPlace by that rate among the company's workplaces  {} of {}",
         rate(all[place]),
         place + 1,
         all.len()
@@ -212,7 +217,7 @@ fn limits(
         Subject::Site(_, _) => "this site",
         Subject::Company(_) => "all company sites",
     };
-    write!(text, "\nP{next} limits · {scope}\nUp to {} machines to replace worn ones\nUp to {} machines more\nTreasury funding limit  {}\nLater accounts show what was paid.",
+    write!(text, "\nP{next} limits · {scope}\nUp to {} machines to replace worn ones\nUp to {} machines more\nFrom the company itself, up to  {}\nLater accounts show what was paid.",
         human_numbers::grouped(replacement), human_numbers::grouped(expansion), human_numbers::money(funding.micro_units())).expect("String write");
     Ok(())
 }
@@ -329,13 +334,13 @@ mod tests {
     }
 
     #[test]
-    fn a_company_s_page_says_where_its_money_goes_and_what_gets_nothing() {
+    fn a_company_s_page_says_what_pays_for_machines_and_what_gets_none() {
         let all = reading(0, Subject::Company(COMPANY));
         holds(
             &all,
             &[
-                "P4 order · Money goes where profit is highest, to every workplace that made no loss.",
-                "Available treasury  $400,000",
+                "P4 order · Each workplace buys machines with its own money, if it made no loss.",
+                "The company adds up to $400,000, to the highest rate of profit first.",
                 "Workplaces  3",
                 "Highest rate of profit  5.00%",
                 "Lowest rate of profit  -1.00%",
@@ -343,7 +348,7 @@ mod tests {
                 "P5 limits · all company sites",
                 "Up to 3 machines to replace worn ones",
                 "Up to 22 machines more",
-                "Treasury funding limit  $400,000",
+                "From the company itself, up to  $400,000",
             ],
         );
         assert!(all.ends_with(TECHNIQUE_NOTE));
@@ -355,10 +360,10 @@ mod tests {
         holds(
             &all,
             &[
-                "P4 order · Money goes where profit is highest, to every workplace that made 2.50% or more.",
+                "P4 order · Each workplace buys machines with its own money, if it made 2.50% or more.",
                 "Too low for new machines  2",
                 "Up to 0 machines to replace worn ones",
-                "Treasury funding limit  $352,000",
+                "From the company itself, up to  $352,000",
             ],
         );
     }
@@ -375,12 +380,12 @@ mod tests {
             &site,
             &[
                 "Rate of profit this period  5.00%",
-                "Place among the company's workplaces  1 of 3",
+                "Place by that rate among the company's workplaces  1 of 3",
                 "Supplies · 400 of 400 batches",
                 "Accepted demand unfilled · 20,812 (supplies bundle)",
                 "P5 limits · this site",
                 "Up to 22 machines more",
-                "Treasury funding limit  $352,000",
+                "From the company itself, up to  $352,000",
             ],
         );
         let shop = reading(0, Subject::Site(SiteId::from_bytes([9; 32]), &[]));

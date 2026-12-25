@@ -1,4 +1,4 @@
-//! Closing evidence, the ranking by rate of profit and next-period limits for captured companies.
+//! Closing evidence, the rates of profit of a company's workplaces and next-period limits for captured companies.
 mod evidence;
 mod execution;
 mod model;

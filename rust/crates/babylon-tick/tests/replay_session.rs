@@ -1815,7 +1815,7 @@ fn each_company_gives_one_order_and_only_on_its_own_evidence_of_the_period() {
         .expect("each company gives its order");
     assert!(
         report.report().choice_receipts.is_empty(),
-        "a company's order takes no dice: it puts money where profit is highest"
+        "a company's order takes no dice: its workplaces buy where they made the least rate"
     );
     let field = |node, name| session.graph().node_attribute(NodeId(node), name).ok();
     for (node, least_rate, order_period) in [(0, 0.0, 1.0), (1, 7_000.0, 1.0), (2, 0.0, 0.0)] {

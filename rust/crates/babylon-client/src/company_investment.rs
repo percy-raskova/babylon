@@ -354,6 +354,23 @@ mod tests {
         assert!(all.ends_with(TECHNIQUE_NOTE));
     }
 
+    /// The state of every company in play: it passes on all it is paid.
+    #[test]
+    fn a_company_that_holds_nothing_adds_nothing() {
+        let mut spent = evidence();
+        spent.treasury_available = dollars(0);
+        let all = super::describe("National 1", &spent, 0, Subject::Company(COMPANY))
+            .expect("an authenticated order");
+        holds(
+            &all,
+            &[
+                "The company itself has no money to add.",
+                "Up to 0 machines more",
+                "From the company itself, up to  $0.00",
+            ],
+        );
+    }
+
     #[test]
     fn a_higher_least_rate_leaves_more_workplaces_without() {
         let all = reading(25_000, Subject::Company(COMPANY));

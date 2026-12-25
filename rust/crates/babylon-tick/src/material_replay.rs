@@ -862,22 +862,6 @@ fn read_classes(
     around: Around<'_>,
 ) -> Result<ClassReadingClose, MaterialBaseError> {
     let refused = |error| MaterialBaseError::ClassReading(error);
-    // The ledger stands in the register exactly where the graph carries the class layer; without
-    // either nothing is folded, read or oriented, so the period's bytes are unchanged.
-    let ledger = match (class_reading::has_class_layer(graph), opening.class_hours()) {
-        (false, None) => {
-            return Ok((
-                Vec::new(),
-                None,
-                Vec::new(),
-                Vec::new(),
-                TransferReading::default(),
-                Vec::new(),
-            ));
-        }
-        (true, Some(ledger)) => ledger,
-        _ => return Err(refused(ClassReadingError::Ledger)),
-    };
     let reading = transfer::read(
         &TransferReceipts {
             labor_use: &transition.member_labor_use,
@@ -890,6 +874,22 @@ fn read_classes(
         &catalog.trades,
     )
     .map_err(|error| refused(ClassReadingError::Transfer(error)))?;
+    // The ledger stands in the register exactly where the graph carries the class layer; without
+    // either nothing is folded or oriented; what wages brought back is read all the same, for the regions' own rules.
+    let ledger = match (class_reading::has_class_layer(graph), opening.class_hours()) {
+        (false, None) => {
+            return Ok((
+                Vec::new(),
+                None,
+                Vec::new(),
+                Vec::new(),
+                reading,
+                Vec::new(),
+            ));
+        }
+        (true, Some(ledger)) => ledger,
+        _ => return Err(refused(ClassReadingError::Ledger)),
+    };
     let read = class_reading::apply_class_reading(
         graph,
         context,

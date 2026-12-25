@@ -970,7 +970,7 @@ fn read_groups(county: CountyGeoid, edges: &[StoredHyperedge]) -> Reading<Vec<Ho
             add(&mut group.hours, amount(&member.values, CLASS_HOURS)?)?;
             add(
                 &mut group.hours_commanded_micros,
-                amount(&member.values, COMMANDED)?,
+                micros(amount(&member.values, COMMANDED)?)?,
             )?;
             let income = money(member, INCOME)?;
             match relation {

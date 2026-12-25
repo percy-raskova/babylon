@@ -6,15 +6,16 @@ use babylon_circuit_worlds::{
     doubled, ids, Household, Kind, Lasts, Place, Places, Runner, Shock, Workplace, World,
 };
 use babylon_kernel::currency::Currency;
+use babylon_kernel::economic_location::{EconomicLocation, UsDependency};
 use babylon_material_circuit::{
     self as engine, AboveRollsCause, AboveRollsOrder, AccountId, AdjustmentReceipt, AdjustmentRule,
-    CashTransferPurpose, CircuitAccounting, ClosedMaterialPeriod, FinalDemandPrincipalId,
-    FloorOrder, FundPaymentOrder, FundPaymentReceipt, MaterialCircuitError, MaterialCircuitState,
-    MoneyLocation, MoneyTransferPurpose, MoneyTransferReceipt, OrderKind, OrderReceipt,
-    OrderedCloseError, OrganizationAccountId, OrganizationPaymentOrder, OrganizationPaymentReceipt,
-    PeriodOrderError, PeriodOrders, PublicAccountId, RateOrder, RestartTest, ShareDuesOrder,
-    SiteId, StaffingMemberId, StaffingOrder, StaffingOrderKind, StaffingPoolId, WageShareOrder,
-    WageShareReceipt, WithheldHoursOrder, WithheldOrder,
+    CashTransferPurpose, CircuitAccounting, ClosedMaterialPeriod, CommonHarvestOrder,
+    FinalDemandPrincipalId, FloorOrder, FundPaymentOrder, FundPaymentReceipt, MaterialCircuitError,
+    MaterialCircuitState, MoneyLocation, MoneyTransferPurpose, MoneyTransferReceipt, OrderKind,
+    OrderReceipt, OrderedCloseError, OrganizationAccountId, OrganizationPaymentOrder,
+    OrganizationPaymentReceipt, PeriodOrderError, PeriodOrders, PublicAccountId, RateOrder,
+    RestartTest, ShareDuesOrder, SiteId, StaffingMemberId, StaffingOrder, StaffingOrderKind,
+    StaffingPoolId, WageShareOrder, WageShareReceipt, WithheldHoursOrder, WithheldOrder,
 };
 
 const FARM_A: Workplace = Workplace {
@@ -588,7 +589,7 @@ fn money_is_conserved_with_payments() {
     );
 }
 
-/// One row in each of the ten lists.
+/// One row in each of the eleven lists.
 fn sample() -> PeriodOrders {
     let id = |n: u8| [n; 32];
     PeriodOrders {
@@ -648,6 +649,13 @@ fn sample() -> PeriodOrders {
             hours: 160,
             share_bps: 200,
         }],
+        common_harvests: vec![CommonHarvestOrder {
+            location: EconomicLocation::Dependency(UsDependency::VirginIslands),
+            good_id: engine::GoodId::from_bytes(id(22)),
+            unit_id: engine::UnitId::from_bytes(id(23)),
+            quantity: 46,
+            hours: 520,
+        }],
     }
 }
 
@@ -659,7 +667,7 @@ fn other(n: u8) -> [u8; 32] {
 /// One change to one field of `sample`.
 type Change = (&'static str, fn(&mut PeriodOrders));
 
-/// The period and each of the 28 fields of the rows of `sample`, changed one at a time.
+/// The period and each field of the rows of `sample`, changed one at a time.
 #[allow(
     clippy::too_many_lines,
     reason = "a table of one change for each field of the orders"
@@ -752,6 +760,17 @@ fn changes() -> Vec<Change> {
         }),
         ("share_dues.hours", |o| o.share_dues[0].hours = 161),
         ("share_dues.bps", |o| o.share_dues[0].share_bps = 201),
+        ("harvest.location", |o| {
+            o.common_harvests[0].location = EconomicLocation::Dependency(UsDependency::PuertoRico);
+        }),
+        ("harvest.good", |o| {
+            o.common_harvests[0].good_id = engine::GoodId::from_bytes(other(22));
+        }),
+        ("harvest.unit", |o| {
+            o.common_harvests[0].unit_id = engine::UnitId::from_bytes(other(23));
+        }),
+        ("harvest.quantity", |o| o.common_harvests[0].quantity = 47),
+        ("harvest.hours", |o| o.common_harvests[0].hours = 521),
     ]
 }
 
@@ -761,7 +780,7 @@ fn the_digest_reads_every_order() {
     let base = sample();
     let known = digest(&base).expect("a digest");
     let table = changes();
-    assert_eq!(table.len(), 36, "the period and the 35 fields of the rows");
+    assert_eq!(table.len(), 41, "the period and the 40 fields of the rows");
     for (name, change) in &table {
         let mut altered = base.clone();
         change(&mut altered);

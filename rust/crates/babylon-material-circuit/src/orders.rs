@@ -6,6 +6,7 @@ mod apply;
 mod attendance;
 mod digest;
 mod error;
+mod harvest;
 mod model;
 mod receipts;
 mod validate;
@@ -15,15 +16,16 @@ pub(crate) use apply::{pay_at_opening, set_rates, take_wage_shares};
 pub(crate) use attendance::{kept_hours_by_site, withheld_receipts, OrderedHours};
 pub use digest::period_orders_digest;
 pub use error::{OrderKind, OrderedCloseError, PeriodOrderError};
+pub(crate) use harvest::share_harvests;
 pub use model::{
-    AboveRollsCause, AboveRollsOrder, FloorOrder, FundPaymentOrder, OrganizationPaymentOrder,
-    PeriodOrders, RateOrder, ShareDuesOrder, StaffingOrder, StaffingOrderKind, WageShareOrder,
-    WithheldHoursOrder, WithheldOrder,
+    AboveRollsCause, AboveRollsOrder, CommonHarvestOrder, FloorOrder, FundPaymentOrder,
+    OrganizationPaymentOrder, PeriodOrders, RateOrder, ShareDuesOrder, StaffingOrder,
+    StaffingOrderKind, WageShareOrder, WithheldHoursOrder, WithheldOrder,
 };
 pub(crate) use receipts::withheld_by_site;
 pub use receipts::{
-    AboveRollsReceipt, FloorHeld, FloorReceipt, FundPaymentReceipt, OrderReceipt,
-    OrganizationPaymentReceipt, RateReceipt, StaffingOrderReceipt, WageShareReceipt,
-    WithheldReceipt,
+    common_harvests_of, AboveRollsReceipt, CommonHarvestReceipt, FloorHeld, FloorReceipt,
+    FundPaymentReceipt, OrderReceipt, OrganizationPaymentReceipt, RateReceipt,
+    StaffingOrderReceipt, WageShareReceipt, WithheldReceipt,
 };
 pub(crate) use validate::validate;

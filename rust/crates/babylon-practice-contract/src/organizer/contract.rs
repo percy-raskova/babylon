@@ -212,6 +212,7 @@ pub fn validate_organizer_config(config: &OrganizerConfig) -> Result<(), Organiz
     super::organization::validate_terms(config)?;
     super::agitation::validate_terms(config)?;
     super::campaign::validate_terms(config)?;
+    super::prison_work::validate_terms(config)?;
     super::aid::validate_aid_bindings(config)?;
     super::collection::validate_collection_config(config)?;
     if config
@@ -643,6 +644,7 @@ pub fn validate_organizer_pair(
     super::agitation::validate_book_pair(config, state)?;
     super::doctrine::validate_book_pair(config, state)?;
     super::campaign::validate_book_pair(config, state)?;
+    super::prison_work::validate_state(config, state)?;
     super::tenants::validate_pair(config, state)?;
     if state.period == 0
         && state.learned_authority_index != learned_authority_index(&config.initial_observations)
@@ -1006,7 +1008,9 @@ pub fn initial_organizer_state(config: &OrganizerConfig) -> Result<OrganizerStat
         agitation: super::agitation::opening_book(config),
         doctrine: super::doctrine::opening_book(config),
         election: super::campaign::opening_book(config),
+        prison_work: None,
         engagement: None,
+        members_on_common_land: false,
         tenant_act: None,
         landlords: vec![],
     })
@@ -1329,6 +1333,7 @@ pub fn organizer_view(
         }),
         meeting: super::organization::notice(config, state, journal)?,
         agitation: super::agitation::notice(config, state)?,
+        prison_work: super::prison_work::notice(config, state),
         agitation_readiness: state
             .agitation
             .as_ref()
@@ -1354,6 +1359,7 @@ pub fn organizer_view(
             .as_ref()
             .map_or_else(Vec::new, |book| book.contracts.clone()),
         pay_cuts: None,
+        common_land: super::campaign::common_land(config, state, journal),
         total_observation_count,
         observations,
         total_receipt_count,
@@ -1433,6 +1439,7 @@ pub(super) fn required_hours(
         }
         OrganizerChoice::Hold
         | OrganizerChoice::PauseStanding
+        | OrganizerChoice::SendToPrison { .. }
         | OrganizerChoice::EndRentStrike { .. }
         | OrganizerChoice::WithdrawStrike => 0,
     }
@@ -1459,6 +1466,7 @@ fn choice_refusal(
         .or_else(|| super::strike_workplace::county_refusal(config, state, command.choice))
         .or_else(|| super::agitation::refusal(config, command.choice))
         .or_else(|| super::campaign::refusal(config, state, command.choice, resolves_period))
+        .or_else(|| super::prison_work::refusal(config, state, command.choice))
         .or_else(|| super::engagement::refusal(config, state, command.choice))
         .or_else(|| super::tenants::refusal(config, state, command.choice))
 }

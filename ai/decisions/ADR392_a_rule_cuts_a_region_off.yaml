@@ -298,7 +298,7 @@ ADR392_a_rule_cuts_a_region_off:
     makers when it reads whether its inputs can be had. Money and goods move
     by the rules that were there.
 
-    B14. PROFITS STAY WITH A REGION THAT LEFT (2026-12-24). B2 says that a
+    B17. PROFITS STAY WITH A REGION THAT LEFT (2026-12-24). B2 says that a
     region that breaks away sends the country nothing, and its workplaces
     went on paying owners here 32 to 35 thousand million dollars a period. The
     break now sets `region/profits-stay`, and while it stands the part of a
@@ -358,7 +358,7 @@ ADR392_a_rule_cuts_a_region_off:
     still fight; left alone none breaks away at the opening; a politics that
     cannot be played is refused at capture; and nobody at home orders from a
     region that is shut (B12), whose parts `recurring/closed_ways.rs` tests; and from the period
-    India breaks away its workplaces pay nobody outside it (B14), whose parts
+    India breaks away its workplaces pay nobody outside it (B17), whose parts
     `financial/kept.rs` tests.
     circuit tests/market_clearing/moved_restocking.rs: what a maker did not
     sell goes to the soonest maker first, then farther, over a row or a way

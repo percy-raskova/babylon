@@ -1,4 +1,4 @@
-//! Who a workplace's owners' money goes to where a rule keeps it in its place (ADR392 B14).
+//! Who a workplace's owners' money goes to where a rule keeps it in its place (ADR392 B17).
 //!
 //! A region abroad that breaks away pays nobody outside it. Its workplaces go on declaring what they did, and
 //! what fell to owners elsewhere now falls to the households that work in them. Nobody's claim is struck out: once

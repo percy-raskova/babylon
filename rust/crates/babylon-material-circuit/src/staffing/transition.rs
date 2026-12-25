@@ -3,12 +3,13 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::StaffingError;
+use super::StaffingPoolBinding;
 use super::StaffingPoolState;
 use super::StaffingReceipt;
 use super::StaffingState;
 use super::StaffingTransition;
 use super::StaffingWorkRequest;
-use crate::{LaborCapacityRow, SiteId, MAX_STAFFING_WORK_SOURCES};
+use crate::{LaborCapacityRow, MAX_STAFFING_WORK_SOURCES};
 
 fn reserved_vec<T>(count: usize) -> Result<Vec<T>, StaffingError> {
     let mut rows = Vec::new();
@@ -136,17 +137,17 @@ pub fn advance_staffing(
     opening: &StaffingState,
     requests: &[StaffingWorkRequest],
 ) -> Result<StaffingTransition, StaffingError> {
-    advance_staffing_limited(opening, requests, &BTreeMap::new())
+    advance_staffing_limited(opening, requests, |_| None)
 }
 
-/// `advance_staffing` where no workplace in `limits` employs more persons than its limit after the close.
+/// `advance_staffing` where a pool that `limit` names employs no more persons than its limit after the close.
 ///
 /// # Errors
 /// As `advance_staffing`.
 pub(crate) fn advance_staffing_limited(
     opening: &StaffingState,
     requests: &[StaffingWorkRequest],
-    limits: &BTreeMap<SiteId, u64>,
+    limit: impl Fn(&StaffingPoolBinding) -> Option<u64>,
 ) -> Result<StaffingTransition, StaffingError> {
     let next_period = opening
         .period()
@@ -163,7 +164,7 @@ pub(crate) fn advance_staffing_limited(
             request,
             opening.period(),
             next_period,
-            limits.get(&opening_pool.binding().site_id()).copied(),
+            limit(opening_pool.binding()),
         )?;
         pools.push(pool);
         receipts.push(receipt);

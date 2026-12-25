@@ -158,7 +158,7 @@ become computed properties:
 These three tendencies map to George Jackson's analysis of the directions
 consciousness can take under repression. See
 :doc:`george-jackson-model` for the theoretical foundation, and
-:doc:`ternary-consciousness` for the full explanation of the simplex model
+``ternary-consciousness`` for the full explanation of the simplex model
 and organizational landscape derivation.
 
 Default Consciousness Values
@@ -478,11 +478,11 @@ minting no new formalism.
 See Also
 --------
 
-- :doc:`ternary-consciousness` — Why consciousness is modeled as a ternary simplex
-- :doc:`community-hypergraph` — Why hyperedges, not pairwise edges
+- ``ternary-consciousness`` — Why consciousness is modeled as a ternary simplex
+- ``community-hypergraph`` — Why hyperedges, not pairwise edges
 - :doc:`george-jackson-model` — Bifurcation and consciousness tendencies
-- :doc:`/reference/ternary-consciousness` — API reference for ternary consciousness types
-- :doc:`/reference/community-system` — Complete API reference
+- ``ternary-consciousness`` — API reference for ternary consciousness types
+- ``community-system`` — Complete API reference
 - :py:mod:`babylon.models.entities.consciousness` — TernaryConsciousness source module
 - :py:mod:`babylon.models.entities.community` — Source models and constants
 - :py:mod:`babylon.models.enums` — CommunityType, HyperedgeCategory, ConsciousnessTendency

@@ -291,7 +291,7 @@ would collapse when material conditions demand sacrifice. The
 marginalized communities) and ``crisis_fragile_edge_count`` (how many
 solidarity edges carry this marker). A high ratio of crisis-fragile to
 total solidarity edges signals the assimilation trap quantitatively.
-See :doc:`/concepts/ternary-consciousness` for the full ternary model.
+See ``ternary-consciousness`` for the full ternary model.
 
 Why the Sigmoid of Collective Identity
 ---------------------------------------
@@ -496,10 +496,10 @@ See Also
 
 - :doc:`consciousness-taxonomy` -- Three-category taxonomy and consciousness model
 - :doc:`/concepts/survival-calculus` -- How agents choose acquiescence vs revolution
-- :doc:`/concepts/topology` -- SOLIDARITY edge dynamics
+- ``topology`` -- SOLIDARITY edge dynamics
 - :doc:`/concepts/percolation-theory` -- Network condensation and resilience
-- :doc:`/reference/formulas` -- Complete formula reference
-- :doc:`/reference/topology` -- Bifurcation analysis API reference
+- ``formulas`` -- Complete formula reference
+- ``topology`` -- Bifurcation analysis API reference
 - :doc:`/reference/configuration` -- GameDefines parameters
 - :py:mod:`babylon.engine.systems.ideology` -- Consciousness drift implementation
 - :py:mod:`babylon.domain.bifurcation` -- Bifurcation topology analysis package

@@ -1095,5 +1095,5 @@ Related Pages
 
 - :doc:`/reference/persistence`
 - :doc:`/concepts/persistence-architecture`
-- :doc:`/concepts/topology`
+- ``topology``
 - :doc:`/reference/bsl-language`

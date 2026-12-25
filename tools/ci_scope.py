@@ -17,7 +17,6 @@ LIVE_TEST_SHARDS = {
     f"{_PERSISTENCE}src/runtime.rs": "runtime",
     f"{_PERSISTENCE}src/runtime/live_tests/city_pd_atomic.rs": "city_pd_atomic",
     f"{_PERSISTENCE}src/archive_revision/worker/live_tests/": "archive",
-    f"{_PERSISTENCE}src/money_journal/": "money_journal",
     f"{_PERSISTENCE}tests/observer_material_live/organizer.rs": "organizer",
     f"{_PERSISTENCE}tests/observer_material_live/state_opponent_history.rs": "city_pd_history",
     f"{_PERSISTENCE}tests/observer_material_live/state_opponent_nonwitness.rs": "city_pd_nonwitness",

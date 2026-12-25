@@ -10,7 +10,8 @@ use super::{campaign_cards, meeting, presentation, OrganizerClient, OrganizerIns
 use babylon_practice_contract::{
     AgendaItemId, DetentionAnswer, MeetingChoice, OrganizationMemberId, OrganizerChoice,
     OrganizerCountyLandlord, OrganizerElectionBook, OrganizerHearingOffer, OrganizerInquiry,
-    OrganizerMemberHours, OrganizerStrikeTerms, PartyLine, Road,
+    OrganizerMemberHours, OrganizerPrisonHours, OrganizerPrisonWork, OrganizerStrikeTerms,
+    PartyLine, Road,
 };
 use bevy::prelude::*;
 
@@ -29,8 +30,8 @@ const fn order(choice: OrganizerChoice) -> &'static [&'static str] {
         OrganizerChoice::Hold => &["Keep"],
         OrganizerChoice::PauseStanding => &["Pause"],
         OrganizerChoice::ResumeStanding => &["Resume", "Start our routine again"],
-        OrganizerChoice::InviteToHearing(OrganizerHearingOffer::JointMinutes) => &["joint minutes"],
-        OrganizerChoice::InviteToHearing(OrganizerHearingOffer::ClaimantOnly) => &["claimant-only"],
+        OrganizerChoice::InviteToHearing(OrganizerHearingOffer::JointMinutes) => &["on equal terms"],
+        OrganizerChoice::InviteToHearing(OrganizerHearingOffer::ClaimantOnly) => &["speak last"],
         OrganizerChoice::ReviewContact(_) => &["contact"],
         // A step is 2.5% of pay.
         OrganizerChoice::CallStrike { asked_steps: 1, .. } => &["Ask 2.5%"],
@@ -50,7 +51,19 @@ const fn order(choice: OrganizerChoice) -> &'static [&'static str] {
         OrganizerChoice::Canvass { .. } => &["Canvass"],
         OrganizerChoice::SendMembers { to } => match to {
             OrganizerMemberHours::Doors => &["to doors", "Send the members' hours"],
-            OrganizerMemberHours::Workplaces => &["to work", "Send the members' hours"],
+            OrganizerMemberHours::Workplaces => &[
+                "to work",
+                "back to their workplaces",
+                "Send the members' hours",
+            ],
+            OrganizerMemberHours::CommonLand => &["tend common land", "Send the members' hours"],
+        },
+        OrganizerChoice::SendToPrison { work: None } => {
+            &["Bring them back", "Bring the members back from the prison"]
+        }
+        OrganizerChoice::SendToPrison { work: Some(work) } => match work.to {
+            OrganizerPrisonHours::Study => &["Study inside", "to a prison"],
+            OrganizerPrisonHours::Families => &["Work with families", "to a prison"],
         },
         OrganizerChoice::MoveBill { .. } => &["Move"],
         OrganizerChoice::MeetTenants { .. } => &["Meet"],
@@ -148,9 +161,15 @@ fn acts() -> Vec<OrganizerChoice> {
         [
             OrganizerMemberHours::Doors,
             OrganizerMemberHours::Workplaces,
+            OrganizerMemberHours::CommonLand,
         ]
         .map(|to| OrganizerChoice::SendMembers { to }),
     );
+    let at_prison = [OrganizerPrisonHours::Study, OrganizerPrisonHours::Families];
+    acts.push(OrganizerChoice::SendToPrison { work: None });
+    acts.extend(at_prison.map(|to| OrganizerChoice::SendToPrison {
+        work: Some(OrganizerPrisonWork { prison: 1, to }),
+    }));
     acts
 }
 

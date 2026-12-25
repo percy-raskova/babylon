@@ -12,8 +12,8 @@ use babylon_persistence::identity::CampaignId;
 use babylon_practice_contract::{
     self as contract, OrganizationContract, OrganizerAllocation, OrganizerCommand, OrganizerConfig,
     OrganizerLandlord, OrganizerMeetingOrder, OrganizerMeetingReceipt, OrganizerPauseReason,
-    OrganizerPeriodJournal, OrganizerPeriodJournalEntries, OrganizerState, OrganizerStrikeCall,
-    OrganizerStrikeTerms, TreeKind,
+    OrganizerPeriodJournal, OrganizerPeriodJournalEntries, OrganizerPrisonHours,
+    OrganizerPrisonWork, OrganizerState, OrganizerStrikeCall, OrganizerStrikeTerms, TreeKind,
 };
 use std::collections::BTreeSet;
 use uuid::Uuid;
@@ -95,6 +95,12 @@ fn acts(config: &OrganizerConfig) -> Vec<OrganizerChoice> {
         acts.push(OrganizerChoice::CallRentStrike { landlord });
         acts.push(OrganizerChoice::EndRentStrike { landlord });
     }
+    acts.push(OrganizerChoice::SendToPrison { work: None });
+    for to in [OrganizerPrisonHours::Study, OrganizerPrisonHours::Families] {
+        acts.push(OrganizerChoice::SendToPrison {
+            work: Some(OrganizerPrisonWork { prison: 1, to }),
+        });
+    }
     acts
 }
 
@@ -114,7 +120,8 @@ const fn compared(choice: OrganizerChoice) -> bool {
         | OrganizerChoice::DeclareDoctrine { .. }
         | OrganizerChoice::MeetTenants { .. }
         | OrganizerChoice::CallRentStrike { .. }
-        | OrganizerChoice::EndRentStrike { .. } => true,
+        | OrganizerChoice::EndRentStrike { .. }
+        | OrganizerChoice::SendToPrison { .. } => true,
         // The material world prices the first three. The hearing's date and the county's sessions rule the next
         // two; the county government's page the campaign's acts; and the hand that was dealt, the last.
         OrganizerChoice::Collect
@@ -432,6 +439,7 @@ fn a_card_gives_the_hours_and_the_reasons_that_the_engine_gives() {
         Some(OrganizerRefusal::DoctrineUnavailable),
         Some(OrganizerRefusal::InsufficientCommittedTime),
         Some(OrganizerRefusal::InvalidCommand),
+        Some(OrganizerRefusal::NoMemberToName),
         Some(OrganizerRefusal::NoOrganizedTenants),
         Some(OrganizerRefusal::NoRentStrike),
         Some(OrganizerRefusal::NoStrikeCalled),

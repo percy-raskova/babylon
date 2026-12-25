@@ -306,6 +306,7 @@ impl LaborNode {
             Self::Work { .. } => "work",
             Self::Maintenance { .. } => "maintenance",
             Self::HouseholdWork { .. } => "household_work",
+            Self::CommonLand { .. } => "common_land",
             Self::Sink { .. } => "sink",
         }
     }

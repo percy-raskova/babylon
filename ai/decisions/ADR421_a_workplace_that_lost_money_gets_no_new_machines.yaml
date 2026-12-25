@@ -91,17 +91,21 @@ ADR421_a_workplace_that_lost_money_gets_no_new_machines:
       ranking in A19. They are not in it yet: restarts keep their own rule
       (ADR314 A17), and founding is not built.
   measured: |
-    The shipped country with nobody acting, from one start (2026-12-25, on
-    the line at 215a50758, with the landlords, the prisons and the public
-    offices' pay). It played 56 periods with the ranking; the same line
-    with the draw played 26 and was stopped there.
-
-    The counties' people at work, in millions, ranking against draw:
-      period 13, 166.1 and 165.6; 26, 163.6 and 163.1.
-    With the ranking alone: 34, 162.2; 46, 159.1; 56, 159.4.
-    With the ranking the worst period loses 0.5 per cent and the worst 13
-    lose 2.4 (ADR343 allows 15). Up to period 26 the worst period of both
-    is the same, period 21. No period was refused.
+    The shipped country with nobody acting, three games of 56 periods from
+    one start (2026-12-25, on dev 1125cb84e), alike but for this rule: this
+    record; this record without the least rate, so that a workplace that lost
+    money buys too; and the draw. The counties' people at work, in millions:
+      period 13, 166.05, 166.08 and 165.63; 26, 163.53, 163.52 and 163.08;
+      period 40, 161.31, 161.52 and 161.08; 50, 158.50, 160.36 and 159.28;
+      period 56, 159.47, 159.64 and 159.78.
+    The worst period loses 0.51, 0.50 and 0.50 per cent, and the worst 13
+    lose 2.43, 2.51 and 2.50 (ADR343 allows 6 and 15). No period was
+    refused. So jobs stay where the draw had them. Refusing machines to a
+    workplace that lost money costs 1.1 to 1.9 million jobs between periods
+    45 and 50, and that is 0.2 million at period 56. Of the 3,082 workplaces
+    of companies it held 294 in period 9 and 559 in period 56. The companies'
+    treasuries held 0 dollars in every period. One start: a difference under
+    about a million may be chance.
 
     An earlier pair (52 periods, 2026-12-23) lost most of its jobs with
     either rule after period 34. That was a fault in what populations

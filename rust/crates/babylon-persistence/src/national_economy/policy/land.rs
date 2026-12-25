@@ -1,4 +1,4 @@
-//! The `[land]` table (ADR440): each place's farmland and what working it does.
+//! The `[land]` table (ADR440, ADR511): each place's farmland, its wells, and what working it does.
 use super::NationalGamePolicyError as Error;
 use babylon_kernel::economic_location::{EconomicLocation, ForeignCounterpart};
 use babylon_tick::farmland;
@@ -35,6 +35,19 @@ pub struct GameLandPlace {
     pub open_wear_ppm: u64,
     /// The soil that forms on an acre in a year, in pounds.
     pub formed_pounds: u64,
+    /// The wells under it, where their stock is published (ADR511).
+    pub wells: Option<GameLandWells>,
+}
+
+/// The well water under one place's farms, against what is left of it as the game opens.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct GameLandWells {
+    /// The part of the harvest that is lost with all of the water, in basis points.
+    pub loss_bps: u16,
+    /// What the opening's farming pumps in a period, in parts per billion.
+    pub pumped_ppb: u32,
+    /// What comes back in a period, in parts per billion.
+    pub refill_ppb: u32,
 }
 
 #[derive(Deserialize)]
@@ -55,6 +68,33 @@ struct RawLandPlace {
     acres: u64,
     open_wear_ppm: u64,
     formed_pounds: u64,
+    wells_loss_bps: Option<u16>,
+    wells_pumped_ppb: Option<u32>,
+    wells_refill_ppb: Option<u32>,
+}
+
+impl RawLandPlace {
+    /// The place's wells: all three of its figures or none, each within a whole. `None` for a row that has some.
+    fn wells(&self) -> Option<Option<GameLandWells>> {
+        let figures = (
+            self.wells_loss_bps,
+            self.wells_pumped_ppb,
+            self.wells_refill_ppb,
+        );
+        match figures {
+            (None, None, None) => Some(None),
+            (Some(loss_bps), Some(pumped_ppb), Some(refill_ppb)) => {
+                let stands =
+                    loss_bps < 10_000 && pumped_ppb <= 1_000_000_000 && refill_ppb <= 1_000_000_000;
+                stands.then_some(Some(GameLandWells {
+                    loss_bps,
+                    pumped_ppb,
+                    refill_ppb,
+                }))
+            }
+            _ => None,
+        }
+    }
 }
 
 /// A place by its key: a state's two-digit FIPS code, `caribbean`, or a region abroad.
@@ -95,6 +135,7 @@ impl RawLand {
                 acres: row.acres,
                 open_wear_ppm: row.open_wear_ppm,
                 formed_pounds: row.formed_pounds,
+                wells: row.wells().ok_or_else(bad)?,
             };
             let code = code(&row.place).filter(|_| stands).ok_or_else(bad)?;
             if places.insert(code, land).is_some() {
@@ -151,6 +192,32 @@ mod tests {
             place("6", 1),
             place("57", 1),
             place("26", 0),
+        ] {
+            assert!(matches!(admit(&rows), Err(Error::Profile(_))), "{rows}");
+        }
+    }
+
+    /// A place has all three figures of its wells or none of them, each within a whole (ADR511).
+    #[test]
+    fn wells_come_whole_or_not_at_all() {
+        let wells = |loss: u32, pumped: u32| {
+            format!(
+                "{}wells_loss_bps = {loss}\nwells_pumped_ppb = {pumped}\nwells_refill_ppb = 5\n",
+                place("06", 1)
+            )
+        };
+        let land = admit(&(wells(2_512, 9) + &place("26", 1))).expect("the land");
+        let figures = GameLandWells {
+            loss_bps: 2_512,
+            pumped_ppb: 9,
+            refill_ppb: 5,
+        };
+        assert_eq!(land.places[&6].wells, Some(figures));
+        assert_eq!(land.places[&26].wells, None);
+        for rows in [
+            wells(10_000, 9),
+            wells(1, 1_000_000_001),
+            place("06", 1) + "wells_loss_bps = 1\n",
         ] {
             assert!(matches!(admit(&rows), Err(Error::Profile(_))), "{rows}");
         }

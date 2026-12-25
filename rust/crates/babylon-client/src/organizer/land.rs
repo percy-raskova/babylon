@@ -1,5 +1,5 @@
-//! The land (ADR440): how much soil each place's farming has left, what the country's food costs its own ground,
-//! and whose ground abroad it eats from.
+//! The land (ADR440, ADR511): how much soil each place's farming has left, how much well water, what the country's
+//! food costs its own ground, and whose ground abroad it eats from.
 //!
 //! It is also where the player sends the organization's members to tend common land and brings them back (ADR441).
 //!
@@ -367,6 +367,30 @@ fn row(place: &LandPlace) -> String {
     line
 }
 
+/// The states whose wells have a published stock, the emptiest first, and what of their harvest needs that water.
+fn wells(home: &[&LandPlace]) -> String {
+    let mut known: Vec<_> = home
+        .iter()
+        .filter_map(|place| Some((place.wells_ppb?, *place)))
+        .collect();
+    if known.is_empty() {
+        return String::new();
+    }
+    known.sort_by_key(|(left, place)| (*left, place.code));
+    let mut text = "\nTHE WELLS\n".to_owned();
+    for (left, place) in known {
+        let _ = writeln!(
+            text,
+            "{} · {} of its well water left · {} of its harvest needs that water",
+            place_name(place.code),
+            percent(left, ONE),
+            percent(place.wells_loss_bps, 10_000)
+        );
+    }
+    text.push_str("Each is a whole state's average, so the driest counties run out first. Nobody publishes how much well water the other states have left.\n");
+    text
+}
+
 /// What common land takes from our members and gives the place and its people.
 fn common_land(land: OrganizerCommonLand, page: &LandPage) -> String {
     let mut text = "\nCOMMON LAND\n".to_owned();
@@ -424,6 +448,7 @@ pub(super) fn reading(client: &OrganizerClient, session: &ObserverSession) -> St
     if let Some(place) = home.iter().skip(WORST).find(|row| row.code == MICHIGAN) {
         let _ = writeln!(text, "\nWHERE WE ARE\n{}", row(place));
     }
+    text.push_str(&wells(&home));
     if let Some(land) = view.common_land {
         text.push_str(&common_land(land, page));
     }

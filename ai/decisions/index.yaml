@@ -226,6 +226,11 @@ decisions:
     status: accepted
     date: '2026-12-23'
     file: ADR441_members_tend_common_land.yaml
+  ADR511_the_wells_empty_under_the_farms:
+    title: The land of nine states holds well water beside its soil, farming draws it down faster than it comes back, and the harvest that stood on it then takes more hours
+    status: accepted
+    date: '2026-12-25'
+    file: ADR511_the_wells_empty_under_the_farms.yaml
   ADR392_a_rule_cuts_a_region_off:
     title: A region abroad breaks away once its people live better with their own movement than by going along, and imperial rent falls with its goods
     status: accepted

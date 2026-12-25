@@ -28,6 +28,9 @@
 - Its third side shows what ties a county to others: a gate for each place it trades
   with most, with the money, what it is for, and the goods both ways. Press a gate to
   go there, or press a county twice on the World map to open its own.
+- The land holds well water beside its soil in nine states of the West and the Plains.
+  Farms pump it out faster than it comes back, and the board The land says how much is
+  left and how much of the harvest needs it.
 - An information box no longer runs off the edge of the window when the interface is
   drawn larger.
 

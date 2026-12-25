@@ -228,6 +228,8 @@ fn land_rows(
     let mut hyperedges = Vec::new();
     for (code, farms) in farms {
         let place = land.places[&code];
+        // Where no stock is published, nothing is pumped from it and no harvest waits on it.
+        let wells = place.wells.unwrap_or_default();
         let batches: Vec<_> = farms.iter().map(|(_, batches)| *batches).collect();
         let key = farmland::land_key(scope, code);
         let one = FACTOR_ONE_PPB;
@@ -245,6 +247,10 @@ fn land_rows(
                 attribute(farmland::YIELD_LOSS_BPS, land.yield_loss_bps.into())?,
                 attribute(farmland::SOIL, one)?,
                 attribute(farmland::HOURS_FACTOR, one)?,
+                attribute(farmland::WELLS, one)?,
+                attribute(farmland::WELLS_LOSS_BPS, wells.loss_bps.into())?,
+                attribute(farmland::WELLS_PUMPED, wells.pumped_ppb.into())?,
+                attribute(farmland::WELLS_REFILL, wells.refill_ppb.into())?,
                 attribute(farmland::TONS_LOST, 0)?,
                 attribute(farmland::TONS_LOST_FOR_OTHERS, 0)?,
                 attribute(farmland::OPEN_BATCHES, batches.iter().sum())?,

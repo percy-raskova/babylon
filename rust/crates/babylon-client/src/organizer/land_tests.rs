@@ -23,6 +23,8 @@ fn place(code: u64, soil: u64, lost: u64, others: u64) -> LandPlace {
         tons_lost_for_others: others,
         made: 5_000,
         common_food: 0,
+        wells_ppb: None,
+        wells_loss_bps: 0,
         tons_kept: 0,
         acres_kept: 0,
     }
@@ -108,6 +110,28 @@ fn the_board_opens_the_reading_where_farms_stand_on_land() {
     ] {
         assert!(text.contains(line), "{line} is in:\n{text}");
     }
+}
+
+/// The states with a published stock of well water are listed, the emptiest first, and nothing is said of the rest but
+/// that nobody publishes it (ADR511).
+#[test]
+fn the_board_lists_the_wells_that_somebody_measured() {
+    let mut watered = page(3);
+    for (code, left, needs) in [(6, 996, 2_512), (48, 993, 434)] {
+        let mut place = place(code, 990, 1_000, 0);
+        place.wells_ppb = Some(left * 1_000_000);
+        place.wells_loss_bps = needs;
+        watered.places.push(place);
+    }
+    let text = read(&fixture(Some(watered)));
+    assert!(
+        text.contains(
+            "\nTHE WELLS\nTexas · 99.3% of its well water left · 4.3% of its harvest needs that water\nCalifornia · \
+             99.6% of its well water left · 25.1% of its harvest needs that water\nEach is a whole state's average"
+        ),
+        "{text}"
+    );
+    assert!(!read(&fixture(Some(page(3)))).contains("THE WELLS"));
 }
 
 /// The fixture on its land board, with what the organization knows of its common land.

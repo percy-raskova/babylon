@@ -1,0 +1,99 @@
+ADR511_the_wells_empty_under_the_farms:
+  status: accepted
+  date: '2026-12-25'
+  title: The land of nine states holds well water beside its soil, farming draws it down faster than it comes back, and the harvest that stood on it then takes more hours
+  issue: PER-405
+  evidence_class: Designed
+  authority:
+    - >-
+      Director, 2026-12-24: "We also have to track drinkable water and potable
+      water, irrigation, and all that, because water will become a scarce
+      resource, and we should simulate that."
+    - >-
+      Director, 2026-12-24, on the design that holds this step ("Out West and
+      on the Plains water runs short. Irrigated farms need more hours for the
+      same harvest, and power stations make less. It's one more thing the land
+      holds, beside soil."): "I approve of your design."
+    - >-
+      Director, 2026-12-18: only BSL changes the state.
+  context: |
+    ADR440 gives each place's farms a `LAND` node that holds their soil, and
+    left water out as another thing that a place's land needs. Farms on the
+    High Plains and in California's Central Valley pump more out of the ground
+    than rain puts back, and the Geological Survey measures how much is left.
+  decision: |
+    W1. ONE MORE THING THE LAND HOLDS. `land/wells` is the water left in the
+    wells against the day the game opened. The rule `metabolism/soil` moves it
+    each period, in the place where it moves the soil:
+      drawn = what the opening's farming pumps x use
+      the wells go to wells + refill - drawn, never over the opening's.
+    `use` is ADR440's: what the farms made against what they were planned to
+    make as the game opened. So wells rise again where farms rest, as soil
+    hardly does. No threshold is written down.
+
+    W2. WHAT DRY WELLS COST. The harvest is cut by the part that stands on
+    well water times the part of the water that is gone, on top of the soil's
+    cut: hours a batch = (1 - farm share) + farm share / (soil's yield x
+    wells' yield). It enters the circuit where worn soil does, through
+    `land/hours-factor`, and nowhere else. The food that members grow by hand
+    on common land does not stand on the farms' wells.
+
+    W3. ONLY WHERE SOMEBODY MEASURED. Nine states have a published stock: the
+    eight over the High Plains aquifer (Colorado, Kansas, Nebraska, New
+    Mexico, Oklahoma, South Dakota, Texas, Wyoming) and California, for its
+    Central Valley. Arkansas and Mississippi pump hard too, and no report read
+    here gives their stock by state. Their wells, and those abroad, never fall,
+    and the board says that nobody publishes the figure.
+
+    W4. THE NUMBERS, all derived from public domain sources that
+    `tools/farmland_2022_sources.json` names; `tools/farm_water.py` works them
+    out.
+    What is left: the aquifer's drainable water by state in 1980 less what
+    each state has lost since, brought down 7% to the published total for
+    2019; for California 800 million acre-feet in 1961 less what is gone.
+    What is pumped: the farms' own wells in 2023. What comes back: that, less
+    the water lost a year from 2000 to 2019 (California: 2001 to 2008).
+    What the harvest owes the water: for each crop, the watered land's harvest
+    over what the same acres give dry, by sales; then the part of the farms'
+    water that comes from their own wells. No table gives a dry yield by
+    state, so it is the 2017 harvest less the watered acres at the 2018 yield.
+    A crop with under a tenth of its acres dry is taken not to grow there
+    without water, and a crop that cannot be told apart takes the mean of the
+    state's others.
+
+    | State | Lost a year | Of the farms' sales, needs well water |
+    | --- | --- | --- |
+    | California | 0.44% | 25.1% |
+    | New Mexico | 0.31% | 11.5% |
+    | Nebraska | 0.01% | 10.6% |
+    | Colorado | 0.35% | 4.6% |
+    | Texas | 0.67% | 4.3% |
+    | Kansas | 0.47% | 3.4% |
+    | Oklahoma | 0.04% | 1.3% |
+    | Wyoming | 0.03% | 0.8% |
+    | South Dakota | rises | 0.5% |
+
+    W5. WHAT THE FIGURES MISS. A whole state is one number, so the counties
+    that are already dry, in western Kansas and the Texas Panhandle, do not
+    show. Drainable water is all that would run out of the rock, and wells
+    fail before that. Both make the game's wells fall too slowly. Water that a
+    district pumps and sells counts as river water, so California's part is
+    too small.
+
+    W6. THE PLAYER. The board The land lists the nine under THE WELLS, the
+    emptiest first, with the water left and the part of the harvest that needs
+    it. A mod can set all four fields for any state.
+
+    W7. LEFT OUT, with where each goes. Rivers, which carry more of the West's
+    harvest than wells do: nothing wears them out at a steady pace, so they
+    are cut by the drought card, with power stations (step 9 of the design).
+    Homes cut off from water in Wayne: the county page (#1442).
+  consequences: |
+    PENDING
+  verification: |
+    `cargo test -p babylon-tick --test soil` plays the rule on places the test
+    writes; `cargo test -p babylon-persistence --test national_farmland` plays
+    the game's own country; `--test national_world_reading -- --ignored` with
+    WORLD_DEFINES=game prints the wells each period, and WORLD_WELLS=0 is the
+    same game with wells that do not fall.
+    `tests/unit/tools/test_farm_water.py` checks the figures' working.

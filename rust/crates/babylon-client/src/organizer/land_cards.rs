@@ -163,7 +163,7 @@ fn common_card(
     let (to, words) = if common.ordered {
         (OrganizerMemberHours::Workplaces, "Bring them back to work")
     } else {
-        (OrganizerMemberHours::CommonLand, "Send our members")
+        (OrganizerMemberHours::CommonLand, "Tend common land")
     };
     let choice = OrganizerChoice::SendMembers { to };
     match campaign::refusal(client, view, choice) {

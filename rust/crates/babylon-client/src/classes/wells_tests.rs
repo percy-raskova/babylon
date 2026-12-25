@@ -273,7 +273,7 @@ fn no_figure_stands_beside_phi_before_the_class_rules() {
 }
 
 #[test]
-fn the_plate_keeps_phis_place_and_gives_its_number_by_the_class_rules() {
+fn the_plate_keeps_phis_place_and_gives_its_number() {
     let mut standing = Standing::of(&plates::county());
     standing.phi_counts = true;
     let (part, _, words) = wells::names(&standing)

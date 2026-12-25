@@ -14,8 +14,7 @@ pub struct CompanyPortfolioPolicy {
     pub money_cost_ppm: u32,
 }
 
-/// What a company's script ordered for the next period: money goes to the uses that earn this rate or more,
-/// the highest rate first.
+/// What a company's script ordered for the next period: the uses that earn this rate or more may buy machines.
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
 pub struct CompanyPortfolioSelection {
     pub company: CompanyId,

@@ -1,7 +1,7 @@
-ADR421_a_company_puts_money_where_profit_is_highest:
+ADR421_a_workplace_that_lost_money_gets_no_new_machines:
   status: accepted
   date: '2026-12-23'
-  title: A company ranks its workplaces by their rate of profit and pays for machines from the best down until its money is gone; its script sets the least rate, and nothing is drawn
+  title: Nothing is drawn for machines. Each workplace of a company buys with its own money, and one that lost money last period buys none; its company's script sets the least rate
   issue: PER-425
   evidence_class: The rate and the ranking are Derived; the least rate is the script's, and what money costs is Designed (zero until a bank lends)
   authority:
@@ -29,14 +29,14 @@ ADR421_a_company_puts_money_where_profit_is_highest:
     is its machines at today's price and what it spent on materials, wages
     and wear.
 
-    C2. The company goes down its workplaces from the highest rate. Each
-    replaces its worn machines and then adds those it asked for, first from
-    its own free cash and then from the company's treasury, until the
+    C2. A workplace that made the least rate replaces its worn machines and
+    then adds those it asked for, from its own free cash. What that leaves
+    unpaid the company's treasury pays, from the highest rate down, until the
     treasury is empty. A workplace adds no more than its own earnings allow,
     as before.
 
     C3. The script `company/portfolio-investment` gives the company's order:
-    the least rate at which it puts money in. The shipped script says "what
+    the least rate at which a workplace may buy machines. The shipped script says "what
     money costs", which the company's node carries. A modder who wants a
     company that demands 5 per cent, or one that never invests, writes that
     number.
@@ -58,6 +58,20 @@ ADR421_a_company_puts_money_where_profit_is_highest:
     `company_funded_expansion`, `company_governed_admission` and the cash
     floor experiment) go with the rule they studied; their results stay in
     `reports/economic-flows-qualification-2026-11-14.md`.
+
+    C7. TODAY THE RANKING SHARES OUT NOTHING. A company passes on to its
+    shareholders all that its workplaces pay it
+    (`private_distribution_bps = 10000`), in the same close, so its treasury
+    is empty when the question is asked: 0 dollars in every period of the
+    games below. No money moves from one workplace to another, and it is not
+    so that a company puts its money where it earns most. What this record
+    does in play is C6 and the least rate: no dice, each workplace its own
+    money, and none for one that lost money. The company's page says so.
+
+    C8. Until growth out of surplus is in (the Director, 2026-12-24: "Build
+    it"). That rule decides where a business puts its money by what one more
+    machine would earn in a year. It takes the place of the least rate of C3
+    and of the ranking of C2 when it goes in, so that one rule decides.
   calls:
     - >-
       The rate is of one period, not a year or an average of several. A

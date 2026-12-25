@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 
 use babylon_kernel::economic_location::EconomicLocation;
 
+use crate::map_soil;
 use crate::workforce::StaffingIdentity;
 use babylon_persistence::observer_reader::{ObserverCountyEconomy, ObserverEconomySnapshot};
 use babylon_persistence::production_observation::ProductionSnapshot;
@@ -110,6 +111,8 @@ pub enum MapLens {
     },
     /// Our organization's agitation readiness by H3 cell, without a county encoding.
     Readiness,
+    /// The soil the farms of each county's state have lost (ADR440), from the organizer's page of the land.
+    Soil,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -159,6 +162,7 @@ impl MapLens {
             Self::Money => "Settled payments".to_owned(),
             Self::Relationships => "Supply relationships".to_owned(),
             Self::Readiness => "Agitation readiness".to_owned(),
+            Self::Soil => map_soil::LABEL.to_owned(),
             Self::Workforce(metric) => metric.label().to_owned(),
             Self::Qcew(metric) => metric.label().to_owned(),
             Self::Material { kind, good } => snapshot
@@ -414,7 +418,11 @@ pub fn project_map_lens(
         result.unavailable = LensUnavailable::NotModeled;
         return result;
     }
-    if matches!(lens, MapLens::Money | MapLens::Relationships) {
+    if matches!(
+        lens,
+        MapLens::Money | MapLens::Relationships | MapLens::Soil
+    ) {
+        // The soil is read from the organizer's page (`map_soil::read`); an observation alone has none.
         result.evidence = "SCHEMATIC | county aggregates; no physical route geometry";
         result.unavailable = if snapshot.is_some() {
             LensUnavailable::NotModeled

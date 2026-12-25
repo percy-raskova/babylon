@@ -184,6 +184,21 @@ decisions:
     status: accepted
     date: '2026-12-23'
     file: ADR391_the_first_launch_fetches_city_pds_model.yaml
+  ADR440_farming_wears_the_soil:
+    title: Farms stand on land that somebody holds, working it harder than it can bear wears it out, part of that for good, and worn soil makes the same food take more hours
+    status: accepted
+    date: '2026-12-23'
+    file: ADR440_farming_wears_the_soil.yaml
+  ADR441_members_tend_common_land:
+    title: Members can tend common land, where an hour of theirs undoes the wear of an hour of farm work and grows food for neighbors who go without
+    status: accepted
+    date: '2026-12-23'
+    file: ADR441_members_tend_common_land.yaml
+  ADR392_a_rule_cuts_a_region_off:
+    title: A region abroad breaks away once its people live better with their own movement than by going along, and imperial rent falls with its goods
+    status: accepted
+    date: '2026-12-23'
+    file: ADR392_a_rule_cuts_a_region_off.yaml
   ADR410_the_game_is_played_on_the_organizers_table:
     title: Every screen is one table under one lamp, and each kind of card is made of its own material
     status: accepted

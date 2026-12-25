@@ -689,6 +689,21 @@ fn tell_abroad(scope: &Scope, period: u64, bulletin: &mut Bulletin) {
     );
 }
 
+/// Once a year, what farming has done to the soil, with the way to the places it wore most.
+fn tell_land(scope: &Scope, period: u64, bulletin: &mut Bulletin) {
+    let page = super::land::page_at(&scope.client, period);
+    let Some(news) = page.and_then(super::land::news) else {
+        return;
+    };
+    bulletin.tell(&news);
+    bulletin.link(
+        &scope.session,
+        period,
+        "Read what the land has left".into(),
+        Destination::Detail(DispatchDestination::Inspector(OrganizerInspector::Land)),
+    );
+}
+
 pub(super) fn bulletin(scope: &Scope) -> Bulletin {
     let Some(dispatch) = workspace::dispatch(&scope.client, scope.session.viewed_tick) else {
         return Bulletin {
@@ -719,6 +734,7 @@ pub(super) fn bulletin(scope: &Scope) -> Bulletin {
     let pay_cuts = live.map(super::pay_cuts::news).unwrap_or_default();
     bulletin.tell_all(&pay_cuts.ours);
     tell_abroad(scope, dispatch.period, &mut bulletin);
+    tell_land(scope, dispatch.period, &mut bulletin);
     bulletin.tell(&presentation::dispatch_practices(&dispatch));
     if let Some(news) = live.and_then(super::strike_sites::standing_news) {
         bulletin.tell(&news);

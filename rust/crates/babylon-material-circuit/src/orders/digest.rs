@@ -76,7 +76,8 @@ pub fn period_orders_digest(orders: &PeriodOrders) -> Result<[u8; 32], PeriodOrd
     // Written only where an organization pays an account that is not a household's, or a member share is
     // ordered (ADR348), so the digest of orders without either is the one before they existed. The member shares'
     // lists follow the payments' count, which a frame with shares writes even when it is nothing.
-    let shared = !orders.withheld_hours.is_empty() || !orders.share_dues.is_empty();
+    let grown = !orders.common_harvests.is_empty();
+    let shared = grown || !orders.withheld_hours.is_empty() || !orders.share_dues.is_empty();
     if !orders.organization_payments.is_empty() || shared {
         length(&mut bytes, orders.organization_payments.len())?;
         for row in &orders.organization_payments {
@@ -100,6 +101,17 @@ pub fn period_orders_digest(orders: &PeriodOrders) -> Result<[u8; 32], PeriodOrd
             bytes.extend_from_slice(&row.member_id.as_bytes());
             bytes.extend_from_slice(&row.hours.to_be_bytes());
             bytes.extend_from_slice(&row.share_bps.to_be_bytes());
+        }
+    }
+    // Written last, and only where common land was harvested (ADR441), for the same reason.
+    if grown {
+        length(&mut bytes, orders.common_harvests.len())?;
+        for row in &orders.common_harvests {
+            bytes.extend_from_slice(&row.location.canonical_bytes());
+            bytes.extend_from_slice(&row.good_id.as_bytes());
+            bytes.extend_from_slice(&row.unit_id.as_bytes());
+            bytes.extend_from_slice(&row.quantity.to_be_bytes());
+            bytes.extend_from_slice(&row.hours.to_be_bytes());
         }
     }
     Ok(content_digest::sha256_of(&bytes))

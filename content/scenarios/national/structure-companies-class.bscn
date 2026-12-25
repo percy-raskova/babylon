@@ -1,6 +1,6 @@
 (scenario economy/national-world
-  (defvocabulary NodeType (TERRITORY BUSINESS HOUSEHOLD SOCIAL_CLASS ORGANIZATION PARTICIPANT_BODY COMPANY CLASS_BODY REGION COUNTRY LANDLORD HOUSING_COURT))
-  (defvocabulary HyperedgeType (ORGANIZATION_BODY WORKFORCE OWNERS CLASS TENANCY HOLDERS MORTGAGE))
+  (defvocabulary NodeType (TERRITORY BUSINESS HOUSEHOLD SOCIAL_CLASS ORGANIZATION PARTICIPANT_BODY COMPANY CLASS_BODY REGION COUNTRY LANDLORD HOUSING_COURT LAND))
+  (defvocabulary HyperedgeType (ORGANIZATION_BODY WORKFORCE OWNERS CLASS TENANCY HOLDERS MORTGAGE HOLDING))
   (defvocabulary EdgeType (CONTACT))
   (defenum OrgKind (STATE_APPARATUS BUSINESS POLITICAL_FACTION CIVIL_SOCIETY))
   (deffield organization/kind enum OrgKind)
@@ -147,6 +147,43 @@
   (deffield country/at-work int extensive)
   (deffield country/needs-paid int intensive)
   (deffield country/went-without int extensive)
+  ; The farmland of one place (ADR440): a state, the Caribbean dependencies or a region abroad. Its code is the
+  ; state's FIPS code, 72 for the Caribbean, or 100 and the region's code. It opens with its acres, how fast the
+  ; opening's work wears it against how fast soil forms (in millionths) and the pounds that form on an acre in a
+  ; year.
+  (deffield land/code int intensive)
+  (deffield land/acres int extensive)
+  (deffield land/open-wear int intensive)
+  (deffield land/formed-pounds int intensive)
+  ; What every place's soil shares: the part of a food batch's hours that is work on the land (basis points), how
+  ; much soil forms in a period (billionths) and the part of the harvest lost with all of the soil (basis points).
+  (deffield land/farm-share-bps int intensive)
+  (deffield land/pace int intensive)
+  (deffield land/yield-loss-bps int intensive)
+  ; The soil and the hours a batch takes on it, each against the opening's in parts per billion; and the tons lost in the last period, with those lost for food that crossed the border.
+  (deffield land/soil int intensive)
+  (deffield land/hours-factor int intensive)
+  (deffield land/tons-lost int extensive)
+  (deffield land/tons-lost-for-others int extensive)
+  ; What the land's farms were planned to make a period as the game opened, and what the engine read that they made
+  ; in the last closed period: batches, units of food, and the units of it sent across the country's border.
+  (deffield land/open-batches int extensive)
+  (deffield land/batches int extensive)
+  (deffield land/made int extensive)
+  (deffield land/sent-abroad int extensive)
+  ; Common land there (ADR441), which the player's organization can send its members to: the hours the land's farms
+  ; were planned to take a period as the game opened, and the food an hour by hand grows (millionths of a unit); the
+  ; hours the members gave in the last closed period, which the engine reads; and the units of food those hours grew,
+  ; the tons of soil they kept and the acres whose wear they undid.
+  (deffield land/open-hours int extensive)
+  (deffield land/hand-yield int intensive)
+  (deffield land/common-hours int extensive)
+  (deffield land/common-food int extensive)
+  (deffield land/tons-kept int extensive)
+  (deffield land/acres-kept int extensive)
+  ; A holding joins one thing in one place to everyone who holds a part of it: here a place's land and the acres
+  ; of each farm on it.
+  (deffield holding/acres int extensive :member NodeType/BUSINESS)
   ; Food stamps (ADR404). What a close leaves on a county's household for the rule vitality/food-stamps, in
   ; whole dollars and living persons, and what the rule decides: the dollars owed at the next close, and the
   ; persons they cover. A new game seeds none of them.

@@ -231,7 +231,7 @@ kind = "rule-file"
 status = "live"
 producer = "content/scenarios/national/nations.bsl"
 consumer = "rust/crates/babylon-persistence/src/economic_catalog/preset.rs::national/nations.bsl"
-effect = "Which hours count as national liberation, by what they are spent against, and how much of the relief owed to oppressed nations the settler program takes (ADR480)."
+effect = "Which hours count as national liberation, by what they are spent against, and how much of the relief owed to oppressed nations the settler program takes (ADR480). How often employers take on and let go each nation's people stands on its node, for a rule to change (ADR482)."
 
 [[subsystem]]
 id = "rule/national/class-theory"

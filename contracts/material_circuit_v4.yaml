@@ -828,8 +828,13 @@ market_clearing:
     remainder, the part that the uncovered and each period's laid off have of the list, so a record of layoffs
     decides nothing; how many a place employs is what its workplaces ask for, as far as its people go; a person moved
     joins the host's member of their household for good, both labor forces change, and the move is a receipt
-    (PlaceMove); the record of layoffs loses whoever found work, there or elsewhere; the staffing that does not ask for
-    the rule refuses a catalog that does, and the place staffing refuses one that does not
+    (PlaceMove); the record of layoffs loses whoever found work, there or elsewhere; whoever staffs the period may say
+    that the people of some households are taken on or let go less or more often than everyone else, in ten-thousandths
+    (HouseholdChances, ADR482): each person of theirs who looks then counts for that much in the place's openings,
+    those just let go by a chance of their own, no household gets more openings than it has people looking, and a
+    workplace that lets people go takes each household's people at work times theirs, none more than it has; the
+    circuit knows no reason for it, and how many are taken on and let go stays the same; the staffing that does not
+    ask for the rule refuses a catalog that does, and the place staffing refuses one that does not
   ADR314_bound: >-
     when a catalog asks for HiringWithinMeans, at the close after the next period's plans and prices, each workplace
     asks people only for the hours it can work: a maker, the batches its capacity can run, that its service inputs

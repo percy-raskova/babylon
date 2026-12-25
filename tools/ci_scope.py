@@ -25,6 +25,10 @@ LIVE_TEST_SHARDS = {
 }
 
 
+# Finished plans, specifications and reports, whatever their file type.
+HISTORY = ("reports/", "project/", "specs/", "openwiki/", "design/mockups/", ".design-sync/", "ai/")
+
+
 def live_shards(paths: list[str]) -> list[str]:
     """The shards whose own tests these paths edit, in the table's order."""
     return [
@@ -71,6 +75,9 @@ def scope(paths: list[str], *, full: bool) -> dict[str, bool]:
             path.endswith((".png", ".jpg", ".jpeg", ".webp", ".pdf"))
         ):
             continue
+        elif path.startswith(HISTORY) and not path.startswith("ai/decisions/"):
+            # No Rust source, content or database test reads these. Some Python tests do.
+            selected["python"] = True
         else:
             selected = dict.fromkeys(selected, True)
     return {"full": full, **selected}

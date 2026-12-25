@@ -77,24 +77,21 @@ ADR421_a_company_puts_money_where_profit_is_highest:
       ranking in A19. They are not in it yet: restarts keep their own rule
       (ADR314 A17), and founding is not built.
   measured: |
-    52 periods of the shipped country with nobody acting, one name, against
-    the same build with the draw. That build held the four parts then waiting
-    (ADR392 as first built, ADR396), and a fault in what populations abroad
-    pay for a shop's last units, found the same day and not yet fixed.
+    The shipped country with nobody acting, from one start (2026-12-25, on
+    the line at 215a50758, with the landlords, the prisons and the public
+    offices' pay). It played 56 periods with the ranking; the same line
+    with the draw played 26 and was stopped there.
 
     The counties' people at work, in millions, ranking against draw:
-      period 13, 160.5 and 159.1; 26, 159.7 and 150.9; 34, 146.7 and 137.5;
-      43, 93.2 and 90.2; 46, 72.7 and 79.8; 52, 49.9 and 55.8.
-    Lowest of the first 26 periods: 2 per cent below the first with the
-    ranking, 7 per cent with the draw.
+      period 13, 166.1 and 165.6; 26, 163.6 and 163.1.
+    With the ranking alone: 34, 162.2; 46, 159.1; 56, 159.4.
+    With the ranking the worst period loses 0.5 per cent and the worst 13
+    lose 2.4 (ADR343 allows 15). Up to period 26 the worst period of both
+    is the same, period 21. No period was refused.
 
-    Through period 34 the ranking keeps ADR343's bounds: the worst period
-    loses 2.2 per cent and the worst 13 lose 9.5. After that both runs
-    lose most of their jobs: the worst period is 10.8 per cent with the
-    ranking and 10.4 with the draw. The fall is older than this rule. The
-    ranking holds more jobs until it, and falls further once losses are
-    common, because a workplace that makes a loss gets no machines. The
-    runs are to be repeated once the fault is fixed.
+    An earlier pair (52 periods, 2026-12-23) lost most of its jobs with
+    either rule after period 34. That was a fault in what populations
+    abroad paid for a shop's last units, since fixed.
   alternatives_rejected:
     - >-
       Keep the dice and feed them the rate: ADR314 rules that the order and

@@ -46,7 +46,15 @@ ADR495_who_has_a_felony_record:
     P5. SHOWN. The board's page Living off the books gives the count to the
     nearest thousand and says that it is an estimate.
   consequences: |
-    @@CONSEQUENCES@@
+    Nothing reads the count yet, so jobs, prices and the street play as they
+    did. In a real game Wayne opens with 163,106 people with a record: 68,972
+    in the lower-paid half, 44,279 in the better-paid forty, 35,561 with nobody
+    earning who rent and 2,171 who own, 10,322 in the owners' households and
+    1,801 in collective residences. The national 8.11% for everyone would give
+    about 108,000. Few are added in play: 1 to 7 a period over the first six,
+    because most of those who come home were in jail and not in prison, and 43%
+    of the others had a record. A new game's opening record grows by 3,956
+    bytes, to 33.75 million.
   left_for_later: |
     What a record does to finding work (the nation and hiring change), and a
     clinic where members' hours clear records.

@@ -198,6 +198,45 @@ fn away_from_home(live: &Session, receipts: &MaterialTickReceipts) -> String {
     )
 }
 
+/// Everyone with a felony record is one group's (ADR495): the period adds those new to one, and the organization's
+/// record holds the sum. `before` is the last period's sum, 0 before the first.
+fn with_a_record(live: &Session, before: u64) -> u64 {
+    let graph = live.graph_session().graph();
+    let [trade] = graph.hyperedges(street::TRADE)[..] else {
+        panic!("one street trade");
+    };
+    let mut all = 0;
+    for member in graph.members_of(trade).expect("members") {
+        let of = |field| graph.membership_attribute(trade, member, field).ok();
+        let people = |value: Option<f64>| -> u64 {
+            format!("{:.0}", value.unwrap_or(0.0))
+                .parse()
+                .expect("people")
+        };
+        let count = people(of(street::GROUP_RECORD));
+        println!("  record {} {count}", name(live, member));
+        all += count;
+    }
+    let new: f64 = graph
+        .nodes(prisons::PRISON)
+        .into_iter()
+        .filter_map(|node| graph.node_attribute(node, "prison/new-record").ok())
+        .sum();
+    let world = live.material();
+    let seen = world
+        .organizer_state()
+        .and_then(|state| state.street.as_ref());
+    assert_eq!(seen.expect("the county's street").records, all);
+    if before > 0 {
+        println!("  new to a record next period {new:.0}");
+        assert!(all >= before && all - before < 200, "{before} to {all}");
+    } else {
+        // 8 in 100 of the country's adults have one; Wayne's Black share is nearly three times the country's.
+        assert!((130_000..200_000).contains(&all), "{all} open with one");
+    }
+    all
+}
+
 fn read(live: &Session) -> Reading {
     let graph = live.graph_session().graph();
     let [node] = graph.nodes(street::STREET)[..] else {
@@ -324,13 +363,18 @@ fn waynes_people_who_go_short_turn_to_the_street() {
     // The rules have read nothing before the first period closes, so nobody is on the street in it. After that the
     // street is open whenever somebody went short in the period before.
     let mut someone_is_short = false;
+    let mut records = 0;
     for period in 1..=periods {
         let receipts = step(&mut live);
         let reading = read(&live);
         say(&reading, period);
         holds_together(&reading, &receipts);
         println!("  home {}", away_from_home(&live, &receipts));
-        assert_eq!(reading.sold > 0, someone_is_short);
+        records = with_a_record(&live, records);
+        // Where little is lacked, what people in jail would have sold can cover all that selling could (ADR493), so
+        // nothing is sold and only the rest is taken.
+        assert!(reading.sold == 0 || someone_is_short);
+        assert_eq!(reading.sold + reading.taken > 0, someone_is_short);
         assert_eq!(reading.hours > 0.0, someone_is_short);
         someone_is_short = reading.groups.iter().any(|row| row.short > 0.0);
         assert!(period > 1 || someone_is_short, "Wayne opens short");

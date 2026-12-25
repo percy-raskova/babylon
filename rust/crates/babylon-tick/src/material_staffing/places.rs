@@ -11,6 +11,7 @@ use super::{
     MaterialStaffingError, StaffingComposition, StaffingEffectContext, StaffingEffects,
     EMPLOYED_POPULATION, PREVIOUS_UNRETAINED_HOURS, RESERVE_POPULATION, STAFFING_COMPOSITION_ID,
 };
+use crate::nation_work::Work;
 use babylon_bsl::causal_contract::{self, EvidenceClass, RuleContract, RuleRole};
 use babylon_bsl::structural_verbs::{EffectExecutor, PendingWrite};
 use babylon_bsl::types::{BslType, FieldKind};
@@ -176,7 +177,8 @@ fn decided_receipts(placed: &PlaceStaffing) -> Vec<StaffingMemberReceipt> {
 /// Every read and the engine's whole decision finish before the first write. The caller supplies a detached
 /// candidate and discards it on any error, as for `apply_material_staffing`. The returned `PlaceStaffing` is
 /// what `finish_with_place_staffing` takes. Where employers move pay, none of the workplaces and units of
-/// `contracted`, which a contract covers at this close, cuts (PF11).
+/// `contracted`, which a contract covers at this close, cuts (PF11). Where a county's nations are counted, `work` says
+/// how often each household group's people are taken on and let go, and follows who was (ADR482).
 /// # Errors
 /// As `apply_material_staffing`; `Place(..)` when the engine's staffing by place refuses; `Standing` when a
 /// workplace the stop rule remembers has no node.
@@ -187,6 +189,7 @@ pub fn apply_place_staffing(
     catalog: &MaterialCatalog,
     closed: &ClosedMaterialPeriod,
     contracted: &BTreeSet<(SiteId, UnitId)>,
+    mut work: Option<&mut Work>,
 ) -> Result<(StaffingEffects, PlaceStaffing), MaterialStaffingError> {
     validate_standing_fields(context)?;
     let lifecycle = closed.household_lifecycle();
@@ -196,6 +199,13 @@ pub fn apply_place_staffing(
         })?;
     let attrition = opening.apply_resident_attrition(lifecycle)?;
     let members = pool_members(&opening)?;
+    let chances = match &mut work {
+        None => BTreeMap::new(),
+        Some(work) => {
+            work.meet(&members).map_err(MaterialStaffingError::Work)?;
+            work.chances()
+        }
+    };
     let placed = closed
         .staff_in_places_under_contracts(
             catalog,
@@ -203,8 +213,12 @@ pub fn apply_place_staffing(
             &members,
             composition.places(),
             contracted,
+            &chances,
         )
         .map_err(MaterialStaffingError::Place)?;
+    if let Some(work) = work {
+        work.follow(&placed).map_err(MaterialStaffingError::Work)?;
+    }
     if placed.receipts.len() != opening.workplaces.len()
         || placed.members.len() != opening.workplaces.len()
     {

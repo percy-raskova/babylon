@@ -2,7 +2,8 @@
 //!
 //! A nation is a `NATION` hyperedge. It joins the nation's own node, a `NATION_BODY`, to the household groups its
 //! people live in, and each membership holds how many of the group's persons belong. No group is split and no
-//! money account is: a nation is who people belong to, and it decides nothing by itself. A person whom the census
+//! money account is: a nation is who people belong to. What it decides is how often employers call its people back and
+//! let them go (`crate::nation_work`, ADR482), and nothing else by itself. A person whom the census
 //! counts in two nations stands in both, and the second membership says how many of its own it shares
 //! (`nation/also-counted`), so the overlap is shown and nobody is dropped.
 //!
@@ -17,6 +18,7 @@ use crate::leaning::Part;
 use crate::material_staffing::{
     self, MaterialStaffingError, StaffingComposition, StaffingEffectContext,
 };
+use crate::nation_work::{NationChances, Work, WorkBook};
 use babylon_bsl::causal_contract::{
     self, AuditReceipt, ContractError, EvidenceClass, RuleContract, RuleRole,
 };
@@ -30,7 +32,7 @@ use babylon_graph::substrate::{GraphError, GraphSubstrate, HyperedgeId, NodeId};
 use babylon_kernel::currency::Currency;
 use babylon_material_circuit::{
     AccountId, CircuitAccounting, FinalDemandPrincipalId, MaterialCircuitError,
-    MaterialCircuitTransition, OrderReceipt, PreferenceClaim, PublicProgramTerms,
+    MaterialCircuitTransition, OrderReceipt, PreferenceClaim, PublicProgramTerms, ORDINARY_CHANCE,
 };
 use babylon_practice_contract::{
     self as practice, CountyReviewError, OrganizerPeriodJournal, OrganizerState,
@@ -72,6 +74,33 @@ pub const MEMBER_COUNTS: [&str; 3] = [
     "nation/persons",
     "nation/also-counted",
     "nation/hours-against",
+];
+/// How a nation's people fare with employers, on its node, in ten-thousandths (ADR482): how often one is called back
+/// beside someone nobody turns away, how often one with a prison record is beside one of the same nation without, and
+/// how often one is let go beside anyone else; then, as the game opens, who looks for work of those who work or look,
+/// and who of them has a record. The step reads them and writes none.
+pub const BODY_CHANCES: [&str; 5] = [
+    "nation-body/called-bps",
+    "nation-body/called-with-record-bps",
+    "nation-body/let-go-bps",
+    "nation-body/looking-at-first-bps",
+    "nation-body/record-at-first-bps",
+];
+/// Who of a nation's people work, who looks for work, who has looked at every close of a year, and who of those at work
+/// or looking and of those shut out for the year has a prison record: of the nation, and of each of its groups.
+pub const BODY_WORK: [&str; 5] = [
+    "nation-body/at-work",
+    "nation-body/looking",
+    "nation-body/shut-out",
+    "nation-body/with-record",
+    "nation-body/shut-out-with-record",
+];
+pub const MEMBER_WORK: [&str; 5] = [
+    "nation/at-work",
+    "nation/looking",
+    "nation/shut-out",
+    "nation/with-record",
+    "nation/shut-out-with-record",
 ];
 pub const MEMBER_MONEY: [&str; 2] = ["nation/taken", "nation/paid"];
 
@@ -153,6 +182,8 @@ struct Member {
     against: u64,
     taken: i128,
     paid: i128,
+    /// The figures of [`MEMBER_WORK`].
+    work: [u64; 5],
 }
 
 impl Member {
@@ -169,6 +200,7 @@ struct Body {
     county: u64,
     oppressed: bool,
     settler: bool,
+    chances: NationChances,
     members: Vec<Member>,
 }
 
@@ -187,6 +219,8 @@ pub struct Nations {
     program: Option<Program>,
     /// Whom the settler program takes from and pays this period, in account order; none while it takes nothing.
     claims: Vec<PreferenceClaim>,
+    /// Who works and who looks for work.
+    work: Work,
 }
 
 /// What a closed period did that the nations' counts carry.
@@ -269,13 +303,14 @@ fn validate_fields(context: StaffingEffectContext<'_>) -> Result<()> {
             Err(NationsError::Field(field))
         }
     };
-    for field in BODY_COUNTS.into_iter().chain(PROGRAM_COUNTS) {
+    let body = BODY_COUNTS.into_iter().chain(BODY_CHANCES).chain(BODY_WORK);
+    for field in body.chain(PROGRAM_COUNTS) {
         declared(field, BslType::Int, false)?;
     }
     for field in BODY_MONEY.into_iter().chain(PROGRAM_MONEY) {
         declared(field, BslType::Currency, false)?;
     }
-    for field in MEMBER_COUNTS {
+    for field in MEMBER_COUNTS.into_iter().chain(MEMBER_WORK) {
         declared(field, BslType::Int, true)?;
     }
     for field in MEMBER_MONEY {
@@ -293,6 +328,7 @@ impl Nations {
         graph: &impl GraphSubstrate,
         context: StaffingEffectContext<'_>,
         composition: &StaffingComposition,
+        remembered: Option<&WorkBook>,
     ) -> Result<Option<Self>> {
         let hyperedges = graph.hyperedges(NATION);
         if hyperedges.is_empty() {
@@ -319,11 +355,36 @@ impl Nations {
             _ => return Err(NationsError::Missing("one settler program")),
         };
         let claims = claims(&bodies, program.map_or(0, |program| program.cut_bps))?;
+        let mut persons: BTreeMap<_, Vec<u64>> = BTreeMap::new();
+        for (at, body) in bodies.iter().enumerate() {
+            for member in &body.members {
+                let row = persons
+                    .entry(member.principal)
+                    .or_insert_with(|| vec![0; bodies.len()]);
+                row[at] = member.own();
+            }
+        }
+        let work = Work::new(
+            bodies.iter().map(|body| body.chances).collect(),
+            persons,
+            remembered.cloned().unwrap_or_default(),
+        );
         Ok(Some(Self {
             bodies,
             program,
             claims,
+            work,
         }))
+    }
+
+    /// Who works and who looks for work, for the staffing to read and follow.
+    pub(crate) const fn work(&mut self) -> &mut Work {
+        &mut self.work
+    }
+
+    /// What the next period remembers of it.
+    pub(crate) fn remembered(&self) -> WorkBook {
+        self.work.book().clone()
     }
 
     /// Whom the settler program takes from and pays this period.
@@ -411,6 +472,7 @@ impl Nations {
         context: StaffingEffectContext<'_>,
         close: NationsClose<'_>,
     ) -> Result<Vec<AuditReceipt>> {
+        self.count_work();
         self.settle(&close)?;
         self.move_people(close.transition)?;
         let pending = self.writes(&close)?;
@@ -458,6 +520,25 @@ impl Nations {
             give(member, part)?;
         }
         Ok(())
+    }
+
+    /// Each membership's people at work, looking for work and shut out, from the book.
+    fn count_work(&mut self) {
+        for (at, body) in self.bodies.iter_mut().enumerate() {
+            for member in &mut body.members {
+                let held = self.work.book().get(&member.principal);
+                let Some([clean, record]) = held.and_then(|rows| rows.get(at)) else {
+                    continue;
+                };
+                member.work = [
+                    clean.at_work + record.at_work,
+                    clean.all_looking() + record.all_looking(),
+                    clean.shut_out() + record.shut_out(),
+                    record.at_work + record.all_looking(),
+                    record.shut_out(),
+                ];
+            }
+        }
     }
 
     /// What the period did, by nation: the hours each account's people spent, what the program took from the
@@ -568,6 +649,10 @@ impl Nations {
             for (field, value) in BODY_COUNTS.into_iter().zip(counts) {
                 writes.push(count(at.clone(), field, value)?);
             }
+            for (figure, field) in BODY_WORK.into_iter().enumerate() {
+                let value = body.members.iter().map(|member| member.work[figure]).sum();
+                writes.push(count(at.clone(), field, value)?);
+            }
             let taken: i128 = body.members.iter().map(|member| member.taken).sum();
             let paid: i128 = body.members.iter().map(|member| member.paid).sum();
             taken_all += taken;
@@ -581,7 +666,8 @@ impl Nations {
                     member: member.household,
                 };
                 let counts = [member.persons, member.also, member.against];
-                for (field, value) in MEMBER_COUNTS.into_iter().zip(counts) {
+                let counts = MEMBER_COUNTS.into_iter().zip(counts);
+                for (field, value) in counts.chain(MEMBER_WORK.into_iter().zip(member.work)) {
                     writes.push(count(at.clone(), field, value)?);
                 }
                 for (field, value) in MEMBER_MONEY.into_iter().zip([member.taken, member.paid]) {
@@ -682,13 +768,27 @@ fn read_body(
                 against: 0,
                 taken: 0,
                 paid: 0,
+                work: [0; 5],
             });
         } else {
             return Err(NationsError::Shape(hyperedge));
         }
     }
     let node = node.ok_or(NationsError::Shape(hyperedge))?;
+    let [called, called_with_record, let_go, looking_at_first, record_at_first] = BODY_CHANCES;
+    let chance = |field: &'static str, most: u64| match node_count(graph, node, field)? {
+        parts if parts <= most => Ok(parts),
+        _ => Err(NationsError::Stored(field)),
+    };
+    let chances = NationChances {
+        called: chance(called, ORDINARY_CHANCE)?,
+        called_with_record: chance(called_with_record, ORDINARY_CHANCE)?,
+        let_go: chance(let_go, 10 * ORDINARY_CHANCE)?,
+        looking_at_first: chance(looking_at_first, ORDINARY_CHANCE)?,
+        record_at_first: chance(record_at_first, ORDINARY_CHANCE)?,
+    };
     let body = Body {
+        chances,
         node,
         hyperedge,
         county: node_count(graph, node, "nation-body/county-fips")?,

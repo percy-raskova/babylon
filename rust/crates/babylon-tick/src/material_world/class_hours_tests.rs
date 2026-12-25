@@ -8,6 +8,7 @@ use super::{
     MaterialWorldRegister, WorkplaceMemory, CLASS_HOURS_REFERENCE_DOMAIN, REMEMBERED_PERIODS,
     YEAR_PERIODS,
 };
+use crate::nation_work::{WorkBook, Workers};
 use babylon_kernel::content_digest;
 use babylon_material_circuit::{
     FinalDemandPrincipalId, MaterialCatalog, MaterialCircuitState, SiteId,
@@ -48,6 +49,26 @@ fn remembered() -> ClassHoursRegister {
                 won: BTreeMap::from([(home(1), 15_000)]),
             },
         )]),
+        work: WorkBook::new(),
+    }
+}
+
+/// The same where nations are counted: one group's people of two nations, some with a prison record.
+fn with_nations() -> ClassHoursRegister {
+    let part = |at_work, looking: &[u64]| Workers {
+        at_work,
+        looking: looking.to_vec(),
+    };
+    let year = vec![1; YEAR_PERIODS];
+    ClassHoursRegister {
+        work: BTreeMap::from([(
+            home(1),
+            vec![
+                [part(40, &[3, 0, 2]), part(5, &[])],
+                [part(0, &year), part(0, &[])],
+            ],
+        )]),
+        ..remembered()
     }
 }
 
@@ -58,7 +79,7 @@ fn opening() -> (MaterialCatalog, MaterialCircuitState, ClassHoursRegister) {
 
 #[test]
 fn the_frame_reads_back_the_same() {
-    for memory in [ClassHoursRegister::default(), remembered()] {
+    for memory in [ClassHoursRegister::default(), remembered(), with_nations()] {
         let bytes = class_hours::encode(&memory).expect("the memory encodes");
         assert!(bytes.starts_with(CLASS_HOURS_FRAME_DOMAIN));
         assert_eq!(class_hours::decode(&bytes), Ok(memory));

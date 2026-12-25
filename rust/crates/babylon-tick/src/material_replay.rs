@@ -458,6 +458,7 @@ impl MaterialBaseInputs<'_> {
         graph: &mut impl GraphSubstrate,
         context: StaffingEffectContext<'_>,
         closed: ClosedMaterialPeriod,
+        nations: Option<&mut Nations>,
     ) -> Result<
         (
             StaffingEffects,
@@ -476,6 +477,7 @@ impl MaterialBaseInputs<'_> {
                 self.catalog,
                 &closed,
                 &contracted,
+                nations.map(Nations::work),
             )?;
             let transition = closed.finish_with_place_staffing(self.catalog, &placed)?;
             return Ok((effects, transition, placed.pay_steps().to_vec()));
@@ -689,7 +691,8 @@ impl MaterialBaseInputs<'_> {
         // The homes with the landlords' decisions of last period; the close collects this one's rent (ADR430).
         let mut homes = Homes::open(graph, context, composition, self.opening)?;
         // Whom the settler program takes from and pays, by the counts and the cut of last period (ADR480).
-        let mut nations = Nations::open(graph, context, composition)?;
+        let remembered = self.opening.class_hours().map(|memory| &memory.work);
+        let mut nations = Nations::open(graph, context, composition, remembered)?;
         let access = labour_access::read(graph, context, self.catalog)?;
         let farmland = farmland::read(graph, context, composition, self.catalog)?;
         let orders = self.orders_with_harvest(&farmland);
@@ -716,7 +719,8 @@ impl MaterialBaseInputs<'_> {
             homes.book.clone_from(after);
         }
         let shipped = labour_access::shipped(&access, self.opening.state(), &closed)?;
-        let (effects, mut transition, pay_steps) = self.staff(graph, context, closed)?;
+        let (effects, mut transition, pay_steps) =
+            self.staff(graph, context, closed, nations.as_mut())?;
         transition.staffing_members = effects.member_receipts().to_vec();
         transition
             .resident_workforce_attrition
@@ -737,8 +741,11 @@ impl MaterialBaseInputs<'_> {
         let unhoused = homes.as_ref().map(Homes::unhoused).unwrap_or_default();
         let offer = self.offer(nations.as_ref(), &transition)?;
         let around = (&unhoused, offer.as_ref());
-        let (mut class_writes, class_hours, sanctuary, informants, transfer, places) =
+        let (mut class_writes, mut class_hours, sanctuary, informants, transfer, places) =
             self.classes(graph, context, &transition, &access, around)?;
+        if let Some((memory, nations)) = class_hours.as_mut().zip(nations.as_ref()) {
+            memory.work = nations.remembered();
+        }
         class_writes.extend(layer_writes);
         let lives = RegionLife::read(&access, self.opening.state(), &transition, &transfer)?;
         let prison_writes = prisons::publish(graph, context, self.opening, &transition)?;

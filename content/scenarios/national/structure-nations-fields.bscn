@@ -1,7 +1,8 @@
   ; Nations (ADR480, carrying out H1 of ADR315 and ADR367). A nation is a hyperedge: NATION joins its own node,
   ; a NATION_BODY, to the household groups its people live in, with how many of each group's persons belong. The
   ; census counts some people in two nations; also-counted says how many of a membership's persons another one
-  ; counts too. A nation is who people belong to. No rule reads it off a household to decide what the household does.
+  ; counts too. A nation is who people belong to. Hiring and layoffs read it, and no other rule reads it off a household
+  ; to decide what the household does (ADR482).
   (deffield nation-body/county-fips int extensive)
   ; 1 for a nation or a national minority held down here, and 1 for the nation that the settler program pays.
   (deffield nation-body/oppressed int intensive)
@@ -19,6 +20,27 @@
   (deffield nation/hours-against int extensive :member NodeType/HOUSEHOLD)
   (deffield nation/taken currency extensive :member NodeType/HOUSEHOLD)
   (deffield nation/paid currency extensive :member NodeType/HOUSEHOLD)
+  ; How a nation's people fare with employers (ADR482), in ten-thousandths: how often one is called back beside
+  ; someone nobody turns away, how often one with a prison record is beside one of the same nation without, and how
+  ; often one is let go beside anyone else; then, as the game opens, who looks of those who work or look for work, and
+  ; who of them has a record. A rule can change the first three, and employers go by them from the next period on.
+  (deffield nation-body/called-bps int intensive)
+  (deffield nation-body/called-with-record-bps int intensive)
+  (deffield nation-body/let-go-bps int intensive)
+  (deffield nation-body/looking-at-first-bps int intensive)
+  (deffield nation-body/record-at-first-bps int intensive)
+  ; Its people at work, those looking for work, those of them who have looked at every close of a year, and of the
+  ; people at work or looking and of those shut out for the year the ones with a prison record. The engine counts them.
+  (deffield nation-body/at-work int extensive)
+  (deffield nation-body/looking int extensive)
+  (deffield nation-body/shut-out int extensive)
+  (deffield nation-body/with-record int extensive)
+  (deffield nation-body/shut-out-with-record int extensive)
+  (deffield nation/at-work int extensive :member NodeType/HOUSEHOLD)
+  (deffield nation/looking int extensive :member NodeType/HOUSEHOLD)
+  (deffield nation/shut-out int extensive :member NodeType/HOUSEHOLD)
+  (deffield nation/with-record int extensive :member NodeType/HOUSEHOLD)
+  (deffield nation/shut-out-with-record int extensive :member NodeType/HOUSEHOLD)
   ; The settler program (R2 of ADR367), a public program with a public record: the part of the relief owed to
   ; oppressed nations that it takes, how far that part moves in a period, the classes' imperial rent now, the most
   ; they drew in the last open period of a region that has broken away (0 while none has), since when the program has

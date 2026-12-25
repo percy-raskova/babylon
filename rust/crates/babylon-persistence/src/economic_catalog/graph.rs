@@ -434,6 +434,10 @@ fn append_layers(
         )?);
         nodes.extend(super::class_graph::class_bodies(scope, opening)?);
         nodes.extend(region_nodes(scope, opening, sources)?);
+        let (lands, holdings) = land_rows(scope, opening, sources)?;
+        nodes.extend(lands);
+        hyperedges.extend(holdings);
+        nodes.extend(super::prisons::nodes(scope, sources)?);
     }
     let mut names = BTreeMap::new();
     for row in &opening.households {

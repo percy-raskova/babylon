@@ -407,7 +407,7 @@ def test_rust_ci_installs_and_retains_pinned_agent_reports() -> None:
     assert upload["if"] == "always()"
     assert upload["uses"].startswith("actions/upload-artifact@")
     assert upload["with"] == {
-        "name": "rust-test-results-${{ github.sha }}",
+        "name": "rust-test-results-${{ matrix.part }}-${{ github.sha }}",
         "path": "reports/test-results/rust/",
         "retention-days": 14,
         "if-no-files-found": "error",

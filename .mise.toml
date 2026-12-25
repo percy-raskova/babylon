@@ -1040,8 +1040,8 @@ run = "echo \"Current: $SOUNDFONT\" && ls -lh \"$SOUNDFONT\""
 # =============================================================================
 
 [tasks."rust:check-no-docs"]
-description = "Canonical Rust gate: rust:lint (format, BSL sentinels, all-target Clippy), then rust:check-tests (one reported test pass and doctests). Full workspace tests by default; --dev selects the inexpensive suites and current integration boundaries. Sequential; no documentation generation."
-usage = 'flag "--dev" help="Select dev integration contracts; full workspace tests are the default"'
+description = "Canonical Rust gate: rust:lint (format, BSL sentinels, all-target Clippy), then rust:check-tests (one reported test pass and doctests). Full workspace tests by default; --dev leaves out the slow targets (SLOW_TARGETS). Sequential; no documentation generation."
+usage = 'flag "--dev" help="Leave out the slow targets; every test is the default"'
 dir = "rust"
 run = """
 set -e
@@ -1072,8 +1072,11 @@ exit "$status"
 """
 
 [tasks."rust:check-tests"]
-description = "Rust test leg of rust:check-no-docs: one reported nextest pass and the doctests. Full workspace tests by default; --dev selects the inexpensive suites and current integration boundaries."
-usage = 'flag "--dev" help="Select dev integration contracts; full workspace tests are the default"'
+description = "Rust test leg of rust:check-no-docs: one reported nextest pass and the doctests. Full workspace tests by default; --dev leaves out the slow targets (SLOW_TARGETS). --part runs one of the two halves that hosted CI builds side by side: crates (the tests inside the crates, and the doctests) or programs (the test programs beside them)."
+usage = """
+flag "--dev" help="Leave out the slow targets; every test is the default"
+flag "--part <part>" help="Run one half alone: crates or programs; both are the default"
+"""
 dir = "rust"
 run = """
 set -e
@@ -1084,8 +1087,13 @@ set --
 if [ "${usage_dev:-false}" = true ]; then
   set -- --dev
 fi
+if [ -n "${usage_part:-}" ]; then
+  set -- "$@" --part "$usage_part"
+fi
 python3 ../tools/rust_test_report.py run --profile ci --workspace "$@"
-cargo test --workspace --doc --locked
+if [ "${usage_part:-}" != programs ]; then
+  cargo test --workspace --doc --locked
+fi
 """
 
 [tasks."rust:test"]
@@ -1136,11 +1144,20 @@ mise run ci:rust-tests
 """
 
 [tasks."ci:rust-tests"]
-description = "Hosted full Rust Validation leg: rust:check-tests over the whole workspace, then workspace documentation with warnings denied. Together with rust:lint this is rust:check-no-docs plus Rustdoc."
+description = "Hosted full Rust Validation leg: rust:check-tests over the whole workspace, then workspace documentation with warnings denied. Together with rust:lint this is rust:check-no-docs plus Rustdoc. --part programs runs only the test programs, as hosted CI does on a machine of their own."
+usage = 'flag "--part <part>" help="Run one half alone: crates (with Rustdoc) or programs; both are the default"'
 dir = "rust"
 run = """
 set -e
-mise run rust:check-tests
+if [ "${usage_part:-}" = programs ]; then
+  mise run rust:check-tests -- --part programs
+  exit 0
+fi
+if [ -n "${usage_part:-}" ]; then
+  mise run rust:check-tests -- --part "$usage_part"
+else
+  mise run rust:check-tests
+fi
 RUSTDOCFLAGS='-D warnings' cargo doc --workspace --no-deps --locked
 """
 

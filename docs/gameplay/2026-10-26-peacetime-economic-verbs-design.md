@@ -54,7 +54,7 @@ class character onto what the organization becomes.
   (Weinstein + Fortunati): how you collect money, who you stipend, and
   whether you socialize the second shift determines who stays in your
   organization.
-- G5. Replace every flat decay rate in `ai/epochs/epoch3/resource-sinks.yaml`
+- G5. Replace every flat decay rate in `docs/gameplay/waiting/epoch3-visions/resource-sinks.yaml`
   with countable integer cliffs: a person who stops coming on Thursday,
   a lease that cannot be paid, a union payroll that outgrows the party,
   or a larder that runs out of food two periods before the boss's bond

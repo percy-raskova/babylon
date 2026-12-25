@@ -486,7 +486,7 @@ Stated plainly, because three of these are load-bearing and one is a trap.
 | 30 | Archive rehydration restores unsampled data by time range + indexed fields | O | [Query with Archive, §How It Works](https://docs.honeycomb.io/investigate/query/archive.md) | citation-time page fetch |
 | 31 | Missing spans require rehydration by trace ID | O | same, §Enhancing Traces with Missing Spans | fetch the rest of the period by trace |
 | 32 | Rehydration is estimated and metered before it runs | O | same, §Best Practices for Rehydration | cited reads are attributed and bounded |
-| 33 | Qualification must report subphases without substituting one for total | O (repo) | [09-acceptance-and-governance, §Performance procedure](../../architecture-reset/09-acceptance-and-governance.md) step 5 | four named subphase spans per period |
+| 33 | Qualification must report subphases without substituting one for total | O (repo) | 09-acceptance-and-governance, §Performance procedure step 5 | four named subphase spans per period |
 | 34 | Instrument chunks/entities visited so bounded work is inspectable | O (repo) | same, step 6 | `chunks_visited`, `entities_visited` on the event |
 | 35 | One failed result produces a bounded diagnosis, not an unattended retry | O (repo) | same, closing paragraph | burn alert degrades the claim and stops |
 | 36 | Event-then-write receipts publish only after the detached tick succeeds | O (repo) | [AGENTS.md, §Live architecture](../../../AGENTS.md) | the receipt is a function of the event |

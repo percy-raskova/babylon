@@ -52,4 +52,4 @@ See Also
 
 - :doc:`/concepts/survival-calculus` - How imperial rent affects survival
 - :doc:`/concepts/george-jackson-model` - Consciousness effects
-- :doc:`/reference/formulas` - Complete formula reference with examples
+- ``formulas`` - Complete formula reference with examples

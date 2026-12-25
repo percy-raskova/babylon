@@ -115,14 +115,44 @@ ADR463_a_business_puts_its_money_where_it_earns_most_a_year:
     of power and rooms: 184 of 636 suppliers of power were short of goods at
     the end, and 147 in the game without the rule, 45 a period before.
 
-    The rule has more made while trade holds: 290 thousand million dollars of
-    goods in the 70th period against 241. It also leaves makers with fewer
-    machines when regions leave, since those that earn little let them go: 127
-    of 310 makers of consumer goods were short of machines in the 50th period
-    against 58.
+    With two more repairs joined (an owner restarts the part it can pay,
+    ADR380 R4 and R5, and makers' room in the order it is asked, still a
+    trial) and the draw left out, from two starts, at the 76th period:
+      national-tick   158.9 million with the rule, 159.5 without
+      tick-third      158.9 with, 159.0 without
+      the worst thirteen: 1.8 in 100 with, 2.4 without, from both
+    So the rule holds the limits of ADR343 and leaves jobs where they were.
+
+    MONEY GOES WHERE IT EARNS MOST (tick-third, the 76th period, with and
+    without the rule). What a business earns in a year on the money it ties
+    up: 41 in 100 against 52 over all. How far apart the trades are: 41
+    points against 54. A business in the best earning quarter ordered 2.6
+    times the machines, for those it held, of one in the worst quarter,
+    against 2.0. Machines held since the first period: household services up
+    10 in 100 against none, extraction up 9 against 5, food down 15 against
+    10, manufacturing down 11 against 6.
+
+    MORE IS NOT MADE. At the posted prices output is 1673 against 1578
+    thousand million dollars, and prices are higher by as much: 12 in 100 at
+    the makers, 4 for services. By volume it is 1 to 3 in 100 less.
+    Households spend more on care and less on leisure, which runs at 74 in
+    100 of its opening against 96.
+
+    MONEY STILL SITS WHERE IT IS NOT WANTED. The rule spends a business's own
+    money only. At the 76th period 2043 workplaces wanted 261 thousand
+    machines and could pay for 63 thousand, power plants 204 of 6919, while
+    owners were paid 214 thousand million dollars.
 
     Orders for more than half of the machines a business holds come about as
     often with the rule as without it.
+  verification:
+    - >-
+      equipment/growth.rs a_machine_earns_its_margin_less_its_wear_on_all_the_money_it_ties_up,
+      a_business_that_sold_out_adds_its_share_where_a_machine_pays,
+      a_business_whose_machines_do_not_pay_lets_a_share_go_and_no_more and
+      idle_machines_go_where_a_machine_pays_and_the_ones_a_plan_runs_stay
+    - babylon-material-circuit tests/equipment_orders/growth.rs
+    - babylon-persistence tests/support/machine_orders.rs, the readings of the long games above
   left_for_later: |
     Shops. They own no machines, so the rule does not judge them, and their
     number and room are what the opening gives them. In the third game they
@@ -130,3 +160,9 @@ ADR463_a_business_puts_its_money_where_it_earns_most_a_year:
     in the 56th period and 32 of 321 in the 78th.
     Lending idle money out, shares and takeovers, which need banks. New
     workplaces. Smaller stocks as a way to turn money over faster (ADR460).
+  related:
+    - ADR297_national_company_accounts_and_investment
+    - ADR314_how_the_economy_adjusts
+    - ADR343_the_economy_is_good_enough_for_a_game
+    - ADR382_a_workplace_saves_only_what_a_machine_still_lacks
+    - ADR420_one_ontology_for_actors_acts_and_contradictions

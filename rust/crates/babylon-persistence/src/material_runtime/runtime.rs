@@ -2820,7 +2820,7 @@ impl CapturedMaterialTick {
         // Storage admission proved the immutable register, whether owned or
         // borrowed. Retain that owner while releasing the decoded receipt owners.
         let closed_fund = ClosedFundReceipts::kept_by(&decoded_register)
-            .then(|| ClosedFundReceipts::of(&admitted.receipts));
+            .then(|| ClosedFundReceipts::of_register(&decoded_register, &admitted.receipts));
         drop(admitted.receipts);
         drop(admitted.receipt_witness);
         if identity.resolve_tick() != tick || decoded_register.completed_tick() != tick {

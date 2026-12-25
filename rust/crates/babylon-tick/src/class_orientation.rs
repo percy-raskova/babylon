@@ -57,10 +57,10 @@ use babylon_graph::substrate::{GraphError, GraphSubstrate, HyperedgeId, NodeId};
 use babylon_kernel::currency::Currency;
 use babylon_kernel::economic_location::EconomicLocation;
 use babylon_material_circuit::{
-    FinalDemandPrincipal, FinalDemandPrincipalId, GoodId, HouseholdConsumptionReceipt,
-    HouseholdDemandReceipt, HouseholdServiceReceipt, HouseholdTierReceipt, LaborCompensation,
-    MarketClearingReceipt, MarketMoment, MemberLaborUseReceipt, PublicProgramReceipt, SiteId,
-    UnitId, WithheldReceipt,
+    CommonHarvestReceipt, FinalDemandPrincipal, FinalDemandPrincipalId, GoodId,
+    HouseholdConsumptionReceipt, HouseholdDemandReceipt, HouseholdServiceReceipt,
+    HouseholdTierReceipt, LaborCompensation, MarketClearingReceipt, MarketMoment,
+    MemberLaborUseReceipt, PublicProgramReceipt, SiteId, UnitId, WithheldReceipt,
 };
 use babylon_practice_contract::{
     CityPdOutcome, EngagementInformant, EngagementSanctuary, ForceKind, OrganizationBook,
@@ -383,6 +383,8 @@ pub struct OrientationReceipts<'a> {
     pub markets: &'a [MarketClearingReceipt],
     pub tiers: &'a [HouseholdTierReceipt],
     pub programs: &'a [PublicProgramReceipt],
+    /// What each household took of the food grown on common land.
+    pub harvests: &'a [CommonHarvestReceipt],
     /// Each member's waged hours at each workplace, which a won raise is paid on.
     pub labor_use: &'a [MemberLaborUseReceipt],
     /// The movement as the period opened; none in a campaign without an organization.
@@ -461,6 +463,8 @@ pub struct Standing {
     pub won_order: u128,
     /// What a won raise counted with the movement brought it this period.
     pub won_movement: u128,
+    /// What the food it took from common land (ADR441) would have cost it at the least price a seller it faced posts.
+    pub grown: u128,
 }
 
 /// A share of two measured quantities, kept as its parts; zero over one when nothing is unmet.
@@ -518,7 +522,8 @@ pub struct Weighed {
     pub won_in_rent: u128,
     /// What it bought beyond its needs.
     pub comforts: u128,
-    /// What the movement's fund paid its members, and a raise counted with the movement.
+    /// What the movement gave it: what its fund paid its members, a raise counted with the movement, and the food
+    /// its members grew on common land.
     pub strike_pay: u128,
 }
 
@@ -579,8 +584,10 @@ pub fn orient(
             .ok_or(ClassOrientationError::Arithmetic)
     };
     let add = |a: u128, b: u128| a.checked_add(b).ok_or(ClassOrientationError::Arithmetic);
-    let reach =
-        movement.filter(|movement| movement.proven && movement.members.contains(&principal));
+    // The movement reaches its members, and whoever it feeds.
+    let reach = movement.filter(|movement| {
+        movement.proven && (movement.members.contains(&principal) || standing.grown > 0)
+    });
     // What the movement's provision is worth, scaled by the share of it that survives repression:
     // the provision times O over R, kept exact by multiplying the other side by R.
     let revolution = match reach {
@@ -593,7 +600,7 @@ pub fn orient(
                     .get(&principal)
                     .copied()
                     .unwrap_or_default(),
-                standing.won_movement,
+                add(standing.won_movement, standing.grown)?,
             )?;
             let offered = mul(provision, survived)?;
             let order = add(
@@ -1007,6 +1014,7 @@ fn weighed(
             .and_then(|movement| movement.provision.get(&principal).copied())
             .unwrap_or_default()
             .checked_add(standing.won_movement)
+            .and_then(|paid| paid.checked_add(standing.grown))
             .ok_or(ClassOrientationError::Arithmetic)?,
     })
 }
@@ -1327,6 +1335,17 @@ fn standings(
             ),
             _ => None,
         };
+    }
+    for row in receipts.harvests {
+        let key = (row.household, row.good_id, row.unit_id);
+        let (Some(standing), Some(price)) = (standings.get_mut(&row.household), prices.get(&key))
+        else {
+            continue;
+        };
+        standing.grown = price
+            .checked_mul(u128::from(row.quantity))
+            .and_then(|worth| worth.checked_add(standing.grown))
+            .ok_or(ClassOrientationError::Arithmetic)?;
     }
     for row in receipts.services {
         if row.unmet_quantity > 0 {

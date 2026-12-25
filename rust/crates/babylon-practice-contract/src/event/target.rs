@@ -48,6 +48,9 @@ impl<'a> OrganizerActParties<'a> {
             OrganizerChoice::Inquiry(
                 OrganizerInquiry::WorkLost | OrganizerInquiry::MaintenanceReceived,
             ) => own_workplace_target(self.config),
+            OrganizerChoice::SendToPrison { work: Some(work) } => {
+                crate::prison_workplace(work.prison).into()
+            }
             OrganizerChoice::CallStrike { workplace, .. } => {
                 crate::workplace_of(self.config, workplace).map_or(itself, EventTarget::from)
             }
@@ -86,7 +89,8 @@ impl<'a> OrganizerActParties<'a> {
             | OrganizerChoice::PauseStanding
             | OrganizerChoice::DeclareDoctrine { .. }
             | OrganizerChoice::DeclareCampaign { .. }
-            | OrganizerChoice::SendMembers { .. } => itself,
+            | OrganizerChoice::SendMembers { .. }
+            | OrganizerChoice::SendToPrison { work: None } => itself,
         }
     }
 }

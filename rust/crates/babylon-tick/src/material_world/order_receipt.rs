@@ -5,15 +5,16 @@
 //! and household order; each share row what a household paid an organization of its pay and the transfer that
 //! moved it, in household and organization order. A fifth family, organization payments (PER-385), holds what an
 //! organization paid an account that is not a household's (bail to the county) and the transfer that moved it, in
-//! organization and payee order. A close with any other kind of order is refused before it is encoded.
+//! organization and payee order. A sixth, the harvests from common land (ADR441), holds what each household took of
+//! the food grown there and the hours in it, by household, good and unit. A close with any other kind of order is refused before it is encoded.
 use super::{MaterialWorldError, ReceiptCursor};
 use babylon_kernel::currency::Currency;
 use babylon_material_circuit::{
-    AccountId, CashTransferPurpose, FinalDemandPrincipalId, FundPaymentOrder, FundPaymentReceipt,
-    MemberLaborUseReceipt, MoneyLocation, MoneyTransferPurpose, MoneyTransferReceipt, OrderReceipt,
-    OrganizationAccountId, OrganizationPaymentOrder, OrganizationPaymentReceipt, RateReceipt,
-    SiteId, StaffingMemberId, StaffingMemberReceipt, UnitId, WageShareOrder, WageShareReceipt,
-    WithheldReceipt,
+    AccountId, CashTransferPurpose, CommonHarvestReceipt, FinalDemandPrincipalId, FundPaymentOrder,
+    FundPaymentReceipt, GoodId, HouseholdConsumptionReceipt, MemberLaborUseReceipt, MoneyLocation,
+    MoneyTransferPurpose, MoneyTransferReceipt, OrderReceipt, OrganizationAccountId,
+    OrganizationPaymentOrder, OrganizationPaymentReceipt, RateReceipt, SiteId, StaffingMemberId,
+    StaffingMemberReceipt, UnitId, WageShareOrder, WageShareReceipt, WithheldReceipt,
 };
 use std::collections::BTreeMap;
 use std::result::Result as StdResult;
@@ -37,6 +38,9 @@ pub const WAGE_SHARE_BYTES: usize = 2 * 32 + 2 + 2 * 16 + 4;
 /// transfer.
 pub const ORGANIZATION_PAYMENT_BYTES: usize = 32 + 1 + 32 + 16 + 4;
 
+/// One harvest row (ADR441): the household, the good, its unit, what it took and the hours in it.
+pub const COMMON_HARVEST_BYTES: usize = 3 * 32 + 2 * 8;
+
 /// The index a share row writes where nothing was owed and no transfer was made. The close makes no transfer with
 /// this index.
 const NO_TRANSFER: u32 = u32::MAX;
@@ -53,7 +57,8 @@ pub(super) fn withheld_of(orders: &[OrderReceipt]) -> Result<Vec<WithheldReceipt
             OrderReceipt::Rate(_)
             | OrderReceipt::FundPayment(_)
             | OrderReceipt::WageShare(_)
-            | OrderReceipt::OrganizationPayment(_) => {}
+            | OrderReceipt::OrganizationPayment(_)
+            | OrderReceipt::CommonHarvest(_) => {}
             OrderReceipt::AboveRolls(_) | OrderReceipt::Floor(_) | OrderReceipt::Staffing(_) => {
                 return Err(MaterialWorldError::Wire)
             }
@@ -540,4 +545,75 @@ pub(super) fn validate_organization_payment_join(
         }
     }
     Ok(())
+}
+
+pub(super) fn encode_common_harvests(
+    rows: &[CommonHarvestReceipt],
+    tick: u64,
+    out: &mut Vec<u8>,
+) -> Result<()> {
+    validate_common_harvest_rows(rows, tick)?;
+    for row in rows {
+        out.extend_from_slice(&row.household.as_bytes());
+        out.extend_from_slice(&row.good_id.as_bytes());
+        out.extend_from_slice(&row.unit_id.as_bytes());
+        out.extend_from_slice(&row.quantity.to_be_bytes());
+        out.extend_from_slice(&row.hours.to_be_bytes());
+    }
+    Ok(())
+}
+
+pub(super) fn decode_common_harvest(
+    cursor: &mut ReceiptCursor<'_>,
+    tick: u64,
+) -> Result<CommonHarvestReceipt> {
+    Ok(CommonHarvestReceipt {
+        period: tick,
+        household: FinalDemandPrincipalId::from_bytes(cursor.take()?),
+        good_id: GoodId::from_bytes(cursor.take()?),
+        unit_id: UnitId::from_bytes(cursor.take()?),
+        quantity: cursor.u64()?,
+        hours: cursor.u64()?,
+    })
+}
+
+/// A harvest row's own rule: of the tick, at least one unit, households, goods and units in increasing order.
+fn validate_common_harvest_rows(rows: &[CommonHarvestReceipt], tick: u64) -> Result<()> {
+    let key = |row: &CommonHarvestReceipt| (row.household, row.good_id, row.unit_id);
+    if rows
+        .iter()
+        .any(|row| row.period != tick || row.quantity == 0)
+        || rows.windows(2).any(|pair| key(&pair[0]) >= key(&pair[1]))
+    {
+        return Err(MaterialWorldError::Wire);
+    }
+    Ok(())
+}
+
+/// The harvest family as a whole: its rows' own rule, and each household had at least what it took to use.
+///
+/// # Errors
+/// `Wire` for a row against its rule or one that no consumption row bears out.
+pub(super) fn validate_common_harvests(
+    rows: &[CommonHarvestReceipt],
+    consumption: &[HouseholdConsumptionReceipt],
+    tick: u64,
+) -> Result<()> {
+    validate_common_harvest_rows(rows, tick)?;
+    let had: BTreeMap<_, _> = consumption
+        .iter()
+        .map(|row| {
+            let key = (row.principal_id, row.good_id, row.unit_id);
+            (key, row.available_quantity)
+        })
+        .collect();
+    let borne_out = rows.iter().all(|row| {
+        had.get(&(row.household, row.good_id, row.unit_id))
+            .is_some_and(|available| *available >= row.quantity)
+    });
+    if borne_out {
+        Ok(())
+    } else {
+        Err(MaterialWorldError::Wire)
+    }
 }

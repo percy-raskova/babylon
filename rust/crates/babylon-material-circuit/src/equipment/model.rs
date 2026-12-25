@@ -1,6 +1,6 @@
 //! Captured productive instruments, finite installation work and purchase intent.
 use crate::InstalledProcessCapacity;
-use crate::{GoodId, IndustryFrontier, ProcessId, ProcessTechnique, SiteId, UnitId};
+use crate::{GoodId, IndustryFrontier, ProcessGround, ProcessId, ProcessTechnique, SiteId, UnitId};
 use babylon_kernel::currency::Currency;
 use std::fmt::{Debug, Formatter, Result as FmtResult};
 
@@ -104,6 +104,9 @@ pub struct EquipmentPosition {
     /// How far each industry has opened its mechanization range (PER-388), in definition order: only an industry
     /// with a step open or machines built toward one. Empty without mechanization.
     pub frontiers: Vec<IndustryFrontier>,
+    /// The hours factor of each process whose ground is not as it opened (ADR440), in process order. Empty without
+    /// a rule on the land.
+    pub grounds: Vec<ProcessGround>,
 }
 
 /// The techniques and frontiers are shown only where there are any, so a position without mechanization reads as
@@ -118,6 +121,9 @@ impl Debug for EquipmentPosition {
         }
         if !self.frontiers.is_empty() {
             out.field("frontiers", &self.frontiers);
+        }
+        if !self.grounds.is_empty() {
+            out.field("grounds", &self.grounds);
         }
         out.finish()
     }

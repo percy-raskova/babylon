@@ -4,13 +4,15 @@
 
 use super::support::{self, Rules, World};
 use babylon_material_circuit::{
-    AccountClaim, AccountClaimKind, AccountId, Bill, CircuitAccounting, HistoricalCostBook,
-    IndustryFrontier, InstallationTarget, MaterialCatalog, MaterialCircuitError,
-    MaterialCircuitState, ProcessId, ProcessTechnique, ProductionCommitment, StaffingPolicy,
-    StaffingPoolBinding, StaffingPoolId, StaffingPoolState, StaffingState, StaffingWorkSource,
+    AccountClaim, AccountClaimKind, AccountId, Bill, CircuitAccounting, ClosedMaterialPeriod,
+    HistoricalCostBook, IndustryFrontier, InstallationTarget, MaterialCatalog,
+    MaterialCircuitError, MaterialCircuitState, PeriodCloseInputs, ProcessGround, ProcessId,
+    ProcessTechnique, ProductionCommitment, StaffingPolicy, StaffingPoolBinding, StaffingPoolId,
+    StaffingPoolState, StaffingState, StaffingWorkSource,
     MATERIAL_CIRCUIT_BILLS_STATE_SCHEMA_VERSION,
     MATERIAL_CIRCUIT_BILLS_TECHNIQUES_STATE_SCHEMA_VERSION, MATERIAL_CIRCUIT_STATE_DOMAIN_BYTES,
     MATERIAL_CIRCUIT_STATE_SCHEMA_VERSION, MATERIAL_CIRCUIT_TECHNIQUES_STATE_SCHEMA_VERSION,
+    MAX_HOURS_FACTOR_PPB,
 };
 
 /// Where the state's version is written.
@@ -108,6 +110,11 @@ fn tail(state: &MaterialCircuitState) -> Vec<u8> {
         out.extend_from_slice(&row.definition_id.as_bytes());
         out.extend_from_slice(&row.open_steps.to_be_bytes());
         out.extend_from_slice(&row.built_since_open.to_be_bytes());
+    }
+    out.extend_from_slice(&count(position.grounds.len()));
+    for row in &position.grounds {
+        out.extend_from_slice(&row.process_id.as_bytes());
+        out.extend_from_slice(&row.hours_factor_ppb.to_be_bytes());
     }
     out
 }
@@ -326,10 +333,10 @@ fn a_step_zero_row_that_is_not_pending_is_noncanonical() {
     let world = mechanizing();
     let catalog = world.catalog();
     let bytes = encoded(&catalog, &with(&world.state(), vec![technique(1, false)]));
-    // The technique's row ends 46 bytes before the frame, its frontiers' count and row after it: its step, pending
-    // mark and factors are its last 19 bytes. A row at step 0, the catalog's factor and nothing pending.
+    // The technique's row ends 50 bytes before the frame, its frontiers' count and row and the grounds'
+    // count after it: its step, pending mark and factors are its last 19 bytes. A row at step 0, the catalog's factor and nothing pending.
     let mut zero = bytes.clone();
-    let step = zero.len() - 46 - 19;
+    let step = zero.len() - 50 - 19;
     zero[step..step + 2].copy_from_slice(&0_u16.to_be_bytes());
     zero[step + 3..step + 11].copy_from_slice(&1_000_000_000_u64.to_be_bytes());
     assert_eq!(
@@ -358,7 +365,7 @@ fn a_step_zero_row_that_is_not_pending_is_noncanonical() {
     empty[VERSION_AT..VERSION_AT + 2]
         .copy_from_slice(&MATERIAL_CIRCUIT_TECHNIQUES_STATE_SCHEMA_VERSION.to_be_bytes());
     assert!(babylon_material_circuit::decode_material_circuit_state(&catalog, &empty).is_err());
-    empty.extend_from_slice(&[0; 8]);
+    empty.extend_from_slice(&[0; 12]);
     assert_eq!(
         babylon_material_circuit::decode_material_circuit_state(&catalog, &empty).map(|_| ()),
         Err(MaterialCircuitError::WireVersion),
@@ -414,6 +421,10 @@ fn pool(employed: u64) -> StaffingState {
 fn production_hours(catalog: &MaterialCatalog, state: &MaterialCircuitState) -> u64 {
     let closed =
         babylon_material_circuit::close_material_period(catalog, state).expect("the close");
+    asked(catalog, &closed)
+}
+
+fn asked(catalog: &MaterialCatalog, closed: &ClosedMaterialPeriod) -> u64 {
     let bindings: Vec<_> = pool(0)
         .pools()
         .iter()
@@ -581,4 +592,93 @@ fn a_pending_step_aims_the_installation_at_the_new_rate() {
             "{row:?}"
         );
     }
+}
+
+fn ground(hours_factor_ppb: u64) -> ProcessGround {
+    ProcessGround {
+        process_id: support::process(),
+        hours_factor_ppb,
+    }
+}
+
+/// `state` with its process on this ground.
+fn on(state: &MaterialCircuitState, row: ProcessGround) -> MaterialCircuitState {
+    let mut state = state.clone();
+    state.capacity_reservations.equipment.grounds = vec![row];
+    state
+}
+
+#[test]
+fn a_state_with_worn_ground_round_trips_in_any_catalog() {
+    // Ground needs no mechanization: a farm wears its soil whether or not its industry has a range.
+    for world in [plain(), mechanizing()] {
+        let catalog = world.catalog();
+        let state = on(&world.state(), ground(1_250_000_000));
+        let bytes = encoded(&catalog, &state);
+        assert_eq!(
+            version(&bytes),
+            MATERIAL_CIRCUIT_TECHNIQUES_STATE_SCHEMA_VERSION
+        );
+        assert_eq!(bytes[bytes.len() - tail(&state).len()..], tail(&state)[..]);
+        assert_eq!(
+            babylon_material_circuit::decode_material_circuit_state(&catalog, &bytes),
+            Ok(state)
+        );
+        // Ground as it opened says nothing and is not written.
+        assert_eq!(
+            encoded(&catalog, &on(&world.state(), ground(1_000_000_000))),
+            encoded(&catalog, &world.state())
+        );
+        for refused in [0, MAX_HOURS_FACTOR_PPB + 1] {
+            assert_eq!(
+                babylon_material_circuit::encode_material_circuit_state(
+                    &catalog,
+                    &on(&world.state(), ground(refused))
+                ),
+                Err(MaterialCircuitError::ProcessInvariant)
+            );
+        }
+    }
+}
+
+#[test]
+fn worn_ground_asks_more_hours_per_batch() {
+    let (catalog, state) = ten_hour_batches(0);
+    assert_eq!(production_hours(&catalog, &state), 10);
+    for (factor, hours) in [(1_300_000_000, 13), (2_000_000_000, 20)] {
+        assert_eq!(
+            production_hours(&catalog, &on(&state, ground(factor))),
+            hours
+        );
+    }
+    // On a step and worn ground at once: nine hours, half as many again, to the nearest.
+    let (catalog, state) = ten_hour_batches(1);
+    assert_eq!(
+        production_hours(&catalog, &on(&state, ground(1_500_000_000))),
+        14
+    );
+}
+
+#[test]
+fn the_ground_a_close_is_given_is_the_next_period_s() {
+    let (catalog, state) = ten_hour_batches(0);
+    let closing = |grounds| {
+        babylon_material_circuit::close_material_period_with_inputs(
+            &catalog,
+            &state,
+            &PeriodCloseInputs {
+                grounds,
+                ..PeriodCloseInputs::none()
+            },
+        )
+        .expect("the close")
+    };
+    let rows = [ground(1_300_000_000)];
+    let worn = closing(Some(&rows));
+    assert_eq!(asked(&catalog, &closing(None)), 10);
+    assert_eq!(
+        asked(&catalog, &worn),
+        13,
+        "the next period's plan reads it"
+    );
 }

@@ -5,6 +5,7 @@
 
 use super::bills;
 use super::company_decision::{self, CompanyDecisionReport, CompanyFounding, DecisionSubject};
+use super::county_books::{self, CountyBooks};
 use super::household;
 use super::site_procurement;
 use super::{AllBillsReading, HouseholdPeriodReport, SiteBillsReading, SiteProcurementReading};
@@ -20,6 +21,7 @@ use crate::national_economy::companies::{CensusDivision, CompanyBand, CompanyKey
 use crate::observer_material::ClosedFrame;
 use babylon_kernel::currency::Currency;
 use babylon_kernel::economic_identity::EconomicFunction;
+use babylon_kernel::geography::CountyGeoid;
 use babylon_material_circuit::{
     CompanyCondition, CompanyId, CompanyPortfolioEvidence, CompanyProcessEvidence,
     CompanyProcessPlan, FinalDemandPrincipalId, MaterialCircuitState, ProcessId, SiteId,
@@ -119,6 +121,8 @@ enum Subject {
     Site,
     Company,
     Household,
+    /// Which counties keep one set of books.
+    Counties,
 }
 
 type Key = (Subject, [u8; 32]);
@@ -319,6 +323,8 @@ pub(super) struct FrameReadings {
     sites: BTreeMap<SiteId, SiteReadings>,
     decisions: BTreeMap<CompanyId, Decision>,
     households: Vec<(FinalDemandPrincipalId, HouseholdPeriodReport)>,
+    /// `None` where the campaign counts no groups of counties.
+    counties: Option<Counties>,
 }
 
 impl FrameReadings {
@@ -335,6 +341,9 @@ impl FrameReadings {
         }
         for (household, report) in &self.households {
             records.add((Subject::Household, household.as_bytes()), report)?;
+        }
+        if let Some(counties) = &self.counties {
+            records.add((Subject::Counties, [0; 32]), counties)?;
         }
         Ok(())
     }
@@ -438,6 +447,11 @@ pub(super) fn readings(
         sites,
         decisions,
         households: household::readings(campaign, capture, founding.accounts, close)?,
+        counties: match county_books::of_opening(capture) {
+            Ok(books) => Some(Counties::from(&books)),
+            Err(ObserverEconomyError::ScenarioMismatch) => None,
+            Err(refusal) => return Err(refusal),
+        },
     })
 }
 
@@ -566,6 +580,45 @@ impl SavedReadings {
     pub fn household(&self, household: FinalDemandPrincipalId) -> Result<HouseholdPeriodReport> {
         self.read((Subject::Household, household.as_bytes()))?
             .ok_or(ObserverEconomyError::HouseholdAbsent)
+    }
+}
+
+impl SavedReadings {
+    /// Which counties keep one set of books; `None` where the view was saved without them.
+    /// They are the opening's, so the view of any period of the campaign answers.
+    /// # Errors
+    /// Refuses a damaged file.
+    pub fn county_books(&self) -> Result<Option<CountyBooks>> {
+        self.read::<Counties>((Subject::Counties, [0; 32]))?
+            .map(|counties| counties.books().ok_or(ObserverEconomyError::SavedView))
+            .transpose()
+    }
+}
+
+/// Each county's code with its place's.
+#[derive(Serialize, Deserialize)]
+struct Counties(Vec<(String, String)>);
+
+impl From<&CountyBooks> for Counties {
+    fn from(books: &CountyBooks) -> Self {
+        Self(
+            books
+                .rows()
+                .map(|(county, place)| (county.to_string(), place.to_string()))
+                .collect(),
+        )
+    }
+}
+
+impl Counties {
+    fn books(&self) -> Option<CountyBooks> {
+        let county = |code: &String| CountyGeoid::try_from(code.as_str()).ok();
+        let rows: Option<Vec<_>> = self
+            .0
+            .iter()
+            .map(|(code, place)| Some((county(code)?, county(place)?)))
+            .collect();
+        CountyBooks::of(rows?)
     }
 }
 
@@ -844,5 +897,26 @@ impl Plan {
             expansion: self.expansion,
             funding: self.funding,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_books_of_the_counties_come_back_as_they_were_saved() {
+        let county = |code: &str| CountyGeoid::try_from(code).expect("a county");
+        let books = CountyBooks::of([
+            (county("26163"), county("26163")),
+            (county("26045"), county("26065")),
+            (county("26065"), county("26065")),
+        ])
+        .expect("the books");
+        let saved = serde_json::to_vec(&Counties::from(&books)).expect("the record");
+        let read: Counties = serde_json::from_slice(&saved).expect("the same record");
+        assert_eq!(read.books(), Some(books));
+        let twice = Counties(vec![("26163".into(), "26163".into()); 2]);
+        assert_eq!(twice.books(), None);
     }
 }

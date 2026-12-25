@@ -105,10 +105,11 @@ pub enum LaborReceiptFamily {
     MemberLaborUse,
     AgencyPaid,
     Collections,
+    CommonHarvests,
 }
 
 impl LaborReceiptFamily {
-    pub const ALL: [Self; 19] = [
+    pub const ALL: [Self; 20] = [
         Self::Production,
         Self::Maintenance,
         Self::Installation,
@@ -128,6 +129,7 @@ impl LaborReceiptFamily {
         Self::MemberLaborUse,
         Self::AgencyPaid,
         Self::Collections,
+        Self::CommonHarvests,
     ];
 
     /// The stored name, the same as the serialized one.
@@ -153,6 +155,7 @@ impl LaborReceiptFamily {
             Self::MemberLaborUse => "member_labor_use",
             Self::AgencyPaid => "agency_paid",
             Self::Collections => "collections",
+            Self::CommonHarvests => "common_harvests",
         }
     }
 }
@@ -207,6 +210,11 @@ pub enum LaborNode {
     },
     HouseholdWork {
         household: LaborId,
+        unit: LaborId,
+    },
+    /// The members' work on common land, by what it grew (ADR441).
+    CommonLand {
+        good: LaborId,
         unit: LaborId,
     },
     Sink {
@@ -271,6 +279,13 @@ impl LaborNode {
     pub fn household_work(id: FinalDemandPrincipalId, unit: UnitId) -> Self {
         Self::HouseholdWork {
             household: LaborId(id.as_bytes()),
+            unit: LaborId(unit.as_bytes()),
+        }
+    }
+    #[must_use]
+    pub fn common_land(good: GoodId, unit: UnitId) -> Self {
+        Self::CommonLand {
+            good: LaborId(good.as_bytes()),
             unit: LaborId(unit.as_bytes()),
         }
     }

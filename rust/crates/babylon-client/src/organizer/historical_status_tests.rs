@@ -133,7 +133,7 @@ fn settled_scene_refreshes_after_history_and_return_live() {
     app.world_mut()
         .write_message(OrganizerAction::SelectSubject(neighborhood));
     app.update();
-    assert!(tests::scene_text(&mut app).contains("Collective structure unknown"));
+    assert!(tests::scene_text(&mut app).contains("We don't know who makes up our collective"));
     assert!(requests.try_recv().is_err());
     tests::inspect_period(&mut app, 2);
     app.update();
@@ -182,7 +182,7 @@ fn settled_scene_refreshes_after_history_and_return_live() {
         }))
         .expect("validated live status");
     app.update();
-    assert!(tests::scene_text(&mut app).contains("Collective structure unknown"));
+    assert!(tests::scene_text(&mut app).contains("We don't know who makes up our collective"));
     let client = app.world().resource::<OrganizerClient>();
     assert_eq!(client.selected_subject, Some(neighborhood));
     assert_eq!(client.draft.as_ref(), Some(&draft));

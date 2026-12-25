@@ -9,9 +9,11 @@ use babylon_persistence::ArchiveEvidenceClass;
 mod abroad;
 mod abroad_cards;
 mod action_style;
+mod aid_cards;
 mod amount_editor;
 mod archive_nav;
 mod draft;
+mod prisons;
 
 mod county;
 mod developments;
@@ -22,6 +24,7 @@ pub(crate) mod event_page;
 mod events;
 mod evidence;
 mod hearing;
+pub(crate) mod land;
 mod meeting;
 mod meeting_cards;
 mod membership;
@@ -89,7 +92,7 @@ pub(crate) use crate::navigation::OrganizerInspector;
 use client::transport;
 pub use client::OrganizerPlugin;
 use client::RequestKind;
-pub(crate) use client::{report_reading, OrganizerClient, StatusDisposition};
+pub(crate) use client::{holding_page, report_reading, OrganizerClient, StatusDisposition};
 
 #[cfg(test)]
 use crate::observer::{ObserverSession, SessionPhase};
@@ -209,7 +212,9 @@ pub(crate) mod tests {
             organizing_demands: Vec::new(),
             county_forecast: Vec::new(),
             won_contracts: Vec::new(),
+            common_land: None,
             pay_cuts: None,
+            prison_work: None,
         };
         (
             OrganizerClient {
@@ -545,6 +550,9 @@ pub(crate) mod tests {
             county_review: None,
             government: None,
             abroad: None,
+            prisons: None,
+            land: None,
+            holding: None,
             engagement: None,
             body: OrganizerBodyDisclosure::Unavailable,
             body_scope: body_scope(),
@@ -1101,6 +1109,9 @@ pub(crate) mod tests {
                     county_review: None,
                     government: None,
                     abroad: None,
+                    prisons: None,
+                    land: None,
+                    holding: None,
                     engagement: None,
                     body: OrganizerBodyDisclosure::Unavailable,
                     body_scope: body_scope(),
@@ -1200,14 +1211,12 @@ pub(crate) mod tests {
         assert!(!held.contains("999"));
         let (_, current) = presentation::inspector(&client, OrganizerInspector::Evidence, 3);
         assert!(current.contains("999 kg"));
-        assert!(current.contains("Received period 3"));
-        assert!(current.contains("HISTORICAL REPORT"));
+        assert!(current.contains("we heard in period 3"));
+        assert!(current.contains("This is an old report"));
         let (_, held_relationships) =
             presentation::inspector(&client, OrganizerInspector::Relationships, 2);
-        assert!(
-            held_relationships.contains("CURRENT COMMUNICATION AGREEMENTS · committed period 3")
-        );
-        assert!(held_relationships.contains("Held history is period 2"));
+        assert!(held_relationships.contains("WHO WE HAVE AN AGREEMENT WITH · period 3"));
+        assert!(held_relationships.contains("You're looking at period 2."));
         assert!(held_relationships.contains("periods 3"));
         assert!(
             presentation::inspector(&client, OrganizerInspector::Relationships, 3)
@@ -1236,6 +1245,9 @@ pub(crate) mod tests {
                         county_review: None,
                         government: None,
                         abroad: None,
+                        prisons: None,
+                        land: None,
+                        holding: None,
                         engagement: None,
                         body: OrganizerBodyDisclosure::Unavailable,
                         body_scope: body_scope(),

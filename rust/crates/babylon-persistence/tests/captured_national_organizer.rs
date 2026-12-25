@@ -431,6 +431,7 @@ fn assert_opening_book(
             split_threshold: 3,
             member_contact_hours: 0,
             member_contact_cost_hours: 0,
+            common_land_hours: 0,
         })
     );
     let book = state

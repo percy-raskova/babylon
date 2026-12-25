@@ -1,0 +1,86 @@
+ADR433_rent_is_on_its_way_when_the_game_opens:
+  status: accepted
+  date: '2026-12-24'
+  title: The game opens with the rent of the period before in the owners' hands, and a landlord's reserve is its own money
+  issue: PER-426
+  evidence_class: Derived (from the rents, mortgages and shares of ADR430)
+  authority:
+    - >-
+      ADR313 O6, the opening in balance: "Households spend what they receive."
+    - >-
+      ADR373 and ADR386, which record what each household opens with from a
+      period in full run, and what each shop is asked for.
+  context: |
+    ADR430 R8 took what the landlords open with, two periods of what a lender
+    is owed, out of the money their owners open with. That money was recorded
+    from a period in full run: the owners spend all of it in the first period.
+    And rent reaches the owners after they have bought, so in the first
+    period nobody spent the rent of the period before.
+
+    Measured in Wayne, in millions of dollars a period: the owners opened with
+    230 in place of 543, and the tenants paid 188 in rent. The county's
+    households bought for 3,660 in the first period against 4,038 without
+    rent. Its leisure places did 66 million units in place of 165, and in the
+    second period 54,000 of the 699,000 people paid a wage there were out of
+    work. None of that is what rent does. It is a country that had no rent
+    until the game began.
+  decision: |
+    R1. The owners open with the money recorded for them and, beside it, what
+    their landlords took for them in a period at the opening rents: rent on
+    the homes let, less what the lenders are owed, by the owners' shares.
+
+    R2. What a landlord keeps in hand is its own, as a workplace opens with
+    money of its own. This replaces the second sentence of ADR430 R8.
+  consequences: |
+    The country opens with $444 million more than it had: 313 in the
+    landlords' reserves and 131 of rent.
+
+    The same newcomer's game of 15 periods, in Wayne. Purchases are in millions
+    of dollars, leisure in millions of units, and hired is the people paid a
+    wage.
+
+                       no rent    before     after
+      period 1 bought    4,038     3,660     4,105
+      period 1 leisure     165        66       165
+      period 2 leisure     155        66       170
+      period 2 hired   699,000   645,000   689,000
+      period 5 hired   719,000   695,000   698,000
+      period 10 hired  741,000   721,000   720,000
+
+    So the fall at the opening goes, and what rent does stays. Of 189 a
+    period, 125 goes to the county's owner groups and 65 to the lender. The
+    owners spend all of theirs a period later, most of it on leisure (59 to
+    109 more than without rent). Tenants give up 170 of household services in
+    the second period and 81 in the fifteenth, the last of their comforts. By
+    the tenth period 20,000 fewer people are paid a wage in the county than
+    without rent.
+
+    The county's owner-run household services are asked for 21.6 to 23.9
+    million units a period, and their owners' families can do 24.9. Without
+    rent they are asked for about 25 and hire from the third period. So the
+    raise a newcomer was sure to win there is gone, with this record or
+    without it. The scripted newcomer called no strike at a workplace in the
+    15 periods, in any of the three games. From the fourteenth the county's
+    maker of machines would give in to one.
+
+    A newcomer who meets tenants can still win early. At the Linwood Avenue
+    Apartments 43 of 47 let homes withheld their rent from the sixth period,
+    and the landlord gave way in the eighth: $780 became $702.
+  left_for_later: |
+    The shops' opening demand is recorded from a country without rent, so the
+    trades that tenants give up still shrink in the first periods. One new
+    record of the opening, once the systems before 0.6.0 are in, puts that
+    right for all of them.
+  alternatives_rejected:
+    - >-
+      Record the opening again now. It moves every county and region a little,
+      and each system that goes in before 0.6.0 would ask for it again.
+    - >-
+      Pay the owners before they buy. Wages are paid before the period's
+      buying and profit after it; rent is an owner's income like profit.
+    - >-
+      Give the owners a longer list to buy from. They spend all they are paid,
+      a period later, so their list is not what holds them back.
+  related:
+    - ADR313_the_national_economy_opens_in_balance
+    - ADR430_wayne_has_landlords_tenants_and_evictions

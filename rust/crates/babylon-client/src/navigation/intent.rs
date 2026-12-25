@@ -2,6 +2,8 @@
 
 use bevy::prelude::*;
 
+use crate::map::UsState;
+
 use super::place::Place;
 use super::state::{Popover, TitleMenu};
 
@@ -113,6 +115,16 @@ pub enum Navigate {
     /// Be in this workspace with this rail. Only a game allows it. Entering a workspace
     /// another way gives its rail the default.
     Show(Place),
+    /// Open this state on the map, over the country or from another state.
+    OpenState(UsState),
+    /// Close the state open on the map: the whole country shows again.
+    CloseState,
+    /// Turn the plate of the class workspace to its next side. Only that workspace, with a live
+    /// world, allows it.
+    TurnPlate,
+    /// Be in the class workspace on the side of its plate that shows what ties a county to other
+    /// places. Only a live world allows it.
+    ShowTies,
     /// The player switches to the other view. The reducer re-keys the session, which pauses
     /// playback and invalidates its reads, and the `Perspective` state follows in that step.
     SwitchPerspective,

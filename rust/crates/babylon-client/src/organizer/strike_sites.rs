@@ -469,7 +469,7 @@ fn append_workplace(
     let Some(row) = forecast_at(view, workplace) else {
         let _ = write!(
             text,
-            "\n\n{}\nThe forecast · not known. The world disclosed none here: nobody there was paid a wage in the period that closed.",
+            "\n\n{}\nThere's no forecast here: nobody there was paid a wage in the period that closed.",
             workplace_name(view, workplace)
         );
         return;
@@ -628,9 +628,8 @@ pub(super) fn reading(
         Shown::Known
     };
     let mut text = String::new();
-    if view.strike_forecast.is_empty() {
-        text.push_str("The forecast · not known. It is read from the receipts of the period that closed, and the world disclosed none for this period. Before the first close there is none.");
-    } else {
+    // With no forecast yet, the card on the page says so and says when it comes.
+    if !view.strike_forecast.is_empty() {
         let _ = write!(
             text,
             "The figures behind the cards, for a call put in period {}",
@@ -649,7 +648,7 @@ pub(super) fn reading(
             part_walkout::PREMISE
         );
     }
-    text
+    text.trim_start().to_owned()
 }
 
 /// The places a call may be put, our own first, as the view lists them.

@@ -4,7 +4,8 @@ use babylon_practice_contract::{
     CityPdReceipt, EventActor, EventCause, EventCost, EventError, EventId, EventKind, EventLog,
     EventPractice, EventTarget, GridCell, OrganizerActParties, OrganizerChoice,
     OrganizerHearingOffer, OrganizerInquiry, OrganizerOutcome, OrganizerPartnerResponse,
-    OrganizerReceipt, OrganizerStrikeTerms, PositionKey, PracticeId,
+    OrganizerPrisonHours, OrganizerPrisonWork, OrganizerReceipt, OrganizerStrikeTerms, PositionKey,
+    PracticeId,
 };
 
 #[path = "organizer/support.rs"]
@@ -386,6 +387,29 @@ fn an_act_of_agitation_happens_at_its_hex_and_costs_hours_and_no_money() {
     let mut log = EventLog::new();
     log.append(events.act).expect("the act is valid");
     log.append(outcome).expect("the outcome follows its act");
+}
+
+/// An order that sends the members' hours to a prison is done to it as a workplace, by its number (ADR450, ADR452).
+/// The order that calls them back is done to the organization itself.
+#[test]
+fn an_order_to_a_prison_is_done_to_it_as_a_workplace() {
+    let config = support::config();
+    let parties = OrganizerActParties::of(&config);
+    let target = |work| {
+        let receipt = organizer_receipt(OrganizerChoice::SendToPrison { work });
+        parties.target(&receipt)
+    };
+    let send = |prison, to| target(Some(OrganizerPrisonWork { prison, to }));
+    let third = send(3, OrganizerPrisonHours::Study);
+    assert!(matches!(third, EventTarget::Workplace { .. }));
+    assert_eq!(third, send(3, OrganizerPrisonHours::Families));
+    assert_eq!(third, practice_contract::prison_workplace(3).into());
+    assert_ne!(third, send(4, OrganizerPrisonHours::Study));
+    let receipt = organizer_receipt(OrganizerChoice::SendToPrison { work: None });
+    assert_eq!(
+        target(None),
+        EventTarget::Actor(EventActor::Organization(receipt.actor_id))
+    );
 }
 
 #[test]

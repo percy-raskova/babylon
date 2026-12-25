@@ -27,14 +27,102 @@ const SHEET_MARGIN: f32 = 60.0;
 const SHEET_EDGE: f32 = 6.0;
 /// The side of the table, in lengths of the land.
 const TABLE_SIDE: f32 = 3.4;
+/// How far under an inset its caption stands, in metres of the map.
+const INSET_CAPTION_DROP: f32 = 110_000.0;
 
 #[derive(Component)]
 pub(super) struct MapScene;
 
+/// A name that stands at a point of the land in one workspace.
 #[derive(Component)]
-struct GeographicLabel {
-    anchor: Vec3,
-    view: Option<Workspace>,
+pub(super) struct GeographicLabel {
+    pub(super) anchor: Vec3,
+    pub(super) view: Workspace,
+    pub(super) seat: Seat,
+    /// The lowest rank takes its place first; a name with no room left stays hidden.
+    pub(super) rank: u32,
+}
+
+/// Where a name stands to its point.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Seat {
+    /// Above it, or beside that where the edge of the view is near.
+    Above,
+    /// On it and nowhere else, so that a name never stands on a neighbor's land.
+    On,
+    /// On it or as near as the view allows: the caption of an inset, read over the whole country.
+    Caption,
+}
+
+impl Seat {
+    /// The room kept free round a name.
+    const fn gap(self) -> f32 {
+        match self {
+            Self::Above | Self::Caption => 6.0,
+            Self::On => 1.0,
+        }
+    }
+
+    fn rect(self, anchor: Vec2, bounds: Rect, size: Vec2) -> Option<Rect> {
+        match self {
+            Self::Above => crate::production_layout::place_label(anchor, bounds, size, &[]),
+            Self::On => {
+                let rect = Rect::from_center_size(anchor, size);
+                (bounds.contains(rect.min) && bounds.contains(rect.max)).then_some(rect)
+            }
+            Self::Caption => {
+                let room = bounds.inflate(-4.0);
+                let half = size * 0.5;
+                let fits = size.cmple(room.size()).all();
+                fits.then(|| {
+                    let center = anchor.clamp(room.min + half, room.max - half);
+                    Rect::from_center_size(center, size)
+                })
+            }
+        }
+    }
+}
+
+/// How a name on the land is set.
+pub(super) struct NameStyle {
+    pub(super) size: f32,
+    pub(super) color: Color,
+    pub(super) role: ObserverFontRole,
+    pub(super) ground: Color,
+    pub(super) pad: UiRect,
+}
+
+/// The bundle of a name on the land, hidden until it is placed.
+pub(super) fn geographic_label(
+    name: impl Into<String>,
+    style: NameStyle,
+    label: GeographicLabel,
+) -> impl Bundle {
+    let surface = match label.view {
+        Workspace::Organizer => SurfaceId::OrganizerWorkspace,
+        _ => SurfaceId::ObserverShell,
+    };
+    (
+        Text::new(name),
+        TextFont {
+            font_size: FontSize::Px(style.size),
+            ..default()
+        },
+        TextColor(style.color),
+        style.role,
+        Node {
+            position_type: PositionType::Absolute,
+            padding: style.pad,
+            ..default()
+        },
+        BackgroundColor(style.ground),
+        ZIndex(4),
+        Pickable::IGNORE,
+        Visibility::Hidden,
+        label,
+        MapScene,
+        DeclaredSurface::new(surface),
+    )
 }
 
 #[derive(SystemParam)]
@@ -94,28 +182,21 @@ pub(super) fn setup_map(
         };
         let anchor = super::scene_point(county.centroid, origin, BASE_HEIGHT);
         let wayne = index == wayne_index;
-        commands.spawn((
-            Text::new(county.name.to_uppercase()),
-            TextFont {
-                font_size: FontSize::Px(if wayne { 22.0 } else { 13.0 }),
-                ..default()
+        commands.spawn(geographic_label(
+            county.name.to_uppercase(),
+            NameStyle {
+                size: if wayne { 22.0 } else { 13.0 },
+                color: if wayne { theme::PAPER } else { theme::GRAY },
+                role: ObserverFontRole::Display,
+                ground: theme::INK.with_alpha(if wayne { 0.72 } else { 0.5 }),
+                pad: UiRect::ZERO,
             },
-            TextColor(if wayne { theme::PAPER } else { theme::GRAY }),
-            ObserverFontRole::Display,
-            Node {
-                position_type: PositionType::Absolute,
-                ..default()
-            },
-            BackgroundColor(theme::INK.with_alpha(if wayne { 0.72 } else { 0.5 })),
-            ZIndex(4),
-            Pickable::IGNORE,
-            Visibility::Hidden,
             GeographicLabel {
                 anchor,
-                view: Some(Workspace::Organizer),
+                view: Workspace::Organizer,
+                seat: Seat::Above,
+                rank: u32::from(!wayne),
             },
-            MapScene,
-            DeclaredSurface::new(SurfaceId::OrganizerWorkspace),
         ));
     }
 }
@@ -327,33 +408,25 @@ fn spawn_insets(commands: &mut Commands, atlas: &CountyAtlas, counties: &[usize]
             continue;
         };
         let anchor = super::scene_point(
-            Vec2::new(bounds.center().x, bounds.max.y),
+            Vec2::new(bounds.center().x, bounds.min.y - INSET_CAPTION_DROP),
             origin,
             BASE_HEIGHT,
         );
-        commands.spawn((
-            Text::new(caption),
-            TextFont {
-                font_size: FontSize::Px(14.0),
-                ..default()
+        commands.spawn(geographic_label(
+            caption,
+            NameStyle {
+                size: 14.0,
+                color: theme::PAPER,
+                role: ObserverFontRole::Body,
+                ground: theme::INK,
+                pad: UiRect::axes(px(6), px(4)),
             },
-            TextColor(theme::PAPER),
-            ObserverFontRole::Body,
-            Node {
-                position_type: PositionType::Absolute,
-                padding: UiRect::axes(px(6), px(4)),
-                ..default()
-            },
-            BackgroundColor(theme::INK),
-            ZIndex(4),
-            Pickable::IGNORE,
-            Visibility::Hidden,
             GeographicLabel {
                 anchor,
-                view: Some(Workspace::Map),
+                view: Workspace::Map,
+                seat: Seat::Caption,
+                rank: 0,
             },
-            MapScene,
-            DeclaredSurface::new(SurfaceId::ObserverShell),
         ));
     }
 }
@@ -370,6 +443,7 @@ pub(super) struct InsetPlacement<'w, 's> {
         'w,
         's,
         (
+            Entity,
             &'static GeographicLabel,
             &'static ComputedNode,
             &'static mut Node,
@@ -380,9 +454,21 @@ pub(super) struct InsetPlacement<'w, 's> {
 
 pub(super) fn place_geographic_labels(mut placement: InsetPlacement) {
     let active = placement.position.world_clear();
-    let mut county_labels = Vec::new();
-    for (label, computed, mut node, mut visibility) in &mut placement.labels {
-        let rect = if active && label.view == placement.position.workspace() {
+    let mut taken = placement.exclusions.0.clone();
+    let mut order: Vec<_> = placement
+        .labels
+        .iter()
+        .map(|(entity, label, ..)| (label.rank, entity))
+        .collect();
+    order.sort_unstable();
+    for (_, entity) in order {
+        let Ok((_, label, computed, mut node, mut visibility)) = placement.labels.get_mut(entity)
+        else {
+            continue;
+        };
+        let reads_here = Some(label.view) == placement.position.workspace()
+            && (label.seat != Seat::Caption || placement.position.open_state().is_none());
+        let rect = if active && reads_here {
             match (
                 placement.viewport.0,
                 placement.camera.single(),
@@ -395,9 +481,7 @@ pub(super) fn place_geographic_labels(mut placement: InsetPlacement) {
                             camera
                                 .world_to_viewport(&GlobalTransform::from(*transform), label.anchor)
                                 .ok()
-                                .and_then(|anchor| {
-                                    crate::production_layout::place_label(anchor, bounds, size, &[])
-                                })
+                                .and_then(|anchor| label.seat.rect(anchor, bounds, size))
                         })
                         .flatten()
                 }
@@ -406,15 +490,13 @@ pub(super) fn place_geographic_labels(mut placement: InsetPlacement) {
         } else {
             None
         };
-        // Keep the geographic names at their counties and give the player controls priority.
+        // Keep the geographic names at their land and give the player controls priority.
         let rect = rect.filter(|label_rect| {
-            placement.position.workspace() != Some(Workspace::Organizer)
-                || placement
-                    .exclusions
-                    .0
-                    .iter()
-                    .chain(&county_labels)
-                    .all(|occupied| label_rect.intersect(occupied.inflate(6.0)).is_empty())
+            taken.iter().all(|occupied| {
+                label_rect
+                    .intersect(occupied.inflate(label.seat.gap()))
+                    .is_empty()
+            })
         });
         visibility.set_if_neq(if rect.is_some() {
             Visibility::Visible
@@ -422,7 +504,7 @@ pub(super) fn place_geographic_labels(mut placement: InsetPlacement) {
             Visibility::Hidden
         });
         if let Some(rect) = rect {
-            county_labels.push(rect);
+            taken.push(rect);
             let left = px(rect.min.x / placement.scale.0);
             let top = px(rect.min.y / placement.scale.0);
             if node.left != left {
@@ -442,12 +524,7 @@ pub(super) fn fit_orbit(orbit: &mut MapOrbit, extent: Vec2, aspect: f32) {
     let vertical = 45.0_f32.to_radians() * 0.5;
     let half_angle = (vertical.tan() * aspect.min(1.0)).atan();
     let radius = extent.length() * 0.5 + BASE_HEIGHT + DATA_HEIGHT;
-    let fitted = radius / half_angle.sin();
-    let relative_zoom = orbit.rig.distance / orbit.fitted_distance;
-    if fitted.is_finite() && fitted > 0.0 && fitted.to_bits() != orbit.fitted_distance.to_bits() {
-        orbit.fitted_distance = fitted;
-        orbit.rig.distance = fitted * relative_zoom.clamp(0.08, 3.0);
-    }
+    orbit.fit(radius / half_angle.sin());
 }
 
 #[cfg(test)]
@@ -471,7 +548,9 @@ mod tests {
             .spawn((
                 GeographicLabel {
                     anchor: Vec3::ZERO,
-                    view: Some(Workspace::Map),
+                    view: Workspace::Map,
+                    seat: Seat::Above,
+                    rank: 0,
                 },
                 ComputedNode {
                     size: Vec2::new(60.0, 20.0),

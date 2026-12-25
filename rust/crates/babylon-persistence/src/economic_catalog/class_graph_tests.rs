@@ -120,13 +120,13 @@ fn the_class_declarations_are_the_company_declarations_and_the_class_block() {
     let widened = company
         .replace(
             "PARTICIPANT_BODY COMPANY))",
-            "PARTICIPANT_BODY COMPANY CLASS_BODY REGION COUNTRY LANDLORD HOUSING_COURT))",
+            "PARTICIPANT_BODY COMPANY CLASS_BODY REGION COUNTRY LANDLORD HOUSING_COURT LAND PRISON))",
         )
         .replace(
             "(defvocabulary HyperedgeType (ORGANIZATION_BODY))",
             concat!(
                 "(defvocabulary HyperedgeType (ORGANIZATION_BODY WORKFORCE OWNERS CLASS",
-                " TENANCY HOLDERS MORTGAGE))"
+                " TENANCY HOLDERS MORTGAGE HOLDING))"
             ),
         );
     let head = widened
@@ -478,7 +478,7 @@ fn the_class_game_founds() {
     // graph foundation, which adds the resolver's list of names, leave most of their bounds free.
     assert_eq!(game, classes);
     assert!(classes * 6 < limit);
-    assert!(graph.canonical_bytes().len() * 3 < 134_217_728);
+    assert!(graph.canonical_bytes().len() * 4 < 201_326_592);
     let started = Instant::now();
     let state =
         StableGraphState::decode(graph.stable_graph_bytes()).expect("the stored graph decodes");

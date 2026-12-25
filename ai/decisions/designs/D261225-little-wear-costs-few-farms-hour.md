@@ -2,7 +2,7 @@
 date = "2026-12-25T06:38Z"
 topics = ["land"]
 status = "accepted"
-decided_by = "Claude"
+decided_by = "claude: it rounds the hours of ADR440's own rule and moves no pace; Percy said to merge it on 2026-12-25 (#1434)"
 issue = "PER-405"
 open = []
 readings = []

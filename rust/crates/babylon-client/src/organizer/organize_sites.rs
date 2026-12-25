@@ -251,6 +251,8 @@ pub(super) struct Place {
     pub(super) disclosed: bool,
     /// What a strike there would do, where we know it.
     pub(super) known: Option<(Chance, String)>,
+    /// Why no call wins there now, where we know it.
+    pub(super) why_not: Option<String>,
 }
 
 /// The county's workplaces in the reading's order, each with what we know of it.
@@ -259,14 +261,17 @@ pub(super) fn places(view: &OrganizerView) -> Vec<Place> {
         .into_iter()
         .map(|row| {
             let disclosed = forecast_is_known(view, row.workplace);
+            let known = forecast_at(view, row.workplace).filter(|_| disclosed);
+            let verdict = known.and_then(|row| strike_cards::verdict_at(view, row));
             Place {
                 workplace: row.workplace,
                 name: row.label.clone(),
                 members: members_at(view, row.workplace),
                 disclosed,
-                known: forecast_at(view, row.workplace)
-                    .filter(|_| disclosed)
-                    .and_then(|row| strike_cards::verdict_at(view, row)),
+                why_not: known
+                    .filter(|_| matches!(verdict, Some((Chance::Loses, _))))
+                    .and_then(strike_cards::why_not),
+                known: verdict,
             }
         })
         .collect()

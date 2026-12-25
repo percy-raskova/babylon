@@ -1987,7 +1987,7 @@ pub(super) fn outcome(value: OrganizerOutcome) -> &'static str {
             "Contact made at the workplace; the households ready to act with us there are invited to join"
         }
         OrganizerOutcome::WorkplaceInvestigated => {
-            "We know the workplace now: Where to organize lists it first, with what a call there would win"
+            "We know the workplace now. Its card in Where to organize says whether a call there can win"
         }
         OrganizerOutcome::AgitationHeld => "Agitation held: readiness rises here and next door",
         OrganizerOutcome::Engaged => "The engagement was fought; the journal keeps every play",

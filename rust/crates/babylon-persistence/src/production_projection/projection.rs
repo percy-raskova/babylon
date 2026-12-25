@@ -7,13 +7,18 @@ use super::{
     merchants, metadata, outbound, prices, routes, sites,
 };
 
+use super::causes::ProductionWorkplaceCause;
+use super::households::services::ProductionHouseholdServiceAccount;
+use super::households::ProductionHouseholdAccount;
 use super::material_balance::CompletedMaterialBalance;
+use super::outbound::CompletedPeriod;
 use super::prices::ProductionGoodsPriceAccount;
 use crate::economic_catalog::EconomicProjectionView;
 use crate::production_observation::{
-    ProductionFinalDemandAccount, ProductionFreight, ProductionFreightCapacityAccount,
-    ProductionFreightOrderDefinition, ProductionMerchantHandlingAccount, ProductionPhysicalEdge,
-    ProductionRoadSource, ProductionSnapshot,
+    PhysicalRouteDefinition, ProductionFinalDemandAccount, ProductionFreight,
+    ProductionFreightCapacityAccount, ProductionFreightOrderDefinition, ProductionLaborAccount,
+    ProductionMaintenanceAccount, ProductionMerchantHandlingAccount, ProductionPhysicalEdge,
+    ProductionRoadSource, ProductionRoute, ProductionSite, ProductionSnapshot,
 };
 
 use babylon_tick::material_world::{MaterialTickReceipts, MaterialWorldRegister};
@@ -29,7 +34,9 @@ use babylon_material_circuit::{MaterialCatalog, MaterialCircuitError, MaterialCi
 use diagnostics::Stage;
 use history::OrderHistory;
 use metadata::Metadata;
+use std::panic;
 use std::result::Result as StdResult;
+use std::thread::{self, ScopedJoinHandle};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ProductionProjectionError {
@@ -59,7 +66,7 @@ fn provenance(view: &EconomicProjectionView<'_>) -> Vec<String> {
         "Recipes, opening stock, purchase policies, workforce schedules and capacity quantities are Designed.".into(),
         "Source annual-average jobs are separate from current modeled employed and reserve persons; households and workplace members are aggregate cohorts.".into(),
         "Events disclose this selected period. Earlier committed receipts remain available through historical observations.".into(),
-        "Household stock, consumption, service needs and service satisfaction are separate accounts. Delivery alone does not prove payment or consumption.".into(),
+        "Household stock, consumption, service needs and service satisfaction are separate holdings. Delivery alone does not prove payment or consumption.".into(),
         format!("Captured source/compiler/policy authority sha256:{}",michigan_economy::digest_hex(&view.source_digest)),
     ]
 }
@@ -74,6 +81,15 @@ struct Circulation {
     final_demand_accounts: Vec<ProductionFinalDemandAccount>,
 }
 
+/// The orders behind a projection.
+#[derive(Clone, Copy)]
+struct Orders<'a> {
+    /// The period's own, joined, where the caller has them already.
+    completed: Option<&'a CompletedPeriod>,
+    /// All of them after the period. The caller may still be working them out, and whoever asks waits.
+    history: &'a (dyn Fn() -> Result<&'a OrderHistory> + Sync),
+}
+
 /// The accounts that all read the period's orders, over one join of them.
 fn circulation(
     metadata: &Metadata<'_>,
@@ -81,16 +97,18 @@ fn circulation(
     state: &MaterialCircuitState,
     prior: Option<&MaterialCircuitState>,
     done: Option<&MaterialTickReceipts>,
-    order_history: &OrderHistory,
+    orders: Orders<'_>,
     tick: u64,
 ) -> Result<Circulation> {
-    let period = diagnostics::timed_projection(Stage::LifecycleOrders, tick, || {
-        prior
-            .zip(done)
-            .map(|(prior, done)| outbound::complete(catalog, prior, state, done))
-            .transpose()
-    })?;
-    let period = period.as_ref();
+    let own = match (orders.completed, prior.zip(done)) {
+        (None, Some((prior, done))) => Some(diagnostics::timed_projection(
+            Stage::LifecycleOrders,
+            tick,
+            || outbound::complete(catalog, prior, state, done),
+        )?),
+        _ => None,
+    };
+    let period = orders.completed.or(own.as_ref());
     let goods_price_accounts = diagnostics::timed_projection(Stage::Prices, tick, || {
         prices::project_with_labels(catalog, state, prior, done, period, |g, u| {
             metadata.labels(g, u)
@@ -107,6 +125,7 @@ fn circulation(
                 metadata.capacity_label(id)
             })
         })?;
+    let order_history = (orders.history)()?;
     let (merchant_handling_accounts, final_demand_accounts) =
         diagnostics::timed_projection(Stage::Merchants, tick, || {
             merchants::project_with_labels(
@@ -129,6 +148,83 @@ fn circulation(
     })
 }
 
+/// What the period's sites, households and roads hold and what happened to them.
+struct Holdings {
+    workplace_causes: Vec<ProductionWorkplaceCause>,
+    maintenance_account: Option<ProductionMaintenanceAccount>,
+    labor_accounts: Vec<ProductionLaborAccount>,
+    household_accounts: Vec<ProductionHouseholdAccount>,
+    household_service_accounts: Vec<ProductionHouseholdServiceAccount>,
+    sites: Vec<ProductionSite>,
+    routes: Vec<ProductionRoute>,
+    physical_routes: Vec<PhysicalRouteDefinition>,
+    freight: Vec<ProductionFreight>,
+}
+
+fn holdings(
+    metadata: &Metadata<'_>,
+    catalog: &MaterialCatalog,
+    state: &MaterialCircuitState,
+    prior: Option<&MaterialCircuitState>,
+    done: Option<&MaterialTickReceipts>,
+    orders: Orders<'_>,
+    tick: u64,
+) -> Result<Holdings> {
+    let workplace_causes = match done {
+        Some(receipt) => {
+            // What its people at the open could make: a batch's hours at the step of the open (PER-388).
+            let batches = super::causes::batches(catalog, prior.unwrap_or(state))?;
+            super::causes::project(
+                receipt,
+                |g, u| metadata.labels(g, u),
+                |process| batches.get(&process).copied(),
+            )
+        }
+        None => Vec::new(),
+    };
+    let maintenance_account = diagnostics::timed_projection(Stage::Maintenance, tick, || {
+        maintenance::project_maintenance(metadata, catalog, state, prior, done)
+    })?;
+    let labor_accounts = diagnostics::timed_projection(Stage::Labor, tick, || {
+        labor::project_labor_accounts(catalog, state, prior, done)
+    })?;
+    let household_accounts = diagnostics::timed_projection(Stage::Households, tick, || {
+        households::project_with_labels(catalog, state, prior, done, |g, u| metadata.labels(g, u))
+    })?;
+    let household_service_accounts =
+        diagnostics::timed_projection(Stage::HouseholdServices, tick, || {
+            households::services::project_with_labels(catalog, state, prior, done, |g, u| {
+                metadata.labels(g, u)
+            })
+        })?;
+    let sites = diagnostics::timed_projection(Stage::Sites, tick, || {
+        sites::project(metadata, catalog, state, done)
+    })?;
+    let freight = diagnostics::timed_projection(Stage::Freight, tick, || {
+        project_freight(metadata, catalog, state)
+    })?;
+    let order_history = (orders.history)()?;
+    let (routes, physical_routes) = diagnostics::timed_projection(Stage::Routes, tick, || {
+        routes::project(metadata, catalog, state, order_history)
+    })?;
+    Ok(Holdings {
+        workplace_causes,
+        maintenance_account,
+        labor_accounts,
+        household_accounts,
+        household_service_accounts,
+        sites,
+        routes,
+        physical_routes,
+        freight,
+    })
+}
+
+fn finished<T>(work: ScopedJoinHandle<'_, T>) -> T {
+    work.join()
+        .unwrap_or_else(|panic| panic::resume_unwind(panic))
+}
+
 /// Quantities and completed witnesses come only from the authenticated register pair.
 pub(crate) fn project_economic_current(
     view: EconomicProjectionView<'_>,
@@ -137,6 +233,46 @@ pub(crate) fn project_economic_current(
     opening: Option<&MaterialWorldRegister>,
     receipt: Option<(&MaterialTickReceipts, [u8; 32])>,
     order_history: &OrderHistory,
+) -> Result<ProductionSnapshot> {
+    let orders = Orders {
+        completed: None,
+        history: &|| Ok(order_history),
+    };
+    project(view, catalog, register, opening, receipt, orders)
+}
+
+/// [`project_economic_current`] for a period that is closing: its own orders are joined, and `history` answers with
+/// all of them as soon as they are known.
+pub(crate) fn project_closing<'a>(
+    view: EconomicProjectionView<'_>,
+    catalog: &MaterialCatalog,
+    register: &MaterialWorldRegister,
+    opening: &MaterialWorldRegister,
+    receipt: (&MaterialTickReceipts, [u8; 32]),
+    completed: &'a CompletedPeriod,
+    history: &'a (dyn Fn() -> Result<&'a OrderHistory> + Sync),
+) -> Result<ProductionSnapshot> {
+    let orders = Orders {
+        completed: Some(completed),
+        history,
+    };
+    project(
+        view,
+        catalog,
+        register,
+        Some(opening),
+        Some(receipt),
+        orders,
+    )
+}
+
+fn project(
+    view: EconomicProjectionView<'_>,
+    catalog: &MaterialCatalog,
+    register: &MaterialWorldRegister,
+    opening: Option<&MaterialWorldRegister>,
+    receipt: Option<(&MaterialTickReceipts, [u8; 32])>,
+    orders: Orders<'_>,
 ) -> Result<ProductionSnapshot> {
     let tick = register.completed_tick();
     let metadata = diagnostics::timed_projection(Stage::Metadata, tick, || Metadata::new(view))?;
@@ -154,49 +290,22 @@ pub(crate) fn project_economic_current(
     }
     let prior = opening.map(MaterialWorldRegister::state);
     let done = receipt.map(|(r, _)| r);
-    let mut events = Vec::new();
-    let workplace_causes = match receipt {
-        Some((receipt, _)) => {
-            // What its people at the open could make: a batch's hours at the step of the open (PER-388).
-            let batches = super::causes::batches(catalog, prior.unwrap_or(state))?;
-            super::causes::project(
-                receipt,
-                |g, u| metadata.labels(g, u),
-                |process| batches.get(&process).copied(),
-            )
-        }
-        None => Vec::new(),
-    };
-    if let Some((receipt, digest)) = receipt {
-        diagnostics::timed_projection(Stage::Events, tick, || {
-            events::project_events(&metadata, order_history, receipt, digest, &mut events)
-        })?;
-    }
-    let maintenance_account = diagnostics::timed_projection(Stage::Maintenance, tick, || {
-        maintenance::project_maintenance(&metadata, catalog, state, prior, done)
-    })?;
-    let labor_accounts = diagnostics::timed_projection(Stage::Labor, tick, || {
-        labor::project_labor_accounts(catalog, state, prior, done)
-    })?;
-    let household_accounts = diagnostics::timed_projection(Stage::Households, tick, || {
-        households::project_with_labels(catalog, state, prior, done, |g, u| metadata.labels(g, u))
-    })?;
-    let household_service_accounts =
-        diagnostics::timed_projection(Stage::HouseholdServices, tick, || {
-            households::services::project_with_labels(catalog, state, prior, done, |g, u| {
-                metadata.labels(g, u)
+    // What moved, what it is told as and what the sites hold: the first two take several seconds each.
+    let (circulation, events, holdings) = thread::scope(|scope| {
+        let circulation =
+            scope.spawn(|| circulation(&metadata, catalog, state, prior, done, orders, tick));
+        let events = scope.spawn(|| {
+            receipt.map_or(Ok(Vec::new()), |(receipt, digest)| {
+                let history = (orders.history)()?;
+                diagnostics::timed_projection(Stage::Events, tick, || {
+                    events::project_events(&metadata, history, receipt, digest)
+                })
             })
-        })?;
-    let circulation = circulation(&metadata, catalog, state, prior, done, order_history, tick)?;
-    let sites = diagnostics::timed_projection(Stage::Sites, tick, || {
-        sites::project(&metadata, catalog, state, done)
-    })?;
-    let (routes, physical_routes) = diagnostics::timed_projection(Stage::Routes, tick, || {
-        routes::project(&metadata, catalog, state, order_history)
-    })?;
-    let freight = diagnostics::timed_projection(Stage::Freight, tick, || {
-        project_freight(&metadata, catalog, state)
-    })?;
+        });
+        let holdings = holdings(&metadata, catalog, state, prior, done, orders, tick);
+        (finished(circulation), finished(events), holdings)
+    });
+    let (circulation, events, holdings) = (circulation?, events?, holdings?);
     let (physical_edges, road_source) = physical_context(&metadata);
     Ok(ProductionSnapshot {
         scenario_label: view.preset_id.to_owned(),
@@ -204,26 +313,26 @@ pub(crate) fn project_economic_current(
         content_authority_sha256: michigan_economy::digest_hex(&view.source_digest),
         physical_edges,
         road_source,
-        sites,
-        routes,
-        physical_routes,
-        freight,
+        sites: holdings.sites,
+        routes: holdings.routes,
+        physical_routes: holdings.physical_routes,
+        freight: holdings.freight,
         freight_capacity_accounts: circulation.freight_capacity_accounts,
         freight_order_definitions: circulation.freight_order_definitions,
         events,
         merchant_handling_accounts: circulation.merchant_handling_accounts,
         final_demand_accounts: circulation.final_demand_accounts,
-        household_accounts,
-        household_service_accounts,
+        household_accounts: holdings.household_accounts,
+        household_service_accounts: holdings.household_service_accounts,
         goods_price_accounts: circulation.goods_price_accounts,
-        maintenance_account,
-        labor_accounts,
+        maintenance_account: holdings.maintenance_account,
+        labor_accounts: holdings.labor_accounts,
         material_balance: circulation.material_balance,
         staffing_accounts: vec![],
         observed_contexts: vec![],
         national_observed_contexts: vec![],
         process_attributions: vec![],
-        workplace_causes,
+        workplace_causes: holdings.workplace_causes,
         provenance: provenance(&view),
     })
 }

@@ -1076,14 +1076,16 @@ Then ``|U| = 1`` gives the domain; ``|U| = 0`` (nothing is self-scoped) and
 ``|U| > 1`` (two node types are) are both ``E-LOAD-004``, and both are repaired
 by writing ``<domain>`` explicitly. **The surprise the gap analysis names is
 removed by construction**: a binding referenced only inside a fold body never
-enters ``U``, so adding one cannot change how many times a rule fires.
+enters ``U``, so adding one cannot change how many times a rule fires. Since
+ADR468 such a binding is refused (§2.5): what a fold body reads is written
+with ``field-of``, which never enters ``U`` either.
 
 *Explicit domains.* ``(domain NodeType/SOCIAL_CLASS)`` replaces the inference
 outright. Its operand is a ``NodeType`` member — an ``EdgeType`` or
 ``HyperedgeType`` member there is ``E-TYPE-011`` under §2.6's enum-ref class
 rule — and a self-scoped reference owning off a different node type is
-``E-TYPE-010``, the existing code for a foreign node type read outside a fold
-body over that type, which is exactly what such a reference is.
+``E-TYPE-010``, the existing code for a binding of a foreign node type, which
+is exactly what such a reference is.
 
 *The graph domain.* ``(domain :graph)`` fires the rule **exactly once per
 tick**, at its anchor position. ``self`` is not bound in a graph-domain rule:
@@ -1201,9 +1203,11 @@ A binding names a value the rule reads. **A plain (non-``:optional``) declared
 binding that is unbound at load is a load error** (``E-LOAD-010``) — the
 opt-in to absence is content, not a test list.
 
-``:field`` reads a declared field of ``self``'s node type unless the qualified
-name's first segment names a different node type, in which case it is only
-legal inside a fold body over that type (``E-TYPE-010``). ``:const`` reads a
+``:field`` reads a declared field of ``self``, the rule's own subject, once,
+before the first form of the rule is evaluated. A qualified name whose first
+segment names a different node type is ``E-TYPE-010`` wherever it is
+referenced; an element's field is read with ``(field-of it <qname>)`` (§2.10).
+``:const`` reads a
 coefficient from the defines environment. ``:metric`` reads a registered
 metric whose declared domain is ``:graph`` (§2.11); an unregistered metric name
 is ``E-LOAD-011`` — never ``0.0`` (§6.3) — and an element-indexed metric read
@@ -1237,13 +1241,17 @@ which is D24's fix for the identical problem on ``members-of``. The R9 gap
 analysis §2 (Q1) sketched an edge-typed ``:field`` binding instead; this
 document's conventions override the sketch, and D29 records the divergence.
 
-**[draft ruling — Phase 1 review, R9 chapter C1]** *Implicit resolution
-requires a unique candidate.* A foreign-node-type ``:field`` binding
-referenced where **two or more** enclosing bodies range over that same node
-type is ``E-TYPE-013`` — the reference is ambiguous and the author must write
-``field-of`` against a named element (§2.6's ``:as``) instead. This is the
-narrow, loud form of the resolution rule §2.5 previously left to inference;
-single-body code is unaffected.
+**[ruling, ADR468]** *A binding never reads an element.* A ``:field`` binding
+of the subject's own node type referenced **inside a body that ranges over that
+same node type** is ``E-TYPE-013``: it could mean the subject's number or the
+element's, and the name says neither. The author writes which one is meant,
+``(field-of self <qname>)`` or ``(field-of it <qname>)``, or names an element
+with §2.6's ``:as``. A query's element *operand* stands outside the body, so the
+subject's binding is legal there, and so it is in a body over another node type.
+
+Until ADR468 this section resolved such a binding against the enclosing body,
+and refused it only under two or more of them. The loader accepted the form and
+evaluation returned the subject's own number for every element.
 
 Two symbols are **reserved and always in scope**, never declared and never
 shadowed (``E-PARSE-022``): ``self``, the node the rule is being evaluated
@@ -1284,8 +1292,8 @@ a reviewer can read.
   the dependency graph a DAG in source order, so nothing needs a cycle
   analysis.
 - *A* ``:expr`` *is evaluated at rule scope*, so ``it`` is ``E-TYPE-012``
-  inside one, and referencing a foreign-node-type ``:field`` binding — legal
-  only inside a fold body over that type — is ``E-TYPE-010``. A ``:expr``
+  inside one, and referencing a foreign-node-type ``:field`` binding is
+  ``E-TYPE-010``, as everywhere else. A ``:expr``
   **may** contain a fold, a selection or an accessor of its own; that is the
   fuel win, since the ceiling factor is then paid once.
 - ``:optional`` *and* ``:default`` *are illegal on a* ``:expr`` (``E-PARSE-033``).
@@ -1459,8 +1467,8 @@ ways*. ``members-of`` and ``hyperedges-of`` carry the same property for the same
 reason — which D25 above already said of a member list.
 
 **[draft ruling — Phase 1 review, R9 chapter C8]** ``neighbors`` *carries its
-result* ``NodeType`` *as a mandatory fourth operand.* §2.5 permits a foreign
-node type's ``:field`` "only inside a fold body over that type", and a fold
+result* ``NodeType`` *as a mandatory fourth operand.* A foreign node type's
+field is read only off an element of that type, and a fold
 over ``nodes`` carries that annotation in the query's operand. ``neighbors``
 did not: it yielded an untyped ``NodeSet``, so this document never said whether
 ``(fold mean (neighbors self EdgeType/TENANCY :in) social-class/consciousness
@@ -3003,6 +3011,14 @@ resulting value falls outside the target field's declared range is
 ``E-EVAL-020`` — a loud runtime failure, never a clamp. Comparisons accept
 ``Real`` on either side. ``Int`` promotes to ``Real`` in a binary64 expression
 but never to ``Currency``.
+
+**[ruling, ADR468]** *An* ``int`` *field takes whole numbers.* The same store
+boundary refuses a value with a fraction, or one beyond ``2**53``, which
+binary64 can no longer count, on its way into an ``int`` field
+(``E-EVAL-020``): the rule rounds it first, or the field is a ``real``. An
+``int extensive`` field counts something, so a value below zero is refused
+there too. An ``int intensive`` field may go below zero, as a movement or a
+balance of two counts does.
 
 3.4 The intensivity kind rule
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -5135,8 +5151,8 @@ At minimum, an implementation claiming conformance passes:
     ``deffield`` whose first segment names no registered type
     (``E-LOAD-023``); a vocabulary with a ``NodeType``/``EdgeType`` rendering
     collision (``E-LOAD-032``); a re-declaration of
-    ``<edge-type>/strength`` (``E-LOAD-001``); an ambiguous foreign-type
-    ``:field`` reference under two same-type bodies (``E-TYPE-013``); and an
+    ``<edge-type>/strength`` (``E-LOAD-001``); a ``:field`` binding of the
+    subject's type inside a body over that type (``E-TYPE-013``); and an
     ``intrinsic`` declared with a reserved form-head name
     (``E-LOAD-024``).
 11. **Edge mutation** (chapter C2) — ``update-edge`` under each of the four
@@ -5749,9 +5765,11 @@ consequences are the ordinary kind of review item.
        ``members-of`` — wins.
    * - D30
      - §2.5
-     - A foreign-node-type ``:field`` reference under two or more enclosing
-       bodies of that type is ``E-TYPE-013``; the author names an element
-       (§2.6 ``:as``) and uses ``field-of``.
+     - A ``:field`` binding of the subject's node type inside a body over
+       that same type is ``E-TYPE-013``; the author reads ``self`` or the
+       element with ``field-of``. A foreign type's binding is ``E-TYPE-010``
+       everywhere. Amended by ADR468: this row refused only a reference under
+       two or more such bodies, and gave the element's number to one.
    * - D31
      - §2.9
      - A ``deffield``'s first segment may name a ``NodeType``, ``EdgeType`` or

@@ -188,6 +188,7 @@ pub(crate) mod tests {
             inquiry_hours: 12,
             contact_hours: 8,
             public_workplace_contact: false,
+            reports_maintenance: false,
             content_digest: [2; 32],
             resource_digest: [3; 32],
             standing: OrganizerStandingWork {
@@ -710,6 +711,37 @@ pub(crate) mod tests {
             );
             assert_eq!(client.view, previous, "stale {field} preserves prior view");
         }
+    }
+
+    /// A turn that is closing answers no question, so the player who changes the view keeps what we know of ourselves.
+    #[test]
+    fn a_change_of_view_while_a_turn_closes_keeps_where_we_stand() {
+        let (mut client, mut session, request, snapshot) = status_fixture();
+        let RuntimeSessionRequest::OrganizerStatus { request_id, .. } = request else {
+            panic!("status request")
+        };
+        assert_eq!(
+            client.status(request_id, snapshot, &mut session),
+            Ok(StatusDisposition::Installed)
+        );
+        let read = client.body_for(&session).map(|(body, _)| body.clone());
+        assert!(read.is_some());
+        let turn = session.begin_advance().expect("the turn begins");
+        let other = match session.context().perspective {
+            Perspective::FullObserver => Perspective::PlayerKnowledge,
+            Perspective::PlayerKnowledge => Perspective::FullObserver,
+        };
+        session.set_perspective(other);
+        assert_eq!(
+            client.body_for(&session).map(|(body, _)| body.clone()),
+            read
+        );
+        let next = session.durable_tick + 1;
+        assert!(session.acknowledge(turn, next, None));
+        assert!(
+            client.body_for(&session).is_none(),
+            "it was the last period's"
+        );
     }
 
     fn populate_partial_body(snapshot: &mut OrganizerSnapshot) {

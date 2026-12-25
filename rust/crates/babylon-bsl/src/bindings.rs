@@ -10,12 +10,10 @@
 //! defense-in-depth behind this gate; this module is the primary rejection
 //! point the plan's M3 finding demanded.
 //!
-//! Deferred to the fold-aware typechecker (Task 16), recorded here so the
-//! gap is named rather than silent: §2.5's cross-type `:field` scoping rule
-//! (`E-TYPE-010` — a qname whose first segment names a different node type
-//! is legal only inside a fold body over that type) and `E-TYPE-012` (`it`
-//! outside a query context) both need query-context analysis this
-//! rule-level pass does not have.
+//! Two rules need the query context this rule-level pass does not have, and
+//! stand in `scope.rs`: where a `:field` binding may be read (§2.5,
+//! `E-TYPE-010` and `E-TYPE-013`), and `it` outside a query context
+//! (`E-TYPE-012`).
 //!
 //! One code-assignment ambiguity, flagged for the Phase-1 review: §3.5
 //! item 1 lists the resolution codes as "`E-LOAD-010` / `E-LOAD-011` /

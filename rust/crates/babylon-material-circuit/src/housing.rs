@@ -9,6 +9,7 @@
 mod book;
 mod owners;
 mod payments;
+mod strike_trial;
 mod waiting;
 
 pub use book::{

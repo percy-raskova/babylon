@@ -40,6 +40,7 @@ fn book() -> Book {
             waiting: Waiting::default(),
             out_of_work: (0, 10_000),
             wages: i128::from(u64::MAX),
+            money: 0,
         }],
         landlords: vec![Landlord {
             account: LANDLORD,

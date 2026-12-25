@@ -186,6 +186,7 @@ fn a_landlords_money_survives_the_tagged_reply() {
         sitting_rent_micros: 780_000_000,
         asking_rent_micros: i128::MAX,
         mortgage_due_micros: 28_080_000_000,
+        homes_to_win: None,
         withheld_micros: 53_040_000_000,
         receiver: false,
     }];

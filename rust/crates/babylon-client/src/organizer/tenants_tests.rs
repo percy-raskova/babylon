@@ -22,6 +22,7 @@ fn landlord(organized: u64, striking: u64) -> OrganizerLandlord {
         sitting_rent_micros: 780_000_000,
         asking_rent_micros: 772_200_000,
         mortgage_due_micros: 28_080_000_000,
+        homes_to_win: (striking == 0).then_some(22),
         withheld_micros: 0,
         receiver: false,
     }
@@ -46,24 +47,21 @@ fn a_landlords_lender_needs_whole_homes_of_rent() {
 }
 
 #[test]
-fn the_reading_says_how_many_homes_must_withhold_before_the_lender_goes_short() {
-    // 45 homes let and 3 behind leave 42 paying, and the lender needs 36: a seventh home breaks it.
+fn the_reading_says_how_many_homes_make_the_landlord_give_way() {
+    let told = |row: &OrganizerLandlord| {
+        let mut text = String::new();
+        tenants::append_landlord(&mut text, Some(row), &named());
+        text
+    };
     let mut row = landlord(0, 0);
-    let mut text = String::new();
-    tenants::append_landlord(&mut text, Some(&row), &named());
+    let text = told(&row);
     assert!(
-        text.contains("With 7 homes withholding, the rent no longer covers it"),
+        text.contains("As things stand, it has to give way if 22 homes hold back rent"),
         "{text}"
     );
-    row.behind = 12;
-    assert_eq!(
-        tenants::homes_that_break_it(&row),
-        None,
-        "it is short already"
-    );
-    row.mortgage_due_micros = 0;
-    row.behind = 0;
-    assert_eq!(tenants::homes_that_break_it(&row), None, "it owes nobody");
+    // The engine's count is the only one: its lender's need of 36 homes' rent works out no other.
+    row.homes_to_win = None;
+    assert!(!told(&row).contains("give way"), "{}", told(&row));
 }
 
 #[test]

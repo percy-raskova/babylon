@@ -157,6 +157,10 @@ pub struct OrganizerLandlord {
     /// What the landlord owes its lender a period; mortgages are on the county's public register.
     #[serde(with = "crate::state_opponent_decimal")]
     pub mortgage_due_micros: i128,
+    /// How many homes must hold back their rent before the landlord gives way, as things stand: the strike
+    /// played out by its own rules. None where no strike would beat it, and while one stands.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub homes_to_win: Option<u64>,
     /// The rent strikers have put aside.
     #[serde(with = "crate::state_opponent_decimal")]
     pub withheld_micros: i128,
@@ -395,6 +399,9 @@ pub(super) fn validate_pair(
                 && row.let_homes <= row.homes
                 && row.striking <= row.organized
                 && row.organized <= row.let_homes
+                && row
+                    .homes_to_win
+                    .is_none_or(|needed| (1..=row.let_homes).contains(&needed))
         });
     let act = state.tenant_act.is_none_or(|act| {
         let at = if act.kind == OrganizerTenantActKind::TakenIn {

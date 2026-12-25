@@ -169,6 +169,8 @@ pub(crate) struct MaterialBaseClose {
     /// The household pools with persons who would inform for City PD this period (ADR369); empty
     /// unless the graph carries the class layer.
     pub(crate) informants: Vec<EngagementInformant>,
+    /// The county's homes as the period closed, where the graph holds any.
+    pub(crate) homes: Option<Homes>,
 }
 
 pub(crate) struct MaterialBaseInputs<'a> {
@@ -598,7 +600,6 @@ impl MaterialBaseInputs<'_> {
             class_hours,
         )?;
         Homes::disclose(homes.as_ref(), self.opening, &mut world)?;
-        let world = world.with_pay_steps(pay_steps);
         let company_writes = publish_companies(graph, context, &world)?;
         let region_writes = labour_access::publish(
             graph,
@@ -612,7 +613,7 @@ impl MaterialBaseInputs<'_> {
             world.register().completed_tick(),
         )?;
         Ok(MaterialBaseClose {
-            world,
+            world: world.with_pay_steps(pay_steps),
             staffing: effects,
             company_writes,
             region_writes,
@@ -620,6 +621,7 @@ impl MaterialBaseInputs<'_> {
             class_writes,
             sanctuary,
             informants,
+            homes,
         })
     }
 }

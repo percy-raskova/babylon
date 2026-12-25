@@ -375,6 +375,7 @@ fn a_household_without_a_home_loses_hours_to_it() {
                 waiting,
                 out_of_work: (0, 1),
                 wages: 0,
+                money: 0,
             }],
             landlords: Vec::new(),
             owners: HomeOwners::default(),

@@ -55,6 +55,7 @@ fn landlord(organized: u64, striking: u64) -> OrganizerLandlord {
         sitting_rent_micros: 780_000_000,
         asking_rent_micros: 780_000_000,
         mortgage_due_micros: 28_000_000_000,
+        homes_to_win: Some(22),
         withheld_micros: 0,
         receiver: false,
     }

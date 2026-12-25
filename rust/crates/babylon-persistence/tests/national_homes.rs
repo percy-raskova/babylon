@@ -14,7 +14,9 @@ use babylon_kernel::replay::{ReplaySeed, ReplaySessionId};
 use babylon_material_circuit::{
     AccountId, CashTransferPurpose, CircuitAccounting, MoneyTransferPurpose,
 };
-use babylon_persistence::economic_catalog::{self, CapturedEconomicCatalog};
+use babylon_persistence::economic_catalog::{
+    self, CapturedEconomicCatalog, SourceArtifact, SourceArtifactKind,
+};
 use babylon_persistence::identity::CampaignId;
 use babylon_practice_contract::{
     OrganizerAllocation, OrganizerChoice, OrganizerCommand, OrganizerLandlord,
@@ -36,19 +38,27 @@ type Session = MaterialReplaySession<HypergraphStore>;
 /// The session's name unless the run gives its own.
 const SESSION: &str = "adjusted/national-homes";
 
-fn session(name: &str) -> Session {
+fn country() -> CapturedEconomicCatalog {
     CapturedEconomicCatalog::capture_national_campaign(
         economic_catalog::national_game_catalog_input(),
         CampaignId::from_uuid(Uuid::from_u128(0x0026_1631_7036)),
     )
     .expect("the national campaign")
-    .create_foundation(
-        ReplaySessionId::try_from(name).expect("session identity"),
-        ReplaySeed::new(319),
-    )
-    .expect("the country builds the foundation")
-    .into_session()
-    .expect("a typed replay session")
+}
+
+fn session(name: &str) -> Session {
+    found(country(), name)
+}
+
+fn found(country: CapturedEconomicCatalog, name: &str) -> Session {
+    country
+        .create_foundation(
+            ReplaySessionId::try_from(name).expect("session identity"),
+            ReplaySeed::new(319),
+        )
+        .expect("the country builds the foundation")
+        .into_session()
+        .expect("a typed replay session")
 }
 
 fn count(graph: &HypergraphStore, node: NodeId, field: &str) -> i64 {
@@ -365,6 +375,61 @@ fn seen(live: &Session, landlord: u64) -> Option<&OrganizerLandlord> {
     state.landlords.iter().find(|row| row.landlord == landlord)
 }
 
+/// The money the side file records for a household, in millionths of a dollar.
+fn recorded_cash(local_name: &str) -> i128 {
+    let rows = include_str!("../../../../content/scenarios/national-rebuilt/opening-game.toml");
+    let row = format!("{{ household = \"{local_name}\", micros = ");
+    let after = rows.split(&row).nth(1).expect("the household's row");
+    after
+        .split(' ')
+        .next()
+        .and_then(|text| text.parse().ok())
+        .expect("a whole count of millionths")
+}
+
+#[test]
+fn the_game_opens_with_the_rent_of_the_period_before_in_the_owners_hands() {
+    let country = country();
+    let owners: Vec<(String, i128)> = country
+        .opening()
+        .households
+        .iter()
+        .filter_map(|row| match &row.subject {
+            StableElementKey::Node { local_name, .. }
+                if local_name.ends_with("-owner-003236313633") =>
+            {
+                Some((local_name.clone(), row.opening_cash.micro_units()))
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(owners.len(), 2, "the county's owner groups");
+    let live = found(country, SESSION);
+    let graph = live.graph_session().graph();
+    let micros = |node: NodeId, field: &str| {
+        graph
+            .node_attribute_currency(node, field)
+            .expect("a landlord's money")
+            .micro_units()
+    };
+    let taken: i128 = graph
+        .nodes(homes::LANDLORD)
+        .into_iter()
+        .map(|node| {
+            i128::from(count(graph, node, "landlord/let")) * micros(node, "landlord/sitting-rent")
+                - micros(node, "landlord/mortgage-due")
+        })
+        .sum();
+    let handed_over: i128 = owners
+        .iter()
+        .map(|(name, cash)| cash - recorded_cash(name))
+        .sum();
+    assert!(
+        taken > 0 && (taken - handed_over).abs() < 10,
+        "{taken} taken, {handed_over} in hand"
+    );
+}
+
 #[test]
 fn waynes_tenants_pay_rent_and_its_landlords_keep_books() {
     let name = std::env::var("BABYLON_TICK_SESSION").unwrap_or_else(|_| SESSION.to_owned());
@@ -389,6 +454,97 @@ fn waynes_tenants_pay_rent_and_its_landlords_keep_books() {
     );
     let lender = state.lender.as_ref().expect("the lenders are read");
     assert!(lender.loans > 200_000, "most owners owe a loan: {lender:?}");
+    // From the first close on, the count of homes that beats a landlord is there for every one that owes a lender
+    // (ADR434), and it is more than its lender's need alone would ask, since it keeps money in hand.
+    for row in &state.landlords {
+        println!("TO WIN {} {row:?}", row.landlord);
+    }
+    let linwood = seen(&live, landlord(&live, "Linwood Avenue Apartments")).expect("it is read");
+    let spare = i128::from(linwood.let_homes - linwood.behind)
+        - linwood.mortgage_due_micros / linwood.sitting_rent_micros;
+    let needed = linwood.homes_to_win.expect("a strike can beat it");
+    assert!(i128::from(needed) > spare && needed <= linwood.let_homes);
+}
+
+/// The game's country with one meeting bringing `homes` homes into a tenants' committee.
+fn country_with_meetings_of(homes: u64) -> CapturedEconomicCatalog {
+    let mut input = economic_catalog::national_game_catalog_input();
+    for source in &mut input.sources {
+        if source.kind() == SourceArtifactKind::NationalGamePolicy {
+            let text = String::from_utf8_lossy(source.bytes()).into_owned();
+            assert!(
+                text.contains("meeting_homes = 12"),
+                "the game's file holds the figure"
+            );
+            let changed = text.replace("meeting_homes = 12", &format!("meeting_homes = {homes}"));
+            *source = SourceArtifact::capture(source.kind(), changed.into_bytes());
+        }
+    }
+    CapturedEconomicCatalog::capture_national_campaign(
+        input,
+        CampaignId::from_uuid(Uuid::from_u128(0x0026_1631_7036)),
+    )
+    .expect("the national campaign")
+}
+
+/// One meeting has brought `homes` of a landlord's homes into the committee on the real tick: the game, the landlord
+/// and the count that stands there.
+fn organized(label: &str, homes: u64) -> (Session, u64, u64) {
+    let mut live = found(country_with_meetings_of(homes), SESSION);
+    let landlord = landlord(&live, label);
+    step(&mut live, Some(OrganizerChoice::MeetTenants { landlord }));
+    step(&mut live, None);
+    let row = seen(&live, landlord).expect("the landlord is read");
+    assert_eq!(row.organized, homes, "one meeting brought them all in");
+    let needed = row.homes_to_win.expect("a strike can beat it");
+    println!("COUNT {needed} {row:?}");
+    (live, landlord, needed)
+}
+
+/// Plays a rent strike of `homes` at a landlord's on the real tick, and gives the count that stood when it was called and
+/// how it ended.
+fn strike_of(label: &str, homes: u64) -> (u64, OrganizerRentStrikeEnd) {
+    let (mut live, landlord, needed) = organized(label, homes);
+    step(
+        &mut live,
+        Some(OrganizerChoice::CallRentStrike { landlord }),
+    );
+    for _ in 0..6 {
+        step(&mut live, None);
+        let row = seen(&live, landlord).expect("the landlord is read");
+        println!("STRIKE OF {homes} {row:?}");
+        if let Some(end) = row.strike_end {
+            return (needed, end);
+        }
+    }
+    panic!("a strike ends within the court's periods");
+}
+
+const LINWOOD: &str = "Linwood Avenue Apartments";
+const SEVEN_MILE: &str = "The owner of the Seven Mile flats";
+
+#[test]
+#[ignore = "ADR434: a rent strike at the count on the real tick, about ten periods"]
+fn a_rent_strike_at_the_count_wins_on_the_real_tick() {
+    let (_, _, needed) = organized(LINWOOD, 12);
+    let end = strike_of(LINWOOD, needed);
+    assert_eq!(end, (needed, OrganizerRentStrikeEnd::Won));
+}
+
+#[test]
+#[ignore = "ADR434: a rent strike at the count of another landlord on the real tick, about ten periods"]
+fn a_rent_strike_at_the_smallest_count_wins_on_the_real_tick() {
+    let (_, _, needed) = organized(SEVEN_MILE, 12);
+    let end = strike_of(SEVEN_MILE, needed);
+    assert_eq!(end, (needed, OrganizerRentStrikeEnd::Won));
+}
+
+#[test]
+#[ignore = "ADR434: a rent strike one home under the count on the real tick, about ten periods"]
+fn a_rent_strike_one_home_under_the_count_loses_on_the_real_tick() {
+    let (_, _, needed) = organized(LINWOOD, 12);
+    let end = strike_of(LINWOOD, needed - 1);
+    assert_eq!(end, (needed, OrganizerRentStrikeEnd::Lost));
 }
 
 #[test]

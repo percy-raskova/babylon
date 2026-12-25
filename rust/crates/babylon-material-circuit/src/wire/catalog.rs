@@ -5,7 +5,7 @@ use crate::MaintenanceBinding;
 use crate::{
     AidMandate, AidTransport, HouseholdNeed, HouseholdTimeCommitment, HouseholdTimePolicy,
     HouseholdWant, MarketClearingPolicy, MaterialCatalogDefinition, MaterialCircuitError,
-    ServiceInputPolicy,
+    ProcessId, ServiceInputPolicy,
 };
 use crate::{CapacitySupply, CompanyConditionOrder};
 
@@ -173,6 +173,32 @@ const UNIT_LIMIT_CATALOG_SCHEMA_VERSION: u16 = 49;
 /// written, else after every version before it, and before every other version, then every byte the same catalog
 /// writes without it.
 const HANDS_PAY_CATALOG_SCHEMA_VERSION: u16 = 50;
+
+/// `equipment_soonest_maker_first` (PER-388): a market policy that sets the switch writes this version after 50 where that
+/// is written, else after every version before it, and before every other version, then every byte the same catalog
+/// writes without it.
+const SOONEST_MAKER_CATALOG_SCHEMA_VERSION: u16 = 51;
+
+/// `others_only_while_shut` (ADR466 R4): a catalog with an equipment policy that sets it writes this version after
+/// 51 and before every other version, then every byte the same catalog writes without it, then a tail with the
+/// processes of those policies. 52 is the same rule for goods (ADR392 B13).
+const OTHERS_ONLY_WHILE_SHUT_CATALOG_SCHEMA_VERSION: u16 = 53;
+
+/// The processes whose equipment policy keeps to its own maker while the way to it is open, in process order.
+fn kept_to_own_maker(catalog: &MaterialCatalogDefinition) -> Vec<ProcessId> {
+    let CapacitySupply::Rolling(rows) = &catalog.capacity_policy else {
+        return Vec::new();
+    };
+    let crate::RollingProcessSupply::Equipment(equipment) = &rows.processes else {
+        return Vec::new();
+    };
+    equipment
+        .investment_policies
+        .iter()
+        .filter(|policy| policy.others_only_while_shut)
+        .map(|policy| policy.process_id)
+        .collect()
+}
 
 /// `restock_soonest_maker_first` (ADR392 B13): a market policy that sets the switch writes this version after 50 where
 /// that is written, else after every version before it, and before every other version, then every byte the same
@@ -646,9 +672,15 @@ fn append_tail_versions(
         if policy.hands_go_where_they_pay {
             out.extend_from_slice(&HANDS_PAY_CATALOG_SCHEMA_VERSION.to_be_bytes());
         }
+        if policy.equipment_soonest_maker_first {
+            out.extend_from_slice(&SOONEST_MAKER_CATALOG_SCHEMA_VERSION.to_be_bytes());
+        }
         if policy.restock_soonest_maker_first {
             out.extend_from_slice(&RESTOCK_SOONEST_CATALOG_SCHEMA_VERSION.to_be_bytes());
         }
+    }
+    if !kept_to_own_maker(catalog).is_empty() {
+        out.extend_from_slice(&OTHERS_ONLY_WHILE_SHUT_CATALOG_SCHEMA_VERSION.to_be_bytes());
     }
     let blocks = catalog
         .handling_coefficients
@@ -759,7 +791,8 @@ pub(crate) fn bytes(catalog: &MaterialCatalogDefinition) -> Result<Vec<u8>, Mate
 }
 
 /// The tails after the body, in order: handling blocks, want scales and shares where their versions were written,
-/// then the mechanization ranges where the switch is set.
+/// then the mechanization ranges where the switch is set, the public debt terms, and the processes that keep to
+/// their own maker of machines while the way to it is open.
 fn append_tails(
     out: &mut Vec<u8>,
     catalog: &MaterialCatalogDefinition,
@@ -780,5 +813,17 @@ fn append_tails(
         append_shares(out, catalog)?;
     }
     append_mechanization(out, catalog)?;
-    append_public_debt(out, catalog)
+    append_public_debt(out, catalog)?;
+    let kept = kept_to_own_maker(catalog);
+    if kept.is_empty() {
+        return Ok(());
+    }
+    super::state::append_bounded_rows(
+        out,
+        &kept,
+        crate::MAX_MATERIAL_CIRCUIT_ROWS,
+        |b, process| {
+            b.extend_from_slice(&process.as_bytes());
+        },
+    )
 }

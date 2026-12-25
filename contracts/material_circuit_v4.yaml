@@ -472,6 +472,30 @@ market_clearing:
     their order. A catalog that sets the flag writes u16 50 after version 49 where that is written, else after every
     version before it, and before every other version, then the bytes the same catalog writes without it. A catalog
     that does not set the flag lets the first products of the order of paying take a merchant's whole hours and room
+  PER388_equipment_soonest_maker_first: >-
+    one asking and no stored field; read only where any maker with stock may fill an equipment order (PER-379).
+    Where it is set, the makers a buyer may choose are ordered by the periods the way to them takes, the sum of its
+    stages' travel periods and 0 for a local way, then by the price they post, then by site id. The makers of the
+    fewest periods are read first: the cheapest whose spare stock covers the order gets it, else the one with the
+    most spare stock where it has any, else the makers of the next periods are read the same way; where no maker has
+    any, the one with the most, which is none or less, gets it. The makers of later periods are read only for a
+    process whose last order its maker did not send whole; a new order goes to those of the fewest periods, whatever
+    they hold. A way that passes a corridor a rule holds at nothing in the period (ADR392 A3) is not read for a
+    buyer that has another. A machine is reckoned at the first maker's price
+    before one is chosen. So a buyer asks its own place's makers first, and only what they did not send of makers a
+    road reaches, then of those overseas. A catalog that sets
+    the flag writes u16 51 after version 50 where that is written, else after every version before it, and before
+    every other version, then the bytes the same catalog writes without it. A catalog that does not set the flag
+    orders the makers by price, then site id
+  PER388_others_only_while_shut: >-
+    a mark of an equipment policy (InvestmentPolicy.others_only_while_shut), kept in the catalog; read only where any
+    maker with stock may fill an equipment order (PER-379). The buyer has its policy's own maker alone while the way
+    to it is among those it may use. While that way passes a corridor a rule holds at nothing (ADR392 A3), read where
+    PER388_equipment_soonest_maker_first is set, the buyer's other makers are read as for any buyer; where every way
+    is shut, the ways are read as if none were. A catalog with a policy so marked writes u16 53 after version 51 where
+    that is written, else after every version before it, and before every other version, then the bytes the same
+    catalog writes without the marks, then the count of the marked policies as u32 and each one's process id, in
+    process order. Version 52 is the same rule for goods (ADR392 B13)
   PER370_equipment_fund_before_payout: >-
     one asking and no stored field. At the close, after the taxes and the collections and before a workplace
     pays its owners, each workplace with an equipment policy sets aside a fund: min(its net income of the
@@ -1749,7 +1773,8 @@ productive_equipment:
     installation_policies: [process_id, target_tag_u8, target_units_u64,
                             maximum_started_units_per_period, maximum_hours_per_period]
     investment_policies: [process_id, supplier_site_id, replacement_target_units, maximum_installed_units,
-                          maximum_purchase_per_period, expansion_earnings_fraction_bps_u16, cash_floor]
+                          maximum_purchase_per_period, expansion_earnings_fraction_bps_u16, cash_floor,
+                          others_only_while_shut (in the catalog, the tail of version 53)]
   asset_tag_u8: {installation: 0, installed: 1}
   installation_target_tag_u8: {fixed_units: 1, production_plan: 2}
   installation_target_payload: Fixed uses target units; production plan uses explicit replacement units.

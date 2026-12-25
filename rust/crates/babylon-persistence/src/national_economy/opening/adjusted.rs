@@ -17,8 +17,9 @@ pub const ADJUSTMENT_RULES: [AdjustmentRule; 7] = [
 ];
 
 /// The makers of machines a home process gets a way to where the scenario names no number of its own: any
-/// maker fills an order (`equipment_from_any_maker`), so a buyer needs makers to choose among (PER-379).
-pub const ADJUSTED_EQUIPMENT_MAKERS: u8 = 3;
+/// maker fills an order (`equipment_from_any_maker`), so a buyer needs makers to choose among (PER-379). It is the
+/// most a scenario may name: with three, orders waited at short makers while others' machines stood unsold.
+pub const ADJUSTED_EQUIPMENT_MAKERS: u8 = 8;
 
 /// The makers of a stored good a buyer in a county gets a way to, those it was dealt among them: the nearest to it
 /// (ADR392 B13). It is the count that ADR466 gives the makers of machines.
@@ -77,4 +78,5 @@ pub fn adjust_market_clearing(policy: &mut MarketClearingPolicy) {
     policy.households_budget_each_want = true;
     policy.households_limit_each_unit = true;
     policy.hands_go_where_they_pay = true;
+    policy.equipment_soonest_maker_first = true;
 }

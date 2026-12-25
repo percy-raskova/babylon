@@ -696,6 +696,7 @@ mod tests {
             households_budget_each_want: false,
             households_limit_each_unit: false,
             hands_go_where_they_pay: false,
+            equipment_soonest_maker_first: false,
             public_debt: None,
             household_shares: Vec::new(),
             seller_reaches: Vec::new(),
@@ -1153,6 +1154,23 @@ mod tests {
         let bytes = crate::wire::catalog_bytes(&soonest).expect("bytes");
         let head = crate::wire::MATERIAL_CATALOG_DOMAIN_BYTES.len() + 1;
         assert_eq!(bytes[head..head + 2], 52_u16.to_be_bytes());
+        assert_eq!(&bytes[head + 2..], &plain[head..]);
+    }
+
+    #[test]
+    fn the_soonest_maker_first_writes_version_fifty_one() {
+        let quiet = MaterialCatalog::try_new(asking(&[])).expect("valid");
+        let mut definition = asking(&[]);
+        definition
+            .market_clearing
+            .as_mut()
+            .expect("a policy")
+            .equipment_soonest_maker_first = true;
+        let sorted = MaterialCatalog::try_new(definition).expect("valid");
+        let plain = crate::wire::catalog_bytes(&quiet).expect("bytes");
+        let bytes = crate::wire::catalog_bytes(&sorted).expect("bytes");
+        let head = crate::wire::MATERIAL_CATALOG_DOMAIN_BYTES.len() + 1;
+        assert_eq!(bytes[head..head + 2], 51_u16.to_be_bytes());
         assert_eq!(&bytes[head + 2..], &plain[head..]);
     }
 
@@ -1727,6 +1745,42 @@ mod tests {
                 shared: vec![],
             }));
         definition
+    }
+
+    /// ADR466 R4: a policy that keeps to its own maker writes version 53 first and its process last, and changes no
+    /// byte between.
+    #[test]
+    fn keeping_to_one_s_own_maker_writes_version_fifty_three_and_a_tail_of_processes() {
+        let keeping = |others_only_while_shut| {
+            let mut definition = with_machines();
+            let CapacitySupply::Rolling(rows) = &mut definition.capacity_policy else {
+                panic!("the catalog runs on machines");
+            };
+            let RollingProcessSupply::Equipment(equipment) = &mut rows.processes else {
+                panic!("the catalog runs on machines");
+            };
+            equipment.investment_policies.push(crate::InvestmentPolicy {
+                process_id: process(3),
+                supplier_site_id: SiteId::from_bytes([8; 32]),
+                replacement_target_units: 1,
+                maximum_installed_units: 1,
+                maximum_purchase_per_period: 1,
+                expansion_earnings_fraction_bps: 0,
+                cash_floor: Currency::from_micro_units(0),
+                others_only_while_shut,
+            });
+            crate::wire::catalog_definition_bytes(&definition).expect("bytes")
+        };
+        let (plain, kept) = (keeping(false), keeping(true));
+        let head = crate::wire::MATERIAL_CATALOG_DOMAIN_BYTES.len() + 1;
+        let tail = 4 + 32;
+        assert_eq!(kept[head..head + 2], 53_u16.to_be_bytes());
+        assert_eq!(&kept[head + 2..kept.len() - tail], &plain[head..]);
+        assert_eq!(&kept[kept.len() - 32..], &process(3).as_bytes()[..]);
+        assert_eq!(
+            kept[kept.len() - tail..kept.len() - 32],
+            1_u32.to_be_bytes()
+        );
     }
 
     fn range(n: u8, d: u16, g: u16, max_steps: u16) -> MechanizationRange {

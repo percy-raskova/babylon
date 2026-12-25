@@ -1,0 +1,141 @@
+ADR466_a_buyer_of_machines_asks_the_makers_near_it_first_and_others_for_what_they_did_not_send:
+  status: accepted
+  date: '2026-12-24'
+  title: A buyer of machines asks the makers nearest it first, and asks others only for what they did not send
+  issue: PER-388
+  evidence_class: Designed; it extends ADR378 and ADR395 to machines
+  authority:
+    - >-
+      ADR378 (a region abroad turns to the other regions' makers when its own
+      is short) and ADR395 (a dependency does the same). Both cover goods a
+      business keeps in stock and leave machines out.
+    - >-
+      ADR343, criterion 3: a slump may come, a one-way slide may not.
+  context: |
+    A buyer of machines had ways to a fixed few makers: abroad its own
+    region's one maker, at home the three nearest. PER-379 lets any of them
+    that has stock fill an order, but no other maker could. At period 30 of a
+    game without mechanization the makers abroad held 6.1 million machines
+    nobody had ordered, while orders for 1.3 million more waited at makers
+    that had none, and the buyers' own makers could have filled almost none
+    of those.
+  decision: |
+    R1. In the adjusted economy a process outside the counties has a way to
+    the makers of machines of every region a route reaches, and one in the
+    counties to its eight nearest makers at home, three before.
+
+    R2. A new order goes to the makers whose machines come soonest, read by
+    the periods the way to them takes, none for a maker in its own place
+    (`equipment_soonest_maker_first`, catalog version 51), whatever they
+    hold, so that they make it. Among makers equally near, the cheapest whose
+    stock covers the order gets it, else the one with the most stock. What a
+    maker did not send is withdrawn at the next close, as before, and asked
+    again: of the soonest maker that has any stock, near or far. This is what
+    ADR378 does for goods. No order is split, and a business keeps one order
+    a period.
+
+    A way whose corridor a rule holds shut, as when a region breaks away
+    (ADR392 A3), is no way for a buyer that has another.
+
+    R3. Each of these ways has room for the largest cohort of machines its
+    buyer opened with, as the way to its dealt maker had.
+
+    R4. A process in the counties whose own maker is abroad keeps to it while
+    the way to it is open, and turns to the makers at home when the way is
+    shut (`others_only_while_shut`, catalog version 53). 2,228 processes at
+    home were dealt a maker abroad, 1,131 of them in a region that can leave,
+    and had no other: after the break they asked it for machines every period
+    and got none. They get no way to a second region. The machines of the
+    periphery are part of what its labour gives the counties, and another
+    region's in their place would soften the loss that the ruling of 17
+    December makes half of what brings the crisis home ("a combination of
+    losing access to peripheral labor + an organized domestic resistance").
+    What the makers at home cannot make stays unmade.
+  measured: |
+    These figures are of R1 to R3 with ways for the counties' buyers to every
+    region's makers, before R4.
+
+    The country on the tick, session adjusted/national-tick, 52 periods, the
+    0.6.0 round with rent (01873be74), without and with this rule. No
+    mechanization, no bills.
+
+    At work, millions   26        46        52        mean of 1 to 52
+    counties            162.3 162.2   158.0 158.4   150.8 153.6   161.7 161.7
+    regions abroad      3271 3265     3249 3187     3195 3039     3247 3226
+
+    Machines asked for beyond their makers' stock, abroad: 1,187 thousand
+    without and 33 thousand with at period 36, 929 and 30 at 42, 465 and 114
+    at 48. In the counties: 35 and 53, 31 and 56, 32 and 55, since a new order
+    waits a period at the nearest maker before it turns to another.
+    The worst period in the counties is -1.9 per cent against -2.5, the worst
+    13 periods -5.0 against -6.0.
+
+    Abroad the two games are level to period 36. After it the European
+    Union's makers of machines, who had 1.2 million orders standing without
+    the rule, have 30 to 55 thousand with it and 255 to 394 thousand machines
+    unsold, and close for periods 42 to 48. They had been building for a
+    shortage that asked again every period. The trade and transport of the
+    region shrink after them, from 35 million at work to 13 to 20. At period
+    52 the makers have orders for 251 thousand and 8 million at work again.
+  alternatives_rejected:
+    - >-
+      Leave the lanes as they were: the pools between regions were sized for
+      the orders of the opening, and carried 6 to 16 per cent of the machines
+      asked for at periods 4 and 5.
+    - >-
+      Rank every maker by price alone: every region ordered from the cheapest
+      makers of the world, and at period 6 the makers of nine regions of
+      twelve had no order.
+    - >-
+      Give an order to the nearest maker that covers all of it: a region's
+      workplaces order in few and large orders, so an order its own maker
+      could fill in part went abroad whole. At period 10 the makers of
+      machines in West Asia had gone from 16.4 million at work to none, and
+      the other trades there shrank after them. At period 46 the counties had
+      152.7 million at work against 158.0 without the change, and the first
+      region abroad left three periods sooner.
+    - >-
+      Let every order, new ones too, turn from a maker without stock: a maker
+      that works to order holds none. At period 17 the European Union's
+      makers had 16 million at work, no stock, and so no order and no advance
+      on one. They paid their people out of their cash, had none left at
+      period 18 and did not open again. At period 52 the counties had 152.6
+      million at work against 150.8 without the change, but the regions
+      abroad had 2,929 million against 3,195.
+    - >-
+      Count what a maker made in the period beside its stock, so that it is
+      not turned from while it runs: the European Union's makers ran short of
+      cash, made nothing in period 11, got no order for it and closed.
+    - >-
+      Let a buyer at home order overseas too: played with the rule above, the
+      counties' shortage ended and their own makers' orders fell from about
+      90 thousand a period to about 25. At period 19 the counties had 153.6
+      million at work against 163.7.
+    - >-
+      Split an order between makers: a second order for a process needs its
+      own number, receipt and line in every book that reads one order a
+      process. R2 sends what a place's makers have first without it.
+    - >-
+      Give a buyer at home whose own maker is abroad a way to every region's
+      makers, as this record first did: it takes the loss of the periphery's
+      machines away (R4). A second maker abroad stays a trial until the
+      Director rules on it.
+    - >-
+      Let such a buyer ask the makers at home at any time: they are nearer
+      than its own, so its orders would leave the periphery before any region
+      did.
+  consequences: |
+    The catalog's bytes and the opening's change for the adjusted economy.
+    Without the adjusted economy they stay as they were. Machines take more
+    ways: 61,916 of 137,508 in the opening, under the limit of 262,144.
+  verification:
+    - babylon-material-circuit src/equipment/makers.rs
+    - babylon-material-circuit src/catalog.rs the_soonest_maker_first_writes_version_fifty_one
+    - babylon-material-circuit tests/equipment_orders/any_maker.rs a_buyer_that_keeps_to_its_own_maker_asks_the_other_only_while_its_way_is_shut
+    - babylon-material-circuit src/catalog.rs keeping_to_one_s_own_maker_writes_version_fifty_three_and_a_tail_of_processes
+    - babylon-persistence tests/national_household_units.rs a_buyer_of_machines_has_ways_to_every_region_or_to_its_nearest_makers_at_home
+  related:
+    - ADR392_a_rule_cuts_a_region_off
+    - ADR378_the_regions_abroad_trade_with_each_other_when_short
+    - ADR395_a_dependency_buys_outside_when_its_own_maker_is_short
+    - ADR343_the_economy_is_good_enough_for_a_game

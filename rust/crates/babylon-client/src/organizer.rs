@@ -38,6 +38,8 @@ mod scene;
 mod tooltip;
 
 mod board;
+#[cfg(test)]
+mod button_words;
 mod campaign;
 mod campaign_cards;
 mod closing_report;

@@ -15,6 +15,7 @@ use crate::map::SelectedCounty;
 use crate::navigation::{Navigation, Workspace};
 use crate::observer::ObserverSession;
 use crate::observer_theme as theme;
+use crate::observer_ui::ObserverCommand;
 use crate::organizer::{self, OrganizerClient};
 
 /// The days of a period, which a person eats a day's food in each of.
@@ -74,6 +75,11 @@ pub(super) fn spawn(panel: &mut ChildSpawnerCommands) {
                 super::block_label("", 13.0, theme::GRAY),
                 HoldingText::Missing,
             ));
+            super::button(
+                section,
+                "What ties it to other places",
+                ObserverCommand::CountyWeb,
+            );
         });
 }
 

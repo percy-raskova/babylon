@@ -25,6 +25,9 @@
   earlier game.
 - The class picture has another side: where the county's people stand, what the order
   pays each group, and which groups work side by side. G turns it over.
+- Its third side shows what ties a county to others: a gate for each place it trades
+  with most, with the money, what it is for, and the goods both ways. Press a gate to
+  go there, or press a county twice on the World map to open its own.
 - An information box no longer runs off the edge of the window when the interface is
   drawn larger.
 

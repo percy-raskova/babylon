@@ -164,6 +164,8 @@ Before merge, pin green CI to the PR head SHA. Copilot evidence is advisory. An 
 <!-- vale ste.UnapprovedWords = YES -->
 Merge with `mise run pr:merge -- N`. Where it cannot run (no GraphQL in a cloud session, or open code-scanning alerts it refuses on), merge through the REST merge endpoint with `merge_method=merge` and the head `sha`, after the same evidence: CI Gate green on that head, the branch up to date, no unresolved review thread. Do not use `gh pr merge --auto`. The Director controls all merges to `main`.
 
+**Proposal of 25 December 2026, not a rule until the Director decides:** `docs/agents/governance.md` blocks each merge while an alert is open, and the paragraph above permits one. Rule 1: no merge while an alert is open on `dev`. Rule 2, which Claude recommends: a merge uses the scan of its own pull request, `New Security Alerts` must pass, and an old alert does not block it. Until then, both texts stay as they are.
+
 Keep unrelated user changes unchanged. Report an unrelated fault unless the owner expands scope.
 
 ## Toolchain and host safety

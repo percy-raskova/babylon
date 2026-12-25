@@ -7,12 +7,14 @@ use babylon_material_circuit::ProcessId;
 use babylon_material_circuit::SiteId;
 use babylon_material_circuit::UnitId;
 use babylon_material_circuit::{
-    AccountId, ArrivalReceipt, CapitalContributionReceipt, CashTransferPurpose, ContributionId,
-    DeliveryReceipt, DistributionReceipt, EquipmentCohortId, EquipmentWearReceipt,
-    HouseholdConsumptionReceipt, HouseholdDemandReceipt, InstallationId, InstallationReceipt,
-    InvestmentReceipt, LocalRetailFulfillmentReceipt, LocalTransferReceipt, MoneyLocation,
-    MoneyPosting, MoneyTransferPurpose, MoneyTransferReceipt, OutboundOrderId, ProcurementReceipt,
-    ProductionReceipt, RealizationReceipt, ShiftId, WageAccrualReceipt,
+    AccountId, AdjustmentReceipt, ArrivalReceipt, CapitalContributionReceipt, CashTransferPurpose,
+    ContributionId, DeliveryReceipt, DistributionReceipt, EquipmentCohortId, EquipmentWearReceipt,
+    GoodsPriceCostBasis, GoodsPriceCostEvidence, HouseholdConsumptionReceipt,
+    HouseholdDemandReceipt, InstallationId, InstallationReceipt, InvestmentReceipt,
+    LocalRetailFulfillmentReceipt, LocalTransferReceipt, MoneyLocation, MoneyPosting,
+    MoneyTransferPurpose, MoneyTransferReceipt, OutboundOrderId, PriceDecision, PriceReceipt,
+    ProcurementReceipt, ProductionReceipt, RealizationReceipt, RestartReceipt, RestartTest,
+    RestingPriceToCostReceipt, ShiftId, WageAccrualReceipt,
 };
 use babylon_persistence::qualification_audit::economic;
 use babylon_tick::material_world::MaterialTickReceipts;
@@ -641,4 +643,137 @@ fn local_equipment_received_after_installation_cannot_fund_that_installation() {
         .expect("the fixture reader returns its authored facts");
     assert_eq!(fact.completed_equipment_paths, 1);
     assert_eq!(fact.pending_equipment, 0);
+}
+
+/// A machine paid for when it is sent (PER-379): the order sets no money aside, the maker's price at the sending is
+/// what counts, and what the buyer does not get it does not pay for.
+#[test]
+fn a_machine_paid_at_delivery_costs_what_was_set_aside_as_it_was_sent() {
+    let site = SiteId::from_bytes([1; 32]);
+    let supplier = SiteId::from_bytes([2; 32]);
+    let process = ProcessId::from_bytes([3; 32]);
+    let order_id = OrderId::from_bytes([5; 32]);
+    let order = OutboundOrderId::Delivery(order_id);
+    let reserve = MoneyLocation::PurchaseReserve(order);
+    let buyer = MoneyLocation::Cash(AccountId::Site(site));
+    let mut first = receipts(1);
+    first
+        .investment
+        .push(investment(1, site, supplier, process, order_id));
+    let mut ordered = Audit::default();
+    ordered.read(&first).expect("no money moves at the order");
+
+    let mut sent = receipts(2);
+    sent.money_transfers.push(transfer(
+        MoneyTransferPurpose::PurchaseReservation(order),
+        buyer,
+        reserve,
+        9,
+    ));
+    let mut on_its_way = ordered.clone();
+    let fact = on_its_way.read(&sent).expect("the price is set aside");
+    assert_eq!(fact.pending_procurement, 1);
+
+    let mut arrived = receipts(3);
+    let quantity = 1;
+    arrived.arrivals.push(ArrivalReceipt { order_id, quantity });
+    arrived
+        .deliveries
+        .push(DeliveryReceipt { order_id, quantity });
+    arrived
+        .realizations
+        .push(RealizationReceipt { order_id, quantity });
+    assert_eq!(on_its_way.clone().read(&arrived), Err(Refusal::Payment));
+    let paid = |amount| {
+        let mut r = arrived.clone();
+        r.money_transfers.push(transfer(
+            MoneyTransferPurpose::DeliverySettlement(order),
+            reserve,
+            MoneyLocation::Cash(AccountId::Site(supplier)),
+            amount,
+        ));
+        r
+    };
+    assert_eq!(on_its_way.clone().read(&paid(10)), Err(Refusal::Payment));
+    let fact = on_its_way.read(&paid(9)).expect("it is paid for");
+    assert_eq!(fact.pending_procurement, 0);
+
+    // Paid for though nothing was set aside; and an order that was not sent is gone by the next close.
+    let mut unfunded = paid(9);
+    unfunded.resolve_tick = 2;
+    assert_eq!(ordered.clone().read(&unfunded), Err(Refusal::Payment));
+    let fact = ordered.read(&receipts(2)).expect("nothing was sent");
+    assert_eq!(fact.pending_procurement, 0);
+}
+
+#[test]
+fn an_owner_who_starts_a_workplace_again_pays_what_the_restart_says() {
+    let owner = AccountId::Household(FinalDemandPrincipalId::from_bytes([1; 32]));
+    let site_id = SiteId::from_bytes([2; 32]);
+    let mut r = receipts(1);
+    r.adjustments
+        .push(AdjustmentReceipt::Restart(RestartReceipt {
+            period: 1,
+            site_id,
+            test: RestartTest::Restarted,
+            inputs_short: false,
+            owner: Some(owner),
+            money: money(7),
+            batch_cost: money(3),
+            turned: 2,
+        }));
+    assert_eq!(Audit::default().read(&r), Err(Refusal::Ownership));
+    r.money_transfers.push(transfer(
+        MoneyTransferPurpose::Cash(CashTransferPurpose::CapitalContribution),
+        MoneyLocation::Cash(owner),
+        MoneyLocation::Cash(AccountId::Site(site_id)),
+        7,
+    ));
+    let fact = Audit::default().read(&r).expect("the owner pays");
+    assert_eq!(fact.ownership_paid_micros, "0");
+    r.adjustments.clear();
+    assert_eq!(Audit::default().read(&r), Err(Refusal::Ownership));
+}
+
+#[test]
+fn a_price_held_moves_only_with_the_receipt_of_a_maker_at_rest() {
+    let site_id = SiteId::from_bytes([1; 32]);
+    let good_id = GoodId::from_bytes([2; 32]);
+    let unit_id = UnitId::from_bytes([3; 32]);
+    let mut r = receipts(1);
+    r.prices.push(PriceReceipt {
+        period: 1,
+        site_id,
+        good_id,
+        unit_id,
+        old_price: money(4),
+        next_price: money(9),
+        unserved_quantity: 0,
+        closing_stock: 0,
+        reason: PriceDecision::Hold,
+        cost: GoodsPriceCostEvidence {
+            basis: GoodsPriceCostBasis::Unavailable,
+            quantity: 0,
+            carrying_cost: money(0),
+            handling_wages: money(0),
+        },
+    });
+    assert_eq!(Audit::default().read(&r), Err(Refusal::Price));
+    let lift = |old, raised| {
+        let mut r = r.clone();
+        r.adjustments.push(AdjustmentReceipt::RestingPriceToCost(
+            RestingPriceToCostReceipt {
+                period: 1,
+                site_id,
+                good_id,
+                unit_id,
+                old: money(old),
+                raised: money(raised),
+            },
+        ));
+        Audit::default().read(&r).map(|fact| fact.responsive_quotes)
+    };
+    assert_eq!(lift(4, 9), Ok(1));
+    assert_eq!(lift(4, 8), Err(Refusal::Price), "another price than asked");
+    assert_eq!(lift(5, 9), Err(Refusal::Price), "from another price");
 }

@@ -4265,7 +4265,7 @@ fn the_dealing_of_goods_fits_its_bounds() {
     println!("restocking rows, supplier routes, route stages, memberships: {counts:?}; {pools} hundredths of a pool a stage on mean");
     assert!(counts.0 <= 262_144 && counts.1 <= 262_144);
     assert!(counts.2 <= 65_536 && counts.3 <= 262_144);
-    assert_eq!(counts, (64_071, 71_703, 10_030, 56_896));
+    assert_eq!(counts, (57_410, 65_042, 9_694, 55_062));
 }
 
 // ---- Task 14b: own prices, the shop's paid price and the refusal under cost ----

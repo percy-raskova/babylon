@@ -36,6 +36,10 @@ ADR371_machines_age_by_irs_class_life_run_or_idle:
       percentage tables of Rev. Proc. 87-57.
     - IRS Publication 946 (How To Depreciate Property), Appendix B, which
       reprints the same table.
+    - Cooper, Haltiwanger and Power, "Machine Replacement and the Business
+      Cycle: Lumps and Bumps", NBER Working Paper 5260, 1995: a plant
+      renews its machines in lumps, and the spread of ages moves the
+      investment of a whole economy after large swings (R7).
     - Capital II, ch. 8 section II (wear of fixed capital, including
       deterioration while idle), already recorded under ADR268.
   decision: |
@@ -100,6 +104,16 @@ ADR371_machines_age_by_irs_class_life_run_or_idle:
     not the machines in use; a batch carries its machine's price over the
     batches its workers run in the trade's life; the public grant's wear
     is the public trade's share of the machines that wear out.
+
+    R7 (2026-12-25). How many ages a workplace's machines open with grows
+    with how many it has: eight, and one more for every 5,000 machines
+    over 40,000, up to fifty. The ages stand evenly over the class life
+    of R1, at home and abroad by the same rule. An even spread is what a
+    stock has that was renewed by the same number of machines every
+    period, and the class life is the only published figure it needs. It
+    is a baseline, as the lives are: a real stock has bumps where
+    investment came in waves, and a region that grew fast has younger
+    machines (Designed).
   consequences: |
     The equipment wear receipt keeps its width and order; its fields are
     renamed `aged_batches` and `transferred` (from `used_batches` and
@@ -117,7 +131,21 @@ ADR371_machines_age_by_irs_class_life_run_or_idle:
     measurement of a trade's machines; where a trade spans several
     classes the record takes its largest part. That is the baseline the
     Director asked for, not a calibrated life.
+
+    WHY R7. Until 2026-12-25 every workplace opened with at most eight
+    ages. A region abroad is one workplace a trade, so an eighth of a
+    region's machines in a trade wore out at one close: every 19 or 20
+    periods where they last 12 years, 156 periods. The orders of the
+    largest fell together at the 74th period, and jobs abroad then fell 5
+    in 100 in six periods, or 8 with growth out of surplus on (ADR463).
+    Machine makers' jobs abroad repeated every 19 to 20 periods through
+    two games of 260. A plant's own renewal does come in lumps (Cooper,
+    Haltiwanger and Power 1995), and a trade's evens out over its plants:
+    the counties, with about 300 workplaces a trade, show no such beat.
+    So the lump belongs to a workplace and not to a region's whole trade.
+    MEASURED
   open_questions:
+    - Whether the regions abroad open with ages of their own, from their investment of the last years, in place of an even spread (R7).
     - Whether idle wear gets its own income statement line instead of unused_service_expense (needs a receipt format bump).
     - Whether government trades should take a building class (e.g. 00.11 is office furniture; government structures are not in the table).
   implementation_status: |

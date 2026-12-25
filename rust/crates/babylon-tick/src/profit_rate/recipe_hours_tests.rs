@@ -2,8 +2,9 @@
 
 use super::{Installed, Recipe, RecipeHours, RecipeHoursError, Upkeep};
 use babylon_circuit_worlds::{doubled, ids, Good, World};
-use babylon_material_circuit::{GoodId, ProcessId, UnitId};
+use babylon_material_circuit::{GoodId, MaterialCatalog, ProcessId, TradeTerms, UnitId};
 use babylon_recorded_labor::{self as labor, Carry, MICROS_PER_HOUR};
+use std::collections::BTreeSet;
 
 fn good(byte: u8) -> (GoodId, UnitId) {
     (GoodId::from_bytes([byte; 32]), UnitId::from_bytes([9; 32]))
@@ -154,4 +155,40 @@ fn the_doubled_world_opening_is_valued_at_its_recipes() {
         );
     }
     assert_eq!(unvalued.positions, 0, "every good of the scene is made");
+}
+
+#[test]
+fn a_workplace_that_stores_half_its_hours_makes_goods_of_half_the_hours() {
+    let figures = World::scene().opening_figures();
+    let whole = doubled::catalog(&figures).expect("the scene's catalog");
+    let state = doubled::opening_state().expect("the scene's opening");
+    let key = (Good::Power.good_id(), ids::goods_unit());
+    let mut definition = whole.clone().into_definition();
+    let sites: BTreeSet<_> = whole
+        .process_outputs
+        .iter()
+        .filter(|row| (row.good_id, row.unit_id) == key)
+        .map(|row| row.site_id)
+        .collect();
+    definition.trades = vec![TradeTerms {
+        making_bps: Some(5_000),
+        sells_a_service: false,
+        pay: vec![],
+        sites: sites.into_iter().collect(),
+    }];
+    let half = MaterialCatalog::try_new(definition).expect("the shares are admitted");
+    assert_ne!(whole.catalog_digest(), half.catalog_digest());
+    let hours = |catalog, good: Good| {
+        RecipeHours::of_catalog(catalog, &state)
+            .expect("the recipes solve")
+            .good((good.good_id(), ids::goods_unit()))
+            .expect("made")
+    };
+    let power = hours(&whole, Good::Power);
+    assert_eq!(hours(&half, Good::Power), power / 2);
+    assert_eq!(
+        hours(&half, Good::Care),
+        MICROS_PER_HOUR + power / 2,
+        "care keeps its own hour and takes less in its power"
+    );
 }

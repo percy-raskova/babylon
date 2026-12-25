@@ -6,14 +6,13 @@
     reason = "these comparisons pin exact integer amounts carried in f64 slots"
 )]
 
-use super::{Cell, ClassReadingEffects, ClassReadingError, ClassReceipts, CLASS_READING_ID};
-use crate::class_wage_hours::{HouseholdWageHours, HouseholdWindows, WageHours};
+use super::{ClassReadingEffects, ClassReadingError, ClassReceipts, Crew, CLASS_READING_ID};
 use crate::company_graph;
 use crate::material_staffing::{
     HouseholdNodeBinding, StaffingComposition, StaffingEffectContext, StaffingMemberNodeBinding,
     StaffingNodeBinding,
 };
-use crate::material_world::WageSlice;
+use crate::transfer::{HouseholdReading, PaidWork, TransferReading, WorkReading};
 use babylon_bsl::scenario;
 use babylon_bsl::typecheck::TypeEnv;
 use babylon_bsl::types::EnumRegistry;
@@ -91,7 +90,7 @@ fn declarations() -> String {
      (defvocabulary HyperedgeType (WORKFORCE OWNERS CLASS))
      (defenum ClassRelation (PROLETARIAT LABOUR_ARISTOCRACY LABOUR_RESERVE LUMPEN OWNERSHIP PUBLIC_REVENUE))
      (deffield workforce/employed int extensive :member NodeType/HOUSEHOLD)
-     (deffield workforce/reserve int extensive :member NodeType/HOUSEHOLD)
+     (deffield workforce/left-out int extensive :member NodeType/HOUSEHOLD)
      (deffield workforce/hours real extensive :member NodeType/HOUSEHOLD)
      (deffield workforce/wages currency extensive :member NodeType/HOUSEHOLD)
      (deffield owners/distributions currency extensive :member NodeType/HOUSEHOLD)
@@ -102,8 +101,6 @@ fn declarations() -> String {
      (deffield class/income currency extensive :member NodeType/HOUSEHOLD)
      (deffield class/banded int extensive)
      (deffield class/hours-commanded real extensive :member NodeType/HOUSEHOLD)
-     (deffield class/hours-unknown real extensive :member NodeType/HOUSEHOLD)
-     (deffield class/units-unmeasured real extensive :member NodeType/HOUSEHOLD)
      (deffield class-body/relation enum ClassRelation)
      (deffield class-body/county-fips int extensive)
      (deffield class-body/persons int extensive)
@@ -115,12 +112,12 @@ fn declarations() -> String {
 fn class_layer() -> String {
     let mut text = format!(
         "(hyperedge plant-workforce HyperedgeType/WORKFORCE (members plant
-           (member NodeType/HOUSEHOLD home-a (workforce/employed 0) (workforce/reserve 0)
+           (member NodeType/HOUSEHOLD home-a (workforce/employed 0) (workforce/left-out 0)
              (workforce/hours 0) (workforce/wages 0$))
-           (member NodeType/HOUSEHOLD home-b (workforce/employed 0) (workforce/reserve 0)
+           (member NodeType/HOUSEHOLD home-b (workforce/employed 0) (workforce/left-out 0)
              (workforce/hours 0) (workforce/wages 0$))))
          (hyperedge mill-workforce HyperedgeType/WORKFORCE (members mill
-           (member NodeType/HOUSEHOLD home-a (workforce/employed 0) (workforce/reserve 0)
+           (member NodeType/HOUSEHOLD home-a (workforce/employed 0) (workforce/left-out 0)
              (workforce/hours 0) (workforce/wages 0$))))
          (hyperedge firm-owners HyperedgeType/OWNERS (members {company}
            (member NodeType/HOUSEHOLD home-a (owners/distributions 0$))))",
@@ -133,15 +130,11 @@ fn class_layer() -> String {
             "\n(hyperedge class-{tag} HyperedgeType/CLASS (members"
         )
         .expect("writing to a string cannot fail");
-        // Every class membership is written whole: the wage-hours fields too, zero outside the
-        // two wage-selling relations.
-        let wage_hours =
-            " (class/hours-commanded 0) (class/hours-unknown 0) (class/units-unmeasured 0)";
         for home in HOMES {
             write!(
                 text,
                 " (member NodeType/HOUSEHOLD {home} (class/persons 0) (class/hours 0) \
-                 (class/income 0$){wage_hours})"
+                 (class/income 0$) (class/hours-commanded 0))"
             )
             .expect("writing to a string cannot fail");
         }
@@ -226,7 +219,8 @@ impl Fixture {
         }
     }
 
-    fn read(&mut self, receipts: &Period) -> Result<ClassReadingEffects, ClassReadingError> {
+    fn read(&mut self, period: &Period) -> Result<ClassReadingEffects, ClassReadingError> {
+        let transfer = period.with_the_transfer();
         super::apply_class_reading(
             &mut self.graph,
             StaffingEffectContext {
@@ -235,7 +229,10 @@ impl Fixture {
                 resolver: &self.resolver,
             },
             &composition(),
-            receipts.view(),
+            ClassReceipts {
+                transfer: &transfer,
+                ..period.view()
+            },
         )
     }
 
@@ -450,10 +447,10 @@ struct Period {
     budgets: Vec<PublicBudgetReceipt>,
     adjustments: Vec<AdjustmentReceipt>,
     lifecycle: Vec<HouseholdLifecycleReceipt>,
-    /// The hours each home's wages brought back; none unless a test sets them.
-    wage_hours: HouseholdWageHours,
-    /// Each home's window totals; none unless a test sets them.
-    windows: HouseholdWindows,
+    /// The homes that live off the transfer at a workplace: the equal parts of its people there above the line, of all.
+    over: BTreeMap<(SiteId, FinalDemandPrincipalId), (u32, u32)>,
+    /// What each workplace's work came to at the line; read from the rows and `over` just before the reading.
+    transfer: TransferReading,
 }
 
 impl Period {
@@ -477,8 +474,8 @@ impl Period {
                 .zip(HOUSEHOLDS.into_iter().zip(working_age))
                 .map(|(home, (households, adults))| lifecycle(period, home, households, adults))
                 .collect(),
-            wage_hours: HouseholdWageHours::new(),
-            windows: HouseholdWindows::new(),
+            over: BTreeMap::new(),
+            transfer: TransferReading::default(),
         };
         for (home, employed, reserve, hours, wages) in cells {
             result.staffing.push(StaffingMemberReceipt {
@@ -602,8 +599,7 @@ impl Period {
             public_budgets: &self.budgets,
             adjustments: &self.adjustments,
             household_lifecycle: &self.lifecycle,
-            wage_hours: &self.wage_hours,
-            windows: &self.windows,
+            transfer: &self.transfer,
         }
     }
 
@@ -627,34 +623,50 @@ impl Period {
         period
     }
 
-    /// The same period with each home's micro-hours back through wages beside its attended hours,
-    /// as the first period of its window: the window holds these hours back and the period's wages.
-    fn with_wage_hours(mut self, homes: &[(&str, u128)]) -> Self {
-        for (home, commanded) in homes {
-            self.wage_hours.insert(
-                principal(home),
-                WageHours {
-                    commanded: *commanded,
-                    unknown: 7,
-                    unmeasured_units: 11,
-                    visited: 0,
-                },
-            );
-            let wages = self
-                .wages
-                .iter()
-                .filter(|row| row.payee == AccountId::Household(principal(home)))
-                .map(|row| u128::try_from(row.amount.micro_units()).expect("a wage"))
-                .sum();
-            self.with_window(home, *commanded, wages);
-        }
+    /// The same period with `over` of `all` equal parts of a home's people at a workplace above their line.
+    fn with_over(mut self, home: &str, site: SiteId, over: u32, all: u32) -> Self {
+        self.over.insert((site, principal(home)), (over, all));
         self
     }
 
-    /// Set one home's window totals.
-    fn with_window(&mut self, home: &str, back_work: u128, wages: u128) {
-        self.windows
-            .insert(principal(home), WageSlice { back_work, wages });
+    /// Read who lives off the transfer, as the engine does before the classes: those above the line work their parts'
+    /// share of the hours for twice their share of the wages, a dollar commands one hour in twenty, and every hour on
+    /// the clock takes another half hour at home.
+    fn with_the_transfer(&self) -> TransferReading {
+        let mut reading = TransferReading::default();
+        for row in &self.labor {
+            if !matches!(row.compensation, LaborCompensation::Wage(_)) {
+                continue;
+            }
+            let key = (row.site_id, row.payee);
+            let (over, all) = self.over.get(&key).copied().unwrap_or((0, 1));
+            let part = |total: u64, times: u64| {
+                (total * u64::from(over) * times / u64::from(all)).min(total)
+            };
+            let wages = u64::try_from(row.accrued_wages.micro_units()).expect("a wage");
+            let paid = |hours: u64, wages: u64| PaidWork {
+                hours,
+                wages,
+                given: u128::from(hours) * HOUR * 3 / 2,
+                commanded: u128::from(wages) / 20,
+            };
+            let (hours_over, wages_over) = (part(row.attended_hours, 1), part(wages, 2));
+            let work = WorkReading::of_parts(
+                paid(row.attended_hours - hours_over, wages - wages_over),
+                paid(hours_over, wages_over),
+                (over.into(), all.into()),
+            );
+            reading.work.insert(key, work);
+            let home: &mut HouseholdReading = reading.households.entry(row.payee).or_default();
+            home.clock += row.attended_hours;
+            home.clock_over += hours_over;
+            home.given += u128::from(row.attended_hours) * HOUR * 3 / 2;
+            home.gain += u128::from(wages_over / 2);
+        }
+        reading
+            .read_the_newly_hired()
+            .expect("the hours of the period add up");
+        reading
     }
 
     /// home-a's member also at the mill: `employed` at work for `hours` on the clock and `wages`.
@@ -707,13 +719,11 @@ fn each_relation_reads_its_own_receipts_and_conserves_them() {
     let period = Period::first();
     let effects = fixture.read(&period).expect("a well-formed period is read");
     assert_eq!(fixture.workforce("home-a", "workforce/employed"), 5.0);
-    assert_eq!(fixture.workforce("home-a", "workforce/reserve"), 1.0);
     assert_eq!(
         fixture.workforce("home-a", "workforce/hours"),
         800.0,
         "hours on the clock are the attended hours, worked or idle"
     );
-    assert_eq!(fixture.workforce("home-b", "workforce/reserve"), 2.0);
 
     let wage_total: i128 = period.wages.iter().map(|r| r.amount.micro_units()).sum();
     let read_wages: f64 = ["home-a", "home-b"]
@@ -781,7 +791,7 @@ fn each_relation_reads_its_own_receipts_and_conserves_them() {
     assert_eq!(
         total(ARISTOCRACY, 0),
         0.0,
-        "with no hours back through wages no one is bribed"
+        "with nobody above the line no one lives off the transfer"
     );
     assert!(
         !effects.writes().is_empty()
@@ -803,11 +813,8 @@ fn a_move_between_places_changes_the_counts_of_both() {
         .expect("the period with a move is read");
     // The member receipts close before the move: home-a 5 at work and 1 looking, home-b 2 and 2.
     assert_eq!(plain.workforce("home-a", "workforce/employed"), 5.0);
-    assert_eq!(plain.workforce("home-b", "workforce/reserve"), 2.0);
     assert_eq!(moved.workforce("home-a", "workforce/employed"), 7.0);
-    assert_eq!(moved.workforce("home-a", "workforce/reserve"), 1.0);
     assert_eq!(moved.workforce("home-b", "workforce/employed"), 2.0);
-    assert_eq!(moved.workforce("home-b", "workforce/reserve"), 0.0);
     assert_ne!(
         plain.classes(),
         moved.classes(),
@@ -905,6 +912,7 @@ fn money_no_binary64_holds_is_carried_exactly() {
     let mut fixture = Fixture::new(Layer::Class);
     let mut period = Period::first();
     period.wages[0].amount = money(large);
+    period.labor[0].accrued_wages = money(large);
     let before = fixture.workforce("home-a", "workforce/hours");
     let effects = fixture.read(&period).expect("money is carried exactly");
     let plant = fixture.node("plant");
@@ -912,7 +920,7 @@ fn money_no_binary64_holds_is_carried_exactly() {
         panic!("the plant has one workforce");
     };
     assert_eq!(fixture.money(workforce, "home-a", "workforce/wages"), large);
-    // The same wages are the income of the wage-selling relation the household reads.
+    // The same wages are the income of the wage-selling relations the household stands in.
     let home = fixture.node("home-a");
     let income: i128 = fixture
         .hyperedge("CLASS", home)
@@ -938,9 +946,10 @@ fn money_no_binary64_holds_is_carried_exactly() {
 
 #[test]
 fn hours_no_binary64_holds_refuse() {
-    // Hours stay in binary64 slots. An odd count of micro-hours over 2^53 has no exact slot.
+    // Hours stay in binary64 slots. An odd count of hours over 2^53 has no exact slot.
     let mut fixture = Fixture::new(Layer::Class);
-    let period = Period::first().with_wage_hours(&[("home-a", (1_u128 << 53) + 1)]);
+    let mut period = Period::first();
+    period.labor[0].attended_hours = (1 << 53) + 1;
     assert_eq!(
         fixture.read(&period).map(|_| ()),
         Err(ClassReadingError::Arithmetic),
@@ -1067,124 +1076,125 @@ fn a_place_that_cannot_obey_the_rule_of_thirds_has_no_lumpen() {
 
 const PROLETARIAT: usize = 0;
 const ARISTOCRACY: usize = 1;
+const OWNERSHIP: usize = 4;
 /// One hour in the ledger's micro-hours.
 const HOUR: u128 = 1_000_000;
 
 impl Fixture {
-    /// One home's workforce field, zero for a home outside the plant's workforce.
-    fn workforce_or_zero(&self, home: &str, field: &str) -> f64 {
-        if home == "home-c" {
-            0.0
-        } else {
-            self.workforce(home, field)
-        }
-    }
-
-    /// The three wage-hours amounts of one home in one wage-selling relation.
-    fn wage_hours(&self, relation: usize, home: &str) -> [f64; 3] {
+    /// The hours that one home's wages in one wage-selling relation command.
+    fn commanded(&self, relation: usize, home: &str) -> f64 {
         let edge = self.hyperedge("CLASS", self.node(home))[relation];
-        [
-            "class/hours-commanded",
-            "class/hours-unknown",
-            "class/units-unmeasured",
-        ]
-        .map(|field| self.membership(edge, home, field))
+        self.membership(edge, home, "class/hours-commanded")
     }
 }
 
 #[test]
-fn a_wage_seller_is_bribed_only_when_its_wages_bring_back_more_hours_than_it_gave() {
-    // home-a attended 800 hours and home-b 320 in the first period.
+fn one_workplace_splits_its_people_at_the_line() {
+    // Two of home-a's five at the plant are paid above the line: 320 of its 800 hours, and $12,800 of its $16,000.
     let mut fixture = Fixture::new(Layer::Class);
-    let period =
-        Period::first().with_wage_hours(&[("home-a", 800 * HOUR), ("home-b", 320 * HOUR + 1)]);
-    fixture.read(&period).expect("a well-formed period is read");
+    let period = Period::first().with_over("home-a", site(), 2, 5);
+    let effects = fixture.read(&period).expect("a well-formed period is read");
     assert_eq!(
         fixture.class(PROLETARIAT, "home-a"),
-        [5.0, 800.0, 16_000_000_000.0],
-        "as many hours back as given is no bribe"
+        [3.0, 480.0, 3_200_000_000.0]
     );
-    assert_eq!(fixture.class(ARISTOCRACY, "home-a"), [0.0, 0.0, 0.0]);
-    assert_eq!(
-        fixture.class(ARISTOCRACY, "home-b"),
-        [2.0, 320.0, 6_400_000_000.0],
-        "one micro-hour beyond the hours given is the bribe"
-    );
-    assert_eq!(fixture.class(PROLETARIAT, "home-b"), [0.0, 0.0, 0.0]);
-    assert_eq!(
-        fixture.wage_hours(PROLETARIAT, "home-a"),
-        [exact(800_000_000), 7.0, 11.0],
-        "the hours back through wages stand beside the hours given, with what is unknown"
-    );
-    assert_eq!(
-        fixture.wage_hours(ARISTOCRACY, "home-b"),
-        [exact(320_000_001), 7.0, 11.0]
-    );
-    assert_eq!(fixture.wage_hours(ARISTOCRACY, "home-a"), [0.0; 3]);
-    assert_eq!(fixture.wage_hours(PROLETARIAT, "home-b"), [0.0; 3]);
-
-    // The comparison flips when the hours move the other way.
-    let period =
-        Period::first().with_wage_hours(&[("home-a", 800 * HOUR + 1), ("home-b", 320 * HOUR)]);
-    fixture.read(&period).expect("a well-formed period is read");
     assert_eq!(
         fixture.class(ARISTOCRACY, "home-a"),
-        [5.0, 800.0, 16_000_000_000.0]
+        [2.0, 320.0, 12_800_000_000.0]
     );
-    assert_eq!(fixture.class(PROLETARIAT, "home-a"), [0.0, 0.0, 0.0]);
+    assert_eq!(fixture.commanded(PROLETARIAT, "home-a"), 160.0);
+    assert_eq!(fixture.commanded(ARISTOCRACY, "home-a"), 640.0);
+    assert_eq!(fixture.workforce("home-a", "workforce/left-out"), 3.0);
+    assert_eq!(fixture.workforce("home-b", "workforce/left-out"), 2.0);
+    let stake = &effects.stakes()[&fixture.node("home-a")];
+    assert_eq!((stake.clock, stake.clock_over), (800, 320));
+    assert_eq!(stake.gain, 6_400_000_000);
+    assert_eq!(stake.distributions, 3_000_000_000);
     assert_eq!(
-        fixture.class(PROLETARIAT, "home-b"),
-        [2.0, 320.0, 6_400_000_000.0]
+        stake.at_work,
+        BTreeMap::from([(
+            site(),
+            Crew {
+                people: 5,
+                over: 2,
+                own: 0
+            }
+        )])
     );
-    assert_eq!(fixture.class(ARISTOCRACY, "home-b"), [0.0, 0.0, 0.0]);
-    for home in HOMES {
-        assert_eq!(
-            fixture.class(PROLETARIAT, home)[0] + fixture.class(ARISTOCRACY, home)[0],
-            fixture.workforce_or_zero(home, "workforce/employed"),
-            "{home}: its employed persons stand in exactly one wage-selling relation"
-        );
-    }
 }
 
 #[test]
-fn the_reading_keeps_nothing_of_a_period_beyond_the_window_it_is_given() {
-    let mut fixture = Fixture::new(Layer::Class);
-    fixture
-        .read(&Period::first().with_wage_hours(&[("home-a", 801 * HOUR)]))
-        .expect("the first period is read");
-    fixture
-        .read(&Period::second())
-        .expect("the second period is read");
-    assert_eq!(
-        fixture.class(ARISTOCRACY, "home-a"),
-        [0.0, 0.0, 0.0],
-        "without hours back or a window, the first period's bribe does not carry into the second"
-    );
-    assert_eq!(
-        fixture.class(PROLETARIAT, "home-a"),
-        [6.0, 960.0, 19_200_000_000.0]
-    );
-    assert_eq!(fixture.wage_hours(PROLETARIAT, "home-a"), [0.0; 3]);
-}
-
-#[test]
-fn hours_back_through_wages_with_no_membership_to_carry_them_refuse() {
+fn people_who_work_for_themselves_stand_with_the_owners_and_not_with_the_workers() {
     let mut fixture = Fixture::new(Layer::Class);
     let mut period = Period::first();
-    period.wage_hours.insert(
-        FinalDemandPrincipalId::from_bytes([99; 32]),
-        WageHours {
-            commanded: HOUR,
-            ..WageHours::default()
-        },
+    for row in &mut period.labor {
+        if row.payee == principal("home-a") {
+            row.compensation = LaborCompensation::WorkingOwner;
+        }
+    }
+    period
+        .wages
+        .retain(|row| row.payee != AccountId::Household(principal("home-a")));
+    let effects = fixture.read(&period).expect("a well-formed period is read");
+    assert_eq!(fixture.class(PROLETARIAT, "home-a"), [0.0, 0.0, 0.0]);
+    assert_eq!(fixture.class(ARISTOCRACY, "home-a"), [0.0, 0.0, 0.0]);
+    assert_eq!(
+        fixture.class(OWNERSHIP, "home-a"),
+        [5.0, 800.0, 3_000_000_000.0]
     );
-    assert!(
-        matches!(
-            fixture.read(&period),
-            Err(ClassReadingError::UnknownHousehold(_))
-        ),
-        "hours back to a household no node binding owns refuse"
+    assert_eq!(fixture.workforce("home-a", "workforce/employed"), 5.0);
+    assert_eq!(fixture.workforce("home-a", "workforce/left-out"), 0.0);
+    let crew = effects.stakes()[&fixture.node("home-a")].at_work[&site()];
+    assert_eq!((crew.people, crew.own, crew.left_out()), (5, 5, 0));
+}
+
+#[test]
+fn people_hired_as_the_period_closed_stand_as_those_whom_the_workplace_paid() {
+    // Nobody of home-a was on the clock yet. Two in five of the people whom the plant paid live off the transfer.
+    let mut fixture = Fixture::new(Layer::Class);
+    let mut period = Period::first().with_over("home-b", site(), 2, 5);
+    period.labor.retain(|row| row.payee != principal("home-a"));
+    period
+        .wages
+        .retain(|row| row.payee != AccountId::Household(principal("home-a")));
+    let effects = fixture.read(&period).expect("the period is read");
+    assert_eq!(fixture.class(PROLETARIAT, "home-a"), [3.0, 0.0, 0.0]);
+    assert_eq!(fixture.class(ARISTOCRACY, "home-a"), [2.0, 0.0, 0.0]);
+    let crew = effects.stakes()[&fixture.node("home-a")].at_work[&site()];
+    assert_eq!((crew.people, crew.over), (5, 2));
+}
+
+#[test]
+fn each_workplace_of_a_household_is_read_on_its_own() {
+    // One person at the mill for 100 hours and $4,000, above the line, beside the plant's five below it.
+    let mut fixture = Fixture::new(Layer::Class);
+    let period = Period::first()
+        .with_the_mill(1, 100, 4_000_000_000)
+        .with_over("home-a", second_site(), 1, 1);
+    let effects = fixture.read(&period).expect("the period is read");
+    assert_eq!(
+        fixture.class(PROLETARIAT, "home-a"),
+        [5.0, 800.0, 16_000_000_000.0]
     );
+    assert_eq!(
+        fixture.class(ARISTOCRACY, "home-a"),
+        [1.0, 100.0, 4_000_000_000.0]
+    );
+    let at_work = &effects.stakes()[&fixture.node("home-a")].at_work;
+    assert_eq!(at_work[&site()].left_out(), 5);
+    assert_eq!(at_work[&second_site()].left_out(), 0);
+}
+
+#[test]
+fn the_transfer_of_a_household_no_node_owns_refuses() {
+    let mut fixture = Fixture::new(Layer::Class);
+    let mut period = Period::first();
+    let nobody = FinalDemandPrincipalId::from_bytes([99; 32]);
+    period.labor[0].payee = nobody;
+    assert!(matches!(
+        fixture.read(&period),
+        Err(ClassReadingError::UnknownHousehold(id)) if id == nobody
+    ));
 }
 
 impl Fixture {
@@ -1225,81 +1235,17 @@ fn a_place_says_whether_its_households_were_banded() {
 }
 
 #[test]
-fn a_visits_hours_stand_on_no_clock_and_are_written_as_unknown_with_the_largest_cell() {
-    // home-a attended 800 hours at its workplace; its wages brought back one micro-hour more.
-    let bribed = Period::first().with_wage_hours(&[("home-a", 800 * HOUR + 1), ("home-b", 3)]);
-    let mut visited = Period::first().with_wage_hours(&[("home-a", 800 * HOUR + 1), ("home-b", 3)]);
-    visited
-        .wage_hours
-        .get_mut(&principal("home-a"))
-        .expect("home-a has wage hours")
-        .visited = 2 * HOUR;
-
-    let mut fixture = Fixture::new(Layer::Class);
-    fixture.read(&bribed).expect("the period is read");
-    assert_eq!(
-        fixture.wage_hours(ARISTOCRACY, "home-a"),
-        [800_000_001.0, 7.0, 11.0]
-    );
-    let unvisited = fixture.wage_hours(PROLETARIAT, "home-b");
-    let unvisited_class = fixture.class(PROLETARIAT, "home-b");
-
-    let mut fixture = Fixture::new(Layer::Class);
-    fixture.read(&visited).expect("the visited period is read");
-    assert_eq!(
-        fixture.class(ARISTOCRACY, "home-a"),
-        [5.0, 800.0, 16_000_000_000.0],
-        "the cell is classed by its own hours on the clock; the visit's wage is in the window"
-    );
-    assert_eq!(
-        fixture.wage_hours(ARISTOCRACY, "home-a"),
-        [800_000_001.0, 2_000_007.0, 11.0],
-        "the unknown hours rise by exactly the visit's hours, on the relation of its cell"
-    );
-    assert_eq!(fixture.wage_hours(PROLETARIAT, "home-a"), [0.0; 3]);
-    assert_eq!(fixture.wage_hours(PROLETARIAT, "home-b"), unvisited);
-    assert_eq!(fixture.class(PROLETARIAT, "home-b"), unvisited_class);
-    // The visit's hours are given where they are written: home-a's cell reads the labour
-    // aristocracy by its window, so its 800 hours on the clock and 2 on the visit are that body's,
-    // and the proletariat's are home-b's 320.
-    assert_eq!(
-        fixture.body(ARISTOCRACY)[1],
-        exact(802_000_000),
-        "the class body counts the visit's hours among the hours given"
-    );
-    assert_eq!(fixture.body(PROLETARIAT)[1], exact(320_000_000));
-
-    visited
-        .wage_hours
-        .get_mut(&principal("home-a"))
-        .expect("home-a has wage hours")
-        .visited = u128::MAX;
-    assert!(
-        matches!(
-            Fixture::new(Layer::Class).read(&visited),
-            Err(ClassReadingError::Arithmetic)
-        ),
-        "visited hours that leave the exact range refuse"
-    );
-}
-
-#[test]
 fn each_class_body_carries_the_sums_of_its_class() {
-    // home-a gave 800 hours and got as many back; home-b gave 320 and got one micro-hour more.
+    // All of home-b's two are above the line; an hour on the clock takes another half at home.
     let mut fixture = Fixture::new(Layer::Class);
-    let period =
-        Period::first().with_wage_hours(&[("home-a", 800 * HOUR), ("home-b", 320 * HOUR + 1)]);
+    let period = Period::first().with_over("home-b", site(), 1, 1);
     fixture.read(&period).expect("a well-formed period is read");
     assert_eq!(
         fixture.body(PROLETARIAT),
-        [5.0, exact(800_000_000), exact(800_000_000)],
-        "the proletariat's body sums its members' persons and hours, in micro-hours"
+        [5.0, 1_200.0, 800.0],
+        "the proletariat's body sums its members' persons and hours, at home included"
     );
-    assert_eq!(
-        fixture.body(ARISTOCRACY),
-        [2.0, exact(320_000_000), exact(320_000_001)],
-        "the labour aristocracy's body gets back more hours than it gave"
-    );
+    assert_eq!(fixture.body(ARISTOCRACY), [2.0, 480.0, 320.0]);
     for (relation, name) in RELATIONS.iter().enumerate() {
         let persons: f64 = HOMES
             .iter()
@@ -1323,114 +1269,7 @@ fn each_class_body_carries_the_sums_of_its_class() {
         .read(&Period::second())
         .expect("the second period is read");
     assert_eq!(fixture.body(ARISTOCRACY), [0.0, 0.0, 0.0]);
-    assert_eq!(
-        fixture.body(PROLETARIAT),
-        [7.0, exact(1_120_000_000), 0.0],
-        "both homes sell labour power for no hours back"
-    );
-}
-
-impl Fixture {
-    /// home-a's three class amounts and three wage-hours amounts in one wage-selling relation.
-    fn home_a(&self, relation: usize) -> [f64; 6] {
-        let [persons, hours, income] = self.class(relation, "home-a");
-        let [commanded, unknown, unmeasured] = self.wage_hours(relation, "home-a");
-        [persons, hours, income, commanded, unknown, unmeasured]
-    }
-}
-
-/// The first period with home-a also at the mill, one person for 100 hours and $4,000, beside its
-/// 800 hours and $16,000 at the plant; its window is this period's $20,000 and `back` micro-hours.
-fn two_workplaces(back: u128) -> Period {
-    let mut period = Period::first().with_the_mill(1, 100, 4_000_000_000);
-    period.wage_hours.insert(
-        principal("home-a"),
-        WageHours {
-            commanded: back,
-            unknown: 7,
-            unmeasured_units: 11,
-            visited: 0,
-        },
-    );
-    period.with_window("home-a", back, 20_000_000_000);
-    period
-}
-
-#[test]
-fn each_workplace_of_a_household_is_classed_on_its_own() {
-    // At the window's 600 hours back for $20,000, the mill's $4,000 brings back 120 hours for its
-    // 100 on the clock, and the plant's $16,000 brings back 480 for its 800.
-    let mut fixture = Fixture::new(Layer::Class);
-    fixture
-        .read(&two_workplaces(600 * HOUR))
-        .expect("the period is read");
-    // The household's hours are shared by the cells' wages, four fifths and one fifth: of 7 unknown
-    // micro-hours the plant's floor share is 5 and the mill, last, takes the 2 left; of 11, 8 and 3.
-    assert_eq!(
-        fixture.home_a(PROLETARIAT),
-        [5.0, 800.0, 16_000_000_000.0, exact(480_000_000), 5.0, 8.0],
-        "the plant's cell gives more hours than its wages bring back"
-    );
-    assert_eq!(
-        fixture.home_a(ARISTOCRACY),
-        [1.0, 100.0, 4_000_000_000.0, exact(120_000_000), 2.0, 3.0],
-        "the mill's cell brings back more than it gives"
-    );
-    assert_eq!(
-        fixture.body(ARISTOCRACY),
-        [1.0, exact(100_000_000), exact(120_000_000)],
-        "a class body sums only the cells that read its class"
-    );
-    let plant = fixture.node("plant");
-    let [plant_workforce] = fixture.hyperedge("WORKFORCE", plant)[..] else {
-        panic!("the plant has one workforce");
-    };
-    let mill = fixture.node("mill");
-    let [mill_workforce] = fixture.hyperedge("WORKFORCE", mill)[..] else {
-        panic!("the mill has one workforce");
-    };
-    for (field, slot) in [
-        ("workforce/employed", 0),
-        ("workforce/hours", 1),
-        ("workforce/wages", 2),
-    ] {
-        assert_eq!(
-            fixture.membership(plant_workforce, "home-a", field)
-                + fixture.membership(mill_workforce, "home-a", field),
-            fixture.home_a(PROLETARIAT)[slot] + fixture.home_a(ARISTOCRACY)[slot],
-            "{field}: the two relations carry exactly the household's two cells"
-        );
-    }
-    for (slot, total) in [(3, exact(600_000_000)), (4, 7.0), (5, 11.0)] {
-        assert_eq!(
-            fixture.home_a(PROLETARIAT)[slot] + fixture.home_a(ARISTOCRACY)[slot],
-            total,
-            "the shares of the household's own amounts conserve them"
-        );
-    }
-}
-
-#[test]
-fn a_cell_whose_wages_bring_back_exactly_its_hours_is_not_bribed() {
-    // At 500 hours back for $20,000 the mill's $4,000 brings back exactly its 100 hours.
-    let mut fixture = Fixture::new(Layer::Class);
-    fixture
-        .read(&two_workplaces(500 * HOUR))
-        .expect("the period is read");
-    assert_eq!(fixture.home_a(ARISTOCRACY), [0.0; 6], "equal is not more");
-    assert_eq!(
-        fixture.home_a(PROLETARIAT),
-        [6.0, 900.0, 20_000_000_000.0, exact(500_000_000), 7.0, 11.0]
-    );
-    let mut fixture = Fixture::new(Layer::Class);
-    fixture
-        .read(&two_workplaces(500 * HOUR + 1))
-        .expect("the period is read");
-    assert_eq!(
-        fixture.class(ARISTOCRACY, "home-a"),
-        [1.0, 100.0, 4_000_000_000.0],
-        "one micro-hour more is the bribe"
-    );
+    assert_eq!(fixture.body(PROLETARIAT), [7.0, 1_680.0, 1_120.0]);
 }
 
 #[test]
@@ -1445,92 +1284,4 @@ fn a_class_without_its_body_refuses() {
         fixture.read(&Period::first()),
         Err(ClassReadingError::Body(_))
     ));
-}
-
-#[test]
-fn a_cell_is_classed_by_its_window_not_by_its_period_alone() {
-    // home-b's period brought back 330 hours for 320 on the clock; over its window its wages
-    // brought back 2,000 hours for $64,000, so its $6,400 of the period stand for 200 hours.
-    let mut period = Period::first().with_wage_hours(&[("home-b", 330 * HOUR)]);
-    period.with_window("home-b", 2_000 * HOUR, 64_000_000_000);
-    let mut fixture = Fixture::new(Layer::Class);
-    fixture.read(&period).expect("the period is read");
-    assert_eq!(fixture.class(ARISTOCRACY, "home-b"), [0.0; 3]);
-    assert_eq!(
-        fixture.class(PROLETARIAT, "home-b"),
-        [2.0, 320.0, 6_400_000_000.0]
-    );
-    assert_eq!(
-        fixture.wage_hours(PROLETARIAT, "home-b"),
-        [exact(330_000_000), 7.0, 11.0],
-        "the period's own hours back are what is written"
-    );
-}
-
-#[test]
-fn a_household_with_hours_back_and_no_workplace_carries_them_as_proletarian() {
-    let mut period = Period::first();
-    period.wage_hours.insert(
-        principal("home-c"),
-        WageHours {
-            commanded: 9,
-            unknown: 4,
-            unmeasured_units: 2,
-            visited: HOUR,
-        },
-    );
-    period.with_window("home-c", 9, 0);
-    let mut fixture = Fixture::new(Layer::Class);
-    fixture.read(&period).expect("the period is read");
-    assert_eq!(
-        fixture.wage_hours(PROLETARIAT, "home-c"),
-        [9.0, exact(1_000_004), 2.0]
-    );
-    assert_eq!(fixture.wage_hours(ARISTOCRACY, "home-c"), [0.0; 3]);
-    assert_eq!(fixture.class(PROLETARIAT, "home-c"), [0.0; 3]);
-}
-
-#[test]
-fn floor_shares_conserve_the_amount_and_give_the_rest_to_the_last() {
-    assert_eq!(super::floor_shares(7, &[4, 1]), Ok(vec![5, 2]));
-    assert_eq!(super::floor_shares(10, &[1, 1, 1]), Ok(vec![3, 3, 4]));
-    assert_eq!(
-        super::floor_shares(5, &[0, 0]),
-        Ok(vec![0, 5]),
-        "with no wages the last cell takes all"
-    );
-    assert_eq!(super::floor_shares(5, &[]), Ok(vec![]));
-    assert_eq!(super::floor_shares(0, &[3, 9]), Ok(vec![0, 0]));
-    let large = u128::MAX - 1;
-    let shares = super::floor_shares(large, &[u128::from(u64::MAX), 1, u128::from(u64::MAX)])
-        .expect("the ledger's form does not overflow");
-    assert_eq!(shares.iter().sum::<u128>(), large);
-}
-
-#[test]
-fn the_aristocracy_test_is_exact_at_its_boundary_and_refuses_overflow() {
-    let cell = |hours, wages| Cell {
-        hours,
-        wages,
-        ..Cell::default()
-    };
-    let window = |back_work, wages| WageSlice { back_work, wages };
-    // $1 at one hour back a dollar for one hour on the clock: equal.
-    assert_eq!(
-        super::reads_aristocracy(cell(1, 1_000_000), window(HOUR, 1_000_000)),
-        Ok(false)
-    );
-    assert_eq!(
-        super::reads_aristocracy(cell(1, 1_000_000), window(HOUR + 1, 1_000_000)),
-        Ok(true)
-    );
-    assert_eq!(
-        super::reads_aristocracy(cell(0, 0), window(HOUR, 0)),
-        Ok(false),
-        "a cell with no wages is never bribed"
-    );
-    assert_eq!(
-        super::reads_aristocracy(cell(1, u64::MAX), window(u128::MAX, 1)),
-        Err(ClassReadingError::Arithmetic)
-    );
 }

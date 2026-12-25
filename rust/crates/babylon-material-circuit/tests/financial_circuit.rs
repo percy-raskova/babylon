@@ -135,6 +135,7 @@ fn opening(cash: [i128; 5]) -> (MaterialCatalog, MaterialCircuitState) {
         }],
         process_outputs: vec![],
         input_coefficients: vec![],
+        trades: vec![],
         labor_coefficients: vec![],
         commodities: vec![],
         supplier_routes: vec![],

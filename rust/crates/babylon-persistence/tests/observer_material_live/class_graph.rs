@@ -191,9 +191,10 @@ fn assert_matches_session(read: &CountyClassGraph, graph: &HypergraphStore) {
         assert_eq!(node.persons, sum("class/persons"));
         assert_eq!(node.hours, sum("class/hours"));
         assert_eq!(node.income_micros, sum("class/income"));
-        assert_eq!(node.hours_commanded_micros, sum("class/hours-commanded"));
-        assert_eq!(node.hours_unknown_micros, sum("class/hours-unknown"));
-        assert_eq!(node.units_unmeasured_micros, sum("class/units-unmeasured"));
+        assert_eq!(
+            node.hours_commanded_micros,
+            sum("class/hours-commanded") * 1_000_000
+        );
         assert_eq!(
             node.banded.is_some(),
             node.relation == ClassRelation::Lumpen
@@ -209,7 +210,7 @@ fn assert_matches_session(read: &CountyClassGraph, graph: &HypergraphStore) {
     let group_sum = |amount: fn(&_) -> u64| -> u64 { read.workforces.iter().map(amount).sum() };
     for (name, read_total) in [
         ("workforce/employed", group_sum(|group| group.employed)),
-        ("workforce/reserve", group_sum(|group| group.reserve)),
+        ("workforce/left-out", group_sum(|group| group.left_out)),
         ("workforce/hours", group_sum(|group| group.hours)),
         ("workforce/wages", group_sum(|group| group.wages_micros)),
     ] {

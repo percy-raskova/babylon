@@ -423,7 +423,7 @@ fn crowded(_: Option<ObserverEconomyReader>, _: &ClassGraphKey) -> Answer {
                 workplaces: 3,
                 households: weight,
                 employed: weight * 2,
-                reserve: 0,
+                left_out: 0,
                 hours: 0,
                 wages_micros: 0,
             });

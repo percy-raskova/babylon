@@ -140,8 +140,76 @@ pub struct NationalGamePolicy {
     /// organization's member households pay it that share of their pay each period, in basis points, as shares
     /// of wages the weighings order; nothing of the opening reads it but the organizer's captured terms.
     pub member_dues_bps: Option<u16>,
+    /// The stocks each trade keeps (`[stocks_by_trade]`, ADR460); `None` when absent, and every trade then keeps
+    /// `opening_input_periods` of what it uses and one period of what it makes.
+    pub stocks_by_trade: Option<GameStocksByTrade>,
+    /// How much of each trade's hours makes value; none where the scenario keeps no accounts of it.
+    pub value_accounts: Option<GameValueAccounts>,
+    /// How each trade's people are paid beside one another (`[pay_by_trade]`, ADR425): the pay of equal parts of them,
+    /// lowest first, in cents an hour. Only the shape counts, since a workplace's own wages set the level; empty where
+    /// the scenario reads every workplace's people at one pay.
+    pub pay_by_trade: BTreeMap<EconomicFunction, Vec<u32>>,
     pub counterparts: BTreeMap<ForeignCounterpart, GameProfile>,
     pub dependency: GameDependencyProfile,
+}
+
+/// The stocks each trade keeps (`[stocks_by_trade]`, ADR460; *Capital* II, ch. 6 and 13), in basis points of a
+/// period: what it uses in one, and what it makes in one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GameStocksByTrade {
+    /// What a trade holds of its supplies when a period closes. Never under one period: by sea a delivery takes
+    /// two, and a workplace with less would stop with nothing wrong.
+    pub supplies_bps: BTreeMap<EconomicFunction, u64>,
+    /// What a maker of a stored good keeps of its own output.
+    pub finished_bps: BTreeMap<EconomicFunction, u64>,
+}
+
+/// How much of each trade's hours makes value, in ten-thousandths (ADR461); a trade it does not name sells nothing
+/// and is left out of the accounts of value against price.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GameValueAccounts {
+    /// By trade: all of its hours at 10,000, and none where it only takes a share.
+    pub making_bps: BTreeMap<EconomicFunction, u16>,
+}
+
+/// Basis points of one period.
+const PERIOD_BPS: u64 = 10_000;
+
+/// `quantity x bps / 10,000`, rounded up, or `None` where it does not fit.
+#[must_use]
+pub fn stock_for(quantity: u64, bps: u64) -> Option<u64> {
+    let product = u128::from(quantity).checked_mul(u128::from(bps))?;
+    u64::try_from(product.div_ceil(u128::from(PERIOD_BPS))).ok()
+}
+
+impl NationalGamePolicy {
+    /// What a trade's stock of its supplies and what is on its way come to, in basis points of a period's use:
+    /// the period a delivery takes, and what the trade holds at a close.
+    #[must_use]
+    pub fn supplies_target_bps(&self, trade: EconomicFunction) -> u64 {
+        self.stocks_by_trade
+            .as_ref()
+            .and_then(|stocks| stocks.supplies_bps.get(&trade))
+            .map_or(self.opening_input_periods * PERIOD_BPS, |held| {
+                PERIOD_BPS + held
+            })
+    }
+
+    /// What a maker keeps of its own output, in basis points of what it makes in a period.
+    #[must_use]
+    pub fn finished_stock_bps(&self, trade: EconomicFunction) -> u64 {
+        self.stocks_by_trade
+            .as_ref()
+            .and_then(|stocks| stocks.finished_bps.get(&trade))
+            .copied()
+            .unwrap_or(PERIOD_BPS)
+    }
+
+    /// What a shop's stock and what is on its way come to, in basis points of a period's sales.
+    #[must_use]
+    pub fn shop_target_bps(&self) -> u64 {
+        self.retailer_buffer_periods * PERIOD_BPS
+    }
 }
 
 /// How goods are carried (`[freight]`).
@@ -633,6 +701,29 @@ pub struct GameHouseholdTimePolicy {
     pub collective_provisioning_hours_per_person: u64,
     pub external_eligible_persons_bps: u16,
     pub unmet_hours_per_unit: BTreeMap<String, u64>,
+    /// The hours a period that surveys find an adult works unpaid at home; none where the scenario writes no
+    /// surveys, and then every household gives `ordinary_provisioning_hours_per_household`.
+    pub unpaid_work: Option<GameUnpaidWork>,
+}
+
+/// Unpaid work at home as time-use surveys count it (ADR461), in whole hours a period for each eligible person.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GameUnpaidWork {
+    /// In the counties, and in the dependencies, which have no survey of their own.
+    pub at_home: u64,
+    /// In each region abroad.
+    pub abroad: BTreeMap<ForeignCounterpart, u64>,
+}
+
+impl GameUnpaidWork {
+    /// The hours of one eligible person at `location`.
+    #[must_use]
+    pub fn hours_at(&self, location: EconomicLocation) -> Option<u64> {
+        match location {
+            EconomicLocation::County(_) | EconomicLocation::Dependency(_) => Some(self.at_home),
+            EconomicLocation::Foreign(region) => self.abroad.get(&region).copied(),
+        }
+    }
 }
 
 /// Finite productive use and installation requirements, independent of the horizon.

@@ -19,8 +19,8 @@ use crate::{
     HouseholdPurchaseShare, HouseholdTimePolicy, InputOutputCoefficient, LaborCoefficient,
     MaintenanceBinding, MaterialCircuitError, MerchantHandling, MerchantHandlingCoefficient,
     ProcessOutput, ProductiveEquipment, RollingProcessSupply, RouteStage, ServiceInputPolicy,
-    SiteLogisticsNode, SupplierRoute, SupplierTransport, MAX_HOUSEHOLD_NEEDS, MAX_HOUSEHOLD_WANTS,
-    MAX_INPUT_COEFFICIENTS, MAX_MATERIAL_CIRCUIT_ROWS, MAX_SUPPLIER_ROUTES,
+    SiteLogisticsNode, SupplierRoute, SupplierTransport, TradeTerms, MAX_HOUSEHOLD_NEEDS,
+    MAX_HOUSEHOLD_WANTS, MAX_INPUT_COEFFICIENTS, MAX_MATERIAL_CIRCUIT_ROWS, MAX_SUPPLIER_ROUTES,
 };
 use std::collections::BTreeMap;
 
@@ -34,6 +34,9 @@ pub struct MaterialCatalogDefinition {
     pub process_outputs: Vec<ProcessOutput>,
     pub input_coefficients: Vec<InputOutputCoefficient>,
     pub labor_coefficients: Vec<LaborCoefficient>,
+    /// Each trade's terms and workplaces. A workplace that none names stores all its hours, stands in no account of
+    /// labour and pays everybody the same.
+    pub trades: Vec<TradeTerms>,
     pub commodities: Vec<CommodityDefinition>,
     pub supplier_routes: Vec<SupplierRoute>,
     pub route_stages: Vec<RouteStage>,
@@ -127,6 +130,22 @@ impl MaterialCatalogDefinition {
         }
     }
 
+    /// The part of a workplace's hours that goes into what it makes, in ten-thousandths (ADR322 H2).
+    #[must_use]
+    pub fn storing_bps(&self, site: SiteId) -> u16 {
+        self.trade_of(site)
+            .and_then(|trade| trade.making_bps)
+            .unwrap_or(TradeTerms::WHOLE_BPS)
+    }
+
+    /// The terms of a workplace's trade, where one names it.
+    #[must_use]
+    pub fn trade_of(&self, site: SiteId) -> Option<&TradeTerms> {
+        self.trades
+            .iter()
+            .find(|trade| trade.sites.binary_search(&site).is_ok())
+    }
+
     /// Exact grams per native unit for one declared commodity.
     ///
     /// # Errors
@@ -145,6 +164,13 @@ impl MaterialCatalogDefinition {
             (self.process_outputs.len(), MAX_MATERIAL_CIRCUIT_ROWS),
             (self.input_coefficients.len(), MAX_INPUT_COEFFICIENTS),
             (self.labor_coefficients.len(), MAX_MATERIAL_CIRCUIT_ROWS),
+            (
+                self.trades
+                    .iter()
+                    .map(|trade| trade.sites.len() + trade.pay.len())
+                    .sum(),
+                MAX_MATERIAL_CIRCUIT_ROWS,
+            ),
             (self.commodities.len(), MAX_MATERIAL_CIRCUIT_ROWS),
             (self.supplier_routes.len(), MAX_SUPPLIER_ROUTES),
             (self.route_stages.len(), MAX_MATERIAL_CIRCUIT_ROWS),
@@ -183,6 +209,14 @@ impl MaterialCatalogDefinition {
         self.validate_market_clearing()
     }
 
+    fn names_a_site_in_two_trades(&self) -> bool {
+        let mut seen = std::collections::BTreeSet::new();
+        self.trades
+            .iter()
+            .flat_map(|trade| &trade.sites)
+            .any(|site| !seen.insert(*site))
+    }
+
     fn validate_unique(&self) -> Result<(), MaterialCircuitError> {
         let duplicate =
             crate::transition::has_duplicate(&self.site_logistics_nodes, |row| row.site_id)
@@ -191,6 +225,7 @@ impl MaterialCatalogDefinition {
                     (row.process_id, row.good_id, row.unit_id)
                 })
                 || crate::transition::has_duplicate(&self.labor_coefficients, |row| row.process_id)
+                || self.names_a_site_in_two_trades()
                 || crate::transition::has_duplicate(&self.commodities, |row| {
                     (row.good_id, row.unit_id)
                 })
@@ -309,6 +344,16 @@ impl MaterialCatalogDefinition {
             return Err(MaterialCircuitError::ProcessInvariant);
         }
         if self.process_outputs.len() != self.labor_coefficients.len() {
+            return Err(MaterialCircuitError::ProcessInvariant);
+        }
+        if self.trades.iter().any(|trade| {
+            !trade.is_well_formed()
+                || trade.sites.is_empty()
+                || trade
+                    .sites
+                    .iter()
+                    .any(|site| self.site_node(*site).is_none())
+        }) {
             return Err(MaterialCircuitError::ProcessInvariant);
         }
         for row in &self.handling_coefficients {
@@ -537,6 +582,11 @@ impl MaterialCatalogDefinition {
         self.process_outputs.sort();
         self.input_coefficients.sort();
         self.labor_coefficients.sort();
+        for trade in &mut self.trades {
+            trade.sites.sort_unstable();
+            trade.pay.sort_unstable();
+        }
+        self.trades.sort();
         self.commodities
             .sort_by_key(|row| (row.good_id, row.unit_id));
         self.supplier_routes.sort();
@@ -632,6 +682,7 @@ mod tests {
             site_logistics_nodes: vec![],
             process_outputs: vec![],
             input_coefficients: vec![],
+            trades: vec![],
             labor_coefficients: vec![],
             commodities: vec![storable(1), storable(2)],
             supplier_routes: vec![],
@@ -2082,6 +2133,97 @@ mod tests {
                 .wants_of(FinalDemandPrincipalId::from_bytes([5; 32]))
                 .len(),
             0
+        );
+    }
+
+    /// A trade whose workplaces store `making_bps`, where every third person is paid half as much again.
+    fn trade(sites: &[u8], making_bps: Option<u16>) -> TradeTerms {
+        TradeTerms {
+            making_bps,
+            sells_a_service: false,
+            pay: vec![3, 2, 2],
+            sites: sites
+                .iter()
+                .map(|site| SiteId::from_bytes([*site; 32]))
+                .collect(),
+        }
+    }
+
+    /// `base` with sites 1 and 2 placed, and the trades given.
+    fn trading(trades: Vec<TradeTerms>) -> MaterialCatalogDefinition {
+        MaterialCatalogDefinition {
+            site_logistics_nodes: [1, 2]
+                .map(|n| SiteLogisticsNode {
+                    site_id: SiteId::from_bytes([n; 32]),
+                    node_id: LogisticsNodeId::from_bytes([n; 32]),
+                })
+                .to_vec(),
+            trades,
+            ..base()
+        }
+    }
+
+    #[test]
+    fn a_trades_terms_are_read_by_site_and_written_last() {
+        let site = |n| SiteId::from_bytes([n; 32]);
+        let whole = MaterialCatalog::try_new(trading(vec![])).expect("valid");
+        let catalog =
+            MaterialCatalog::try_new(trading(vec![trade(&[2], None), trade(&[1], Some(7_586))]))
+                .expect("valid");
+        assert_eq!(whole.storing_bps(site(1)), TradeTerms::WHOLE_BPS);
+        assert_eq!(catalog.storing_bps(site(1)), 7_586);
+        assert_eq!(
+            catalog.storing_bps(site(2)),
+            TradeTerms::WHOLE_BPS,
+            "public provision keeps its hours"
+        );
+        assert_eq!(catalog.trade_of(site(1)).expect("named").pay, [2, 2, 3]);
+        let (plain, bytes) = (
+            crate::wire::catalog_bytes(&whole).expect("bytes"),
+            crate::wire::catalog_bytes(&catalog).expect("bytes"),
+        );
+        let mut tail = 2_u32.to_be_bytes().to_vec();
+        for (n, making) in [(2_u8, None), (1, Some(7_586_u16))] {
+            tail.push(u8::from(making.is_some()));
+            tail.extend_from_slice(&making.unwrap_or(0).to_be_bytes());
+            tail.push(0);
+            for number in [3_u32, 2, 2, 3] {
+                tail.extend_from_slice(&number.to_be_bytes());
+            }
+            tail.extend_from_slice(&1_u32.to_be_bytes());
+            tail.extend_from_slice(&[n; 32]);
+        }
+        assert!(bytes.ends_with(&tail));
+        assert_eq!(bytes.len(), plain.len() + tail.len() + 2, "and its version");
+        assert_ne!(catalog.catalog_digest(), whole.catalog_digest());
+    }
+
+    #[test]
+    fn a_trade_names_placed_sites_once_and_pays_everybody_something() {
+        let refused = |trades: Vec<TradeTerms>| {
+            MaterialCatalog::try_new(trading(trades)).expect_err("refused")
+        };
+        assert_eq!(
+            refused(vec![trade(&[1], Some(10_001))]),
+            MaterialCircuitError::ProcessInvariant
+        );
+        assert_eq!(
+            refused(vec![trade(&[3], None)]),
+            MaterialCircuitError::ProcessInvariant
+        );
+        assert_eq!(
+            refused(vec![trade(&[], None)]),
+            MaterialCircuitError::ProcessInvariant
+        );
+        let mut unpaid = trade(&[1], None);
+        unpaid.pay[1] = 0;
+        assert_eq!(
+            refused(vec![unpaid]),
+            MaterialCircuitError::ProcessInvariant
+        );
+        assert_eq!(
+            refused(vec![trade(&[1], Some(5_000)), trade(&[1, 2], None)]),
+            MaterialCircuitError::DuplicateRow
         );
     }
 }

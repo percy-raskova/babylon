@@ -2,15 +2,15 @@
 //! trade-union strikes): a trade-union win raises the winners' survival odds of going along, so
 //! it counts on the side of the order, at every workplace it covers, member or not (PF11).
 
-use super::{
-    ClassOrientationEffects, Concession, Corner, Credit, Movement, OrientationReceipts, Standing,
-};
+use super::{ClassOrientationEffects, Concession, Credit, Movement, OrientationReceipts};
 use crate::class_orientation;
-use crate::class_reading::HouseholdStake;
+use crate::class_reading::{Crew, HouseholdStake};
+use crate::leaning::GroupLeaning;
 use crate::material_staffing::{
     HouseholdNodeBinding, StaffingComposition, StaffingEffectContext, StaffingMemberNodeBinding,
     StaffingNodeBinding,
 };
+use crate::material_world::{ClassHoursRegister, GroupMemory, WorkplaceMemory};
 use babylon_bsl::scenario;
 use babylon_bsl::typecheck::TypeEnv;
 use babylon_bsl::types::EnumRegistry;
@@ -107,11 +107,12 @@ fn comforts(home: &str, period: u64, bought: i128) -> HouseholdTierReceipt {
     }
 }
 
-/// A proven movement with both homes on its roster, no repression, paying `provision` to each.
+/// A proven movement with one household of each home on its roster, no repression, paying `provision` to each.
 fn movement(provision: u128, concessions: Vec<Concession>) -> Movement {
     Movement {
-        members: HOMES.iter().map(|home| principal(home)).collect(),
-        proven: true,
+        members: HOMES.iter().map(|home| (principal(home), 1)).collect(),
+        came_through: true,
+        talked_with: BTreeMap::new(),
         organization_hours: 0,
         repression_hours: 0,
         provision: HOMES
@@ -135,8 +136,6 @@ fn receipts<'a>(
         stakes,
         consumption: &[],
         services: &[],
-        demand: &[],
-        markets: &[],
         tiers,
         programs: &[],
         labor_use: labor,
@@ -144,46 +143,6 @@ fn receipts<'a>(
         residents: &[],
         unhoused: &NO_HOMES,
     }
-}
-
-#[test]
-fn a_raise_counted_with_the_order_tilts_a_household_away_from_the_movement() {
-    // It bought 100 of comforts with the raise already taken out, and the movement offers 120.
-    let without_raise = Standing {
-        clears: true,
-        shortfall: Some(0),
-        ..Standing::default()
-    };
-    let movement = movement(120, vec![]);
-    let at = |standing: &Standing| {
-        class_orientation::orient(
-            standing,
-            principal("home-won"),
-            Some(&movement),
-            Corner::Unread,
-            0,
-        )
-        .expect("the arithmetic stays in range")
-    };
-    assert_eq!(at(&without_raise), Corner::Revolutionary);
-    let with_order = Standing {
-        won_order: 150,
-        ..without_raise
-    };
-    assert_eq!(
-        at(&with_order),
-        Corner::Liberal,
-        "a raise of 150 the order pays outweighs a provision of 120"
-    );
-    let with_movement = Standing {
-        won_movement: 150,
-        ..without_raise
-    };
-    assert_eq!(
-        at(&with_movement),
-        Corner::Revolutionary,
-        "a raise counted with the movement adds to what it offers"
-    );
 }
 
 #[test]
@@ -247,28 +206,20 @@ fn a_won_raise_is_the_rise_on_every_hour_paid_at_the_workplace_while_it_is_cover
 
 #[test]
 fn the_part_of_a_raise_already_in_the_rent_share_is_not_counted_twice() {
-    // A household whose wages bring back four hours for every three it gives: a quarter of its
-    // wages, the raise among them, is already rent.
+    // A quarter of its hours are worked by people who live off the transfer: their raise is rent already.
     let stake = HouseholdStake {
-        wages: 400,
-        commanded: 4_000,
-        given: 3_000,
-        distributions: 0,
-        transfers: 0,
+        clock: 40,
+        clock_over: 10,
+        ..HouseholdStake::default()
     };
-    assert_eq!(
-        class_orientation::won_beyond_rent(80, &stake).expect("the arithmetic stays in range"),
-        60
-    );
-    let exploited = HouseholdStake {
-        commanded: 3_000,
-        given: 4_000,
-        ..stake
+    assert_eq!(class_orientation::won_beyond_rent(80, &stake), Ok(60));
+    let nobody = HouseholdStake {
+        clock_over: 0,
+        ..stake.clone()
     };
-    assert_eq!(
-        class_orientation::won_beyond_rent(80, &exploited).expect("the arithmetic stays in range"),
-        80
-    );
+    assert_eq!(class_orientation::won_beyond_rent(80, &nobody), Ok(80));
+    let no_work = HouseholdStake::default();
+    assert_eq!(class_orientation::won_beyond_rent(80, &no_work), Ok(80));
 }
 
 fn book(contracts: Vec<OrganizationContract>) -> OrganizationBook {
@@ -346,8 +297,10 @@ fn declarations() -> &'static str {
      (deffield class/relation enum ClassRelation)
      (deffield class/county-fips int extensive)
      (deffield class/persons int extensive :member NodeType/HOUSEHOLD)
-     (deffield class/corner int intensive :member NodeType/HOUSEHOLD)
-     (deffield class/corner-without int intensive :member NodeType/HOUSEHOLD)
+     (deffield class/liberal int extensive :member NodeType/HOUSEHOLD)
+     (deffield class/revolutionary int extensive :member NodeType/HOUSEHOLD)
+     (deffield class/fascist int extensive :member NodeType/HOUSEHOLD)
+     (deffield class/stranded int extensive :member NodeType/HOUSEHOLD)
      (deffield class/without int extensive :member NodeType/HOUSEHOLD)
      (deffield class/rent-share currency extensive :member NodeType/HOUSEHOLD)
      (deffield class-body/relation enum ClassRelation)
@@ -391,8 +344,8 @@ impl Fixture {
             for (home, persons) in HOMES.iter().zip(persons) {
                 write!(
                     members,
-                    " (member NodeType/HOUSEHOLD {home} (class/persons {persons}) (class/corner 0) \
-                     (class/corner-without 0) (class/without 0) (class/rent-share 0$))"
+                    " (member NodeType/HOUSEHOLD {home} (class/persons {persons}) (class/liberal 0) \
+                     (class/revolutionary 0) (class/fascist 0) (class/stranded 0) (class/without 0) (class/rent-share 0$))"
                 )
                 .expect("writing to a string cannot fail");
             }
@@ -436,6 +389,14 @@ impl Fixture {
     }
 
     fn orient(&mut self, receipts: OrientationReceipts<'_>) -> ClassOrientationEffects {
+        self.orient_with(receipts, &mut ClassHoursRegister::default())
+    }
+
+    fn orient_with(
+        &mut self,
+        receipts: OrientationReceipts<'_>,
+        memory: &mut ClassHoursRegister,
+    ) -> ClassOrientationEffects {
         class_orientation::apply_class_orientation(
             &mut self.graph,
             StaffingEffectContext {
@@ -445,6 +406,7 @@ impl Fixture {
             },
             &composition(),
             receipts,
+            memory,
         )
         .expect("the orientation applies")
     }
@@ -470,12 +432,17 @@ impl Fixture {
             .ok()
     }
 
-    fn corner(&self, effects: &ClassOrientationEffects, home: &str) -> Corner {
-        let node = self
+    /// A home's people in a class by how they lean, as its membership carries them.
+    fn written(&self, tag: &str, home: &str) -> [f64; 4] {
+        let class = self
             .resolver
-            .node_handle_by_local_name(home)
-            .expect("the fixture names its homes");
-        effects.corners()[&node].0
+            .hyperedge_handle_by_local_name(&format!("class-{tag}"))
+            .expect("the fixture names its classes");
+        class_orientation::LEANINGS.map(|field| {
+            self.graph
+                .membership_attribute(class, self.node(home), field)
+                .expect("the membership carries its leanings")
+        })
     }
 }
 
@@ -529,46 +496,133 @@ fn composition() -> StaffingComposition {
     .expect("the fixture households are admitted")
 }
 
-/// End to end from the organization's book: the same world with and without a trade-union win at
-/// the won workplace. The win's raise is paid on every hour there, so the home there goes along
-/// with the order instead of the movement, and the home elsewhere does not move.
-#[test]
-fn a_trade_union_win_moves_its_workplaces_households_toward_going_along() {
-    let stakes = BTreeMap::new();
-    // Period 6: each home works 40 hours and bought 100 of comforts with what it was paid, the won
-    // raise among it at the won workplace; the movement offers each 70.
+/// The stakes of the two homes: at the won workplace all ten are left out; elsewhere ten are, and five live off the
+/// transfer, which paid them 100 beyond their own hours.
+fn stakes(fixture: &Fixture) -> BTreeMap<NodeId, HouseholdStake> {
+    let stake = |site, people, over, gain| HouseholdStake {
+        clock: 40,
+        clock_over: 40 * over / people,
+        gain,
+        at_work: BTreeMap::from([(
+            site,
+            Crew {
+                people,
+                over,
+                own: 0,
+            },
+        )]),
+        ..HouseholdStake::default()
+    };
+    BTreeMap::from([
+        (fixture.node("home-won"), stake(won_site(), 10, 0, 0)),
+        (
+            fixture.node("home-elsewhere"),
+            stake(other_site(), 15, 5, 100),
+        ),
+    ])
+}
+
+/// How the two homes lean under `movement`, with what the class layer `memory` holds.
+fn led(movement: &Movement, memory: &mut ClassHoursRegister) -> [GroupLeaning; 2] {
+    let mut fixture = Fixture::new();
+    let stakes = stakes(&fixture);
     let labor = [
         paid_at("home-won", won_site(), 6, 40),
-        paid_at("home-elsewhere", other_site(), 6, 40),
+        paid_at("home-elsewhere", other_site(), 6, 45),
     ];
-    let tiers = [
-        comforts("home-won", 6, 100),
-        comforts("home-elsewhere", 6, 100),
-    ];
-    let corners = |book: &OrganizationBook| {
-        let movement = movement(70, Concession::of_book(book));
-        let mut fixture = Fixture::new();
-        let effects = fixture.orient(receipts(&stakes, &labor, &tiers, Some(&movement)));
-        (
-            fixture.corner(&effects, "home-won"),
-            fixture.corner(&effects, "home-elsewhere"),
-        )
+    let effects = fixture.orient_with(receipts(&stakes, &labor, &[], Some(movement)), memory);
+    HOMES.map(|home| effects.leanings()[&fixture.node(home)])
+}
+
+#[test]
+fn a_proven_movement_wins_those_it_meets_whom_the_transfer_misses() {
+    let mut movement = movement(0, vec![]);
+    movement.talked_with = BTreeMap::from([(won_site(), 4), (other_site(), 6)]);
+    let mut memory = ClassHoursRegister::default();
+    let [won, elsewhere] = led(&movement, &mut memory);
+    assert_eq!(won.nothing_to_lose.revolutionary, 4, "it met four of ten");
+    assert_eq!(
+        elsewhere.nothing_to_lose.revolutionary, 4,
+        "it met six of fifteen, and ten of the fifteen are left out"
+    );
+    assert_eq!(elsewhere.holding.revolutionary, 0, "the rest gain");
+    assert_eq!(memory.workplaces[&other_site()].met, vec![6]);
+    movement.came_through = false;
+    let [won, _] = led(&movement, &mut ClassHoursRegister::default());
+    assert_eq!(won.nothing_to_lose.revolutionary, 0);
+}
+
+#[test]
+fn those_who_lost_ground_split_by_who_met_them_at_work() {
+    // Twenty-five periods remembered: thirteen at a paid 100 a person, then nothing but the 6 of this period.
+    let mut paid = vec![100; 13];
+    paid.extend([6; 12]);
+    let mut memory = ClassHoursRegister {
+        groups: BTreeMap::from([(
+            principal("home-elsewhere"),
+            GroupMemory {
+                paid,
+                ..GroupMemory::default()
+            },
+        )]),
+        workplaces: BTreeMap::from([(
+            other_site(),
+            WorkplaceMemory {
+                met: vec![6],
+                won: BTreeMap::new(),
+            },
+        )]),
     };
-    // Without the win both homes clear and the movement offers more than the order pays them.
-    assert_eq!(
-        corners(&book(vec![])),
-        (Corner::Revolutionary, Corner::Revolutionary)
-    );
-    // A raise of 2 an hour won on the trade-union line: 80 the order pays the home there, taken
-    // out of what it bought, outweighs the 70 the movement offers.
-    assert_eq!(
-        corners(&book(vec![contract(Some(StrikeLine::TradeUnion))])),
-        (Corner::Liberal, Corner::Revolutionary)
-    );
+    let [_, elsewhere] = led(&movement(0, vec![]), &mut memory);
+    // 94 parts in 100 are gone, so four of the five it still pays are threatened; it had met two fifths of the place.
+    assert_eq!(elsewhere.holding.revolutionary, 2);
+    assert_eq!(elsewhere.holding.fascist, 2);
+    assert_eq!(elsewhere.holding.liberal, 1);
+}
+
+/// End to end from the organization's book: the same world with and without a trade-union win at a member's workplace.
+/// The raise makes going along pay more, so the movement keeps fewer of its members on the same fund.
+#[test]
+fn a_trade_union_win_makes_a_member_cost_the_movement_more() {
+    let kept = |book: &OrganizationBook| {
+        let mut movement = movement(70, Concession::of_book(book));
+        movement.members.insert(principal("home-elsewhere"), 5);
+        let mut fixture = Fixture::new();
+        let stakes = stakes(&fixture);
+        let labor = [paid_at("home-elsewhere", won_site(), 6, 40)];
+        let effects = fixture.orient(receipts(&stakes, &labor, &[], Some(&movement)));
+        effects.leanings()[&fixture.node("home-elsewhere")]
+            .holding
+            .revolutionary
+    };
+    // Going along pays each of the five 20, and the fund paid 70.
+    assert_eq!(kept(&book(vec![])), 3);
+    // 2 more an hour on 40 hours, of which a third is in the 100 already.
+    assert_eq!(kept(&book(vec![contract(Some(StrikeLine::TradeUnion))])), 2);
     // The same raise won under no line is no credit either way.
+    assert_eq!(kept(&book(vec![contract(None)])), 3);
+}
+
+#[test]
+fn every_membership_carries_its_own_people_by_how_they_lean() {
+    let mut movement = movement(70, vec![]);
+    movement.members.insert(principal("home-elsewhere"), 5);
+    movement.talked_with = BTreeMap::from([(other_site(), 6)]);
+    let mut fixture = Fixture::new();
+    let stakes = stakes(&fixture);
+    let labor = [paid_at("home-elsewhere", other_site(), 6, 45)];
+    fixture.orient(receipts(&stakes, &labor, &[], Some(&movement)));
     assert_eq!(
-        corners(&book(vec![contract(None)])),
-        (Corner::Revolutionary, Corner::Revolutionary)
+        fixture.written("proletariat", "home-elsewhere"),
+        [6.0, 4.0, 0.0, 0.0]
+    );
+    assert_eq!(
+        fixture.written("labour-aristocracy", "home-elsewhere"),
+        [2.0, 3.0, 0.0, 0.0]
+    );
+    assert_eq!(
+        fixture.written("proletariat", "home-won"),
+        [10.0, 0.0, 0.0, 0.0]
     );
 }
 
@@ -593,16 +647,16 @@ fn expect_counts(fixture: &Fixture, class: &str, fields: &[(&str, f64)]) {
 #[test]
 fn a_class_body_carries_what_its_households_weigh_and_what_they_weighed_the_period_before() {
     let mut fixture = Fixture::new();
-    // The home at the won workplace: its wages bring back four hours for every three it gives, so
-    // a quarter of them is rent (100 of 400), and the State sent it 5.
+    // The home at the won workplace: a quarter of its hours are worked by people who live off the transfer, which paid
+    // them 100 beyond their own hours, and the State sent it 5.
     let stakes = BTreeMap::from([(
         fixture.node("home-won"),
         HouseholdStake {
-            wages: 400,
-            commanded: 4_000,
-            given: 3_000,
-            distributions: 0,
+            clock: 40,
+            clock_over: 10,
+            gain: 100,
             transfers: 5,
+            ..HouseholdStake::default()
         },
     )]);
     let labor = [

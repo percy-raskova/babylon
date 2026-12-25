@@ -89,6 +89,172 @@ opening_lines_source = "Wikipedia, Wayne County Commission (read 16 December 202
 qualifying_petition_signatures = 900
 qualifying_petition_source = "MCL 168.544f: 900 to 1,500 signatures for a district of 100,000 to 199,999 people, the statute's minimum; MCL 168.590 allows no fee in place of a qualifying petition without party affiliation"
 
+# The stocks each trade keeps (ADR460; *Capital* II, ch. 6 and 13), in basis points of a 28-day period: of what the
+# trade uses in one (`supplies_bps`) and of what it makes in one (`finished_bps`). Derived, December 2024 or the
+# fourth quarter, from stocks over the goods each trade used in 2024 (the use block of
+# national_trade_accounts_2024, a thirteenth of the year) and over shipments. ADR460 holds the arithmetic.
+# A trade orders up to one period more than it holds when a period closes: what is on its way. One period on hand is
+# the least. Goods that land can be used at once, so it is spare where a delivery takes one period; by sea a delivery
+# takes two, and then it is on the way too, with nothing to spare.
+[stocks_by_trade]
+evidence_class = "Derived"
+# Census M3, February 2025 full report, table 6, materials and supplies: manufacturing 1.36 periods, capital_goods
+# 2.41; food 0.37 and consumer_goods 0.96 take the least. BEA private inventories, "Other industries", 300.1
+# billion: 2.04 for household_services, leisure_hospitality and business_services, which BEA gives as one. The
+# least where the public figure comes to less: energy_utilities 0.71 (M3 petroleum, EIA coal and working gas); or
+# where it can only say "at most": extraction 1.43 (QFR mining, which counts what the mines dug) and
+# construction_housing 1.17 (what BEA's mining, utilities and construction leaves). Government: no public figure.
+supplies_bps = { business_services = 20366, capital_goods = 24079, construction_housing = 10000, consumer_goods = 10000, energy_utilities = 10000, extraction = 10000, food = 10000, household_services = 20366, leisure_hospitality = 20366, manufacturing = 13557, public_provisioning = 10000 }
+# M3 tables 1 and 6, finished goods over shipments; extraction is QFR mining inventories over net sales.
+finished_bps = { capital_goods = 5764, consumer_goods = 4737, extraction = 6318, food = 5423, manufacturing = 6338 }
+
+# Unpaid work at home (ADR461): what time-use surveys find an adult does, in minutes a day over women and men alike,
+# those who did none included. It counts housework, cooking, shopping and the care of people in the household. Help
+# given to other households is left out where the survey allows. Derived: the surveys are not of one year, and four
+# regions have no survey that covers them, so they take the average the ILO weighted by population
+# ("The Unpaid Care Work and the Labour Market", 2019, 75 countries; it adds help to other households, a few minutes).
+# `adults_bps` is the share of people aged 15 and over: World Bank figures for 2025 as Destatis publishes them, and
+# for Africa south of the Sahara the Population Reference Bureau's for 2024. A region of many countries takes the
+# average of the ones named, by their people. The hours are for each person the game counts as an adult; the day of
+# an adult grows by the same hours, so what a household has left to give an organization does not change.
+[unpaid_work]
+evidence_class = "Derived"
+
+[[unpaid_work.survey]]
+place = "united_states"
+minutes_per_day = 191
+ages = "15 and over"
+years = "2024"
+source = "Bureau of Labor Statistics, American Time Use Survey, table A-1: household activities 2.01 hours, care in the household 0.51, shopping 0.67. One figure for rich and poor: BLS publishes none by wealth"
+
+[[unpaid_work.survey]]
+place = "canada"
+minutes_per_day = 202
+adults_bps = 8500
+ages = "15 and over"
+years = "2022 to 2023"
+source = "Statistics Canada, Time Use Survey, as the World Bank gives it for SDG 5.4.1: women 16.46% of the day, men 11.63%"
+
+[[unpaid_work.survey]]
+place = "mexico"
+minutes_per_day = 237
+adults_bps = 7590
+ages = "12 and over"
+years = "2024"
+source = "INEGI, ENUT 2024: 20.5 hours a week of housework by 97.3% and 11.4 of care by 67.8%. Asked as set questions, not a diary, which counts high"
+
+[[unpaid_work.survey]]
+place = "china"
+minutes_per_day = 155
+adults_bps = 8460
+ages = "15 and over"
+years = "2018"
+source = "National Bureau of Statistics, time use survey of 2018: 162 minutes less volunteering and visits to a doctor. The survey of 2024 finds 122, from age 6"
+
+[[unpaid_work.survey]]
+place = "russia"
+minutes_per_day = 216
+adults_bps = 8300
+ages = "not stated"
+years = "about 1998 to 2016"
+source = "No figure read for Russia itself. The ILO's average for Eastern Europe: women 285, men 147"
+
+[[unpaid_work.survey]]
+place = "india"
+minutes_per_day = 192
+adults_bps = 7580
+ages = "15 to 59"
+years = "2024"
+source = "Ministry of Statistics, Time Use Survey 2024: housework 155, care 37"
+
+[[unpaid_work.survey]]
+place = "japan"
+minutes_per_day = 130
+adults_bps = 8880
+ages = "10 and over"
+years = "2021"
+source = "Statistics Bureau, Survey on Time Use and Leisure Activities: housework and related work, 2 hours 10"
+
+[[unpaid_work.survey]]
+place = "european_union"
+minutes_per_day = 200
+adults_bps = 8300
+ages = "not stated"
+years = "about 1998 to 2016"
+source = "The ILO's average for Northern, Southern and Western Europe: women 261, men 138. The share of adults is the United Kingdom's"
+
+[[unpaid_work.survey]]
+place = "remaining_europe"
+minutes_per_day = 200
+adults_bps = 8300
+ages = "not stated"
+years = "about 1998 to 2016"
+source = "The ILO's average for Northern, Southern and Western Europe: women 261, men 138. The share of adults is the United Kingdom's"
+
+[[unpaid_work.survey]]
+place = "latin_america_caribbean"
+minutes_per_day = 147
+adults_bps = 8030
+ages = "mostly 15 and over"
+years = "2010 to 2022"
+source = "SDG 5.4.1 as the World Bank gives it, by people, for Argentina, Brazil, Colombia, Costa Rica, Cuba, the Dominican Republic, Ecuador and El Salvador, 7 in 10 of the region. The ILO's average is 250 and by its own word counts high. Adults: Brazil, Colombia, Argentina"
+
+[[unpaid_work.survey]]
+place = "west_asia_north_africa"
+minutes_per_day = 195
+adults_bps = 7300
+ages = "not stated"
+years = "about 1998 to 2016"
+source = "The ILO's average for the Arab countries: women 326, men 64. Adults: Egypt, Iran, Turkey, Algeria, Iraq, Saudi Arabia"
+
+[[unpaid_work.survey]]
+place = "sub_saharan_africa"
+minutes_per_day = 168
+adults_bps = 5900
+ages = "not stated"
+years = "about 1998 to 2016"
+source = "The ILO's average for the region: women 249, men 87. Fetching water and wood is not in it, so it counts low"
+
+[[unpaid_work.survey]]
+place = "remaining_asia_pacific"
+minutes_per_day = 156
+adults_bps = 7260
+ages = "not stated"
+years = "about 1998 to 2016"
+source = "The ILO's averages for Southern Asia (164), South-Eastern Asia and the Pacific (143), Eastern Asia (163) and Central and Western Asia (202), by people. Adults: Indonesia, Pakistan, Bangladesh, the Philippines, Viet Nam, South Korea"
+
+# How much of each trade's hours makes value, in ten-thousandths (ADR420 R10, ADR461). Making and moving things makes
+# value, care and teaching too, and a shop keeps its hours in the goods it carries (ADR322 H2, the Director's pick of
+# 23 November 2026); lending, renting out and guarding take a share of what others make. The two trades that mix them
+# are split by US jobs by industry (QCEW 2024 and OEWS May 2023, sorted by hand), and every country has the same split.
+# Public provision sells nothing and has no row.
+[value_accounts]
+evidence_class = "Designed"
+making_bps = { business_services = 7586, capital_goods = 10000, construction_housing = 8183, consumer_goods = 10000, distribution_transport = 10000, energy_utilities = 10000, extraction = 10000, food = 10000, household_services = 10000, leisure_hospitality = 10000, manufacturing = 10000 }
+
+# How each trade's people are paid beside one another (ADR425): the hourly pay of forty equal parts of them, lowest
+# first, in cents. The money flows pay everyone at a workplace its average. The class rules read its people along this
+# spread, so that an average above the line hides nobody below it; only the shape counts, since the workplace's own
+# wages set the level. Every country has the same shapes. Made of what the BLS publishes for May 2023 (OEWS): the
+# occupations of each industry with their median and mean pay, and the percentiles of the eighty that matter most here,
+# whose shape the others borrow from the nearest in pay. It leaves out part-year work and pay off the books, so it
+# counts the lowest paid low.
+[pay_by_trade]
+evidence_class = "Derived"
+
+[pay_by_trade.cents_an_hour]
+business_services = [1238, 1421, 1554, 1655, 1746, 1838, 1936, 2030, 2125, 2212, 2292, 2382, 2469, 2561, 2651, 2734, 2820, 2909, 3009, 3100, 3203, 3322, 3445, 3585, 3722, 3880, 4056, 4256, 4481, 4737, 5010, 5333, 5715, 6136, 6579, 7183, 7998, 9141, 10651, 18067]
+capital_goods = [1378, 1594, 1709, 1803, 1889, 1963, 2034, 2096, 2158, 2217, 2281, 2344, 2407, 2474, 2541, 2609, 2680, 2753, 2825, 2906, 3006, 3102, 3214, 3330, 3465, 3601, 3765, 3952, 4148, 4370, 4617, 4885, 5216, 5611, 6033, 6569, 7256, 8243, 9843, 14447]
+construction_housing = [1241, 1414, 1535, 1624, 1691, 1749, 1804, 1854, 1910, 1961, 2009, 2059, 2107, 2150, 2194, 2240, 2285, 2341, 2401, 2462, 2533, 2612, 2687, 2770, 2862, 2942, 3071, 3198, 3356, 3519, 3702, 3909, 4163, 4464, 4753, 5151, 5761, 6580, 8015, 12776]
+consumer_goods = [1288, 1439, 1526, 1598, 1662, 1719, 1765, 1811, 1857, 1901, 1943, 1999, 2047, 2102, 2157, 2201, 2260, 2313, 2374, 2436, 2505, 2581, 2669, 2743, 2826, 2918, 3012, 3103, 3231, 3385, 3548, 3723, 4000, 4326, 4697, 5201, 5844, 6645, 7973, 11735]
+distribution_transport = [1044, 1174, 1274, 1330, 1381, 1424, 1468, 1514, 1554, 1597, 1636, 1674, 1709, 1743, 1780, 1824, 1874, 1924, 1981, 2042, 2083, 2135, 2203, 2249, 2314, 2393, 2475, 2561, 2661, 2783, 2923, 3066, 3234, 3462, 3615, 3885, 4372, 5012, 6186, 10942]
+energy_utilities = [1869, 2148, 2326, 2466, 2587, 2686, 2776, 2855, 2934, 3026, 3107, 3184, 3260, 3338, 3418, 3478, 3550, 3628, 3712, 3799, 3904, 4019, 4132, 4252, 4374, 4501, 4627, 4809, 5007, 5244, 5513, 5799, 6126, 6518, 6976, 7468, 8149, 9195, 10928, 18064]
+extraction = [1525, 1699, 1792, 1885, 1992, 2077, 2158, 2235, 2296, 2360, 2420, 2489, 2552, 2615, 2680, 2747, 2805, 2868, 2926, 2993, 3069, 3151, 3244, 3344, 3435, 3538, 3658, 3783, 3942, 4111, 4284, 4516, 4762, 5095, 5493, 5941, 6435, 7164, 8755, 14588]
+food = [1001, 1118, 1197, 1264, 1313, 1360, 1402, 1437, 1473, 1512, 1545, 1580, 1616, 1648, 1679, 1711, 1740, 1769, 1800, 1835, 1874, 1915, 1959, 2018, 2069, 2128, 2192, 2255, 2330, 2438, 2547, 2696, 2848, 2979, 3181, 3505, 3832, 4375, 5429, 9721]
+household_services = [1097, 1284, 1389, 1466, 1533, 1600, 1653, 1703, 1749, 1801, 1858, 1914, 1975, 2033, 2098, 2167, 2211, 2273, 2342, 2417, 2500, 2590, 2696, 2791, 2901, 3006, 3126, 3271, 3427, 3604, 3784, 3983, 4224, 4515, 4853, 5303, 5909, 6796, 8203, 13498]
+leisure_hospitality = [853, 958, 1017, 1064, 1108, 1158, 1201, 1233, 1267, 1292, 1321, 1343, 1369, 1399, 1424, 1450, 1483, 1510, 1537, 1574, 1596, 1628, 1661, 1685, 1715, 1747, 1782, 1835, 1856, 1916, 1978, 2077, 2178, 2336, 2451, 2679, 2920, 3464, 3927, 7043]
+manufacturing = [1288, 1439, 1526, 1598, 1662, 1719, 1765, 1811, 1857, 1901, 1943, 1999, 2047, 2102, 2157, 2201, 2260, 2313, 2374, 2436, 2505, 2581, 2669, 2743, 2826, 2918, 3012, 3103, 3231, 3385, 3548, 3723, 4000, 4326, 4697, 5201, 5844, 6645, 7973, 11735]
+public_provisioning = [1444, 1650, 1788, 1889, 1962, 2032, 2092, 2156, 2217, 2273, 2333, 2387, 2442, 2487, 2535, 2584, 2641, 2703, 2761, 2838, 2924, 3008, 3094, 3196, 3277, 3378, 3518, 3657, 3833, 4027, 4220, 4447, 4717, 5081, 5396, 5796, 6428, 7181, 8562, 13979]
 # Homes, landlords and rent (ADR430, carrying out ADR315): Wayne first; the other counties follow. Who rents,
 # what for, who owns the rented homes, what the court can carry out, and the figures of a rent strike. The table
 # is Designed as a whole; the figures with a source are Observed and carry it.

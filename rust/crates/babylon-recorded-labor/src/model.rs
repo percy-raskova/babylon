@@ -119,6 +119,8 @@ pub enum LaborDisposition {
     HouseholdServiceUse,
     MaintenanceExpiry,
     OrganizerCashCollection,
+    /// Hours of lending, renting out and guarding, given and stored in nothing (ADR322 H2).
+    StoresNothing,
     UnallocatedServiceExpiry,
     UnusedServiceExpiry,
 }

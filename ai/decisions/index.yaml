@@ -72,13 +72,29 @@ meta:
   # ADR407 = what a unit costs a household account; ADR408 = aid weighed at posted prices;
   # ADR409 = where a short shop's hands go; ADR406 = the wear a strike leaves the
   # machines, in the forecast of a call (all mainline).
-  # ADR420-424 = the game ontology (PER-425), claimed 2026-12-23.
+  # ADR420-425 = the game ontology and the class rules (PER-425), claimed 2026-12-23 and 2026-12-24.
   # ADR430 = homes, rent and evictions in Wayne (mainline; ADR430 to ADR439 are this work's).
   # ADR395 = the dependencies' ways out when a maker is short, ADR403 = their food aid and pensions, ADR404 = food
   # stamps, ADR405 = goods go the way that costs least,
   # ADR470 = fuel by pipeline and to every place (PER-405).
   # ADR465 = the whole game on a computer with 16 GB of memory (mainline).
+  # ADR460-464 = Volume 2 in play (PER-370), claimed 2026-12-23.
 decisions:
+  ADR425_class_from_the_transfer_read_person_by_person:
+    title: A worker is labour aristocracy when their pay commands more hours, at the world's average pay, than all the hours they give, read along their trade's spread of pay; how people lean is a count, and meeting those with nothing to lose wins them
+    status: accepted
+    date: '2026-12-24'
+    file: ADR425_class_from_the_transfer_read_person_by_person.yaml
+  ADR461_labour_in_hours_against_labour_in_money:
+    title: Each close reads the hours every workplace and home worked against the hours its money stands for, and homes work the hours that time surveys count
+    status: accepted
+    date: '2026-12-24'
+    file: ADR461_labour_in_hours_against_labour_in_money.yaml
+  ADR460_each_trade_keeps_the_stocks_its_trade_keeps:
+    title: Each trade holds the supplies and the finished goods its trade holds in fact, and no workplace holds less supplies than the next period uses
+    status: accepted
+    date: '2026-12-23'
+    file: ADR460_each_trade_keeps_the_stocks_its_trade_keeps.yaml
   ADR430_wayne_has_landlords_tenants_and_evictions:
     title: Wayne County has landlords, tenants and rent on the game's graph, a home is lost by the law's own steps, and tenants can organize and strike
     status: accepted

@@ -54,6 +54,57 @@ fn short(site: SiteId) -> String {
     )
 }
 
+/// Each workplace's trade, as the good it makes and that good's units a batch.
+fn makes(live: &Session) -> String {
+    let rows: Vec<String> = live
+        .catalog()
+        .process_outputs
+        .iter()
+        .map(|row| {
+            format!(
+                "{}:{}:{}",
+                short(row.site_id),
+                short_good(row.good_id),
+                row.quantity_per_batch
+            )
+        })
+        .collect();
+    rows.join(" ")
+}
+
+fn names_of(sites: &BTreeSet<SiteId>) -> String {
+    let names: Vec<String> = sites.iter().map(|site| short(*site)).collect();
+    names.join(" ")
+}
+
+/// Prints the sixty workplaces with the most buyers, for a run to pick one by its id.
+fn print_candidates(
+    last: &Trade,
+    paying: &BTreeSet<SiteId>,
+    bought_from: &BTreeMap<SiteId, BTreeSet<SiteId>>,
+    sold_to: &BTreeMap<SiteId, BTreeSet<SiteId>>,
+) {
+    let count =
+        |of: &BTreeMap<SiteId, BTreeSet<SiteId>>, site| of.get(site).map_or(0, BTreeSet::len);
+    let mut ranked: Vec<&SiteId> = paying.iter().collect();
+    ranked.sort_by_key(|site| std::cmp::Reverse(count(bought_from, site)));
+    for site in ranked.into_iter().take(60) {
+        let goods: BTreeSet<String> = last
+            .handed
+            .keys()
+            .filter(|(supplier, buyer, _)| supplier == site && buyer != site)
+            .map(|(_, _, good)| short_good(*good))
+            .collect();
+        println!(
+            "{TAG}-CANDIDATE {} buyers={} suppliers={} employed={} goods={goods:?}",
+            short(*site),
+            count(bought_from, site),
+            count(sold_to, site),
+            last.employed.get(site).copied().unwrap_or(0),
+        );
+    }
+}
+
 impl StrikeReading {
     /// Reads the orders the period opens with, before it closes.
     pub fn open(&mut self, live: &Session) {
@@ -72,6 +123,7 @@ impl StrikeReading {
         let CircuitAccounting::Monetary(economy) = &live.material().state().accounting else {
             return None;
         };
+        println!("{TAG}-MAKES {}", makes(live));
         let paying: BTreeSet<SiteId> = economy
             .employment
             .iter()
@@ -107,6 +159,7 @@ impl StrikeReading {
                 .filter(|(supplier, buyer, _)| *supplier == site && *buyer != site)
                 .all(|(_, _, good)| makers.get(good).is_some_and(|sites| sites.len() > 1))
         };
+        print_candidates(last, &paying, &buyers, &suppliers);
         let site = paying
             .iter()
             .filter(|&&site| named(site) && (!shared || others_make(site)))
@@ -156,6 +209,8 @@ impl StrikeReading {
             last.employed.get(&site).copied().unwrap_or(0),
             made_by.join(" ")
         );
+        println!("{TAG}-BUYERS {}", names_of(&struck.buyers));
+        println!("{TAG}-SUPPLIERS {}", names_of(&struck.suppliers));
         self.struck = Some(struck);
         Some(site)
     }
@@ -259,6 +314,13 @@ impl StrikeReading {
         for row in &receipts.staffing_members {
             *trade.employed.entry(row.site_id).or_default() += row.closing_employed;
         }
+        // Every workplace's batches, so that one run without a strike is read against any number with one.
+        let made: Vec<String> = trade
+            .made
+            .iter()
+            .map(|(site, batches)| format!("{}:{batches}", short(*site)))
+            .collect();
+        println!("{TAG}-MADE p{period} {}", made.join(" "));
         if let Some(struck) = &self.struck {
             println!("{}", line(period, struck, &trade, struck_now, receipts));
             println!("{}", why_line(period, struck, receipts));

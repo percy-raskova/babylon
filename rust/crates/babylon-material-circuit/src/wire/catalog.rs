@@ -174,6 +174,10 @@ const UNIT_LIMIT_CATALOG_SCHEMA_VERSION: u16 = 49;
 /// writes without it.
 const HANDS_PAY_CATALOG_SCHEMA_VERSION: u16 = 50;
 
+/// A catalog that names its trades (ADR322 H2, ADR425) writes this version right before
+/// its body's, then every byte the same catalog writes without them, then their rows as the very last tail.
+const TRADES_CATALOG_SCHEMA_VERSION: u16 = 60;
+
 /// The bytes of a market policy's public debt terms, written last where it carries them: the base rate, the step,
 /// the highest rate and the bound's periods as u32; the opening debt as i128; then the count of borrowers as u32 and each borrower's account
 /// and its lenders, counted as u32, in order.
@@ -655,6 +659,9 @@ fn append_tail_versions(
     if shares {
         out.extend_from_slice(&SHARED_CUSTOM_CATALOG_SCHEMA_VERSION.to_be_bytes());
     }
+    if !catalog.trades.is_empty() {
+        out.extend_from_slice(&TRADES_CATALOG_SCHEMA_VERSION.to_be_bytes());
+    }
     (blocks, scales, shares)
 }
 
@@ -770,5 +777,35 @@ fn append_tails(
         append_shares(out, catalog)?;
     }
     append_mechanization(out, catalog)?;
-    append_public_debt(out, catalog)
+    append_public_debt(out, catalog)?;
+    append_trades(out, catalog)
+}
+
+/// The trades: their count as u32, then for each whether it stands in the accounts of labour (one byte) and the part
+/// of its hours that makes value (u16, zero where it does not), whether it sells a service (one byte), the pay of
+/// each part of a workplace's people (their count as u32, then each as u32) and its workplaces (their count as u32,
+/// then each).
+fn append_trades(
+    out: &mut Vec<u8>,
+    catalog: &MaterialCatalogDefinition,
+) -> Result<(), MaterialCircuitError> {
+    if catalog.trades.is_empty() {
+        return Ok(());
+    }
+    let count = |rows: usize| u32::try_from(rows).map_err(|_| MaterialCircuitError::WireLimit);
+    out.extend_from_slice(&count(catalog.trades.len())?.to_be_bytes());
+    for trade in &catalog.trades {
+        out.push(u8::from(trade.making_bps.is_some()));
+        out.extend_from_slice(&trade.making_bps.unwrap_or(0).to_be_bytes());
+        out.push(u8::from(trade.sells_a_service));
+        out.extend_from_slice(&count(trade.pay.len())?.to_be_bytes());
+        for pay in &trade.pay {
+            out.extend_from_slice(&pay.to_be_bytes());
+        }
+        out.extend_from_slice(&count(trade.sites.len())?.to_be_bytes());
+        for site in &trade.sites {
+            out.extend_from_slice(&site.as_bytes());
+        }
+    }
+    Ok(())
 }

@@ -32,7 +32,6 @@ pub mod city_pd_period_events;
 mod city_pd_period_events_tests;
 pub mod class_orientation;
 pub mod class_reading;
-pub mod class_wage_hours;
 pub mod company_graph;
 pub mod county_debt_period_events;
 pub mod homes;
@@ -49,6 +48,7 @@ pub mod h3_runtime;
 pub mod kernel_slot;
 
 pub mod labour_access;
+pub mod leaning;
 pub mod material_replay;
 
 pub mod material_staffing;
@@ -67,6 +67,9 @@ pub mod replay_identity;
 
 pub mod replay_session;
 pub mod state_opponent;
+pub mod transfer;
+pub mod value_accounts;
+pub mod value_price;
 
 mod world_hash;
 

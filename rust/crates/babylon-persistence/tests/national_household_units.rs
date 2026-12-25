@@ -16,7 +16,7 @@ use babylon_material_circuit::{
 use babylon_persistence::economic_catalog;
 use babylon_persistence::economic_catalog::{
     CapturedEconomicCatalog, CommodityLabel, CompiledEconomicOpening, EconomicCatalogInput,
-    EconomicOpening, SourceArtifact, SourceArtifactKind,
+    EconomicOpening, EconomicSourceView, ModRules, SourceArtifact, SourceArtifactKind,
 };
 use babylon_persistence::identity::CampaignId;
 use babylon_persistence::national_economy;
@@ -75,6 +75,8 @@ mod plan_terms;
 mod provider_plans;
 #[path = "support/public_accounts.rs"]
 mod public_accounts;
+#[path = "support/region_politics.rs"]
+mod region_politics;
 #[path = "support/reproduction.rs"]
 mod reproduction;
 #[path = "support/shared_custom_count.rs"]
@@ -89,6 +91,10 @@ mod strike_reading;
 mod supply_chain;
 #[path = "support/tick_reading.rs"]
 mod tick_reading;
+#[path = "support/value_basket.rs"]
+mod value_basket;
+#[path = "support/value_lines.rs"]
+mod value_lines;
 #[path = "support/where_it_stops.rs"]
 mod where_it_stops;
 #[path = "support/work_limits.rs"]
@@ -111,6 +117,8 @@ use plan_terms::{PlanFacts, PlanOpen, PriceBase};
 use reproduction::ReproductionRun;
 use supply_chain::{ChainSite, Names};
 use tick_reading::TickReaders;
+use value_basket::Basket;
+use value_lines::ValueFacts;
 use where_it_stops::{StopsCarried, StopsOpen};
 use work_limits::{Customers, LimitFacts, RunOpen};
 
@@ -3381,7 +3389,18 @@ fn the_adjusted_country_is_read_on_the_tick() {
     let name = std::env::var("BABYLON_TICK_SESSION")
         .unwrap_or_else(|_| "adjusted/national-tick".to_owned());
     let mut live = opened_session(captured_game(), &name);
-    let mut readers = TickReaders::read(opening.opening(), live.catalog());
+    let defines = String::from_utf8(game_defines()).expect("the game's defines are text");
+    let policy = NationalGamePolicy::parse(&defines).expect("the game's policy");
+    let value = policy.value_accounts.map(|accounts| {
+        let politics = policy.abroad_politics.as_ref();
+        ValueFacts::read(
+            opening.opening(),
+            accounts.open(opening.opening(), politics),
+        )
+    });
+    let basket = value.is_some().then(|| Basket::read(opening.opening()));
+    let mut readers =
+        TickReaders::read(opening.opening(), live.catalog()).with_value(value, basket);
     drop(opening);
     readers.open(&live);
     for period in 1..=periods {
@@ -3444,7 +3463,41 @@ fn a_strike_moves_its_suppliers_and_buyers_on_the_tick() {
 }
 
 /// The country a new national game plays, as the runs on the tick read it. `BABYLON_TICK_BILLS` (`on` or `off`)
-/// sets bills between businesses (PER-393) for a measuring run; unset, the game's own setting stands.
+/// sets bills between businesses (PER-393) for a measuring run; unset, the game's own setting stands. `BABYLON_TICK_MODS`
+/// names a mods folder whose figures the game takes (ADR460).
+/// Every account that a payout of profit in the played country leaves or reaches has a country in the accounts of
+/// value against price (ADR461), so that no period's reading is refused for one.
+#[test]
+#[ignore = "compiles the played country once"]
+fn every_payer_and_owner_of_profit_has_a_country() {
+    let game = captured_game();
+    let opening = game.opening();
+    let EconomicSourceView::National {
+        value: Some(value), ..
+    } = game.view().sources
+    else {
+        panic!("the game keeps the accounts");
+    };
+    let owned = opening
+        .institutions
+        .ownership
+        .iter()
+        .flat_map(|row| [AccountId::Site(row.issuer_site_id), row.beneficiary]);
+    let paid = opening.policies.company_payouts.iter().flat_map(|row| {
+        let owners = row.claims.iter().map(|(owner, _)| *owner);
+        owners.chain([AccountId::Company(row.company)])
+    });
+    let accounts: BTreeSet<_> = owned.chain(paid).collect();
+    assert!(accounts
+        .iter()
+        .any(|account| matches!(account, AccountId::Company(_))));
+    let unplaced: Vec<_> = accounts
+        .iter()
+        .filter(|account| !value.countries.contains_key(account))
+        .collect();
+    assert_eq!(unplaced, Vec::<&AccountId>::new());
+}
+
 fn captured_game() -> CapturedEconomicCatalog {
     captured_from(&game_defines())
 }
@@ -3462,11 +3515,31 @@ fn captured_game_with_orders_given() -> CapturedEconomicCatalog {
 }
 
 fn game_defines() -> Vec<u8> {
-    let defines = String::from_utf8(RecordedWorld::Game.defines(OPENING_GAME))
-        .expect("the game's defines are text");
-    let Ok(asked) = std::env::var("BABYLON_TICK_BILLS") else {
-        return defines.into_bytes();
+    let defines = with_bills_asked(RecordedWorld::Game.defines(OPENING_GAME));
+    let defines = match std::env::var("BABYLON_TICK_STOCKS").as_deref() {
+        Ok("off") => without_stocks_by_trade(&defines),
+        Ok("supplies") => with_supplies_alone(&defines),
+        _ => defines,
     };
+    let defines = if std::env::var("BABYLON_TICK_SURVEYS").is_ok_and(|text| text == "off") {
+        without_surveys(&defines)
+    } else {
+        defines
+    };
+    let Some(folder) = std::env::var_os("BABYLON_TICK_MODS") else {
+        return defines;
+    };
+    ModRules::read_folder(Path::new(&folder))
+        .and_then(|mods| mods.compose_figures(&defines))
+        .expect("the folder's figures")
+}
+
+/// The defines with bills between businesses as `BABYLON_TICK_BILLS` asks.
+fn with_bills_asked(defines: Vec<u8>) -> Vec<u8> {
+    let Ok(asked) = std::env::var("BABYLON_TICK_BILLS") else {
+        return defines;
+    };
+    let defines = String::from_utf8(defines).expect("the game's defines are text");
     let (on, off) = ("\nbills = true\n", "\nbills = false\n");
     assert_eq!(
         defines.matches(on).count() + defines.matches(off).count(),
@@ -3479,6 +3552,40 @@ fn game_defines() -> Vec<u8> {
         other => panic!("BABYLON_TICK_BILLS is on or off, not {other}"),
     }
     .into_bytes()
+}
+
+/// The defines whose makers keep a whole period of what they make, as every maker did (ADR460): the trades still
+/// differ in their supplies.
+fn with_supplies_alone(defines: &[u8]) -> Vec<u8> {
+    let text = std::str::from_utf8(defines).expect("the game's defines are text");
+    let (before, rest) = text
+        .split_once("finished_bps = {")
+        .expect("the game writes the finished goods");
+    let (_, after) = rest.split_once('}').expect("the row ends");
+    let row = "capital_goods = 10000, consumer_goods = 10000, extraction = 10000, food = 10000, manufacturing = 10000";
+    format!("{before}finished_bps = {{ {row} }}{after}").into_bytes()
+}
+
+/// The defines without `[unpaid_work]` (ADR461): every household works the same hours at home, as before.
+fn without_surveys(defines: &[u8]) -> Vec<u8> {
+    let text = std::str::from_utf8(defines).expect("the game's defines are text");
+    let (before, rest) = text
+        .split_once("[unpaid_work]\n")
+        .expect("the game writes the surveys");
+    let (_, after) = rest
+        .split_once("\n[value_accounts]")
+        .expect("another table follows");
+    format!("{before}\n[value_accounts]{after}").into_bytes()
+}
+
+/// The defines without `[stocks_by_trade]` (ADR460): every trade keeps the same periods of stock.
+fn without_stocks_by_trade(defines: &[u8]) -> Vec<u8> {
+    let text = std::str::from_utf8(defines).expect("the game's defines are text");
+    let (before, table) = text
+        .split_once("[stocks_by_trade]\n")
+        .expect("the game writes the table");
+    let (_, after) = table.split_once("\n[").expect("a table follows it");
+    format!("{before}[{after}").into_bytes()
 }
 
 fn captured_from(defines: &[u8]) -> CapturedEconomicCatalog {

@@ -401,6 +401,7 @@ impl Fixture {
             }],
             process_outputs,
             input_coefficients,
+            trades: vec![],
             labor_coefficients,
             commodities,
             supplier_routes: vec![],

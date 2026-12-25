@@ -18,13 +18,15 @@
 #     the Director chose on 2026-12-23 ("Slower breaks"); at 2 it leaves near turn 26. The country's states and
 #     localities spent the same 4% of their direct general expenditures on police in 2021 (Urban Institute,
 #     "Criminal Justice Expenditures: Police, Corrections, and Courts", $135 billion).
-#   opening_members_per_million: one person in a thousand. The game holds no count of organized people abroad.
+#   opening_members_per_million: 150 organized people in a million. The game holds no count of them abroad. It was a
+#     thousand while a region's people were read at their average; read person by person (ADR425) more of them give
+#     more than they get back, so each movement grows faster, and 150 is what keeps the first break near turn 45.
 [abroad.politics]
 member_hours = 2
 recruit_hours = 4
 arrest_hours = 8
 police_bps = 400
-opening_members_per_million = 1000
+opening_members_per_million = 150
 rulers_on_a_cut = [
     "mexico",
     "india",

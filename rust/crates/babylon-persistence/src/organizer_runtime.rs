@@ -16,6 +16,7 @@ mod pay_fight_tests;
 pub use encounter::{CityPdEncounter, CITY_PD_ENCOUNTER_SCHEMA_VERSION};
 
 mod material_preview;
+pub(crate) mod people_there;
 pub(crate) mod state_nodes;
 mod strike_fund;
 mod strike_pay;
@@ -24,6 +25,7 @@ pub use abroad::{
     AbroadPage, BreakCause, HomeMeasures, RegionAbroad, RegionHolder, RegionLoss, RegionStanding,
 };
 pub use collection_preview::OrganizerCollectionPreview;
+pub use people_there::PeopleThere;
 
 pub(crate) use material_preview::decimal_i128;
 pub use material_preview::*;

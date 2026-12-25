@@ -17,13 +17,13 @@ const BEFORE: HomeMeasures = HomeMeasures {
     at_work: 160_000_000,
     needs_paid_micros: 212_100_000,
     went_without: 9_400_000,
-    rent_micro_hours: 780_000_000_000_000,
+    rent_hours: 780_000_000,
 };
 const NOW: HomeMeasures = HomeMeasures {
     at_work: 151_250_000,
     needs_paid_micros: 260_550_000,
     went_without: 31_000_000,
-    rent_micro_hours: 420_000_000_000_000,
+    rent_hours: 420_000_000,
 };
 
 fn region(region: ForeignCounterpart, tonnes: u64, loss: Option<(u64, u64)>) -> RegionAbroad {

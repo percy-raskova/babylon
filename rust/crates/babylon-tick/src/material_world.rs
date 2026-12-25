@@ -74,8 +74,8 @@ mod class_hours;
 #[cfg(test)]
 mod class_hours_tests;
 pub use class_hours::{
-    age_windows, ClassHoursError, ClassHoursRegister, WageSlice, WageWindow, WageWindows,
-    WINDOW_PERIODS,
+    ClassHoursError, ClassHoursRegister, GroupMemory, WorkplaceMemory, PERSON, REMEMBERED_PERIODS,
+    YEAR_PERIODS,
 };
 #[cfg(test)]
 mod organize_at_tests;

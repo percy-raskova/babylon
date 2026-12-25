@@ -347,7 +347,8 @@ fn local_terminal_uses(
                    destination.location_key=$2 AS shares_location,
                    destination.kind='sink' AND destination.location_key IS NULL AND
                        destination.purpose IN ('household_consumption', 'household_service_use',
-                           'maintenance_expiry', 'unallocated_service_expiry', 'unused_service_expiry') AS local_use
+                           'maintenance_expiry', 'stores_nothing', 'unallocated_service_expiry',
+                           'unused_service_expiry') AS local_use
             FROM public.v_observer_labor_movement_v1 m
             JOIN nodes origin ON origin.node_ordinal=m.source_node
             JOIN nodes destination ON destination.node_ordinal=m.destination_node

@@ -18,8 +18,8 @@ use babylon_persistence::runtime_session::{
     OrganizerChoice, OrganizerCollectionPreview, OrganizerCollectionResolution, OrganizerCommand,
     OrganizerCommitment, OrganizerEngagementOffer, OrganizerFight, OrganizerKnownAidPartner,
     OrganizerMaterialAidPreview, OrganizerPreview, OrganizerRefusal, OrganizerSnapshot,
-    OrganizerView, RuntimeSessionRequest, RuntimeSessionScope, CITY_PD_ENCOUNTER_SCHEMA_VERSION,
-    RUNTIME_SESSION_PROTOCOL_VERSION,
+    OrganizerView, PeopleThere, RuntimeSessionRequest, RuntimeSessionScope,
+    CITY_PD_ENCOUNTER_SCHEMA_VERSION, RUNTIME_SESSION_PROTOCOL_VERSION,
 };
 
 use bevy::prelude::*;
@@ -311,6 +311,8 @@ pub(crate) struct OrganizerClient {
     /// What the country gets from each region abroad at the viewed period (ADR392), absent for a world whose
     /// graph holds no region.
     pub(super) abroad: Option<AbroadPage>,
+    /// The people at each workplace of the county at the viewed period, and whom the transfer misses there (ADR425).
+    pub(super) people_there: Vec<PeopleThere>,
     /// God mode's full read of the county's government, for the readings of the government.
     pub(super) government_read: GovernmentRead,
 }
@@ -871,6 +873,7 @@ impl OrganizerClient {
         self.install_county(snapshot.county_review);
         self.government = snapshot.government;
         self.abroad = snapshot.abroad;
+        self.people_there = snapshot.people_there;
         if context.observation.tick == context.durable_tick {
             self.contact.follow(snapshot.engagement.as_ref());
             self.engagement = snapshot.engagement;

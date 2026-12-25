@@ -870,8 +870,7 @@ pub(crate) mod fixture {
             hours: 0,
             income_micros: 0,
             hours_commanded_micros: 0,
-            hours_unknown_micros: 0,
-            units_unmeasured_micros: 0,
+            hours_given_micros: None,
             imperial_rent_micros: None,
             survival: None,
             banded: None,
@@ -885,7 +884,7 @@ pub(crate) mod fixture {
             workplaces: 3,
             households: employed,
             employed,
-            reserve: 0,
+            left_out: 0,
             hours: 0,
             wages_micros: 0,
         }

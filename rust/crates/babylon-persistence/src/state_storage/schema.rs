@@ -31,7 +31,7 @@ const PAY_FIGHT_FRAME_DOMAIN: &[u8] = b"babylon.material-world-register.pay-figh
 /// A register with the class layer's ledger (PER-412).
 const CLASS_HOURS_REGISTER_DOMAIN: &[u8] = b"babylon.material-world-register.ch\0";
 /// The domain of the class layer's ledger frame: the book, the purses and the windows.
-const CLASS_HOURS_FRAME_DOMAIN: &[u8] = b"babylon.material-world-register.class-hours.v1\0";
+const CLASS_HOURS_FRAME_DOMAIN: &[u8] = b"babylon.material-world-register.class-hours.v2\0";
 /// The domain of the reference that stands for the ledger's frame in a register's stored form.
 const CLASS_HOURS_REFERENCE_DOMAIN: &[u8] =
     babylon_tick::material_world::CLASS_HOURS_REFERENCE_DOMAIN;

@@ -182,6 +182,7 @@ mod tests {
             site_logistics_nodes: vec![],
             process_outputs: vec![],
             input_coefficients: Vec::<InputOutputCoefficient>::new(),
+            trades: vec![],
             labor_coefficients: vec![],
             commodities: vec![CommodityDefinition {
                 good_id: good(1),

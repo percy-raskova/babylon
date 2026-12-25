@@ -381,6 +381,7 @@ fn admission_control() -> (MaterialCatalog, MaterialCircuitState) {
         site_logistics_nodes: vec![],
         process_outputs: vec![],
         input_coefficients: vec![],
+        trades: vec![],
         labor_coefficients: vec![],
         commodities: vec![],
         supplier_routes: vec![],

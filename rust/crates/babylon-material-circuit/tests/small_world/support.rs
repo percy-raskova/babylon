@@ -683,6 +683,7 @@ impl World {
                     quantity_per_batch,
                 })
                 .collect(),
+            trades: vec![],
             labor_coefficients: [(UTILITY, 1), (FARM, FARM_BATCH_INPUT)]
                 .into_iter()
                 .chain(clinics.iter().map(|&clinic| (clinic, 1)))

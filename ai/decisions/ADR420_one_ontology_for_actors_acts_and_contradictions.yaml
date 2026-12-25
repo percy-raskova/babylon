@@ -267,19 +267,43 @@ ADR420_one_ontology_for_actors_acts_and_contradictions:
         hours an hour's pay buys, the pair is a = B_third x A_first and b =
         B_first x A_third. An hour's pay in the first world buys b / a times
         what one buys in the third, and the balance is (r1 - r3) / (r1 + r3).
-      - Which countries are which is the split of ADR334 (V1, V8 and its
-        design's X8), read from the books and never a fixed label. First world:
-        its own owners hold it and bring profit home from other countries'
-        books, more for each of its people than the world's average, over the
-        last thirteen periods. Rival (China and Russia at the opening): its own
-        owners hold it and keep the profit made there. Third world: rulers on a
-        cut of what leaves hold it. A country that breaks away leaves the third
-        world. Rivals and countries that broke away each get a line of their
-        own and are on neither side. No rule reads it.
-      - The hours an hour's pay buys cannot draw that line. Two tries in test
-        games failed: the world's average as the line put Africa south of the
-        Sahara in the first world, and halfway from the least to the most put
-        Latin America there from period 33.
+      - Which countries are which is read from the books each period and
+        drives no rule (ADR334 V8, the Director's pick of 2026-11-28). First
+        world: a country that its own owners hold, whose owners draw more
+        profit from other countries, a person, than the countries that
+        rulers on a cut held as the game opened do on average, their sum of
+        profit over their sum of people. Those countries stay in the
+        average for the whole game, so the line does not move because one
+        of them left. Rival: a country its own owners hold that is not over
+        that line. Third world: one that rulers on a cut hold. Broken away:
+        one that its working people hold. Rivals and countries that broke
+        away each get a line of their own and are on neither side.
+      - It gives the split the Director approved (ADR334's table), rivals
+        too, in all 52 periods of a test game on 902c8ecb3 in which Africa
+        south of the Sahara left in period 48 and Mexico in period 49. It
+        is the same read over 1, 4 or 13 periods, and no country moves but
+        those two. The line is an average and nothing in it is tuned. It is
+        not close: the lowest of the first world stands at least 42 times
+        over it, and China at most 0.27 of it. Dollars a person a period,
+        average of periods 40 to 52, against a line of 0.12:
+          the United States 117.25; Canada 20.78; the rest of Europe 6.93;
+          Japan 6.75; the European Union 5.01; Mexico 0.48; Latin America
+          0.25; the rest of Asia 0.23; West Asia and North Africa 0.13;
+          China 0.032; India 0.012; Africa south of the Sahara 0.007;
+          Russia 0.
+      - Who owns what abroad is set as the game opens and nobody trades it
+        yet, so for now only a change of who holds a country moves it. Not
+        tried: a game with early breaks, or other dice.
+      - Six other lines failed in test games. Pay that buys more than the
+        world's average put Africa south of the Sahara in the first world.
+        Pay above halfway from the least to the most put Latin America
+        there from period 33. Profit from abroad above the whole world's
+        average a person dropped the European Union in 50 of 52 periods, and
+        Japan and the rest of Europe in some, because the United States is
+        in that average. The widest gap between neighbours left
+        the United States alone when read in dollars, and fell between West
+        Asia and India when read in multiples. Profit received less profit
+        sent put the European Union below zero.
       - HOW IT TIES TO K8. They are related and are not one number. For a
         country, with P what its workplaces got beyond wages, W its wages, M
         the MELT, H the hours that made value at its workplaces and U its

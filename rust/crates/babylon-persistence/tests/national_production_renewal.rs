@@ -169,6 +169,7 @@ fn seed(retailer: u8, opening: u64) -> (MaterialCatalog, MaterialCircuitState) {
             quantity_per_batch: 1,
         }],
         input_coefficients: vec![],
+        trades: vec![],
         labor_coefficients: vec![LaborCoefficient {
             process_id: process(),
             unit_id: unit(),

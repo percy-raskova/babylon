@@ -8,10 +8,9 @@ pub(crate) mod portfolios;
 use crate::causal_events::ClosedPay;
 use crate::class_orientation::{self, ClassOrientationError, Movement, OrientationReceipts};
 use crate::class_reading::{self, ClassReadingError, ClassReceipts};
-use crate::class_wage_hours::{self, HouseholdWageHours};
 use crate::food_stamps::{self, FoodStampsError};
 use crate::homes::{Homes, HomesError};
-use crate::labour_access::{self, Closed, Home, LabourAccessError, RegionLife};
+use crate::labour_access::{self, Closed, Home, LabourAccess, LabourAccessError, RegionLife};
 use crate::material_staffing::{
     MaterialStaffingError, StaffingComposition, StaffingEffectContext, StaffingEffects,
 };
@@ -25,6 +24,7 @@ use crate::replay_session::{
     IdentifiedTickReport, PreparedReplayCommitError, PreparedReplayTick, ReplayCommitDisposition,
     ReplayTickError, ReplayTickSession,
 };
+use crate::transfer::{self, TransferReading, TransferReceipts};
 use babylon_bsl::causal_contract::AuditReceipt;
 use babylon_graph::stable_element::StableElementResolver;
 use babylon_kernel::currency::Currency;
@@ -51,11 +51,11 @@ use babylon_graph::hypergraph_store::HypergraphStore;
 use babylon_kernel::clock::CampaignDuration;
 use babylon_kernel::content_digest;
 use babylon_material_circuit::{
-    AgencyAttendanceInput, AidResolveInput, AidTransport, CircuitAccounting, ClosedMaterialPeriod,
-    CollectionResolveInput, CompanyPortfolioSelection, FinalDemandPrincipalId, GoodId,
-    MaterialCatalog, MaterialCircuitError, MaterialCircuitTransition, OrderReceipt,
-    OrganizationAccountId, PayStepReceipt, PeriodCloseInputs, PeriodOrderError, PeriodOrders,
-    UnitId, WithheldReceipt,
+    AccountId, AgencyAttendanceInput, AidResolveInput, AidTransport, CircuitAccounting,
+    ClosedMaterialPeriod, CollectionResolveInput, CompanyPortfolioSelection,
+    FinalDemandPrincipalId, GoodId, MaterialCatalog, MaterialCircuitError,
+    MaterialCircuitTransition, OrderReceipt, OrganizationAccountId, PayStepReceipt,
+    PeriodCloseInputs, PeriodOrderError, PeriodOrders, UnitId, WithheldReceipt,
 };
 use babylon_practice_contract::{
     CityPdRecordedOdds, OrderedPracticeActionBatch, OrganizerCommitment, PeriodEvents,
@@ -511,6 +511,30 @@ impl MaterialBaseInputs<'_> {
         )
     }
 
+    /// The classes as the period closes, with what stands around them.
+    fn classes(
+        &self,
+        graph: &mut impl GraphSubstrate,
+        context: StaffingEffectContext<'_>,
+        transition: &MaterialCircuitTransition,
+        access: &LabourAccess,
+        unhoused: &BTreeMap<FinalDemandPrincipalId, (u64, u64)>,
+    ) -> Result<ClassReadingClose, MaterialBaseError> {
+        read_classes(
+            graph,
+            context,
+            self.labor,
+            self.catalog,
+            self.opening,
+            transition,
+            Around {
+                movement: self.movement(transition).as_ref(),
+                unhoused,
+                broken_away: &access.broken_away(self.opening.state()),
+            },
+        )
+    }
+
     pub(crate) fn prepare(
         self,
         graph: &mut impl GraphSubstrate,
@@ -577,17 +601,10 @@ impl MaterialBaseInputs<'_> {
         // class hypergraph (ADR342). Without the class layer this reads and writes nothing.
         let home = Home::read(&access, self.opening.state(), &transition)?;
         let unhoused = homes.as_ref().map(Homes::unhoused).unwrap_or_default();
-        let (mut class_writes, class_hours, sanctuary, informants, wage_hours) = read_classes(
-            graph,
-            context,
-            composition,
-            self.catalog,
-            self.opening,
-            &transition,
-            (self.movement(&transition).as_ref(), &unhoused),
-        )?;
+        let (mut class_writes, class_hours, sanctuary, informants, transfer) =
+            self.classes(graph, context, &transition, &access, &unhoused)?;
         class_writes.extend(home_writes);
-        let lives = RegionLife::read(&access, self.opening.state(), &transition, &wage_hours)?;
+        let lives = RegionLife::read(&access, self.opening.state(), &transition, &transfer)?;
         let mut world = self.opening.prepare_transition(
             self.catalog,
             transition,
@@ -659,12 +676,22 @@ type ClassReadingClose = (
     Option<ClassHoursRegister>,
     Vec<EngagementSanctuary>,
     Vec<EngagementInformant>,
-    HouseholdWageHours,
+    TransferReading,
 );
 
-/// The class reading of one closed period, read from the transition's receipts and, for the
-/// hours back through wages, from the class layer's ledger as the period opened. Returns the
-/// reading's audit receipts and the ledger as the period closed.
+/// What stands around the classes as the period closes.
+#[derive(Clone, Copy)]
+struct Around<'a> {
+    movement: Option<&'a Movement>,
+    /// Each household group's households without a home, of all its households.
+    unhoused: &'a BTreeMap<FinalDemandPrincipalId, (u64, u64)>,
+    /// The accounts of the regions that broke away.
+    broken_away: &'a BTreeSet<AccountId>,
+}
+
+/// The class reading of one closed period, read from the transition's receipts, and how each household group leans
+/// after it, read with what the class layer remembers. Returns the audit receipts of both and the memory as the period
+/// closed.
 fn read_classes(
     graph: &mut impl GraphSubstrate,
     context: StaffingEffectContext<'_>,
@@ -672,10 +699,7 @@ fn read_classes(
     catalog: &MaterialCatalog,
     opening: &MaterialWorldRegister,
     transition: &MaterialCircuitTransition,
-    (movement, unhoused): (
-        Option<&Movement>,
-        &BTreeMap<FinalDemandPrincipalId, (u64, u64)>,
-    ),
+    around: Around<'_>,
 ) -> Result<ClassReadingClose, MaterialBaseError> {
     let refused = |error| MaterialBaseError::ClassReading(error);
     // The ledger stands in the register exactly where the graph carries the class layer; without
@@ -687,15 +711,24 @@ fn read_classes(
                 None,
                 Vec::new(),
                 Vec::new(),
-                HouseholdWageHours::new(),
+                TransferReading::default(),
             ));
         }
         (true, Some(ledger)) => ledger,
         _ => return Err(refused(ClassReadingError::Ledger)),
     };
-    let (reading, next) =
-        class_wage_hours::read_carried(catalog, ledger, opening.state(), transition)
-            .map_err(|error| refused(ClassReadingError::WageHours(error)))?;
+    let reading = transfer::read(
+        &TransferReceipts {
+            labor_use: &transition.member_labor_use,
+            wages: &transition.wage_accruals,
+            household_time: &transition.household_time,
+            staffing: &transition.staffing_members,
+            households: &transition.household_lifecycle,
+            broken_away: around.broken_away,
+        },
+        &catalog.trades,
+    )
+    .map_err(|error| refused(ClassReadingError::Transfer(error)))?;
     let read = class_reading::apply_class_reading(
         graph,
         context,
@@ -708,11 +741,11 @@ fn read_classes(
             public_budgets: &transition.public_budgets,
             adjustments: &transition.adjustments,
             household_lifecycle: &transition.household_lifecycle,
-            wage_hours: &reading.households,
-            windows: &reading.windows,
+            transfer: &reading,
         },
     )
     .map_err(refused)?;
+    let mut memory = ledger.clone();
     // Where each household survives, read from the same period after its classes (ledger 1.2).
     let oriented = class_orientation::apply_class_orientation(
         graph,
@@ -722,28 +755,21 @@ fn read_classes(
             stakes: read.stakes(),
             consumption: &transition.household_consumption,
             services: &transition.household_services,
-            demand: &transition.household_demand,
-            markets: &transition.market_clearings,
             tiers: &transition.household_tiers,
             programs: &transition.public_programs,
             labor_use: &transition.member_labor_use,
-            movement,
+            movement: around.movement,
             residents: &opening.state().final_demand_principals,
-            unhoused,
+            unhoused: around.unhoused,
         },
+        &mut memory,
     )
     .map_err(MaterialBaseError::ClassOrientation)?;
     let sanctuary = oriented.sanctuary().to_vec();
     let informants = oriented.informants().to_vec();
     let mut receipts = read.into_audit_receipts();
     receipts.extend(oriented.into_audit_receipts());
-    Ok((
-        receipts,
-        Some(next),
-        sanctuary,
-        informants,
-        reading.households,
-    ))
+    Ok((receipts, Some(memory), sanctuary, informants, reading))
 }
 
 /// Closed errors at the material session boundary.

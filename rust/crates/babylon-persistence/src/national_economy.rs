@@ -14,6 +14,7 @@ mod opening;
 pub(crate) mod organizer;
 mod policy;
 pub mod tiers;
+mod value_terms;
 
 pub use opening::aid::{AidChildCapture, NationalAidCapture};
 pub use opening::claimant::NationalSupportClaimant;
@@ -30,6 +31,9 @@ pub use identity::{
     source_workplace_target, ResidentWorkplaceSource, ResidentWorkplaceTarget,
     NATIONAL_SCENARIO_ID,
 };
+pub use value_terms::{Holder, ProfitFromAbroad, ValueOpening, World};
+
+pub(crate) use policy::{refused_stock, StockTable};
 pub use policy::{
     CashRow, DemandRow, GameAbroadPolitics, GameAidPolicy, GameCargoWays, GameCityPdPolicy,
     GameCommodity, GameCountyGovernmentPolicy, GameCountyReviewPolicy, GameCreditPolicy,
@@ -40,8 +44,9 @@ pub use policy::{
     GameLandlordPool, GameLuxuryScale, GameMachines, GameMapBasis, GameMarketPolicy,
     GameMechanization, GameNeed, GameOwnershipClaim, GamePeripheryTechnique, GamePlaceGrant,
     GamePrice, GameProcurement, GameProfile, GameProfileWage, GameProgram, GameProgramRecipients,
-    GameProgramTerms, GamePublicDebt, GameRecipe, GameServiceReach, GameWages, GameWant,
-    InitialAgeDistribution, NationalGamePolicy, NationalGamePolicyError, OpeningCustom,
-    OwnershipIssuer, ResidentOpeningCounts, VenueLogReader, DEMAND_PRODUCTS,
-    MAX_GAME_PROGRAM_SHARE_BPS, MAX_POLICY_BYTES, MAX_POLICY_BYTES_SCHEMA_8,
+    GameProgramTerms, GamePublicDebt, GameRecipe, GameServiceReach, GameStocksByTrade,
+    GameUnpaidWork, GameValueAccounts, GameWages, GameWant, InitialAgeDistribution,
+    NationalGamePolicy, NationalGamePolicyError, OpeningCustom, OwnershipIssuer,
+    ResidentOpeningCounts, VenueLogReader, DEMAND_PRODUCTS, MAX_GAME_PROGRAM_SHARE_BPS,
+    MAX_POLICY_BYTES, MAX_POLICY_BYTES_SCHEMA_8,
 };

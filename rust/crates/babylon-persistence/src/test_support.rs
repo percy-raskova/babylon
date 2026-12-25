@@ -1,8 +1,8 @@
 //! Explicit shipped-content fixture for native unit tests only.
 use crate::michigan_material::MichiganMaterialCatalog;
-use babylon_material_circuit::MaterialCatalog;
+use babylon_material_circuit::{FinalDemandPrincipalId, MaterialCatalog};
 use babylon_tick::material_world::{
-    ClassHoursRegister, MaterialTickReceipts, MaterialWorldRegister,
+    ClassHoursRegister, GroupMemory, MaterialTickReceipts, MaterialWorldRegister,
 };
 
 pub(crate) fn catalog() -> MichiganMaterialCatalog {
@@ -206,8 +206,9 @@ impl Drop for EventContinuityDatabase {
 }
 
 /// A world with the class layer's ledger (PER-412) and its first close: the organizer's Michigan world,
-/// whose money book the ledger follows, with the opening's ledger bound. Answers the catalog, the opening
-/// and the close.
+/// whose money book the ledger follows, with the opening's ledger bound. This world has no class graph for the class
+/// step to read, so the close is given what one household group would remember of the period. Answers the catalog, the
+/// opening and the close.
 pub(crate) fn ledger_world() -> (
     MaterialCatalog,
     MaterialWorldRegister,
@@ -220,17 +221,27 @@ pub(crate) fn ledger_world() -> (
         false,
     );
     let catalog = session.catalog().clone();
-    let ledger = ClassHoursRegister::open(&catalog, session.material().state())
-        .expect("the opening's ledger opens");
+    let ledger = ClassHoursRegister::default();
     // The world is opened without the organizer: its period closes without an organizer's turn, and a register
     // that drops the organizer its campaign opened with is refused.
     let opening = MaterialWorldRegister::try_new(&catalog, 0, session.material().state().clone())
         .and_then(|world| world.with_class_hours(&catalog, ledger, None))
         .expect("the opening ledger fits");
+    let mut remembered = ClassHoursRegister::default();
+    remembered.groups.insert(
+        FinalDemandPrincipalId::from_bytes([7; 32]),
+        GroupMemory {
+            paid: vec![1_250_000],
+            looking_down: 3,
+            turned: 2,
+        },
+    );
     let close = opening
         .prepare_next(&catalog)
         .expect("the world closes")
         .register()
-        .clone();
+        .clone()
+        .with_class_hours(&catalog, remembered, None)
+        .expect("the close remembers the period");
     (catalog, opening, close)
 }

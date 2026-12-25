@@ -93,14 +93,6 @@ ADR440_farming_wears_the_soil:
     finds that the loss steepens as more soil goes, and its summary gives no
     curve, so ours is a straight line.
 
-    WHOLE HOURS. A batch of food takes 124 hours and the circuit counts whole
-    ones. Rounded alike everywhere, soil at the measured pace would cost no
-    work until a sixth of it was gone, and it did: 52 periods played the same
-    to the last person with the wear and without. So each farm rounds from
-    its own share of an hour, taken from its identity: where a batch takes
-    124.03 hours, three farms in a hundred work 125 and the rest 124, and the
-    country's farms together work what the soil asks. A replay rounds the same.
-
     CORRECTED, 2026-12-24. Until this day the soil ran at ten times the
     measured pace, so that worn soil would show within a year; what came back
     was the Department of Agriculture's tolerable loss, 5 tons an acre a
@@ -149,22 +141,11 @@ ADR440_farming_wears_the_soil:
     more than 0.5% apart in people at work at home before a region broke
     away, and both kept ADR343's limits.
 
-    MEASURED ON THE NUMBERS ABOVE, 2026-12-24, over 52 periods on dev
-    c7795e929 with homes and with orders that turn from a shut region
-    (#1372), the soil wearing and not. At period 52, with the six regions
-    that can break away gone since period 46 to 52 in both, 160.1 million
-    people are at work at home against 160.2; the two games are never more
-    than 0.27% apart. The largest fall in a period is 0.6% in both, the
-    largest rise 2.9%, the worst year -2.3% against -2.2%: inside ADR343's
-    limits. The country's farms then work 226,900 hours a period more on
-    587.7 million, 0.04%, where their soil asks 212,700.
-
-    ONE PLACE. A place has few farms, so its hours move by whole farms. At
-    period 52 the farms of Puerto Rico and the Virgin Islands, on 91% of
-    their soil, work 41,500 hours a period more (0.8%), and Texas, on 96%,
-    27,100 (0.08%). New Mexico, on 92%, and Michigan, on 99%, work none yet,
-    where their soil asks 7,400 and 5,100: the sum over the country is
-    right before each place is.
+    MEASURED ON THE NUMBERS ABOVE, 2026-12-24, on dev c7795e929 with homes
+    and with orders that turn from a shut region (#1372). At period 24 the
+    two games have the same 163.8 million people at work at home, and food
+    takes 0.02% more work. The periods after the breaks are on the pull
+    request (#1361).
 
     Saves from before this record do not open: the state holds one more table.
   verification: |

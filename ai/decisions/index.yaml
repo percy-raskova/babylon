@@ -82,13 +82,7 @@ meta:
   # ADR465 = the whole game on a computer with 16 GB of memory (mainline).
   # ADR450-459 = jails and prisons, claimed 2026-12-23.
   # ADR467 = the stored world writes each name once (mainline).
-  # ADR494 = one list of people looking for work (PER-371).
 decisions:
-  ADR494_people_looking_for_work_are_one_list:
-    title: "Everyone who looks for work in a place is one list: no workplace calls its own people first, and each kind of household gets the part of the openings that it has of the people looking"
-    status: accepted
-    date: '2026-12-25'
-    file: ADR494_people_looking_for_work_are_one_list.yaml
   ADR430_wayne_has_landlords_tenants_and_evictions:
     title: Wayne County has landlords, tenants and rent on the game's graph, a home is lost by the law's own steps, and tenants can organize and strike
     status: accepted

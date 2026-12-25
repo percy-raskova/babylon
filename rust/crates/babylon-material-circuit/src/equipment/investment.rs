@@ -570,6 +570,8 @@ pub(crate) struct PlanNeed {
     /// The price of every machine the plans run and the workplace does not hold (ADR382), those that wore out or
     /// are about to with those it wants more.
     pub lacked: i128,
+    /// The price of the machines the workplace lets go at this close and will not replace (ADR463).
+    pub let_go: i128,
     /// The most of its equipment policies' cash floors.
     pub floor: Currency,
 }
@@ -630,6 +632,7 @@ pub(crate) fn plan_needs(
             target,
             replacement: replaced,
             size,
+            weighed,
             ..
         } = evidence.aim(catalog, (position, d), p, &reach, &economy.book)?;
         let held = evidence.position(content, (&position.cohorts, &rate), p, target)?;
@@ -649,6 +652,7 @@ pub(crate) fn plan_needs(
         let row = needs.entry(b.site_id).or_insert(PlanNeed {
             expansion: 0,
             lacked: 0,
+            let_go: 0,
             floor: p.cash_floor,
         });
         row.expansion = row
@@ -658,6 +662,11 @@ pub(crate) fn plan_needs(
         row.lacked = row
             .lacked
             .checked_add(cost(lacked)?)
+            .ok_or(MaterialCircuitError::Arithmetic)?;
+        let let_go = weighed.map_or(0, |weighed| weighed.size_before.saturating_sub(size));
+        row.let_go = row
+            .let_go
+            .checked_add(cost(let_go)?)
             .ok_or(MaterialCircuitError::Arithmetic)?;
         row.floor = row.floor.max(p.cash_floor);
     }

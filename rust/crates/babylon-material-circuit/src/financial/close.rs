@@ -623,6 +623,9 @@ impl FinancialClose {
                 } else {
                     costs.eligible_earnings(issuer)?
                 };
+                // The money of machines it let go is its owners' too: no income of the period, but their own put in
+                // long ago (ADR463).
+                let released = costs.released(issuer);
                 let earnings = super::sub(before_fund, fund)?.max(super::zero());
                 let kept = opens_on
                     .get(&r.issuer_site_id)
@@ -631,7 +634,11 @@ impl FinancialClose {
                 let kept = super::add(kept, bills)?;
                 let free = super::sub(super::available(e.book.cash(issuer)?, kept)?, fund)?
                     .max(super::zero());
-                let owed = super::fraction(earnings, u64::from(r.earnings_fraction_bps), 10_000)?;
+                let owed = super::add(
+                    super::fraction(earnings, u64::from(r.earnings_fraction_bps), 10_000)?,
+                    released,
+                )?;
+                let earnings = super::add(earnings, released)?;
                 let declared = if uncapped {
                     owed
                 } else {

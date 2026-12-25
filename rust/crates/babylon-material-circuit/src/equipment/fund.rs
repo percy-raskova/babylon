@@ -100,6 +100,12 @@ pub(crate) fn set_aside(
         if fund > 0 {
             costs.set_aside(site, Currency::from_micro_units(fund))?;
         }
+        // The machines it lets go were paid for out of its sales as they wore out. What it does not need for others
+        // goes back to its owners, or it would lie idle there (ADR463).
+        let released = plan.let_go.saturating_sub(machines).max(0);
+        if released > 0 {
+            costs.release(site, Currency::from_micro_units(released))?;
+        }
     }
     Ok(())
 }

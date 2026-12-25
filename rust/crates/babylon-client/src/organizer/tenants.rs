@@ -1,16 +1,14 @@
-//! Tenants and landlords (ADR430): who owns the county's rented homes, what they charge, whom they put out, and
-//! the controls that meet a landlord's tenants, call a rent strike there or end one.
+//! Tenants and landlords (ADR430): who owns the county's rented homes, what they charge and whom they put out.
+//! `tenant_cards` lays the landlords we can organize against, each with what we can do at its homes.
 //!
 //! The reading shows what the public can see: rents, the court's docket, the mortgages on the county's register
 //! and the tenants' own count of their committee. It reads only the organizer view of the live period. How many homes
 //! must hold back their rent before a landlord gives way comes with that view: the engine plays the strike out by
 //! its own rules (ADR434), and nothing here works it out again.
-use super::ui::{self, DetailControls, OrganizerAction};
+use super::ui::OrganizerAction;
 use super::{OrganizerClient, OrganizerInspector};
 use crate::human_numbers;
 use crate::observer::ObserverSession;
-use crate::observer_io::ObserverSet;
-use crate::observer_theme as theme;
 use babylon_persistence::runtime_session::OrganizerView;
 use babylon_practice_contract::{
     self as contract, CausalEvent, EventDecision, LandlordPeriodBody, OrganizerChoice,
@@ -18,7 +16,6 @@ use babylon_practice_contract::{
     OrganizerTenantActKind, HOMES_EVICTED, HOMES_FILED, HOMES_RECEIVER, HOMES_STRIKE_ENDED,
     HOMES_STRIKE_LOST, HOMES_STRIKE_WON,
 };
-use bevy::prelude::*;
 use std::fmt::Write as _;
 
 /// The title of the reading, and the label of the board's control that opens it.
@@ -75,7 +72,8 @@ pub(super) fn has_entry(client: &OrganizerClient, session: &ObserverSession) -> 
         .is_some_and(|view| !view.county_landlords.is_empty())
 }
 
-fn known(view: &OrganizerView, landlord: u64) -> Option<&OrganizerLandlord> {
+/// A landlord's figures as the last period closed, once one has.
+pub(super) fn known(view: &OrganizerView, landlord: u64) -> Option<&OrganizerLandlord> {
     view.landlords.iter().find(|row| row.landlord == landlord)
 }
 
@@ -141,7 +139,7 @@ fn name_within(view: &OrganizerView, landlord: u64) -> String {
 }
 
 /// The homes that must pay for a landlord to meet its lender, at the rent its tenants pay.
-fn homes_its_lender_needs(row: &OrganizerLandlord) -> Option<u64> {
+pub(super) fn homes_its_lender_needs(row: &OrganizerLandlord) -> Option<u64> {
     if row.mortgage_due_micros <= 0 || row.sitting_rent_micros <= 0 {
         return None;
     }
@@ -180,7 +178,7 @@ pub(super) fn strike_terms(view: &OrganizerView, landlord: u64) -> String {
     )
 }
 
-fn homes(count: u64) -> String {
+pub(super) fn homes(count: u64) -> String {
     format!(
         "{} {}",
         human_numbers::grouped(u128::from(count)),
@@ -274,7 +272,7 @@ impl HomesNews {
     }
 }
 
-fn households(count: u64) -> String {
+pub(super) fn households(count: u64) -> String {
     format!(
         "{} {}",
         human_numbers::grouped(u128::from(count)),
@@ -287,7 +285,7 @@ fn households(count: u64) -> String {
 }
 
 /// What the period's close says of a rent strike there, or none where no strike stood.
-fn strike_news(name: &str, row: &OrganizerLandlord) -> Option<String> {
+pub(super) fn strike_news(name: &str, row: &OrganizerLandlord) -> Option<String> {
     if let Some(end) = row.strike_end {
         return Some(match end {
             OrganizerRentStrikeEnd::Won => format!(
@@ -479,21 +477,18 @@ pub(super) fn reading(client: &OrganizerClient, session: &ObserverSession) -> St
     }
     let sum =
         |field: fn(&OrganizerLandlord) -> u64| -> u64 { view.landlords.iter().map(field).sum() };
-    let mut text = format!("{QUESTION}\n\nRead at period {}", view.period);
     if view.landlords.is_empty() {
-        text.push_str(" · rents, debts and evictions show once the first period closes");
-    } else {
-        let _ = write!(
-            text,
-            " · of the county's {} let, {} behind on rent; landlords filed on {} and the court's officers put {} out this period",
-            homes(sum(|row| row.let_homes)),
-            homes(sum(|row| row.behind)),
-            homes(sum(|row| row.filed)),
-            households(sum(|row| row.evicted))
-        );
+        return String::new();
     }
+    let mut text = format!(
+        "Of the county's {} let, {} are behind on rent. In period {} landlords filed to evict from {}, and the court's officers put {} out.",
+        homes(sum(|row| row.let_homes)),
+        human_numbers::grouped(u128::from(sum(|row| row.behind))),
+        view.period,
+        homes(sum(|row| row.filed)),
+        households(sum(|row| row.evicted))
+    );
     append_the_many(&mut text, view);
-    text.push_str("\n\nLANDLORDS WE CAN ORGANIZE AGAINST");
     text
 }
 
@@ -538,88 +533,6 @@ pub(super) fn landlord_panel(decision: &EventDecision) -> Option<String> {
     )
 }
 
-/// What the rows show: the hours of a visit, and each landlord with its figures once a period has closed.
-type Shown = (
-    u64,
-    Vec<(OrganizerCountyLandlord, Option<OrganizerLandlord>)>,
-);
-
-/// The panel that holds one row of acts for each landlord with one door to knock at.
-#[derive(Component, Default)]
-pub(super) struct LandlordRows {
-    shown: Option<Shown>,
-}
-
-/// The panel of rows, empty until a view names the county's landlords.
-pub(super) fn spawn_rows(body: &mut ChildSpawnerCommands) {
-    body.spawn((
-        ui::column(),
-        DetailControls(OrganizerInspector::Tenants),
-        LandlordRows::default(),
-    ));
-}
-
-/// Rebuilds the rows when the view names other landlords, other figures of theirs or other hours.
-fn sync_rows(
-    client: Res<OrganizerClient>,
-    mut panels: Query<(Entity, &mut LandlordRows)>,
-    mut commands: Commands,
-) {
-    let shown = client.view.as_ref().map(|view| {
-        let rows = view.county_landlords.iter().filter(|row| !row.many);
-        let rows = rows.map(|row| (row.clone(), known(view, row.landlord).cloned()));
-        (view.contact_hours, rows.collect::<Vec<_>>())
-    });
-    for (panel, mut rows) in &mut panels {
-        if rows.shown == shown {
-            continue;
-        }
-        rows.shown.clone_from(&shown);
-        commands.entity(panel).despawn_related::<Children>();
-        let Some((hours, landlords)) = &shown else {
-            continue;
-        };
-        commands.entity(panel).with_children(|panel| {
-            for (row, figures) in landlords {
-                spawn_row(panel, row, figures.as_ref(), *hours);
-            }
-        });
-    }
-}
-
-/// One landlord: its name and figures, and under them what we can do at its homes.
-fn spawn_row(
-    panel: &mut ChildSpawnerCommands,
-    row: &OrganizerCountyLandlord,
-    figures: Option<&OrganizerLandlord>,
-    hours: u64,
-) {
-    let landlord = row.landlord;
-    let mut reading = String::new();
-    append_landlord(&mut reading, figures, row);
-    panel.spawn(ui::column()).with_children(|entry| {
-        entry.spawn(ui::text(reading.trim_start(), 15.0, theme::PAPER));
-        entry.spawn(ui::row()).with_children(|acts| {
-            for (label, choice) in [
-                (
-                    format!("Meet the tenants · {hours} hours"),
-                    OrganizerChoice::MeetTenants { landlord },
-                ),
-                (
-                    format!("Call a rent strike · {hours} hours"),
-                    OrganizerChoice::CallRentStrike { landlord },
-                ),
-                (
-                    "End the rent strike".to_owned(),
-                    OrganizerChoice::EndRentStrike { landlord },
-                ),
-            ] {
-                ui::button(acts, &label, OrganizerAction::Choose(choice));
-            }
-        });
-    });
-}
-
 /// Why an act at a landlord's homes cannot be ordered.
 pub(super) const fn refusal_words(value: OrganizerRefusal) -> &'static str {
     match value {
@@ -636,11 +549,6 @@ pub(super) const fn refusal_words(value: OrganizerRefusal) -> &'static str {
         OrganizerRefusal::NoRentStrike => "No rent strike stands there to end.",
         _ => "This ruling is unavailable under the current action contract.",
     }
-}
-
-/// Registers the rows' rebuild.
-pub(super) fn install(app: &mut App) {
-    app.add_systems(Update, sync_rows.in_set(ObserverSet::Paint));
 }
 
 #[cfg(test)]

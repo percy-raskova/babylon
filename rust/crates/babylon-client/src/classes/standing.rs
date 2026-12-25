@@ -19,7 +19,6 @@
 //! It is placed, not pulled: no force moves a ball, and each stands where its people do.
 
 use babylon_kernel::economic_identity::EconomicFunction;
-use babylon_persistence::national_household_allocation::HouseholdBudgetKey;
 use babylon_persistence::observer_reader::{
     ClassOrientation, ClassRelation, CountyClassGraph, HouseholdGroup, MovementStanding,
 };
@@ -29,6 +28,7 @@ use std::collections::BTreeMap;
 use std::f32::consts::{PI, TAU};
 
 use super::mapping;
+use crate::household_names;
 use crate::human_numbers;
 use crate::tooltip;
 
@@ -160,6 +160,12 @@ pub(crate) struct Well {
     pub(crate) hours: u64,
 }
 
+/// Whether the class rules set the hours of Φ. Until they do (PER-425), Φ hangs over the plate with no figure beside
+/// it: what the game reads today is not yet the hours the world's average pay buys. The hours are still summed and
+/// still set its size. The class rules store the hours each class gave on its body, so once they are in this is a
+/// reading of the period and not a constant.
+pub(crate) const CLASS_RULES_IN: bool = false;
+
 /// A side that commands hours of work.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub(crate) enum BodyKind {
@@ -261,6 +267,8 @@ pub(crate) struct Tie {
 /// The other side of the class plate, for one committed full reading.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Standing {
+    /// Whether a figure of Φ shows: see [`CLASS_RULES_IN`].
+    pub(crate) phi_counts: bool,
     pub(crate) wells: [Well; 3],
     pub(crate) bodies: Vec<Body>,
     pub(crate) particles: Vec<Particle>,
@@ -279,18 +287,10 @@ pub(crate) struct Standing {
 
 /// The plain name of a household group.
 fn group_name(group: &HouseholdGroup) -> String {
-    match group.budget {
-        Some(HouseholdBudgetKey::EarningNonowner) => "Paid households",
-        Some(HouseholdBudgetKey::EarningOwner) => "Paid households with a business",
-        Some(HouseholdBudgetKey::NoEarnerNonowner) => "Households nobody pays",
-        Some(HouseholdBudgetKey::NoEarnerOwner) => "Business owners nobody pays",
-        Some(HouseholdBudgetKey::CollectiveResidence) => "Shelters and group homes",
-        Some(HouseholdBudgetKey::PooledExternal) => "People outside the county",
-        Some(HouseholdBudgetKey::EarningLowerPaidHalf) => "The lower-paid half",
-        Some(HouseholdBudgetKey::EarningBetterPaidForty) => "The better-paid 40%",
-        None => return group.name.clone(),
-    }
-    .to_owned()
+    group.budget.map_or_else(
+        || group.name.clone(),
+        |key| household_names::name(key).to_owned(),
+    )
 }
 
 /// `money` in millionths of the hours the group's own wages buy; `None` where it has none.
@@ -505,6 +505,7 @@ impl Standing {
         }
         let balls = balls(&particles, depths_of(&wells));
         Self {
+            phi_counts: CLASS_RULES_IN,
             balls,
             wells,
             bodies,
@@ -655,6 +656,9 @@ impl Standing {
             .find(|body| body.kind == kind)
             .map_or(0, |body| body.hours);
         let mut lines = vec![match kind {
+            BodyKind::Phi if !self.phi_counts => {
+                "Hands the county's people more than their own labor, profit included.".to_owned()
+            }
             BodyKind::Phi => format!(
                 "Hands the county's people {} a turn beyond their own labor, profit included.",
                 hours(commanded.into())
@@ -682,8 +686,17 @@ impl Standing {
         lines
     }
 
+    /// What a body is called on the plate, over the hours it commands. Φ has no figure before the class rules set it.
+    pub(crate) fn body_name(&self, body: &Body) -> String {
+        let name = body.kind.name();
+        if body.kind == BodyKind::Phi && !self.phi_counts {
+            return name.to_owned();
+        }
+        format!("{name}\n{}", hours(body.hours.into()))
+    }
+
     /// The words of a particle's tooltip.
-    pub(crate) fn particle_lines(particle: &Particle) -> Vec<String> {
+    pub(crate) fn particle_lines(&self, particle: &Particle) -> Vec<String> {
         let split = &particle.split;
         let mut lines = vec![counted_people(particle.persons)];
         let stands: Vec<String> = WellKind::ALL
@@ -711,6 +724,10 @@ impl Standing {
             ));
         }
         for pull in &particle.pulls {
+            if pull.from == BodyKind::Phi && !self.phi_counts {
+                lines.push("The order pays them more than their own labor".to_owned());
+                continue;
+            }
             let money = human_numbers::currency_to_dollar(pull.money_micros.into());
             let what = match pull.from {
                 BodyKind::Phi => "beyond their own labor",

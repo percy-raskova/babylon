@@ -1226,7 +1226,7 @@ pub(super) fn visible(
         action,
         OrganizerAction::ArchiveWorkplace | OrganizerAction::ArchiveSelection
     ) {
-        return view == Some(Workspace::Organizer) || open.is_reading();
+        return (view == Some(Workspace::Organizer) || open.is_reading()) && !is_a_board(open);
     }
     if matches!(
         action,
@@ -1237,13 +1237,15 @@ pub(super) fn visible(
     ) {
         return view == Some(Workspace::Organizer) && open == OrganizerInspector::Evidence;
     }
+    if matches!(action, OrganizerAction::CloseInspector) {
+        return open.is_reading();
+    }
+    // The ways into the Archive belong to the readings of our own record, not under every board.
     if matches!(
         action,
-        OrganizerAction::CloseInspector
-            | OrganizerAction::ArchiveOrganization
-            | OrganizerAction::OpenOrganizationWiki
+        OrganizerAction::ArchiveOrganization | OrganizerAction::OpenOrganizationWiki
     ) {
-        return open.is_reading();
+        return open.is_reading() && !is_a_board(open);
     }
     if matches!(action, OrganizerAction::Inspect(reading) if board::lists(reading)) {
         return view == Some(Workspace::Organizer) && open.lists_boards();
@@ -1251,6 +1253,11 @@ pub(super) fn visible(
     // A tooltip link is followed from the board and from a reading alike.
     let from_a_reading_too = matches!(action, OrganizerAction::OpenWikiPage(_));
     view == Some(Workspace::Organizer) && (from_a_reading_too || !open.is_reading())
+}
+
+/// Whether `open` is a board, or the second page of one.
+fn is_a_board(open: OrganizerInspector) -> bool {
+    board::lists(open) || open == OrganizerInspector::PrisonRoll
 }
 
 fn link_enabled(link: DatedLink, client: &OrganizerClient, session: &ObserverSession) -> bool {
@@ -2405,6 +2412,9 @@ fn paint_buttons(scope: &Scope, buttons: &mut PaintedButtons) {
                     | OrganizerAction::KeepPlaying
                     | OrganizerAction::DraftFromReport
                     | OrganizerAction::PreparePartnerOffer
+                    | OrganizerAction::ArchiveWorkplace
+                    | OrganizerAction::ArchiveOrganization
+                    | OrganizerAction::OpenOrganizationWiki
                     | OrganizerAction::Choose(OrganizerChoice::InviteToHearing(_))
                     | OrganizerAction::RosterPage(_)
                     | OrganizerAction::ChooseRosterSlot(_)

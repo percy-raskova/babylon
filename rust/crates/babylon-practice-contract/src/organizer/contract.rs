@@ -1287,6 +1287,7 @@ pub fn organizer_view(
         inquiry_hours: config.inquiry_hours,
         contact_hours: config.contact_hours,
         public_workplace_contact: false,
+        reports_maintenance: config.workplace_partner.permits_maintenance_report,
         content_digest: config.content_digest,
         resource_digest: organizer_resource_digest()?,
         standing: state.standing.clone(),

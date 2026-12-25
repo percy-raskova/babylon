@@ -142,8 +142,8 @@ const ALLOWLIST: &[(&str, &[&str], &str)] = &[
     (
         "E-TYPE-010",
         &["babylon-bsl/src/domain.rs", "babylon-bsl/src/scope.rs"],
-        "bsl-language.rst:733,854,936 — a foreign node type read outside a fold body over \
-         that type is E-TYPE-010 at both the domain-resolution site and foreign-field scoping",
+        "bsl-language.rst:733,854,936 — a binding of a foreign node type is E-TYPE-010 at \
+         both the domain-resolution site and field scoping",
     ),
     (
         "E-TYPE-011",

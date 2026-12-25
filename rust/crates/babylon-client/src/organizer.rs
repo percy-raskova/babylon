@@ -181,6 +181,7 @@ pub(crate) mod tests {
             inquiry_hours: 12,
             contact_hours: 8,
             public_workplace_contact: false,
+            reports_maintenance: false,
             content_digest: [2; 32],
             resource_digest: [3; 32],
             standing: OrganizerStandingWork {

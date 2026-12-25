@@ -5299,6 +5299,81 @@ fn record_game_opening_demand() {
     record_opening_demand(RecordedWorld::Game);
 }
 
+/// The table and the owners' money a side file holds.
+fn recorded_side(text: &str) -> (Table, BTreeMap<String, u64>) {
+    let side: toml::Value = toml::from_str(text).expect("the side file parses");
+    let units = |row: &toml::Value, field: &str| {
+        let value = row[field].as_integer().expect("a row holds a whole number");
+        u64::try_from(value).expect("a row holds no negative number")
+    };
+    let name = |row: &toml::Value, field: &str| {
+        row[field].as_str().expect("a row names itself").to_owned()
+    };
+    let rows = |value: &toml::Value| value.as_array().expect("the rows are a list").clone();
+    let opening = &side["opening_custom"];
+    let product = |row: &toml::Value| {
+        let named = name(row, "product");
+        national_economy::DEMAND_PRODUCTS
+            .into_iter()
+            .find(|product| *product == named)
+            .unwrap_or_else(|| panic!("the table names {named}"))
+    };
+    let table = rows(&opening["demand"])
+        .iter()
+        .map(|row| ((name(row, "place"), product(row)), units(row, "units")))
+        .collect();
+    let cash = rows(&opening["cash"])
+        .iter()
+        .map(|row| (name(row, "household"), units(row, "micros")))
+        .collect();
+    (table, cash)
+}
+
+/// How far the first period of a new national game buys from the table its shops and services opened with: each
+/// product's units in the counties and abroad, and what the owners were paid beside what they opened with.
+/// Run it before `record_game_opening_demand`, to see whether the record is due. It plays one round:
+///
+/// ```text
+/// cargo test --release -p babylon-persistence --test national_household_units --locked -- \
+///     --ignored --exact --nocapture how_far_the_game_opens_from_its_record
+/// ```
+#[test]
+#[ignore = "measures; run by name"]
+fn how_far_the_game_opens_from_its_record() {
+    let played = play_round(RecordedWorld::Game, OPENING_GAME);
+    let (table, cash) =
+        recorded_side(std::str::from_utf8(OPENING_GAME).expect("the side file is text"));
+    let recorded = demand_record::table(&played.opening, &played.reading);
+    let paid = cash_rows_of(&played.opening, &played.paid);
+    for (scope, places) in [
+        ("counties", Counties::domestic(&played.opening)),
+        ("abroad", Counties::abroad(&played.opening)),
+    ] {
+        let (was, now) = (places.totals(&table), places.totals(&recorded));
+        for (product, was) in &was {
+            println!(
+                "FIT {scope} {product}: record {was}, now {}, ppm {}",
+                now[product],
+                now[product] * 1_000_000 / (*was).max(1)
+            );
+        }
+        let mut moved: Vec<_> = recorded
+            .iter()
+            .filter(|((place, _), _)| places.places.contains(place))
+            .map(|(pair, now)| (table.get(pair).copied().unwrap_or(0), *now, pair))
+            .collect();
+        moved.sort_by_key(|(was, now, _)| std::cmp::Reverse(was.abs_diff(*now)));
+        for (was, now, (place, product)) in moved.into_iter().take(12) {
+            println!("FIT {scope} most moved {place} {product}: record {was}, now {now}");
+        }
+        println!(
+            "FIT {scope} owners' money: record {}, now {}",
+            places.money(&cash),
+            places.money(&paid)
+        );
+    }
+}
+
 fn record_opening_demand(world: RecordedWorld) {
     let mut played = play_round(world, world.first_side());
     let base = played.opening.clone();

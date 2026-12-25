@@ -1233,6 +1233,10 @@ pub struct OrganizerView {
     pub contact_hours: u64,
     /// The captured venue publishes an actually completed workplace contact.
     pub public_workplace_contact: bool,
+    /// Whether the workplace partner may say what maintenance the workplace got. Where it may not, the
+    /// question has no answer in this campaign and nobody offers it. A `false` is not written.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub reports_maintenance: bool,
     pub content_digest: [u8; 32],
     pub resource_digest: [u8; 32],
     pub standing: OrganizerStandingWork,

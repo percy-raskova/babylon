@@ -1,0 +1,69 @@
+ADR468_a_rule_reads_whose_number_it_says_and_counts_whole_people:
+  status: accepted
+  date: '2026-12-24'
+  title: A rule says whose number it reads inside a loop, an int field takes whole numbers alone, and nobody offers a question that no one may answer
+  issue: PER-393
+  evidence_class: Derived (R1 and R2 follow from what evaluation and the save already do; R2's zero is a designed bound)
+  authority:
+    - >-
+      Director, 2026-12-17: moddability is part of the game, so the rule
+      language is required.
+    - >-
+      Director, 2026-12-24, on the clean-up of the repository: tests are to be
+      "not like reward hacking". The clean-up's review of the rule language
+      found R1's and R2's faults, and its review of the client found R3's.
+  context: |
+    The rule language's reference gave a field named in a rule's bindings the
+    element's number inside a loop over that type. The loader accepted the
+    form. Evaluation holds a binding once, for the rule's own subject, so each
+    turn of the loop added the subject's own number again, without a word.
+
+    A rule could write 2.5 or -3 into a count of people. The save refuses the
+    fraction when it stores the period, long after the rule and without its
+    name. It stored the -3.
+
+    "Ask about maintenance" costs the organization its hours. In the national
+    game no partner may say what maintenance a workplace got, and there is no
+    maintenance service to say it of, so the answer was always nothing.
+
+    No rule that the game ships used either form, and no open branch did.
+  decision: |
+    R1. A `:field` binding reads the rule's subject and nothing else. One of
+    another node type is E-TYPE-010 wherever it is referenced. One of the
+    subject's own type is E-TYPE-013 inside a body over that type: it could
+    mean the subject's number or the element's. The author writes
+    `(field-of self ...)` or `(field-of it ...)`, and the refusal says so.
+
+    R2. An `int` field takes a whole number that binary64 holds exactly. An
+    `int extensive` field counts something, so it takes nothing below zero. A
+    write that breaks either is E-EVAL-020 where the rule makes it. An
+    `int intensive` field may go below zero.
+
+    R3. A view says whether the workplace partner may report maintenance, and
+    the list of what the organization can do leaves the question out where it
+    may not. The Michigan game keeps it.
+  alternatives_rejected:
+    - >-
+      Make the binding read the element inside a loop, as the reference said:
+      one name would then hold two numbers in one rule, and the reference
+      already has a form that says which.
+    - >-
+      Round or clamp what a rule writes: a rule that makes half a person is
+      wrong, and the player would never hear of it.
+    - >-
+      Let the national partners report maintenance: nothing in that game
+      delivers any.
+  consequences: |
+    A mod that used the loop form is refused when a new game starts, with the
+    line to write in its place. Games already saved run the rules they
+    captured, and those are the shipped ones.
+  verification: |
+    a_field_of_the_subjects_type_inside_a_body_over_that_type_is_e_type_013,
+    a_foreign_field_is_e_type_010_inside_a_body_too and
+    an_int_field_takes_whole_numbers_and_a_count_stays_at_zero_or_above hold R1
+    and R2. a_question_that_nobody_may_answer_is_not_on_the_list holds R3.
+    The shipped rules load, every test of the rule language, of the turn and of
+    the window passes, and a national game saved at turn 22 played its next
+    two turns with neither refusal.
+  related:
+    - ADR467_a_saved_world_writes_each_name_once

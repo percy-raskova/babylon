@@ -236,6 +236,22 @@ fn members_take_in_those_outside_then_those_in_shelters() {
 }
 
 #[test]
+fn members_take_in_households_that_found_no_home_in_the_period() {
+    // Half of those without a home find one in the period, so half of the households taken in before they looked
+    // would be gone at its close, and half of the members' hours with them.
+    let mut book = put_out();
+    book.terms.after.shelter_bps = 0;
+    let waiting = &mut book.groups[0].waiting;
+    waiting.shelter = waiting.all();
+    waiting.saving[SAVE_STEPS - 1] = waiting.all() / 2;
+    book.taking_in = 4 * book.terms.after.host_hours;
+    period(&mut book, 6_000);
+    let waiting = book.groups[0].waiting;
+    assert!(waiting.housed > 0, "{waiting:?}");
+    assert_eq!(waiting.hosted, 4, "{waiting:?}");
+}
+
+#[test]
 fn pay_that_does_not_carry_the_rent_keeps_a_household_out() {
     let terms = AfterTerms {
         spread_bps: [0, 100, 400, 1_000, 3_000, 6_000, 9_000],

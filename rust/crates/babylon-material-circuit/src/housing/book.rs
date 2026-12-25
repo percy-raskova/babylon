@@ -471,8 +471,6 @@ impl Book {
             landlord.settle(terms)?;
         }
         self.settle_payments(&mut payments)?;
-        let hours = std::mem::take(&mut self.taking_in);
-        self.take_in(hours);
         self.tenants_move();
         for group in 0..self.groups.len() {
             let household = AccountId::Household(self.groups[group].principal);

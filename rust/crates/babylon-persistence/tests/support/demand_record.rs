@@ -12,6 +12,7 @@ use babylon_persistence::economic_catalog::EconomicOpening;
 use babylon_persistence::national_economy::DEMAND_PRODUCTS;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
+use toml::Value;
 
 /// A pair moves no more than this many parts in a million between two rounds, and the units counted twice are no
 /// more than this share of a figure, for the recorder to rest.
@@ -409,10 +410,10 @@ pub fn side_text(note: &str, table: &Table, cash: &BTreeMap<String, u64>) -> Str
 pub fn read_side(text: &str) -> (Table, BTreeMap<String, u64>) {
     let side: toml::Table = text.parse().expect("the side file is TOML");
     let custom = side["opening_custom"].as_table().expect("the settings");
-    let whole = |value: &toml::Value| {
+    let whole = |value: &Value| {
         u64::try_from(value.as_integer().expect("a whole number")).expect("not under nothing")
     };
-    let word = |value: &toml::Value| value.as_str().expect("a word").to_owned();
+    let word = |value: &Value| value.as_str().expect("a word").to_owned();
     let demand = custom["demand"].as_array().expect("the demand rows");
     let table = demand
         .iter()

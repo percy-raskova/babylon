@@ -333,6 +333,9 @@ pub(super) struct PlantTables {
     suppliers: BTreeMap<Product, Vec<SiteId>>,
     /// Whether the test of inputs reads every supplier (`restart_reads_every_supplier`).
     every_supplier: bool,
+    /// Whether a supplier counts for the machines it does not plan to use
+    /// (`restart_counts_orders_and_idle_machines`).
+    idle_machines: bool,
     /// Whether an input nobody offers costs nothing (`restart_prices_unoffered_input_free`).
     unoffered_free: bool,
     /// The first output of each process: good, unit and units a batch.
@@ -369,6 +372,8 @@ impl PlantTables {
         Self {
             suppliers,
             every_supplier: policy.is_some_and(|policy| policy.restart_reads_every_supplier),
+            idle_machines: policy
+                .is_some_and(|policy| policy.restart_counts_orders_and_idle_machines),
             unoffered_free: policy.is_some_and(|policy| policy.restart_prices_unoffered_input_free),
             process_at: first_by(
                 &recurring.production,
@@ -524,10 +529,46 @@ impl PeriodTables {
     }
 }
 
+/// What buyers have on order with each maker and it has not sent, beyond the stock it holds of the product; empty
+/// where the policy does not ask the restart to count orders (`restart_counts_orders_and_idle_machines`).
+fn orders_it_cannot_fill(
+    catalog: &MaterialCatalog,
+    state: &MaterialCircuitState,
+    held: &BTreeMap<Product, u64>,
+) -> Result<BTreeMap<Product, u64>> {
+    let mut waiting: BTreeMap<Product, u64> = BTreeMap::new();
+    let asked = catalog
+        .market_clearing
+        .as_ref()
+        .is_some_and(|policy| policy.restart_counts_orders_and_idle_machines);
+    if !asked {
+        return Ok(waiting);
+    }
+    for order in &state.orders {
+        let unsent = order
+            .ordered
+            .checked_sub(order.shipped)
+            .ok_or(MaterialCircuitError::OrderInvariant)?;
+        let units = waiting
+            .entry((order.supplier_site_id, order.good_id, order.unit_id))
+            .or_insert(0);
+        *units = units
+            .checked_add(unsent)
+            .ok_or(MaterialCircuitError::Arithmetic)?;
+    }
+    for (product, units) in &mut waiting {
+        *units = units.saturating_sub(held.get(product).copied().unwrap_or(0));
+    }
+    Ok(waiting)
+}
+
 /// What the restart reads of the state's own books: they stand through the restart.
 pub(super) struct LedgerTables {
     /// The units each site holds of each product.
     pub(super) held: BTreeMap<Product, u64>,
+    /// The units of each product its buyers have on order and its stock does not cover
+    /// (`restart_counts_orders_and_idle_machines`).
+    waiting: BTreeMap<Product, u64>,
     /// The holder of the first ownership claim of each workplace.
     holder: BTreeMap<SiteId, AccountId>,
     /// The sites named as recipients of an operating grant by some public allocation.
@@ -539,7 +580,11 @@ pub(super) struct LedgerTables {
 }
 
 impl LedgerTables {
-    fn of(state: &MaterialCircuitState, economy: &MonetaryCircuit) -> Result<Self> {
+    fn of(
+        catalog: &MaterialCatalog,
+        state: &MaterialCircuitState,
+        economy: &MonetaryCircuit,
+    ) -> Result<Self> {
         let mut held: BTreeMap<Product, u64> = BTreeMap::new();
         for row in &state.inventory {
             let units = held
@@ -553,6 +598,7 @@ impl LedgerTables {
             *largest = (*largest).max(wage);
         }
         Ok(Self {
+            waiting: orders_it_cannot_fill(catalog, state, &held)?,
             held,
             holder: first_by(
                 &economy.financial.ownership,
@@ -602,7 +648,7 @@ impl CloseTables {
                 &crate::technique::labour_rows(catalog, &transition.state)?,
             ),
             period: PeriodTables::of(transition),
-            ledger: LedgerTables::of(&transition.state, economy)?,
+            ledger: LedgerTables::of(catalog, &transition.state, economy)?,
             owing: Owing::of(&economy.financial.bills)?,
         })
     }
@@ -1012,7 +1058,8 @@ fn needs_of(tables: &CloseTables, site: SiteId, line: &Line) -> Vec<(GoodId, Uni
 /// Whether `needs`, the inputs of one batch of a line of `site`, can be had at this close: it holds each, or each
 /// it lacks is made by a supplier that employs people and made it in the period that closed, and that the bound
 /// of this close lets it buy: what the supplier plans to make for the next period (capped at nameplate and at its
-/// own bound) less what its other buyers took, within the policy's caps for a service.
+/// own bound; where the policy counts idle machines, what they could make too) less what its other buyers took,
+/// within the policy's caps for a service.
 fn inputs_can_be_had(
     catalog: &MaterialCatalog,
     transition: &MaterialCircuitTransition,
@@ -1119,8 +1166,22 @@ fn supplier_rows(
     }
 }
 
-/// What a supplier plans to make of a product for the next period, when it works and made the product in the
-/// period that closed; `None` when it does not.
+/// The batches a supplier counts for: its plan, within its machines and within `own`, what the bound of this close
+/// leaves of it. A plan follows what was sold, so it leaves nothing for a buyer that was shut. With `idle_machines` a
+/// supplier whose plan the bound leaves whole lacks nothing but buyers and counts for all its machines run; one whose
+/// plan is cut is short itself.
+fn batches_it_could_run(idle_machines: bool, nameplate: u64, plan: u64, own: Option<u64>) -> u64 {
+    let planned = plan.min(nameplate);
+    let left = own.map_or(planned, |own| planned.min(own));
+    if idle_machines && left == planned {
+        nameplate
+    } else {
+        left
+    }
+}
+
+/// What a supplier plans to make of a product for the next period, or could with the machines it has where the
+/// policy counts them, when it works and made the product in the period that closed; `None` when it does not.
 fn planned_by(
     catalog: &MaterialCatalog,
     transition: &MaterialCircuitTransition,
@@ -1153,16 +1214,9 @@ fn planned_by(
             supplier,
             bound.next_period,
         )?;
-        let mut batches = tables
-            .plant
-            .planned
-            .get(&process)
-            .copied()
-            .unwrap_or(0)
-            .min(nameplate);
-        if let Some(&(own, _)) = bound.process.get(&process) {
-            batches = batches.min(own);
-        }
+        let plan = tables.plant.planned.get(&process).copied().unwrap_or(0);
+        let own = bound.process.get(&process).map(|&(own, _)| own);
+        let batches = batches_it_could_run(tables.plant.idle_machines, nameplate, plan, own);
         planned = batches
             .checked_mul(per_batch)
             .and_then(|made| planned.checked_add(made))
@@ -1200,14 +1254,20 @@ fn taken_by_others(
 }
 
 /// What was turned away of a line: a maker's, every market receipt of the site; a merchant's, those of its own
-/// good. The quantity each market wanted at the quote less what it sold.
+/// good. The quantity each market wanted at the quote less what it sold. Of a maker, also what its buyers have on
+/// order that its stock does not cover, where the restart counts orders.
 pub(super) fn turned_of(tables: &CloseTables, site: SiteId, line: Option<&Line>) -> Result<u64> {
+    let waiting = product_of(tables, site)
+        .filter(|_| tables.plant.process_at.contains_key(&site))
+        .and_then(|(good, unit)| tables.ledger.waiting.get(&(site, good, unit)))
+        .copied()
+        .unwrap_or(0);
     rows_at(&tables.period.clearings, &site)
         .iter()
         .filter(|&&(good, unit, _, _)| {
             line.is_none_or(|line| line.maker || (line.good, line.unit) == (good, unit))
         })
-        .try_fold(0_u64, |sum, &(_, _, demand, sold)| {
+        .try_fold(waiting, |sum, &(_, _, demand, sold)| {
             let short = demand.checked_sub(sold)?;
             sum.checked_add(short)
         })
@@ -1784,9 +1844,9 @@ mod tests {
             GoodsPriceCostEvidence, HouseholdTimeAccounting, LaborCompensation, LogisticsNodeId,
             MarketClearingPolicy, MarketClearingReceipt, MarketMoment, MaterialCatalogDefinition,
             MemberLaborCapacityRow, MerchantHandling, MerchantHandlingCoefficient, MerchantRole,
-            MonetaryBook, OwnershipClaim, PriceDecision, PriceReceipt, ReplenishmentPolicy,
-            RouteId, SellerOffer, ServiceStage, SiteLogisticsNode, StaffingMemberId, SupplierRoute,
-            SupplierTransport,
+            MonetaryBook, OrderAccessMode, OrderId, OwnershipClaim, PriceDecision, PriceReceipt,
+            ReplenishmentPolicy, RouteId, SellerOffer, ServiceStage, SiteLogisticsNode,
+            StaffingMemberId, SupplierRoute, SupplierTransport,
         };
 
         const STOPPED: u32 = 2_500;
@@ -1885,6 +1945,7 @@ mod tests {
                     restock_soonest_maker_first: false,
                     public_budgets_spend_idle_cash: false,
                     restart_reads_every_supplier: false,
+                    restart_counts_orders_and_idle_machines: false,
                     restart_prices_unoffered_input_free: false,
                     owners_put_in_wages: false,
                     equipment_on_order_at_opening: false,
@@ -1908,6 +1969,7 @@ mod tests {
                     households_budget_each_want: false,
                     households_limit_each_unit: false,
                     hands_go_where_they_pay: false,
+                    equipment_soonest_maker_first: false,
                     public_debt: None,
                     household_shares: Vec::new(),
                     seller_reaches: Vec::new(),
@@ -2173,7 +2235,7 @@ mod tests {
             let CircuitAccounting::Monetary(economy) = &state.accounting else {
                 panic!("the fixture is monetary");
             };
-            let tables = LedgerTables::of(&state, economy)?;
+            let tables = LedgerTables::of(&catalog(2), &state, economy)?;
             assert_eq!(
                 tables.rate,
                 BTreeMap::from([(workplace(1), 1_000_000), (workplace(2), 1_000_000)])
@@ -3178,6 +3240,107 @@ mod tests {
             );
             let (catalog, mut transition, mut bound) = maker_without_cash(true, dollars(1_000))?;
             transition.market_clearings.clear();
+            assert_eq!(
+                close_without_cash(&catalog, &mut transition, &mut bound)?,
+                []
+            );
+            Ok(())
+        }
+
+        /// A supplier with ten batches of machines and a plan of six.
+        #[test]
+        fn a_supplier_counts_for_machines_it_has_no_buyers_for() {
+            assert_eq!(batches_it_could_run(false, 10, 6, Some(6)), 6);
+            assert_eq!(batches_it_could_run(true, 10, 6, Some(6)), 10);
+            assert_eq!(batches_it_could_run(true, 10, 6, None), 10);
+            // Its inputs or its money leave it four of the six: it has nothing over for another buyer.
+            assert_eq!(batches_it_could_run(true, 10, 6, Some(4)), 4);
+            // A full supplier counts for what it runs and no more.
+            assert_eq!(batches_it_could_run(true, 10, 14, Some(10)), 10);
+        }
+
+        /// The maker without cash sells by order, as a maker of machines does: no market of it cleared in the period.
+        /// Its buyers ordered twelve units, it sent two and holds three, so seven wait. The catalog counts orders when
+        /// `counting`.
+        fn maker_with_orders(
+            counting: bool,
+        ) -> Result<(MaterialCatalog, MaterialCircuitTransition, HiringBound)> {
+            let (catalog, mut transition, bound) = maker_without_cash(true, dollars(1_000))?;
+            let mut definition = catalog.into_definition();
+            if let Some(policy) = definition.market_clearing.as_mut() {
+                policy.restart_counts_orders_and_idle_machines = counting;
+            }
+            transition.market_clearings.clear();
+            for (buyer, ordered, shipped) in [(2, 8, 2), (3, 4, 0)] {
+                transition.state.orders.push(crate::OrderRow {
+                    order_id: OrderId::from_bytes([buyer; 32]),
+                    access_mode: OrderAccessMode::CommoditySale,
+                    buyer_site_id: workplace(u32::from(buyer)),
+                    supplier_site_id: workplace(1),
+                    good_id: good(),
+                    unit_id: unit(),
+                    ordered,
+                    shipped,
+                    lost: 0,
+                    delivered: 0,
+                    realized: 0,
+                });
+            }
+            transition.state.inventory.push(crate::InventoryRow {
+                site_id: workplace(1),
+                good_id: good(),
+                unit_id: unit(),
+                quantity: 3,
+            });
+            transition
+                .state
+                .inventory
+                .sort_by_key(|row| (row.site_id, row.good_id, row.unit_id));
+            Ok((MaterialCatalog::try_new(definition)?, transition, bound))
+        }
+
+        /// The units its buyers wait for are units it was asked for and did not sell: they pass the test of its line,
+        /// and without the switch the same maker is found to have no buyer.
+        #[test]
+        fn the_orders_a_maker_cannot_fill_count_as_buyers_turned_away() -> Result<()> {
+            for (counting, waiting) in [(true, 7), (false, 0)] {
+                let (catalog, transition, bound) = maker_with_orders(counting)?;
+                let tables = CloseTables::build(&catalog, &transition)?;
+                assert_eq!(turned_of(&tables, workplace(1), None)?, waiting);
+                // A batch of one unit costs $2 and sells at $3, and the input of three batches is on hand.
+                let line = Line {
+                    good: good(),
+                    unit: unit(),
+                    maker: true,
+                    per_batch: 1,
+                    nameplate: 10,
+                    cost: dollars(2),
+                    price: dollars(3),
+                };
+                let found = try_line(
+                    &catalog,
+                    &transition,
+                    &tables,
+                    &bound,
+                    workplace(1),
+                    &line,
+                    1,
+                )?;
+                assert_eq!(matches!(found, LineTest::Idle), !counting);
+            }
+            Ok(())
+        }
+
+        /// A maker without cash whose buyers wait on its orders asks its owner for wages, as one that a market turned
+        /// buyers away from does.
+        #[test]
+        fn a_maker_without_cash_and_with_orders_gets_its_wages_from_its_owner() -> Result<()> {
+            let (catalog, mut transition, mut bound) = maker_with_orders(true)?;
+            let receipts = close_without_cash(&catalog, &mut transition, &mut bound)?;
+            assert_eq!(receipts.len(), 1);
+            assert_eq!(receipts[0].turned, 7);
+            assert_eq!(receipts[0].money, Currency::from_micro_units(dollars(6)));
+            let (catalog, mut transition, mut bound) = maker_with_orders(false)?;
             assert_eq!(
                 close_without_cash(&catalog, &mut transition, &mut bound)?,
                 []

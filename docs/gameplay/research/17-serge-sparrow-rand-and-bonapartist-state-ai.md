@@ -26,13 +26,13 @@ Science for Counterterrorism* (2009); Paul/Clarke/Grill, *Victory Has a Thousand
 `ai/spec-prompts/{org_topology_speckit_prompts_v4_final.md,institution_speckit_prompts_v1.md}`,
 `ai/_inbox/adversary-train-design.md`, `ai/decisions/{ADR172,ADR178,ADR180,ADR183,ADR184}`,
 `ai/state.yaml:550-600`, `docs/concepts/{state-apparatus-ai,institution-model}.rst`,
-`docs/reference/{state-apparatus-ai,organizations}.rst`, `reports/heat-system-dossier.md`,
+`docs/reference/{state-apparatus-ai,organizations}.rst`, `docs/gameplay/research/heat-system-dossier.md`,
 `docs/gameplay/research/08`, and `rust/crates/babylon-graph/src/{capacity,dossier,exposure,backfire,induced}.rs`.
 
 **Limits.** The 1992 *IJIC* paper is image-only here; it reaches this briefing through the 1991 paper and
 `coin.md`'s quotations. Serge's Okhrana chapters (`ch1a/ch1b/ch4`) are **absent from this host**, so every
 Okhrana-specific number below (Savinkov chart, Riga plan, 250 volumes) is cited from
-`reports/heat-system-dossier.md`'s record of a primary fetch on 2026-07-30, not re-verified today. Azef,
+`docs/gameplay/research/heat-system-dossier.md`'s record of a primary fetch on 2026-07-30, not re-verified today. Azef,
 the Security Sections and February 1917 are **standard historiography, flagged where used**, and are not
 in the corpus.
 
@@ -607,13 +607,13 @@ police incompetence. It is the specification for the enemy.
 
 ## Sources
 
-Serge (1926), preface and ch. 2–3 verbatim; ch. 1a/1b/4 via `reports/heat-system-dossier.md` §1.1, §4
+Serge (1926), preface and ch. 2–3 verbatim; ch. 1a/1b/4 via `docs/gameplay/research/heat-system-dossier.md` §1.1, §4
 (primary-verified 2026-07-30). Sparrow, *Beyond 911* (1990) ch. 1, 4–5; *The Character of Harms* (2008)
 ch. 2, 5–6; *Informatization and the Public Sector* 2 (1992); *Social Networks* 13 (1991) 251–274; *IJIC*
 5:3 (1992) 259–273 (scanned); *Crime Science* 7:14 (2018). Long, MG-482 (2006) ch. 3–5, citing Komer
 (1972) and Jenkins (1970). Davis & Cragin (2009) summary and the decline and communications chapters.
 Paul, Clarke & Grill (2010) summary. Jones & Libicki (2008) summary, ch. 2. Repo:
 `ai/decisions/{ADR172,ADR178,ADR184}`, `ai/spec-prompts/enemy-ai/036-state-verb-system.md`,
-`ai/spec-prompts/institution_speckit_prompts_v1.md`, `ai/epochs/epoch3/repression-logic.yaml` §3,
+`ai/spec-prompts/institution_speckit_prompts_v1.md`, `docs/gameplay/waiting/epoch3-visions/repression-logic.yaml` §3,
 `docs/concepts/institution-model.rst`, `docs/reference/organizations.rst`,
-`reports/heat-system-dossier.md`, `rust/crates/babylon-graph/src/{capacity,dossier,exposure,backfire,induced}.rs`.
+`docs/gameplay/research/heat-system-dossier.md`, `rust/crates/babylon-graph/src/{capacity,dossier,exposure,backfire,induced}.rs`.

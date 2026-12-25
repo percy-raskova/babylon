@@ -265,7 +265,7 @@ each stage's error surface and crate home named.
 | **The no-imposed-sigmoids theory line** (Director, 2026-07-29) | *"no functional form — sigmoid included — may be imposed on a mechanic; curve shapes must **emerge** from the algebraic operations."* | `NORTH_STAR.md:26-28`; recorded `ai/decisions/ADR172_amendment_ae_refoundation_ratified.yaml:44-49` |
 | **BSL grammar — one normative home** | Lexis, grammar, typing, evaluation, fuel, and the canonical AST byte layout `rules_hash` is computed over. | `docs/reference/bsl-language.rst` (1755 lines on the baseline) |
 | **The determinism contract — one normative home** | Tick hash field set, `defines_hash`, `ContentDigest` composition, RNG seeding. BSL explicitly does **not** restate these. | `docs/reference/determinism-contract.rst` (`bsl-language.rst:40-48`) |
-| **The algebra — one normative home** | The generator 𝔇, the C/G/P constructor families, ontology, kinematics, dynamics, value calculus, extension theory. **Self-declared DRAFT v0.4, not ratified** (`ai/THE_FORMALISM.md:7`). | `ai/THE_FORMALISM.md` |
+| **The algebra — one normative home** | The generator 𝔇, the C/G/P constructor families, ontology, kinematics, dynamics, value calculus, extension theory. **Self-declared DRAFT v0.4, not ratified** (`docs/theory/THE_FORMALISM.md:7`). | `docs/theory/THE_FORMALISM.md` |
 | **The rigor reference** | A GHC-typechecked Haskell re-encoding of the functional core: what "the export list is the constitutional boundary" and "the prohibition is an absence" look like when the type system carries them. **Draft, unratified.** | `ai/BabylonCoreDraft_2.hs` (945 lines), companion `ai/haskell-lawverian-core-draft.md` (279 lines) |
 | **Phase plans** | The 18 Phase-1 tasks and their `**Interfaces:**` surfaces; the Phase-0 estate disposition. | `docs/superpowers/plans/2026-07-29-program-27-phase-1-language-and-kernel.md`; `reports/p27-estate-and-stops-disposition-2026-07-29.md` |
 | **Wiring doctrine (ADR109)** | Connecting a built-but-dormant construct is a **typed motion** (W-C / W-𝔇 / W-G / W-P / W-A4), closed by a sentinel row. Used as the edge vocabulary of Diagram III. | `ai/wiring-doctrine.md` |
@@ -285,13 +285,13 @@ exactly wrong (see open question **OQ-2**).
 
 Two further staleness facts an implementer must carry:
 
-- `ai/THE_FORMALISM.md` and `ai/_inbox/math/metabolic-calculus.md` are pinned to commits
+- `docs/theory/THE_FORMALISM.md` and `docs/gameplay/waiting/events-climate-water/metabolic-calculus.md` are pinned to commits
   roughly ten days before AE ratified. Their treatment of Amendment D (hyperedges reachable
   only through a `PoleBinding.community_id` indirection, "reconciliation stays pending",
   `THE_FORMALISM.md:230,1007`) is **STALE and wrong** as of 2026-07-29. Diagrams I and IV and
   invariant **S-8** carry the corrected reading.
 - Both are self-declared drafts: *"Not ratified; confers no constitutional authority"*
-  (`ai/THE_FORMALISM.md:7`; `ai/_inbox/math/metabolic-calculus.md:7`). They are the
+  (`docs/theory/THE_FORMALISM.md:7`; `docs/gameplay/waiting/events-climate-water/metabolic-calculus.md:7`). They are the
   algebra's normative *home*, not the algebra's *ratification*.
 
 **Citation path for the Haskell rigor reference.** The 945-line draft exists in **three
@@ -480,7 +480,7 @@ halves, one substrate"; the name is free.
 
 ## 3. Diagram II — the algebra, and where curve shapes come from
 
-**Normative home: `ai/THE_FORMALISM.md` (DRAFT v0.4, unratified — `:7`).**
+**Normative home: `docs/theory/THE_FORMALISM.md` (DRAFT v0.4, unratified — `:7`).**
 **Governing constraint: Amendment AE clause (ii) — BSL expresses this algebra and mints
 no new mathematics** (`CONSTITUTION.md:639`).
 
@@ -639,7 +639,7 @@ open inside the audit (`reports/p27-proscription-audit-2026-07-29.md:307`). See 
 
 ## 4. Diagram III — the Lawvere interaction map
 
-**Normative homes: `ai/THE_FORMALISM.md` (the algebra), `ai/BabylonCoreDraft_2.hs`
+**Normative homes: `docs/theory/THE_FORMALISM.md` (the algebra), `ai/BabylonCoreDraft_2.hs`
 (the typed encoding), `ai/wiring-doctrine.md` (the motion vocabulary on the edges).**
 
 Edge labels use the ADR109 wiring-doctrine motion classes: **W-C** dataflow, **W-𝔇**
@@ -709,7 +709,7 @@ failure:
 - **Lawvere-metric enrichment is structurally present but never named.** `unitDefect`'s
   `d :: p -> p -> Intensity` is exactly a metric-style map feeding an adjunction defect — the
   shape of Lawvere's 1973 `[0,∞]`-enriched-category framing — but the term never appears
-  (**OQ-11**). The one place it *is* named is `ai/_inbox/math/metabolic-calculus.md:146-186`'s
+  (**OQ-11**). The one place it *is* named is `docs/gameplay/waiting/events-climate-water/metabolic-calculus.md:146-186`'s
   conversion quasi-metric `d(x,y) = -log(retention)` — which is **PROPOSED and unratified**,
   part of a draft "Material Triad" amendment carrying a **letter collision** with the already-
   ratified Amendment W (**OQ-12**).
@@ -1329,16 +1329,16 @@ the writing of this standard.
 
 | ID | Question | Status | Citation |
 |---|---|---|---|
-| **OQ-2** | `THE_FORMALISM.md` and `ai/_inbox/math/metabolic-calculus.md` describe Amendment D as unresolved (hyperedges via `PoleBinding.community_id` read-only indirection). **This is STALE.** AE clause (vi) ratified NATIVE HYPEREDGE 2026-07-29. Anyone reading only those documents gets the hyperedge story wrong. | **RESOLVED in law, STALE in docs — a doc-sweep item** | `THE_FORMALISM.md:230,1007` vs `CONSTITUTION.md:436,639` |
+| **OQ-2** | `THE_FORMALISM.md` and `docs/gameplay/waiting/events-climate-water/metabolic-calculus.md` describe Amendment D as unresolved (hyperedges via `PoleBinding.community_id` read-only indirection). **This is STALE.** AE clause (vi) ratified NATIVE HYPEREDGE 2026-07-29. Anyone reading only those documents gets the hyperedge story wrong. | **RESOLVED in law, STALE in docs — a doc-sweep item** | `THE_FORMALISM.md:230,1007` vs `CONSTITUTION.md:436,639` |
 | **OQ-2b** | `ai/BabylonCoreDraft_2.hs:351-360` renders the I.19 pentad with glyph `σ` for the sublation predicate (renamed to `s` by Amendment N, v2.8.0 — σ is exclusively the I.2a spectrum coordinate) and conflates `w` (principal aspect weight, `[-1,1]`) with the `unitDefect`-minted gap `g` (`[0,1]`). **STALE on both points**; Diagram II §3.1 carries the corrected reading. | **OPEN — rigor-reference erratum, same class as OQ-2** | `CONSTITUTION.md:422,609`; `THE_FORMALISM.md:60,113-115` |
 | **OQ-2c** | `THE_FORMALISM.md:165` states the pre-Amendment-U spatial chain (`hex ≺ county ≺ state ≺ nation`). Amendment U (v2.11.0) superseded it: county = base atom, three PARALLEL aggregations (CZ, MSA, state), only state ≺ nation, hex = substrate never a rung. **STALE — doc-sweep item, same class as OQ-2**; Diagram III carries the corrected reading. | **OPEN** | `CONSTITUTION.md:623` vs `THE_FORMALISM.md:165` |
-| **OQ-3** | All three formalism documents are self-declared drafts conferring no constitutional authority. The A1–A6 sentinel designs, the ε effect-signature manifest, the L-MAT family and T-8 are **proposal-only** and must not be treated as binding law. | **OPEN (status, not a question to answer)** | `THE_FORMALISM.md:7`; `ai/_inbox/math/metabolic-calculus.md:7` |
+| **OQ-3** | All three formalism documents are self-declared drafts conferring no constitutional authority. The A1–A6 sentinel designs, the ε effect-signature manifest, the L-MAT family and T-8 are **proposal-only** and must not be treated as binding law. | **OPEN (status, not a question to answer)** | `THE_FORMALISM.md:7`; `docs/gameplay/waiting/events-climate-water/metabolic-calculus.md:7` |
 | **OQ-4** | **Amendment B** (partition invariance, `Part∘κ = κ∘Part`) is stated only as a candidate equation; the Constitution index still lists it "(pending)". | **OPEN** | `THE_FORMALISM.md:517` |
-| **OQ-5** | The draft **"Material Triad"** amendment's provisional letter **W collides** with the already-ratified Amendment W (III.13 Deterministic Materialization). No evidence it has been ratified under any letter — the `Matter` sort, metabolic/somatic oppositions, β simplex, conversion quasi-metric, energy split and T-8 all remain **unratified proposals**. | **OPEN** | `ai/_inbox/math/metabolic-calculus.md:~305`; `CONSTITUTION.md:627` |
-| **OQ-6** | **T-6 forward-invariance** and **T-8 forward-completion** are named open obligations — statement + sketch, no proof. Dischargeable only as property laws over scenario orbits. | **OPEN** | `THE_FORMALISM.md:527`; `ai/_inbox/math/metabolic-calculus.md:267` |
-| **OQ-7** | Findings **F-1/F-2/F-3** — silent-skip and silent-warn gaps in the conservation-audit path (`ConservationAuditor` early-return on missing `session_id`; `_compute_financial_layer` / vol2 sub-stage silent skips; population conservation warns instead of raising). Disposition not independently verified at the baseline. | **OPEN** | `THE_FORMALISM.md:757-759,1002`; `ai/_inbox/math/metabolic-calculus.md:279` |
+| **OQ-5** | The draft **"Material Triad"** amendment's provisional letter **W collides** with the already-ratified Amendment W (III.13 Deterministic Materialization). No evidence it has been ratified under any letter — the `Matter` sort, metabolic/somatic oppositions, β simplex, conversion quasi-metric, energy split and T-8 all remain **unratified proposals**. | **OPEN** | `docs/gameplay/waiting/events-climate-water/metabolic-calculus.md:~305`; `CONSTITUTION.md:627` |
+| **OQ-6** | **T-6 forward-invariance** and **T-8 forward-completion** are named open obligations — statement + sketch, no proof. Dischargeable only as property laws over scenario orbits. | **OPEN** | `THE_FORMALISM.md:527`; `docs/gameplay/waiting/events-climate-water/metabolic-calculus.md:267` |
+| **OQ-7** | Findings **F-1/F-2/F-3** — silent-skip and silent-warn gaps in the conservation-audit path (`ConservationAuditor` early-return on missing `session_id`; `_compute_financial_layer` / vol2 sub-stage silent skips; population conservation warns instead of raising). Disposition not independently verified at the baseline. | **OPEN** | `THE_FORMALISM.md:757-759,1002`; `docs/gameplay/waiting/events-climate-water/metabolic-calculus.md:279` |
 | **OQ-7b** | `w_rate = 10.0` (principal-contradiction scoring weight) is an un-migrated magic constant awaiting its `GameDefines` home. | **OPEN** | `THE_FORMALISM.md:101,243,1000` |
-| **OQ-7c** | Neither `THE_FORMALISM.md`, `ai/_inbox/math/metabolic-calculus.md`, nor the Haskell draft maps the C/G/P generator/constructor structure onto the Rust kernel crates or onto BSL's AST. **How AE clause (ii)'s "BSL expresses the existing closed algebra" cashes out is undocumented within that document set.** **Partially informed (CT4P B5, issue #525):** OQ-12's theory/model naming gives a VOCABULARY for the relationship (every BSL content pack is a "model" of the closed algebra's "theory"), but naming the relationship is not the same as exhibiting the mapping this row asks for — no product-preservation obligations have been shown, so OQ-7c's derivation obligation stays fully open. | **OPEN — a real Phase-1 documentation obligation; B5 supplies vocabulary, not discharge** | reader finding; `CONSTITUTION.md:639` |
+| **OQ-7c** | Neither `THE_FORMALISM.md`, `docs/gameplay/waiting/events-climate-water/metabolic-calculus.md`, nor the Haskell draft maps the C/G/P generator/constructor structure onto the Rust kernel crates or onto BSL's AST. **How AE clause (ii)'s "BSL expresses the existing closed algebra" cashes out is undocumented within that document set.** **Partially informed (CT4P B5, issue #525):** OQ-12's theory/model naming gives a VOCABULARY for the relationship (every BSL content pack is a "model" of the closed algebra's "theory"), but naming the relationship is not the same as exhibiting the mapping this row asks for — no product-preservation obligations have been shown, so OQ-7c's derivation obligation stays fully open. | **OPEN — a real Phase-1 documentation obligation; B5 supplies vocabulary, not discharge** | reader finding; `CONSTITUTION.md:639` |
 
 ### 7.3 The Haskell rigor reference
 

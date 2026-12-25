@@ -60,7 +60,7 @@ findings) gets a crosswalk row, classifying it into exactly one of:
 **Deviation from the plan's framing, verified this pass (2026-08-17) against
 the read-only reference DB** (``data/sqlite/marxist-data-3NF.sqlite``,
 ``mode=ro``): the plan's proposal source
-(``reports/national-oppression-proposal.md:127-136``) and the implementation
+(``docs/gameplay/research/national-oppression-proposal.md:127-136``) and the implementation
 plan's T1 section characterize the 13 non-hole absences as uniformly
 "recoverable" (grouping ``02063/02066/02158`` together as "3 AK
 reorganizations" and all 9 CT regions as recoverable via "09001...09015").
@@ -165,7 +165,7 @@ class CrosswalkValidationError(ArtifactGenerationError):
 
 
 #: The 17 hand-authored rows (proposal absence table,
-#: ``reports/national-oppression-proposal.md:127-136``; verified against
+#: ``docs/gameplay/research/national-oppression-proposal.md:127-136``; verified against
 #: ``data/sqlite/marxist-data-3NF.sqlite`` this pass — see module docstring
 #: "Deviation from the plan's framing"). Sorted by ``fips_engine`` at
 #: authoring time for reviewability; the emitter re-sorts defensively.

@@ -20,7 +20,7 @@ forever), voiced thin and struck softly with brushes: money describing itself
 to itself.
 
 Cue binding (non-event): the Vol III ticker / dashboard lens — see
-assets/CUE_MAP.md. Bed channel 8's glint in beast_engine is this piece's
+ADR215. Bed channel 8's glint in beast_engine is this piece's
 only intrusion into the beast's own body.
 
 TECHNICAL: 72 BPM, 4/4, 160 beats = 2:13. THE LOOP POINT IS 160.0, declared

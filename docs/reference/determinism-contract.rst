@@ -1695,7 +1695,7 @@ See Also
   ``CommittedTickEnvelopeV2`` boundary.
 - :doc:`/reference/configuration` — ``GameDefines`` structure and
   ``defines.yaml`` modding surface.
-- :doc:`/reference/precision` — the quantization Gatekeeper Pattern, a
+- ``precision`` — the quantization Gatekeeper Pattern, a
   related but distinct drift-prevention mechanism (grid-snapping engine
   values at the type boundary, independent of this document's
   hash/tolerance policy).

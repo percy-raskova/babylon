@@ -396,8 +396,8 @@ pub(super) fn camera_far(extent: Vec2, orbit: &MapOrbit) -> f32 {
 
 fn spawn_insets(commands: &mut Commands, atlas: &CountyAtlas, counties: &[usize], origin: Vec2) {
     for (prefix, caption) in [
-        ("02", "Alaska · relocated inset · 35% scale"),
-        ("15", "Hawaii · relocated inset · original scale"),
+        ("02", "Alaska · drawn smaller, out of its place"),
+        ("15", "Hawaii · out of its place"),
     ] {
         let indices: Vec<_> = counties
             .iter()

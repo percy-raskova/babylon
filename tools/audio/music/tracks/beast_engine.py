@@ -27,7 +27,7 @@ INTENSITY GOVERNOR (menu-safe discipline, #641 Gate 5 — controller-adjudicated
 under the Director's compass delegation, 2026-08-18): the bed's intensity is
 governed by Φ, the imperial-rent pool — the beast's loudness IS its feeding
 rate, so disrupting Φ audibly starves the machine. Assets ship one intensity;
-the ladder is the (parked) mixer's contract, recorded in assets/CUE_MAP.md.
+the ladder is the (parked) mixer's contract, recorded in ADR215.
 
 TECHNICAL: 60 BPM, 4/4, ~240 beats ≈ 4:00, loop-seamed (CC11 returns to its
 beat-0 value; the final drone breath abuts beat 0). Warm Pad 89 (body),
@@ -41,7 +41,7 @@ from __future__ import annotations
 
 from tools.audio.music.composer import Score
 
-#: The channel↔organ contract (#639 organ map — mirrored in CUE_MAP.md).
+#: The channel↔organ contract (#639 organ map — ruled in ADR215).
 #: 0/1 body drone + detuned twin; 2 heartbeat; 3 circulation; 4 metabolism;
 #: 5 tissue; 6 nervous system; 7 skeleton; 8 the mask (glint only here).
 _TWIN_BEND: int = 239  # +35 cents at ±12-semitone range (6.83 units/cent)

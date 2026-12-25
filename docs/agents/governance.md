@@ -226,9 +226,8 @@ copy in `.cache/` from them and answers from the copy. A recorded status does
 not prove live behavior.
 <!-- Vale: this paragraph preserves exact authority and repository path terms. -->
 <!-- vale ste.UnapprovedWords = NO -->
-`ai/state.yaml` is historical implementation evidence, not current status.
-The `project/` tree is non-live context. Linear alone owns current status and
-work.
+Papers in `docs/gameplay/waiting/` wait for the feature that their folder names.
+Linear alone owns current status and work.
 <!-- vale ste.UnapprovedWords = YES -->
 
 Do not change an unrelated fault. Report it unless the task owner expands the

@@ -37,9 +37,9 @@ const PANEL_WIDTH: f32 = 440.0;
 const PANEL_STYLE: TypeStyle = TypeStyle::Caption;
 
 /// What the panel says in the known-only view, where the orientation is withheld.
-pub(crate) const WITHHELD: &str = "Who survives how is withheld here: where a class's persons \
-     survive is the engine's reading of each household, which no public statistic counts. The \
-     full view (god mode) shows it.";
+pub(crate) const WITHHELD: &str =
+    "No public count says whom people rely on to get by, so we don't \
+     know where they stand. Press K for the full view, which shows it.";
 
 /// What the panel says in the full view for a period kept before the orientation weighed on the
 /// class bodies.

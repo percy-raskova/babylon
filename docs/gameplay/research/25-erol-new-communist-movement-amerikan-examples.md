@@ -236,7 +236,7 @@ If the numbering shifts, the *mapping* is the transferable artifact; the numbers
 "17" in the brief refers to `research/17-serge-sparrow-rand-and-bonapartist-state-ai.md`, whose
 `repression-logic.yaml` already carries the informant/asset-protection machinery this section plugs
 into. Doctrine tags named below (`CLASS_ANALYSIS`, `NATIONAL_CHAUVINISM`, `MASS_LINK`, `LEGALITY`,
-`SECRECY`, `MILITANCY`) are the live ones in `ai/epochs/epoch3/doctrine-tree.yaml`; resources are
+`SECRECY`, `MILITANCY`) are the live ones in `docs/gameplay/waiting/epoch3-visions/doctrine-tree.yaml`; resources are
 `CadreLabor` / `Money` / `SupporterLabor` from `vanguard-economy.yaml`.
 
 | Gap | Plain statement | The decision it forces | EROL's cleanest instance |
@@ -699,9 +699,9 @@ introduction, `racism-ocic/federationism.htm`, `racism-pwoc/`); `ncm-7/mrl-ocic.
 text in the mirror: Klonsky's "The White Question", the RU draft-programme appendix on the gay
 question, the Haywood and Hosea Hudson excerpts in `ncm-8/oc-racism/`.
 
-**Live design files cross-referenced.** `ai/epochs/epoch3/doctrine-tree.yaml` (PatSoc pipeline,
-tag set); `ai/epochs/epoch3/repression-logic.yaml` (`cointelpro_module`, `malinovsky_paradox`,
-legitimacy tiers); `ai/epochs/epoch3/vanguard-economy.yaml` (three resources, coherence, trap
+**Live design files cross-referenced.** `docs/gameplay/waiting/epoch3-visions/doctrine-tree.yaml` (PatSoc pipeline,
+tag set); `docs/gameplay/waiting/epoch3-visions/repression-logic.yaml` (`cointelpro_module`, `malinovsky_paradox`,
+legitimacy tiers); `docs/gameplay/waiting/epoch3-visions/vanguard-economy.yaml` (three resources, coherence, trap
 mechanics); `docs/gameplay/2026-10-25-porch-02.md` §§4–6 (six screens, two-key lock, 260-period
 clock); `docs/gameplay/research/17-serge-sparrow-rand-and-bonapartist-state-ai.md` (informant as a
 cell with its own local maximum).

@@ -7,6 +7,11 @@ use crate::theme::{
     STROKE_FRAME,
 };
 
+/// The widest the frame stands: a longer reason wraps inside it.
+///
+/// Designed, for display only.
+const READING_WIDTH: f32 = 560.0;
+
 /// The frame that stands where a value is missing, with the reason.
 #[derive(Clone, Copy, Component, Debug, Default, PartialEq, Eq)]
 pub struct MissingState;
@@ -24,6 +29,7 @@ pub fn missing_state(
             MissingState,
             Node {
                 flex_direction: FlexDirection::Column,
+                max_width: Val::Px(READING_WIDTH),
                 row_gap: Val::Px(SPACE_4),
                 padding: UiRect::all(Val::Px(SPACE_12)),
                 border: UiRect::all(Val::Px(STROKE_FRAME)),
@@ -37,15 +43,15 @@ pub fn missing_state(
         .with_child(text::text(
             theme,
             fonts,
-            TypeStyle::HudLabel,
-            ColorToken::InkFaint,
+            TypeStyle::CardHeading,
+            ColorToken::Ink,
             kind,
         ))
         .with_child(text::text(
             theme,
             fonts,
-            TypeStyle::BodySm,
-            ColorToken::InkFaint,
+            TypeStyle::Body,
+            ColorToken::Ink,
             reason,
         ));
     root
@@ -75,7 +81,7 @@ mod tests {
     }
 
     #[test]
-    fn a_missing_state_sets_both_lines_in_faint_ink_with_a_two_pixel_frame() {
+    fn a_missing_state_sets_both_lines_in_full_ink_with_a_two_pixel_frame() {
         use bevy::prelude::{UiRect, Val};
 
         use crate::theme::{TypeStyle, SPACE_12, SPACE_4, STROKE_FRAME};
@@ -88,17 +94,11 @@ mod tests {
         test_support::assert_text(
             world,
             entity,
-            "NOT YET OBSERVED",
-            TypeStyle::HudLabel,
-            ColorToken::InkFaint,
+            "Not yet observed",
+            TypeStyle::CardHeading,
+            ColorToken::Ink,
         );
-        test_support::assert_text(
-            world,
-            entity,
-            "No row",
-            TypeStyle::BodySm,
-            ColorToken::InkFaint,
-        );
+        test_support::assert_text(world, entity, "No row", TypeStyle::Body, ColorToken::Ink);
         let node = test_support::node_of(world, entity);
         assert_eq!(node.border, UiRect::all(Val::Px(STROKE_FRAME)));
         assert_eq!(node.padding, UiRect::all(Val::Px(SPACE_12)));

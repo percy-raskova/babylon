@@ -919,6 +919,6 @@ See Also
 - ``docs/reference/event-schema-registry.toml`` - Canonical live BSL emit
   payload registry
 - :doc:`/concepts/event-system` - Current event architecture
-- :doc:`/reference/topology` - TopologyMonitor and phase transitions
-- :doc:`/reference/systems` - Systems that emit events
+- ``topology`` - TopologyMonitor and phase transitions
+- ``systems`` - Systems that emit events
 - :py:mod:`babylon.kernel.event_bus` - Frozen Python event bus implementation

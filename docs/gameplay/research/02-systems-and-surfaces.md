@@ -63,7 +63,7 @@ against a Django+React product that no longer exists in the repo.
 6. **Desert / Mud / Water vision tiers** — keyed to Mass Receptivity `M_r`
    (<0.2 / 0.2–0.8 / ≥0.8) with **Intel Confidence `I_c`** rendered as text grammar:
    solid → `~0.5` → `0.3?` → and, below `I_c` 0.2, **data that looks completely
-   normal and is false** (the ambush trap). `ai/epochs/epoch3/fog-of-war.yaml`
+   normal and is false** (the ambush trap). `docs/gameplay/waiting/epoch3-visions/fog-of-war.yaml`
    (`vision_states`, `ui_representation`).
 7. **Decay by relationship** — intel goes stale at 0.2 / 0.05 / 0.01 per tick in
    Desert / Mud / Water; friendly territory is *cheaper to keep current*.
@@ -128,7 +128,7 @@ against a Django+React product that no longer exists in the repo.
     `establish_contact_network`; political work *precedes* intelligence
     (`fog-of-war.yaml` `actions`).
 28. **Protracted war phases** — Defensive ↔ Equilibrium ↔ Offensive, bidirectional,
-    condition-driven, never time-driven (`ai/epochs/epoch1/territorial-schema.yaml`
+    condition-driven, never time-driven (`docs/gameplay/waiting/living-map-and-nations/territorial-schema.yaml`
     `game_timeline`).
 29. **Balkanization / CLAIMS / ColonialStance** — Blood upholds, Blue ignores, Phosphor
     abolishes; five map lenses plus a Collapse-Moment mode (`specs/093` US3).
@@ -182,7 +182,7 @@ against a Django+React product that no longer exists in the repo.
 | Idea | Source | Why it matters |
 |---|---|---|
 | **Honestly-unavailable action slot with the reason in the button** | `rust/crates/babylon-client/src/decision_surface.rs` (`ActionAvailability::Unavailable`) | Turns "not built yet" into diegetic information; already shipped and contract-tested against the rendered card, so the surface cannot lie about its own state. |
-| **Confidence grammar instead of numbers** — solid / `~0.5` / `0.3?` / normal-looking-but-false | `ai/epochs/epoch3/fog-of-war.yaml` `ui_representation.confidence_indicators` | Teaches the fog *pattern* rather than annotating each datum; the "masked looks normal" tier is the only design here that makes political work feel necessary instead of optional. |
+| **Confidence grammar instead of numbers** — solid / `~0.5` / `0.3?` / normal-looking-but-false | `docs/gameplay/waiting/epoch3-visions/fog-of-war.yaml` `ui_representation.confidence_indicators` | Teaches the fog *pattern* rather than annotating each datum; the "masked looks normal" tier is the only design here that makes political work feel necessary instead of optional. |
 | **Uncertainty per field, declared in the surface contract** | `decision_surface.rs` (`visible_uncertainty`) | Forces every screen to state what it cannot know at build time — a compile-time fog budget, not a UI afterthought. |
 | **Risk-anatomy stacked bar with threshold ticks drawn behind it** | `design/mockups/synopticon/synopticon-dossiers.jsx` (total bar + MON 0.40 / SUP 0.70 / KILL 0.90 marks) | One bar explains an opaque score, its parts, and the decision boundaries without a table; ideal for the *dossier on yourself* as the State sees it. |
 | **Doctrine-as-leaked-SOP with human-cost footnotes** | `synopticon-doctrine.jsx`, `synopticon-data.jsx` `DOCTRINE.lavender.features[].note` | Best available answer to "show the machine without turning it into a spreadsheet": the formula is an artifact of the enemy, and the footnote is the argument. |

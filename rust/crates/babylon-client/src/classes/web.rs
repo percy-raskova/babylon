@@ -927,7 +927,7 @@ fn fill(
         commands.entity(corner).insert_children(0, &[home]);
     }
     if let Some(words) = reading.words() {
-        let kind = format!("Ties · {}", place_name(county.0, 1, &atlas));
+        let kind = format!("What ties {} to others", place_name(county.0, 1, &atlas));
         let frame = labels::stand_in(
             &mut commands,
             root,

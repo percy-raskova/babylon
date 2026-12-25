@@ -755,7 +755,7 @@ pub(crate) fn compose(tip: &StandingTip, model: &StandingModel, shown: bool) -> 
             .position(|particle| &particle.id == id)
             .map_or_else(missing, |index| {
                 let particle = &standing.particles[index];
-                let mut lines = Standing::particle_lines(particle);
+                let mut lines = standing.particle_lines(particle);
                 for tail in model.tails() {
                     if tail.particle == index {
                         lines.push(format!(
@@ -858,11 +858,7 @@ pub(crate) fn names(standing: &Standing) -> Vec<(PartName, StandingTip, String)>
                 ball: None,
             },
             tip,
-            format!(
-                "{}\n{} hours",
-                body.kind.name(),
-                human_numbers::grouped(body.hours.into())
-            ),
+            standing.body_name(body),
         )
     });
     let groups = standing.balls.iter().map(|ball| {

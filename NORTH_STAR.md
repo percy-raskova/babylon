@@ -104,7 +104,7 @@ to the world. Michigan remains a scenario within the same economic engine.
 Recurring needs, paid work, purchases, production and investment must continue
 beyond opening provisions. The first material organizer choice contrasts local
 aid with slower cross-region solidarity, using actual goods, money and time.
-The [design and worked accounts](reports/national-economy-design-2026-09-20.md)
+The [design and worked accounts](docs/gameplay/research/national-economy-design-2026-09-20.md)
 record that direction and its evidence.
 
 National qualification also measures save growth in Postgres, separating

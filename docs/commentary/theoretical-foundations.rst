@@ -266,7 +266,7 @@ the other.
 See Also
 --------
 
-- :doc:`/reference/formulas` - Complete formula specifications
+- ``formulas`` - Complete formula specifications
 - :doc:`/concepts/george-jackson-model` - Bifurcation mechanics
 - :doc:`/concepts/imperial-rent` - Extraction mechanics
 - :doc:`/concepts/survival-calculus` - Survival strategy details

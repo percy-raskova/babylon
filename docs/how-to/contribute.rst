@@ -177,7 +177,7 @@ If CI fails, don't panic:
 
 **Type failures (MyPy)**
    Check the error message for missing type hints or type mismatches.
-   See :doc:`/reference/error-codes` for common issues.
+   See ``error-codes`` for common issues.
 
 **Test failures (Pytest)**
    .. code-block:: bash

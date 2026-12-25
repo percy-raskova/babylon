@@ -629,16 +629,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "babylon-rtd"
-version = "0.1.0"
-dependencies = [
- "babylon-kernel",
- "serde",
- "serde_json",
- "unicode-normalization",
-]
-
-[[package]]
 name = "babylon-tick"
 version = "0.1.0"
 dependencies = [
@@ -2339,14 +2329,6 @@ dependencies = [
  "regex",
  "syn 3.0.10",
  "toml",
-]
-
-[[package]]
-name = "bsl-test"
-version = "0.1.0"
-dependencies = [
- "babylon-bsl",
- "bsl-lint",
 ]
 
 [[package]]

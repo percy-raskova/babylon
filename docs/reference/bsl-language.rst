@@ -10422,14 +10422,14 @@ See Also
   tick-hash field set, ``ContentDigest`` composition, and ``rules_hash``'s
   place in it. This document defines the bytes ``rules_hash`` covers; that one
   defines what it is compared against.
-- :doc:`/reference/precision` — the quantization Gatekeeper Pattern
+- ``precision`` — the quantization Gatekeeper Pattern
   (``SnapToGrid``, ``1e-5``), the drift-prevention mechanism BSL's fixed-point
   Currency lane partially supersedes.
 - :doc:`/reference/configuration` — ``GameDefines`` and ``defines.yaml``, the
   coefficient environment that ``:const`` bindings read.
-- :doc:`/reference/topology` — ``NodeType``/``EdgeType``, the closed graph
+- ``topology`` — ``NodeType``/``EdgeType``, the closed graph
   vocabulary ``<enum-ref>`` draws on.
-- :doc:`/reference/error-codes` — the engine's existing error-code estate; the
+- ``error-codes`` — the engine's existing error-code estate; the
   ``E-LEX``/``E-PARSE``/``E-TYPE``/``E-LOAD``/``E-EVAL`` families defined here
   are registered there when Phase 1 lands code.
 - ``docs/superpowers/specs/2026-07-28-program-27-refoundation-design.md`` —

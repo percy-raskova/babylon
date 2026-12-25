@@ -1,14 +1,14 @@
 # 01 — Visions and Brainstorms (familiarization sweep, part 1 of 3)
 
 Scope read: `ai/brainstorms/**`, the epoch overviews and completion records,
-`ai/epochs/epoch3/gramscian-wire-vision.yaml`, `ai/epochs/epoch4/vision.yaml`,
+`docs/gameplay/waiting/epoch3-visions/gramscian-wire-vision.yaml`, `ai/epochs/epoch4/vision.yaml`,
 `ai/game-loop-architecture.yaml`, plus the epoch-3 slice specs that carry the
 game vision (doctrine, tutorial, fog, attention, balkanization, vanguard
 economy, strategy, music, RAG). `docs/gameplay/2026-10-25-porch-01.md` and
 `docs/superpowers/specs/2026-07-17-viable-game-design.md` are cited as the
 **current** authorities (owned by the sibling sweeps); everything in `ai/` is
 upstream of them. No `ai/gramscian-wire-vision.yaml` exists at the path in the
-brief — the file is `ai/epochs/epoch3/gramscian-wire-vision.yaml`.
+brief — the file is `docs/gameplay/waiting/epoch3-visions/gramscian-wire-vision.yaml`.
 
 ## (a) The coherent vision
 
@@ -78,24 +78,24 @@ designer's success line: *"Babylon taught me Capital, but it was fun."*
 
 | Idea | Source | Why it matters |
 |---|---|---|
-| Three-channel narrator (Corporate / Liberated / Intel) generated from one immutable journal; hegemony decides which reads as mainstream | `ai/epochs/epoch3/gramscian-wire-vision.yaml:150-330`, restated `docs/gameplay/2026-10-25-porch-01.md:115-134` | The single strongest identity hook: mechanics, voice, and ideology in one object; falsification-proof because all three cite the same record |
+| Three-channel narrator (Corporate / Liberated / Intel) generated from one immutable journal; hegemony decides which reads as mainstream | `docs/gameplay/waiting/epoch3-visions/gramscian-wire-vision.yaml:150-330`, restated `docs/gameplay/2026-10-25-porch-01.md:115-134` | The single strongest identity hook: mechanics, voice, and ideology in one object; falsification-proof because all three cite the same record |
 | "The player reads all three feeds and writes one" | `docs/gameplay/2026-10-25-porch-01.md:134` | Names the player's authorial role — history-writing as the win condition of the interface |
 | The Veil of Money — prices visible, value only through doctrine tiers | `docs/superpowers/specs/2026-07-17-viable-game-design.md:205-231` | Turns fetishism into a progression system and solves "full chrome at tick one" diegetically |
 | Two-layer fog: material public, political only within organizing reach; intel as an aging ledger | same:166-183 | Makes knowledge the real resource and keeps determinism (fog is a serialization boundary, not a mechanic) |
-| Doctrine tree as a map of ideological struggle: mutually exclusive trunks, traps, degeneration, no optimal path | `ai/epochs/epoch3/doctrine-tree.yaml:32-54`, trunks at `:314-554` | Refuses the tech-tree default; makes ideology a cost, not a bonus |
-| The PatSoc Pipeline — "How to Accidentally Become a Fascist" as a worked degeneration path | `ai/epochs/epoch3/doctrine-tree.yaml:951-1050` | Best single piece of authored content in the corpus; teaches the trap by making each step reasonable |
-| Party Congress: 500-1000 TL ceremonies — trunk shift, rectification, self-criticism as a trap escape | `ai/epochs/epoch3/doctrine-tree.yaml:899-950` | Gives ideology an internal politics and a dramatic, costly reset verb |
-| State Attention economy: finite threads, repression costs money, "DDoS the state", act in blind spots | `ai/epochs/epoch3/state-attention-economy.yaml:1-16`, taught at `ai/epochs/epoch3/tutorial-design.yaml:279-283` | Inverts the usual omniscient-AI; produces a genuinely novel strategy layer |
-| Fish-in-water intelligence: knowledge is relationship, not presence (Mass Receptivity; hostile masses deceive you) | `ai/epochs/epoch3/fog-of-war.yaml:1-20` | Corrects the scout-unit model and gives Mao's metaphor mechanical teeth |
-| Balkanization three paths + the False Summit (RED_OGV keeps the pipelines running and still collapses) | `ai/epochs/epoch3/balkanization-spec.yaml:58-90` | A winning-but-losing ending — the most interesting ending shape proposed anywhere |
-| Settler-colonial stance (UPHOLD / IGNORE / ABOLISH) as the fundamental political axis | `ai/epochs/epoch3/balkanization-spec.yaml:13-30, 87-90` | Gives the game a thesis that is not reducible to class alone, and a hard constraint on "true victory" |
+| Doctrine tree as a map of ideological struggle: mutually exclusive trunks, traps, degeneration, no optimal path | `docs/gameplay/waiting/epoch3-visions/doctrine-tree.yaml:32-54`, trunks at `:314-554` | Refuses the tech-tree default; makes ideology a cost, not a bonus |
+| The PatSoc Pipeline — "How to Accidentally Become a Fascist" as a worked degeneration path | `docs/gameplay/waiting/epoch3-visions/doctrine-tree.yaml:951-1050` | Best single piece of authored content in the corpus; teaches the trap by making each step reasonable |
+| Party Congress: 500-1000 TL ceremonies — trunk shift, rectification, self-criticism as a trap escape | `docs/gameplay/waiting/epoch3-visions/doctrine-tree.yaml:899-950` | Gives ideology an internal politics and a dramatic, costly reset verb |
+| State Attention economy: finite threads, repression costs money, "DDoS the state", act in blind spots | `docs/gameplay/waiting/epoch3-visions/state-attention-economy.yaml:1-16`, taught at `docs/gameplay/waiting/epoch3-visions/tutorial-design.yaml:279-283` | Inverts the usual omniscient-AI; produces a genuinely novel strategy layer |
+| Fish-in-water intelligence: knowledge is relationship, not presence (Mass Receptivity; hostile masses deceive you) | `docs/gameplay/waiting/epoch3-visions/fog-of-war.yaml:1-20` | Corrects the scout-unit model and gives Mao's metaphor mechanical teeth |
+| Balkanization three paths + the False Summit (RED_OGV keeps the pipelines running and still collapses) | `docs/gameplay/waiting/epoch3-visions/balkanization-spec.yaml:58-90` | A winning-but-losing ending — the most interesting ending shape proposed anywhere |
+| Settler-colonial stance (UPHOLD / IGNORE / ABOLISH) as the fundamental political axis | `docs/gameplay/waiting/epoch3-visions/balkanization-spec.yaml:13-30, 87-90` | Gives the game a thesis that is not reducible to class alone, and a hard constraint on "true victory" |
 | Terminal crisis cascade (SUPERWAGE → CLASS_DECOMPOSITION → CONTROL_RATIO → TERMINAL_DECISION) and three endgames | `ai/epochs/epoch1-complete.md:54-55` | A 100-year dramatic arc already computed by the engine; the drama existed before the presentation did |
 | Interceptors that block an action *with a narrative reason* (`InterceptResult.block(reason)`) | `ai/game-loop-architecture.yaml:320-350, 482-490` | Mechanism for "every interception legible": refusal becomes prose, not a greyed button |
 | Decision ceremony: seal (music sting + receipt stub, unknowns marked unknown) → reckoning (story first, numbers second) → long tail (backdated knowledge discovered later) | `docs/gameplay/2026-10-25-porch-01.md:60-88` | Solves consequence-preview-vs-mystery better than either previews or nothing |
 | Backdated knowledge (`observed_period` vs `acquired_period`) used dramatically | `docs/gameplay/2026-10-25-porch-01.md:84-88` | Cheap, deterministic way to make betrayal and discovery arrive late |
 | Bunker Constructivism: palette-as-data, no decorative glow, no chartjunk, CRIMSON always means extraction | `ai/brainstorms/gui/babylon_ui_constitution.md:13-76, 223-236`; prior art `ai/epochs/epoch1/ui-wireframes.yaml:37-60` | A rigorous visual grammar that survives any engine rewrite; the prohibitions are the valuable part |
-| Organization as a *view* over a subgraph with an OODA metabolism and an org→institution life cycle | `ai/brainstorms/network/percynotes2.md:1-40` | The cleanest answer to "who acts?" — classes are substrate, organizations are agents |
-| Religious institutions as captured field sources (gravitational capture of ideological bias) | `ai/brainstorms/superstructure/religious_capture_hypothesis.md:1-45` | A superstructure mechanic with a material grounding (who funds you, you drift toward) |
+| Organization as a *view* over a subgraph with an OODA metabolism and an org→institution life cycle | `docs/gameplay/waiting/ideology-and-ties/percynotes2.md:1-40` | The cleanest answer to "who acts?" — classes are substrate, organizations are agents |
+| Religious institutions as captured field sources (gravitational capture of ideological bias) | `docs/theory/religious_capture_hypothesis.md:1-45` | A superstructure mechanic with a material grounding (who funds you, you drift toward) |
 | Procedural soundtrack driven by game state (MIDI track generation, mood per phase) | `ai/epochs/epoch3/music-system.yaml:1-8` | Unusual and cheap differentiation; the *intent* survives even though the implementation is superseded |
 
 ## (c) Contradictions between docs
@@ -123,7 +123,7 @@ designer's success line: *"Babylon taught me Capital, but it was fun."*
    Wiki — `porch-01.md:41-54`) vs three (Organizer's Map / Circuit / Line —
    `viable-game-design.md:64,158-163`) vs the shipped top-bar takeovers (WIRE /
    DIALECTIC / CHRONICLE / NETWORK / DOCTRINE — `viable-game-design.md:160`) vs
-   epoch-gated progressive reveal (`ai/epochs/epoch3/tutorial-design.yaml:350-365`).
+   epoch-gated progressive reveal (`docs/gameplay/waiting/epoch3-visions/tutorial-design.yaml:350-365`).
 5. **God view.** "God Mode MVP Panels" as the GUI starting point
    (`ai/brainstorms/gui/gui-guiding-star.md:155-178`) vs "multi-page app, no
    god-dashboard" (`viable-game-design.md:64`). The guiding star is a *developer*
@@ -172,7 +172,7 @@ designer's success line: *"Babylon taught me Capital, but it was fun."*
   `:3-7`; statuses frozen ~Jan 2026; its "living roadmap" pointer
   (`reports/aidocs-vs-code-audit-2026-05-16.md`, `ai/state.yaml`) is itself
   historical per `AGENTS.md`. Use `ai/loop-goal.md` +
-  `docs/superpowers/specs/2026-07-29-game-design-standard-design.md` instead.
+  `docs/gameplay/design-standard.md` instead.
 - **`ai/epochs/epoch4/vision.yaml`.** DuckDB + DuckPGQ, ChromaDB corpus, a
   `NarrativeDirector`/`BondiAlgorithm` that *generates* narrative, REST
   endpoints — every pillar has since moved: embedded SQLite (ADR287) not
@@ -199,7 +199,7 @@ designer's success line: *"Babylon taught me Capital, but it was fun."*
   Python systems/paths (`src/babylon/...`); the Rust kernel/BSL/tick/client path
   owns material effects now. The mechanics are unbuilt vision, not current
   architecture — read them as design intent and re-derive the interface.
-- **`ai/epochs/epoch3/tutorial-design.yaml` epoch gating.** The 1.0
+- **`docs/gameplay/waiting/epoch3-visions/tutorial-design.yaml` epoch gating.** The 1.0
   observation-only → 2a agency ladder conflicts with the no-MVP rule and the
   520/5,200-tick campaign; keep the failure-message craft (`:319-341`) and
   tooltip tiers (`:296-317`), drop the staging.
@@ -213,5 +213,5 @@ designer's success line: *"Babylon taught me Capital, but it was fun."*
   historical.
 - **`ai/brainstorms/tensor/**` and `ai/brainstorms/data/**`.** Theory and data
   hydrator design, not game vision (belongs to the architecture/theory sweep).
-- **`ai/epochs/epoch3/warlord-trajectory.yaml`.** Explicitly `status: DEFERRED`
+- **`docs/gameplay/waiting/epoch3-visions/warlord-trajectory.yaml`.** Explicitly `status: DEFERRED`
   (`:6`); a strong ending idea with no home yet.

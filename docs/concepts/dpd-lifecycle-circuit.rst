@@ -230,11 +230,11 @@ quantitative population dynamics that sit alongside these hyperedges.
 See Also
 --------
 
-- :doc:`/reference/lifecycle-system` -- Complete data model and formula reference
+- ``lifecycle-system`` -- Complete data model and formula reference
 - :doc:`george-jackson-model` -- Bifurcation and consciousness routing
-- :doc:`community-hypergraph` -- Hypergraph layer for lifecycle communities
+- ``community-hypergraph`` -- Hypergraph layer for lifecycle communities
 - :doc:`survival-calculus` -- P(S|A) and P(S|R) survival probabilities
 - :doc:`reproductive-labor` -- Department III gamma visibility and shadow subsidies
 - :doc:`imperial-rent` -- Imperial rent extraction framework
-- :doc:`unified-class-system` -- Class-aware inheritance scaling
+- ``unified-class-system`` -- Class-aware inheritance scaling
   and crisis dispossession

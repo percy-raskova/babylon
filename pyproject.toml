@@ -202,7 +202,6 @@ target-version = "py312"
 src = ["src"]
 exclude = [
   ".codex/host/",              # immutable shared Rust host-policy bytes have their own executable law
-  "tools/audio/music/legacy/",
   "specs/",
   "**/*.md",                   # ruff 0.16 formats Python blocks in Markdown by default; docs keep their own style
 ]
@@ -272,7 +271,6 @@ exclude = [
   "tests/",
   "build/",
   "dist/",
-  "tools/audio/music/legacy/",
   "specs/",
   "src/babylon_data/",
 ]

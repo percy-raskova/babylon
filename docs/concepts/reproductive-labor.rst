@@ -346,8 +346,8 @@ Usage Example
 See Also
 ========
 
-- :ref:`imperial-rent` - Imperial rent extraction parallels shadow labor extraction
-- :ref:`survival-calculus` - How material conditions affect revolutionary potential
-- :ref:`theory` - MLM-TW theoretical foundation
+- :doc:`imperial-rent` - Imperial rent extraction parallels shadow labor extraction
+- :doc:`survival-calculus` - How material conditions affect revolutionary potential
+- :doc:`theory` - MLM-TW theoretical foundation
 - ``ai/shadow-labor-spec.yaml`` - Machine-readable specification
 - ``ai/marxian-tensor-spec.yaml`` - Tensor specification

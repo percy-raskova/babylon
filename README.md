@@ -270,7 +270,6 @@ durable replacement contract exists.
 - `data/` contains source artifacts and the reference data artifact.
 - `ai/decisions/` contains architecture decision records.
 - `docs/` contains the Sphinx manual.
-- `project/` contains non-live context from earlier plans.
 
 <!-- Vale: the next sentence preserves exact control-surface terminology. -->
 <!-- vale ste.UnapprovedWords = NO -->

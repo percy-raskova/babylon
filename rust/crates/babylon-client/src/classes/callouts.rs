@@ -22,6 +22,8 @@ const COLUMN_FOOT: f32 = 0.82;
 const WIDEST_PITCH: f32 = 58.0;
 /// The least gap between two names of a column, in window pixels.
 const NAME_GAP: f32 = 4.0;
+/// How far a long name keeps in from the side of the scene, inside the plate's printed frame, in window pixels.
+const FRAME: f32 = 28.0;
 /// The thickness of a leader.
 const LEADER: f32 = 1.0;
 
@@ -94,8 +96,8 @@ pub(super) fn stacked(
     for index in order {
         let size = names[index].size;
         let x = match edge {
-            Edge::Left(end) => (bounds.x * end - size.x).max(0.0),
-            Edge::Right(start) => (bounds.x * start).min((bounds.x - size.x).max(0.0)),
+            Edge::Left(end) => (bounds.x * end - size.x).max(FRAME),
+            Edge::Right(start) => (bounds.x * start).min((bounds.x - FRAME - size.x).max(0.0)),
         };
         let at = |top: f32| Rect::from_corners(Vec2::new(x, top), Vec2::new(x, top) + size);
         let mut rect = at(top);
@@ -167,7 +169,7 @@ pub(super) fn rule(node: &mut Mut<Node>, turn: &mut Mut<UiTransform>, from: Vec2
 mod tests {
     use bevy::prelude::*;
 
-    use super::{columns, ends, Name, COLUMN_FOOT, COLUMN_TOP};
+    use super::{columns, ends, Name, COLUMN_FOOT, COLUMN_TOP, FRAME, RIGHT_COLUMN};
 
     const BOUNDS: Vec2 = Vec2::new(1300.0, 580.0);
 
@@ -202,6 +204,20 @@ mod tests {
                     );
                 }
             }
+        }
+    }
+
+    #[test]
+    fn a_name_as_wide_as_its_column_keeps_inside_the_printed_frame() {
+        let wide = |x: f32| Name {
+            anchor: Vec2::new(x, 300.0),
+            size: Vec2::new(BOUNDS.x * RIGHT_COLUMN.mul_add(-1.0, 1.0) + 20.0, 16.0),
+        };
+        for rect in columns(&[wide(500.0), wide(800.0)], &[], BOUNDS) {
+            assert!(
+                rect.min.x >= FRAME && rect.max.x <= BOUNDS.x - FRAME,
+                "{rect:?}"
+            );
         }
     }
 

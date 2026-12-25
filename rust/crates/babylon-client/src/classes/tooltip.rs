@@ -188,7 +188,7 @@ pub(crate) fn compose(tip: &Tip, scene: Option<&ClassScene>) -> Composed {
             .unwrap_or_else(|| Composed {
                 heading: "Not in this reading".into(),
                 lines: vec![vec![words(
-                    "The class hypergraph on screen holds no such node.",
+                    "The picture on screen holds no such part.",
                 )]],
             }),
     }

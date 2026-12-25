@@ -288,7 +288,7 @@ pub(super) fn paint(
                 .entity(entity)
                 .entry::<Node>()
                 .and_modify(|mut node| {
-                    node.width = px(142);
+                    node.width = px(166);
                     node.height = px(46);
                 });
             commands.entity(entity).with_children(|parent| {
@@ -296,7 +296,7 @@ pub(super) fn paint(
                     .spawn(super::text(&marker.name, 14.0, theme::PAPER))
                     .insert((
                         Node {
-                            width: px(92),
+                            width: px(116),
                             ..default()
                         },
                         Pickable::IGNORE,

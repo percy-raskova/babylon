@@ -328,7 +328,6 @@ repos:
             \.serena/.*|
             specs/.*|
             openwiki/.*|
-            design/mockups/SKILL\.md|
             CONSTITUTION\.md
           )$
 

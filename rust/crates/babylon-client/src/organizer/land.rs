@@ -1,25 +1,21 @@
 //! The land (ADR440): how much soil each place's farming has left, what the country's food costs its own ground,
 //! and whose ground abroad it eats from.
 //!
-//! It is also where the player sends the organization's members to tend common land and brings them back (ADR441).
+//! `land_cards` lays its places, and the order that sends the organization's members to tend common land and brings
+//! them back (ADR441).
 //!
 //! The reading and the yearly news read one page of the organizer's snapshot, `LandPage`. The soil survey, farm
 //! output and customs are published, so the reading is the same in every view.
-use super::campaign;
-use super::government::{self, Control};
-use super::ui::{self, DetailControls, OrganizerAction};
+use super::ui::OrganizerAction;
 use super::{strike_fund, OrganizerClient, OrganizerInspector};
 use crate::human_numbers;
 use crate::observer::ObserverSession;
-use crate::observer_io::ObserverSet;
 use crate::observer_map3d::money_map;
 use babylon_kernel::economic_location::ForeignCounterpart;
 use babylon_persistence::runtime_session::{LandPage, LandPlace};
 use babylon_practice_contract::{
-    OrganizerChoice, OrganizerCommonLand, OrganizerMemberHours, OrganizerRefusal, OrganizerView,
+    OrganizerChoice, OrganizerMemberHours, OrganizerRefusal, OrganizerView,
 };
-use bevy::prelude::*;
-use std::fmt::Write as _;
 
 /// The title of the reading, and the label of the board's control that opens it.
 pub(super) const TITLE: &str = "The land";
@@ -30,11 +26,9 @@ pub(super) const QUESTION: &str =
 
 /// The periods of a year: the soil's news comes once in each.
 const YEAR: u64 = 13;
-/// How many of the country's places the reading lists: the most worn.
-const WORST: usize = 12;
-/// The state the player organizes in, listed wherever it stands.
-const MICHIGAN: u64 = 26;
-const ONE: u64 = 1_000_000_000;
+/// The state the player organizes in.
+pub(super) const MICHIGAN: u64 = 26;
+pub(super) const ONE: u64 = 1_000_000_000;
 
 /// The page the client holds, where it is `period`'s.
 pub(crate) fn page_at(client: &OrganizerClient, period: u64) -> Option<&LandPage> {
@@ -107,68 +101,6 @@ pub(super) const fn order_words(to: OrganizerMemberHours) -> &'static str {
         }
         OrganizerMemberHours::Workplaces => "Their hours go to their fellow workers again",
     }
-}
-
-/// The reading's controls: the order that would change where the members' hours go.
-pub(super) fn controls(client: &OrganizerClient, session: &ObserverSession) -> Vec<Control> {
-    let view = strike_fund::live_view(client, session).filter(|_| has_entry(client, session));
-    let Some((view, land)) = view.and_then(|view| Some((view, view.common_land?))) else {
-        return Vec::new();
-    };
-    let (to, words) = if land.ordered {
-        (
-            OrganizerMemberHours::Workplaces,
-            "Bring the members back to their workplaces",
-        )
-    } else {
-        (
-            OrganizerMemberHours::CommonLand,
-            "Send the members to tend common land",
-        )
-    };
-    let choice = OrganizerChoice::SendMembers { to };
-    vec![Control::act(
-        format!("{words} · a standing order, no hours"),
-        choice,
-        campaign::refusal(client, view, choice),
-    )]
-}
-
-/// The panel that holds the reading's controls.
-#[derive(Component, Default)]
-pub(super) struct LandRows {
-    shown: Option<Vec<Control>>,
-}
-
-/// The panel of controls, empty until a view and a page are held.
-pub(super) fn spawn_rows(body: &mut ChildSpawnerCommands) {
-    body.spawn((
-        ui::column(),
-        DetailControls(OrganizerInspector::Land),
-        LandRows::default(),
-    ));
-}
-
-/// Rebuilds the controls when what they would say changes.
-fn sync_rows(
-    client: Res<OrganizerClient>,
-    session: Res<ObserverSession>,
-    mut panels: Query<(Entity, &mut LandRows)>,
-    mut commands: Commands,
-) {
-    let shown = controls(&client, &session);
-    for (panel, mut rows) in &mut panels {
-        if rows.shown.as_ref() == Some(&shown) {
-            continue;
-        }
-        rows.shown = Some(shown.clone());
-        government::spawn_controls(&mut commands, panel, shown.clone());
-    }
-}
-
-/// Registers the controls' rebuild.
-pub(super) fn install(app: &mut App) {
-    app.add_systems(Update, sync_rows.in_set(ObserverSet::Paint));
 }
 
 /// A land's place in words.
@@ -247,31 +179,37 @@ pub(crate) fn place_name(code: u64) -> &'static str {
 }
 
 /// A part of a whole in percent, to a tenth, the nearest.
-fn percent(part: u64, whole: u64) -> String {
+pub(super) fn percent(part: u64, whole: u64) -> String {
     let tenths = (u128::from(part) * 1_000 + u128::from(whole) / 2)
         .checked_div(u128::from(whole))
         .unwrap_or(0);
     format!("{}.{}%", tenths / 10, tenths % 10)
 }
 
-/// Tons in words: whole millions from ten of them up, else grouped.
-fn tons(tons: u128) -> String {
+/// Tons in words: whole millions from ten of them up, a tenth of a million from one, else grouped.
+pub(super) fn tons(tons: u128) -> String {
     if tons >= 10_000_000 {
         format!(
             "{} million tons",
             human_numbers::grouped((tons + 500_000) / 1_000_000)
         )
+    } else if tons >= 1_000_000 {
+        let tenths = (tons + 50_000) / 100_000;
+        match (tenths / 10, tenths % 10) {
+            (whole, 0) => format!("{whole} million tons"),
+            (whole, tenth) => format!("{whole}.{tenth} million tons"),
+        }
     } else {
         format!("{} tons", human_numbers::grouped(tons))
     }
 }
 
 /// The land of one side of the border together.
-struct Side {
-    lost: u128,
+pub(super) struct Side {
+    pub(super) lost: u128,
     for_others: u128,
     /// What forms in a period.
-    returns: u128,
+    pub(super) returns: u128,
     /// The hours a batch takes against the opening's, weighted by the food made.
     hours_factor: u64,
 }
@@ -307,9 +245,14 @@ fn more_work(hours_factor: u64) -> String {
     }
 }
 
-/// The country's lines, in the news and at the head of the reading.
+/// The country's own land together.
+pub(super) fn home(page: &LandPage) -> Side {
+    side(page.places.iter().filter(|place| !place.abroad()))
+}
+
+/// The country's lines, in the news.
 fn home_lines(page: &LandPage) -> String {
-    let home = side(page.places.iter().filter(|place| !place.abroad()));
+    let home = home(page);
     let abroad = side(page.places.iter().filter(|place| place.abroad()));
     format!(
         "This country's fields lost {} of soil in the period, and {} can form in that time. {}\nThe food it \
@@ -339,98 +282,22 @@ pub(super) fn news(page: &LandPage) -> Option<String> {
     ))
 }
 
-fn row(place: &LandPlace) -> String {
-    let mut line = format!(
-        "{} · {} of its soil left · lost {}",
-        place_name(place.code),
-        percent(place.soil_ppb, ONE),
-        tons(place.tons_lost.into())
-    );
-    let years = place.tons_lost.checked_div(place.formed_tons).unwrap_or(0);
-    if years > 1 {
-        let _ = write!(line, ", which takes {years} years to form");
-    }
-    if place.abroad() && place.tons_lost > 0 {
-        let _ = write!(
-            line,
-            ", {} of it to feed this country",
-            percent(place.tons_lost_for_others, place.tons_lost)
-        );
-    }
-    if place.hours_factor_ppb >= ONE + ONE / 1_000 {
-        let _ = write!(
-            line,
-            " · food takes {} more work",
-            percent(place.hours_factor_ppb - ONE, ONE)
-        );
-    }
-    line
-}
-
-/// What common land takes from our members and gives the place and its people.
-fn common_land(land: OrganizerCommonLand, page: &LandPage) -> String {
-    let mut text = "\nCOMMON LAND\n".to_owned();
-    text.push_str(match (land.ordered, land.members) {
-        (true, _) => "Our members tend common land. That order stands until we bring them back.",
-        (false, true) => "Our members could tend common land. An hour of theirs saves the soil that an hour of farm work wears away, and grows food for neighbors who go without.",
-        (false, false) => "Members could tend common land, saving the soil and growing food for neighbors who go without. We have nobody to send yet.",
-    });
-    if land.hours > 0 {
-        let _ = write!(
-            text,
-            "\nThey gave it {} hours in the period. What they save and grow shows within two periods.",
-            human_numbers::grouped(land.hours.into())
-        );
-    }
-    let tended = page
-        .places
-        .iter()
-        .find(|place| place.common_food > 0 || place.acres_kept > 0);
-    if let Some(place) = tended {
-        let _ = write!(
-            text,
-            "\nIn the period their work kept {} acres in {} from wearing and saved {} of soil, where its fields lost \
-             {}. It grew {} units of food, which went first to neighbors who would have gone without.",
-            human_numbers::grouped(place.acres_kept.into()),
-            place_name(place.code),
-            tons(place.tons_kept.into()),
-            tons(place.tons_lost.into()),
-            human_numbers::grouped(place.common_food.into())
-        );
-    }
-    text.push('\n');
-    text
-}
-
 /// The body of the reading.
 pub(super) fn reading(client: &OrganizerClient, session: &ObserverSession) -> String {
-    let Some(view) = strike_fund::live_view(client, session) else {
+    if strike_fund::live_view(client, session).is_none() {
         return "The land is read at the live period. Return Live to read it.".into();
-    };
+    }
     let Some(page) = page_at(client, session.viewed_tick) else {
         return "This campaign's farms stand on no land that wears.".into();
     };
-    let mut text = format!(
-        "{QUESTION}\n\nPERIOD {}\n{}\n",
-        page.period,
-        home_lines(page)
-    );
-    let mut home: Vec<_> = page.places.iter().filter(|row| !row.abroad()).collect();
-    home.sort_by_key(|place| (place.soil_ppb, place.code));
-    text.push_str("\nTHE MOST WORN HERE\n");
-    for place in home.iter().take(WORST) {
-        let _ = writeln!(text, "{}", row(place));
-    }
-    if let Some(place) = home.iter().skip(WORST).find(|row| row.code == MICHIGAN) {
-        let _ = writeln!(text, "\nWHERE WE ARE\n{}", row(place));
-    }
-    if let Some(land) = view.common_land {
-        text.push_str(&common_land(land, page));
-    }
-    text.push_str("\nTHE LAND ABROAD\n");
-    for place in page.places.iter().filter(|row| row.abroad()) {
-        let _ = writeln!(text, "{}", row(place));
-    }
-    text.push_str("\nSoil forms so slowly that what the fields lose is gone for anyone alive. Farming that takes it faster wears it thin, and thin soil yields a little less for the same work, here and abroad. Land that is worked less hard wears less, and land that is worked harder wears faster.");
-    text
+    let abroad = side(page.places.iter().filter(|place| place.abroad()));
+    format!(
+        "{}\nThe food this country bought abroad cost other people {} of their soil.",
+        more_work(home(page).hours_factor),
+        if abroad.for_others == 0 {
+            "none".into()
+        } else {
+            tons(abroad.for_others)
+        }
+    )
 }

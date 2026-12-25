@@ -30,13 +30,7 @@ jsonschema = pytest.importorskip("jsonschema", reason="jsonschema not installed"
 
 pytestmark = [pytest.mark.contract, pytest.mark.ledger]
 
-_SCHEMA_PATH = (
-    Path(__file__).resolve().parents[3]
-    / "specs"
-    / "086-qcew-loader-imputation"
-    / "contracts"
-    / "audit_report.schema.json"
-)
+_SCHEMA_PATH = Path(__file__).resolve().parent / "audit_report.schema.json"
 
 ROWS = [
     constraint_70_row("26163", estabs=12, employment=1000, wages=50_000_000),

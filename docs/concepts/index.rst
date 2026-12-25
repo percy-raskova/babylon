@@ -1,129 +1,51 @@
 Concepts
 ========
 
-These pages explain Babylon systems and their rationale. ``CONSTITUTION.md``
-v4.5.0 is the authority. ``NORTH_STAR.md`` gives the live game direction.
+These pages explain the theory behind Babylon and how its parts work.
+``CONSTITUTION.md`` is the authority. ``NORTH_STAR.md`` gives the direction of
+the game. Pages about the Python engine have left. ``docs/history.md`` says
+where to read them.
 
-Some pages explain frozen Python mechanics or an earlier architecture. They
-keep useful rationale but do not override the live authority.
-
-Architecture
-------------
+How the game is built
+---------------------
 
 .. toctree::
    :maxdepth: 1
 
    architecture
    persistence-architecture
-   simulation-systems
    event-system
+   economics-pipeline-theory
 
 Theory
 ------
+
+Some of these pages name classes and files of the Python engine. The theory is
+what counts in them. The rules of the game are in ``content/``.
 
 .. toctree::
    :maxdepth: 1
 
    theory
-
-Economics
----------
-
-.. toctree::
-   :maxdepth: 1
-
-   tensor-theory
-   economics-pipeline-theory
    imperial-rent
+   imperial-rent-field
    volume-i-theory
    capital-circulation
-   piketty-profit-rate
-   naics-hierarchy
-   survival-calculus
    reproductive-labor
    dpd-lifecycle-circuit
-   unified-class-system
-
-Tensor hierarchy
-----------------
-
-.. toctree::
-   :maxdepth: 1
-
-   tensor-hierarchy
-   leontief-analysis
-   imperial-rent-field
-   class-mobility
-
-Material geography
-------------------
-
-.. toctree::
-   :maxdepth: 1
-
-   infrastructure-topology
-
-Consciousness and organization
-------------------------------
-
-.. toctree::
-   :maxdepth: 1
-
-   organization-model
-   institution-model
-   ooda-loop-system
-   george-jackson-model
-   community-hypergraph
+   survival-calculus
    consciousness-taxonomy
-   ternary-consciousness
-   dialectical-field-theory
+   george-jackson-model
    percolation-theory
-   topology
+   dialectical-field-theory
 
-Apparatus and AI
-----------------
-
-.. toctree::
-   :maxdepth: 1
-
-   state-apparatus-ai
-
-Political repression
---------------------
+Prisons and the end of the empire
+---------------------------------
 
 .. toctree::
    :maxdepth: 1
 
    carceral-equilibrium
+   carceral-geography
    terminal-crisis
    warlord-trajectory
-   carceral-geography
-
-AI and retrieval
-----------------
-
-.. toctree::
-   :maxdepth: 1
-
-   ai-integration
-   context-window
-   object-tracking
-
-Visual language
----------------
-
-.. toctree::
-   :maxdepth: 1
-
-   aesthetics
-
-Development method
-------------------
-
-.. toctree::
-   :maxdepth: 2
-
-   vibe-coding/index
-   documentation-engine
-
-Use :doc:`architecture` as the entry point for the live Rust and Bevy boundary.

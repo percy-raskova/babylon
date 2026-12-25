@@ -9,8 +9,7 @@ pure ``compose()`` function; ``generate_music.py`` renders the suite and
 ``tests/unit/assets/test_music_assets.py`` pins byte-identity.
 
 Deliberately self-contained rather than importing ``sfx/generate_sfx.py``:
-the standalone-script doctrine in ``ai/epochs/epoch3/music-system.yaml``
-(lessons_learned.relative_imports) applies — the ~40 shared writer lines are
+each generator runs alone, so the ~40 shared writer lines are
 duplicated on purpose, with the canonical ordering kept identical.
 
 :license: CC0-1.0 (see ``assets/audio-LICENSE``).

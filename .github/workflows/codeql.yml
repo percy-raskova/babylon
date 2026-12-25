@@ -7,7 +7,8 @@ name: "CodeQL Security Scan"
 # - Main pull requests require CodeQL before merge. Protected-branch pushes,
 #   weekly scans and manual runs refresh security findings asynchronously.
 # - `paths-ignore` excludes non-executable design material and Rust test-only
-#   files (`tests/` trees and `tests.rs` modules), which never ship (PER-339).
+#   files (`tests/` trees, `tests.rs` and `*_tests.rs` modules), which never
+#   ship (PER-339, PER-367; the Director's ruling of 2026-12-25).
 #   The test-tree rule also covers two intentionally malformed nested
 #   Rust-workspace fixtures that cannot be extracted. Inline `#[cfg(test)]`
 #   modules stay in scope.
@@ -68,6 +69,7 @@ jobs:
               - design
               - rust/**/tests/**
               - rust/**/tests.rs
+              - rust/**/*_tests.rs
 
       - name: Perform CodeQL Analysis
         uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7

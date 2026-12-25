@@ -242,8 +242,40 @@ fn every_name_opens_its_own_box_and_a_box_makes_nothing_up() {
 }
 
 #[test]
-fn the_plate_keeps_phis_place_and_gives_its_number() {
+fn no_figure_stands_beside_phi_before_the_class_rules() {
     let standing = Standing::of(&plates::county());
+    let mut words: Vec<String> = wells::names(&standing)
+        .into_iter()
+        .map(|(_, _, words)| words)
+        .filter(|words| words.contains('Φ'))
+        .chain(standing.body_lines(BodyKind::Phi))
+        .collect();
+    for particle in &standing.particles {
+        let paid = particle.pulls.iter().any(|pull| pull.from == BodyKind::Phi);
+        let lines = standing.particle_lines(particle);
+        words.extend(
+            lines
+                .into_iter()
+                .filter(|line| paid && line.contains("own labor")),
+        );
+    }
+    assert_eq!(
+        words.len(),
+        4,
+        "its name, its box and the group it pays: {words:#?}"
+    );
+    for line in words {
+        assert!(
+            !line.contains(|letter: char| letter.is_ascii_digit()),
+            "the class rules (PER-425) set the hours of Φ, and until they are in no screen gives one: {line}"
+        );
+    }
+}
+
+#[test]
+fn the_plate_keeps_phis_place_and_gives_its_number() {
+    let mut standing = Standing::of(&plates::county());
+    standing.phi_counts = true;
     let (part, _, words) = wells::names(&standing)
         .into_iter()
         .find(|(_, tip, _)| *tip == StandingTip::Body(BodyKind::Phi))

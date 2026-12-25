@@ -31,7 +31,7 @@ passage; Debord, "On Chance" 1957 and "Never Work" 1963);
 `/home/user/Downloads/babylon_books/ux/` (Debord, *A Game of War*, already briefed in
 `research/09`). Repo: `docs/gameplay/2026-10-25-porch-01.md`,
 `docs/gameplay/2026-10-25-porch-02.md`, `docs/gameplay/research/{04,06,12,16,17,19,20}`,
-`project/research/history-sweep/brief-dt-patsoc.md`,
+`docs/gameplay/waiting/cards/history-sweep/brief-dt-patsoc.md`,
 `ai/epochs/epoch3/{doctrine-tree,cohesion-mechanic,gramscian-wire-vision}.yaml`,
 `rust/crates/babylon-graph/src/{capacity,dossier,exposure,induced,backfire}.rs`.
 
@@ -1231,7 +1231,7 @@ blind spots; the three resources; the SPD clock; the 168-hour identity);
 `research/17` (the Caesarist cell, `allocate`, dossier blindness, the appropriation
 settlement); `research/19` (NSA digital/analog asymmetry, CIA referral mechanics);
 `research/20` (the four reactionary cells, and the cell-schema this briefing extends);
-`project/research/history-sweep/brief-dt-patsoc.md` (the five-node PatSoc pipeline, the
+`docs/gameplay/waiting/cards/history-sweep/brief-dt-patsoc.md` (the five-node PatSoc pipeline, the
 coal-syndicate patronage figure, reversibility before the fraternization node);
 `ai/epochs/epoch3/{doctrine-tree,cohesion-mechanic,gramscian-wire-vision}.yaml`;
 `rust/crates/babylon-graph/src/{capacity,dossier,exposure,induced,backfire}.rs`.

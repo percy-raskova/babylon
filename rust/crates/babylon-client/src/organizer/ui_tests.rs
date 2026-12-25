@@ -1998,6 +1998,31 @@ fn the_news_of_another_period_opens_at_its_first_line() {
 }
 
 #[test]
+fn a_shelf_of_boards_shows_its_heading_only_with_a_board_to_open() {
+    let mut app = measured_board(UVec2::new(1366, 768), 1.0, false, false);
+    app.update();
+    let world = app.world_mut();
+    let headings: Vec<_> = world
+        .query::<(&Text, &ComputedNode, &ChildOf)>()
+        .iter(world)
+        .filter(|(text, _, _)| ["Our people", "The State"].contains(&text.0.as_str()))
+        .map(|(text, node, shelf)| (text.0.clone(), node.size().x > 0.0, shelf.parent()))
+        .collect();
+    assert!(headings.len() >= 2, "{headings:?}");
+    for (heading, shown, shelf) in headings {
+        let open = world
+            .get::<Children>(shelf)
+            .expect("a shelf holds its boards")
+            .iter()
+            .filter(|part| world.get::<ActionButton>(*part).is_some())
+            .any(|part| world.get::<Node>(part).expect("a button").display != Display::None);
+        let put_away = world.get::<Node>(shelf).expect("a shelf").display == Display::None;
+        assert_eq!(put_away, !open, "{heading}");
+        assert!(!(shown && put_away), "{heading}");
+    }
+}
+
+#[test]
 fn native_workspace_opening_dispatch_uses_its_content_height() {
     let mut app = measured_board(UVec2::new(1366, 768), 1.0, false, false);
     {
@@ -2040,8 +2065,8 @@ fn native_workspace_opening_dispatch_uses_its_content_height() {
         .expect("dispatch panel")
         .parent();
     assert!(
-        // The boards are blocks, a little higher than a line of text, and wrap to several rows.
-        workspace_rect(&app, panel).height() < 240.0,
+        // The boards are blocks, a little higher than a line of text, and stand on four shelves of a row or more.
+        workspace_rect(&app, panel).height() < 270.0,
         "opening copy should not reserve a full decision-sized panel: {:?}",
         workspace_rect(&app, panel)
     );

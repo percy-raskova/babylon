@@ -1586,7 +1586,7 @@ fires on it, and that is by design.
 - `ai/epochs/epoch1/carceral-geography.yaml` (full: territory types, displacement
   priority modes, necropolitics phase, `_suppress_organization`, theoretical
   framework).
-- `ai/epochs/epoch3/reactionary-subject.yaml` (head: thesis, theory sources
+- `docs/gameplay/waiting/epoch3-visions/reactionary-subject.yaml` (head: thesis, theory sources
   including George Jackson's *Blood in My Eye* for "lumpenproletariat as
   revolutionary force, prison as class war").
 - `docs/gameplay/2026-10-25-porch-01.md` (visibility rule, decision ceremony, the

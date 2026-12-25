@@ -425,7 +425,7 @@ pub(crate) fn full_view_only(request: &CardRequest, known_only: &str) -> Option<
 }
 
 /// The honest line of a class card in the known-only view.
-const CLASS_NOT_GRANTED: &str = "Nothing grants the organization a reading of a class yet, so this page shows none of it in play. The full view reads the county's class hypergraph.";
+const CLASS_NOT_GRANTED: &str = "Nothing grants the organization a reading of a class yet, so this page shows none of it in play. The full view shows the classes of the county.";
 
 /// The missing read of a class card in the known-only view; `None` in the full view. A class
 /// card asks this before it opens a reader.
@@ -613,7 +613,7 @@ pub(crate) fn class_reading(
     };
     let Some(reading) = reading else {
         return Some(ClassReading::Refused(
-            "The client keeps no reading of the class hypergraph.".to_owned(),
+            "The classes of the county aren't drawn yet.".to_owned(),
         ));
     };
     let page = PageObservation {

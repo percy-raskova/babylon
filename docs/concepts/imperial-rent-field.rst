@@ -14,8 +14,8 @@ mechanism of commodity exchange. This document explains how BTS FAF5 freight
 data serves as a proxy for these value flows, the mathematics of the symmetric/
 antisymmetric decomposition, and the limitations of the approach.
 
-For the API reference, see :ref:`tensor-hierarchy-reference`.
-For the data format reference, see :ref:`faf-freight-data`.
+For the API reference, see ``tensor-hierarchy-reference``.
+For the data format reference, see ``faf-freight-data``.
 
 ----
 
@@ -259,10 +259,10 @@ regional level.
 Related Documentation
 =====================
 
-- :ref:`tensor-hierarchy-concept` — Three-level tensor hierarchy overview
-- :ref:`leontief-analysis` — Leontief I-O inverse theory
-- :ref:`faf-freight-data` — BTS FAF5 data format, file inventory, and loader API
-- :ref:`tensor-hierarchy-reference` — Complete tensor and protocol data dictionary
-- :ref:`tensor-hierarchy-schema` — SQLite table definitions
+- ``tensor-hierarchy-concept`` — Three-level tensor hierarchy overview
+- ``leontief-analysis`` — Leontief I-O inverse theory
+- ``faf-freight-data`` — BTS FAF5 data format, file inventory, and loader API
+- ``tensor-hierarchy-reference`` — Complete tensor and protocol data dictionary
+- ``tensor-hierarchy-schema`` — SQLite table definitions
 - :mod:`babylon.domain.economics.tensor_hierarchy.geographic_flow` — Implementation
 - :doc:`imperial-rent` — The broader MLM-TW imperial rent concept (Φ = W\ :sub:`c` − V\ :sub:`c`)

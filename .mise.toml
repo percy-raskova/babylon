@@ -102,7 +102,7 @@ export PATH="$PWD/rust/target/debug:$PATH"
 BABYLON_RUNTIME_DSN="host=127.0.0.1 port=5433 dbname=babylon_test user=test password=test" babylon-runtime bootstrap
 if [ ! -f data/sqlite/marxist-data-3NF.sqlite ]; then
   echo "WARN: reference DB missing at data/sqlite/marxist-data-3NF.sqlite"
-  echo "      (reference-data tooling needs it; see project/04-data-program-098.md)"
+  echo "      (only the reference-data tools need it)"
 fi
 echo ""
 echo "Setup complete. Validate a disposable database with: mise run test:rust-postgres"
@@ -1010,10 +1010,6 @@ run = "tools/scripts/midi-play.sh"
 [tasks."midi:list"]
 description = "List all MIDI files in the music directory"
 run = "find $MUSIC_DIR -name '*.mid' -printf '  %P\\n' | sort && echo '' && echo \"Total: $(find $MUSIC_DIR -name '*.mid' | wc -l) files\""
-
-[tasks."midi:generate-fascist"]
-description = "Generate all fascist faction MIDI tracks"
-run = "cd tools/fascist_soundtrack && for f in generate_*.py; do echo \"Generating: $f\"; uv run python \"$f\"; done"
 
 [tasks."midi:generate-sfx"]
 description = "Regenerate the interface SFX suite from assets/sfx/manifest.toml (deterministic)"

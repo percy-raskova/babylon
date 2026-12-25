@@ -163,10 +163,7 @@ fn pamphlet(file: &mut ChildSpawnerCommands, node: &TreeNode, trunk: Glyph) {
         card.spawn(ui::text(doctrine::lets_us(node), 12.0, theme::PRINT));
         card.spawn((
             // Under the name, which may run the whole width of the pamphlet.
-            Node {
-                top: px(40.0),
-                ..lay_out::pinned(lay_out::file(0.0), 16.0)
-            },
+            lay_out::pinned_under(lay_out::file(0.0), 16.0, 40.0),
             CardMotion::lying(Pose::FLAT.turned(-8.0)),
             Pickable::IGNORE,
         ))

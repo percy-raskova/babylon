@@ -299,8 +299,11 @@ struct Seekers {
     /// How many of them are still to be taken on.
     left: u64,
     /// The lists they stand on, as pool, slot and how many of them leave it, in the order of the place.
-    from: VecDeque<(usize, usize, u64)>,
+    from: VecDeque<ListRow>,
 }
+
+/// A row of one list: its pool, its slot there and how many persons.
+type ListRow = (usize, usize, u64);
 
 fn total(rows: impl IntoIterator<Item = u64>) -> Result<u64, StaffingError> {
     rows.into_iter()
@@ -315,8 +318,8 @@ fn total(rows: impl IntoIterator<Item = u64>) -> Result<u64, StaffingError> {
 fn openings_shared(
     wanted: &[PoolWork],
     pools: &[usize],
-) -> Result<BTreeMap<FinalDemandPrincipalId, Vec<(usize, usize, u64)>>, StaffingError> {
-    let mut looking: BTreeMap<_, Vec<(usize, usize, u64)>> = BTreeMap::new();
+) -> Result<BTreeMap<FinalDemandPrincipalId, Vec<ListRow>>, StaffingError> {
+    let mut looking: BTreeMap<_, Vec<ListRow>> = BTreeMap::new();
     for &pool in pools {
         for (slot, row) in wanted[pool].slots.iter().enumerate() {
             let persons = row

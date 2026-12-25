@@ -188,6 +188,7 @@ see how much.
 
 | ADR | Date | Status | Ruling | Later ADRs that supersede it in whole or part |
 | --- | --- | --- | --- | --- |
+| [ADR472](ADR472_a_public_office_cuts_pay_when_its_public_body_left_it_short.yaml) | 2026-12-24 | accepted | A public office has no loss of its own to cut pay for; it cuts only where its public body paid less than its grants asked for |  |
 | [ADR470](ADR470_fuel_goes_by_pipe_and_reaches_every_place.yaml) | 2026-12-24 | accepted | Fuel and ore go by pipeline and tanker as well as by rail and barge, and into a place none of those reaches they go as ordinary freight |  |
 | [ADR467](ADR467_a_saved_world_writes_each_name_once.yaml) | 2026-12-24 | accepted | A saved world writes each name once, so the game's graph takes under a sixth of the room it did and class rules and nation have space to grow |  |
 | [ADR465](ADR465_the_game_plays_on_a_sixteen_gigabyte_computer.yaml) | 2026-12-24 | accepted | The whole game plays on a computer with 16 GB of memory, so each part holds what it needs only while it works, and only one part at a time reads the world again |  |

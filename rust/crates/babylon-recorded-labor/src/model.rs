@@ -109,7 +109,7 @@ pub enum LaborReceiptFamily {
 }
 
 impl LaborReceiptFamily {
-    pub const ALL: [Self; 19] = [
+    pub const ALL: [Self; 20] = [
         Self::Production,
         Self::Maintenance,
         Self::Installation,
@@ -129,6 +129,7 @@ impl LaborReceiptFamily {
         Self::MemberLaborUse,
         Self::AgencyPaid,
         Self::Collections,
+        Self::CommonHarvests,
     ];
 
     /// The stored name, the same as the serialized one.
@@ -154,6 +155,7 @@ impl LaborReceiptFamily {
             Self::MemberLaborUse => "member_labor_use",
             Self::AgencyPaid => "agency_paid",
             Self::Collections => "collections",
+            Self::CommonHarvests => "common_harvests",
         }
     }
 }

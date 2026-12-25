@@ -1811,7 +1811,8 @@ mod tests {
 
     #[test]
     fn a_published_count_is_not_cited_as_the_period_s() {
-        use crate::wiki::cards::{county_industries::KIND, county_land};
+        use crate::wiki::cards::county_industries::KIND;
+        use crate::wiki::cards::county_land;
         let other = CardKindId::new("county-work");
         assert_eq!(cited_by([other].into_iter()), Some(CITED));
         assert_eq!(cited_by([other, KIND].into_iter()), Some(CITED_OTHERS));

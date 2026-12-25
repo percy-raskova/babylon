@@ -114,19 +114,19 @@ fn tenths(squares: &BTreeMap<LandUse, u64>) -> Vec<(LandUse, u16)> {
 }
 
 fn parse_row(line: &str) -> Option<(CountyGeoid, BTreeMap<LandUse, u64>)> {
-    let (county, counts) = line.split_once(',')?;
-    let counts: Vec<u64> = counts
+    let (geoid, cells) = line.split_once(',')?;
+    let cells: Vec<u64> = cells
         .split(',')
-        .map(|count| count.parse().ok())
+        .map(|cell| cell.parse().ok())
         .collect::<Option<_>>()?;
-    let counts: [u64; CLASSES] = counts.try_into().ok()?;
+    let classes: [u64; CLASSES] = cells.try_into().ok()?;
     let mut squares = BTreeMap::new();
-    for (used, count) in LandUse::OF.into_iter().zip(counts) {
-        if count > 0 {
-            *squares.entry(used).or_default() += count;
+    for (used, many) in LandUse::OF.into_iter().zip(classes) {
+        if many > 0 {
+            *squares.entry(used).or_default() += many;
         }
     }
-    (!squares.is_empty()).then_some((CountyGeoid::try_from(county).ok()?, squares))
+    (!squares.is_empty()).then_some((CountyGeoid::try_from(geoid).ok()?, squares))
 }
 
 fn decode(bytes: &[u8]) -> Result<CountyLand, CountyLandError> {

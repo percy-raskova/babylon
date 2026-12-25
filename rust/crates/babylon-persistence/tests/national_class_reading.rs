@@ -379,7 +379,8 @@ fn at_work_by_line(
 
 /// Each wage-selling membership holds exactly the persons that its household's workforce cells put on that side of
 /// the line, the other relations command no hours, and every membership's persons lean one way each. The ten-trade
-/// world keeps no accounts of labour in money, so nobody there lives off the transfer; the game's own test asks for it.
+/// world pays everybody at a workplace its average, so in a period nobody may be under the line; the game's own test
+/// asks for people on both sides of it.
 fn assert_bribe(live: &MaterialReplaySession<HypergraphStore>, receipts: &MaterialTickReceipts) {
     let graph = live.graph_session().graph();
     let period = live.completed_tick();
@@ -422,8 +423,8 @@ fn assert_bribe(live: &MaterialReplaySession<HypergraphStore>, receipts: &Materi
         sum(1)
     );
     assert!(
-        sum(0) > 0,
-        "period {period}: some workers are left out of the transfer"
+        sum(0) + sum(1) > 0,
+        "period {period}: somebody works for a wage"
     );
 }
 
@@ -692,6 +693,15 @@ fn the_game_reads_its_relations_into_the_class_hypergraph() {
         assert!(
             bribed > 0,
             "period {period}: in the game some workers live off the transfer"
+        );
+        let people = |relation| {
+            let graph = live.graph_session().graph();
+            total(graph, "CLASS", "class/persons", Some(relation)).0
+        };
+        let (left_out, living_off_it) = (people(0), people(1));
+        assert!(
+            left_out > 0 && left_out < living_off_it,
+            "period {period}: the transfer misses {left_out} people and {living_off_it} live off it"
         );
         println!("class game: period {period} imperial rent {rent} hours on {bribed} classes");
         owed = assert_food_stamps(&live, &receipts, &owed);

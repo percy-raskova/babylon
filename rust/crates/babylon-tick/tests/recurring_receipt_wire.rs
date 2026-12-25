@@ -273,7 +273,7 @@ fn every_family_keeps_its_explicit_row_and_whole_envelope_bounds() {
             11 => MAX_MONEY_TRANSFERS_PER_PERIOD,
             20 => 196_608,
             12 | 28 | 29 => babylon_material_circuit::MAX_STAFFING_MEMBERS,
-            16 => babylon_material_circuit::MAX_REPLENISHMENT_POLICIES,
+            16 => babylon_material_circuit::MAX_SUPPLIER_ROUTES,
             19 | 25 => babylon_material_circuit::MAX_MONETARY_ACCOUNTS,
             26 => babylon_material_circuit::MAX_OWNERSHIP_CLAIMS,
             31 => babylon_material_circuit::MAX_INSTALLED_EQUIPMENT_COHORTS,

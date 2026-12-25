@@ -6,7 +6,7 @@ use babylon_graph::hypergraph_store::HypergraphStore;
 use babylon_graph::substrate::GraphSubstrate;
 use babylon_kernel::economic_location::{EconomicLocation, ForeignCounterpart};
 use babylon_kernel::replay::{ReplaySeed, ReplaySessionId};
-use babylon_material_circuit::SiteId;
+use babylon_material_circuit::{CircuitAccounting, SiteId};
 use babylon_persistence::economic_catalog::{
     self, CapturedEconomicCatalog, EconomicCatalogError, ModRules, SourceArtifactKind,
 };
@@ -250,6 +250,51 @@ fn asked_of_mexico(
     ]
 }
 
+/// What buyers were sold by makers that no restocking row of theirs names: the orders and the units. Every such order
+/// is one of a buyer in a county from a maker in another or the same one, with what it asked within its room.
+fn sold_beside_the_rows(live: &Live, receipts: &MaterialTickReceipts) -> [u64; 2] {
+    let CircuitAccounting::Monetary(economy) = &live.material().state().accounting else {
+        panic!("the country is monetary");
+    };
+    let rows: BTreeSet<_> = economy
+        .recurring
+        .as_ref()
+        .expect("a recurring economy")
+        .replenishment
+        .iter()
+        .map(|row| {
+            (
+                row.buyer_site_id,
+                row.supplier_site_id,
+                row.good_id,
+                row.unit_id,
+            )
+        })
+        .collect();
+    let [_, home] = mexican_and_home_sites();
+    let mut sold = [0; 2];
+    for row in &receipts.procurement {
+        let key = (
+            row.buyer_site_id,
+            row.supplier_site_id,
+            row.good_id,
+            row.unit_id,
+        );
+        if rows.contains(&key) {
+            continue;
+        }
+        assert!(home.contains(&row.buyer_site_id) && home.contains(&row.supplier_site_id));
+        assert!(
+            row.desired_quantity > 0,
+            "it stands only where it was asked"
+        );
+        assert!(row.on_hand + row.outstanding_inbound + row.desired_quantity <= row.target_stock);
+        sold[0] += u64::from(row.admitted_quantity > 0);
+        sold[1] += row.admitted_quantity;
+    }
+    sold
+}
+
 /// Who holds a region, and the hours its people give, over the whole people.
 fn each_region_is_held_and_works(live: &Live) {
     let holders = read(live, labour_access::HOLDER);
@@ -309,7 +354,13 @@ fn a_region_sends_only_what_a_rule_leaves_from_the_period_it_acts() {
         "no movement opens in Mexico"
     );
 
-    advance(&mut live);
+    let receipts = advance(&mut live);
+    let [orders, units] = sold_beside_the_rows(&live, &receipts);
+    assert!(
+        orders > 100 && units > orders,
+        "with two regions gone, buyers at home turn to other makers: {orders} orders of {units} units"
+    );
+    println!("BESIDE-THE-ROWS {orders} orders of {units} units");
     let hours = members * 2;
     let sent = read(&live, labour_access::SENT_HOURS);
     assert_eq!(sent[&ForeignCounterpart::India], hours);

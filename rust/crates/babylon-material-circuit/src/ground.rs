@@ -47,7 +47,7 @@ fn head_start(process: ProcessId) -> u64 {
 ///
 /// A batch of food takes 124 hours, and soil that wears at the measured pace adds a few hundredths of one. Rounded
 /// alike on every farm, that work would vanish until a sixth of the soil was gone. So each process rounds from its
-/// own [`head_start`]: where a batch takes 124.03 hours, three farms in a hundred work 125 and the rest 124, and the
+/// own head start: where a batch takes 124.03 hours, three farms in a hundred work 125 and the rest 124, and the
 /// country's farms together work what the soil asks.
 ///
 /// # Errors

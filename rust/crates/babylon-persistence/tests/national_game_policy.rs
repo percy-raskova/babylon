@@ -216,7 +216,6 @@ fn counterparts_have_finite_separate_resident_and_workforce_counts() {
     assert!(policy.counterparts[&ForeignCounterpart::Canada]
         .opening_counts(u64::MAX)
         .is_err());
-    assert_eq!(policy.dependency.missing_population_game_persons, 50);
     let mut invalid = policy.counterparts[&ForeignCounterpart::Canada].clone();
     invalid.persons_per_household = 0;
     assert!(invalid.opening_counts(1_000).is_err());
@@ -891,7 +890,7 @@ fn schema_8_weights_split_consumer_goods_from_capital_and_leisure_from_services(
         );
     }
     assert_eq!(
-        policy.dependency.profile.function_weights_bps,
+        policy.dependency.function_weights_bps,
         [1626, 254, 669, 219, 1907, 69, 50, 223, 3892, 9, 397, 685]
     );
 }
@@ -1028,7 +1027,6 @@ fn the_rebuilt_scenario_takes_the_places_and_the_markets() {
     );
     assert!(policy
         .dependency
-        .profile
         .export_bps
         .as_ref()
         .is_some_and(|rows| rows.len() == 6 && rows.values().all(|bps| *bps == 0)));
@@ -1821,6 +1819,53 @@ fn the_side_file_switches_shared_custom_on() {
     let off = format!("{TWELVE}\n[opening_custom]\nshared = false\n");
     let off = NationalGamePolicy::parse(&off).expect("a switch that is off admits");
     assert_eq!(off.opening_custom.map(|table| table.shared), Some(false));
+}
+
+/// The table of the economy abroad beside the rebuilt scenario.
+const ABROAD: &str = include_str!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../../content/scenarios/national-rebuilt/abroad.toml"
+));
+
+/// ADR471: a region's own rate on operating income comes with the share of its output that it is solved for and
+/// where that share is published, one row a region. The scenario without the table has none.
+#[test]
+fn a_region_s_own_tax_rate_is_read_with_its_source() {
+    let joined = format!("{TWELVE}\n{ABROAD}");
+    let policy = NationalGamePolicy::parse(&joined).expect("the defines and the table admit");
+    let rates = &policy.abroad_operating_income_tax_bps;
+    assert_eq!(
+        rates.keys().collect::<Vec<_>>(),
+        [&ForeignCounterpart::SubSaharanAfrica]
+    );
+    let alone = NationalGamePolicy::parse(TWELVE).expect("the rebuilt defines admit");
+    assert!(alone.abroad_operating_income_tax_bps.is_empty());
+    let table = |rows: &str| format!("{TWELVE}\n{rows}");
+    let row = |region: &str, rate: u32, share: u32, source: &str| {
+        format!(
+            "[[abroad.tax]]\nregion = \"{region}\"\nevidence_class = \"Derived\"\n\
+             operating_income_tax_bps = {rate}\nshare_of_output_bps = {share}\n\
+             share_source = \"{source}\"\n"
+        )
+    };
+    let read = NationalGamePolicy::parse(&table(&row("mexico", 3_000, 1_700, "a table")))
+        .expect("a region's row admits");
+    assert_eq!(
+        read.abroad_operating_income_tax_bps,
+        BTreeMap::from([(ForeignCounterpart::Mexico, 3_000)])
+    );
+    let twice = row("mexico", 3_000, 1_700, "a table");
+    for refused in [
+        format!("{twice}{twice}"),
+        row("nowhere", 3_000, 1_700, "a table"),
+        row("mexico", 0, 1_700, "a table"),
+        row("mexico", 10_000, 1_700, "a table"),
+        row("mexico", 3_000, 0, "a table"),
+        row("mexico", 3_000, 1_700, " "),
+        twice.replace("Derived", "Observed"),
+    ] {
+        expect_error_on(&table(&refused), profile("abroad.tax"));
+    }
 }
 
 /// One demand row of the side file's table, as text.

@@ -18,16 +18,24 @@ use crate::checkpoint::{CommittedFullCheckpoint, CommittedResolveTick};
 use crate::committed_tick_envelope::CommittedTickRowFamilies;
 use crate::economic_catalog::CapturedEconomicCatalog;
 use crate::foundation::{CampaignFoundation, FoundationContentBundle};
-use crate::graph_keyframe::{AdmittedGraph, GraphKeyframe};
+use crate::graph_keyframe::{AdmittedGraph, GraphComponentDigests, GraphKeyframe};
 use crate::history_checkpoint;
 use crate::identity::CampaignId;
 use crate::material_envelope::{CommittedMaterialTickAttestation, CommittedMaterialTickEnvelope};
-use crate::observer_reader::CompanyDraws;
+use crate::money_journal::{
+    ClosedRecords, ClosedWorld, GameRecords, JournalFounding, RecordedPeriod, RecordsCarry,
+};
+use crate::observer_reader::{
+    ClosedView, ClosingPeriod, CompanyDraws, GameViews, SavedViews, ViewFounding,
+};
+use crate::production_projection::diagnostics::{self, Stage, Timing};
 use crate::production_projection::history::OrderHistory;
+use crate::production_projection::{self, CompletedPeriod, ProductionProjectionError};
 use crate::runtime::RustPersistenceRuntimeError;
 use crate::stored_tick;
 
 use crate::material_storage;
+use crate::material_storage::EncodedMaterial;
 use crate::state_storage::TypedLookup;
 
 use babylon_bsl::structural_verbs::CollectingSink;
@@ -49,8 +57,11 @@ use babylon_tick::choice_receipt::ChoiceReceipt;
 
 use babylon_tick::material_replay::{
     IdentifiedMaterialTick, MaterialCommitError, MaterialReplayError, MaterialReplaySession,
+    PreparedMaterialTick,
 };
-use babylon_tick::material_world::{MaterialWorldError, MaterialWorldRegister};
+use babylon_tick::material_world::{
+    self, MaterialTickReceipts, MaterialWorldError, MaterialWorldRegister,
+};
 use babylon_tick::replay_session::{ReplayCommitDisposition, ReplayTickSession};
 
 use postgres::fallible_iterator::FallibleIterator as _;
@@ -86,6 +97,8 @@ use runtime_checkpoint::CapturedRuntimeCheckpoint;
 use std::borrow::Cow;
 use std::fmt::Formatter;
 use std::fmt::Result as FmtResult;
+use std::sync::OnceLock;
+use std::thread;
 use std::time::{Duration, Instant};
 
 use crate::advance_timing::{AdvanceTiming, PublicationTiming};
@@ -592,7 +605,18 @@ impl MaterialRuntimeFoundation {
     pub fn into_session(
         self,
     ) -> Result<MaterialReplaySession<HypergraphStore>, MaterialRuntimeError> {
-        Ok(MaterialReplaySession::new(
+        self.into_played().map(|(session, _)| session)
+    }
+    /// The session that plays the campaign, and what the campaign's own views go on reading of its founding.
+    pub(super) fn into_played(
+        self,
+    ) -> Result<(MaterialReplaySession<HypergraphStore>, GameViews), MaterialRuntimeError> {
+        let capture = self
+            .graph_foundation
+            .into_content_bundle()
+            .into_economic_catalog();
+        let views = GameViews::of(capture, &self.register);
+        let session = MaterialReplaySession::new(
             self.graph,
             self.register,
             self.catalog,
@@ -602,7 +626,8 @@ impl MaterialRuntimeFoundation {
         )?
         .with_food(crate::national_economy::commodity_good_id("food"))
         .with_forces(self.forces)?
-        .with_county_government(self.county_government)?)
+        .with_county_government(self.county_government)?;
+        Ok((session, views))
     }
     /// The county's government terms the campaign captured (ADR364), if its game has them.
     #[must_use]
@@ -633,9 +658,45 @@ pub struct DurableMaterialRuntime {
     /// The decision-model host (Amendment AN; PER-398), when the host installed one: asked for
     /// City PD's odds at each advance. Absent, City PD keeps its rotation.
     pub(super) decision: Option<DecisionHost>,
+    /// The records of the campaign's periods, which the game that plays it stores itself (ADR465 R7).
+    pub(super) records: GameRecords,
+    /// The full views of the campaign's periods, which the game that plays it makes itself (ADR399).
+    pub(super) views: GameViews,
+}
+
+/// What a prepared period stores, beside the rows of its graph report.
+struct PreparedStorage {
+    checkpoint: CommittedFullCheckpoint,
+    graph_digests: GraphComponentDigests,
+    keyframe: GraphKeyframe,
+    encoded: EncodedMaterial,
+    class_hours: Option<ClassHoursKeyframe>,
+    history_bytes: Option<Vec<u8>>,
+    envelope: CommittedMaterialTickEnvelope,
 }
 
 impl DurableMaterialRuntime {
+    /// Store the records of every period played from here on, as the game does for the campaign it plays. A tool
+    /// that only plays periods leaves them to their publisher.
+    pub fn store_own_records(&mut self, storage: &Config) {
+        self.records.play(storage);
+        self.ready_records();
+    }
+
+    /// Make the full view of every period played from here on in `views`, as the game does for the campaign it plays.
+    pub fn make_own_views(&mut self, views: Option<SavedViews>) {
+        self.views.play(views);
+    }
+
+    /// Have what the next period's records go on from.
+    fn ready_records(&mut self) {
+        self.records.ready(
+            self.campaign,
+            self.session.catalog(),
+            (self.session.material(), self.tail.as_ref()),
+        );
+    }
+
     /// Ask `host` for City PD's odds at each advance, as the player's settings allow.
     pub fn set_decision_host(&mut self, host: Option<DecisionHost>) {
         self.decision = host;
@@ -729,7 +790,8 @@ impl DurableMaterialRuntime {
         crate::organizer_archive::insert_projection(&mut tx, campaign, &foundation.register)?;
         crate::campaign_names::insert(&mut tx, campaign, &foundation)?;
         let body_attribution = crate::organizer_runtime::opening_body_attribution(&foundation);
-        let session = foundation.into_session()?;
+        let records = GameRecords::of(&foundation, true);
+        let (session, views) = foundation.into_played()?;
         tx.commit()?;
         let history =
             OrderHistory::from_opening(session.catalog(), session.material().state()).ok();
@@ -747,6 +809,8 @@ impl DurableMaterialRuntime {
             body_attribution,
             history,
             decision: None,
+            records,
+            views,
         })
     }
     /// Reconstruct the stored foundation and hydrate the latest complete V3 checkpoint.
@@ -996,6 +1060,7 @@ impl DurableMaterialRuntime {
             .decision
             .as_mut()
             .and_then(|host| host.city_pd_odds(self.session.material()));
+        self.ready_records();
         let candidate = self.session.prepare_advance_with_recorded_odds(
             actions,
             pending.as_ref(),
@@ -1008,71 +1073,48 @@ impl DurableMaterialRuntime {
         let mut diagnostic = crate::CommittedTickReceipt::from_material_candidate(&candidate)?;
         let choices = candidate.graph_report().report().choice_receipts.clone();
         let closed_fund = ClosedFundReceipts::of_close(candidate.material())?;
-        let tick = CommittedResolveTick::try_from(identity.resolve_tick())
-            .map_err(|_| MaterialRuntimeError::Bounds)?;
         detail.preparation.diagnostic_choices = adjudicated.elapsed();
-        let checkpoint_started = Instant::now();
-        let checkpoint =
-            CommittedFullCheckpoint::capture(self.campaign, tick, candidate.graph_report())?;
-        detail.preparation.full_checkpoint = checkpoint_started.elapsed();
-        let families_started = Instant::now();
-        let families = runtime::prepare_committed_tick_timed(
-            candidate.graph_report(),
-            &mut detail.preparation,
-        )?;
-        detail.preparation.report_families = families_started.elapsed();
-        let graph_digests = *families.graph_digests();
-        let keyframe_started = Instant::now();
-        let keyframe = GraphKeyframe::compose(candidate.graph_report().result_stable_graph())
-            .map_err(|_| MaterialRuntimeError::Bounds)?;
-        detail.preparation.graph_keyframe = keyframe_started.elapsed();
-        let families_started = Instant::now();
-        let families = families.into_material_families(identity.tick_content_hash())?;
-        detail.preparation.envelope_families = families_started.elapsed();
-        let encode_started = Instant::now();
-        let encoded = material_storage::encode(
-            candidate.material().register(),
-            candidate.material().receipt_bytes(),
-            &self.lookup,
-            self.lookup_chain,
-        )?;
-        let class_hours = ClassHoursKeyframe::compose(candidate.material().register())
-            .map_err(|_| MaterialRuntimeError::Bounds)?;
-        detail.preparation.material_encode = encode_started.elapsed();
-        let history_started = Instant::now();
-        let history_checkpoint::NextCheckpoint {
-            orders: history,
-            bytes: history_bytes,
-        } = history_checkpoint::next_checkpoint(
-            self.history.as_ref(),
-            self.session.catalog(),
-            self.session.material().state(),
-            candidate.material(),
-            &identity,
-            history_checkpoint::LookupChains {
-                previous: self.lookup_chain,
-                current: encoded.lookup_chain,
-            },
-        );
-        let history_digest = history_bytes.as_deref().map(history_checkpoint::digest);
-        detail.preparation.history_checkpoint = history_started.elapsed();
-        detail.preparation.history_checkpoint_bytes = history_bytes.as_ref().map(Vec::len);
-        let envelope_started = Instant::now();
-        // The envelope binds the register's stored form: a register with the class layer's ledger names the
-        // ledger's frame by its length and SHA-256, which every period keeps (PER-412).
-        let envelope = CommittedMaterialTickEnvelope::compose(
-            self.campaign,
-            &identity,
-            families,
-            &candidate
-                .material()
-                .register()
-                .stored_form()
-                .map_err(|_| MaterialRuntimeError::Bounds)?,
-            candidate.material().receipt_bytes(),
-            history_digest,
-        )?;
-        detail.preparation.envelope = envelope_started.elapsed();
+        // The period's records are worked out beside its own storage, while the world on both sides of it is here.
+        let start = PeriodStart {
+            campaign: self.campaign,
+            session: &self.session,
+            lookup: &self.lookup,
+            lookup_chain: self.lookup_chain,
+            history: self.history.as_ref(),
+            closing: &candidate,
+            receipts: OnceLock::new(),
+            completed: OnceLock::new(),
+            orders: OnceLock::new(),
+        };
+        let work = self.records.closing();
+        let view_work = self.views.closing(self.campaign);
+        let (storage, records, view) = thread::scope(|scope| {
+            let start = &start;
+            let view = view_work.map(|(founding, making)| {
+                (scope.spawn(move || start.work_out_view(founding)), making)
+            });
+            let records = work.map(|(founding, carry)| {
+                scope.spawn(move || start.work_out_records(founding, carry))
+            });
+            let storage = prepare_storage(start, &mut detail);
+            let records = records.and_then(|work| work.join().ok().flatten());
+            let view = view.and_then(|(work, making)| Some((work.join().ok().flatten()?, making)));
+            (storage, records, view)
+        });
+        let history = start.orders.into_inner().flatten();
+        let PreparedStorage {
+            checkpoint,
+            graph_digests,
+            keyframe,
+            encoded,
+            class_hours,
+            history_bytes,
+            envelope,
+        } = storage?;
+        let view = view.and_then(|(view, making)| {
+            self.views
+                .storing(self.campaign, view, making, envelope.digest())
+        });
         let prepared = Instant::now();
         progress(MaterialAdvanceStage::SavingPeriod);
         let mut client = self.config.connect(NoTls)?;
@@ -1133,6 +1175,7 @@ impl DurableMaterialRuntime {
             self.last_receipt = Some(diagnostic);
             self.last_choice_receipts = choices;
             self.closed_fund = closed_fund;
+            self.views.committed(view);
             detail.publication.reconciliation = Some(schema_verified.elapsed());
             record_advance_timing(self.campaign, ack.resolve_tick(), timing, &detail);
             return Ok(ack);
@@ -1263,9 +1306,193 @@ impl DurableMaterialRuntime {
         self.last_receipt = Some(diagnostic);
         self.last_choice_receipts = choices;
         self.closed_fund = closed_fund;
+        self.records.committed(records);
+        self.views.committed(view);
         record_advance_timing(self.campaign, ack.resolve_tick(), timing, &detail);
         Ok(ack)
     }
+}
+
+/// A period that is being prepared: where it goes on from, and the world it closes with.
+struct PeriodStart<'a> {
+    campaign: CampaignId,
+    session: &'a MaterialReplaySession<HypergraphStore>,
+    lookup: &'a OpeningRegister,
+    lookup_chain: [u8; 32],
+    history: Option<&'a OrderHistory>,
+    closing: &'a PreparedMaterialTick<HypergraphStore>,
+    /// The period's receipts, once anyone has read them. `None` where they can't be read.
+    receipts: OnceLock<Option<MaterialTickReceipts>>,
+    /// The period's own orders and what moved on them, once anyone has joined them. `None` where they don't carry one
+    /// world to the other.
+    completed: OnceLock<Option<CompletedPeriod>>,
+    /// The orders after the period, once anyone has worked them out. `None` where they can't be.
+    orders: OnceLock<Option<OrderHistory>>,
+}
+
+impl PeriodStart<'_> {
+    fn receipts(&self) -> Option<&MaterialTickReceipts> {
+        self.receipts
+            .get_or_init(|| {
+                material_world::decode_material_receipts(self.closing.material().receipt_bytes())
+                    .ok()
+            })
+            .as_ref()
+    }
+
+    /// Joining a country's orders takes several seconds, so the orders after the period and its view read one join.
+    fn completed(&self) -> Option<&CompletedPeriod> {
+        self.completed
+            .get_or_init(|| {
+                diagnostics::timed_projection(
+                    Stage::LifecycleOrders,
+                    self.closing.identity().resolve_tick(),
+                    || {
+                        production_projection::complete(
+                            self.session.catalog(),
+                            self.session.material().state(),
+                            self.closing.material().register().state(),
+                            self.receipts().ok_or(ProductionProjectionError::State)?,
+                        )
+                    },
+                )
+                .ok()
+            })
+            .as_ref()
+    }
+
+    /// Whoever asks first works them out, and the others wait for that.
+    fn orders(&self) -> Option<&OrderHistory> {
+        self.orders
+            .get_or_init(|| {
+                history_checkpoint::orders_after(
+                    self.history,
+                    self.session.catalog(),
+                    self.session.material().state(),
+                    self.closing.material().register().state(),
+                    self.receipts()?,
+                    self.completed()?,
+                )
+            })
+            .as_ref()
+    }
+
+    /// The full view of the period. A view that can't be worked out here is left to whoever reads the save, and
+    /// never stops play.
+    fn work_out_view(&self, founding: &ViewFounding) -> Option<ClosedView> {
+        ClosedView::of(
+            founding,
+            &ClosingPeriod {
+                campaign: self.campaign,
+                session: self.session,
+                closing: self.closing,
+                receipts: self.receipts()?,
+                completed: self.completed()?,
+                orders: &|| self.orders(),
+            },
+        )
+        .inspect_err(|cause| eprintln!("the view of a period: {cause}"))
+        .ok()
+    }
+
+    /// The rows of the period's records. Records that can't be worked out here are left to their publisher, and
+    /// never stop play.
+    fn work_out_records(
+        &self,
+        founding: &JournalFounding,
+        carry: RecordsCarry,
+    ) -> Option<ClosedRecords> {
+        let identity = self.closing.identity();
+        let _timing = Timing::start(Stage::JournalSource, identity.resolve_tick());
+        let world = ClosedWorld {
+            period: RecordedPeriod {
+                campaign_id: self.campaign,
+                identity: *identity,
+            },
+            opening: self.session.material(),
+            closing: self.closing.material().register(),
+            receipts: self.receipts()?,
+        };
+        ClosedRecords::of(founding, carry, self.session.catalog(), &world)
+            .inspect_err(|cause| eprintln!("the records of a period: {cause}"))
+            .ok()
+    }
+}
+
+/// Encode everything the period stores, before its transaction opens.
+fn prepare_storage(
+    start: &PeriodStart<'_>,
+    detail: &mut AdvanceTiming,
+) -> Result<PreparedStorage, MaterialRuntimeError> {
+    let candidate = start.closing;
+    let identity = *candidate.identity();
+    let tick = CommittedResolveTick::try_from(identity.resolve_tick())
+        .map_err(|_| MaterialRuntimeError::Bounds)?;
+    let checkpoint_started = Instant::now();
+    let checkpoint =
+        CommittedFullCheckpoint::capture(start.campaign, tick, candidate.graph_report())?;
+    detail.preparation.full_checkpoint = checkpoint_started.elapsed();
+    let families_started = Instant::now();
+    let families =
+        runtime::prepare_committed_tick_timed(candidate.graph_report(), &mut detail.preparation)?;
+    detail.preparation.report_families = families_started.elapsed();
+    let graph_digests = *families.graph_digests();
+    let keyframe_started = Instant::now();
+    let keyframe = GraphKeyframe::compose(candidate.graph_report().result_stable_graph())
+        .map_err(|_| MaterialRuntimeError::Bounds)?;
+    detail.preparation.graph_keyframe = keyframe_started.elapsed();
+    let families_started = Instant::now();
+    let families = families.into_material_families(identity.tick_content_hash())?;
+    detail.preparation.envelope_families = families_started.elapsed();
+    let encode_started = Instant::now();
+    let encoded = material_storage::encode(
+        candidate.material().register(),
+        candidate.material().receipt_bytes(),
+        start.lookup,
+        start.lookup_chain,
+    )?;
+    let class_hours = ClassHoursKeyframe::compose(candidate.material().register())
+        .map_err(|_| MaterialRuntimeError::Bounds)?;
+    detail.preparation.material_encode = encode_started.elapsed();
+    let history_started = Instant::now();
+    let history_bytes = start.orders().and_then(|orders| {
+        history_checkpoint::checkpoint_bytes(
+            orders,
+            &identity,
+            history_checkpoint::LookupChains {
+                previous: start.lookup_chain,
+                current: encoded.lookup_chain,
+            },
+        )
+    });
+    let history_digest = history_bytes.as_deref().map(history_checkpoint::digest);
+    detail.preparation.history_checkpoint = history_started.elapsed();
+    detail.preparation.history_checkpoint_bytes = history_bytes.as_ref().map(Vec::len);
+    let envelope_started = Instant::now();
+    // The envelope binds the register's stored form: a register with the class layer's ledger names the
+    // ledger's frame by its length and SHA-256, which every period keeps (PER-412).
+    let envelope = CommittedMaterialTickEnvelope::compose(
+        start.campaign,
+        &identity,
+        families,
+        &candidate
+            .material()
+            .register()
+            .stored_form()
+            .map_err(|_| MaterialRuntimeError::Bounds)?,
+        candidate.material().receipt_bytes(),
+        history_digest,
+    )?;
+    detail.preparation.envelope = envelope_started.elapsed();
+    Ok(PreparedStorage {
+        checkpoint,
+        graph_digests,
+        keyframe,
+        encoded,
+        class_hours,
+        history_bytes,
+        envelope,
+    })
 }
 
 pub(crate) struct MaterialCommitObservation<'observation> {
@@ -2593,7 +2820,7 @@ impl CapturedMaterialTick {
         // Storage admission proved the immutable register, whether owned or
         // borrowed. Retain that owner while releasing the decoded receipt owners.
         let closed_fund = ClosedFundReceipts::kept_by(&decoded_register)
-            .then(|| ClosedFundReceipts::of(&admitted.receipts));
+            .then(|| ClosedFundReceipts::of_register(&decoded_register, &admitted.receipts));
         drop(admitted.receipts);
         drop(admitted.receipt_witness);
         if identity.resolve_tick() != tick || decoded_register.completed_tick() != tick {

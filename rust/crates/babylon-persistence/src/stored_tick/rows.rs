@@ -10,6 +10,7 @@ use babylon_graph::stable_element::StableElementKey;
 
 use babylon_kernel::H3CellId;
 
+use babylon_tick::choice_receipt::ChoiceReceiptRef;
 use babylon_tick::h3_runtime::MichiganDynamicHexValueBits;
 
 use babylon_tick::material_state::{
@@ -17,6 +18,7 @@ use babylon_tick::material_state::{
     TerritoryStateRow, WorldRegisterRow,
 };
 
+use babylon_tick::replay_session::SuccessfulEvent;
 use postgres::{GenericClient, Row};
 
 use crate::committed_tick_envelope::CommittedTickRow;
@@ -44,6 +46,20 @@ pub(crate) struct StoredEvent {
     pub(crate) choice_receipt_ordinal: Option<u32>,
     pub(crate) event_type: String,
     pub(crate) fields: Vec<(String, StableBslValue)>,
+}
+
+impl StoredEvent {
+    /// An event of a period that is closing, as the save will hold it.
+    pub(crate) fn of(event: &SuccessfulEvent) -> Self {
+        Self {
+            emitting_rule: event.emitting_rule().to_owned(),
+            choice_receipt_ordinal: event
+                .choice_receipt()
+                .map(ChoiceReceiptRef::encounter_ordinal),
+            event_type: event.event_type().to_owned(),
+            fields: event.fields().to_vec(),
+        }
+    }
 }
 
 pub(crate) struct StoredEventRows {
@@ -704,10 +720,9 @@ impl CapturedCheckpointRows {
             if tag_u8 == 1 {
                 // The graph section is named, never carried: a keyframe the period keeps was
                 // admitted against these same length and digest.
-                if graph
-                    .whole()
-                    .is_some_and(|whole| whole.digest().as_bytes() != &reference.digest)
-                {
+                if graph.whole().is_some_and(|whole| {
+                    content_digest::sha256_of(whole.stored_bytes()) != reference.digest
+                }) {
                     return Err(RustPersistenceRuntimeError::CampaignConflict);
                 }
                 summaries.push((tag_u8, graph_count, reference.digest));

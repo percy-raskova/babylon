@@ -1,5 +1,5 @@
 //! Project the signed custody tape into once-only economic settlements.
-use super::accounts;
+use super::accounts::FoundingAccounts;
 use super::model::FlowResult;
 use super::principals::{Parties, Principals};
 use super::{EconomicFlowError, EconomicPaymentPeriod, FlowAccount, Settlement};
@@ -16,8 +16,8 @@ pub(crate) fn project(
     previous: &MaterialWorldRegister,
     current: &MaterialWorldRegister,
 ) -> FlowResult<EconomicPaymentPeriod> {
-    let (accounts, settlements) =
-        project_for(&source.receipts, foundation, previous, current, None)?;
+    let founding = FoundingAccounts::of(foundation)?;
+    let (accounts, settlements) = settle(&source.receipts, &founding, previous, current)?;
     Ok(EconomicPaymentPeriod {
         source,
         accounts,
@@ -25,14 +25,14 @@ pub(crate) fn project(
     })
 }
 
-/// Validate the same monetary evidence and keep every account's settlements.
-pub(crate) fn settlements(
+/// The accounts of the opening cash book and every payment between them, from what the records keep of the founding.
+pub(crate) fn settle(
     receipts: &MaterialTickReceipts,
-    foundation: &EconomicContentAdmission,
+    founding: &FoundingAccounts,
     previous: &MaterialWorldRegister,
     current: &MaterialWorldRegister,
-) -> FlowResult<Vec<Settlement>> {
-    project_for(receipts, foundation, previous, current, None).map(|(_, settlements)| settlements)
+) -> FlowResult<(Vec<FlowAccount>, Vec<Settlement>)> {
+    project_for(receipts, founding, previous, current, None)
 }
 
 /// Validate the same monetary evidence, retaining only the requested account's counterparties.
@@ -43,13 +43,14 @@ pub(crate) fn account_settlements(
     current: &MaterialWorldRegister,
     account: AccountId,
 ) -> FlowResult<Vec<Settlement>> {
-    project_for(receipts, foundation, previous, current, Some(account))
+    let founding = FoundingAccounts::of(foundation)?;
+    project_for(receipts, &founding, previous, current, Some(account))
         .map(|(_, settlements)| settlements)
 }
 
 fn project_for(
     receipts: &MaterialTickReceipts,
-    foundation: &EconomicContentAdmission,
+    founding: &FoundingAccounts,
     previous: &MaterialWorldRegister,
     current: &MaterialWorldRegister,
     account: Option<AccountId>,
@@ -57,27 +58,25 @@ fn project_for(
     let (before, after, opening) = match (
         &previous.state().accounting,
         &current.state().accounting,
-        &foundation.initial_register().state().accounting,
+        &founding.cash,
     ) {
         (
             CircuitAccounting::Monetary(before),
             CircuitAccounting::Monetary(after),
-            CircuitAccounting::Monetary(opening),
+            Some(opening),
         ) => (before, after, opening),
-        (
-            CircuitAccounting::PhysicalControl,
-            CircuitAccounting::PhysicalControl,
-            CircuitAccounting::PhysicalControl,
-        ) if receipts.money_transfers.is_empty() => return Ok((Vec::new(), Vec::new())),
+        (CircuitAccounting::PhysicalControl, CircuitAccounting::PhysicalControl, None)
+            if receipts.money_transfers.is_empty() =>
+        {
+            return Ok((Vec::new(), Vec::new()))
+        }
         _ => return Err(EconomicFlowError::MonetaryBookMismatch),
     };
-    let catalog = foundation
-        .foundation()
-        .graph_foundation()
-        .content_bundle()
-        .economic_catalog()
-        .ok_or(EconomicFlowError::MonetaryBookMismatch)?;
-    let accounts = accounts::project(catalog, &opening.book, account)?;
+    let accounts = opening
+        .iter()
+        .filter(|&&id| account.is_none_or(|account| account == id))
+        .map(|&id| founding.geography.account(id))
+        .collect::<FlowResult<_>>()?;
     let agency = current
         .city_pd()
         .into_iter()
@@ -87,11 +86,8 @@ fn project_for(
     let mut settlements = Vec::new();
     for (ordinal, transfer) in receipts.money_transfers.iter().enumerate() {
         if let Some((payer, recipient)) = parties(transfer, &principals)? {
-            for account in [payer, recipient] {
-                opening
-                    .book
-                    .cash(account)
-                    .map_err(|_| EconomicFlowError::UnknownCashAccount)?;
+            if [payer, recipient].iter().any(|id| !opening.contains(id)) {
+                return Err(EconomicFlowError::UnknownCashAccount);
             }
             let ordinal = u64::try_from(ordinal).map_err(|_| EconomicFlowError::ReceiptOrdinal)?;
             if account.is_some_and(|account| account != payer && account != recipient) {

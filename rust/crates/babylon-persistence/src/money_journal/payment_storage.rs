@@ -1,6 +1,6 @@
 //! Foundation-bound account attributes and economic principals of settled custody postings.
-use super::{JournalError, MoneyMovement, MoneyPurpose};
-use crate::economic_flows::{EconomicPaymentPeriod, FlowAccount, Settlement};
+use super::{JournalError, MoneyMovement, MoneyPurpose, PeriodRecords};
+use crate::economic_flows::{FlowAccount, Settlement};
 use crate::qualification_audit::trade;
 use babylon_kernel::economic_identity::EconomicFunction;
 use postgres::types::ToSql;
@@ -121,10 +121,10 @@ fn accounts_upsert(mode: Admission) -> Option<String> {
 // still checks the full source ordinal, identity, attributes and numeric point.
 fn admit_directory_extent(
     tx: &mut Transaction<'_>,
-    period: &EconomicPaymentPeriod,
+    period: &PeriodRecords,
     mode: Admission,
 ) -> Result<bool, JournalError> {
-    let campaign = period.source.campaign_id.as_uuid();
+    let campaign = period.period.campaign_id.as_uuid();
     let count = i32::try_from(period.accounts.len()).map_err(|_| JournalError::Range)?;
     let mut locations = BTreeSet::new();
     for account in &period.accounts {
@@ -171,15 +171,15 @@ fn admit_directory_extent(
 
 pub(super) fn accounts(
     tx: &mut Transaction<'_>,
-    period: &EconomicPaymentPeriod,
+    period: &PeriodRecords,
     mode: Admission,
 ) -> Result<(), JournalError> {
-    let campaign = period.source.campaign_id;
+    let campaign = period.period.campaign_id;
     let occupied = admit_directory_extent(tx, period, mode)?;
     if period.accounts.is_empty() {
         return Ok(());
     }
-    let digest = period.source.identity.foundation_digest();
+    let digest = period.period.identity.foundation_digest();
     let upsert = accounts_upsert(mode)
         .map(|sql| tx.prepare(&sql))
         .transpose()

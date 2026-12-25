@@ -1178,7 +1178,7 @@ pub(super) fn foreign_share_bps(
                         .ok_or(NationalOpeningError::Policy)?
                         .export_bps,
                 ),
-                EconomicLocation::Dependency(_) => Some(&policy.dependency.profile.export_bps),
+                EconomicLocation::Dependency(_) => Some(&policy.dependency.export_bps),
             };
             let table = match export {
                 None => Some(import_bps),
@@ -1495,7 +1495,7 @@ fn value_output_stock(
 
 /// The average of what a shop pays: `ceil(sum(cap x price) / sum(cap))` over its rows, `(cap, price)`; the
 /// national price for no row.
-fn average_price(rows: &[(u64, Currency)], national: Currency) -> Result<Currency> {
+pub(super) fn average_price(rows: &[(u64, Currency)], national: Currency) -> Result<Currency> {
     let mut caps = 0_i128;
     let mut paid = 0_i128;
     for (cap, price) in rows {

@@ -61,6 +61,7 @@ fn terms() -> PublicDebtTerms {
         bound_periods: 2,
         opening_debt: money(0),
         borrowers: vec![PublicDebtBorrower {
+            passes_on: false,
             account: county(),
             lenders: vec![site()],
         }],
@@ -84,6 +85,7 @@ fn policy(good: GoodId, unit: UnitId) -> MarketClearingPolicy {
         households_budget_each_need: false,
         equipment_fund_before_payout: false,
         restock_moves_to_other_makers: false,
+        restock_soonest_maker_first: false,
         public_budgets_spend_idle_cash: false,
         restart_reads_every_supplier: false,
         restart_prices_unoffered_input_free: false,

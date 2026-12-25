@@ -12,6 +12,7 @@ use std::sync::mpsc::{self, RecvTimeoutError, Sender, TryRecvError};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use crate::identity::CampaignId;
 use postgres::error::SqlState;
 use postgres::{Client, Config, Error, NoTls};
 
@@ -71,6 +72,36 @@ impl Drop for Held {
     fn drop(&mut self) {
         // Closing the connection would release the lock too, but only once the server has seen it close.
         let _ = Self::give_back(&mut self.client, self.key);
+    }
+}
+
+/// The claim of a running game on the records of the campaign it plays: it stores them itself, from the turn that
+/// closed each period, so the publisher leaves them alone (ADR465 R7).
+pub(crate) struct OwnRecords {
+    _held: Held,
+}
+
+impl OwnRecords {
+    /// The lock of one campaign's records, apart from the other two by its first bits.
+    fn key(campaign: CampaignId) -> i64 {
+        let mut key = [0; 8];
+        key.copy_from_slice(&campaign.canonical_bytes()[8..]);
+        key[..2].copy_from_slice(b"OR");
+        i64::from_be_bytes(key)
+    }
+
+    /// None where the database refuses the claim or another game holds it.
+    pub(crate) fn claim(config: &Config, campaign: CampaignId) -> Option<Self> {
+        let mut client = connect(config)?;
+        let key = Self::key(campaign);
+        Held::queued(&mut client, key).ok()?.then_some(Self {
+            _held: Held { client, key },
+        })
+    }
+
+    /// Whether a running game stores this campaign's records.
+    pub(crate) fn claimed(client: &mut Client, campaign: CampaignId) -> Result<bool, Error> {
+        client.query_one(HELD, &[&Self::key(campaign)])?.try_get(0)
     }
 }
 

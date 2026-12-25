@@ -2167,6 +2167,19 @@ fn frontier_rows(rows: &[(u8, u16, u64)]) -> Vec<u8> {
     out
 }
 
+/// The grounds' rows of `rows` (process byte, hours factor), as the state writes them after the frontiers' rows.
+fn ground_rows(rows: &[(u8, u64)]) -> Vec<u8> {
+    let mut out = u32::try_from(rows.len())
+        .expect("few rows")
+        .to_be_bytes()
+        .to_vec();
+    for &(process, factor) in rows {
+        out.extend_from_slice(&[process; 32]);
+        out.extend_from_slice(&factor.to_be_bytes());
+    }
+    out
+}
+
 #[test]
 fn a_state_with_techniques_is_stored_and_restored() {
     let base = opening(MichiganContentPreset::FourWeekStandard)
@@ -2180,7 +2193,10 @@ fn a_state_with_techniques_is_stored_and_restored() {
         (42, 0, 1, 1_000_000_000, 943_396_226),
     ]);
     let frontiers = frontier_rows(&[(43, 3, 5)]);
-    let (bytes, version, at) = with_techniques(&base, &[rows.as_slice(), &frontiers].concat());
+    // Two processes on worn ground, one of them the process a step along its range (ADR440).
+    let grounds = ground_rows(&[(41, 1_050_000_000), (44, 1_200_000_000)]);
+    let (bytes, version, at) =
+        with_techniques(&base, &[rows.as_slice(), &frontiers, &grounds].concat());
     assert!(matches!(version, 29..=32));
     let parsed = schema::sections(&bytes).expect("a state with techniques is walked");
     let whole = parsed
@@ -2193,20 +2209,24 @@ fn a_state_with_techniques_is_stored_and_restored() {
         .position(|section| section.id == layout::TECHNIQUES)
         .expect("the techniques' section");
     assert_eq!(parsed[index + 1].id, layout::FRONTIERS);
-    assert_eq!(parsed[index + 2].id, 69, "the rows end the state");
+    assert_eq!(parsed[index + 2].id, layout::GROUNDS);
+    assert_eq!(parsed[index + 3].id, 69, "the rows end the state");
     assert_eq!(parsed[index].raw(&bytes), rows);
     assert_eq!(parsed[index].count, Some(2));
     assert_eq!(parsed[index + 1].raw(&bytes), frontiers);
     assert_eq!(parsed[index + 1].count, Some(1));
+    assert_eq!(parsed[index + 2].raw(&bytes), grounds);
+    assert_eq!(parsed[index + 2].count, Some(2));
     let width = |id| layout::layout(id).expect("the layout").width;
     assert_eq!(
-        (width(layout::TECHNIQUES), width(layout::FRONTIERS)),
-        (51, 42)
+        [layout::TECHNIQUES, layout::FRONTIERS, layout::GROUNDS].map(width),
+        [51, 42, 40]
     );
     let mut lookup = TypedLookup::default();
     for (at_section, raw, id) in [
         (index, &rows, layout::TECHNIQUES),
         (index + 1, &frontiers, layout::FRONTIERS),
+        (index + 2, &grounds, layout::GROUNDS),
     ] {
         let selected = register::block(&bytes, &parsed[at_section], None, &mut lookup)
             .expect("the rows are stored");
@@ -2231,8 +2251,8 @@ fn a_state_with_techniques_is_stored_and_restored() {
     };
     assert_eq!(
         interned(IdentityKind::Process),
-        2,
-        "each row's process is interned"
+        3,
+        "each row's process is interned, and the one on two rows once"
     );
     assert_eq!(interned(IdentityKind::EquipmentDefinition), 1);
     // The version says whether rows are there: neither missing nor unnamed rows are walked.
@@ -2248,9 +2268,11 @@ fn a_state_with_techniques_is_stored_and_restored() {
         schema::sections(&unnamed).is_err(),
         "today's version has none"
     );
-    // The techniques' rows without the frontiers' are not a state.
-    let (short, _, _) = with_techniques(&base, &rows);
-    assert!(schema::sections(&short).is_err());
+    // The techniques' rows without the frontiers' or the grounds' are not a state.
+    for rows in [rows.clone(), [rows.as_slice(), &frontiers].concat()] {
+        let (short, _, _) = with_techniques(&base, &rows);
+        assert!(schema::sections(&short).is_err());
+    }
 }
 
 #[test]
@@ -2283,7 +2305,10 @@ fn a_state_with_bills_and_techniques_is_stored_with_the_rows_after_the_bills() {
         .any(|section| section.id == layout::BILLS_SECTION));
     let rows = technique_rows(&[(41, 2, 1, 800_000_000, 750_000_000)]);
     let frontiers = frontier_rows(&[(43, 3, 0)]);
-    let (bytes, version, at) = with_techniques(&billed, &[rows.as_slice(), &frontiers].concat());
+    let (bytes, version, at) = with_techniques(
+        &billed,
+        &[rows.as_slice(), &frontiers, &ground_rows(&[])].concat(),
+    );
     assert!(matches!(version, 33 | 34));
     let parsed = schema::sections(&bytes).expect("a state with bills and techniques is walked");
     let whole = parsed
@@ -2304,7 +2329,8 @@ fn a_state_with_bills_and_techniques_is_stored_with_the_rows_after_the_bills() {
     assert_eq!(parsed[billed_at - 1].id, 75, "the bills follow the tail");
     assert!(billed_at < techniques_at, "the bills come before the rows");
     assert_eq!(parsed[techniques_at + 1].id, layout::FRONTIERS);
-    assert_eq!(parsed[techniques_at + 2].id, 69, "the rows end the state");
+    assert_eq!(parsed[techniques_at + 2].id, layout::GROUNDS);
+    assert_eq!(parsed[techniques_at + 3].id, 69, "the rows end the state");
     assert_eq!(parsed[billed_at].raw(&bytes), bills);
     assert_eq!(parsed[techniques_at].raw(&bytes), rows);
     assert_eq!(parsed[techniques_at + 1].raw(&bytes), frontiers);
@@ -2804,7 +2830,7 @@ fn a_state_with_debt_books_is_stored_with_the_books_last_and_whole() {
     assert_eq!(parsed[index].raw(&bytes), books);
     assert_eq!(parsed[index].count, None);
     // Kept whole: no layout, so stored as it is and restored to the same bytes. Only the class layer's ledger
-    // frame, which ends a register, takes a higher number (PER-412).
+    // frame, which ends a register, and the grounds of ADR440 take a higher number (PER-412).
     assert!(layout::layout(debt::SECTION).is_none());
     assert_eq!(
         (
@@ -2812,7 +2838,7 @@ fn a_state_with_debt_books_is_stored_with_the_books_last_and_whole() {
             layout::CLASS_HOURS_SECTION,
             layout::LAST_SECTION
         ),
-        (79, 80, 80)
+        (79, 80, 81)
     );
     let mut lookup = TypedLookup::default();
     let framed = |selected: &Block| {
@@ -2868,10 +2894,22 @@ fn a_state_with_debt_books_is_stored_with_the_books_last_and_whole() {
         matches!(schema::sections(&unnamed), Err(StorageError::Trailing)),
         "the version without books has none"
     );
-    // The books follow the rows of the techniques and the frontiers where the version names those too.
+}
+
+/// The books follow the rows of the techniques and the frontiers where the version names those too.
+#[test]
+fn debt_books_follow_the_techniques_and_the_grounds() {
+    let base = opening(MichiganContentPreset::FourWeekStandard)
+        .initial_register()
+        .canonical_bytes()
+        .to_vec();
+    let books = debt::tests::books();
     let rows = technique_rows(&[(41, 3, 0, 700_000_000, 0)]);
     let frontiers = frontier_rows(&[(43, 3, 5)]);
-    let (stepped, _, _) = with_techniques(&base, &[rows.as_slice(), &frontiers].concat());
+    let (stepped, _, _) = with_techniques(
+        &base,
+        &[rows.as_slice(), &frontiers, &ground_rows(&[])].concat(),
+    );
     let (bytes, version, _) = with_books(&stepped, &books);
     assert!(matches!(version, 41..=46));
     let parsed = schema::sections(&bytes).expect("a state with techniques and books is walked");
@@ -2881,8 +2919,14 @@ fn a_state_with_debt_books_is_stored_with_the_books_last_and_whole() {
         .position(|id| *id == layout::TECHNIQUES)
         .expect("the techniques' section");
     assert_eq!(
-        ids[index..index + 4],
-        [layout::TECHNIQUES, layout::FRONTIERS, debt::SECTION, 69]
+        ids[index..index + 5],
+        [
+            layout::TECHNIQUES,
+            layout::FRONTIERS,
+            layout::GROUNDS,
+            debt::SECTION,
+            69
+        ]
     );
-    assert_eq!(parsed[index + 2].raw(&bytes), books);
+    assert_eq!(parsed[index + 3].raw(&bytes), books);
 }

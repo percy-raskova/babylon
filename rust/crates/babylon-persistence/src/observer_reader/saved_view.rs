@@ -7,6 +7,7 @@
 
 use super::observer;
 use super::saved_readings::{wire, Frame, FrameReadings, Index, Records, SavedReadings};
+use super::view_parts::{self, PARTS};
 use super::{ObserverEconomyError, ObserverEconomyReader, ObserverMaterialCursor};
 use super::{ObserverEconomySnapshot, ObserverVisibility};
 use crate::identity::CampaignId;
@@ -23,9 +24,8 @@ use std::io::{
 };
 use std::path::{Path, PathBuf};
 use uuid::Uuid;
-use zstd::{Decoder, Encoder};
 
-const MAGIC: &[u8] = b"babylon.full-view.v1\n";
+const MAGIC: &[u8] = b"babylon.full-view.v2\n";
 /// The most bytes that stand before the packed view.
 const HEADER_LIMIT: u64 = 4096;
 const SUFFIX: &str = "view";
@@ -33,7 +33,10 @@ const SUFFIX: &str = "view";
 const KEEPER: &str = "keeper";
 /// Follows the campaign in the name of the file that a client holds locked while it waits for its view.
 const WANTED: &str = "wanted";
-/// Designed: this level packs a national view to about a sixth in three seconds.
+/// Follows the campaign in the name of the file that a game holds locked while it makes the view of the period it
+/// closes.
+const MAKING: &str = "making";
+/// Designed: the index is small, and packs little better at a higher level.
 const LEVEL: i32 = 3;
 /// Designed: how many campaigns keep a saved view, about 120 MB each.
 const CAMPAIGNS_KEPT: usize = 4;
@@ -59,10 +62,39 @@ pub struct Wanted {
     path: PathBuf,
 }
 
+/// Held by a game from before it commits a period until that period's view stands or the game has given it up.
+#[derive(Debug)]
+pub(crate) struct Making {
+    _locked: File,
+    path: PathBuf,
+}
+
+/// What names nobody any more only takes up a line in the folder.
+fn forget(path: &Path) {
+    let _ = fs::remove_file(path);
+}
+
 impl Drop for Wanted {
     fn drop(&mut self) {
-        // What names nobody any more only takes up a line in the folder.
-        let _ = fs::remove_file(&self.path);
+        forget(&self.path);
+    }
+}
+
+impl Drop for Making {
+    fn drop(&mut self) {
+        forget(&self.path);
+    }
+}
+
+/// A view that is written whole and that nobody can read yet. Dropped, it leaves nothing behind.
+pub(super) struct Staged {
+    temporary: PathBuf,
+    path: PathBuf,
+}
+
+impl Drop for Staged {
+    fn drop(&mut self) {
+        forget(&self.temporary);
     }
 }
 
@@ -74,10 +106,10 @@ pub struct SavedView {
 }
 
 /// What `SavedViews` writes of a period.
-struct Reading<'a> {
-    snapshot: &'a ObserverEconomySnapshot,
-    evidence: Option<ProductionEvidenceDigest>,
-    readings: Option<FrameReadings>,
+pub(super) struct Reading {
+    pub(super) snapshot: ObserverEconomySnapshot,
+    pub(super) evidence: Option<ProductionEvidenceDigest>,
+    pub(super) readings: Option<FrameReadings>,
 }
 
 /// What a saved view is of. A reader takes one only where each field matches the committed period.
@@ -177,6 +209,28 @@ impl SavedViews {
         })
     }
 
+    fn making_path(&self, campaign: CampaignId) -> PathBuf {
+        self.root.join(format!("{}.{MAKING}", campaign.as_uuid()))
+    }
+
+    /// Say that this game makes the view of the period it is about to close, until the answer is dropped. `None`
+    /// where another game already does.
+    pub(crate) fn make(&self, campaign: CampaignId) -> Option<Making> {
+        let path = self.making_path(campaign);
+        let locked = self.lock_file(&path).ok()?;
+        locked.try_lock().ok()?;
+        Some(Making {
+            _locked: locked,
+            path,
+        })
+    }
+
+    /// Whether a running game is making the view of the campaign's newest period, or of the one that it is closing.
+    #[must_use]
+    pub fn is_made(&self, campaign: CampaignId) -> bool {
+        File::open(self.making_path(campaign)).is_ok_and(|file| is_held(&file))
+    }
+
     /// A campaign whose newest view a client waits for.
     #[must_use]
     pub fn wanted(&self) -> Option<CampaignId> {
@@ -204,8 +258,13 @@ impl SavedViews {
     }
 
     /// Save the view, in place of the campaign's earlier ones.
-    fn save(&self, campaign: CampaignId, view: &Reading<'_>) -> IoResult<()> {
-        let snapshot = view.snapshot;
+    fn save(&self, campaign: CampaignId, view: Reading) -> IoResult<()> {
+        self.stand(&self.stage(campaign, view)?)
+    }
+
+    /// Write the view beside the ones that stand.
+    pub(super) fn stage(&self, campaign: CampaignId, view: Reading) -> IoResult<Staged> {
+        let snapshot = &view.snapshot;
         let header = serde_json::to_vec(&Header {
             identity: Identity {
                 layout: self.layout(),
@@ -219,18 +278,21 @@ impl SavedViews {
         })?;
         let folder = self.folder(campaign);
         fs::create_dir_all(&folder)?;
-        let temporary = folder.join(format!(".{}.tmp", std::process::id()));
-        let path = self.path(campaign, snapshot.resolve_tick);
+        let staged = Staged {
+            temporary: folder.join(format!(".{}.tmp", std::process::id())),
+            path: self.path(campaign, snapshot.resolve_tick),
+        };
         // A process of the same number may have stopped halfway through its own.
-        let _ = fs::remove_file(&temporary);
-        let written = write(&temporary, &header, view)
-            .and_then(|()| seal(&temporary))
-            .and_then(|()| fs::rename(&temporary, &path));
-        if written.is_err() {
-            let _ = fs::remove_file(&temporary);
-            return written;
-        }
-        remove_others(&folder, &path)?;
+        forget(&staged.temporary);
+        write(&staged.temporary, &header, view)?;
+        seal(&staged.temporary)?;
+        Ok(staged)
+    }
+
+    /// Put a written view in place of the campaign's earlier ones.
+    pub(super) fn stand(&self, staged: &Staged) -> IoResult<()> {
+        fs::rename(&staged.temporary, &staged.path)?;
+        remove_others(staged.path.parent().ok_or_else(malformed)?, &staged.path)?;
         self.keep_newest()
     }
 
@@ -280,6 +342,7 @@ impl SavedViews {
         let mut bytes = Vec::new();
         file.read_to_end(&mut bytes)?;
         let (sealed, seal) = bytes.split_last_chunk::<32>().ok_or_else(malformed)?;
+        // Nothing that the file says is used before its digest is checked.
         if content_digest::sha256_of(sealed) != *seal {
             return Err(malformed());
         }
@@ -292,17 +355,14 @@ impl SavedViews {
         if header.identity != *identity {
             return Ok(None);
         }
-        let (sealed_before_foot, foot) = sealed.split_last_chunk::<24>().ok_or_else(malformed)?;
-        let [readings, index, close] = *foot.as_chunks::<8>().0 else {
-            return Err(malformed());
-        };
-        let place = |bytes| usize::try_from(u64::from_be_bytes(bytes)).map_err(|_| malformed());
-        let (readings, index, close) = (place(readings)?, place(index)?, place(close)?);
-        let start = MAGIC.len() + end + 1;
-        let view = sealed_before_foot
-            .get(start..readings)
-            .ok_or_else(malformed)?;
-        let index = sealed_before_foot.get(index..close).ok_or_else(malformed)?;
+        let (sealed_before_foot, foot) = sealed.split_last_chunk::<FOOT>().ok_or_else(malformed)?;
+        let mut places = [0; PLACES];
+        for (place, bytes) in places.iter_mut().zip(foot.as_chunks::<8>().0) {
+            *place = usize::try_from(u64::from_be_bytes(*bytes)).map_err(|_| malformed())?;
+        }
+        let [rest, shipments, events, readings, index, close] = places;
+        let between = |from, to| sealed_before_foot.get(from..to).ok_or_else(malformed);
+        let index = between(index, close)?;
         let index: Index = serde_json::from_slice(&zstd::decode_all(index)?)?;
         let frame = frame(
             campaign,
@@ -312,7 +372,11 @@ impl SavedViews {
         )
         .ok_or_else(malformed)?;
         Ok(Some(SavedView {
-            snapshot: serde_json::from_reader(BufReader::new(Decoder::new(view)?))?,
+            snapshot: view_parts::read([
+                between(rest, shipments)?,
+                between(shipments, events)?,
+                between(events, readings)?,
+            ])?,
             evidence: header.evidence,
             readings: SavedReadings::over(file, index, frame),
         }))
@@ -333,9 +397,14 @@ fn frame(
     })
 }
 
-/// The file: the header, the packed view, the packed readings, their index, where each of the last two starts and the
-/// index ends, and last the digest of it all, which `seal` adds.
-fn write(path: &Path, header: &[u8], view: &Reading<'_>) -> IoResult<()> {
+/// What a file says at its end: where each part of the view starts, then the readings and their index, and where the
+/// index ends.
+const PLACES: usize = PARTS + 3;
+const FOOT: usize = PLACES * 8;
+
+/// The file: the header, the packed parts of the view, the packed readings, their index, the places of all these, and
+/// last the digest of it all, which `seal` adds.
+fn write(path: &Path, header: &[u8], view: Reading) -> IoResult<()> {
     let mut options = OpenOptions::new();
     options.write(true).create_new(true);
     #[cfg(unix)]
@@ -347,9 +416,11 @@ fn write(path: &Path, header: &[u8], view: &Reading<'_>) -> IoResult<()> {
     file.write_all(MAGIC)?;
     file.write_all(header)?;
     file.write_all(b"\n")?;
-    let mut packed = Encoder::new(file, LEVEL)?;
-    serde_json::to_writer(BufWriter::new(&mut packed), view.snapshot)?;
-    let mut file = packed.finish()?;
+    let mut places = Vec::with_capacity(PLACES);
+    for part in view_parts::write(view.snapshot)? {
+        places.push(file.stream_position()?);
+        file.write_all(&part)?;
+    }
     let readings = file.stream_position()?;
     let mut records = Records::after(file, readings)?;
     if let Some(rows) = &view.readings {
@@ -358,7 +429,8 @@ fn write(path: &Path, header: &[u8], view: &Reading<'_>) -> IoResult<()> {
     let (mut file, index_at, index) = records.finish();
     file.write_all(&zstd::bulk::compress(&serde_json::to_vec(&index)?, LEVEL)?)?;
     let close = file.stream_position()?;
-    for place in [readings, index_at, close] {
+    places.extend([readings, index_at, close]);
+    for place in places {
         file.write_all(&place.to_be_bytes())?;
     }
     file.flush()
@@ -423,8 +495,8 @@ impl ObserverEconomyReader {
         views
             .save(
                 campaign,
-                &Reading {
-                    snapshot: &snapshot,
+                Reading {
+                    snapshot,
                     evidence,
                     readings: Some(readings),
                 },
@@ -432,7 +504,7 @@ impl ObserverEconomyReader {
             .map_err(|_| ObserverEconomyError::SavedView)
     }
 
-    /// The campaign's newest closed period, where its view is not saved.
+    /// The campaign's newest closed period, where its view is not saved and no running game is making it.
     /// # Errors
     /// Refuses a restricted reader and an absent campaign.
     pub fn newest_unsaved(
@@ -456,8 +528,10 @@ impl ObserverEconomyReader {
             return Ok(None);
         };
         let identity = self.view_identity(views, campaign, period)?;
-        let stands = views.stands(campaign, &identity).unwrap_or(false);
-        Ok((!stands).then_some(period))
+        let stands = || views.stands(campaign, &identity).unwrap_or(false);
+        // A game starts to make a view before it commits the period, and says so until the view stands. So a period
+        // that nobody makes and that has no view after that never gets one from the game.
+        Ok((!stands() && !views.is_made(campaign) && !stands()).then_some(period))
     }
 
     /// The saved full view of a committed period, checked against the period's own identity in the save. `None`
@@ -544,11 +618,11 @@ mod tests {
 
     fn save(views: &SavedViews, campaign: CampaignId, snapshot: &ObserverEconomySnapshot) {
         let reading = Reading {
-            snapshot,
+            snapshot: snapshot.clone(),
             evidence: None,
             readings: None,
         };
-        views.save(campaign, &reading).expect("a view saves");
+        views.save(campaign, reading).expect("a view saves");
     }
 
     fn identity(snapshot: &ObserverEconomySnapshot) -> Identity {
@@ -632,6 +706,44 @@ mod tests {
         assert_eq!(views.wanted(), Some(campaign));
         drop(waits);
         assert_eq!(views.wanted(), None);
+        fs::remove_dir_all(&views.root).expect("the folder goes");
+    }
+
+    #[test]
+    fn a_view_that_a_game_makes_is_seen_until_it_stands_or_is_given_up() {
+        let (views, campaign) = (views(), CampaignId::from_uuid(Uuid::from_u128(7)));
+        let other = CampaignId::from_uuid(Uuid::from_u128(8));
+        assert!(!views.is_made(campaign));
+        let making = views.make(campaign).expect("nobody else makes it");
+        assert!(views.is_made(campaign) && !views.is_made(other));
+        assert!(views.make(campaign).is_none(), "one game makes it");
+        drop(making);
+        assert!(!views.is_made(campaign));
+        fs::remove_dir_all(&views.root).expect("the folder goes");
+    }
+
+    #[test]
+    fn a_view_replaces_the_last_one_only_once_its_period_is_committed() {
+        let (views, campaign) = (views(), CampaignId::from_uuid(Uuid::from_u128(7)));
+        save(&views, campaign, &view(campaign, 3));
+        let next = view(campaign, 4);
+        let stage = || {
+            let reading = Reading {
+                snapshot: next.clone(),
+                evidence: None,
+                readings: None,
+            };
+            views.stage(campaign, reading).expect("a view is written")
+        };
+        drop(stage());
+        assert!(views.holds(campaign, 3) && !views.holds(campaign, 4));
+        let files = || fs::read_dir(views.folder(campaign)).expect("the folder");
+        assert_eq!(files().count(), 1, "a refused period leaves nothing");
+        let staged = stage();
+        assert!(views.holds(campaign, 3) && !views.holds(campaign, 4));
+        views.stand(&staged).expect("the view stands");
+        assert!(views.holds(campaign, 4));
+        assert_eq!(files().count(), 1);
         fs::remove_dir_all(&views.root).expect("the folder goes");
     }
 

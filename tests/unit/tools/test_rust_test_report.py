@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 import sys
 import xml.etree.ElementTree as ET
@@ -294,17 +295,17 @@ def _dev_metadata() -> dict[str, object]:
         {
             "id": name,
             "name": name,
-            "targets": [{"kind": ["test"], "name": target} for target in targets],
+            "targets": [{"kind": ["test"], "name": target} for target in [*slow, "new_rule"]],
         }
-        for name, targets in rust_test_report.DEV_INTEGRATION_TARGETS.items()
+        for name, slow in rust_test_report.SLOW_TARGETS.items()
     ]
     packages.extend(
         [
             {
                 "id": "light",
-                "name": "babylon-rtd",
+                "name": "babylon-light",
                 "targets": [
-                    {"kind": ["lib"], "name": "babylon_rtd"},
+                    {"kind": ["lib"], "name": "babylon_light"},
                     {"kind": ["test"], "name": "canonical_vectors"},
                     {"kind": ["test"], "name": "new_contract"},
                 ],
@@ -322,66 +323,58 @@ def _dev_metadata() -> dict[str, object]:
     }
 
 
-def test_dev_selection_keeps_light_contracts_and_current_heavy_seams() -> None:
-    """Adding a light contract includes it without expanding the heavy test estate."""
-    metadata = _dev_metadata()
-    metadata["packages"][0]["targets"].append({"kind": ["test"], "name": "heavy_matrix"})
-
-    arguments = rust_test_report.dev_target_arguments(metadata)
+def test_dev_selection_runs_every_target_but_the_slow_ones() -> None:
+    """A new target runs on a pull request without an entry anywhere."""
+    arguments = rust_test_report.target_arguments(_dev_metadata(), dev=True)
 
     assert arguments[:2] == ["--lib", "--bins"]
     assert set(arguments[2::2]) == {"--test"}
-    names = arguments[3::2]
-    assert names == sorted(set(names))
-    assert {
-        "canonical_vectors",
-        "new_contract",
-        "material_runtime",
-        "michigan_material",
-        "national_trade_accounting",
-        "national_aid_accounting",
-        "statewide_material",
-        "staffed_material_replay",
-        "organizer_replay",
-        "organizer_aid_replay",
-        "organizer_aid_renewal",
-        "decision_surface_contract",
-        "dynamic_linking_fence",
-        "postgres_catalog_contract",
-        "archive_page_vectors",
-        "spatial_reference_installer_contract",
-        "shipped_world_bytes",
-        "national_class_reading",
-        "national_household_units",
-        "national_twelve_trades",
-        "national_opening_census",
-    } <= set(names)
-    assert {"heavy_matrix", "external_test", "babylon_rtd"}.isdisjoint(names)
+    assert arguments[3::2] == ["canonical_vectors", "new_contract", "new_rule"]
 
 
-@pytest.mark.parametrize(
-    "fault", ["required_package", "required_target", "member", "kind", "wildcard"]
-)
-def test_dev_selection_refuses_incomplete_metadata(fault: str) -> None:
-    """A missing gate contract must fail selection rather than silently reduce coverage."""
+@pytest.mark.parametrize("dev", [False, True])
+def test_the_two_parts_of_a_run_are_the_run(dev: bool) -> None:
+    """What CI builds on two machines is every target, each once, and the slow ones only in a full run."""
     metadata = _dev_metadata()
-    if fault == "required_package":
-        metadata["workspace_members"].remove("babylon-client")
-    elif fault == "required_target":
-        package = next(p for p in metadata["packages"] if p["name"] == "babylon-client")
-        package["targets"] = [t for t in package["targets"] if t["name"] != "dynamic_linking_fence"]
-        metadata["packages"][-2]["targets"].append(
-            {"kind": ["test"], "name": "dynamic_linking_fence"}
-        )
+    whole = rust_test_report.target_arguments(metadata, dev=dev)
+    parts = [
+        rust_test_report.target_arguments(metadata, dev=dev, part=part)
+        for part in rust_test_report.PARTS
+    ]
+    assert parts[0] == ["--lib", "--bins"]
+    assert parts[0] + parts[1] == whole
+    slow = {name for names in rust_test_report.SLOW_TARGETS.values() for name in names}
+    assert slow.isdisjoint(whole) if dev else slow <= set(whole)
+
+
+def test_every_slow_target_exists_and_says_how_long_it_takes() -> None:
+    crates = Path(__file__).parents[3] / "rust" / "crates"
+    for package, slow in rust_test_report.SLOW_TARGETS.items():
+        for name, reason in slow.items():
+            assert (crates / package / "tests" / f"{name}.rs").is_file(), name
+            assert re.match(r"\d+ s: \w", reason), name
+
+
+@pytest.mark.parametrize("fault", ["package", "target", "shared", "member", "kind", "wildcard"])
+def test_dev_selection_refuses_incomplete_metadata(fault: str) -> None:
+    """A stale exception or a broken probe must fail the selection, never quietly change what runs."""
+    metadata = _dev_metadata()
+    slow = metadata["packages"][0]["targets"]
+    if fault == "package":
+        metadata["workspace_members"].remove("babylon-persistence")
+    elif fault == "target":
+        del slow[0]
+    elif fault == "shared":
+        metadata["packages"][-2]["targets"].append(slow[0])
     elif fault == "member":
         metadata["workspace_members"].append("missing-member")
     elif fault == "kind":
-        metadata["packages"][0]["targets"][0]["kind"] = "test"
+        slow[0]["kind"] = "test"
     else:
         metadata["packages"][-2]["targets"].append({"kind": ["test"], "name": "*"})
 
     with pytest.raises(ValueError, match="dev Rust selection"):
-        rust_test_report.dev_target_arguments(metadata)
+        rust_test_report.target_arguments(metadata, dev=True)
 
 
 def test_report_cli_dev_is_explicit_and_full_remains_default(
@@ -393,7 +386,12 @@ def test_report_cli_dev_is_explicit_and_full_remains_default(
 
     assert rust_test_report.main(["run", "--workspace", "--dev"]) == 0
     assert rust_test_report.main(["run", "--workspace"]) == 0
-    assert [call["dev"] for call in calls] == [True, False]
+    assert rust_test_report.main(["run", "--workspace", "--dev", "--part", "programs"]) == 0
+    assert [(call["dev"], call["part"]) for call in calls] == [
+        (True, None),
+        (False, None),
+        (True, "programs"),
+    ]
     assert all(call["workspace"] for call in calls)
 
 
@@ -435,7 +433,7 @@ def test_report_runs_one_nextest_command_with_the_selected_cargo_targets(
     assert "--tests" not in command
     assert len(metadata_calls) == int(dev)
     if dev:
-        assert command[7:] == rust_test_report.dev_target_arguments(_dev_metadata())
+        assert command[7:] == rust_test_report.target_arguments(_dev_metadata(), dev=True)
     else:
         assert len(command) == 7
 

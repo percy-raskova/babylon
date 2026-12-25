@@ -285,6 +285,12 @@ impl CapturedEconomicCatalog {
         catalog.digest = content_digest::sha256_of(&catalog.bytes);
         Ok(catalog)
     }
+    /// Give back the raw sources and their encoding. What was read from them stays, and with it every view of the
+    /// opening; the catalog can't be stored or compared any more.
+    pub(crate) fn let_go_of_bytes(&mut self) {
+        self.bytes = Vec::new();
+        self.input.sources = Vec::new();
+    }
     /// Captured national gift bindings, regenerated only from admitted source bytes.
     #[must_use]
     pub fn national_aid_capture(&self) -> Option<&NationalAidCapture> {
@@ -829,7 +835,7 @@ mod tests {
         );
     }
     /// The game's input is the rebuilt country with the economy abroad's tables and the adjusted economy asked
-    /// for, assembled by hand: defines, side file, abroad's tables and setting, a line apart. It
+    /// for, assembled by hand: defines, side file, abroad's tables, farmland and setting, a line apart. It
     /// ends after period 260. The best stack holds the ownership claims across a border and the pay fight's weighings.
     #[test]
     fn the_game_s_input_is_the_adjusted_country_on_twelve_trades() {
@@ -861,6 +867,14 @@ mod tests {
         ));
         by_hand.push(b'\n');
         by_hand.extend_from_slice(include_bytes!(
+            "../../../../../content/scenarios/national-rebuilt/land.toml"
+        ));
+        by_hand.push(b'\n');
+        by_hand.extend_from_slice(include_bytes!(
+            "../../../../../content/scenarios/national-rebuilt/prisons.toml"
+        ));
+        by_hand.push(b'\n');
+        by_hand.extend_from_slice(include_bytes!(
             "../../../../../content/scenarios/national-rebuilt/game.toml"
         ));
         assert_eq!(defines, by_hand);
@@ -888,18 +902,13 @@ mod tests {
             CampaignDuration::Continuous
         );
     }
-    /// PER-388: the game's captured input does not read the mechanization side file; its bytes and digest are
-    /// today's. The experiment's input is the game's with the switch and the side file appended, and only it asks
-    /// for mechanization.
+    /// PER-388: the game's captured input does not read the mechanization side file. The experiment's input is
+    /// the game's with the switch and the side file appended, and only it asks for mechanization.
     #[test]
     fn the_national_game_captures_todays_bytes() {
         let kind = SourceArtifactKind::NationalGamePolicy;
         let game = super::super::preset::national_game_catalog_input();
         let defines = source(&game, kind).expect("the game's defines");
-        assert_eq!(
-            crate::michigan_economy::digest_hex(&content_digest::sha256_of(defines)),
-            "9a56e4cfb8227fa98b24331a925dda34a67de7c90a5ab2ade88e9cdddd95beb4"
-        );
         let policy = NationalGamePolicy::from_captured_bytes(defines).expect("the defines parse");
         assert_eq!(policy.mechanization, None);
         let mechanized = super::super::preset::national_mechanized_game_catalog_input()

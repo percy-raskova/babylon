@@ -70,6 +70,7 @@ pub fn market_policy(
         households_budget_each_need: false,
         equipment_fund_before_payout: false,
         restock_moves_to_other_makers: false,
+        restock_soonest_maker_first: false,
         public_budgets_spend_idle_cash: false,
         restart_reads_every_supplier: false,
         restart_prices_unoffered_input_free: false,
@@ -128,6 +129,7 @@ fn ask_parts(policy: &mut MarketClearingPolicy, set: RuleSet) {
     policy.households_budget_each_need = parts.has(Parts::NEED_BUDGET);
     policy.equipment_fund_before_payout = parts.has(Parts::EQUIPMENT_FUND);
     policy.restock_moves_to_other_makers = parts.has(Parts::RESTOCK_MOVES);
+    policy.restock_soonest_maker_first = parts.has(Parts::RESTOCK_MOVES);
     policy.public_budgets_spend_idle_cash = parts.has(Parts::IDLE_PUBLIC_CASH);
     policy.restart_reads_every_supplier = parts.has(Parts::RESTART_SUPPLIERS);
     policy.restart_prices_unoffered_input_free = parts.has(Parts::RESTART_UNOFFERED);

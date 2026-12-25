@@ -537,12 +537,13 @@ fn private_payers_review_the_same_basket_with_identical_terms_and_controls() {
         app.update();
         let review = painted_text(&mut app, false);
         let detail = painted_text(&mut app, true);
-        let painted = format!("{review}\n{detail}");
+        let gift = aid_cards::painted(app.world_mut());
+        let painted = format!("{gift}\n{review}\n{detail}");
         assert!(
-            painted.contains("Selected: 0 food parcels and $3.00"),
+            painted.contains("Up to $3.00 goes to"),
             "{painted}"
         );
-        assert!(painted.contains("payer balance is private"), "{painted}");
+        assert!(painted.contains("and we don't know how much it has"), "{painted}");
         assert!(confirmation_enabled(&app));
         let world = app.world_mut();
         let mut controls = world.query::<(&ActionButton, &Node, &UiGlobalTransform)>();

@@ -6,6 +6,7 @@
 //! (PER-403). The register keeps none of them, so the runtime holds the two families of the last period it
 //! committed or restored, and the register cannot answer for those figures: the receipts do.
 
+use super::holding::HoldingReceipts;
 use babylon_material_circuit::{
     AccountId, CircuitAccounting, FundPaymentReceipt, MaterialCircuitState, OrganizationAccountId,
     WageShareReceipt,
@@ -124,6 +125,8 @@ pub(crate) struct ClosedFundReceipts {
     fund_payments: Vec<FundPaymentReceipt>,
     forecast: StrikeForecastReceipts,
     pay: PayCutReceipts,
+    /// What the counts of who holds the county read of the period (ADR521).
+    holding: Option<HoldingReceipts>,
 }
 
 impl ClosedFundReceipts {
@@ -135,7 +138,24 @@ impl ClosedFundReceipts {
             fund_payments: receipts.fund_payments.clone(),
             forecast: StrikeForecastReceipts::of(receipts),
             pay: PayCutReceipts::of(receipts),
+            holding: None,
         }
+    }
+
+    /// The same with what the counts of who holds the county read of the period `register` closed.
+    pub(crate) fn of_register(
+        register: &MaterialWorldRegister,
+        receipts: &MaterialTickReceipts,
+    ) -> Self {
+        Self {
+            holding: HoldingReceipts::of(register, receipts),
+            ..Self::of(receipts)
+        }
+    }
+
+    /// The figures of the counts of who holds the county, where the receipts are of `period`.
+    pub(super) fn holding(&self, period: u64) -> Option<&HoldingReceipts> {
+        self.holding.as_ref().filter(|_| self.period == period)
     }
 
     /// Whether the runtime keeps the receipts of a close of `register`: its campaign offers a call in a world
@@ -160,7 +180,7 @@ impl ClosedFundReceipts {
             return Ok(None);
         }
         material_world::decode_material_receipts(prepared.receipt_bytes())
-            .map(|receipts| Some(Self::of(&receipts)))
+            .map(|receipts| Some(Self::of_register(prepared.register(), &receipts)))
     }
 }
 

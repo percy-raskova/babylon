@@ -3,10 +3,9 @@
 //! [`support::assert_expected`], and [`support::assert_deterministic`] — is
 //! real and usable together (R2.1.1's RED artifact,
 //! `docs/superpowers/plans/2026-08-18-bsl-refactor-program.md` §4 Task
-//! R2.1). Reuses the existing `metabolism-entropy-high-conformance.bscn` +
-//! `metabolism.bsl` fixture pair and its already-verified values
-//! (`metabolism_entropy_high_conformance.rs`'s own docstring, re-proved
-//! here through the new shared module rather than fabricated as new data).
+//! R2.1). Runs `fixtures/conformance_harness.bsl` on its own small world. The
+//! rule is the old `metabolism.bsl`, which left the game's content when
+//! ADR440 replaced it.
 //!
 //! RED→GREEN record: authored RED (R2.1.1) when `tests/support/mod.rs` did
 //! not exist (this file failed to compile); GREEN since the harness landed
@@ -25,9 +24,8 @@ mod support;
 use babylon_graph::memory::MemoryGraph;
 use support::{attribute, ExpectedField};
 
-const SCENARIO: &str =
-    include_str!("../content/scenarios/metabolism-entropy-high-conformance.bscn");
-const RULE: &str = include_str!("../content/rules/metabolism.bsl");
+const SCENARIO: &str = include_str!("fixtures/conformance_harness.bscn");
+const RULE: &str = include_str!("fixtures/conformance_harness.bsl");
 
 const EXPECTED: [ExpectedField; 2] = [
     ExpectedField {

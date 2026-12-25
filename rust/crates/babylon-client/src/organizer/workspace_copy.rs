@@ -252,7 +252,7 @@ fn whom_it_reaches(view: &OrganizerView, choice: OrganizerChoice) -> Option<Stri
             super::strike_sites::workplace_name(view, workplace)
         ),
         workspace::AGITATE_IN_NEIGHBOURHOOD | OrganizerChoice::Canvass { .. } => {
-            "Everyone in our neighbourhood".into()
+            "Everyone in our neighborhood".into()
         }
         OrganizerChoice::Agitate { .. } | OrganizerChoice::Engage(_) => "Whoever is there".into(),
         OrganizerChoice::WithdrawStrike
@@ -289,7 +289,7 @@ pub(super) fn terms(view: &OrganizerView, choice: &PracticeChoice) -> String {
                 HourUse::Organizer => {
                     super::presentation::cost(choice.choice, hours, choice.available_hours)
                 }
-                HourUse::SharedMaterial => format!("{counted} shared material hours"),
+                HourUse::SharedMaterial => super::presentation::shared_hours(hours),
                 HourUse::LaterCoordination => format!("{counted} later coordination hours"),
             }
         },
@@ -326,10 +326,10 @@ fn benefit_text(view: &OrganizerView, choice: &PracticeChoice) -> String {
         }
         PossibleBenefit::NeighborhoodContact => "We stay in touch with them, if they take part.".into(),
         PossibleBenefit::Collection => choice.collection.map_or_else(
-            || "Collection terms unknown.".into(),
+            || "We don't know yet what they could give.".into(),
             |row| {
                 format!(
-                    "Voluntary gift up to {} after protected needs.",
+                    "Up to {}, once their own needs are met.",
                     crate::human_numbers::money(match choice.allocation {
                         OrganizerAllocation::Collection { target_cash_micros } =>
                             target_cash_micros,
@@ -359,6 +359,9 @@ fn benefit_text(view: &OrganizerView, choice: &PracticeChoice) -> String {
         PossibleBenefit::StrikeWithdrawal => "The call ends; whoever stopped goes back.".into(),
         PossibleBenefit::Campaign => {
             "The households our campaign reaches know the programme when the county counts.".into()
+        }
+        PossibleBenefit::Prison => {
+            "People held organize on the hours we bring, and what families stand behind counts when a rising ends.".into()
         }
         PossibleBenefit::WorkplaceInvestigation => {
             "What a call there would cost the employer and the strikers becomes known to us.".into()
@@ -405,7 +408,7 @@ fn readiness(view: &OrganizerView, choice: OrganizerChoice) -> String {
     let workplace = format!("workplace {} of {cap}", notice.workplace_readiness);
     if site == notice.neighbourhood_cell {
         format!(
-            "Readiness: neighbourhood {} of {cap} · {workplace}",
+            "Readiness: neighborhood {} of {cap} · {workplace}",
             notice.neighbourhood_readiness
         )
     } else {
@@ -556,24 +559,12 @@ impl Bulletin {
                 }
             }
             if let Some(row) = row.aid {
-                use babylon_persistence::runtime_session::OrganizerFoodDelivery;
-                let moved =
-                    crate::observer_ui::grouped(row.support.material_postings.dispatched_quantity);
-                let status = match row.support.status {
-                    OrganizerFoodDelivery::NotRequested => "no food selected".into(),
-                    OrganizerFoodDelivery::ReceivingRefused => "food receiving refused".into(),
-                    OrganizerFoodDelivery::AwaitingDelivery => "awaiting delivery".into(),
-                    OrganizerFoodDelivery::TerminalFailure => "food failed".into(),
-                    OrganizerFoodDelivery::Granted { granted_quantity } => {
-                        format!("{} granted", crate::observer_ui::grouped(granted_quantity))
-                    }
-                };
-                self.tell(&format!("{moved} units of food dispatched: {status}."));
+                self.tell(&presentation::food_stands(row.support.status));
             }
             self.link(
                 session,
                 period,
-                "Practice receipt".into(),
+                "What came of it".into(),
                 Destination::Detail(row.destination),
             );
         }
@@ -689,6 +680,53 @@ fn tell_abroad(scope: &Scope, period: u64, bulletin: &mut Bulletin) {
     );
 }
 
+/// The uprisings that began, stand or ended this period, with the way to what our members can do.
+fn tell_prisons(scope: &Scope, period: u64, bulletin: &mut Bulletin) {
+    let notice = scope
+        .client
+        .view
+        .as_ref()
+        .and_then(|view| view.prison_work.as_ref());
+    let page = super::prisons::page_at(&scope.client, period);
+    let news = page
+        .map(|page| super::prisons::news(page, notice))
+        .unwrap_or_default();
+    if news.is_empty() {
+        return;
+    }
+    for told in &news {
+        bulletin.tell(told);
+    }
+    bulletin.link(
+        &scope.session,
+        period,
+        "Send our members' hours there".into(),
+        Destination::Detail(DispatchDestination::Inspector(OrganizerInspector::Prisons)),
+    );
+}
+
+/// The news of the places beside the county: the regions abroad, the jails and prisons, and the land.
+fn tell_places(scope: &Scope, period: u64, bulletin: &mut Bulletin) {
+    tell_abroad(scope, period, bulletin);
+    tell_prisons(scope, period, bulletin);
+    tell_land(scope, period, bulletin);
+}
+
+/// Once a year, what farming has done to the soil, with the way to the places it wore most.
+fn tell_land(scope: &Scope, period: u64, bulletin: &mut Bulletin) {
+    let page = super::land::page_at(&scope.client, period);
+    let Some(news) = page.and_then(super::land::news) else {
+        return;
+    };
+    bulletin.tell(&news);
+    bulletin.link(
+        &scope.session,
+        period,
+        "Read what the land has left".into(),
+        Destination::Detail(DispatchDestination::Inspector(OrganizerInspector::Land)),
+    );
+}
+
 pub(super) fn bulletin(scope: &Scope) -> Bulletin {
     let Some(dispatch) = workspace::dispatch(&scope.client, scope.session.viewed_tick) else {
         return Bulletin {
@@ -718,7 +756,7 @@ pub(super) fn bulletin(scope: &Scope) -> Bulletin {
     bulletin.tell_all(&homes.strikes);
     let pay_cuts = live.map(super::pay_cuts::news).unwrap_or_default();
     bulletin.tell_all(&pay_cuts.ours);
-    tell_abroad(scope, dispatch.period, &mut bulletin);
+    tell_places(scope, dispatch.period, &mut bulletin);
     bulletin.tell(&presentation::dispatch_practices(&dispatch));
     if let Some(news) = live.and_then(super::strike_sites::standing_news) {
         bulletin.tell(&news);
@@ -851,9 +889,9 @@ pub(super) fn unavailable_message(
             .collection_preview()
             .is_some_and(|terms| terms.cash_consent == OrganizerGiftConsent::Refuse)
         {
-            "The household independently refused cash consent. Other work does not grant that permission."
+            "They've said they won't give money. Other work we do with them doesn't change that."
         } else {
-            "Refresh the current attributed collection terms before reviewing this ruling."
+            "We don't know yet what they could give. Try again in a moment."
         }
     } else {
         "Wait for the committed situation or review the selected approach."

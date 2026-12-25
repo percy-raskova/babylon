@@ -102,7 +102,7 @@ export PATH="$PWD/rust/target/debug:$PATH"
 BABYLON_RUNTIME_DSN="host=127.0.0.1 port=5433 dbname=babylon_test user=test password=test" babylon-runtime bootstrap
 if [ ! -f data/sqlite/marxist-data-3NF.sqlite ]; then
   echo "WARN: reference DB missing at data/sqlite/marxist-data-3NF.sqlite"
-  echo "      (reference-data tooling needs it; see project/04-data-program-098.md)"
+  echo "      (only the reference-data tools need it)"
 fi
 echo ""
 echo "Setup complete. Validate a disposable database with: mise run test:rust-postgres"
@@ -141,12 +141,12 @@ description = "Lint Markdown files"
 run = "uv run --frozen pre-commit run markdownlint --all-files"
 
 [tasks.check]
-description = "Canonical non-mutating local gate: hosted static checks plus governance, ADR catalog, and unit tests"
-depends = ["check:static", "check:governance-mass", "check:adr-catalog", "test:unit"]
+description = "Canonical non-mutating local gate: hosted static checks plus governance and unit tests"
+depends = ["check:static", "check:governance-mass", "test:unit"]
 
 [tasks."check:static"]
 description = "Hosted Fast Gate leaves, reusable locally without source rewrites or reference data"
-depends = ["check:hygiene", "check:decisions-ledger", "check:pins", "check:dynamic-linking-fence", "check:client-interface", "check:interface-theme", "lint:check", "format:check", "typecheck", "check:lock"]
+depends = ["check:hygiene", "check:decisions", "check:pins", "check:dynamic-linking-fence", "check:client-interface", "check:interface-theme", "lint:check", "format:check", "typecheck", "check:lock"]
 
 [tasks."check:full-local"]
 description = "Canonical check plus workstation data-path and reference-catalog probes"
@@ -175,21 +175,17 @@ run = [
 description = "Repo-hygiene gate: root allowlist, ignore-consistency, blob sizes (program 14)"
 run = "uv run --frozen python tools/check_repo_hygiene.py"
 
+[tasks.decisions]
+description = "Ask what was decided, by whom and in which words (about, said, show, pending, new, check)"
+run = "python3 tools/decisions.py"
+
+[tasks."check:decisions"]
+description = "Decision records gate: every ruling holds her words, names real records and is never edited"
+run = "python3 tools/decisions.py check"
+
 [tasks.adr]
-description = "Rebuild and query the disposable local ADR catalog"
+description = "The older ADR catalog, titles only; `decisions` replaces it"
 run = "uv run python tools/adr_catalog.py"
-
-[tasks."check:adr-catalog"]
-description = "Build and validate a temporary ADR catalog"
-run = "uv run --frozen python tools/adr_catalog.py check"
-
-[tasks."decisions:ledger"]
-description = "Regenerate the ADR table in ai/decisions/LEDGER.md from the ADR index"
-run = "uv run --frozen python tools/decisions_ledger.py"
-
-[tasks."check:decisions-ledger"]
-description = "Decisions ledger gate: the ADR table in ai/decisions/LEDGER.md matches the ADR index"
-run = "uv run --frozen python tools/decisions_ledger.py --check"
 
 [tasks."governance:mass"]
 description = "Report ADR, plan-history, and repo-skill context mass as bounded JSON"
@@ -1015,10 +1011,6 @@ run = "tools/scripts/midi-play.sh"
 description = "List all MIDI files in the music directory"
 run = "find $MUSIC_DIR -name '*.mid' -printf '  %P\\n' | sort && echo '' && echo \"Total: $(find $MUSIC_DIR -name '*.mid' | wc -l) files\""
 
-[tasks."midi:generate-fascist"]
-description = "Generate all fascist faction MIDI tracks"
-run = "cd tools/fascist_soundtrack && for f in generate_*.py; do echo \"Generating: $f\"; uv run python \"$f\"; done"
-
 [tasks."midi:generate-sfx"]
 description = "Regenerate the interface SFX suite from assets/sfx/manifest.toml (deterministic)"
 run = "uv run python tools/audio/sfx/generate_sfx.py"
@@ -1044,8 +1036,8 @@ run = "echo \"Current: $SOUNDFONT\" && ls -lh \"$SOUNDFONT\""
 # =============================================================================
 
 [tasks."rust:check-no-docs"]
-description = "Canonical Rust gate: rust:lint (format, BSL sentinels, all-target Clippy), then rust:check-tests (one reported test pass and doctests). Full workspace tests by default; --dev selects the inexpensive suites and current integration boundaries. Sequential; no documentation generation."
-usage = 'flag "--dev" help="Select dev integration contracts; full workspace tests are the default"'
+description = "Canonical Rust gate: rust:lint (format, BSL sentinels, all-target Clippy), then rust:check-tests (one reported test pass and doctests). Full workspace tests by default; --dev leaves out the slow targets (SLOW_TARGETS). Sequential; no documentation generation."
+usage = 'flag "--dev" help="Leave out the slow targets; every test is the default"'
 dir = "rust"
 run = """
 set -e
@@ -1076,8 +1068,11 @@ exit "$status"
 """
 
 [tasks."rust:check-tests"]
-description = "Rust test leg of rust:check-no-docs: one reported nextest pass and the doctests. Full workspace tests by default; --dev selects the inexpensive suites and current integration boundaries."
-usage = 'flag "--dev" help="Select dev integration contracts; full workspace tests are the default"'
+description = "Rust test leg of rust:check-no-docs: one reported nextest pass and the doctests. Full workspace tests by default; --dev leaves out the slow targets (SLOW_TARGETS). --part runs one of the two halves that hosted CI builds side by side: crates (the tests inside the crates, and the doctests) or programs (the test programs beside them)."
+usage = """
+flag "--dev" help="Leave out the slow targets; every test is the default"
+flag "--part <part>" help="Run one half alone: crates or programs; both are the default"
+"""
 dir = "rust"
 run = """
 set -e
@@ -1088,8 +1083,13 @@ set --
 if [ "${usage_dev:-false}" = true ]; then
   set -- --dev
 fi
+if [ -n "${usage_part:-}" ]; then
+  set -- "$@" --part "$usage_part"
+fi
 python3 ../tools/rust_test_report.py run --profile ci --workspace "$@"
-cargo test --workspace --doc --locked
+if [ "${usage_part:-}" != programs ]; then
+  cargo test --workspace --doc --locked
+fi
 """
 
 [tasks."rust:test"]
@@ -1140,11 +1140,20 @@ mise run ci:rust-tests
 """
 
 [tasks."ci:rust-tests"]
-description = "Hosted full Rust Validation leg: rust:check-tests over the whole workspace, then workspace documentation with warnings denied. Together with rust:lint this is rust:check-no-docs plus Rustdoc."
+description = "Hosted full Rust Validation leg: rust:check-tests over the whole workspace, then workspace documentation with warnings denied. Together with rust:lint this is rust:check-no-docs plus Rustdoc. --part programs runs only the test programs, as hosted CI does on a machine of their own."
+usage = 'flag "--part <part>" help="Run one half alone: crates (with Rustdoc) or programs; both are the default"'
 dir = "rust"
 run = """
 set -e
-mise run rust:check-tests
+if [ "${usage_part:-}" = programs ]; then
+  mise run rust:check-tests -- --part programs
+  exit 0
+fi
+if [ -n "${usage_part:-}" ]; then
+  mise run rust:check-tests -- --part "$usage_part"
+else
+  mise run rust:check-tests
+fi
 RUSTDOCFLAGS='-D warnings' cargo doc --workspace --no-deps --locked
 """
 
@@ -1168,7 +1177,7 @@ description = "The commit gate (docs/agents/wiring-gate.md, PER-97): refuses a c
 quiet = true
 run = [
   "python3 tools/wiring_gate.py wiring",
-  "mise run check:decisions-ledger",
+  "mise run check:decisions",
   # Add further commit-time legs here, one command each.
 ]
 

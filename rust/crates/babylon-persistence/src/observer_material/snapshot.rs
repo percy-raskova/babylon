@@ -33,7 +33,6 @@ use crate::material_storage::AdmittedReceiptWitness;
 use crate::material_storage::LookupAnchor;
 use crate::material_storage::OpeningRegister;
 use crate::michigan_economy;
-use crate::money_journal::JournalPeriodSource;
 use crate::observer_reader::{CommittedMaterialReceipts, CompanyDraws};
 use crate::observer_reader::{
     ObserverEconomyError, ObserverVisibility, ProductionHistoryTarget, ProductionOutputPoint,
@@ -220,12 +219,26 @@ pub(crate) struct ObserverFrameClose {
     opening: MaterialRegisterBoundary,
 }
 
+/// One closed period as the pages of the full view read it, whoever holds it: a reader that authenticated it from
+/// the save, or the game that is closing it.
+#[derive(Clone, Copy)]
+pub(crate) struct ClosedFrame<'a> {
+    pub(crate) identity: &'a IdentifiedMaterialTick,
+    pub(crate) opening: &'a MaterialWorldRegister,
+    pub(crate) register: &'a MaterialWorldRegister,
+    pub(crate) receipts: &'a MaterialTickReceipts,
+    pub(crate) draws: &'a CompanyDraws,
+}
+
 impl ObserverFrameClose {
-    pub(crate) fn opening<'a>(
-        &'a self,
-        admission: &'a EconomicContentAdmission,
-    ) -> &'a MaterialWorldRegister {
-        self.opening.resolve(admission)
+    pub(crate) fn frame<'a>(&'a self, admission: &'a EconomicContentAdmission) -> ClosedFrame<'a> {
+        ClosedFrame {
+            identity: &self.identity,
+            opening: self.opening.resolve(admission),
+            register: &self.register,
+            receipts: &self.receipts,
+            draws: &self.draws,
+        }
     }
 }
 
@@ -266,40 +279,6 @@ impl ObserverMaterialCursor {
                 &source.receipts,
             )
             .map_err(ObserverEconomyError::RecordedLabor)
-    }
-
-    pub(crate) fn journal_period(
-        &self,
-        foundation: &EconomicContentAdmission,
-        source: CommittedMaterialReceipts,
-    ) -> Result<JournalPeriodSource, ObserverEconomyError> {
-        let opening = self
-            .history
-            .opening(foundation)
-            .ok_or(ObserverEconomyError::InvalidProjection)?;
-        let accounting = site_financial_statements::project_period(
-            opening.state(),
-            self.history.register(foundation).state(),
-            &source.receipts,
-        )
-        .map_err(|_| ObserverEconomyError::InvalidSiteAccounting)?;
-        let mut sites: Vec<_> = foundation
-            .view()
-            .opening
-            .sites
-            .iter()
-            .map(|site| site.site_id)
-            .collect();
-        sites.sort_unstable();
-        let admitted = self
-            .admission(source.campaign_id)
-            .ok_or(ObserverEconomyError::InvalidProjection)?;
-        Ok(JournalPeriodSource {
-            foundation: admitted,
-            payments: self.economic_payments(foundation, source)?,
-            accounting,
-            sites,
-        })
     }
 
     pub(crate) fn economic_payments(
@@ -1650,7 +1629,7 @@ pub(crate) fn attribute_production(
     tick: u64,
 ) -> Result<ProductionSnapshot, ObserverEconomyError> {
     crate::production_projection::context::attach_observed_context(
-        expected,
+        expected.view(),
         visibility,
         &mut production,
     )

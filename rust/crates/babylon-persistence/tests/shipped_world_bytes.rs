@@ -20,22 +20,28 @@ mod national_capture;
 // defines and added organizing at a county workplace (ADR348, ADR360), and #1231 (09215e26b) added
 // `[state_police]` and `[federal_force]` (ADR347, PER-411). The schema 6 cut removes the sections both
 // changed, so V11_FOUNDATION_DIGEST holds.
-const CATALOG_DIGEST: &str = "7903821da19c517b4da5617697b8bf3a7091d599714684b4a43d82f662e447d9";
-const FOUNDATION_DIGEST: &str = "4c0634b477d59665ccb46ec82782072a5e8e22fcf75a2df42eac4b55f58bf7d9";
+// The four foundation digests then moved together: a saved foundation covers the stored bytes of its graph, and the
+// stored graph writes each name once (ADR467). The catalogs' and the configs' digests held.
+// The Minor Outlying Islands, whose residents nobody has counted, open with nobody (ADR473). That moved every
+// digest of an opening and the counts below, V11_FOUNDATION_DIGEST's too: the setting left the schemas they share.
+const CATALOG_DIGEST: &str = "7c9d13dbedf03924d2e50daab84985bc85e80f9292fe5977b85c77776efaa78d";
+const FOUNDATION_DIGEST: &str = "2930db4a972643353d5de2c5bbf2bd6b012963e09013b005d9aeb4c92b998590";
+// What our members and the aid partners say of themselves in a campaign, written in plain words (PER-372),
+// moved the two campaign digests and nothing else: with the old words put back they hold.
 const CAMPAIGN_CATALOG_DIGEST: &str =
-    "9f3bd508bf39c652f989503b644e0b471343bac8b19387e49241978563b25865";
+    "52181058af9c783f3a464af76ed353a008d84f1205abd8ce632f6185b19c239a";
 // The campaign's City PD opens holding the State's tree (ADR344 R3) and the detention act's authored terms
 // (ADR344 R1, PER-385), so its register frame carries the tree and the detention record.
 const CAMPAIGN_FOUNDATION_DIGEST: &str =
-    "cf3065d0f43e74d7f0d514fd7d4c7ec8afdcf72f70215ca8f788ee4fb5e1044a";
+    "35f461e6528bf615ad28a797528058ef31ff6fc2e77d9e7a2dea8523b8bbd3b9";
 const COUNTY_REVIEW_CONFIG_DIGEST: &str =
-    "3109d565cb75bf33e6028d5cdb2e3ca781558ae8f3ced6cfdf93e839d796415e";
+    "da9c51ebabbc463965cdd778584ad8ca74ee781bd316674ab524037648151a9a";
 const CITY_PD_CONFIG_DIGEST: &str =
-    "cbe94ec5b88ce895bb457669d32bfb4f8665866d739fecca61293d134d3018c2";
+    "1c72f800b93cd8a3fa93bc15a4d21df79be827f4c6f246bb3f926a1f1f29623d";
 const V11_FOUNDATION_DIGEST: &str =
-    "4046433a31ba861f5813e993b9a2c1731b11d553b63a7b8407bcfa38ca1b8008";
+    "2bd509a23e31ede07e91be660fea7b4d74454d34a1e218f7d10fe00eb89b9efb";
 const COMPANY_SCALE_FOUNDATION_DIGEST: &str =
-    "d705497de17e7bf390d17742fa3e83bbb881bd527afafe87a72d045b6efb2da8";
+    "6aeb98a89a4d5445644beabbba5d134e90b2745da548cf4d9908f2ebebfad372";
 
 fn foundation_digest(catalog: CapturedEconomicCatalog) -> String {
     let foundation = catalog
@@ -105,6 +111,11 @@ fn the_shipped_foundations_keep_their_digests() {
     );
     let campaign_catalog_digest = trade::hex(&campaign_catalog.digest());
     let campaign_foundation = foundation_digest(campaign_catalog);
+    println!(
+        "foundation {foundation} campaign {campaign_catalog_digest} {campaign_foundation} county review {} city pd {}",
+        trade::hex(&county_review),
+        trade::hex(&city_pd)
+    );
     assert_eq!(foundation, FOUNDATION_DIGEST);
     assert_eq!(campaign_catalog_digest, CAMPAIGN_CATALOG_DIGEST);
     assert_eq!(campaign_foundation, CAMPAIGN_FOUNDATION_DIGEST);
@@ -162,6 +173,7 @@ fn earlier_compilers_keep_their_digests() {
         CapturedEconomicCatalog::capture(scale, None).expect("the experiment input captures");
     assert_eq!(scale.compiler_version(), "national-company-scale-v4");
     let scale_digest = foundation_digest(scale);
+    println!("v11 {v11_digest} company scale {scale_digest}");
     assert_eq!(v11_digest, V11_FOUNDATION_DIGEST);
     assert_eq!(scale_digest, COMPANY_SCALE_FOUNDATION_DIGEST);
 }
@@ -172,13 +184,13 @@ fn the_shipped_opening_keeps_its_counts() {
         .expect("the shipped roster captures");
     let opening = catalog.opening();
     let members: usize = opening.staffing.iter().map(|p| p.members.len()).sum();
-    assert_eq!(opening.sites.len(), 7_463, "sites");
-    assert_eq!(opening.households.len(), 1_602, "household rows");
-    assert_eq!(members, 21_062, "staffing members");
-    assert_eq!(opening.employment.len(), 21_062, "employment terms");
+    assert_eq!(opening.sites.len(), 7_453, "sites");
+    assert_eq!(opening.households.len(), 1_601, "household rows");
+    assert_eq!(members, 21_052, "staffing members");
+    assert_eq!(opening.employment.len(), 21_052, "employment terms");
     assert_eq!(
         opening.institutions.ownership.len(),
-        7_782,
+        7_772,
         "ownership claims"
     );
     assert_eq!(opening.recipes.len(), 9, "recipes");

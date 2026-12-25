@@ -32,7 +32,7 @@ use super::plugin::{self, ClassesCommand};
 use super::scene::{self, ClassSceneModel};
 use crate::class_graph::read::ClassGraphReading;
 use crate::class_layout::NodeKind;
-use crate::navigation::{Navigation, Workspace};
+use crate::navigation::{ClassesPlate, Navigation};
 use crate::tooltip::{self, Composed, Span};
 
 /// What a tooltip of the workspace stands for.
@@ -188,7 +188,7 @@ pub(crate) fn compose(tip: &Tip, scene: Option<&ClassScene>) -> Composed {
             .unwrap_or_else(|| Composed {
                 heading: "Not in this reading".into(),
                 lines: vec![vec![words(
-                    "The class hypergraph on screen holds no such node.",
+                    "The picture on screen holds no such part.",
                 )]],
             }),
     }
@@ -305,11 +305,11 @@ struct Drawn<'w> {
 }
 
 impl Drawn<'_> {
-    /// The scene on screen; `None` outside the workspace and while words stand in the
+    /// The scene on screen; `None` off its side of the plate and while words stand in the
     /// graph's place, as they do while the view changes. The model keeps the scene of the
     /// last reading it drew, so a tooltip asks here.
     fn scene(&self) -> Option<&ClassScene> {
-        if self.position.workspace() != Some(Workspace::Classes)
+        if self.position.classes_plate() != Some(ClassesPlate::Economy)
             || scene::words(&self.reading, &self.model).is_some()
         {
             return None;

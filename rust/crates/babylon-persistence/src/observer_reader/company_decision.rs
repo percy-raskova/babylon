@@ -1,16 +1,17 @@
 //! One company's material evidence and actual BSL draw from one committed observer snapshot.
 use super::{ObserverEconomyError, ObserverEconomyReader, ObserverMaterialCursor};
 use crate::economic_catalog::CapturedEconomicCatalog;
-use crate::economic_content::EconomicContentAdmission;
 use crate::identity::CampaignId;
 use crate::michigan_economy;
 use crate::national_economy::companies::CompanyKey;
-use crate::observer_material::ObserverFrameClose;
+use crate::observer_material::ClosedFrame;
 use crate::runtime::RustPersistenceRuntimeError;
+use crate::semantic_batches;
 use crate::semantic_codec::ChoiceReceiptSemanticRow;
 use babylon_bsl::probability::MASS_NANOUNITS_PER_UNIT;
 use babylon_graph::stable_element::StableElementKey;
 use babylon_material_circuit::{CompanyCondition, CompanyId, CompanyPortfolioEvidence, SiteId};
+use babylon_tick::choice_receipt::ChoiceReceipt;
 use babylon_tick::company_graph;
 use serde::{Serialize, Serializer};
 use serde_json::json;
@@ -46,6 +47,17 @@ struct CompanyDraw {
     masses: [u64; 4],
 }
 impl CompanyDraws {
+    /// The draws among the choices of a period that is closing.
+    pub(crate) fn of_choices(
+        choices: &[ChoiceReceipt],
+    ) -> Result<Self, RustPersistenceRuntimeError> {
+        let mut draws = Self::default();
+        for choice in choices {
+            draws.retain(&semantic_batches::semantic_choice(choice))?;
+        }
+        Ok(draws)
+    }
+
     /// Retain the same typed values encoded into the authenticated envelope.
     pub(crate) fn retain(
         &mut self,
@@ -83,7 +95,18 @@ impl CompanyDraws {
         Ok(())
     }
 }
-enum DecisionSubject {
+
+/// What a company's decision is read with of the campaign's founding.
+#[derive(Clone, Copy)]
+pub(super) struct CompanyFounding<'a> {
+    pub(super) capture: &'a CapturedEconomicCatalog,
+    /// Whether the campaign's own rules decide on company portfolios.
+    pub(super) holds_portfolios: bool,
+    pub(super) scope: &'a str,
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum DecisionSubject {
     Company(CompanyId),
     Site(SiteId),
 }
@@ -175,67 +198,68 @@ impl ObserverMaterialCursor {
         tick_hash: [u8; 32],
     ) -> Result<Option<CompanyDecisionReport>, ObserverEconomyError> {
         let (expected, close) = self.displayed_frame(campaign, tick, foundation, tick_hash)?;
-        close.decision(campaign, &expected, subject)
+        decision(
+            campaign,
+            CompanyFounding {
+                capture: expected.economic_catalog(),
+                holds_portfolios: expected.material_catalog().company_portfolios.is_some(),
+                scope: expected.foundation_graph().scenario_scope(),
+            },
+            close.frame(&expected),
+            subject,
+        )
     }
 }
-impl ObserverFrameClose {
-    fn decision(
-        &self,
-        campaign: CampaignId,
-        expected: &EconomicContentAdmission,
-        subject: DecisionSubject,
-    ) -> Result<Option<CompanyDecisionReport>, ObserverEconomyError> {
-        let catalog = expected
-            .foundation()
-            .graph_foundation()
-            .content_bundle()
-            .economic_catalog()
-            .ok_or(ObserverEconomyError::ScenarioMismatch)?;
-        if catalog.national_companies().is_some()
-            != expected.material_catalog().company_portfolios.is_some()
-        {
-            return Err(ObserverEconomyError::InvalidProjection);
-        }
-        let Some(key) = subject.company_key(catalog)? else {
-            return Ok(None);
-        };
-        let rows = &self
-            .register
-            .company_portfolios()
-            .ok_or(ObserverEconomyError::InvalidProjection)?
-            .companies;
-        let company = key.id();
-        let evidence = rows
-            .binary_search_by_key(&company, |row| row.company)
-            .ok()
-            .map(|index| &rows[index])
-            .filter(|row| row.period == self.register.completed_tick())
-            .ok_or(ObserverEconomyError::InvalidProjection)?;
-        let carrier =
-            company_graph::company_key(expected.foundation_graph().scenario_scope(), company);
-        let draw = self
-            .draws
-            .0
-            .get(&carrier)
-            .ok_or(ObserverEconomyError::InvalidProjection)?;
-        if draw.masses
-            != evidence
-                .weights
-                .map(|weight| u64::from(weight) * MASS_NANOUNITS_PER_UNIT)
-        {
-            return Err(ObserverEconomyError::InvalidProjection);
-        }
-        Ok(Some(CompanyDecisionReport {
-            campaign,
-            foundation_sha256: expected.digest(),
-            tick_content_hash: *self.identity.tick_content_hash().as_bytes(),
-            company_label: key.label(),
-            evidence: evidence.clone(),
-            encounter_ordinal: draw.encounter,
-            selected_outcome: MEMBERS[draw.selected].into(),
-            draw_ticket: draw.ticket,
-        }))
+
+/// The governed outcome of the subject's company at the close; `None` for a business of no company.
+pub(super) fn decision(
+    campaign: CampaignId,
+    founding: CompanyFounding<'_>,
+    close: ClosedFrame<'_>,
+    subject: DecisionSubject,
+) -> Result<Option<CompanyDecisionReport>, ObserverEconomyError> {
+    let catalog = founding.capture;
+    if catalog.national_companies().is_some() != founding.holds_portfolios {
+        return Err(ObserverEconomyError::InvalidProjection);
     }
+    let Some(key) = subject.company_key(catalog)? else {
+        return Ok(None);
+    };
+    let rows = &close
+        .register
+        .company_portfolios()
+        .ok_or(ObserverEconomyError::InvalidProjection)?
+        .companies;
+    let company = key.id();
+    let evidence = rows
+        .binary_search_by_key(&company, |row| row.company)
+        .ok()
+        .map(|index| &rows[index])
+        .filter(|row| row.period == close.register.completed_tick())
+        .ok_or(ObserverEconomyError::InvalidProjection)?;
+    let carrier = company_graph::company_key(founding.scope, company);
+    let draw = close
+        .draws
+        .0
+        .get(&carrier)
+        .ok_or(ObserverEconomyError::InvalidProjection)?;
+    if draw.masses
+        != evidence
+            .weights
+            .map(|weight| u64::from(weight) * MASS_NANOUNITS_PER_UNIT)
+    {
+        return Err(ObserverEconomyError::InvalidProjection);
+    }
+    Ok(Some(CompanyDecisionReport {
+        campaign,
+        foundation_sha256: close.identity.foundation_digest(),
+        tick_content_hash: *close.identity.tick_content_hash().as_bytes(),
+        company_label: key.label(),
+        evidence: evidence.clone(),
+        encounter_ordinal: draw.encounter,
+        selected_outcome: MEMBERS[draw.selected].into(),
+        draw_ticket: draw.ticket,
+    }))
 }
 
 impl ObserverEconomyReader {

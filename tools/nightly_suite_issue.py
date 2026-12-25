@@ -33,6 +33,8 @@ LABELS: Final = (
     (LABEL, LABEL_COLOR, "A nightly run on dev is red"),
     (RED_LABEL, RED_LABEL_COLOR, "Red alert: a gate is failing on dev"),
 )
+#: CI runs the Rust tests in these two halves, each with a report of its own.
+RUST_REPORT_PARTS: Final = ("crates", "programs")
 MAX_LISTED: Final = 50
 # A job's result says "failure" for each of these; a whole run's conclusion tells them apart.
 RED_RESULTS: Final = frozenset({"failure", "timed_out", "startup_failure"})
@@ -161,9 +163,9 @@ def _gh_json_lines(*args: str) -> list[dict[str, Any]]:
     return [json.loads(line) for line in output.splitlines() if line.strip()]
 
 
-def _rust_report_archive(repo: str, run_id: str, sha: str) -> bytes | None:
+def _rust_report_archive(repo: str, run_id: str, sha: str, part: str) -> bytes | None:
     listed = _gh_json_lines(
-        f"repos/{repo}/actions/runs/{run_id}/artifacts?name=rust-test-results-{sha}",
+        f"repos/{repo}/actions/runs/{run_id}/artifacts?name=rust-test-results-{part}-{sha}",
         "--jq",
         ".artifacts[] | {archive_download_url}",
     )
@@ -212,7 +214,11 @@ def main() -> int:
         "--jq",
         ".jobs[] | {name, conclusion}",
     )
-    tests, test_count = rust_failures(_rust_report_archive(repo, run_id, sha))
+    reports = [
+        rust_failures(_rust_report_archive(repo, run_id, sha, part)) for part in RUST_REPORT_PARTS
+    ]
+    tests = [test for part_tests, _ in reports for test in part_tests]
+    test_count = sum(count for _, count in reports)
     body = render_failure(suite, run_url, sha, failed_jobs(jobs), tests, test_count)
     _ensure_labels(repo)
     if action == "comment":

@@ -107,6 +107,13 @@ pub(super) const ALL_PRACTICES: [OrganizerChoice; 15] = [
     OrganizerChoice::WithdrawStrike,
 ];
 
+/// Whether the campaign offers `choice` at all. A question that nobody there may answer is not on its list: it would
+/// take the hours and bring nothing.
+pub(super) fn offered(view: &OrganizerView, choice: OrganizerChoice) -> bool {
+    choice != OrganizerChoice::Inquiry(OrganizerInquiry::MaintenanceReceived)
+        || view.reports_maintenance
+}
+
 /// The card that agitates at the workplace (PER-56). A card is built before any view arrives, so it names
 /// its place by a number that is no H3 cell, and [`sited`] gives it the hex the view names.
 pub(super) const AGITATE_AT_WORKPLACE: OrganizerChoice = OrganizerChoice::Agitate { site: 0 };
@@ -211,6 +218,8 @@ pub(super) enum PossibleBenefit {
     DoctrineNotOpen,
     /// An act of the organization's campaign for the county's body (ADR364).
     Campaign,
+    /// The members' contact hours at a prison, inside or with the families (ADR452).
+    Prison,
     PauseRoutine,
     NoPractice,
 }
@@ -286,6 +295,7 @@ pub(super) fn comparison<'a>(
                 .map(|choice| sited(view, choice))
                 .find(|choice| {
                     *choice != OrganizerChoice::Hold
+                        && offered(view, *choice)
                         && practice(client, view, session, *choice).availability
                             == ChoiceAvailability::Reviewable
                 })
@@ -359,6 +369,7 @@ fn captured_parties<'a>(
         | OrganizerChoice::FileCandidacy { .. }
         | OrganizerChoice::Canvass { .. }
         | OrganizerChoice::SendMembers { .. }
+        | OrganizerChoice::SendToPrison { .. }
         | OrganizerChoice::MoveBill { .. } => (None, None),
         OrganizerChoice::Inquiry(_) | OrganizerChoice::Reinforce => (
             Some(NamedSubject {
@@ -442,6 +453,7 @@ fn possible_benefit(view: &OrganizerView, choice: OrganizerChoice) -> PossibleBe
         | OrganizerChoice::Canvass { .. }
         | OrganizerChoice::SendMembers { .. }
         | OrganizerChoice::MoveBill { .. } => PossibleBenefit::Campaign,
+        OrganizerChoice::SendToPrison { .. } => PossibleBenefit::Prison,
         OrganizerChoice::LocalAid => PossibleBenefit::LocalGift,
         OrganizerChoice::RemoteAid => PossibleBenefit::RemoteGift,
     }
@@ -475,7 +487,8 @@ fn practice<'a>(
         | OrganizerChoice::PauseStanding
         | OrganizerChoice::WithdrawStrike
         | OrganizerChoice::EndRentStrike { .. }
-        | OrganizerChoice::SendMembers { .. } => Some(0),
+        | OrganizerChoice::SendMembers { .. }
+        | OrganizerChoice::SendToPrison { .. } => Some(0),
         OrganizerChoice::InviteToHearing(_) => {
             super::hearing::invitation(view).map(|hearing| hearing.attendance_hours)
         }
@@ -549,8 +562,8 @@ fn practice<'a>(
 /// Why the view refuses a call or a withdrawal (PF10): no call where the campaign offers none, one call at a
 /// time, no call at a workplace where none of our members work (ADR349 R1), and no withdrawal without a call
 /// standing. Where the campaign has agitation terms, a call also needs a unit of the workplace's readiness for
-/// each step it asks, counted as the next fade will leave it (PER-56), wherever it is put (R3). `None` for
-/// every other practice.
+/// each step it asks, counted as the next fade will leave it (PER-56), wherever it is put (R3). No call goes to
+/// a workplace that a contract we won covers (PF11). `None` for every other practice.
 pub(super) fn strike_refusal(
     view: &OrganizerView,
     choice: OrganizerChoice,
@@ -580,6 +593,11 @@ pub(super) fn strike_refusal(
             }) =>
         {
             Some(OrganizerRefusal::ReadinessShort)
+        }
+        OrganizerChoice::CallStrike { workplace, .. }
+            if super::strike_sites::call_under_contract(view, workplace) =>
+        {
+            Some(OrganizerRefusal::StrikeUnderContract)
         }
         OrganizerChoice::WithdrawStrike if !standing => Some(OrganizerRefusal::NoStrikeCalled),
         _ => None,
@@ -655,12 +673,14 @@ fn availability(
     {
         return ChoiceAvailability::Refused(refusal);
     }
-    if let Some(refusal) = strike_refusal(view, choice)
+    // The line comes first, as the engine rules it: until a node opens the strike, no readiness helps a call.
+    if let Some(refusal) = super::doctrine::refusal(view, choice)
+        .or_else(|| strike_refusal(view, choice))
         .or_else(|| super::organize_sites::refusal(view, choice))
         .or_else(|| super::tenants::refusal(view, choice))
         .or_else(|| agitation_refusal(view, choice))
-        .or_else(|| super::doctrine::refusal(view, choice))
         .or_else(|| super::campaign::refusal(client, view, choice))
+        .or_else(|| super::prisons::refusal(view, choice))
     {
         return ChoiceAvailability::Refused(refusal);
     }
@@ -921,6 +941,10 @@ pub(super) fn disclosed_encounter(
         && encounter.subject_id == view.workplace_id
         && encounter.resolve_period > 0
 }
+
+#[cfg(test)]
+#[path = "engine_agreement_tests.rs"]
+mod engine_agreement_tests;
 
 #[cfg(test)]
 mod tests {
@@ -1749,7 +1773,7 @@ mod tests {
             [
                 format!("Cost: 2 of our {hours} promised organizer-hours\nReadiness: workplace 7 of 16"),
                 format!(
-                    "Cost: 2 of our {hours} promised organizer-hours\nReadiness: neighbourhood 4 of 16 · workplace 7 of 16"
+                    "Cost: 2 of our {hours} promised organizer-hours\nReadiness: neighborhood 4 of 16 · workplace 7 of 16"
                 ),
             ]
         );

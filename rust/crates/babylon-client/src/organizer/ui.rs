@@ -258,6 +258,8 @@ pub(crate) fn button(
     label: &str,
     action: OrganizerAction,
 ) -> Entity {
+    #[cfg(test)]
+    super::button_words::hold(label, action);
     parent
         .spawn((
             ui::block(super::action_style::accent(action)),
@@ -542,12 +544,12 @@ fn render_scene(
                     parent.spawn(row()).with_children(|links| {
                         button(
                             links,
-                            "Historical evidence",
+                            "Reports we have",
                             OrganizerAction::Inspect(OrganizerInspector::Evidence),
                         );
                         button(
                             links,
-                            "Practice history",
+                            "What we've done",
                             OrganizerAction::Inspect(OrganizerInspector::Receipts),
                         );
                         button(
@@ -804,11 +806,10 @@ fn relation_color(kind: RelationKind) -> Color {
 
 fn relation_summary(kind: RelationKind, labels: &[&str]) -> String {
     if kind == RelationKind::EarnedContact {
-        let count = labels.len();
-        format!(
-            "{count} earned contact{} in recent receipts",
-            if count == 1 { "" } else { "s" }
-        )
+        match labels {
+            [only] => (*only).to_owned(),
+            _ => format!("They met with us {} times lately", labels.len()),
+        }
     } else {
         labels.join(" · ")
     }
@@ -849,18 +850,17 @@ fn relation_labels(
                         ..row()
                     })
                     .with_children(|line| {
+                        // The swatch is the line's own color, so the words beside it are its key.
                         line.spawn((
-                            text(kind.marker(), 12.0, theme::INK),
+                            Node {
+                                min_width: px(20),
+                                height: px(4),
+                                align_self: AlignSelf::Center,
+                                ..default()
+                            },
                             BackgroundColor(relation_color(kind)),
                             Pickable::IGNORE,
-                        ))
-                        .insert(Node {
-                            min_width: px(20),
-                            height: px(20),
-                            justify_content: JustifyContent::Center,
-                            align_items: AlignItems::Center,
-                            ..default()
-                        });
+                        ));
                         line.spawn((
                             text(relation_summary(kind, &labels), 12.0, theme::PAPER),
                             Pickable::IGNORE,
@@ -1228,7 +1228,7 @@ pub(super) fn visible(
         action,
         OrganizerAction::ArchiveWorkplace | OrganizerAction::ArchiveSelection
     ) {
-        return view == Some(Workspace::Organizer) || open.is_reading();
+        return (view == Some(Workspace::Organizer) || open.is_reading()) && !is_a_board(open);
     }
     if matches!(
         action,
@@ -1239,13 +1239,15 @@ pub(super) fn visible(
     ) {
         return view == Some(Workspace::Organizer) && open == OrganizerInspector::Evidence;
     }
+    if matches!(action, OrganizerAction::CloseInspector) {
+        return open.is_reading();
+    }
+    // The ways into the Archive belong to the readings of our own record, not under every board.
     if matches!(
         action,
-        OrganizerAction::CloseInspector
-            | OrganizerAction::ArchiveOrganization
-            | OrganizerAction::OpenOrganizationWiki
+        OrganizerAction::ArchiveOrganization | OrganizerAction::OpenOrganizationWiki
     ) {
-        return open.is_reading();
+        return open.is_reading() && !is_a_board(open);
     }
     if matches!(action, OrganizerAction::Inspect(reading) if board::lists(reading)) {
         return view == Some(Workspace::Organizer) && open.lists_boards();
@@ -1253,6 +1255,11 @@ pub(super) fn visible(
     // A tooltip link is followed from the board and from a reading alike.
     let from_a_reading_too = matches!(action, OrganizerAction::OpenWikiPage(_));
     view == Some(Workspace::Organizer) && (from_a_reading_too || !open.is_reading())
+}
+
+/// Whether `open` is a board, or the second page of one.
+fn is_a_board(open: OrganizerInspector) -> bool {
+    board::lists(open) || open == OrganizerInspector::PrisonRoll
 }
 
 fn link_enabled(link: DatedLink, client: &OrganizerClient, session: &ObserverSession) -> bool {
@@ -2265,7 +2272,14 @@ fn approach_text(
             "Reading what we can do…".into()
         };
     };
-    if choice == scope.client.choice() {
+    // The routine's own card says all there is to it: its approach only repeats the terms.
+    let routine = matches!(
+        choice,
+        OrganizerChoice::Hold | OrganizerChoice::PauseStanding | OrganizerChoice::ResumeStanding
+    );
+    if choice == scope.client.choice() && routine {
+        copy::terms(view, term)
+    } else if choice == scope.client.choice() {
         format!(
             "{}\n\nMore on our plan\n{}",
             copy::terms(view, term),
@@ -2400,6 +2414,9 @@ fn paint_buttons(scope: &Scope, buttons: &mut PaintedButtons) {
                     | OrganizerAction::KeepPlaying
                     | OrganizerAction::DraftFromReport
                     | OrganizerAction::PreparePartnerOffer
+                    | OrganizerAction::ArchiveWorkplace
+                    | OrganizerAction::ArchiveOrganization
+                    | OrganizerAction::OpenOrganizationWiki
                     | OrganizerAction::Choose(OrganizerChoice::InviteToHearing(_))
                     | OrganizerAction::RosterPage(_)
                     | OrganizerAction::ChooseRosterSlot(_)
@@ -2418,12 +2435,16 @@ fn paint_buttons(scope: &Scope, buttons: &mut PaintedButtons) {
                 Display::None
             };
         }
-        if matches!(button.0, OrganizerAction::Open) {
-            let next = if scope.session.organizer_enabled {
-                Display::Flex
-            } else {
-                Display::None
-            };
+        let stands = match button.0 {
+            OrganizerAction::Open => Some(scope.session.organizer_enabled),
+            OrganizerAction::Choose(choice @ OrganizerChoice::Inquiry(_)) => {
+                let view = scope.client.view.as_ref();
+                Some(view.is_none_or(|view| workspace::offered(view, choice)))
+            }
+            _ => None,
+        };
+        if let Some(stands) = stands {
+            let next = if stands { Display::Flex } else { Display::None };
             if node.display != next {
                 node.display = next;
             }
@@ -2582,7 +2603,7 @@ mod native_capture_tests;
 
 #[cfg(test)]
 #[path = "closing_report_tests.rs"]
-mod closing_report_tests;
+pub(super) mod closing_report_tests;
 #[cfg(test)]
 #[path = "historical_status_tests.rs"]
 mod historical_status_tests;

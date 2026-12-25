@@ -5,7 +5,7 @@ use crate::observer_reader::{
     self, Keeper, ObserverEconomyError, ObserverEconomyReader, ObserverMaterialCursor,
     ObserverVisibility, SavedViews,
 };
-use crate::rebuild_turn::{self, RebuildTurn};
+use crate::rebuild_turn::{self, OwnRecords, RebuildTurn};
 use crate::ARCHIVE_WAKEUP_CHANNEL;
 use postgres::fallible_iterator::FallibleIterator as _;
 use postgres::Client;
@@ -15,6 +15,10 @@ use std::time::Duration;
 use uuid::Uuid;
 
 const BATCH_SIZE: i64 = 8;
+/// The newest period of every campaign, for the one that a running game plays.
+const NEWEST: &str = "SELECT campaign_id FROM public.v_committed_tick_status_v1
+    WHERE envelope_layout_version=4 AND resolve_tick>0 AND ($1::uuid IS NULL OR campaign_id=$1)
+    GROUP BY campaign_id ORDER BY campaign_id";
 const PENDING: &str = "SELECT t.campaign_id,t.resolve_tick,
     NOT EXISTS (SELECT 1 FROM public.v_committed_tick_status_v1 l
         WHERE l.campaign_id=t.campaign_id AND l.resolve_tick>t.resolve_tick) AS newest
@@ -170,6 +174,42 @@ impl<'a> JournalQueue<'a> {
         Ok(true)
     }
 
+    /// Save the full view of the newest period of each campaign that a running game plays, where the game doesn't
+    /// make it itself. The game stores the records of that period, so none of them brings the period here.
+    fn save_views_of_play(&mut self) -> Result<(), JournalError> {
+        let Some(views) = self.views.clone() else {
+            return Ok(());
+        };
+        let scope = self.scope.map(|c| *c.as_uuid());
+        let campaigns = self
+            .listener
+            .query(NEWEST, &[&scope])
+            .map_err(|_| JournalError::Database)?;
+        for row in campaigns {
+            let campaign =
+                CampaignId::from_uuid(row.try_get(0).map_err(|_| JournalError::Projection)?);
+            if !self.stored_by_its_game(campaign)?
+                || self
+                    .observer
+                    .newest_unsaved(&views, campaign)
+                    .map_err(JournalError::Observer)?
+                    .is_none()
+            {
+                continue;
+            }
+            let _turn = self.take_turn();
+            // A turn may have closed during the wait, so the newest period is looked up again.
+            let newest = self
+                .observer
+                .newest_unsaved(&views, campaign)
+                .map_err(JournalError::Observer)?;
+            if let Some(period) = newest {
+                self.save_view(&views, campaign, period);
+            }
+        }
+        Ok(())
+    }
+
     /// The full view that a client waits for and nobody has saved.
     fn wanted_view(&self) -> Result<Option<(SavedViews, CampaignId, u64)>, ObserverEconomyError> {
         // Without a keeper of its own nobody waits for this process.
@@ -193,6 +233,9 @@ impl<'a> JournalQueue<'a> {
         use JournalQueueError::Discovery;
         observer_reader::confine_authority(&mut self.listener, ObserverVisibility::FullObserver)
             .map_err(|e| Discovery(JournalError::Observer(e)))?;
+        if self.after.is_none() {
+            self.save_views_of_play().map_err(Discovery)?;
+        }
         let scope = self.scope.map(|c| *c.as_uuid());
         let (campaign, period) = self.after.unzip();
         let rows = self
@@ -217,6 +260,11 @@ impl<'a> JournalQueue<'a> {
                 .map_err(|_| Discovery(JournalError::Projection))?;
             let period = u64::try_from(stored).map_err(|_| Discovery(JournalError::Range))?;
             let campaign = CampaignId::from_uuid(id);
+            // The game that plays this campaign stores its records as each turn closes. What is left here is the view.
+            if self.stored_by_its_game(campaign).map_err(Discovery)? {
+                self.after = Some((id, i64::MAX));
+                continue;
+            }
             let _turn = self.take_turn();
             self.save_wanted_in_turn()
                 .map_err(|e| Discovery(JournalError::Observer(e)))?;
@@ -258,6 +306,11 @@ impl<'a> JournalQueue<'a> {
             self.after = Some((id, stored));
         }
         Ok(rows.len())
+    }
+
+    /// Whether a running game stores this campaign's records itself (ADR465 R7).
+    fn stored_by_its_game(&mut self, campaign: CampaignId) -> Result<bool, JournalError> {
+        OwnRecords::claimed(&mut self.listener, campaign).map_err(|_| JournalError::Database)
     }
 
     /// The right to rebuild the next period. What the last one left in memory is given back before a wait, so

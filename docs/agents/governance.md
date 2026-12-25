@@ -213,35 +213,32 @@ that no open PR or other work depends on the branch.
 
 ## Scope and records
 
-Query recorded decision metadata before you read ADR source:
+Ask the record before you read ADR source:
 
 ```bash
-mise run adr -- search "<topic>"
-mise run adr -- show ADR221
+python3 tools/decisions.py about "<topic>"   # what holds now
+python3 tools/decisions.py said "<topic>"    # the Director's own words
+python3 tools/decisions.py show ADR221 H2    # one clause, with what changed it
 ```
 
-<!-- vale ste.UnapprovedWords = NO -->
-The first result page puts new ADR matches first. If `results_truncated` is
-true, use `--offset <next_offset>` when you need more matches.
-<!-- vale ste.UnapprovedWords = YES -->
-
-The ignored SQLite catalog is a disposable read model of Git-tracked ADR YAML.
-Its recorded status does not prove live behavior. The `show` command returns a
-source path and record-root selector. Read only that record for the rationale.
-Do not load `ai/decisions/index.yaml`
-for lookup. It remains a legacy registry and deterministic sentinel input.
+The text files under `ai/decisions/` are the source. The tool builds a SQLite
+copy in `.cache/` from them and answers from the copy. A recorded status does
+not prove live behavior.
 <!-- Vale: this paragraph preserves exact authority and repository path terms. -->
 <!-- vale ste.UnapprovedWords = NO -->
-`ai/state.yaml` is historical implementation evidence, not current status.
-The `project/` tree is non-live context. Linear alone owns current status and
-work.
+Papers in `docs/gameplay/waiting/` wait for the feature that their folder names.
+Linear alone owns current status and work.
 <!-- vale ste.UnapprovedWords = YES -->
 
 Do not change an unrelated fault. Report it unless the task owner expands the
 scope.
 
-Add an ADR when the team makes an architecture decision. Keep old ADRs
-unchanged because they record the rationale for an earlier choice.
+Add an ADR when the team makes an architecture decision. Never rewrite an old
+ADR, because it records the rationale for an earlier choice.
+
+A finished plan, report or design can leave the tree. Search it first for the
+Director's own words and for theory that a feature still needs, and keep those.
+Then add its row to `docs/history.md`.
 
 Do not claim that planned behavior exists. Check the source and its executable
 test before you change a live status claim.

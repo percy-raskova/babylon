@@ -6,7 +6,7 @@ use babylon_graph::hypergraph_store::HypergraphStore;
 use babylon_graph::substrate::GraphSubstrate;
 use babylon_kernel::economic_location::{EconomicLocation, ForeignCounterpart};
 use babylon_kernel::replay::{ReplaySeed, ReplaySessionId};
-use babylon_material_circuit::SiteId;
+use babylon_material_circuit::{AccountId, CircuitAccounting, PublicAccountId, SiteId};
 use babylon_persistence::economic_catalog::{
     self, CapturedEconomicCatalog, EconomicCatalogError, ModRules, SourceArtifactKind,
 };
@@ -132,15 +132,17 @@ const MOD: &str = r#"(rule mod-test/shut-two
 "#;
 
 fn session(mods: &ModRules) -> Live {
-    capture(AS_SHIPPED, mods)
-        .expect("the game with a mod captures")
-        .create_foundation(
-            ReplaySessionId::try_from("labour/access").expect("a stable name"),
-            ReplaySeed::new(319),
-        )
-        .expect("the foundation")
-        .into_session()
-        .expect("a typed session")
+    opened(capture(AS_SHIPPED, mods).expect("the game with a mod captures"))
+}
+
+fn opened(game: CapturedEconomicCatalog) -> Live {
+    game.create_foundation(
+        ReplaySessionId::try_from("labour/access").expect("a stable name"),
+        ReplaySeed::new(319),
+    )
+    .expect("the foundation")
+    .into_session()
+    .expect("a typed session")
 }
 
 /// The first period, before the mod's limits act: every region sends goods, and the home measures are of the size they should be.
@@ -250,6 +252,51 @@ fn asked_of_mexico(
     ]
 }
 
+/// What buyers were sold by makers that no restocking row of theirs names: the orders and the units. Every such order
+/// is one of a buyer in a county from a maker in another or the same one, with what it asked within its room.
+fn sold_beside_the_rows(live: &Live, receipts: &MaterialTickReceipts) -> [u64; 2] {
+    let CircuitAccounting::Monetary(economy) = &live.material().state().accounting else {
+        panic!("the country is monetary");
+    };
+    let rows: BTreeSet<_> = economy
+        .recurring
+        .as_ref()
+        .expect("a recurring economy")
+        .replenishment
+        .iter()
+        .map(|row| {
+            (
+                row.buyer_site_id,
+                row.supplier_site_id,
+                row.good_id,
+                row.unit_id,
+            )
+        })
+        .collect();
+    let [_, home] = mexican_and_home_sites();
+    let mut sold = [0; 2];
+    for row in &receipts.procurement {
+        let key = (
+            row.buyer_site_id,
+            row.supplier_site_id,
+            row.good_id,
+            row.unit_id,
+        );
+        if rows.contains(&key) {
+            continue;
+        }
+        assert!(home.contains(&row.buyer_site_id) && home.contains(&row.supplier_site_id));
+        assert!(
+            row.desired_quantity > 0,
+            "it stands only where it was asked"
+        );
+        assert!(row.on_hand + row.outstanding_inbound + row.desired_quantity <= row.target_stock);
+        sold[0] += u64::from(row.admitted_quantity > 0);
+        sold[1] += row.admitted_quantity;
+    }
+    sold
+}
+
 /// Who holds a region, and the hours its people give, over the whole people.
 fn each_region_is_held_and_works(live: &Live) {
     let holders = read(live, labour_access::HOLDER);
@@ -262,6 +309,44 @@ fn each_region_is_held_and_works(live: &Live) {
         let each = hours / persons[region].max(1);
         assert!((20..160).contains(&each), "{region:?}: {each} hours");
     }
+}
+
+/// ADR471 G5: a government abroad that owes nothing holds no more than one period of its budget, beside what the
+/// period that closed brought in.
+fn no_government_hoards(live: &Live, abroad: &BTreeSet<PublicAccountId>) {
+    let CircuitAccounting::Monetary(economy) = &live.material().state().accounting else {
+        panic!("the game has money");
+    };
+    let mut free_of_debt = 0;
+    for book in &economy.financial.debt_books {
+        let account = book.public_account();
+        let owed = book.owed().expect("a sum of debts").micro_units();
+        if owed > 0 || !abroad.contains(&account) {
+            continue;
+        }
+        free_of_debt += 1;
+        let cash = economy.book.cash(AccountId::Public(account));
+        let held = cash.expect("its cash").micro_units() - book.receipts().micro_units();
+        let rows = economy.financial.public_allocations.iter();
+        let budget: i128 = rows
+            .filter(|row| row.public_account == account)
+            .map(|row| row.amount_per_period.micro_units())
+            .sum();
+        assert!(held <= budget, "{account:?} holds {held} beyond {budget}");
+    }
+    assert!(free_of_debt > 6, "{free_of_debt} owe nothing");
+}
+
+/// The governments that pass on what they don't need: the regions' twelve, and no county.
+fn governments_abroad(game: &CapturedEconomicCatalog) -> BTreeSet<PublicAccountId> {
+    let market = game.opening().market_clearing.as_ref();
+    let debt = market.and_then(|market| market.public_debt.as_ref());
+    let borrowers = &debt.expect("the game has public debt").borrowers;
+    assert_eq!(borrowers.len(), 13, "the regions and Wayne County");
+    let passing = borrowers.iter().filter(|row| row.passes_on);
+    let abroad: BTreeSet<_> = passing.map(|row| row.account).collect();
+    assert_eq!(abroad.len(), 12);
+    abroad
 }
 
 /// A mod shuts China and Mexico: each sends only what is left from the period it acts in, and keeps its last open
@@ -309,7 +394,13 @@ fn a_region_sends_only_what_a_rule_leaves_from_the_period_it_acts() {
         "no movement opens in Mexico"
     );
 
-    advance(&mut live);
+    let receipts = advance(&mut live);
+    let [orders, units] = sold_beside_the_rows(&live, &receipts);
+    assert!(
+        orders > 100 && units > orders,
+        "with two regions gone, buyers at home turn to other makers: {orders} orders of {units} units"
+    );
+    println!("BESIDE-THE-ROWS {orders} orders of {units} units");
     let hours = members * 2;
     let sent = read(&live, labour_access::SENT_HOURS);
     assert_eq!(sent[&ForeignCounterpart::India], hours);
@@ -322,12 +413,16 @@ fn a_region_sends_only_what_a_rule_leaves_from_the_period_it_acts() {
 }
 
 /// Left to themselves the regions keep sending: at the opening no movement is near its police, and nothing in the
-/// first periods reads the calendar.
+/// first periods reads the calendar. Their governments pass on what they don't need.
 #[test]
 fn no_region_breaks_away_at_the_opening() {
-    let mut live = session(&ModRules::default());
-    for _ in 0..3 {
+    let game = capture(AS_SHIPPED, &ModRules::default()).expect("the game captures");
+    let abroad = governments_abroad(&game);
+    let mut live = opened(game);
+    advance(&mut live);
+    for _ in 0..2 {
         advance(&mut live);
+        no_government_hoards(&live, &abroad);
     }
     let limited = read(&live, labour_access::LIMITED);
     assert!(limited.values().all(|on| *on == 0), "{limited:?}");
@@ -362,7 +457,7 @@ fn home(live: &Live) -> [u64; 3] {
 fn a_politics_that_cannot_be_played_is_refused() {
     for change in [
         ("recruit_hours = 4", "recruit_hours = 0"),
-        ("police_bps = 400", "police_bps = 10001"),
+        ("police_bps = 230", "police_bps = 10001"),
         ("    \"mexico\",\n", "    \"atlantis\",\n"),
         ("    \"mexico\",\n", "    \"india\",\n"),
         (

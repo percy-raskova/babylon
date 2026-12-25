@@ -220,6 +220,19 @@ for the lines and `Tip::Arrows` in
 an ink on the plate is the ink in the file. A label stands on a slip of the same paper. The classes
 carry their names; `classes/callouts.rs` sets every other name at the side with a ruled line.
 
+**Its other side.** `ClassesPlate::Standing` shows where the county's people stand (ADR500).
+`classes/standing.rs` says what one reading holds and where each part goes, with no system in it, and
+`classes/wells.rs` draws it. A part is placed by a count and never by a force. Hang what you add under
+`WellsRoot`, which carries the scale, and name a group by its `Particle::id`: a new period replaces the
+parts, so an entity or an index does not last. Φ carries no figure there while
+`standing::CLASS_RULES_IN` is false, because its hours are to come from the class rules. `Navigate::TurnPlate` turns to the next side.
+
+**Its third side.** `ClassesPlate::Ties` shows what ties a place to every other (ADR522). `classes/ties.rs`
+holds the numbers, with no system in it, `classes/ties_read.rs` reads them (the payments first, the people
+after), and `classes/web.rs` draws the gates. `WebCounty` says whose web it is. To open the web of a county from another screen, send
+`ClassesCommand::Web`, or `ObserverCommand::CountyWeb` for the selected one. A county that shares its books
+opens as the place that holds them, so name it with `place_name` and never by the county alone.
+
 **Adding to a screen that already wears the look.** Use these pieces and bring no colour, border or
 painter of your own.
 
@@ -234,6 +247,9 @@ painter of your own.
 - Words on a board are `ui::text` in `theme::PAPER`, with `ObserverFontRole::Display` for a heading. A
   control is `ui::button`. Words on a printed sheet are `theme::PRINT`.
 - A reading that takes a sheet of its own takes an arm in `report_view.rs`, where the paper is chosen.
+- The button that opens a board goes on one of the four `SHELVES` of `organizer/board.rs`. A shelf with
+  no board to open hides its heading.
+- A group of a county's households is named by `household_names::plain`, and never by its budget's key.
 - A flow, a class or an owner in the class hypergraph takes its colour from `visuals::medium_colour`
   or `scene::class_colour`. A new medium takes a named colour in `observer_theme.rs`.
 - A colour that means something new is a token in `tokens.json`, and
@@ -346,6 +362,7 @@ Screen                          replaces OpeningStage and splash_visible
 └─ InGame
    ├─ Overlay                   None · PauseMenu · Settings
    │  └─ Popover                None · TimeControls · LensPicker · InterfaceTour (exists while Overlay is None)
+   ├─ MapLevel                  Country · State(one state); how close the World map stands (ADR520)
    └─ Workspace                 built at stage 3; replaced PrimaryView
       ├─ Map
       │  ├─ MapRail             Inspector · Dossier · History; built at stage 3
@@ -356,9 +373,16 @@ Screen                          replaces OpeningStage and splash_visible
       ├─ Organizer
       │  └─ OrganizerInspector  Closed · the twenty-three readings · History; built at stage 3
       └─ Classes                the class hypergraph of one county (ADR342)
-         └─ ClassesRail         Closed · History
+         ├─ ClassesRail         Closed · History
+         └─ ClassesPlate        Economy · Standing; the side of the plate (ADR500)
 Perspective                     FullObserver · PlayerKnowledge; a root state, built at stage 3
 ```
+
+`MapLevel` stands beside `Workspace` and not under `Map`, because the open state outlives a visit to
+another workspace. `Navigation::open_state()` gives it. A control sends
+`ObserverCommand::OpenState`, `OpenSelectedState` or `WholeCountry`, and the command handler asks the
+reducer and records the way back. The open state holds the selected county: code that selects a
+county sends nothing, because `map_level.rs` opens the state of a county selected outside the open one.
 
 The wiki page is not a workspace. It is a panel that shows with `MapRail::Dossier` (ruling R1
 of stage 3). A link that opens a wiki page from another workspace asks the reducer for
@@ -503,6 +527,10 @@ Stage 3 built `Workspace`, its three rails and `Perspective`. These points say h
   A figure the view does not carry is stated as not known, with what is missing (UI-07). Its
   word in the control protocol is `"StrikeFund"`. The news of a period says what the fund paid in
   strike pay (`strike_fund::paid_news`).
+- **A gift under review** (`organizer/aid_cards.rs`): over the paper of a plan for local aid or remote
+  solidarity, one sentence says what may go and to whom, and that nothing would go where the givers
+  have no food to spare. Four cards say what the food takes, who pays the money, who gets it and
+  when, and what we ask of them after. A plan already set shows the same cards.
 - **An ask people aren't ready for** (`strike_sites::out_of_reach`): a strike can win only with an
   ask that needs more agitation than there's been. Where to strike then says so on the card and in
   its first sentence, and the home screen sends the player to agitate, not to call.
@@ -549,6 +577,26 @@ Stage 3 built `Workspace`, its three rails and `Perspective`. These points say h
   `ObserverEconomyReader::county_government` (`organizer/government_read.rs`). A value the page
   does not hold is stated as not held, by name (UI-07). Its word in the control protocol is
   `"Campaign"`.
+- **Jails and prisons** (ADR450 to ADR452) is the reading `OrganizerInspector::Prisons`. The
+  board's "Jails and prisons" button opens it where the world holds one. It answers "Who is held,
+  who stands with them, and where do our members' hours do the most?": one sentence on how things
+  stand, and `organizer/prisons.rs` lays a card for each of the four places that press (ours,
+  those that have risen, the most crowded) with the orders that send our members' hours there.
+  "Every jail and prison" (`OrganizerInspector::PrisonRoll`) lays a card for every place. The
+  rules of an uprising stand in boxes over their headings (`organizer/rule_boxes.rs`). How many
+  are organized inside, and how prisoners stand against guards, show at the place where our own
+  members work and in the full view alone (UI-09). The period's news tells an uprising that
+  began, stands or ended. Its words in the control protocol are `"Prisons"` and `"PrisonRoll"`.
+- **The land** (ADR440, ADR441) is the reading `OrganizerInspector::Land`. The board's "The land"
+  button opens it at the live period of a game whose farms stand on land. It answers "How much
+  soil does farming leave us, and whose soil does this country eat from?" from the committed page
+  of the land. `organizer/land_cards.rs` lays a card for common land, one for Michigan and the states
+  most worn, and one for each region abroad that is worn. Common land's card drafts the members'
+  standing order: to tend it, or back to their workplaces. The hours they gave come from the
+  organizer view, and the soil they put back and the food they grew from the page.
+- **Tenants and landlords** (ADR430, ADR434) is the reading `OrganizerInspector::Tenants`.
+  `organizer/tenant_cards.rs` lays a card for each landlord, one with a rent strike first and then
+  the one that lacks the fewest homes to win, with the orders its tenants can take now.
 - **The government** (ADR364, design G.3) is the reading `OrganizerInspector::Government`. The
   board's "Government" button opens it. It answers "Who holds the county, what law is in force
   over us, and what can our seats do this period?": each seat, each row of law by government
@@ -575,6 +623,12 @@ Stage 3 built `Workspace`, its three rails and `Perspective`. These points say h
   not known and draw nothing (UI-07). The band colours are `READINESS_BANDS` in
   `observer_theme.rs`. A cell's boundary comes from `H3CellId::boundary_degrees` in the
   kernel, projected to the atlas's EPSG:5070.
+- **The soil lens** (ADR440) is the value `MapLens::Soil` of the World map's lens, in
+  `map_soil.rs`. The key `9` and the lens picker's "Soil [9]" control choose it. It answers
+  "Where has farming used up the soil?": every county wears its state's reading, how many of
+  every 10,000 parts of the soil its farms opened with are gone, from the committed page of
+  the land. A state without surveyed farmland is not modeled, and a period the page is not
+  of is not known (UI-07). The places abroad are on the land board.
 - **The classes** (ADR342) are the workspace `Workspace::Classes`, for the class hypergraph
   of Wayne County. The command `ClassesCommand::Open` in `src/classes.rs` enters it with
   `Navigate::Show`, and the G key sends that command while the world takes input. The

@@ -262,7 +262,7 @@ fn dossier(root: &mut ChildSpawnerCommands) {
                 for (label, dest) in [
                     ("Reports we have", OrganizerInspector::Evidence),
                     ("Relationships", OrganizerInspector::Relationships),
-                    ("Practice history", OrganizerInspector::Receipts),
+                    ("What we've done", OrganizerInspector::Receipts),
                     (super::events::TITLE, OrganizerInspector::Events),
                     ("Personal notes", OrganizerInspector::Notes),
                 ] {
@@ -502,44 +502,107 @@ fn comparison_cards(pair: &mut ChildSpawnerCommands) {
     }
 }
 
-/// Every board of the organization: the way in to its line, its strikes, its campaigns and the county.
-const BOARDS: [(&str, OrganizerInspector); 17] = [
-    (super::doctrine::TITLE, OrganizerInspector::Doctrine),
-    ("Wayne hearing", OrganizerInspector::Hearing),
-    (super::meeting::TITLE, OrganizerInspector::Meeting),
-    (super::strike_fund::TITLE, OrganizerInspector::StrikeFund),
-    (super::strike_sites::TITLE, OrganizerInspector::StrikeSites),
+/// The boards that belong together, under the heading they stand by.
+type Shelf = (&'static str, &'static [(&'static str, OrganizerInspector)]);
+
+/// Every board of the organization, sorted by what a player comes for.
+const SHELVES: [Shelf; 4] = [
     (
-        super::organize_sites::TITLE,
-        OrganizerInspector::OrganizeSites,
+        "Our people",
+        &[
+            (super::meeting::TITLE, OrganizerInspector::Meeting),
+            (super::doctrine::TITLE, OrganizerInspector::Doctrine),
+            (super::strike_fund::TITLE, OrganizerInspector::StrikeFund),
+        ],
     ),
-    (super::tenants::TITLE, OrganizerInspector::Tenants),
-    (super::contact::TITLE, OrganizerInspector::Contact),
-    (super::detention::TITLE, OrganizerInspector::Detention),
-    (super::campaign::TITLE, OrganizerInspector::Campaign),
-    (super::government::TITLE, OrganizerInspector::Government),
-    (super::election_notice::TITLE, OrganizerInspector::Election),
-    (super::abroad::TITLE, OrganizerInspector::Abroad),
-    ("County ledger", OrganizerInspector::CountyLedger),
-    ("Household roster", OrganizerInspector::CountyRoster),
-    ("County session", OrganizerInspector::CountySession),
-    ("Food run", OrganizerInspector::FoodRun),
+    (
+        "Who we organize",
+        &[
+            (
+                super::organize_sites::TITLE,
+                OrganizerInspector::OrganizeSites,
+            ),
+            (super::strike_sites::TITLE, OrganizerInspector::StrikeSites),
+            (super::tenants::TITLE, OrganizerInspector::Tenants),
+            (super::prisons::TITLE, OrganizerInspector::Prisons),
+            ("Food run", OrganizerInspector::FoodRun),
+        ],
+    ),
+    (
+        "The State",
+        &[
+            (super::contact::TITLE, OrganizerInspector::Contact),
+            (super::detention::TITLE, OrganizerInspector::Detention),
+            ("Wayne hearing", OrganizerInspector::Hearing),
+            (super::campaign::TITLE, OrganizerInspector::Campaign),
+            (super::election_notice::TITLE, OrganizerInspector::Election),
+            (super::government::TITLE, OrganizerInspector::Government),
+        ],
+    ),
+    (
+        "The wider world",
+        &[
+            (super::land::TITLE, OrganizerInspector::Land),
+            (super::abroad::TITLE, OrganizerInspector::Abroad),
+            ("County ledger", OrganizerInspector::CountyLedger),
+            ("Household roster", OrganizerInspector::CountyRoster),
+            ("County session", OrganizerInspector::CountySession),
+        ],
+    ),
 ];
 
 /// Whether `reading` is one of the boards.
 pub(super) fn lists(reading: OrganizerInspector) -> bool {
-    BOARDS.iter().any(|(_, board)| *board == reading)
+    SHELVES
+        .iter()
+        .flat_map(|(_, boards)| *boards)
+        .any(|(_, board)| *board == reading)
 }
 
+/// A heading with its boards. It goes with the last of them.
+#[derive(Component)]
+struct ShelfOfBoards;
+
 fn boards(parent: &mut ChildSpawnerCommands) {
-    parent.spawn(ui::row()).with_children(|row| {
-        for (label, board) in BOARDS {
-            ui::button(row, label, OrganizerAction::Inspect(board));
+    parent.spawn(lay_out::file(6.0)).with_children(|shelves| {
+        for (heading, boards) in SHELVES {
+            shelves
+                .spawn((lay_out::wrapping(lay_out::rank(8.0), 4.0), ShelfOfBoards))
+                .with_children(|shelf| {
+                    shelf.spawn(ui::text(heading, 14.0, theme::YELLOW));
+                    for (label, board) in boards {
+                        ui::button(shelf, label, OrganizerAction::Inspect(*board));
+                    }
+                });
         }
     });
 }
 
-/// The dispatch panel's height: the period's news, and three rows of the boards under it.
+/// Puts a heading away while none of its boards has anything to read.
+fn close_shelves(
+    shelves: Query<(Entity, &Children), With<ShelfOfBoards>>,
+    buttons: Query<(), With<ActionButton>>,
+    mut nodes: Query<&mut Node>,
+) {
+    for (shelf, parts) in &shelves {
+        let open = parts
+            .iter()
+            .filter(|part| buttons.contains(*part))
+            .any(|part| {
+                nodes
+                    .get(part)
+                    .is_ok_and(|node| node.display != Display::None)
+            });
+        let wanted = if open { Display::Flex } else { Display::None };
+        if let Ok(mut node) = nodes.get_mut(shelf) {
+            if node.display != wanted {
+                node.display = wanted;
+            }
+        }
+    }
+}
+
+/// The dispatch panel's height: the period's news, and the first boards under it.
 const DISPATCH_HEIGHT: f32 = 310.0;
 
 fn dispatch_panel(root: &mut ChildSpawnerCommands) {
@@ -832,8 +895,9 @@ fn paint_history_links(
             let observation = report.observation;
             links.push((
                 format!(
-                    "{} · observed P{} / acquired P{}",
-                    report.source.label, observation.observed_period, observation.acquired_period
+                    "{} · {}",
+                    report.source.label,
+                    super::presentation::report_about(observation)
                 ),
                 DatedLink::new(
                     &scope.session,
@@ -1000,18 +1064,22 @@ pub(super) fn install(app: &mut App) {
     super::processing_feedback::install(app);
     super::strike_cards::install(app);
     super::organize_cards::install(app);
-    super::tenants::install(app);
+    super::tenant_cards::install(app);
     super::meeting_cards::install(app);
     super::campaign_cards::install(app);
     super::fund_cards::install(app);
+    super::aid_cards::install(app);
     super::government::install(app);
+    super::prisons::install(app);
     super::government_read::install(app);
+    super::land_cards::install(app);
     app.add_systems(
         Update,
         (
             fit_scene,
             (paint_cards, lay_tickets).chain(),
             close_cards,
+            close_shelves,
             paint_bulletin,
             paint_history_links,
             paint_portraits,

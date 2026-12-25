@@ -1,0 +1,98 @@
+ADR494_people_looking_for_work_are_one_list:
+  status: accepted
+  date: '2026-12-25'
+  title: "Everyone who looks for work in a place is one list: no workplace calls its own people first, and each kind of household gets the part of the openings that it has of the people looking"
+  issue: PER-371
+  evidence_class: Designed
+  authority:
+    - >-
+      Director, 2026-11-21, on the design
+      (`docs/superpowers/specs/2026-11-21-how-the-economy-adjusts-design.md`):
+      "Approve: plan and build" (ADR314).
+    - >-
+      That design, A14: "Someone laid off looks for work at every workplace of
+      their place, not only at the one that let them go. A workplace that needs
+      hands takes them from the place's seekers; where several are hiring, the
+      one that pays most is served first. The layoff record and the benefit stay
+      as built."
+  context: |
+    The game did not do this. The plan that built A14, written two days later
+    (`docs/superpowers/plans/2026-11-23-adjust-2-the-closest-form.md`, the
+    decisions of the task on seekers), put two orders in front of it. Decision
+    1: "A workplace calls back its own people first." Decision 4: what is still
+    open goes to the other workplaces' people, "pools in site order, members in
+    member order, as many as each has". Neither is in the design, and no ruling
+    of the Director names either.
+
+    So who found work hung on which list someone stood on, and where that list
+    came in an order of identities. In the first period 21,576 of Wayne's
+    lower-paid earners looked for work and none was hired, while 7,900 of 17,261
+    better-paid earners were.
+  decision: |
+    L1. ONE LIST. Of the openings of a place each household has the part that it
+    has of the people looking for work there, by largest remainder. So has each
+    workplace whose people it stands among. Who let someone go decides nothing.
+
+    L2. THE BEST-PAYING FIRST, as A14 says. A workplace takes on those of its
+    own people who have a part in the openings. The workplaces that want more
+    take the rest from everyone else, in the order of their pay, and each takes
+    every household by the part it has left.
+
+    L3. AS MANY AS BEFORE. How the openings are shared never changes how many
+    there are: a place employs everyone its workplaces ask for, as far as its
+    people go.
+
+    L4. THE LAYOFF RECORD STAYS. Of the people of one household on one list, a
+    workplace calls its own newest laid off first, and another workplace takes
+    those without a record first. Someone who comes from another list is at work
+    and on no layoff record of the workplace that gained them.
+
+    L5. NOTHING HERE READS A NATION. Everyone looking has the same chance,
+    whatever their household. A rule that some people are called back less often
+    has to say so and name its source, and belongs with nation and race (ADR480
+    to ADR489).
+  consequences: |
+    Played for 15 periods with nobody acting from two starts (seeds 319 and
+    320), beside the same games without this ruling (dc894a90f).
+
+    Jobs in the country are the same: 165.63 million at the end against 165.42,
+    and 165.31 against 165.26. The largest gap in any period is 0.2%. The worst
+    period loses 0.32% and 0.46% of the jobs, against 0.36% and 0.46%.
+
+    In Wayne every kind of household finds work at about the same rate: 10.5% to
+    10.8% of those looking each period from the first start, where it was 5.8% to
+    23.3%. By the fewest it can be, 12,182 people had looked for all of the first
+    13 periods and 8,195 do now; from the second start 12,007 and 6,433. They
+    were all in homes where nobody earned and none was owned.
+
+    Wayne has 600 to 6,000 fewer jobs in periods 2 to 7 from both starts, and so
+    as many more people looking. Nobody is counted twice and nobody looks for
+    longer on that account. In period 2 the same wages go to other homes: $35.3
+    million less to the better-paid earners, $28.5 million more to the
+    lower-paid, and $8.2 million more to homes where nobody earned. The
+    better-paid buy $26.1 million less of household services and the lower-paid
+    $20.7 million more. The homes where nobody earned buy none, since their money
+    goes to what they need. So the county's household services ask for fewer
+    people. It does not last: over all 15 periods Wayne has 3,300 fewer jobs from
+    the first start and 1,100 more from the second.
+
+    The rows of the test economy recorded for the seekers' forms
+    (`tests/adjustment_bench/digests`) cannot say what this moves. The ones of
+    the form without seekers no longer reproduce either, and no check runs them.
+  left_for_later: |
+    Whether a workplace calls back the people it laid off a turn or two ago
+    before anyone else. Many do. It would be a rule of its own, for the
+    Director.
+  alternatives_rejected:
+    - >-
+      Share only what the workplaces ask for beyond their own people: a job
+      opening in one workplace would still go to its own list, and the lower
+      paid stand mostly on lists that do not hire.
+    - >-
+      Draw who is hired with the dice: the shares give the same result on
+      average and leave nothing to luck.
+  amends:
+    - ADR314, how A14 is built (the plan's decisions 1 and 4 on seekers)
+  related:
+    - ADR314_how_the_economy_adjusts
+    - ADR321_the_six_rules_as_measured

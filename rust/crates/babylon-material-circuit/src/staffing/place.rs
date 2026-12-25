@@ -1,4 +1,4 @@
-//! People looking for work at the other workplaces of their place (A14 of ADR314).
+//! People looking for work in a place are one list, whichever workplace let them go (A14 of ADR314, ADR494).
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
@@ -1058,6 +1058,57 @@ mod tests {
             [0, 2]
         );
         assert_kept(&case, &placed);
+    }
+
+    /// How the openings are shared changes who works and never how many: a place that asks for no more people than
+    /// it has employs every one it asks for.
+    #[test]
+    fn a_place_employs_as_many_as_it_asks_for() {
+        let mut draw = 7_u64;
+        let mut next = |below: u64| {
+            draw = draw
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            (draw >> 33) % below
+        };
+        for round in 0..200 {
+            let rows: Vec<Vec<(u8, u64, u64)>> = (1..=4)
+                .map(|_| (1..=3).map(|h| (h, next(9), next(9))).collect())
+                .collect();
+            let asked: Vec<(u64, u64)> = rows
+                .iter()
+                .map(|_| (next(20) * HPP, next(20) * HPP))
+                .collect();
+            let pools: Vec<PoolRow<'_>> = (1_u8..)
+                .zip(rows.iter().zip(&asked))
+                .map(|(pool, (rows, &(now, before)))| (pool, rows.as_slice(), now, before))
+                .collect();
+            let mut case = case(&pools, &[&[1, 2, 3, 4]]);
+            if round % 2 == 0 {
+                case.recipients.insert(household(1));
+            }
+            let placed = run(&case).expect("the place staffs");
+            let wanted: u64 = asked
+                .iter()
+                .zip(&rows)
+                .map(|(&(now, before), rows)| {
+                    let own: u64 = rows.iter().map(|row| row.1 + row.2).sum();
+                    (now / HPP).max((before / HPP).min(own))
+                })
+                .sum();
+            let employed: u64 = placed
+                .state
+                .pools()
+                .iter()
+                .map(StaffingPoolState::employed)
+                .sum();
+            assert_eq!(
+                employed,
+                wanted.min(force(&case.state)),
+                "round {round}: {rows:?} {asked:?}"
+            );
+            assert_kept(&case, &placed);
+        }
     }
 
     /// PER-371: the receipts of the record are the persons after the moves for a member that took people on

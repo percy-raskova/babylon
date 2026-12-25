@@ -4,8 +4,10 @@ name: "CodeQL Security Scan"
 # - Python and Rust cover the live engine and periphery.
 # - Actions covers the CI supply chain, and JavaScript/TypeScript covers the
 #   remaining executable repository tooling.
-# - Main pull requests require CodeQL before merge. Protected-branch pushes,
-#   weekly scans and manual runs refresh security findings asynchronously.
+# - A pull request is scanned before it goes in, to dev as to main, and fails on
+#   an alert that its target branch does not have (tools/new_alerts.py). The
+#   scan runs beside CI. Protected-branch pushes, weekly scans and manual runs
+#   refresh security findings asynchronously.
 # - `paths-ignore` excludes non-executable design material and Rust test-only
 #   files (`tests/` trees, `tests.rs` and `*_tests.rs` modules), which never
 #   ship (PER-339, PER-367; the Director's ruling of 2026-12-25).
@@ -15,7 +17,7 @@ name: "CodeQL Security Scan"
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, dev]
   push:
     branches: [main, dev]
   schedule:
@@ -78,3 +80,20 @@ jobs:
           # Upload findings even if a prior step failed so GitHub can evaluate
           # the repository's native zero-alert code-scanning protection rule.
           upload: always
+
+  new-alerts:
+    name: New Security Alerts
+    needs: analyze
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      security-events: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: No alert that the target branch does not have
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 tools/new_alerts.py

@@ -269,16 +269,6 @@ decisions:
     status: accepted
     date: '2026-12-24'
     file: ADR411_a_line_opens_only_when_it_has_work_to_do.yaml
-  ADR504_the_police_bring_what_they_have_seen:
-    title: The State brings to a fight what it knows, answers who the movement brings, and sends for help over each fight and strike it documented in the past year
-    status: accepted
-    date: '2026-12-25'
-    file: ADR504_the_police_bring_what_they_have_seen.yaml
-  ADR503_a_member_becomes_cadre_by_a_year_of_work:
-    title: A member becomes cadre by a year of the organization's own work beside someone who already is one, with one strike or street fight in it
-    status: accepted
-    date: '2026-12-25'
-    file: ADR503_a_member_becomes_cadre_by_a_year_of_work.yaml
   ADR500_the_other_side_of_the_class_plate:
     title: The other side of the class plate shows where a county's people stand, who pulls them and who they work beside, and computes nothing of its own
     status: accepted

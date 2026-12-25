@@ -356,6 +356,7 @@ fn new_national_developments_pause_with_short_feedback_and_retain_full_dated_fac
             abroad: None,
             prisons: None,
             land: None,
+            holding: None,
             engagement: None,
             view: row.view,
             collection_resolutions: row.collection_resolutions,

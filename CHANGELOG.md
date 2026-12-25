@@ -18,6 +18,9 @@
 - A region abroad can break away, over what happens inside it. The news says why it
   left and what that does to jobs, prices and imperial rent at home, and a board, The
   world abroad, shows how near each region is.
+- On the World map, press a state to open it by county and Esc to come back.
+- The World map says who holds our county, by who can walk in, who feeds people and who
+  gets paid. Nothing follows from it yet.
 - The first launch highlights New Game, and Continue names the version that holds an
   earlier game.
 - The class picture has another side: where the county's people stand, what the order

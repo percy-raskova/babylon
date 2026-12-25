@@ -72,5 +72,104 @@
     "license": "All rights reserved; one published figure is used and nothing of the text",
     "hours_per_week": "4.9",
     "reading": "The mean hours a week that a food gardening household spends in its garden, of 2,559 households surveyed by Harris Interactive in January 2009. A period is four weeks: 19.6 hours, written as 20."
+  },
+  "watered_crops": {
+    "agency": "USDA National Agricultural Statistics Service",
+    "title": "2022 Census of Agriculture, Volume 1, Chapter 2, state tables 2, 25, 26, 28 and 30; and the 2018 Irrigation and Water Management Survey, table 35",
+    "url": [
+      "https://www.nass.usda.gov/sites/default/files/publications/agcensus/2022/Full_Report/Volume_1,_Chapter_2_US_State_Level/usv1.txt",
+      "https://www.nass.usda.gov/sites/default/files/publications/agcensus/2017/Online_Resources/Farm_and_Ranch_Irrigation_Survey/FRIS.txt"
+    ],
+    "retrieved": "2026-12-25",
+    "license": "Public domain (a work of the United States government)",
+    "retained": "Read out of the published text tables: a crop's sales, its acres and watered acres in 2022, the same with its harvest in 2017, and what a watered acre gave in 2018 (bushels; pounds for cotton, whose harvest the census counts in bales of 480 pounds). A cell the agency withholds or does not count is empty.",
+    "not_published": "What a dry acre gives, by state. It is derived from the 2017 harvest less the watered acres at the 2018 yield."
+  },
+  "farm_water": {
+    "agency": "USDA National Agricultural Statistics Service",
+    "title": "2023 Irrigation and Water Management Survey, table 7: water applied to fields in the open from all sources, and from wells on the farm",
+    "url": "https://www.nass.usda.gov/sites/default/files/publications/agcensus/2022/Online_Resources/Farm_and_Ranch_Irrigation_Survey/iwms_csv.zip",
+    "retrieved": "2026-12-25",
+    "license": "Public domain (a work of the United States government)",
+    "reading": "A district that pumps water and sells it to farms counts as off-farm water and not as wells, so the wells' part is too small where districts pump, as in California."
+  },
+  "high_plains_wells": {
+    "agency": "U.S. Geological Survey",
+    "title": "Professional Paper 1400-B (1984), tables 8 and 11: drainable water in 1980 and what was gone by then; Scientific Investigations Report 2013-5079, table 1: what was gone by 2000; Scientific Investigations Report 2023-5143: what was gone by 2019, and the whole aquifer's water then",
+    "url": [
+      "https://pubs.usgs.gov/pp/1400b/report.pdf",
+      "https://pubs.usgs.gov/sir/2013/5079/SIR2013-5079.pdf",
+      "https://pubs.usgs.gov/sir/2023/5143/sir20235143.pdf"
+    ],
+    "retrieved": "2026-12-25",
+    "license": "Public domain (a work of the United States government)",
+    "left_2019_million_acre_feet": "2910",
+    "million_acre_feet": {
+      "08": {
+        "left_1980": "120",
+        "lost_by_1980": "6",
+        "lost_by_2000_km3": "14.3",
+        "lost_by_2019": "18.3"
+      },
+      "20": {
+        "left_1980": "320",
+        "lost_by_1980": "29",
+        "lost_by_2000_km3": "60.5",
+        "lost_by_2019": "72.0"
+      },
+      "31": {
+        "left_1980": "2130",
+        "lost_by_1980": "0",
+        "lost_by_2000_km3": "-1.1",
+        "lost_by_2019": "2.7"
+      },
+      "35": {
+        "left_1980": "50",
+        "lost_by_1980": "9",
+        "lost_by_2000_km3": "10.8",
+        "lost_by_2019": "11.4"
+      },
+      "40": {
+        "left_1980": "110",
+        "lost_by_1980": "8",
+        "lost_by_2000_km3": "13.9",
+        "lost_by_2019": "12.1"
+      },
+      "46": {
+        "left_1980": "60",
+        "lost_by_1980": "0",
+        "lost_by_2000_km3": "0.1",
+        "lost_by_2019": "-0.2"
+      },
+      "48": {
+        "left_1980": "390",
+        "lost_by_1980": "114",
+        "lost_by_2000_km3": "160.3",
+        "lost_by_2019": "169.6"
+      },
+      "56": {
+        "left_1980": "70",
+        "lost_by_1980": "0",
+        "lost_by_2000_km3": "0.1",
+        "lost_by_2019": "0.5"
+      }
+    },
+    "reading": "Drainable water is all that would run out of the rock. Wells fail before it is gone, so the true stock is smaller and falls faster. The states' water left comes to 3,130 against the 2,910 published for the whole aquifer in 2019, and is brought down to it. Wells outside the aquifer, in Texas, Colorado and New Mexico above all, are taken to fall as it does."
+  },
+  "central_valley_wells": {
+    "agency": "U.S. Geological Survey",
+    "title": "Professional Paper 1401-D (1989): more than 800 million acre-feet of fresh water above 1,000 feet in spring 1961; Scientific Investigations Report 2013-5079: what was gone by 1961 and by 2008, and the loss a year from 2001 to 2008",
+    "url": [
+      "https://pubs.usgs.gov/pp/1401d/report.pdf",
+      "https://pubs.usgs.gov/sir/2013/5079/SIR2013-5079.pdf"
+    ],
+    "retrieved": "2026-12-25",
+    "license": "Public domain (a work of the United States government)",
+    "place": "06",
+    "left_1961_million_acre_feet": "800",
+    "lost_by_1961_km3": "58",
+    "lost_by_2008_km3": "144.8",
+    "lost_a_year_2001_2008_km3": "3.919",
+    "reading": "California's other valleys pump too and have no published stock; the Central Valley stands for the state."
   }
 }

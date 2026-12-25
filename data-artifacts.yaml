@@ -1576,6 +1576,34 @@ artifacts:
       the USDA NRCS National Resources Inventory (public domain); acres and
       rates add up to the published national totals. Alaska and the District
       of Columbia have no row. tools/make_farmland_reference.py reads it.
+  - name: watered_crops_reference_2022
+    format: csv
+    source_table: null
+    generator: tools/farmland_2022_sources.json
+    mode: register
+    rows: 90
+    sha256: 013f40fcd56fdeabaa97906b0800d094ede11bda6ede1fcb01ce17fe7aa1954c
+    home: src/babylon/data/reference/economy/watered_crops_reference_2022.csv
+    material_relation: >-
+      ADR511: for the nine states whose well water is published, each crop's
+      sales, acres and watered acres in 2022, its acres, harvest and watered
+      acres in 2017, and what a watered acre gave in 2018. USDA NASS, Census
+      of Agriculture and Irrigation and Water Management Survey (public
+      domain). An empty cell is withheld or not counted.
+      tools/farm_water.py reads it.
+  - name: farm_water_reference_2023
+    format: csv
+    source_table: null
+    generator: tools/farmland_2022_sources.json
+    mode: register
+    rows: 9
+    sha256: 987af5083525a5d9e2befaf20ecc843883fc96d184be7787027e1cbcacea38bb
+    home: src/babylon/data/reference/economy/farm_water_reference_2023.csv
+    material_relation: >-
+      ADR511: for the same nine states, all farm sales in 2022, and the
+      acre-feet of water put on open fields in 2023, from every source and
+      from the farms' own wells. USDA NASS (public domain).
+      tools/farm_water.py reads it.
   - name: arable_land_reference_2021
     format: csv
     source_table: null

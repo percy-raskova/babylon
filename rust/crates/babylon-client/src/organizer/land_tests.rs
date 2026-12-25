@@ -23,6 +23,8 @@ fn place(code: u64, soil: u64, lost: u64, others: u64) -> LandPlace {
         tons_lost_for_others: others,
         made: 5_000,
         common_food: 0,
+        wells_ppb: None,
+        wells_loss_bps: 0,
         tons_kept: 0,
         acres_kept: 0,
     }
@@ -157,6 +159,37 @@ fn told(app: &App) -> (Vec<String>, Vec<OrganizerChoice>) {
         app.world().resource::<ObserverSession>(),
     )
     .expect("a board of land")
+}
+
+/// The states whose wells have fallen each get a card, the emptiest first. Wells that are full get none, and nor does a
+/// state whose stock nobody publishes (ADR511).
+#[test]
+fn the_board_lays_the_wells_that_have_fallen_the_emptiest_first() {
+    let mut watered = page(3);
+    for (code, left, needs) in [
+        (6, 996_000_000, 2_512),
+        (48, 993_000_000, 434),
+        (46, 1_000_000_000, 47),
+        (56, 999_990_000, 78),
+    ] {
+        let mut place = place(code, 1_000, 0, 0);
+        place.wells_ppb = Some(left);
+        place.wells_loss_bps = needs;
+        watered.places.push(place);
+    }
+    let (words, _) = told(&fixture(Some(watered)));
+    let wells: Vec<_> = words
+        .iter()
+        .filter(|card| card.contains("well water"))
+        .collect();
+    assert_eq!(
+        wells,
+        [
+            "Texas: 99.3% of its well water is left. 4.3% of its harvest needs that water.",
+            "California: 99.6% of its well water is left. 25.1% of its harvest needs that water.",
+            "Wyoming: Nearly all of its well water is left. 0.8% of its harvest needs that water.",
+        ]
+    );
 }
 
 /// The fixture on its land board, with what the organization knows of its common land.

@@ -31,8 +31,9 @@ ADR464_a_company_holds_profit_back_for_a_stopped_plant:
     question was asked.
   decision: |
     R1. A PLANT ASKS. A stopped workplace that passes the test, whose owner is
-    a company that has not the money, leaves on record what its restart takes.
-    The record lasts one close.
+    a company that has not the money, asks it for what the restart takes. The
+    company's own record keeps how many plants asked and what they asked
+    together, for one close.
 
     R2. THE COMPANY HOLDS BACK BEFORE IT PAYS OUT. At its next payout it keeps
     the sum of what its plants asked, or all it has where that is less, and
@@ -74,7 +75,7 @@ ADR464_a_company_holds_profit_back_for_a_stopped_plant:
     - >-
       tests/company_restarts.rs a_company_holds_back_what_a_plant_asked_and_pays_out_the_rest
       and what_no_plant_took_is_paid_out_at_the_next_close
-    - material_staffing/tests.rs what_a_restart_asked_of_a_company_is_read_where_the_world_keeps_it
+    - material_staffing/tests.rs what_stopped_plants_asked_of_a_company_is_read_from_its_node
   related:
     - ADR297_company_consolidation_and_finite_choice
     - ADR314_how_the_economy_adjusts

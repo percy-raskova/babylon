@@ -252,7 +252,7 @@ decisions:
     date: '2026-12-24'
     file: ADR411_a_line_opens_only_when_it_has_work_to_do.yaml
   ADR504_the_police_bring_what_they_have_seen:
-    title: The State brings to a fight what it knows, answers who the movement brings, and sends for help over each act it documented in the past year
+    title: The State brings to a fight what it knows, answers who the movement brings, and sends for help over each fight and strike it documented in the past year
     status: accepted
     date: '2026-12-25'
     file: ADR504_the_police_bring_what_they_have_seen.yaml

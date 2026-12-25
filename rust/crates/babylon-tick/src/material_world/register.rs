@@ -1043,6 +1043,7 @@ impl MaterialWorldRegister {
         super::engagement::offer(
             &self.state,
             self.city_pd.as_ref(),
+            self.public_venue(),
             super::engagement::paid_bps(self.city_pd.as_ref(), &self.state),
             forces,
             rng,
@@ -1876,6 +1877,7 @@ impl PreparedMaterialWorld {
         let offer = super::engagement::offer(
             &self.register.state,
             self.city_pd_opening.as_ref(),
+            self.public_venue_opening.as_ref(),
             self.city_pd_paid_opening,
             &self.forces,
             rng,

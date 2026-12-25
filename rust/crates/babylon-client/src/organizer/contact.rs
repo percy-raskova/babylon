@@ -276,29 +276,35 @@ pub(super) fn file_words(offer: &OrganizerEngagementOffer) -> Vec<String> {
     if cases.is_empty() {
         return vec!["Nothing on our file counts now.".into()];
     }
-    let acts = cases.iter().filter(|case| case.observed_receipt).count();
-    let mut lines = vec![match acts {
-        0 => "On our file: no act of ours, so no officers come from outside the city.".into(),
-        1 => "On our file: one act of ours. It brings officers from outside the city.".into(),
-        acts if acts <= ENGAGEMENT_OUTSIDE_CARDS_MAX => {
-            format!("On our file: {acts} acts of ours. Each one brings officers from outside the city.")
+    let acts = match cases.iter().filter(|case| case.observed_receipt).count() {
+        0 => "no act of ours".to_owned(),
+        1 => "one act of ours".to_owned(),
+        acts => format!("{acts} acts of ours"),
+    };
+    let answered = cases.iter().filter(|case| case.brings_officers).count();
+    let who_comes = match answered {
+        0 => "No fight or strike is among it, so no officers come from outside the city.".into(),
+        1 => "One is a fight or a strike, and it brings officers from outside the city.".into(),
+        answered if answered <= ENGAGEMENT_OUTSIDE_CARDS_MAX => {
+            format!("{answered} are fights or strikes, and each brings officers from outside the city.")
         }
-        acts => format!(
-            "On our file: {acts} acts of ours. {ENGAGEMENT_OUTSIDE_CARDS_MAX} of them bring officers from outside the city, and more bring no one else."
+        answered => format!(
+            "{answered} are fights or strikes. {ENGAGEMENT_OUTSIDE_CARDS_MAX} of them bring officers from outside the city, and more bring no one else."
         ),
-    }];
-    if acts > 0 && offer.state.outside.is_empty() {
+    };
+    let mut lines = vec![format!("On our file: {acts}. {who_comes}")];
+    if answered > 0 && offer.state.outside.is_empty() {
         lines.push("Those officers are still away from the last fight.".into());
     }
     lines.extend(cases.iter().map(|case| {
-        let what = match (case.observed_receipt, case.open) {
-            (true, true) => "An act of ours",
-            (true, false) => "An act of ours, case closed",
-            (false, true) => "A notice about us",
-            (false, false) => "A notice about us, case closed",
+        let what = match (case.brings_officers, case.observed_receipt) {
+            (true, _) => "A fight or strike of ours",
+            (false, true) => "Another act of ours",
+            (false, false) => "A notice about us",
         };
+        let closed = if case.open { "" } else { ", case closed," };
         format!(
-            "{what} from period {}. It counts through period {}.",
+            "{what}{closed} from period {}. It counts through period {}.",
             case.observed_period,
             case.last_period()
         )
@@ -771,13 +777,20 @@ mod tests {
         use babylon_practice_contract::EngagementFileCase;
         let mut offer = dealt(20, 9);
         assert_eq!(file_words(&offer), ["Nothing on our file counts now."]);
-        let case = |id: u8, observed_receipt, observed_period| EngagementFileCase {
-            case_id: [id; 32],
-            observed_receipt,
-            open: true,
-            observed_period,
-        };
-        offer.state.cases = vec![case(1, false, 12), case(2, true, 14)];
+        let case =
+            |id: u8, observed_receipt, brings_officers, observed_period| EngagementFileCase {
+                case_id: [id; 32],
+                observed_receipt,
+                brings_officers,
+                open: true,
+                observed_period,
+            };
+        offer.state.cases = vec![case(1, false, false, 12), case(3, true, false, 13)];
+        assert_eq!(
+            file_words(&offer)[0],
+            "On our file: one act of ours. No fight or strike is among it, so no officers come from outside the city."
+        );
+        offer.state.cases.push(case(2, true, true, 14));
         offer.state.outside = babylon_practice_contract::outside_forces(
             &[(ForceKind::StatePolice, 3_856), (ForceKind::Federal, 900)],
             1,
@@ -786,8 +799,9 @@ mod tests {
         assert_eq!(
             file_words(&offer),
             [
-                "On our file: one act of ours. It brings officers from outside the city.",
-                "An act of ours from period 14. It counts through period 26.",
+                "On our file: 2 acts of ours. One is a fight or a strike, and it brings officers from outside the city.",
+                "A fight or strike of ours from period 14. It counts through period 26.",
+                "Another act of ours from period 13. It counts through period 25.",
                 "A notice about us from period 12. It counts through period 24.",
             ]
         );

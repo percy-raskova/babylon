@@ -1703,11 +1703,17 @@ impl Player {
             .iter()
             .filter(|case| case.observed_receipt)
             .count();
+        let fights = offer
+            .state
+            .cases
+            .iter()
+            .filter(|case| case.brings_officers)
+            .count();
         let needed = meeting
             .learners
             .iter()
             .any(|row| row.struggle.is_none() && row.turns_left() <= 2);
-        if !newcomer && period > DECENT_LIES_LOW_AFTER && acts > 0 && !needed {
+        if !newcomer && period > DECENT_LIES_LOW_AFTER && fights > 0 && !needed {
             return None;
         }
         let (odds, hand) = hands_to_weigh(offer, &learners)
@@ -1726,6 +1732,7 @@ impl Player {
             "cadre": cards(EngagementCardKind::Cadre),
             "learners": learners.len(),
             "acts_on_file": acts,
+            "fights_and_strikes_on_file": fights,
             "informants": offer.state.informants.len(),
             "paid_bps": offer.state.paid_bps,
             "hand": hand.iter().filter_map(|at| offer.deck.get(usize::from(*at)))

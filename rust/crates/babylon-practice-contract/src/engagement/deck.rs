@@ -362,6 +362,9 @@ pub struct EngagementFileCase {
     pub case_id: [u8; 32],
     /// Whether the case rests on an organizer receipt City PD observed: an act of the movement's (a heavier file).
     pub observed_receipt: bool,
+    /// Whether the act the case rests on is one the forces above City PD answer with officers: a street fight or a
+    /// called strike (ADR504 R3).
+    pub brings_officers: bool,
     /// Whether the case is open (a dossier) or closed (a story the State tells).
     pub open: bool,
     /// The period of the act or notice the case rests on. The case counts through the year that begins with it.
@@ -390,7 +393,7 @@ pub struct EngagementOutsideForce {
     pub force: ForceKind,
     /// The force's positions, the most officers one card can count.
     pub positions: u64,
-    /// The cards the force sends: one for each documented act it answers, less those still away from an earlier fight.
+    /// The cards the force sends: one for each documented fight or called strike it answers, less those still away from an earlier fight.
     pub cards: u64,
 }
 

@@ -25,9 +25,12 @@ const PERIOD: u64 = 20;
 /// The police file and pay of one situation.
 #[derive(Clone, Copy, Debug)]
 struct File {
-    /// Acts of ours documented within the year, `closed` of them on closed cases.
+    /// Fights and called strikes of ours documented within the year, `closed` of them on closed cases.
     acts: u8,
     closed: u8,
+    /// Talks at work and agitation documented within the year. Each visit that finds one closes the case it was on, so
+    /// all but the last are closed, and so is the opening notice.
+    talks: u8,
     informants: bool,
     paid_bps: u16,
 }
@@ -37,6 +40,7 @@ impl File {
         Self {
             acts,
             closed: 0,
+            talks: 0,
             informants: false,
             paid_bps: ENGAGEMENT_PAID_WHOLE_BPS,
         }
@@ -44,14 +48,18 @@ impl File {
 
     /// The State's side: the opening notice every campaign starts with, and the acts.
     fn side(self) -> EngagementStateSide {
-        let case = |id: u8, observed_receipt, open| EngagementFileCase {
+        let case = |id: u8, observed_receipt, brings_officers, open| EngagementFileCase {
             case_id: [id; 32],
             observed_receipt,
+            brings_officers,
             open,
             observed_period: PERIOD - 1,
         };
-        let mut cases = vec![case(90, false, true)];
-        cases.extend((0..self.acts).map(|act| case(act + 1, true, act >= self.closed)));
+        let mut cases = vec![case(90, false, false, self.talks == 0)];
+        cases.extend((0..self.acts).map(|act| case(act + 1, true, true, act >= self.closed)));
+        cases.extend(
+            (0..self.talks).map(|talk| case(talk + 30, true, false, talk + 1 == self.talks)),
+        );
         EngagementStateSide {
             county: COUNTY,
             period: PERIOD,
@@ -176,12 +184,40 @@ fn the_odds_are_those_the_rule_was_chosen_on() {
     }
 }
 
-/// A thicker file never helps the movement: not one more act, not a closed case kept, not informants.
+/// A year of talks and agitation tells the police who the movement is and brings nobody from outside; a fight or a
+/// strike on top of it does. These are the figures the Director was shown (15 in 100 alone and 63 with two cadre).
+#[test]
+fn a_year_of_organizing_leaves_a_fight_winnable() {
+    let shown = [
+        [150, 310, 630, 870],
+        [90, 230, 380, 580],
+        [40, 180, 290, 450],
+    ];
+    for (acts, shown) in (0..).zip(shown) {
+        let played = row(
+            File {
+                talks: 13,
+                ..File::of(acts)
+            },
+            true,
+        );
+        println!("{acts} fights: {played:?}");
+        for (played, shown) in played.iter().zip(shown) {
+            assert!(
+                (played - shown).abs() <= NOISE,
+                "{acts} fights: {played} against {shown}, in tenths of a percent"
+            );
+        }
+    }
+}
+
+/// A thicker file never helps the movement: not one more fight, not a year of talks, not informants.
 #[test]
 fn a_thicker_file_never_raises_the_odds() {
-    for informants in [false, true] {
+    for (informants, talks) in [(false, 0), (true, 0), (false, 13)] {
         let files: Vec<File> = (0..=4)
             .map(|acts| File {
+                talks,
                 informants,
                 ..File::of(acts)
             })

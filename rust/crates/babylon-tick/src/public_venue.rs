@@ -403,6 +403,72 @@ fn strike_call_record(
     .map_err(|_| PublicVenueEvidenceError::InvalidPolicy)
 }
 
+/// Publish the fight the organization had with the State's forces in the street (ADR504 R3), after the organizer
+/// and time close.
+///
+/// A fight happens in the open, so the venue's record of it carries the organizer's receipt and nothing else; who
+/// fought and how it ended stay the organization's own record. Inputs must come from the same admitted committed
+/// period, as for [`publish_public_contact`].
+///
+/// # Errors
+/// Refuses foreign policy, a fight that was refused or called off, or any missing/mismatched debit.
+pub fn publish_public_street_fight(
+    policy: &PublicVenuePolicy,
+    config: &OrganizerConfig,
+    commitment: &OrganizerCommitment,
+    organizer: &OrganizerState,
+    entries: &OrganizerPeriodJournalEntries,
+    closed: &MaterialCircuitState,
+) -> Result<PublicVenueRecord, PublicVenueEvidenceError> {
+    let receipt_id = committed_receipt_id(config, commitment, entries, |choice| {
+        matches!(choice, OrganizerChoice::Engage(_))
+    })?;
+    committed_street_fight_record(policy, config, organizer, entries, closed, receipt_id)
+}
+
+// As `committed_contact_record`: the caller supplies the authority that these are the
+// authenticated original records.
+fn committed_street_fight_record(
+    policy: &PublicVenuePolicy,
+    config: &OrganizerConfig,
+    organizer: &OrganizerState,
+    entries: &OrganizerPeriodJournalEntries,
+    closed: &MaterialCircuitState,
+    receipt_id: [u8; 32],
+) -> Result<PublicVenueRecord, PublicVenueEvidenceError> {
+    use PublicVenueEvidenceError::InvalidOrganizerEvidence as Invalid;
+    let receipt = committed_receipt(policy, config, organizer, entries, closed, receipt_id)?;
+    let terms = config.agitation.as_ref().ok_or(Invalid)?;
+    if !matches!(receipt.choice, OrganizerChoice::Engage(_))
+        || receipt.outcome != OrganizerOutcome::Engaged
+        || !entries.fought_in_the_street()
+        || receipt.partner_actor_id.is_some()
+        || receipt.partner_response != OrganizerPartnerResponse::NotRequested
+        || receipt.contact_product_id.is_some()
+        || receipt.hours_spent != terms.agitation_hours
+    {
+        return Err(Invalid);
+    }
+    validate_debits(
+        config,
+        organizer,
+        receipt,
+        closed,
+        DebitedHours {
+            actor: terms.agitation_hours,
+            partner: 0,
+        },
+    )?;
+    PublicVenueRecord::from_policy(
+        policy,
+        entries.period,
+        PublicVenueRecordKind::StreetFight {
+            organizer_receipt_id: receipt.receipt_id,
+        },
+    )
+    .map_err(|_| PublicVenueEvidenceError::InvalidPolicy)
+}
+
 /// Publish the contact the organizer made at another workplace of its county (ADR360 R8), after
 /// the organizer and time close.
 ///
@@ -1106,6 +1172,22 @@ pub enum PublicVenueSourceProof<'a> {
         closed: &'a MaterialCircuitState,
         record: &'a PublicVenueRecord,
     },
+    /// The fight the organizer's accepted commitment opened in the period just closed (ADR504 R3).
+    StreetFight {
+        config: &'a OrganizerConfig,
+        commitment: &'a OrganizerCommitment,
+        organizer: &'a OrganizerState,
+        entries: &'a OrganizerPeriodJournalEntries,
+        closed: &'a MaterialCircuitState,
+    },
+    /// Original committed fight, under the same host duty as `CommittedContact`.
+    CommittedStreetFight {
+        config: &'a OrganizerConfig,
+        organizer: &'a OrganizerState,
+        entries: &'a OrganizerPeriodJournalEntries,
+        closed: &'a MaterialCircuitState,
+        record: &'a PublicVenueRecord,
+    },
     /// The contacts the organization's members made at their own workplaces (ADR363 R2), from the
     /// period's own committed evidence: no command orders them, so the proof of the period just
     /// closed and of an original committed period is the same, under the same host duty as
@@ -1141,7 +1223,7 @@ impl AdmittedPublicVenueSource {
 /// The caller must authenticate the original committed envelope, marker and
 /// foundation; these joins alone cannot establish durable authority. The cold
 /// `CommittedContact`, `CommittedAgitation`, `CommittedStrikeCall`, `CommittedWorkplaceContact`,
-/// `CommittedCandidacy` and `CommittedCanvass` proofs do not re-admit or reconstruct a private
+/// `CommittedCandidacy`, `CommittedCanvass` and `CommittedStreetFight` proofs do not re-admit or reconstruct a private
 /// command.
 ///
 /// # Errors
@@ -1259,6 +1341,28 @@ fn proven_record(
             |kind| matches!(kind, PublicVenueRecordKind::WorkplaceContactMade { .. }),
             |receipt_id| {
                 committed_workplace_contact_record(
+                    policy, config, organizer, entries, closed, receipt_id,
+                )
+            },
+        )?,
+        PublicVenueSourceProof::StreetFight {
+            config,
+            commitment,
+            organizer,
+            entries,
+            closed,
+        } => publish_public_street_fight(policy, config, commitment, organizer, entries, closed)?,
+        PublicVenueSourceProof::CommittedStreetFight {
+            config,
+            organizer,
+            entries,
+            closed,
+            record,
+        } => reconstructed(
+            record,
+            |kind| matches!(kind, PublicVenueRecordKind::StreetFight { .. }),
+            |receipt_id| {
+                committed_street_fight_record(
                     policy, config, organizer, entries, closed, receipt_id,
                 )
             },

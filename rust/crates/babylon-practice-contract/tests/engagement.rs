@@ -53,12 +53,14 @@ fn county_side() -> EngagementStateSide {
             EngagementFileCase {
                 case_id: [9; 32],
                 observed_receipt: true,
+                brings_officers: true,
                 open: true,
                 observed_period: 6,
             },
             EngagementFileCase {
                 case_id: [10; 32],
                 observed_receipt: false,
+                brings_officers: false,
                 open: false,
                 observed_period: 5,
             },
@@ -394,6 +396,7 @@ fn a_case_counts_through_the_year_of_its_act_and_no_longer() {
     let filed = |observed_period, open| EngagementFileCase {
         case_id: [u8::try_from(observed_period).expect("small"); 32],
         observed_receipt: true,
+        brings_officers: false,
         open,
         observed_period,
     };
@@ -425,6 +428,7 @@ fn closed_cases_tell_one_story_and_the_file_shows_its_acts_before_its_notices() 
             .map(|tag| EngagementFileCase {
                 case_id: [tag; 32],
                 observed_receipt: tag % 2 == 1,
+                brings_officers: tag % 2 == 1,
                 open: tag < 6,
                 observed_period: 7 - u64::from(tag % 4),
             })

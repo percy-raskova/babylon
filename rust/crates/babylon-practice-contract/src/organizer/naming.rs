@@ -171,7 +171,8 @@ fn named_members(
         (OrganizerChoice::Agitate { .. }, OrganizerOutcome::AgitationHeld)
         | (OrganizerChoice::Canvass { .. }, OrganizerOutcome::CanvassMade)
         | (OrganizerChoice::MeetTenants { .. }, OrganizerOutcome::TenantsMet)
-        | (OrganizerChoice::CallRentStrike { .. }, OrganizerOutcome::RentStrikeCalled) => {
+        | (OrganizerChoice::CallRentStrike { .. }, OrganizerOutcome::RentStrikeCalled)
+        | (OrganizerChoice::Engage(_), OrganizerOutcome::Engaged) => {
             return Ok(BTreeSet::from([roster.organizer().id]));
         }
         // A candidacy names the person who stands (design C.3).

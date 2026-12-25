@@ -313,8 +313,8 @@ pub fn organizer_movement_deck(
     )
 }
 
-/// The officers the forces above City PD can send in `period`, one card for each of the movement's `acts` the file
-/// documents (ADR504 R3): the state police answer the first, the federal agents the second, and so on in turn, each
+/// The officers the forces above City PD can send in `period`, one card for each of the movement's `acts`, the
+/// fights and called strikes the file documents (ADR504 R3): the state police answer the first, the federal agents the second, and so on in turn, each
 /// less the cards still away from a fight of the last [`ENGAGEMENT_RESERVE_RECOVERY_PERIODS`] periods.
 #[must_use]
 pub fn engagement_outside_forces(
@@ -346,15 +346,26 @@ pub fn engagement_outside_forces(
     })
 }
 
+/// City PD's part of the State's side of a fight.
+#[derive(Debug, Clone, Copy)]
+pub struct EngagementCityPd<'a> {
+    pub config: &'a CityPdConfig,
+    pub cases: &'a [CityPdCase],
+    /// The records of the acts the forces above City PD answer with officers, by source
+    /// ([`crate::PublicVenueRecordKind::brings_officers`]).
+    pub answered: &'a BTreeSet<[u8; 32]>,
+}
+
 /// The State's side of the organization's county in `period`, as a fight reads it: City PD's visits and the cases
 /// of its file that still count, a case whose act is over a year old bringing nothing (no file and one investigator
-/// where the campaign plays no City PD), the officers the forces above it send for the acts those cases document,
+/// where the campaign plays no City PD), the officers the forces above it send for the fights and called strikes
+/// those cases document,
 /// `paid_bps`, the share of City PD's payroll the county paid, the ultra-left check, and, when
 /// `informant`, the State holding the informant node (ADR369), the informants the book kept in
 /// `fight_county` (ADR369 as amended 2026-12-18).
 #[must_use]
 pub fn engagement_state_side(
-    city_pd: Option<(&CityPdConfig, &[CityPdCase])>,
+    city_pd: Option<EngagementCityPd<'_>>,
     paid_bps: u16,
     state: &OrganizerState,
     forces: &StateForces,
@@ -362,23 +373,26 @@ pub fn engagement_state_side(
     informant: bool,
     fight_county: Option<[u8; 5]>,
 ) -> EngagementStateSide {
-    let (county, investigators, filed) = city_pd.map_or(([0; 5], 1, &[][..]), |(config, cases)| {
-        (config.county, config.visits_per_period, cases)
+    let (county, investigators, filed) = city_pd.map_or(([0; 5], 1, &[][..]), |city_pd| {
+        let config = city_pd.config;
+        (config.county, config.visits_per_period, city_pd.cases)
     });
-    // The acts of ours the counting cases document, each once however many cases rest on it.
+    // The fights and called strikes the counting cases document, each once however many cases rest on it.
     let mut acts = BTreeSet::new();
     let mut cases = Vec::with_capacity(filed.len());
     for case in filed {
         let row = EngagementFileCase {
             case_id: case.case_id,
             observed_receipt: case.source_kind == CityPdCaseSource::ObservedOrganizerReceipt,
+            brings_officers: city_pd
+                .is_some_and(|city_pd| city_pd.answered.contains(&case.source_id)),
             open: case.status == CityPdCaseStatus::Open,
             observed_period: case.observed_period,
         };
         if !row.counts_in(period) {
             continue;
         }
-        if row.observed_receipt {
+        if row.brings_officers {
             acts.insert(case.source_receipt_id.unwrap_or(case.source_id));
         }
         cases.push(row);

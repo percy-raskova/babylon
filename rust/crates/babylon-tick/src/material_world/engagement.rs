@@ -14,8 +14,8 @@ use std::collections::BTreeSet;
 use babylon_kernel::replay::RngSeedContext;
 use babylon_material_circuit::MaterialCircuitState;
 use babylon_practice_contract::{
-    EngagementCard, EngagementStateSide, OrganizationMemberId, OrganizerConfig, OrganizerState,
-    StateForces, ENGAGEMENT_PAID_WHOLE_BPS,
+    EngagementCard, EngagementCityPd, EngagementStateSide, OrganizationMemberId, OrganizerConfig,
+    OrganizerState, PublicVenueHistory, StateForces, ENGAGEMENT_PAID_WHOLE_BPS,
 };
 
 use super::doctrine_purchase;
@@ -75,7 +75,8 @@ pub struct EngagementOffer {
 }
 
 /// The engagement `config`'s organization would be dealt at `site` in `period`, from its
-/// `opening` book with the members of `held` held, City PD's opening register, the share of its payroll the county had
+/// `opening` book with the members of `held` held, City PD's opening register, the `venue` whose records say which
+/// acts on its file were fights and called strikes, the share of its payroll the county had
 /// paid as that register closed (`paid_bps`) and `forces`; its
 /// household cards are those of the site's county, read from `circuit` ([`engagement_county`]).
 ///
@@ -89,6 +90,7 @@ pub struct EngagementOffer {
 pub(crate) fn offer(
     circuit: &MaterialCircuitState,
     city_pd: Option<&CityPdRegister>,
+    venue: Option<&PublicVenueHistory>,
     paid_bps: u16,
     forces: &StateForces,
     rng: RngSeedContext<'_>,
@@ -112,8 +114,18 @@ pub(crate) fn offer(
             .iter()
             .any(|tag| tag.as_str() == babylon_practice_contract::INFORMANT_TAG)
         });
+    let answered: BTreeSet<[u8; 32]> = venue
+        .iter()
+        .flat_map(|history| &history.records)
+        .filter(|record| record.kind.brings_officers())
+        .map(|record| record.source_id)
+        .collect();
     let state = babylon_practice_contract::engagement_state_side(
-        city_pd.map(|pd| (&pd.config, pd.state.cases.as_slice())),
+        city_pd.map(|pd| EngagementCityPd {
+            config: &pd.config,
+            cases: &pd.state.cases,
+            answered: &answered,
+        }),
         paid_bps,
         opening,
         forces,

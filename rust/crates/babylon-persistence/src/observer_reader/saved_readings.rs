@@ -4,7 +4,7 @@
 //! holds neither the campaign's founding nor the period's registers.
 
 use super::bills;
-use super::company_decision::CompanyDecisionReport;
+use super::company_decision::{self, CompanyDecisionReport, CompanyFounding, DecisionSubject};
 use super::county_books::{self, CountyBooks};
 use super::household;
 use super::site_procurement;
@@ -14,14 +14,17 @@ use crate::company_statements::{
     self, CompanyBalance, CompanyOpening, CompanyOpeningReport, CompanyStatementsError,
     EliminatedMember,
 };
+use crate::economic_catalog::CapturedEconomicCatalog;
+use crate::economic_flows::FoundingAccounts;
 use crate::identity::CampaignId;
 use crate::national_economy::companies::{CensusDivision, CompanyBand, CompanyKey};
+use crate::observer_material::ClosedFrame;
 use babylon_kernel::currency::Currency;
 use babylon_kernel::economic_identity::EconomicFunction;
 use babylon_kernel::geography::CountyGeoid;
 use babylon_material_circuit::{
-    CompanyId, CompanyPortfolioEvidence, CompanyProcessEvidence, FinalDemandPrincipalId, ProcessId,
-    SiteId,
+    CompanyId, CompanyPortfolioEvidence, CompanyProcessEvidence, FinalDemandPrincipalId,
+    MaterialCircuitState, ProcessId, SiteId,
 };
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -356,65 +359,100 @@ impl ObserverMaterialCursor {
             tick_hash,
         } = frame;
         let (admission, close) = self.displayed_frame(campaign, period, foundation, tick_hash)?;
-        let catalog = admission
-            .foundation()
-            .graph_foundation()
-            .content_bundle()
-            .economic_catalog()
-            .ok_or(ObserverEconomyError::ScenarioMismatch)?;
-        let companies = match company_statements::project_opening(
-            catalog,
-            admission.initial_register().state(),
-        ) {
-            Ok(companies) => Some(companies),
-            Err(
-                CompanyStatementsError::MembershipNotCaptured
-                | CompanyStatementsError::TreasuryNotCaptured
-                | CompanyStatementsError::MonetaryBooksUnavailable,
-            ) => None,
-            Err(_) => return Err(ObserverEconomyError::InvalidProjection),
-        };
-        let roster = companies.as_deref().unwrap_or_default();
-        let mut procurement = site_procurement::readings(&admission, close, |_| true)?;
-        let (all, mut owed) = bills::readings(&admission, close)?;
-        let mut sites = BTreeMap::new();
-        for row in &admission.view().opening.sites {
-            let site = row.site_id;
-            let company = roster
-                .iter()
-                .find(|company| company.members.iter().any(|member| member.site == site))
-                .map(|company| company.company.as_bytes());
-            sites.insert(
-                site,
-                SiteReadings {
-                    procurement: procurement.remove(&site).unwrap_or_default(),
-                    bills: owed.remove(&site).unwrap_or_default(),
-                    company,
+        let capture = admission.economic_catalog();
+        let companies = companies_at_opening(capture, admission.initial_register().state())?;
+        readings(
+            campaign,
+            ReadingsFounding {
+                company: CompanyFounding {
+                    capture,
+                    holds_portfolios: admission.material_catalog().company_portfolios.is_some(),
+                    scope: admission.foundation_graph().scenario_scope(),
                 },
-            );
-        }
-        let mut decisions = BTreeMap::new();
-        if close.register.company_portfolios().is_some() {
-            for company in roster.iter().map(|company| company.company) {
-                let report = self
-                    .company_decision_for_frame(campaign, period, company, foundation, tick_hash)?;
-                decisions.insert(company, Decision::from(report));
-            }
-        }
-        Ok(FrameReadings {
-            bills: all,
-            companies: companies
-                .map(|companies| Companies(companies.iter().map(SavedCompany::from).collect())),
-            sites,
-            decisions,
-            households: household::readings(campaign, &admission, close)?,
-            counties: match county_books::of_opening(&admission) {
-                Ok(books) => Some(Counties::from(&books)),
-                Err(ObserverEconomyError::ScenarioMismatch) => None,
-                Err(refusal) => return Err(refusal),
+                accounts: &FoundingAccounts::of(&admission)
+                    .map_err(ObserverEconomyError::EconomicFlow)?,
+                companies: companies.as_deref(),
             },
-        })
+            close.frame(&admission),
+        )
     }
+}
+
+/// What the readings of a close are read with of the campaign's founding.
+#[derive(Clone, Copy)]
+pub(super) struct ReadingsFounding<'a> {
+    pub(super) company: CompanyFounding<'a>,
+    pub(super) accounts: &'a FoundingAccounts,
+    /// `None` where the campaign was founded without companies.
+    pub(super) companies: Option<&'a [CompanyOpening]>,
+}
+
+/// The companies as the campaign founded them; `None` where it was founded without any.
+pub(super) fn companies_at_opening(
+    capture: &CapturedEconomicCatalog,
+    opening: &MaterialCircuitState,
+) -> Result<Option<Vec<CompanyOpening>>> {
+    match company_statements::project_opening(capture, opening) {
+        Ok(companies) => Ok(Some(companies)),
+        Err(
+            CompanyStatementsError::MembershipNotCaptured
+            | CompanyStatementsError::TreasuryNotCaptured
+            | CompanyStatementsError::MonetaryBooksUnavailable,
+        ) => Ok(None),
+        Err(_) => Err(ObserverEconomyError::InvalidProjection),
+    }
+}
+
+/// Every reading that a page of one close can ask for.
+pub(super) fn readings(
+    campaign: CampaignId,
+    founding: ReadingsFounding<'_>,
+    close: ClosedFrame<'_>,
+) -> Result<FrameReadings> {
+    let capture = founding.company.capture;
+    let opening = capture.opening();
+    let roster = founding.companies.unwrap_or_default();
+    let mut procurement = site_procurement::readings(opening, close, |_| true)?;
+    let (all, mut owed) = bills::readings(opening, close)?;
+    let mut sites = BTreeMap::new();
+    for row in &opening.sites {
+        let site = row.site_id;
+        let company = roster
+            .iter()
+            .find(|company| company.members.iter().any(|member| member.site == site))
+            .map(|company| company.company.as_bytes());
+        sites.insert(
+            site,
+            SiteReadings {
+                procurement: procurement.remove(&site).unwrap_or_default(),
+                bills: owed.remove(&site).unwrap_or_default(),
+                company,
+            },
+        );
+    }
+    let mut decisions = BTreeMap::new();
+    if close.register.company_portfolios().is_some() {
+        for company in roster.iter().map(|company| company.company) {
+            let subject = DecisionSubject::Company(company);
+            let report = company_decision::decision(campaign, founding.company, close, subject)?
+                .ok_or(ObserverEconomyError::CompanyDecisionAbsent)?;
+            decisions.insert(company, Decision::from(report));
+        }
+    }
+    Ok(FrameReadings {
+        bills: all,
+        companies: founding
+            .companies
+            .map(|companies| Companies(companies.iter().map(SavedCompany::from).collect())),
+        sites,
+        decisions,
+        households: household::readings(campaign, capture, founding.accounts, close)?,
+        counties: match county_books::of_opening(capture) {
+            Ok(books) => Some(Counties::from(&books)),
+            Err(ObserverEconomyError::ScenarioMismatch) => None,
+            Err(refusal) => return Err(refusal),
+        },
+    })
 }
 
 impl SavedReadings {

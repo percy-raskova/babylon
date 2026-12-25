@@ -1,3 +1,5 @@
+# FROZEN on 2026-12-24. Add nothing here: an ADR needs its own file and no entry.
+# Ask `python3 tools/decisions.py about <topic>`.
 meta:
   version: 1.136.0
   updated: '2026-12-19'
@@ -80,6 +82,7 @@ meta:
   # ADR465 = the whole game on a computer with 16 GB of memory (mainline).
   # ADR450-459 = jails and prisons, claimed 2026-12-23.
   # ADR467 = the stored world writes each name once (mainline).
+  # ADR468 = whose number a rule reads, and whole people (mainline).
 decisions:
   ADR430_wayne_has_landlords_tenants_and_evictions:
     title: Wayne County has landlords, tenants and rent on the game's graph, a home is lost by the law's own steps, and tenants can organize and strike
@@ -101,6 +104,11 @@ decisions:
     status: accepted
     date: '2026-12-24'
     file: ADR467_a_saved_world_writes_each_name_once.yaml
+  ADR468_a_rule_reads_whose_number_it_says_and_counts_whole_people:
+    title: A rule says whose number it reads inside a loop, an int field takes whole numbers alone, and nobody offers a question that no one may answer
+    status: accepted
+    date: '2026-12-24'
+    file: ADR468_a_rule_reads_whose_number_it_says_and_counts_whole_people.yaml
   ADR465_the_game_plays_on_a_sixteen_gigabyte_computer:
     title: The whole game plays on a computer with 16 GB of memory, so each part holds what it needs only while it works, and only one part at a time reads the world again
     status: accepted
@@ -176,21 +184,6 @@ decisions:
     status: accepted
     date: '2026-12-23'
     file: ADR400_pay_cuts_are_the_countys_news.yaml
-  ADR423_rules_change_who_is_in_the_world_and_the_organization_holds_locals:
-    title: A rule can bring an organization, a tie or a group into the world and take it out again, within the room its scenario gives; the first use is the organization's locals, one at each workplace where three members work, and the coalition it stands in with its allies
-    status: accepted
-    date: '2026-12-23'
-    file: ADR423_rules_change_who_is_in_the_world_and_the_organization_holds_locals.yaml
-  ADR422_the_first_contradictions_are_measured_and_each_actor_has_a_sheet:
-    title: City PD detains the first member whose public acts outrun the new ties that watching brings; four contradictions are measured, and god mode shows them beside what each organization could do and what it chose
-    status: accepted
-    date: '2026-12-23'
-    file: ADR422_the_first_contradictions_are_measured_and_each_actor_has_a_sheet.yaml
-  ADR421_a_company_puts_money_where_profit_is_highest:
-    title: A company ranks its workplaces by their rate of profit and pays for machines from the best down until its money is gone; its script sets the least rate, and nothing is drawn
-    status: accepted
-    date: '2026-12-23'
-    file: ADR421_a_company_puts_money_where_profit_is_highest.yaml
   ADR420_one_ontology_for_actors_acts_and_contradictions:
     title: Two kinds of actor, organizations and groups, act through one record that memory, the database and the cards share; a business acts through its owner, and contradictions are measured inside organizations too
     status: accepted

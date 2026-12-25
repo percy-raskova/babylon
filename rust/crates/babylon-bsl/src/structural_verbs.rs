@@ -5,13 +5,14 @@
 
 use crate::evaluator::{EvalCode, EvalEnv, EvalError, Value};
 use crate::fuel::cost;
+use crate::identity_codec::MAX_EXACT_BINARY64_INTEGER;
 use crate::intrinsic_host::IntrinsicHost;
 use crate::query::EdgeKey;
 use crate::query::Element;
 use crate::reader::{Atom, SExpr};
 use crate::shape_verbs::{AppliedShape, MintScope, PendingEffect};
 use crate::typecheck::TypeEnv;
-use crate::types::{BslType, EnumRegistry, EnumTypeId};
+use crate::types::{BslType, EnumRegistry, EnumTypeId, FieldKind};
 use crate::write_log::{Write, WriteObserver, WriteRecord};
 use babylon_graph::substrate::{GraphError, GraphSubstrate, HyperedgeId, NodeId};
 use babylon_kernel::currency::Currency;
@@ -1424,6 +1425,11 @@ impl<'a> EffectExecutor<'a> {
     /// §3.3's one range check, at the store boundary: a value outside the
     /// target field's declared domain is `E-EVAL-020` — never a clamp. A
     /// field absent from the registry is loud (closed vocabulary, §3.6).
+    ///
+    /// An `int` field holds a whole number that binary64 holds exactly, and an
+    /// `int extensive` one counts something, so it never goes below zero. The
+    /// save refuses a fraction too, but only at the end of the period, where it
+    /// can't name the rule that wrote it.
     pub(crate) fn store_range_check(&self, field: &str, value: f64) -> Result<(), EvalError> {
         let Some(decl) = self.types.fields.get(field) else {
             return Err(plain(format!(
@@ -1444,6 +1450,27 @@ impl<'a> EffectExecutor<'a> {
                     decl.ty
                 ),
             ));
+        }
+        if decl.ty == BslType::Int {
+            if value.fract() != 0.0 || value.abs() > MAX_EXACT_BINARY64_INTEGER {
+                return Err(EvalError::coded(
+                    EvalCode::StoreRangeViolation,
+                    format!(
+                        "storing {value} to {field}: an int field holds a whole \
+                         number — a loud failure, never a rounding (§3.3)"
+                    ),
+                ));
+            }
+            if decl.kind == FieldKind::Extensive && value < 0.0 {
+                return Err(EvalError::coded(
+                    EvalCode::StoreRangeViolation,
+                    format!(
+                        "storing {value} to {field}: an int extensive field counts \
+                         something, so it stays at zero or above — a loud failure, \
+                         never a clamp (§3.3)"
+                    ),
+                ));
+            }
         }
         Ok(())
     }
@@ -1529,7 +1556,7 @@ mod tests {
     use crate::fuel::IntrinsicCosts;
     use crate::intrinsic_host::EmptyIntrinsicHost;
     use crate::intrinsic_host::IntrinsicCallCtx;
-    use crate::types::{FieldDecl, FieldKind};
+    use crate::types::FieldDecl;
     use crate::write_log::CollectingWriteLog;
     use babylon_graph::memory::MemoryGraph;
     use std::collections::{BTreeMap, HashMap};
@@ -2650,6 +2677,66 @@ mod tests {
                 .is_err(),
             "the refused write must not have landed"
         );
+    }
+
+    /// Half a person and three people fewer than none are refused where a rule writes them, by a set and by
+    /// arithmetic on what stands there. Before 2026-12-24 both were stored.
+    #[test]
+    fn an_int_field_takes_whole_numbers_and_a_count_stays_at_zero_or_above() {
+        let int = |kind| FieldDecl {
+            ty: BslType::Int,
+            kind,
+        };
+        let types = TypeEnv {
+            membership_fields: BTreeMap::new(),
+            fields: HashMap::from([
+                ("territory/population".to_owned(), int(FieldKind::Extensive)),
+                ("territory/movement".to_owned(), int(FieldKind::Intensive)),
+            ]),
+            exemptions: &[],
+        };
+        for (write, stored) in [
+            ("territory/population (set 7)", Some(7.0)),
+            ("territory/population (sub 4)", Some(0.0)),
+            ("territory/population (scale 0.5c)", Some(2.0)),
+            ("territory/population (set (+ 2 0.5c))", None),
+            ("territory/population (scale 0.3c)", None),
+            ("territory/population (set (- 2 5))", None),
+            ("territory/population (sub 5)", None),
+            ("territory/movement (set (- 2 5))", Some(-3.0)),
+            ("territory/movement (set (+ 2 0.5c))", None),
+        ] {
+            let mut graph = MemoryGraph::new();
+            let place = graph
+                .add_node("TERRITORY")
+                .expect("the fixture adds a node with a registered kind");
+            for field in ["territory/population", "territory/movement"] {
+                graph
+                    .update_node(place, field, 4.0)
+                    .expect("the fixture node takes the authored attribute");
+            }
+            let mut fuel = 64;
+            let applied = collect_then_apply(
+                &mut graph,
+                &types,
+                &enums(),
+                HashMap::from([("self".to_owned(), Value::NodeRef(place))]),
+                &format!("(effects (update-node self {write}))"),
+                &mut fuel,
+            );
+            let field = write.split(' ').next().expect("the write names its field");
+            let left = graph
+                .node_attribute(place, field)
+                .expect("the fixture node carries the authored attribute");
+            if let Some(stored) = stored {
+                applied.unwrap_or_else(|error| panic!("{write}: {error}"));
+                assert_eq!(left.to_bits(), f64::to_bits(stored), "{write}");
+            } else {
+                let refused = applied.expect_err("the write is refused");
+                assert_eq!(refused.code, Some(EvalCode::StoreRangeViolation), "{write}");
+                assert_eq!(left.to_bits(), 4.0_f64.to_bits(), "{write} left no trace");
+            }
+        }
     }
 
     #[test]

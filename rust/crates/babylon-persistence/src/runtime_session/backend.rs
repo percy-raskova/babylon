@@ -25,6 +25,7 @@ use crate::material_runtime::{
 use crate::michigan_content::MichiganContentPreset;
 use crate::michigan_economy;
 use crate::michigan_material::MichiganMaterialCatalog;
+use crate::observer_reader::SavedViews;
 use crate::organizer_archive::ClosedPeriodPages;
 use crate::rebuild_turn::PlayedTurn;
 use crate::MichiganDefinesError;
@@ -295,6 +296,7 @@ pub(super) fn open(
     })?;
     runtime.set_decision_host(DecisionHost::open());
     runtime.store_own_records(config);
+    runtime.make_own_views(SavedViews::of_player());
     let foundation_digest = michigan_economy::digest_hex(&runtime.session().foundation_digest());
     let tail = durable_tail(config, campaign)?;
     let admitted_tail = RuntimeSessionTail {

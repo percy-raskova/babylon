@@ -402,13 +402,8 @@ pub fn load_rule_form(
                 RuleDomain::Node(segment) => Some(segment.clone()),
                 RuleDomain::Graph => None,
             };
-            crate::scope::check_foreign_field_scoping(
-                &rule,
-                &bindings,
-                subject.as_deref(),
-                vocabulary,
-            )
-            .map_err(LoadError::Scope)?;
+            crate::scope::check_field_scoping(&rule, &bindings, subject.as_deref(), vocabulary)
+                .map_err(LoadError::Scope)?;
             domain = Some(resolved);
         }
     }

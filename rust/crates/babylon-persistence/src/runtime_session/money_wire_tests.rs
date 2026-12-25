@@ -110,6 +110,7 @@ fn reply(payer: i128, gift: i128, price: i128) -> RuntimeSessionResponse {
                 inquiry_hours: 1,
                 contact_hours: 2,
                 public_workplace_contact: false,
+                reports_maintenance: false,
                 content_digest: [2; 32],
                 resource_digest: [3; 32],
                 standing: OrganizerStandingWork {

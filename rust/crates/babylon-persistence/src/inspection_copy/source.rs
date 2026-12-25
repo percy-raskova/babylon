@@ -456,7 +456,7 @@ mod tests {
                 "babylon_state.graph_hyperedge_member_v1"
             ));
         }
-        assert_eq!(WITHOUT_MEMBER_VALUES.len(), SOURCES.len() - 13);
+        assert_eq!(WITHOUT_MEMBER_VALUES.len(), SOURCES.len() - 14);
         for marker in WITHOUT_MEMBER_VALUES {
             assert!(SOURCES.iter().any(|s| s.marker == marker));
         }
@@ -476,7 +476,7 @@ mod tests {
                     || source.marker == BEFORE_CONTINUATION
                     || source.marker == BEFORE_NAMES
                     || WITH_EVERY_TABLE.contains(&source.marker),
-                "only the last eight admitted predecessors stored history checkpoints"
+                "only the last nine admitted predecessors stored history checkpoints"
             );
         }
         assert!(!carries(BEFORE_HISTORY_CHECKPOINT, HISTORY_CHECKPOINT));
@@ -490,6 +490,7 @@ mod tests {
             BEFORE_RENT,
             BEFORE_BLOCK_NODES,
             BEFORE_NAMES_ONCE,
+            BEFORE_STREET,
         ] {
             assert!(
                 !carries(marker, MEMBER_MONEY),
@@ -551,7 +552,7 @@ mod tests {
     }
 
     #[test]
-    fn only_the_last_three_predecessors_carry_the_names_and_the_last_four_the_continuation() {
+    fn only_the_last_four_predecessors_carry_the_names_and_the_last_five_the_continuation() {
         for source in &SOURCES {
             for table in NAMES {
                 assert_eq!(

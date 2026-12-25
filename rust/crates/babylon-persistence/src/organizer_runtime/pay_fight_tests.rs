@@ -797,8 +797,8 @@ fn assert_the_strike_is_on_the_graph(live: &Session, site: SiteId, closes: &[Str
         opened
             .stable_graph_state()
             .expect("the opened graph is read")
-            .canonical_bytes(),
-        state.canonical_bytes()
+            .stored_bytes(),
+        state.stored_bytes()
     );
 }
 

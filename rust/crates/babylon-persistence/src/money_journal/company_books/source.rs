@@ -2,11 +2,13 @@
 use crate::company_statements::{CompanyBooks, CompanyPeriod};
 use crate::economic_content::EconomicContentAdmission;
 use crate::identity::CampaignId;
-use crate::money_journal::{storage, JournalError};
+use crate::money_journal::{storage, JournalError, RecordedPeriod};
 use crate::observer_reader::{
     CommittedMaterialReceipts, ObserverEconomyError, ObserverEconomyReader, ObserverMaterialCursor,
 };
+use babylon_material_circuit::MaterialCircuitState;
 use babylon_tick::material_replay::IdentifiedMaterialTick;
+use babylon_tick::material_world::MaterialTickReceipts;
 use postgres::Row;
 
 pub(in crate::money_journal) struct CompanyPublication {
@@ -81,7 +83,38 @@ fn seed(
         }));
     }
 }
+/// One period's books on both sides of it.
+pub(in crate::money_journal) struct ClosedPeriodBooks<'a> {
+    pub(in crate::money_journal) period: &'a RecordedPeriod,
+    pub(in crate::money_journal) before: &'a MaterialCircuitState,
+    pub(in crate::money_journal) after: &'a MaterialCircuitState,
+    pub(in crate::money_journal) receipts: &'a MaterialTickReceipts,
+}
+
 impl CompanyPublication {
+    /// Close the period in `books`, which then stand at its end.
+    pub(in crate::money_journal) fn close(
+        books: &mut CompanyBooks,
+        world: &ClosedPeriodBooks<'_>,
+    ) -> Result<Self, JournalError> {
+        let identity = &world.period.identity;
+        let companies = books
+            .close(world.before, world.after, world.receipts)
+            .map_err(|_| JournalError::Projection)?;
+        let (checkpoint, checkpoint_sha256) = books
+            .checkpoint(
+                world.period.campaign_id,
+                identity.foundation_digest(),
+                identity.result_world_hash(),
+            )
+            .map_err(|_| JournalError::Projection)?;
+        Ok(Self {
+            companies,
+            checkpoint,
+            checkpoint_sha256,
+        })
+    }
+
     pub(in crate::money_journal) fn derive(
         observer: &ObserverEconomyReader,
         at: &ObserverMaterialCursor,
@@ -97,9 +130,9 @@ impl CompanyPublication {
             .content_bundle()
             .economic_catalog()
             .ok_or(JournalError::Projection)?;
-        if capture.national_companies().is_none() {
-            return Err(JournalError::Projection);
-        }
+        let roster = capture
+            .national_companies()
+            .ok_or(JournalError::Projection)?;
         let campaign = source.campaign_id;
         let target = source.identity.resolve_tick();
         let digest = foundation.digest();
@@ -107,7 +140,7 @@ impl CompanyPublication {
         loop {
             let candidate = seed(observer, campaign, upper)?;
             let mut books = if candidate.is_some() {
-                CompanyBooks::for_checkpoint(capture)
+                CompanyBooks::for_checkpoint(roster)
             } else {
                 CompanyBooks::open(capture, foundation.initial_register().state())
             }
@@ -166,17 +199,16 @@ impl CompanyPublication {
                 .current_register()
                 .ok_or(JournalError::Projection)?
                 .state();
-            let companies = books
-                .close(before, after, &source.receipts)
-                .map_err(|_| JournalError::Projection)?;
-            let (checkpoint, checkpoint_sha256) = books
-                .checkpoint(campaign, digest, source.identity.result_world_hash())
-                .map_err(|_| JournalError::Projection)?;
-            return Ok(Some(Self {
-                companies,
-                checkpoint,
-                checkpoint_sha256,
-            }));
+            let world = ClosedPeriodBooks {
+                period: &RecordedPeriod {
+                    campaign_id: campaign,
+                    identity: source.identity,
+                },
+                before,
+                after,
+                receipts: &source.receipts,
+            };
+            return Self::close(&mut books, &world).map(Some);
         }
     }
 }

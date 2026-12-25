@@ -53,7 +53,7 @@ fn graph_bytes(graph: &HypergraphStore, loaded: &LoadedScenario) -> Vec<u8> {
     .expect("the fixture seals the prepared period");
     stable_state::encode_stable_graph_state(graph, &resolver)
         .expect("the fixture graph encodes its stable state")
-        .canonical_bytes()
+        .stored_bytes()
         .to_vec()
 }
 

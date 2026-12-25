@@ -355,15 +355,7 @@ fn populate(rail: &mut ChildSpawnerCommands, view: &MoneyView, obs: &Observation
         Status::Waiting | Status::Loading => {
             Some(format!("Reading period {}…", scope.context.tick))
         }
-        Status::Publishing if scope.periods == Periods::WithPrior => Some(format!(
-            "Waiting for published flow coverage in periods {} and {}.",
-            scope.context.tick - 1,
-            scope.context.tick
-        )),
-        Status::Publishing => Some(format!(
-            "Period {} has committed. Its flow report is being prepared.",
-            scope.context.tick
-        )),
+        Status::Publishing(written) => Some(being_written(scope, written)),
         Status::Failed(error) => Some(format!("The flow report could not be read ({error}).")),
         Status::Ready => None,
     };
@@ -376,6 +368,22 @@ fn populate(rail: &mut ChildSpawnerCommands, view: &MoneyView, obs: &Observation
     }
     if let Some(page) = &view.page {
         ranked_page(rail, view, scope, &obs.atlas, page);
+    }
+}
+
+/// Says which records are missing, and how far they go.
+pub(super) fn being_written(scope: &Scope, written: Option<u64>) -> String {
+    let records = match scope.measure {
+        Measure::Money => "payments",
+        Measure::Labor => "hours",
+    };
+    let missing = format!(
+        "Period {} has closed, and its {records} are being written.",
+        scope.context.tick
+    );
+    match written {
+        Some(period) => format!("{missing} They are written up to period {period}."),
+        None => missing,
     }
 }
 

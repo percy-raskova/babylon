@@ -148,6 +148,7 @@ pub(crate) fn material_receipts(period: u64) -> MaterialTickReceipts {
         fund_payments: Vec::new(),
         wage_shares: Vec::new(),
         organization_payments: Vec::new(),
+        common_harvests: Vec::new(),
     }
 }
 

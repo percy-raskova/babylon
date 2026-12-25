@@ -549,6 +549,22 @@ Stage 3 built `Workspace`, its three rails and `Perspective`. These points say h
   `ObserverEconomyReader::county_government` (`organizer/government_read.rs`). A value the page
   does not hold is stated as not held, by name (UI-07). Its word in the control protocol is
   `"Campaign"`.
+- **Jails and prisons** (ADR450 to ADR452) is the reading `OrganizerInspector::Prisons`. The
+  board's "Jails and prisons" button opens it where the world holds one. It answers "Who is held,
+  who stands with them, and where do our members' hours do the most?": one sentence on how things
+  stand, and `organizer/prisons.rs` lays a card for each of the four places that press (ours,
+  those that have risen, the most crowded) with the orders that send our members' hours there.
+  "Every jail and prison" (`OrganizerInspector::PrisonRoll`) lays a card for every place. The
+  rules of an uprising stand in boxes over their headings (`organizer/rule_boxes.rs`). How many
+  are organized inside, and how prisoners stand against guards, show at the place where our own
+  members work and in the full view alone (UI-09). The period's news tells an uprising that
+  began, stands or ended. Its words in the control protocol are `"Prisons"` and `"PrisonRoll"`.
+- **The land** (ADR440, ADR441) is the reading `OrganizerInspector::Land`. The board's "The land"
+  button opens it at the live period of a game whose farms stand on land. It answers "How much
+  soil does farming leave us, and whose soil does this country eat from?" from the committed page
+  of the land. Its one control drafts the members' standing order: to tend common land, or back to
+  their workplaces. The hours they gave come from the organizer view, and the soil they put back
+  and the food they grew from the page.
 - **The government** (ADR364, design G.3) is the reading `OrganizerInspector::Government`. The
   board's "Government" button opens it. It answers "Who holds the county, what law is in force
   over us, and what can our seats do this period?": each seat, each row of law by government
@@ -575,6 +591,12 @@ Stage 3 built `Workspace`, its three rails and `Perspective`. These points say h
   not known and draw nothing (UI-07). The band colours are `READINESS_BANDS` in
   `observer_theme.rs`. A cell's boundary comes from `H3CellId::boundary_degrees` in the
   kernel, projected to the atlas's EPSG:5070.
+- **The soil lens** (ADR440) is the value `MapLens::Soil` of the World map's lens, in
+  `map_soil.rs`. The key `9` and the lens picker's "Soil [9]" control choose it. It answers
+  "Where has farming used up the soil?": every county wears its state's reading, how many of
+  every 10,000 parts of the soil its farms opened with are gone, from the committed page of
+  the land. A state without surveyed farmland is not modeled, and a period the page is not
+  of is not known (UI-07). The places abroad are on the land board.
 - **The classes** (ADR342) are the workspace `Workspace::Classes`, for the class hypergraph
   of Wayne County. The command `ClassesCommand::Open` in `src/classes.rs` enters it with
   `Navigate::Show`, and the G key sends that command while the world takes input. The

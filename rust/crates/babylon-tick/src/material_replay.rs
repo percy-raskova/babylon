@@ -9,6 +9,7 @@ use crate::causal_events::ClosedPay;
 use crate::class_orientation::{self, ClassOrientationError, Movement, OrientationReceipts};
 use crate::class_reading::{self, ClassReadingError, ClassReceipts};
 use crate::class_wage_hours::{self, HouseholdWageHours};
+use crate::farmland::{self, Farmland, FarmlandError, Harvest};
 use crate::food_stamps::{self, FoodStampsError};
 use crate::homes::{Homes, HomesError};
 use crate::labour_access::{self, Closed, Home, LabourAccessError, RegionLife};
@@ -20,6 +21,7 @@ use crate::material_world::{
     ClassHoursRegister, CountyReviewRegister, EngagementOffer, MaterialWorldError,
     MaterialWorldRegister, PayFightAsks, PayFightRegister, PreparedMaterialWorld,
 };
+use crate::prisons::{self, PrisonError};
 use crate::public_venue::AdmittedPublicVenueSource;
 use crate::replay_session::{
     IdentifiedTickReport, PreparedReplayCommitError, PreparedReplayTick, ReplayCommitDisposition,
@@ -30,11 +32,13 @@ use babylon_bsl::causal_contract::AuditReceipt;
 use babylon_bsl::ties::ShapeChange;
 use babylon_graph::stable_element::StableElementResolver;
 use babylon_kernel::currency::Currency;
+use babylon_kernel::economic_location::EconomicLocation;
 use babylon_practice_contract::CountyGovernmentTerms;
 use babylon_practice_contract::PublicVenueHistory;
 use babylon_practice_contract::StateForces;
 use babylon_practice_contract::{EngagementInformant, EngagementSanctuary};
 pub use portfolios::CompanyGraphError;
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
 use babylon_bsl::structural_verbs::CollectingSink;
@@ -90,6 +94,7 @@ pub enum MaterialBaseError {
     Company(CompanyGraphError),
     /// The regions abroad and their lanes (ADR392).
     LabourAccess(LabourAccessError),
+    Farmland(FarmlandError),
     /// What a household needs, or the food stamps it is owed, did not cross the period boundary (ADR404).
     FoodStamps(Box<FoodStampsError>),
     /// A BSL rule other than `vitality/food-stamps` could write who is owed them, or any rule the evidence.
@@ -97,6 +102,8 @@ pub enum MaterialBaseError {
         rule_id: String,
         field: String,
     },
+    /// The jails and prisons (ADR450).
+    Prisons(PrisonError),
     CompanyFieldOwner {
         rule_id: String,
         field: String,
@@ -135,6 +142,11 @@ impl From<MaterialWorldError> for MaterialBaseError {
         Self::World(error)
     }
 }
+impl From<FarmlandError> for MaterialBaseError {
+    fn from(error: FarmlandError) -> Self {
+        Self::Farmland(error)
+    }
+}
 impl From<MaterialCircuitError> for MaterialBaseError {
     fn from(error: MaterialCircuitError) -> Self {
         Self::World(error.into())
@@ -143,6 +155,11 @@ impl From<MaterialCircuitError> for MaterialBaseError {
 impl From<FoodStampsError> for MaterialBaseError {
     fn from(error: FoodStampsError) -> Self {
         Self::FoodStamps(Box::new(error))
+    }
+}
+impl From<PrisonError> for MaterialBaseError {
+    fn from(error: PrisonError) -> Self {
+        Self::Prisons(error)
     }
 }
 impl From<MaterialStaffingError> for MaterialBaseError {
@@ -167,8 +184,11 @@ pub(crate) struct MaterialBaseClose {
     pub(crate) staffing: StaffingEffects,
     pub(crate) company_writes: Vec<AuditReceipt>,
     pub(crate) region_writes: Vec<AuditReceipt>,
+    pub(crate) land_writes: Vec<AuditReceipt>,
     /// The writes of what each household needs and has; empty unless the graph has food stamps (ADR404).
     pub(crate) need_writes: Vec<AuditReceipt>,
+    /// The writes on the jails and prisons; empty unless the graph has them (ADR450).
+    pub(crate) prison_writes: Vec<AuditReceipt>,
     /// The class reading's audit receipts and the homes'; empty unless the graph carries either layer.
     pub(crate) class_writes: Vec<AuditReceipt>,
     /// The household pools with persons at the revolutionary corner this period (ADR368); empty
@@ -375,13 +395,14 @@ impl MaterialBaseInputs<'_> {
         graph: &impl GraphSubstrate,
         context: StaffingEffectContext<'_>,
         inputs: PeriodCloseInputs<'_>,
+        orders: Option<&PeriodOrders>,
     ) -> Result<ClosedMaterialPeriod, MaterialBaseError> {
         if self.catalog.seeks_in_place() != self.labor.seeks_in_place() {
             return Err(MaterialStaffingError::NodeBinding.into());
         }
         if !self.catalog.seeks_in_place() {
             // The orders of a period are carried only where people look for work in their place (the country).
-            if self.orders.is_some() {
+            if orders.is_some() {
                 return Err(MaterialBaseError::Order(
                     PeriodOrderError::StaffingWithoutSeekers,
                 ));
@@ -403,7 +424,7 @@ impl MaterialBaseInputs<'_> {
             standing: Some(&standing),
             ..inputs
         };
-        match self.orders {
+        match orders {
             None => Ok(babylon_material_circuit::close_material_period_with_inputs(
                 self.catalog,
                 self.opening.state(),
@@ -521,6 +542,65 @@ impl MaterialBaseInputs<'_> {
         )
     }
 
+    /// The hours the organization's members gave to common land in its last resolved period, and its county (ADR441).
+    fn tended(&self) -> Option<(EconomicLocation, u64)> {
+        let hours = self.opening.organizer_journal()?.common_land_hours();
+        Some((self.opening.organized_county()?, hours)).filter(|(_, hours)| *hours > 0)
+    }
+
+    /// The orders of the period with the food that common land grew, where it grew any (ADR441).
+    fn orders_with_harvest(&self, farmland: &Farmland) -> Option<Cow<'_, PeriodOrders>> {
+        let orders = self.orders.map(Cow::Borrowed);
+        let harvest = self
+            .opening
+            .organized_county()
+            .and_then(|county| farmland.common_harvest(self.catalog, county));
+        let Some(harvest) = harvest else {
+            return orders;
+        };
+        let mut orders = orders.map_or_else(
+            || PeriodOrders::none(self.opening.state().period),
+            Cow::into_owned,
+        );
+        orders.common_harvests = vec![harvest];
+        Some(Cow::Owned(orders))
+    }
+
+    /// Write what the farms of each place made in the closed period onto its land (ADR440).
+    fn record_harvests(
+        &self,
+        graph: &mut impl GraphSubstrate,
+        context: StaffingEffectContext<'_>,
+        farmland: &Farmland,
+        transition: &MaterialCircuitTransition,
+    ) -> Result<Vec<AuditReceipt>, FarmlandError> {
+        let period = self.opening.completed_tick() + 1;
+        let harvests = Harvest::read(
+            farmland,
+            self.labor,
+            self.catalog,
+            transition,
+            period,
+            self.tended(),
+        )?;
+        farmland::publish(graph, context, farmland, &harvests)
+    }
+
+    /// The period to play is the one after the opening's, and the graph's staffing matches the opening's.
+    fn check_opening(
+        &self,
+        graph: &impl GraphSubstrate,
+        context: StaffingEffectContext<'_>,
+        tick: i64,
+    ) -> Result<(), MaterialBaseError> {
+        if u64::try_from(tick).ok() != self.opening.completed_tick().checked_add(1) {
+            return Err(MaterialBaseError::Period);
+        }
+        let opening = self.opening.state();
+        material_staffing::validate_opening_labor(graph, context, self.labor, opening)?;
+        Ok(())
+    }
+
     pub(crate) fn prepare(
         self,
         graph: &mut impl GraphSubstrate,
@@ -528,16 +608,8 @@ impl MaterialBaseInputs<'_> {
         strike_room: Option<StrikeRoom>,
         tick: i64,
     ) -> Result<MaterialBaseClose, MaterialBaseError> {
-        if u64::try_from(tick).ok() != self.opening.completed_tick().checked_add(1) {
-            return Err(MaterialBaseError::Period);
-        }
+        self.check_opening(graph, context, tick)?;
         let composition = self.labor;
-        material_staffing::validate_opening_labor(
-            graph,
-            context,
-            composition,
-            self.opening.state(),
-        )?;
         let aid_inputs = self.aid_inputs()?;
         let agency_inputs = self.agency_inputs(context.resolver)?;
         let collection_inputs = self.collection_inputs()?;
@@ -546,6 +618,8 @@ impl MaterialBaseInputs<'_> {
         // The homes with the landlords' decisions of last period; the close collects this one's rent (ADR430).
         let mut homes = Homes::open(graph, context, composition, self.opening)?;
         let access = labour_access::read(graph, context, self.catalog)?;
+        let farmland = farmland::read(graph, context, composition, self.catalog)?;
+        let orders = self.orders_with_harvest(&farmland);
         let food_aid = food_stamps::claims(graph, context, composition, self.opening.state())?;
         let closed = self.close(
             &*graph,
@@ -559,8 +633,10 @@ impl MaterialBaseInputs<'_> {
                 homes: homes.as_ref().map(|homes| &homes.book),
                 standing: None,
                 limits: access.limits(),
+                grounds: farmland.grounds(),
                 food_aid: &food_aid,
             },
+            orders.as_deref(),
         )?;
         if let Some((homes, after)) = homes.as_mut().zip(closed.homes()) {
             homes.book.clone_from(after);
@@ -598,13 +674,15 @@ impl MaterialBaseInputs<'_> {
         let strikes =
             self.read_strikes(graph, context, strike_room, &transition, &mut class_writes)?;
         let lives = RegionLife::read(&access, self.opening.state(), &transition, &wage_hours)?;
+        let prison_writes = prisons::publish(graph, context, self.opening, &transition)?;
+        let land_writes = self.record_harvests(graph, context, &farmland, &transition)?;
         let mut world = self.opening.prepare_transition(
             self.catalog,
             transition,
             self.commitment,
             self.venue_sources,
             self.forces,
-            self.orders,
+            orders.as_deref(),
             class_hours,
         )?;
         world.read_landlords(Homes::disclosed(homes.as_ref(), self.opening));
@@ -626,7 +704,9 @@ impl MaterialBaseInputs<'_> {
             staffing: effects,
             company_writes,
             region_writes,
+            land_writes,
             need_writes,
+            prison_writes,
             class_writes,
             sanctuary,
             informants,
@@ -761,6 +841,7 @@ fn read_classes(
         },
     )
     .map_err(refused)?;
+    let harvests = babylon_material_circuit::common_harvests_of(&transition.orders);
     // Where each household survives, read from the same period after its classes (ledger 1.2).
     let oriented = class_orientation::apply_class_orientation(
         graph,
@@ -774,6 +855,7 @@ fn read_classes(
             markets: &transition.market_clearings,
             tiers: &transition.household_tiers,
             programs: &transition.public_programs,
+            harvests: &harvests,
             labor_use: &transition.member_labor_use,
             movement,
             residents: &opening.state().final_demand_principals,

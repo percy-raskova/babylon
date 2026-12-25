@@ -183,7 +183,7 @@ fn play(session: &mut Session) -> IdentifiedTickReport {
 
 /// Write `report` as a checkpoint keeps it and load it into a session that knows the opening alone.
 fn saved_and_loaded(period: i64, report: &IdentifiedTickReport) -> Session {
-    let graph = StableGraphState::decode(report.result_stable_graph().canonical_bytes())
+    let graph = StableGraphState::decode(report.result_stable_graph().stored_bytes())
         .expect("the stored graph decodes");
     let mut loaded = opened();
     loaded
@@ -237,7 +237,7 @@ fn a_campaign_saved_in_any_period_plays_on_to_the_same_result() {
             );
             let graph = loaded.stable_graph_state().expect("the graph encodes");
             let index = usize::try_from(period).expect("a small count");
-            assert_eq!(graph.canonical_bytes(), graphs[index].canonical_bytes());
+            assert_eq!(graph.stored_bytes(), graphs[index].stored_bytes());
         }
         assert_same(&loaded, &straight, saved_at);
     }

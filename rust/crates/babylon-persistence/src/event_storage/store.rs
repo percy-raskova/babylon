@@ -1291,7 +1291,7 @@ mod marker_integrity_controls {
             .expect("the test database applies the setup statement");
         client
             .execute(
-                "INSERT INTO babylon_state.graph_keyframe_v1 VALUES($1,1,1,0,$2,'\\x00'::bytea)",
+                "INSERT INTO babylon_state.graph_keyframe_v1 VALUES($1,1,2,0,$2,'\\x00'::bytea)",
                 &[campaign.as_uuid(), &&[1_u8; 32][..]],
             )
             .expect("the test database applies the setup statement");

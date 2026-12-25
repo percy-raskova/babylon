@@ -280,7 +280,8 @@ pub(super) enum Status {
     Waiting,
     Opening,
     Loading,
-    Publishing,
+    /// The period's records are still being written, and go up to this earlier one.
+    Publishing(Option<u64>),
     Failed(JournalError),
     Ready,
 }
@@ -362,10 +363,27 @@ impl MoneyView {
     }
 }
 
+/// A flow report, or how far the records go while the period's own aren't written.
+enum Report {
+    Written(Page),
+    Behind(Option<u64>),
+}
+
+fn read_report(scope: &Scope, offset: u64) -> Result<Report, JournalError> {
+    match read_page(scope, &flow_query(scope, offset)) {
+        Ok(page) => Ok(Report::Written(page)),
+        Err(JournalError::CoverageAbsent) => ObserverEconomyReader::from_observer_env()
+            .map_err(JournalError::Observer)?
+            .newest_recorded_period(scope.context.campaign, scope.context.tick)
+            .map(Report::Behind),
+        Err(error) => Err(error),
+    }
+}
+
 struct PendingPage {
     scope: Scope,
     offset: u64,
-    task: Task<Result<Page, JournalError>>,
+    task: Task<Result<Report, JournalError>>,
 }
 
 impl PendingPage {
@@ -374,12 +392,12 @@ impl PendingPage {
         let queued = Instant::now();
         let task = AsyncComputeTaskPool::get().spawn(async move {
             let started = Instant::now();
-            let result = read_page(&requested, &flow_query(&requested, offset));
+            let result = read_report(&requested, offset);
             bevy::log::info!(target: "babylon_client::timing",
                 stage = "authenticated_flow_report", campaign = %requested.context.campaign.as_uuid(),
                 tick = requested.context.tick, generation = requested.context.generation,
                 measure = ?requested.measure, offset, queue_us = (started - queued).as_micros(),
-                elapsed_us = started.elapsed().as_micros(), success = result.is_ok(),
+                elapsed_us = started.elapsed().as_micros(), success = matches!(result, Ok(Report::Written(_))),
                 "Frame-bound flow report read completed");
             result
         });
@@ -500,7 +518,7 @@ fn update(
     {
         refresh_scope(&observation, &mut view, &mut loader);
     }
-    if view.status != Status::Publishing || view.freight.enabled {
+    if !matches!(view.status, Status::Publishing(_)) || view.freight.enabled {
         loader.publication = default();
     }
     if let Some(pending) = &mut loader.pending {
@@ -513,7 +531,7 @@ fn update(
         if let Some(PendingPage { scope, offset, .. }) = loader.pending.take() {
             if view.scope.as_ref() == Some(&scope) && view.offset == offset {
                 match result {
-                    Ok(page) => {
+                    Ok(Report::Written(page)) => {
                         view.rows = page.connections();
                         view.page = Some(page);
                         view.status = Status::Ready;
@@ -522,8 +540,8 @@ fn update(
                             tick = scope.context.tick, generation = scope.context.generation,
                             measure = ?scope.measure, offset, "Frame-bound flow report applied");
                     }
-                    Err(JournalError::CoverageAbsent) => {
-                        view.status = Status::Publishing;
+                    Ok(Report::Behind(written)) => {
+                        view.status = Status::Publishing(written);
                         loader.retry_at = time.elapsed_secs_f64() + loader.delay;
                         loader.delay = (loader.delay * 2.0).clamp(1.0, 8.0);
                     }
@@ -544,7 +562,7 @@ fn update(
         }
         return;
     }
-    if view.status == Status::Publishing {
+    if matches!(view.status, Status::Publishing(_)) {
         match loader.publication.poll(scope) {
             Poll::Pending => return,
             Poll::Ready(false) if time.elapsed_secs_f64() < loader.retry_at => return,
@@ -554,7 +572,7 @@ fn update(
         return;
     }
     loader.pending = Some(PendingPage::start(scope, view.offset));
-    if view.status != Status::Publishing {
+    if !matches!(view.status, Status::Publishing(_)) {
         view.status = Status::Loading;
     }
 }

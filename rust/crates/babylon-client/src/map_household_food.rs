@@ -111,6 +111,10 @@ impl<'a> Food<'a> {
         match self {
             Self::Opening => "Nobody has eaten yet: the first period comes next".into(),
             Self::Unavailable => format!("Period {period}: we don't know how households here ate"),
+            Self::Closed(balance) if balance.starved > 0 && balance.unmet == 0 => format!(
+                "Period {period}: {} here died of hunger, though there was enough food for all",
+                people(balance.starved)
+            ),
             Self::Closed(balance) if balance.starved > 0 => format!(
                 "Period {period}: {} here died of hunger, and people went short of {} of the {} {} they needed",
                 people(balance.starved),
@@ -438,13 +442,13 @@ mod tests {
         let food = closed(1_204, 2_800);
         assert_eq!(
             food.caption(6),
-            "P6 · 1,204 people died of hunger · 2,800 of 5,600 parcels unmet"
+            "Period 6: 1,204 people here died of hunger, and people went short of 2,800 of the 5,600 parcels they needed"
         );
         assert!(food.short());
         let fed_too_late = closed(1, 0);
         assert_eq!(
             fed_too_late.caption(7),
-            "P7 · 1 person died of hunger · 0 of 5,600 parcels unmet"
+            "Period 7: 1 person here died of hunger, though there was enough food for all"
         );
         assert!(
             fed_too_late.short(),

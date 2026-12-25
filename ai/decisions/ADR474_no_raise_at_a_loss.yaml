@@ -51,6 +51,26 @@ ADR474_no_raise_at_a_loss:
     through the pace of accumulation and the number looking for work. Here
     each business reads its own books, which is where the lost profit shows
     first.
+  measured: |
+    Two pairs of games on a test copy with the same rule, nobody acting, each
+    pair on the same dice. The copy also holds the hunger rule of ADR393.
+
+    FOOD IN AFRICA SOUTH OF THE SAHARA. Under the old rule the region runs 22%
+    short of food at period 64 from the first start and 19% short at period 66
+    from the second. Under this one nobody there goes short through the last
+    period played, 66 and 68.
+
+    JOBS IN THE UNITED STATES, millions, old rule and new. First start: 162.9
+    and 162.8 on average over periods 1 to 51, 158.2 and 157.0 over 52 to 66.
+    Second start: 162.6 and 162.4, then 157.4 and 157.9. The two differ in
+    sign, so no cost at home shows.
+
+    THE BREAKS. The first region leaves in the same period under both rules, 36
+    from the first start and 40 from the second.
+
+    NO STUTTER. A trade abroad held its pay for a single period between two
+    raises 32 times under the old rule (in 59 periods) and 29 under this one (in
+    66) from the first start, 62 and 20 (in 68 each) from the second.
   alternatives_rejected:
     - >-
       Leave it: the hunger would stand, but its cause is employers paying what

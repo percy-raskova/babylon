@@ -112,10 +112,11 @@ pub struct MarketClearingPolicy {
     /// restocking row alone, fails on an idle supplier, and keeps bytes.
     pub restart_reads_every_supplier: bool,
     /// The restart's test counts what buyers have on order with the workplace and it has not sent, beyond the stock
-    /// it holds, as it counts what its markets turned away (ADR380 R4). A maker of machines sells by order and has no
-    /// market of the period, so without it such a maker was never found to have a buyer. Its test of inputs counts a
-    /// supplier that lacks nothing but buyers for what all its machines could make, not for its plan alone, which
-    /// follows what it sold (ADR380 R5). `false` keeps bytes.
+    /// it holds, as it counts what its markets turned away (D261225-stopped-plant-counts-orders-could-not R1). A
+    /// maker of machines sells by order and has no market of the period, so without it such a maker was never found
+    /// to have a buyer. Its test of inputs counts a supplier that lacks nothing but buyers for what all its machines
+    /// could make, not for its plan alone, which follows what it sold (D261225-stopped-plant-counts-orders-could-not
+    /// R2). `false` keeps bytes.
     pub restart_counts_orders_and_idle_machines: bool,
     /// The restart prices an input nobody offers at nothing (PER-370): a batch's cost counts an input that has no
     /// restocking row and no offer anywhere (a resource deposit) as free, so a maker that draws on one is tested
@@ -170,11 +171,11 @@ pub struct MarketClearingPolicy {
     /// the provider keeps its people for the workplace's return. A workplace with no hours withheld bids for its
     /// whole requirement. `false` bids for the whole requirement and keeps bytes.
     pub services_follow_hours_worked: bool,
-    /// The bound on hiring reads the services a workplace was refused (ADR392 B15): a private maker that asked its
-    /// providers of a service it uses for more than it got in the closed period hires for what it got and half of
-    /// what it was refused, and for one batch at least. A public provider keeps its staff as before. Without it a
-    /// maker counted on what every provider in the country plans, and went on paying a whole crew and its other
-    /// services while it had no space to work in. `false` keeps bytes.
+    /// The bound on hiring reads the services a workplace was refused (D261225-workplace-refused-service-hires-less):
+    /// a private maker that asked its providers of a service it uses for more than it got in the closed period hires
+    /// for what it got and half of what it was refused, and for one batch at least. A public provider keeps its staff
+    /// as before. Without it a maker counted on what every provider in the country plans, and went on paying a whole
+    /// crew and its other services while it had no space to work in. `false` keeps bytes.
     pub hiring_reads_refused_services: bool,
     /// Workplaces' standing orders first (PER-395): in a service market whose supply covers less than half of what
     /// its buyers ask, each workplace's request for a service it uses is served at the posted price before anyone

@@ -590,17 +590,19 @@ market_clearing:
     failing the test. The input can be had when the sum covers what one batch lacks. A catalog that does not
     set the flag reads a good's first replenishment row alone and fails on a supplier that does not make it
   ADR380_restart_counts_orders_and_idle_machines: >-
-    one asking and no stored field, read only where the restart is asked (ADR380 R4 and R5). Where it is set, what a maker's
-    buyers were turned away from, in the restart's test and in the owners' wages of a workplace without cash
-    (PER370_owners_put_in_wages), is what its markets of the closed period turned away and what its buyers have on
-    order with it after the close and it has not sent, less the stock it holds of the product, never under 0. A maker of
-    machines sells by order and clears no market, so without it its test found no buyer. A merchant's lines read its
-    markets alone. In the test of inputs, a supplier that works and made the input in the closed period counts for the
-    batches its machines can run in the next period where the bound on hiring leaves its plan whole, and for what the
-    bound leaves of its plan where it does not, less what its other buyers took; without the flag it counts for its
-    plan alone. A catalog that sets the flag writes u16 54 after version 50 where that is written, else after every
-    version before it, and before every other version, then the bytes the same catalog writes without it. A catalog that
-    does not set the flag reads the markets alone
+    one asking and no stored field, read only where the restart is asked
+    (D261225-stopped-plant-counts-orders-could-not). Where it is set, what a maker's buyers were turned away
+    from, in the restart's test and in the owners' wages of a workplace without cash
+    (PER370_owners_put_in_wages), is what its markets of the closed period turned away and what its buyers
+    have on order with it after the close and it has not sent, less the stock it holds of the product, never
+    under 0. A maker of machines sells by order and clears no market, so without it its test found no buyer. A
+    merchant's lines read its markets alone. In the test of inputs, a supplier that works and made the input
+    in the closed period counts for the batches its machines can run in the next period where the bound on
+    hiring leaves its plan whole, and for what the bound leaves of its plan where it does not, less what its
+    other buyers took; without the flag it counts for its plan alone. A catalog that sets the flag writes u16
+    54 after version 50 where that is written, else after every version before it, and before every other
+    version, then the bytes the same catalog writes without it. A catalog that does not set the flag reads the
+    markets alone
   PER370_restart_prices_unoffered_input_free: >-
     one asking and no stored field. One batch's cost of a maker, as the restart and the raise of resting prices
     read it, counts at price zero an input that has no service input row of the workplace, no offer of any
@@ -716,14 +718,15 @@ market_clearing:
     quote that the provider's next plan reads. A workplace with no hours withheld, a household and a catalog
     that does not set the flag bid for the whole share
   ADR392_hiring_reads_refused_services: >-
-    one asking and no stored field, read only where the bound on hiring is asked (ADR392 B15). Where it is set, a
-    maker that is not a public provision and that asked its own providers of a service it uses for more than all
-    providers performed for it in the closed period is bound, beside every other limit, to the batches that service
-    feeds at what was performed and half of the rest, rounded up, and to one batch at least. What it asked is the
-    requested quantity of its own orders; an order at another provider asks for the same units again and counts for
-    what it performed alone. A catalog that sets the flag writes u16 55 after version 50 where that is written, else
-    after every version before it, and before every other version, then the bytes the same catalog writes without
-    it. A catalog that does not set the flag is bound by what every provider plans alone
+    one asking and no stored field, read only where the bound on hiring is asked
+    (D261225-workplace-refused-service-hires-less). Where it is set, a maker that is not a public provision
+    and that asked its own providers of a service it uses for more than all providers performed for it in the
+    closed period is bound, beside every other limit, to the batches that service feeds at what was performed
+    and half of the rest, rounded up, and to one batch at least. What it asked is the requested quantity of
+    its own orders; an order at another provider asks for the same units again and counts for what it
+    performed alone. A catalog that sets the flag writes u16 55 after version 50 where that is written, else
+    after every version before it, and before every other version, then the bytes the same catalog writes
+    without it. A catalog that does not set the flag is bound by what every provider plans alone
   PER395_services_serve_workplaces_first: >-
     one asking and no stored field. Where it is set, in each service market with a supply that covers less than
     half of what its bidders ask (supply x 1000000 < asks x 500000, the asks read as the stage's shortage reads

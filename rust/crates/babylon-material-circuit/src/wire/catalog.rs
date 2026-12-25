@@ -180,8 +180,8 @@ const HANDS_PAY_CATALOG_SCHEMA_VERSION: u16 = 50;
 const SOONEST_MAKER_CATALOG_SCHEMA_VERSION: u16 = 51;
 
 /// `others_only_while_shut` (ADR466 R4): a catalog with an equipment policy that sets it writes this version last of
-/// these switches' and before every other version, then every byte the same catalog writes without it, then a tail with the
-/// processes of those policies. 52 is the same rule for goods (ADR392 B13).
+/// these switches' and before every other version, then every byte the same catalog writes without it, then a tail
+/// with the processes of those policies. 52 is the same rule for goods (ADR392 B13).
 const OTHERS_ONLY_WHILE_SHUT_CATALOG_SCHEMA_VERSION: u16 = 53;
 
 /// The processes whose equipment policy keeps to its own maker while the way to it is open, in process order.
@@ -205,14 +205,16 @@ fn kept_to_own_maker(catalog: &MaterialCatalogDefinition) -> Vec<ProcessId> {
 /// catalog writes without it. 51 is the same rule for machines (ADR466).
 const RESTOCK_SOONEST_CATALOG_SCHEMA_VERSION: u16 = 52;
 
-/// `restart_counts_orders_and_idle_machines` (ADR380 R4 and R5): a market policy that sets the switch writes this
-/// version after 50 where that is written, else after every version before it, and before every other version, then
-/// every byte the same catalog writes without it. 51 to 53 are other rules' (ADR466 and ADR392 B13).
+/// `restart_counts_orders_and_idle_machines` (D261225-stopped-plant-counts-orders-could-not): a market policy that
+/// sets the switch writes this version after 50 where that is written, else after every version before it, and before
+/// every other version, then every byte the same catalog writes without it. 51 to 53 are other rules' (ADR466 and
+/// ADR392 B13).
 const RESTART_ORDERS_CATALOG_SCHEMA_VERSION: u16 = 54;
 
-/// `hiring_reads_refused_services` (ADR392 B15): a market policy that sets the switch writes this version after 50 where
-/// that is written, else after every version before it, and before every other version, then every byte the same
-/// catalog writes without it. 51 to 54 are other rules' (ADR466, ADR392 B13 and ADR380 R4).
+/// `hiring_reads_refused_services` (D261225-workplace-refused-service-hires-less): a market policy that sets the
+/// switch writes this version after 50 where that is written, else after every version before it, and before every
+/// other version, then every byte the same catalog writes without it. 51 to 54 are other rules' (ADR466, ADR392 B13
+/// and ADR380 R4).
 const REFUSED_SERVICES_CATALOG_SCHEMA_VERSION: u16 = 55;
 
 /// The bytes of a market policy's public debt terms, written last where it carries them: the base rate, the step,

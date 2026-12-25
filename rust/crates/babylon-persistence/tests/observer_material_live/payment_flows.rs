@@ -365,8 +365,8 @@ pub(super) fn national(
     assert_eq!(stored, replayed);
     assert_eq!(stored.companies.len(), 99);
     check_selected_company(observer, &mut sql, campaign, &stored);
-    check_county_counterparties(&source, moves, observer, campaign);
-    check_place_payments(&source, moves, observer, campaign, foundation.digest());
+    let frame = (campaign, foundation.digest());
+    check_places(&source, moves, &mut sql, observer, frame);
     q.offset = 20;
     let next = observer
         .economic_payment_flows(campaign, &q)
@@ -1188,6 +1188,82 @@ fn check_place_payments(
     assert_eq!(found, expected);
     assert_eq!(
         observer.place_payments_for_frame(campaign, 1, place, &foundation, &"0".repeat(64)),
+        Err(JournalError::SourceChanged)
+    );
+}
+
+/// The payments of one county, of one place and of the whole country.
+fn check_places(
+    source: &EconomicPaymentPeriod,
+    moves: &[MoneyMovement],
+    sql: &mut Client,
+    observer: &ObserverEconomyReader,
+    (campaign, foundation): (CampaignId, [u8; 32]),
+) {
+    check_county_counterparties(source, moves, observer, campaign);
+    check_place_payments(source, moves, observer, campaign, foundation);
+    check_country_money(source, moves, sql, observer, campaign, foundation);
+}
+
+/// What moved between every two places comes to what the settlements themselves say, and the books of each place
+/// to the closing statements of its businesses.
+fn check_country_money(
+    source: &EconomicPaymentPeriod,
+    moves: &[MoneyMovement],
+    sql: &mut Client,
+    observer: &ObserverEconomyReader,
+    campaign: CampaignId,
+    foundation: [u8; 32],
+) {
+    let hash = *source.source.identity.tick_content_hash().as_bytes();
+    let [foundation, hash] = [foundation, hash].map(super::identity_hex);
+    let stands: BTreeMap<_, _> = source
+        .accounts
+        .iter()
+        .map(|a| ((a.account.kind.as_str(), a.account.id), &a.location))
+        .collect();
+    let mut expected = BTreeMap::<(Option<String>, Option<String>, String), u128>::new();
+    for s in &source.settlements {
+        let from = stands[&(s.payer.kind.as_str(), s.payer.id)];
+        let to = stands[&(s.recipient.kind.as_str(), s.recipient.id)];
+        let payment = &moves[usize::try_from(s.ordinal).expect("ordinal")];
+        let amount = u128::try_from(micros(&payment.amount_micros)).expect("a payment is positive");
+        *expected
+            .entry((from.clone(), to.clone(), format!("{:?}", payment.purpose)))
+            .or_default() += amount;
+    }
+    let read = observer
+        .country_money_for_frame(campaign, 1, &foundation, &hash)
+        .expect("the country's money");
+    let mut found = BTreeMap::new();
+    for row in &read.flows {
+        let [from, to] = [row.from, row.to].map(|end| end.map(|end| end.to_string()));
+        *found
+            .entry((from, to, format!("{:?}", row.purpose)))
+            .or_default() += row.amount_micros;
+    }
+    assert_eq!(found, expected);
+    let all: String = sql
+        .query_one(
+            "SELECT sum(closing_cash_micros+closing_purchase_reserves_micros+closing_payroll_reserves_micros\
+             +closing_inventory_micros)::text FROM public.v_observer_site_statement_v1 \
+             WHERE campaign_id=$1 AND resolve_tick=1",
+            &[campaign.as_uuid()],
+        )
+        .expect("the closing statements")
+        .get(0);
+    let held: u128 = read
+        .books
+        .iter()
+        .map(|place| place.cash.closing + place.stock.closing)
+        .sum();
+    assert_eq!(held.to_string(), all);
+    assert!(read
+        .books
+        .windows(2)
+        .all(|pair| pair[0].place != pair[1].place));
+    assert_eq!(
+        observer.country_money_for_frame(campaign, 1, &foundation, &"0".repeat(64)),
         Err(JournalError::SourceChanged)
     );
 }

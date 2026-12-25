@@ -133,7 +133,7 @@ pub(crate) struct SceneNote;
 
 /// The box of a kit text that the overlay places in its own rectangle, this far from its
 /// left and its lower edge. A label takes `Val::Auto` for both, and follows its node.
-pub(super) fn pinned(left: Val, bottom: Val) -> impl Bundle {
+pub(crate) fn pinned(left: Val, bottom: Val) -> impl Bundle {
     Node {
         padding: UiRect::axes(px(SLIP_PADDING), Val::ZERO),
         position_type: PositionType::Absolute,
@@ -143,11 +143,11 @@ pub(super) fn pinned(left: Val, bottom: Val) -> impl Bundle {
     }
 }
 
-/// The surface over the scene that holds the words of one side of the plate, and leaves with it.
-pub(super) fn overlay(side: ClassesPlate) -> impl Bundle {
+/// The surface over a scene that holds its words, and leaves with the state it is shown in.
+pub(crate) fn overlay(surface: SurfaceId, state: impl States) -> impl Bundle {
     (
-        KitSurface(SurfaceId::ClassHypergraph),
-        DespawnOnExit(side),
+        KitSurface(surface),
+        DespawnOnExit(state),
         Pickable::IGNORE,
         Node {
             position_type: PositionType::Absolute,
@@ -163,7 +163,7 @@ fn open(mut commands: Commands) {
     commands.spawn((
         ClassesOverlay,
         Shown::Nothing,
-        overlay(ClassesPlate::Economy),
+        overlay(SurfaceId::ClassHypergraph, ClassesPlate::Economy),
     ));
 }
 
@@ -485,7 +485,7 @@ pub(crate) fn label_corner(anchor: Vec2, size: Vec2, reach: f32, bounds: Rect) -
     corner.clamp(Vec2::ZERO, room)
 }
 
-pub(super) fn set_box(node: &mut Mut<Node>, corner: Vec2, size: Option<Vec2>) {
+pub(crate) fn set_box(node: &mut Mut<Node>, corner: Vec2, size: Option<Vec2>) {
     let (left, top) = (px(corner.x), px(corner.y));
     if node.left != left || node.top != top {
         node.left = left;

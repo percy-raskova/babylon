@@ -19,8 +19,8 @@ use super::plugin::NavigationPlugin;
 use super::reducer::{self, NavigationRefusals};
 use super::snapshot::NavigationSnapshot;
 use super::state::{
-    ClassesRail, Launch, MapRail, OrganizerInspector, Perspective, ProductionRail, TitleMenu,
-    Workspace,
+    CirculationRail, ClassesRail, Launch, MapRail, OrganizerInspector, Perspective, ProductionRail,
+    TitleMenu, Workspace,
 };
 use crate::observer::ObserverSession;
 use crate::observer_io::ObserverSet;
@@ -107,6 +107,8 @@ pub(crate) fn places() -> Vec<Place> {
         Place::Organizer(OrganizerInspector::History),
         Place::CLASSES,
         Place::Classes(ClassesRail::History),
+        Place::CIRCULATION,
+        Place::Circulation(CirculationRail::History),
     ]
 }
 
@@ -171,6 +173,7 @@ pub(crate) fn put_at(app: &mut App, target: NavigationSnapshot) {
     set_next(world, target.production_rail());
     set_next(world, target.organizer_inspector());
     set_next(world, target.classes_rail());
+    set_next(world, target.circulation_rail());
     world.run_schedule(StateTransition);
     set_next(world, target.popover());
     world.run_schedule(StateTransition);

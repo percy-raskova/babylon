@@ -208,7 +208,9 @@ fn readings(founding: &ViewFounding, period: &ClosingPeriod<'_>) -> Result<Frame
             opening: period.session.material(),
             register: period.closing.material().register(),
             receipts: period.receipts,
-            orders: &CompanyOrders::read(GraphNodeView::from(graph.result_stable_graph()).node_f64)?,
+            orders: &CompanyOrders::read(
+                GraphNodeView::from(graph.result_stable_graph()).node_f64,
+            )?,
         },
     )
 }

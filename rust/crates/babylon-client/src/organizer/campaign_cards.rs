@@ -272,9 +272,12 @@ impl Race<'_> {
             .as_ref()
             .and_then(|notice| Some(super::prisons::name(Some(notice), notice.work?.prison)));
         let on_land = self.view.common_land.is_some_and(|land| land.ordered);
-        // An order to a prison or to common land stands over the campaign's own.
+        let at_strike = self.view.strike_help.as_ref().and_then(|help| help.sent_to);
+        // An order to a prison, to common land or to a strike stands over the campaign's own.
         let go = if on_land {
             Some(OrganizerMemberHours::CommonLand)
+        } else if let Some(place) = at_strike {
+            Some(OrganizerMemberHours::Strike(place))
         } else {
             self.campaign.map(|campaign| campaign.members_to)
         };
@@ -291,6 +294,11 @@ impl Race<'_> {
             ),
             Some(OrganizerMemberHours::CommonLand) => (
                 Some("They tend common land."),
+                OrganizerMemberHours::Workplaces,
+                "Send them back to work",
+            ),
+            Some(OrganizerMemberHours::Strike(_)) => (
+                Some("They give their hours to the strike at another workplace."),
                 OrganizerMemberHours::Workplaces,
                 "Send them back to work",
             ),

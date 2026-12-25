@@ -159,35 +159,54 @@ pub struct SocialTie {
 }
 
 /// What an act is.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum ActKind {
-    Strike {
-        /// How it stands or how it ended.
-        end: StrikeEnd,
-    },
+    Strike,
 }
 
-/// What one group gave to an act.
+/// One workplace of an act, and how the act went there.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ActPlace {
+    /// The local name of the tie that holds the act here on the graph, the same from one period to the next.
+    pub id: String,
+    pub place: SocialPlace,
+    /// The first period of it here.
+    pub began: u64,
+    pub periods: Figure,
+    /// How it stands here, or how it ended.
+    pub end: StrikeEnd,
+}
+
+/// What one group gave to an act at one workplace.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ActPart {
     pub home: FinalDemandPrincipalId,
+    pub place: SocialPlace,
     pub hours: Figure,
     pub periods: Figure,
 }
 
-/// An act that groups took part in together, one tie among all of them.
+/// An act that groups took part in together, one tie among all of them: a strike that spread is one act with several
+/// workplaces, and never one for each (ADR506).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SocialAct {
-    /// The local name of the act's own tie on the graph, the same from one period to the next.
-    pub id: String,
     pub kind: ActKind,
-    /// The workplaces it is at, in the order of their ids; never empty.
-    pub places: Vec<SocialPlace>,
-    /// The first period of it.
-    pub began: u64,
-    pub periods: Figure,
-    /// Every group in it, of this county or another, in the order of their ids.
+    /// The period in which the organization called it, or the first period of it where nobody did.
+    pub called: u64,
+    /// The workplaces it came to that somebody of this county was in it at, the earliest first; never empty.
+    pub places: Vec<ActPlace>,
+    /// What every group in it gave, of this county or another, by group and then workplace.
     pub parts: Vec<ActPart>,
+}
+
+impl SocialAct {
+    /// Whether it still stands anywhere.
+    #[must_use]
+    pub fn stands(&self) -> bool {
+        self.places
+            .iter()
+            .any(|here| here.end == StrikeEnd::Standing)
+    }
 }
 
 /// Who pulls on a group.
@@ -245,7 +264,7 @@ pub struct SocialGraph {
     pub groups: Vec<SocialGroup>,
     /// In the order of [`TieKind`], then by ends.
     pub ties: Vec<SocialTie>,
-    /// By first period, then by name.
+    /// By the period they were called in, then by their first tie's name.
     pub acts: Vec<SocialAct>,
     /// By the group pulled, then by source. A pull of nothing is left out.
     pub pulls: Vec<SocialPull>,
@@ -325,6 +344,7 @@ impl SocialNames {
 const STRIKE: &str = "STRIKE";
 const BEGAN: &str = "strike/began";
 const TURNS: &str = "strike/turns";
+const CALLED: &str = "strike/called";
 const END: &str = "strike/end";
 const HOURS: &str = "strike/hours";
 const TURNS_OUT: &str = "strike/turns-out";
@@ -510,54 +530,71 @@ fn extraction(
         .collect()
 }
 
+/// The acts that the strikes of `strikes` are parts of. Every tie of a strike that spread names the period the whole of it
+/// was called in, and people come out in a later one. A walkout nobody called names its own first period: it is an act by
+/// itself, whatever else began then.
 fn acts(strikes: &[StoredHyperedge], names: &SocialNames) -> Reading<Vec<SocialAct>> {
-    let mut acts = strikes
+    let mut acts: BTreeMap<(u64, Option<&str>), SocialAct> = BTreeMap::new();
+    for strike in strikes {
+        let (here, parts) = strike_at(strike, names)?;
+        let called = super::amount(&strike.values, CALLED)?;
+        if called > here.began {
+            return Err(REFUSED);
+        }
+        let alone = (called == here.began).then_some(strike.local_name.as_str());
+        let act = acts.entry((called, alone)).or_insert_with(|| SocialAct {
+            kind: ActKind::Strike,
+            called,
+            places: Vec::new(),
+            parts: Vec::new(),
+        });
+        act.places.push(here);
+        act.parts.extend(parts);
+    }
+    let mut acts: Vec<SocialAct> = acts.into_values().collect();
+    for act in &mut acts {
+        act.places
+            .sort_by(|a, b| (a.began, a.place, &a.id).cmp(&(b.began, b.place, &b.id)));
+        act.parts.sort_by_key(|part| (part.home, part.place));
+    }
+    Ok(acts)
+}
+
+/// How a strike went at the workplace of its tie, and what each group gave to it there.
+fn strike_at(strike: &StoredHyperedge, names: &SocialNames) -> Reading<(ActPlace, Vec<ActPart>)> {
+    let mut at = strike
+        .members
         .iter()
-        .map(|strike| {
-            let mut places = Vec::new();
-            let mut parts = Vec::new();
-            for member in &strike.members {
-                if let Some(place) = names.places.get(&member.name) {
-                    places.push(*place);
-                    continue;
-                }
-                let figure = |field, unit| {
-                    Ok(Figure::new(
-                        super::amount(&member.values, field)?,
-                        unit,
-                        FigureBook::Strikes,
-                    ))
-                };
-                parts.push(ActPart {
-                    home: names.home(&member.name)?,
-                    hours: figure(HOURS, FigureUnit::Hours)?,
-                    periods: figure(TURNS_OUT, FigureUnit::Periods)?,
-                });
-            }
-            if places.is_empty() {
-                return Err(REFUSED);
-            }
-            places.sort();
-            parts.sort_by_key(|part| part.home);
-            let end = usize::try_from(super::amount(&strike.values, END)?).map_err(|_| REFUSED)?;
-            Ok(SocialAct {
-                id: strike.local_name.clone(),
-                kind: ActKind::Strike {
-                    end: *ENDS.get(end).ok_or(REFUSED)?,
-                },
-                places,
-                began: super::amount(&strike.values, BEGAN)?,
-                periods: Figure::new(
-                    super::amount(&strike.values, TURNS)?,
+        .filter_map(|member| names.places.get(&member.name));
+    let (Some(place), None) = (at.next(), at.next()) else {
+        return Err(REFUSED);
+    };
+    let figure = |amount, unit| Figure::new(amount, unit, FigureBook::Strikes);
+    let parts = strike
+        .members
+        .iter()
+        .filter(|member| !names.places.contains_key(&member.name))
+        .map(|member| {
+            Ok(ActPart {
+                home: names.home(&member.name)?,
+                place: *place,
+                hours: figure(super::amount(&member.values, HOURS)?, FigureUnit::Hours),
+                periods: figure(
+                    super::amount(&member.values, TURNS_OUT)?,
                     FigureUnit::Periods,
-                    FigureBook::Strikes,
                 ),
-                parts,
             })
         })
         .collect::<Reading<Vec<_>>>()?;
-    acts.sort_by(|a, b| (a.began, &a.id).cmp(&(b.began, &b.id)));
-    Ok(acts)
+    let end = usize::try_from(super::amount(&strike.values, END)?).map_err(|_| REFUSED)?;
+    let here = ActPlace {
+        id: strike.local_name.clone(),
+        place: *place,
+        began: super::amount(&strike.values, BEGAN)?,
+        periods: figure(super::amount(&strike.values, TURNS)?, FigureUnit::Periods),
+        end: *ENDS.get(end).ok_or(REFUSED)?,
+    };
+    Ok((here, parts))
 }
 
 /// Φ of each class that is paid for its labour.

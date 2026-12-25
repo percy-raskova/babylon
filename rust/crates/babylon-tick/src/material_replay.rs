@@ -42,7 +42,7 @@ use babylon_practice_contract::CountyGovernmentTerms;
 use babylon_practice_contract::EventError;
 use babylon_practice_contract::PublicVenueHistory;
 use babylon_practice_contract::StateForces;
-use babylon_practice_contract::{EngagementInformant, EngagementSanctuary};
+use babylon_practice_contract::{EngagementInformant, EngagementSanctuary, OrganizerState};
 use babylon_practice_contract::{FactionGround, FactionPlace};
 pub use portfolios::CompanyGraphError;
 use std::borrow::Cow;
@@ -913,6 +913,7 @@ impl MaterialBaseInputs<'_> {
             period,
             withheld: &withheld_of(transition),
             ended: &|site| strike_reading::how_it_ended(self.opening, site, period),
+            called: &|site| strike_reading::first_called(self.opening, site),
         };
         let (receipts, shape) =
             strike_reading::apply_strike_reading(graph, context, self.labor, Some(room), books)
@@ -1701,17 +1702,19 @@ impl<G: GraphSubstrate + CanonicalState + AllocatorState + DetachedCopy> Materia
                 (Some(config), Some(state)) => PayFightAsks::of(config, state),
                 _ => PayFightAsks::default(),
             };
-            // The call as the period opened: one withdrawn in it still stood through its stoppage.
-            let stood = self
+            // The calls as the period opened: one withdrawn in it still stood through its stoppage.
+            let stood: Vec<_> = self
                 .material
                 .organizer_state()
-                .and_then(|state| state.strike_call);
+                .into_iter()
+                .flat_map(OrganizerState::standing_calls)
+                .collect();
             // The contracts' dates of this close, read as the period opened, as the close's staffing read them.
             let renewing = self.material.contract_dates(commitment).renewing;
             Some(material.weigh_pay_fight(
                 &self.catalog,
                 &asks,
-                stood,
+                &stood,
                 &renewing,
                 self.graph.stable_resolver(),
             )?)

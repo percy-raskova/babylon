@@ -1121,7 +1121,7 @@ pub fn resolve_organizer_practice_with_time(
                     super::agitation::spend_for_call(config, &mut next, asked_steps)?;
                     // The line held when the call is put, after this period's upkeep.
                     let line = next.doctrine.as_ref().and_then(DoctrineBook::strike_line);
-                    next.strike_call = Some(OrganizerStrikeCall {
+                    next.put_call(OrganizerStrikeCall {
                         asked_steps,
                         called_period: facts.period,
                         workplace,
@@ -1151,7 +1151,7 @@ pub fn resolve_organizer_practice_with_time(
         next.standing.paused_reason = Some(OrganizerPauseReason::Explicit);
         receipt.outcome = OrganizerOutcome::StandingPaused;
     } else if choice == OrganizerChoice::WithdrawStrike {
-        next.strike_call = None;
+        next.end_strike();
         receipt.outcome = OrganizerOutcome::StrikeWithdrawn;
     } else if let OrganizerChoice::SendMembers { to } = choice {
         super::campaign::send_members(config, &mut next, to, facts.period)?;
@@ -1159,6 +1159,7 @@ pub fn resolve_organizer_practice_with_time(
     } else if let OrganizerChoice::SendToPrison { work } = choice {
         next.prison_work = work;
         next.members_on_common_land = false;
+        next.members_at_strike = None;
         receipt.outcome = OrganizerOutcome::MembersSent;
     } else if required > super::contract::committed_hours(config, config.controlled_actor_id)? {
         // A saved practice can lose eligibility between periods; no invented

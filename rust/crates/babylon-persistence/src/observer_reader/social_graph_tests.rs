@@ -2,8 +2,8 @@
 
 use super::super::tests as rows;
 use super::{
-    ActKind, ActPart, CrewSide, Figure, FigureBook, FigureUnit, PullSource, SocialCrew,
-    SocialGraph, SocialNames, SocialPlace, SocialTie, SocialTransfer, TieEnd, TieKind,
+    ActKind, CrewSide, Figure, FigureBook, FigureUnit, PullSource, SocialCrew, SocialGraph,
+    SocialNames, SocialPlace, SocialTie, SocialTransfer, TieEnd, TieKind,
 };
 use crate::observer_reader::class_graph::{StoredClassGraph, StoredHyperedge};
 use crate::observer_reader::{ClassRelation, MovementStanding, ObserverEconomyError};
@@ -57,8 +57,13 @@ fn names() -> SocialNames {
     }
 }
 
-fn strike(name: &str, end: f64, members: &[(&str, f64, f64)]) -> StoredHyperedge {
-    let mut all = vec![rows::anchor("plant")];
+/// A strike at `at` in periods 7 and 8 that was called in `called`.
+fn strike(
+    name: &str,
+    (at, called, end): (&str, f64, f64),
+    members: &[(&str, f64, f64)],
+) -> StoredHyperedge {
+    let mut all = vec![rows::anchor(at)];
     all.extend(members.iter().map(|(home, hours, turns)| {
         rows::member(
             home,
@@ -69,6 +74,7 @@ fn strike(name: &str, end: f64, members: &[(&str, f64, f64)]) -> StoredHyperedge
         local_name: name.to_owned(),
         values: rows::values(&[
             ("strike/began", 7.0),
+            ("strike/called", called),
             ("strike/turns", 2.0),
             ("strike/end", end),
         ]),
@@ -174,55 +180,87 @@ fn a_workplace_is_split_where_it_has_people_on_both_sides_of_the_line() {
     );
 }
 
+/// The strike called in period 6 stands at the plant and won at the depot: one act of three groups at two workplaces. What
+/// began in the same period with nobody's call is another act at each place.
 #[test]
-fn a_strike_is_one_act_of_everyone_in_it_with_the_hours_each_gave() {
+fn a_strike_that_spread_is_one_act_of_everyone_in_it() {
     let read = read_with(
         &rows::stored(),
         &[
-            strike("strike-m9", 0.0, &[("h2", 20.0, 1.0), ("h1", 300.0, 2.0)]),
-            strike("strike-m4", 1.0, &[("x9", 8.0, 1.0), ("h1", 40.0, 1.0)]),
+            strike(
+                "strike-m9",
+                ("plant", 6.0, 0.0),
+                &[("h2", 20.0, 1.0), ("h1", 300.0, 2.0)],
+            ),
+            strike(
+                "strike-m4",
+                ("depot", 6.0, 1.0),
+                &[("x9", 8.0, 1.0), ("h1", 40.0, 1.0)],
+            ),
+            strike("strike-m5", ("plant", 7.0, 3.0), &[("h2", 5.0, 1.0)]),
+            strike("strike-m6", ("depot", 7.0, 3.0), &[("h1", 5.0, 1.0)]),
         ],
     );
-    let part = |id, hours, periods| ActPart {
-        home: home(id),
-        hours: Figure {
-            amount: hours,
-            unit: FigureUnit::Hours,
-            book: FigureBook::Strikes,
-        },
-        periods: Figure {
-            amount: periods,
-            unit: FigureUnit::Periods,
-            book: FigureBook::Strikes,
-        },
+    let [act, one, other] = &read.acts[..] else {
+        panic!("one strike and two walkouts: {:?}", read.acts);
     };
-    let [won, standing] = &read.acts[..] else {
-        panic!("two strikes: {:?}", read.acts);
-    };
-    assert_eq!(
-        (won.id.as_str(), standing.id.as_str()),
-        ("strike-m4", "strike-m9")
+    assert_eq!((act.kind, act.called), (ActKind::Strike, 6));
+    assert!(
+        act.stands(),
+        "it won at one workplace and stands at the other"
     );
+    let mut at: Vec<_> = act
+        .places
+        .iter()
+        .map(|here| (here.place, here.id.as_str(), here.end, here.periods.amount))
+        .collect();
+    at.sort_by_key(|row| row.1);
+    let (plant, depot) = (names().places["plant"], names().places["depot"]);
     assert_eq!(
-        won.kind,
-        ActKind::Strike {
-            end: StrikeEnd::Won
-        }
+        at,
+        [
+            (depot, "strike-m4", StrikeEnd::Won, 2),
+            (plant, "strike-m9", StrikeEnd::Standing, 2),
+        ]
     );
+    let mut gave: Vec<_> = act
+        .parts
+        .iter()
+        .map(|part| {
+            (
+                part.home,
+                part.place,
+                part.hours.amount,
+                part.periods.amount,
+            )
+        })
+        .collect();
+    gave.sort_by_key(|row| row.2);
     assert_eq!(
-        won.parts,
-        [part(1, 40, 1), part(9, 8, 1)],
+        gave,
+        [
+            (home(9), depot, 8, 1),
+            (home(2), plant, 20, 1),
+            (home(1), depot, 40, 1),
+            (home(1), plant, 300, 2),
+        ],
         "people from another county are in it as the others are"
     );
-    assert_eq!(
-        standing.kind,
-        ActKind::Strike {
-            end: StrikeEnd::Standing
-        }
+    assert_eq!((one.places.len(), other.places.len()), (1, 1));
+    assert!(!one.stands() && !other.stands());
+}
+
+#[test]
+#[should_panic(expected = "the stored rows are whole")]
+fn a_strike_is_never_called_after_people_came_out() {
+    read_with(
+        &rows::stored(),
+        &[strike(
+            "strike-m9",
+            ("plant", 8.0, 0.0),
+            &[("h2", 20.0, 1.0)],
+        )],
     );
-    assert_eq!(standing.parts, [part(1, 300, 2), part(2, 20, 1)]);
-    assert_eq!((standing.began, standing.periods.amount), (7, 2));
-    assert_eq!(standing.places, [place(1)]);
 }
 
 #[test]
@@ -316,7 +354,11 @@ fn a_name_the_campaign_never_opened_with_refuses_the_reading() {
         super::read(
             rows::wayne(),
             &rows::stored(),
-            &[strike("strike-m1", 0.0, &[("h1", 1.0, 1.0)])],
+            &[strike(
+                "strike-m1",
+                ("plant", 6.0, 0.0),
+                &[("h1", 1.0, 1.0)],
+            )],
             &names,
         )
     };
@@ -334,7 +376,7 @@ fn a_name_the_campaign_never_opened_with_refuses_the_reading() {
         read_without(|names| names.companies.retain(|name, _| name != "c03")),
         refused
     );
-    let unknown_end = strike("strike-m1", 4.0, &[("h1", 1.0, 1.0)]);
+    let unknown_end = strike("strike-m1", ("plant", 6.0, 4.0), &[("h1", 1.0, 1.0)]);
     assert_eq!(
         super::read(rows::wayne(), &rows::stored(), &[unknown_end], &names()),
         refused

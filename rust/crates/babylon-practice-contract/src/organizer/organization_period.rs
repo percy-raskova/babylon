@@ -50,7 +50,7 @@ use super::{
 use super::{
     OrganizationBrought, OrganizationContract, OrganizationOffTheJobFacts,
     OrganizerMemberContactHours, OrganizerMemberContacts, OrganizerOrganizingDemand,
-    OrganizerPrisonWork, OrganizerStrikeCall, ORGANIZING_DEMAND_STEPS,
+    OrganizerPrisonWork, ORGANIZING_DEMAND_STEPS,
 };
 use crate::{
     AgendaItemId, AssignedWorkObservation, BenefitKind, CausalEvent, Detention,
@@ -781,7 +781,7 @@ fn completed_contact(
 fn demands_after(
     book: &OrganizationBook,
     entries: &OrganizerPeriodJournalEntries,
-    call: Option<OrganizerStrikeCall>,
+    called: &[OrganizerStrikeTerms],
     period: u64,
 ) -> Vec<OrganizerOrganizingDemand> {
     let mut rows: BTreeMap<([u8; 32], [u8; 32]), OrganizerOrganizingDemand> = book
@@ -805,9 +805,8 @@ fn demands_after(
             }
         }
     }
-    let called = call.and_then(|call| call.workplace);
     rows.into_values()
-        .filter(|row| Some(row.workplace) != called && row.stands_after(period))
+        .filter(|row| !called.contains(&row.workplace) && row.stands_after(period))
         .collect()
 }
 
@@ -893,6 +892,38 @@ fn contact_offers(
         }
     }
     Ok(offers)
+}
+
+/// `offers` once the members are sent to a strike: those of a workplace where it doesn't stand are made where they
+/// were sent, in member order (ADR506 R7). With no such order they stay as they are.
+fn offers_at_the_strike(
+    config: &OrganizerConfig,
+    state: &OrganizerState,
+    mut offers: ContactOffers,
+) -> ContactOffers {
+    let OrganizerMemberHours::Strike(to) = super::campaign::members_go(config, state) else {
+        return offers;
+    };
+    let struck: BTreeSet<Place> = super::strike_stands_at(config, state)
+        .into_iter()
+        .map(|at| (at.site_id, at.unit_id))
+        .collect();
+    let elsewhere: Vec<Place> = offers
+        .keys()
+        .filter(|place| !struck.contains(*place))
+        .copied()
+        .collect();
+    let sent: Vec<ContactOffer> = elsewhere
+        .iter()
+        .filter_map(|place| offers.remove(place))
+        .flatten()
+        .collect();
+    if !sent.is_empty() {
+        let there = offers.entry((to.site_id, to.unit_id)).or_default();
+        there.extend(sent);
+        there.sort_by_key(|offer| offer.member);
+    }
+    offers
 }
 
 /// The receipt identity of the contacts the member slices at one workplace made in `period`.
@@ -983,13 +1014,18 @@ fn reach_the_workplaces(
         let receipt = member_contacts_receipt(config, state.period, place.0, place.1)?;
         // At doors the members' hours reach households of the home district, not of their
         // workplace, and common land and a prison have room for them all: no workplace's count limits them and
-        // they invite nobody there.
-        let left_to_reach =
-            if reach.at_prison.is_none() && reach.members_go == OrganizerMemberHours::Workplaces {
+        // they invite nobody there. Where members of other workplaces give their hours to the strike, they all talk
+        // with everyone who works there, joined or not, and first with those who haven't (ADR506).
+        let left_to_reach = match reach.members_go {
+            _ if reach.at_prison.is_some() => u64::MAX,
+            OrganizerMemberHours::Doors | OrganizerMemberHours::CommonLand => u64::MAX,
+            OrganizerMemberHours::Strike(to) if (to.site_id, to.unit_id) == place => {
+                workers_at(pools, place)? - spent
+            }
+            OrganizerMemberHours::Strike(_) | OrganizerMemberHours::Workplaces => {
                 free_total - spent
-            } else {
-                u64::MAX
-            };
+            }
+        };
         let contacts = members_contacts_at(reach, place, receipt, left_to_reach)?;
         let reached = spent
             + contacts
@@ -997,7 +1033,9 @@ fn reach_the_workplaces(
                 .filter(|contacts| {
                     !contacts.at_doors && !contacts.on_common_land && contacts.at_prison.is_none()
                 })
-                .map_or(0, |contacts| contacts.households_reached);
+                .map_or(0, |contacts| {
+                    contacts.households_reached.min(free_total - spent)
+                });
         made.extend(contacts);
         if reached == 0 {
             continue;
@@ -1028,6 +1066,15 @@ fn reach_the_workplaces(
         }
     }
     Ok((invited, made))
+}
+
+/// Everyone paid a wage at `place`, a member or not.
+fn workers_at(pools: &[OrganizationPoolFacts], place: Place) -> Result<u64, OrganizerError> {
+    pools
+        .iter()
+        .filter(|pool| (pool.site_id, pool.unit_id) == place)
+        .try_fold(0_u64, |sum, pool| sum.checked_add(pool.workers))
+        .ok_or(OrganizerError::Arithmetic)
 }
 
 /// Each group paid a wage at `place` with its workers who are not members there, and their sum. A
@@ -1835,12 +1882,15 @@ pub fn resolve_organization_period(
         .map_err(|_| OrganizerError::InvalidConfig)?;
     // A demand counts where it stood as the period opened, unless the period's practice put a
     // call there (ADR363 R1).
-    let called = state.strike_call.and_then(|call| call.workplace);
+    let called: Vec<OrganizerStrikeTerms> = state
+        .standing_calls()
+        .filter_map(|call| call.workplace)
+        .collect();
     let standing_demands: Vec<OrganizerStrikeTerms> = book
         .organizing_demands
         .iter()
         .map(|row| row.workplace)
-        .filter(|workplace| Some(*workplace) != called)
+        .filter(|workplace| !called.contains(workplace))
         .collect();
     let weighing = Weighing {
         config,
@@ -1926,6 +1976,7 @@ pub fn resolve_organization_period(
         super::campaign::members_go(config, &state),
         period,
     )?;
+    let offers = offers_at_the_strike(config, &state, offers);
     let (at_the_workplace, member_contacts) = reach_the_workplaces(
         &WorkplaceReach {
             config,
@@ -2026,9 +2077,11 @@ pub fn resolve_organization_period(
     )?;
     // The meeting's receipt names each member slice that gave contact hours (ADR363 R2).
     let roster = naming::name_the_involved(config, &journal, roster)?;
+    let stood: Vec<_> = opening.standing_calls().collect();
     let mut roster = naming::name_the_walkout(
+        config,
         roster,
-        opening.strike_call.as_ref(),
+        &stood,
         opening_journal,
         workplace.walked_out,
         &held_members,
@@ -2070,7 +2123,7 @@ pub fn resolve_organization_period(
         accepted.map(|commitment| &commitment.command.meeting),
         next_period,
     );
-    let organizing_demands = demands_after(book, &journal, state.strike_call, period);
+    let organizing_demands = demands_after(book, &journal, &called, period);
     journal.meeting = Some(OrganizerMeetingReceipt {
         receipt_id: meeting_receipt,
         period,

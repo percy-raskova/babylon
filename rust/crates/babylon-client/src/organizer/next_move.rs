@@ -365,7 +365,7 @@ fn from_view(view: &OrganizerView) -> Option<NextMove> {
             "Our strike call stands. Each household decides whether to stop, and we learn it when the period closes."
         };
         return Some(NextMove {
-            words: format!("{now} Meanwhile, look into the workplace we could strike next."),
+            words: format!("{now} Meanwhile, look into the workplace it could spread to next."),
             step: Some(Step::Organize),
         });
     }

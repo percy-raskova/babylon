@@ -196,7 +196,8 @@ pub(super) fn called_out(
     Ok(called)
 }
 
-/// `roster` with each of `walked_out` named by the receipt of the call that stood as the period opened (ADR509).
+/// `roster` with each of `walked_out` named by the receipt of the call that stood at their workplace as the period opened
+/// (ADR509), or of the first one where they work at none of them (ADR506).
 ///
 /// `held` are the members a force holds this period. They stand in no picket line, so the walkout of the crew they
 /// work beside names none of them, and it names nobody who is off the job (ADR505).
@@ -205,8 +206,9 @@ pub(super) fn called_out(
 ///
 /// [`OrganizerError::InvalidState`] when somebody walked out and no call stood, or `journal` lacks its receipt.
 pub(super) fn name_the_walkout(
+    config: &OrganizerConfig,
     mut roster: OrganizationRoster,
-    call: Option<&OrganizerStrikeCall>,
+    calls: &[OrganizerStrikeCall],
     journal: &OrganizerPeriodJournal,
     walked_out: &[OrganizationMemberId],
     held: &BTreeSet<[u8; 32]>,
@@ -214,20 +216,25 @@ pub(super) fn name_the_walkout(
     if walked_out.is_empty() {
         return Ok(roster);
     }
-    let call = call.ok_or(OrganizerError::InvalidState)?;
-    let called = journal
-        .periods
+    let receipt = |call: &OrganizerStrikeCall| {
+        let entries = journal
+            .periods
+            .iter()
+            .find(|entries| entries.period == call.called_period)?;
+        let receipts = &mut entries.receipts.iter();
+        let put = receipts.find(|receipt| receipt.outcome == OrganizerOutcome::StrikeCalled);
+        put.map(|receipt| receipt.receipt_id)
+    };
+    let crews: Vec<_> = calls
         .iter()
-        .find(|entries| entries.period == call.called_period)
-        .and_then(|entries| {
-            entries
-                .receipts
-                .iter()
-                .find(|receipt| receipt.outcome == OrganizerOutcome::StrikeCalled)
-        })
-        .ok_or(OrganizerError::InvalidState)?
-        .receipt_id;
+        .map(|call| slices_at_the_strike(config, &roster, call.workplace))
+        .collect();
     for id in walked_out {
+        let theirs = crews.iter().position(|crew| crew.contains(id));
+        let called = calls
+            .get(theirs.unwrap_or(0))
+            .and_then(receipt)
+            .ok_or(OrganizerError::InvalidState)?;
         let seen = roster.member(*id).is_some_and(|member| {
             member.off_the_job.is_none() && !held.contains(&member.id.to_bytes())
         });

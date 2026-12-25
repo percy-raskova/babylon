@@ -57,6 +57,8 @@ mod full_time;
 
 #[path = "organizer/growth.rs"]
 mod growth;
+#[path = "organizer/strike_help.rs"]
+mod strike_help;
 
 #[path = "organizer/campaign.rs"]
 mod campaign;

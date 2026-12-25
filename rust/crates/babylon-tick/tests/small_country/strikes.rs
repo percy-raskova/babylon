@@ -19,6 +19,7 @@ const EARLIER: Workplace = Workplace {
 const FIELDS: &str = "
     (defenum StrikeEnd (STANDING WON CALLED_OFF WENT_BACK))
     (deffield strike/began int extensive)
+    (deffield strike/called int extensive)
     (deffield strike/turns int extensive)
     (deffield strike/end enum StrikeEnd)
     (deffield strike/hours int extensive :member NodeType/HOUSEHOLD)
@@ -54,6 +55,7 @@ fn open(earlier: Option<Workplace>, places: &[Workplace], added: Additions<'_>) 
             "(hyperedge walkout HyperedgeType/STRIKE (members {}
           (member NodeType/HOUSEHOLD {} (strike/hours 4) (strike/turns-out 1))))
           (hyperedge-attr walkout strike/began 0)
+          (hyperedge-attr walkout strike/called 0)
           (hyperedge-attr walkout strike/turns 1)
           (hyperedge-attr walkout strike/end StrikeEnd/STANDING)",
             country::workplace_name(PLANT),

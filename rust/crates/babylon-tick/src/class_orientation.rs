@@ -59,7 +59,7 @@ use babylon_practice_contract::{
     CityPdOutcome, EngagementInformant, EngagementSanctuary, FactionGround, FactionPlace,
     ForceKind, OrganizationBook, OrganizationMemberId, OrganizerFullTimeRow,
     OrganizerMemberContacts, OrganizerPeriodJournal, OrganizerPeriodJournalEntries, OrganizerState,
-    StateForces, StrikeLine,
+    OrganizerStrikeCall, StateForces, StrikeLine,
 };
 use std::collections::BTreeMap;
 use std::fmt::Formatter;
@@ -356,15 +356,26 @@ impl Movement {
                 .or_default();
             *households = households.saturating_add(member.slice_households().unwrap_or(1));
         }
-        if struck_hours_count(state.strike_call.and_then(|call| call.line)) {
-            for row in withheld {
-                if movement.members.contains_key(&row.payee) {
-                    movement.organization_hours = movement
-                        .organization_hours
-                        .saturating_add(row.withheld_hours);
-                    let there = movement.workplaces.entry(row.site_id).or_default();
-                    there.given = there.given.saturating_add(row.withheld_hours);
-                }
+        // Struck hours count by the line of the call at the workplace they were struck at: a strike may stand at
+        // several, each called on the line held then (ADR506). A call that names none is at the organization's own.
+        let counts = |row: &WithheldReceipt| {
+            let named = |call: &OrganizerStrikeCall| {
+                call.workplace
+                    .is_some_and(|terms| terms.site_id == row.site_id.as_bytes())
+            };
+            state
+                .standing_calls()
+                .find(named)
+                .or_else(|| state.standing_calls().find(|call| call.workplace.is_none()))
+                .is_some_and(|call| struck_hours_count(call.line))
+        };
+        for row in withheld {
+            if movement.members.contains_key(&row.payee) && counts(row) {
+                movement.organization_hours = movement
+                    .organization_hours
+                    .saturating_add(row.withheld_hours);
+                let there = movement.workplaces.entry(row.site_id).or_default();
+                there.given = there.given.saturating_add(row.withheld_hours);
             }
         }
         if let Some(journal) = journal {

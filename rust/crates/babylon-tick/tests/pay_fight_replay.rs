@@ -705,7 +705,7 @@ fn a_strike_won_over_two_periods() -> (PeriodEvents, PeriodEvents) {
         gave_way: vec![employer_gives_way(2)],
         decisions: vec![],
         called_period: Some(1),
-        ended: Some(the_call()),
+        ended: vec![the_call()],
         ..PayFightOutcomes::default()
     };
     let second = causal_events::material_period_events(
@@ -908,6 +908,7 @@ fn a_graph_with_a_strike() -> String {
   (defenum StrikeEnd (STANDING WON CALLED_OFF WENT_BACK))
   (deffield business/went-back int extensive)
   (deffield strike/began int extensive)
+  (deffield strike/called int extensive)
   (deffield strike/turns int extensive)
   (deffield strike/end enum StrikeEnd)
   (deffield strike/hours int extensive :member NodeType/HOUSEHOLD)
@@ -924,6 +925,7 @@ fn a_graph_with_a_strike() -> String {
   (hyperedge walkout HyperedgeType/STRIKE (members consumers-workplace
     (member NodeType/HOUSEHOLD home (strike/hours 4) (strike/turns-out 1))))
   (hyperedge-attr walkout strike/began 0)
+  (hyperedge-attr walkout strike/called 0)
   (hyperedge-attr walkout strike/turns 1)
   (hyperedge-attr walkout strike/end StrikeEnd/STANDING))"
     )

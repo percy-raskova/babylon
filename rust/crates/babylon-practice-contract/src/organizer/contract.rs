@@ -364,11 +364,12 @@ pub fn validate_organizer_state(state: &OrganizerState) -> Result<(), OrganizerE
     {
         return Err(OrganizerError::InvalidState);
     }
-    if state.strike_call.is_some_and(|call| {
+    if state.standing_calls().any(|call| {
         !asked_steps_in_range(call.asked_steps)
             || call.called_period == 0
             || call.called_period > state.period
-    }) {
+    }) || !super::strike_workplace::strike_is_one(state)
+    {
         return Err(OrganizerError::InvalidState);
     }
     let mut product_ids = BTreeSet::new();
@@ -645,8 +646,8 @@ pub fn validate_organizer_pair(
     }
     if state.strike_call.is_some() && config.strike.is_none()
         || state
-            .strike_call
-            .is_some_and(|call| !super::strike_workplace::call_is_canonical(config, &call))
+            .standing_calls()
+            .any(|call| !super::strike_workplace::call_is_canonical(config, &call))
     {
         return Err(OrganizerError::InvalidState);
     }
@@ -655,6 +656,7 @@ pub fn validate_organizer_pair(
     super::doctrine::validate_book_pair(config, state)?;
     super::campaign::validate_book_pair(config, state)?;
     super::prison_work::validate_state(config, state)?;
+    super::strike_help::validate_state(config, state)?;
     super::tenants::validate_pair(config, state)?;
     if state.period == 0
         && state.learned_authority_index != learned_authority_index(&config.initial_observations)
@@ -1014,6 +1016,8 @@ pub fn initial_organizer_state(config: &OrganizerConfig) -> Result<OrganizerStat
         last_period_time_witness: None,
         pending_hearing_review: None,
         strike_call: None,
+        strike_spread: Vec::new(),
+        strike_began: None,
         organization: super::organization::opening_book(config)?,
         agitation: super::agitation::opening_book(config),
         doctrine: super::doctrine::opening_book(config),
@@ -1021,6 +1025,7 @@ pub fn initial_organizer_state(config: &OrganizerConfig) -> Result<OrganizerStat
         prison_work: None,
         engagement: None,
         members_on_common_land: false,
+        members_at_strike: None,
         tenant_act: None,
         landlords: vec![],
         faction: None,
@@ -1346,6 +1351,7 @@ pub fn organizer_view(
         meeting: super::organization::notice(config, state, journal)?,
         agitation: super::agitation::notice(config, state)?,
         prison_work: super::prison_work::notice(config, state),
+        strike_help: super::strike_help::notice(config, state),
         agitation_readiness: state
             .agitation
             .as_ref()
@@ -1353,6 +1359,7 @@ pub fn organizer_view(
         state_nodes_used: super::organization::state_nodes_used(state, journal)?,
         doctrine: super::doctrine::notice(config, state)?,
         other_strike_workplaces: super::strike_workplace::other_strike_workplaces(config, state),
+        strike_spread: state.strike_spread.clone(),
         strike_forecast: Vec::new(),
         county_workplaces: config.county_workplaces.clone(),
         county_landlords: config.county_landlords.clone(),
@@ -1504,7 +1511,11 @@ fn strike_refusal(
         OrganizerChoice::CallStrike { asked_steps, .. } if !asked_steps_in_range(asked_steps) => {
             Some(OrganizerRefusal::InvalidCommand)
         }
-        OrganizerChoice::CallStrike { .. } if state.strike_call.is_some() => {
+        OrganizerChoice::CallStrike { workplace, .. }
+            if state
+                .standing_calls()
+                .any(|call| call.workplace == workplace) =>
+        {
             Some(OrganizerRefusal::StrikeAlreadyCalled)
         }
         OrganizerChoice::CallStrike { asked_steps, .. } => {

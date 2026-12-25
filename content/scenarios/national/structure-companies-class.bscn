@@ -307,6 +307,7 @@
   ; the workplace and its household groups. Admission checks every workforce.
   (defenum StrikeEnd (STANDING WON CALLED_OFF WENT_BACK))
   (deffield strike/began int extensive)
+  (deffield strike/called int extensive)
   (deffield strike/turns int extensive)
   (deffield strike/end enum StrikeEnd)
   (deffield strike/hours int extensive :member NodeType/HOUSEHOLD)

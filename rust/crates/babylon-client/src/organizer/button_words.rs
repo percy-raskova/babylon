@@ -60,6 +60,7 @@ const fn order(choice: OrganizerChoice) -> &'static [&'static str] {
                 "Send the members' hours",
             ],
             OrganizerMemberHours::CommonLand => &["tend common land", "Send the members' hours"],
+            OrganizerMemberHours::Strike(_) => &["to this strike", "Send the members' hours"],
         },
         OrganizerChoice::SendToPrison { work: None } => {
             &["Bring them back", "Bring the members back from the prison"]
@@ -165,6 +166,10 @@ fn acts() -> Vec<OrganizerChoice> {
             OrganizerMemberHours::Doors,
             OrganizerMemberHours::Workplaces,
             OrganizerMemberHours::CommonLand,
+            OrganizerMemberHours::Strike(OrganizerStrikeTerms {
+                site_id: [1; 32],
+                unit_id: [2; 32],
+            }),
         ]
         .map(|to| OrganizerChoice::SendMembers { to }),
     );

@@ -5,6 +5,8 @@
 //! and how it ended:
 //!
 //! - `strike/began`: the first period out;
+//! - `strike/called`: the period in which the whole strike was first called, the same on every tie of a strike that spread
+//!   to other workplaces (ADR506), or the first period out where nobody called one;
 //! - `strike/turns`: how many periods running it has been out, so its last is `began + turns - 1`;
 //! - `strike/end`: `STANDING`, or how it ended, written in the period after its last;
 //! - `strike/hours` and `strike/turns-out`, on each group's membership: the hours the group has withheld in it
@@ -35,7 +37,9 @@ use babylon_bsl::write_log::{CollectingWriteLog, Write, WriteRecord};
 use babylon_graph::stable_element::MintedStems;
 use babylon_graph::substrate::{GraphError, GraphSubstrate, HyperedgeId, NodeId};
 use babylon_material_circuit::{FinalDemandPrincipalId, SiteId, WithheldReceipt};
-use babylon_practice_contract::{OrganizerChoice, OrganizerOutcome};
+use babylon_practice_contract::{
+    OrganizerChoice, OrganizerOutcome, OrganizerPeriodJournalEntries, OrganizerReceipt,
+};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::{Formatter, Result as FmtResult};
@@ -52,13 +56,14 @@ const BUSINESS: &str = "BUSINESS";
 const HOUSEHOLD: &str = "HOUSEHOLD";
 const BEGAN: &str = "strike/began";
 const TURNS: &str = "strike/turns";
+const CALLED: &str = "strike/called";
 const END: &str = "strike/end";
 const HOURS: &str = "strike/hours";
 const TURNS_OUT: &str = "strike/turns-out";
 const STRIKE_END: &str = "StrikeEnd";
 
 /// Every field this step owns: no rule may write one.
-pub(crate) const FIELDS: [&str; 5] = [BEGAN, TURNS, END, HOURS, TURNS_OUT];
+pub(crate) const FIELDS: [&str; 6] = [BEGAN, TURNS, CALLED, END, HOURS, TURNS_OUT];
 
 /// How a strike stands, or how it ended.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -198,6 +203,9 @@ pub struct StrikeBooks<'a> {
     /// How the strike that was out at a workplace in the period before ended, asked only where nobody is out
     /// now or where it was won: [`how_it_ended`] of the register the period opened with.
     pub ended: &'a dyn Fn(SiteId) -> StrikeEnd,
+    /// The period in which the strike that stands at a workplace was first called, wherever that was: [`first_called`] of
+    /// the same register. Asked only where people come out anew.
+    pub called: &'a dyn Fn(SiteId) -> Option<u64>,
 }
 
 /// The recorded writes, their audit receipts and the ties made and cut; all empty where no one struck and no
@@ -258,8 +266,8 @@ pub fn how_it_ended(opening: &MaterialWorldRegister, site: SiteId, period: u64) 
     {
         return StrikeEnd::Won;
     }
-    // WithdrawStrike names no workplace. The one standing call it cancels
-    // belongs to the last successful call receipt, never to a different site.
+    // WithdrawStrike names no workplace: it calls the strike off wherever it stood (ADR506). It stood here where a call
+    // was put here since the last withdrawal, and nobody gave way, which is told above.
     let Some(journal) = opening.organizer_journal() else {
         return StrikeEnd::WentBack;
     };
@@ -271,19 +279,36 @@ pub fn how_it_ended(opening: &MaterialWorldRegister, site: SiteId, period: u64) 
     }) {
         return StrikeEnd::WentBack;
     }
-    let called = journal.periods.iter().rev().find_map(|entries| {
-        entries
-            .receipts()
-            .find(|row| row.outcome == OrganizerOutcome::StrikeCalled)
-    });
-    if let Some(OrganizerChoice::CallStrike { workplace, .. }) = called.map(|row| row.choice) {
-        if babylon_practice_contract::workplace_of(config, workplace)
-            .is_some_and(|terms| terms.site_id == site.as_bytes())
-        {
-            return StrikeEnd::CalledOff;
+    let called_here = |row: &OrganizerReceipt| match (row.choice, row.outcome) {
+        (OrganizerChoice::CallStrike { workplace, .. }, OrganizerOutcome::StrikeCalled) => {
+            babylon_practice_contract::workplace_of(config, workplace)
+                .is_some_and(|terms| terms.site_id == site.as_bytes())
         }
+        _ => false,
+    };
+    let earlier = journal.periods.iter().rev().skip(1);
+    let of_this_strike = earlier.take_while(|entries| {
+        let mut receipts = entries.receipts();
+        !receipts.any(|row| row.outcome == OrganizerOutcome::StrikeWithdrawn)
+    });
+    if of_this_strike
+        .flat_map(OrganizerPeriodJournalEntries::receipts)
+        .any(called_here)
+    {
+        return StrikeEnd::CalledOff;
     }
     StrikeEnd::WentBack
+}
+
+/// The period in which the strike that stands at `site` as the period opens was first called (ADR506). None where the
+/// organization has no call there.
+#[must_use]
+pub fn first_called(opening: &MaterialWorldRegister, site: SiteId) -> Option<u64> {
+    let (config, state) = (opening.organizer_config()?, opening.organizer_state()?);
+    material_world::strike_calls(config, state)
+        .iter()
+        .any(|call| call.site_id == site)
+        .then(|| state.standing_strike_began())?
 }
 
 /// A material rule cannot add or remove any of the engine's strikes.
@@ -305,6 +330,7 @@ struct Part {
 struct Strike {
     workplace: NodeId,
     began: u64,
+    called: u64,
     turns: u64,
     end: StrikeEnd,
     parts: BTreeMap<NodeId, Part>,
@@ -491,6 +517,7 @@ fn plan(
         made.push(Strike {
             workplace,
             began: books.period,
+            called: (books.called)(places.site(workplace)?).unwrap_or(books.period),
             turns: 1,
             end: StrikeEnd::Standing,
             parts,
@@ -548,6 +575,7 @@ fn tie(
     members.sort_unstable();
     let id = graph.add_hyperedge(STRIKE, &members)?;
     graph.update_hyperedge_attribute(id, BEGAN, exact(strike.began)?)?;
+    graph.update_hyperedge_attribute(id, CALLED, exact(strike.called)?)?;
     graph.update_hyperedge_attribute(id, TURNS, exact(strike.turns)?)?;
     graph.update_hyperedge_attribute(id, END, names.ordinal(strike.end)?)?;
     for (member, part) in &strike.parts {
@@ -633,6 +661,7 @@ fn read_strike(graph: &impl GraphSubstrate, names: &EndNames, id: HyperedgeId) -
     Ok(Strike {
         workplace: workplace.ok_or(StrikeReadingError::Shape(id))?,
         began: read(BEGAN)?,
+        called: read(CALLED)?,
         turns: read(TURNS)?,
         end: names.end(graph.hyperedge_attribute(id, END)?)?,
         parts,

@@ -781,7 +781,7 @@ fn a_standing_call_says_people_decide_only_until_its_first_close() {
             told.words.starts_with("Our strike call stands.")
                 && told
                     .words
-                    .ends_with("look into the workplace we could strike next."),
+                    .ends_with("look into the workplace it could spread to next."),
             "{}",
             told.words
         );

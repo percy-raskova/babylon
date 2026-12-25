@@ -553,6 +553,11 @@ Stage 3 built `Workspace`, its three rails and `Perspective`. These points say h
   solidarity, one sentence says what may go and to whom, and that nothing would go where the givers
   have no food to spare. Four cards say what the food takes, who pays the money, who gets it and
   when, and what we ask of them after. A plan already set shows the same cards.
+- **A strike that spreads** (ADR506): the calls of the standing strike are read through
+  `strike_sites::standing_calls`, never from `view.strike` alone, which holds the first one. The page,
+  the news and the review of calling it off name every workplace it stands at. A card whose workplace
+  the strike stands at sends members who work elsewhere to it, or brings them back
+  (`strike_sites::help_at`, from `view.strike_help`).
 - **An ask people aren't ready for** (`strike_sites::out_of_reach`): a strike can win only with an
   ask that needs more agitation than there's been. Where to strike then says so on the card and in
   its first sentence, and the home screen sends the player to agitate, not to call.

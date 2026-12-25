@@ -843,7 +843,7 @@ fn tell_homes(scope: &Scope, homes: &HomesNews, period: u64, bulletin: &mut Bull
 /// How our standing call goes, by the two amounts the rule weighs.
 fn tell_standing_call(scope: &Scope, live: Option<&OrganizerView>, bulletin: &mut Bulletin) {
     let news =
-        live.and_then(|view| super::strike_sites::standing_news(view, scope.client.standing_ask));
+        live.and_then(|view| super::strike_sites::standing_news(view, &scope.client.standing_asks));
     if let Some(news) = news {
         bulletin.tell(&news);
     }

@@ -3,8 +3,8 @@
 //! the plainest way.
 
 use super::{
-    StrikeBooks, StrikeEnd, StrikeReading, StrikeReadingError, StrikeRoom, BEGAN, END, HOURS,
-    STRIKE_END, STRIKE_TYPE, TURNS, TURNS_OUT,
+    EndNames, StrikeBooks, StrikeEnd, StrikeReading, StrikeReadingError, StrikeRoom, BEGAN, END,
+    HOURS, STRIKE_END, STRIKE_TYPE, TURNS, TURNS_OUT,
 };
 use crate::material_staffing::{
     HouseholdNodeBinding, StaffingComposition, StaffingEffectContext, StaffingMemberNodeBinding,
@@ -22,7 +22,7 @@ use babylon_material_circuit::{
     StaffingPolicy, StaffingPoolBinding, StaffingPoolId, StaffingWorkSource, UnitId,
     WithheldReceipt,
 };
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 const SCOPE: &str = "fixture/strikes";
 const PLACES: [&str; 3] = ["plant", "mill", "depot"];
@@ -33,6 +33,7 @@ const DECLARATIONS: &str = "(defvocabulary NodeType (BUSINESS HOUSEHOLD))
      (manifest growth (ceiling HyperedgeType/STRIKE :ceiling 40 :max-members 5))
      (defenum StrikeEnd (STANDING WON CALLED_OFF WENT_BACK))
      (deffield strike/began int extensive)
+     (deffield strike/called int extensive)
      (deffield strike/turns int extensive)
      (deffield strike/end enum StrikeEnd)
      (deffield strike/hours int extensive :member NodeType/HOUSEHOLD)
@@ -106,6 +107,8 @@ struct World {
     resolver: StableElementResolver,
     ceilings: Manifest,
     composition: StaffingComposition,
+    /// When the strike that stands at each place was first called.
+    called: [Option<u64>; PLACES.len()],
 }
 
 /// What a strike's tie says, by names: the workplace, the first turn, the turns, the end, and each group's hours
@@ -143,6 +146,7 @@ impl World {
             resolver,
             ceilings: loaded.room,
             composition: composition(),
+            called: [None; PLACES.len()],
         }
     }
 
@@ -200,6 +204,7 @@ impl World {
                 period,
                 withheld,
                 ended: &|id| ended(place_of(id)),
+                called: &|id| self.called[place_of(id)],
             },
         )
     }
@@ -317,6 +322,37 @@ fn a_strike_is_one_tie_that_says_who_where_how_long_and_how_it_ended() {
     let quiet = world.turn(8, &[], &went_back).expect("the turn reads");
     assert_eq!(quiet.writes(), [], "what is over is not written again");
     assert_eq!(world.strikes(), over);
+}
+
+/// Every workplace of a strike that spread says when the whole of it was first called (ADR506), so its ties are read as
+/// one act, also where the first workplace has won since. Where nobody called it, a walkout is an act of its own.
+#[test]
+fn the_ties_of_a_strike_that_spread_say_when_it_was_first_called() {
+    let mut world = World::new();
+    world.called = [Some(4), Some(4), None];
+    world
+        .turn(5, &[(0, 0, 8)], &went_back)
+        .expect("the turn reads");
+    world
+        .turn(6, &[(1, 1, 4), (2, 2, 3)], &|_| StrikeEnd::Won)
+        .expect("the turn reads");
+    let called: Vec<_> = world
+        .graph
+        .hyperedges("STRIKE")
+        .into_iter()
+        .map(|id| {
+            let strike = super::read_strike(
+                &world.graph,
+                &EndNames::read(&world.enums).expect("the ends"),
+                id,
+            )
+            .expect("a strike");
+            (strike.began, strike.called)
+        })
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect();
+    assert_eq!(called, [(5, 4), (6, 4), (6, 6)]);
 }
 
 #[test]

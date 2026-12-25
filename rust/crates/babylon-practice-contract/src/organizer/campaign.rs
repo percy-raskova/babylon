@@ -404,7 +404,7 @@ impl OrganizerProgramme {
 }
 
 /// Where the members' contact hours go: to their workplaces, to doors in the home district for a campaign
-/// (design B.6), or to common land (ADR441). Never to two of them.
+/// (design B.6), to common land (ADR441), or to a strike at another workplace (ADR506). Never to two of them.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum OrganizerMemberHours {
@@ -412,6 +412,8 @@ pub enum OrganizerMemberHours {
     Workplaces,
     Doors,
     CommonLand,
+    /// The members who work elsewhere give their hours to the strike at this workplace (ADR506 R7).
+    Strike(OrganizerStrikeTerms),
 }
 
 /// A member of the roster filed for a seat: the seat, the member, the road, the period the filing
@@ -621,11 +623,14 @@ fn standing<'a>(
         })
 }
 
-/// Where the members' contact hours go in the state's period: to common land while the order that sent them there
-/// stands, else to doors while a campaign's order sends them there, else to their workplaces.
+/// Where the members' contact hours go in the state's period: to common land or to a strike while the order that sent
+/// them there stands, else to doors while a campaign's order sends them there, else to their workplaces.
 pub(super) fn members_go(config: &OrganizerConfig, state: &OrganizerState) -> OrganizerMemberHours {
     if state.members_on_common_land {
         return OrganizerMemberHours::CommonLand;
+    }
+    if let Some(place) = state.members_at_strike {
+        return OrganizerMemberHours::Strike(place);
     }
     standing(config, state, state.period).map_or(OrganizerMemberHours::Workplaces, |campaign| {
         campaign.members_to
@@ -682,7 +687,7 @@ pub(super) fn refusal(
     period: u64,
 ) -> Option<OrganizerRefusal> {
     act_hours(config, choice)?;
-    if let Some(admitted) = common_land_order(config, state, choice) {
+    if let Some(admitted) = order_without_a_campaign(config, state, choice) {
         return admitted.err();
     }
     let (Some(terms), Some(book)) = (&config.election, &state.election) else {
@@ -719,9 +724,9 @@ pub(super) fn refusal(
     }
 }
 
-/// Whether an order that sends the members to common land, or brings them back from it, is admitted (ADR441); it
-/// needs no campaign. `None` for every other choice.
-fn common_land_order(
+/// Whether an order that sends the members to common land (ADR441) or to a strike (ADR506), or brings them back from
+/// either, is admitted; it needs no campaign. `None` for every other choice.
+fn order_without_a_campaign(
     config: &OrganizerConfig,
     state: &OrganizerState,
     choice: OrganizerChoice,
@@ -741,7 +746,14 @@ fn common_land_order(
         } else {
             Err(OrganizerRefusal::NoMemberToName)
         }),
-        OrganizerMemberHours::Workplaces if state.members_on_common_land => Some(Ok(())),
+        OrganizerMemberHours::Strike(place) => {
+            Some(super::strike_help::refusal(config, state, place).map_or(Ok(()), Err))
+        }
+        OrganizerMemberHours::Workplaces
+            if state.members_on_common_land || state.members_at_strike.is_some() =>
+        {
+            Some(Ok(()))
+        }
         OrganizerMemberHours::Workplaces | OrganizerMemberHours::Doors => None,
     }
 }
@@ -942,15 +954,21 @@ pub(super) fn send_members(
     period: u64,
 ) -> Result<(), OrganizerError> {
     next.prison_work = None;
-    let from_land = next.members_on_common_land;
+    let sent =
+        |state: &OrganizerState| state.members_on_common_land || state.members_at_strike.is_some();
+    let were_sent = sent(next);
     next.members_on_common_land = to == OrganizerMemberHours::CommonLand;
-    let campaign = if next.members_on_common_land {
+    next.members_at_strike = match to {
+        OrganizerMemberHours::Strike(place) => Some(place),
+        _ => None,
+    };
+    let campaign = if sent(next) {
         OrganizerMemberHours::Workplaces
     } else {
         to
     };
-    // An order about common land stands without a campaign; one that stands forgets its doors.
-    if (from_land || next.members_on_common_land) && standing(config, next, period).is_none() {
+    // An order about common land or a strike stands without a campaign; one that stands forgets its doors.
+    if (were_sent || sent(next)) && standing(config, next, period).is_none() {
         return Ok(());
     }
     standing_mut(config, next, period)?.members_to = campaign;

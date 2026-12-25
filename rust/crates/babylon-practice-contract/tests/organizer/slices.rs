@@ -87,7 +87,7 @@ fn slice(households: u64, invited_period: u64) -> MemberSlice {
     }
 }
 
-fn slice_id(household: [u8; 32], slice: &MemberSlice) -> OrganizationMemberId {
+pub(super) fn slice_id(household: [u8; 32], slice: &MemberSlice) -> OrganizationMemberId {
     OrganizationMemberId::derive_slice(ORGANIZATION, household, slice)
 }
 
@@ -851,22 +851,61 @@ fn a_strike_names_who_walks_out_and_not_who_only_works_there() {
     assert_eq!(named(&last.state), [true, true, false]);
 }
 
+/// A strike at two workplaces names each member who walks out by the call at their own workplace, and nobody before
+/// (ADR506, ADR509).
+#[test]
+fn a_strike_that_spread_names_who_walks_out_by_the_call_at_their_own_workplace() {
+    let (config, first, mut journal, at_home, elsewhere) = slices_at_two_workplaces();
+    let crew = [slice_id(LARGE, &at_home), slice_id(SMALL, &elsewhere)];
+    let quiet = OrganizationWorkplace::none();
+    let mut state = first.state;
+    let calls = [None, Some(ELSEWHERE)].map(|workplace| {
+        let put = choose(&config, &state, call_at(workplace));
+        let closed = period_at(&config, &state, &mut journal, Some(&put), &quiet);
+        state = closed.state;
+        let mut receipts = closed.journal.receipts.iter();
+        let call = receipts.find(|row| row.outcome == OrganizerOutcome::StrikeCalled);
+        call.expect("the call stands").receipt_id
+    });
+    // By member, then by call.
+    let named = |state: &OrganizerState| {
+        let roster = &state.organization.as_ref().expect("the book").roster;
+        crew.map(|id| {
+            let member = roster.member(id).expect("on the roster");
+            calls.map(|call| member.named_by.contains(&call))
+        })
+    };
+    assert_eq!(named(&state), [[false; 2]; 2], "nobody has walked out yet");
+    let struck = OrganizationWorkplace {
+        walked_out: &crew,
+        ..quiet
+    };
+    let next = period_at(&config, &state, &mut journal, None, &struck);
+    assert_eq!(named(&next.state), [[true, false], [false, true]]);
+}
+
 /// A workplace other than the organization's own, where the fixture puts a slice of `SMALL`.
-const ELSEWHERE: OrganizerStrikeTerms = OrganizerStrikeTerms {
+pub(super) const ELSEWHERE: OrganizerStrikeTerms = OrganizerStrikeTerms {
     site_id: [0x33; 32],
     unit_id: UNIT,
 };
 
-/// The dues campaign after its first period, with a slice of `LARGE` at its own workplace and one
-/// of `SMALL` at `ELSEWHERE`.
-fn slices_at_two_workplaces() -> (
+type TwoWorkplaces = (
     OrganizerConfig,
     ResolvedOrganizerPeriod,
     OrganizerPeriodJournal,
     MemberSlice,
     MemberSlice,
-) {
-    let config = organization::dues_config();
+);
+
+/// The dues campaign after its first period, with a slice of `LARGE` at its own workplace and one
+/// of `SMALL` at `ELSEWHERE`.
+fn slices_at_two_workplaces() -> TwoWorkplaces {
+    slices_at_two_workplaces_of(organization::dues_config())
+}
+
+/// `config` after its first period, with the same two slices.
+pub(super) fn slices_at_two_workplaces_of(config: OrganizerConfig) -> TwoWorkplaces {
     let opening = practice_contract::initial_organizer_state(&config).expect("opens");
     let mut journal = OrganizerPeriodJournal::empty();
     let quiet = OrganizationWorkplace::none();
@@ -894,7 +933,7 @@ fn slices_at_two_workplaces() -> (
     (config, first, journal, at_home, elsewhere)
 }
 
-fn call_at(workplace: Option<OrganizerStrikeTerms>) -> OrganizerChoice {
+pub(super) fn call_at(workplace: Option<OrganizerStrikeTerms>) -> OrganizerChoice {
     OrganizerChoice::CallStrike {
         asked_steps: 1,
         workplace,
@@ -1138,17 +1177,21 @@ fn a_call_elsewhere_stands_there_and_names_only_those_who_gave_it_time() {
         named(roster.organizer().id),
         "the organizer, who gave the call its time, is named"
     );
-    // While it stands no second call is put, wherever it would be.
-    assert_eq!(
+    // While it stands no second call is put there, and one at another workplace takes the strike there (ADR506).
+    let refusal_of = |workplace| {
         practice_contract::preview_organizer(
             &config,
             &second.state,
-            &support::command(&config, &second.state, call_at(None)),
+            &support::command(&config, &second.state, call_at(workplace)),
         )
         .expect("the choice previews")
-        .refusal,
+        .refusal
+    };
+    assert_eq!(
+        refusal_of(Some(ELSEWHERE)),
         Some(OrganizerRefusal::StrikeAlreadyCalled)
     );
+    assert_eq!(refusal_of(None), None);
     // A record that names the organization's own workplace is not canonical.
     let mut named_home = second.state.clone();
     named_home.strike_call = Some(OrganizerStrikeCall {
@@ -1156,6 +1199,112 @@ fn a_call_elsewhere_stands_there_and_names_only_those_who_gave_it_time() {
         ..standing
     });
     assert!(practice_contract::validate_organizer_pair(&config, &named_home).is_err());
+}
+
+/// The turn after `state` in which the organization puts `choice`.
+fn turn(
+    config: &OrganizerConfig,
+    state: &OrganizerState,
+    journal: &mut OrganizerPeriodJournal,
+    choice: OrganizerChoice,
+) -> OrganizerState {
+    let command = choose(config, state, choice);
+    period_at(
+        config,
+        state,
+        journal,
+        Some(&command),
+        &OrganizationWorkplace::none(),
+    )
+    .state
+}
+
+#[test]
+fn a_standing_strike_spreads_to_a_second_workplace_and_is_withdrawn_whole() {
+    let (config, first, mut journal, ..) = slices_at_two_workplaces();
+    let one = turn(
+        &config,
+        &first.state,
+        &mut journal,
+        call_at(Some(ELSEWHERE)),
+    );
+    assert_eq!(
+        practice_contract::strike_stands_at(&config, &one),
+        vec![ELSEWHERE]
+    );
+    let both = turn(&config, &one, &mut journal, call_at(None));
+    let own = config.strike.expect("the campaign offers a call");
+    assert_eq!(
+        practice_contract::strike_stands_at(&config, &both),
+        vec![ELSEWHERE, own],
+        "one strike, the first workplace first"
+    );
+    assert_eq!(both.standing_strike_began(), Some(one.period));
+    practice_contract::validate_organizer_pair(&config, &both).expect("a strike at two workplaces");
+    let view = practice_contract::organizer_view(&config, &both, &journal, ORGANIZATION)
+        .expect("the view");
+    assert_eq!(view.strike.and_then(|notice| notice.call), one.strike_call);
+    assert_eq!(view.strike_spread, both.strike_spread);
+    let after = turn(
+        &config,
+        &both,
+        &mut journal,
+        OrganizerChoice::WithdrawStrike,
+    );
+    assert_eq!(after.standing_calls().count(), 0);
+    assert_eq!(after.standing_strike_began(), None);
+}
+
+#[test]
+fn a_strike_won_where_it_began_goes_on_where_it_spread_and_keeps_its_beginning() {
+    let (config, first, mut journal, ..) = slices_at_two_workplaces();
+    let one = turn(
+        &config,
+        &first.state,
+        &mut journal,
+        call_at(Some(ELSEWHERE)),
+    );
+    let began = one.period;
+    let mut both = turn(&config, &one, &mut journal, call_at(None));
+    let ended = both
+        .end_call(&config, Some(ELSEWHERE))
+        .expect("it stood there");
+    assert_eq!(ended.workplace, Some(ELSEWHERE));
+    assert_eq!(both.standing_calls().count(), 1);
+    assert_eq!(both.standing_strike_began(), Some(began), "the same strike");
+    practice_contract::validate_organizer_pair(&config, &both).expect("the strike goes on");
+    assert_eq!(
+        both.end_call(&config, Some(ELSEWHERE)),
+        None,
+        "it no longer stands there"
+    );
+    both.end_call(&config, None).expect("it stood here");
+    assert_eq!(both.standing_strike_began(), None);
+}
+
+#[test]
+fn a_strike_that_is_not_one_strike_is_refused_and_one_that_never_spread_keeps_its_bytes() {
+    let (config, first, mut journal, ..) = slices_at_two_workplaces();
+    let one = turn(
+        &config,
+        &first.state,
+        &mut journal,
+        call_at(Some(ELSEWHERE)),
+    );
+    let text = serde_json::to_string(&one).expect("encodes");
+    assert!(!text.contains("strike_spread") && !text.contains("strike_began"));
+    let both = turn(&config, &one, &mut journal, call_at(None));
+    let call = both.strike_spread[0];
+    let wrong = |change: fn(&mut OrganizerState)| {
+        let mut state = both.clone();
+        change(&mut state);
+        assert!(practice_contract::validate_organizer_pair(&config, &state).is_err());
+    };
+    wrong(|state| state.strike_call = None);
+    wrong(|state| state.strike_spread[0].workplace = Some(ELSEWHERE));
+    wrong(|state| state.strike_spread[0].called_period -= 1);
+    wrong(|state| state.strike_began = state.strike_call.map(|first| first.called_period));
+    assert_eq!(call.called_period, one.period + 1);
 }
 
 #[test]

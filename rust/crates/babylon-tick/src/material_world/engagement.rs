@@ -121,7 +121,7 @@ pub(crate) fn offer(
         .filter(|record| record.kind.brings_officers())
         .map(|record| record.source_id)
         .collect();
-    let state = babylon_practice_contract::engagement_state_side(
+    let mut state = babylon_practice_contract::engagement_state_side(
         city_pd.map(|pd| EngagementCityPd {
             config: &pd.config,
             cases: &pd.state.cases,
@@ -134,6 +134,12 @@ pub(crate) fn offer(
         informant,
         county,
     );
+    // Whoever weighs the fight is told what a win would do to the militia, whichever side goes to the other (ADR507).
+    let mut sought = babylon_practice_contract::sought_side(opening, period);
+    let chance = babylon_practice_contract::faction_chance(config, opening, period);
+    for side in state.faction.iter_mut().chain(&mut sought) {
+        side.chance = chance;
+    }
     let key = babylon_practice_contract::engagement_key(
         rng.session,
         rng.seed,
@@ -146,7 +152,7 @@ pub(crate) fn offer(
         deck_digest: babylon_practice_contract::engagement_deck_digest(&deck),
         deck,
         state,
-        sought: babylon_practice_contract::sought_side(opening, period),
+        sought,
         key,
     })
 }

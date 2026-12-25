@@ -9,8 +9,8 @@ use crate::organizer::{contact, contact_table, table_room, OrganizerClient, Orga
 use babylon_interface::theme::InterfaceThemePlugin;
 use babylon_persistence::runtime_session::{OrganizerChoice, RuntimeSessionRequest};
 use babylon_practice_contract::{
-    EngagementFaction, EngagementFactionCrew, FactionTarget, OrganizerAgitationNotice,
-    ENGAGEMENT_UNUSED,
+    EngagementFaction, EngagementFactionCrew, FactionChance, FactionTarget,
+    OrganizerAgitationNotice, ENGAGEMENT_UNUSED,
 };
 use bevy::prelude::*;
 use table_room::Boards;
@@ -229,6 +229,7 @@ fn where_the_militia_can_be_found_we_choose_whom_we_go_to() {
         let mut client = app.world_mut().resource_mut::<OrganizerClient>();
         let offer = client.engagement.as_mut().expect("the deal");
         offer.sought = Some(EngagementFaction {
+            chance: FactionChance::Thins,
             target: FactionTarget::Sought,
             program_pays: true,
             crews: vec![EngagementFactionCrew {

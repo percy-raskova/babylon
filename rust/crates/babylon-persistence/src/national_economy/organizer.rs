@@ -10,7 +10,6 @@ use babylon_kernel::clock::CampaignDuration;
 use babylon_material_circuit::AidMandate;
 use babylon_material_circuit::{EmploymentTerms, PayFightWeighings, WorkplaceRow};
 use babylon_practice_contract::CountyReviewConfig;
-use babylon_practice_contract::FactionKind;
 use babylon_practice_contract::OrganizerAgitationTerms;
 use babylon_practice_contract::OrganizerCountyWorkplace;
 use babylon_practice_contract::OrganizerDoctrineTerms;
@@ -355,15 +354,7 @@ pub(crate) fn assemble(
 
 /// The militia that acts for the settler program (ADR481), where the county's nations are counted and it can form.
 fn faction_terms(policy: &NationalGamePolicy) -> Option<OrganizerFactionTerms> {
-    policy
-        .nations
-        .as_ref()
-        .filter(|nations| nations.militia)
-        .map(|nations| OrganizerFactionTerms {
-            kind: FactionKind::FascistVehicle,
-            beaten_leave_one_in: nations.militia_leaves_one_in,
-            beaten_out_periods: nations.militia_out_periods,
-        })
+    policy.nations.as_ref().and_then(|nations| nations.militia)
 }
 
 fn hearing(

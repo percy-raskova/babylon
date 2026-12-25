@@ -3,13 +3,14 @@
 use std::collections::BTreeSet;
 
 use babylon_practice_contract::{
-    apply_engagement, close_faction, engagement_against, engagement_state_side, faction_side,
-    fight_engagement, initial_organizer_state, organizer_alone, organizer_movement_deck,
-    preview_organizer, sought_side, state_deck, validate_organizer_config, EngagementCardKind,
-    EngagementStrength, FactionAct, FactionAttackEnd, FactionAttackRecord, FactionBeaten,
-    FactionBook, FactionCrew, FactionPlan, FactionTarget, MemberRole, OrganizationMember,
-    OrganizerChoice, OrganizerConfig, OrganizerEngagement, OrganizerPeriodJournalEntries,
-    OrganizerRefusal, OrganizerState, StateForces, ENGAGEMENT_ULTRA_LEFT_ATTACKS,
+    apply_engagement, close_faction, engagement_against, engagement_state_side, faction_chance,
+    faction_side, fight_engagement, initial_organizer_state, organizer_alone,
+    organizer_movement_deck, preview_organizer, sought_side, state_deck, validate_organizer_config,
+    EngagementCardKind, EngagementStrength, FactionAct, FactionAttackEnd, FactionAttackRecord,
+    FactionBeaten, FactionBook, FactionChance, FactionCrew, FactionPlan, FactionTarget, MemberRole,
+    OrganizationMember, OrganizerChoice, OrganizerConfig, OrganizerEngagement,
+    OrganizerPeriodJournalEntries, OrganizerRefusal, OrganizerState, StateForces,
+    ENGAGEMENT_ULTRA_LEFT_ATTACKS,
 };
 
 use super::faction::{coming, config, end, entries, ground, place, site, FOOD};
@@ -227,5 +228,116 @@ fn what_a_win_takes_is_the_campaigns_to_set() {
         (terms.beaten_leave_one_in, terms.beaten_out_periods) = (one_in, periods);
         assert_eq!(validate_organizer_config(&config).is_ok(), sound);
         assert_eq!(initial_organizer_state(&config).is_ok(), sound);
+    }
+}
+
+/// One more period of `state` with nobody fighting.
+fn quiet(config: &OrganizerConfig, state: &mut OrganizerState) -> OrganizerPeriodJournalEntries {
+    state.period += 1;
+    let mut entries = entries(state.period);
+    let county = ground(&[place(1, 1_000, 500, 0), place(2, 1_000, 500, 0)]);
+    close_faction(config, state, &mut entries, &county, None);
+    entries
+}
+
+#[test]
+fn two_wins_within_three_turns_break_a_small_one_up_and_no_other_forms_for_a_year() {
+    let config = config();
+    let state = with_cadre(4, recruiting(&[(1, 9), (2, 3)], 5));
+    assert_eq!(faction_chance(&config, &state, 5), FactionChance::Thins);
+    let (mut next, _) = going(&config, &state, FactionAttackEnd::Beaten);
+    assert_eq!(next.faction.as_ref().expect("it stands").lost, [5]);
+    // The rest are off the street for a period, and back in the second and the third.
+    quiet(&config, &mut next);
+    let mut later = next.clone();
+    let mut too_late = next.clone();
+    quiet(&config, &mut later);
+    quiet(&config, &mut too_late);
+    quiet(&config, &mut too_late);
+    for state in [&next, &later] {
+        assert_eq!(
+            faction_chance(&config, state, state.period + 1),
+            FactionChance::BreaksUp
+        );
+        let (gone, attack) = going(&config, state, FactionAttackEnd::Beaten);
+        assert!(attack.left > 0);
+        let book = gone.faction.as_ref().expect("the book says when");
+        assert_eq!((book.people(), book.folded), (0, Some(gone.period)));
+    }
+    assert_eq!(
+        faction_chance(&config, &too_late, too_late.period + 1),
+        FactionChance::Thins
+    );
+    let (stands, _) = going(&config, &too_late, FactionAttackEnd::Beaten);
+    let book = stands.faction.expect("it stands");
+    assert_eq!((book.folded, book.lost), (None, vec![9]));
+
+    let (mut gone, _) = going(&config, &next, FactionAttackEnd::Beaten);
+    for _ in 0..13 {
+        let entries = quiet(&config, &mut gone);
+        assert_eq!(entries.faction, None);
+        assert_eq!(sought_side(&gone, gone.period + 1), None);
+    }
+    let formed = quiet(&config, &mut gone).faction.expect("another forms");
+    assert!(formed.formed);
+    let book = gone.faction.expect("another");
+    assert_eq!((book.formed, book.people(), book.folded), (21, 1, None));
+}
+
+#[test]
+fn a_dozen_left_hold_it_together() {
+    let config = config();
+    let mut book = recruiting(&[(1, 40)], 5);
+    book.lost = vec![3];
+    let state = with_cadre(4, book);
+    assert_eq!(faction_chance(&config, &state, 5), FactionChance::Thins);
+    let (next, _) = going(&config, &state, FactionAttackEnd::Beaten);
+    let book = next.faction.expect("it stands");
+    assert_eq!((book.folded, book.lost), (None, vec![3, 5]));
+
+    // Of thirteen a win may take enough or not: the table says how few are few enough.
+    let mut book = recruiting(&[(1, 13)], 5);
+    book.lost = vec![3];
+    let state = with_cadre(4, book);
+    assert_eq!(
+        faction_chance(&config, &state, 5),
+        FactionChance::MayBreakUp { under: 12 }
+    );
+}
+
+#[test]
+fn what_breaks_it_up_is_the_campaigns_to_set() {
+    let with = |losses, within, under, gone| {
+        let mut config = config();
+        let rule = &mut config.faction.as_mut().expect("a faction").break_up;
+        rule.losses = losses;
+        rule.within_periods = within;
+        rule.under_people = under;
+        rule.gone_periods = gone;
+        config
+    };
+    let mut book = recruiting(&[(1, 9)], 5);
+    book.lost = vec![4];
+    let state = with_cadre(4, book);
+    let folds = |config: &OrganizerConfig, state: &OrganizerState| {
+        let (next, _) = going(config, state, FactionAttackEnd::Beaten);
+        next.faction.expect("a book").folded.is_some()
+    };
+    assert!(folds(&with(2, 3, 12, 13), &state));
+    assert!(!folds(&with(0, 3, 12, 13), &state));
+    assert!(!folds(&with(3, 3, 12, 13), &state));
+    assert!(!folds(&with(2, 3, 2, 13), &state));
+    // One loss is enough where the campaign says one.
+    let first = with_cadre(4, recruiting(&[(1, 9)], 5));
+    assert!(folds(&with(1, 0, 12, 13), &first));
+
+    for (losses, within, gone, sound) in [
+        (13, 13, 52, true),
+        (14, 3, 13, false),
+        (2, 14, 13, false),
+        (2, 3, 53, false),
+    ] {
+        let config = with(losses, within, 12, gone);
+        assert_eq!(validate_organizer_config(&config).is_ok(), sound);
     }
 }

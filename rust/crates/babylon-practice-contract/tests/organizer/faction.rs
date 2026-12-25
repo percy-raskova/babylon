@@ -4,11 +4,11 @@ use std::collections::BTreeSet;
 
 use babylon_practice_contract::{
     self as practice, EngagementCard, EngagementCardKind, EngagementResult, EngagementStrength,
-    FactionAct, FactionAttackEnd, FactionBook, FactionCrew, FactionGround, FactionKind,
-    FactionPlace, FactionPlan, FactionTarget, OrganizerAidKind, OrganizerChoice, OrganizerConfig,
-    OrganizerEngagementRecord, OrganizerFactionTerms, OrganizerPeriodJournalEntries,
-    OrganizerRefusal, OrganizerState, StateForces, ENGAGEMENT_FACTION_CARDS_MAX,
-    ENGAGEMENT_PAID_WHOLE_BPS, FACTION_ATTACK_PERIODS,
+    FactionAct, FactionAttackEnd, FactionBook, FactionBreakUp, FactionCrew, FactionGround,
+    FactionKind, FactionPlace, FactionPlan, FactionTarget, OrganizerAidKind, OrganizerChoice,
+    OrganizerConfig, OrganizerEngagementRecord, OrganizerFactionTerms,
+    OrganizerPeriodJournalEntries, OrganizerRefusal, OrganizerState, StateForces,
+    ENGAGEMENT_FACTION_CARDS_MAX, ENGAGEMENT_PAID_WHOLE_BPS, FACTION_ATTACK_PERIODS,
 };
 
 use super::{agitation, organization};
@@ -22,6 +22,12 @@ pub(super) fn config() -> OrganizerConfig {
         kind: FactionKind::FascistVehicle,
         beaten_leave_one_in: 4,
         beaten_out_periods: 1,
+        break_up: FactionBreakUp {
+            losses: 2,
+            within_periods: 3,
+            under_people: 12,
+            gone_periods: 13,
+        },
     });
     config
 }
@@ -73,6 +79,8 @@ pub(super) fn coming(rows: &[(u8, u64)], period: u64, target: FactionTarget) -> 
         turned_back: None,
         broke_up: None,
         injuries: Vec::new(),
+        lost: Vec::new(),
+        folded: None,
         program_pays: true,
     }
 }

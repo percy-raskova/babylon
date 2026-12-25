@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use super::card::{EngagementCard, EngagementCardKind, EngagementStrength};
 use crate::{
-    FactionTarget, ForceKind, MemberRole, OrganizationMemberId, OrganizationRoster,
+    FactionChance, FactionTarget, ForceKind, MemberRole, OrganizationMemberId, OrganizationRoster,
     OrganizerInvestigatedWorkplace, PUBLIC_ACT_MEMORY_PERIODS,
 };
 
@@ -417,6 +417,9 @@ pub struct EngagementFaction {
     pub target: FactionTarget,
     /// Whether the program it acts for is law and pays.
     pub program_pays: bool,
+    /// What beating it does to it.
+    #[serde(default, skip_serializing_if = "FactionChance::stands")]
+    pub chance: FactionChance,
     /// Its crews, in workplace order.
     pub crews: Vec<EngagementFactionCrew>,
 }

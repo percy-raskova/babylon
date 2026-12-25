@@ -1,10 +1,11 @@
 //! The `[nations]` table (ADR480): the nations of a county's people, by household group, and how far the settler
 //! program moves in a period.
 
+use super::admission::RawPace;
 use super::NationalGamePolicyError as Error;
 use babylon_kernel::geography::CountyGeoid;
 use babylon_material_circuit::ORDINARY_CHANCE;
-use babylon_practice_contract::{FactionKind, OrganizerFactionTerms};
+use babylon_practice_contract::{FactionBreakUp, FactionKind, OrganizerFactionTerms};
 use babylon_tick::nation_work::NationChances;
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
@@ -18,12 +19,9 @@ pub struct GameNationsPolicy {
     pub county: CountyGeoid,
     /// How far the settler program's cut moves in a period, in basis points.
     pub step_bps: u64,
-    /// Whether the county can grow a militia that acts for the settler program (ADR481).
-    pub militia: bool,
-    /// Of a militia's people beaten in a fight, one in this many leaves for good (ADR481).
-    pub militia_leaves_one_in: u64,
-    /// The periods the rest of them sit out after it.
-    pub militia_out_periods: u64,
+    /// The militia that acts for the settler program, where the county can grow one (ADR481), with what a lost fight
+    /// costs it and what breaks it up (ADR507): tuned numbers, read from `[pace]`.
+    pub militia: Option<OrganizerFactionTerms>,
     pub nations: Vec<GameNation>,
     /// How everyone no nation is named for fares with employers (ADR482).
     pub unnamed: NationChances,
@@ -73,10 +71,6 @@ pub(super) struct RawNations {
     step_bps: u64,
     #[serde(default)]
     militia: bool,
-    #[serde(default = "one_in_four")]
-    militia_leaves_one_in: u64,
-    #[serde(default = "one_period")]
-    militia_out_periods: u64,
     groups_source: String,
     /// How often one with a prison record is called back beside one of the same nation without.
     called_with_record_bps: u64,
@@ -85,15 +79,6 @@ pub(super) struct RawNations {
     work_source: String,
     council: Option<GameOwnersCouncil>,
     nation: Vec<RawNation>,
-}
-
-/// What a table that doesn't say plays with: the numbers the Director approved (25 December 2026).
-const fn one_in_four() -> u64 {
-    4
-}
-
-const fn one_period() -> u64 {
-    1
 }
 
 #[derive(Deserialize)]
@@ -122,6 +107,37 @@ const fn ordinary() -> u64 {
     ORDINARY_CHANCE
 }
 
+/// What a lost fight costs the county's militia, and what breaks it up: six tuned numbers of `[pace]`, each there with
+/// its unit and its reason.
+fn militia_terms(pace: Option<&RawPace>) -> Result<OrganizerFactionTerms, Error> {
+    let pace = pace.ok_or_else(|| Error::Profile("nations.militia without pace".to_owned()))?;
+    let terms = OrganizerFactionTerms {
+        kind: FactionKind::FascistVehicle,
+        beaten_leave_one_in: RawPace::of(&pace.militia_leaves_one_in, "militia_leaves_one_in")?,
+        beaten_out_periods: RawPace::of(&pace.militia_out_periods, "militia_out_periods")?,
+        break_up: FactionBreakUp {
+            losses: RawPace::of(
+                &pace.militia_breaks_up_at_losses,
+                "militia_breaks_up_at_losses",
+            )?,
+            within_periods: RawPace::of(
+                &pace.militia_breaks_up_within_periods,
+                "militia_breaks_up_within_periods",
+            )?,
+            under_people: RawPace::of(
+                &pace.militia_breaks_up_under_people,
+                "militia_breaks_up_under_people",
+            )?,
+            gone_periods: RawPace::of(&pace.militia_gone_periods, "militia_gone_periods")?,
+        },
+    };
+    if terms.sound() {
+        Ok(terms)
+    } else {
+        Err(Error::Profile("nations.militia".to_owned()))
+    }
+}
+
 impl RawNations {
     /// Whether the table names a council of the oppressed nations' owners (ADR484).
     pub(super) const fn has_council(&self) -> bool {
@@ -130,10 +146,11 @@ impl RawNations {
 
     /// The table admitted: one settler nation and never an oppressed one, the same groups in every row, and no
     /// group's persons counted past the whole.
-    pub(super) fn admit(self) -> Result<GameNationsPolicy, Error> {
+    pub(super) fn admit(self, pace: Option<&RawPace>) -> Result<GameNationsPolicy, Error> {
         if self.evidence_class != "Designed" {
             return Err(Error::Evidence);
         }
+        let militia = self.militia.then(|| militia_terms(pace)).transpose()?;
         let county = CountyGeoid::try_from(self.county.as_str()).map_err(|_| Error::Location)?;
         let work = |called: u64, let_go: u64, looking: u64, record: Option<u64>| NationChances {
             called,
@@ -163,11 +180,6 @@ impl RawNations {
                 ),
             })
             .collect();
-        let faction = OrganizerFactionTerms {
-            kind: FactionKind::FascistVehicle,
-            beaten_leave_one_in: self.militia_leaves_one_in,
-            beaten_out_periods: self.militia_out_periods,
-        };
         let keys: BTreeSet<&str> = nations.iter().map(|row| row.key.as_str()).collect();
         let groups: BTreeSet<&String> = nations
             .iter()
@@ -196,7 +208,6 @@ impl RawNations {
             && self.council.is_none_or(|council| {
                 (1..=council.most_bps).contains(&council.step_bps) && council.most_bps <= 10_000
             })
-            && faction.sound()
             && !groups.is_empty()
             && keys.len() == nations.len()
             && keys
@@ -219,9 +230,7 @@ impl RawNations {
         Ok(GameNationsPolicy {
             county,
             step_bps: self.step_bps,
-            militia: self.militia,
-            militia_leaves_one_in: self.militia_leaves_one_in,
-            militia_out_periods: self.militia_out_periods,
+            militia,
             nations,
             unnamed,
             council: self.council,
@@ -251,7 +260,7 @@ nation = [
     fn admit(table: &str) -> Result<GameNationsPolicy, Error> {
         toml::from_str::<RawNations>(table)
             .expect("the table parses")
-            .admit()
+            .admit(None)
     }
 
     #[test]
@@ -262,21 +271,67 @@ nation = [
         assert_eq!(admit(&TABLE.replace("= 5000", "= 4999")), refused);
     }
 
-    /// A mod says what a beaten militia loses; a table that is silent plays with one in four and one period.
+    /// The six numbers of `[pace]` a militia plays by, with `value` in the place of the one called `key`.
+    fn pace(key: &str, value: u32) -> RawPace {
+        let rows = [
+            ("police_abroad", 150),
+            ("movements_abroad", 12),
+            ("militia_leaves_one_in", 4),
+            ("militia_out_periods", 1),
+            ("militia_breaks_up_at_losses", 2),
+            ("militia_breaks_up_within_periods", 3),
+            ("militia_breaks_up_under_people", 12),
+            ("militia_gone_periods", 13),
+        ];
+        let text: String = rows
+            .iter()
+            .map(|(name, usual)| {
+                let value = if *name == key { value } else { *usual };
+                format!(
+                    "[{name}]\nvalue = {value}\nunit = \"u\"\ntarget = \"t\"\nreason = \"r\"\nrecord = \"d\"\n"
+                )
+            })
+            .collect();
+        toml::from_str(&text).expect("the rows are whole")
+    }
+
+    /// What a beaten militia loses and what breaks it up are a mod's to set, down to one that never breaks up. A
+    /// militia without its numbers is refused, and a table without a militia asks for none.
     #[test]
-    fn a_table_sets_what_a_beaten_militia_loses() {
-        let losses = |more: &str| {
-            let table = TABLE.replace("step_bps = 1000", &format!("step_bps = 1000\n{more}"));
-            admit(&table).map(|policy| (policy.militia_leaves_one_in, policy.militia_out_periods))
+    fn a_militia_plays_by_the_tuned_numbers() {
+        let with = TABLE.replace("step_bps = 1000", "step_bps = 1000\nmilitia = true");
+        let read = |pace: Option<&RawPace>| {
+            let raw: RawNations = toml::from_str(&with).expect("the table parses");
+            raw.admit(pace).map(|policy| {
+                let terms = policy.militia.expect("a militia");
+                let up = terms.break_up;
+                [
+                    terms.beaten_leave_one_in,
+                    terms.beaten_out_periods,
+                    up.losses,
+                    up.within_periods,
+                    up.under_people,
+                    up.gone_periods,
+                ]
+            })
         };
-        assert_eq!(losses("militia = true"), Ok((4, 1)));
+        assert_eq!(read(Some(&pace("", 0))), Ok([4, 1, 2, 3, 12, 13]));
         assert_eq!(
-            losses("militia_leaves_one_in = 2\nmilitia_out_periods = 3"),
-            Ok((2, 3))
+            read(Some(&pace("militia_breaks_up_at_losses", 0))),
+            Ok([4, 1, 0, 3, 12, 13])
         );
-        let refused = Err(Error::Profile("nations".into()));
-        assert_eq!(losses("militia_leaves_one_in = 0"), refused);
-        assert_eq!(losses("militia_out_periods = 14"), refused);
+        for (key, value) in [
+            ("militia_leaves_one_in", 0),
+            ("militia_out_periods", 14),
+            ("militia_breaks_up_at_losses", 14),
+            ("militia_breaks_up_within_periods", 14),
+            ("militia_gone_periods", 53),
+        ] {
+            let refused = Err(Error::Profile("nations.militia".into()));
+            assert_eq!(read(Some(&pace(key, value))), refused, "{key}");
+        }
+        assert!(read(None).is_err());
+        assert_eq!(admit(TABLE).expect("sound").militia, None);
     }
 
     #[test]

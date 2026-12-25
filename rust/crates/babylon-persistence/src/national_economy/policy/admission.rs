@@ -680,18 +680,40 @@ struct RawAbroadPolitics {
 /// (D261229-numbers-that-set-the-pace-stand-in-one-table).
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct RawPace {
+pub(super) struct RawPace {
     /// The part of a government's taxes that pays its police, in basis points.
     police_abroad: RawTuned,
     /// The members a movement abroad opens with, per million of the region's people.
     movements_abroad: RawTuned,
+    /// Of a militia's people beaten in a fight, one in how many leaves for good (ADR481).
+    pub(super) militia_leaves_one_in: Option<RawTuned>,
+    /// The periods the rest of them sit out after it.
+    pub(super) militia_out_periods: Option<RawTuned>,
+    /// The lost fights that break a militia up (ADR507); 0 is never.
+    pub(super) militia_breaks_up_at_losses: Option<RawTuned>,
+    /// The periods from the first of those fights to the last, at most.
+    pub(super) militia_breaks_up_within_periods: Option<RawTuned>,
+    /// It breaks up with fewer than this many of its people left.
+    pub(super) militia_breaks_up_under_people: Option<RawTuned>,
+    /// The periods no other forms after that.
+    pub(super) militia_gone_periods: Option<RawTuned>,
+}
+
+impl RawPace {
+    /// The value of a row that only some scenarios need, refused where this one needs it and it isn't there.
+    pub(super) fn of(row: &Option<RawTuned>, key: &str) -> Result<u64, Error> {
+        row.as_ref()
+            .ok_or_else(|| Error::Profile(format!("pace.{key}")))?
+            .read(key)
+            .map(u64::from)
+    }
 }
 
 /// One tuned number: its value, what it counts, what it is tuned to, why it stands where it does and the decision
 /// record that sets it.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct RawTuned {
+pub(super) struct RawTuned {
     value: u32,
     unit: String,
     target: String,
@@ -1630,7 +1652,7 @@ fn people_layers(
     raw: &mut RawPolicy,
 ) -> Result<(Option<GameHomesPolicy>, Option<GameNationsPolicy>), Error> {
     let homes = admit_optional(raw.homes.take(), RawHomes::admit)?;
-    let nations = admit_optional(raw.nations.take(), RawNations::admit)?;
+    let nations = admit_optional(raw.nations.take(), |table| table.admit(raw.pace.as_ref()))?;
     let classes = raw
         .class_hypergraph
         .as_ref()

@@ -2,10 +2,10 @@ use super::{self as militia};
 use crate::organizer::tests;
 use babylon_persistence::runtime_session::{OrganizerAidKind, OrganizerChoice, OrganizerView};
 use babylon_practice_contract::{
-    EngagementFaction, EngagementFactionCrew, FactionAttackEnd, FactionAttackRecord, FactionKind,
-    FactionRecord, FactionTarget, OrganizerEngagement, OrganizerFactionCrewNotice,
-    OrganizerFactionNotice, OrganizerRefusal, OrganizerStrikeTerms, ENGAGEMENT_HAND_MAX,
-    ENGAGEMENT_PLAY_MAX, ENGAGEMENT_UNUSED,
+    EngagementFaction, EngagementFactionCrew, FactionAttackEnd, FactionAttackRecord, FactionChance,
+    FactionClose, FactionKind, FactionRecord, FactionTarget, OrganizerEngagement,
+    OrganizerFactionCrewNotice, OrganizerFactionNotice, OrganizerRefusal, OrganizerStrikeTerms,
+    ENGAGEMENT_HAND_MAX, ENGAGEMENT_PLAY_MAX, ENGAGEMENT_UNUSED,
 };
 
 const FOOD: FactionTarget = FactionTarget::Program(OrganizerAidKind::Local);
@@ -20,6 +20,8 @@ fn view(notice: impl FnOnce(&mut OrganizerFactionNotice)) -> OrganizerView {
         broke_up: None,
         hurt: Vec::new(),
         last: None,
+        close: None,
+        gone_until: None,
     };
     notice(&mut faction);
     let mut view = tests::ready().0.view.expect("the fixture has a view");
@@ -51,6 +53,7 @@ fn attack(target: FactionTarget, end: FactionAttackEnd) -> FactionRecord {
             },
             proved: end == FactionAttackEnd::Beaten && target == FOOD,
         }),
+        folded: false,
     }
 }
 
@@ -167,6 +170,7 @@ fn the_table_says_who_came_and_that_the_police_did_not() {
     let mut faction = EngagementFaction {
         target: FOOD,
         program_pays: true,
+        chance: FactionChance::Thins,
         crews: vec![crew(1, 9, true), crew(2, 5, false)],
     };
     assert_eq!(
@@ -195,4 +199,68 @@ fn the_table_says_who_came_and_that_the_police_did_not() {
         militia::to_be_found(&faction),
         "Or go to the militia: 9 people are on the street."
     );
+}
+
+#[test]
+fn the_news_says_when_it_is_close_to_breaking_up_and_when_it_has() {
+    let beaten = |target| Some(attack(target, FactionAttackEnd::Beaten));
+    let close = view(|notice| {
+        notice.last = beaten(FOOD);
+        notice.close = Some(FactionClose { by: 23, under: 12 });
+    });
+    let news = militia::news(&close).join(" ");
+    assert!(
+        news.ends_with("It is close to breaking up: beat it once more by period 23, with fewer than 12 of its people left, and it does."),
+        "{news}"
+    );
+    for target in [FOOD, FactionTarget::Sought] {
+        let gone = view(|notice| {
+            notice.last = beaten(target).map(|last| FactionRecord {
+                folded: true,
+                ..last
+            });
+            notice.gone_until = Some(34);
+        });
+        let news = militia::news(&gone).join(" ");
+        assert!(
+            news.ends_with("THE MILITIA BROKE UP. No other forms before period 34."),
+            "{news}"
+        );
+        assert!(!news.contains("off the street"), "{news}");
+    }
+}
+
+#[test]
+fn the_table_says_when_a_win_breaks_it_up() {
+    let words = |chance| {
+        let faction = EngagementFaction {
+            target: FactionTarget::Sought,
+            program_pays: true,
+            chance,
+            crews: vec![EngagementFactionCrew {
+                site: [1; 32],
+                people: 9,
+                beside_ours: false,
+            }],
+        };
+        [
+            militia::who_is_there(&faction),
+            militia::to_be_found(&faction),
+        ]
+    };
+    for words in words(FactionChance::Thins) {
+        assert!(!words.contains("breaking up"), "{words}");
+    }
+    for words in words(FactionChance::BreaksUp) {
+        assert!(
+            words.ends_with("The militia is close to breaking up: a win does it."),
+            "{words}"
+        );
+    }
+    for words in words(FactionChance::MayBreakUp { under: 12 }) {
+        assert!(
+            words.ends_with("The militia is close to breaking up: a win does it if fewer than 12 of its people are left."),
+            "{words}"
+        );
+    }
 }

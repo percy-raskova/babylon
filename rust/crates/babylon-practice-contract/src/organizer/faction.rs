@@ -44,14 +44,45 @@ pub struct OrganizerFactionTerms {
     pub beaten_leave_one_in: u64,
     /// The periods the rest of them sit out after that fight.
     pub beaten_out_periods: u64,
+    pub break_up: FactionBreakUp,
+}
+
+/// What breaks a faction up (ADR507 R7, the Director's pick: "Let it break up").
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FactionBreakUp {
+    /// The lost fights that break it up; with none, no loss ever does.
+    pub losses: u64,
+    /// How many periods the last of them may come after the first.
+    pub within_periods: u64,
+    /// It breaks up only where fewer than this many of its people are left.
+    pub under_people: u64,
+    /// The periods after it in which no other forms.
+    pub gone_periods: u64,
+}
+
+impl FactionBreakUp {
+    /// The last period in which one more loss breaks it up, after those of `lost`; none where one more is not enough.
+    fn one_more_by(&self, lost: &[u64]) -> Option<u64> {
+        let before = usize::try_from(self.losses.checked_sub(1)?).ok()?;
+        if before == 0 {
+            return Some(u64::MAX);
+        }
+        let first = lost.len().checked_sub(before)?;
+        Some(lost[first].saturating_add(self.within_periods))
+    }
 }
 
 impl OrganizerFactionTerms {
-    /// Whether a beaten faction can lose and rest by these numbers: somebody may leave, and nobody rests longer than a
-    /// year.
+    /// Whether a beaten faction can lose, rest and break up by these numbers: somebody may leave, nobody rests longer
+    /// than a year, its losses fall within one, and another may form within four.
     #[must_use]
     pub const fn sound(&self) -> bool {
-        self.beaten_leave_one_in > 0 && self.beaten_out_periods <= PUBLIC_YEAR
+        self.beaten_leave_one_in > 0
+            && self.beaten_out_periods <= PUBLIC_YEAR
+            && self.break_up.losses <= PUBLIC_YEAR
+            && self.break_up.within_periods <= PUBLIC_YEAR
+            && self.break_up.gone_periods <= 4 * PUBLIC_YEAR
     }
 }
 
@@ -65,6 +96,27 @@ pub struct FactionCrew {
     /// The workplace (`SiteId` bytes).
     pub site: [u8; 32],
     pub people: u64,
+}
+
+/// What a win does to the faction it is won against, beyond those who leave it (ADR507).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FactionChance {
+    /// It has fewer people and stands.
+    #[default]
+    Thins,
+    /// It breaks up if fewer than `under` of its people are left.
+    MayBreakUp { under: u64 },
+    /// It breaks up.
+    BreaksUp,
+}
+
+impl FactionChance {
+    /// Whether a win leaves the faction standing for certain.
+    #[must_use]
+    pub const fn stands(&self) -> bool {
+        matches!(self, Self::Thins)
+    }
 }
 
 /// Those of a crew who sit out after a fight they lost.
@@ -146,6 +198,12 @@ pub struct FactionBook {
     pub broke_up: Option<FactionPlan>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub injuries: Vec<FactionInjury>,
+    /// The periods it lost a fight in that can still count toward breaking it up, oldest first (ADR507).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub lost: Vec<u64>,
+    /// The period it broke up in: it has nobody and does nothing until another may form (ADR507).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folded: Option<u64>,
     /// Whether the program it acts for is law and pays, so that what it offers is money and not a promise.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub program_pays: bool,
@@ -261,6 +319,9 @@ pub struct FactionRecord {
     pub turned_back: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub attack: Option<FactionAttackRecord>,
+    /// Whether it broke up in this period (ADR507).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub folded: bool,
 }
 
 fn headcount(crews: &[FactionCrew]) -> u64 {
@@ -516,6 +577,29 @@ pub fn sought_side(state: &OrganizerState, period: u64) -> Option<EngagementFact
     side_for(state, period, FactionTarget::Sought).filter(|side| !side.crews.is_empty())
 }
 
+/// What winning a fight in `period` does to the county's faction as a whole, by the numbers of `config` (ADR507).
+#[must_use]
+pub fn faction_chance(
+    config: &OrganizerConfig,
+    state: &OrganizerState,
+    period: u64,
+) -> FactionChance {
+    let Some((terms, book)) = config.faction.zip(state.faction.as_ref()) else {
+        return FactionChance::Thins;
+    };
+    let under = terms.break_up.under_people;
+    let people = book.people();
+    let most_leave =
+        headcount(&book.on_the_street(period)).div_ceil(terms.beaten_leave_one_in.max(1));
+    if !one_more_breaks_it_up(terms, book, period) || people.saturating_sub(most_leave) >= under {
+        FactionChance::Thins
+    } else if people < under {
+        FactionChance::BreaksUp
+    } else {
+        FactionChance::MayBreakUp { under }
+    }
+}
+
 fn side_for(
     state: &OrganizerState,
     period: u64,
@@ -531,6 +615,7 @@ fn side_for(
     Some(EngagementFaction {
         target,
         program_pays: book.program_pays,
+        chance: FactionChance::Thins,
         crews: book
             .on_the_street(period)
             .iter()
@@ -746,6 +831,96 @@ pub(super) const fn proves(target: FactionTarget) -> bool {
     matches!(target, FactionTarget::Program(_))
 }
 
+/// Whether losing in `period` is the loss that breaks the faction of `book` up, where few enough of it are left.
+fn one_more_breaks_it_up(terms: OrganizerFactionTerms, book: &FactionBook, period: u64) -> bool {
+    terms
+        .break_up
+        .one_more_by(&book.lost)
+        .is_some_and(|by| period <= by)
+}
+
+/// The first period another faction can form in, where the one of `book` broke up.
+fn folded_until(terms: OrganizerFactionTerms, book: &FactionBook) -> Option<u64> {
+    book.folded.map(|at| {
+        at.saturating_add(terms.break_up.gone_periods)
+            .saturating_add(1)
+    })
+}
+
+/// What is left of `book` once it breaks up in `period`: whom it hurt, and nobody of its own.
+fn folded(book: FactionBook, period: u64) -> FactionBook {
+    FactionBook {
+        crews: Vec::new(),
+        plan: None,
+        came: None,
+        out: Vec::new(),
+        turned_back: None,
+        broke_up: None,
+        lost: Vec::new(),
+        folded: Some(period),
+        ..book
+    }
+}
+
+/// Whether the fight that the faction of `book` lost in `period` breaks it up, with those who are left of it by then. One
+/// that stands remembers the loss.
+fn breaks_up(terms: OrganizerFactionTerms, book: &mut FactionBook, period: u64) -> bool {
+    if one_more_breaks_it_up(terms, book, period) && book.people() < terms.break_up.under_people {
+        return true;
+    }
+    if terms.break_up.losses > 1 {
+        book.lost.push(period);
+    }
+    false
+}
+
+/// The county's faction as it closes a period.
+enum Opened {
+    Stands(FactionBook),
+    Forms(FactionBook),
+    /// There is none: nobody is open to it, or the last one broke up too lately, and its book says when.
+    Nothing(Option<FactionBook>),
+}
+
+/// The faction of `book` with whoever it hurt long enough ago well again, or the one that forms in `period`.
+fn opened(
+    terms: OrganizerFactionTerms,
+    book: Option<FactionBook>,
+    ground: &FactionGround,
+    period: u64,
+) -> Opened {
+    let mut hurt = Vec::new();
+    if let Some(mut book) = book {
+        book.injuries
+            .retain(|row| period.saturating_sub(row.period) < COLD_CONTACT_PERIODS);
+        match folded_until(terms, &book) {
+            None => return Opened::Stands(book),
+            Some(until) if period < until => return Opened::Nothing(Some(book)),
+            // Whoever the last one hurt is no better for another one forming.
+            Some(_) => hurt = book.injuries,
+        }
+    }
+    if ground.places.iter().all(|place| place.open == 0) {
+        return Opened::Nothing(None);
+    }
+    Opened::Forms(FactionBook {
+        formed: period,
+        crews: Vec::new(),
+        plan: Some(FactionPlan {
+            period,
+            act: FactionAct::Recruit,
+        }),
+        came: None,
+        out: Vec::new(),
+        turned_back: None,
+        broke_up: None,
+        injuries: hurt,
+        lost: Vec::new(),
+        folded: None,
+        program_pays: false,
+    })
+}
+
 /// Close one period of the county's faction: carry out the act it had picked, let go those whom its offer no longer
 /// holds, and pick the next. `next` is the organization's state after its own period, whose faction is still the
 /// opening's; `alone` is the fight of an organizer it found alone.
@@ -766,34 +941,22 @@ pub fn close_faction(
         signed_up: 0,
         turned_back: 0,
         attack: None,
+        folded: false,
     };
-    let mut book = if let Some(book) = next.faction.take() {
-        book
-    } else {
-        if ground.places.iter().all(|place| place.open == 0) {
-            return;
+    let mut book = match opened(terms, next.faction.take(), ground, period) {
+        Opened::Stands(book) => book,
+        Opened::Forms(book) => {
+            record.formed = true;
+            book
         }
-        record.formed = true;
-        FactionBook {
-            formed: period,
-            crews: Vec::new(),
-            plan: Some(FactionPlan {
-                period,
-                act: FactionAct::Recruit,
-            }),
-            came: None,
-            out: Vec::new(),
-            turned_back: None,
-            broke_up: None,
-            injuries: Vec::new(),
-            program_pays: false,
+        Opened::Nothing(gone) => {
+            next.faction = gone;
+            return;
         }
     };
     book.program_pays = ground.program_pays;
     book.turned_back = None;
     book.broke_up = None;
-    book.injuries
-        .retain(|row| period.saturating_sub(row.period) < COLD_CONTACT_PERIODS);
     let on_the_street = book.on_the_street(period);
     match book.plan.take().filter(|plan| plan.period == period) {
         Some(FactionPlan {
@@ -845,6 +1008,18 @@ pub fn close_faction(
         crew.people = crew.people.min(open);
     }
     book.crews.retain(|crew| crew.people > 0);
+    // It breaks up before it picks anything more (ADR507).
+    let beaten = record
+        .attack
+        .is_some_and(|attack| attack.end == FactionAttackEnd::Beaten);
+    if beaten && breaks_up(terms, &mut book, period) {
+        record.folded = true;
+        next.faction = Some(folded(book, period));
+        entries.faction = Some(record);
+        return;
+    }
+    book.lost
+        .retain(|at| at.saturating_add(terms.break_up.within_periods) > period);
     let act = pick(config, next, entries, &book, ground);
     book.plan = Some(FactionPlan {
         period: period.saturating_add(1),
@@ -911,6 +1086,22 @@ pub struct OrganizerFactionNotice {
     /// What it did in the period that closed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last: Option<FactionRecord>,
+    /// Where one more loss would break it up, by when and with how few of it left.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub close: Option<FactionClose>,
+    /// Where it broke up, the first period another can form in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gone_until: Option<u64>,
+}
+
+/// How close a faction is to breaking up: one loss away (ADR507).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FactionClose {
+    /// The last period a win breaks it up in.
+    pub by: u64,
+    /// It breaks up only with fewer than this many people left.
+    pub under: u64,
 }
 
 /// The notice of the county's faction; none before it forms.
@@ -958,6 +1149,15 @@ pub(super) fn notice(
             .latest()
             .filter(|entries| entries.period == state.period)
             .and_then(|entries| entries.faction),
+        close: terms
+            .break_up
+            .one_more_by(&book.lost)
+            .filter(|by| !book.lost.is_empty() && *by >= coming)
+            .map(|by| FactionClose {
+                by,
+                under: terms.break_up.under_people,
+            }),
+        gone_until: folded_until(*terms, book).filter(|until| *until > coming),
     })
 }
 
@@ -974,4 +1174,9 @@ pub(super) fn sound(book: &FactionBook, period: u64) -> bool {
         && book.came.is_none_or(|at| at <= period)
         && book.out.iter().all(|row| row.people > 0)
         && book.injuries.iter().all(|row| row.period <= period)
+        && book.lost.iter().all(|at| *at <= period)
+        && book.lost.windows(2).all(|pair| pair[0] < pair[1])
+        && book.folded.is_none_or(|at| {
+            at <= period && book.crews.is_empty() && book.plan.is_none() && book.out.is_empty()
+        })
 }

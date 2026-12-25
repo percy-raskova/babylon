@@ -972,7 +972,7 @@ kind = "feature"
 status = "live"
 producer = "rust/crates/babylon-practice-contract/src/organizer/faction.rs::sought_side"
 consumer = "rust/crates/babylon-practice-contract/src/organizer/engagement.rs::engagement_against"
-effect = "The fight table turns from the State to the militia where some of it is on the street: a win takes one in four of those beaten for good and keeps the rest off the street for a period, proves nothing, and counts as an attack of the movement's own (ADR507)."
+effect = "The fight table turns from the State to the militia where some of it is on the street: a win takes one in four of those beaten for good and keeps the rest off the street for a period, proves nothing, and counts as an attack of the movement's own. Two losses within three periods break up a militia with fewer than twelve people left, and no other forms for a year; the news and the table say when it is close (ADR507)."
 
 [[subsystem]]
 id = "feature/nations-of-wayne"

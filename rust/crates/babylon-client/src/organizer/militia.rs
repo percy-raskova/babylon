@@ -10,8 +10,8 @@ use crate::human_numbers;
 use babylon_persistence::runtime_session::{OrganizerAidKind, OrganizerChoice, OrganizerView};
 use babylon_practice_contract::{
     EngagementFaction, EngagementOutcome, EngagementResult, FactionAttackEnd, FactionAttackRecord,
-    FactionTarget, OrganizerEngagement, OrganizerFactionCrewNotice, OrganizerFactionNotice,
-    OrganizerRefusal, OrganizerStrikeTerms,
+    FactionChance, FactionTarget, OrganizerEngagement, OrganizerFactionCrewNotice,
+    OrganizerFactionNotice, OrganizerRefusal, OrganizerStrikeTerms,
 };
 use std::fmt::Write as _;
 
@@ -97,9 +97,13 @@ pub(super) const fn refusal_words(value: OrganizerRefusal) -> &'static str {
     }
 }
 
-/// What a win on the street took from it: who left for good, and who sits out.
-fn losses(attack: &FactionAttackRecord) -> String {
+/// What a win on the street took from it: who left for good, and who sits out. Nothing where it broke up: all of it is
+/// gone then.
+fn losses(attack: &FactionAttackRecord, broke_up: bool) -> String {
     let mut words = String::new();
+    if broke_up {
+        return words;
+    }
     if attack.left > 0 {
         let _ = write!(words, " {} left it for good.", people(attack.left));
     }
@@ -114,8 +118,23 @@ fn losses(attack: &FactionAttackRecord) -> String {
     words
 }
 
+/// That it broke up, or that one more win breaks it up and by when (ADR507).
+fn breaking_up(notice: &OrganizerFactionNotice) -> String {
+    if let (Some(_), Some(until)) = (notice.last.filter(|last| last.folded), notice.gone_until) {
+        return format!(" THE MILITIA BROKE UP. No other forms before period {until}.");
+    }
+    notice.close.map_or_else(String::new, |close| {
+        format!(
+            " It is close to breaking up: beat it once more by period {}, with fewer than {} of its people left, and \
+             it does.",
+            close.by,
+            grouped(close.under)
+        )
+    })
+}
+
 /// How it ended where we went to them (ADR507).
-fn sought_news(attack: &FactionAttackRecord) -> String {
+fn sought_news(attack: &FactionAttackRecord, broke_up: bool) -> String {
     let there = people(attack.came);
     match attack.end {
         FactionAttackEnd::FoundNobody => "WE WENT TO THE MILITIA AND FOUND NOBODY.".into(),
@@ -125,7 +144,7 @@ fn sought_news(attack: &FactionAttackRecord) -> String {
         FactionAttackEnd::Beaten => {
             format!(
                 "WE BEAT THE MILITIA. We went to it and met {there}.{} It proves nothing about what we provide, because we picked it.",
-                losses(attack)
+                losses(attack, broke_up)
             )
         }
         FactionAttackEnd::BrokeUp => {
@@ -136,8 +155,9 @@ fn sought_news(attack: &FactionAttackRecord) -> String {
 
 fn attack_news(notice: &OrganizerFactionNotice) -> Option<String> {
     let attack = notice.last?.attack?;
+    let broke_up = notice.last.is_some_and(|last| last.folded);
     if attack.target == FactionTarget::Sought {
-        return Some(sought_news(&attack));
+        return Some(sought_news(&attack, broke_up) + &breaking_up(notice));
     }
     let ours = ours(attack.target);
     let came = people(attack.came);
@@ -157,7 +177,7 @@ fn attack_news(notice: &OrganizerFactionNotice) -> Option<String> {
             format!("The militia came for {ours} with {came}. We stood our ground, and neither side won.")
         }
         FactionAttackEnd::Beaten => {
-            let lost = losses(&attack);
+            let lost = losses(&attack, broke_up);
             format!("WE BEAT THE MILITIA. It came for {ours} with {came}.{lost}")
         }
         FactionAttackEnd::BrokeUp => {
@@ -178,7 +198,7 @@ fn attack_news(notice: &OrganizerFactionNotice) -> Option<String> {
     let again = notice.back_from.map_or_else(String::new, |period| {
         format!(" It won't come again before period {period}.")
     });
-    Some(told + proved + &again)
+    Some(told + proved + &again + &breaking_up(notice))
 }
 
 /// The news of the militia at the close the view is of: what it did, whom of ours it hurt, and what it comes for next.
@@ -264,6 +284,10 @@ pub(super) fn who_is_there(faction: &EngagementFaction) -> String {
     if sought {
         text.push_str("\nThe county hears that we picked this fight. Winning thins the militia and proves nothing.");
     }
+    if let Some(chance) = chance(faction.chance) {
+        text.push('\n');
+        text.push_str(&chance);
+    }
     if matches!(faction.target, FactionTarget::Program(_)) {
         // Found in play: three wins on the street proved nothing, because no card of the hand spoke to the county.
         text.push_str(
@@ -274,13 +298,32 @@ pub(super) fn who_is_there(faction: &EngagementFaction) -> String {
     text
 }
 
+/// What a win does to the militia as a whole, where it can do more than thin it.
+fn chance(chance: FactionChance) -> Option<String> {
+    match chance {
+        FactionChance::Thins => None,
+        FactionChance::MayBreakUp { under } => Some(format!(
+            "The militia is close to breaking up: a win does it if fewer than {} of its people are left.",
+            grouped(under)
+        )),
+        FactionChance::BreaksUp => {
+            Some("The militia is close to breaking up: a win does it.".into())
+        }
+    }
+}
+
 /// What we'd find if we went to the militia, for the table that faces the State.
 pub(super) fn to_be_found(faction: &EngagementFaction) -> String {
     let count = faction
         .crews
         .iter()
         .fold(0, |sum, crew| u64::saturating_add(sum, crew.people));
-    format!("Or go to the militia: {} are on the street.", people(count))
+    let mut text = format!("Or go to the militia: {} are on the street.", people(count));
+    if let Some(chance) = chance(faction.chance) {
+        text.push(' ');
+        text.push_str(&chance);
+    }
+    text
 }
 
 /// What the fight proves: something only where the militia came for a program and the program stood.

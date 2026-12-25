@@ -77,7 +77,8 @@ pub(crate) enum ServiceInputs {
     FromOwnProviders,
     /// From every provider of the product (PER-370).
     FromTheMarket,
-    /// From every provider too, and the bound on hiring reads what the business was refused (D261225-workplace-refused-service-hires-less).
+    /// From every provider too, and the bound on hiring reads what the business was refused
+    /// (D261225-workplace-refused-service-hires-less).
     ReadingRefusals,
 }
 

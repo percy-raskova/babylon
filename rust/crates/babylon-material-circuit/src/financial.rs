@@ -5,6 +5,7 @@ mod company;
 mod cut;
 mod debt;
 pub(crate) mod follow;
+mod kept;
 pub use company::validate_company_distributions;
 pub(crate) use company::{validate_company_accounts, validate_company_policy};
 

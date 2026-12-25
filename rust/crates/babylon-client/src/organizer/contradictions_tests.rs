@@ -4,10 +4,11 @@ use crate::navigation::{support, GodMode, Perspective};
 use crate::observer::ObserverSession;
 use crate::organizer::{contradictions, OrganizerClient, OrganizerInspector};
 use babylon_kernel::economic_location::{EconomicLocation, ForeignCounterpart};
+use babylon_kernel::level::Level;
 use babylon_persistence::runtime_session::{
-    AbroadPage, AgentSheet, Barred, ContradictionsPage, HomeMeasures, LocalAgainstPolice,
-    PoliceAgainstOrganization, RegionAbroad, RegionHolder, RegionStanding, SheetAct, SheetActor,
-    SheetOption, StruckWorkplace,
+    AbroadPage, AgentSheet, AskLevel, Barred, Buyers, ContradictionsPage, HomeMeasures,
+    LocalAgainstPolice, PoliceAgainstOrganization, RegionAbroad, RegionHolder, RegionStanding,
+    SheetAct, SheetActor, SheetOption, StrikeLevels, StruckWorkplace,
 };
 use babylon_practice_contract::{EventCost, ForceKind, OrganizerStrikeTerms, RankedParticipant};
 use bevy::prelude::*;
@@ -93,6 +94,24 @@ fn abroad() -> AbroadPage {
     }
 }
 
+fn strike(
+    site: u8,
+    stands: Option<Level>,
+    turns_out: [Option<u16>; 4],
+    decided: Option<Level>,
+) -> StrikeLevels {
+    StrikeLevels {
+        workplace: terms(site),
+        stands,
+        buyers: Buyers::default(),
+        asks: vec![AskLevel {
+            asked_steps: 2,
+            turns_out,
+            decided,
+        }],
+    }
+}
+
 fn page() -> ContradictionsPage {
     ContradictionsPage {
         period: 3,
@@ -101,7 +120,18 @@ fn page() -> ContradictionsPage {
         police: Some(PoliceAgainstOrganization {
             police_hours: 40,
             member_hours: 120,
+            state_police_hours: 10,
+            federal_hours: 0,
         }),
+        strikes: vec![
+            strike(
+                1,
+                None,
+                [Some(9), Some(5), Some(2), Some(2)],
+                Some(Level::Country),
+            ),
+            strike(2, Some(Level::Crew), [None; 4], None),
+        ],
         locals: vec![
             LocalAgainstPolice {
                 workplace: terms(1),
@@ -224,6 +254,10 @@ fn each_contradiction_shows_its_sides_who_leads_and_the_gap() {
         "- Detain Rowan Kiln · 24 hours · $576 · CHOSEN\n",
         "- Wait · CHOSEN\n",
         " · no: it earns too little",
+        "\nIt stands at the state, decided at the county",
+        " · nobody out in a year · decided at the country · turns out to win, counting buyers in the county 9, the state 5, the country 2, the world 2",
+        " · stands at one crew · a year out would not win it · turns out to win, counting buyers in the county no win,",
+        "Mexico · the rulers lead, by 33 in 100 · the gap is 33 in 100 · stands at its own country, decided at its own country",
     ] {
         assert!(text.contains(line), "{line} is in:\n{text}");
     }
@@ -238,6 +272,7 @@ fn the_reading_says_what_is_missing_and_keeps_what_is_not_public() {
         owners: Vec::new(),
         police: None,
         locals: Vec::new(),
+        strikes: Vec::new(),
         sheets: Vec::new(),
     };
     let app = fixture(Some(empty));

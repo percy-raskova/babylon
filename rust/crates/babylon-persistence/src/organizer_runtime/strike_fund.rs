@@ -7,9 +7,10 @@
 //! committed or restored, and the register cannot answer for those figures: the receipts do.
 
 use super::holding::HoldingReceipts;
+use super::levels::{self, Buyers, StrikeLevels};
 use babylon_material_circuit::{
     AccountId, CircuitAccounting, FundPaymentReceipt, MaterialCircuitState, OrganizationAccountId,
-    WageShareReceipt,
+    SiteId, WageShareReceipt,
 };
 use babylon_practice_contract::{
     MembershipDecision, OrganizerConfig, OrganizerPeriodJournal, OrganizerState,
@@ -127,6 +128,8 @@ pub(crate) struct ClosedFundReceipts {
     pay: PayCutReceipts,
     /// What the counts of who holds the county read of the period (ADR521).
     holding: Option<HoldingReceipts>,
+    /// Who bought from each workplace of the county (ADR426).
+    buyers: Option<BTreeMap<SiteId, Buyers>>,
 }
 
 impl ClosedFundReceipts {
@@ -139,6 +142,7 @@ impl ClosedFundReceipts {
             forecast: StrikeForecastReceipts::of(receipts),
             pay: PayCutReceipts::of(receipts),
             holding: None,
+            buyers: None,
         }
     }
 
@@ -149,6 +153,7 @@ impl ClosedFundReceipts {
     ) -> Self {
         Self {
             holding: HoldingReceipts::of(register, receipts),
+            buyers: levels::buyers(register, receipts),
             ..Self::of(receipts)
         }
     }
@@ -156,6 +161,23 @@ impl ClosedFundReceipts {
     /// The figures of the counts of who holds the county, where the receipts are of `period`.
     pub(super) fn holding(&self, period: u64) -> Option<&HoldingReceipts> {
         self.holding.as_ref().filter(|_| self.period == period)
+    }
+
+    /// Where a strike at each workplace of the county stands and would be decided, where the receipts are of the period
+    /// `register` closed.
+    pub(super) fn strike_levels(&self, register: &MaterialWorldRegister) -> Vec<StrikeLevels> {
+        self.buyers
+            .as_ref()
+            .filter(|_| self.period == register.completed_tick())
+            .map_or_else(Vec::new, |buyers| {
+                levels::strikes(register, &self.forecast, buyers)
+            })
+    }
+
+    /// Who bought from each workplace of the county.
+    #[cfg(test)]
+    pub(super) const fn buyers(&self) -> Option<&BTreeMap<SiteId, Buyers>> {
+        self.buyers.as_ref()
     }
 
     /// Whether the runtime keeps the receipts of a close of `register`: its campaign offers a call in a world

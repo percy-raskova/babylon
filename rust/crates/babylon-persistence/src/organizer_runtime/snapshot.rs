@@ -918,7 +918,10 @@ impl DurableMaterialRuntime {
                 .and_then(|strike| strike.fund.as_ref()?.closed.as_ref())
                 .map_or(0, |fund| fund.dues_micros),
         )?;
-        snapshot.contradictions = Some(super::contradictions::read(self.session())?);
+        snapshot.contradictions = Some(super::contradictions::read(
+            self.session(),
+            self.closed_fund.as_ref(),
+        )?);
         snapshot.locals = super::locals::read(self.session())?;
         snapshot.allies = super::locals::allies(self.session())?;
         if let Some(terms) = register

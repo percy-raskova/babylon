@@ -4,16 +4,19 @@
 //! The reading is the full view's alone, because City PD's file and hours, and what a movement abroad fields, are
 //! not public. It reads two pages of the organizer's snapshot: the organization's own contradictions
 //! (`ContradictionsPage`), and each region's rulers against its movement (`AbroadPage`). The pages carry both
-//! sides of each, and the kernel's one measure (`Reading`) gives the lead and the gap.
+//! sides of each, and the kernel's one measure (`Reading`) gives the lead and the gap. Beside them stands how far each
+//! fight reaches and where it is decided (ADR426).
 use super::ui::OrganizerAction;
 use super::{abroad, strike_fund, strike_sites, OrganizerClient, OrganizerInspector};
 use crate::human_numbers;
 use crate::navigation::{GodMode, Perspective};
 use crate::observer::ObserverSession;
+use babylon_kernel::level::Level;
 use babylon_kernel::opposition::{Pole, Reading, Share, Sides};
 use babylon_persistence::runtime_session::{
     AbroadPage, AgentSheet, Barred, ContradictionsPage, LocalAgainstPolice, OrganizationMemberId,
-    OrganizerView, RegionHolder, SheetAct, SheetActor, SheetOption, StruckWorkplace,
+    OrganizerView, RegionHolder, SheetAct, SheetActor, SheetOption, Standing, StrikeLevels,
+    StruckWorkplace,
 };
 use babylon_practice_contract::{ForceKind, DETENTION_WATCH_PERIODS};
 use std::fmt::Write as _;
@@ -168,6 +171,67 @@ fn workplace_line(view: &OrganizerView, row: &StruckWorkplace) -> String {
     )
 }
 
+/// Where a fight stands, or is decided.
+const fn level_words(level: Level) -> &'static str {
+    match level {
+        Level::Household => "one household",
+        Level::Crew => "one crew",
+        Level::County => "the county",
+        Level::State => "the state",
+        Level::Country => "the country",
+        Level::World => "the world",
+    }
+}
+
+/// Where a fight stands and is decided. `country` names the country it is in: ours, or a region's own.
+fn standing_line(standing: Standing, country: &str) -> String {
+    let words = |level| match level {
+        Level::Country => country,
+        level => level_words(level),
+    };
+    format!(
+        "stands at {}, decided at {}",
+        words(standing.stands),
+        words(standing.decided)
+    )
+}
+
+/// The ask the reading shows: two steps, a raise of 5 in 100.
+const SHOWN_STEPS: u16 = 2;
+
+fn strike_line(view: &OrganizerView, row: &StrikeLevels) -> Option<String> {
+    let ask = row.asks.iter().find(|ask| ask.asked_steps == SHOWN_STEPS)?;
+    let turns = ask
+        .turns_out
+        .map(|turns| turns.map_or_else(|| "no win".to_owned(), |turns| turns.to_string()));
+    Some(format!(
+        "{} · {} · {} · turns out to win, counting buyers in the county {}, the state {}, the country {}, the world {}",
+        strike_sites::place(view, row.workplace),
+        row.stands.map_or_else(
+            || "nobody out in a year".to_owned(),
+            |stands| format!("stands at {}", level_words(stands))
+        ),
+        ask.decided.map_or_else(
+            || "a year out would not win it".to_owned(),
+            |decided| format!("decided at {}", level_words(decided))
+        ),
+        turns[0],
+        turns[1],
+        turns[2],
+        turns[3]
+    ))
+}
+
+fn strikes(text: &mut String, page: &ContradictionsPage, view: &OrganizerView) {
+    if page.strikes.is_empty() {
+        return;
+    }
+    text.push_str("\n\nWHERE A STRIKE IS DECIDED\nA walkout hurts an owner through the people who buy. It is decided at the smallest place whose own buyers win it as fast as everybody's do. It stands at the smallest place that holds everyone who walked out. For a raise of 5 in 100, with everybody out:");
+    for line in page.strikes.iter().filter_map(|row| strike_line(view, row)) {
+        let _ = write!(text, "\n- {line}");
+    }
+}
+
 fn owners(text: &mut String, page: &ContradictionsPage, view: &OrganizerView) {
     text.push_str("\n\nAN OWNER AGAINST ITS STRIKERS\nAn owner gives way at a workplace once stoppages there have cost it more in a year than a year of what is asked.");
     if page.owners.is_empty() {
@@ -204,6 +268,9 @@ fn police(text: &mut String, page: &ContradictionsPage, view: &OrganizerView) {
         human_numbers::grouped(u128::from(row.member_hours)),
         POLICE.measured([row.sides()])
     );
+    if let Some(standing) = row.level() {
+        let _ = write!(text, "\nIt {}", standing_line(standing, "the country"));
+    }
     if page.locals.is_empty() {
         return;
     }
@@ -261,6 +328,9 @@ fn regions(text: &mut String, page: Option<&AbroadPage>) {
             abroad::name(row),
             REGION.measured([row.standing.sides()])
         );
+        if let Some(standing) = row.standing.level() {
+            let _ = write!(text, " · {}", standing_line(standing, "its own country"));
+        }
     }
 }
 
@@ -376,6 +446,7 @@ pub(super) fn reading(
     );
     city_pd(&mut text, page);
     owners(&mut text, page, view);
+    strikes(&mut text, page, view);
     police(&mut text, page, view);
     regions(&mut text, abroad::page_at(client, session.viewed_tick));
     sheets(&mut text, view, &page.sheets);

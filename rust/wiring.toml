@@ -1235,6 +1235,14 @@ consumer = "rust/crates/babylon-client/src/organizer/membership.rs::Organization
 effect = "The organization's meeting lists its locals with their members, and god mode's contradictions reading shows each local's part of the fight with the police (ADR423)."
 
 [[subsystem]]
+id = "feature/contradiction-levels"
+kind = "feature"
+status = "live"
+producer = "rust/crates/babylon-persistence/src/organizer_runtime/levels.rs::StrikeLevels"
+consumer = "rust/crates/babylon-client/src/organizer/contradictions.rs::StrikeLevels"
+effect = "God mode's contradictions reading shows where each fight stands and where it is decided, from who buys and which forces came (ADR426)."
+
+[[subsystem]]
 id = "feature/contradictions-reading"
 kind = "feature"
 status = "live"

@@ -20,6 +20,10 @@ pub const ADJUSTMENT_RULES: [AdjustmentRule; 7] = [
 /// maker fills an order (`equipment_from_any_maker`), so a buyer needs makers to choose among (PER-379).
 pub const ADJUSTED_EQUIPMENT_MAKERS: u8 = 3;
 
+/// The makers of a stored good a buyer in a county gets a way to, those it was dealt among them: the nearest to it
+/// (ADR392 B13). It is the count that ADR466 gives the makers of machines.
+pub const ADJUSTED_GOODS_MAKERS: u8 = 8;
+
 /// Turn the adjusted economy on in a market policy: the seven rules, plans from spare money, and the mends
 /// of PER-370, PER-378 and PER-379, public accounts that spend their idle cash (PER-380), the restart rules of PER-370,
 /// owners who put in the wages of a workplace without cash (PER-370), machines on order at the opening (PER-370),
@@ -35,6 +39,7 @@ pub const ADJUSTED_EQUIPMENT_MAKERS: u8 = 3;
 /// (ADR382), and a budget for each want beside the one for each need, so a market a little short does not take all
 /// of its buyers' spare money (ADR389), and a limit on what one unit costs an account, so a shop's last units do
 /// not take the budgets of all its households (ADR407).
+/// What a maker did not send of a restocking order is asked of the soonest other maker first (ADR392 B13).
 /// It leaves `equipment_from_realized_surplus` and
 /// `public_budgets_follow_receipts` as they are, with every term the scenario wrote (the paying order, the
 /// shares, the reaches and the wants).
@@ -51,6 +56,7 @@ pub fn adjust_market_clearing(policy: &mut MarketClearingPolicy) {
     policy.households_budget_each_need = true;
     policy.equipment_fund_before_payout = true;
     policy.restock_moves_to_other_makers = true;
+    policy.restock_soonest_maker_first = true;
     policy.public_budgets_spend_idle_cash = true;
     policy.restart_reads_every_supplier = true;
     policy.restart_prices_unoffered_input_free = true;

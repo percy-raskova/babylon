@@ -153,6 +153,7 @@ fn write_next_states(world: &mut World, step: Move) {
     set_next(world, step.launch);
     set_next(world, step.overlay);
     set_next(world, step.popover);
+    set_next(world, step.map_level);
     if step.turn_plate {
         let turned = world
             .get_resource::<State<ClassesPlate>>()

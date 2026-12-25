@@ -1,0 +1,76 @@
+ADR474_no_raise_at_a_loss:
+  status: accepted
+  date: '2026-12-25'
+  title: A business that is losing money holds its pay, even when it cannot fill its hours
+  issue: PER-385
+  evidence_class: Sourced for the rule (Capital I, chapter 25, section 1); Measured for what it does
+  authority:
+    - >-
+      Director, 2026-12-25 07:56Z, asked "Should a business that's losing money
+      hold its pay?" with two picks, "No raise at a loss" ("a business that's
+      losing money holds its pay until it earns again") and "Leave it". The
+      answer: "No raise at a loss".
+    - >-
+      Marx, Capital, volume I, chapter 25, section 1: a rise in wages goes on
+      as long as it does not hinder accumulation; where it cuts into the
+      surplus labour that feeds capital, accumulation slackens, fewer hands are
+      wanted, and the price of labour stops rising. The bound on pay is the
+      profit it leaves.
+  amends:
+    - >-
+      ADR314 A15 (Director, 2026-11-21), only its second sentence: "A workplace
+      that cannot fill its hours raises pay and draws hands." It still does,
+      unless it is a business that lost money in the period that closed. The
+      rest of A15 stands.
+    - ADR323 PF4, which builds A15, in the same way.
+  context: |
+    Where nearly everyone in a place has work, every employer short of hands
+    raised its pay 2.5% each period, whether or not it could afford to. A raise
+    draws no one when nobody is looking, so it was answered by the others'
+    raises. In Africa south of the Sahara this went on until the shops could
+    not cover their staff, in period 58, and the region ran a fifth short of
+    food from period 64. ADR471 left the cause open.
+  decision: |
+    R1. NO RAISE AT A LOSS. A business whose net income of the closed period is
+    under nothing holds its rate at that close, though it lacks hands. It does
+    not cut either: a cut needs people who could replace those at work, and a
+    workplace that lacks hands has none. When a period closes without a loss it
+    raises again, one step, from where its rate stands.
+
+    R2. ONE PERIOD, ONE SIGN. The rule reads the period that closed and the
+    sign of the income, as the cut has always done. It keeps no memory and
+    adds no number, so an odd period of loss costs one step's delay and takes
+    nothing back.
+
+    R3. WHAT IT LEAVES ALONE. A raise won by a strike is an order of its own
+    (ADR323 PF7, ADR349) and holds whatever the employer earns. A public office
+    has no loss of its own (ADR325 N3, ADR472), so it is not read here. A
+    contract still holds pay up, not down.
+
+    R4. WHAT IT SIMPLIFIES. In Capital the check works on employers as a whole,
+    through the pace of accumulation and the number looking for work. Here
+    each business reads its own books, which is where the lost profit shows
+    first.
+  alternatives_rejected:
+    - >-
+      Leave it: the hunger would stand, but its cause is employers paying what
+      they do not have, not poverty or the empire. The Director chose against
+      it.
+    - >-
+      Let the price step follow the price as it stands, as the pay step follows
+      the rate: prices would chase pay and both would climb.
+    - >-
+      Give machine making to the regions that do it (ADR314 A20): played twice.
+      With the orders kept at home, three in ten people in Africa are out of
+      work; with the orders moved too, the periphery's money drains to China
+      and Japan, because nothing it sells pays for the machines. That needs an
+      export of its own first.
+    - >-
+      Read the average of several periods in place of one: it would let a
+      business go on raising at a loss, and the record of the played games
+      shows no stutter to smooth.
+  related:
+    - ADR314_how_the_economy_adjusts
+    - ADR323_the_pay_fight
+    - ADR471_a_government_abroad_pays_its_own_prices_and_borrows_at_home
+    - ADR472_a_public_office_cuts_pay_when_its_public_body_left_it_short

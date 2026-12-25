@@ -316,14 +316,6 @@ pub const GOVERNED_RULE_ATTRIBUTIONS: &[GovernedRuleAttribution] = &[
     governed_attribution("control-ratio/c03-crisis", RuleRole::Recognizer),
     governed_attribution("control-ratio/c04-terminal", RuleRole::Recognizer),
     GovernedRuleAttribution {
-        rule_id: "decomposition/labour-aristocracy",
-        role: RuleRole::Mechanic,
-        evidence: EvidenceClass::Derived,
-        owner: "Director",
-        date: "2026-12-23",
-        adr: "ADR394",
-    },
-    GovernedRuleAttribution {
         rule_id: "control-ratio/measured",
         role: RuleRole::Mechanic,
         evidence: EvidenceClass::Derived,
@@ -370,6 +362,14 @@ pub const GOVERNED_RULE_ATTRIBUTIONS: &[GovernedRuleAttribution] = &[
         owner: "Director",
         date: "2026-12-23",
         adr: "ADR451",
+    },
+    GovernedRuleAttribution {
+        rule_id: "decomposition/labour-aristocracy",
+        role: RuleRole::Mechanic,
+        evidence: EvidenceClass::Derived,
+        owner: "Director",
+        date: "2026-12-23",
+        adr: "ADR394",
     },
     governed_attribution("decomposition/p01-la-census", RuleRole::Mechanic),
     governed_attribution("decomposition/p02-superwage-warning", RuleRole::Mechanic),
@@ -1963,13 +1963,13 @@ mod tests {
 
     #[test]
     fn governed_attribution_rows_carry_the_required_provenance() {
-        assert_eq!(GOVERNED_RULE_ATTRIBUTIONS.len(), 44);
+        assert_eq!(GOVERNED_RULE_ATTRIBUTIONS.len(), 45);
         assert_eq!(
             GOVERNED_RULE_ATTRIBUTIONS
                 .iter()
                 .filter(|row| row.role == RuleRole::Mechanic)
                 .count(),
-            38
+            39
         );
         assert_eq!(
             GOVERNED_RULE_ATTRIBUTIONS

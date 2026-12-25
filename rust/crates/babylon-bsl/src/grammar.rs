@@ -974,7 +974,7 @@ fn check_head_arity(head: &str, items: &[SExpr]) -> Result<(), GrammarError> {
 ///
 /// The walk covers the `<when>` and `<effects>` bodies **and every `:expr`
 /// binding operand** (§2.5) — a `:expr` is an expression position like any
-/// other, and the crate's sibling passes (`scope::check_foreign_field_scoping`,
+/// other, and the crate's sibling passes (`scope::check_field_scoping`,
 /// `domain::reference_sites`) already treat it as one. It starts *below*
 /// the rule's own options, so `:material-basis`'s string — a rule-level
 /// option, not an expression — is never reached.

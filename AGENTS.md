@@ -196,5 +196,6 @@ Read `docs/agents/gotchas.md` for per-tick `WorldState.events`, graph round-trip
 
 ## Records
 
-Keep old ADRs and reports unchanged. Add an ADR for a new architecture decision.
+Never rewrite an old ADR or report. Add an ADR for a new architecture decision.
+A finished paper can leave the tree. [`docs/history.md`](docs/history.md) names the commit that still holds it.
 Linear owns status and tasks. Check source and executable evidence before claiming behavior.

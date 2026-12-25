@@ -1922,16 +1922,15 @@ mod tests {
                 .expect("the fixture graph admits the authored edge");
         }
 
+        // A sum that passes the whole numbers binary64 can count is a `real` field's alone.
+        let real = crate::types::FieldDecl {
+            ty: crate::types::BslType::Real,
+            kind: FieldKind::Extensive,
+        };
         let fixture = Fixture::new(
             HashMap::from([
-                (
-                    "territory/contribution".to_owned(),
-                    territory_field(FieldKind::Extensive),
-                ),
-                (
-                    "organization/pool".to_owned(),
-                    territory_field(FieldKind::Extensive),
-                ),
+                ("territory/contribution".to_owned(), real.clone()),
+                ("organization/pool".to_owned(), real),
             ]),
             HashMap::from([
                 ("NodeType/TERRITORY".to_owned(), 100),

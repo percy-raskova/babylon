@@ -209,8 +209,8 @@ fn capture_foundation() -> (MaterialRuntimeFoundation, [u8; 32]) {
     );
     assert_eq!(
         catalog.opening().households.len(),
-        domestic_households.len() + 18,
-        "twelve external groups and six dependencies remain separate"
+        domestic_households.len() + 17,
+        "twelve external groups and five dependencies remain separate"
     );
     let foundation = catalog
         .create_foundation(

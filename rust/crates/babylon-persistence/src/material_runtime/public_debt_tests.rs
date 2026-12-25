@@ -2,7 +2,9 @@
 //! payroll site's reduced grant, and Wayne's account borrows from Wayne's businesses alone.
 
 use babylon_kernel::economic_identity::EconomicFunction;
-use babylon_material_circuit::{AccountId, PublicAccountId, PublicTransferTreatment, SiteId};
+use babylon_material_circuit::{
+    AccountId, PublicAccountId, PublicDebtTerms, PublicTransferTreatment, SiteId,
+};
 use uuid::Uuid;
 
 use crate::economic_catalog::{self, CapturedEconomicCatalog};
@@ -49,9 +51,7 @@ fn the_game_splits_the_force_s_payroll_and_names_wayne_s_lenders() {
         ),
         (359, 200, 1_800, 2)
     );
-    assert_eq!(terms.borrowers.len(), 1);
-    assert_eq!(terms.borrowers[0].account, public);
-    let lenders = &terms.borrowers[0].lenders;
+    let lenders = lenders_of(terms, public);
     assert_ne!(lenders.len(), 0, "Wayne has businesses that lend");
     let wayne = "county:26163".parse().expect("a county");
     for lender in lenders {
@@ -63,6 +63,16 @@ fn the_game_splits_the_force_s_payroll_and_names_wayne_s_lenders() {
         assert_eq!(seed.location, wayne);
         assert_ne!(seed.function, EconomicFunction::PublicProvisioning);
     }
+}
+
+/// The businesses that lend to `account`.
+fn lenders_of(terms: &PublicDebtTerms, account: PublicAccountId) -> &[SiteId] {
+    &terms
+        .borrowers
+        .iter()
+        .find(|row| row.account == account)
+        .expect("Wayne keeps a book")
+        .lenders
 }
 
 /// Wayne's governmental general obligation bonds at 30 September 2024 (ADR362 R9 as amended, Observed): the
@@ -86,10 +96,10 @@ fn wayne_opens_owing_its_bonds_to_its_businesses_in_proportion_to_their_idle_cas
         .expect("the game turns public debt on");
     assert_eq!(terms.opening_debt.micro_units(), WAYNE_OPENING_DEBT_MICROS);
     let books = &opening.institutions.debt_books;
-    assert_eq!(books.len(), 1, "Wayne alone keeps a book");
+    assert_eq!(books.len(), 1, "Wayne alone opens owing");
     let book = &books[0];
     assert_eq!(book.account, public);
-    let lenders = &terms.borrowers[0].lenders;
+    let lenders = lenders_of(terms, public);
     let idle: Vec<i128> = lenders
         .iter()
         .map(|lender| {

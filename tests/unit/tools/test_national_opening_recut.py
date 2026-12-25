@@ -22,7 +22,7 @@ ReferenceBuildError = county.ReferenceBuildError
 ECONOMY_DIR = ROOT / "src/babylon/data/reference/economy"
 ACCOUNTS = ECONOMY_DIR / "national_trade_accounts_2024.csv.gz"
 CENSUS = ECONOMY_DIR / "national_opening_census_v13.json.gz"
-CENSUS_TEXT_SHA256 = "c656ba398cc533dc5dce7b8b63731936f9af3fd2666bc129fd9ab325b6f8d901"
+CENSUS_TEXT_SHA256 = "c04ae30cf1342d4906f9321f17716e0da6b732565419ac8bb859ddc4e5e679d9"
 
 FOOD, CAPITAL, HS, SHOP, PUBLIC = (
     "food",

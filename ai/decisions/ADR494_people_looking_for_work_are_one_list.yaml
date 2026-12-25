@@ -57,34 +57,35 @@ ADR494_people_looking_for_work_are_one_list:
     has to say so and name its source, and belongs with nation and race (ADR480
     to ADR489).
   consequences: |
-    Played for 15 periods with nobody acting from two starts (seeds 319 and
-    320), beside the same games without this ruling (dc894a90f).
+    Played for 52 periods, four years, with nobody acting from three starts
+    (seeds 319, 320 and 321), beside the same games without this ruling, on
+    f188191a7 with the farmland, the prisons and the worn soil in.
 
-    Jobs in the country are the same: 165.63 million at the end against 165.42,
-    and 165.31 against 165.26. The largest gap in any period is 0.2%. The worst
-    period loses 0.32% and 0.46% of the jobs, against 0.36% and 0.46%.
+    The country stays level. Over the 52 periods jobs are 0.12% lower, 0.09%
+    higher and 0.03% lower on average; in period 52 they are 158.25 million
+    against 159.08, 159.72 against 159.29, and 158.90 against 159.72. The
+    widest gaps are 0.8% down and 0.6% up. The worst period loses 0.5% of the
+    jobs at most and the worst 13 periods 2.4% to 2.7%, against 2.3% to 2.5%
+    (ADR343 allows 6 and 15).
 
-    In Wayne the main groups of households find work at about the same rate: 10.5% to
-    10.8% of those looking each period from the first start, where it was 5.8% to
-    23.3%. By the fewest it can be, 12,182 people had looked for all of the first
-    13 periods and 8,195 do now; from the second start 12,007 and 6,433. Before,
-    all of them were in rented homes where nobody earned.
+    Wayne, with about 800,000 jobs, has fewer: 13,600, 11,100 and 6,200 on
+    average, 1.7%, 1.4% and 0.8%. The deepest gaps are 60,600 in period 40,
+    35,100 in period 34 and 38,300 in period 29. In period 52 it has 30,000
+    fewer, 4,700 more and 12,000 more. Two causes are found. The old order
+    hired its better-paid earners first, and they buy most of its household
+    services: with this ruling they earn 2 to 6% less and buy 10 to 19% less of
+    them, and household services employ 4,600 to 9,900 fewer on average. The
+    other is not this ruling's: the county's maker of machines asks more than
+    most of the 334 in the world, so it gets orders only where cheaper ones run
+    out, and it employs between nobody and 58,000 people in every game, with
+    the ruling and without.
 
-    Wayne has 600 to 6,000 fewer jobs in periods 2 to 7 from both starts, and so
-    as many more people looking. Nobody is counted twice and nobody looks for
-    longer on that account. In period 2 the same wages go to other homes: $35.3
-    million less to the better-paid earners, $28.5 million more to the
-    lower-paid, and $8.2 million more to homes where nobody earned. The
-    better-paid buy $26.1 million less of household services and the lower-paid
-    $20.7 million more. The homes where nobody earned buy none, since their money
-    goes to what they need. So the county's household services ask for fewer
-    people. It does not last: over all 15 periods Wayne has 3,300 fewer jobs from
-    the first start and 1,100 more from the second.
-
-    Joined with the farmland, the rent fix and the prisons (87fab42bc) and played
-    from the first start again, it holds: 165.55 million at work at the end
-    against 165.50, never more than 0.2% apart, and in Wayne 6,855 people who had
-    looked for all of 13 periods against 12,517.
+    What holds is that who finds work no longer hangs on a list. It is no
+    promise that fewer people are out of work for a year. By the fewest it can
+    be, 12,400 people had looked for all of the first 13 periods without this
+    ruling and 6,400 with it from the first start, 12,100 and 3,500 from the
+    second, but 1,700 and 4,400 from the third; and late in the first start,
+    when Wayne has fewer jobs, it is almost nobody against at least 19,600.
 
     The recorded rows of the test economy (`tests/adjustment_bench/digests`)
     cannot say what this moves. No check runs them, and two sets were played

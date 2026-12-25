@@ -685,7 +685,7 @@ fn open(mut commands: Commands) {
     commands.spawn((
         WebOverlay,
         Shown::default(),
-        labels::overlay(ClassesPlate::Ties),
+        labels::overlay(SurfaceId::ClassHypergraph, ClassesPlate::Ties),
     ));
 }
 

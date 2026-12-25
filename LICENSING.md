@@ -41,7 +41,6 @@ This section covers source, configuration, and docs-as-code:
 - `tests/`, `tools/`, `scripts/`, `docs/` (the reStructuredText/Markdown
   sources, not any rendered build output), `data-artifacts.yaml`,
   `data-catalog.yaml`, and project TOML/YAML configuration.
-- `design/mockups/**` (JSX/HTML/CSS/MD/JSON markup and code).
 <!-- vale on -->
 
 ## CC0-1.0 (shipped audio estates)

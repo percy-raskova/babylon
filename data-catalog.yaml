@@ -429,7 +429,7 @@ categories:
         class: Runtime
       # NEVER ACQUIRED — commercial, redistribution-prohibited, hard-blocked by
       # ADR098 (a non-redistributable set cannot be a committed build source).
-      # Killed by the data-gap audit (reports/data-gap-audit-2026-08-12.md §3.4,
+      # Killed by the data-gap audit (docs/gameplay/waiting/land-and-materials/data-gap-audit-2026-08-12.md §3.4,
       # §9); retained only as the record of the considered-and-rejected parcel
       # option. Do NOT plan against this row — the free replacements are HMDA
       # Modified LAR (flow) + AgCensus Table 45 (agricultural tenure).

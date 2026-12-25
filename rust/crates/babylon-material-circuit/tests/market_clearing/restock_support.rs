@@ -90,8 +90,14 @@ pub(crate) struct Restock {
     pub by_shares: bool,
     /// The policy's switch: what a short maker did not sell moves to the buyer's other makers (PER-370).
     pub moves: bool,
+    /// The policy's switch: what moves is asked of the soonest makers first (ADR392 B13).
+    pub soonest: bool,
+    /// The periods each supplier's way takes to every buyer; empty for 1 each.
+    pub periods: Vec<u16>,
     /// Each supplier's cap in every buyer's rows; empty keeps the buyer's `wanted` for all.
     pub caps: Vec<u64>,
+    /// The suppliers a buyer has a supply way to and no row of its own for.
+    pub beside: Vec<usize>,
     /// The policy's switch: inputs follow the labour employed (PER-379).
     pub follow_labour: bool,
     /// The policy's switch: bills between businesses (PER-393).
@@ -157,7 +163,10 @@ impl Restock {
             paying_order: Some(vec![INPUT]),
             by_shares: false,
             moves: false,
+            soonest: false,
+            periods: vec![],
             caps: vec![],
+            beside: vec![],
             follow_labour: false,
             bills: false,
             supplier_cash: support::dollars(1_000),
@@ -251,6 +260,7 @@ impl Restock {
         let mut supplier_routes = vec![];
         let mut route_stages = vec![];
         for (s, b) in self.pairs() {
+            let travel_periods = self.periods.get(usize::from(s)).copied().unwrap_or(1);
             supplier_routes.push(SupplierRoute {
                 buyer_site_id: buyer_site(usize::from(b)),
                 supplier_site_id: supplier_site(usize::from(s)),
@@ -264,7 +274,7 @@ impl Restock {
                 stage_index: 0,
                 from_node_id: node(1 + s),
                 to_node_id: node(11 + b),
-                travel_periods: 1,
+                travel_periods,
                 loss_ppm: 0,
             });
         }
@@ -304,6 +314,7 @@ impl Restock {
                     households_budget_each_need: false,
                     equipment_fund_before_payout: false,
                     restock_moves_to_other_makers: self.moves,
+                    restock_soonest_maker_first: self.soonest,
                     public_budgets_spend_idle_cash: false,
                     restart_reads_every_supplier: false,
                     restart_prices_unoffered_input_free: false,
@@ -417,7 +428,7 @@ impl Restock {
                     Product::Good,
                 ),
             });
-            for s in 0..self.suppliers.len() {
+            for s in (0..self.suppliers.len()).filter(|s| !self.beside.contains(s)) {
                 replenishment.push(ReplenishmentPolicy {
                     buyer_site_id: buyer_site(index),
                     supplier_site_id: supplier_site(s),

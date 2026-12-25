@@ -173,13 +173,21 @@ fn posted_price(
     state: &MaterialCircuitState,
     policy: &ReplenishmentPolicy,
 ) -> Result<Currency, MaterialCircuitError> {
+    let seller = (policy.supplier_site_id, policy.good_id, policy.unit_id);
+    price_of(state, seller)?.ok_or(MaterialCircuitError::PurchaseInvariant)
+}
+
+/// The price a maker posts for its product; `None` where it posts none.
+pub(super) fn price_of(
+    state: &MaterialCircuitState,
+    seller: StockKey,
+) -> Result<Option<Currency>, MaterialCircuitError> {
     let (_, recurring) = economy_of(state)?;
-    let offer_key = (policy.supplier_site_id, policy.good_id, policy.unit_id);
-    let index = recurring
+    Ok(recurring
         .offers
-        .binary_search_by_key(&offer_key, |row| (row.site_id, row.good_id, row.unit_id))
-        .map_err(|_| MaterialCircuitError::PurchaseInvariant)?;
-    Ok(recurring.offers[index].unit_price)
+        .binary_search_by_key(&seller, |row| (row.site_id, row.good_id, row.unit_id))
+        .ok()
+        .map(|index| recurring.offers[index].unit_price))
 }
 
 /// The buyer's cash above the policy's floor and what it owes on bills (ADR398).
@@ -265,9 +273,10 @@ fn deal(gap: u64, caps: &[u64]) -> Result<Vec<u64>, MaterialCircuitError> {
         .collect()
 }
 
-/// The shared order of every buyer with more than one row of a good, from the state at the start
+/// The shared order of every buyer with `fewest` rows of a good or more, from the state at the start
 /// of the pass: the gap is the largest target of its rows less its stock and what is inbound.
 fn share_orders(
+    fewest: usize,
     policies: &[ReplenishmentPolicy],
     on_hand: &StockLedger,
     pending: &StockLedger,
@@ -281,7 +290,7 @@ fn share_orders(
     }
     let mut shared = BTreeMap::new();
     for (key, mut rows) in groups {
-        if rows.len() < 2 {
+        if rows.len() < fewest {
             continue;
         }
         rows.sort_by_key(|&index| (policies[index].supplier_site_id, index));
@@ -440,6 +449,18 @@ fn procurement_receipt(
     }
 }
 
+/// The receipt of a row that has asked for nothing yet, at the price its maker posts.
+pub(super) fn receipt_of_nothing(
+    period: u64,
+    policy: &ReplenishmentPolicy,
+    (on_hand, pending): (&StockLedger, &StockLedger),
+    quote: Currency,
+) -> Result<ProcurementReceipt, MaterialCircuitError> {
+    let mut held = position(policy, on_hand, pending)?;
+    held.desired = 0;
+    Ok(procurement_receipt(period, policy, &held, (0, quote)))
+}
+
 /// Order one policy by today's rule: what its cash affords at the posted price.
 fn restock_at_posted_price(
     state: &mut MaterialCircuitState,
@@ -473,6 +494,38 @@ pub(super) struct Market<'a> {
     index: &'a LimitIndex,
     pub(super) offer: Offer<'a>,
     pub(super) table: &'a mut MarketTable,
+}
+
+impl<'a> Market<'a> {
+    pub(super) const fn catalog(&self) -> &'a MaterialCatalog {
+        self.catalog
+    }
+
+    /// Hold the market of a seller that no restocking row names, before it sells over a way beside the rows: nobody
+    /// bids in it, so it stands at the posted price.
+    pub(super) fn hold_without_bids(
+        &mut self,
+        period: u64,
+        seller: StockKey,
+        quote: Currency,
+    ) -> Result<(), MaterialCircuitError> {
+        let moment = MarketMoment::Restocking;
+        if self.table.has_row(moment, seller.0, seller.1, seller.2) {
+            return Ok(());
+        }
+        let supply = self.offer.supply(seller.0, seller.1, seller.2, 1)?;
+        let outcome = crate::clearing::clear_market(supply, quote, &[])?;
+        self.table.record(
+            period,
+            moment,
+            seller,
+            quote,
+            supply,
+            0,
+            &outcome,
+            Vec::new(),
+        )
+    }
 }
 
 /// Bills between businesses (PER-393): the maker of one market deals what it may extend on terms over its bidders
@@ -646,6 +699,55 @@ pub(crate) struct OnTerms {
     pub(crate) bills: Vec<BillReceipt>,
 }
 
+/// A market of restocking: its product's place in the order of paying, then its seller and product.
+type MarketKey = (usize, SiteId, GoodId, UnitId);
+
+/// The rows of each market of a product in the order of paying, and the rows of the products that are not in it, which
+/// sell at the posted price.
+fn markets_of(
+    catalog: &MaterialCatalog,
+    policies: &[ReplenishmentPolicy],
+) -> (BTreeMap<MarketKey, Vec<usize>>, Vec<usize>) {
+    let mut at_posted_price = vec![];
+    let mut by_market: BTreeMap<_, Vec<usize>> = BTreeMap::new();
+    for (index, policy) in policies.iter().enumerate() {
+        let place = catalog
+            .market_clearing
+            .as_ref()
+            .and_then(|rule| rule.place(policy.good_id, policy.unit_id));
+        match place {
+            Some(place) => by_market
+                .entry((
+                    place,
+                    policy.supplier_site_id,
+                    policy.good_id,
+                    policy.unit_id,
+                ))
+                .or_default()
+                .push(index),
+            None => at_posted_price.push(index),
+        }
+    }
+    (by_market, at_posted_price)
+}
+
+/// Put the receipts in the order of the stored rows, of which there are `own`. The rows stand by buyer, maker, good and
+/// unit, and a maker asked over a way beside them takes its place there.
+fn in_the_rows_order(receipts: &mut [(usize, ProcurementReceipt)], own: usize) {
+    if receipts.iter().any(|&(index, _)| index >= own) {
+        receipts.sort_by_key(|(_, row)| {
+            (
+                row.buyer_site_id,
+                row.supplier_site_id,
+                row.good_id,
+                row.unit_id,
+            )
+        });
+    } else {
+        receipts.sort_by_key(|&(index, _)| index);
+    }
+}
+
 /// Restock every business from its policies.
 ///
 /// `shut` names the ways that a rule holds at nothing in the period: their part of a buyer's purchases goes to its
@@ -679,7 +781,10 @@ pub(crate) fn replenish(
         .as_ref()
         .is_some_and(|rule| rule.restock_by_shares)
     {
-        share_orders(&policies, &on_hand, &pending)?
+        // A buyer with one row shares its order with nobody, unless what its maker does not send may go on to the
+        // makers of its ways (`moved`).
+        let fewest = if moved::soonest_first(catalog) { 1 } else { 2 };
+        share_orders(fewest, &policies, &on_hand, &pending)?
     } else {
         BTreeMap::new()
     };
@@ -698,26 +803,7 @@ pub(crate) fn replenish(
         drawn: BTreeMap::new(),
         bills: Vec::new(),
     };
-    let mut at_posted_price = vec![];
-    let mut by_market: BTreeMap<_, Vec<usize>> = BTreeMap::new();
-    for (index, policy) in policies.iter().enumerate() {
-        let place = catalog
-            .market_clearing
-            .as_ref()
-            .and_then(|rule| rule.place(policy.good_id, policy.unit_id));
-        match place {
-            Some(place) => by_market
-                .entry((
-                    place,
-                    policy.supplier_site_id,
-                    policy.good_id,
-                    policy.unit_id,
-                ))
-                .or_default()
-                .push(index),
-            None => at_posted_price.push(index),
-        }
-    }
+    let (by_market, at_posted_price) = markets_of(catalog, &policies);
     if !by_market.is_empty() {
         let index = LimitIndex::of_state(catalog, state)?;
         let mut market = Market {
@@ -740,14 +826,20 @@ pub(crate) fn replenish(
             });
             restock_at_market_price(state, &on_hand, &mut accepted, &mut market, &members)?;
         }
-        moved::move_unmet(state, &policies, &mut accepted, &mut market)?;
+        moved::move_unmet(
+            state,
+            &mut policies,
+            &mut accepted,
+            &mut market,
+            (&on_hand, shut),
+        )?;
     }
     for index in at_posted_price {
         restock_at_posted_price(state, &on_hand, &mut accepted, index, &policies[index])?;
     }
     state.orders.sort_by_key(|row| row.order_id);
     let mut receipts = accepted.receipts;
-    receipts.sort_by_key(|&(index, _)| index);
+    in_the_rows_order(&mut receipts, economy_of(state)?.1.replenishment.len());
     let sizings = sizing_receipts(
         &receipts,
         &policies,
@@ -776,7 +868,7 @@ fn sizing_receipts(
         .iter()
         .filter_map(|(index, receipt)| {
             let read = &policies[*index];
-            let kept = stored.map_or(read, |rows| &rows[*index]);
+            let kept = stored.and_then(|rows| rows.get(*index)).unwrap_or(read);
             let moved_ask = moved_asks.get(index).copied().unwrap_or(0);
             let sized = (read.target_stock, read.maximum_purchase)
                 != (kept.target_stock, kept.maximum_purchase);

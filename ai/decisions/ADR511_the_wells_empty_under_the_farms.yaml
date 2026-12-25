@@ -89,7 +89,28 @@ ADR511_the_wells_empty_under_the_farms:
     are cut by the drought card, with power stations (step 9 of the design).
     Homes cut off from water in Wayne: the county page (#1442).
   consequences: |
-    PENDING
+    MEASURED, 2026-12-25, over 52 periods, four years, on dev 1eb6c84f9 with
+    #1434, the wells falling and not, one start. At period 52 Texas has 97.1%
+    of its well water left, California 98.0%, Kansas 98.2%, Colorado 98.5%,
+    New Mexico 99.0% and the other four over 99.8%; South Dakota's stay full.
+    159.7 million people are at work at home against 159.6, and the two games
+    are never more than 0.36% apart. The worst turn is -0.6% against -0.5%
+    and the worst year -2.3% against -2.5%, inside ADR343's limits. Food at
+    home takes 0.07% more work than on the first day, against 0.04% from the
+    soil alone. Both games hold 6.2 GB at the most and take an hour. The same
+    six regions break away in both, the first at period 34 on this branch's
+    settings for police abroad, which #1391 changes.
+
+    OVER A WHOLE GAME, by estimate at the opening's work: after 260 periods,
+    twenty years, California has 91% of its water left and has lost 2.2% of
+    its harvest, New Mexico 0.7%, Texas 0.6%, and the others under 0.4%. So
+    falling wells are a slow pressure and not a crisis of their own. What can
+    break a harvest in a season is a dry year on the rivers: 40% of
+    California's farm sales stand on river water, 41% of Washington's and 28%
+    of Arizona's, by the same working. That belongs to the drought card.
+
+    Saves from before this record do not open: the land holds four more
+    fields.
   verification: |
     `cargo test -p babylon-tick --test soil` plays the rule on places the test
     writes; `cargo test -p babylon-persistence --test national_farmland` plays

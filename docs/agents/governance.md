@@ -213,23 +213,17 @@ that no open PR or other work depends on the branch.
 
 ## Scope and records
 
-Query recorded decision metadata before you read ADR source:
+Ask the record before you read ADR source:
 
 ```bash
-mise run adr -- search "<topic>"
-mise run adr -- show ADR221
+python3 tools/decisions.py about "<topic>"   # what holds now
+python3 tools/decisions.py said "<topic>"    # the Director's own words
+python3 tools/decisions.py show ADR221 H2    # one clause, with what changed it
 ```
 
-<!-- vale ste.UnapprovedWords = NO -->
-The first result page puts new ADR matches first. If `results_truncated` is
-true, use `--offset <next_offset>` when you need more matches.
-<!-- vale ste.UnapprovedWords = YES -->
-
-The ignored SQLite catalog is a disposable read model of Git-tracked ADR YAML.
-Its recorded status does not prove live behavior. The `show` command returns a
-source path and record-root selector. Read only that record for the rationale.
-Do not load `ai/decisions/index.yaml`
-for lookup. It remains a legacy registry and deterministic sentinel input.
+The text files under `ai/decisions/` are the source. The tool builds a SQLite
+copy in `.cache/` from them and answers from the copy. A recorded status does
+not prove live behavior.
 <!-- Vale: this paragraph preserves exact authority and repository path terms. -->
 <!-- vale ste.UnapprovedWords = NO -->
 `ai/state.yaml` is historical implementation evidence, not current status.

@@ -141,12 +141,12 @@ description = "Lint Markdown files"
 run = "uv run --frozen pre-commit run markdownlint --all-files"
 
 [tasks.check]
-description = "Canonical non-mutating local gate: hosted static checks plus governance, ADR catalog, and unit tests"
-depends = ["check:static", "check:governance-mass", "check:adr-catalog", "test:unit"]
+description = "Canonical non-mutating local gate: hosted static checks plus governance and unit tests"
+depends = ["check:static", "check:governance-mass", "test:unit"]
 
 [tasks."check:static"]
 description = "Hosted Fast Gate leaves, reusable locally without source rewrites or reference data"
-depends = ["check:hygiene", "check:decisions-ledger", "check:pins", "check:dynamic-linking-fence", "check:client-interface", "check:interface-theme", "lint:check", "format:check", "typecheck", "check:lock"]
+depends = ["check:hygiene", "check:decisions", "check:pins", "check:dynamic-linking-fence", "check:client-interface", "check:interface-theme", "lint:check", "format:check", "typecheck", "check:lock"]
 
 [tasks."check:full-local"]
 description = "Canonical check plus workstation data-path and reference-catalog probes"
@@ -175,21 +175,17 @@ run = [
 description = "Repo-hygiene gate: root allowlist, ignore-consistency, blob sizes (program 14)"
 run = "uv run --frozen python tools/check_repo_hygiene.py"
 
+[tasks.decisions]
+description = "Ask what was decided, by whom and in which words (about, said, show, pending, new, check)"
+run = "python3 tools/decisions.py"
+
+[tasks."check:decisions"]
+description = "Decision records gate: every ruling holds her words, names real records and is never edited"
+run = "python3 tools/decisions.py check"
+
 [tasks.adr]
-description = "Rebuild and query the disposable local ADR catalog"
+description = "The older ADR catalog, titles only; `decisions` replaces it"
 run = "uv run python tools/adr_catalog.py"
-
-[tasks."check:adr-catalog"]
-description = "Build and validate a temporary ADR catalog"
-run = "uv run --frozen python tools/adr_catalog.py check"
-
-[tasks."decisions:ledger"]
-description = "Regenerate the ADR table in ai/decisions/LEDGER.md from the ADR index"
-run = "uv run --frozen python tools/decisions_ledger.py"
-
-[tasks."check:decisions-ledger"]
-description = "Decisions ledger gate: the ADR table in ai/decisions/LEDGER.md matches the ADR index"
-run = "uv run --frozen python tools/decisions_ledger.py --check"
 
 [tasks."governance:mass"]
 description = "Report ADR, plan-history, and repo-skill context mass as bounded JSON"
@@ -1168,7 +1164,7 @@ description = "The commit gate (docs/agents/wiring-gate.md, PER-97): refuses a c
 quiet = true
 run = [
   "python3 tools/wiring_gate.py wiring",
-  "mise run check:decisions-ledger",
+  "mise run check:decisions",
   # Add further commit-time legs here, one command each.
 ]
 

@@ -151,6 +151,9 @@ pub struct OrganizationDetentions<'a> {
     /// Every detention of one of the organization's members that City PD's register shows for
     /// this period, by any force, those that begin in it included.
     pub in_force: &'a [Detention],
+    /// The members held in this period since a street fight took them. No force decided their detention, so the
+    /// meeting answers none and pays no support for them; they give no hours, teach nobody and learn nothing (ADR503).
+    pub taken_in_fights: &'a [Detention],
     /// The Designed price of support for a detention City PD begins this period, in micros for
     /// each hour a period the detained member can give the organization: City PD's own terms.
     pub support_hourly_micros: i128,
@@ -169,6 +172,7 @@ impl OrganizationDetentions<'_> {
     pub const fn none() -> Self {
         Self {
             in_force: &[],
+            taken_in_fights: &[],
             support_hourly_micros: 0,
             state_support_hourly_micros: None,
             support_funds_micros: 0,
@@ -1778,6 +1782,16 @@ pub fn resolve_organization_period(
                     },
                 );
             }
+        }
+    }
+    for row in detentions.taken_in_fights {
+        if row.organization_id != organization
+            || row.participant_id == book.roster.organizer().id.to_bytes()
+        {
+            return Err(OrganizerError::InvalidState);
+        }
+        if row.holds(period).map_err(|_| OrganizerError::Arithmetic)? {
+            held_members.insert(row.participant_id);
         }
     }
     next_detentions.sort_by_key(|item| item.detention.participant_id);

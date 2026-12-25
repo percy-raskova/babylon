@@ -28,6 +28,8 @@ struct Game {
     busy: BTreeSet<OrganizationMemberId>,
     /// The members a force holds, from the period to the one they are free in.
     held: BTreeMap<OrganizationMemberId, (u64, u64)>,
+    /// The members a street fight took, over the same periods.
+    taken: BTreeMap<OrganizationMemberId, (u64, u64)>,
     /// Whether the call the crews joined for still stands.
     raise_asked: bool,
 }
@@ -43,6 +45,7 @@ impl Game {
             free: 8,
             busy: BTreeSet::new(),
             held: BTreeMap::new(),
+            taken: BTreeMap::new(),
             raise_asked: true,
         }
     }
@@ -123,19 +126,19 @@ impl Game {
                 })
             })
             .collect();
-        let held: Vec<Detention> = self
-            .held
-            .iter()
-            .filter(|(_, (from, until))| (*from..*until).contains(&period))
-            .map(|(member, (from, until))| Detention {
-                participant_id: member.to_bytes(),
-                organization_id: organization::ORGANIZATION,
-                from_period: *from,
-                periods: until - from,
-                supported_at: None,
-                force: None,
-            })
-            .collect();
+        let [held, taken] = [&self.held, &self.taken].map(|rows| -> Vec<Detention> {
+            rows.iter()
+                .filter(|(_, (from, until))| (*from..*until).contains(&period))
+                .map(|(member, (from, until))| Detention {
+                    participant_id: member.to_bytes(),
+                    organization_id: organization::ORGANIZATION,
+                    from_period: *from,
+                    periods: until - from,
+                    supported_at: None,
+                    force: None,
+                })
+                .collect()
+        });
         let resources = organization::resources(&self.config, period);
         let practice = practice_contract::resolve_organizer_period_with_time(
             &self.config,
@@ -165,6 +168,7 @@ impl Game {
             },
             &OrganizationDetentions {
                 in_force: &held,
+                taken_in_fights: &taken,
                 ..OrganizationDetentions::none()
             },
             &[],
@@ -470,6 +474,48 @@ fn a_held_learners_year_waits() {
     assert_eq!(
         (rows[0].turn, rows[0].turns),
         (OrganizerLearnerTurn::Worked, 2)
+    );
+}
+
+/// Someone a street fight took is held like anyone else: they give no hours, so the year waits, and a cadre taken there
+/// teaches nobody. No meeting answers for them, since no force decided it.
+#[test]
+fn whoever_a_fight_took_neither_works_nor_teaches_until_they_are_free() {
+    let mut game = Game::new();
+    let cadre = game.name_from_the_crew();
+    game.fight_with(cadre);
+    for _ in 1..CADRE_TRAINING_TURNS {
+        game.quiet_turn();
+    }
+    let first = game.name_from_the_crew();
+    let second = game.name_from_the_crew();
+    let from = game.state.period + 1;
+    game.taken.insert(cadre, (from, from + 1));
+    game.taken.insert(first, (from, from + 2));
+    let turns = |rows: Vec<OrganizerLearnerRow>| {
+        [first, second].map(|member| {
+            rows.iter()
+                .find(|row| row.member == member)
+                .expect("a row")
+                .turn
+        })
+    };
+    assert_eq!(
+        turns(game.quiet_turn()),
+        [OrganizerLearnerTurn::Held, OrganizerLearnerTurn::Worked]
+    );
+    assert_eq!(
+        turns(game.quiet_turn()),
+        [OrganizerLearnerTurn::Held, OrganizerLearnerTurn::Worked]
+    );
+    assert_eq!(
+        turns(game.quiet_turn()),
+        [OrganizerLearnerTurn::Worked, OrganizerLearnerTurn::Worked]
+    );
+    let book = game.state.organization.as_ref().expect("an organization");
+    assert!(
+        book.detentions.is_empty(),
+        "nothing for the meeting to answer"
     );
 }
 

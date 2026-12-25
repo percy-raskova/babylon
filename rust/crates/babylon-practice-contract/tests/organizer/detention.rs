@@ -39,6 +39,7 @@ fn held(periods: u64) -> Detention {
 const fn detentions(in_force: &[Detention], funds: i128) -> OrganizationDetentions<'_> {
     OrganizationDetentions {
         in_force,
+        taken_in_fights: &[],
         support_hourly_micros: SUPPORT_HOURLY,
         state_support_hourly_micros: None,
         support_funds_micros: funds,
@@ -614,6 +615,7 @@ const STATE_SUPPORT: i128 = STATE_SUPPORT_HOURLY * 8;
 const fn detentions_by_forces(in_force: &[Detention], funds: i128) -> OrganizationDetentions<'_> {
     OrganizationDetentions {
         in_force,
+        taken_in_fights: &[],
         support_hourly_micros: SUPPORT_HOURLY,
         state_support_hourly_micros: Some(STATE_SUPPORT_HOURLY),
         support_funds_micros: funds,

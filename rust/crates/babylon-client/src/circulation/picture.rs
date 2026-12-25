@@ -12,16 +12,17 @@ use crate::observer_map3d::money_map::rail;
 use crate::observer_theme as theme;
 
 /// The width of the country on both sheets.
-pub(super) const SPAN: f32 = 13.0;
-/// How far the sheet of the money hangs over the sheet of the work.
-pub(super) const APART: f32 = 4.6;
+pub(super) const SPAN: f32 = 12.5;
+/// How far the sheet of the money hangs over the sheet of the work: so far that what stands south
+/// of the country above lies clear of the posts below.
+pub(super) const APART: f32 = 6.2;
 /// The width of a billion dollars in a river, and the least a river shows.
 const RIVER: f32 = 0.013;
 const LEAST: f32 = 0.02;
 /// The radius of a pool of a billion dollars; one four times as large is twice as wide.
 const POOL: f32 = 0.030;
 /// How tall a post of people is, and a stock that lasts one period.
-const TALL: f32 = 0.80;
+pub(super) const TALL: f32 = 0.80;
 /// The most periods of stock that show.
 const MOST: f32 = 2.0;
 /// The radius of the post of a million people, and half the side of the block of a place that
@@ -296,12 +297,13 @@ fn abroad(picture: &mut Picture, network: &Network, reading: &Reading, money: f3
                 words: rail::region_name(region).into(),
                 size: Size::Small,
                 colour: theme::PAPER,
-                lean: if node.at.x < 0.0 && node.at.y.abs() < 0.35 {
-                    Lean::Left
-                } else if node.at.y.abs() < 0.35 {
-                    Lean::Right
-                } else {
+                // Beside the ring where the sheet below comes close, and never over its posts.
+                lean: if node.at.y < -0.35 {
                     Lean::Under
+                } else if node.at.x < 0.0 || node.at.y > 0.35 {
+                    Lean::Left
+                } else {
+                    Lean::Right
                 },
                 line: 0.0,
                 opens: None,
@@ -312,22 +314,24 @@ fn abroad(picture: &mut Picture, network: &Network, reading: &Reading, money: f3
 
 /// The names of the parts of the country that stand beside the rest.
 fn apart(picture: &mut Picture, network: &Network, money: f32) {
-    let mut say = |at, up, words: &str| {
-        picture.names.push(Name {
-            at: on(at, up),
-            words: words.into(),
-            size: Size::Small,
-            colour: theme::PAPER,
-            lean: Lean::Left,
-            line: 0.0,
-            opens: None,
-        });
+    // Each name says whose map it is on, since the same places stand on both.
+    let mut say = |at, whose: &str| {
+        for (up, what, colour) in [(money, "money", still()), (0.0, "work", theme::RED)] {
+            picture.names.push(Name {
+                at: on(at, up),
+                words: format!("{whose} {what}"),
+                size: Size::Small,
+                colour,
+                lean: Lean::Left,
+                line: 0.0,
+                opens: None,
+            });
+        }
     };
     for state in &rivers::APART {
         let has = |end| matches!(end, EconomicLocation::County(county) if county.geoid().as_str().starts_with(state.code));
         if network.nodes.iter().any(|node| has(node.end)) {
-            say(state.west, money, state.name);
-            say(state.west, 0.0, state.name);
+            say(state.west, state.whose);
         }
     }
     if network
@@ -335,8 +339,7 @@ fn apart(picture: &mut Picture, network: &Network, money: f32) {
         .iter()
         .any(|node| matches!(node.end, EconomicLocation::Dependency(_)))
     {
-        say(rivers::TERRITORIES, money, "US territories");
-        say(rivers::TERRITORIES, 0.0, "US territories");
+        say(rivers::TERRITORIES, "US territories\u{2019}");
     }
 }
 

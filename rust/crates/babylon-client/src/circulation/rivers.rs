@@ -48,17 +48,17 @@ pub(super) struct Network {
 }
 
 /// Where a region abroad stands beside the country.
-const fn beside(region: ForeignCounterpart) -> Vec2 {
+pub(super) const fn beside(region: ForeignCounterpart) -> Vec2 {
     match region {
-        ForeignCounterpart::Canada => Vec2::new(0.05, -0.41),
-        ForeignCounterpart::Russia => Vec2::new(-0.21, -0.41),
+        ForeignCounterpart::Canada => Vec2::new(0.05, -0.40),
+        ForeignCounterpart::Russia => Vec2::new(-0.21, -0.40),
         ForeignCounterpart::Japan => Vec2::new(-0.57, -0.24),
         ForeignCounterpart::China => Vec2::new(-0.60, -0.10),
         ForeignCounterpart::RemainingAsiaPacific => Vec2::new(-0.60, 0.05),
         ForeignCounterpart::India => Vec2::new(-0.58, 0.20),
-        ForeignCounterpart::Mexico => Vec2::new(-0.08, 0.42),
-        ForeignCounterpart::LatinAmericaCaribbean => Vec2::new(0.22, 0.43),
-        ForeignCounterpart::SubSaharanAfrica => Vec2::new(0.60, 0.28),
+        ForeignCounterpart::Mexico => Vec2::new(-0.14, 0.37),
+        ForeignCounterpart::LatinAmericaCaribbean => Vec2::new(0.20, 0.38),
+        ForeignCounterpart::SubSaharanAfrica => Vec2::new(0.60, 0.25),
         ForeignCounterpart::WestAsiaNorthAfrica => Vec2::new(0.65, 0.12),
         ForeignCounterpart::EuropeanUnion => Vec2::new(0.65, -0.05),
         ForeignCounterpart::RemainingEurope => Vec2::new(0.61, -0.22),
@@ -69,7 +69,8 @@ const fn beside(region: ForeignCounterpart) -> Vec2 {
 pub(super) struct Apart {
     /// The code its counties begin with.
     pub(super) code: &'static str,
-    pub(super) name: &'static str,
+    /// Its name, as the owner of what stands in it.
+    pub(super) whose: &'static str,
     /// The west end of the state's places, halfway between its north and its south.
     pub(super) west: Vec2,
     /// How far its places reach from west to east.
@@ -79,20 +80,20 @@ pub(super) struct Apart {
 pub(super) const APART: [Apart; 2] = [
     Apart {
         code: "02",
-        name: "Alaska",
-        west: Vec2::new(-0.53, -0.42),
+        whose: "Alaska\u{2019}s",
+        west: Vec2::new(-0.53, -0.40),
         wide: 0.21,
     },
     Apart {
         code: "15",
-        name: "Hawaii",
-        west: Vec2::new(-0.48, 0.36),
+        whose: "Hawaii\u{2019}s",
+        west: Vec2::new(-0.48, 0.33),
         wide: 0.12,
     },
 ];
 
 /// The first of the territories, which stand in a row.
-pub(super) const TERRITORIES: Vec2 = Vec2::new(0.38, 0.41);
+pub(super) const TERRITORIES: Vec2 = Vec2::new(0.44, 0.36);
 
 fn territory(order: usize) -> Vec2 {
     let order = u8::try_from(order).unwrap_or(u8::MAX);

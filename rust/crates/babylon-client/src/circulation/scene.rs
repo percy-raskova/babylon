@@ -52,10 +52,16 @@ pub(super) enum View {
 }
 
 impl View {
+    /// What can show now. Without a reading no one knows which counties a place holds, so the
+    /// country shows bare.
+    fn shown(self, current: &Current) -> Self {
+        current.reading().map_or(Self::Country, |_| self)
+    }
+
     /// Where the camera looks, its pitch and how far back it stands.
     const fn pose(self) -> (Vec3, f32, f32) {
         match self {
-            Self::Country => (Vec3::new(-1.7, 2.75, 0.3), 0.56, 28.0),
+            Self::Country => (Vec3::new(-1.6, 3.5, 0.3), 0.50, 28.0),
             Self::Place(_) => (Vec3::new(0.0, 1.9, 0.2), 0.56, 17.5),
         }
     }
@@ -397,8 +403,7 @@ fn paint(
         return;
     }
     let reading = current.reading();
-    // Without a reading no one knows which counties a place holds, so the country shows bare.
-    let shown = reading.map_or(View::Country, |_| *view);
+    let shown = view.shown(&current);
     let mut there = false;
     for (entity, sheet, mut visible) in &mut sheets {
         there |= sheet.0 == shown;
@@ -543,7 +548,7 @@ fn steer(
 fn sync_camera(
     position: Navigation,
     (viewport, windows): (Res<ObserverViewport>, Query<&Window, With<PrimaryWindow>>),
-    view: Res<View>,
+    (view, current): (Res<View>, Res<Current>),
     mut orbit: ResMut<Orbit>,
     mut cameras: Query<(&mut Camera, &mut Transform), With<CirculationCamera>>,
     mut scenes: Query<&mut Visibility, With<CirculationScene>>,
@@ -578,7 +583,7 @@ fn sync_camera(
     next.held &= !view.is_changed();
     if !next.held {
         let aspect = rect.map_or(SHAPE, |rect| rect.width() / rect.height());
-        next.rig = framed(*view, aspect);
+        next.rig = framed(view.shown(&current), aspect);
     }
     if *orbit != next {
         *orbit = next;
@@ -651,6 +656,7 @@ pub(super) fn install(app: &mut App) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use babylon_kernel::economic_location::ForeignCounterpart;
 
     #[test]
     fn a_river_is_flat_brighter_where_it_arrives_and_on_the_right_of_its_way() {
@@ -670,6 +676,40 @@ mod tests {
             .iter()
             .all(|[_, y, z]| *y == 0.0 && (0.099..0.301).contains(z)));
         assert_eq!(points.len(), 6);
+    }
+
+    /// How high a point of the country stands in the view: more is higher.
+    fn height(at: Vec2, up: f32) -> f32 {
+        let eye = framed(View::Country, SHAPE)
+            .transform()
+            .to_matrix()
+            .inverse();
+        let point = Vec3::new(at.x, 0.0, at.y) * picture::SPAN + Vec3::Y * up;
+        let seen = eye.transform_point3(point);
+        seen.y / -seen.z
+    }
+
+    #[test]
+    fn what_stands_south_of_the_money_s_map_is_clear_of_the_posts_below_it() {
+        // The north edge of the 48 states, in widths of the country, and half the height of a name.
+        let posts = height(Vec2::new(0.0, -0.27), picture::TALL);
+        let name = 11.0 / (597.0 / 2.0) * (FIELD_OF_VIEW / 2.0).tan();
+        for south in [
+            rivers::beside(ForeignCounterpart::Mexico),
+            rivers::beside(ForeignCounterpart::LatinAmericaCaribbean),
+            rivers::TERRITORIES,
+            rivers::APART[1].west,
+        ] {
+            assert!(height(south, picture::APART) - name > posts, "{south}");
+        }
+    }
+
+    #[test]
+    fn a_place_shows_only_once_its_counties_are_read() {
+        let place = View::Place(crate::class_graph::read::wayne());
+        assert_eq!(place.shown(&Current::default()), View::Country);
+        let read = Current::of(Ok(Reading::default()));
+        assert_eq!(place.shown(&read), place);
     }
 
     #[test]

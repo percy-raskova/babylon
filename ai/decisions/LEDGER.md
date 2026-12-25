@@ -2,18 +2,11 @@
 
 <!-- vale off -->
 
-This file lists every settled design ruling, one line each, with its source and
-date. Before you propose a design, or ask the Director a question, search this
-file for the topic (`rg -i '<topic>' ai/decisions/LEDGER.md`), then read the
-record it points to, then check git history for an earlier implementation
-(section 4). Bring the Director only what this file and history leave open. If
-two lines here disagree, the later one governs unless a line says otherwise;
-say which two you found.
-
-Keep it current: add a line in the same PR that records a new ruling. A ruling
-with an ADR needs no hand-written line; section 5 is generated from
-`ai/decisions/index.yaml` by `mise run decisions:ledger`, and
-`mise run check:decisions-ledger` fails in CI when it is stale.
+**Frozen on 2026-12-24. Add nothing here.** Every row of sections 1 to 1.2 is a
+file of its own in `ai/decisions/rulings/`, and `python3 tools/decisions.py
+about <topic>` answers from those files and the ADRs. This file stays as it was
+until the old records move, for the links that name it. Section 4, on deleted
+code, is still the place to look.
 
 ## 1. Rulings recorded outside an ADR
 
@@ -198,6 +191,7 @@ see how much.
 | [ADR500](ADR500_the_other_side_of_the_class_plate.yaml) | 2026-12-24 | accepted | The other side of the class plate shows where a county's people stand, who pulls them and who they work beside, and computes nothing of its own |  |
 | [ADR472](ADR472_a_public_office_cuts_pay_when_its_public_body_left_it_short.yaml) | 2026-12-24 | accepted | A public office has no loss of its own to cut pay for; it cuts only where its public body paid less than its grants asked for |  |
 | [ADR470](ADR470_fuel_goes_by_pipe_and_reaches_every_place.yaml) | 2026-12-24 | accepted | Fuel and ore go by pipeline and tanker as well as by rail and barge, and into a place none of those reaches they go as ordinary freight |  |
+| [ADR468](ADR468_a_rule_reads_whose_number_it_says_and_counts_whole_people.yaml) | 2026-12-24 | accepted | A rule says whose number it reads inside a loop, an int field takes whole numbers alone, and nobody offers a question that no one may answer |  |
 | [ADR467](ADR467_a_saved_world_writes_each_name_once.yaml) | 2026-12-24 | accepted | A saved world writes each name once, so the game's graph takes under a sixth of the room it did and class rules and nation have space to grow |  |
 | [ADR465](ADR465_the_game_plays_on_a_sixteen_gigabyte_computer.yaml) | 2026-12-24 | accepted | The whole game plays on a computer with 16 GB of memory, so each part holds what it needs only while it works, and only one part at a time reads the world again |  |
 | [ADR452](ADR452_the_members_hours_reach_a_prison.yaml) | 2026-12-23 | accepted | A standing order sends the members' contact hours to the people held in one jail or prison or to their families, and what a household loses to prison joins homes and rent by counts |  |
@@ -208,7 +202,6 @@ see how much.
 | [ADR434](ADR434_the_engine_counts_what_a_rent_strike_takes.yaml) | 2026-12-24 | accepted | The engine counts how many homes a rent strike takes to win, by playing it out, and the home screen says whose tenants to meet from the first turns |  |
 | [ADR433](ADR433_rent_is_on_its_way_when_the_game_opens.yaml) | 2026-12-24 | accepted | The game opens with the rent of the period before in the owners' hands, and a landlord's reserve is its own money |  |
 | [ADR430](ADR430_wayne_has_landlords_tenants_and_evictions.yaml) | 2026-12-23 | accepted | Wayne County has landlords, tenants and rent on the game's graph, a home is lost by the law's own steps, and tenants can organize and strike |  |
-| [ADR421](ADR421_a_company_puts_money_where_profit_is_highest.yaml) | 2026-12-23 | accepted | A company ranks its workplaces by their rate of profit and pays for machines from the best down until its money is gone; its script sets the least rate, and nothing is drawn |  |
 | [ADR420](ADR420_one_ontology_for_actors_acts_and_contradictions.yaml) | 2026-12-23 | accepted | Two kinds of actor, organizations and groups, act through one record that memory, the database and the cards share; a business acts through its owner, and contradictions are measured inside organizations too |  |
 | [ADR412](ADR412_a_member_goes_by_a_party_name.yaml) | 2026-12-24 | accepted | A member of the organization goes by a party name made from its own identity, and the money map says what an account is and where |  |
 | [ADR411](ADR411_a_line_opens_only_when_it_has_work_to_do.yaml) | 2026-12-24 | accepted | A line of the doctrine tree that changes nothing yet is shown as not open and costs nothing, and each such line has written down what it is to do and where that comes from |  |

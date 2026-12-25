@@ -17,22 +17,25 @@ mod michigan_dynamic_hex_foundation;
 mod organizer_aid_fixture;
 
 use babylon_bsl::structural_verbs::CollectingSink;
+use babylon_graph::substrate::GraphSubstrate;
 use babylon_kernel::currency::Currency;
 use babylon_material_circuit::{
-    Employer, GaveWay, HouseholdDecision, LaborCompensation, PayStepCause, PayStepReceipt,
-    Stoppage, StrikeCall,
+    Employer, GaveWay, HouseholdDecision, LaborCompensation, PayFightBook, PayStepCause,
+    PayStepReceipt, PeriodOrders, RateOrder, Stoppage, StrikeCall,
 };
 use babylon_practice_contract::{
     CausalEvent, EventActor, EventCause, EventError, EventKind, EventLog, EventPractice,
-    OrganizerChoice, OrganizerConfig, OrganizerOrganizationTerms, OrganizerOutcome,
-    OrganizerPayCuts, OrganizerStrikeCall, OrganizerStrikeTerms, PeriodEvents, PeriodEventsError,
-    PracticeId, StateForces,
+    OrganizationContract, OrganizerChoice, OrganizerConfig, OrganizerOrganizationTerms,
+    OrganizerOutcome, OrganizerPayCuts, OrganizerStrikeCall, OrganizerStrikeTerms, PeriodEvents,
+    PeriodEventsError, PracticeId, StateForces,
 };
 use babylon_tick::causal_events::{self, ClosedPay};
+use babylon_tick::material_replay::MaterialReplayError;
 use babylon_tick::material_world::{
     self, MaterialTickReceipts, MaterialWorldRegister, PayCutReceipts, PayFightOutcomes,
     PayFightRegister, StrikeForecastReceipts,
 };
+use babylon_tick::strike_reading::{self, StrikeEnd};
 
 use crate::organizer_aid_fixture::{Candidate, Session, MATERIAL, PRACTICE, PRODUCTS};
 
@@ -872,5 +875,235 @@ fn without_the_switch_or_without_a_call_the_period_has_no_pay_fight_event() {
     assert!(
         pay_fight_writes(quiet.events()).is_empty(),
         "no call, nothing weighed, no event"
+    );
+}
+
+// --- The strikes on the graph (ADR502) ------------------------------------------------------------
+
+/// The fixture's graph with one strike on it, out at the organization's workplace in the period before the first.
+fn a_graph_with_a_strike() -> String {
+    let declared = organizer_aid_fixture::SCENARIO.replacen(
+        "(scenario organizer/replay",
+        "(scenario organizer/replay
+  (defvocabulary NodeType (SOCIAL_CLASS BUSINESS HOUSEHOLD))
+  (defvocabulary HyperedgeType (STRIKE))
+  (ceiling HyperedgeType/STRIKE :ceiling 4 :max-members 3)
+  (defenum StrikeEnd (STANDING WON CALLED_OFF WENT_BACK))
+  (deffield business/went-back int extensive)
+  (deffield strike/began int extensive)
+  (deffield strike/turns int extensive)
+  (deffield strike/end enum StrikeEnd)
+  (deffield strike/hours int extensive :member NodeType/HOUSEHOLD)
+  (deffield strike/turns-out int extensive :member NodeType/HOUSEHOLD)",
+        1,
+    );
+    let body = declared
+        .trim_end()
+        .strip_suffix(')')
+        .expect("the scenario is one form");
+    format!(
+        "{body}
+  (node home NodeType/HOUSEHOLD)
+  (hyperedge walkout HyperedgeType/STRIKE (members consumers-workplace
+    (member NodeType/HOUSEHOLD home (strike/hours 4) (strike/turns-out 1))))
+  (hyperedge-attr walkout strike/began 0)
+  (hyperedge-attr walkout strike/turns 1)
+  (hyperedge-attr walkout strike/end StrikeEnd/STANDING))"
+    )
+}
+
+fn struck_session(rule: &str) -> Result<Session, MaterialReplayError> {
+    let foundation = michigan_dynamic_hex_foundation::michigan_dynamic_hex_foundation()
+        .expect("the Michigan hex foundation builds");
+    organizer_aid_fixture::try_session_in(
+        &a_graph_with_a_strike(),
+        foundation,
+        &format!("{}\n{rule}", rules()),
+        organizer_aid_fixture::authored_materials(false, false, 0),
+        organizer(),
+        Some(PayFightRegister::opening()),
+    )
+}
+
+fn rule_at_a_workplace(effects: &str) -> String {
+    format!(
+        "(rule social-class/of-strikes :role mechanic :evidence derived
+           :material-basis \"a test of who may write a strike\" :fuel 4096
+           (anchor :after ooda)
+           (bindings (binding before :field business/previous-unretained-labor-hours))
+           (when (>= before 0))
+           (effects {effects}))"
+    )
+}
+
+fn at_each_strike_here(effect: &str) -> String {
+    rule_at_a_workplace(&format!(
+        "(for-each (hyperedges-of self HyperedgeType/STRIKE) :as strike {effect})"
+    ))
+}
+
+/// A strike that nobody is out in any more is ended by the engine, and a rule of the same period reads how: this
+/// one writes 1 on a workplace whose people went back.
+#[test]
+fn a_rule_reads_how_a_strike_ended_in_the_period_the_engine_writes_it() {
+    let mut session = struck_session(&at_each_strike_here(
+        "(guard (= (field-of strike strike/end) StrikeEnd/WENT_BACK) \
+           (update-node self business/went-back (set 1)))",
+    ))
+    .expect("a rule may read a strike");
+    let candidate = prepare(&session, None);
+    let mut restored = struck_session("").expect("the fixture opens a session");
+    restored
+        .restore_full_checkpoint(
+            candidate.graph_report().result_stable_graph(),
+            candidate.graph_report().material_state_rows(),
+            candidate
+                .graph_report()
+                .result_registers()
+                .canonical_bytes(),
+            MaterialWorldRegister::decode_external(
+                session.catalog(),
+                candidate.material().register().canonical_bytes().to_vec(),
+            )
+            .expect("the stored world reads back"),
+        )
+        .expect("the checkpoint restores");
+    organizer_aid_fixture::commit(&mut session, &mut CollectingSink::default(), candidate);
+    let read = |session: &Session| {
+        let graph = session.graph_session().graph();
+        let node = |name| {
+            session
+                .graph_session()
+                .stable_resolver()
+                .node_handle_by_local_name(name)
+                .expect("the fixture names its nodes")
+        };
+        let [strike] = graph.hyperedges("STRIKE")[..] else {
+            panic!("one strike");
+        };
+        [
+            graph.hyperedge_attribute(strike, "strike/end"),
+            graph.hyperedge_attribute(strike, "strike/turns"),
+            graph.membership_attribute(strike, node("home"), "strike/hours"),
+            graph.node_attribute(node("consumers-workplace"), "business/went-back"),
+        ]
+    };
+    // The fourth name declared is WENT_BACK: nobody called this strike.
+    assert_eq!(read(&session), [Ok(3.0), Ok(1.0), Ok(4.0), Ok(1.0)]);
+    assert_eq!(read(&restored), read(&session));
+}
+
+/// Nothing but the engine says who struck. A rule that could make a strike, or write what one says, does not open;
+/// one that cuts a strike loses its whole period.
+#[test]
+fn no_rule_writes_a_strike() {
+    let refused_at_opening = [
+        at_each_strike_here("(update-hyperedge strike strike/turns (set 9))"),
+        at_each_strike_here(
+            "(for-each (members-of strike HyperedgeType/STRIKE) :as one \
+               (guard (!= one self) (update-membership strike one strike/hours (set 9))))",
+        ),
+        rule_at_a_workplace(
+            "(add-hyperedge HyperedgeType/STRIKE another \
+               (members (member NodeType/BUSINESS self) (member NodeType/HOUSEHOLD \
+                 (select-max (nodes NodeType/HOUSEHOLD) 1) (strike/hours 1) (strike/turns-out 1))) \
+               (strike/began 1) (strike/turns 1) (strike/end StrikeEnd/WON))",
+        ),
+    ];
+    for rule in refused_at_opening {
+        let refusal = struck_session(&rule)
+            .map(|_| ())
+            .expect_err("a rule that writes a strike is refused");
+        assert!(
+            format!("{refusal:?}").contains("StrikeOwner"),
+            "{refusal:?}"
+        );
+    }
+    let session = struck_session(&at_each_strike_here("(remove-hyperedge strike)"))
+        .expect("a rule may cut ties, and which is known only when it runs");
+    let refusal = organizer_aid_fixture::try_prepare(&session, None)
+        .map(|_| ())
+        .expect_err("the period that cuts a strike is refused");
+    assert!(
+        format!("{refusal:?}").contains("StrikeOwner"),
+        "{refusal:?}"
+    );
+}
+
+/// How a strike ended is what the register holds as the next period opens.
+#[test]
+fn how_a_strike_ended_is_read_from_the_register() {
+    let place = organizer_aid_fixture::site(1);
+    let mut live = session(Some(PayFightRegister::opening()));
+    let called = prepare(
+        &live,
+        Some(OrganizerChoice::CallStrike {
+            asked_steps: 1,
+            workplace: None,
+        }),
+    );
+    organizer_aid_fixture::commit(&mut live, &mut CollectingSink::default(), called);
+    assert_eq!(
+        strike_reading::how_it_ended(live.material(), place, 2),
+        StrikeEnd::WentBack,
+        "the call stands, so the people went back on their own"
+    );
+    let withdrawn = prepare(&live, Some(OrganizerChoice::WithdrawStrike));
+    organizer_aid_fixture::commit(&mut live, &mut CollectingSink::default(), withdrawn);
+    assert_eq!(
+        strike_reading::how_it_ended(live.material(), place, 3),
+        StrikeEnd::CalledOff
+    );
+}
+
+#[test]
+fn an_employer_that_gave_way_is_read_from_the_contract_or_the_order_it_left() {
+    let place = organizer_aid_fixture::site(1);
+    let unit = organizer_aid_fixture::hours();
+    let mut opened = session_with_book();
+    let closed = prepare(&opened, None);
+    organizer_aid_fixture::commit(&mut opened, &mut CollectingSink::default(), closed);
+    let register = opened.material();
+    let journal = register.organizer_journal().expect("its journal").clone();
+    let config = register.organizer_config().expect("the organizer").clone();
+    let mut state = register.organizer_state().expect("its state").clone();
+    state
+        .organization
+        .as_mut()
+        .expect("the campaign keeps a book")
+        .contracts
+        .push(
+            OrganizationContract::won(place.as_bytes(), unit.as_bytes(), 2, 2)
+                .expect("a contract of one term"),
+        );
+    let won = register
+        .clone()
+        .with_organizer(opened.catalog(), config, state, journal)
+        .expect("the register holds the contract");
+    let ended = |period| strike_reading::how_it_ended(&won, place, period);
+    assert_eq!(ended(2), StrikeEnd::Won);
+    assert_eq!(
+        ended(3),
+        StrikeEnd::WentBack,
+        "a contract tells of the win that made it, not of a later strike"
+    );
+    // A world whose organization keeps no contracts: the order that raises the rate is the record.
+    let mut orders = PeriodOrders::none(1);
+    orders.rates.push(RateOrder {
+        site_id: place,
+        unit_id: unit,
+        rate: Currency::from_micro_units(2),
+    });
+    let raised = session(Some(
+        PayFightRegister::try_new(PayFightBook::default(), Some(orders))
+            .expect("the section holds a rate"),
+    ));
+    assert_eq!(
+        strike_reading::how_it_ended(raised.material(), place, 1),
+        StrikeEnd::Won
+    );
+    assert_eq!(
+        strike_reading::how_it_ended(raised.material(), organizer_aid_fixture::site(2), 1),
+        StrikeEnd::WentBack
     );
 }

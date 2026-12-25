@@ -126,7 +126,7 @@ fn the_class_declarations_are_the_company_declarations_and_the_class_block() {
             "(defvocabulary HyperedgeType (ORGANIZATION_BODY))",
             concat!(
                 "(defvocabulary HyperedgeType (ORGANIZATION_BODY WORKFORCE OWNERS CLASS",
-                " TENANCY HOLDERS MORTGAGE HOLDING))"
+                " TENANCY HOLDERS MORTGAGE HOLDING STRIKE))"
             ),
         );
     let head = widened

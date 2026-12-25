@@ -391,3 +391,45 @@ fn seeded_memberships_are_written_whole() {
     let duplicate = workforce(vec![member("plant", &[]), member("plant", &[])]);
     assert!(duplicate.is_err(), "a member seeded twice refuses");
 }
+
+/// The room for a tie that rules may make is a declaration, so a campaign's declarations file can say it (ADR501
+/// S5), and the seeded ties are held to it.
+#[test]
+fn declarations_say_how_much_room_a_tie_has_and_the_seed_is_held_to_it() {
+    let tie = |name: &str| HyperedgeSeed {
+        local_name: name.to_owned(),
+        hyperedge_type: "ECONOMIC_SECTOR".to_owned(),
+        members: vec![MemberSeed::bare("workers-a"), MemberSeed::bare("workers-b")],
+        attributes: vec![],
+    };
+    let seed = GraphSeed::try_new(
+        vec![node("workers-a", 4), node("workers-b", 8)],
+        vec![],
+        vec![tie("one"), tie("two")],
+    )
+    .expect("the authored fixture satisfies the constructor invariants");
+    let load = |room: &str| {
+        let declarations = DECLARATIONS.replacen(
+            " (deffield",
+            &format!(" (ceiling HyperedgeType/ECONOMIC_SECTOR {room})\n (deffield"),
+            1,
+        );
+        scenario_seed::load_scenario_with_seed(
+            &declarations,
+            None,
+            &seed,
+            &mut HypergraphStore::new(),
+        )
+        .expect("a room is a declaration")
+    };
+    let ceilings = load(":ceiling 9 :max-members 3")
+        .cardinality_ceilings()
+        .expect("the seed fits");
+    assert_eq!(ceilings.ceiling("HyperedgeType/ECONOMIC_SECTOR"), Some(9));
+    for small in [":ceiling 1 :max-members 3", ":ceiling 9 :max-members 1"] {
+        let refusal = load(small)
+            .cardinality_ceilings()
+            .expect_err("the seed does not fit");
+        assert_eq!(refusal.code, Some("E-LOAD-041"), "{small}");
+    }
+}

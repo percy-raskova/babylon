@@ -69,12 +69,12 @@ pub mod replay_identity;
 
 pub mod replay_session;
 pub mod state_opponent;
+pub mod strike_reading;
 
 mod world_hash;
 
 mod tick_runner;
 
-use tick_runner::run_prepared_tick_with;
 pub use tick_runner::{
     analyze_content_set_sources, analyze_content_set_sources_with_kernel_slots, any_over_budget,
     diagnose_content_set_sources, forecast_event_likelihoods,
@@ -87,7 +87,7 @@ pub use tick_runner::{
 #[cfg(test)]
 use tick_runner::{
     checked_fired_total, prepare_rules_with_kernel_slots, run_prepared_tick_transaction,
-    ExecutionIdentity,
+    run_prepared_tick_with, ExecutionIdentity,
 };
 pub(crate) use tick_runner::{
     prepare_rules, prepare_rules_with_graph_seed, run_prepared_replay_tick, EventRecord,

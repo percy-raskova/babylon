@@ -243,9 +243,12 @@ fn encode_form(items: &[SExpr], out: &mut Vec<u8>) -> Result<(), CasError> {
     let tag = match head {
         SExpr::Atom(Atom::Symbol(s)) => s.as_str(),
         SExpr::Atom(Atom::Operator(op)) => op.as_str(),
+        // A field a new tie or element starts with, `(<qname> <expr>)`: its tag is the field. It
+        // cannot be taken for a symbol's, which holds no `/`, or for the operator `/` (D230).
+        SExpr::Atom(Atom::QName(field)) => field.as_str(),
         _ => {
             return Err(CasError {
-                message: "a form's head must be a symbol or operator (§5.2)".into(),
+                message: "a form's head must be a symbol, an operator or a field (§5.2)".into(),
             })
         }
     };
@@ -975,5 +978,23 @@ mod tests {
             }
         }
         out
+    }
+
+    /// A field a new tie starts with keeps its own name in the fixed form, so two rules that start
+    /// a tie with different fields, or different values, are different rules (D230).
+    #[test]
+    fn a_field_that_a_tie_starts_with_is_part_of_the_fixed_form() {
+        let bytes = |field: &str| {
+            let source =
+                format!("(add-edge EdgeType/SOLIDARITY self other :strength 0.5c ({field}))");
+            let (form, _) = crate::reader::read(&source).expect("the form reads");
+            super::canonical_bytes(&form).expect("the form has fixed bytes")
+        };
+        let tension = bytes("solidarity/tension 0.5i");
+        assert!(tension
+            .windows("solidarity/tension".len())
+            .any(|window| window == b"solidarity/tension"));
+        assert_ne!(tension, bytes("solidarity/tension 0.25i"));
+        assert_ne!(tension, bytes("solidarity/warmth 0.5i"));
     }
 }

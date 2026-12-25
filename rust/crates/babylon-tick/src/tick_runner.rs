@@ -12,6 +12,7 @@ use super::replay_session;
 use super::world_hash;
 use crate::material_replay::MaterialBaseError;
 use crate::material_world::organization_meeting::PeriodDetentions;
+use crate::strike_reading::{self, StrikeRoom};
 use babylon_practice_contract::CountyGovernmentTerms;
 use babylon_practice_contract::OrganizerChoice;
 use babylon_practice_contract::OrganizerCommitment;
@@ -35,6 +36,8 @@ use babylon_bsl::fuel::{CardinalityCeilings, IntrinsicCosts};
 
 use babylon_bsl::intrinsic_host::KernelIntrinsicHost;
 
+use babylon_bsl::manifest::CeilingRow;
+
 use babylon_bsl::probability::{KernelInstanceIdentity, ProbabilityError};
 
 use babylon_bsl::reader::{FormPath, SExpr};
@@ -46,6 +49,7 @@ use babylon_bsl::same_tick_order::ENFORCE_RANK_AWARE_AGGREGATE_ORDERING;
 use babylon_bsl::scenario::{LoadedScenario, ScenarioError};
 
 use babylon_bsl::structural_verbs::CollectingSink;
+use babylon_bsl::ties::ShapeChange;
 
 use babylon_bsl::typecheck::TypeEnv;
 
@@ -57,7 +61,7 @@ use babylon_graph::allocator_state::AllocatorState;
 
 use babylon_graph::hypergraph_store::HypergraphStore;
 
-use babylon_graph::stable_element::{StableElementKey, StableElementResolver};
+use babylon_graph::stable_element::{StableElementKey, StableElementResolver, StableIdentityError};
 
 use babylon_graph::state_hash::CanonicalState;
 
@@ -68,7 +72,7 @@ use babylon_graph::working_copy::DetachedCopy;
 use babylon_kernel::replay::{ReplaySeed, ReplaySessionId, RngSeedContext};
 use babylon_material_circuit::{MaterialCatalog, MaterialCircuitState};
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use babylon_bsl::causal_contract;
 use babylon_bsl::declarations;
@@ -280,6 +284,8 @@ pub(crate) struct PreparedRules {
     /// scenario declaring no `defvocabulary` at all, exactly the
     /// load-side `LoadContext::vocabulary_registry` convention.
     pub vocabulary: Option<ClosedVocabulary>,
+    /// The room the scenario declares for the ties its rules, and the engine, may make (§3.7).
+    pub declared_ceilings: BTreeMap<String, CeilingRow>,
 }
 
 /// Why `prepare_rules` (or [`diagnose_content_set_sources`]) refused a content set —
@@ -621,63 +627,12 @@ pub(crate) fn build_shared_load_inputs(
         probability_consts: scenario.probability_consts.clone(),
         metrics: HashSet::new(),
     };
-    // One ceiling per node type the scenario ACTUALLY minted, keyed as the
-    // bound checker expects (`NodeType/MEMBER`). Hard-coding a single type
-    // would make this driver silently specific to `SOCIAL_CLASS`: any rule
-    // querying another type would fail load with `MissingCeiling`, which is
-    // a confusing way to say "this driver only ever supported one type".
-    //
-    // A type the scenario declared zero of still gets no ceiling — and that
-    // is correct: a rule querying a population that does not exist should
-    // fail loudly at load rather than quietly iterate nothing.
-    //
-    // Same for `EdgeType/MEMBER` (query-evaluation plan, Task 15, P27 Phase
-    // 2 PR 5): `bound_checker::neighbors_ceiling` bounds a `(neighbors …)`
-    // fold against the LESSER of the queried edge type's ceiling and the
-    // annotated result NodeType's, so a rule using `neighbors` needs an
-    // edge-type entry too, or the load fails `MissingCeiling` on the edge
-    // axis specifically. `scenario.node_types` and `scenario.edge_types`
-    // key disjoint namespaces (`NodeType/…` vs `EdgeType/…`), so merging
-    // them into one flat map — which is what `CardinalityCeilings` already
-    // is — cannot collide.
-    //
-    // Same again for `HyperedgeType/MEMBER` (Community port train, Task 4
-    // — plan `docs/superpowers/plans/2026-08-18-community-port.md`):
-    // `hyperedges`/`members-of`/`hyperedges-of` folds refuse load without
-    // the type's ceiling (E-LOAD-045) or its max-members axis (E-LOAD-042).
-    // Both are fed from the scenario's OWN census (`hyperedge_types`/
-    // `max_members_seen`, Task 1) — derived from the population the
-    // scenario actually built, never an invented constant (the D200
-    // record).
-    let ceilings = CardinalityCeilings::new(
-        scenario
-            .node_types
-            .iter()
-            .map(|(member, count)| (format!("NodeType/{member}"), *count))
-            .chain(
-                scenario
-                    .edge_types
-                    .iter()
-                    .map(|(member, count)| (format!("EdgeType/{member}"), *count)),
-            )
-            .chain(
-                scenario
-                    .hyperedge_types
-                    .iter()
-                    .map(|(member, count)| (format!("HyperedgeType/{member}"), *count)),
-            )
-            .collect(),
-        // `max_members_seen` is member-keyed at the census
-        // (`scenario.rs`'s Task-1 maps mirror `node_types`' shape); the
-        // checker queries `HyperedgeType/<member>` (`enum_ref_key`) — the
-        // prefix lands at THIS seam, the same place the count map gets
-        // its own.
-        scenario
-            .max_members_seen
-            .iter()
-            .map(|(member, longest)| (format!("HyperedgeType/{member}"), *longest))
-            .collect(),
-    );
+    // One ceiling per type the scenario actually built, or the room it declared for a type of tie
+    // its rules may make. A type with neither has no ceiling, so a rule that queries or makes it
+    // fails loudly at load instead of quietly iterating nothing.
+    let ceilings = scenario
+        .cardinality_ceilings()
+        .map_err(PrepareError::Scenario)?;
     Ok(SharedLoadInputs {
         types,
         vocabulary,
@@ -1382,6 +1337,7 @@ pub fn forecast_event_likelihoods_with_kernel_slots(
             }
         })?;
     let analysis_seed = ReplaySeed::new(0);
+    let mut names = LiveNames::new(&resolver, tick);
     for prior in rules.iter().take(kernel_index) {
         if let Some(kernel) = &prior.kernel {
             return Err(ForecastError::NotExactlyEnumerable {
@@ -1407,11 +1363,14 @@ pub fn forecast_event_likelihoods_with_kernel_slots(
                 session: &analysis_session,
                 seed: analysis_seed,
             },
-            &resolver,
+            names.resolver(),
             prepared.vocabulary.as_ref(),
             &mut ignored_writes,
         )
         .map_err(ForecastError::Execution)?;
+        names
+            .follow(&graph, &outcome.shape)
+            .map_err(|reason| ForecastError::NotExactlyEnumerable { reason })?;
         if !outcome.kernel_realizations.is_empty() {
             return Err(ForecastError::NotExactlyEnumerable {
                 reason: "deterministic forecast prefix produced an unexpected finite realization"
@@ -1760,6 +1719,7 @@ pub(crate) fn prepare_rules_with_instances<G: GraphSubstrate + CanonicalState>(
         scenario_scope: scenario.id,
         hyperedge_content_ids: scenario.hyperedge_content_ids,
         vocabulary: scenario.vocabulary,
+        declared_ceilings: scenario.declared_ceilings,
     })
 }
 
@@ -1914,6 +1874,7 @@ pub(crate) struct TickTransactionResult {
     report: TickReport,
     replay: Option<ReplayIdentityArtifacts>,
     material: Option<PreparedMaterialWorld>,
+    names: Option<StableElementResolver>,
 }
 
 pub(crate) struct TransactionPrelude {
@@ -1934,6 +1895,7 @@ pub(crate) struct ExecutedRules<G> {
     choice_receipts: Vec<ChoiceReceipt>,
     committed_events: Vec<CommittedEvent>,
     material: Option<PreparedMaterialWorld>,
+    names: Option<ChangedNames>,
 }
 
 pub(crate) enum TickTransactionError {
@@ -1966,17 +1928,53 @@ where
     B: PreparedEventBatchSink,
     H: FnMut(HashBoundary, &G) -> Result<[u8; 32], GraphError>,
 {
+    run_prepared_tick_named(
+        prepared,
+        graph,
+        sink,
+        rng_seed,
+        stable_resolver,
+        tick,
+        state_hash,
+    )
+    .map(|(report, _)| report)
+}
+
+/// Run one graph-only tick, and return the graph's names when it made or cut ties.
+pub(crate) fn run_prepared_tick_named<G, B, H>(
+    prepared: &PreparedRules,
+    graph: &mut G,
+    sink: &mut B,
+    rng_seed: RngSeedContext<'_>,
+    stable_resolver: &StableElementResolver,
+    tick: i64,
+    state_hash: H,
+) -> Result<(TickReport, Option<StableElementResolver>), String>
+where
+    G: GraphSubstrate + CanonicalState + AllocatorState + DetachedCopy,
+    B: PreparedEventBatchSink,
+    H: FnMut(HashBoundary, &G) -> Result<[u8; 32], GraphError>,
+{
     let identity: ExecutionIdentity<'_, ProductionReplayIdentityComposer> =
         ExecutionIdentity::Diagnostic {
             rng_seed,
             stable_resolver,
         };
     run_prepared_tick_transaction(prepared, graph, sink, &identity, tick, state_hash, None)
-        .map(|result| result.report)
+        .map(|result| (result.report, result.names))
         .map_err(|error| match error {
             TickTransactionError::Diagnostic(message) => message,
             TickTransactionError::Replay(replay) => replay.to_string(),
         })
+}
+
+/// One adjudicated replay tick.
+#[derive(Debug)]
+pub(crate) struct ReplayedTick {
+    pub(crate) report: IdentifiedTickReport,
+    pub(crate) material: Option<PreparedMaterialWorld>,
+    /// The graph's names, when the tick made or cut ties.
+    pub(crate) names: Option<StableElementResolver>,
 }
 
 pub(crate) fn run_prepared_replay_tick<G, C>(
@@ -1986,7 +1984,7 @@ pub(crate) fn run_prepared_replay_tick<G, C>(
     tick: i64,
     execution: ReplayExecutionInputs<'_, C>,
     material_base: Option<MaterialBaseInputs<'_>>,
-) -> Result<(IdentifiedTickReport, Option<PreparedMaterialWorld>), ReplayTickError>
+) -> Result<ReplayedTick, ReplayTickError>
 where
     G: GraphSubstrate + CanonicalState + AllocatorState + DetachedCopy,
     C: replay_session::ReplayIdentityComposer,
@@ -2008,10 +2006,11 @@ where
     let artifacts = result.replay.ok_or_else(|| ReplayTickError::Composer {
         message: "replay transaction returned no identity artifacts".to_owned(),
     })?;
-    Ok((
-        replay_session::identified_report(result.report, artifacts),
-        result.material,
-    ))
+    Ok(ReplayedTick {
+        report: replay_session::identified_report(result.report, artifacts),
+        material: result.material,
+        names: result.names,
+    })
 }
 
 pub(crate) fn run_prepared_tick_transaction<G, B, H, C>(
@@ -2446,6 +2445,104 @@ fn publish_member_contacts(
     Ok(())
 }
 
+/// The lasting names of a graph whose rules make and cut ties: the opening's until a rule changes
+/// the shape, and sealed again after each rule that does.
+pub(crate) struct LiveNames<'a> {
+    opening: &'a StableElementResolver,
+    changed: Option<ChangedNames>,
+    tick: i64,
+    made: u32,
+}
+
+/// The names of a tick whose rules made or cut ties.
+pub(crate) struct ChangedNames {
+    /// The ties that stand.
+    pub(crate) standing: StableElementResolver,
+    /// Every tie that stood at any time in the tick, for reading what its events say. It proves
+    /// nothing about a graph.
+    pub(crate) spoken: StableElementResolver,
+}
+
+/// How many ties over several members one tick may make: six digits name them in the order they
+/// were made, and a loaded game puts them back in the order of their names.
+const MOST_TIES_MADE_IN_A_TICK: u32 = 1_000_000;
+
+impl<'a> LiveNames<'a> {
+    pub(crate) const fn new(opening: &'a StableElementResolver, tick: i64) -> Self {
+        Self {
+            opening,
+            changed: None,
+            tick,
+            made: 0,
+        }
+    }
+
+    pub(crate) fn resolver(&self) -> &StableElementResolver {
+        self.changed
+            .as_ref()
+            .map_or(self.opening, |changed| &changed.standing)
+    }
+
+    /// Name what `shape` made and seal the graph again. A tie over several members is named by the
+    /// tick that made it and its place among that tick's: the same campaign makes the same names,
+    /// and no name is ever used twice. A tie between two needs none, its two ends are its name.
+    pub(crate) fn follow<G: GraphSubstrate + CanonicalState>(
+        &mut self,
+        graph: &G,
+        shape: &ShapeChange,
+    ) -> Result<(), String> {
+        if !shape.changed {
+            return Ok(());
+        }
+        let mut made = Vec::with_capacity(shape.minted_hyperedges.len());
+        for id in &shape.minted_hyperedges {
+            if self.made == MOST_TIES_MADE_IN_A_TICK {
+                return Err(format!(
+                    "one tick made more than {MOST_TIES_MADE_IN_A_TICK} ties over several members"
+                ));
+            }
+            made.push((*id, format!("{MADE_TIE}{:010}-{:06}", self.tick, self.made)));
+            self.made += 1;
+        }
+        let standing = self.resolver().resealed(graph, &made).map_err(unsound)?;
+        let mut spoken = match self.changed.take() {
+            Some(changed) => changed.spoken,
+            None => self.opening.clone(),
+        };
+        spoken.also_naming(&standing);
+        self.changed = Some(ChangedNames { standing, spoken });
+        Ok(())
+    }
+
+    /// End the tick: number the ties by their place, so that the graph holds the same numbers
+    /// whether it was played to here or loaded here, and seal it for the last time.
+    pub(crate) fn close<G: GraphSubstrate + CanonicalState + AllocatorState>(
+        self,
+        graph: &mut G,
+    ) -> Result<Option<ChangedNames>, String> {
+        let Some(mut changed) = self.changed else {
+            return Ok(None);
+        };
+        let former = graph.renumber_hyperedges().map_err(|error| error.message)?;
+        changed.standing = changed
+            .standing
+            .renumbered(graph, &former)
+            .map_err(unsound)?;
+        Ok(Some(changed))
+    }
+}
+
+/// How the name of a tie that a rule made begins. No scenario may name one of its own so.
+pub(crate) const MADE_TIE: &str = "made-";
+
+#[allow(
+    clippy::needless_pass_by_value,
+    reason = "the shape `map_err` passes an error in"
+)]
+fn unsound(error: StableIdentityError) -> String {
+    format!("the ties left standing have no sound names: {error:?}")
+}
+
 #[allow(
     clippy::too_many_lines,
     reason = "one governed causal schedule; extraction would hide the phase order phase_order.rs enumerates"
@@ -2497,6 +2594,7 @@ where
     let mut organizer_completed = false;
     let mut city_pd_completed = false;
     let mut county_completed = false;
+    let mut names = LiveNames::new(identity.stable_resolver(), tick);
     for (id, loaded) in &prepared.rules {
         if loaded.execution == RuleExecution::MaterialCycle {
             // The closed body spends its entire fixed invocation budget.
@@ -2516,14 +2614,19 @@ where
                     format!("material-cycle rule {id} requires one bound material host"),
                 )
             })?;
-            let resolver = identity.stable_resolver();
+            let resolver = names.resolver();
             let context = material_staffing::StaffingEffectContext {
                 types: &prepared.types,
                 enums: &prepared.enums,
                 resolver,
             };
             let close = inputs
-                .prepare(&mut working_graph, context, tick)
+                .prepare(
+                    &mut working_graph,
+                    context,
+                    StrikeRoom::declared(&prepared.declared_ceilings),
+                    tick,
+                )
                 .map_err(|error| {
                     TickTransactionError::Replay(ReplayTickError::MaterialBase(error))
                 })?;
@@ -2549,6 +2652,11 @@ where
             audit_receipts.extend(close.need_writes);
             audit_receipts.extend(close.prison_writes);
             audit_receipts.extend(close.class_writes);
+            names
+                .follow(&working_graph, &close.strikes)
+                .map_err(|error| {
+                    transaction_error(identity, format!("the period's strikes: {error}"))
+                })?;
             sanctuary = close.sanctuary;
             informants = close.informants;
             material = Some(close.world);
@@ -2755,7 +2863,7 @@ where
                             config.clone(),
                             next,
                             journal,
-                            identity.stable_resolver(),
+                            names.resolver(),
                         )
                     } else {
                         candidate.set_organizer(
@@ -2763,7 +2871,7 @@ where
                             config.clone(),
                             next,
                             journal,
-                            identity.stable_resolver(),
+                            names.resolver(),
                         )
                     };
                     sealed.map_err(|error| {
@@ -2775,11 +2883,11 @@ where
                             catalog,
                             config,
                             commitment,
-                            identity.stable_resolver(),
+                            names.resolver(),
                         )
                         .map_err(|message| transaction_error(identity, message))?;
                     }
-                    publish_member_contacts(candidate, catalog, config, identity.stable_resolver())
+                    publish_member_contacts(candidate, catalog, config, names.resolver())
                         .map_err(|message| transaction_error(identity, message))?;
                     organizer_completed = true;
                     babylon_bsl::causal_contract::EffectSignature::OrganizerPractice
@@ -2827,7 +2935,7 @@ where
                         "City PD observation requires a material catalog".to_owned(),
                     )
                 })?,
-                identity.stable_resolver(),
+                names.resolver(),
                 opening_venue_sources.ok_or_else(|| {
                     transaction_error(
                         identity,
@@ -2903,13 +3011,30 @@ where
             // not pin and are refused by name at `run_tick` entry.
             tick,
             identity.rng_seed(),
-            identity.stable_resolver(),
+            names.resolver(),
             prepared.vocabulary.as_ref(),
             &mut write_log,
         )
         .map_err(|error| {
             transaction_error(identity, format!("tick failed in rule {id}: {error}"))
         })?;
+        if organizer_catalog.is_some()
+            && write_log
+                .records
+                .iter()
+                .any(strike_reading::touches_a_strike)
+        {
+            return Err(TickTransactionError::Replay(ReplayTickError::MaterialBase(
+                MaterialBaseError::StrikeOwner {
+                    rule_id: id.clone(),
+                },
+            )));
+        }
+        names
+            .follow(&working_graph, &outcome.shape)
+            .map_err(|error| {
+                transaction_error(identity, format!("tick failed after rule {id}: {error}"))
+            })?;
         for realization in outcome.kernel_realizations {
             let RngSeedContext { session, seed } = identity.rng_seed();
             let encounter_ordinal = u32::try_from(choice_receipts.len()).map_err(|_| {
@@ -3022,7 +3147,7 @@ where
         let context = material_staffing::StaffingEffectContext {
             types: &prepared.types,
             enums: &prepared.enums,
-            resolver: identity.stable_resolver(),
+            resolver: names.resolver(),
         };
         crate::material_replay::portfolios::selections(&working_graph, context, register).map_err(
             |error| {
@@ -3048,6 +3173,9 @@ where
         .map_err(|error| transaction_error(identity, error))?;
     let fired =
         checked_fired_total(&per_rule_fired).map_err(|error| transaction_error(identity, error))?;
+    let names = names
+        .close(&mut working_graph)
+        .map_err(|error| transaction_error(identity, error))?;
     Ok(ExecutedRules {
         graph: working_graph,
         sink: working_sink,
@@ -3059,6 +3187,7 @@ where
         choice_receipts,
         committed_events,
         material,
+        names,
     })
 }
 
@@ -3126,6 +3255,7 @@ where
                     prepared,
                     prior,
                     result_graph: &executed.graph,
+                    names: executed.names.as_ref(),
                     report: &report,
                     events: &executed.sink.events,
                     action_outcomes: &action_outcomes,
@@ -3149,6 +3279,7 @@ where
         report,
         replay,
         material: executed.material,
+        names: executed.names.map(|names| names.standing),
     })
 }
 

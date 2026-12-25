@@ -1401,7 +1401,7 @@ mod c5_element_selection {
     /// A selection result feeds BOTH consumers §2.7 names: `field-of` (a
     /// read) and `update-node` (a write, Task 11's own concern) — EXECUTED
     /// through the production collect-then-apply path
-    /// (`EffectExecutor::collect_effects` + `apply_pending_write`), not
+    /// (`EffectExecutor::collect_effects` + `apply_pending_effect`), not
     /// merely accepted at load.
     #[test]
     fn a_selection_feeds_field_of_and_update_node() {
@@ -1480,8 +1480,8 @@ mod c5_element_selection {
         let mut apply_executor = EffectExecutor::new(&types, &enum_registry);
         for write in &pending {
             apply_executor
-                .apply_pending_write(write, &mut graph)
-                .expect("the fixture call `apply_pending_write` succeeds for the authored inputs");
+                .apply_pending_effect(write, &mut graph)
+                .expect("the fixture call `apply_pending_effect` succeeds for the authored inputs");
         }
         let selected = graph
             .node_attribute(high, "organization/claim-strength")
@@ -1660,7 +1660,7 @@ mod c6_effect_position_iteration {
         };
         let mut applier = EffectExecutor::new(&types, &enum_registry);
         for write in &pending {
-            applier.apply_pending_write(write, &mut *graph)?;
+            applier.apply_pending_effect(write, &mut *graph)?;
         }
         Ok(sink.events)
     }
@@ -1825,7 +1825,7 @@ mod c6_effect_position_iteration {
              (0.90) — §2.8 chapter C6"
         );
         // …and the earlier update-node's own effect DID land, once
-        // collect_effects returned and apply_pending_write ran.
+        // collect_effects returned and apply_pending_effect ran.
         let stored = graph
             .node_attribute(subject, "social-class/agitation")
             .expect("the fixture node carries the authored attribute");

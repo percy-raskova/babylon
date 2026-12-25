@@ -48,7 +48,7 @@
 //! it runs in two passes, collecting every subject's writes (via
 //! [`crate::structural_verbs::EffectExecutor::collect_effects`]) against
 //! the SAME pre-tick graph before applying any of them (via
-//! [`crate::structural_verbs::EffectExecutor::apply_pending_write`]), in
+//! [`crate::structural_verbs::EffectExecutor::apply_pending_effect`]), in
 //! subject order. Verified byte-neutral for every rule pack landed at the
 //! time of the repair (`rust/crates/babylon-tick/tests/tick_goldens.rs`) —
 //! none reads another node's field, so the divergence was unobservable
@@ -87,8 +87,8 @@ use crate::reader::{Atom, SExpr};
 use crate::rule_pipeline::LoadedRule;
 use crate::rule_pipeline::RuleExecution;
 use crate::structural_verbs::CollectingSink;
-use crate::structural_verbs::PendingWrite;
 use crate::structural_verbs::{EffectExecutor, EventSink};
+use crate::ties::{PendingEffect, ShapeChange};
 use crate::typecheck::TypeEnv;
 use crate::types::{BslType, EnumRegistry};
 use crate::vocabulary::ClosedVocabulary;
@@ -150,6 +150,9 @@ pub struct TickOutcome {
     pub kernel_realizations: Vec<KernelRealization>,
     /// Stable subject provenance aligned one-for-one with emitted events.
     pub event_provenance: Vec<EmittedEventProvenance>,
+    /// The ties the rule made and cut. When it changed any, the resolver this rule ran under no
+    /// longer describes the graph.
+    pub shape: ShapeChange,
 }
 
 /// Stable carrier provenance for one emitted event.
@@ -643,7 +646,7 @@ fn check_sources_servable(bindings: &[BindingDecl], defines: &DefinesEnv) -> Res
 ///   `accumulation_into_a_shared_target_reduces_in_subject_order_and_keeps_every_contribution`)
 ///   are now redundancy on top of a type-level guarantee, not the only
 ///   defence. `update-node`'s writes come out as
-///   [`crate::structural_verbs::PendingWrite`]s, appended to one flat,
+///   [`crate::ties::PendingEffect`]s, appended to one flat,
 ///   RULE-wide list in subject order.
 /// - **Pass 2 — apply.** `run_tick` reborrows `&mut *graph` for this pass,
 ///   after `collect_pass`'s immutable borrow has ended. Each collected
@@ -653,16 +656,12 @@ fn check_sources_servable(bindings: &[BindingDecl], defines: &DefinesEnv) -> Res
 ///   (D-row Q2), which is what lets several subjects each contribute to
 ///   one shared carrier without losing any contribution.
 ///
-/// **Scope.** Only `update-node` participates in this two-pass split.
-/// `emit`, `guard` and `for-each` are served inside Pass 1 (`emit` never
-/// touches the graph; its payload evaluates against the same pre-state).
-/// The six graph-shape verbs (`add-node`, `remove-node`, `add-edge`,
-/// `remove-edge`, `add-hyperedge`, `remove-hyperedge`) are NOT served by
-/// this function — nothing in the landed rule-pack estate uses them
-/// (verified by grep over `rust/crates/babylon-tick/content/rules/*.bsl`),
-/// and correctly deferring a MINTING verb needs a placeholder-id scheme
-/// this plan does not specify. A rule that needs one is a declared,
-/// escalated gap — see `EffectExecutor::collect_effects`'s own doc.
+/// **Scope.** Field updates and the four tie verbs (`add-edge`, `remove-edge`, `add-hyperedge`,
+/// `remove-hyperedge`) take part in this two-pass split. `emit`, `guard` and `for-each` are served
+/// inside Pass 1 (`emit` never touches the graph; its payload evaluates against the same
+/// pre-state). `add-node` and `remove-node` do not load. A rule that makes or cuts a tie leaves the
+/// graph with a shape `stable_resolver` was not sealed over: [`TickOutcome::shape`] says so, and the
+/// caller seals again before the next rule.
 ///
 /// # Errors
 ///
@@ -833,18 +832,21 @@ fn run_tick_with_observer(
     // ---- Pass 2: apply, in the order collected (subject order outer,
     // source order inner) — `graph` is mutable again, `collect_pass`'s
     // immutable borrow having already ended. ----
-    if let Some(observer) = observer {
+    let shape = if let Some(observer) = observer {
         let mut applier =
-            EffectExecutor::observed(types, enums, loaded.contract.rule_id.as_str(), observer);
-        for write in &all_pending {
-            applier.apply_pending_write(write, graph)?;
+            EffectExecutor::observed(types, enums, loaded.contract.rule_id.as_str(), observer)
+                .with_room(loaded.tie_room.clone());
+        for effect in &all_pending {
+            applier.apply_pending_effect(effect, graph)?;
         }
+        applier.into_shape_change()
     } else {
-        let mut applier = EffectExecutor::new(types, enums);
-        for write in &all_pending {
-            applier.apply_pending_write(write, graph)?;
+        let mut applier = EffectExecutor::new(types, enums).with_room(loaded.tie_room.clone());
+        for effect in &all_pending {
+            applier.apply_pending_effect(effect, graph)?;
         }
-    }
+        applier.into_shape_change()
+    };
 
     Ok(TickOutcome {
         subject_type,
@@ -852,6 +854,7 @@ fn run_tick_with_observer(
         fired,
         kernel_realizations,
         event_provenance,
+        shape,
     })
 }
 
@@ -880,7 +883,7 @@ fn run_tick_with_observer(
 /// narrower and load-bearing precisely because it is narrower: "this
 /// function cannot OBSERVE THE GRAPH differently between subjects."
 ///
-/// Returns the collected [`crate::structural_verbs::PendingWrite`]s in
+/// Returns the collected [`crate::ties::PendingEffect`]s in
 /// subject order (source order within each subject, by construction of the
 /// flat list) alongside how many subjects fired — [`run_tick`]'s
 /// [`TickOutcome::fired`] needs the count, not just the writes, since a
@@ -917,7 +920,7 @@ fn collect_pass(
     stable_resolver: &StableElementResolver,
 ) -> Result<
     (
-        Vec<PendingWrite>,
+        Vec<PendingEffect>,
         usize,
         Vec<KernelRealization>,
         Vec<EmittedEventProvenance>,
@@ -925,7 +928,7 @@ fn collect_pass(
     TickError,
 > {
     let mut fired = 0_usize;
-    let mut all_pending: Vec<PendingWrite> = Vec::new();
+    let mut all_pending: Vec<PendingEffect> = Vec::new();
     let mut kernel_realizations = Vec::new();
     let mut event_provenance = Vec::new();
     let mut collected_events = CollectingSink::default();
@@ -1039,14 +1042,6 @@ fn collect_pass(
             }
         }
 
-        // `vocabulary_registry: None` — the collect path never reaches a
-        // minting verb (`add-node`/`add-edge`/`add-hyperedge`) at all: every
-        // rule `collect_item` sees here already survived
-        // `rule_pipeline::check_no_deferred_shape_verbs`'s unconditional
-        // load-time refusal of the six graph-shape verbs, so threading a
-        // registry through this specific construction site would change
-        // nothing observable (Task 8, Organization foundation plan — see
-        // `EffectExecutor`'s own field doc).
         let mut executor = EffectExecutor::new(types, enums);
         let events_before = collected_events.events.len();
         let pending = if let Some(kernel) = &loaded.kernel {
@@ -1120,7 +1115,7 @@ fn collect_selected_kernel_effects(
     host: &dyn IntrinsicHost,
     sink: &mut dyn EventSink,
     fuel: &mut u64,
-) -> Result<Vec<PendingWrite>, EvalError> {
+) -> Result<Vec<PendingEffect>, EvalError> {
     let choose_component =
         kernel.form_path.last().copied().ok_or_else(|| {
             EvalError::plain("compiled choose has no effect-list path".to_owned())
@@ -1280,7 +1275,7 @@ where
             &mut branch_fuel,
         )?;
         for write in &pending {
-            mechanic_executor.apply_pending_write(write, &mut branch_state)?;
+            mechanic_executor.apply_pending_effect(write, &mut branch_state)?;
         }
 
         let mut projection_values = bind_subject(

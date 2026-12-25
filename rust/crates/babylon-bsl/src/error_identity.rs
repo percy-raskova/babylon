@@ -386,7 +386,8 @@ pub fn identity_of(err: &LoadError) -> Option<ErrorIdentity> {
         | LoadError::Type(_)
         | LoadError::Content(_)
         | LoadError::DeferredShapeVerb(_)
-        | LoadError::MintingTypeOperand(_) => None,
+        | LoadError::MintingTypeOperand(_)
+        | LoadError::Tie(_) => None,
         // The two W2 refusals are about a field. A bounded-walk refusal is
         // about the aggregate rule form and therefore stays at file tier. A
         // forged rank input names the form's real identity when available;

@@ -33,9 +33,11 @@
 use babylon_graph::substrate::{HyperedgeId, NodeId};
 use babylon_kernel::currency::Currency;
 
+use crate::structural_verbs::WriteOperand;
+
 /// One mutation, as it crossed the store boundary.
 ///
-/// The variants record supported node, edge, and hyperedge field updates. `emit` is absent
+/// The variants record field updates and the ties a rule makes and cuts. `emit` is absent
 /// on purpose: an event is not a write, and it already has its own seam
 /// ([`crate::structural_verbs::EventSink`]).
 #[derive(Debug, Clone, PartialEq)]
@@ -143,6 +145,57 @@ pub enum Write {
         /// The amount now stored.
         value: Currency,
     },
+    /// A tie between two elements made by `add-edge`. Any other field it starts with follows as an
+    /// [`Self::EdgeAttribute`].
+    EdgeAdded {
+        /// The tie's declared type.
+        edge_type: String,
+        /// Source element.
+        from: NodeId,
+        /// Target element.
+        to: NodeId,
+        /// The strength it starts with.
+        strength: f64,
+    },
+    /// A tie between two elements cut by `remove-edge`.
+    EdgeRemoved {
+        /// The tie's declared type.
+        edge_type: String,
+        /// Source element.
+        from: NodeId,
+        /// Target element.
+        to: NodeId,
+    },
+    /// One tie over several members made by `add-hyperedge`, recorded whole and never as pairs
+    /// (VIII.9). Any field of its own follows as a [`Self::HyperedgeAttribute`].
+    HyperedgeAdded {
+        /// The new tie.
+        id: HyperedgeId,
+        /// The tie's declared type.
+        hyperedge_type: String,
+        /// The members, ascending; the order a rule listed them in is not observable (D25).
+        members: Vec<NodeId>,
+        /// What each membership was made with.
+        member_values: Vec<MintedMemberValue>,
+    },
+    /// One tie over several members cut by `remove-hyperedge`.
+    HyperedgeRemoved {
+        /// The tie that is gone.
+        id: HyperedgeId,
+        /// The type it had.
+        hyperedge_type: String,
+    },
+}
+
+/// One membership field as its tie was made with it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct MintedMemberValue {
+    /// The member element.
+    pub member: NodeId,
+    /// The fully-qualified field name.
+    pub field: String,
+    /// The value, on the lane the field's declared type gives it.
+    pub value: WriteOperand,
 }
 
 /// A [`Write`] with its attribution: which rule performed it, and where in

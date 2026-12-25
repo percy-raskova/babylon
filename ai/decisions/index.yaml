@@ -80,7 +80,18 @@ meta:
   # ADR465 = the whole game on a computer with 16 GB of memory (mainline).
   # ADR450-459 = jails and prisons, claimed 2026-12-23.
   # ADR467 = the stored world writes each name once (mainline).
+  # ADR500-509 = ties between groups (PER-210), claimed 2026-12-24; ADR500 = the board.
 decisions:
+  ADR502_a_strike_is_one_tie_written_from_the_books:
+    title: A strike stands on the graph as one tie between a workplace and everybody who came out there, written once from the game's own books, and no rule can write one
+    status: accepted
+    date: '2026-12-25'
+    file: ADR502_a_strike_is_one_tie_written_from_the_books.yaml
+  ADR501_a_rule_makes_a_tie_and_cuts_one:
+    title: A rule can make a tie between groups and cut one, a tie can hold many groups at once, and no tie is ever left with nobody in it
+    status: accepted
+    date: '2026-12-24'
+    file: ADR501_a_rule_makes_a_tie_and_cuts_one.yaml
   ADR430_wayne_has_landlords_tenants_and_evictions:
     title: Wayne County has landlords, tenants and rent on the game's graph, a home is lost by the law's own steps, and tenants can organize and strike
     status: accepted

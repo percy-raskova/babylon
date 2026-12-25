@@ -145,6 +145,67 @@ Attributed membership: mint with payload, then write it (§2.8, Amendment AG (i)
               (scaled_lit))))))))
 
 ==================================================
+A tie over everyone who did the same thing (§2.8, D230)
+==================================================
+
+(rule economy/strikers-stand-together
+  :material-basis "people who strike together at one workplace are tied by it"
+  :fuel 4096
+  (bindings
+    (binding now :tick))
+  (effects
+    (add-hyperedge HyperedgeType/STRIKE together
+      (members-where NodeType/HOUSEHOLD
+        (neighbors self EdgeType/STRUCK :in NodeType/HOUSEHOLD) :as worker
+        (= (field-of (edge-between EdgeType/STRUCK worker self) struck/turn) now)
+        (strike/hours (field-of worker household/hours)))
+      (strike/turn now))))
+
+---
+
+(source_file
+  (rule
+    (qname)
+    (material_basis
+      (string))
+    (fuel
+      (int_lit))
+    (bindings
+      (binding
+        (symbol)
+        (bind_src)))
+    (effects
+      (add_hyperedge
+        (enum_ref)
+        (symbol)
+        (members_where
+          (enum_ref)
+          (neighbors
+            (symbol)
+            (enum_ref)
+            (direction)
+            (enum_ref))
+          (elem_name
+            (symbol))
+          (comparison
+            (cmp)
+            (field_of
+              (edge_between
+                (enum_ref)
+                (symbol)
+                (symbol))
+              (qname))
+            (symbol))
+          (field_init
+            (qname)
+            (field_of
+              (symbol)
+              (qname))))
+        (field_init
+          (qname)
+          (symbol))))))
+
+==================================================
 The remaining structural verbs, and the four update-ops (§2.8)
 ==================================================
 

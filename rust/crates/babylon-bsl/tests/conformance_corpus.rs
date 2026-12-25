@@ -988,8 +988,8 @@ fn bifurcation_routes_by_solidarity_density() {
             };
         for write in &pending {
             executor
-                .apply_pending_write(write, &mut graph)
-                .expect("the fixture call `apply_pending_write` succeeds for the authored inputs");
+                .apply_pending_effect(write, &mut graph)
+                .expect("the fixture call `apply_pending_effect` succeeds for the authored inputs");
         }
         for (field, expected) in [
             ("social-class/national-identity", expected_national),

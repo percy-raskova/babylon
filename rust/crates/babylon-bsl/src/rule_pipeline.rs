@@ -47,6 +47,7 @@ use crate::probability::{
 use crate::reader::{Atom, FormPath, ReadError, SExpr};
 use crate::same_tick_order::SameTickOrderError;
 use crate::scope::{ElementNameError, ScopeError};
+use crate::ties::{self, TieFormError, TieRoom};
 use crate::typecheck::{TypeEnv, TypeError};
 use crate::types::EnumRegistry;
 use std::collections::{HashMap, HashSet};
@@ -139,6 +140,8 @@ pub struct LoadedRule {
     /// `:default` declarations with no allowlist row — sign-off findings,
     /// never a rejection (§3.5 item 4).
     pub default_findings: Vec<DefaultLintFinding>,
+    /// Every type of tie this rule can make, with its ceiling; empty for a rule that makes none.
+    pub tie_room: TieRoom,
 }
 
 /// A load-time rejection, tagged by the stage that raised it.
@@ -212,6 +215,9 @@ pub enum LoadError {
     /// error still names the class of defect the type-operand position
     /// shares with the three minting verbs.
     MintingTypeOperand(String),
+    /// A form that makes or cuts a tie and is not §2.8's, carrying the reference's own code where it
+    /// has one ([`crate::ties::check_tie_forms`]).
+    Tie(TieFormError),
     /// §4.2/D116 rank-aware aggregate ordering — `E-LOAD-058`
     /// (stale-default read) or `E-LOAD-059` (unreset fan-in). The tick
     /// loader raises this only after executable phase ranks are compiled.
@@ -240,6 +246,7 @@ impl LoadError {
             Self::Intrinsic(e) => e.spec_code(),
             Self::SameTickOrder(e) => e.spec_code(),
             Self::DuplicateRuleId { .. } => Some("E-LOAD-001"),
+            Self::Tie(e) => e.code,
             // ADR248 names no numbered probability code; do not invent one.
             Self::Probability(_)
             | Self::Content(_)
@@ -266,6 +273,7 @@ impl std::fmt::Display for LoadError {
             Self::Causal(e) => write!(f, "{e}"),
             Self::Intrinsic(e) => write!(f, "{e}"),
             Self::SameTickOrder(e) => write!(f, "{e}"),
+            Self::Tie(e) => write!(f, "{e}"),
             Self::DuplicateRuleId { rule_id } => write!(
                 f,
                 "E-LOAD-001: duplicate rule id: {rule_id} (§2.2 — rule ids must be \
@@ -467,13 +475,14 @@ pub fn load_rule_form(
     // the same well-formed verb reaches DeferredShapeVerb below.
     crate::causal_contract::validate_governed_attribution(&contract).map_err(LoadError::Causal)?;
     crate::causal_contract::authorize_rule_effects(&rule, &contract).map_err(LoadError::Causal)?;
-    // #519 fix round, fix 4: a rule using one of the six graph-shape verbs
-    // Task 12's collect-then-apply split cannot yet defer must be refused
-    // HERE, at load — not left to load clean and abort the first tick
-    // whose guard admits a subject (structural_verbs.rs's own doc names
-    // the regression this closes).
+    // A rule that makes or removes an element is refused here, at load, and
+    // not by the first tick whose guard admits a subject.
     crate::structural_verbs::check_no_deferred_shape_verbs(&rule)
         .map_err(LoadError::DeferredShapeVerb)?;
+    let mut taken = crate::scope::declared_element_names(&rule);
+    taken.extend(bindings.iter().map(|binding| binding.name.clone()));
+    let tie_room =
+        ties::check_tie_forms(&rule, ctx.types, ctx.ceilings, &taken).map_err(LoadError::Tie)?;
     let anchor = crate::mod_anchors::check_anchor(&rule, ctx.systems).map_err(LoadError::Anchor)?;
     crate::bindings::resolve_bindings(&bindings, ctx.vocabulary).map_err(LoadError::Binding)?;
     crate::bindings::check_free_variables(
@@ -517,6 +526,7 @@ pub fn load_rule_form(
         static_bound,
         declared_fuel,
         default_findings,
+        tie_room,
     })
 }
 

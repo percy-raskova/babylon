@@ -19,7 +19,8 @@
 //! 1, 2, 3 and 6 read. `BABYLON_PLAYTHROUGH_WORLD=on` also reads each close's receipts economy by economy (the
 //! hours worked, the wages accrued and the owners' payouts across a border, criterion 6): it prepares each period
 //! once more before the runtime does, so a period takes about twice as long, and records whether the receipts it
-//! read are the ones the runtime committed.
+//! read are the ones the runtime committed. It then records every strike on the graph and whether the receipts
+//! tell the same ones (ADR502).
 
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet};
@@ -28,6 +29,7 @@ use std::io::Write as _;
 use std::time::Instant;
 
 use babylon_bsl::structural_verbs::CollectingSink;
+use babylon_graph::hypergraph_store::HypergraphStore;
 use babylon_graph::stable_element::StableElementKey;
 use babylon_graph::substrate::GraphSubstrate;
 use babylon_kernel::currency::Currency;
@@ -44,6 +46,7 @@ use babylon_practice_contract::{
     OrganizerPreview, OrganizerStrikeCall, OrganizerStrikeForecast, OrganizerStrikeTerms,
     OrganizerView, PerceivedThreat, PositionKey, TreeKind, ORGANIZER_MAX_ASKED_STEPS,
 };
+use babylon_tick::material_replay::MaterialReplaySession;
 use babylon_tick::material_staffing::EMPLOYED_POPULATION;
 use babylon_tick::material_world::{self, CityPdRegister, MaterialTickReceipts};
 use postgres::Config;
@@ -53,6 +56,7 @@ use uuid::Uuid;
 use super::DurableMaterialRuntime;
 use crate::economic_catalog::{self, CapturedEconomicCatalog, EconomicOpening};
 use crate::identity::CampaignId;
+use crate::organizer_runtime::strike_ledger::{self, StrikeLedger};
 use crate::organizer_runtime::OrganizerSnapshot;
 
 /// The campaign of every run: each run has its own database.
@@ -671,6 +675,25 @@ fn prepared_receipts(
     )
     .map_err(|error| format!("the workplaces' hours: {error:?}"))?;
     Ok((receipts, candidate.identity().receipt_digest()))
+}
+
+/// Every strike on the graph (ADR502), and whether they are the ones the run's receipts tell. A resumed run has not
+/// seen the receipts of its first periods, so it can say no.
+fn strikes_record(
+    ledger: &StrikeLedger,
+    session: &MaterialReplaySession<HypergraphStore>,
+) -> Value {
+    let told = strike_ledger::on_the_graph(session);
+    json!({
+        "as_the_books_tell": told == ledger.strikes(),
+        "strikes": told.iter().map(|strike| json!({
+            "began": strike.began,
+            "turns": strike.turns,
+            "end": strike.end,
+            "groups": strike.parts.len(),
+            "hours": strike.parts.values().map(|(hours, _)| hours).sum::<u64>(),
+        })).collect::<Vec<_>>(),
+    })
 }
 
 fn truncated(text: String, limit: usize) -> String {
@@ -1679,6 +1702,7 @@ fn wayne_playthrough() {
         ..Player::default()
     };
     let mut nonce = 1_u64;
+    let mut ledger = StrikeLedger::default();
     loop {
         let turn = Instant::now();
         let snapshot = match runtime.organizer_snapshot() {
@@ -1771,6 +1795,7 @@ fn wayne_playthrough() {
         let advance = Instant::now();
         let actions = runtime.next_action_batch().expect("the period's actions");
         let world = read_world.then(|| prepared_receipts(&runtime, &actions));
+        let opening = read_world.then(|| runtime.session().material().clone());
         let advance = if read_world { Instant::now() } else { advance };
         let committed = runtime.advance_and_commit(&mut CollectingSink::default(), &actions);
         let advance_s = advance.elapsed().as_secs_f64();
@@ -1778,6 +1803,10 @@ fn wayne_playthrough() {
             (Ok((receipts, digest)), Ok(tick)) => {
                 let mut record = world_record(&economies, &receipts);
                 record["receipts_match"] = json!(digest == tick.receipt_digest());
+                if let Some(opening) = &opening {
+                    ledger.period(opening, &receipts.withheld);
+                }
+                record["strikes"] = strikes_record(&ledger, runtime.session());
                 record
             }
             (Ok(_), Err(_)) => json!({"receipts_match": false, "error": "the period was refused"}),

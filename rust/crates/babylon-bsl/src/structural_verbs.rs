@@ -1,6 +1,7 @@
 //! Typed field effects collected against immutable prestate and applied in source order.
 //! Node, edge, and hyperedge updates share one pending-write algebra. Events retain
-//! prestate observations. Graph-shape verbs remain refused by the content loader.
+//! prestate observations. Ties are made and cut in [`crate::ties`]; `add-node` and `remove-node`
+//! remain refused by the content loader.
 
 use crate::evaluator::{EvalCode, EvalEnv, EvalError, Value};
 use crate::fuel::cost;
@@ -8,11 +9,13 @@ use crate::intrinsic_host::IntrinsicHost;
 use crate::query::EdgeKey;
 use crate::query::Element;
 use crate::reader::{Atom, SExpr};
+use crate::ties::{PendingEffect, ShapeChange, TieRoom};
 use crate::typecheck::TypeEnv;
 use crate::types::{BslType, EnumRegistry, EnumTypeId};
 use crate::write_log::{Write, WriteObserver, WriteRecord};
 use babylon_graph::substrate::{GraphError, GraphSubstrate, HyperedgeId, NodeId};
 use babylon_kernel::currency::Currency;
+use std::collections::BTreeMap;
 
 /// Where `emit` lands (§2.8): an event sink the engine wires to the kernel
 /// event bus (Phase 3). Payload values are already evaluated.
@@ -60,8 +63,8 @@ pub enum UpdateOp {
 /// reading the target at collect time would make three subjects each
 /// adding to one carrier lose two of the three contributions.
 ///
-/// Node, edge, and hyperedge writes share one ordered batch. Events are
-/// collected against the same prestate; graph-shape verbs remain refused.
+/// Node, edge, and hyperedge writes share one ordered batch with the ties a rule makes and cuts
+/// ([`crate::ties::PendingEffect`]). Events are collected against the same prestate.
 ///
 /// **The algebra, named (CT4P B1, issue #525).** The collected batch —
 /// `Vec<PendingWrite>`, `tick.rs`'s `all_pending` — is the **free monoid**
@@ -133,11 +136,11 @@ pub enum WriteTarget {
     },
 }
 
-fn plain(message: impl Into<String>) -> EvalError {
+pub(crate) fn plain(message: impl Into<String>) -> EvalError {
     EvalError::plain(message)
 }
 
-fn from_graph(e: GraphError) -> EvalError {
+pub(crate) fn from_graph(e: GraphError) -> EvalError {
     // Every GraphSubstrate failure is the §2.8 existence discipline:
     // absence is never success, presence is never overwritten, a member
     // list is a set (E-EVAL-031).
@@ -151,7 +154,7 @@ fn from_graph(e: GraphError) -> EvalError {
 /// yields the canonical +0.0 bit pattern.) Every write lane funnels
 /// through here: the direct update paths and the collect-then-apply
 /// APPLY phase must agree bit-for-bit.
-fn canonical_zero(v: f64) -> f64 {
+pub(crate) fn canonical_zero(v: f64) -> f64 {
     if v == 0.0 {
         0.0
     } else {
@@ -191,7 +194,7 @@ fn combine_and_check_finite(
 /// Executes one rule's effect list against a substrate, carrying the
 /// effect-list-scoped names `add-node`/`add-hyperedge` introduce.
 pub struct EffectExecutor<'a> {
-    types: &'a TypeEnv,
+    pub(crate) types: &'a TypeEnv,
     /// **§2.13 addendum (D101).** The content-declared closed-enum
     /// registry — `numeric_write_value`'s enum branch resolves a written
     /// `<enum-ref>`'s ordinal through this, exactly as `bind_subject`
@@ -212,6 +215,12 @@ pub struct EffectExecutor<'a> {
     /// substrate, rather than panicking in debug builds or wrapping in
     /// release builds. Counts writes performed, not effect items considered.
     next_write_ordinal: u64,
+    /// How many ties of each type a rule may have standing; empty means it may make none.
+    pub(crate) room: TieRoom,
+    /// Ties standing of each type this executor has made, counted once and kept from then on.
+    pub(crate) standing: BTreeMap<String, u64>,
+    /// What this executor has done to the graph's shape.
+    pub(crate) shape: ShapeChange,
 }
 
 impl<'a> EffectExecutor<'a> {
@@ -224,6 +233,9 @@ impl<'a> EffectExecutor<'a> {
             observer: None,
             attribution: String::new(),
             next_write_ordinal: 0,
+            room: TieRoom::new(),
+            standing: BTreeMap::new(),
+            shape: ShapeChange::default(),
         }
     }
 
@@ -248,13 +260,16 @@ impl<'a> EffectExecutor<'a> {
             observer: Some(observer),
             attribution: rule.into(),
             next_write_ordinal: 0,
+            room: TieRoom::new(),
+            standing: BTreeMap::new(),
+            shape: ShapeChange::default(),
         }
     }
 
     /// Refuse a write whose observation ordinal cannot be represented.
     /// Every mutation site calls this before touching the substrate; the
     /// recorder repeats the check defensively before publishing the record.
-    fn ensure_record_capacity(&self) -> Result<(), EvalError> {
+    pub(crate) fn ensure_record_capacity(&self) -> Result<(), EvalError> {
         u32::try_from(self.next_write_ordinal)
             .map(|_| ())
             .map_err(|_| {
@@ -268,7 +283,7 @@ impl<'a> EffectExecutor<'a> {
     /// Hand one completed mutation to the observer, if any. Call sites are
     /// AFTER the substrate accepted the write, never before: a write that
     /// failed leaves no record.
-    fn record(&mut self, write: Write) -> Result<(), EvalError> {
+    pub(crate) fn record(&mut self, write: Write) -> Result<(), EvalError> {
         self.ensure_record_capacity()?;
         let ordinal = u32::try_from(self.next_write_ordinal).map_err(|_| {
             EvalError::coded(
@@ -387,7 +402,7 @@ impl<'a> EffectExecutor<'a> {
         host: &dyn IntrinsicHost,
         sink: &mut dyn EventSink,
         fuel: &mut u64,
-    ) -> Result<Vec<PendingWrite>, EvalError> {
+    ) -> Result<Vec<PendingEffect>, EvalError> {
         let mut pending = Vec::new();
         self.collect_items(effect_items, env, host, sink, fuel, &mut pending)?;
         Ok(pending)
@@ -404,7 +419,7 @@ impl<'a> EffectExecutor<'a> {
         host: &dyn IntrinsicHost,
         sink: &mut dyn EventSink,
         fuel: &mut u64,
-        pending: &mut Vec<PendingWrite>,
+        pending: &mut Vec<PendingEffect>,
     ) -> Result<(), EvalError> {
         for item in items {
             self.collect_item(item, env, host, sink, fuel, pending)?;
@@ -423,7 +438,7 @@ impl<'a> EffectExecutor<'a> {
         host: &dyn IntrinsicHost,
         sink: &mut dyn EventSink,
         fuel: &mut u64,
-        pending: &mut Vec<PendingWrite>,
+        pending: &mut Vec<PendingEffect>,
     ) -> Result<(), EvalError> {
         let SExpr::List(items) = item else {
             return Err(plain(format!(
@@ -445,7 +460,8 @@ impl<'a> EffectExecutor<'a> {
                 if nested.is_empty() {
                     return Err(plain("(guard …) requires at least one effect item"));
                 }
-                let taken = crate::evaluator::as_bool(crate::evaluator::evaluate(cond, env, host, fuel)?)?;
+                let taken =
+                    crate::evaluator::as_bool(crate::evaluator::evaluate(cond, env, host, fuel)?)?;
                 if taken {
                     self.collect_items(nested, env, host, sink, fuel, pending)?;
                 }
@@ -453,7 +469,7 @@ impl<'a> EffectExecutor<'a> {
             }
             "update-node" => {
                 let write = self.collect_update_node(items, env, host, fuel)?;
-                pending.push(write);
+                pending.push(PendingEffect::Field(write));
                 Ok(())
             }
             "emit" => Self::emit(items, env, host, sink, fuel),
@@ -466,23 +482,27 @@ impl<'a> EffectExecutor<'a> {
                 }
                 Ok(())
             }
-            verb @ ("add-node" | "remove-node" | "add-edge" | "remove-edge" | "add-hyperedge"
-            | "remove-hyperedge") => Err(plain(format!(
-                "({verb} …) is a deferred graph-shape verb; effect collection accepts field updates, emit, guard, and for-each"
+            verb @ ("add-edge" | "remove-edge" | "add-hyperedge" | "remove-hyperedge") => {
+                let shape = self.collect_tie(verb, items, env, host, fuel)?;
+                pending.push(PendingEffect::Shape(shape));
+                Ok(())
+            }
+            verb @ ("add-node" | "remove-node") => Err(plain(format!(
+                "({verb} …) is refused: a rule may make and cut ties, not elements"
             ))),
             "update-edge" => {
                 let write = self.collect_update_edge(items, env, host, fuel)?;
-                pending.push(write);
+                pending.push(PendingEffect::Field(write));
                 Ok(())
             }
             "update-hyperedge" => {
                 let write = self.collect_update_hyperedge(items, env, host, fuel)?;
-                pending.push(write);
+                pending.push(PendingEffect::Field(write));
                 Ok(())
             }
             "update-membership" => {
                 let write = self.collect_update_membership(items, env, host, fuel)?;
-                pending.push(write);
+                pending.push(PendingEffect::Field(write));
                 Ok(())
             }
             other => Err(plain(format!(
@@ -1168,7 +1188,7 @@ impl<'a> EffectExecutor<'a> {
     }
 
     /// An enum-ref operand's member name — the substrate's type string.
-    fn enum_member(expr: &SExpr) -> Result<&str, EvalError> {
+    pub(crate) fn enum_member(expr: &SExpr) -> Result<&str, EvalError> {
         match expr {
             SExpr::Atom(Atom::EnumRef { member, .. }) => Ok(member),
             other => Err(plain(format!(
@@ -1178,7 +1198,7 @@ impl<'a> EffectExecutor<'a> {
     }
 
     /// Resolve an expression evaluating to a `NodeRef` (`self` or a bound reference).
-    fn resolve_node(
+    pub(crate) fn resolve_node(
         expr: &SExpr,
         env: &EvalEnv<'_>,
         host: &dyn IntrinsicHost,
@@ -1193,7 +1213,7 @@ impl<'a> EffectExecutor<'a> {
     }
 
     /// Resolve a hyperedge-ref operand, symmetrically.
-    fn resolve_hyperedge(
+    pub(crate) fn resolve_hyperedge(
         expr: &SExpr,
         env: &EvalEnv<'_>,
         host: &dyn IntrinsicHost,
@@ -1260,7 +1280,7 @@ impl<'a> EffectExecutor<'a> {
     /// `verb` names the calling form (`update-node`, `update-edge`,
     /// `add-node`/`add-edge` field-init) for diagnostics only — the write
     /// law is identical on both target kinds (T3, ADR198 R3).
-    fn numeric_write_value(
+    pub(crate) fn numeric_write_value(
         &self,
         expr: &SExpr,
         env: &EvalEnv<'_>,
@@ -1404,7 +1424,7 @@ impl<'a> EffectExecutor<'a> {
     /// §3.3's one range check, at the store boundary: a value outside the
     /// target field's declared domain is `E-EVAL-020` — never a clamp. A
     /// field absent from the registry is loud (closed vocabulary, §3.6).
-    fn store_range_check(&self, field: &str, value: f64) -> Result<(), EvalError> {
+    pub(crate) fn store_range_check(&self, field: &str, value: f64) -> Result<(), EvalError> {
         let Some(decl) = self.types.fields.get(field) else {
             return Err(plain(format!(
                 "unknown field {field} — the vocabulary is closed (§3.6); the \
@@ -1436,7 +1456,11 @@ impl<'a> EffectExecutor<'a> {
 /// `Value::Currency`; anything else is refused, naming what was found — the
 /// same "the entry point never decides the type system" discipline the
 /// sibling `*_write_value` functions hold.
-fn currency_write_value(value: Value, field: &str, verb: &str) -> Result<Currency, EvalError> {
+pub(crate) fn currency_write_value(
+    value: Value,
+    field: &str,
+    verb: &str,
+) -> Result<Currency, EvalError> {
     match value {
         Value::Currency(c) => Ok(c),
         other => Err(plain(format!(
@@ -1454,7 +1478,7 @@ fn currency_write_value(value: Value, field: &str, verb: &str) -> Result<Currenc
 /// lex-bound non-negative (`E-LEX-022`), but a rule-COMPUTED
 /// `Value::Currency` (e.g. a subtraction) is not checked anywhere upstream
 /// of this write.
-fn store_range_check_currency(field: &str, value: Currency) -> Result<(), EvalError> {
+pub(crate) fn store_range_check_currency(field: &str, value: Currency) -> Result<(), EvalError> {
     if value.micro_units() < 0 {
         return Err(EvalError::coded(
             EvalCode::StoreRangeViolation,
@@ -1467,20 +1491,10 @@ fn store_range_check_currency(field: &str, value: Currency) -> Result<(), EvalEr
     Ok(())
 }
 
-/// The six graph-shape verbs Task 12's collect-then-apply pre-state split
-/// (§4.2 chapter C4) does not defer: deferring a MINTING verb needs a
-/// placeholder-id scheme that repair does not specify (see
-/// [`EffectExecutor::collect_effects`]'s own doc). The single source of
-/// truth [`check_no_deferred_shape_verbs`] (the LOAD-time gate) walks
-/// against.
-pub(crate) const DEFERRED_SHAPE_VERBS: [&str; 6] = [
-    "add-node",
-    "remove-node",
-    "add-edge",
-    "remove-edge",
-    "add-hyperedge",
-    "remove-hyperedge",
-];
+/// The two graph-shape verbs a rule still may not use. The other four make and cut ties and are
+/// served by [`crate::ties`]. An element needs more than a tie does: a lasting name, the fields every rule
+/// that reads its type requires, and a removal that takes its ties with it.
+pub(crate) const DEFERRED_SHAPE_VERBS: [&str; 2] = ["add-node", "remove-node"];
 
 /// Refuse, **at load**, a rule whose `<when>`/`<effects>` use any of the
 /// `DEFERRED_SHAPE_VERBS` (#519 fix round, fix 4 — the regression this
@@ -1512,17 +1526,11 @@ pub(crate) const DEFERRED_SHAPE_VERBS: [&str; 6] = [
 pub fn check_no_deferred_shape_verbs(rule: &SExpr) -> Result<(), String> {
     if let Some(verb) = find_deferred_shape_verb(rule) {
         return Err(format!(
-            "({verb} …) is one of the six graph-shape verbs Task 12's \
-             collect-then-apply pre-state repair (§4.2 chapter C4) does \
-             not yet serve — deferring a MINTING verb needs a \
-             placeholder-id scheme this repair does not specify, so \
-             run_tick's two-pass split cannot defer {verb} the way it \
-             defers update-node. Refused HERE, at load (§3's own law: \
-             every check in this chapter runs at content load, before any \
-             tick executes), rather than letting the rule load clean and \
-             abort the first tick whose guard admits a subject. The \
-             follow-on that will serve {verb} is the placeholder-id \
-             design EffectExecutor::collect_effects's own doc escalates."
+            "({verb} …) is not served: a rule may make and cut ties \
+             (add-edge, remove-edge, add-hyperedge, remove-hyperedge), but \
+             it may not make or remove an element. Refused at load (§3: \
+             every check runs before any tick executes), rather than \
+             aborting the first tick whose guard admits a subject."
         ));
     }
     Ok(())
@@ -1656,7 +1664,7 @@ impl EffectExecutor<'_> {
             self.collect_effects(effects, &prestate, host, sink, fuel)?
         };
         for write in &pending {
-            self.apply_pending_write(write, graph)?;
+            self.apply_pending_effect(write, graph)?;
         }
         Ok(())
     }
@@ -2406,7 +2414,7 @@ mod tests {
         };
         let mut applier = EffectExecutor::new(types, enums);
         for write in &pending {
-            applier.apply_pending_write(write, &mut *graph)?;
+            applier.apply_pending_effect(write, &mut *graph)?;
         }
         Ok(sink.events)
     }
@@ -2428,7 +2436,7 @@ mod tests {
         bindings: HashMap<String, Value>,
         effects_source: &str,
         fuel: &mut u64,
-    ) -> Result<Vec<PendingWrite>, EvalError> {
+    ) -> Result<Vec<PendingEffect>, EvalError> {
         let (form, _) = crate::reader::read(effects_source).expect("effects source must parse");
         let SExpr::List(items) = form else {
             unreachable!()
@@ -3356,13 +3364,13 @@ mod tests {
         // find the real verb.
         for source in [
             "(guard #t (remove-node self))",
-            "(for-each (edges EdgeType/SOLIDARITY) (remove-edge EdgeType/SOLIDARITY a b))",
+            "(for-each (edges EdgeType/SOLIDARITY) (add-node NodeType/SOCIAL_CLASS b))",
         ] {
             let (probe, _) =
                 crate::reader::read(source).unwrap_or_else(|e| panic!("{source}: {e:?}"));
             let err = super::check_no_deferred_shape_verbs(&probe).expect_err(source);
             assert!(
-                err.contains("remove-node") || err.contains("remove-edge"),
+                err.contains("remove-node") || err.contains("add-node"),
                 "{source}: {err}"
             );
         }

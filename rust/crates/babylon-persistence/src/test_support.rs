@@ -49,6 +49,51 @@ pub(crate) fn catalog_with_membership_values() -> MichiganMaterialCatalog {
     catalog
 }
 
+/// The membership catalog with a rule that, every period, cuts whatever tie one county stands in and
+/// makes a fresh one with another county, and a pair tie between the two that comes and goes. The
+/// first period therefore cuts a tie of the opening, and each later one a tie of the period before.
+pub(crate) fn catalog_whose_rules_change_ties() -> MichiganMaterialCatalog {
+    use crate::economic_catalog::SourceArtifactKind;
+    let mut catalog = catalog_with_membership_values();
+    let text = |catalog: &MichiganMaterialCatalog, kind| {
+        catalog
+            .captured_sources()
+            .iter()
+            .find(|source| source.kind() == kind)
+            .map(|source| String::from_utf8(source.bytes().to_vec()))
+            .expect("the catalog captures the source")
+            .expect("the shipped source is text")
+    };
+    let declarations = format!(
+        "{}\n  (defvocabulary EdgeType (SOLIDARITY))\n  (ceiling EdgeType/SOLIDARITY :ceiling 1)\n  \
+         (ceiling HyperedgeType/ECONOMIC_SECTOR :ceiling 4096 :max-members 4096)\n",
+        text(&catalog, SourceArtifactKind::GraphDeclarations)
+    );
+    let other = "(select-min (nodes NodeType/TERRITORY) (field-of it territory/county-fips))";
+    let rules = format!(
+        "{}\n(rule territory/ties-change\n  :role mechanic :evidence derived\n  \
+         :material-basis \"made-up ties for the test of a saved game\"\n  :fuel 1000000\n  \
+         (anchor :after metabolism)\n  \
+         (bindings (binding county :field territory/county-fips) (binding odd :tick-in-cycle 2))\n  \
+         (when (= county 26163))\n  \
+         (effects\n    \
+           (for-each (hyperedges-of self HyperedgeType/ECONOMIC_SECTOR) (remove-hyperedge it))\n    \
+           (add-hyperedge HyperedgeType/ECONOMIC_SECTOR fresh\n      \
+             (members (member NodeType/TERRITORY self ({MEMBERSHIP_QNAME} 2))\n               \
+                      (member NodeType/TERRITORY {other} ({MEMBERSHIP_QNAME} 5))))\n    \
+           (guard (= odd 1) (add-edge EdgeType/SOLIDARITY self {other} :strength 0.5c))\n    \
+           (for-each (neighbors self EdgeType/SOLIDARITY :out NodeType/TERRITORY)\n      \
+             (remove-edge EdgeType/SOLIDARITY self it))))\n",
+        text(&catalog, SourceArtifactKind::Rules)
+    );
+    catalog.replace_source(
+        SourceArtifactKind::GraphDeclarations,
+        declarations.into_bytes(),
+    );
+    catalog.replace_source(SourceArtifactKind::Rules, rules.into_bytes());
+    catalog
+}
+
 pub(crate) fn material_receipts(period: u64) -> MaterialTickReceipts {
     MaterialTickReceipts {
         agency_paid: vec![],

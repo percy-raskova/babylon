@@ -1710,6 +1710,8 @@ the static bound of §3.7 is computable.
                    | "(" "set"   <expr> ")"
                    | "(" "scale" <expr> ")"
    <members>     ::= "(" "members" <member-item>+ ")"
+                   | "(" "members-where" <enum-ref> <query> <elem-name>?
+                         <cond> <field-init>* ")"
    <member-item> ::= <expr>
                    | "(" "member" <enum-ref> <expr> <field-init>* ")"
    <field-init>  ::= "(" <qname> <expr> ")"
@@ -1807,7 +1809,8 @@ edges.
 ruling below* **]** *Membership changes are whole-hyperedge replacement.* There
 is no ``add-member``/``remove-member`` verb: a rule that changes a formation's
 roster emits ``(remove-hyperedge h)`` and then ``(add-hyperedge …)`` in one
-effect list, applied in source order (below). This keeps the member-count check
+effect list, applied in source order (below), and a rule may do so since
+ADR501 (D230). This keeps the member-count check
 at a single point (§3.7) and makes a partially-mutated hyperedge
 unrepresentable. The cost was stated rather than hidden: **per-membership
 payload** (the role/strength/visibility fields today's Python
@@ -1984,6 +1987,50 @@ not exist, adding a hyperedge id that already exists, naming a member node that
 does not exist, and naming the **same member twice** in one ``<members>`` list
 are all ``E-EVAL-031``. Members are a set; a duplicate is an authoring bug, and
 it is never silently deduplicated.
+
+**Naming members by what they did (ADR501, D230).** ``members-where`` makes a
+tie over everyone a query finds, so a rule can tie together everyone who struck
+at one workplace without listing them:
+
+.. code-block:: scheme
+
+   (guard (exists (neighbors self EdgeType/STRUCK :in NodeType/HOUSEHOLD)
+            (= (field-of (edge-between EdgeType/STRUCK it self) struck/turn) now))
+     (add-hyperedge HyperedgeType/STRIKE together
+       (members-where NodeType/HOUSEHOLD
+         (neighbors self EdgeType/STRUCK :in NodeType/HOUSEHOLD)
+         (= (field-of (edge-between EdgeType/STRUCK it self) struck/turn) now)
+         (strike/hours (field-of (edge-between EdgeType/STRUCK it self) struck/hours)))
+       (strike/turn now)))
+
+- The members are the elements that the query yields, that are of the named
+  ``NodeType`` and that the condition keeps. The type *filters*, as
+  ``neighbors``' fourth operand does, and it filters before the condition is
+  asked: a workforce holds its workplace too, and only the people in it have
+  hours to read.
+- The condition is mandatory. It is where the rule says what they did, and it
+  reads the graph, so the act has to be on record there before the rule runs.
+  A rule reads the world as it stood before it, so an act is recorded by an
+  earlier rule or an earlier tick.
+- The query is ``nodes``, ``neighbors`` or ``members-of``, the three that yield
+  nodes. The condition and the ``<field-init>``\ s read each one as ``it``, or
+  by its ``:as`` name. The ``<field-init>``\ s are the membership's payload,
+  whole and no more, under the same rule as a ``member`` item's
+  (``E-LOAD-047``).
+- **Finding nobody is** ``E-EVAL-031``, and the tick is dropped. It is never a
+  tie with nobody in it and never a silent skip. A rule that may find nobody
+  asks first, with ``guard`` and ``exists`` as above.
+- **The tie has to have room for everyone the query could yield.** That number
+  is the query's ceiling (§3.7), and it is over ``:max-members`` or not when
+  the rule loads (``E-LOAD-042``). A big strike therefore never stops a game.
+
+**Which shape verbs a rule may use (ADR501, D230).** A rule may make and cut
+ties: ``add-edge``, ``remove-edge``, ``add-hyperedge`` and
+``remove-hyperedge``. ``add-node`` and ``remove-node`` are still refused at
+load. A rule reads the world as it stood before it, so it cannot name a tie it
+has just made; the next rule in the same tick reads it. Making a tie of a type
+that is full (§3.7) is refused at evaluation, and the refusal drops the tick,
+as every ``E-EVAL-031`` does.
 
 **Prohibited.** There is no I/O, no time source other than a ``:tick``
 binding, no
@@ -3260,6 +3307,7 @@ and are **pinned by conformance vector; revising them is a vector re-bless**
    cost(select-max | select-min)                         ; §2.7, R9 C5
                                 = 2 + cost(query)
                                     + ceiling(query) × cost(score)
+   cost(members-where)          = cost(query) + ceiling(query) × (cost(cond) + Σ cost(field-init))
    cost(for-each)                                        ; §2.8, R9 C6
                                 = 2 + cost(query)
                                     + ceiling(query) × Σ cost(effect-items)
@@ -3338,10 +3386,28 @@ mandates is also the one whose static bound stays computable at national scale.
 the Power-of-10 Rule 2 claim is a static property rather than a dynamic trap.
 An ``add-hyperedge`` whose ``<members>`` list is longer than the declared
 ``:max-members`` is ``E-LOAD-042`` — the list's length is fixed in the source
-text, so that check is **static**, not a runtime one. A hydration that
+text, so that check is **static**, not a runtime one. A ``members-where`` is
+held to the same ceiling by ``ceiling(query)``, which is fixed at load too
+(D230). A hydration that
 exceeds a declared ceiling — including a hydrated hyperedge carrying more
 members than ``:max-members`` — is itself a III.11 load failure
 (``E-LOAD-041``). The runtime meter of §4.5 remains as the backstop.
+
+**Room for ties that rules make (ADR501, D230).** A type's ceiling is the
+number of elements the scenario built (D200). A type of tie that rules make
+needs more, and the scenario declares it:
+
+.. code-block:: scheme
+
+   (ceiling EdgeType/SOLIDARITY :ceiling 40)
+   (ceiling HyperedgeType/KITCHEN :ceiling 8 :max-members 5)
+
+The declared number replaces the counted one in every bound. A scenario that
+already holds more is ``E-LOAD-041``. A rule that makes a tie of a type with no
+ceiling at all does not load (``E-LOAD-045``), and a tie past the ceiling is
+refused when the rule fires, because a bound proven over 8 ties says nothing
+about a ninth. A cut gives its place back. The row is a declaration, so a file
+of declarations whose elements the engine seeds may hold it too (ADR502).
 
 3.8 Deliberate absences and their re-modellings
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -4774,11 +4840,15 @@ AST — a property implementations should exercise as a round-trip property test
 ``update-node``, ``update-edge``,
 ``add-node``, ``remove-node``, ``add-edge``, ``remove-edge``,
 ``add-hyperedge``, ``update-hyperedge``, ``remove-hyperedge``, ``members``,
-``member``, ``membership-field-of``, ``update-membership``,
+``members-where``, ``member``, ``membership-field-of``, ``update-membership``,
 ``emit``, ``add``, ``sub``, ``set``, ``scale``, ``anchor``, ``deffield``,
 ``intrinsic``, ``manifest``, ``ceiling``, ``rung``, ``adjunction``,
 ``defenum``, ``defvocabulary``), plus the synthetic tag ``opt`` for a
 keyword option.
+
+A ``<field-init>``, ``(<qname> <expr>)``, has no head symbol, and its tag is the
+field's qualified name (ADR501, D230). That name holds a ``/`` between two
+names, which no head symbol does, so it cannot be taken for one.
 
 The six tags the Amendment D revision added — ``hyperedges``, ``members-of``,
 ``hyperedges-of``, ``add-hyperedge``, ``remove-hyperedge``, ``members`` — obey
@@ -10144,6 +10214,44 @@ consequences are the ordinary kind of review item.
        rows), and a lost value row refuses the reopen. No shipped content
        declares a membership field yet, so a test over shipped content stays
        owed with the first content that carries such a value.
+   * - D230
+     - §2.8, §3.7, §3.9
+     - **A rule makes ties and cuts them (ADR501, 2026-12-24).**
+       ``add-edge``, ``remove-edge``, ``add-hyperedge`` and
+       ``remove-hyperedge`` are served inside rules. ``add-node`` and
+       ``remove-node`` stay refused at load. This closes what D229 left owed
+       for the mint-time member item, and the refusal of a mint-time
+       ``<field-init>`` on ``add-hyperedge`` that the served
+       ``update-hyperedge`` row records. (1) **Room is declared**, by the
+       scenario form ``(ceiling <EdgeType/M> :ceiling <n>)`` or ``(ceiling
+       <HyperedgeType/M> :ceiling <n> :max-members <m>)``. It is the re-open
+       trigger D200 named: a population that changes while the game runs. The
+       count of what the scenario built still rules every type that declares
+       nothing. (2) **A new tie's name is a mark and binds nothing.** An
+       effect list runs against the world before it, so nothing later in the
+       list can hold a reference to the tie. A name already taken in the rule
+       is ``E-PARSE-022``. (3) **What a tie starts with is checked at load:**
+       ``solidarity/strength`` among the fields is ``E-PARSE-041``, a field of
+       another type ``E-TYPE-014``, a bare or incomplete member item under a
+       type that declares payload ``E-LOAD-047``, a list longer than
+       ``:max-members`` ``E-LOAD-042``. (4) **No tie is left to nobody.** An
+       empty member list does not load, a missing or repeated member is
+       ``E-EVAL-031``, there is no verb that takes one member out, and a cut
+       takes the whole tie. (5) **Lasting names.** A tie over several members
+       that a rule makes is named ``made-<tick>-<n>``, by the tick that made it
+       and its place among that tick's; a scenario's own ties keep their local
+       names, and none of them may begin with ``made-``. (6) **Order.** Queries
+       list ties over several members with the opening's first, in the
+       scenario's order, and then the made ones, in the order they were made. A
+       campaign loaded from a checkpoint lists them the same way. (7) **The
+       fixed form** of §5 takes a ``<field-init>``, tagged with its field. It
+       refused one before, so no byte or digest of existing content moves.
+       (8) **Members named by what they did.** ``members-where`` holds every
+       element that a query finds and a condition keeps. Its room is the
+       query's ceiling, checked at load, so ``:max-members`` stays a static
+       check at one point. Finding nobody is ``E-EVAL-031``. It is a new form
+       tag, so an intrinsic can no longer take the name, and no byte of
+       existing content moves. No shipped rule makes or cuts a tie.
 
 Authoring idioms (non-normative)
 -----------------------------------

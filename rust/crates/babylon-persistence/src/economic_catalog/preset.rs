@@ -6,6 +6,7 @@ use super::{
 use crate::national_economy::{GameAbroadPolitics, GamePrisons, NationalGamePolicy};
 use babylon_kernel::clock::CampaignDuration;
 use babylon_kernel::economic_identity::TradeSet;
+use babylon_material_circuit::PayFightWeighings;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum NationalGraph {
@@ -225,6 +226,11 @@ const ADJUSTMENT_FIELDS: &[u8] =
 /// which only a policy with both other settings may.
 const HOMES_FIELDS: &[u8] =
     include_bytes!("../../../../../content/scenarios/national/structure-homes-fields.bscn");
+/// The strikes the engine writes on the graph (ADR502), added the same way where the policy has both the class
+/// hypergraph and the pay fight's weighings: without the one there is no STRIKE, and without the other nobody
+/// strikes.
+const STRIKE_FIELDS: &[u8] =
+    include_bytes!("../../../../../content/scenarios/national/structure-strike-fields.bscn");
 /// The company graph's declarations: with the class hypergraph's exactly when that setting is on, and with
 /// the adjusted economy's fields exactly when that one is. `None` reads as a policy with both off.
 pub(super) fn company_structure(policy: Option<&NationalGamePolicy>) -> Vec<u8> {
@@ -244,6 +250,12 @@ pub(super) fn company_structure(policy: Option<&NationalGamePolicy>) -> Vec<u8> 
     if policy.is_some_and(|policy| policy.homes.is_some()) {
         text.push(b'\n');
         text.extend_from_slice(HOMES_FIELDS.trim_ascii_end());
+    }
+    if policy.is_some_and(|policy| {
+        policy.class_hypergraph && policy.pay_fight_weighings == PayFightWeighings::On
+    }) {
+        text.push(b'\n');
+        text.extend_from_slice(STRIKE_FIELDS.trim_ascii_end());
     }
     text.extend_from_slice(b")\n");
     text

@@ -208,7 +208,7 @@ impl Manifest {
 }
 
 /// Destructure one `(ceiling <enum-ref> :ceiling <n> (:max-members <m>)? :invariant?)`.
-fn parse_ceiling_row(form: &SExpr) -> Result<(String, CeilingRow), ManifestError> {
+pub(crate) fn parse_ceiling_row(form: &SExpr) -> Result<(String, CeilingRow), ManifestError> {
     let SExpr::List(items) = form else {
         return Err(malformed("a ceiling row must be a form"));
     };

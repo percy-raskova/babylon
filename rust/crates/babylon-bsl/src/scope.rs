@@ -115,12 +115,13 @@ pub(crate) fn is_query(items: &[SExpr]) -> bool {
 }
 
 /// The iterating forms whose bodies range over a query's elements (§2.7's
-/// `fold`/`select-*`, §2.4's `exists`/`forall`, §2.8's `for-each`). Each
-/// takes its `<query>` as its first operand after the head — except `fold`,
-/// whose `<fold-op>` comes first.
+/// `fold`/`select-*`, §2.4's `exists`/`forall`, §2.8's `for-each` and
+/// `members-where`). Each takes its `<query>` as its first operand after the
+/// head — except `fold`, whose `<fold-op>` comes first, and `members-where`,
+/// whose `NodeType` does.
 pub(crate) fn iterating_query_index(head: &str) -> Option<usize> {
     match head {
-        "fold" => Some(2),
+        "fold" | "members-where" => Some(2),
         "exists" | "forall" | "select-max" | "select-min" | "for-each" => Some(1),
         _ => None,
     }

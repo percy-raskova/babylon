@@ -5,6 +5,7 @@ use std::collections::BTreeSet;
 
 use babylon_bsl::structural_verbs::CollectingSink;
 use babylon_graph::hypergraph_store::HypergraphStore;
+use babylon_graph::substrate::GraphSubstrate;
 use babylon_kernel::currency::Currency;
 use babylon_kernel::replay::{ReplaySeed, ReplaySessionId};
 use babylon_material_circuit::{
@@ -22,11 +23,13 @@ use babylon_tick::material_world::PreparedMaterialWorld;
 use babylon_tick::material_world::{self, MaterialWorldRegister, PayFightRegister};
 
 use super::strike_fund::ClosedFundReceipts;
+use super::strike_ledger::{self, StrikeLedger};
 use babylon_tick::replay_session::ReplayCommitDisposition;
 use uuid::Uuid;
 
 use crate::economic_catalog::{self, CapturedEconomicCatalog, SourceArtifactKind};
 use crate::identity::CampaignId;
+use crate::material_runtime::MaterialRuntimeFoundation;
 use crate::state_storage::{self, OpeningRegister, TypedLookup};
 
 type Session = MaterialReplaySession<HypergraphStore>;
@@ -670,6 +673,7 @@ fn close_struck_period(
     key: (SiteId, UnitId),
     organization: OrganizationAccountId,
     members: &BTreeSet<FinalDemandPrincipalId>,
+    ledger: &mut StrikeLedger,
 ) -> StruckClose {
     let commitment = choice.map(|choice| accepted(live, choice));
     let opening = live.material();
@@ -685,6 +689,7 @@ fn close_struck_period(
         .expect("the period closes");
     let receipts = material_world::decode_material_receipts(candidate.material().receipt_bytes())
         .expect("the period's receipts read back");
+    ledger.period(opening, &receipts.withheld);
     let register = candidate.material().register();
     let CircuitAccounting::Monetary(economy) = &register.state().accounting else {
         panic!("the country holds money");
@@ -734,7 +739,67 @@ fn close_struck_period(
         Ok::<_, &'static str>(ReplayCommitDisposition::Committed)
     })
     .expect("the close is kept");
+    // After every close the graph tells the strikes the books tell (ADR502).
+    assert_eq!(strike_ledger::on_the_graph(live), ledger.strikes());
     closed
+}
+
+fn foundation(catalog: CapturedEconomicCatalog) -> MaterialRuntimeFoundation {
+    catalog
+        .create_foundation(
+            ReplaySessionId::try_from("pay-fight/national-largest-call").expect("session identity"),
+            ReplaySeed::new(319),
+        )
+        .expect("the foundation")
+}
+
+/// The strike on the graph, as the largest call leaves it: made in the period after the call with everybody who
+/// works there, out until they go back with the call still standing. The graph saved and opened again holds it.
+fn assert_the_strike_is_on_the_graph(live: &Session, site: SiteId, closes: &[StruckClose]) {
+    let told = strike_ledger::on_the_graph(live);
+    let first = &told[0];
+    let out = closes
+        .iter()
+        .filter(|closed| closed.member_withheld > 0)
+        .count();
+    assert_eq!(first.site, site.as_bytes());
+    assert!(first.turns >= out as u64, "{first:?}");
+    assert!(first.parts.len() > 1, "more than one group came out");
+    assert_eq!(
+        told.iter()
+            .flat_map(|strike| strike.parts.values())
+            .map(|(hours, _)| hours)
+            .sum::<u64>(),
+        closes
+            .iter()
+            .map(|closed| closed.member_withheld + closed.other_withheld)
+            .sum::<u64>(),
+        "every hour withheld is in one strike and only one"
+    );
+    let graph = live.graph_session();
+    let state = graph.stable_graph_state().expect("the graph is saved");
+    let mut opened = foundation(game(PayFightWeighings::On)).graph;
+    opened
+        .restore_full_checkpoint(
+            graph.completed_tick(),
+            &state,
+            &graph
+                .current_material_state_rows()
+                .expect("the rows are saved"),
+            graph
+                .world_registers()
+                .expect("the registers are saved")
+                .canonical_bytes(),
+        )
+        .expect("the saved graph opens");
+    assert_eq!(opened.graph().hyperedges("STRIKE").len(), told.len());
+    assert_eq!(
+        opened
+            .stable_graph_state()
+            .expect("the opened graph is read")
+            .stored_bytes(),
+        state.stored_bytes()
+    );
 }
 
 fn dollars(micros: i128) -> Currency {
@@ -825,8 +890,8 @@ fn assert_the_members_dues_fill_the_fund(closes: &[StruckClose]) {
 }
 
 /// PF7 on the workplace's own profit (the Director's ruling of 2026-12-10): each period out adds to the employer's
-/// count, a period at work adds nothing, and the count stays under a year of what is asked, so it does not give
-/// way.
+/// count, whoever is out, a period with everybody at work adds nothing, and the count stays under a year of what is
+/// asked, so it does not give way.
 fn assert_the_stoppage_costs_the_workplace_its_profit(
     closes: &[StruckClose],
     year_of_ask: Currency,
@@ -835,8 +900,8 @@ fn assert_the_stoppage_costs_the_workplace_its_profit(
     for closed in closes {
         assert_eq!(
             closed.employer_count > count,
-            closed.member_withheld > 0,
-            "each period out costs the employer, and only a period out"
+            closed.member_withheld + closed.other_withheld > 0,
+            "each period out costs the employer, whoever is out, and only a period out"
         );
         count = closed.employer_count;
     }
@@ -876,14 +941,7 @@ fn the_players_largest_call_stops_the_workplace_the_fund_pays_what_it_has_and_th
             .organization_account_id,
     );
     let members = material_world::strike_members(&config);
-    let mut live = catalog
-        .create_foundation(
-            ReplaySessionId::try_from("pay-fight/national-largest-call").expect("session identity"),
-            ReplaySeed::new(319),
-        )
-        .expect("the foundation")
-        .into_session()
-        .expect("the session");
+    let mut live = foundation(catalog).into_session().expect("the session");
     let organizer = live
         .material()
         .organizer_state()
@@ -917,9 +975,12 @@ fn the_players_largest_call_stops_the_workplace_the_fund_pays_what_it_has_and_th
             .is_some_and(|orders| !orders.wage_shares.is_empty()),
         "the period the call resolves in has its dues ordered already"
     );
+    let mut ledger = StrikeLedger::default();
     let closes: Vec<StruckClose> = std::iter::once(Some(call))
         .chain([None; 4])
-        .map(|choice| close_struck_period(&mut live, choice, key, organization, &members))
+        .map(|choice| {
+            close_struck_period(&mut live, choice, key, organization, &members, &mut ledger)
+        })
         .collect();
     assert!(
         closes[0].fund.micro_units() * 5
@@ -936,6 +997,7 @@ fn the_players_largest_call_stops_the_workplace_the_fund_pays_what_it_has_and_th
             "no employer gave way in period {period}"
         );
     }
+    assert_the_strike_is_on_the_graph(&live, key.0, &closes);
     assert_out_and_back(&closes, pay.member_hours);
     assert_the_members_dues_fill_the_fund(&closes);
     let asked = live

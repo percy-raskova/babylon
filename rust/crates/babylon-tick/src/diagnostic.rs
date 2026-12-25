@@ -1,6 +1,7 @@
 //! Graph-only diagnostics use the same seeded, sealed rule transaction as campaign replay.
 //! They report graph/events without inventing geographic material inputs or durable commit identity.
 
+use crate::tick_runner;
 use crate::{PreparedRules, TickReport};
 use babylon_bsl::structural_verbs::CollectingSink;
 use babylon_graph::allocator_state::AllocatorState;
@@ -61,7 +62,7 @@ impl<G: GraphSubstrate + CanonicalState + AllocatorState + DetachedCopy> RuleDia
             .tick
             .checked_add(1)
             .ok_or("tick counter overflow before adjudication")?;
-        let report = crate::run_prepared_tick_with(
+        let (report, names) = tick_runner::run_prepared_tick_named(
             &self.prepared,
             &mut self.graph,
             sink,
@@ -74,6 +75,9 @@ impl<G: GraphSubstrate + CanonicalState + AllocatorState + DetachedCopy> RuleDia
             |_boundary, graph| graph.state_hash(),
         )?;
         self.tick = next;
+        if let Some(names) = names {
+            self.resolver = names;
+        }
         Ok(report)
     }
 

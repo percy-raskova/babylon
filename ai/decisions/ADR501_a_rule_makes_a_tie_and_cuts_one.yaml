@@ -1,0 +1,139 @@
+ADR501_a_rule_makes_a_tie_and_cuts_one:
+  status: accepted
+  date: '2026-12-24'
+  title: A rule can make a tie between groups and cut one, a tie can hold many groups at once, and no tie is ever left with nobody in it
+  issue: PER-210
+  evidence_class: Implemented
+  authority:
+    - >-
+      Director, 2026-12-18: BSL has to be able to change the topology, and
+      "all possible states of the board can be reached by these operations".
+    - >-
+      Director, 2026-12-24: the player "intervenes and changes the orientation
+      of the nature of the dyadic edges between the household groups", through
+      political education, mass programs and organizing.
+    - >-
+      Amendment D and D26: a tie over several members is one object, and its
+      roster changes only by replacing it whole.
+  context: |
+    Ties are what the player's moves turn, and the language refused every rule
+    that would make or cut one. The verbs ran once: commit e04cbb889 deleted
+    them with other unused code. Two things stood in the way of bringing them
+    back as they were. A rule's cost is proven at load from how many ties there
+    can be, and that number was the count the scenario opened with. And the
+    lasting names of ties were sealed once, at the opening.
+  decision: |
+    S1. A rule may use `add-edge`, `remove-edge`, `add-hyperedge` and
+    `remove-hyperedge`. It may not use `add-node` or `remove-node`: no rule
+    makes a group or takes one away.
+
+    S2. A rule reads the world as it stood before it. The next rule in the same
+    tick reads the ties it made. The name in `add-hyperedge` marks the new tie
+    and binds nothing.
+
+    S3. A scenario declares how many ties of a type there may be, with
+    `(ceiling <type> :ceiling <n>)`, and for a tie over several members how many
+    it may hold, with `:max-members <m>`. A type that declares nothing keeps
+    the count of what the scenario built (D200). A tie past the ceiling is
+    refused, and a cut gives its place back.
+
+    S4. No tie is left to nobody. An empty member list does not load. A member
+    that is missing, or named twice, is refused. No verb takes one member out:
+    a changed roster is a cut and a fresh tie in one effect list.
+
+    S5. Making a tie that stands, and cutting one that does not, are refused
+    loudly, and the refused tick publishes nothing. Two groups that would make
+    the same tie in one tick are therefore an authoring fault: one of them has
+    to be the one that acts.
+
+    S6. A tie over several members is named by the tick that made it and its
+    place among that tick's. The same campaign makes the same names. A tie
+    between two is named by its ends and its type.
+
+    S7. A saved campaign holds the ties that stand. A checkpoint already keeps
+    the whole graph, so where a rule can change ties, loading takes the ties
+    from it and not from the opening. A campaign saved in any turn plays on
+    exactly as if it had never been closed. Where no rule can change ties, a
+    checkpoint with other ties than the opening's is refused, as before.
+
+    S8. The numbers that ties are held under say nothing about what was cut. At
+    the end of a turn that made or cut one, they are given again from zero: the
+    opening's ties that still stand, in the opening's order, then the made ones
+    in the order they were made. Their names sort the same way, so a loaded
+    game gives the same numbers, and rules that add up over ties do it in the
+    same order.
+
+    S9. A campaign's identity stays bound to the names of its opening. The
+    news can name a tie that ended in the same turn. No scenario may give a tie
+    a name that begins with `made-`, because such names belong to the ties that
+    rules make.
+
+    S10. A field that a new tie starts with, `(solidarity/tension 0.5i)`, is
+    part of a rule's fixed form, under the field's own name. The fixed form
+    refused such a rule before, so no campaign could have held one.
+
+    S11. A rule can name a tie's members by what they did, with
+    `members-where`: everyone of one kind whom a search finds and a condition
+    keeps. The condition is not optional, and it reads the act from the graph.
+    The act can stand there as a tie to the place or as a figure on a
+    membership. Two strikes in one turn make two ties, because each search
+    starts from its own workplace.
+
+    S12. A search that finds nobody is refused, and the tick with it. A rule
+    that may find nobody asks first. The tie type has to have room for everyone
+    the search could ever find, and that is checked when the rule loads, so no
+    strike is too big to play.
+  alternatives_rejected:
+    - >-
+      Counting ties at run time and dropping the proof of cost at load. The
+      proof is what keeps a mod from stopping the game.
+    - >-
+      A verb that adds or removes one member. D26 rejects it: a tie could then
+      be caught half changed, or left empty.
+    - >-
+      Dropping a repeated make in silence. Two rules that disagree about who
+      acts would then look like one that works.
+    - >-
+      Letting the game run with such rules and losing the ties on loading.
+    - >-
+      Skipping a search that finds nobody. A rule that never finds anyone would
+      then look like one that works.
+    - >-
+      Counting the members when the rule fires, and refusing a tie that is too
+      long. A game could then stop in the turn when a strike finally got big.
+    - >-
+      Storing the numbers and the counter beside the graph. That is a new row in
+      every save, for something the names already say.
+    - >-
+      Binding the campaign's identity to the names that stand now. Every stored
+      turn would then carry another identity than the campaign it belongs to.
+  consequences: |
+    No rule in play changes: no shipped rule makes or cuts a tie. The player's
+    ties (solidarity, living off another, grudges, kitchens) stand on this once
+    the class rules are in.
+
+    No stored form changes: no table, no column and no byte of a game whose
+    rules make no tie.
+
+    A rule can tie people together by an act only where the act is on the graph.
+    ADR502 puts strikes there.
+  verification: |
+    rust/crates/babylon-tick/tests/ties_by_rule.rs runs each form through the
+    game's own turn runner. In ties.rs, 400 seeded worlds take
+    60 makes and cuts each, with groups lost between, and after every one of
+    them each standing tie holds at least one group that exists and no type is
+    over its room.
+
+    rust/crates/babylon-tick/tests/ties_by_act.rs plays two strikes in one turn
+    and reads two ties with nobody in the wrong one, with the act kept either
+    way. A tie by act is the same world, to the byte, as the one a list makes.
+
+    rust/crates/babylon-tick/tests/ties_saved_and_loaded.rs saves a campaign in
+    each of seven turns, loads it from the bytes a checkpoint keeps, and plays
+    on beside the campaign that was never closed: the hashes, the news, the
+    graph and the numbers agree. Without S8 it fails.
+    a_campaign_whose_ties_change_plays_on_after_every_reopening does the same
+    through the real database, closing the game after every turn.
+  related:
+    - ADR316_attributed_membership_is_served
+    - ADR198_program29_substrate_widening_charter

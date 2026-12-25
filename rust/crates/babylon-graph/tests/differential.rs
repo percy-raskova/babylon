@@ -12,10 +12,12 @@
 //! in how the bytes get written, because both stores share the identical
 //! `encode_state` body.
 
+use babylon_graph::allocator_state::AllocatorState;
 use babylon_graph::hypergraph_store::HypergraphStore;
 use babylon_graph::memory::MemoryGraph;
 use babylon_graph::state_hash::CanonicalState;
 use babylon_graph::substrate::{GraphSubstrate, HyperedgeId, NodeId};
+use babylon_kernel::currency::Currency;
 
 /// Drives one `GraphSubstrate + CanonicalState` operation against both
 /// stores at once and asserts their canonical bytes agree immediately
@@ -278,4 +280,67 @@ fn canonical_bytes_agree_after_every_operation_in_a_mixed_script() {
     // already shrank it: nodes[1]'s removal took solidarity/tension, the
     // wages removal took wages/value-flow).
     twin.update_edge("membership", extra, nodes[10], "membership/accrual", 0.1);
+}
+
+/// Both stores close the gaps that cut hyperedges leave, in the same order, and keep all that the
+/// standing ones carry (ADR501 S8). A second time changes nothing.
+#[test]
+fn both_stores_number_the_standing_hyperedges_alike() {
+    fn build<G: GraphSubstrate>(graph: &mut G) -> Vec<HyperedgeId> {
+        let groups: Vec<NodeId> = (0..4)
+            .map(|_| graph.add_node("SOCIAL_CLASS").expect("room for a group"))
+            .collect();
+        let ties: Vec<HyperedgeId> = (1..=4)
+            .map(|size| {
+                graph
+                    .add_hyperedge("KITCHEN", &groups[..size])
+                    .expect("the members stand")
+            })
+            .collect();
+        for (tie, hours) in ties.iter().zip([1.0, 2.0, 3.0, 4.0]) {
+            graph
+                .update_hyperedge_attribute(*tie, "kitchen/hours", hours)
+                .expect("the tie stands");
+            graph
+                .update_membership_attribute(*tie, groups[0], "kitchen/share", -hours)
+                .expect("the first group is in every tie");
+            graph
+                .update_membership_currency(
+                    *tie,
+                    groups[0],
+                    "kitchen/paid",
+                    Currency::from_micro_units(7),
+                )
+                .expect("the first group is in every tie");
+        }
+        graph.remove_hyperedge(ties[0]).expect("the tie stands");
+        graph.remove_hyperedge(ties[2]).expect("the tie stands");
+        ties
+    }
+
+    let (mut memory, mut hyper) = (MemoryGraph::new(), HypergraphStore::new());
+    let ties = build(&mut memory);
+    assert_eq!(build(&mut hyper), ties);
+    for former in [vec![ties[1], ties[3]], vec![HyperedgeId(0), HyperedgeId(1)]] {
+        assert_eq!(memory.renumber_hyperedges(), Ok(former.clone()));
+        assert_eq!(hyper.renumber_hyperedges(), Ok(former));
+        assert_eq!(
+            memory.encode_state().expect("a sound graph").as_bytes(),
+            hyper.encode_state().expect("a sound graph").as_bytes()
+        );
+        assert_eq!(memory.allocator_cursors(), hyper.allocator_cursors());
+        assert_eq!(hyper.allocator_cursors().next_hyperedge, 2);
+        assert_eq!(
+            hyper.hyperedges("KITCHEN"),
+            [HyperedgeId(0), HyperedgeId(1)]
+        );
+        assert_eq!(
+            hyper.hyperedge_attribute(HyperedgeId(1), "kitchen/hours"),
+            Ok(4.0)
+        );
+        assert_eq!(
+            hyper.membership_attribute(HyperedgeId(0), NodeId(0), "kitchen/share"),
+            Ok(-2.0)
+        );
+    }
 }

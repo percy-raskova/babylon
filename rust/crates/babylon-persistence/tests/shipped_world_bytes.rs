@@ -25,9 +25,9 @@ mod national_capture;
 // PER-425 moved the six world digests by design: a company is an organization of kind business (ADR420 R1), so its
 // node's type and fields changed in the structure that every compiler captures. It then moved all eight: what a
 // company lets its workplaces buy is no longer drawn (ADR421), so the weights of its old draw left the defines, which
-// every digest binds, and its node carries what money costs it and its order in their place. The six world digests moved
-// once more: the structure declares locals and a coalition, with the room rules have to found them (ADR423), and every
-// organization opens with its count of members. The two configs held.
+// every digest binds, and its node carries what money costs it and its order in their place. The six world digests
+// moved once more: the structure declares locals and a coalition, with the room rules have to found them (ADR423), and
+// every organization opens with its count of members. The two configs held.
 const CATALOG_DIGEST: &str = "73491a5fd95e3f9947785870ecbf41bc0d2c0759cebecd9d60aed72ed6a51e58";
 const FOUNDATION_DIGEST: &str = "c986a692ea3efdbb5db7cd2b86b4a15bc76f7afec217fc148bdd85d413f8b397";
 // What our members and the aid partners say of themselves in a campaign, written in plain words (PER-372),

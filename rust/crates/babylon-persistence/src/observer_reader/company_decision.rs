@@ -22,7 +22,7 @@ pub struct CompanyDecisionReport {
     pub tick_content_hash: [u8; 32],
     pub company_label: String,
     pub evidence: CompanyPortfolioEvidence,
-    /// The least rate of profit of one period, in millionths, at which the company puts money in.
+    /// The least rate of profit of one period, in millionths, at which a workplace may buy machines.
     pub least_rate_ppm: u64,
 }
 

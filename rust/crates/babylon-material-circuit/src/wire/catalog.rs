@@ -179,7 +179,7 @@ const HANDS_PAY_CATALOG_SCHEMA_VERSION: u16 = 50;
 /// catalog writes without it. 51 is the same rule for machines (ADR466).
 const RESTOCK_SOONEST_CATALOG_SCHEMA_VERSION: u16 = 52;
 
-/// `company_portfolios`: companies put money where the rate of profit is highest (ADR421). The version of the
+/// `company_portfolios`: nothing is drawn for a company's machines (ADR421). The version of the
 /// catalog's own bytes, where it holds the terms companies choose by.
 const COMPANY_RANKING_CATALOG_SCHEMA_VERSION: u16 = 62;
 

@@ -202,9 +202,10 @@ pub struct MarketClearingPolicy {
     /// makers' ids. `false` keeps today's order of filling and bytes. Never encoded.
     pub restock_by_shares: bool,
     /// Employers move pay by A15 (ADR323, PF4): at a close staffed in place, a workplace that could not fill the
-    /// hours it asked for raises its rate one step, and a workplace that lost money in the closed period and whose
-    /// place has as many people looking for work who would take its pay above their benefit as it keeps at work
-    /// cuts its rate one step. Needs `SeekingInPlace`. `false` moves no pay and keeps bytes.
+    /// hours it asked for raises its rate one step, unless it is a business that lost money in the closed period
+    /// (ADR474). A workplace that lacks no hands, lost money in the closed period and whose place has as many people
+    /// looking for work who would take its pay above their benefit as it keeps at work cuts its rate one step.
+    /// Needs `SeekingInPlace`. `false` moves no pay and keeps bytes.
     pub employers_move_pay: bool,
     /// Makers even out their plans (ADR379): a maker of a good plans what it sent and what waits, and a fourth of
     /// the gap between its stock and its buffer, up or down, instead of the whole gap in one period. `false` keeps

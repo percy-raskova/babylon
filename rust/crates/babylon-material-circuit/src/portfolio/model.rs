@@ -19,7 +19,7 @@ pub struct CompanyPortfolioPolicy {
 pub struct CompanyPortfolioSelection {
     pub company: CompanyId,
     pub evidence_period: u64,
-    /// The least rate of profit of one period, in millionths, at which the company puts money in.
+    /// The least rate of profit of one period, in millionths, at which a workplace may buy machines.
     pub least_rate_ppm: u64,
 }
 #[derive(Clone, Debug, Eq, PartialEq)]

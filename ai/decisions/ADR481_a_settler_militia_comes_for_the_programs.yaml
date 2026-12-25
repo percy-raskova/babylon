@@ -100,7 +100,16 @@ ADR481_a_settler_militia_comes_for_the_programs:
     costs, the dues, the periods a cold contact lasts, the four cards a file may
     deal, and the strength of a card by its people.
   consequences: |
-    PLAYED_TO_FILL
+    Three 52-turn games from one start (seed 319), a scripted newcomer in each, who
+    never trains a cadre: without the militia, meeting it whenever its own guess
+    gives it a chance, and never meeting it. It forms in period 14, when the first
+    households have a whole year to remember, and first comes in period 18 (the
+    rules allow 16 at the earliest). Both games with it end with 31 people in it:
+    met three times in seven it was held three times and beaten never, because an
+    organizer alone seldom beats it. Jobs stay within 33,000 of 159 million of the
+    game without it, and the same through period 37. A turn takes 71 seconds, no
+    longer than without it. It turned nobody against the movement.
+
     By the rule alone, 600 times over four years from the period it forms, with a
     first cadre in period 25 and more in 38 and 45, its people in period 52:
 

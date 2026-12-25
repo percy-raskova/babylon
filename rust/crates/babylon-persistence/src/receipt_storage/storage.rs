@@ -1424,7 +1424,7 @@ mod tests {
         assert_eq!(storage_budget(format), MAX_RECEIPT_STORAGE_BYTES);
     }
 
-    /// Canonical bytes of format 24 with `rows` rows in each of its five order families and none before them.
+    /// Canonical bytes of format 24 with `rows` rows in each of its six order families and none before them.
     fn order_receipts(rows: usize) -> Vec<u8> {
         let format = MaterialReceiptFormat::Orders;
         let mut bytes = format.domain().to_vec();
@@ -1448,15 +1448,15 @@ mod tests {
     }
 
     #[test]
-    fn order_receipts_round_trip_with_each_of_the_five_order_families() {
+    fn order_receipts_round_trip_with_each_of_the_six_order_families() {
         let canonical = order_receipts(2);
         let mut lookup = TypedLookup::default();
         let encoded = encode_opening(&canonical, &mut lookup).expect("format 24 is stored");
         assert_eq!(&encoded[..ORDERS_DOMAIN.len()], ORDERS_DOMAIN);
         assert_eq!(restore_canonical(&encoded, &lookup), Ok(canonical));
-        // A withheld row has three identities, a rate row two, a payment row two, a share row two and an
-        // organization payment two; the rates, the rows, the amounts, the share and the index of a transfer are
+        // A withheld row has three identities, a rate row two, a payment row two, a share row two, an
+        // organization payment two and a harvest row three; the rates, the rows, the amounts, the share and the index of a transfer are
         // kept raw.
-        assert_eq!(lookup.entries().len(), 2 * (3 + 2 + 2 + 2 + 2));
+        assert_eq!(lookup.entries().len(), 2 * (3 + 2 + 2 + 2 + 2 + 3));
     }
 }

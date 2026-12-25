@@ -354,6 +354,12 @@ const LAYOUTS: &[(u16, Layout)] = &[
         MAX_MATERIAL_CIRCUIT_ROWS,
         [(0, Identity(K::EquipmentDefinition))]
     ), // equipment.frontiers: definition, open steps u16, built since open u64
+    fixed!(
+        GROUNDS,
+        40,
+        MAX_MATERIAL_CIRCUIT_ROWS,
+        [(0, Identity(K::Process))]
+    ), // equipment.grounds: process, hours factor u64
 ];
 /// The bills between businesses (PER-393), after the public programs' tail in a state of version 27, 28, 33 or 34.
 pub(super) const BILLS_SECTION: u16 = 76;
@@ -362,12 +368,15 @@ pub(super) const BILLS_SECTION: u16 = 76;
 pub(super) const TECHNIQUES: u16 = 77;
 /// The rows of the industries' frontiers (PER-388), right after the techniques' rows wherever those are.
 pub(super) const FRONTIERS: u16 = 78;
+/// The rows of the processes' grounds (ADR440), right after the frontiers' rows wherever those are. It takes the
+/// number after the class layer's ledger frame.
+pub(super) const GROUNDS: u16 = 81;
 /// The class layer's ledger frame, which ends a register of version 11 after section 73's frames. A period
 /// stores it by reference: its length and SHA-256 only, the frame itself kept beside the tail (PER-412). It takes
 /// the number after the public debt books (ADR362, section 79).
 pub(super) const CLASS_HOURS_SECTION: u16 = 80;
-/// The highest section a stored state names: the class layer's ledger frame, after the public debt books.
-pub(super) const LAST_SECTION: u16 = CLASS_HOURS_SECTION;
+/// The highest section a stored state names: the processes' grounds.
+pub(super) const LAST_SECTION: u16 = GROUNDS;
 pub(super) fn layout(id: u16) -> Option<Layout> {
     LAYOUTS
         .iter()

@@ -265,6 +265,11 @@ impl Race<'_> {
                 OrganizerMemberHours::Doors,
                 "Send them to doors",
             ),
+            Some(OrganizerMemberHours::CommonLand) => (
+                Some("They tend common land."),
+                OrganizerMemberHours::Workplaces,
+                "Send them back to work",
+            ),
             None => (None, OrganizerMemberHours::Doors, "Send them to doors"),
         };
         if let Some(now) = now {

@@ -13,7 +13,7 @@ use babylon_persistence::runtime_session::OrganizerAllocation;
 use babylon_persistence::ArchiveEvidenceClass;
 
 use babylon_persistence::runtime_session::{
-    AbroadPage, CityPdEncounter, CountyReviewProjection, OrganizerAidPending,
+    AbroadPage, CityPdEncounter, CountyReviewProjection, LandPage, OrganizerAidPending,
     OrganizerAidResolution, OrganizerBodyDisclosure, OrganizerBodyScope, OrganizerBodySource,
     OrganizerChoice, OrganizerCollectionPreview, OrganizerCollectionResolution, OrganizerCommand,
     OrganizerCommitment, OrganizerEngagementOffer, OrganizerFight, OrganizerKnownAidPartner,
@@ -311,6 +311,8 @@ pub(crate) struct OrganizerClient {
     /// What the country gets from each region abroad at the viewed period (ADR392), absent for a world whose
     /// graph holds no region.
     pub(super) abroad: Option<AbroadPage>,
+    /// The farmland at the viewed period (ADR440), absent for a world whose farms stand on none.
+    pub(super) land: Option<LandPage>,
     /// God mode's full read of the county's government, for the readings of the government.
     pub(super) government_read: GovernmentRead,
 }
@@ -871,6 +873,7 @@ impl OrganizerClient {
         self.install_county(snapshot.county_review);
         self.government = snapshot.government;
         self.abroad = snapshot.abroad;
+        self.land = snapshot.land;
         if context.observation.tick == context.durable_tick {
             self.contact.follow(snapshot.engagement.as_ref());
             self.engagement = snapshot.engagement;

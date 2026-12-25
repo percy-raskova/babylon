@@ -3,8 +3,8 @@
 //!
 //! The forecast is a reading. It writes nothing the register keeps, and the weighings never read
 //! it. It runs the weighings' own code (`babylon_material_circuit::forecast_strike`) on the
-//! register as the period opens, whose pay fight book holds the hours a call put now fixes its ask
-//! on (the mean over the last unstruck periods, PF7 as ADR349 R11 amends it), and on two things only the period that closed shows: each
+//! register as the period opens, whose pay fight book and rolls hold the hours a call put now fixes its
+//! ask on (the mean over the last unstruck periods, PF7 as ADR349 R11 and R14 amend it), and on two things only the period that closed shows: each
 //! household group's workers as the next period opens, from which a member share's hours are read, and
 //! the wear of each workplace's machines with what its finished goods cover of its sales. The register does not keep those, so the forecast is read from the register and the receipts of
 //! the period it closed, and from nothing else.

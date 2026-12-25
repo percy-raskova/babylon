@@ -168,7 +168,7 @@ def test_weekly_database_matrix_admits_focused_dispatch_and_session_smoke() -> N
     assert phase_limits == {
         "runtime_build": 600,
         "fresh_bootstrap": 180,
-        "session_client_build": 600,
+        "session_client_build": 1500,
         "session_progress": 600,
         "session_progress_national": 1200,
     }
@@ -179,6 +179,20 @@ def test_weekly_database_matrix_admits_focused_dispatch_and_session_smoke() -> N
 @pytest.mark.parametrize("path", ["docs/guide.rst", "README.md", "reports/proof.md"])
 def test_prose_does_not_start_database_or_compiler(path: str) -> None:
     assert not any(scope([path], full=False).values())
+
+
+@pytest.mark.parametrize("path", ["specs/001/plan.yaml", "reports/old.json", "ai/state.yaml"])
+def test_history_starts_the_python_tests_alone(path: str) -> None:
+    assert scope([path], full=False) == {
+        "full": False,
+        "rust": False,
+        "python": True,
+        "postgres": False,
+    }
+
+
+def test_a_decision_record_still_reaches_the_rust_registry_check() -> None:
+    assert scope(["ai/decisions/ADR999_new.yaml"], full=False)["rust"]
 
 
 @pytest.mark.parametrize("path", ["rust/crates/babylon-client/src/main.rs", "rust/Cargo.lock"])

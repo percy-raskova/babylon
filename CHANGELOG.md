@@ -28,6 +28,8 @@
 - Its third side shows what ties a county to others: a gate for each place it trades
   with most, with the money, what it is for, and the goods both ways. Press a gate to
   go there, or press a county twice on the World map to open its own.
+- A county's page lists its mines, mills and plants, and says how many people live in
+  homes that went short of power, gas and water that period.
 - An information box no longer runs off the edge of the window when the interface is
   drawn larger.
 

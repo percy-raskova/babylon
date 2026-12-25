@@ -557,10 +557,20 @@ fn add_public_debt(
         .as_mut()
         .and_then(|policy| policy.public_debt.as_mut())
         .ok_or(EconomicCatalogError::Identity)?;
-    terms.borrowers = vec![babylon_material_circuit::PublicDebtBorrower {
-        account: public,
-        lenders,
-    }];
+    match terms
+        .borrowers
+        .binary_search_by_key(&public, |row| row.account)
+    {
+        Ok(_) => return Err(EconomicCatalogError::Identity),
+        Err(at) => terms.borrowers.insert(
+            at,
+            babylon_material_circuit::PublicDebtBorrower {
+                account: public,
+                lenders,
+                passes_on: false,
+            },
+        ),
+    }
     let books = &mut opening.institutions.debt_books;
     if books.iter().any(|b| b.account == public) {
         return Err(EconomicCatalogError::Identity);

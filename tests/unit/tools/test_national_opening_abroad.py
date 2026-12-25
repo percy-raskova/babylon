@@ -358,7 +358,6 @@ def test_a_scale_abroad_is_written_where_the_compiler_admits_it() -> None:
         "016:pooled-external": 11_000,
         "316:pooled-external": 11_000,
         "580:pooled-external": 11_000,
-        "581:pooled-external": 11_000,
         "630:pooled-external": 11_000,
         "850:pooled-external": 11_000,
         "canada:pooled-external": 12_500,

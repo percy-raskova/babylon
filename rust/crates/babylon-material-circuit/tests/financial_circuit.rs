@@ -854,6 +854,7 @@ fn paying_first(good: GoodId, unit: UnitId, rules: Vec<AdjustmentRule>) -> Marke
         restock_soonest_maker_first: false,
         public_budgets_spend_idle_cash: false,
         restart_reads_every_supplier: false,
+        restart_counts_orders_and_idle_machines: false,
         restart_prices_unoffered_input_free: false,
         owners_put_in_wages: false,
         equipment_on_order_at_opening: false,
@@ -877,10 +878,21 @@ fn paying_first(good: GoodId, unit: UnitId, rules: Vec<AdjustmentRule>) -> Marke
         households_budget_each_want: false,
         households_limit_each_unit: false,
         hands_go_where_they_pay: false,
+        equipment_soonest_maker_first: false,
         public_debt: None,
         household_shares: Vec::new(),
         seller_reaches: Vec::new(),
         adjustments: rules,
+    }
+}
+
+/// A capital account that holds nothing.
+fn no_capital(account: AccountId) -> CapitalAccount {
+    CapitalAccount {
+        account,
+        opening_capital: money(0),
+        retained_earnings: money(0),
+        contributed_capital: money(0),
     }
 }
 
@@ -919,12 +931,7 @@ fn company_world(rules: Vec<AdjustmentRule>) -> (MaterialCatalog, MaterialCircui
             c.retained_earnings = money(96);
         }
     }
-    costs.accounts.push(CapitalAccount {
-        account: AccountId::Company(id),
-        opening_capital: money(0),
-        retained_earnings: money(0),
-        contributed_capital: money(0),
-    });
+    costs.accounts.push(no_capital(AccountId::Company(id)));
     costs.equity = vec![EquityCarryingValue {
         owner: AccountId::Company(id),
         issuer_site_id: site(),

@@ -121,6 +121,9 @@ pub struct NationalGamePolicy {
     pub land: Option<GameLand>,
     /// The jails and prisons (`[prisons]`, ADR450). `None` when absent: nobody is held.
     pub prisons: Option<GamePrisons>,
+    /// The regions abroad whose businesses pay a rate of their own on operating income (`[[abroad.tax]]`,
+    /// ADR471 G3), in basis points; every other region pays the country's.
+    pub abroad_operating_income_tax_bps: BTreeMap<ForeignCounterpart, u16>,
     /// Credit between accounts (`[credit]`, PER-393); every instrument off when absent.
     pub credit: GameCreditPolicy,
     /// Whether the opening asks for the adjusted economy (`[economy_adjustment]`, PER-371): the seven
@@ -145,7 +148,7 @@ pub struct NationalGamePolicy {
     /// of wages the weighings order; nothing of the opening reads it but the organizer's captured terms.
     pub member_dues_bps: Option<u16>,
     pub counterparts: BTreeMap<ForeignCounterpart, GameProfile>,
-    pub dependency: GameDependencyProfile,
+    pub dependency: GameProfile,
 }
 
 /// How goods are carried (`[freight]`).
@@ -677,12 +680,6 @@ pub struct GameProfile {
     pub export_bps: Option<BTreeMap<String, u16>>,
     /// `Ord` order of the scenario's trades (ten or twelve rows), independent of ownership or class.
     pub function_weights_bps: Vec<u16>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct GameDependencyProfile {
-    pub profile: GameProfile,
-    pub missing_population_game_persons: u64,
 }
 
 /// Designed ownership exposure among historical household-earnings margins.

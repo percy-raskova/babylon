@@ -32,8 +32,9 @@ use std::time::Instant;
 use uuid::Uuid;
 
 /// The stable graph digest of the shipped national world, computed at 8af0c363 before ADR342.
+/// The Minor Outlying Islands opening with nobody (ADR473) then moved it.
 const SHIPPED_GRAPH_DIGEST: &str =
-    "a9c35870c9c42d09d603d1674d3d1a874f826471a1aed142aecda4f9aadf31dd";
+    "1574e4ad948c35e76ccd084b65656ddb240f53e181d214c8c543c03d3a24e295";
 
 const DEFINES: &[u8] = include_bytes!("../../../../../content/scenarios/national/defines.toml");
 

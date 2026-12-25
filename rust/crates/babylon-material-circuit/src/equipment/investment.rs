@@ -11,6 +11,7 @@ use crate::financial::credit::Owing;
 use crate::inventory::InventoryLedger;
 use crate::portfolio::CompanyInvestment;
 use crate::technique::MachineRate;
+use crate::transition::SupplierKey;
 use crate::valuation::CostClose;
 use crate::{
     AccountId, CircuitAccounting, EquipmentPosition, MaterialCatalog, MonetaryBook,
@@ -101,6 +102,8 @@ struct Evidence {
     /// The makers a buyer may choose, where any maker with stock may fill an order (PER-379); else none, and
     /// the order goes to the maker of the policy.
     makers: Option<Makers>,
+    /// The processes whose last order its maker did not send whole: they ask again.
+    unsent: BTreeSet<ProcessId>,
     /// Whether the policy's most machines is not read (PER-379): the plan and the replacement target set the aim.
     without_ceiling: bool,
     /// Whether a process at its equipment's bound that sold what it made aims past its plan (PER-379).
@@ -116,15 +119,15 @@ struct Evidence {
     wages: Option<BTreeMap<(SiteId, UnitId), i128>>,
 }
 impl Evidence {
-    /// The price a machine is reckoned at before a maker is chosen: the cheapest posted to the buyer by a
-    /// maker it has a way to, or its dealt maker's where the order goes to that one.
+    /// The price a machine is reckoned at before a maker is chosen: the one posted by the first maker the buyer
+    /// turns to, or its dealt maker's where the order goes to that one.
     fn reckoning_price(
         &self,
         p: &InvestmentPolicy,
         want: (SiteId, GoodId, UnitId),
     ) -> Option<Currency> {
         match &self.makers {
-            Some(makers) => makers.cheapest(want),
+            Some(makers) => makers.first_price(want),
             None => self
                 .offers
                 .get(&(p.supplier_site_id, want.1, want.2))
@@ -223,6 +226,7 @@ impl Evidence {
         content: &ProductiveEquipment,
         position: &EquipmentPosition,
         withdrawn: &BTreeSet<OrderId>,
+        shut: &BTreeSet<SupplierKey>,
     ) -> Result<Self> {
         let stock: InventoryLedger = state
             .inventory
@@ -264,6 +268,7 @@ impl Evidence {
             },
             owing: Owing::of(&m.financial.bills)?,
             makers: None,
+            unsent: BTreeSet::new(),
             without_ceiling: catalog
                 .market_clearing
                 .as_ref()
@@ -279,7 +284,7 @@ impl Evidence {
             },
         };
         if super::makers::asked_for(catalog) {
-            result.makers = Some(Makers::read(catalog, state, content, &result.offers)?);
+            result.makers = Some(Makers::read(catalog, state, content, &result.offers, shut)?);
         }
         for pending in &position.pending {
             add(&mut result.pending, pending.process_id, pending.units)?;
@@ -441,7 +446,14 @@ pub(crate) fn plan_needs(
         _ => BTreeSet::new(),
     };
     let position = super::position(state);
-    let mut evidence = Evidence::new(catalog, state, content, position, &withdrawn)?;
+    let mut evidence = Evidence::new(
+        catalog,
+        state,
+        content,
+        position,
+        &withdrawn,
+        &BTreeSet::new(),
+    )?;
     for p in &content.investment_policies {
         let (b, d) = content.definition(p.process_id)?;
         let planned = evidence
@@ -551,7 +563,8 @@ fn decision(
         Ok((admitted, (expansion, admitted)))
     };
     let (supplier, price, (expansion, admitted)) = if let Some(makers) = &mut evidence.makers {
-        let chosen = makers.choose((b.site_id, machine.0, machine.1), reckon)?;
+        let again = evidence.unsent.contains(&p.process_id);
+        let chosen = makers.choose((b.site_id, machine.0, machine.1), again, reckon)?;
         makers.take((chosen.0, machine.0, machine.1), chosen.2 .1)?;
         chosen
     } else {
@@ -600,6 +613,7 @@ pub(crate) fn invest(
     costs: &CostClose,
     transfers: &mut Vec<MoneyTransferReceipt>,
     portfolios: &CompanyInvestment,
+    shut: &BTreeSet<SupplierKey>,
 ) -> Result<Vec<InvestmentReceipt>> {
     // A step decided at an earlier close takes effect before any decision reads the process (PER-388).
     super::mechanize::take_effect(catalog, state)?;
@@ -609,11 +623,14 @@ pub(crate) fn invest(
     if content.investment_policies.is_empty() {
         return Ok(vec![]);
     }
-    if super::makers::asked_for(catalog) {
-        super::makers::withdraw_unsent(content, state, transfers)?;
-    }
+    let unsent = if super::makers::asked_for(catalog) {
+        super::makers::withdraw_unsent(content, state, transfers)?
+    } else {
+        BTreeSet::new()
+    };
     let mut position = super::position(state).clone();
-    let mut evidence = Evidence::new(catalog, state, content, &position, &BTreeSet::new())?;
+    let mut evidence = Evidence::new(catalog, state, content, &position, &BTreeSet::new(), shut)?;
+    evidence.unsent = unsent;
     let CircuitAccounting::Monetary(m) = &mut state.accounting else {
         return Err(MaterialCircuitError::EquipmentInvariant);
     };
@@ -720,6 +737,7 @@ mod tests {
             maximum_purchase_per_period: 1,
             expansion_earnings_fraction_bps: 10_000,
             cash_floor: Currency::from_micro_units(0),
+            others_only_while_shut: false,
         }
     }
 

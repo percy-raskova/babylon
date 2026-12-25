@@ -75,7 +75,7 @@ pub(super) fn assert_time(
         catchments,
         "one real hub per final catchment"
     );
-    assert_eq!(external, 18);
+    assert_eq!(external, 17);
 }
 
 fn assert_household_time(

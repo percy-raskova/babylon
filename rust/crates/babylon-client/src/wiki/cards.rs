@@ -30,6 +30,7 @@ pub mod class_ties;
 pub mod country_bills;
 pub mod country_work_change;
 pub mod county_industries;
+pub mod county_utilities;
 pub mod county_work_change;
 pub mod organization_report;
 pub mod stoppage_call;

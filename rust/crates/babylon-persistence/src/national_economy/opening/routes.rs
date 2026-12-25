@@ -9,8 +9,9 @@ use babylon_tick::labour_access;
 
 use babylon_kernel::content_digest;
 use babylon_material_circuit::{
-    AidTransport, CommodityKind, CorridorId, GoodId, RollingProcessSupply, RouteId, RouteStage,
-    RouteStageCapacity, SharedCapacitySupply, SiteId, SupplierRoute, SupplierTransport, UnitId,
+    AidTransport, CommodityKind, CorridorId, GoodId, InstalledEquipmentCohort, ProcessId,
+    ReplenishmentPolicy, RollingProcessSupply, RouteId, RouteStage, RouteStageCapacity,
+    SharedCapacitySupply, SiteId, SupplierRoute, SupplierTransport, UnitId,
 };
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -382,6 +383,27 @@ fn fit_rooms(builder: &Builder<'_>, capacities: &mut BTreeMap<CorridorId, u64>) 
     Ok(())
 }
 
+/// The units of a process's largest opening cohort of machines; 0 where it holds none.
+fn largest_cohort(cohorts: &[InstalledEquipmentCohort], process: ProcessId) -> u64 {
+    cohorts
+        .iter()
+        .filter(|cohort| cohort.process_id == process)
+        .map(|cohort| cohort.units)
+        .max()
+        .unwrap_or(0)
+}
+
+/// What each buyer purchases of each good in all, over its restocking rows.
+fn purchased_in_all(rows: &[ReplenishmentPolicy]) -> BTreeMap<(SiteId, GoodId, UnitId), u128> {
+    let mut wholes = BTreeMap::new();
+    for row in rows {
+        *wholes
+            .entry((row.buyer_site_id, row.good_id, row.unit_id))
+            .or_default() += u128::from(row.maximum_purchase);
+    }
+    wholes
+}
+
 /// What the opening's own rows may ask of each pool in one period, in grams, summed over the routes that pass it:
 /// - each restocking row on the route: its `maximum_purchase` times `grams_per_unit`. Under the adjusted economy,
 ///   where a maker with nothing to sell sends its part of the ask to the buyer's other makers (`moved_ask`), it is
@@ -391,7 +413,8 @@ fn fit_rooms(builder: &Builder<'_>, capacities: &mut BTreeMap<CorridorId, u64>) 
 ///   LARGEST of the buyer's opening cohorts times the equipment's grams. A workplace's machines come due one cohort
 ///   at a time (`valuation/equipment.rs` `wear`); the order is sent in the next period's first pass, ahead of the
 ///   goods, and is never cancelled, so a route carries a whole cohort or the goods wait. The policy's
-///   `maximum_purchase_per_period` (what the buyer's people could install) is NOT used;
+///   `maximum_purchase_per_period` (what the buyer's people could install) is NOT used. In the adjusted economy
+///   the buyer chooses among every maker it has a way to (PER-388), so each of those ways carries the cohort;
 /// - each routed aid mandate on the route: `maximum_quantity x grams_per_unit` of its good.
 ///
 /// Worked in `u128`.
@@ -434,11 +457,7 @@ fn traffic(builder: &Builder<'_>) -> Result<BTreeMap<CorridorId, u128>> {
             *asks.entry(*pool).or_default() += amount;
         }
     };
-    let mut wholes = BTreeMap::<_, u128>::new();
-    for row in &opening.policies.replenishment {
-        let whole = wholes.entry((row.buyer_site_id, row.good_id, row.unit_id));
-        *whole.or_default() += u128::from(row.maximum_purchase);
-    }
+    let wholes = purchased_in_all(&opening.policies.replenishment);
     if builder.policy.economy_adjustment {
         // Over a row's way as over one beside the rows.
         for (&(buyer, _, good, unit), route) in &routes {
@@ -463,6 +482,7 @@ fn traffic(builder: &Builder<'_>) -> Result<BTreeMap<CorridorId, u128>> {
             .iter()
             .map(|b| (b.process_id, b))
             .collect();
+        let every_way = builder.policy.economy_adjustment;
         for policy in &equipment.investment_policies {
             let binding = bindings
                 .get(&policy.process_id)
@@ -471,18 +491,21 @@ fn traffic(builder: &Builder<'_>) -> Result<BTreeMap<CorridorId, u128>> {
                 .get(&binding.definition_id)
                 .ok_or(NationalOpeningError::Policy)?;
             let key = (definition.equipment_good_id, definition.equipment_unit_id);
-            let cohort = opening
-                .equipment_position
-                .cohorts
-                .iter()
-                .filter(|c| c.process_id == policy.process_id)
-                .map(|c| c.units)
-                .max()
-                .unwrap_or(0);
-            if let Some(route) =
+            let cohort = largest_cohort(&opening.equipment_position.cohorts, policy.process_id);
+            let ask = u128::from(cohort) * grams_of(&key)?;
+            if every_way {
+                // The buyer may choose any of its makers, so each way carries the cohort.
+                for (_, route) in routes
+                    .range((binding.site_id, SiteId::from_bytes([0; 32]), key.0, key.1)..)
+                    .take_while(|(way, _)| way.0 == binding.site_id)
+                    .filter(|(way, _)| (way.2, way.3) == key)
+                {
+                    add(route, ask);
+                }
+            } else if let Some(route) =
                 routes.get(&(binding.site_id, policy.supplier_site_id, key.0, key.1))
             {
-                add(route, u128::from(cohort) * grams_of(&key)?);
+                add(route, ask);
             }
         }
     }

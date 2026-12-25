@@ -40,11 +40,9 @@ pub(crate) fn ledger(
     let total = |part: fn(&DebtClaim) -> i128| -> i128 { book.claims.iter().map(part).sum() };
     let principal = total(|c| c.principal.micro_units());
     let arrears = total(|c| c.arrears.micro_units());
-    let bound = book
-        .receipts
-        .micro_units()
-        .checked_mul(i128::from(terms.bound_periods))
-        .ok_or(refused)?;
+    let bound = babylon_material_circuit::debt_bound(terms, book)
+        .map_err(|_| refused)?
+        .micro_units();
     let room = babylon_material_circuit::debt_room(terms, book)
         .map_err(|_| refused)?
         .micro_units();
@@ -74,7 +72,7 @@ pub(crate) fn ledger(
         |now| babylon_practice_contract::county_debt_reasons(then.as_ref(), &now),
     );
     Ok(Some(CountyDebtLedger {
-        receipts_micros: book.receipts.micro_units(),
+        receipts_micros: book.receipts().micro_units(),
         principal_micros: principal,
         arrears_micros: arrears,
         interest_charged_micros: total(|c| c.due.micro_units()),

@@ -33,9 +33,10 @@ const DEFINES: &[u8] = include_bytes!("../../../../content/scenarios/national/de
 /// `[organizer.doctrine]` (PER-403, #1215 at 352243786: 6915bfec), the slices with the flat dues deleted
 /// from the defines (ADR348, 33b3968d6 in #1232 at fd034571e: 0c18d7a1), and the state and federal
 /// forces' `[state_police]` and `[federal_force]` (ADR347, PER-411, #1231 at 09215e26b: 097cf075). Machines
-/// that stand idle in the first period now age too (ADR371: 035ffc43).
+/// that stand idle in the first period now age too (ADR371: 035ffc43). The Minor Outlying Islands open with
+/// nobody (ADR473: 64acf624).
 const SHIPPED_FIRST_WORLD_HASH: &str =
-    "035ffc438de28a266b9bd8ef23e674433fb3ddac5efbd995dccc616672674214";
+    "64acf624b65cf0486a75d6a8cb32771a224db4dff526337fb1b9a0e6416b1d47";
 
 /// Whether the campaign's defines turn the class hypergraph on.
 #[derive(Clone, Copy, PartialEq, Eq)]

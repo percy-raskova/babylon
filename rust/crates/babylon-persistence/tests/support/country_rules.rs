@@ -73,6 +73,7 @@ pub fn market_policy(
         restock_soonest_maker_first: false,
         public_budgets_spend_idle_cash: false,
         restart_reads_every_supplier: false,
+        restart_counts_orders_and_idle_machines: false,
         restart_prices_unoffered_input_free: false,
         owners_put_in_wages: false,
         equipment_on_order_at_opening: false,
@@ -96,6 +97,7 @@ pub fn market_policy(
         households_budget_each_want: false,
         households_limit_each_unit: false,
         hands_go_where_they_pay: false,
+        equipment_soonest_maker_first: false,
         public_debt: None,
         household_shares: Vec::new(),
         seller_reaches: Vec::new(),
@@ -132,6 +134,7 @@ fn ask_parts(policy: &mut MarketClearingPolicy, set: RuleSet) {
     policy.restock_soonest_maker_first = parts.has(Parts::RESTOCK_MOVES);
     policy.public_budgets_spend_idle_cash = parts.has(Parts::IDLE_PUBLIC_CASH);
     policy.restart_reads_every_supplier = parts.has(Parts::RESTART_SUPPLIERS);
+    policy.restart_counts_orders_and_idle_machines = parts.has(Parts::RESTART_SUPPLIERS);
     policy.restart_prices_unoffered_input_free = parts.has(Parts::RESTART_UNOFFERED);
     policy.owners_put_in_wages = parts.has(Parts::OWNER_WAGES);
     policy.equipment_on_order_at_opening = parts.has(Parts::ON_ORDER_AT_OPENING);
@@ -150,6 +153,7 @@ fn ask_parts(policy: &mut MarketClearingPolicy, set: RuleSet) {
     policy.households_budget_each_want = parts.has(Parts::WANT_BUDGET);
     policy.households_limit_each_unit = parts.has(Parts::UNIT_LIMIT);
     policy.hands_go_where_they_pay = parts.has(Parts::HANDS_PAY);
+    policy.equipment_soonest_maker_first = parts.has(Parts::SOONEST_MAKER);
 }
 
 /// The adjustment rules of a set, in the order of `AdjustmentRule`. The stop rule needs the seekers, so

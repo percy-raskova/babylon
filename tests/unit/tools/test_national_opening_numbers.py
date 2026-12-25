@@ -446,7 +446,7 @@ def test_render_writes_the_luxury_scales_where_the_compiler_admits_them() -> Non
     assert scales["canada:pooled-external"] == 12_500
     for code in ab.DEPENDENCY_CODES:
         assert scales[f"{code}:pooled-external"] == 12_500
-    assert len(scales) == 1 + 1 + 6
+    assert len(scales) == 1 + 1 + 5
 
 
 def test_the_wants_cover_the_census_scenario_s_products() -> None:

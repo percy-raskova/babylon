@@ -290,14 +290,22 @@ pub(super) struct RowOffer {
     pub requested: Currency,
 }
 
+/// What an account with a debt book holds as it funds, and what it keeps of that before it passes anything on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct KeptBack {
+    pub free: Currency,
+    pub kept: Currency,
+}
+
 /// What a budget offers each row of one account, in the rows' order, and what each row's receipt asks for
 /// (PER-380): each row its share of the budget (`offers`), asking for its standing amount or the offer where
 /// that is more.
 ///
 /// Where `caps` holds a cap for a row (ADR381, an operating grant's recipient's shortfall), the row is offered
-/// no more than its cap and asks for no more. Where `pass_on` is set, what the capped rows leave is offered to
-/// the account's household support rows, each its share by their amounts, and each of them asks for at least
-/// what it is offered; without such rows, or without `pass_on`, it is offered to no row.
+/// no more than its cap and asks for no more. What the capped rows leave is offered to the account's household
+/// support rows, each its share by their amounts, and each of them asks for at least what it is offered; without
+/// such rows it is offered to no row. Where `kept_back` holds an account's free cash and what it keeps of it, all that
+/// this cash is above the offers and what is kept is passed on instead, so that no idle cash is left.
 ///
 /// # Errors
 /// As `offers`; `FinancialInvariant` when `caps` is not one entry a row.
@@ -305,7 +313,7 @@ pub(super) fn row_offers(
     budget: Currency,
     rows: &[PublicAllocation],
     caps: Option<&[Option<Currency>]>,
-    pass_on: bool,
+    kept_back: Option<KeptBack>,
 ) -> Result<Vec<RowOffer>> {
     let mut sized: Vec<RowOffer> = offers(budget, rows)?
         .into_iter()
@@ -329,10 +337,16 @@ pub(super) fn row_offers(
             row.requested = row.requested.min(*cap);
         }
     }
+    if let Some(KeptBack { free, kept }) = kept_back {
+        let offered = sized
+            .iter()
+            .try_fold(kept, |sum, row| super::add(sum, row.offer))?;
+        left = super::sub(free, offered)?;
+    }
     let support: Vec<usize> = (0..rows.len())
         .filter(|&i| rows[i].treatment == PublicTransferTreatment::HouseholdIncomeSupport)
         .collect();
-    if !pass_on || support.is_empty() || left <= super::zero() {
+    if support.is_empty() || left <= super::zero() {
         return Ok(sized);
     }
     let support_rows: Vec<PublicAllocation> = support.iter().map(|&i| rows[i].clone()).collect();
@@ -395,7 +409,7 @@ pub(super) fn write_budgets(
 mod tests {
     use super::{
         idle_cash_budget, offers, received, row_offers, shortfall, standing, write_budgets,
-        RowOffer,
+        KeptBack, RowOffer,
     };
     use crate::{
         AccountId, CompanyDistributionReceipt, CompanyId, DistributionReceipt,
@@ -523,9 +537,9 @@ mod tests {
     #[test]
     fn without_caps_each_row_asks_its_amount_or_its_offer() {
         let rows = [row(300), support(100)];
-        let offered = row_offers(money(800), &rows, None, true).expect("offers");
+        let offered = row_offers(money(800), &rows, None, None).expect("offers");
         assert_eq!(sized(&offered), [(600, 600), (200, 200)]);
-        let offered = row_offers(money(200), &rows, None, true).expect("offers");
+        let offered = row_offers(money(200), &rows, None, None).expect("offers");
         assert_eq!(sized(&offered), [(150, 300), (50, 100)]);
     }
 
@@ -534,7 +548,7 @@ mod tests {
         // 1,000 offered 600 / 200 / 200; the first grant lacks 100, the second nothing.
         let rows = [row(300), row(100), support(60), support(40)];
         let caps = [Some(money(100)), Some(money(0)), None, None];
-        let offered = row_offers(money(1_000), &rows, Some(&caps), true).expect("offers");
+        let offered = row_offers(money(1_000), &rows, Some(&caps), None).expect("offers");
         // 600 - 100 + 200 left: 700, dealt 60:40 to the support rows on top of their 120 and 80.
         assert_eq!(
             sized(&offered),
@@ -545,13 +559,28 @@ mod tests {
     }
 
     #[test]
-    fn a_book_or_an_account_without_support_keeps_what_the_grants_leave() {
+    fn a_book_passes_on_all_its_cash_above_what_it_keeps() {
+        // The grant takes 50 and support 100 of a budget of 400.
         let rows = [row(300), support(100)];
         let caps = [Some(money(50)), None];
-        let kept = row_offers(money(400), &rows, Some(&caps), false).expect("offers");
-        assert_eq!(sized(&kept), [(50, 50), (100, 100)]);
+        let passed = |free, kept| {
+            let kept_back = KeptBack {
+                free: money(free),
+                kept: money(kept),
+            };
+            let offered = row_offers(money(400), &rows, Some(&caps), Some(kept_back));
+            sized(&offered.expect("offers"))
+        };
+        assert_eq!(passed(550, 400), [(50, 50), (100, 100)], "nothing above it");
+        assert_eq!(passed(600, 400), [(50, 50), (150, 150)], "50 above it");
+        assert_eq!(passed(900, 400), [(50, 50), (450, 450)], "350 above it");
+        assert_eq!(passed(10, 400), [(50, 50), (100, 100)], "short of its rows");
+    }
+
+    #[test]
+    fn an_account_without_support_keeps_what_the_grants_leave() {
         let only =
-            row_offers(money(300), &[row(300)], Some(&[Some(money(50))]), true).expect("offers");
+            row_offers(money(300), &[row(300)], Some(&[Some(money(50))]), None).expect("offers");
         assert_eq!(sized(&only), [(50, 50)]);
     }
 
@@ -565,7 +594,7 @@ mod tests {
     #[test]
     fn caps_are_one_a_row() {
         assert_eq!(
-            row_offers(money(10), &[row(1), row(1)], Some(&[None]), true),
+            row_offers(money(10), &[row(1), row(1)], Some(&[None]), None),
             Err(MaterialCircuitError::FinancialInvariant)
         );
     }

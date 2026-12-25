@@ -115,7 +115,7 @@ music/
                        tribute_bleed (unequal exchange, vertical), dissection (seven
                        organ solos, reassembled wronger), the_mask (the ticker's one
                        clean harmony, because the mask lies — Director-ruled Arm A;
-                       loop 160.0); cue bindings in CUE_MAP.md
+                       loop 160.0); cue bindings in ADR215
 ```
 
 `red_dawn` settles the estate's oldest debt: the Φ motif's D–A–D–F becomes

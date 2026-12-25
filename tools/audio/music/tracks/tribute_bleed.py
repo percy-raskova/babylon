@@ -20,7 +20,7 @@ mid-phrase and is left as one low string at velocity 38 while the taker loops
 its copy twice, intact, at 102.
 
 Cue binding (non-event): the Φ / tribute lens, the imperial-rent view, any
-sustained extraction-focused screen — see assets/CUE_MAP.md.
+sustained extraction-focused screen — see ADR215.
 
 TECHNICAL: 60 BPM, 4/4, ~161 beats ≈ 2:41. Choir 52 (the voice), Strings 48
 (the body), Harpsichord 6 (the machine), low tom (the ledger's drum turn).

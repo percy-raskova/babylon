@@ -88,15 +88,11 @@ disposition does not have a ruling. This explicit list prevents an "AGPL by defa
 <!-- vale off -->
 <!-- Exact unresolved paths and historical provenance notes. -->
 - **`assets/music/`** (legacy: `crisis/`, `fascist/`, `revolutionary/`
-  suites, with legacy
-  generators now in `tools/audio/music/legacy/`). Predates the CC0 estates by about seven
+  suites). Predates the CC0 estates by about seven
   months and was never folded into ADR152/ADR153's CC0 dedication.
   Believed to be original project composition (same generator-script
   authorship pattern as the later CC0 estates) but unconfirmed — pending
   Director sign-off.
-- **`assets/images/generated-image-cover-art-1769575216094.jpg`** —
-  filename pattern suggests AI-image-tool output of unstated provenance;
-  pending Director confirmation of tool/ToS before any license is applied.
 - **Reference/data estates** (`src/babylon/data/reference/*.csv`, the built
   `data/sqlite/marxist-data-3NF.sqlite`) derived from Census ACS, BEA, BLS
   QCEW, LODES, IRS SOI, and similar sources. Out of scope for this split —

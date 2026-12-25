@@ -251,7 +251,7 @@ fn the_workplaces_we_do_not_know_are_listed_by_what_their_books_show() {
     );
     assert!(
         text.starts_with(
-            "Start with Wayne County: energy_utilities (5). Investigate it, and we'll know whether a strike there could win."
+            "Look into Wayne County: energy_utilities (5) next.\nBy its books it takes the most for each dollar of pay, so a strike would cost it the most. Whether one would win, we only learn by looking.\n"
         ),
         "{text}"
     );
@@ -276,7 +276,36 @@ fn the_workplaces_we_do_not_know_are_listed_by_what_their_books_show() {
 }
 
 #[test]
-fn a_cut_in_pay_heads_the_list_and_leaves_the_next_move_where_the_books_point() {
+fn the_headline_says_so_when_no_strike_we_could_call_would_win() {
+    let mut app = fixture(county());
+    {
+        let mut client = app.world_mut().resource_mut::<OrganizerClient>();
+        let view = client.view.as_mut().expect("fixture status");
+        view.county_forecast = vec![forecast(THERE, 550, None), forecast(BESIDE, 1_130, Some(2))];
+        view.strike_forecast = vec![forecast(THERE, 550, None)];
+    }
+    let text = cards(&app);
+    assert!(
+        text.starts_with(
+            "No strike we know of would win now. Look into Wayne County: energy_utilities (5) next.\n"
+        ),
+        "{text}"
+    );
+    app.world_mut()
+        .resource_mut::<OrganizerClient>()
+        .view
+        .as_mut()
+        .expect("fixture status")
+        .strike_forecast = vec![forecast(THERE, 1_130, Some(2))];
+    let text = cards(&app);
+    assert!(
+        text.starts_with("Look into Wayne County: energy_utilities (5) next.\n"),
+        "one that wins is not told as none: {text}"
+    );
+}
+
+#[test]
+fn a_cut_in_pay_heads_the_list_under_the_place_the_headline_names() {
     let mut app = fixture(county());
     {
         let mut client = app.world_mut().resource_mut::<OrganizerClient>();
@@ -297,11 +326,20 @@ fn a_cut_in_pay_heads_the_list_and_leaves_the_next_move_where_the_books_point() 
     let text = cards(&app);
     let place = |label: &str| text.find(label).expect("the workplace is listed");
     assert!(
-        place("\nbusiness_services (3)") < place("\nenergy_utilities (5)"),
-        "the workplace that cut pay comes first: {text}"
+        place("\nenergy_utilities (5)") < place("\nbusiness_services (3)"),
+        "the card that the headline names is the first, with its controls in sight: {text}"
     );
     let view = &app.world().resource::<OrganizerClient>().view;
     let view = view.as_ref().expect("fixture status");
+    let listed: Vec<_> = organize_sites::places(view)
+        .into_iter()
+        .map(|place| place.workplace)
+        .collect();
+    assert_eq!(
+        listed,
+        [THERE, BESIDE],
+        "the workplace that cut pay heads the list"
+    );
     assert_eq!(
         organize_sites::first_to_investigate(view).as_deref(),
         Some("Wayne County: energy_utilities (5)")
@@ -370,7 +408,7 @@ fn where_we_have_members_the_forecast_is_known_without_an_investigation() {
     assert!(body.contains(BESIDE_LOSS), "{body}");
     assert!(
         cards(&app)
-            .contains("energy_utilities (5): 2 households there are with us. Can't win now."),
+            .contains("energy_utilities (5): 2 households there are with us. Can't win now. Nobody there would walk out"),
         "{}",
         cards(&app)
     );

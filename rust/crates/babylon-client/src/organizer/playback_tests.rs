@@ -357,6 +357,8 @@ fn closed(
         land: None,
         holding: None,
         contradictions: None,
+        locals: Vec::new(),
+        allies: Vec::new(),
         engagement: None,
         view: row.view,
         collection_resolutions: row.collection_resolutions,

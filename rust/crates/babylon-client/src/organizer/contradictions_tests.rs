@@ -5,8 +5,9 @@ use crate::observer::ObserverSession;
 use crate::organizer::{contradictions, OrganizerClient, OrganizerInspector};
 use babylon_kernel::economic_location::{EconomicLocation, ForeignCounterpart};
 use babylon_persistence::runtime_session::{
-    AbroadPage, AgentSheet, Barred, ContradictionsPage, HomeMeasures, PoliceAgainstOrganization,
-    RegionAbroad, RegionHolder, RegionStanding, SheetAct, SheetActor, SheetOption, StruckWorkplace,
+    AbroadPage, AgentSheet, Barred, ContradictionsPage, HomeMeasures, LocalAgainstPolice,
+    PoliceAgainstOrganization, RegionAbroad, RegionHolder, RegionStanding, SheetAct, SheetActor,
+    SheetOption, StruckWorkplace,
 };
 use babylon_practice_contract::{EventCost, ForceKind, OrganizerStrikeTerms, RankedParticipant};
 use bevy::prelude::*;
@@ -101,6 +102,18 @@ fn page() -> ContradictionsPage {
             police_hours: 40,
             member_hours: 120,
         }),
+        locals: vec![
+            LocalAgainstPolice {
+                workplace: terms(1),
+                police_hours: 24,
+                member_hours: 10,
+            },
+            LocalAgainstPolice {
+                workplace: terms(2),
+                police_hours: 0,
+                member_hours: 30,
+            },
+        ],
         sheets: vec![
             AgentSheet {
                 actor: SheetActor::Force(ForceKind::CityPd),
@@ -201,6 +214,9 @@ fn each_contradiction_shows_its_sides_who_leads_and_the_gap() {
         "One owner, 2 workplaces · the two sides are equal · the gap is 66 in 100",
         "a year of what is asked $100 · stoppages this year cost the owner $300 · the strikers' stoppages lead",
         "Paid police hours spent against us 40 · hours our members gave 120\nour members' hours lead, by 50 in 100 · the gap is 50 in 100",
+        // The locals pull apart: 14 of 34, 30 of 30 and the rest's 64 of 96, over the same 160 hours.
+        " · police hours 24 · our hours 10 · the police hours lead\n",
+        "- No local\u{2019}s own · police hours 16 · our hours 80\nOver those parts, our members' hours lead, by 50 in 100 · the gap is 67 in 100",
         // 100 x 50 against 25 x 100, and against 75 x 100.
         "Mexico · the rulers lead, by 33 in 100 · the gap is 33 in 100",
         "India · the movement's people lead, by 20 in 100 · the gap is 20 in 100",
@@ -221,6 +237,7 @@ fn the_reading_says_what_is_missing_and_keeps_what_is_not_public() {
         documented: Vec::new(),
         owners: Vec::new(),
         police: None,
+        locals: Vec::new(),
         sheets: Vec::new(),
     };
     let app = fixture(Some(empty));

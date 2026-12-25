@@ -243,9 +243,12 @@ fn encode_form(items: &[SExpr], out: &mut Vec<u8>) -> Result<(), CasError> {
     let tag = match head {
         SExpr::Atom(Atom::Symbol(s)) => s.as_str(),
         SExpr::Atom(Atom::Operator(op)) => op.as_str(),
+        // A `<field-init>` is `(<qname> <expr>)` (§2.8); its tag is the field's name.
+        SExpr::Atom(Atom::QName(field)) => field.as_str(),
         _ => {
             return Err(CasError {
-                message: "a form's head must be a symbol or operator (§5.2)".into(),
+                message: "a form's head must be a symbol, an operator or a field name (§5.2)"
+                    .into(),
             })
         }
     };
@@ -412,6 +415,21 @@ mod tests {
         assert_eq!(
             hex(&rules_hash),
             "bf2f15517d1b4d10e44af36983c76249b49d8fa2dc71e6d8c1d2607b37b2f20f"
+        );
+    }
+
+    #[test]
+    fn a_field_init_is_a_form_tagged_with_its_fields_name() {
+        let encoded = |source: &str| {
+            let form = crate::reader::read(source).expect("the form parses").0;
+            super::canonical_bytes(&form).map(|bytes| hex(&bytes))
+        };
+        let verb = "(add-node NodeType/TERRITORY shop (territory/members 3))";
+        let init = encoded("(territory/members 3)").expect("a field-init encodes");
+        assert!(encoded(verb).expect("the verb encodes").ends_with(&init));
+        assert_ne!(
+            encoded(verb),
+            encoded("(add-node NodeType/TERRITORY shop (territory/persons 3))")
         );
     }
 

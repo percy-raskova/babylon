@@ -176,6 +176,11 @@ decisions:
     status: accepted
     date: '2026-12-23'
     file: ADR400_pay_cuts_are_the_countys_news.yaml
+  ADR423_rules_change_who_is_in_the_world_and_the_organization_holds_locals:
+    title: A rule can bring an organization, a tie or a group into the world and take it out again, within the room its scenario gives; the first use is the organization's locals, one at each workplace where three members work, and the coalition it stands in with its allies
+    status: accepted
+    date: '2026-12-23'
+    file: ADR423_rules_change_who_is_in_the_world_and_the_organization_holds_locals.yaml
   ADR422_the_first_contradictions_are_measured_and_each_actor_has_a_sheet:
     title: City PD detains the first member whose public acts outrun the new ties that watching brings; four contradictions are measured, and god mode shows them beside what each organization could do and what it chose
     status: accepted

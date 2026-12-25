@@ -1694,12 +1694,12 @@ the static bound of §3.7 is computable.
 
    <verb> ::= "(" "update-node"  <expr> <qname> <update-op> ")"
             | "(" "update-edge"  <expr> <qname> <update-op> ")"
-            | "(" "add-node"     <enum-ref> <expr> <field-init>* ")"
+            | "(" "add-node"     <enum-ref> <symbol> <field-init>* ")"
             | "(" "remove-node"  <expr> ")"
             | "(" "add-edge"     <enum-ref> <expr> <expr> ":strength" <expr>
                                  <field-init>* ")"
             | "(" "remove-edge"  <enum-ref> <expr> <expr> ")"
-            | "(" "add-hyperedge"    <enum-ref> <expr> <members> <field-init>* ")"
+            | "(" "add-hyperedge"    <enum-ref> <symbol> <members> <field-init>* ")"
             | "(" "update-hyperedge" <expr> <qname> <update-op> ")"
             | "(" "remove-hyperedge" <expr> ")"
             | "(" "update-membership" <expr> <expr> <qname> <update-op> ")"
@@ -2465,10 +2465,10 @@ write in §2.8.
 values through §3.9 clause 6's form (D229). The value lives in the
 hypergraph library's membership slot, one ``f64`` per declared field. The
 state hash covers it, and a save and a load keep it. What stays refused is the
-mint-time ``(member ...)`` item of a rule's ``add-hyperedge``, because all six
-shape verbs are refused at load until their own step
-(``DEFERRED_SHAPE_VERBS``); the annotated item in this section's grammar is
-specified, and a scenario is its only writer today. The Community port's own
+mint-time ``(member ...)`` item of a rule's ``add-hyperedge``: the shape verbs
+are served (D230), but a rule may not mint a hyperedge of a type that declares
+payload. The annotated item in this section's grammar is specified, and a
+scenario is its only writer today. The Community port's own
 un-need is D220: its worlds carry no payload by design. The Community train's
 requirements against the ceremony are
 ``reports/community-membership-shape-note-2026-08-18.md``. Decision record:
@@ -4778,7 +4778,9 @@ AST — a property implementations should exercise as a round-trip property test
 ``emit``, ``add``, ``sub``, ``set``, ``scale``, ``anchor``, ``deffield``,
 ``intrinsic``, ``manifest``, ``ceiling``, ``rung``, ``adjunction``,
 ``defenum``, ``defvocabulary``), plus the synthetic tag ``opt`` for a
-keyword option.
+keyword option. A ``<field-init>`` (§2.8) has no head symbol; its tag is its
+field's ``<qname>`` verbatim, and its one child is the value (D230). No head
+symbol has a name on each side of a ``/``, so the two never collide.
 
 The six tags the Amendment D revision added — ``hyperedges``, ``members-of``,
 ``hyperedges-of``, ``add-hyperedge``, ``remove-hyperedge``, ``members`` — obey
@@ -8515,6 +8517,8 @@ consequences are the ordinary kind of review item.
        design that would let a future revision serve ``add-node`` for this branch;
        until it lands, seeding both targets is a standing authoring obligation on
        every world this pack loads, not a corner case.
+       **Superseded in part by D230:** ``add-node`` is served, so a later
+       revision of this port may create its target.
    * - D168
      - N/A (an omitted read path — no BSL ``<bind-src>`` names an event ledger; not a
        construct)
@@ -9932,10 +9936,8 @@ consequences are the ordinary kind of review item.
      - §3.6
      - **Hyperedge scenario seeding, and why no rule mints one
        (D-NF+15).** ``(hyperedge …)`` extends ``scenario.rs``'s id-order
-       law with an independent counter; ``DEFERRED_SHAPE_VERBS`` stays
-       intact because the port needs no minting verb — #536's rider 1 is
-       unspent. Re-open trigger: the first design that mints a community
-       mid-tick.
+       law with an independent counter; the port needs no minting verb.
+       Rules may mint since D230.
    * - D217
      - §2.6
      - **One ``HyperedgeType`` member + a ``community/kind`` enum field
@@ -10135,8 +10137,8 @@ consequences are the ordinary kind of review item.
        ``graph_hyperedge_member_f64_v1`` with an observer view, and tag 8 in
        the committed-tick rows; a database made before the table is refused and
        made again, which is the save-compatibility step ADR198 R4 names.
-       **Owed:** the shape verbs inside rules, so the mint-time item of a
-       rule's ``add-hyperedge`` stays refused; the Allegiance and Electoral
+       **Owed:** the mint-time item of a rule's ``add-hyperedge``, which
+       stays refused after D230; the Allegiance and Electoral
        systems; the nation hyperedges and their census table. **The saved-world
        test:** ``a_campaign_with_membership_values_restores_them`` shows that a
        campaign whose content declares a membership field commits a period,
@@ -10144,6 +10146,39 @@ consequences are the ordinary kind of review item.
        rows), and a lost value row refuses the reopen. No shipped content
        declares a membership field yet, so a test over shipped content stays
        owed with the first content that carries such a value.
+   * - D230
+     - §1.6, §2.8, §2.9, §3.7, §5.2
+     - **The shape verbs are served inside rules (issue #562; decision record
+       ADR423).** A rule may mint and remove nodes, edges and hyperedges.
+       (1) **When.** The pre-state law stands: every subject's operands are
+       reduced first, and the changes land afterwards in the order collected,
+       in one sequence with the field writes. No subject of the rule sees what
+       another minted or removed; the next rule sees all of it.
+       (2) **The id operand** of ``add-node`` and ``add-hyperedge`` **is a
+       name**, a ``<symbol>`` of at most 40 bytes, not an expression. In the
+       same list it stands for the new element in two places only, as an end
+       of ``add-edge`` and as a member of ``add-hyperedge``, because the
+       element has no fields to read until the rule is done. It is in scope
+       after its mint, inside the ``guard`` or ``for-each`` body that mints
+       it. (3) **The stable name** of a minted element is
+       ``<name>-m<number>``, where the number is the allocator's next. The
+       allocator never goes back, so no name is used twice in a campaign, and
+       a save that holds more than its opening did stores both counters in
+       the stable graph's section ``0x0B``. A world whose rules mint nothing
+       keeps every byte, hash and save. (4) **Refusals while it runs** are
+       loud: an edge that is already there, and an element that an earlier
+       change of the same rule removed. Removing a node removes its edges and
+       its memberships. (5) **Room.** ``(manifest …)`` is a scenario form too.
+       A rule set that mints a type with no ``ceiling`` row in its scenario is
+       refused at load, the ceiling enters the static bound in place of the
+       opening's count, an opening past its own ceiling is refused, and so is
+       a period that would grow past it. (6) **Where.** Only a ``mechanic``
+       may change the shape. A shape verb inside a ``choose`` branch is
+       refused at load, as is a hyperedge type that declares membership
+       payload. (7) **Canonical bytes.** A ``<field-init>`` encodes as a form
+       whose tag is its field's ``<qname>`` (§5.2); no rule that loaded before
+       holds one, so no earlier hash moves. **First use:** the locals of the
+       organization, ``content/scenarios/national/organization-locals.bsl``.
 
 Authoring idioms (non-normative)
 -----------------------------------

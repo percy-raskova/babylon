@@ -260,7 +260,7 @@ pub fn family_of_load_error(err: &LoadError) -> &'static str {
         LoadError::Anchor(babylon_bsl::mod_anchors::AnchorError::UnregisteredAnchorSystem { .. })
         | LoadError::Content(_)
         | LoadError::DuplicateRuleId { .. }
-        | LoadError::DeferredShapeVerb(_)
+        | LoadError::MisplacedShapeVerb(_)
         | LoadError::Probability(_)
         // E-LOAD-058/059 return through `spec_code()` above. The bounded
         // same-tick AST-walk refusal is intentionally uncoded but still

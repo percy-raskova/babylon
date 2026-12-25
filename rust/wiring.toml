@@ -204,6 +204,22 @@ consumer = "rust/crates/babylon-persistence/src/economic_catalog/preset.rs::nati
 effect = "The player's organizer cards resolve each period."
 
 [[subsystem]]
+id = "rule/national/organization-locals"
+kind = "rule-file"
+status = "live"
+producer = "content/scenarios/national/organization-locals.bsl"
+consumer = "rust/crates/babylon-persistence/src/economic_catalog/preset.rs::national/organization-locals.bsl"
+effect = "The organization holds a local at each workplace where three of its members work, and loses it when they have gone (ADR423)."
+
+[[subsystem]]
+id = "rule/national/organization-coalition"
+kind = "rule-file"
+status = "live"
+producer = "content/scenarios/national/organization-coalition.bsl"
+consumer = "rust/crates/babylon-persistence/src/economic_catalog/preset.rs::national/organization-coalition.bsl"
+effect = "The organization and the partners whose agreements hold stand as one coalition, which ends with the agreements (ADR423)."
+
+[[subsystem]]
 id = "rule/national/state-opponent-cycle"
 kind = "rule-file"
 status = "live"
@@ -1209,6 +1225,14 @@ status = "live"
 producer = "rust/crates/babylon-kernel/src/opposition.rs::Reading"
 consumer = "rust/crates/babylon-practice-contract/src/detention.rs::watch_against_detain"
 effect = "The game's contradictions as measured oppositions (ADR361): City PD detains the first member whose public acts outrun the new ties that watching brings."
+
+[[subsystem]]
+id = "feature/organization-locals"
+kind = "feature"
+status = "live"
+producer = "rust/crates/babylon-persistence/src/organizer_runtime/locals.rs::OrganizationLocal"
+consumer = "rust/crates/babylon-client/src/organizer/membership.rs::OrganizationLocal"
+effect = "The organization's meeting lists its locals with their members, and god mode's contradictions reading shows each local's part of the fight with the police (ADR423)."
 
 [[subsystem]]
 id = "feature/contradictions-reading"

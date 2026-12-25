@@ -1,3 +1,4 @@
+use crate::allocator_state::AllocatorCursors;
 use crate::stable_element::StableIdentityError;
 use crate::stable_state::{self, StableGraphState, StableGraphStateRowsInput};
 
@@ -57,6 +58,10 @@ fn every_section() -> StableGraphStateRowsInput {
             let (edge, name, field) = member("shop", "market/sales");
             (edge, name, field, -9)
         }],
+        cursors: Some(AllocatorCursors {
+            next_node: 9,
+            next_hyperedge: 4,
+        }),
     }
 }
 

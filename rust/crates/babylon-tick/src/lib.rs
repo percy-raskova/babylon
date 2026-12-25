@@ -64,6 +64,8 @@ pub mod workplace_events;
 pub mod prisons;
 pub mod profit_rate;
 
+pub mod roster_graph;
+
 mod phase_order;
 
 mod rent_strike_count;

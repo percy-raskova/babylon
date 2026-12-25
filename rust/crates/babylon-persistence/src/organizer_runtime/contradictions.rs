@@ -10,15 +10,17 @@
 use std::collections::BTreeMap;
 use std::result::Result as StdResult;
 
-use babylon_graph::stable_element::StableElementResolver;
+use babylon_graph::hypergraph_store::HypergraphStore;
 use babylon_graph::substrate::GraphSubstrate;
 use babylon_kernel::currency::Currency;
 use babylon_kernel::opposition::Sides;
 use babylon_material_circuit::{CircuitAccounting, Employer, Employers};
 use babylon_practice_contract::{OrganizerStrikeTerms, RankedParticipant};
+use babylon_tick::material_replay::MaterialReplaySession;
 use babylon_tick::material_world::MaterialWorldRegister;
 use serde::{Deserialize, Serialize};
 
+use super::locals::{self, LocalAgainstPolice};
 use super::sheets::{self, AgentSheet};
 use crate::runtime_session::RuntimeSessionErrorCode;
 
@@ -79,6 +81,9 @@ pub struct ContradictionsPage {
     pub owners: Vec<Vec<StruckWorkplace>>,
     /// Absent where no movement was read.
     pub police: Option<PoliceAgainstOrganization>,
+    /// Each local's part of the police against the organization, in the order of their workplaces.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub locals: Vec<LocalAgainstPolice>,
     /// The sheet of every organization that decides in these: the forces from the city up, then the owners of the
     /// county's workplaces that had something to answer (ADR420 K5).
     pub sheets: Vec<AgentSheet>,
@@ -159,20 +164,19 @@ fn police(graph: &impl GraphSubstrate) -> Option<PoliceAgainstOrganization> {
     })
 }
 
-/// Read the page as the register's period closed.
+/// Read the page as the session's period closed.
 ///
 /// # Errors
 /// `StorageRefused` for an amount past the page's range.
-pub(crate) fn read(
-    graph: &impl GraphSubstrate,
-    resolver: &StableElementResolver,
-    register: &MaterialWorldRegister,
-) -> Result<ContradictionsPage> {
+pub(crate) fn read(session: &MaterialReplaySession<HypergraphStore>) -> Result<ContradictionsPage> {
+    let register = session.material();
+    let graph = session.graph_session().graph();
     Ok(ContradictionsPage {
         period: register.completed_tick(),
         documented: documented(register),
         owners: owners(register)?.into_values().collect(),
         police: police(graph),
-        sheets: sheets::read(graph, resolver, register)?,
+        locals: locals::against_police(session)?,
+        sheets: sheets::read(graph, session.graph_session().stable_resolver(), register)?,
     })
 }

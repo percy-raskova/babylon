@@ -4778,6 +4778,8 @@ mod tests {
             land: None,
             holding: None,
             contradictions: None,
+            locals: Vec::new(),
+            allies: Vec::new(),
             engagement: None,
             body: OrganizerBodyDisclosure::Unavailable,
             body_scope: super::super::tests::body_scope(),

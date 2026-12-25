@@ -268,6 +268,8 @@ pub enum ObserverCommand {
     NetworkSector(NetworkSector),
     /// Open the class hypergraph's workspace; the Classes plugin admits it as the G key.
     Classes,
+    /// Opens the money and the work of the country.
+    Circulation,
     /// Open what ties the selected county to other places; the Classes plugin admits it.
     CountyWeb,
     /// Open this state on the World map.
@@ -574,6 +576,11 @@ fn spawn_hud(commands: &mut Commands) {
                 bar.commands().entity(circuit).insert(CircuitNavigation);
                 crate::production::button(bar, "World [M]", ProductionCommand::Map);
                 button(bar, crate::classes::OPEN_LABEL, ObserverCommand::Classes);
+                button(
+                    bar,
+                    crate::circulation::OPEN_LABEL,
+                    ObserverCommand::Circulation,
+                );
                 button(bar, "Menu [Esc]", ObserverCommand::Menu);
                 button(bar, "Advance one period", ObserverCommand::Step);
             });
@@ -2451,7 +2458,7 @@ fn fit_viewport(
         }
     }
     let world = match scene {
-        Workspace::Classes => layout.classes_scene(history),
+        Workspace::Classes | Workspace::Circulation => layout.classes_scene(history),
         _ => layout.world,
     };
     let rect = if scene == Workspace::Organizer {

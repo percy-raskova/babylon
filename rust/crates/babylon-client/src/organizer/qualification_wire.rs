@@ -42,6 +42,7 @@ pub(super) fn primary_view(
         Workspace::Production => "Production",
         Workspace::Organizer => "Organizer",
         Workspace::Classes => "Classes",
+        Workspace::Circulation => "Circulation",
     }
 }
 
@@ -163,7 +164,7 @@ mod tests {
     /// The four words of each place: `inspector`, `archive_open`, `history_open` and
     /// `production_details_open`, in the order of `support::places()`. Each place sets at
     /// most one of the three flags, because one rail shows at a time.
-    const RAIL_WORDS: [(&str, bool, bool, bool); 12] = [
+    const RAIL_WORDS: [(&str, bool, bool, bool); 14] = [
         ("Closed", false, false, false),
         ("Closed", true, false, false),
         ("Closed", false, true, false),
@@ -173,6 +174,8 @@ mod tests {
         ("Closed", false, false, false),
         ("Evidence", false, false, false),
         ("FoodRun", false, false, false),
+        ("Closed", false, true, false),
+        ("Closed", false, false, false),
         ("Closed", false, true, false),
         ("Closed", false, false, false),
         ("Closed", false, true, false),

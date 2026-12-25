@@ -272,6 +272,11 @@ decisions:
     status: accepted
     date: '2026-12-23'
     file: ADR410_the_game_is_played_on_the_organizers_table.yaml
+  ADR524_money_and_work_lie_on_two_maps_over_each_other:
+    title: The country's money lies as rivers and pools on one map and its goods and jobs on another under it, drawn from the period's own payments, books and staffing
+    status: accepted
+    date: '2026-12-25'
+    file: ADR524_money_and_work_lie_on_two_maps_over_each_other.yaml
   ADR521_three_counts_say_who_holds_the_county:
     title: Three counts say who holds the organization's county, shown on the World map and changing nothing
     status: accepted

@@ -46,9 +46,15 @@ pub(super) fn mass(catalog: &MaterialCatalog, good: GoodId, unit: UnitId) -> Res
 
 /// One completed period's orders and what moved on them. The accounts of a period read the same join: a played
 /// country holds some two hundred thousand orders, and joining them again for each account took half of a read.
-pub(super) struct CompletedPeriod {
-    pub orders: PeriodOrders,
-    pub facts: Vec<OutboundFact>,
+pub(crate) struct CompletedPeriod {
+    pub(super) orders: PeriodOrders,
+    pub(super) facts: Vec<OutboundFact>,
+}
+
+impl CompletedPeriod {
+    pub(crate) const fn orders(&self) -> &PeriodOrders {
+        &self.orders
+    }
 }
 
 /// The join `given` for this pair of states, or the pair's own, kept in `own`.
@@ -74,7 +80,7 @@ pub(super) fn completed<'a>(
 /// # Errors
 /// `History` for states that are not the period's opening and close; `State` or `Arithmetic` for receipts that do
 /// not carry one to the other.
-pub(super) fn complete(
+pub(crate) fn complete(
     catalog: &MaterialCatalog,
     prior: &MaterialCircuitState,
     current: &MaterialCircuitState,

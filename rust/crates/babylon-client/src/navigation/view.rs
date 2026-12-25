@@ -7,9 +7,10 @@ use super::god_mode::GodMode;
 use super::place::Place;
 use super::snapshot::NavigationSnapshot;
 use super::state::{
-    ClassesPlate, ClassesRail, Comparing, Launch, MapRail, OrganizerInspector, Overlay,
+    ClassesPlate, ClassesRail, Comparing, Launch, MapLevel, MapRail, OrganizerInspector, Overlay,
     Perspective, Popover, ProductionRail, Screen, TitleMenu, Workspace, WorldLive,
 };
+use crate::map::UsState;
 
 /// A system parameter that answers where the player is. It cannot change the position.
 ///
@@ -24,6 +25,7 @@ pub struct Navigation<'w> {
     overlay: Option<Res<'w, State<Overlay>>>,
     popover: Option<Res<'w, State<Popover>>>,
     workspace: Option<Res<'w, State<Workspace>>>,
+    map_level: Option<Res<'w, State<MapLevel>>>,
     map_rail: Option<Res<'w, State<MapRail>>>,
     production_rail: Option<Res<'w, State<ProductionRail>>>,
     organizer_inspector: Option<Res<'w, State<OrganizerInspector>>>,
@@ -106,6 +108,18 @@ impl Navigation<'_> {
     pub fn scene(&self, organizer_campaign: bool) -> Workspace {
         self.workspace()
             .unwrap_or(Workspace::opening(organizer_campaign))
+    }
+
+    /// How close the map stands; `None` outside a game.
+    #[must_use]
+    pub fn map_level(&self) -> Option<MapLevel> {
+        self.map_level.as_ref().map(|state| *state.get())
+    }
+
+    /// The state open on the map; `None` over the whole country and outside a game.
+    #[must_use]
+    pub fn open_state(&self) -> Option<UsState> {
+        self.map_level().and_then(MapLevel::state)
     }
 
     /// The rail of the map; `None` off the map.
@@ -194,9 +208,9 @@ impl Navigation<'_> {
 
     /// Whether the position moved since the asking system last ran, and on its first run.
     ///
-    /// True when any of the eleven state resources this view holds (the screen, the title page,
-    /// the launch mode, the overlay, the popover, the workspace, its four rails and the view
-    /// of the campaign) changed to
+    /// True when any of the twelve state resources this view holds (the screen, the title page,
+    /// the launch mode, the overlay, the popover, the workspace, its four rails, the level of the
+    /// map and the view of the campaign) changed to
     /// the asking system. The computed
     /// states follow those five, so they add nothing. A refused intent, an accepted intent that
     /// leaves the position where it was, and a frame with no intent do not change a state:
@@ -209,6 +223,7 @@ impl Navigation<'_> {
             || state_moved(self.overlay.as_ref())
             || state_moved(self.popover.as_ref())
             || state_moved(self.workspace.as_ref())
+            || state_moved(self.map_level.as_ref())
             || state_moved(self.map_rail.as_ref())
             || state_moved(self.production_rail.as_ref())
             || state_moved(self.organizer_inspector.as_ref())
@@ -226,6 +241,7 @@ impl Navigation<'_> {
             self.overlay(),
             self.popover(),
             self.place(),
+            self.map_level(),
         )
     }
 }

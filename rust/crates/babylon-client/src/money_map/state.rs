@@ -343,7 +343,7 @@ impl MoneyView {
         }
     }
 
-    pub(in crate::observer_map3d) fn shows_sankey(&self) -> bool {
+    pub(crate) fn shows_sankey(&self) -> bool {
         self.diagram == Diagram::Sankey && self.scope.is_some()
     }
 

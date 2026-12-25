@@ -8,12 +8,17 @@
 //!
 //! The adjusted economy gives the buyers of stored goods in the counties the same (ADR392 B13): a way to each of
 //! their nearest makers at home, beside the makers they were dealt, whatever they buy the good for.
+//!
+//! The adjusted economy (PER-371) also gives a process that buys its machines abroad ways to the makers of every
+//! region a route reaches (PER-388): a region's own maker is often its only one, so an order it could not fill
+//! waited while other regions' machines stood unsold.
 use super::markets::ProviderLocations;
 use super::routes::Network;
 use super::{dealing, ActorContext, Builder, Result};
 use crate::national_transport::CargoClass;
 use babylon_kernel::economic_location::EconomicLocation;
 use babylon_material_circuit::SiteId;
+use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// The makers near each location, kept while the processes of the location are wired.
@@ -24,6 +29,11 @@ pub(super) struct Ways {
     /// larger workplace first: `most + 1` of them, so that a buyer that is one of them, and its dealt maker,
     /// can be left out.
     near: BTreeMap<EconomicLocation, Vec<SiteId>>,
+    /// Whether the economy is the adjusted one: a process outside the counties then gets ways to every region's
+    /// makers, and one in a county whose maker is abroad gets ways to the nearest at home.
+    adjusted: bool,
+    /// By a buyer's location, the makers of the regions a route can be built from, in location order.
+    regions: BTreeMap<EconomicLocation, Vec<SiteId>>,
 }
 
 impl Ways {
@@ -37,6 +47,8 @@ impl Ways {
         builder.policy.equipment_ways.or(adjusted).map(|most| Self {
             most: usize::from(most),
             near: BTreeMap::new(),
+            adjusted: builder.policy.economy_adjustment,
+            regions: BTreeMap::new(),
         })
     }
 
@@ -45,7 +57,66 @@ impl Ways {
         builder.policy.economy_adjustment.then(|| Self {
             most: usize::from(super::adjusted::ADJUSTED_GOODS_MAKERS),
             near: BTreeMap::new(),
+            adjusted: true,
+            regions: BTreeMap::new(),
         })
+    }
+
+    /// The makers of machines outside the counties a buyer gets a way to beside the one it was given: those of
+    /// every region from which a route can be built to the buyer's location, the buyer itself never. None outside
+    /// the adjusted economy.
+    ///
+    /// # Errors
+    /// The network's refusals.
+    pub(super) fn abroad(
+        &mut self,
+        builder: &Builder<'_>,
+        network: &mut Network<'_>,
+        (locations, cargo): (&ProviderLocations, CargoClass),
+        buyer: &ActorContext,
+        given: SiteId,
+    ) -> Result<Vec<SiteId>> {
+        if !self.adjusted {
+            return Ok(Vec::new());
+        }
+        let makers = match self.regions.entry(buyer.location) {
+            Entry::Occupied(known) => known.into_mut(),
+            Entry::Vacant(free) => {
+                let mut found = Vec::new();
+                for &region in locations.regions() {
+                    if region == buyer.location
+                        || dealing::routable(builder, network, region, buyer.location, cargo)?
+                    {
+                        found.extend(locations.at(region).iter().copied());
+                    }
+                }
+                free.insert(found)
+            }
+        };
+        Ok(makers
+            .iter()
+            .copied()
+            .filter(|&maker| maker != given && maker != buyer.site_id)
+            .collect())
+    }
+
+    /// The makers a buyer at home whose own maker is abroad turns to once the way to it is shut (ADR466 R4): the
+    /// nearest at home, as a buyer that was dealt one there gets. None outside the adjusted economy.
+    ///
+    /// # Errors
+    /// The network's refusals.
+    pub(super) fn for_a_shut_way(
+        &mut self,
+        builder: &Builder<'_>,
+        network: &mut Network<'_>,
+        near: (&ProviderLocations, CargoClass),
+        buyer: &ActorContext,
+        abroad: SiteId,
+    ) -> Result<Vec<SiteId>> {
+        if !self.adjusted {
+            return Ok(Vec::new());
+        }
+        self.beside(builder, network, near, buyer, &[abroad])
     }
 
     /// The makers a buyer gets a way to beside those it was dealt: the nearest at home from whose location a

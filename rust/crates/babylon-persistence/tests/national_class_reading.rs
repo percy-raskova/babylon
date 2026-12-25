@@ -33,8 +33,9 @@ const DEFINES: &[u8] = include_bytes!("../../../../content/scenarios/national/de
 /// `[organizer.doctrine]` (PER-403, #1215 at 352243786: 6915bfec), the slices with the flat dues deleted
 /// from the defines (ADR348, 33b3968d6 in #1232 at fd034571e: 0c18d7a1), and the state and federal
 /// forces' `[state_police]` and `[federal_force]` (ADR347, PER-411, #1231 at 09215e26b: 097cf075). Machines
-/// that stand idle in the first period now age too (ADR371: 035ffc43). A company is an organization of kind business
-/// (ADR420 R1), and what it lets its workplaces buy is no longer drawn (ADR421, PER-425).
+/// that stand idle in the first period now age too (ADR371: 035ffc43). The Minor Outlying Islands open with
+/// nobody (ADR473: 64acf624). A company is an organization of kind business (ADR420 R1), and what it lets its
+/// workplaces buy is no longer drawn (ADR421, PER-425).
 const SHIPPED_FIRST_WORLD_HASH: &str =
     "9abed0fe7bb9634d5d842cf264ff700be80358ea47388d41fe9de53f789a4cc5";
 

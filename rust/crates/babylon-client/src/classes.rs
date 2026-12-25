@@ -24,6 +24,7 @@ mod visuals;
 mod web;
 pub(crate) mod wells;
 
+pub(crate) use labels::{overlay, pinned, set_box};
 #[cfg(test)]
 pub(crate) use plugin::support;
 pub(crate) use plugin::ClassesScene;

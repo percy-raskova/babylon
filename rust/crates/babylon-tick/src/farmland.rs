@@ -10,6 +10,9 @@
 //! the last period; the same rule says what soil those hours put back and what food they grew; and the close hands
 //! that food to the households of the organization's county.
 //!
+//! Where a state's well water is published, its land holds that too (ADR511): the same rule draws it down by how hard
+//! the farms worked, and the harvest it carried takes more hours.
+//!
 //! The engine decides nothing here. It measures, and it holds each farm to the hours that a rule set
 //! (`content/scenarios/national/soil.bsl`).
 use crate::material_staffing::{
@@ -56,6 +59,14 @@ pub const PACE: &str = "land/pace";
 pub const YIELD_LOSS_BPS: &str = "land/yield-loss-bps";
 /// The soil against the opening's, in parts per billion.
 pub const SOIL: &str = "land/soil";
+/// The water left in the wells under the farms against the opening's, in parts per billion (ADR511).
+pub const WELLS: &str = "land/wells";
+/// The part of the harvest that is lost with all of that water, in basis points: zero where no stock is published.
+pub const WELLS_LOSS_BPS: &str = "land/wells-loss-bps";
+/// What the opening's farming pumps in a period, in billionths of the opening's water.
+pub const WELLS_PUMPED: &str = "land/wells-pumped";
+/// The water that comes back in a period, in billionths of the opening's.
+pub const WELLS_REFILL: &str = "land/wells-refill";
 /// The hours a batch takes on this soil against the opening's, in parts per billion.
 pub const HOURS_FACTOR: &str = "land/hours-factor";
 /// The tons of soil lost in the last period.

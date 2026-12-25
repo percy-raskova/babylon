@@ -284,3 +284,34 @@ fn an_opening_debt_is_its_holders_capital_and_the_account_s_charge() {
         "an account cannot open owing more than it holds"
     );
 }
+
+/// The room of a book that owes 100 after its account received `periods`, in micro-units.
+fn room_after(periods: &[i128]) -> i128 {
+    let mut book = owing(DebtOrder::Creditors);
+    for &received in periods {
+        book.close_period(Currency::from_micro_units(received));
+    }
+    debt::room(&terms(), &book).expect("the room").micro_units()
+}
+
+#[test]
+fn the_bound_reads_a_year_of_receipts_so_one_poor_period_leaves_the_account_its_credit() {
+    assert_eq!(room_after(&[]), 0, "nothing before a period closes");
+    assert_eq!(
+        room_after(&[100]),
+        100,
+        "two periods of 100 less the 100 owed"
+    );
+    assert_eq!(room_after(&[100, 100, 10]), 40, "420 over 3 less 100");
+    assert_eq!(room_after(&[100; 13]), 100);
+    // The first period of the 14 is forgotten.
+    let mut year = [100; 14];
+    year[0] = 1_000_000;
+    assert_eq!(room_after(&year), 100);
+    let mut book = owing(DebtOrder::Creditors);
+    for received in 1..=20 {
+        book.close_period(Currency::from_micro_units(received));
+    }
+    assert_eq!(book.year.len(), 13);
+    assert_eq!(book.receipts().micro_units(), 20, "the last period's");
+}

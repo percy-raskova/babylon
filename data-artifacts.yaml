@@ -1576,6 +1576,34 @@ artifacts:
       the USDA NRCS National Resources Inventory (public domain); acres and
       rates add up to the published national totals. Alaska and the District
       of Columbia have no row. tools/make_farmland_reference.py reads it.
+  - name: watered_crops_reference_2022
+    format: csv
+    source_table: null
+    generator: tools/farmland_2022_sources.json
+    mode: register
+    rows: 90
+    sha256: 013f40fcd56fdeabaa97906b0800d094ede11bda6ede1fcb01ce17fe7aa1954c
+    home: src/babylon/data/reference/economy/watered_crops_reference_2022.csv
+    material_relation: >-
+      ADR511: for the nine states whose well water is published, each crop's
+      sales, acres and watered acres in 2022, its acres, harvest and watered
+      acres in 2017, and what a watered acre gave in 2018. USDA NASS, Census
+      of Agriculture and Irrigation and Water Management Survey (public
+      domain). An empty cell is withheld or not counted.
+      tools/farm_water.py reads it.
+  - name: farm_water_reference_2023
+    format: csv
+    source_table: null
+    generator: tools/farmland_2022_sources.json
+    mode: register
+    rows: 9
+    sha256: 987af5083525a5d9e2befaf20ecc843883fc96d184be7787027e1cbcacea38bb
+    home: src/babylon/data/reference/economy/farm_water_reference_2023.csv
+    material_relation: >-
+      ADR511: for the same nine states, all farm sales in 2022, and the
+      acre-feet of water put on open fields in 2023, from every source and
+      from the farms' own wells. USDA NASS (public domain).
+      tools/farm_water.py reads it.
   - name: arable_land_reference_2021
     format: csv
     source_table: null
@@ -1661,6 +1689,22 @@ artifacts:
       the county, its state, the nation, or the nation over all ownerships.
       Placed values are derived shares, never observations. Nothing hydrates a
       campaign, and the reader is babylon-persistence::national_trade_pay.
+  - name: county_land_cover_2024
+    format: csv.gz
+    source_table: null
+    generator: tools/make_county_land_cover_reference.py
+    mode: register
+    rows: 3109
+    sha256: 418aa08710ddb46e5b6ccef4eb75822a808dda47ad6fead821ea5f498497cf80
+    home: src/babylon/data/reference/economy/county_land_cover_2024.csv.gz
+    material_relation: >-
+      Part of PER-405: the 30-meter squares of each land cover class in each
+      county of the lower 48 states and the District of Columbia, for the
+      county page (the land and raw materials design, step 1). Counted from
+      the Geological Survey's Annual National Land Cover Database, 2024, with
+      the Census Bureau's 2024 county shapes, both public domain. Alaska and
+      Hawaii have no yearly map and no row. Nothing hydrates a campaign, and
+      the reader is babylon-persistence::county_land.
   - name: county_industry_reference_2024
     format: csv.gz
     source_table: null
@@ -1700,7 +1744,7 @@ artifacts:
     generator: rust/crates/babylon-persistence/tests/national_opening_census.rs
     mode: register
     rows: 316
-    sha256: 9c781f4d0a82204f81e7387f880d30d4acf4c6d03f3f674b0718694523bcf8de
+    sha256: 3ee00ad10431be3be13da1a2c6205e85566e9340e0910c2cc9294ecdd7a6b33a
     home: src/babylon/data/reference/economy/national_opening_census_v13.json.gz
     material_relation: >-
       Part of PER-371: the persons, jobs and wages of the twelve-trade opening,

@@ -1,0 +1,47 @@
+ADR473_nobody_lives_where_nobody_was_counted:
+  status: accepted
+  date: '2026-12-24'
+  title: A place whose residents no source counts opens with nobody living there, so the Minor Outlying Islands have no households, workplaces or money
+  issue: PER-405
+  evidence_class: Derived (the world reference's own "not published")
+  authority:
+    - >-
+      ADR075 (the data constitution): a figure a source does not hold is said
+      to be missing, "never fabricated precision".
+    - >-
+      Coordinator, 2026-12-24, told to the Director, who can overrule it: open
+      the place with nobody living there, or leave it out of the places that
+      hold households, whichever touches less.
+  context: |
+    The United Nations' population tables have no row for the United States
+    Minor Outlying Islands. The national opening of 2026-10-01 (32df154f1,
+    cd32217af) gave them 50 "temporary game residents", stated as Designed in
+    `defines.toml` and in the design report of 2026-09-20. No ruling asked for
+    them. 19 of the 50 opened with a job, one at least in each of twelve
+    trades, too few to run most of them. Their jobs went, and in a game of 72
+    periods with the hunger rule in review (pull request 1381) 21 of them
+    starved.
+
+    It was the only place that opened on a made-up count. The seven other
+    areas the tables leave out (Antarctica, Bouvet, the British Indian Ocean
+    Territory, South Georgia, the French Southern Territories, Heard and
+    McDonald, Pitcairn) already added nobody to their regions. Every county's
+    residents are published. Finland's published total is split between the
+    European Union and the rest of Europe for Aland by a Designed share, which
+    adds nobody.
+  decision: |
+    R1. The opening makes households, workplaces and accounts only for the
+    dependencies whose persons a source counts. The setting
+    `missing_population_game_persons` is gone, and so is the rule that put one
+    person in every trade of a place too small for its mix.
+
+    R2. The islands stay on the map and in the routes, with nobody to send
+    goods to. When a source counts residents there, they open like any other
+    dependency.
+  consequences: |
+    Five dependencies hold households in place of six. The rebuilt scenario's
+    census was taken again and its figures written again by its builder: only
+    the setting and its note changed, and no figure the game reads. The recorded openings lose the rows of the place.
+  related:
+    - ADR075_data_constitution
+    - ADR395_a_dependency_buys_outside_when_its_own_maker_is_short

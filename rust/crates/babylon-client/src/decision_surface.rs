@@ -21,13 +21,15 @@ pub enum SurfaceId {
     ArchiveWiki,
     /// The class hypergraph of one county (ADR342), in the Classes workspace.
     ClassHypergraph,
+    /// The money and the work of the whole country, on two maps over each other.
+    Circulation,
     /// The small test economy's own scene, opened by `--small-world`.
     SmallWorld,
 }
 
 impl SurfaceId {
     /// Complete closed set used by the manifest-exhaustiveness sentinel.
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 9] = [
         Self::TitleLockup,
         Self::CountyDossier,
         Self::ObserverShell,
@@ -35,6 +37,7 @@ impl SurfaceId {
         Self::OrganizerWorkspace,
         Self::ArchiveWiki,
         Self::ClassHypergraph,
+        Self::Circulation,
         Self::SmallWorld,
     ];
 }
@@ -49,6 +52,7 @@ impl fmt::Display for SurfaceId {
             Self::OrganizerWorkspace => "organizer-workspace",
             Self::ArchiveWiki => "archive-wiki",
             Self::ClassHypergraph => "class-hypergraph",
+            Self::Circulation => "circulation",
             Self::SmallWorld => "small-world",
         })
     }
@@ -425,6 +429,26 @@ pub const SHIPPED_SURFACE_MANIFEST: &[DecisionSurfaceContract] = &[
         archive_subjects: &["county/<geoid>", "workplace/<actor>"],
         admin_debug_exempt: false,
     },
+    DecisionSurfaceContract {
+        id: SurfaceId::Circulation,
+        role: DecisionSurfaceRole::Observer,
+        decision_question: Some("Where does the money go, where does it stand still, and where does work run short?"),
+        visible_signals: &[
+            "the dollars that moved between every two places in the period, by what they were for",
+            "the cash the businesses of each place held when the period opened and closed",
+            "how many periods of sales the goods in stock of each place would last",
+            "the people at work and the people looking for work at the workplaces of each place",
+        ],
+        visible_uncertainty: &[
+            "payments with the same way to go share a line on the map, so a line is all that passes there",
+            "companies that stand in no one place are told in words and drawn nowhere",
+        ],
+        fog_requirements: &["the whole country's payments and books show in the full view alone"],
+        actions: INVESTIGATE_SEALED,
+        expected_receipts: &["the settled payments, the books and the staffing of one committed period"],
+        archive_subjects: &["county/<geoid>"],
+        admin_debug_exempt: false,
+    },
     gameplay_surface(
         SurfaceId::CountyDossier,
         "What is true here, and what would Investigation reveal?",
@@ -592,7 +616,7 @@ mod tests {
             .decision_question
             .is_some_and(|question| question.ends_with('?')));
         assert!(SurfaceId::ALL.contains(&SurfaceId::ArchiveWiki));
-        assert_eq!(SurfaceId::ALL.len(), 8);
+        assert_eq!(SurfaceId::ALL.len(), 9);
         assert!(
             !contract.satisfies_gameplay_gate(),
             "no wiki display claims a gameplay gate before Gate 5"

@@ -4,8 +4,8 @@
 use super::ui::OrganizerAction;
 use super::{
     abroad, campaign, closing_report, contact, detention, doctrine, election_notice, government,
-    off_the_books, organize_sites, prisons, strike_fund, strike_sites, tenants, OrganizerClient,
-    OrganizerInspector,
+    land, off_the_books, organize_sites, prisons, strike_fund, strike_sites, tenants,
+    OrganizerClient, OrganizerInspector,
 };
 use crate::observer::ObserverSession;
 
@@ -29,6 +29,7 @@ pub(super) fn control_visible(
         .or_else(|| contact::control_visible(action, client, session, open))
         .or_else(|| abroad::control_visible(action, client, session, open))
         .or_else(|| prisons::control_visible(action, client, session, open))
+        .or_else(|| land::control_visible(action, client, session, open))
 }
 
 /// Whether `reading` has something to read now, or `None` for a reading that is not one of these.
@@ -54,6 +55,7 @@ pub(super) fn has_entry(
         OrganizerInspector::Prisons | OrganizerInspector::PrisonRoll => {
             Some(prisons::has_entry(client, session))
         }
+        OrganizerInspector::Land => Some(land::has_entry(client, session)),
         _ => None,
     }
 }
@@ -79,6 +81,7 @@ pub(super) const fn has_own_control(action: OrganizerAction) -> bool {
                 | OrganizerInspector::Abroad
                 | OrganizerInspector::Prisons
                 | OrganizerInspector::PrisonRoll
+                | OrganizerInspector::Land
         )
     )
 }

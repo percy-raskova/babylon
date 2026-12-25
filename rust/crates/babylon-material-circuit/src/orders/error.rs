@@ -1,7 +1,7 @@
 //! Why orders are refused. A typed enum of its own: `MaterialCircuitError`'s code table is not touched.
 
 use crate::{
-    AccountId, FinalDemandPrincipalId, MaterialCircuitError, OrganizationAccountId, SiteId,
+    AccountId, FinalDemandPrincipalId, GoodId, MaterialCircuitError, OrganizationAccountId, SiteId,
     StaffingMemberId, StaffingPoolId, UnitId,
 };
 use babylon_kernel::currency::Currency;
@@ -162,6 +162,11 @@ pub enum PeriodOrderError {
         /// The site named.
         site_id: SiteId,
     },
+    /// A harvest from common land of nothing, or of a good that no household there needs (ADR441).
+    NoHarvest {
+        /// The good.
+        good_id: GoodId,
+    },
     /// A kind of order not built yet; lifted task by task.
     NotBuilt(OrderKind),
 }
@@ -288,6 +293,12 @@ impl Display for PeriodOrderError {
                 write!(
                     f,
                     "the floor of {pool_id:?} names {site_id:?}, which is not its site"
+                )
+            }
+            Self::NoHarvest { good_id } => {
+                write!(
+                    f,
+                    "a harvest of {good_id:?} is of nothing or feeds no one there"
                 )
             }
             Self::NotBuilt(kind) => write!(f, "orders of the kind {kind:?} are not built yet"),

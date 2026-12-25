@@ -717,6 +717,28 @@ fn tell_prisons(scope: &Scope, period: u64, bulletin: &mut Bulletin) {
     );
 }
 
+/// The news of the places beside the county: the regions abroad, the jails and prisons, and the land.
+fn tell_places(scope: &Scope, period: u64, bulletin: &mut Bulletin) {
+    tell_abroad(scope, period, bulletin);
+    tell_prisons(scope, period, bulletin);
+    tell_land(scope, period, bulletin);
+}
+
+/// Once a year, what farming has done to the soil, with the way to the places it wore most.
+fn tell_land(scope: &Scope, period: u64, bulletin: &mut Bulletin) {
+    let page = super::land::page_at(&scope.client, period);
+    let Some(news) = page.and_then(super::land::news) else {
+        return;
+    };
+    bulletin.tell(&news);
+    bulletin.link(
+        &scope.session,
+        period,
+        "Read what the land has left".into(),
+        Destination::Detail(DispatchDestination::Inspector(OrganizerInspector::Land)),
+    );
+}
+
 pub(super) fn bulletin(scope: &Scope) -> Bulletin {
     let Some(dispatch) = workspace::dispatch(&scope.client, scope.session.viewed_tick) else {
         return Bulletin {
@@ -746,8 +768,7 @@ pub(super) fn bulletin(scope: &Scope) -> Bulletin {
     bulletin.tell_all(&homes.strikes);
     let pay_cuts = live.map(super::pay_cuts::news).unwrap_or_default();
     bulletin.tell_all(&pay_cuts.ours);
-    tell_abroad(scope, dispatch.period, &mut bulletin);
-    tell_prisons(scope, dispatch.period, &mut bulletin);
+    tell_places(scope, dispatch.period, &mut bulletin);
     bulletin.tell(&presentation::dispatch_practices(&dispatch));
     if let Some(news) = live.and_then(super::strike_sites::standing_news) {
         bulletin.tell(&news);

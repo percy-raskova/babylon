@@ -1,10 +1,11 @@
 //! The orders themselves. Each row is one act asked of one period's close (ADR323, PF1 to PF3, PF12, PF13, PF18).
 
 use crate::{
-    AccountId, FinalDemandPrincipalId, OrganizationAccountId, SiteId, StaffingMemberId,
+    AccountId, FinalDemandPrincipalId, GoodId, OrganizationAccountId, SiteId, StaffingMemberId,
     StaffingPoolId, UnitId,
 };
 use babylon_kernel::currency::Currency;
+use babylon_kernel::economic_location::EconomicLocation;
 
 /// The orders of one period. Canonical: every list is sorted by its key and holds no key twice (`validate` refuses
 /// otherwise). Designed (ADR323): the lists and their keys are this plan's.
@@ -33,6 +34,8 @@ pub struct PeriodOrders {
     /// Key `(payer, organization, member_id)`: a group's shares at several workplaces each have a row (ADR360 R5).
     /// A payer and organization are here or in `wage_shares`, never both (ADR348).
     pub share_dues: Vec<ShareDuesOrder>,
+    /// Key `(location, good_id, unit_id)` (ADR441).
+    pub common_harvests: Vec<CommonHarvestOrder>,
 }
 
 impl PeriodOrders {
@@ -51,6 +54,7 @@ impl PeriodOrders {
             organization_payments: Vec::new(),
             withheld_hours: Vec::new(),
             share_dues: Vec::new(),
+            common_harvests: Vec::new(),
         }
     }
 
@@ -67,6 +71,7 @@ impl PeriodOrders {
             && self.organization_payments.is_empty()
             && self.withheld_hours.is_empty()
             && self.share_dues.is_empty()
+            && self.common_harvests.is_empty()
     }
 }
 
@@ -217,4 +222,21 @@ pub struct ShareDuesOrder {
     pub hours: u64,
     /// Basis points, 1 to `10_000`.
     pub share_bps: u16,
+}
+
+/// Goods grown on common land (ADR441), handed to the households of the place where they were grown: first to those
+/// that would go without the good this period, by what each is short of, and what is over to all that need it, by
+/// their need. Nobody pays and nobody is paid.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CommonHarvestOrder {
+    /// Where the households live.
+    pub location: EconomicLocation,
+    /// The good grown.
+    pub good_id: GoodId,
+    /// Its unit.
+    pub unit_id: UnitId,
+    /// How much was grown, at least one unit.
+    pub quantity: u64,
+    /// The hours of work that grew it, which stay in the food as any work stays in what it makes.
+    pub hours: u64,
 }

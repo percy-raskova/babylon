@@ -444,7 +444,7 @@ fn check_household_period(
     check_household_frame(cursor, source, id, &output.stdout);
     let report: Value = serde_json::from_slice(&output.stdout).expect("household period JSON");
     assert_eq!(report["household"], household);
-    assert_eq!(report["version"], 3);
+    assert_eq!(report["version"], 4);
     assert_eq!(report["opening_role"]["budget"], "no-earner-nonowner");
     assert_eq!(
         report["opening_role"]["authored_subject"],

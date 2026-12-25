@@ -1247,7 +1247,7 @@ CREATE INDEX graph_vector_exact_access_v1 ON babylon_state.graph_node_vector_v1 
 CREATE TABLE babylon_state.graph_node_manifest_v1 (
  campaign_id uuid NOT NULL, resolve_tick bigint NOT NULL CHECK(resolve_tick>=1),
  node_count bigint NOT NULL CHECK(node_count BETWEEN 0 AND 262144),
- f64_count bigint NOT NULL CHECK(f64_count BETWEEN 0 AND 524288),
+ f64_count bigint NOT NULL CHECK(f64_count BETWEEN 0 AND 1048576),
  node_chunks bigint NOT NULL CHECK(node_chunks>=0), f64_chunks bigint NOT NULL CHECK(f64_chunks>=0),
  PRIMARY KEY(campaign_id,resolve_tick),
  FOREIGN KEY(campaign_id,resolve_tick) REFERENCES babylon_state.tick_commit DEFERRABLE INITIALLY DEFERRED
@@ -1430,7 +1430,7 @@ END $$;
 CREATE CONSTRAINT TRIGGER graph_node_marker_complete_v1 AFTER INSERT ON babylon_state.tick_commit DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION babylon_state.graph_node_marker_complete_v1();
 -- committed_material_tick_v4: every period keeps the nine component digests of its stable
 -- graph (row count, body bytes and SHA-256 of the v1 graph rows of each kind); only the tail
--- and the period before it keep the whole graph, as one zstd keyframe of its canonical bytes.
+-- and the period before it keep the whole graph, as one zstd keyframe of its stored form.
 -- Committing period T deletes the keyframes older than T-1 in the marker's transaction.
 CREATE TABLE babylon_state.graph_component_digest_v1 (
     campaign_id uuid NOT NULL,
@@ -1445,7 +1445,7 @@ CREATE TABLE babylon_state.graph_component_digest_v1 (
 CREATE TABLE babylon_state.graph_keyframe_v1 (
     campaign_id uuid NOT NULL,
     resolve_tick bigint NOT NULL CHECK (resolve_tick >= 1),
-    codec smallint NOT NULL CHECK (codec = 1),
+    codec smallint NOT NULL CHECK (codec = 2),
     decoded_length bigint NOT NULL CHECK (decoded_length BETWEEN 0 AND 134217728),
     decoded_sha256 bytea NOT NULL CHECK (octet_length(decoded_sha256) = 32),
     frame bytea NOT NULL CHECK (octet_length(frame) BETWEEN 1 AND 135266304),
@@ -2671,27 +2671,31 @@ DECLARE
     admitted integer;
 BEGIN
     PERFORM babylon_state.economic_reference_lock_v1(NEW.campaign_id);
-    INSERT INTO babylon_state.labor_movement_roster_v1
-    SELECT NEW.campaign_id,NEW.resolve_tick,n.block_ordinal,n.last_ordinal
-    FROM (SELECT DISTINCT k/256 AS block_ordinal
-          FROM unnest(NEW.source_node||NEW.destination_node) AS e(k)) AS required
-    JOIN babylon_state.labor_node_block_v1 n USING(block_ordinal)
-    WHERE n.campaign_id=NEW.campaign_id AND n.resolve_tick=NEW.resolve_tick
-    ORDER BY n.block_ordinal ON CONFLICT DO NOTHING;
-    WITH required AS MATERIALIZED (
-        SELECT k/256 AS block_ordinal,min(k) AS first_used,max(k) AS last_used
-        FROM unnest(NEW.source_node||NEW.destination_node) AS e(k) GROUP BY k/256
-    ), locked AS MATERIALIZED (
-        SELECT a.block_ordinal FROM required r JOIN babylon_state.labor_movement_roster_v1 a USING(block_ordinal)
-        WHERE (a.campaign_id,a.resolve_tick)=(NEW.campaign_id,NEW.resolve_tick)
-          AND r.first_used>=0 AND r.last_used<=a.last_ordinal
-        ORDER BY a.block_ordinal FOR KEY SHARE OF a
-    )
-    SELECT (SELECT count(*) FROM required),(SELECT count(*) FROM locked) INTO needed,admitted;
-    IF needed<>admitted THEN
-        RAISE foreign_key_violation USING MESSAGE='unresolved labor movement node';
-    END IF;
-    RETURN NEW;
+    -- Nearly every block names nodes that earlier blocks of its period already brought into the roster, so
+    -- the roster is asked first and the period's nodes are read only for what it lacks.
+    FOR attempt IN 1..2 LOOP
+        WITH required AS MATERIALIZED (
+            SELECT k/256 AS block_ordinal,min(k) AS first_used,max(k) AS last_used
+            FROM unnest(NEW.source_node||NEW.destination_node) AS e(k) GROUP BY k/256
+        ), locked AS MATERIALIZED (
+            SELECT a.block_ordinal FROM required r JOIN babylon_state.labor_movement_roster_v1 a USING(block_ordinal)
+            WHERE (a.campaign_id,a.resolve_tick)=(NEW.campaign_id,NEW.resolve_tick)
+              AND r.first_used>=0 AND r.last_used<=a.last_ordinal
+            ORDER BY a.block_ordinal FOR KEY SHARE OF a
+        )
+        SELECT (SELECT count(*) FROM required),(SELECT count(*) FROM locked) INTO needed,admitted;
+        IF needed=admitted THEN
+            RETURN NEW;
+        END IF;
+        INSERT INTO babylon_state.labor_movement_roster_v1
+        SELECT NEW.campaign_id,NEW.resolve_tick,n.block_ordinal,n.last_ordinal
+        FROM (SELECT DISTINCT k/256 AS block_ordinal
+              FROM unnest(NEW.source_node||NEW.destination_node) AS e(k)) AS required
+        JOIN babylon_state.labor_node_block_v1 n USING(block_ordinal)
+        WHERE n.campaign_id=NEW.campaign_id AND n.resolve_tick=NEW.resolve_tick
+        ORDER BY n.block_ordinal ON CONFLICT DO NOTHING;
+    END LOOP;
+    RAISE foreign_key_violation USING MESSAGE='unresolved labor movement node';
 END $$;
 CREATE TRIGGER labor_movement_nodes_v1
 BEFORE INSERT OR UPDATE OF campaign_id,resolve_tick,source_node,destination_node ON babylon_state.labor_movement_block_v1

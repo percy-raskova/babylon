@@ -254,6 +254,14 @@ consumer = "rust/crates/babylon-persistence/src/economic_catalog/preset.rs::nati
 effect = "A region abroad held by rulers on a cut breaks away once its movement's hours over the police's pass the part of their own work that going along leaves its people, and then sends the country nothing (ADR392). The class screen's imperial rent falls with it, and the period's news says which region and why (feature/world-abroad)."
 
 [[subsystem]]
+id = "rule/national/soil"
+kind = "rule-file"
+status = "live"
+producer = "content/scenarios/national/soil.bsl"
+consumer = "rust/crates/babylon-persistence/src/economic_catalog/preset.rs::national/soil.bsl"
+effect = "Farming wears each place's soil faster than soil forms where the survey measured it so, part of it for good, and the same food then takes more hours: food costs, hiring and imports move with it (ADR440)."
+
+[[subsystem]]
 id = "rule/national/food-stamps"
 kind = "rule-file"
 status = "live"
@@ -311,15 +319,6 @@ kind = "rule-file"
 status = "test-only"
 producer = "rust/crates/babylon-tick/content/rules/dispossession.bsl"
 effect = "Dispossession of households from their means of life."
-reason = "Only #[cfg(test)] code, integration tests and the bsl-fuel-report dev binary include it; not in the national roster (preset.rs). Its rules bind Python-era node types the national graph does not declare: port to the national vocabulary, add governed attribution, append to the roster."
-tracking = "wiring workstream (no PER issue yet)"
-
-[[subsystem]]
-id = "rule/theory/metabolism"
-kind = "rule-file"
-status = "test-only"
-producer = "rust/crates/babylon-tick/content/rules/metabolism.bsl"
-effect = "Metabolic rift: the economy's draw on nature."
 reason = "Only #[cfg(test)] code, integration tests and the bsl-fuel-report dev binary include it; not in the national roster (preset.rs). Its rules bind Python-era node types the national graph does not declare: port to the national vocabulary, add governed attribution, append to the roster."
 tracking = "wiring workstream (no PER issue yet)"
 
@@ -460,8 +459,8 @@ id = "phase/metabolism"
 kind = "phase"
 status = "live"
 producer = "rust/crates/babylon-tick/src/phase_order.rs::metabolism"
-consumer = "content/scenarios/national/material-cycle.bsl::metabolism"
-effect = "The material period runs at the boundary after metabolism, closing the Material Base."
+consumer = "content/scenarios/national/soil.bsl::metabolism"
+effect = "Before the material period: what the last harvest did to each place's soil (ADR440). The material period then runs at the boundary after metabolism, closing the Material Base."
 
 [[subsystem]]
 id = "phase/ooda"
@@ -1060,6 +1059,22 @@ status = "live"
 producer = "rust/crates/babylon-tick/src/prisons.rs::publish"
 consumer = "rust/crates/babylon-client/src/organizer/prisons.rs::news"
 effect = "The period's news tells where people held have risen, how many, what stands with them outside, and how it ended. The board Jails and prisons lists every place with who is held, the officers for its posts, and who came and went, and sends our members' hours to the people held there or to their families (ADR452). How many are organized inside shows where our members work and in the full view."
+
+[[subsystem]]
+id = "feature/land"
+kind = "feature"
+status = "live"
+producer = "rust/crates/babylon-tick/src/farmland.rs::publish"
+consumer = "rust/crates/babylon-client/src/organizer/land.rs::news"
+effect = "Once a year the news says how much soil the country's farming lost, how much more work the same food takes, and how much of other people's soil the food bought abroad cost (ADR440). The board The land lists the most worn places here, Michigan and the twelve regions abroad, each with the soil it has left and the most it can come back to."
+
+[[subsystem]]
+id = "feature/common-land"
+kind = "feature"
+status = "live"
+producer = "rust/crates/babylon-client/src/organizer/land.rs::controls"
+consumer = "rust/crates/babylon-tick/src/farmland.rs::common_harvest"
+effect = "The board The land sends the organization's members to tend common land and brings them back (ADR441). Each hour they give puts back the soil that an hour of the state's farm work wears, up to the most it can come back to, and grows food by hand that goes first to the county's households that would go without. A proven movement can win over whoever it feeds. The board says the hours given, the tons put back against those lost, and the food grown."
 
 [[subsystem]]
 id = "feature/class-webs"

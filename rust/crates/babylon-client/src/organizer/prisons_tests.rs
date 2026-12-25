@@ -8,8 +8,8 @@ use babylon_persistence::runtime_session::{
     PrisonOrganizing, PrisonRow, PrisonStanding, PrisonsPage,
 };
 use babylon_practice_contract::{
-    OrganizerChoice, OrganizerPrisonHours, OrganizerPrisonNotice, OrganizerPrisonWork,
-    OrganizerRefusal, StreetPolicing,
+    OrganizerChoice, OrganizerCommonLand, OrganizerMemberHours, OrganizerPrisonHours,
+    OrganizerPrisonNotice, OrganizerPrisonWork, OrganizerRefusal, StreetPolicing,
 };
 use bevy::prelude::*;
 
@@ -413,6 +413,44 @@ fn the_rows_draft_an_order_for_each_place_and_call_the_members_back() {
         "the order that stands is not offered again"
     );
     assert_eq!(shown.len(), every.len());
+}
+
+#[test]
+fn the_review_of_an_order_names_the_order_it_ends() {
+    let app = fixture(
+        Some(two_places()),
+        Some(work(1, OrganizerPrisonHours::Study)),
+    );
+    let client = app.world().resource::<OrganizerClient>();
+    let mut view = client.view.clone().expect("the view");
+    let to = |to| OrganizerChoice::SendMembers { to };
+    let prison = |prison, to| OrganizerChoice::SendToPrison {
+        work: Some(work(prison, to)),
+    };
+    let place = prisons::name(view.prison_work.as_ref(), 1);
+    let ends = format!("\nThis order ends their work with the people held at {place}\n");
+    for choice in [
+        to(OrganizerMemberHours::CommonLand),
+        to(OrganizerMemberHours::Doors),
+        prison(1, OrganizerPrisonHours::Families),
+        prison(2, OrganizerPrisonHours::Study),
+    ] {
+        let review = presentation::approach(&view, choice);
+        assert!(review.contains(&ends), "{review}");
+    }
+
+    view.prison_work.as_mut().expect("the notice").work = None;
+    let order = prison(2, OrganizerPrisonHours::Study);
+    let says_nothing = presentation::approach(&view, order);
+    assert!(!says_nothing.contains("ends"), "{says_nothing}");
+    view.common_land = Some(OrganizerCommonLand {
+        ordered: true,
+        hours: 0,
+        members: true,
+    });
+    let review = presentation::approach(&view, order);
+    let ends = "\nThis order ends their work on common land\n";
+    assert!(review.contains(ends), "{review}");
 }
 
 #[test]

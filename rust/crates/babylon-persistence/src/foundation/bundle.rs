@@ -214,7 +214,7 @@ impl CampaignFoundation {
             .map_err(|_| RustPersistenceRuntimeError::ReplaySource)?;
         let stable_graph_bytes = copy_bytes(
             "campaign foundation stable graph bytes",
-            stable_graph.canonical_bytes(),
+            stable_graph.stored_bytes(),
         )?;
         let world_register_bytes = copy_bytes(
             "campaign foundation world register bytes",
@@ -278,7 +278,7 @@ impl CampaignFoundation {
     /// foundation). Re-loading the bundle's scenario — with its declaration
     /// prelude, exactly as session hydration does — into a disposable graph
     /// and sealing it with its own authored identities reproduces the
-    /// session's stable-graph canonical bytes if and only if the bundle
+    /// session's stable-graph stored bytes if and only if the bundle
     /// describes the session's world.
     fn verify_bundle_scenario_reproduces_session_graph(
         session: &ReplayTickSession<HypergraphStore>,
@@ -316,7 +316,7 @@ impl CampaignFoundation {
         let captured = session
             .stable_graph_state()
             .map_err(|_| RustPersistenceRuntimeError::ReplaySource)?;
-        if reloaded.canonical_bytes() != captured.canonical_bytes()
+        if reloaded.stored_bytes() != captured.stored_bytes()
             || resolver.manifest().canonical_bytes() != session.resolver_manifest_bytes()
         {
             return Err(RustPersistenceRuntimeError::FoundationScenarioMismatch);
@@ -337,7 +337,7 @@ impl CampaignFoundation {
             .world_registers()
             .map_err(|_| RustPersistenceRuntimeError::ReplaySource)?;
         if session.completed_tick() != 0
-            || graph.canonical_bytes() != self.stable_graph_bytes
+            || graph.stored_bytes() != self.stable_graph_bytes
             || world.canonical_bytes() != self.world_register_bytes
             || session.resolver_manifest_bytes() != self.resolver_manifest_bytes
             || session.prepared_environment_bytes() != self.prepared_environment_bytes
@@ -411,7 +411,7 @@ impl CampaignFoundation {
         })
     }
 
-    /// Borrow the exact stable graph bytes.
+    /// Borrow the exact stored stable graph bytes, which `StableGraphState::decode` reads.
     #[must_use]
     pub fn stable_graph_bytes(&self) -> &[u8] {
         &self.stable_graph_bytes

@@ -39,8 +39,10 @@ use super::AgencyPaidReceipt;
 use super::EngagementOffer;
 use crate::public_venue::AdmittedPublicVenueSource;
 use babylon_graph::stable_element::StableElementResolver;
+use babylon_kernel::economic_location::EconomicLocation;
 use babylon_material_circuit::AdjustmentReceipt;
 use babylon_material_circuit::AgencyObservationFundingReceipt;
+use babylon_material_circuit::CommonHarvestReceipt;
 use babylon_material_circuit::CompanyBasisMovement;
 use babylon_material_circuit::FundPaymentReceipt;
 use babylon_material_circuit::HouseholdLifecycleReceipt;
@@ -889,6 +891,12 @@ impl MaterialWorldRegister {
     ) -> Result<Self, MaterialWorldError> {
         self.county_review = Some(register);
         self.rebuild_binding(catalog, resolver)
+    }
+
+    /// The county the campaign's organization works in, where it has an organization that has one.
+    pub(crate) fn organized_county(&self) -> Option<EconomicLocation> {
+        let config = self.organizer_config()?;
+        doctrine_purchase::home_county(&self.state, config).map(EconomicLocation::County)
     }
 
     #[must_use]
@@ -2801,6 +2809,11 @@ macro_rules! encode_receipt_family_rows {
                 $tick,
                 &mut $bytes,
             )?,
+            51 => super::order_receipt::encode_common_harvests(
+                &babylon_material_circuit::common_harvests_of(&$source.orders),
+                $tick,
+                &mut $bytes,
+            )?,
             _ => unreachable!("the material receipt family tags are closed"),
         }
     };
@@ -3024,6 +3037,7 @@ fn receipt_families(
             super::order_receipt::fund_payments_of(&transition.orders).len(),
             super::order_receipt::wage_shares_of(&transition.orders).len(),
             super::order_receipt::organization_payments_of(&transition.orders).len(),
+            babylon_material_circuit::common_harvests_of(&transition.orders).len(),
         ])
         .zip(format.widths().iter().copied())
         .collect();
@@ -3102,6 +3116,7 @@ fn validate_workforce_joins(
         &super::order_receipt::organization_payments_of(&transition.orders),
         &transition.money_transfers,
     )?;
+
     workforce_receipt::validate_join(
         &transition.resident_workforce_attrition,
         &transition.staffing_members,
@@ -3209,6 +3224,11 @@ pub fn encode_material_receipts(
         tick,
     )?;
     household_time_receipt::validate_state(&transition.state, &transition.household_time)?;
+    super::order_receipt::validate_common_harvests(
+        &babylon_material_circuit::common_harvests_of(&transition.orders),
+        &transition.household_consumption,
+        tick,
+    )?;
     encode_receipt_families(transition, &agency_paid, format, &families, tick)
 }
 
@@ -3240,6 +3260,9 @@ pub struct MaterialTickReceipts {
     /// The organization payments by order this period (PER-385: bail), in organization and payee order; empty
     /// unless format 24.
     pub organization_payments: Vec<OrganizationPaymentReceipt>,
+    /// What each household took of the food grown on common land this period (ADR441), in household, good and
+    /// unit order; empty unless format 24.
+    pub common_harvests: Vec<CommonHarvestReceipt>,
     pub public_budgets: Vec<PublicBudgetReceipt>,
     pub taxes: Vec<TaxReceipt>,
     pub distributions: Vec<DistributionReceipt>,
@@ -3401,6 +3424,7 @@ pub fn decode_material_receipts(bytes: &[u8]) -> Result<MaterialTickReceipts, Ma
         fund_payments: Vec::new(),
         wage_shares: Vec::new(),
         organization_payments: Vec::new(),
+        common_harvests: Vec::new(),
     };
     for (index, &width) in format.widths().iter().enumerate() {
         let tag = u8::try_from(index + 1).map_err(|_| MaterialWorldError::Arithmetic)?;
@@ -3476,6 +3500,7 @@ pub fn decode_material_receipts(bytes: &[u8]) -> Result<MaterialTickReceipts, Ma
             49 => result.fund_payments.try_reserve_exact(count),
             50 => result.wage_shares.try_reserve_exact(count),
             51 => result.organization_payments.try_reserve_exact(count),
+            52 => result.common_harvests.try_reserve_exact(count),
 
             _ => return Err(MaterialWorldError::Wire),
         }
@@ -3519,6 +3544,12 @@ pub fn decode_material_receipts(bytes: &[u8]) -> Result<MaterialTickReceipts, Ma
                 51 => result.organization_payments.push(
                     super::order_receipt::decode_organization_payment(&mut cursor, resolve_tick)?,
                 ),
+                52 => result
+                    .common_harvests
+                    .push(super::order_receipt::decode_common_harvest(
+                        &mut cursor,
+                        resolve_tick,
+                    )?),
                 41 => result
                     .resident_workforce_attrition
                     .push(super::lifecycle_receipt::decode_attrition(&mut cursor)?),
@@ -3825,6 +3856,11 @@ pub fn decode_material_receipts(bytes: &[u8]) -> Result<MaterialTickReceipts, Ma
     super::order_receipt::validate_organization_payments(
         &result.organization_payments,
         &result.money_transfers,
+        resolve_tick,
+    )?;
+    super::order_receipt::validate_common_harvests(
+        &result.common_harvests,
+        &result.household_consumption,
         resolve_tick,
     )?;
     let withheld = super::order_receipt::validate_join(

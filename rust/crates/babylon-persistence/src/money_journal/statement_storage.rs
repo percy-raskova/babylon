@@ -3,25 +3,14 @@ use super::payment_storage::Admission;
 use super::statement_integrity::SiteEvidence;
 use super::statement_lines::Lines;
 use super::stock_storage;
-use super::JournalError;
-use crate::economic_content::EconomicContentHandle;
-use crate::economic_flows::EconomicPaymentPeriod;
+use super::{JournalError, PeriodRecords, RecordedPeriod};
 use crate::identity::CampaignId;
 use crate::qualification_audit::trade;
-use crate::site_financial_statements::SiteAccountingPeriod;
 use babylon_material_circuit::SiteId;
 use postgres::{Statement, Transaction};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
-
-pub(crate) struct JournalPeriodSource {
-    pub foundation: EconomicContentHandle,
-    pub payments: EconomicPaymentPeriod,
-    pub accounting: SiteAccountingPeriod,
-    /// All admitted sites, including physical-control sites without stock at either boundary.
-    pub sites: Vec<SiteId>,
-}
 
 pub(super) struct SiteBinding {
     pub directory: Vec<u8>,
@@ -130,11 +119,8 @@ impl Table {
 
     fn sql(self, admission: Admission) -> String {
         if matches!(self, Self::LaborMovement) {
-            return match admission {
-                Admission::Verify => include_str!("labor_movement_verify.sql"),
-                _ => include_str!("labor_movement_insert.sql"),
-            }
-            .to_owned();
+            // `labor_storage` stores them as arrays; only the comparison comes this way.
+            return include_str!("labor_movement_verify.sql").to_owned();
         }
         let (table, keys) = self.relation();
         if matches!(self, Self::LaborNode) && admission != Admission::Verify {
@@ -269,24 +255,24 @@ impl Batch<'_, '_> {
 
 pub(super) fn publish(
     tx: &mut Transaction<'_>,
-    source: &JournalPeriodSource,
+    source: &PeriodRecords,
+    sites: &[SiteId],
     keys: &BTreeMap<SiteId, i32>,
     admission: Admission,
 ) -> Result<SiteBinding, JournalError> {
     let period = &source.accounting;
-    let receipts = &source.payments.source;
-    let campaign = receipts.campaign_id;
+    let RecordedPeriod {
+        campaign_id: campaign,
+        identity,
+    } = &source.period;
+    let campaign = *campaign;
     let tick = period.resolve_tick;
     let monetary = period.statements.is_some();
-    if tick != receipts.identity.resolve_tick() {
+    if tick != identity.resolve_tick() {
         return Err(JournalError::Projection);
     }
     if let Some(rows) = &period.statements {
-        if !rows
-            .iter()
-            .map(|row| row.site_id)
-            .eq(source.sites.iter().copied())
-        {
+        if !rows.iter().map(|row| row.site_id).eq(sites.iter().copied()) {
             return Err(JournalError::Projection);
         }
     }
@@ -294,13 +280,12 @@ pub(super) fn publish(
     let evidence = SiteEvidence {
         campaign,
         tick,
-        foundation: receipts.identity.foundation_digest(),
-        content: *receipts.identity.tick_content_hash().as_bytes(),
-        receipts: receipts.identity.receipt_digest(),
+        foundation: identity.foundation_digest(),
+        content: *identity.tick_content_hash().as_bytes(),
+        receipts: identity.receipt_digest(),
     };
-    let directory = directory(source, &evidence)?;
-    let period_site_keys: Vec<_> = source
-        .sites
+    let directory = directory(source, sites, &evidence)?;
+    let period_site_keys: Vec<_> = sites
         .iter()
         .map(|id| keys.get(id).copied().ok_or(JournalError::Projection))
         .collect::<Result<_, _>>()?;
@@ -329,7 +314,7 @@ pub(super) fn publish(
         digest: Sha256::digest(&directory).into(),
         directory,
         monetary,
-        sites: i64::try_from(source.sites.len()).map_err(|_| JournalError::Range)?,
+        sites: i64::try_from(sites.len()).map_err(|_| JournalError::Range)?,
         stocks: i64::try_from(period.stocks.len()).map_err(|_| JournalError::Range)?,
     };
     if admission == Admission::Verify {
@@ -339,12 +324,12 @@ pub(super) fn publish(
 }
 
 fn directory(
-    source: &JournalPeriodSource,
+    source: &PeriodRecords,
+    sites: &[SiteId],
     evidence: &SiteEvidence,
 ) -> Result<Vec<u8>, JournalError> {
     // One ID and one digest per site, independent of the number of stock lines.
-    let length = source
-        .sites
+    let length = sites
         .len()
         .checked_mul(64)
         .filter(|len| *len < 1 << 30)
@@ -357,7 +342,7 @@ fn directory(
         .as_deref()
         .unwrap_or_default()
         .iter();
-    for &site in &source.sites {
+    for &site in sites {
         let count = stocks.iter().take_while(|s| s.site_id == site).count();
         let (positions, remaining) = stocks.split_at(count);
         bytes.extend_from_slice(&site.as_bytes());

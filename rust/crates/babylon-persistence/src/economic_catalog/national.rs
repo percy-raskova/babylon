@@ -11,7 +11,7 @@ use crate::national_economy::companies::{CompanyCapture, CompanyFinances};
 use crate::national_economy::grain::NationalGenerationWitness;
 use crate::national_economy::homes::HomesOpening;
 use crate::national_economy::street::StreetOpening;
-use crate::national_economy::{GameAbroadPolitics, GamePrisons, NationalGamePolicy};
+use crate::national_economy::{GameAbroadPolitics, GameLand, GamePrisons, NationalGamePolicy};
 use crate::national_economy::{NationalAidCapture, NationalSupportClaimant};
 use crate::national_household_allocation::HouseholdBudgetKey;
 use crate::national_household_refinement::NationalDetailPartition;
@@ -48,6 +48,8 @@ pub(super) struct NationalSources {
     pub(super) street: Option<StreetOpening>,
     /// Who holds the regions abroad, and what their movements open with (ADR392).
     pub(super) abroad_politics: Option<GameAbroadPolitics>,
+    /// Each place's farmland (ADR440).
+    pub(super) land: Option<GameLand>,
     /// The jails and prisons (ADR450).
     pub(super) prisons: Option<GamePrisons>,
     /// Authored foreground identities and counted background cohorts fixed at opening.
@@ -63,11 +65,12 @@ pub(super) struct NationalSources {
 }
 
 impl NationalSources {
-    /// Whether the roster holds the theory rules on the class bodies (ADR365) and those on the regions abroad (ADR392).
+    /// Whether the roster holds the theory rules on the class bodies (ADR365), those on the regions abroad (ADR392) and the soil's (ADR440).
     pub(super) const fn class_theory(&self) -> ClassTheory {
         ClassTheory::of(
             self.class_hypergraph,
             self.abroad_politics.as_ref(),
+            self.land.as_ref(),
             self.homes.is_some(),
             self.street.is_some(),
             self.prisons.as_ref(),
@@ -165,6 +168,7 @@ impl NationalSources {
                 homes: opening.homes,
                 street: opening.street,
                 abroad_politics: policy.abroad_politics.clone(),
+                land: policy.land.clone(),
                 prisons: policy.prisons.clone(),
                 detail: opening.detail,
                 counties,

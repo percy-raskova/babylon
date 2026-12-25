@@ -254,7 +254,19 @@ impl Race<'_> {
 
     fn members(&self) -> Sheet {
         let mut sheet = Sheet::named(CardStock::Ticket, "Our members' hours");
-        let (now, other, label) = match self.campaign.map(|campaign| campaign.members_to) {
+        let at_prison = self
+            .view
+            .prison_work
+            .as_ref()
+            .and_then(|notice| Some(super::prisons::name(Some(notice), notice.work?.prison)));
+        let on_land = self.view.common_land.is_some_and(|land| land.ordered);
+        // An order to a prison or to common land stands over the campaign's own.
+        let go = if on_land {
+            Some(OrganizerMemberHours::CommonLand)
+        } else {
+            self.campaign.map(|campaign| campaign.members_to)
+        };
+        let (now, other, label) = match go {
             Some(OrganizerMemberHours::Doors) => (
                 Some("They go to doors in our home district."),
                 OrganizerMemberHours::Workplaces,
@@ -265,10 +277,18 @@ impl Race<'_> {
                 OrganizerMemberHours::Doors,
                 "Send them to doors",
             ),
+            Some(OrganizerMemberHours::CommonLand) => (
+                Some("They tend common land."),
+                OrganizerMemberHours::Workplaces,
+                "Send them back to work",
+            ),
             None => (None, OrganizerMemberHours::Doors, "Send them to doors"),
         };
-        if let Some(now) = now {
-            sheet.lines.push((Glyph::Escort, now.into()));
+        let held = at_prison
+            .as_ref()
+            .map(|place| format!("They work with the people held at {place}, or their families."));
+        if let Some(now) = held.or_else(|| now.map(Into::into)) {
+            sheet.lines.push((Glyph::Escort, now));
         }
         if let Some(campaign) = self.campaign {
             let at_work = campaign
@@ -283,11 +303,15 @@ impl Race<'_> {
                 ),
             ));
         }
-        self.offer(
-            &mut sheet,
-            label,
-            OrganizerChoice::SendMembers { to: other },
-        );
+        if at_prison.is_some() {
+            sheet.acts.push((
+                "Bring them back".into(),
+                OrganizerAction::Choose(OrganizerChoice::SendToPrison { work: None }),
+            ));
+        } else {
+            let send = OrganizerChoice::SendMembers { to: other };
+            self.offer(&mut sheet, label, send);
+        }
         sheet
     }
 

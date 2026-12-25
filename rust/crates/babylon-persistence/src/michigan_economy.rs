@@ -561,8 +561,8 @@ mod tests {
         let resumed = advance_observation(&mut reopened);
         assert_eq!(next.tick_content_hash(), resumed.tick_content_hash());
         assert_eq!(
-            next.result_stable_graph().canonical_bytes(),
-            resumed.result_stable_graph().canonical_bytes()
+            next.result_stable_graph().stored_bytes(),
+            resumed.result_stable_graph().stored_bytes()
         );
         assert_eq!(
             next.material_state_rows().canonical_bytes(),

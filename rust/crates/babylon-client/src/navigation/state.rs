@@ -201,6 +201,8 @@ pub enum OrganizerInspector {
     Prisons,
     /// Every jail and prison, one by one: what the reading of the jails and prisons leaves behind a tap.
     PrisonRoll,
+    /// The land: how much soil each place's farming has left, and whose soil the country's food comes from (ADR440).
+    Land,
     /// Contact: the card table of an engagement with the State at the street, where the
     /// organizer loads a hand, plays it out against the State's dice or leaves it to the engine.
     Contact,

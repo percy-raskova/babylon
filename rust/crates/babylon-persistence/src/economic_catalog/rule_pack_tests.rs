@@ -18,6 +18,21 @@ pub(crate) const MOD_RULE: &str = r#"(rule mod-test/organization-period
     (update-node self organization/county-fips (set current-period))))
 "#;
 
+/// A mod that sums over every place's land and wears one.
+const MOD_LAND_RULE: &str = r#"(rule mod-test/dust
+  :role mechanic
+  :evidence designed
+  :material-basis "A test mod: where the whole world farms, the wind takes half of a place's soil."
+  :fuel 8192
+  (anchor :after metabolism)
+  (bindings
+    (binding soil :field land/soil)
+    (binding farmed :expr (fold sum (nodes NodeType/LAND) (field-of it land/batches))))
+  (when (> farmed 0))
+  (effects
+    (update-node self land/soil (set (floor (/ (- soil 0c) 2))))))
+"#;
+
 /// A mechanic a modder adds over the regions abroad: after period 1 Mexico sends nothing and China a quarter.
 const MOD_REGION_RULE: &str = r#"(rule mod-test/shut-two
   :role mechanic
@@ -160,9 +175,10 @@ fn an_added_intrinsic_is_refused() {
     assert_eq!(refusal.reason, RulePackReason::Intrinsic);
 }
 
-/// The game's roster: the class theory with the regions abroad and the prisons.
+/// The game's roster: the class theory with the regions abroad, the soil, the homes and the prisons.
 const GAME: ClassTheory = ClassTheory::Included {
     abroad: true,
+    land: true,
     homes: true,
     street: true,
     prisons: true,
@@ -245,6 +261,7 @@ fn the_game_keeps_its_class_theory_beside_its_prisons() {
     for (abroad, held) in [(true, true), (true, false), (false, true), (false, false)] {
         let pack = rules(ClassTheory::Included {
             abroad,
+            land: abroad,
             homes: true,
             street: true,
             prisons: held,
@@ -273,6 +290,16 @@ fn a_mod_may_change_the_prisons_of_the_game() {
     rule_pack::admit(&pack, &shipped, &declarations, None).expect("a mod over the prisons");
     let prisons = game_policy().prisons.expect("the game's prisons");
     assert_eq!(prisons.places.len(), rule_pack::PRISONS);
+}
+
+#[test]
+fn a_mod_may_change_the_soil_of_a_place() {
+    let shipped = preset::national_county_review_rules(NationalGraph::Companies, GAME);
+    let declarations = game_declarations();
+    let mut pack = shipped.clone();
+    pack.push(b'\n');
+    pack.extend_from_slice(MOD_LAND_RULE.as_bytes());
+    rule_pack::admit(&pack, &shipped, &declarations, None).expect("a mod over the places' land");
 }
 
 #[test]

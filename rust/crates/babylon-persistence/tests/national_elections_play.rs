@@ -10,6 +10,7 @@
 //! party affiliation, filed only once the petition holds the signatures the statute asks).
 //! `BABYLON_ELECTION_RELIEF_BPS` pledges county relief at that share of the unit price, which a
 //! seat then moves (ADR364 R24), and `BABYLON_ELECTION_CYCLE` runs for a later cycle than 2028's.
+//! `BABYLON_ELECTION_LAND_FROM` sends the members to common land from a period on (ADR441).
 //! Each period also prints the politics of the regions abroad, the country's people at work and where its workers
 //! stand, so the same play shows a movement at home while regions break away (ADR392).
 //!
@@ -20,6 +21,7 @@ use std::time::Instant;
 
 use babylon_bsl::structural_verbs::CollectingSink;
 use babylon_graph::hypergraph_store::HypergraphStore;
+use babylon_graph::substrate::GraphSubstrate;
 use babylon_kernel::currency::Currency;
 use babylon_kernel::replay::{ReplaySeed, ReplaySessionId};
 use babylon_material_circuit::{
@@ -37,6 +39,7 @@ use babylon_practice_contract::{
     OrganizerRate, OrganizerReliefUnit, OrganizerState, OrganizerStrikeTerms, PartyLine, Road,
     TreeNodeId,
 };
+use babylon_tick::farmland;
 use babylon_tick::material_replay::MaterialReplaySession;
 use babylon_tick::replay_session::ReplayCommitDisposition;
 use uuid::Uuid;
@@ -117,6 +120,8 @@ struct Options {
     /// The county relief the programme pledges and the seat moves, in basis points of the county's
     /// unit price of relief; none where unset (the Director's ruling of 19 December 2026).
     relief_bps: Option<i128>,
+    /// The period from which the members tend common land (ADR441); never where unset.
+    land_from: Option<u64>,
     /// Site identities (hex prefixes) of the workplaces to investigate, in order.
     workplaces: Vec<String>,
 }
@@ -140,6 +145,7 @@ impl Options {
             file_from: env("BABYLON_ELECTION_FILE_FROM").unwrap_or(42),
             floor_micros: env::<i128>("BABYLON_ELECTION_FLOOR_CENTS").unwrap_or(2_000) * 10_000,
             relief_bps: env("BABYLON_ELECTION_RELIEF_BPS"),
+            land_from: env("BABYLON_ELECTION_LAND_FROM"),
             workplaces: std::env::var("BABYLON_ELECTION_WORKPLACES")
                 .unwrap_or_else(|_| "5a0e9063,677b2cf2".to_owned())
                 .split(',')
@@ -272,6 +278,14 @@ fn wishes(
         wishes.push((
             OrganizerChoice::InviteToHearing(OrganizerHearingOffer::JointMinutes),
             "the county hearing",
+        ));
+    }
+    if options.land_from.is_some_and(|from| period >= from) && !state.members_on_common_land {
+        wishes.push((
+            OrganizerChoice::SendMembers {
+                to: OrganizerMemberHours::CommonLand,
+            },
+            "members to common land",
         ));
     }
     let held = state
@@ -974,6 +988,27 @@ fn opening_line(
     )
 }
 
+/// Common land where the organization works: the hours the members gave, the food those before grew, the tons they put
+/// back of those lost, and the soil (ADR441).
+fn land_line(live: &Live) -> String {
+    let graph = live.graph_session().graph();
+    let read = |node, field| graph.node_attribute(node, field).unwrap_or_default();
+    let michigan = graph
+        .nodes(farmland::LAND)
+        .into_iter()
+        .find(|node| (read(*node, farmland::CODE) - 26.0).abs() < 0.5);
+    michigan.map_or_else(String::new, |node| {
+        format!(
+            "ELECTION LAND: hours {:.0} food {:.0} tons put back {:.0} of {:.0} soil {:.0}",
+            read(node, farmland::COMMON_HOURS),
+            read(node, farmland::COMMON_FOOD),
+            read(node, farmland::TONS_KEPT),
+            read(node, farmland::TONS_LOST),
+            read(node, farmland::SOIL),
+        )
+    })
+}
+
 /// The game's country for `BABYLON_TICK_PERIODS` periods (56 unless set) on `BABYLON_ELECTION_SESSION`
 /// (`adjusted/tick-third` unless set), the organizer growing and running on `BABYLON_ELECTION_ROAD`.
 #[test]
@@ -1048,6 +1083,7 @@ fn the_county_election_over_the_periods() {
             hex(&hash),
             at.elapsed().as_secs_f64()
         ));
+        say(&land_line(&live));
         say(&region_politics::rent_line(&live));
         for line in region_politics::lines(&live) {
             say(&line);

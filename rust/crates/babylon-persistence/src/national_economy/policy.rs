@@ -2,6 +2,7 @@
 
 mod admission;
 mod builder_keys;
+mod land;
 
 #[path = "policy/game.rs"]
 mod game;
@@ -10,6 +11,7 @@ mod homes;
 mod street;
 
 pub use homes::{GameHomesPolicy, GameLandlord, GameLandlordPool};
+pub use land::{GameLand, GameLandPlace};
 pub use street::GameStreetPolicy;
 
 pub use game::{

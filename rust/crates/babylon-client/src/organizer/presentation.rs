@@ -176,7 +176,7 @@ pub(super) fn flavor(view: &OrganizerView, choice: OrganizerChoice) -> &'static 
             "Knock on the neighbourhood's doors; the readiness agitation left there reaches more."
         }
         OrganizerChoice::SendMembers { .. } => {
-            "Send the members' contact hours to doors in our district, or back to their workplaces."
+            "Send the members' contact hours to doors in our district, to common land, or back to their workplaces."
         }
         OrganizerChoice::SendToPrison { work: Some(_) } => {
             "Send the members' contact hours to the people held in one prison, or to their families."
@@ -1187,7 +1187,8 @@ pub(super) fn approach(view: &OrganizerView, choice: OrganizerChoice) -> String 
         OrganizerChoice::Engage(engagement) => format!("{hours} organizer-hours\n{} · against City PD\n{}\n{displacement}\nHappens in period {resolves}", super::contact::site_name(view, engagement.site), super::contact::hand_line(&engagement)),
         OrganizerChoice::DeclareDoctrine { .. } => format!("{}{}\n{displacement}\nHappens in period {resolves}", super::doctrine::declaration_terms(choice), super::doctrine::study_terms(view, choice).map(|terms| format!("\n{terms}")).unwrap_or_default()),
         OrganizerChoice::DeclareCampaign { .. } | OrganizerChoice::FileCandidacy { .. } | OrganizerChoice::Canvass { .. } | OrganizerChoice::MoveBill { .. } => format!("{hours} organizer-hours\n{displacement}\nHappens in period {resolves}"),
-        OrganizerChoice::SendMembers { .. } | OrganizerChoice::SendToPrison { .. } => format!("A standing order; no organizer-hours\nHappens in period {resolves}"),
+        OrganizerChoice::SendToPrison { .. } => format!("A standing order; no organizer-hours{}\nHappens in period {resolves}", super::prisons::order_ended(view, choice)),
+        OrganizerChoice::SendMembers { to } => format!("A standing order; no organizer-hours\n{}{}\nHappens in period {resolves}", super::land::order_words(to), super::prisons::order_ended(view, choice)),
         OrganizerChoice::Hold => {
             let routine = if view.standing.authorized {
                 "Visit them as we do each period\nOur routine goes on"
@@ -2106,6 +2107,7 @@ const fn plain_title(open: OrganizerInspector) -> &'static str {
         OrganizerInspector::Abroad => super::abroad::TITLE,
         OrganizerInspector::Prisons => super::prisons::TITLE,
         OrganizerInspector::PrisonRoll => super::prisons::ROLL_TITLE,
+        OrganizerInspector::Land => super::land::TITLE,
         OrganizerInspector::StrikeSites => super::strike_sites::TITLE,
         OrganizerInspector::OrganizeSites => super::organize_sites::TITLE,
         OrganizerInspector::Tenants => super::tenants::TITLE,
@@ -2305,6 +2307,9 @@ pub(super) fn inspector_text(
     }
     if open == OrganizerInspector::StrikeFund {
         inspector_body = super::strike_fund::reading(client, session);
+    }
+    if open == OrganizerInspector::Land {
+        inspector_body = super::land::reading(client, session);
     }
     if open == OrganizerInspector::Abroad {
         inspector_body = super::abroad::reading(client, session, classes);
@@ -3729,6 +3734,7 @@ mod tests {
             organizing_demands: Vec::new(),
             county_forecast: Vec::new(),
             won_contracts: Vec::new(),
+            common_land: None,
             pay_cuts: None,
             prison_work: None,
         }

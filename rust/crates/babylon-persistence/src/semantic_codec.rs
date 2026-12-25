@@ -27,9 +27,9 @@ const MAX_BYTES: usize = 67_108_864;
 /// The stable graph blob of a campaign foundation: 128 MiB, the stable graph state's own bound
 /// (ceremony of 2026-12-11). Every other blob of a semantic record keeps `MAX_BYTES`.
 const MAX_FOUNDATION_GRAPH_BYTES: usize = 134_217_728;
-/// Independent limit for the complete graph campaign foundation: 128 MiB (ceremony of
-/// 2026-12-11; it was 64 MiB).
-pub(crate) const MAX_CAMPAIGN_FOUNDATION_BYTES: usize = 134_217_728;
+/// Independent limit for the complete graph campaign foundation: the graph's own 128 MiB, and one more blob's 64 MiB for
+/// the names, the environment and the sources it is captured with (ADR269's amendment of 2026-12-24).
+pub(crate) const MAX_CAMPAIGN_FOUNDATION_BYTES: usize = MAX_FOUNDATION_GRAPH_BYTES + MAX_BYTES;
 const MAX_ITEMS: usize = 1_048_576;
 
 /// One enum-ordered branch in a canonical choice-receipt semantic row.
@@ -847,7 +847,7 @@ mod foundation_graph_bound_tests {
     fn the_foundation_graph_blob_has_its_own_bound() {
         assert_eq!(MAX_BYTES, 67_108_864);
         assert_eq!(MAX_FOUNDATION_GRAPH_BYTES, 134_217_728);
-        assert_eq!(MAX_CAMPAIGN_FOUNDATION_BYTES, 134_217_728);
+        assert_eq!(MAX_CAMPAIGN_FOUNDATION_BYTES, 201_326_592);
         // The class game's measured graph, over the old 64 MiB bound.
         let overhead = encode(1, 1).expect("a small foundation encodes") - 2;
         assert_eq!(
@@ -866,9 +866,13 @@ mod foundation_graph_bound_tests {
                 SemanticRefusalCode::FieldByteBound
             ))
         ));
-        // Each blob within its own bound, the complete foundation over its own.
-        assert!(matches!(
+        assert_eq!(
             encode(MAX_FOUNDATION_GRAPH_BYTES - overhead, MAX_BYTES),
+            Ok(MAX_CAMPAIGN_FOUNDATION_BYTES)
+        );
+        // Each blob within its own bound, the complete foundation one byte over its own.
+        assert!(matches!(
+            encode(MAX_FOUNDATION_GRAPH_BYTES - overhead + 1, MAX_BYTES),
             Err(SemanticCodecError::ByteLimit { .. })
         ));
     }

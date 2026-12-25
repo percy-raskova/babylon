@@ -525,13 +525,8 @@ pub(super) fn other_household(foundation: &MaterialRuntimeFoundation) -> [u8; 32
 /// A book at period 0 is the opening book, so the supporter joins after the first period, as
 /// an invitation would bring it.
 pub(super) fn join_named_supporter(session: &mut Session, household: [u8; 32], record: [u8; 32]) {
-    let register = session.material().clone();
-    let config = register.organizer_config().expect("organizer").clone();
-    let mut state = register.organizer_state().expect("state").clone();
-    let book = state
-        .organization
-        .as_mut()
-        .expect("the national campaign keeps a book");
+    let config = session.material().organizer_config().expect("organizer");
+    let state = session.material().organizer_state().expect("state");
     let mut supporter = OrganizationMember::new(
         config.controlled_actor_id,
         household,
@@ -540,9 +535,22 @@ pub(super) fn join_named_supporter(session: &mut Session, household: [u8; 32], r
         8,
     );
     supporter.named_by = [record].into();
+    join(session, supporter);
+}
+
+/// Put `member` on the roster of the session's organization, and restore the session on that register.
+pub(super) fn join(session: &mut Session, member: OrganizationMember) {
+    let household = member.household;
+    let register = session.material().clone();
+    let config = register.organizer_config().expect("organizer").clone();
+    let mut state = register.organizer_state().expect("state").clone();
+    let book = state
+        .organization
+        .as_mut()
+        .expect("the national campaign keeps a book");
     book.roster = book
         .roster
-        .with_member(supporter)
+        .with_member(member)
         .expect("the household joins the roster");
     book.pending_invitations
         .retain(|row| row.household != household);
@@ -551,7 +559,7 @@ pub(super) fn join_named_supporter(session: &mut Session, household: [u8; 32], r
     let journal = register.organizer_journal().expect("journal").clone();
     let patched = register
         .with_organizer_resolved(&catalog, config, state, journal, &resolver)
-        .expect("the organizer with a supporter");
+        .expect("the organizer with its new member");
     let graph = babylon_graph::stable_state::encode_stable_graph_state(
         session.graph_session().graph(),
         &resolver,
@@ -569,7 +577,7 @@ pub(super) fn join_named_supporter(session: &mut Session, household: [u8; 32], r
         .to_vec();
     session
         .restore_full_checkpoint(&graph, &rows, &registers, patched)
-        .expect("the session restores on the register with the supporter");
+        .expect("the session restores on the register with the member");
 }
 
 /// Commit one period in which the organizer orders `choice`, and return its events.

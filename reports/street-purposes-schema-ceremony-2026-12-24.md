@@ -15,8 +15,8 @@ No census row was edited by hand.
 
 | item | before | after |
 | --- | --- | --- |
-| SHA256 of `current_schema.sql` | `b353c84e8cd5e47cfb26a6d22bb8828040794bd13bdb7437449a50d181c3182c` | `63d9dc3a1f7a2d4eb02e73099916c5db16aa4ae80127bb7d3eae451640aa30ee` |
-| schema marker | `c4774b8d725513205cc7eba978047105c018d6143807b65040fedbc8d06d6552` | `1ba85a5c73309bb64fab2d44b9ce6766040ed4a16da8433161e7fd0474890c0d` |
+| SHA256 of `current_schema.sql` | `af49a24769ffa31b52e2e4828fbecfb53aeacd83086092203268ac007c5e772a` | `300fdb2371fd5d03b52aa2721b6e4e40794a5102d0c0632fbbddd214069c2c8e` |
+| schema marker | `859fecb219d6e3c74747797b7f650fd7cb9c204b6a8f695bb584a9c9ca11b31d` | `3f2ba021c2085b8b264f22a113fad2a96c8c3d3d90ece459b9735f200f29fc7b` |
 | census rows | 258 | 258 |
 | `relation\|babylon_state\|money_movement_total_v1` | `8360a15ad01630b8c2c37d8aefd3d94239da86fa791f8ca9396a9c6be7c3e028` | `6dc95fecf41ff129d2d746f4c5e4d7deaad2b3e66807e8b1ff35fa00df0c6278` |
 | `routine\|babylon_state\|money_movement_values_v1` | `109068a5d42863df1ce6b359255954f50c9676e33b931191f8c729ec8a3e0ce4` | `56a47884d29b928652e9adb490da68ddd97de22aff3d5d798f10d5df9f2f9f5d` |
@@ -34,5 +34,8 @@ committed fixtures row for row, the old marker and the four old footprints. On t
 variant differs in exactly the two rows above. The fixtures' headers also take the present digest
 of `observer_reader.rs`, which had moved since they were last written.
 
-In `inspection_copy/source.rs` the old layout is the seventeenth predecessor, `BEFORE_STREET`. It
+The figures above were taken again on 2026-12-25, when the street joined the layout that writes each
+name once (`02d7d3c3d`), by the same script: again only the two rows differ in each variant.
+
+In `inspection_copy/source.rs` that layout is the nineteenth predecessor, `BEFORE_STREET`. It
 holds every table the current layout holds.

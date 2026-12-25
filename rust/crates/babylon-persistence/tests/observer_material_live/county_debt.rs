@@ -380,6 +380,7 @@ fn the_national_game_with_county_debt_is_created_played_and_reopened() {
         RuntimeSessionTarget::New {
             campaign_id: campaign().as_uuid().to_string(),
             preset: RuntimeSessionPreset::NationalWorld,
+            seed: None,
         },
     );
     assert_eq!(

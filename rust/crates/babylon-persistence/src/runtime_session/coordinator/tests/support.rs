@@ -141,6 +141,9 @@ impl SessionBackend for Backend {
         self.continued = true;
         Ok(self.tail())
     }
+    fn seed(&self) -> i64 {
+        482_913
+    }
     fn tail(&self) -> RuntimeSessionTail {
         RuntimeSessionTail {
             resolve_tick: self.tick,
@@ -343,6 +346,9 @@ impl SessionBackend for &mut Backend {
         expected: &RuntimeSessionTail,
     ) -> Result<RuntimeSessionTail, RuntimeSessionErrorCode> {
         (**self).continue_campaign(expected)
+    }
+    fn seed(&self) -> i64 {
+        (**self).seed()
     }
     fn tail(&self) -> RuntimeSessionTail {
         (**self).tail()

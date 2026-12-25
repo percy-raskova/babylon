@@ -876,6 +876,13 @@ pub(crate) mod tests {
                 panic!("one campaign switch");
             };
             assert_eq!(scope, test_scope(Uuid::from_u128(1).to_string()));
+            if let RuntimeSessionTarget::New { preset, seed, .. } = &target {
+                assert_eq!(
+                    seed.is_some(),
+                    *preset == RuntimeSessionPreset::NationalWorld,
+                    "the game to play rolls its own dice, and the games to watch keep the fixed ones"
+                );
+            }
             match (command, target) {
                 (ObserverCommand::ReopenCampaign, RuntimeSessionTarget::Open { campaign_id }) => {
                     assert_eq!(campaign_id, Uuid::from_u128(1).to_string());

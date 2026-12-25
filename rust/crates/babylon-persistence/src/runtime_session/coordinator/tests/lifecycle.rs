@@ -105,7 +105,7 @@ fn stale_version_twelve_refuses_before_organizer_status() {
         rows.as_slice(),
         [
             RuntimeSessionResponse::Hello {
-                protocol_version: 24,
+                protocol_version: 25,
                 ..
             },
             RuntimeSessionResponse::Error {
@@ -477,6 +477,7 @@ fn wire_targets_are_explicit_and_closed() {
         RuntimeSessionTarget::New {
             campaign_id: A.into(),
             preset: RuntimeSessionPreset::Delayed,
+            seed: None,
         },
         RuntimeSessionTarget::Open {
             campaign_id: A.into(),

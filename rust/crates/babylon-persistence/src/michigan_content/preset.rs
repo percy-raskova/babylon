@@ -59,6 +59,10 @@ pub const MICHIGAN_CONTENT_PRESETS: [MichiganContentPreset; 13] = [
     MichiganContentPreset::StatewideMaintenanceBoth,
 ];
 
+/// The seed of a game founded without one. Tests, nightly runs and the games that two versions are
+/// compared by all play it, so a difference between them comes from the rules and not from the dice.
+pub const FIXED_SEED: ReplaySeed = ReplaySeed::new(319);
+
 impl MichiganContentPreset {
     #[must_use]
     pub const fn new_campaign(delivery: MichiganDeliveryPreset) -> Self {
@@ -146,7 +150,7 @@ impl MichiganContentPreset {
         self,
         catalog: &MichiganMaterialCatalog,
     ) -> Result<EconomicContentAdmission, MichiganContentError> {
-        EconomicContentAdmission::from_foundation(self.build_foundation(catalog)?)
+        EconomicContentAdmission::from_foundation(self.build_foundation(catalog, FIXED_SEED)?)
             .map_err(|_| MichiganContentError::Foundation)
     }
     /// Create a campaign from explicit, already validated numeric parameters.
@@ -156,7 +160,7 @@ impl MichiganContentPreset {
         self,
         catalog: &MichiganMaterialCatalog,
     ) -> Result<MaterialRuntimeFoundation, MichiganContentError> {
-        self.build_foundation(catalog)
+        self.build_foundation(catalog, FIXED_SEED)
     }
     /// Create a new campaign with explicitly captured player authority.
     /// # Errors
@@ -166,14 +170,26 @@ impl MichiganContentPreset {
         catalog: &MichiganMaterialCatalog,
         campaign: CampaignId,
     ) -> Result<MaterialRuntimeFoundation, MichiganContentError> {
+        self.create_seeded_foundation(catalog, campaign, FIXED_SEED)
+    }
+    /// As [`Self::create_foundation_for_campaign`], with the number its dice are rolled from.
+    /// # Errors
+    /// Refuses invalid authored organizer content or material foundation.
+    pub fn create_seeded_foundation(
+        &self,
+        catalog: &MichiganMaterialCatalog,
+        campaign: CampaignId,
+        seed: ReplaySeed,
+    ) -> Result<MaterialRuntimeFoundation, MichiganContentError> {
         let catalog = catalog
             .with_organizer_campaign(campaign)
             .map_err(|_| MichiganContentError::Foundation)?;
-        self.build_foundation(&catalog)
+        self.build_foundation(&catalog, seed)
     }
     fn build_foundation(
         self,
         catalog: &MichiganMaterialCatalog,
+        seed: ReplaySeed,
     ) -> Result<MaterialRuntimeFoundation, MichiganContentError> {
         if catalog.experiment().is_some() {
             return Err(MichiganContentError::Foundation);
@@ -187,7 +203,7 @@ impl MichiganContentPreset {
             .create_foundation(
                 ReplaySessionId::try_from(crate::michigan_cohorts::MICHIGAN_COHORT_SESSION)
                     .map_err(|_| MichiganContentError::Foundation)?,
-                ReplaySeed::new(319),
+                seed,
             )
             .map_err(|_| MichiganContentError::Foundation)
     }

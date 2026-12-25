@@ -14,7 +14,8 @@
 //! `BABYLON_RUNTIME_DSN=... BABYLON_PLAYTHROUGH_SESSION=adjusted/national-tick
 //! BABYLON_PLAYTHROUGH_LINE=mass-line BABYLON_PLAYTHROUGH_OUT=/tmp/p.jsonl cargo test --release
 //! -p babylon-persistence --lib wayne_playthrough -- --ignored --nocapture`.
-//! `BABYLON_PLAYTHROUGH_PERIODS` sets the periods (52 by default).
+//! `BABYLON_PLAYTHROUGH_PERIODS` sets the periods (52 by default), and `BABYLON_PLAYTHROUGH_SEED` the number the dice
+//! are rolled from. `BABYLON_PLAYTHROUGH_POLICY=plan` does only what the home screen's plan says.
 //! `BABYLON_PLAYTHROUGH_POLICY=hold` plays nobody: the organizer holds every period, the run ADR343's criteria
 //! 1, 2, 3 and 6 read. `BABYLON_PLAYTHROUGH_WORLD=on` also reads each close's receipts economy by economy (the
 //! hours worked, the wages accrued and the owners' payouts across a border, criterion 6): it prepares each period
@@ -55,9 +56,11 @@ use crate::economic_catalog::{self, CapturedEconomicCatalog, EconomicOpening};
 use crate::identity::CampaignId;
 use crate::organizer_runtime::OrganizerSnapshot;
 
+mod plan;
+
 /// The campaign of every run: each run has its own database.
 const CAMPAIGN: u128 = 0x0026_1631_7036;
-/// The game's seed, as the runtime founds it.
+/// The seed the tests and the comparisons play, unless `BABYLON_PLAYTHROUGH_SEED` names another.
 const SEED: i64 = 319;
 /// Wayne County, Michigan.
 const WAYNE: &str = "26163";
@@ -93,6 +96,11 @@ const ANTI_IMPERIALIST: [&str; 3] = [
 
 fn env(name: &str) -> Option<String> {
     std::env::var(name).ok().filter(|value| !value.is_empty())
+}
+
+/// The number this run's dice are rolled from.
+fn seed() -> i64 {
+    env("BABYLON_PLAYTHROUGH_SEED").map_or(SEED, |text| text.parse().expect("a whole number"))
 }
 
 fn line_nodes(line: &str) -> [&'static str; 3] {
@@ -1618,7 +1626,7 @@ fn wayne_playthrough() {
     let foundation = captured
         .create_foundation(
             ReplaySessionId::try_from(name.as_str()).expect("the session name"),
-            ReplaySeed::new(SEED),
+            ReplaySeed::new(seed()),
         )
         .expect("the national game founds");
     let mut runtime = if resume {
@@ -1640,7 +1648,7 @@ fn wayne_playthrough() {
         "kind": "opening",
         "session": name,
         "line": line_name,
-        "seed": SEED,
+        "seed": seed(),
         "founded_s": founded_s,
         "organization": organizer.organization_label,
         "workplace": organizer.workplace_label,
@@ -1702,8 +1710,10 @@ fn wayne_playthrough() {
         }
         let cash_open = organization_cash(&runtime);
         let snapshot_s = turn.elapsed().as_secs_f64();
+        let planned = plan::plays(&policy);
         let previews: Vec<_> = offers(&snapshot, review_key)
             .into_iter()
+            .filter(|_| !planned)
             .map(|offer| {
                 let cmd = command(
                     &runtime,
@@ -1725,10 +1735,19 @@ fn wayne_playthrough() {
                 OrganizerAllocation::None,
                 "resumed: the period's command was already submitted",
             )
+        } else if planned {
+            plan::pick(&policy, line, &snapshot.view).map_or(
+                (
+                    OrganizerChoice::Hold,
+                    OrganizerAllocation::None,
+                    "plan: it names no act",
+                ),
+                |(choice, why)| (choice, OrganizerAllocation::None, why),
+            )
         } else {
             player.choose(line, &snapshot, &previews)
         };
-        let meeting = if policy == "hold" {
+        let meeting = if policy == "hold" || planned {
             OrganizerMeetingOrder::default()
         } else {
             Player::meeting(&snapshot, cash_open)
@@ -1820,6 +1839,8 @@ fn wayne_playthrough() {
         });
         writeln!(out, "{record}").expect("the period is written");
         out.flush().expect("the record is flushed");
+        let (workplaces, landlords) = plan::wins(&snapshot.view);
+        println!("PLAY wins so far at period {period}: {workplaces} workplaces, {landlords} landlords gave way now");
         println!(
             "PLAY period {period} -> {} choice={} why=\"{why}\" advance {advance_s:.1}s turn {:.1}s",
             period + 1,
@@ -1861,7 +1882,7 @@ fn wayne_decision_conflict_diagnosis() {
     .expect("the national game captures")
     .create_foundation(
         ReplaySessionId::try_from(name.as_str()).expect("the session name"),
-        ReplaySeed::new(SEED),
+        ReplaySeed::new(seed()),
     )
     .expect("the national game founds");
     let digest = foundation.digest();

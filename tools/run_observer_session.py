@@ -41,7 +41,7 @@ OBSERVER_CAPTURE_FILTER = "session=debug,babylon_client=debug"
 RUNTIME_SHUTDOWN_GRACE_SECONDS = 150
 # The name that tools/release/package_linux.py gives the image: the start of its own digest.
 DATABASE_IMAGE = re.compile(r"babylon-postgres:[0-9a-f]{16}")
-RUNTIME_SESSION_PROTOCOL_VERSION: int = 24
+RUNTIME_SESSION_PROTOCOL_VERSION: int = 25
 ADVANCE_STAGES = (
     "preparing_commitments",
     "resolving_economy",
@@ -385,6 +385,7 @@ class NewCampaignTarget:
     first_launch: bool = False
     # The version that holds the player's earlier game, where this one has none.
     earlier_version: str | None = None
+    seed: int | None = None
 
 
 @dataclass(frozen=True)
@@ -437,12 +438,15 @@ def select_initial_target(
     explicit: str | None = None,
     new: bool = False,
     preset: str | None = None,
+    seed: int | None = None,
 ) -> NewCampaignTarget | OpenCampaignTarget:
     """Choose New or Open without writing the saved continuation pointer."""
     if new:
         if explicit is not None:
             raise ObserverLaunchError("new and existing campaign targets are mutually exclusive")
-        return _new_target(uuid4(), preset)
+        return replace(_new_target(uuid4(), preset), seed=seed)
+    if seed is not None:
+        raise ObserverLaunchError("--seed applies only to a new campaign; use --new")
     selected = explicit if explicit is not None else environment.get("BABYLON_CAMPAIGN_ID")
     if selected is None:
         try:
@@ -1244,6 +1248,8 @@ def run_pair(
                 "--preset",
                 initial_target.preset,
             ]
+            if initial_target.seed is not None:
+                client_args += ["--seed", str(initial_target.seed)]
             if initial_target.first_launch:
                 client_args.append("--first-launch")
                 if initial_target.earlier_version is not None:
@@ -1374,6 +1380,11 @@ def main(argv: list[str] | None = None) -> int:
         ),
         help="choose a new world's material preset; requires New rather than Open",
     )
+    parser.add_argument(
+        "--seed",
+        type=int,
+        help="the whole number a new campaign's dice are rolled from; without it, the tests' own",
+    )
     args = parser.parse_args(argv)
     try:
         environment = dict(os.environ)
@@ -1398,6 +1409,8 @@ def main(argv: list[str] | None = None) -> int:
         initial_target = None
         if args.smoke and args.campaign is not None:
             raise ObserverLaunchError("--smoke creates a new campaign and cannot use --campaign")
+        if args.smoke and args.seed is not None:
+            raise ObserverLaunchError("--smoke keeps the fixed dice and cannot use --seed")
         if not args.smoke:
             initial_target = select_initial_target(
                 environment,
@@ -1405,6 +1418,7 @@ def main(argv: list[str] | None = None) -> int:
                 explicit=args.campaign,
                 new=args.new,
                 preset=args.preset,
+                seed=args.seed,
             )
             if (
                 args.distribution

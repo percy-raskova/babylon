@@ -374,6 +374,12 @@ def test_campaign_selection_and_new_preserve_existing_preference(tmp_path: Path)
     assert isinstance(second, launcher.NewCampaignTarget)
     assert second.campaign != first.campaign and second.preset == "delayed"
     assert not second.first_launch
+    assert second.seed is None
+    again = launcher.select_initial_target({}, state_file=state, new=True, seed=482_913)
+    assert isinstance(again, launcher.NewCampaignTarget)
+    assert again.seed == 482_913
+    with pytest.raises(launcher.ObserverLaunchError, match="--seed applies only to a new campaign"):
+        launcher.select_initial_target({}, state_file=state, seed=482_913)
     assert state.read_text() == f"{first.campaign}\n"
 
 
@@ -552,6 +558,7 @@ def test_two_anonymous_pipes_connect_children_without_parent_forwarding(
                 launcher._new_target(CAMPAIGN, preset),
                 first_launch=preset == "standard",
                 earlier_version="0.5.0" if preset == "standard" else None,
+                seed=482_913 if preset == "delayed" else None,
             )
         ),
         mods_path=tmp_path / "my mods",
@@ -572,6 +579,7 @@ def test_two_anonymous_pipes_connect_children_without_parent_forwarding(
         [str(tmp_path / "client"), "--campaign", str(CAMPAIGN)]
         if preset is None
         else [str(tmp_path / "client"), "--new-campaign", str(CAMPAIGN), "--preset", preset]
+        + (["--seed", "482913"] if preset == "delayed" else [])
         + (["--first-launch", "--earlier-game", "0.5.0"] if preset == "standard" else [])
     )
     assert runtime["stdin"] == fds[0] and client["stdout"] == fds[1]
@@ -1175,7 +1183,7 @@ def _smoke_transcript_children(
     *,
     refused: bool = False,
     economic_report: dict[str, object] | None = None,
-    protocol_version: int | float = 24,
+    protocol_version: int | float = 25,
     progress_rows: list[dict[str, Any]] | None = None,
     progress_before_ready: bool = False,
     ready_changes: dict[str, object] | None = None,
@@ -1520,7 +1528,7 @@ def test_national_smoke_refuses_numeric_hash_evidence(
 def test_installation_check_admits_current_protocol_and_exact_progress_stream(
     monkeypatch, tmp_path, capsys
 ):
-    _smoke_transcript_children(monkeypatch, tmp_path, protocol_version=24)
+    _smoke_transcript_children(monkeypatch, tmp_path, protocol_version=25)
     assert launcher.main(["--smoke", "--no-build", "--preset", "standard"]) == 0
     for index in (1, 2):
         requests = [
@@ -1528,7 +1536,7 @@ def test_installation_check_admits_current_protocol_and_exact_progress_stream(
             for line in (tmp_path / f"requests-{index}.jsonl").read_text().splitlines()
         ]
         assert all(
-            type(row["protocol_version"]) is int and row["protocol_version"] == 24
+            type(row["protocol_version"]) is int and row["protocol_version"] == 25
             for row in requests
         )
         assert requests[0]["scope"] == {"epoch": 0, "campaign_id": None}
@@ -1669,7 +1677,9 @@ def test_lifecycle_requires_committed_world_hash(monkeypatch, tmp_path, world_ha
         23,
         23.0,
         24.0,
-        25,
+        24,
+        25.0,
+        26,
     ],
 )
 def test_installation_check_refuses_unsupported_or_untyped_version(
@@ -1677,7 +1687,7 @@ def test_installation_check_refuses_unsupported_or_untyped_version(
 ):
     _smoke_transcript_children(monkeypatch, tmp_path, protocol_version=version)
     assert launcher.main(["--smoke", "--no-build", "--preset", "standard"]) == 1
-    assert "requires runtime session protocol 24" in capsys.readouterr().err
+    assert "requires runtime session protocol 25" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize(

@@ -714,7 +714,7 @@ fn scale(builder: &Builder<'_>, location: EconomicLocation) -> Result<u16> {
             .get(&counterpart)
             .map(|p| p.price_scale_bps)
             .ok_or(NationalOpeningError::Policy),
-        EconomicLocation::Dependency(_) => Ok(builder.policy.dependency.profile.price_scale_bps),
+        EconomicLocation::Dependency(_) => Ok(builder.policy.dependency.price_scale_bps),
     }
 }
 fn add_budget(

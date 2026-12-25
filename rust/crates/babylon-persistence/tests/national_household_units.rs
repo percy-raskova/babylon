@@ -1155,22 +1155,22 @@ fn the_country_s_sizes() {
     assert_eq!(sizes.places_with_households, 187);
     assert_eq!(
         sizes.workplaces_by_scope,
-        BTreeMap::from([("dependency", 60), ("domestic", 7283), ("foreign", 120)])
+        BTreeMap::from([("dependency", 50), ("domestic", 7283), ("foreign", 120)])
     );
     assert_eq!(
         sizes.household_accounts_by_scope,
-        BTreeMap::from([("dependency", 6), ("domestic", 1584), ("foreign", 12)])
+        BTreeMap::from([("dependency", 5), ("domestic", 1584), ("foreign", 12)])
     );
-    assert_eq!(sizes.pools, 7463);
-    assert_eq!(sizes.members, 21062);
-    assert_eq!(sizes.employment_terms, 21062);
-    assert_eq!(sizes.member_labor_rows, 21062);
-    assert_eq!(sizes.offers_goods, 2123);
-    assert_eq!(sizes.offers_services, 4999);
-    assert_eq!(sizes.market_rows_at_most, 9245);
+    assert_eq!(sizes.pools, 7453);
+    assert_eq!(sizes.members, 21052);
+    assert_eq!(sizes.employment_terms, 21052);
+    assert_eq!(sizes.member_labor_rows, 21052);
+    assert_eq!(sizes.offers_goods, 2117);
+    assert_eq!(sizes.offers_services, 4994);
+    assert_eq!(sizes.market_rows_at_most, 9228);
     assert_eq!(sizes.members_outside_their_place, 0);
-    assert_eq!(sizes.seeker_rows, 67461);
-    assert_eq!(sizes.members_with_seekers, 67509);
+    assert_eq!(sizes.seeker_rows, 67451);
+    assert_eq!(sizes.members_with_seekers, 67499);
 }
 
 /// The bench opens on the state the game's session opens with. Both states are digested under the
@@ -1819,10 +1819,10 @@ fn every_pool_has_a_member_for_each_household_of_its_place() {
     for pool in bench.members() {
         total += pool.members.len();
     }
-    assert_eq!(total, 67_509);
+    assert_eq!(total, 67_499);
     let rows = country_seekers::seeker_rows(catalog.opening(), bench.places(), Wages::Default)
         .expect("the seekers' rows build");
-    assert_eq!(rows.members.len(), 67_509 - 21_062);
+    assert_eq!(rows.members.len(), 67_499 - 21_052);
     assert_eq!(rows.terms.len(), rows.members.len());
     assert_eq!(rows.hours.len(), rows.members.len());
 }
@@ -2193,7 +2193,7 @@ fn record_country_bench_timings() {
 }
 
 /// The sites of public provisioning at the opening, by scope: all, and those funded by a grant.
-/// The lead measured 977 (976 with a grant): 959 domestic (958), 6 in dependencies, 12 foreign.
+/// They are 976 (975 with a grant): 959 domestic (958), 5 in dependencies, 12 foreign.
 #[test]
 fn the_country_s_public_providers() {
     let (_catalog, census, bench) = open_census(RuleSet::None);
@@ -2213,7 +2213,7 @@ fn the_country_s_public_providers() {
         count("foreign", false),
     ];
     println!("public providers [all, granted, domestic, domestic granted, dependency, foreign]: {figures:?}");
-    assert_eq!(figures, [977, 976, 959, 958, 6, 12]);
+    assert_eq!(figures, [976, 975, 959, 958, 5, 12]);
 }
 
 /// In the first period with all six rules, the `public` column holds every public-provider receipt of
@@ -2562,22 +2562,22 @@ fn the_twelve_trades_sizes() {
     assert_eq!(sizes.places_with_households, 187);
     assert_eq!(
         sizes.workplaces_by_scope,
-        BTreeMap::from([("dependency", 72), ("domestic", 8475), ("foreign", 144)])
+        BTreeMap::from([("dependency", 60), ("domestic", 8475), ("foreign", 144)])
     );
     assert_eq!(
         sizes.household_accounts_by_scope,
-        BTreeMap::from([("dependency", 6), ("domestic", 1900), ("foreign", 12)])
+        BTreeMap::from([("dependency", 5), ("domestic", 1900), ("foreign", 12)])
     );
-    assert_eq!(sizes.pools, 8691);
-    assert_eq!(sizes.members, 23283);
-    assert_eq!(sizes.employment_terms, 23283);
-    assert_eq!(sizes.member_labor_rows, 23283);
-    assert_eq!(sizes.offers_goods, 4792);
-    assert_eq!(sizes.offers_services, 5914);
-    assert_eq!(sizes.market_rows_at_most, 15498);
+    assert_eq!(sizes.pools, 8679);
+    assert_eq!(sizes.members, 23271);
+    assert_eq!(sizes.employment_terms, 23271);
+    assert_eq!(sizes.member_labor_rows, 23271);
+    assert_eq!(sizes.offers_goods, 4784);
+    assert_eq!(sizes.offers_services, 5908);
+    assert_eq!(sizes.market_rows_at_most, 15476);
     assert_eq!(sizes.members_outside_their_place, 0);
-    assert_eq!(sizes.seeker_rows, 94416);
-    assert_eq!(sizes.members_with_seekers, 94416);
+    assert_eq!(sizes.seeker_rows, 94404);
+    assert_eq!(sizes.members_with_seekers, 94404);
 }
 
 /// The twelve trades open on the bench: the baseline closes one period under the scenario's own policy,
@@ -3946,7 +3946,7 @@ fn a_buyer_at_home_has_ways_to_its_nearest_makers() {
 
 /// ADR403: the country's fund owes each dependency's working household a thirteenth of its yearly food aid and
 /// pensions a period, less the fractions of a micro a person, and opens holding its reserve of what it owes.
-/// The Minor Outlying Islands have no program, and no region abroad is paid.
+/// Nobody lives in the Minor Outlying Islands, and no region abroad is paid.
 #[test]
 fn the_fund_owes_the_dependencies_their_food_aid_and_pensions() {
     let game = captured_game();
@@ -4209,7 +4209,7 @@ fn the_setting_writes_the_seekers_the_bench_makes() {
         .map(|pool| pool.members.len())
         .sum();
     println!("SEEKERS members without {without}, with {with}");
-    assert_eq!((without, with), (23_283, 94_416));
+    assert_eq!((without, with), (23_271, 94_404));
     assert_eq!(members_of(own.members()), with);
     assert_eq!(
         adjusted.employment.len(),
@@ -5037,10 +5037,11 @@ fn a_table_that_does_not_fit_the_opening_is_refused() {
 /// both. Each trade's class life (ADR371), merged with those, moved both again. The labels of the county's
 /// workplaces, written in words (PER-366), then moved both, and so did the name of its households' own business.
 /// Budgets of public workplaces abroad at their own region's prices (ADR471 G1) then moved the foundation's alone.
+/// The Minor Outlying Islands, whose residents nobody has counted, opening with nobody (ADR473) then moved both.
 const DEALT_OPENING_CATALOG_DIGEST: &str =
-    "41c7251289c54f4c86f538e0992e3928a56bf4499e19017caabd2a1e59ae7938";
+    "a604b5b0131bc670143fd78cfea9718e48388d1f03dfbb4d90b1012c4b3105cc";
 const DEALT_OPENING_FOUNDATION_DIGEST: &str =
-    "7a3f4183f02339ff2ab21a08ecdfea0f01b0a4230fbda73933156773c55b4cb8";
+    "dcc968ed5f68d11db2a2c65fed9796d5ca6e4eee8a5078fe21712c0adb4ff599";
 
 /// Task 13, step 1: a side file with no demand row compiles every byte of Task 12's opening, catalog and state.
 #[test]
@@ -5224,11 +5225,11 @@ fn a_cash_table_that_does_not_fit_the_opening_is_refused_by_name() {
 
 /// The sha256 of the committed side file's text, as the census pins its text (`national_opening_census.rs`). The
 /// recorder writes the file; record it again, and this pin with it, whenever the numbers change.
-const DEMAND_TEXT_SHA256: &str = "dd10e41201f73a7e453beff9234563e454900bb86d88a2e5af295cca50cceb4a";
+const DEMAND_TEXT_SHA256: &str = "20ba5e1e5222dcbae296ee6b85af719080833375e65ee2329f840b6303cc782f";
 
 /// The sha256 of the game's own side file's text, pinned as the rebuilt country's is.
 const GAME_DEMAND_TEXT_SHA256: &str =
-    "06d178c8212809c6e1df4a7bf3b0c9478705b5972eb75826e690e22e9f731d5b";
+    "a128ecd82583ecd10e4d73b78cd44d6a9500fec556446884a74aadcc14f730b2";
 
 /// The side file of the country a new national game plays (ADR373).
 const OPENING_GAME: &[u8] =

@@ -1178,7 +1178,7 @@ pub(super) fn foreign_share_bps(
                         .ok_or(NationalOpeningError::Policy)?
                         .export_bps,
                 ),
-                EconomicLocation::Dependency(_) => Some(&policy.dependency.profile.export_bps),
+                EconomicLocation::Dependency(_) => Some(&policy.dependency.export_bps),
             };
             let table = match export {
                 None => Some(import_bps),

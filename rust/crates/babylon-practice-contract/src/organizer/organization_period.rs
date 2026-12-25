@@ -1838,7 +1838,9 @@ pub fn resolve_organization_period(
         )?);
     }
     for member in book.roster.members() {
-        if member.role != MemberRole::Organizer {
+        // The organizer and the cadre don't weigh their dues: a cadre is lost to a force or in a fight, and never to a
+        // raise that is asked no more (ADR503 R7).
+        if member.role == MemberRole::Supporter {
             membership.extend(weighing.row(member.household, member.slice, None, sitting)?);
         }
     }

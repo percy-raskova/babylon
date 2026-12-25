@@ -28,6 +28,8 @@ struct Game {
     busy: BTreeSet<OrganizationMemberId>,
     /// The members a force holds, from the period to the one they are free in.
     held: BTreeMap<OrganizationMemberId, (u64, u64)>,
+    /// Whether the call the crews joined for still stands.
+    raise_asked: bool,
 }
 
 impl Game {
@@ -41,6 +43,7 @@ impl Game {
             free: 8,
             busy: BTreeSet::new(),
             held: BTreeMap::new(),
+            raise_asked: true,
         }
     }
 
@@ -109,8 +112,8 @@ impl Game {
                     member: member.id,
                     pay_per_period_micros: i128::from(households) * PAY_A_HOUSEHOLD,
                     offered: None,
-                    // A call worth staying for, so nobody leaves in the year.
-                    asked_rise_micros_per_hour: Some(5_000_000),
+                    // A call worth staying for, so nobody leaves while it stands.
+                    asked_rise_micros_per_hour: self.raise_asked.then_some(5_000_000),
                     demand_step_micros_per_hour: None,
                     contact_free_hours: if self.busy.contains(&member.id) {
                         0
@@ -307,6 +310,40 @@ fn a_year_of_work_with_a_fight_in_it_makes_one_household_of_a_crew_cadre() {
     let first = game.name_from_the_crew();
     let second = game.name_from_the_crew();
     assert_ne!(first, second);
+}
+
+/// When the raise a crew joined for is asked no more, the crew weighs its dues and leaves, and so does somebody still
+/// learning. A cadre stays, and keeps giving the organization its hours (ADR503 R7, the Director's pick of 2026-12-25).
+#[test]
+fn a_cadre_stays_when_the_raise_their_crew_joined_for_lapses() {
+    let mut game = Game::new();
+    let crew = game.crew();
+    let cadre = game.name_from_the_crew();
+    game.fight_with(cadre);
+    for _ in 1..CADRE_TRAINING_TURNS {
+        game.quiet_turn();
+    }
+    assert_eq!(game.cadre(), vec![cadre]);
+    let learner = game.name_from_the_crew();
+    game.raise_asked = false;
+    game.quiet_turn();
+    let on_the_roster: Vec<OrganizationMemberId> = game.members().map(|member| member.id).collect();
+    assert!(!on_the_roster.contains(&crew), "the crew weighs its dues");
+    assert!(
+        !on_the_roster.contains(&learner),
+        "so does one who is learning"
+    );
+    assert_eq!(game.cadre(), vec![cadre], "the cadre stays");
+    for _ in 0..CADRE_TRAINING_TURNS + 1 {
+        game.quiet_turn();
+    }
+    assert_eq!(game.cadre(), vec![cadre], "and stays after a year of it");
+    let meeting = game.journal.latest().expect("a period").meeting.as_ref();
+    assert!(meeting
+        .expect("met")
+        .assigned_work
+        .iter()
+        .any(|row| row.member == cadre && row.delivered_hours == organization::ASSIGNED_HOURS));
 }
 
 /// Work alone makes nobody cadre: the year waits for a strike or a fight, and the first one completes it at once.

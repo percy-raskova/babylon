@@ -107,6 +107,13 @@ pub(super) const ALL_PRACTICES: [OrganizerChoice; 15] = [
     OrganizerChoice::WithdrawStrike,
 ];
 
+/// Whether the campaign offers `choice` at all. A question that nobody there may answer is not on its list: it would
+/// take the hours and bring nothing.
+pub(super) fn offered(view: &OrganizerView, choice: OrganizerChoice) -> bool {
+    choice != OrganizerChoice::Inquiry(OrganizerInquiry::MaintenanceReceived)
+        || view.reports_maintenance
+}
+
 /// The card that agitates at the workplace (PER-56). A card is built before any view arrives, so it names
 /// its place by a number that is no H3 cell, and [`sited`] gives it the hex the view names.
 pub(super) const AGITATE_AT_WORKPLACE: OrganizerChoice = OrganizerChoice::Agitate { site: 0 };
@@ -288,6 +295,7 @@ pub(super) fn comparison<'a>(
                 .map(|choice| sited(view, choice))
                 .find(|choice| {
                     *choice != OrganizerChoice::Hold
+                        && offered(view, *choice)
                         && practice(client, view, session, *choice).availability
                             == ChoiceAvailability::Reviewable
                 })

@@ -361,6 +361,9 @@ county = "26163"
 # Realism: no Observed figure was found for how fast relief was taken from one people for another; a tenth stays
 # within what one budget changes. (3) Effort: laws passed step by step come later.
 step_bps = 1000
+# Whether a militia that acts for the settler program can form here (ADR481). It does once anybody has taken the
+# program's offer and gains more by it than a member's dues would cost.
+militia = true
 groups_source = "Derived: each nation's persons laid over the household groups by the household incomes of its census race (American Community Survey 2023, five-year, B19001A to I), poorest first. The Census prints no incomes for Arab households by bracket: theirs are the mix of the Black and the white tables that has their median, $56,907 (S0201, 2025, one-year). Migrants' incomes are those of the Asian, Black and Hispanic tables. Designed: people in collective residence are dealt by the county's own shares"
 
 # The Settler nation: the one that the settler program pays.

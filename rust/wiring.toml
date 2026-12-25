@@ -923,6 +923,22 @@ consumer = "rust/crates/babylon-tick/src/material_replay.rs::Nations"
 effect = "Once a region abroad breaks away and imperial rent falls, a growing part of the relief owed to Wayne's oppressed nations and migrants is paid to its Settler nation, with no new money, and each nation's node records what was taken and paid (ADR480)."
 
 [[subsystem]]
+id = "feature/settler-militia"
+kind = "feature"
+status = "live"
+producer = "rust/crates/babylon-practice-contract/src/organizer/faction.rs::close_faction"
+consumer = "rust/crates/babylon-tick/src/tick_runner.rs::close_faction"
+effect = "A militia signs up the Settlers who took the settler program's offer, names its next act a period ahead, comes for the movement's aid or its organizer in a Contact fight without the police, and loses members and its recruiting when it is beaten (ADR481)."
+
+[[subsystem]]
+id = "feature/settler-militia-warning"
+kind = "feature"
+status = "live"
+producer = "rust/crates/babylon-practice-contract/src/organizer/faction.rs::notice"
+consumer = "rust/crates/babylon-client/src/organizer/militia.rs::next_move"
+effect = "The home screen leads with what the militia comes for in the next period and the choices that leaves, the map marks the partner whose aid it comes for, and the period's news says how it ended (ADR481)."
+
+[[subsystem]]
 id = "feature/nations-of-wayne"
 kind = "feature"
 status = "live"

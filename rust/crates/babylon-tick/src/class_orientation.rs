@@ -56,9 +56,9 @@ use babylon_material_circuit::{
     UnitId, WithheldReceipt,
 };
 use babylon_practice_contract::{
-    CityPdOutcome, EngagementInformant, EngagementSanctuary, FactionPlace, ForceKind,
-    OrganizationBook, OrganizationMemberId, OrganizerPeriodJournal, OrganizerState, StateForces,
-    StrikeLine,
+    CityPdOutcome, EngagementInformant, EngagementSanctuary, FactionGround, FactionPlace,
+    ForceKind, OrganizationBook, OrganizationMemberId, OrganizerPeriodJournal, OrganizerState,
+    StateForces, StrikeLine,
 };
 use std::collections::BTreeMap;
 use std::fmt::Formatter;
@@ -398,12 +398,21 @@ pub struct OfferMade {
 }
 
 impl OfferMade {
-    /// Whether it is worth more to one of the `waged` people of `principal` than a member's dues would cost them.
-    fn worth_joining_for(&self, principal: FinalDemandPrincipalId, waged: u64) -> bool {
+    /// The county as its faction finds it: its people at `places`, and whether the program is law and pays.
+    #[must_use]
+    pub fn ground(offer: Option<&Self>, places: Vec<FactionPlace>) -> FactionGround {
+        FactionGround {
+            places,
+            program_pays: offer.is_some_and(|offer| offer.pays),
+        }
+    }
+
+    /// Whether it is worth more to one of the `workers` for a wage of `principal` than a member's dues would cost them.
+    fn worth_joining_for(&self, principal: FinalDemandPrincipalId, workers: u64) -> bool {
         let wages = self.wages.get(&principal).copied().unwrap_or(0);
         self.each
             .saturating_mul(10_000)
-            .saturating_mul(u128::from(waged.max(1)))
+            .saturating_mul(u128::from(workers.max(1)))
             > wages.saturating_mul(u128::from(self.dues_bps))
     }
 }

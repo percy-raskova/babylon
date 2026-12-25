@@ -1,0 +1,108 @@
+ADR481_a_settler_militia_comes_for_the_programs:
+  status: accepted
+  date: '2026-12-25'
+  title: A settler militia recruits those the fascist program won, names what it does a period ahead, comes for the movement's programs, and loses members when it's beaten
+  issue: PER-371
+  evidence_class: Designed (no measured rate for any of its numbers; the cases of police looking away are Observed, each with its source)
+  authority:
+    - >-
+      Director, 2026-12-25 04:34Z, on three calls with Claude's pick for each:
+      "Take all three". It goes in before the cards. Beating it when it comes for
+      a program proves the movement, like beating the State does. The police know
+      about it and stay away, unless it goes after the State.
+    - >-
+      Director, 2026-12-25 04:33Z: "street brawling should have some benefits. As
+      well as should be able to set back the person you're brawling with. It
+      should increase contradictions, but it also has drawbacks." This record
+      holds what a beaten militia loses. What the movement gains and pays is the
+      social topology work's to write.
+    - >-
+      ADR208 R1 ("fascism is parameter values on shared faction machinery"),
+      ADR367 R2 (whom the program is made to), ADR363 (a member's contacts).
+  context: |
+    The settler program of ADR480 is a law. It recruits nobody, sets nobody
+    against anybody and attacks nothing, and a Contact fight was only ever with
+    the State.
+  decision: |
+    M1. A FACTION HAS ONLY ITS MEMBERS' HOURS. The machinery is one kind of thing
+    with a setting on it, and the one setting built is the settler militia
+    (`organizer/faction.rs`). Its members are counts of people at Wayne's
+    workplaces. It has no money, no office and no other county.
+
+    M2. WHOM IT CAN SIGN UP. People at work who took the settler program's offer,
+    where that offer is worth more to them than a member's dues. The offer is
+    made to the Settler nation alone where nations are counted (R2 of ADR367).
+    The militia makes nobody lean: leaning stays the class rules'. It forms once
+    anybody is open to it. Whoever the offer no longer holds leaves it.
+
+    M3. ONE ACT A PERIOD. It recruits, or sets people at one workplace against the
+    movement (those the movement met there and it reaches count as met no longer),
+    or attacks. Its members reach people at the rate of the player's own members
+    (ADR363), and its founder signs up one person a period. It comes for the
+    movement's aid whenever there is some and it outnumbers the organizer and the
+    cadre. Otherwise it does what reaches the most people, and an attack on the
+    organizer reaches as many as the movement's own work did that period. It never
+    attacks two periods running.
+
+    M4. A PERIOD'S WARNING. It picks its act as a period closes and carries it out
+    in the next, so the act stands in the organizer's view for a whole period. An
+    act that did not stand there cannot happen. The home screen leads with an
+    attack and names what it comes for, and the map marks the partner whose aid it
+    comes for. How many it has at a workplace shows only where the movement has
+    members or has investigated.
+
+    M5. THE FIGHT IS CONTACT'S. In that period the other side of the table is the
+    militia's and nobody of the State's sits there: a Street card for each of its
+    four largest crews, its offer on Word (solid once the program is law, thin
+    before), and a card on Eyes for each of those crews that works beside the
+    movement's own members. If nobody meets it and what it came for is there, it
+    finds the organizer alone. If the aid was held back, or the organizer kept to
+    the routine, it finds nobody.
+
+    M6. WHAT IT WINS. A program broken up is closed for one period. An organizer
+    beaten up is laid up for one. The members a fight with the State would have
+    cost their freedom are hurt instead, and out of fights for the periods a cold
+    contact lasts. The militia can kill.
+
+    M7. WHAT IT LOSES. Beaten, it loses half of each crew that was on the table,
+    and all of them where the win was decisive. It signs nobody up for a year, or
+    until it wins a fight.
+
+    M8. WHAT BEATING IT PROVES. Coming through its attack on a program proves the
+    movement as coming through a State operation does (ADR366 R5). Coming through
+    its attack on the organizer proves nothing. Meeting it is no attack of the
+    movement's own, so it does not count toward the ultra-left check.
+
+    M9. THE POLICE STAY AWAY. No card of the State's is dealt, and City PD holds
+    nobody from the fight. The militia never goes after the State in this version,
+    so the exception the Director named has nothing to act on yet.
+  not_built_yet: |
+    An early notice from somebody on the inside; moving a delivery to another
+    group; ties between people; members who are paid to police (R2 of ADR367);
+    attacks on oppressed people at home and in the street, which are most of what
+    such groups do; other counties; its own pictures on the cards.
+  how_the_numbers_were_made: |
+    Three of its numbers are its own and Designed: one founder who signs up one
+    person a period, half of a beaten crew, and a year without recruiting. The
+    rest are numbers the game already had: a member's hours and what a contact
+    costs, the dues, the periods a cold contact lasts, the four cards a file may
+    deal, and the strength of a card by its people.
+  consequences: |
+    CONSEQUENCES_TO_FILL
+  alternatives_rejected:
+    - >-
+      Police who come to a militia's attack as they come to the movement's own
+      fights. The Director's third call.
+    - >-
+      Recruiting that makes people lean fascist. The class rules already say who
+      does, and it would count them twice.
+    - >-
+      An attack decided in the period it happens. The player would have nothing to
+      answer it with.
+  related:
+    - ADR208_docket_sitting_2026_08_17
+    - ADR363_the_organization_grows_before_a_call
+    - ADR366_class_orientation_from_what_each_household_survives_on
+    - ADR367_the_nationalism_guard_and_the_fascist_offer
+    - ADR425_class_from_the_transfer_read_person_by_person
+    - ADR480_waynes_people_have_nations_and_the_fascist_program_takes

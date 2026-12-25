@@ -213,12 +213,8 @@ pub(super) fn refusal(value: OrganizerRefusal) -> &'static str {
         OrganizerRefusal::WrongCampaign => {
             "Another game was opened. Look over the plan again."
         }
-        OrganizerRefusal::WrongAuthority => {
-            "This is not ours to decide."
-        }
-        OrganizerRefusal::StalePeriod => {
-            "A period has passed. Look over the plan again."
-        }
+        OrganizerRefusal::WrongAuthority => "This is not ours to decide.",
+        OrganizerRefusal::StalePeriod => "A period has passed. Look over the plan again.",
         OrganizerRefusal::ContentChanged | OrganizerRefusal::ResourceContractChanged => {
             "The rules of this game changed. Open it again, then look over the plan."
         }
@@ -257,11 +253,8 @@ pub(super) fn refusal(value: OrganizerRefusal) -> &'static str {
         OrganizerRefusal::StrikeWorkplaceWithoutMembers => {
             "No member works there: a call goes only where we have members."
         }
-        OrganizerRefusal::AidBrokenUp => {
-            "The militia broke this up. People stay away from it for a period."
-        }
-        OrganizerRefusal::OrganizerHurt => {
-            "Our organizer is hurt and laid up for a period."
+        OrganizerRefusal::AidBrokenUp | OrganizerRefusal::OrganizerHurt => {
+            super::militia::refusal_words(value)
         }
         OrganizerRefusal::NoStrikeCalled => "No call stands to withdraw.",
         OrganizerRefusal::TenantsUnavailable

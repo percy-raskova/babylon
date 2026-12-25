@@ -1,15 +1,16 @@
 //! The class orientation's own rules: what a household group shows, and what its leaning deals the Contact decks.
 
-use super::{Movement, OrientationReceipts, PoolCount};
+use super::{Movement, OfferMade, OrientationReceipts, PoolCount};
 use crate::class_orientation;
-use crate::class_reading::HouseholdStake;
+use crate::class_reading::{Crew, HouseholdStake};
 use crate::leaning::{GroupLeaning, Leaning, Part};
+use crate::material_world::{ClassHoursRegister, WorkplaceMemory};
 use babylon_kernel::currency::Currency;
 use babylon_material_circuit::{
     FinalDemandPrincipal, FinalDemandPrincipalId, GoodId, HouseholdConsumptionReceipt,
-    PublicAccountId, PublicProgramKey, PublicProgramReceipt, UnitId,
+    PublicAccountId, PublicProgramKey, PublicProgramReceipt, SiteId, UnitId,
 };
-use babylon_practice_contract::{EngagementInformant, EngagementSanctuary};
+use babylon_practice_contract::{EngagementInformant, EngagementSanctuary, FactionPlace};
 use std::collections::BTreeMap;
 
 fn principal(byte: u8) -> FinalDemandPrincipalId {
@@ -208,4 +209,93 @@ fn those_who_went_without_are_the_largest_share_of_any_one_need_and_programs_are
     assert_eq!(housed.without, shown.without, "the hungry hold more");
     class_orientation::go_without_a_home(&mut housed, Some(&(9, 10)));
     assert_eq!(housed.without, Part { part: 9, whole: 10 });
+}
+
+/// An offer of 10 a period to six in ten of the first group, whose hundred waged people were paid 40,000.
+fn offer(dues_bps: u16) -> OfferMade {
+    let six_in_ten = Part { part: 6, whole: 10 };
+    OfferMade {
+        to: BTreeMap::from([(principal(1), six_in_ten)]),
+        each: 10,
+        wages: BTreeMap::from([(principal(1), 40_000)]),
+        dues_bps,
+        pays: true,
+    }
+}
+
+#[test]
+fn the_settler_program_is_offered_to_settlers_where_nations_are_counted_and_to_everyone_elsewhere()
+{
+    let offer = offer(200);
+    let to = |group, offer| super::offered_to(principal(group), offer);
+    assert_eq!(to(1, Some(&offer)).of(100), 60);
+    assert_eq!(to(2, Some(&offer)), Part::ALL, "a group outside the county");
+    assert_eq!(to(1, None), Part::ALL, "a world that counts no nations");
+}
+
+#[test]
+fn the_militia_finds_those_who_took_the_offer_where_it_is_worth_more_than_dues() {
+    let site = SiteId::from_bytes([5; 32]);
+    let crew = Crew {
+        people: 100,
+        over: 40,
+        own: 0,
+    };
+    let stake = HouseholdStake {
+        at_work: BTreeMap::from([(site, crew)]),
+        ..HouseholdStake::default()
+    };
+    let leaning = GroupLeaning {
+        holding: Leaning {
+            liberal: 30,
+            fascist: 10,
+            ..Leaning::default()
+        },
+        ..GroupLeaning::default()
+    };
+    // Half of the 200 people at work there were met within the year.
+    let mut memory = ClassHoursRegister::default();
+    memory.workplaces.insert(
+        site,
+        WorkplaceMemory {
+            met: vec![60, 40],
+            ..WorkplaceMemory::default()
+        },
+    );
+    let workers = BTreeMap::from([(site, 200)]);
+    let found = |group, dues_bps| {
+        let mut found = BTreeMap::new();
+        super::find_people(
+            &mut found,
+            principal(group),
+            &offer(dues_bps),
+            &stake,
+            &leaning,
+            (&memory, &workers),
+        );
+        found.into_values().collect::<Vec<_>>()
+    };
+    let place = |open| FactionPlace {
+        site: [5; 32],
+        workers: 200,
+        open,
+        // Of the forty with something to lose, the six in ten it is offered to, half of them met.
+        met: 12,
+    };
+    // Pay is 400 each: dues of two in a hundred cost 8, less than the offer's 10, and of three cost 12.
+    assert_eq!(found(1, 200), [place(10)]);
+    assert_eq!(found(1, 300), [place(0)]);
+    assert_eq!(found(2, 200), [], "nobody outside the counted county");
+}
+
+#[test]
+fn those_met_longest_ago_are_turned_back_first() {
+    let mut memory = WorkplaceMemory {
+        met: vec![3, 0, 5, 2],
+        ..WorkplaceMemory::default()
+    };
+    crate::leaning::turn_back(&mut memory, 4);
+    assert_eq!(memory.met, [4, 2]);
+    crate::leaning::turn_back(&mut memory, 100);
+    assert_eq!(memory.met, [0_u64; 0]);
 }

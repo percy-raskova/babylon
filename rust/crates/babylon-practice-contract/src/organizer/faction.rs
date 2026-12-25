@@ -112,6 +112,9 @@ pub struct FactionBook {
     pub broke_up: Option<FactionPlan>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub injuries: Vec<FactionInjury>,
+    /// Whether the program it acts for is law and pays, so that what it offers is money and not a promise.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub program_pays: bool,
 }
 
 impl FactionBook {
@@ -420,6 +423,7 @@ pub fn faction_side(state: &OrganizerState, period: u64) -> Option<EngagementFac
         .collect();
     Some(EngagementFaction {
         target,
+        program_pays: book.program_pays,
         crews: book
             .crews
             .iter()
@@ -626,8 +630,10 @@ pub fn close_faction(
             turned_back: None,
             broke_up: None,
             injuries: Vec::new(),
+            program_pays: false,
         }
     };
+    book.program_pays = ground.program_pays;
     book.turned_back = None;
     book.broke_up = None;
     book.injuries
@@ -664,7 +670,7 @@ pub fn close_faction(
         crew.people = crew.people.min(open);
     }
     book.crews.retain(|crew| crew.people > 0);
-    let year = u64::from(TICKS_PER_YEAR);
+    let year = TICKS_PER_YEAR;
     if book
         .beaten
         .is_some_and(|at| period.saturating_sub(at) >= year)
@@ -781,10 +787,9 @@ pub(super) fn notice(
             })
             .collect(),
         coming: book.attack(coming),
-        signs_up_again: book.beaten.map(|at| {
-            at.saturating_add(u64::from(TICKS_PER_YEAR))
-                .saturating_add(1)
-        }),
+        signs_up_again: book
+            .beaten
+            .map(|at| at.saturating_add(TICKS_PER_YEAR).saturating_add(1)),
         broke_up: book.broke_up.and_then(|plan| match plan.act {
             FactionAct::Attack(target) if plan.period == coming => Some(target),
             _ => None,
@@ -805,7 +810,8 @@ pub(super) fn sound(book: &FactionBook, period: u64) -> bool {
             .crews
             .windows(2)
             .all(|pair| pair[0].site < pair[1].site)
-        && book.plan.is_none_or(|plan| plan.period > period)
+        // While a period closes, the act of that very period still stands until the faction carries it out.
+        && book.plan.is_none_or(|plan| plan.period >= period)
         && book.beaten.is_none_or(|at| at <= period)
         && book.injuries.iter().all(|row| row.period <= period)
 }

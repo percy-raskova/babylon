@@ -704,6 +704,39 @@ fn tell_nations(scope: &Scope, period: u64, bulletin: &mut Bulletin) {
     );
 }
 
+/// What the militia did and what it comes for next, with the way to meet it.
+fn tell_militia(scope: &Scope, live: Option<&OrganizerView>, period: u64, bulletin: &mut Bulletin) {
+    bulletin.tell_all(&live.map(super::militia::news).unwrap_or_default());
+    if live.and_then(super::militia::coming).is_some() {
+        bulletin.link(
+            &scope.session,
+            period,
+            super::contact::TITLE.into(),
+            Destination::Detail(DispatchDestination::Inspector(OrganizerInspector::Contact)),
+        );
+    }
+}
+
+/// What the homes' notice adds to the period's news, with the way to the tenants.
+fn tell_homes(
+    scope: &Scope,
+    homes: &super::tenants::HomesNews,
+    period: u64,
+    bulletin: &mut Bulletin,
+) {
+    if let Some(news) = &homes.evictions {
+        bulletin.tell(news);
+    }
+    if homes.any() {
+        bulletin.link(
+            &scope.session,
+            period,
+            super::tenants::TITLE.into(),
+            Destination::Detail(DispatchDestination::Inspector(OrganizerInspector::Tenants)),
+        );
+    }
+}
+
 pub(super) fn bulletin(scope: &Scope) -> Bulletin {
     let Some(dispatch) = workspace::dispatch(&scope.client, scope.session.viewed_tick) else {
         return Bulletin {
@@ -724,15 +757,7 @@ pub(super) fn bulletin(scope: &Scope) -> Bulletin {
         .view
         .as_ref()
         .filter(|view| view.period == dispatch.period);
-    bulletin.tell_all(&live.map(super::militia::news).unwrap_or_default());
-    if live.and_then(super::militia::coming).is_some() {
-        bulletin.link(
-            &scope.session,
-            dispatch.period,
-            super::contact::TITLE.into(),
-            Destination::Detail(DispatchDestination::Inspector(OrganizerInspector::Contact)),
-        );
-    }
+    tell_militia(scope, live, dispatch.period, &mut bulletin);
     bulletin.tell_all(&live.map(super::strike_sites::won_news).unwrap_or_default());
     if let Some(news) = live.and_then(super::strike_fund::paid_news) {
         bulletin.tell(&news);
@@ -749,17 +774,7 @@ pub(super) fn bulletin(scope: &Scope) -> Bulletin {
         bulletin.tell(&news);
     }
     bulletin.tell_all(&pay_cuts.others);
-    if let Some(news) = &homes.evictions {
-        bulletin.tell(news);
-    }
-    if homes.any() {
-        bulletin.link(
-            &scope.session,
-            dispatch.period,
-            super::tenants::TITLE.into(),
-            Destination::Detail(DispatchDestination::Inspector(OrganizerInspector::Tenants)),
-        );
-    }
+    tell_homes(scope, &homes, dispatch.period, &mut bulletin);
     for (caption, board) in pay_cuts.boards {
         bulletin.link(
             &scope.session,

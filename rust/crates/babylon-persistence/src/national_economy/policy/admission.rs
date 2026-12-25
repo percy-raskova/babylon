@@ -1315,6 +1315,7 @@ pub(super) fn parse(source: &str) -> Result<NationalGamePolicy, Error> {
     let raw_keys = raw_keys(&mut raw);
     let trades = trade_set(raw.schema_version);
     let (homes, nations) = people_layers(&mut raw)?;
+    let (household_support_claimant, city_pd) = agencies(&mut raw)?;
     let (wages, freight) = (wages(&raw, trades)?, freight(&raw, trades)?);
     let (grain, households) = (grain(&raw.grain)?, households(&raw.households, trades)?);
     let (county_review, county_government) = county_and_aid(&mut raw)?;
@@ -1365,11 +1366,8 @@ pub(super) fn parse(source: &str) -> Result<NationalGamePolicy, Error> {
         missing_peer_weight_per_establishment: raw.missing_peer_weight_per_establishment,
         household_enterprise_function: EconomicFunction::HouseholdServices,
         aid: raw.aid,
-        household_support_claimant: admit_optional(
-            raw.household_support_claimant,
-            RawHouseholdSupportClaimant::admit,
-        )?,
-        city_pd: admit_optional(raw.city_pd, RawCityPd::admit)?,
+        household_support_claimant,
+        city_pd,
         forces: RawForce::admit_both(raw.state_police, raw.federal_force)?,
         county_review,
         county_government,
@@ -1413,6 +1411,25 @@ pub(super) fn parse(source: &str) -> Result<NationalGamePolicy, Error> {
         counterparts,
         dependency,
     })
+}
+
+/// Who asks for a household's relief, and the city's police.
+fn agencies(
+    raw: &mut RawPolicy,
+) -> Result<
+    (
+        Option<GameHouseholdSupportClaimant>,
+        Option<GameCityPdPolicy>,
+    ),
+    Error,
+> {
+    Ok((
+        admit_optional(
+            raw.household_support_claimant.take(),
+            RawHouseholdSupportClaimant::admit,
+        )?,
+        admit_optional(raw.city_pd.take(), RawCityPd::admit)?,
+    ))
 }
 
 /// The county's homes (ADR430) and its nations (ADR480), read by the class layer's graph and paid in the adjusted

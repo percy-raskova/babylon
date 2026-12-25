@@ -81,6 +81,15 @@ pub(super) fn refusal(view: &OrganizerView, choice: OrganizerChoice) -> Option<O
     }
 }
 
+/// Why an act that its last attack closed is refused.
+pub(super) const fn refusal_words(value: OrganizerRefusal) -> &'static str {
+    if matches!(value, OrganizerRefusal::OrganizerHurt) {
+        "Our organizer is hurt and laid up for a period."
+    } else {
+        "The militia broke this up. People stay away from it for a period."
+    }
+}
+
 fn attack_news(notice: &OrganizerFactionNotice) -> Option<String> {
     let attack = notice.last?.attack?;
     let ours = ours(attack.target);

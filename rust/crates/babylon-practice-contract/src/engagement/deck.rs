@@ -376,6 +376,8 @@ impl EngagementFactionCrew {
 #[serde(deny_unknown_fields)]
 pub struct EngagementFaction {
     pub target: FactionTarget,
+    /// Whether the program it acts for is law and pays.
+    pub program_pays: bool,
     /// Its crews, in workplace order.
     pub crews: Vec<EngagementFactionCrew>,
 }
@@ -391,7 +393,7 @@ pub const ENGAGEMENT_FACTION_CREWS_MAX: usize = ENGAGEMENT_FILE_CARDS_MAX;
 ///
 /// - One crew card for each of its largest crews, at most [`ENGAGEMENT_FACTION_CREWS_MAX`]: Street, strength by its
 ///   people as a slice's is by its households ([`slice_strength`]).
-/// - Its offer: Word, solid.
+/// - Its offer: Word, solid once the program is law and pays, thin while it is a promise.
 /// - One lookout for each crew that comes from a workplace where the movement has members: Eyes, solid.
 fn faction_deck(side: &EngagementFaction) -> Vec<EngagementCard> {
     let mut crews = side.crews.clone();
@@ -405,7 +407,11 @@ fn faction_deck(side: &EngagementFaction) -> Vec<EngagementCard> {
     let mut deck = vec![EngagementCard::derive(
         EngagementCardKind::MilitiaOffer,
         b"the program",
-        EngagementStrength::Solid,
+        if side.program_pays {
+            EngagementStrength::Solid
+        } else {
+            EngagementStrength::Thin
+        },
         0,
     )];
     for crew in &crews {

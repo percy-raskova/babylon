@@ -5,7 +5,9 @@
 //!
 //! `cargo test -p babylon-persistence --test national_newcomer_play -- --ignored --nocapture`, with
 //! `BABYLON_TICK_PERIODS` periods, `PLAY_ODDS` the least chance in a hundred it fights at, `PLAY_FIGHT_FROM`, and `PLAY_SITE` the start of the
-//! identity of the one workplace it organizes at.
+//! identity of the one workplace it organizes at. `PLAY_AID` has it give local aid every that many periods. When the
+//! militia comes (ADR481) it does what the warning offers: it meets them where its guess of the odds is good enough, and
+//! keeps to its routine where it is not.
 use std::cmp::{Ordering, Reverse};
 use std::fmt::Write as _;
 use std::io::Write as _;
@@ -24,7 +26,7 @@ use babylon_practice_contract::{
     ENGAGEMENT_PLAY_MAX, ENGAGEMENT_UNUSED,
 };
 use babylon_tick::material_replay::MaterialReplaySession;
-use babylon_tick::material_world::{self, StrikeForecastReceipts};
+use babylon_tick::material_world::{self, PlaceMoves, StrikeForecastReceipts};
 use babylon_tick::replay_session::ReplayCommitDisposition;
 use uuid::Uuid;
 
@@ -70,7 +72,14 @@ fn admit(live: &Live, choice: OrganizerChoice) -> Result<OrganizerCommitment, St
         state,
         &OrganizerCommand {
             meeting: OrganizerMeetingOrder::default(),
-            allocation: OrganizerAllocation::None,
+            allocation: if choice == OrganizerChoice::LocalAid {
+                OrganizerAllocation::Aid {
+                    food_quantity: 1,
+                    cash_micros: 0,
+                }
+            } else {
+                OrganizerAllocation::None
+            },
             campaign_id: config.campaign_id,
             actor_id: config.controlled_actor_id,
             authority_id: config.input_authority_id,
@@ -301,6 +310,7 @@ type Wish = (OrganizerChoice, &'static str);
 
 const HEARING: &str = "the hearing";
 const FIGHT: &str = "a fight";
+const MILITIA: &str = "meet the militia";
 
 #[derive(Default)]
 struct Player {
@@ -314,6 +324,20 @@ impl Player {
     /// What the player would do next, best first, with why.
     fn wishes(&mut self, live: &Live, view: &OrganizerView) -> Vec<Wish> {
         let mut wishes = Vec::new();
+        if view
+            .faction
+            .as_ref()
+            .is_some_and(|notice| notice.coming.is_some())
+        {
+            wishes.extend(self.meet(live, view).map(|choice| (choice, MILITIA)));
+            wishes.push((
+                OrganizerChoice::Hold,
+                "keep to the routine, for the militia",
+            ));
+        }
+        if env::<u64>("PLAY_AID").is_some_and(|every| view.period.is_multiple_of(every)) {
+            wishes.push((OrganizerChoice::LocalAid, "local aid"));
+        }
         if !self.heard {
             let minutes = OrganizerHearingOffer::JointMinutes;
             wishes.push((OrganizerChoice::InviteToHearing(minutes), HEARING));
@@ -362,19 +386,9 @@ impl Player {
         wishes
     }
 
-    /// A fight, where the movement has not proven itself and the player's own guess of the odds is good enough.
-    fn fight(&mut self, live: &Live, view: &OrganizerView) -> Option<Wish> {
-        self.odds = 0;
-        let next = view.period + 1;
+    /// The hand it would seal at its workplace, where its own guess of the odds is good enough.
+    fn meet(&mut self, live: &Live, view: &OrganizerView) -> Option<OrganizerChoice> {
         let site = view.agitation?.workplace_cell;
-        let state = live.material().organizer_state()?;
-        let proven = |book: &EngagementBook| book.proven.is_some();
-        if state.engagement.as_ref().is_some_and(proven)
-            || next < env("PLAY_FIGHT_FROM").unwrap_or(12)
-            || self.fought.is_some_and(|last| next < last + 2)
-        {
-            return None;
-        }
         let offer = live.engagement_offer(site).ok()??;
         let (odds, picked) = best_hand(
             &offer.deck,
@@ -388,14 +402,28 @@ impl Player {
         for (slot, at) in hand.iter_mut().zip(picked) {
             *slot = at;
         }
-        let engagement = OrganizerEngagement {
+        Some(OrganizerChoice::Engage(OrganizerEngagement {
             site,
             deck: offer.deck_digest,
             hand,
             plays: [ENGAGEMENT_UNUSED; ENGAGEMENT_PLAY_MAX],
             auto: true,
-        };
-        Some((OrganizerChoice::Engage(engagement), FIGHT))
+        }))
+    }
+
+    /// A fight, where the movement has not proven itself and the player's own guess of the odds is good enough.
+    fn fight(&mut self, live: &Live, view: &OrganizerView) -> Option<Wish> {
+        self.odds = 0;
+        let next = view.period + 1;
+        let state = live.material().organizer_state()?;
+        let proven = |book: &EngagementBook| book.proven.is_some();
+        if state.engagement.as_ref().is_some_and(proven)
+            || next < env("PLAY_FIGHT_FROM").unwrap_or(12)
+            || self.fought.is_some_and(|last| next < last + 2)
+        {
+            return None;
+        }
+        Some((self.meet(live, view)?, FIGHT))
     }
 
     fn choose(
@@ -522,6 +550,25 @@ fn organization_line(live: &Live, view: &OrganizerView, odds: u32) -> String {
     )
 }
 
+/// The militia as the period closed: its people, what it did and what it does next.
+fn militia_line(live: &Live) -> String {
+    let state = live.material().organizer_state().expect("the organizer");
+    let journal = live.material().organizer_journal().expect("the organizer");
+    let last = journal.latest().and_then(|entries| entries.faction);
+    state.faction.as_ref().map_or_else(
+        || "MILITIA none".to_owned(),
+        |book| {
+            format!(
+                "MILITIA {} people at {} workplaces, beaten {:?}, next {:?} | did {last:?}",
+                book.people(),
+                book.crews.len(),
+                book.beaten,
+                book.plan.map(|plan| plan.act),
+            )
+        },
+    )
+}
+
 #[test]
 #[ignore = "a national game played by a newcomer: about a minute a period"]
 fn a_newcomer_plays_the_first_year() {
@@ -587,6 +634,14 @@ fn a_newcomer_plays_the_first_year() {
         let receipts = material_world::decode_material_receipts(tick.material().receipt_bytes())
             .expect("the receipts");
         last = Some(StrikeForecastReceipts::of(&receipts));
+        let moves = PlaceMoves::new(&receipts.adjustments).expect("the period's moves");
+        let at_work: u64 = receipts
+            .staffing_members
+            .iter()
+            .filter(|row| row.member.residence().to_string().starts_with("county:"))
+            .map(|row| moves.closing(row).expect("a member's close").0)
+            .sum();
+        drop(moves);
         drop(receipts);
         live.commit_prepared_and_publish(&mut CollectingSink::default(), tick, |_, _| {
             Ok::<_, &str>(ReplayCommitDisposition::Committed)
@@ -598,6 +653,8 @@ fn a_newcomer_plays_the_first_year() {
             organization_line(&live, &after, player.odds),
             at.elapsed().as_secs_f64()
         ));
+        say(&militia_line(&live));
+        say(&format!("JOBS {period}: {at_work} at work in the counties"));
         if env::<u64>("PLAY_FORECASTS").is_some() {
             say(&forecasts(&after));
         }

@@ -60,3 +60,6 @@ mod primary;
 
 #[path = "organizer/engagement.rs"]
 mod engagement;
+
+#[path = "organizer/faction.rs"]
+mod faction;

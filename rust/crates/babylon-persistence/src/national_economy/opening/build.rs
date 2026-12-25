@@ -264,6 +264,14 @@ impl<'a> Builder<'a> {
         )
     }
 
+    /// Each trade's hours and pay, for the value accounts the policy keeps.
+    fn wire_trades(&mut self) {
+        if let Some(accounts) = &self.policy.value_accounts {
+            self.opening.policies.trades =
+                accounts.trades(&self.opening, &self.policy.pay_by_trade);
+        }
+    }
+
     pub(super) fn finish(
         self,
         counties: &NationalCountyReference,
@@ -333,10 +341,7 @@ impl<'a> Builder<'a> {
         routes::finish(&mut builder)?;
         household_time::wire(&mut builder, time_controls)?;
         sort_principals(&mut builder);
-        if let Some(accounts) = &policy.value_accounts {
-            builder.opening.policies.trades =
-                accounts.trades(&builder.opening, &policy.pay_by_trade);
-        }
+        builder.wire_trades();
         wire_wants(&mut builder)?;
         builder
             .opening

@@ -81,6 +81,11 @@ meta:
   # ADR460-464 = Volume 2 in play (PER-370), claimed 2026-12-23.
   # ADR480 = nations in Wayne, the nationalism guard and the fascist program (ADR480 to ADR489 are this work's).
 decisions:
+  ADR481_a_settler_militia_comes_for_the_programs:
+    title: A settler militia recruits those the fascist program won, names what it does a period ahead, comes for the movement's programs, and loses members when it's beaten
+    status: accepted
+    date: '2026-12-25'
+    file: ADR481_a_settler_militia_comes_for_the_programs.yaml
   ADR480_waynes_people_have_nations_and_the_fascist_program_takes:
     title: Wayne County's households hold their people's nations by count, an oppressed nation's hours are counted by what they are spent against, and the fascist program pays the Settler nation out of the relief owed to everyone it holds down
     status: accepted

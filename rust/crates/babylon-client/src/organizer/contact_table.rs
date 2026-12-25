@@ -97,11 +97,9 @@ fn picture(prints: &ContactPrints, kind: EngagementCardKind) -> ImageNode {
         EngagementCardKind::Patrol => (3.0, 1.0),
         EngagementCardKind::Investigator => (4.0, 1.0),
         EngagementCardKind::Dossier => (0.0, 2.0),
-        EngagementCardKind::Narrative => (1.0, 2.0),
-        EngagementCardKind::Qrf => (2.0, 2.0),
         // The militia's cards borrow the nearest print until they are drawn: men in the street, a story, a watcher.
-        EngagementCardKind::Militia => (2.0, 2.0),
-        EngagementCardKind::MilitiaOffer => (1.0, 2.0),
+        EngagementCardKind::Narrative | EngagementCardKind::MilitiaOffer => (1.0, 2.0),
+        EngagementCardKind::Qrf | EngagementCardKind::Militia => (2.0, 2.0),
         EngagementCardKind::Informant | EngagementCardKind::MilitiaLookout => (3.0, 2.0),
     };
     let corner = Vec2::new(column, row) * PRINT;

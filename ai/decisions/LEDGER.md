@@ -21,6 +21,7 @@ Newest first. "Director" is the project owner. Quotes are the Director's words.
 
 | Date | Ruling | Source |
 | --- | --- | --- |
+| 2026-12-25 | The settler militia goes in before the cards; beating it when it comes for a program proves the movement, as beating the State does; and the police know about it and stay away, unless it goes after the State ("Take all three", on the three calls with Claude's pick for each). | Director, 2026-12-25 04:34Z, in the project chat; ADR481 M8, M9 |
 | 2026-12-24 | The class rules are built as designed, in the design's order ("Build it"): who lives off the transfer, person by person along the spread of pay in each trade; how people lean, as counts; meeting those with nothing to lose wins them; then what people own and how far they can fall, access to work, and nation. ADR425 holds the first part. | Director, 2026-12-24 14:44Z, to "Should I build the class rules as designed, in this order?" |
 | 2026-12-24 | People pushed down out of the labour aristocracy, by lost work, a lost home or a disability, can come to side with the proletariat and the oppressed nations, while the class as a whole leans to fascism because it keeps its privileges. The game models both. | Director, 2026-12-24 14:26Z, in the project chat, put in general terms |
 | 2026-12-24 | The labour aristocracy "by definition, is that section of the proletariat who profits from the international value transfer of wages and whatnot", and it "structurally aligns with fascism" for that reason. The alignment belongs to the class's position. With the ruling of 2026-12-17 it lasts as long as the transfer does. | Director, 2026-12-24 14:24Z, in the project chat |
@@ -196,6 +197,7 @@ see how much.
 
 | ADR | Date | Status | Ruling | Later ADRs that supersede it in whole or part |
 | --- | --- | --- | --- | --- |
+| [ADR481](ADR481_a_settler_militia_comes_for_the_programs.yaml) | 2026-12-25 | accepted | A settler militia recruits those the fascist program won, names what it does a period ahead, comes for the movement's programs, and loses members when it's beaten |  |
 | [ADR480](ADR480_waynes_people_have_nations_and_the_fascist_program_takes.yaml) | 2026-12-24 | accepted | Wayne County's households hold their people's nations by count, an oppressed nation's hours are counted by what they are spent against, and the fascist program pays the Settler nation out of the relief owed to everyone it holds down |  |
 | [ADR470](ADR470_fuel_goes_by_pipe_and_reaches_every_place.yaml) | 2026-12-24 | accepted | Fuel and ore go by pipeline and tanker as well as by rail and barge, and into a place none of those reaches they go as ordinary freight |  |
 | [ADR465](ADR465_the_game_plays_on_a_sixteen_gigabyte_computer.yaml) | 2026-12-24 | accepted | The whole game plays on a computer with 16 GB of memory, so each part holds what it needs only while it works, and only one part at a time reads the world again |  |

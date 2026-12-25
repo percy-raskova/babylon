@@ -570,8 +570,10 @@ impl MaterialBaseInputs<'_> {
         context: StaffingEffectContext<'_>,
         transition: &MaterialCircuitTransition,
         access: &LabourAccess,
-        unhoused: &BTreeMap<FinalDemandPrincipalId, (u64, u64)>,
-        offer: Option<&OfferMade>,
+        (unhoused, offer): (
+            &BTreeMap<FinalDemandPrincipalId, (u64, u64)>,
+            Option<&OfferMade>,
+        ),
     ) -> Result<ClassReadingClose, MaterialBaseError> {
         read_classes(
             graph,
@@ -655,24 +657,10 @@ impl MaterialBaseInputs<'_> {
         // class hypergraph (ADR342). Without the class layer this reads and writes nothing.
         let home = Home::read(&access, self.opening.state(), &transition)?;
         let unhoused = homes.as_ref().map(Homes::unhoused).unwrap_or_default();
-        let dues = self
-            .opening
-            .organizer_config()
-            .and_then(|config| config.dues)
-            .map_or(0, |dues| dues.share_bps);
-        let offer = nations
-            .as_ref()
-            .map(|nations| nations.offer(&transition, dues))
-            .transpose()?;
-        let (mut class_writes, class_hours, sanctuary, informants, transfer, places) = self
-            .classes(
-                graph,
-                context,
-                &transition,
-                &access,
-                &unhoused,
-                offer.as_ref(),
-            )?;
+        let offer = self.offer(nations.as_ref(), &transition)?;
+        let around = (&unhoused, offer.as_ref());
+        let (mut class_writes, class_hours, sanctuary, informants, transfer, places) =
+            self.classes(graph, context, &transition, &access, around)?;
         class_writes.extend(layer_writes);
         let lives = RegionLife::read(&access, self.opening.state(), &transition, &transfer)?;
         let mut world = self.opening.prepare_transition(
@@ -707,11 +695,24 @@ impl MaterialBaseInputs<'_> {
             class_writes,
             sanctuary,
             informants,
-            ground: FactionGround {
-                places,
-                program_pays: offer.is_some_and(|offer| offer.pays),
-            },
+            ground: OfferMade::ground(offer.as_ref(), places),
         })
+    }
+
+    /// What the settler program offers a person, against a member's dues, where nations are counted (ADR481).
+    fn offer(
+        &self,
+        nations: Option<&Nations>,
+        transition: &MaterialCircuitTransition,
+    ) -> Result<Option<OfferMade>, MaterialBaseError> {
+        let dues = self
+            .opening
+            .organizer_config()
+            .and_then(|config| config.dues)
+            .map_or(0, |dues| dues.share_bps);
+        Ok(nations
+            .map(|nations| nations.offer(transition, dues))
+            .transpose()?)
     }
 }
 

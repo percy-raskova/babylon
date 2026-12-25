@@ -94,7 +94,7 @@ pub use pay_cuts::{opening_pay, pay_cuts, pay_cuts_answer, OpeningPay, PayCutRec
 mod recurring_receipt;
 
 mod strike_forecast;
-pub use strike_forecast::{county_forecasts, strike_forecasts, StrikeForecastReceipts};
+pub use strike_forecast::{cadre_jobs, county_forecasts, strike_forecasts, StrikeForecastReceipts};
 
 mod service_receipt;
 

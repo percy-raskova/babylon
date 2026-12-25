@@ -6,8 +6,8 @@ use super::OrganizerReportBasis;
 use super::StrikeLine;
 use super::{
     OrganizerAidBinding, OrganizerAidOption, OrganizerAidResolutionReceipt, OrganizerAidSupport,
-    OrganizerCollectionFact, OrganizerCollectionMandate, OrganizerCollectionResolution,
-    OrganizerPendingAidPractice,
+    OrganizerCadreJob, OrganizerCollectionFact, OrganizerCollectionMandate,
+    OrganizerCollectionResolution, OrganizerPendingAidPractice,
 };
 use super::{
     OrganizerHearingConfig, OrganizerHearingNotice, OrganizerHearingOffer, OrganizerHearingReceipt,
@@ -1347,6 +1347,11 @@ pub struct OrganizerView {
     /// written.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub county_forecast: Vec<OrganizerStrikeForecast>,
+    /// What the job of each cadre who came out of a crew gives them in a period, in member order (ADR505). The
+    /// contract leaves it empty; the session fills it from the register and the closed period's receipts, as it does
+    /// the forecasts. An empty list is not written.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub cadre_jobs: Vec<OrganizerCadreJob>,
     /// The organizing demands that stand, in site and unit order (ADR363 R1): where a slice weighs a
     /// rise of one step of pay as what membership would bring before any call. An empty list is not
     /// written.

@@ -943,6 +943,8 @@ fn fixture_based_native_election_screens() {
             cadre: Vec::new(),
             learners: Vec::new(),
             can_learn: Vec::new(),
+            full_time: Vec::new(),
+            can_go_full_time: Vec::new(),
         });
     });
 }
@@ -1021,6 +1023,8 @@ fn fixture_based_native_meeting_cards() {
             cadre: Vec::new(),
             learners: Vec::new(),
             can_learn: Vec::new(),
+            full_time: Vec::new(),
+            can_go_full_time: Vec::new(),
         });
     });
 }

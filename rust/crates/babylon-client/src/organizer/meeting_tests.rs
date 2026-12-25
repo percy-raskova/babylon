@@ -1,5 +1,5 @@
 //! The meeting reading: its agenda rows, the answers in the draft and the order a command carries.
-use super::super::{meeting, meeting_cards, OrganizerClient, OrganizerInspector};
+use super::super::{cadre, meeting, meeting_cards, OrganizerClient, OrganizerInspector};
 use super::{tests, OrganizerAction};
 use crate::navigation::{support, GodMode};
 use crate::observer::ObserverSession;
@@ -8,8 +8,10 @@ use babylon_persistence::runtime_session::{
     OrganizerMeetingNotice, OrganizerMeetingNoticeItem,
 };
 use babylon_practice_contract::{
-    DetentionAnswer, DetentionSupportBar, OrganizerCadreNotice, OrganizerColdContactsNotice,
-    OrganizerDetentionNotice, OrganizerLearnerNotice, OrganizerLearnerTurn, OrganizerMemberSlides,
+    DetentionAnswer, DetentionSupportBar, OffTheJob, OrganizerCadreJob, OrganizerCadreNotice,
+    OrganizerColdContactsNotice, OrganizerDetentionNotice, OrganizerFullTimeNotice,
+    OrganizerFullTimeRow, OrganizerFullTimeTurn, OrganizerLearnerNotice, OrganizerLearnerTurn,
+    OrganizerMemberSlides, OrganizerView,
 };
 use bevy::prelude::App;
 use std::collections::BTreeSet;
@@ -58,6 +60,8 @@ fn notice() -> OrganizerMeetingNotice {
         cadre: Vec::new(),
         learners: Vec::new(),
         can_learn: Vec::new(),
+        full_time: Vec::new(),
+        can_go_full_time: Vec::new(),
     }
 }
 
@@ -698,4 +702,105 @@ fn the_board_says_why_a_learner_is_not_cadre_yet() {
     ] {
         assert!(cards.contains(words), "{words:?} is missing: {cards}");
     }
+}
+
+/// A cadre is taken off the job and sent back from their own card, which says what it gives us and what it costs; the
+/// change stands in the draft's order, and the bulletin says when the money ran out.
+#[test]
+fn a_cadre_is_taken_off_the_job_and_sent_back_from_their_card() {
+    let mut app = meeting_fixture();
+    let (on, off) = (member(0xa1), member(0xb2));
+    let edit = |app: &mut App, change: &dyn Fn(&mut OrganizerView)| {
+        let mut client = app.world_mut().resource_mut::<OrganizerClient>();
+        change(client.view.as_mut().expect("a view"));
+    };
+    edit(&mut app, &|view| {
+        view.cadre_jobs = [on, off]
+            .map(|member| OrganizerCadreJob {
+                member,
+                hours: 160,
+                earns_micros: 3_165_000_000,
+            })
+            .to_vec();
+        let notice = view.meeting.as_mut().expect("fixture notice");
+        notice.cadre = [on, off]
+            .map(|member| OrganizerCadreNotice {
+                member,
+                since: Some(3),
+            })
+            .to_vec();
+        notice.can_go_full_time = vec![on];
+        notice.full_time = vec![OrganizerFullTimeNotice {
+            member: off,
+            now: Some(OffTheJob::FullTime { since: 2 }),
+            last: None,
+        }];
+    });
+    app.update();
+    act(
+        &mut app,
+        OrganizerAction::Inspect(OrganizerInspector::Meeting),
+    );
+    let cards = board(&app);
+    for words in [
+        "Full time they'd give us 160 hours a period, not 2, for $3,165.",
+        "Works for us full time since period 2.",
+        "We pay them $3,165 a period.",
+    ] {
+        assert!(cards.contains(words), "{words:?} is missing: {cards}");
+    }
+    let client = app.world().resource::<OrganizerClient>();
+    let notice = client.view.as_ref().and_then(|view| view.meeting.as_ref());
+    assert_eq!(
+        [on, off, member(0xc3)]
+            .map(|member| cadre::job_control(notice.expect("fixture notice"), member)),
+        [Some("Take off the job"), Some("Send back to work"), None]
+    );
+    let order = |app: &App| {
+        let client = app.world().resource::<OrganizerClient>();
+        meeting::order(client, client.view.as_ref().expect("a view"))
+    };
+    act(&mut app, OrganizerAction::Job(on));
+    assert_eq!(order(&app).full_time, BTreeSet::from([on]));
+    act(&mut app, OrganizerAction::Job(off));
+    assert_eq!(order(&app).back_to_work, BTreeSet::from([off]));
+    act(&mut app, OrganizerAction::Job(on));
+    act(&mut app, OrganizerAction::Job(off));
+    act(&mut app, OrganizerAction::Job(member(0xc3)));
+    assert!(order(&app).is_empty(), "both taken back, and nobody else's");
+
+    let notice = |now, turn: Option<OrganizerFullTimeTurn>| OrganizerFullTimeNotice {
+        member: on,
+        now,
+        last: turn.map(|turn| OrganizerFullTimeRow {
+            member: on,
+            turn,
+            hours: 160,
+            keep_micros: 0,
+        }),
+    };
+    let news = |app: &mut App, row| {
+        edit(app, &|view| {
+            view.meeting.as_mut().expect("fixture notice").full_time = vec![row];
+        });
+        let client = app.world().resource::<OrganizerClient>();
+        let view = client.view.as_ref().expect("a view");
+        cadre::job_news(view.meeting.as_ref().expect("fixture notice"))
+    };
+    let ran_out = news(
+        &mut app,
+        notice(None, Some(OrganizerFullTimeTurn::MoneyRanOut)),
+    )
+    .expect("news");
+    assert!(ran_out.starts_with("WE COULDN'T PAY"), "{ran_out}");
+    assert!(ran_out.contains("They are still cadre."), "{ran_out}");
+    let worked = notice(
+        Some(OffTheJob::FullTime { since: 2 }),
+        Some(OrganizerFullTimeTurn::Worked),
+    );
+    assert_eq!(
+        news(&mut app, worked),
+        None,
+        "a period like the last is no news"
+    );
 }

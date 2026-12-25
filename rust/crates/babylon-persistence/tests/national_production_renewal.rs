@@ -44,6 +44,7 @@ fn money(n: i128) -> Currency {
 }
 fn receipts(period: u64) -> MaterialTickReceipts {
     MaterialTickReceipts {
+        off_the_job: vec![],
         agency_paid: vec![],
         household_time: vec![],
         household_lifecycle: vec![],

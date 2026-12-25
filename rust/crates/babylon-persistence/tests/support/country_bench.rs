@@ -992,6 +992,7 @@ fn spare_money_raised(
 /// The receipts of the transition, in the family the reader reads.
 fn tick_receipts(period: u64, transition: &mut MaterialCircuitTransition) -> MaterialTickReceipts {
     MaterialTickReceipts {
+        off_the_job: vec![],
         agency_paid: Vec::new(),
         household_time: mem::take(&mut transition.household_time),
         household_lifecycle: mem::take(&mut transition.household_lifecycle),

@@ -109,6 +109,8 @@ pub(crate) enum OrganizerAction {
     DetentionAnswer(OrganizationMemberId, DetentionAnswer),
     /// Name a member to begin a year of work toward cadre, or take the name back.
     Train(OrganizationMemberId),
+    /// Take a cadre off the job to work for us full time, or send one back to work (ADR505); again takes it back.
+    Job(OrganizationMemberId),
     /// One control of the Contact card table.
     Contact(ContactControl),
 }
@@ -1354,7 +1356,8 @@ pub(super) fn enabled(
         }
         OrganizerAction::MeetingAnswer(..)
         | OrganizerAction::DetentionAnswer(..)
-        | OrganizerAction::Train(_) => super::meeting::control_enabled(action, client, session),
+        | OrganizerAction::Train(_)
+        | OrganizerAction::Job(_) => super::meeting::control_enabled(action, client, session),
         OrganizerAction::Inspect(reading) => {
             super::reading_entry::has_entry(reading, client, session)
                 .unwrap_or(client.view.is_some())
@@ -1538,6 +1541,7 @@ fn feedback(action: OrganizerAction) -> Option<OrganizerFeedback> {
         | OrganizerAction::MeetingAnswer(..)
         | OrganizerAction::DetentionAnswer(..)
         | OrganizerAction::Train(_)
+        | OrganizerAction::Job(_)
         | OrganizerAction::Choose(_) => Some(OrganizerFeedback::Select),
         OrganizerAction::Inspect(_)
         | OrganizerAction::InspectSubjectEvidence
@@ -1723,7 +1727,8 @@ fn perform_action(
         }
         OrganizerAction::MeetingAnswer(..)
         | OrganizerAction::DetentionAnswer(..)
-        | OrganizerAction::Train(_) => {
+        | OrganizerAction::Train(_)
+        | OrganizerAction::Job(_) => {
             return super::meeting::perform(action, client, session);
         }
         OrganizerAction::Contact(control) => {
@@ -2395,7 +2400,8 @@ fn button_selected(action: OrganizerAction, client: &OrganizerClient) -> bool {
         OrganizerAction::ChooseRosterSlot(slot) => super::county::slot_selected(client, slot),
         OrganizerAction::MeetingAnswer(..)
         | OrganizerAction::DetentionAnswer(..)
-        | OrganizerAction::Train(_) => super::meeting::control_selected(action, client),
+        | OrganizerAction::Train(_)
+        | OrganizerAction::Job(_) => super::meeting::control_selected(action, client),
         OrganizerAction::Follow(link) => {
             matches!(link.destination, Destination::Subject(subject) if Some(subject) == client.selected_subject)
         }

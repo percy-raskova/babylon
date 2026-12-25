@@ -47,8 +47,8 @@ use super::{
     OrganizerTimeUse, ResolvedOrganizerPeriod,
 };
 use super::{
-    OrganizationBrought, OrganizationContract, OrganizerMemberContactHours,
-    OrganizerMemberContacts, OrganizerOrganizationTerms, OrganizerOrganizingDemand,
+    OrganizationBrought, OrganizationContract, OrganizationOffTheJobFacts,
+    OrganizerMemberContactHours, OrganizerMemberContacts, OrganizerOrganizingDemand,
     OrganizerPrisonWork, OrganizerStrikeCall, ORGANIZING_DEMAND_STEPS,
 };
 use crate::{
@@ -115,8 +115,12 @@ pub struct OrganizationSliceFacts {
     /// wage.
     pub demand_step_micros_per_hour: Option<i128>,
     /// For a member slice, its households' part of the hours its group's time receipt left free
-    /// for contribution this period: the most it can give to contacts (ADR363 R2).
+    /// for contribution this period: the most it can give to contacts (ADR363 R2). A cadre who works for the
+    /// organization full time has the job's hours besides, as far as its group had them free (ADR505).
     pub contact_free_hours: u64,
+    /// For a cadre off the job in the period, its hours there and the keep it was paid (ADR505); none for anyone else,
+    /// and for one whose group has nobody on the rolls there.
+    pub off_the_job: Option<OrganizationOffTheJobFacts>,
 }
 
 /// What the period's receipts show of the organization's workplace and of what its fund paid
@@ -823,19 +827,23 @@ struct ContactOffer {
 /// The contact hours the member slices offer at each workplace, in workplace and member order
 /// (ADR363 R2): each slice that joined before `period` and that City PD does not hold offers the
 /// Designed hours for each of its households, or those of common land once the members are sent there (ADR441),
-/// and no more than the hours its households have free.
+/// and no more than the hours its households have free. A cadre who works for the organization full time offers there
+/// what is left of the hours in `full_time` after its assigned ones (ADR505).
 /// A campaign whose terms write no contact hours, or that offers no call or takes no dues (the
 /// campaigns ADR348 R4 invites no slice in), offers none.
 fn contact_offers(
     config: &OrganizerConfig,
-    terms: &OrganizerOrganizationTerms,
     roster: &OrganizationRoster,
     facts: &[OrganizationSliceFacts],
     held: &BTreeSet<[u8; 32]>,
+    full_time: &BTreeMap<OrganizationMemberId, u64>,
     members_go: OrganizerMemberHours,
     period: u64,
 ) -> Result<ContactOffers, OrganizerError> {
     let mut offers = ContactOffers::new();
+    let Some(terms) = &config.organization else {
+        return Ok(offers);
+    };
     if terms.member_contact_hours == 0 || config.strike.is_none() || config.dues.is_none() {
         return Ok(offers);
     }
@@ -848,22 +856,27 @@ fn contact_offers(
         let Some(slice) = member.slice else {
             continue;
         };
-        // Cadre and learners give their hours to the organization's own work instead (ADR503).
-        if member.joined_period >= period
-            || held.contains(&member.id.to_bytes())
-            || member.is_assigned()
-        {
+        if member.joined_period >= period || held.contains(&member.id.to_bytes()) {
             continue;
         }
         let free = facts
             .iter()
             .find(|row| row.member == member.id)
             .map_or(0, |row| row.contact_free_hours);
-        let hours = slice
-            .households
-            .checked_mul(household_gives)
-            .ok_or(OrganizerError::Arithmetic)?
-            .min(free);
+        let hours = if let Some(given) = full_time.get(&member.id) {
+            given
+                .min(&free)
+                .saturating_sub(terms.member_assignment_hours)
+        } else if member.is_assigned() {
+            // Other cadre and learners give their hours to the organization's own work (ADR503).
+            continue;
+        } else {
+            slice
+                .households
+                .checked_mul(household_gives)
+                .ok_or(OrganizerError::Arithmetic)?
+                .min(free)
+        };
         if hours > 0 {
             offers
                 .entry((slice.site_id, slice.unit_id))
@@ -1897,12 +1910,15 @@ pub fn resolve_organization_period(
             .is_none()
             && !in_slices.contains(household)
     });
+    // What the period was for each cadre off the job, on the roster it opened with (ADR505).
+    let off_the_job = super::full_time::rows(&book.roster, workplace.slices, &held_members, period);
+    let full_time = super::full_time::hours_given(&off_the_job);
     let offers = contact_offers(
         config,
-        terms,
         &roster,
         workplace.slices,
         &held_members,
+        &full_time,
         super::campaign::members_go(config, &state),
         period,
     )?;
@@ -2037,6 +2053,12 @@ pub fn resolve_organization_period(
             struck: &struck,
         },
     )?;
+    let roster = super::full_time::next(
+        &roster,
+        &off_the_job,
+        accepted.map(|commitment| &commitment.command.meeting),
+        next_period,
+    );
     let organizing_demands = demands_after(book, &journal, state.strike_call, period);
     journal.meeting = Some(OrganizerMeetingReceipt {
         receipt_id: meeting_receipt,
@@ -2055,6 +2077,7 @@ pub fn resolve_organization_period(
         detentions: detention_rows,
         member_contacts,
         learners,
+        full_time: off_the_job,
     });
     state.organization = Some(OrganizationBook {
         // Each receipt of the period documents the members it involves.

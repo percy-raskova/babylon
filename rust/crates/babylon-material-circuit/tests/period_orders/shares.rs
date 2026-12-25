@@ -100,6 +100,7 @@ fn weigh_after(
             dues: &dues,
             payments: &[],
             shares: &[asked.share],
+            off_the_job: &[],
         },
     )
 }

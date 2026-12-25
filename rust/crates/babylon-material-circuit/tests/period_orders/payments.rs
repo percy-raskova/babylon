@@ -11,11 +11,12 @@ use babylon_material_circuit::{
     self as engine, AboveRollsCause, AboveRollsOrder, AccountId, AdjustmentReceipt, AdjustmentRule,
     CashTransferPurpose, CircuitAccounting, ClosedMaterialPeriod, CommonHarvestOrder,
     FinalDemandPrincipalId, FloorOrder, FundPaymentOrder, FundPaymentReceipt, MaterialCircuitError,
-    MaterialCircuitState, MoneyLocation, MoneyTransferPurpose, MoneyTransferReceipt, OrderKind,
-    OrderReceipt, OrderedCloseError, OrganizationAccountId, OrganizationPaymentOrder,
-    OrganizationPaymentReceipt, PeriodOrderError, PeriodOrders, PublicAccountId, RateOrder,
-    RestartTest, ShareDuesOrder, SiteId, StaffingMemberId, StaffingOrder, StaffingOrderKind,
-    StaffingPoolId, WageShareOrder, WageShareReceipt, WithheldHoursOrder, WithheldOrder,
+    MaterialCircuitState, MoneyLocation, MoneyTransferPurpose, MoneyTransferReceipt,
+    OffTheJobOrder, OrderKind, OrderReceipt, OrderedCloseError, OrganizationAccountId,
+    OrganizationPaymentOrder, OrganizationPaymentReceipt, PeriodOrderError, PeriodOrders,
+    PublicAccountId, RateOrder, RestartTest, ShareDuesOrder, SiteId, StaffingMemberId,
+    StaffingOrder, StaffingOrderKind, StaffingPoolId, WageShareOrder, WageShareReceipt,
+    WithheldHoursOrder, WithheldOrder,
 };
 
 const FARM_A: Workplace = Workplace {
@@ -589,7 +590,7 @@ fn money_is_conserved_with_payments() {
     );
 }
 
-/// One row in each of the eleven lists.
+/// One row in each of the twelve lists.
 fn sample() -> PeriodOrders {
     let id = |n: u8| [n; 32];
     PeriodOrders {
@@ -655,6 +656,13 @@ fn sample() -> PeriodOrders {
             unit_id: engine::UnitId::from_bytes(id(23)),
             quantity: 46,
             hours: 520,
+        }],
+        off_the_job: vec![OffTheJobOrder {
+            organization: OrganizationAccountId::from_bytes(id(24)),
+            person: id(26),
+            member_id: StaffingMemberId::from_bytes(id(25)),
+            hours: 160,
+            keep: support::dollars(3_165),
         }],
     }
 }
@@ -771,6 +779,19 @@ fn changes() -> Vec<Change> {
         }),
         ("harvest.quantity", |o| o.common_harvests[0].quantity = 47),
         ("harvest.hours", |o| o.common_harvests[0].hours = 521),
+        ("off_the_job.organization", |o| {
+            o.off_the_job[0].organization = OrganizationAccountId::from_bytes(other(24));
+        }),
+        ("off_the_job.person", |o| {
+            o.off_the_job[0].person = other(26);
+        }),
+        ("off_the_job.member", |o| {
+            o.off_the_job[0].member_id = StaffingMemberId::from_bytes(other(25));
+        }),
+        ("off_the_job.hours", |o| o.off_the_job[0].hours = 161),
+        ("off_the_job.keep", |o| {
+            o.off_the_job[0].keep = support::dollars(3_166);
+        }),
     ]
 }
 
@@ -780,7 +801,7 @@ fn the_digest_reads_every_order() {
     let base = sample();
     let known = digest(&base).expect("a digest");
     let table = changes();
-    assert_eq!(table.len(), 41, "the period and the 40 fields of the rows");
+    assert_eq!(table.len(), 46, "the period and the 45 fields of the rows");
     for (name, change) in &table {
         let mut altered = base.clone();
         change(&mut altered);

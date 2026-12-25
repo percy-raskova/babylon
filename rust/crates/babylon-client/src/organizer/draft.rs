@@ -40,6 +40,9 @@ pub(super) struct OrganizerDraft {
     /// The member named to begin a year of work toward cadre at the next meeting. Like the answers, it stays in this
     /// window and the personal draft file does not keep it.
     pub meeting_train: Option<OrganizationMemberId>,
+    /// The cadre to take off the job at the next meeting, and those to send back to work. They stay in this window too.
+    pub meeting_full_time: BTreeSet<OrganizationMemberId>,
+    pub meeting_back_to_work: BTreeSet<OrganizationMemberId>,
 }
 
 impl OrganizerDraft {
@@ -79,6 +82,8 @@ impl OrganizerDraft {
             meeting_struggle: BTreeSet::new(),
             meeting_support: BTreeSet::new(),
             meeting_train: None,
+            meeting_full_time: BTreeSet::new(),
+            meeting_back_to_work: BTreeSet::new(),
         }
     }
 
@@ -225,6 +230,8 @@ fn read_at(
         meeting_struggle: BTreeSet::new(),
         meeting_support: BTreeSet::new(),
         meeting_train: None,
+        meeting_full_time: BTreeSet::new(),
+        meeting_back_to_work: BTreeSet::new(),
     })
 }
 

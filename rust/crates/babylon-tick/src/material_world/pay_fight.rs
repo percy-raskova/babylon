@@ -7,18 +7,20 @@
 use babylon_kernel::currency::Currency;
 use babylon_material_circuit::{
     AccountId, CircuitAccounting, FinalDemandPrincipalId, FundPaymentOrder, FundPaymentReceipt,
-    GaveWay, HouseholdDecision, IncomeReceipt, MaterialCatalog, MaterialCircuitState,
-    MaterialCircuitTransition, MemberDues, MemberLaborUseReceipt, MemberShare, OrderReceipt,
+    GaveWay, HouseholdDecision, IncomeReceipt, LaborCompensation, MaterialCatalog,
+    MaterialCircuitState, MaterialCircuitTransition, MemberDues, MemberLaborUseReceipt,
+    MemberShare, MonetaryCircuit, OffTheJobOrder, OffTheJobReceipt, OrderReceipt,
     OrganizationAccountId, OrganizationPaymentOrder, PayFightAsked, PayFightBook, PayFightReading,
     PayFightWeighings, PeriodOrders, RateOrder, ShareDuesOrder, SiteId, StaffingMemberId,
     StaffingMemberReceipt, StockCover, StrikeCall, StrikeFund, UnitId, WageShareOrder,
     WageShareReceipt, WithheldHoursOrder, WithheldOrder, WithheldReceipt,
 };
 use babylon_practice_contract::{
-    OrganizationContract, OrganizerChoice, OrganizerCommitment, OrganizerConfig, OrganizerState,
-    OrganizerStrikeCall, OrganizerStrikeTerms, OrganizerTimeBindingMode,
+    MemberSlice, OffTheJob, OrganizationContract, OrganizerChoice, OrganizerCommitment,
+    OrganizerConfig, OrganizerState, OrganizerStrikeCall, OrganizerStrikeTerms,
+    OrganizerTimeBindingMode,
 };
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use super::MaterialWorldError;
 
@@ -94,6 +96,7 @@ impl PayFightOutcomes {
 /// there: what a member share's hours are read from (ADR348).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct GroupWorkers {
+    pub(super) member_id: StaffingMemberId,
     pub(super) household: FinalDemandPrincipalId,
     pub(super) site_id: SiteId,
     pub(super) unit_id: UnitId,
@@ -105,6 +108,7 @@ impl GroupWorkers {
     /// A group's workers at a workplace as its staffing receipt shows them as the next period opens.
     pub(super) const fn of(row: &StaffingMemberReceipt) -> Self {
         Self {
+            member_id: row.member.member_id(),
             household: row.member.household_id(),
             site_id: row.site_id,
             unit_id: row.unit_id,
@@ -121,6 +125,8 @@ pub(super) struct PayFightReceipts {
     income: Vec<IncomeReceipt>,
     pub(super) member_labor_use: Vec<MemberLaborUseReceipt>,
     withheld: Vec<WithheldReceipt>,
+    /// Organizations' people off the job and their keep (ADR505).
+    pub(super) off_the_job: Vec<OffTheJobReceipt>,
     pub(super) fund_payments: Vec<FundPaymentReceipt>,
     /// The shares of wages the close took, each household's dues and each member share's (ADR348).
     pub(super) wage_shares: Vec<WageShareReceipt>,
@@ -243,6 +249,7 @@ impl PayFightReceipts {
                 .cloned()
                 .collect(),
             member_labor_use: transition.member_labor_use.clone(),
+            off_the_job: babylon_material_circuit::off_the_job_of(&transition.orders),
             withheld: transition
                 .orders
                 .iter()
@@ -427,6 +434,9 @@ pub(super) fn whole_member_workplaces(
 /// one worker a household, as many as the group still employs there, at the group's hours a person. In order of
 /// household, workplace and unit. None where the organization has no account of its own.
 ///
+/// A cadre off the job is in none of these: their hours are not the crew's to withhold and earn no wage, so they pay no
+/// dues (ADR505).
+///
 /// A slice whose member identity `held` names is held by a force in the next period and pays no dues while held
 /// (the Director's ruling of 2026-12-16): the share owes dues on its hours less one worker's hours for each held
 /// household. A held household is one of the share's workers, so it lowers dues even where the group employs fewer
@@ -447,20 +457,31 @@ pub(super) fn member_shares(
     let shares = book.roster.shares().ok_or(MaterialWorldError::Arithmetic)?;
     let mut out = Vec::with_capacity(shares.len());
     for ((household, site, unit), households) in shares {
+        let off = book
+            .roster
+            .slices_of(household, site, unit)
+            .filter(|(member, _)| member.off_the_job.is_some())
+            .try_fold(0_u64, |sum, (_, slice)| sum.checked_add(slice.households))
+            .ok_or(MaterialWorldError::Arithmetic)?;
+        let households = households.saturating_sub(off);
+        if households == 0 {
+            continue;
+        }
         let household = FinalDemandPrincipalId::from_bytes(household);
         let (site_id, unit_id) = (SiteId::from_bytes(site), UnitId::from_bytes(unit));
         let group = workers
             .iter()
             .find(|row| (row.household, row.site_id, row.unit_id) == (household, site_id, unit_id));
-        let (employed, hours_per_worker) =
-            group.map_or((0, 0), |row| (row.workers, row.hours_per_worker));
+        let (employed, hours_per_worker) = group.map_or((0, 0), |row| {
+            (row.workers.saturating_sub(off), row.hours_per_worker)
+        });
         let working = households.min(employed);
         let hours = working
             .checked_mul(hours_per_worker)
             .ok_or(MaterialWorldError::Arithmetic)?;
         let mut held_households = 0_u64;
         for (member, slice) in book.roster.slices_of(household.as_bytes(), site, unit) {
-            if held.contains(&member.id.to_bytes()) {
+            if held.contains(&member.id.to_bytes()) && member.off_the_job.is_none() {
                 held_households = held_households
                     .checked_add(slice.households)
                     .ok_or(MaterialWorldError::Arithmetic)?;
@@ -482,6 +503,108 @@ pub(super) fn member_shares(
         });
     }
     Ok(out)
+}
+
+/// The job one worker of `household`'s group has at the workplace of `slice` as the next period opens, and what its
+/// hours earn at the rate there, in micros; none where the group has nobody on the rolls there or is paid no wage.
+///
+/// # Errors
+/// `Arithmetic` on overflow.
+pub(super) fn job_of<'a>(
+    economy: &MonetaryCircuit,
+    workers: &'a [GroupWorkers],
+    household: [u8; 32],
+    slice: &MemberSlice,
+) -> Result<Option<(&'a GroupWorkers, i128)>, MaterialWorldError> {
+    let Some(group) = workers.iter().find(|row| {
+        (
+            row.household.as_bytes(),
+            row.site_id.as_bytes(),
+            row.unit_id.as_bytes(),
+        ) == (household, slice.site_id, slice.unit_id)
+            && row.workers > 0
+            && row.hours_per_worker > 0
+    }) else {
+        return Ok(None);
+    };
+    let Some(LaborCompensation::Wage(rate)) = economy
+        .employment
+        .iter()
+        .find(|row| row.member_id == group.member_id)
+        .map(|row| row.compensation)
+    else {
+        return Ok(None);
+    };
+    let earns = rate
+        .micro_units()
+        .checked_mul(i128::from(group.hours_per_worker))
+        .ok_or(MaterialWorldError::Arithmetic)?;
+    Ok(Some((group, earns)))
+}
+
+/// The organization's people off the job in the next period (ADR505), in member order: each cadre its roster holds so,
+/// at the hours one of their group has on the rolls at their workplace. One who works for it full time is paid what
+/// those hours earn at the rate there, while its cash after `payments` covers it; one it can't cover, and one who looks
+/// for work, is paid nothing. None for somebody whose group has nobody left on the rolls there.
+///
+/// # Errors
+/// `Arithmetic` on overflow.
+pub(super) fn off_the_job_orders(
+    config: &OrganizerConfig,
+    state: &OrganizerState,
+    material: &MaterialCircuitState,
+    workers: &[GroupWorkers],
+    payments: &[OrganizationPaymentOrder],
+) -> Result<Vec<OffTheJobOrder>, MaterialWorldError> {
+    let (Some(book), Some(collection), CircuitAccounting::Monetary(economy)) = (
+        &state.organization,
+        &config.collection,
+        &material.accounting,
+    ) else {
+        return Ok(Vec::new());
+    };
+    let organization = OrganizationAccountId::from_bytes(collection.organization_account_id);
+    let mut cash = economy
+        .book
+        .cash(AccountId::Organization(organization))
+        .map_or(0, Currency::micro_units);
+    for payment in payments
+        .iter()
+        .filter(|row| row.organization == organization)
+    {
+        cash = cash
+            .checked_sub(payment.amount.micro_units())
+            .ok_or(MaterialWorldError::Arithmetic)?;
+    }
+    let mut places: BTreeMap<StaffingMemberId, u64> = BTreeMap::new();
+    let mut orders = Vec::new();
+    for member in book.roster.members() {
+        let (Some(now), Some(slice)) = (member.off_the_job, member.slice) else {
+            continue;
+        };
+        let Some((group, earns)) = job_of(economy, workers, member.household, &slice)? else {
+            continue;
+        };
+        let taken = places.entry(group.member_id).or_insert(0);
+        if *taken >= group.workers {
+            continue;
+        }
+        *taken += 1;
+        let keep = if matches!(now, OffTheJob::FullTime { .. }) && earns <= cash {
+            earns
+        } else {
+            0
+        };
+        cash -= keep;
+        orders.push(OffTheJobOrder {
+            organization,
+            person: member.id.to_bytes(),
+            member_id: group.member_id,
+            hours: group.hours_per_worker,
+            keep: Currency::from_micro_units(keep),
+        });
+    }
+    Ok(orders)
 }
 
 /// The households of a household group, as its cohort counts them; none where no cohort row holds it.
@@ -681,6 +804,9 @@ pub struct PayFightAsks {
     /// The member shares (ADR348 R6), in household, workplace and unit order: the register reads them from the
     /// roster and the close's receipts when it weighs.
     pub shares: Vec<MemberShare>,
+    /// The organization's people off the job in the next period and their keep (ADR505), in organization and person
+    /// order: the register reads them from the roster and the wages when it weighs.
+    pub off_the_job: Vec<OffTheJobOrder>,
 }
 
 impl PayFightAsks {
@@ -693,6 +819,7 @@ impl PayFightAsks {
             dues: strike_dues(config, state),
             payments: Vec::new(),
             shares: Vec::new(),
+            off_the_job: Vec::new(),
         }
     }
 }
@@ -727,6 +854,7 @@ pub(super) fn weigh(
             dues: &asks.dues,
             payments: &asks.payments,
             shares: &asks.shares,
+            off_the_job: &asks.off_the_job,
         },
     )
     .map_err(MaterialWorldError::PayFight)?;
@@ -742,7 +870,7 @@ pub(super) fn weigh(
 }
 
 /// The weighings write rates, hours withheld (as a share of a member's hours or exactly), payments from a fund,
-/// shares of wages and member shares' dues, each list in key order with no key twice.
+/// shares of wages, member shares' dues and people off the job, each list in key order with no key twice.
 fn validate_orders(orders: &PeriodOrders) -> Result<(), MaterialWorldError> {
     let only_ours =
         orders.above_rolls.is_empty() && orders.floors.is_empty() && orders.moves.is_empty();
@@ -771,6 +899,9 @@ fn validate_orders(orders: &PeriodOrders) -> Result<(), MaterialWorldError> {
         && orders.share_dues.windows(2).all(|pair| {
             (pair[0].payer, pair[0].organization, pair[0].member_id)
                 < (pair[1].payer, pair[1].organization, pair[1].member_id)
+        })
+        && orders.off_the_job.windows(2).all(|pair| {
+            (pair[0].organization, pair[0].person) < (pair[1].organization, pair[1].person)
         });
     if only_ours && rates_ordered && withheld_ordered && payments_ordered && shares_ordered {
         Ok(())
@@ -829,7 +960,10 @@ pub(super) fn encode(
     // Written only where an organization pays an account that is not a household's (PER-385), or a member share is
     // ordered (ADR348), so a frame without either keeps the bytes it had before them. The member shares' lists
     // follow the payments' count, which a frame with shares writes even when it is nothing.
-    let shared = !orders.withheld_hours.is_empty() || !orders.share_dues.is_empty();
+    // Those off the job (ADR505) come last, after the shares' lists, which a frame with them writes even when they
+    // are empty.
+    let off_the_job = !orders.off_the_job.is_empty();
+    let shared = off_the_job || !orders.withheld_hours.is_empty() || !orders.share_dues.is_empty();
     if !orders.organization_payments.is_empty() || shared {
         put_count(&mut out, orders.organization_payments.len())?;
         for payment in &orders.organization_payments {
@@ -853,6 +987,16 @@ pub(super) fn encode(
             out.extend_from_slice(&dues.member_id.as_bytes());
             out.extend_from_slice(&dues.hours.to_be_bytes());
             out.extend_from_slice(&dues.share_bps.to_be_bytes());
+        }
+    }
+    if off_the_job {
+        put_count(&mut out, orders.off_the_job.len())?;
+        for order in &orders.off_the_job {
+            out.extend_from_slice(&order.organization.as_bytes());
+            out.extend_from_slice(&order.person);
+            out.extend_from_slice(&order.member_id.as_bytes());
+            out.extend_from_slice(&order.hours.to_be_bytes());
+            out.extend_from_slice(&order.keep.micro_units().to_be_bytes());
         }
     }
     Ok(out)
@@ -927,6 +1071,11 @@ pub(super) fn decode(
             } else {
                 read_member_shares(&mut reader)?
             };
+            let off_the_job = if reader.rest.is_empty() {
+                Vec::new()
+            } else {
+                read_off_the_job(&mut reader)?
+            };
             Some(PeriodOrders {
                 rates,
                 withheld,
@@ -935,6 +1084,7 @@ pub(super) fn decode(
                 organization_payments,
                 withheld_hours,
                 share_dues,
+                off_the_job,
                 ..PeriodOrders::none(period)
             })
         }
@@ -972,6 +1122,21 @@ fn read_member_shares(
         });
     }
     Ok((withheld_hours, share_dues))
+}
+
+/// Those off the job of a frame (ADR505).
+fn read_off_the_job(reader: &mut Reader<'_>) -> Result<Vec<OffTheJobOrder>, MaterialWorldError> {
+    (0..reader.count(120)?)
+        .map(|_| {
+            Ok(OffTheJobOrder {
+                organization: OrganizationAccountId::from_bytes(reader.id()?),
+                person: reader.id()?,
+                member_id: StaffingMemberId::from_bytes(reader.id()?),
+                hours: reader.u64()?,
+                keep: Currency::from_micro_units(i128::from_be_bytes(reader.take()?)),
+            })
+        })
+        .collect()
 }
 
 fn put_count(out: &mut Vec<u8>, count: usize) -> Result<(), MaterialWorldError> {

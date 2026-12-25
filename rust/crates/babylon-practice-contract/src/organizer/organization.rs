@@ -16,10 +16,10 @@ use serde::{Deserialize, Serialize};
 use super::nonnegative_decimal_i128;
 use super::StrikeLine;
 use super::{
-    OrganizerCadreNotice, OrganizerConfig, OrganizerError, OrganizerInvestigatedWorkplace,
-    OrganizerLearnerNotice, OrganizerLearnerRow, OrganizerPeriodJournal,
-    OrganizerPeriodJournalEntries, OrganizerPrisonWork, OrganizerRefusal, OrganizerState,
-    OrganizerStrikeTerms, OrganizerTimeUse,
+    OrganizerCadreNotice, OrganizerConfig, OrganizerError, OrganizerFullTimeNotice,
+    OrganizerFullTimeRow, OrganizerInvestigatedWorkplace, OrganizerLearnerNotice,
+    OrganizerLearnerRow, OrganizerPeriodJournal, OrganizerPeriodJournalEntries,
+    OrganizerPrisonWork, OrganizerRefusal, OrganizerState, OrganizerStrikeTerms, OrganizerTimeUse,
 };
 use crate::{
     AgendaItem, AgendaItemId, AgendaItemKey, BenefitKind, Detention, DetentionAgendaItem,
@@ -394,13 +394,23 @@ pub struct OrganizerMeetingOrder {
     /// The member the organization names to begin a year of work toward cadre (ADR503): at most one a period.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub train: Option<OrganizationMemberId>,
+    /// The cadre the organization takes off the job and feeds from the next period on (ADR505).
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub full_time: BTreeSet<OrganizationMemberId>,
+    /// The cadre it feeds no longer, who look for work in the next period (ADR505).
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub back_to_work: BTreeSet<OrganizationMemberId>,
 }
 
 impl OrganizerMeetingOrder {
-    /// Whether the order names no item, no detention and nobody to learn.
+    /// Whether the order names no item, no detention, nobody to learn and nobody to take off the job or send back.
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        self.struggle.is_empty() && self.support.is_empty() && self.train.is_none()
+        self.struggle.is_empty()
+            && self.support.is_empty()
+            && self.train.is_none()
+            && self.full_time.is_empty()
+            && self.back_to_work.is_empty()
     }
 }
 
@@ -555,6 +565,13 @@ pub struct OrganizerMeetingNotice {
     /// The members learning, the longest first, each with what is still missing (ADR503). An empty list is not written.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub learners: Vec<OrganizerLearnerNotice>,
+    /// The cadre off the job, and those on it again who were off it in the period that closed, in member order
+    /// (ADR505). An empty list is not written.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub full_time: Vec<OrganizerFullTimeNotice>,
+    /// The cadre the organization can take off the job now, in member order (ADR505). An empty list is not written.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub can_go_full_time: Vec<OrganizationMemberId>,
     /// The members the organization can name to learn now, in member order: none while every place beside the organizer
     /// and the cadre is taken. An empty list is not written.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -717,6 +734,9 @@ pub struct OrganizerMeetingReceipt {
     /// What the turn did for each member learning to be cadre, in member order (ADR503). An empty list is not written.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub learners: Vec<OrganizerLearnerRow>,
+    /// What the period was for each cadre off the job, in member order (ADR505). An empty list is not written.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub full_time: Vec<OrganizerFullTimeRow>,
 }
 
 /// The opening book of a config with organization terms: the organizer alone, nothing open.
@@ -1099,9 +1119,12 @@ pub(super) fn order_refusal(
         || order
             .support
             .iter()
-            .any(|member| !detained.contains(&member.to_bytes())))
-    .then_some(OrganizerRefusal::InvalidCommand)
-    .or_else(|| super::cadre::order_refusal(state, order))
+            .any(|member| !detained.contains(&member.to_bytes()))
+        || order.full_time.len() > ORGANIZER_MEETING_ORDER_MAX_ITEMS
+        || order.back_to_work.len() > ORGANIZER_MEETING_ORDER_MAX_ITEMS)
+        .then_some(OrganizerRefusal::InvalidCommand)
+        .or_else(|| super::cadre::order_refusal(state, order))
+        .or_else(|| super::full_time::order_refusal(state, order))
 }
 
 /// What the organizer sees of the next meeting, where the campaign keeps a book.
@@ -1185,6 +1208,18 @@ pub(super) fn notice(
                 .latest()
                 .filter(|entries| entries.period == state.period),
         ),
+        full_time: super::full_time::notices(
+            &book.roster,
+            journal
+                .latest()
+                .filter(|entries| entries.period == state.period),
+        ),
+        can_go_full_time: book
+            .roster
+            .members()
+            .map(|member| member.id)
+            .filter(|member| super::can_go_full_time(&book.roster, *member))
+            .collect(),
         can_learn: book
             .roster
             .members()
@@ -1407,6 +1442,7 @@ pub(super) fn validate_meeting_receipt(
         || receipt.acts.len() > super::contract::MAX_ORGANIZER_ROWS
         || receipt.detentions.len() > super::contract::MAX_ORGANIZER_ROWS
         || receipt.learners.len() > super::contract::MAX_ORGANIZER_ROWS
+        || receipt.full_time.len() > super::contract::MAX_ORGANIZER_ROWS
         || receipt.member_contacts.len() > super::contract::MAX_ORGANIZER_ROWS
         || receipt
             .member_contacts
@@ -1417,6 +1453,7 @@ pub(super) fn validate_meeting_receipt(
     }
     if !member_contacts_valid(terms, &receipt.member_contacts)
         || !super::cadre::rows_valid(entries.period, &receipt.learners)
+        || !super::full_time::rows_valid(&receipt.full_time)
     {
         return Err(OrganizerError::InvalidState);
     }

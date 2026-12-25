@@ -10,16 +10,17 @@ use std::collections::BTreeSet;
 
 use babylon_kernel::currency::Currency;
 use babylon_material_circuit::{
-    CircuitAccounting, LaborCapacityRow, MaterialCatalog, MaterialCircuitState,
-    MaterialCircuitTransition, MemberLaborCapacityRow, MemberShare, OrderReceipt,
-    OrganizationAccountId, PayFightBook, PeriodOrders, ShareDuesOrder, StaffingMemberId,
-    StrikeCall, MEMBER_DUES_BPS,
+    AccountId, CircuitAccounting, LaborCapacityRow, MaterialCatalog, MaterialCircuitState,
+    MaterialCircuitTransition, MemberLaborCapacityRow, MemberShare, OffTheJobReceipt, OrderReceipt,
+    OrganizationAccountId, OrganizationPaymentOrder, PayFightBook, PeriodOrders, PublicAccountId,
+    PublicBudget, PublicSpendingRule, ShareDuesOrder, StaffingMemberId, StrikeCall,
+    MEMBER_DUES_BPS,
 };
 use babylon_practice_contract::{
-    EventId, MemberRole, MemberSlice, OrganizationBook, OrganizationInvitation, OrganizationMember,
-    OrganizationMemberId, OrganizationPoolFacts, OrganizationRoster, OrganizerConfig,
-    OrganizerCountyWorkplace, OrganizerDuesTerms, OrganizerState, OrganizerStrikeCall,
-    OrganizerStrikeTerms, SlideRecord,
+    EventId, MemberRole, MemberSlice, OffTheJob, OrganizationBook, OrganizationInvitation,
+    OrganizationMember, OrganizationMemberId, OrganizationOffTheJobFacts, OrganizationPoolFacts,
+    OrganizationRoster, OrganizerConfig, OrganizerCountyWorkplace, OrganizerDuesTerms,
+    OrganizerState, OrganizerStrikeCall, OrganizerStrikeTerms, SliceApart, SlideRecord,
 };
 
 use super::organization_workplace::{self, Reading};
@@ -133,6 +134,9 @@ fn first_close() -> (MaterialCatalog, MaterialCircuitTransition, PayFightReceipt
     let mut receipts =
         PayFightReceipts::of(&catalog, &transition, &[]).expect("the close's receipts");
     receipts.workers = vec![GroupWorkers {
+        member_id: StaffingMemberId::from_bytes(
+            agency_control::site(agency_control::EMPLOYER).as_bytes(),
+        ),
         household: agency_control::donor(),
         site_id: agency_control::site(agency_control::EMPLOYER),
         unit_id: agency_control::unit(90),
@@ -738,5 +742,232 @@ fn an_invited_slice_at_a_county_workplace_weighs_a_call_only_where_it_stands() {
         invited(None),
         (None, None),
         "a call at the retailer asks nothing at the employer"
+    );
+}
+
+/// The donors' four households at the employer as a crew of two and two cadre who came out of it, `off` of them off the
+/// job from period 2 (ADR505), with the two cadre's identities in roster order.
+fn with_cadre_off_the_job(
+    state: &mut OrganizerState,
+    actor: u64,
+    off: [Option<OffTheJob>; 2],
+) -> [OrganizationMemberId; 2] {
+    let household = agency_control::donor().as_bytes();
+    let crew = OrganizationMember::slice_of(actor, household, donors_slice(2), 2);
+    let book = state.organization.as_mut().expect("the book");
+    let mut cadre = [3, 4].map(|period| {
+        let mut slice = donors_slice(1);
+        slice.apart = Some(SliceApart {
+            from: crew.id,
+            period,
+        });
+        let mut member = OrganizationMember::slice_of(actor, household, slice, 2);
+        member.role = MemberRole::Cadre;
+        member
+    });
+    cadre.sort_by_key(|member| member.id);
+    for (member, now) in cadre.iter_mut().zip(off) {
+        member.off_the_job = now;
+    }
+    let ids = cadre.each_ref().map(|member| member.id);
+    let organizer = book.roster.organizer().clone();
+    book.roster = OrganizationRoster::new(
+        actor,
+        8,
+        cadre
+            .into_iter()
+            .chain([organizer, crew])
+            .map(|member| (member.id, member))
+            .collect(),
+    )
+    .expect("the roster");
+    ids
+}
+
+const FULL_TIME: Option<OffTheJob> = Some(OffTheJob::FullTime { since: 2 });
+
+/// ADR505: a cadre off the job is out of the crew's hours, its strike pay and its dues, and is paid what the job's
+/// hours earn, after the organization's other payments and in roster order, while its cash covers it. One it can't
+/// cover, and one who looks for work, is off the job and paid nothing.
+#[test]
+fn full_time_cadre_are_paid_what_their_hours_earned_while_the_money_lasts() {
+    let (_, transition, receipts) = first_close();
+    let keep = slice_strike_pay();
+    let cash = agency_control::cash(&transition.state, agency_control::organization());
+    let keeps = |off, spent: i128| {
+        let (config, mut state) = organized(DonorsSlice::Member);
+        let ids = with_cadre_off_the_job(&mut state, config.controlled_actor_id, off);
+        let payments: Vec<_> = (spent > 0)
+            .then(|| OrganizationPaymentOrder {
+                organization: organization(),
+                payee: AccountId::Site(agency_control::site(agency_control::EMPLOYER)),
+                amount: Currency::from_micro_units(spent),
+            })
+            .into_iter()
+            .collect();
+        let orders = pay_fight::off_the_job_orders(
+            &config,
+            &state,
+            &transition.state,
+            &receipts.workers,
+            &payments,
+        )
+        .expect("the orders");
+        orders
+            .iter()
+            .map(|order| {
+                assert_eq!((order.organization, order.hours), (organization(), 160));
+                let who = ids
+                    .iter()
+                    .position(|id| id.to_bytes() == order.person)
+                    .expect("one of the two");
+                (who, order.keep)
+            })
+            .collect::<Vec<_>>()
+    };
+    let nothing = Currency::from_micro_units(0);
+    let two = 2 * keep.micro_units();
+    assert!(cash > two, "the fixture's account covers both");
+    assert_eq!(keeps([None, None], 0), []);
+    assert_eq!(keeps([FULL_TIME, FULL_TIME], 0), [(0, keep), (1, keep)]);
+    assert_eq!(
+        keeps([FULL_TIME, FULL_TIME], cash - two),
+        [(0, keep), (1, keep)],
+        "to the last micro-unit"
+    );
+    assert_eq!(
+        keeps([FULL_TIME, FULL_TIME], cash - two + 1),
+        [(0, keep), (1, nothing)],
+        "the first is paid and the second looks for work"
+    );
+    assert_eq!(
+        keeps([Some(OffTheJob::Looking { since: 2 }), FULL_TIME], 0),
+        [(0, nothing), (1, keep)]
+    );
+    let (config, mut state) = organized(DonorsSlice::Member);
+    with_cadre_off_the_job(&mut state, config.controlled_actor_id, [FULL_TIME, None]);
+    let shares = pay_fight::member_shares(
+        &config,
+        &state,
+        &transition.state,
+        &receipts.workers,
+        &BTreeSet::new(),
+    )
+    .expect("the member shares");
+    let [share] = shares.as_slice() else {
+        panic!("one share: {shares:?}");
+    };
+    assert_eq!(
+        (share.households, share.hours, share.dues_hours),
+        (3, 480, 480),
+        "the crew of two and the cadre still at work"
+    );
+}
+
+/// ADR505, one period through: the organization's account pays the keep and nothing else, no money is made or lost, the
+/// workplace gets 160 hours less, the period's record carries it, and the meeting is shown the hours and the keep.
+#[test]
+fn a_period_of_full_time_work_is_paid_recorded_and_shown_to_the_meeting() {
+    let (config, mut state) = organized(DonorsSlice::Member);
+    let [fed, looks] = with_cadre_off_the_job(
+        &mut state,
+        config.controlled_actor_id,
+        [FULL_TIME, Some(OffTheJob::Looking { since: 2 })],
+    );
+    let (catalog, transition, receipts) = first_close();
+    let off_the_job =
+        pay_fight::off_the_job_orders(&config, &state, &transition.state, &receipts.workers, &[])
+            .expect("the orders");
+    let (_, opening) = agency_control::opening_with_cash(20_000_000_000, 0);
+    let without = close_with(&catalog, &opening, &PeriodOrders::none(1));
+    let closed = close_with(
+        &catalog,
+        &opening,
+        &PeriodOrders {
+            off_the_job,
+            ..PeriodOrders::none(1)
+        },
+    );
+    assert_eq!(total(&closed.state), total(&opening), "money is conserved");
+    assert_eq!(
+        agency_control::cash(&closed.state, agency_control::organization()),
+        agency_control::cash(&opening, agency_control::organization())
+            - slice_strike_pay().micro_units()
+    );
+    let offered = |transition: &MaterialCircuitTransition| {
+        transition
+            .member_labor_use
+            .iter()
+            .filter(|row| row.payee == agency_control::donor())
+            .map(|row| row.available_hours)
+            .sum::<u64>()
+    };
+    assert_eq!(offered(&without) - offered(&closed), 320);
+    let rows = babylon_material_circuit::off_the_job_of(&closed.orders);
+    // Only a world with public budgets writes the record that carries orders.
+    let mut recorded = closed.clone();
+    let CircuitAccounting::Monetary(economy) = &mut recorded.state.accounting else {
+        panic!("the paid world keeps money");
+    };
+    economy.financial.public_budgets.push(PublicBudget {
+        public_account: PublicAccountId::from_bytes([240; 32]),
+        period_cap: Currency::from_micro_units(0),
+        cash_floor: Currency::from_micro_units(0),
+        rule: PublicSpendingRule::CashInProportion,
+    });
+    let bytes = super::encode_material_receipts(&catalog, 1, &recorded).expect("encodes");
+    let decoded = super::decode_material_receipts(&bytes).expect("decodes");
+    assert_eq!(decoded.off_the_job, rows);
+    // A keep its transfer does not show, and hours at another workplace or beside the order's, are refused.
+    let refused = |change: fn(&mut OffTheJobReceipt)| {
+        let mut forged = recorded.clone();
+        let row = forged
+            .orders
+            .iter_mut()
+            .find_map(|row| match row {
+                OrderReceipt::OffTheJob(row) if row.transfer_ordinal.is_some() => Some(row),
+                _ => None,
+            })
+            .expect("the keep");
+        change(row);
+        assert!(super::encode_material_receipts(&catalog, 1, &forged).is_err());
+    };
+    refused(|row| row.order.keep = Currency::from_micro_units(1));
+    refused(|row| row.transfer_ordinal = Some(1));
+    refused(|row| row.site_id = agency_control::site(agency_control::RETAILER));
+    refused(|row| row.hours += 1);
+    let read = PayFightReceipts::of(&catalog, &closed, &[]).expect("the close's receipts");
+    let facts = organization_workplace::facts(&Reading {
+        state: &closed.state,
+        period: 1,
+        config: &config,
+        opening: &state,
+        call: None,
+        receipts: &read,
+        book: &PayFightBook::default(),
+        organized_at: None,
+    })
+    .expect("the meeting's facts");
+    let shown = |id| {
+        facts
+            .workplace()
+            .slices
+            .iter()
+            .find(|row| row.member == id)
+            .and_then(|row| row.off_the_job)
+    };
+    assert_eq!(
+        shown(fed),
+        Some(OrganizationOffTheJobFacts {
+            hours: 160,
+            keep_micros: slice_strike_pay().micro_units()
+        })
+    );
+    assert_eq!(
+        shown(looks),
+        Some(OrganizationOffTheJobFacts {
+            hours: 160,
+            keep_micros: 0
+        })
     );
 }

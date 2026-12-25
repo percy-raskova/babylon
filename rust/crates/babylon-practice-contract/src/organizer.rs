@@ -8,6 +8,8 @@ pub use agitation::*;
 
 mod cadre;
 pub use cadre::*;
+mod full_time;
+pub use full_time::*;
 mod engagement;
 pub use engagement::*;
 

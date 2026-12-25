@@ -6,36 +6,41 @@ use std::collections::{BTreeMap, BTreeSet};
 use babylon_practice_contract as practice_contract;
 use babylon_practice_contract::{
     AgendaItemId, CadreTraining, Detention, EngagementCardKind, EngagementStateSide, MemberRole,
-    OrganizationDetentions, OrganizationMember, OrganizationMemberId, OrganizationSliceFacts,
-    OrganizationWorkplace, OrganizerChoice, OrganizerCommitment, OrganizerConfig,
-    OrganizerEngagement, OrganizerError, OrganizerLearnerRow, OrganizerLearnerTurn,
-    OrganizerMaterialSupport, OrganizerMeetingOrder, OrganizerPeriodJournal, OrganizerRefusal,
-    OrganizerState, OrganizerStrikeCall, CADRE_TRAINING_TURNS, ENGAGEMENT_HAND_MAX,
-    ENGAGEMENT_PAID_WHOLE_BPS, ENGAGEMENT_PLAY_MAX, ENGAGEMENT_UNUSED,
+    OffTheJob, OrganizationDetentions, OrganizationMember, OrganizationMemberId,
+    OrganizationOffTheJobFacts, OrganizationSliceFacts, OrganizationWorkplace, OrganizerChoice,
+    OrganizerCommitment, OrganizerConfig, OrganizerEngagement, OrganizerError, OrganizerLearnerRow,
+    OrganizerLearnerTurn, OrganizerMaterialSupport, OrganizerMeetingOrder, OrganizerPeriodJournal,
+    OrganizerRefusal, OrganizerState, OrganizerStrikeCall, CADRE_TRAINING_TURNS,
+    ENGAGEMENT_HAND_MAX, ENGAGEMENT_PAID_WHOLE_BPS, ENGAGEMENT_PLAY_MAX, ENGAGEMENT_UNUSED,
 };
 
 use super::slices::{LARGE, PAY_A_HOUSEHOLD};
 use super::{growth, organization, support};
 
+/// The hours of one person of the crew on the rolls.
+pub(super) const JOB_HOURS: u64 = 160;
+
 /// A campaign played turn by turn from the close in which a crew of five and a crew of one joined.
-struct Game {
+pub(super) struct Game {
     config: OrganizerConfig,
-    state: OrganizerState,
-    journal: OrganizerPeriodJournal,
+    pub(super) state: OrganizerState,
+    pub(super) journal: OrganizerPeriodJournal,
     /// The hours each household of a crew has free a period, but for those in `busy`.
     free: u64,
     /// The members whose households have no hours to give.
     busy: BTreeSet<OrganizationMemberId>,
     /// The members a force holds, from the period to the one they are free in.
-    held: BTreeMap<OrganizationMemberId, (u64, u64)>,
+    pub(super) held: BTreeMap<OrganizationMemberId, (u64, u64)>,
     /// The members a street fight took, over the same periods.
-    taken: BTreeMap<OrganizationMemberId, (u64, u64)>,
+    pub(super) taken: BTreeMap<OrganizationMemberId, (u64, u64)>,
+    /// Whether the organization's account covers the keep of its full-time cadre.
+    pub(super) money: bool,
     /// Whether the call the crews joined for still stands.
     raise_asked: bool,
 }
 
 impl Game {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         let config = growth::config(1);
         let (five, journal) = growth::joined(&config);
         Self {
@@ -46,11 +51,12 @@ impl Game {
             busy: BTreeSet::new(),
             held: BTreeMap::new(),
             taken: BTreeMap::new(),
+            money: true,
             raise_asked: true,
         }
     }
 
-    fn members(&self) -> impl Iterator<Item = &OrganizationMember> {
+    pub(super) fn members(&self) -> impl Iterator<Item = &OrganizationMember> {
         self.state
             .organization
             .as_ref()
@@ -60,7 +66,7 @@ impl Game {
     }
 
     /// The crew of the large group.
-    fn crew(&self) -> OrganizationMemberId {
+    pub(super) fn crew(&self) -> OrganizationMemberId {
         self.members()
             .find(|member| {
                 member.household == LARGE && member.slice.is_some_and(|slice| slice.apart.is_none())
@@ -75,7 +81,7 @@ impl Game {
             .and_then(|member| member.training)
     }
 
-    fn cadre(&self) -> Vec<OrganizationMemberId> {
+    pub(super) fn cadre(&self) -> Vec<OrganizationMemberId> {
         self.members()
             .filter(|member| member.role == MemberRole::Cadre)
             .map(|member| member.id)
@@ -96,7 +102,10 @@ impl Game {
         }
     }
 
-    fn admit(&self, order: OrganizerMeetingOrder) -> Result<OrganizerCommitment, OrganizerError> {
+    pub(super) fn admit(
+        &self,
+        order: OrganizerMeetingOrder,
+    ) -> Result<OrganizerCommitment, OrganizerError> {
         let mut command =
             support::command(&self.config, &self.state, OrganizerChoice::PauseStanding);
         command.meeting = order;
@@ -104,7 +113,7 @@ impl Game {
     }
 
     /// Play one period under `order` and return what it did for the learners.
-    fn play(&mut self, order: OrganizerMeetingOrder) -> Vec<OrganizerLearnerRow> {
+    pub(super) fn play(&mut self, order: OrganizerMeetingOrder) -> Vec<OrganizerLearnerRow> {
         let accepted = self.admit(order).expect("the order is admitted");
         let period = self.state.period + 1;
         let facts: Vec<OrganizationSliceFacts> = self
@@ -118,10 +127,24 @@ impl Game {
                     // A call worth staying for, so nobody leaves while it stands.
                     asked_rise_micros_per_hour: self.raise_asked.then_some(5_000_000),
                     demand_step_micros_per_hour: None,
+                    off_the_job: member.off_the_job.filter(|now| now.since() <= period).map(
+                        |now| OrganizationOffTheJobFacts {
+                            hours: JOB_HOURS,
+                            keep_micros: if self.money && matches!(now, OffTheJob::FullTime { .. })
+                            {
+                                PAY_A_HOUSEHOLD
+                            } else {
+                                0
+                            },
+                        },
+                    ),
                     contact_free_hours: if self.busy.contains(&member.id) {
                         0
                     } else {
-                        households * self.free
+                        // A cadre who works for the organization full time has the job's hours free besides.
+                        let fed = self.money
+                            && matches!(member.off_the_job, Some(OffTheJob::FullTime { since }) if since <= period);
+                        households * self.free + if fed { JOB_HOURS } else { 0 }
                     },
                 })
             })
@@ -188,12 +211,12 @@ impl Game {
         resolved.journal.meeting.expect("met").learners
     }
 
-    fn quiet_turn(&mut self) -> Vec<OrganizerLearnerRow> {
+    pub(super) fn quiet_turn(&mut self) -> Vec<OrganizerLearnerRow> {
         self.play(OrganizerMeetingOrder::default())
     }
 
     /// Name one household out of the crew and return who learns.
-    fn name_from_the_crew(&mut self) -> OrganizationMemberId {
+    pub(super) fn name_from_the_crew(&mut self) -> OrganizationMemberId {
         let crew = self.crew();
         let rows = self.play(self.order(Some(crew), false));
         rows.iter()
@@ -202,8 +225,18 @@ impl Game {
             .member
     }
 
+    /// Bring one household out of the crew through its year, with a fight in it, and return the new cadre.
+    pub(super) fn bring_up_a_cadre(&mut self) -> OrganizationMemberId {
+        let learner = self.name_from_the_crew();
+        self.fight_with(learner);
+        while !self.cadre().contains(&learner) {
+            self.quiet_turn();
+        }
+        learner
+    }
+
     /// Fight on the street with `member` alone in the hand, and post it.
-    fn fight_with(&mut self, member: OrganizationMemberId) {
+    pub(super) fn fight_with(&mut self, member: OrganizationMemberId) {
         let deck = practice_contract::organizer_movement_deck(
             &self.config,
             &self.state,

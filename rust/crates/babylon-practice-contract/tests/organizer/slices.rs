@@ -303,6 +303,7 @@ fn invited_facts(
             offered: offer(large_offer, 0x71),
             asked_rise_micros_per_hour: None,
             demand_step_micros_per_hour: None,
+            off_the_job: None,
             contact_free_hours: 0,
         },
         OrganizationSliceFacts {
@@ -311,6 +312,7 @@ fn invited_facts(
             offered: offer(small_offer, 0x72),
             asked_rise_micros_per_hour: None,
             demand_step_micros_per_hour: None,
+            off_the_job: None,
             contact_free_hours: 0,
         },
     ]
@@ -600,6 +602,7 @@ fn member_period_asked(
         offered: None,
         asked_rise_micros_per_hour: asked,
         demand_step_micros_per_hour: None,
+        off_the_job: None,
         contact_free_hours: 0,
     }];
     let workplace = OrganizationWorkplace {

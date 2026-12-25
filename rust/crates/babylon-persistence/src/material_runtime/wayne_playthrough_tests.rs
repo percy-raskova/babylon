@@ -44,8 +44,8 @@ use babylon_practice_contract::{
     OrganizerChoice, OrganizerCommand, OrganizerEngagement, OrganizerHearingOffer,
     OrganizerInquiry, OrganizerMeetingOrder, OrganizerPreview, OrganizerStrikeCall,
     OrganizerStrikeForecast, OrganizerStrikeTerms, OrganizerView, PerceivedThreat, PositionKey,
-    TreeKind, ENGAGEMENT_HAND_MAX, ENGAGEMENT_PLAY_MAX, ENGAGEMENT_UNUSED,
-    ORGANIZER_MAX_ASKED_STEPS,
+    TreeKind, ENGAGEMENT_HAND_MAX, ENGAGEMENT_PLAY_MAX, ENGAGEMENT_READINESS_UNITS,
+    ENGAGEMENT_UNUSED, ORGANIZER_MAX_ASKED_STEPS,
 };
 use babylon_tick::material_staffing::EMPLOYED_POPULATION;
 use babylon_tick::material_world::{self, CityPdRegister, MaterialTickReceipts};
@@ -863,6 +863,7 @@ fn wayne_ranking(
             stock: StockCover::default(),
             fund: None,
             shares: &[],
+            off_the_job: &[],
         };
         let forecast = match babylon_material_circuit::forecast_strike(
             &reading,
@@ -1559,7 +1560,7 @@ impl Player {
                 return (choice, allocation, "declare the line's next node");
             }
         }
-        if let Some(picked) = self.fights(snapshot) {
+        if let Some(picked) = self.fights(snapshot, previews) {
             return picked;
         }
         let standing = view.strike.and_then(|notice| notice.call);
@@ -1678,6 +1679,12 @@ impl Player {
     fn fights(
         &mut self,
         snapshot: &OrganizerSnapshot,
+        previews: &[(
+            String,
+            OrganizerChoice,
+            OrganizerAllocation,
+            Result<OrganizerPreview, String>,
+        )],
     ) -> Option<(OrganizerChoice, OrganizerAllocation, &'static str)> {
         let offer = snapshot.engagement.as_ref()?;
         let period = snapshot.view.period;
@@ -1715,6 +1722,15 @@ impl Player {
             .any(|row| row.struggle.is_none() && row.turns_left() <= 2);
         if !newcomer && period > DECENT_LIES_LOW_AFTER && fights > 0 && !needed {
             return None;
+        }
+        // Without a crowd readied at the place no card speaks for us, and the county hears the police.
+        let ready = snapshot
+            .view
+            .agitation
+            .map_or(0, |notice| notice.workplace_readiness_after_fade);
+        if !newcomer && period > DECENT_LIES_LOW_AFTER && ready < 2 * ENGAGEMENT_READINESS_UNITS {
+            return open(previews, "agitate-workplace")
+                .map(|(choice, allocation)| (choice, allocation, "ready a crowd for the fight"));
         }
         let (odds, hand) = hands_to_weigh(offer, &learners)
             .into_iter()
@@ -1785,6 +1801,16 @@ impl Player {
             order.struggle.insert(item.id);
         }
         order.train = Self::learner(&snapshot.view);
+        // Take a cadre off the job once the account holds three turns of what the job pays.
+        if let Some(job) = meeting.can_go_full_time.iter().find_map(|member| {
+            snapshot
+                .view
+                .cadre_jobs
+                .iter()
+                .find(|job| job.member == *member && job.earns_micros * 3 <= left)
+        }) {
+            order.full_time.insert(job.member);
+        }
         order
     }
 }

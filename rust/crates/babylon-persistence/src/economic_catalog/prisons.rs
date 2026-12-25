@@ -98,6 +98,7 @@ fn fields(
         ("prison/drug-bps", prices.drug_bps.into()),
         ("prison/theft-bps", prices.theft_bps.into()),
         ("prison/looking-bps", prices.looking_bps.into()),
+        ("prison/had-record-bps", prices.had_record_bps.into()),
         ("prison/month-hours", prices.month_hours.into()),
         ("prison/held-street", for_street),
         ("prison/away", away),
@@ -150,6 +151,8 @@ fn fields(
             "prison/home-lost",
             "prison/first-gone",
             "prison/first-back",
+            "prison/ended",
+            "prison/new-record",
         ]
         .map(|field| (field, 0)),
     );

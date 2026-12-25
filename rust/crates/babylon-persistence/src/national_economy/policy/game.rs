@@ -344,6 +344,8 @@ pub struct GamePrisonPrices {
     pub theft_bps: u16,
     /// The part of the people taken who were looking for work; the others had a job (ADR493).
     pub looking_bps: u16,
+    /// The part of the people sent to prison who had a felony record before (ADR495).
+    pub had_record_bps: u16,
     /// The hours a period that someone in jail for the street would have given it.
     pub month_hours: u16,
     /// The part of the people held whose family still visits.

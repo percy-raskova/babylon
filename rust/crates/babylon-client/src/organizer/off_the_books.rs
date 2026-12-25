@@ -22,7 +22,7 @@ pub(super) const QUESTION: &str =
 const CLOSE: &str = "People who live this way owe the order nothing, and they aren't ours yet either. Relief, jobs and mutual aid make the street smaller.";
 
 /// Which figures were counted by somebody and which are the game's own arithmetic (ADR490, ADR491, ADR493).
-const SOURCES: &str = "WHERE THESE NUMBERS COME FROM\nPublished: what the whole country spends on drugs (RAND, 2016) and loses to theft (FBI, 2019), what employers steal in Michigan (Economic Policy Institute, 2017), and how many people Wayne's jail holds and for how long (Michigan Public, 2022).\nOur own math: Wayne's part of the drug money, the theft and the stolen pay, and how many people are taken to jail in a period. That counts only people who stay: the jail booked at least 24,000 people in the year to June 2019 (Vera Institute).";
+const SOURCES: &str = "WHERE THESE NUMBERS COME FROM\nPublished: what the whole country spends on drugs (RAND, 2016) and loses to theft (FBI, 2019), what employers steal in Michigan (Economic Policy Institute, 2017), and how many people Wayne's jail holds and for how long (Michigan Public, 2022).\nOur own math: Wayne's part of the drug money, the theft and the stolen pay, and how many people are taken to jail in a period. That counts only people who stay: the jail booked at least 24,000 people in the year to June 2019 (Vera Institute). So is how many have a felony record: the country's shares for 2010, one for Black adults and one for everyone else (Shannon and others, 2017), by the kinds of household here.";
 
 /// Whether the board offers the page: the live view holds the county's street economy.
 pub(super) fn has_entry(client: &OrganizerClient, session: &ObserverSession) -> bool {
@@ -100,6 +100,14 @@ pub(super) fn arrests(jail: &PrisonRow) -> String {
     )
 }
 
+/// How many of the county's people have a felony record (ADR495).
+fn records(street: &OrganizerStreet) -> String {
+    format!(
+        "\n\nPEOPLE WITH A FELONY RECORD · about {}\nWhoever comes home from state prison keeps one.",
+        human_numbers::grouped(u128::from((street.records + 500) / 1_000 * 1_000)),
+    )
+}
+
 /// The body of the page.
 pub(super) fn reading(client: &OrganizerClient, session: &ObserverSession) -> String {
     let Some(view) = super::strike_fund::live_view(client, session) else {
@@ -109,13 +117,14 @@ pub(super) fn reading(client: &OrganizerClient, session: &ObserverSession) -> St
         || "This shows once the first period closes.".into(),
         |street| {
             format!(
-                "{QUESTION}\n\nRead at period {}\n\n{}{}\n\n{CLOSE}\n\n{SOURCES}",
+                "{QUESTION}\n\nRead at period {}\n\n{}{}{}\n\n{CLOSE}\n\n{SOURCES}",
                 view.period,
                 figures(street),
                 prisons::page_at(client, view.period)
                     .and_then(|page| page.prisons.iter().find(|row| row.jail))
                     .map(arrests)
                     .unwrap_or_default(),
+                records(street),
             )
         },
     )
@@ -123,7 +132,7 @@ pub(super) fn reading(client: &OrganizerClient, session: &ObserverSession) -> St
 
 #[cfg(test)]
 mod tests {
-    use super::{figures, SOURCES};
+    use super::{figures, records, SOURCES};
     use babylon_practice_contract::OrganizerStreet;
 
     const MILLION: i128 = 1_000_000_000_000;
@@ -138,6 +147,7 @@ mod tests {
             supplier_micros: 10 * MILLION,
             hours: 3_857_142,
             stolen_pay_micros: 6 * MILLION,
+            records: 161_732,
         }
     }
 
@@ -159,6 +169,12 @@ mod tests {
         ] {
             assert!(text.contains(words), "{words}: {text}");
         }
+    }
+
+    #[test]
+    fn the_people_with_a_record_are_an_estimate_to_the_thousand() {
+        assert!(records(&street()).contains("RECORD · about 162,000\n"));
+        assert!(SOURCES.contains("have a felony record"));
     }
 
     #[test]

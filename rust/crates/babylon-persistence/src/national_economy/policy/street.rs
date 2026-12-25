@@ -5,6 +5,7 @@ use babylon_kernel::currency::Currency;
 use babylon_kernel::economic_location::EconomicLocation;
 use babylon_kernel::geography::CountyGeoid;
 use serde::Deserialize;
+use std::collections::BTreeMap;
 
 /// A county's street economy as the game opens.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -22,6 +23,43 @@ pub struct GameStreetPolicy {
     pub runners: String,
     /// Where the households that supply it live.
     pub supplier: EconomicLocation,
+    /// The part of each household group's adults who have a felony record as the game opens, in basis points, by the
+    /// group's budget label (ADR495).
+    pub record_bps: BTreeMap<String, u64>,
+}
+
+/// Who has a felony record as the game opens (ADR495). No count says it by kind of household, so it is the national
+/// share of Black adults and that of everyone else, by the part of each kind's people who are Black.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawRecord {
+    black_bps: u64,
+    other_bps: u64,
+    source: String,
+    black_share_bps: BTreeMap<String, u64>,
+    black_share_source: String,
+}
+
+impl RawRecord {
+    /// The part of each group's adults with a record, to the nearest basis point.
+    fn admit(self) -> Option<BTreeMap<String, u64>> {
+        let share = |bps: &u64| *bps <= 10_000;
+        let sound = [&self.black_bps, &self.other_bps].into_iter().all(share)
+            && self.black_share_bps.values().all(share)
+            && !self.black_share_bps.is_empty()
+            && [&self.source, &self.black_share_source]
+                .iter()
+                .all(|text| !text.trim().is_empty());
+        sound.then(|| {
+            self.black_share_bps
+                .into_iter()
+                .map(|(label, black)| {
+                    let parts = black * self.black_bps + (10_000 - black) * self.other_bps;
+                    (label, (parts + 5_000) / 10_000)
+                })
+                .collect()
+        })
+    }
 }
 
 #[derive(Deserialize)]
@@ -44,6 +82,7 @@ pub(super) struct RawStreet {
     stolen_pay_source: String,
     hours_known: u64,
     hours_known_source: String,
+    record: RawRecord,
 }
 
 impl RawStreet {
@@ -73,9 +112,8 @@ impl RawStreet {
             && self.hours_known > 0
             && (1..=1_000).contains(&self.hour_pay_usd)
             && matches!(self.supplier, EconomicLocation::Foreign(_));
-        if !sound {
-            return Err(Error::Profile("street".into()));
-        }
+        let record_bps = self.record.admit().filter(|_| sound);
+        let record_bps = record_bps.ok_or_else(|| Error::Profile("street".into()))?;
         Ok(GameStreetPolicy {
             county,
             figures: [
@@ -90,6 +128,7 @@ impl RawStreet {
             hour_pay: Currency::from_micro_units(i128::from(self.hour_pay_usd) * 1_000_000),
             runners: self.runners,
             supplier: self.supplier,
+            record_bps,
         })
     }
 }
@@ -115,6 +154,13 @@ stolen_pay_bps = 14
 stolen_pay_source = "a source"
 hours_known = 3900000
 hours_known_source = "a source"
+
+[record]
+black_bps = 2342
+other_bps = 592
+source = "a source"
+black_share_bps = { earning-owner = 1466, no-earner-nonowner = 5447 }
+black_share_source = "a source"
 "#;
 
     fn admitted(table: &str) -> Result<GameStreetPolicy, Error> {

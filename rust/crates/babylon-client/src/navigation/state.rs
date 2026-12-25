@@ -254,6 +254,9 @@ pub enum OrganizerInspector {
     PrisonRoll,
     /// The land: how much soil each place's farming has left, and whose soil the country's food comes from (ADR440).
     Land,
+    /// The contradictions the game measures: which side of each leads, and how far apart the two are; shown in
+    /// god mode's full view alone (ADR422).
+    Contradictions,
     /// Contact: the card table of an engagement with the State at the street, where the
     /// organizer loads a hand, plays it out against the State's dice or leaves it to the engine.
     Contact,

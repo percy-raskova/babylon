@@ -13,7 +13,7 @@ use babylon_persistence::runtime_session::OrganizerAllocation;
 use babylon_persistence::ArchiveEvidenceClass;
 
 use babylon_persistence::runtime_session::{
-    AbroadPage, CityPdEncounter, CountyReviewProjection, HoldingPage, LandPage,
+    AbroadPage, CityPdEncounter, ContradictionsPage, CountyReviewProjection, HoldingPage, LandPage,
     OrganizerAidPending, OrganizerAidResolution, OrganizerBodyDisclosure, OrganizerBodyScope,
     OrganizerBodySource, OrganizerChoice, OrganizerCollectionPreview,
     OrganizerCollectionResolution, OrganizerCommand, OrganizerCommitment, OrganizerEngagementOffer,
@@ -317,6 +317,8 @@ pub(crate) struct OrganizerClient {
     pub(super) land: Option<LandPage>,
     /// Who holds the organization's county at the viewed period, by three counts (ADR521).
     pub(super) holding: Option<HoldingPage>,
+    /// The organization's own contradictions as the game measured them at the viewed period (ADR422).
+    pub(super) contradictions: Option<ContradictionsPage>,
     /// God mode's full read of the county's government, for the readings of the government.
     pub(super) government_read: GovernmentRead,
 }
@@ -880,6 +882,8 @@ impl OrganizerClient {
         self.prisons = snapshot.prisons;
         self.land = snapshot.land;
         self.holding = snapshot.holding;
+        self.contradictions =
+            super::contradictions::held(snapshot.contradictions, context.observation.perspective);
         if context.observation.tick == context.durable_tick {
             self.contact.follow(snapshot.engagement.as_ref());
             self.engagement = snapshot.engagement;

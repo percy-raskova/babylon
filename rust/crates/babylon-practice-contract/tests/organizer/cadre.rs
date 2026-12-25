@@ -334,7 +334,7 @@ fn a_cadre_stays_when_the_raise_their_crew_joined_for_lapses() {
         "so does one who is learning"
     );
     assert_eq!(game.cadre(), vec![cadre], "the cadre stays");
-    for _ in 0..CADRE_TRAINING_TURNS + 1 {
+    for _ in 0..=CADRE_TRAINING_TURNS {
         game.quiet_turn();
     }
     assert_eq!(game.cadre(), vec![cadre], "and stays after a year of it");

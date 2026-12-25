@@ -81,14 +81,38 @@ ADR432_losing_a_home_lasts:
     R11. TAKING PEOPLE IN. The organization's members can take in households
     that sleep outside, then those in shelters: two hours each, from the
     organizer's contact hours and the hours the members have for contacts. They
-    stay until they find a home, counted apart as staying with members.
+    take in households that looked and found no home in the period, so no hours
+    go to one that was about to leave. Those they take in stay until they find
+    a home, counted apart as staying with members.
 
     R12. WHAT IS SHOWN. "Tenants and landlords" counts the people without a
     home, where they stay, how many lost and found one, how many were refused
     and how many have waited a year. It says why the count falls at first: only
     evictions and foreclosures add to it here.
   consequences: |
-    TO FILL
+    Played 54 periods in `adjusted/tick-read`, on home ownership with the rent
+    fix (ADR433). The worst turn is 0.56 per cent down and the worst 13 periods
+    2.47 (ADR343 allows 6 and 15). 162.6 million people are at work in the first
+    period and 158.4 in the last. The first region abroad leaves in period 34,
+    against period 38 when home ownership was played without this record and
+    without the rent fix. The same game without this record has to be played
+    beside it on the version it goes into, to say which of the two moves it.
+
+    Landlords file at about 4,300 homes a period and the officers put out about
+    1,030 households, against about 8,500 filings when a landlord filed before
+    the seven-day demand had run. About 1,400 households find a home again each
+    period. In period 54 4,469 wait, 469 of them in shelters and nobody outside;
+    45 have waited a year. 44,288 households have a record. Nobody who had the
+    money was turned away: 3,618 homes open to a record stand empty.
+
+    A tenants' committee of 24 homes at a landlord of 48 won its strike, and all
+    48 opened to people with a record. A committee one home smaller lost.
+
+    One organizer's two hours took in one household in the third period, which
+    stayed.
+
+    The court and each household group carry new figures on the game's graph.
+    A game saved before this has none of them, so it does not open after it.
   for_other_records:
     - >-
       Class rules: household/a-year-without-a-home, those shut out of steady

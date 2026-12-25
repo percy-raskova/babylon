@@ -107,17 +107,17 @@ fn open_hearing_inspector(app: &mut App) {
         .write_message(OrganizerAction::Follow(dated));
     app.update();
     let notice = tests::painted_text(app, true);
-    assert!(notice.contains("Hearing in period 2"));
+    assert!(notice.contains("The county holds a hearing in period 2"));
     assert!(notice.contains("Standing claimant"));
-    assert!(notice.contains("authorized by 2 households"));
-    assert!(notice.contains("authorized by 3 households"));
-    assert!(!notice.contains("Wayne hearing minutes"));
-    assert!(!notice.contains("County review report back"));
+    assert!(notice.contains("speaking for 2 households"));
+    assert!(notice.contains("speaking for 3 households"));
+    assert!(!notice.contains("The Wayne hearing, period"));
+    assert!(!notice.contains("The county's review, period"));
 }
 
 /// Reviews and confirms the joint-minutes invitation, checking the queued requests.
 fn review_and_confirm_invitation(app: &mut App) {
-    tests::press_named(app, "Invite with joint minutes");
+    tests::press_named(app, "Invite on equal terms");
     assert_eq!(
         app.world().resource::<OrganizerClient>().choice(),
         OrganizerChoice::InviteToHearing(OrganizerHearingOffer::JointMinutes),
@@ -151,8 +151,7 @@ fn review_and_confirm_invitation(app: &mut App) {
                 .expect("matching preview response");
         });
     app.update();
-    assert!(tests::painted_text(app, false)
-        .contains("Cost to issue the invitation: 3 of 16 organizer-hours"));
+    assert!(tests::painted_text(app, false).contains("Inviting them takes 3 of our 16 hours"));
     tests::press_named(app, "Confirm the plan");
     let client = app.world().resource::<OrganizerClient>();
     assert!(matches!(
@@ -165,18 +164,18 @@ fn review_and_confirm_invitation(app: &mut App) {
 /// Checks the minutes and the review report each show only their own period's text.
 fn assert_period_notices(closed_hearing: &mut OrganizerView, closed_review: &OrganizerView) {
     let minutes = hearing::notice(closed_review, 2, false);
-    assert!(minutes.contains("Period 2 · Wayne hearing minutes"));
-    assert!(minutes.contains("Demand entered in the period 2 minutes · Relief group delegate"));
+    assert!(minutes.contains("The Wayne hearing, period 2"));
+    assert!(minutes.contains("Put on record in period 2 by Relief group delegate"));
     assert!(minutes.contains("Hear the residents excluded from distribution"));
-    assert!(minutes.contains("Agreed speaking turns for the period 3 review"));
-    assert!(minutes.contains("Reply · Wayne Local Aid Partners"));
-    assert!(!minutes.contains("County review report back"));
+    assert!(minutes.contains("Who speaks at the review in period 3"));
+    assert!(minutes.contains("Then · Wayne Local Aid Partners"));
+    assert!(!minutes.contains("The county's review, period"));
 
     let report = hearing::notice(closed_review, 3, true);
-    assert!(report.contains("Period 3 · County review report back"));
-    assert!(report.contains("Opening · Standing claimant"));
-    assert!(report.contains("Reply · Wayne Local Aid Partners"));
-    assert!(!report.contains("Agreed speaking turns"));
+    assert!(report.contains("The county's review, period 3"));
+    assert!(report.contains("First · Standing claimant"));
+    assert!(report.contains("Then · Wayne Local Aid Partners"));
+    assert!(!report.contains("Who speaks at the review"));
 
     // Testimony comes from the minutes, independently of seat attendance.
     closed_hearing
@@ -186,7 +185,7 @@ fn assert_period_notices(closed_hearing: &mut OrganizerView, closed_review: &Org
         .testimony
         .pop();
     let minutes = hearing::notice(closed_hearing, 2, true);
-    assert!(minutes.contains("Invitation seat · Wayne Local Aid Partners"));
+    assert!(minutes.contains("Who we could invite · Wayne Local Aid Partners"));
     assert!(!minutes.contains("Hear the residents excluded from distribution"));
 }
 

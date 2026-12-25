@@ -184,7 +184,7 @@ pub(super) fn has_entry(client: &OrganizerClient, session: &ObserverSession) -> 
 pub(super) fn site_name(view: &OrganizerView, site: u64) -> &'static str {
     match view.agitation {
         Some(notice) if site == notice.workplace_cell => "At our workplace",
-        Some(notice) if site == notice.neighbourhood_cell => "In our neighbourhood",
+        Some(notice) if site == notice.neighbourhood_cell => "In our neighborhood",
         _ => "Elsewhere in our county",
     }
 }

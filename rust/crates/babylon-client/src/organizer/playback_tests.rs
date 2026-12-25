@@ -406,19 +406,20 @@ fn new_national_developments_pause_with_short_feedback_and_retain_full_dated_fac
             .join("\n");
         if period == 1 {
             assert!(
-                practices.contains("$1,450") && practices.contains("2 shared material hours"),
+                practices.contains("$1,450") && practices.contains("2 shared hours"),
                 "{practices}"
             );
         }
         if period == 2 {
             let support = super::developments::current_support(&client.aid_resolutions, period);
             assert!(
-                support.contains("$1,450") && support.contains("P2 partner response"),
+                support.contains("$1,450")
+                    && support.contains("In period 2 we asked them to work with us"),
                 "{support}"
             );
         }
         assert!(
-            reports.contains("unmet") && reports.contains(&format!("{period}")),
+            reports.contains("short") && reports.contains(&format!("{period}")),
             "exact current reports remain: {reports}"
         );
     }

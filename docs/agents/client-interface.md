@@ -510,6 +510,10 @@ Stage 3 built `Workspace`, its three rails and `Perspective`. These points say h
   A figure the view does not carry is stated as not known, with what is missing (UI-07). Its
   word in the control protocol is `"StrikeFund"`. The news of a period says what the fund paid in
   strike pay (`strike_fund::paid_news`).
+- **A gift under review** (`organizer/aid_cards.rs`): over the paper of a plan for local aid or remote
+  solidarity, one sentence says what may go and to whom, and that nothing would go where the givers
+  have no food to spare. Four cards say what the food takes, who pays the money, who gets it and
+  when, and what we ask of them after. A plan already set shows the same cards.
 - **An ask people aren't ready for** (`strike_sites::out_of_reach`): a strike can win only with an
   ask that needs more agitation than there's been. Where to strike then says so on the card and in
   its first sentence, and the home screen sends the player to agitate, not to call.

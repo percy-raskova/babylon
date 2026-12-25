@@ -9,6 +9,7 @@ use babylon_persistence::ArchiveEvidenceClass;
 mod abroad;
 mod abroad_cards;
 mod action_style;
+mod aid_cards;
 mod amount_editor;
 mod archive_nav;
 mod draft;
@@ -1177,14 +1178,12 @@ pub(crate) mod tests {
         assert!(!held.contains("999"));
         let (_, current) = presentation::inspector(&client, OrganizerInspector::Evidence, 3);
         assert!(current.contains("999 kg"));
-        assert!(current.contains("Received period 3"));
-        assert!(current.contains("HISTORICAL REPORT"));
+        assert!(current.contains("we heard in period 3"));
+        assert!(current.contains("This is an old report"));
         let (_, held_relationships) =
             presentation::inspector(&client, OrganizerInspector::Relationships, 2);
-        assert!(
-            held_relationships.contains("CURRENT COMMUNICATION AGREEMENTS · committed period 3")
-        );
-        assert!(held_relationships.contains("Held history is period 2"));
+        assert!(held_relationships.contains("WHO WE HAVE AN AGREEMENT WITH · period 3"));
+        assert!(held_relationships.contains("You're looking at period 2."));
         assert!(held_relationships.contains("periods 3"));
         assert!(
             presentation::inspector(&client, OrganizerInspector::Relationships, 3)

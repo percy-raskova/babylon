@@ -1755,7 +1755,7 @@ mod tests {
             [
                 format!("Cost: 2 of our {hours} promised organizer-hours\nReadiness: workplace 7 of 16"),
                 format!(
-                    "Cost: 2 of our {hours} promised organizer-hours\nReadiness: neighbourhood 4 of 16 · workplace 7 of 16"
+                    "Cost: 2 of our {hours} promised organizer-hours\nReadiness: neighborhood 4 of 16 · workplace 7 of 16"
                 ),
             ]
         );

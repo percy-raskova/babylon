@@ -71,6 +71,18 @@ ADR501_a_rule_makes_a_tie_and_cuts_one:
     S10. A field that a new tie starts with, `(solidarity/tension 0.5i)`, is
     part of a rule's fixed form, under the field's own name. The fixed form
     refused such a rule before, so no campaign could have held one.
+
+    S11. A rule can name a tie's members by what they did, with
+    `members-where`: everyone of one kind whom a search finds and a condition
+    keeps. The condition is not optional, and it reads the act from the graph.
+    The act can stand there as a tie to the place or as a figure on a
+    membership. Two strikes in one turn make two ties, because each search
+    starts from its own workplace.
+
+    S12. A search that finds nobody is refused, and the tick with it. A rule
+    that may find nobody asks first. The tie type has to have room for everyone
+    the search could ever find, and that is checked when the rule loads, so no
+    strike is too big to play.
   alternatives_rejected:
     - >-
       Counting ties at run time and dropping the proof of cost at load. The
@@ -83,6 +95,12 @@ ADR501_a_rule_makes_a_tie_and_cuts_one:
       acts would then look like one that works.
     - >-
       Letting the game run with such rules and losing the ties on loading.
+    - >-
+      Skipping a search that finds nobody. A rule that never finds anyone would
+      then look like one that works.
+    - >-
+      Counting the members when the rule fires, and refusing a tie that is too
+      long. A game could then stop in the turn when a strike finally got big.
     - >-
       Storing the numbers and the counter beside the graph. That is a new row in
       every save, for something the names already say.
@@ -98,15 +116,19 @@ ADR501_a_rule_makes_a_tie_and_cuts_one:
     No stored form changes: no table, no column and no byte of a game whose
     rules make no tie.
 
-    A member list is fixed in the text of the rule. A tie over everyone who
-    struck, or over whichever groups a kitchen feeds, needs a list drawn from a
-    query and held to `:max-members` when the rule fires.
+    The engine keeps a strike in its own records today, and the graph does not
+    hold it. A rule can tie strikers together only once the act is written on
+    the graph, which is part of making ties count.
   verification: |
     rust/crates/babylon-tick/tests/ties_by_rule.rs runs each form through the
     game's own turn runner. In ties.rs, 400 seeded worlds take
     60 makes and cuts each, with groups lost between, and after every one of
     them each standing tie holds at least one group that exists and no type is
     over its room.
+
+    rust/crates/babylon-tick/tests/ties_by_act.rs plays two strikes in one turn
+    and reads two ties with nobody in the wrong one, with the act kept either
+    way. A tie by act is the same world, to the byte, as the one a list makes.
 
     rust/crates/babylon-tick/tests/ties_saved_and_loaded.rs saves a campaign in
     each of seven turns, loads it from the bytes a checkpoint keeps, and plays

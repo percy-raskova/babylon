@@ -593,10 +593,17 @@ update-op   ::= "(" "add"   expr ")"                          /* §2.8 */
                    estate reaches for — is E-PARSE-015 (§3.8 item 1). */
 
 members     ::= "(" "members" member-item+ ")"                /* §2.8 */
+              | "(" "members-where" enum-ref query elem-name?
+                                    cond field-init* ")"
                 /* `+` makes a zero-member hyperedge unexpressible; the
                    upper end is the declared `:max-members` (§3.7),
                    checked STATICALLY because the list length is fixed in
-                   the source text (E-LOAD-042). */
+                   the source text (E-LOAD-042). `members-where` holds
+                   every element the query yields that is of the named
+                   NodeType, which FILTERS, and that the cond keeps
+                   (ADR501, D230). Its upper end is the query's ceiling,
+                   so that check is static too. Finding nobody is
+                   E-EVAL-031. */
 
 member-item ::= expr                                          /* §2.8 */
               | "(" "member" enum-ref expr field-init* ")"

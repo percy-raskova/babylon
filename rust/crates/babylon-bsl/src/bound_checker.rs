@@ -91,14 +91,15 @@ pub enum BoundError {
         /// The hyperedge type missing its `:max-members`.
         hyperedge_type: String,
     },
-    /// `E-LOAD-042` — an `add-hyperedge` whose `<members>` list is longer
-    /// than the declared `:max-members`. The list length is fixed in source
-    /// text, so this check is static (§3.7).
+    /// `E-LOAD-042` — an `add-hyperedge` whose roster can name more members
+    /// than the declared `:max-members`. A list's length is fixed in source
+    /// text and a `members-where`'s by its query's ceiling, so this check is
+    /// static (§3.7).
     MemberListOverCeiling {
         /// The hyperedge type whose ceiling is violated.
         hyperedge_type: String,
-        /// How many members the source lists.
-        member_count: usize,
+        /// How many members the source lists, or its query can yield.
+        member_count: u64,
         /// The declared `:max-members`.
         max_members: u64,
     },
@@ -185,7 +186,7 @@ impl std::fmt::Display for BoundError {
                 max_members,
             } => write!(
                 f,
-                "E-LOAD-042: add-hyperedge lists {member_count} members but \
+                "E-LOAD-042: add-hyperedge can name up to {member_count} members but \
                  {hyperedge_type} declares :max-members {max_members}"
             ),
             Self::UndeclaredIntrinsic { name } => {
@@ -307,6 +308,7 @@ pub fn expr_cost(
             Ok(cost::GUARD_BASE.saturating_add(sum_costs(&items[1..], ceilings, intrinsics)?))
         }
         "members" | "member" => sum_costs(&items[1..], ceilings, intrinsics), // grouping, no base
+        "members-where" => members_where_cost(items, ceilings, intrinsics),
         // §3.7: `cost(metric-of) = 1 + cost(element expr)` — the metric
         // NAME is a static registry key, not a variable reference, so it
         // charges 0 like a fold-op or an enum-ref.
@@ -487,6 +489,44 @@ fn for_each_cost(
     Ok(cost::FOR_EACH_BASE
         .saturating_add(query_cost(query_items, ceilings, intrinsics)?)
         .saturating_add(ceiling.saturating_mul(body_cost)))
+}
+
+/// `cost(members-where) = cost(query) + ceiling(query) × (cost(cond) + Σ cost(field-inits))`: a
+/// roster is grouping and has no base of its own, and the `NodeType` is a static operand.
+fn members_where_cost(
+    items: &[SExpr],
+    ceilings: &CardinalityCeilings,
+    intrinsics: &IntrinsicCosts,
+) -> Result<u64, BoundError> {
+    let items = strip_elem_name(items)?;
+    let [_, _, query, body @ ..] = items.as_slice() else {
+        return Err(malformed(
+            "(members-where <NodeType/MEMBER> <query> <elem-name>? <cond> <field-init>*) — \
+             unrecognized shape",
+        ));
+    };
+    let query_items = query_form(query)?;
+    let ceiling = ceiling_of_query(query_items, ceilings)?;
+    Ok(query_cost(query_items, ceilings, intrinsics)?
+        .saturating_add(ceiling.saturating_mul(sum_costs(body, ceilings, intrinsics)?)))
+}
+
+/// The most members a roster can name: the length of a `members` list, and for a `members-where`
+/// the ceiling of its query. Both are fixed before any turn runs, so a tie is never refused in play
+/// for holding too many.
+pub(crate) fn roster_ceiling(
+    roster: &[SExpr],
+    ceilings: &CardinalityCeilings,
+) -> Result<u64, BoundError> {
+    match (head_symbol(roster), roster) {
+        (Some("members"), [_, listed @ ..]) => Ok(listed.len() as u64),
+        (Some("members-where"), [_, _, query, ..]) => {
+            ceiling_of_query(query_form(query)?, ceilings)
+        }
+        _ => Err(malformed(
+            "(add-hyperedge …) requires a (members …) or (members-where …) roster",
+        )),
+    }
 }
 
 /// Strip an optional `:as <symbol>` element name from an operand list
@@ -759,9 +799,8 @@ pub(crate) fn declared_fuel(items: &[SExpr]) -> Result<u64, BoundError> {
     Err(malformed(":fuel is mandatory on every rule (§2.2)"))
 }
 
-/// §3.7's static `add-hyperedge` check: a `<members>` list longer than the
-/// declared `:max-members` is `E-LOAD-042` — the length is fixed in source
-/// text. Recurses through `guard` effect items.
+/// §3.7's static `add-hyperedge` check: a roster that can name more than the
+/// declared `:max-members` is `E-LOAD-042` ([`roster_ceiling`]). Recurses through `guard` effect items.
 fn check_member_lists(
     effect_item: &SExpr,
     ceilings: &CardinalityCeilings,
@@ -786,16 +825,23 @@ fn check_member_lists(
                 .ok_or(BoundError::MissingMaxMembers {
                     hyperedge_type: key.clone(),
                 })?;
-            let member_count = items
+            let roster = items
                 .iter()
                 .find_map(|child| match child {
-                    SExpr::List(inner) if head_symbol(inner) == Some("members") => {
-                        Some(inner.len() - 1)
+                    SExpr::List(inner)
+                        if matches!(head_symbol(inner), Some("members" | "members-where")) =>
+                    {
+                        Some(inner)
                     }
                     _ => None,
                 })
-                .ok_or_else(|| malformed("(add-hyperedge …) requires a (members <expr>+) list"))?;
-            if member_count as u64 > max {
+                .ok_or_else(|| {
+                    malformed(
+                        "(add-hyperedge …) requires a (members …) or (members-where …) roster",
+                    )
+                })?;
+            let member_count = roster_ceiling(roster, ceilings)?;
+            if member_count > max {
                 return Err(BoundError::MemberListOverCeiling {
                     hyperedge_type: key,
                     member_count,
@@ -972,6 +1018,38 @@ mod tests {
         let rule = e(DEMO_RULE);
         assert_eq!(rule_bound(&rule, &ceilings(), &intrinsics()), Ok(7));
         assert_eq!(check_rule(&rule, &ceilings(), &intrinsics()), Ok(7));
+    }
+
+    #[test]
+    fn a_roster_by_act_costs_its_query_and_its_body_once_for_each_it_could_find() {
+        // cost(query) = 1; ceiling = 100; the act costs 1 + (1 + 1) = 3 and the payload 1 + 1 = 2.
+        assert_eq!(
+            cost_of(
+                "(members-where NodeType/SOCIAL_CLASS (nodes NodeType/SOCIAL_CLASS) :as g \
+                   (> (field-of g social-class/struck) 0) \
+                   (strike/hours (field-of g social-class/struck)))"
+            ),
+            Ok(1 + 100 * (3 + 2))
+        );
+        // Room is held to what the query could yield: 5 committees fit 32 places, not 2.
+        let tie = |kind: &str| {
+            super::check_member_lists(
+                &e(&format!(
+                    "(guard #t (add-hyperedge HyperedgeType/{kind} new (members-where \
+                       NodeType/COMMITTEE (nodes NodeType/COMMITTEE) #t)))"
+                )),
+                &ceilings(),
+            )
+        };
+        assert_eq!(tie("ECONOMIC_SECTOR"), Ok(()));
+        assert_eq!(
+            tie("PAIR"),
+            Err(BoundError::MemberListOverCeiling {
+                hyperedge_type: "HyperedgeType/PAIR".to_owned(),
+                member_count: 5,
+                max_members: 2,
+            })
+        );
     }
 
     #[test]

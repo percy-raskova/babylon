@@ -10,22 +10,28 @@
 //! **No tie is ever left with nobody in it.** Three things hold that, and none of them is a check
 //! an author can forget:
 //!
-//! 1. An empty `(members)` list does not load, and there is no verb that takes one member out. A
-//!    changed roster is a removal and a fresh tie in one effect list (D26).
+//! 1. An empty `(members)` list does not load, and a `members-where` that finds nobody is refused.
+//!    There is no verb that takes one member out: a changed roster is a removal and a fresh tie in
+//!    one effect list (D26).
 //! 2. A tie to an element that is not there, or that names one element twice, is refused by the
 //!    graph (`E-EVAL-031`) and the whole tick is dropped with it.
 //! 3. No rule can remove an element: `add-node` and `remove-node` are still refused at load. Below
 //!    the language, the graph drops a tie when its last member goes.
 //!
+//! **Who is in it.** A rule names a tie's members one by one, or by what they did: `members-where`
+//! takes everyone of one kind whom a query finds and a condition keeps. The act is read from the
+//! graph, so it has to be on record there before this rule runs.
+//!
 //! **Room.** The static fuel proof (§3.7) multiplies by how many ties of a type there can be. A rule
 //! that makes ties could outgrow that number, so a tie is made only while its type is under its
 //! ceiling, and a type with no ceiling can't be made at all.
 
+use crate::bound_checker;
 use crate::evaluator::{self, EvalCode, EvalEnv, EvalError, Value};
 use crate::fuel::{cost, CardinalityCeilings};
 use crate::grammar::GrammarError;
 use crate::intrinsic_host::IntrinsicHost;
-use crate::query::EdgeKey;
+use crate::query::{self, EdgeKey, Element};
 use crate::reader::{Atom, SExpr};
 use crate::structural_verbs::{
     self, EffectExecutor, PendingWrite, UpdateOp, WriteOperand, WriteTarget,
@@ -139,8 +145,25 @@ fn governed(error: &GrammarError) -> TieFormError {
 struct GroupTieForm<'a> {
     hyperedge_type: &'a str,
     name: &'a str,
-    items: Vec<MemberItem<'a>>,
+    /// The `(members …)` or `(members-where …)` form as written, for its static length.
+    written: &'a [SExpr],
+    roster: Roster<'a>,
     fields: Vec<(&'a str, &'a SExpr)>,
+}
+
+/// Who a new tie holds: named one by one, or by what they did.
+enum Roster<'a> {
+    Listed(Vec<MemberItem<'a>>),
+    Where(MembersWhere<'a>),
+}
+
+/// `(members-where <NodeType/MEMBER> <query> <elem-name>? <cond> <field-init>*)`.
+struct MembersWhere<'a> {
+    node_type: &'a str,
+    query: &'a SExpr,
+    elem_name: Option<String>,
+    act: &'a SExpr,
+    values: Vec<(&'a str, &'a SExpr)>,
 }
 
 struct MemberItem<'a> {
@@ -234,34 +257,78 @@ fn member_item(item: &SExpr) -> Result<MemberItem<'_>, TieFormError> {
     })
 }
 
+/// The query heads that yield elements a tie can hold; the other three yield ties.
+const ELEMENT_QUERIES: [&str; 3] = ["nodes", "neighbors", "members-of"];
+
+fn members_where(operands: &[SExpr]) -> Result<MembersWhere<'_>, TieFormError> {
+    let shape = || {
+        form_error(
+            "expected (members-where <NodeType/MEMBER> <query> <elem-name>? <cond> <field-init>*)",
+        )
+    };
+    let [SExpr::Atom(Atom::EnumRef { member, .. }), query, rest @ ..] = operands else {
+        return Err(shape());
+    };
+    let (elem_name, rest) = evaluator::strip_as_name(rest);
+    let [act, inits @ ..] = rest else {
+        return Err(shape());
+    };
+    let head = match query {
+        SExpr::List(items) => match items.first() {
+            Some(SExpr::Atom(Atom::Symbol(head))) => head.as_str(),
+            _ => return Err(shape()),
+        },
+        SExpr::Atom(_) => return Err(shape()),
+    };
+    if !ELEMENT_QUERIES.contains(&head) {
+        return Err(form_error(format!(
+            "members-where: ({head} …) yields no elements, so nobody it finds can stand in a tie"
+        )));
+    }
+    Ok(MembersWhere {
+        node_type: member,
+        query,
+        elem_name,
+        act,
+        values: field_inits("members-where", inits)?,
+    })
+}
+
+fn roster(written: &[SExpr]) -> Result<Roster<'_>, TieFormError> {
+    match written {
+        [SExpr::Atom(Atom::Symbol(head)), listed @ ..] if head == "members" => {
+            if listed.is_empty() {
+                return Err(form_error(
+                    "add-hyperedge: (members <member-item>+) names nobody — a tie holds at least \
+                     one member",
+                ));
+            }
+            let items = listed.iter().map(member_item).collect::<Result<_, _>>()?;
+            Ok(Roster::Listed(items))
+        }
+        [SExpr::Atom(Atom::Symbol(head)), operands @ ..] if head == "members-where" => {
+            Ok(Roster::Where(members_where(operands)?))
+        }
+        other => Err(form_error(format!(
+            "add-hyperedge: expected a (members …) or (members-where …) roster, found {:?}",
+            other.first()
+        ))),
+    }
+}
+
 fn group_tie_form(items: &[SExpr]) -> Result<GroupTieForm<'_>, TieFormError> {
-    let [_, SExpr::Atom(Atom::EnumRef { member, .. }), SExpr::Atom(Atom::Symbol(name)), SExpr::List(roster), inits @ ..] =
+    let [_, SExpr::Atom(Atom::EnumRef { member, .. }), SExpr::Atom(Atom::Symbol(name)), SExpr::List(written), inits @ ..] =
         items
     else {
         return Err(form_error(
-            "expected (add-hyperedge <HyperedgeType/MEMBER> <new-name> (members <member-item>+) \
-             <field-init>*)",
+            "expected (add-hyperedge <HyperedgeType/MEMBER> <new-name> <members> <field-init>*)",
         ));
     };
-    let [SExpr::Atom(Atom::Symbol(head)), listed @ ..] = roster.as_slice() else {
-        return Err(form_error(
-            "add-hyperedge: expected a (members <member-item>+) list",
-        ));
-    };
-    if head != "members" {
-        return Err(form_error(format!(
-            "add-hyperedge: expected a (members <member-item>+) list, found ({head} …)"
-        )));
-    }
-    if listed.is_empty() {
-        return Err(form_error(
-            "add-hyperedge: (members <member-item>+) names nobody — a tie holds at least one member",
-        ));
-    }
     Ok(GroupTieForm {
         hyperedge_type: member,
         name,
-        items: listed.iter().map(member_item).collect::<Result<_, _>>()?,
+        written,
+        roster: roster(written)?,
         fields: field_inits("add-hyperedge", inits)?,
     })
 }
@@ -316,12 +383,13 @@ fn payload<'a>(types: &'a TypeEnv, hyperedge_type: &str, node_type: Option<&str>
 }
 
 /// A membership is written whole when its tie is made: exactly the declared fields, once each.
-fn check_member_item(
+fn check_member_values(
     hyperedge_type: &str,
-    item: &MemberItem<'_>,
+    node_type: Option<&str>,
+    values: &[(&str, &SExpr)],
     types: &TypeEnv,
 ) -> Result<(), TieFormError> {
-    let Some(node_type) = item.node_type else {
+    let Some(node_type) = node_type else {
         if payload(types, hyperedge_type, None).is_empty() {
             return Ok(());
         }
@@ -335,7 +403,7 @@ fn check_member_item(
     };
     let declared = payload(types, hyperedge_type, Some(node_type));
     let mut seen = BTreeSet::new();
-    for (field, _) in &item.values {
+    for (field, _) in values {
         if !declared.contains(field) {
             return Err(governed(&GrammarError::FieldInitOwnerMismatch {
                 field: (*field).to_owned(),
@@ -436,10 +504,18 @@ pub fn check_tie_forms(
                     ));
                 }
                 check_fields(&verb_type, &form.fields, types)?;
-                for item in &form.items {
-                    check_member_item(form.hyperedge_type, item, types)?;
+                let tie = form.hyperedge_type;
+                match &form.roster {
+                    Roster::Listed(items) => {
+                        for item in items {
+                            check_member_values(tie, item.node_type, &item.values, types)?;
+                        }
+                    }
+                    Roster::Where(found) => {
+                        check_member_values(tie, Some(found.node_type), &found.values, types)?;
+                    }
                 }
-                check_roster_length(&verb_type, form.items.len(), ceilings)?;
+                check_roster_length(&verb_type, form.written, ceilings)?;
                 verb_type
             }
             "remove-edge" => {
@@ -473,7 +549,7 @@ pub fn check_tie_forms(
 
 fn check_roster_length(
     verb_type: &str,
-    listed: usize,
+    written: &[SExpr],
     ceilings: &CardinalityCeilings,
 ) -> Result<(), TieFormError> {
     let Some(max) = ceilings.max_members(verb_type) else {
@@ -482,10 +558,16 @@ fn check_roster_length(
             format!("{verb_type} declares no :max-members, so a tie of it has no static bound"),
         ));
     };
-    if u64::try_from(listed).map_or(true, |listed| listed > max) {
+    let most = bound_checker::roster_ceiling(written, ceilings).map_err(|error| TieFormError {
+        code: error.spec_code(),
+        message: error.to_string(),
+    })?;
+    if most > max {
         return Err(coded(
             "E-LOAD-042",
-            format!("add-hyperedge lists {listed} members, over {verb_type}'s :max-members {max}"),
+            format!(
+                "add-hyperedge can name up to {most} members, over {verb_type}'s :max-members {max}"
+            ),
         ));
     }
     Ok(())
@@ -610,10 +692,83 @@ impl EffectExecutor<'_> {
         fuel: &mut u64,
     ) -> Result<PendingShape, EvalError> {
         let form = group_tie_form(items).map_err(at_eval)?;
+        let (mut members, mut member_values) = match &form.roster {
+            Roster::Listed(items) => self.collect_listed(items, env, host, fuel)?,
+            Roster::Where(found) => self.collect_members_where(found, env, host, fuel)?,
+        };
+        members.sort_unstable();
+        // By member, keeping each member's own source order (the sort is stable).
+        member_values.sort_by_key(|value| value.member);
+        let fields = self.collect_fields("add-hyperedge", &form.fields, env, host, fuel)?;
+        Ok(PendingShape::AddHyperedge {
+            hyperedge_type: form.hyperedge_type.to_owned(),
+            members,
+            fields,
+            member_values,
+        })
+    }
+
+    /// Everyone of one kind whom the query finds and the act keeps. The kind filters before the act
+    /// is asked, so a workforce can be searched for the people in it and the workplace, which is a
+    /// member too, is passed over.
+    fn collect_members_where(
+        &self,
+        found: &MembersWhere<'_>,
+        env: &EvalEnv<'_>,
+        host: &dyn IntrinsicHost,
+        fuel: &mut u64,
+    ) -> Result<(Vec<NodeId>, Vec<MintedMemberValue>), EvalError> {
+        let graph = evaluator::require_graph(env, "members-where")?;
+        let (mut members, mut member_values) = (Vec::new(), Vec::new());
+        for element in query::materialize(found.query, env, host, fuel)? {
+            let Element::Node(member) = element else {
+                return Err(structural_verbs::plain(
+                    "members-where: the query yielded a tie, and only elements stand in one",
+                ));
+            };
+            let kind = graph
+                .node_type_of(member)
+                .map_err(structural_verbs::from_graph)?;
+            if kind != found.node_type {
+                continue;
+            }
+            let at = evaluator::with_element(env, found.elem_name.clone(), element);
+            if !evaluator::as_bool(evaluator::evaluate(found.act, &at, host, fuel)?)? {
+                continue;
+            }
+            members.push(member);
+            for (field, value) in &found.values {
+                member_values.push(MintedMemberValue {
+                    member,
+                    field: (*field).to_owned(),
+                    value: self.member_value(field, value, &at, host, fuel)?,
+                });
+            }
+        }
+        if members.is_empty() {
+            return Err(EvalError::coded(
+                EvalCode::ExistenceDiscipline,
+                format!(
+                    "members-where found nobody: no NodeType/{} did it, and a tie holds at least one \
+                     member. Ask first, with (guard (exists <query> <cond>) …) (§2.8)",
+                    found.node_type
+                ),
+            ));
+        }
+        Ok((members, member_values))
+    }
+
+    fn collect_listed(
+        &self,
+        items: &[MemberItem<'_>],
+        env: &EvalEnv<'_>,
+        host: &dyn IntrinsicHost,
+        fuel: &mut u64,
+    ) -> Result<(Vec<NodeId>, Vec<MintedMemberValue>), EvalError> {
         let graph = evaluator::require_graph(env, "add-hyperedge")?;
-        let mut members = Vec::with_capacity(form.items.len());
+        let mut members = Vec::with_capacity(items.len());
         let mut member_values = Vec::new();
-        for item in &form.items {
+        for item in items {
             let member = Self::resolve_node(item.member, env, host, fuel)?;
             if let Some(expected) = item.node_type {
                 let actual = graph
@@ -638,16 +793,7 @@ impl EffectExecutor<'_> {
                 });
             }
         }
-        members.sort_unstable();
-        // By member, keeping each member's own source order (the sort is stable).
-        member_values.sort_by_key(|value| value.member);
-        let fields = self.collect_fields("add-hyperedge", &form.fields, env, host, fuel)?;
-        Ok(PendingShape::AddHyperedge {
-            hyperedge_type: form.hyperedge_type.to_owned(),
-            members,
-            fields,
-            member_values,
-        })
+        Ok((members, member_values))
     }
 
     fn member_value(

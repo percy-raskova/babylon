@@ -69,6 +69,7 @@ const RESERVED_WORDS = [
   'edge-between', 'edges', 'effects', 'emit', 'exists', 'field-of', 'fold',
   'for-each', 'forall', 'guard', 'hyperedges', 'hyperedges-of', 'if',
   'intrinsic', 'manifest', 'material-cycle', 'member', 'members', 'members-of',
+  'members-where',
   'membership-field-of', 'metric', 'metric-of', 'neighbors', 'nodes', 'not',
   'or', 'organizer-products', 'organizer-practice', 'quantize-mass', 'remove-edge', 'remove-hyperedge', 'remove-node',
   'rule', 'rung',
@@ -348,7 +349,15 @@ module.exports = grammar({
     remove_edge: ($) => seq('(', 'remove-edge', $.enum_ref, $._expr, $._expr, ')'),
 
     add_hyperedge: ($) =>
-      seq('(', 'add-hyperedge', $.enum_ref, $._expr, $.members, repeat($.field_init), ')'),
+      seq(
+        '(',
+        'add-hyperedge',
+        $.enum_ref,
+        $._expr,
+        choice($.members, $.members_where),
+        repeat($.field_init),
+        ')',
+      ),
     remove_hyperedge: ($) => seq('(', 'remove-hyperedge', $._expr, ')'),
 
     emit: ($) => seq('(', 'emit', $.enum_ref, repeat($.payload_item), ')'),
@@ -356,6 +365,17 @@ module.exports = grammar({
     update_op: ($) => seq('(', choice('add', 'sub', 'set', 'scale'), $._expr, ')'),
 
     members: ($) => seq('(', 'members', repeat1($._member_item), ')'),
+    members_where: ($) =>
+      seq(
+        '(',
+        'members-where',
+        $.enum_ref,
+        $._query,
+        optional($.elem_name),
+        $._cond,
+        repeat($.field_init),
+        ')',
+      ),
     _member_item: ($) => choice($._expr, $.member),
     member: ($) => seq('(', 'member', $.enum_ref, $._expr, repeat($.field_init), ')'),
 

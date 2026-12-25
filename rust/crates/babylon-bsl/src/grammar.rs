@@ -301,7 +301,7 @@ pub fn check_membership_form_owners(
 /// Every `<enum-ref>` operand position the language has, as
 /// `(form head, 1-based operand index, demanded kind)` — D74's list plus
 /// §2.8's own per-verb typing, which D74 states as one class.
-const ENUM_REF_POSITIONS: [(&str, usize, EnumKind); 16] = [
+const ENUM_REF_POSITIONS: [(&str, usize, EnumKind); 17] = [
     ("nodes", 1, EnumKind::NodeType),
     ("edges", 1, EnumKind::EdgeType),
     ("neighbors", 2, EnumKind::EdgeType),
@@ -317,6 +317,7 @@ const ENUM_REF_POSITIONS: [(&str, usize, EnumKind); 16] = [
     ("add-edge", 1, EnumKind::EdgeType),
     ("remove-edge", 1, EnumKind::EdgeType),
     ("add-hyperedge", 1, EnumKind::HyperedgeType),
+    ("members-where", 1, EnumKind::NodeType),
     ("remove-node", usize::MAX, EnumKind::NodeType), // no enum-ref operand
 ];
 
@@ -738,7 +739,7 @@ fn check_one_verbs_field_inits(
 /// The closed terminal sets §2 fixes, and the arities its productions do.
 /// `min`/`max` are operand counts **after** an optional `:as <symbol>` is
 /// stripped; `usize::MAX` means "no upper bound" (a variadic body).
-const ARITIES: [(&str, usize, usize, &str); 26] = [
+const ARITIES: [(&str, usize, usize, &str); 27] = [
     ("material-cycle", 0, 0, "exactly 0"),
     ("organizer-products", 0, 0, "exactly 0"),
     ("organizer-practice", 0, 0, "exactly 0"),
@@ -761,6 +762,8 @@ const ARITIES: [(&str, usize, usize, &str); 26] = [
     ("quantize-mass", 1, 1, "exactly 1"),
     ("forall", 2, 2, "exactly 2"),
     ("exists", 1, 2, "1 (or 2 with a body)"),
+    // A NodeType, a query and the act, then the field-inits.
+    ("members-where", 3, usize::MAX, "at least 3"),
     ("select-max", 2, 2, "exactly 2"),
     ("select-min", 2, 2, "exactly 2"),
     ("update-node", 3, 3, "exactly 3"),

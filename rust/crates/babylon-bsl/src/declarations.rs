@@ -31,7 +31,7 @@ use std::fmt::Result as FmtResult;
 /// are excluded because an `intrinsic` name is a `symbol` (§1.4) and cannot
 /// spell them, so no collision is expressible there. `opt` — the synthetic
 /// keyword-option tag — is included: it is a §5.2 tag like any other.
-pub const RESERVED_FORM_TAGS: [&str; 56] = [
+pub const RESERVED_FORM_TAGS: [&str; 57] = [
     "add",
     "add-edge",
     "add-hyperedge",
@@ -64,6 +64,7 @@ pub const RESERVED_FORM_TAGS: [&str; 56] = [
     "member",
     "members",
     "members-of",
+    "members-where",
     "membership-field-of",
     "metric",
     "metric-of",

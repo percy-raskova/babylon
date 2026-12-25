@@ -66,7 +66,7 @@ const WORLD: &str = r"
 ///
 /// 1. Every strike older than two periods ends, and says so first, so an event names a tie that is
 ///    gone by the end of the period.
-/// 2. A new strike starts.
+/// 2. A new strike starts, over everyone the rule finds and not over a list.
 /// 3. In period 2 a third kitchen opens, in period 4 the first one of the opening closes, and in
 ///    period 5 the grudge ends.
 /// 4. A pair stands together in odd periods and not in even ones.
@@ -88,7 +88,8 @@ const RULES: &str = r#"
   (when (= shape 2))
   (effects
     (add-hyperedge HyperedgeType/STRIKE walkout
-      (members self (select-max (nodes NodeType/SOCIAL_CLASS) (field-of it social-class/shape)))
+      (members-where NodeType/SOCIAL_CLASS (nodes NodeType/SOCIAL_CLASS)
+        (> (field-of it social-class/shape) 1))
       (strike/period now))))
 (rule social-class/c-a-kitchen-opens
   :role mechanic :evidence derived :material-basis "a made-up kitchen that opens" :fuel 512

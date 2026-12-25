@@ -25,17 +25,6 @@ pub(crate) fn project(
     })
 }
 
-/// Validate the same monetary evidence and keep every account's settlements.
-pub(crate) fn settlements(
-    receipts: &MaterialTickReceipts,
-    foundation: &EconomicContentAdmission,
-    previous: &MaterialWorldRegister,
-    current: &MaterialWorldRegister,
-) -> FlowResult<Vec<Settlement>> {
-    let founding = FoundingAccounts::of(foundation)?;
-    settle(receipts, &founding, previous, current).map(|(_, settlements)| settlements)
-}
-
 /// The accounts of the opening cash book and every payment between them, from what the records keep of the founding.
 pub(crate) fn settle(
     receipts: &MaterialTickReceipts,

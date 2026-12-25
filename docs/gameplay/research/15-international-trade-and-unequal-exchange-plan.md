@@ -79,7 +79,7 @@ political alignment."*
 That table **is** Emmanuel's narrow-sense permissive condition, already authored, already integer,
 already in the catalog hash. The design record is explicit that these are *"Designed gameplay
 differences in the common accounting currency, not an exchange-rate model or a measured
-purchasing-power conversion"* (`reports/national-economy-design-2026-09-20.md`).
+purchasing-power conversion"* (`docs/gameplay/research/national-economy-design-2026-09-20.md`).
 
 **Each counterpart is opened as a full actor set.** `opening/external.rs` iterates
 `ForeignCounterpart::ALL`, reads real population from `world_reference` (UN WPP 2024 with explicit
@@ -495,7 +495,7 @@ any residual above tolerance.
 record it as a receipt. This makes a closure *cause* another county's short-time rather than merely
 coincide with it.
 *Falsifier:* the counterfactual already written into
-`reports/national-economy-design-2026-09-20.md` — sever the gateway, hold everything else, and the
+`docs/gameplay/research/national-economy-design-2026-09-20.md` — sever the gateway, hold everything else, and the
 incidence receipt must move.
 
 **Step 8 — The two client surfaces.** Archive first (the `TradeBlocView` contract exists and projects
@@ -588,4 +588,4 @@ stops being a consumer of game state, which PER-354 already requires.
 | σ composition, world anchor, dormancy of the four UE formulas | `project/programs/10-spectrum-of-unequal-exchange.md` |
 | Twelve compressed external markets; no second UE income flow | `docs/concepts/economics-pipeline-theory.rst` |
 | Row counts, views, three named traps | read-only `sqlite3` against `marxist-data-3NF.sqlite`, 2026-10-25 |
-| National-scale and retained-growth evidence | `reports/national-economy-design-2026-09-20.md`; `reports/recurring-economy-kernel-2026-09-20.md` |
+| National-scale and retained-growth evidence | `docs/gameplay/research/national-economy-design-2026-09-20.md`; `reports/recurring-economy-kernel-2026-09-20.md` |

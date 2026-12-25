@@ -31,11 +31,10 @@ fn project_events(
     history: &OrderHistory,
     r: &MaterialTickReceipts,
     digest: [u8; 32],
-    events: &mut Vec<ProductionEvent>,
-) -> Result<()> {
+) -> Result<Vec<ProductionEvent>> {
     let source = CapturedEconomicCatalog::from_michigan(catalog)
         .expect("the Michigan fixture content loads");
-    events::project_events(&Metadata::new(source.view())?, history, r, digest, events)
+    events::project_events(&Metadata::new(source.view())?, history, r, digest)
 }
 use crate::economic_catalog::CapturedEconomicCatalog;
 use crate::michigan_economy;
@@ -124,24 +123,13 @@ fn typed_delivery_preserves_original_rows_identifiers_sequence_and_descriptions(
         .good(&route.good_key)
         .expect("the fixture catalog holds the addressed good");
     let mut receipts = delivery_receipts(route.order_id());
-    let mut events = Vec::new();
-    project_events(
-        &catalog,
-        &order_history(&catalog),
-        &receipts,
-        [1; 32],
-        &mut events,
-    )
-    .expect("the fixture projection accepts the authored input");
+    let mut events = project_events(&catalog, &order_history(&catalog), &receipts, [1; 32])
+        .expect("the fixture projection accepts the authored input");
     receipts.resolve_tick = 3;
-    project_events(
-        &catalog,
-        &order_history(&catalog),
-        &receipts,
-        [2; 32],
-        &mut events,
-    )
-    .expect("the fixture projection accepts the authored input");
+    events.extend(
+        project_events(&catalog, &order_history(&catalog), &receipts, [2; 32])
+            .expect("the fixture projection accepts the authored input"),
+    );
     assert_eq!(events.len(), 8);
     let expected = [
         ("arrival", ProductionDeliveryStage::Arrival, 3),
@@ -157,7 +145,7 @@ fn typed_delivery_preserves_original_rows_identifiers_sequence_and_descriptions(
         let (kind, stage, quantity) = expected[index % 4];
         let digest = if index < 4 { [1; 32] } else { [2; 32] };
         let digest = michigan_economy::digest_hex(&digest);
-        assert_eq!(event.id, format!("{digest}:{index}"));
+        assert_eq!(event.id, format!("{digest}:{}", index % 4));
         assert_eq!(event.receipt_digest, digest);
         assert_eq!(event.period, if index < 4 { 2 } else { 3 });
         assert_eq!(event.kind, kind);
@@ -205,8 +193,7 @@ fn undisclosed_orders_refuse_typed_delivery_projection() {
             &catalog,
             &order_history(&catalog),
             &delivery_receipts(missing),
-            [1; 32],
-            &mut Vec::new()
+            [1; 32]
         ),
         Err(ProductionProjectionError::State)
     );
@@ -227,15 +214,8 @@ fn recurring_delivery_keeps_dated_order_identity_on_the_stable_supplier_route() 
     );
     assert_ne!(generated, route.order_id());
     history.deliveries.insert(generated, known);
-    let mut events = Vec::new();
-    project_events(
-        &catalog,
-        &history,
-        &delivery_receipts(generated),
-        [3; 32],
-        &mut events,
-    )
-    .expect("the fixture projection accepts the authored input");
+    let events = project_events(&catalog, &history, &delivery_receipts(generated), [3; 32])
+        .expect("the fixture projection accepts the authored input");
     assert_eq!(events.len(), 4);
     for event in events {
         assert_eq!(event.period, 2);

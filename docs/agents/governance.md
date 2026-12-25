@@ -226,16 +226,19 @@ copy in `.cache/` from them and answers from the copy. A recorded status does
 not prove live behavior.
 <!-- Vale: this paragraph preserves exact authority and repository path terms. -->
 <!-- vale ste.UnapprovedWords = NO -->
-`ai/state.yaml` is historical implementation evidence, not current status.
-The `project/` tree is non-live context. Linear alone owns current status and
-work.
+Papers in `docs/gameplay/waiting/` wait for the feature that their folder names.
+Linear alone owns current status and work.
 <!-- vale ste.UnapprovedWords = YES -->
 
 Do not change an unrelated fault. Report it unless the task owner expands the
 scope.
 
-Add an ADR when the team makes an architecture decision. Keep old ADRs
-unchanged because they record the rationale for an earlier choice.
+Add an ADR when the team makes an architecture decision. Never rewrite an old
+ADR, because it records the rationale for an earlier choice.
+
+A finished plan, report or design can leave the tree. Search it first for the
+Director's own words and for theory that a feature still needs, and keep those.
+Then add its row to `docs/history.md`.
 
 Do not claim that planned behavior exists. Check the source and its executable
 test before you change a live status claim.

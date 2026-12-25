@@ -73,7 +73,7 @@ class TestSyntheticViolations:
 
     def test_allowlist_admits_contracts_root_only(self) -> None:
         tracked = [
-            "contracts/relational_territory_dossier_v1.yaml",
+            "contracts/material_circuit_v4.yaml",
             "contractz/typo.yaml",
             "unapproved-root/payload.txt",
         ]

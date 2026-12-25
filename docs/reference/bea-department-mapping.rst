@@ -36,8 +36,8 @@ the four Marxian departments. This mapping is loaded by
 ``src/babylon/economics/tensor_hierarchy/mappings/bea_to_department.toml``.
 
 For the theoretical rationale behind the departments, see
-:ref:`tensor-hierarchy-concept`. For the aggregation algorithm, see
-:ref:`leontief-analysis`.
+``tensor-hierarchy-concept``. For the aggregation algorithm, see
+``leontief-analysis``.
 
 ----
 
@@ -71,7 +71,7 @@ The Four Departments (Brief)
 
 Theoretical sources: Marx (1885), Shaikh & Tonak (1994). Department III is
 Babylon's own category, drawn from Fortunati (1981) and Federici.
-See :ref:`tensor-hierarchy-concept` for full discussion of contested boundaries.
+See ``tensor-hierarchy-concept`` for full discussion of contested boundaries.
 
 ----
 
@@ -490,8 +490,8 @@ data portal at `<https://www.bea.gov/industry/input-output-accounts-data>`_.
 Related Documentation
 =====================
 
-- :ref:`tensor-hierarchy-concept` — Department theory and boundary case rationale
-- :ref:`leontief-analysis` — How ~70 industries aggregate to 4 departments
-- :ref:`bea-io-tables` — BEA I-O data format and file inventory
-- :ref:`tensor-hierarchy-reference` — ``InterIndustryFlow`` tensor type
+- ``tensor-hierarchy-concept`` — Department theory and boundary case rationale
+- ``leontief-analysis`` — How ~70 industries aggregate to 4 departments
+- ``bea-io-tables`` — BEA I-O data format and file inventory
+- ``tensor-hierarchy-reference`` — ``InterIndustryFlow`` tensor type
 - :mod:`babylon.domain.economics.tensor_hierarchy.inter_industry` — ``DefaultDepartmentAggregator``

@@ -76,6 +76,7 @@ pub(in crate::organizer) fn admitted_scene_fixture() -> (App, Option<OrganizerDr
         tick_content_hash: [4; 32],
         world_hash: [5; 32],
     });
+    snapshot.view.reports_maintenance = true;
     for period in [2, 3] {
         snapshot.view.observations.push(OrganizerObservation {
             observation_id: [u8::try_from(period).expect("fixture period fits"); 32],
@@ -1996,6 +1997,31 @@ fn the_news_of_another_period_opens_at_its_first_line() {
 }
 
 #[test]
+fn a_shelf_of_boards_shows_its_heading_only_with_a_board_to_open() {
+    let mut app = measured_board(UVec2::new(1366, 768), 1.0, false, false);
+    app.update();
+    let world = app.world_mut();
+    let headings: Vec<_> = world
+        .query::<(&Text, &ComputedNode, &ChildOf)>()
+        .iter(world)
+        .filter(|(text, _, _)| ["Our people", "The State"].contains(&text.0.as_str()))
+        .map(|(text, node, shelf)| (text.0.clone(), node.size().x > 0.0, shelf.parent()))
+        .collect();
+    assert!(headings.len() >= 2, "{headings:?}");
+    for (heading, shown, shelf) in headings {
+        let open = world
+            .get::<Children>(shelf)
+            .expect("a shelf holds its boards")
+            .iter()
+            .filter(|part| world.get::<ActionButton>(*part).is_some())
+            .any(|part| world.get::<Node>(part).expect("a button").display != Display::None);
+        let put_away = world.get::<Node>(shelf).expect("a shelf").display == Display::None;
+        assert_eq!(put_away, !open, "{heading}");
+        assert!(!(shown && put_away), "{heading}");
+    }
+}
+
+#[test]
 fn native_workspace_opening_dispatch_uses_its_content_height() {
     let mut app = measured_board(UVec2::new(1366, 768), 1.0, false, false);
     {
@@ -2038,8 +2064,8 @@ fn native_workspace_opening_dispatch_uses_its_content_height() {
         .expect("dispatch panel")
         .parent();
     assert!(
-        // The boards are blocks, a little higher than a line of text, and wrap to several rows.
-        workspace_rect(&app, panel).height() < 240.0,
+        // The boards are blocks, a little higher than a line of text, and stand on four shelves of a row or more.
+        workspace_rect(&app, panel).height() < 270.0,
         "opening copy should not reserve a full decision-sized panel: {:?}",
         workspace_rect(&app, panel)
     );
@@ -2738,6 +2764,7 @@ fn navigation_view() -> OrganizerView {
         inquiry_hours: 12,
         contact_hours: 8,
         public_workplace_contact: false,
+        reports_maintenance: false,
         content_digest: [2; 32],
         resource_digest: [3; 32],
         standing: OrganizerStandingWork {
@@ -3630,7 +3657,7 @@ fn pending_advance_paints_request_and_keeps_committed_navigation_and_notes_live(
             .get::<Text>(status)
             .expect("the fixture world holds the addressed component")
             .0,
-        "Period 4 begins · 0s elapsed"
+        "Period 4 begins · 0s elapsed · This view still shows period 3"
     );
     assert_eq!(app.world().resource::<ObserverSession>().durable_tick, 3);
     assert_pending_frame(&app, &context, &committed);
@@ -3642,7 +3669,7 @@ fn pending_advance_paints_request_and_keeps_committed_navigation_and_notes_live(
             .get::<Text>(status)
             .expect("the fixture world holds the addressed component")
             .0,
-        "Period 4 begins · 7s elapsed"
+        "Period 4 begins · 7s elapsed · This view still shows period 3"
     );
     app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::ZERO));
     exercise_actual_advance_progress(&mut app, &replies, status, &context, &committed);
@@ -3709,7 +3736,10 @@ fn exercise_actual_advance_progress(
                 .get::<Text>(status)
                 .expect("the fixture world holds the addressed component")
                 .0,
-            format!("Period 4 · {caption} · {}s elapsed", index + 8)
+            format!(
+                "Period 4 · {caption} · {}s elapsed · This view still shows period 3",
+                index + 8
+            )
         );
         assert_pending_frame(app, context, committed);
     }
@@ -4086,6 +4116,45 @@ fn a_board_opens_from_all_practices() {
         app.world_mut()
             .write_message(OrganizerAction::CloseInspector);
         app.update();
+    }
+}
+
+/// In the national game nobody may answer the question (its partners report work alone), and the card took the
+/// hours for nothing.
+#[test]
+fn a_question_that_nobody_may_answer_is_not_on_the_list() {
+    let maintenance = OrganizerChoice::Inquiry(OrganizerInquiry::MaintenanceReceived);
+    let (mut app, _) = admitted_scene_fixture();
+    press_named(&mut app, "Everything we can do");
+    for answered in [true, false] {
+        app.world_mut()
+            .resource_mut::<OrganizerClient>()
+            .view
+            .as_mut()
+            .expect("the fixture opens a scene")
+            .reports_maintenance = answered;
+        app.update();
+        let world = app.world_mut();
+        let cards: Vec<_> = world
+            .query::<(Entity, &ActionButton)>()
+            .iter(world)
+            .filter_map(|(entity, button)| match button.0 {
+                OrganizerAction::Choose(choice) => Some((entity, choice)),
+                _ => None,
+            })
+            .collect();
+        let shown: Vec<_> = cards
+            .into_iter()
+            .filter_map(|(entity, choice)| {
+                let drawn = world.get::<Node>(entity).map(|node| node.display);
+                (listed(world, entity) && drawn == Some(Display::Flex)).then_some(choice)
+            })
+            .collect();
+        let expected: Vec<_> = workspace::ALL_PRACTICES
+            .into_iter()
+            .filter(|choice| answered || *choice != maintenance)
+            .collect();
+        assert_eq!(shown, expected, "answered: {answered}");
     }
 }
 

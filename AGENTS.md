@@ -149,7 +149,7 @@ Do not edit a baseline to hide a fault. An intentional baseline change requires 
 <!-- vale ste.NounClusters = NO -->
 Linear alone owns current issue identity, scope, status, priority, dependencies, horizon, milestones, schedule, and work. GitHub owns source, PRs, reviews, and historical evidence. The team closed GitHub Project #7 and Project #8. They are historical inputs. The migration is complete, and PER-15 is complete. Neither board is live.
 
-`ai/state.yaml` is historical implementation evidence, and `project/` is non-live context.
+Papers in `docs/gameplay/waiting/` wait for the feature their folder names. They do not say what the game does today.
 
 Create regular lanes from `dev` and target `dev`. Use `feature/`, `fix/`, `docs/`, `refactor/`, `test/`, a `codex/PER-123-short-name` lane, or the `claude/` branch a cloud harness assigns. Link the PER identity as `docs/agents/governance.md` directs: `Part of PER-N` for partial delivery and `Fixes PER-N` only for final acceptance. Never commit directly to `dev` or `main`.
 
@@ -196,5 +196,6 @@ Read `docs/agents/gotchas.md` for per-tick `WorldState.events`, graph round-trip
 
 ## Records
 
-Keep old ADRs and reports unchanged. Add an ADR for a new architecture decision.
+Never rewrite an old ADR or report. Add an ADR for a new architecture decision.
+A finished paper can leave the tree. [`docs/history.md`](docs/history.md) names the commit that still holds it.
 Linear owns status and tasks. Check source and executable evidence before claiming behavior.

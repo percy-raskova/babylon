@@ -15,7 +15,7 @@ enjoyable play. The 52-period and native play requirements remain separate.
 
 The :doc:`architecture` page describes the current executable boundary.
 The Director-approved design and its mechanism map are in
-`the national economy record <../../reports/national-economy-design-2026-09-20.md>`_.
+`the national economy record <../gameplay/research/national-economy-design-2026-09-20.md>`_.
 The `source-study receipt <../superpowers/research/2026-09-20-economic-circuit-source-study.md>`_
 records actual reading coverage and qualifications. Linear owns delivery scope
 and status.

@@ -3,9 +3,8 @@
 use super::saved_readings::wire;
 use super::{ObserverEconomyError, ObserverMaterialCursor};
 use crate::economic_catalog::EconomicOpening;
-use crate::economic_content::EconomicContentAdmission;
 use crate::identity::CampaignId;
-use crate::observer_material::ObserverFrameClose;
+use crate::observer_material::ClosedFrame;
 use babylon_material_circuit::{
     AdjustmentReceipt, Bill, BillEvent, BillReceipt, CircuitAccounting, SiteId,
 };
@@ -208,14 +207,14 @@ fn events(receipts: &MaterialTickReceipts) -> Vec<BillReceipt> {
 
 /// The bills of the country and of each business that has any, at one close.
 pub(super) fn readings(
-    admission: &EconomicContentAdmission,
-    close: &ObserverFrameClose,
+    opening: &EconomicOpening,
+    close: ClosedFrame<'_>,
 ) -> Result<(AllBillsReading, BTreeMap<SiteId, SiteBillsReading>)> {
     let CircuitAccounting::Monetary(economy) = &close.register.state().accounting else {
         return Ok(Default::default());
     };
-    let names = names(admission.view().opening);
-    let (bills, events) = (&economy.financial.bills, events(&close.receipts));
+    let names = names(opening);
+    let (bills, events) = (&economy.financial.bills, events(close.receipts));
     let parties: BTreeSet<SiteId> = bills
         .iter()
         .flat_map(|bill| [bill.creditor, bill.debtor])

@@ -1,16 +1,15 @@
 //! One household's closed-period population, provisioning and time on the same durable source.
 use super::{ObserverEconomyError, ObserverEconomyReader, ObserverMaterialCursor};
 use crate::economic_catalog::{
-    CatalogAccounting, CommodityLabel, EconomicOpening, EconomicSourceView,
+    CapturedEconomicCatalog, CatalogAccounting, CommodityLabel, EconomicOpening, EconomicSourceView,
 };
-use crate::economic_content::EconomicContentAdmission;
-use crate::economic_flows::{self, Settlement};
+use crate::economic_flows::{self, FoundingAccounts, Settlement};
 use crate::household_sellers;
 use crate::identity::CampaignId;
 use crate::michigan_economy;
 use crate::money_journal::MoneyEndpoint;
 use crate::national_household_allocation::HouseholdBudgetKey;
-use crate::observer_material::{self, ObserverFrameClose};
+use crate::observer_material::{self, ClosedFrame};
 use babylon_graph::stable_element::StableElementKey;
 use babylon_kernel::economic_location::EconomicLocation;
 use babylon_material_circuit::{
@@ -215,18 +214,19 @@ impl ObserverMaterialCursor {
         tick_hash: [u8; 32],
     ) -> Result<HouseholdPeriodReport, ObserverEconomyError> {
         let (admission, close) = self.displayed_frame(campaign, tick, foundation, tick_hash)?;
+        let close = close.frame(&admission);
         let settlements = economic_flows::account_settlements(
-            &close.receipts,
+            close.receipts,
             &admission,
-            close.opening(&admission),
-            &close.register,
+            close.opening,
+            close.register,
             AccountId::Household(principal),
         )
         .map_err(ObserverEconomyError::EconomicFlow)?;
-        let contributions = observer_material::household_contributions(&close.register, tick)?;
+        let contributions = observer_material::household_contributions(close.register, tick)?;
         read_household(
             campaign,
-            &admission,
+            admission.economic_catalog(),
             close,
             principal,
             &settlements,
@@ -238,16 +238,13 @@ impl ObserverMaterialCursor {
 /// The receipt of every household at one close, over one pass of the period's payments.
 pub(super) fn readings(
     campaign: CampaignId,
-    admission: &EconomicContentAdmission,
-    close: &ObserverFrameClose,
+    capture: &CapturedEconomicCatalog,
+    accounts: &FoundingAccounts,
+    close: ClosedFrame<'_>,
 ) -> Result<Vec<(FinalDemandPrincipalId, HouseholdPeriodReport)>, ObserverEconomyError> {
-    let payments = economic_flows::settlements(
-        &close.receipts,
-        admission,
-        close.opening(admission),
-        &close.register,
-    )
-    .map_err(ObserverEconomyError::EconomicFlow)?;
+    let (_, payments) =
+        economic_flows::settle(close.receipts, accounts, close.opening, close.register)
+            .map_err(ObserverEconomyError::EconomicFlow)?;
     let mut settled: BTreeMap<[u8; 32], Vec<Settlement>> = BTreeMap::new();
     for payment in &payments {
         for party in [&payment.payer, &payment.recipient] {
@@ -255,13 +252,13 @@ pub(super) fn readings(
         }
     }
     let contributions =
-        observer_material::household_contributions(&close.register, close.identity.resolve_tick())?;
+        observer_material::household_contributions(close.register, close.identity.resolve_tick())?;
     let mut read = Vec::new();
-    for household in &admission.view().opening.households {
+    for household in &capture.opening().households {
         let id = household.principal_id;
         // The receipt itself keeps to payments of this household, whatever else shares its identity.
         let own = settled.remove(&id.as_bytes()).unwrap_or_default();
-        let report = read_household(campaign, admission, close, id, &own, contributions)?;
+        let report = read_household(campaign, capture, close, id, &own, contributions)?;
         read.push((id, report));
     }
     Ok(read)
@@ -279,15 +276,15 @@ fn household_stocks(accounting: &CircuitAccounting) -> &[HouseholdStock] {
 
 fn read_household(
     campaign: CampaignId,
-    admission: &EconomicContentAdmission,
-    close: &ObserverFrameClose,
+    capture: &CapturedEconomicCatalog,
+    close: ClosedFrame<'_>,
     id: FinalDemandPrincipalId,
     settlements: &[Settlement],
     contributions: &[HouseholdContributionReceipt],
 ) -> Result<HouseholdPeriodReport, ObserverEconomyError> {
-    let opening = admission.view().opening;
-    let before = close.opening(admission);
-    let rows = &close.receipts;
+    let opening = capture.opening();
+    let before = close.opening;
+    let rows = close.receipts;
     let household = opening
         .households
         .iter()
@@ -344,7 +341,7 @@ fn read_household(
         period: close.identity.resolve_tick(),
         household: michigan_economy::digest_hex(&id.as_bytes()),
         residence: household.location,
-        opening_role: opening_role(admission, id, &household.subject)?,
+        opening_role: opening_role(capture, id, &household.subject)?,
         foundation_sha256: michigan_economy::digest_hex(&close.identity.foundation_digest()),
         world_sha256: michigan_economy::digest_hex(&close.identity.result_world_hash()),
         tick_content_sha256: michigan_economy::digest_hex(
@@ -362,22 +359,13 @@ fn read_household(
 }
 
 fn opening_role(
-    admission: &EconomicContentAdmission,
+    catalog: &CapturedEconomicCatalog,
     id: FinalDemandPrincipalId,
     subject: &StableElementKey,
 ) -> Result<Option<HouseholdOpeningRole>, ObserverEconomyError> {
-    if !matches!(
-        admission.view().sources,
-        EconomicSourceView::National { .. }
-    ) {
+    if !matches!(catalog.view().sources, EconomicSourceView::National { .. }) {
         return Ok(None);
     }
-    let catalog = admission
-        .foundation()
-        .graph_foundation()
-        .content_bundle()
-        .economic_catalog()
-        .ok_or(ObserverEconomyError::InvalidProjection)?;
     let budget = catalog
         .national_household_budget(id)
         .ok_or(ObserverEconomyError::InvalidProjection)?;

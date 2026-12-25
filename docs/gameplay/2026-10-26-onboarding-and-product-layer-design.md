@@ -12,7 +12,7 @@ rests on:
 `docs/gameplay/2026-10-26-negotiation-and-party-life-design.md`,
 `docs/superpowers/specs/2026-07-17-viable-game-design.md`,
 `docs/superpowers/specs/2026-07-27-m3-tutorial-contracts.md`, and
-`ai/epochs/epoch3/tutorial-design.yaml`.
+`docs/gameplay/waiting/epoch3-visions/tutorial-design.yaml`.
 
 ## 1. Intent and the why
 

@@ -365,12 +365,24 @@ impl OrganizerClient {
         Some(OrganizerScene::from_disclosure(view, body))
     }
 
+    /// Whether the body was read for what the session shows. A turn that is closing answers no question, so a change of
+    /// view leaves the player with what was read before it: it is of the same period.
+    fn body_is_of(&self, session: &ObserverSession) -> bool {
+        let shown = session.context();
+        self.body_context.as_ref().is_some_and(|read| {
+            *read == shown
+                || session.advance_pending()
+                    && read.campaign == shown.campaign
+                    && read.tick == shown.tick
+        })
+    }
+
     /// Return only disclosure admitted for the currently viewed context.
     pub(crate) fn body_for(
         &self,
         session: &ObserverSession,
     ) -> Option<(&OrganizerBodyDisclosure, &OrganizerBodyScope)> {
-        if self.body_context.as_ref() != Some(&session.context())
+        if !self.body_is_of(session)
             || self.body_durable_tick != Some(session.durable_tick)
             || self.body_runtime_scope.as_ref() != session.runtime_scope()
             || self.body_content_hash != session.content_hash
@@ -1199,6 +1211,8 @@ impl Plugin for OrganizerPlugin {
         super::contact_tips::install(app);
         super::doctrine_tips::install(app);
         super::prisons::install_tips(app);
+        super::tenant_cards::install_tips(app);
+        super::land_cards::install_tips(app);
     }
 }
 

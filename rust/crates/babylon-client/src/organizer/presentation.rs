@@ -331,7 +331,7 @@ const fn election_refusal(value: OrganizerRefusal) -> &'static str {
         OrganizerRefusal::FilingFeeUncovered => {
             "We have no account of our own to pay the filing fee from."
         }
-        OrganizerRefusal::NoMemberToName => "No member of ours to name for this.",
+        OrganizerRefusal::NoMemberToName => "We have no members for this yet.",
         OrganizerRefusal::CandidacyStands => "We already stand a candidate for this seat.",
         OrganizerRefusal::NoSeat => "We hold no seat to move a bill from.",
         OrganizerRefusal::PrisonWorkUnavailable => "This campaign's world holds no prison.",
@@ -2039,9 +2039,10 @@ fn evidence_inspector(
                 .iter()
                 .position(|id| *id == item.observation_id)
                 .map_or(1, |i| i + 1);
+            // The report's first line says what it tells; the title says who tells it.
             let title = match &item.report {
-                OrganizerReport::Partner { facts, .. } => super::partner_copy::headline(facts),
-                other => report_kind(other).to_owned(),
+                OrganizerReport::Partner { .. } => partner(view, item.source_actor_id),
+                other => report_kind(other),
             };
             format!("{title} · {} of {}", index, ids.len())
         },
@@ -3792,6 +3793,7 @@ mod tests {
             inquiry_hours: 12,
             contact_hours: 8,
             public_workplace_contact: false,
+            reports_maintenance: false,
             content_digest: [2; 32],
             resource_digest: [3; 32],
             standing: OrganizerStandingWork {

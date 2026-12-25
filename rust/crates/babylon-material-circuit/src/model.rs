@@ -124,6 +124,7 @@ use crate::ServiceMarketReceipt;
 use crate::ServiceOrder;
 use crate::ServiceOutputReceipt;
 use crate::ServicePerformanceReceipt;
+use crate::ShareMarket;
 use crate::StaffingMemberReceipt;
 use crate::StaffingState;
 use crate::TaxReceipt;
@@ -618,6 +619,14 @@ impl MaterialCircuitState {
         };
         e.financial.has_debt()
     }
+    /// Versions 47 to 70: the share market.
+    #[must_use]
+    pub fn share_market(&self) -> Option<&ShareMarket> {
+        let CircuitAccounting::Monetary(e) = &self.accounting else {
+            return None;
+        };
+        e.financial.share_market.as_ref()
+    }
     /// Version 25 or 26: a budget in proportion, a program or a layoff record.
     #[must_use]
     pub fn has_public_program_extension(&self) -> bool {
@@ -709,6 +718,7 @@ impl MaterialCircuitState {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u16)]
 pub enum MaterialCircuitError {
+    ShareMarketInvariant = 41,
     HousingInvariant = 40,
     PublicProgramInvariant = 39,
     CompanyPortfolioEvidence = 35,
@@ -797,6 +807,7 @@ impl TryFrom<u16> for MaterialCircuitError {
             38 => Ok(Self::MarketClearingInvariant),
             39 => Ok(Self::PublicProgramInvariant),
             40 => Ok(Self::HousingInvariant),
+            41 => Ok(Self::ShareMarketInvariant),
             36 => Ok(Self::CompanyPortfolioSelection),
             _ => Err(UnknownMaterialCircuitErrorCode(value)),
         }

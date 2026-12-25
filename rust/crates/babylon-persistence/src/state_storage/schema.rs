@@ -4,7 +4,7 @@
 //! schema version, and `tests.rs` holds the walker to every version the circuit
 //! decodes, so a wire bump cannot leave this walker behind.
 use super::{StorageError, MAX_BYTES};
-use crate::state_storage::{debt, layout, tail};
+use crate::state_storage::{debt, layout, market, tail};
 use babylon_material_circuit::{
     MATERIAL_CIRCUIT_BILLS_STATE_SCHEMA_VERSION as BILLS,
     MATERIAL_CIRCUIT_BILLS_TECHNIQUES_STATE_SCHEMA_VERSION as BILLS_TECHNIQUES,
@@ -40,6 +40,9 @@ const STATE_VERSION: u16 = babylon_material_circuit::MATERIAL_CIRCUIT_STATE_SCHE
 /// The first version of a state with public debt books (ADR362).
 const FIRST_WITH_BOOKS: u16 =
     babylon_material_circuit::MATERIAL_CIRCUIT_FIRST_DEBT_STATE_SCHEMA_VERSION;
+/// The first version of a state with a share market.
+const FIRST_WITH_MARKET: u16 =
+    babylon_material_circuit::MATERIAL_CIRCUIT_FIRST_SHARE_MARKET_STATE_SCHEMA_VERSION;
 #[derive(Clone, Debug)]
 pub(super) struct Section {
     pub id: u16,
@@ -237,6 +240,7 @@ impl StateParser<'_> {
             billed,
             techniques,
             books,
+            market,
         } = versions(version)?;
         // The admitting catalog digest authenticates the definitions this frame
         // was encoded against; the definitions themselves live in the catalog.
@@ -276,6 +280,11 @@ impl StateParser<'_> {
             debt::walk(&mut self.cursor)?;
             self.record(debt::SECTION, start, None);
         }
+        if market {
+            let start = self.cursor.pos;
+            market::walk(&mut self.cursor)?;
+            self.record(market::SECTION, start, None);
+        }
         self.cursor.done()
     }
 }
@@ -294,8 +303,10 @@ pub(super) struct Carried {
     pub billed: bool,
     /// The rows of the processes' techniques, of the industries' frontiers and of the processes' grounds.
     pub techniques: bool,
-    /// The public debt books (ADR362), the state's last tail.
+    /// The public debt books (ADR362).
     pub books: bool,
+    /// The share market (D261225-every-company-has-a-share-price), the state's last tail.
+    pub market: bool,
 }
 
 /// The versions without public debt books, in rising order. The circuit numbers their versions with the books in
@@ -327,9 +338,23 @@ const _: () = {
 };
 
 /// What a state of this version carries: the lifecycle section, the public programs' tail, the bills, the rows of
-/// the processes' techniques and the public debt books. A version the circuit does not write is refused.
+/// the processes' techniques, the public debt books and the share market. A version the circuit does not write is
+/// refused.
 pub(super) fn versions(version: usize) -> Result<Carried, StorageError> {
     let version = u16::try_from(version).map_err(|_| StorageError::Version)?;
+    // The versions with a market are every version without one, in the same order, from the first with one on.
+    let (version, market) = match version.checked_sub(FIRST_WITH_MARKET).map(usize::from) {
+        Some(at) => (
+            WITHOUT_BOOKS
+                .iter()
+                .copied()
+                .chain((FIRST_WITH_BOOKS..).take(WITHOUT_BOOKS.len()))
+                .nth(at)
+                .ok_or(StorageError::Version)?,
+            true,
+        ),
+        None => (version, false),
+    };
     // A version from the first with books on is the version without them at the same place in the order.
     let (without_books, books) = match version.checked_sub(FIRST_WITH_BOOKS) {
         Some(at) => (
@@ -361,6 +386,7 @@ pub(super) fn versions(version: usize) -> Result<Carried, StorageError> {
         billed,
         techniques,
         books,
+        market,
     })
 }
 /// The complete v24 lifecycle extension owns its declared byte length. A truncated row

@@ -494,6 +494,14 @@ fn canonical_rows(
     crate::production::validate_periods(&canonical)?;
     crate::maintenance::validate(catalog, &canonical)?;
     crate::payments::validate(catalog, &canonical)?;
+    crate::share_market::validate(
+        catalog
+            .market_clearing
+            .as_ref()
+            .and_then(|policy| policy.share_market.as_ref()),
+        canonical.share_market(),
+        canonical.period,
+    )?;
     crate::capacity::validate(catalog, &canonical)?;
     crate::technique::validate_techniques(catalog, &canonical)?;
     crate::aid::validate(catalog, &canonical)?;
@@ -2375,6 +2383,7 @@ fn close_with_rules(
     let mut close = close_support_parts(catalog, opening, support, &mut portfolios, orders)?;
     let next_period = following_period(&close.state)?;
     let shut = crate::recurring::closed_ways::read(catalog, &close.state, limits);
+    crate::share_market::close(catalog, &mut close.state, &close.costs, limits)?;
     let investment = crate::equipment::invest(
         catalog,
         &mut close.state,

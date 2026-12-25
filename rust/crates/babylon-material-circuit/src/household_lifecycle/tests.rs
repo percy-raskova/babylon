@@ -334,6 +334,7 @@ fn a_want_of_good_two(principal: FinalDemandPrincipalId) -> MarketClearingPolicy
         hands_go_where_they_pay: false,
         equipment_soonest_maker_first: false,
         public_debt: None,
+        share_market: None,
         household_shares: Vec::new(),
         seller_reaches: Vec::new(),
         adjustments: Vec::new(),

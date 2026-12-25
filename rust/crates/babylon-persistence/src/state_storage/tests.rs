@@ -4,7 +4,7 @@ use super::register::{
     expand, restore_section, Block, OpeningRegister, StorageError, StoredSection, DOMAIN, MAX_BYTES,
 };
 use super::schema::{Cursor, Section};
-use super::{debt, offers, register, schema};
+use super::{debt, market, offers, register, schema};
 use crate::economic_catalog::NationalOpponent;
 use crate::material_storage::MaterialProvenance;
 use crate::michigan_content::MichiganContentPreset;
@@ -2719,6 +2719,7 @@ fn every_section_raised_to_the_circuits_bound_is_stored_and_restored_at_that_bou
 fn every_state_version_the_circuit_decodes_is_a_version_the_store_walks() {
     use babylon_material_circuit::{
         MaterialCircuitError, MATERIAL_CIRCUIT_FIRST_DEBT_STATE_SCHEMA_VERSION,
+        MATERIAL_CIRCUIT_FIRST_SHARE_MARKET_STATE_SCHEMA_VERSION,
         MATERIAL_CIRCUIT_STATE_DOMAIN_BYTES, MATERIAL_CIRCUIT_STATE_SCHEMA_VERSION,
     };
     let foundation = opening(MichiganContentPreset::FourWeekStandard);
@@ -2751,10 +2752,12 @@ fn every_state_version_the_circuit_decodes_is_a_version_the_store_walks() {
             }
         }
     }
-    // The probe reads the decoder's versions: the first without debt books and the first with them are there.
+    // The probe reads the decoder's versions: the first of all, the first with debt books and the first with a
+    // share market are there.
     for published in [
         MATERIAL_CIRCUIT_STATE_SCHEMA_VERSION,
         MATERIAL_CIRCUIT_FIRST_DEBT_STATE_SCHEMA_VERSION,
+        MATERIAL_CIRCUIT_FIRST_SHARE_MARKET_STATE_SCHEMA_VERSION,
     ] {
         assert!(decoded.contains(&published), "version {published}");
     }
@@ -2765,9 +2768,13 @@ fn every_state_version_the_circuit_decodes_is_a_version_the_store_walks() {
     );
 }
 
-/// The same register under its version with public debt books, with `books` put at the end of the state and the
-/// state's length restated. The circuit numbers the versions with books in the order of the versions without.
-fn with_books(bytes: &[u8], books: &[u8]) -> (Vec<u8>, u16, usize) {
+/// The same register with `tail` put at the end of the state, the state's length restated and its version the one
+/// that `renumbered` makes of it.
+fn with_last_tail(
+    bytes: &[u8],
+    tail: &[u8],
+    renumbered: impl Fn(u16) -> u16,
+) -> (Vec<u8>, u16, usize) {
     let parsed = schema::sections(bytes).expect("the register is walked");
     let state = parsed
         .iter()
@@ -2781,27 +2788,32 @@ fn with_books(bytes: &[u8], books: &[u8]) -> (Vec<u8>, u16, usize) {
         .start;
     let version = state + babylon_material_circuit::MATERIAL_CIRCUIT_STATE_DOMAIN_BYTES.len() + 1;
     let old = u16::from_be_bytes(bytes[version..version + 2].try_into().expect("2 bytes"));
-    let new: u16 = match old {
-        22 => 35,
-        24 => 36,
-        25 => 37,
-        26 => 38,
-        27 => 39,
-        28 => 40,
-        29 => 41,
-        30 => 42,
-        31 => 43,
-        32 => 44,
-        33 => 45,
-        34 => 46,
-        other => panic!("the state is of version {other}"),
-    };
+    let new = renumbered(old);
     let length = u64::from_be_bytes(bytes[state - 8..state].try_into().expect("8 bytes"))
-        + u64::try_from(books.len()).expect("short books");
-    let mut out = [&bytes[..end], books, &bytes[end..]].concat();
+        + u64::try_from(tail.len()).expect("a short tail");
+    let mut out = [&bytes[..end], tail, &bytes[end..]].concat();
     out[state - 8..state].copy_from_slice(&length.to_be_bytes());
     out[version..version + 2].copy_from_slice(&new.to_be_bytes());
     (out, new, version)
+}
+
+/// The same register under its version with public debt books, with `books` as the state's last tail. The circuit
+/// numbers the versions with books in the order of the versions without.
+fn with_books(bytes: &[u8], books: &[u8]) -> (Vec<u8>, u16, usize) {
+    with_last_tail(bytes, books, |old| match old {
+        22 => 35,
+        24..=34 => old + 12,
+        other => panic!("the state is of version {other}"),
+    })
+}
+
+/// The same register under its version with a share market, with `market` as the state's last tail.
+fn with_market(bytes: &[u8], market: &[u8]) -> (Vec<u8>, u16, usize) {
+    with_last_tail(bytes, market, |old| match old {
+        22 => 47,
+        24..=46 => old + 24,
+        other => panic!("the state is of version {other}"),
+    })
 }
 
 /// A state with public debt books (ADR362) is walked under each of its versions, with the books as its last
@@ -2833,11 +2845,7 @@ fn a_state_with_debt_books_is_stored_with_the_books_last_and_whole() {
     // frame, which ends a register, and the grounds of ADR440 take a higher number (PER-412).
     assert!(layout::layout(debt::SECTION).is_none());
     assert_eq!(
-        (
-            debt::SECTION,
-            layout::CLASS_HOURS_SECTION,
-            layout::LAST_SECTION
-        ),
+        (debt::SECTION, layout::CLASS_HOURS_SECTION, layout::GROUNDS),
         (79, 80, 81)
     );
     let mut lookup = TypedLookup::default();
@@ -2929,4 +2937,58 @@ fn debt_books_follow_the_techniques_and_the_grounds() {
         ]
     );
     assert_eq!(parsed[index + 3].raw(&bytes), books);
+}
+
+/// The share market is the state's last section, kept whole, after the debt books where the version names those
+/// too; and the version says whether it is there.
+#[test]
+fn a_state_with_a_share_market_is_stored_with_the_market_last_and_whole() {
+    let base = opening(MichiganContentPreset::FourWeekStandard)
+        .initial_register()
+        .canonical_bytes()
+        .to_vec();
+    let lines = market::tests::market(&[1, 1, 2]);
+    let (indebted, _, _) = with_books(&base, &debt::tests::books());
+    for (state, before) in [(&base, None), (&indebted, Some(debt::SECTION))] {
+        let (bytes, version, at) = with_market(state, &lines);
+        assert!(matches!(version, 47..=70));
+        let parsed = schema::sections(&bytes).expect("a state with a market is walked");
+        let whole = parsed
+            .iter()
+            .flat_map(|section| section.raw(&bytes).iter().copied())
+            .collect::<Vec<_>>();
+        assert_eq!(whole, bytes, "the sections cover the register");
+        let index = parsed
+            .iter()
+            .position(|section| section.id == market::SECTION)
+            .expect("the market's section");
+        assert_eq!(parsed[index + 1].id, 69, "the market ends the state");
+        assert_eq!(parsed[index].raw(&bytes), lines);
+        if let Some(before) = before {
+            assert_eq!(parsed[index - 1].id, before);
+        }
+        let mut lookup = TypedLookup::default();
+        let selected = register::block(&bytes, &parsed[index], None, &mut lookup)
+            .expect("the market is stored");
+        let mut wire = Vec::new();
+        register::append_block(&mut wire, &bytes, &parsed[index], &selected)
+            .expect("the stored market is framed");
+        let stored = register::stored_section(&mut Cursor::new(&wire)).expect("it is read back");
+        assert_eq!(
+            restore_section(&stored, None, &lookup, 0).expect("the market is restored"),
+            lines
+        );
+        let mut missing = state.clone();
+        missing[at..at + 2].copy_from_slice(&version.to_be_bytes());
+        assert!(
+            schema::sections(&missing).is_err(),
+            "version {version} has a market"
+        );
+        let mut unnamed = bytes.clone();
+        unnamed[at..at + 2].copy_from_slice(&state[at..at + 2]);
+        assert!(
+            schema::sections(&unnamed).is_err(),
+            "the version without a market has none"
+        );
+    }
 }

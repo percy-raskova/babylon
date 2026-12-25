@@ -12,7 +12,8 @@ use babylon_kernel::economic_location::EconomicLocation;
 use babylon_material_circuit::HouseholdNeedBasis;
 use babylon_material_circuit::{
     AccountId, CommodityDefinition, CommodityKind, FinalDemandPrincipalId, HouseholdKind,
-    HouseholdWant, MarketClearingPolicy, UnitId, WantTier, MAX_HOUSEHOLD_WANTS, WANT_SCALE_ONE_BPS,
+    HouseholdWant, MarketClearingPolicy, ShareMarketTerms, UnitId, WantTier, MAX_HOUSEHOLD_WANTS,
+    WANT_SCALE_ONE_BPS,
 };
 use std::collections::BTreeMap;
 
@@ -199,6 +200,7 @@ pub(super) fn market_clearing(policy: &NationalGamePolicy) -> Result<Option<Mark
         hands_go_where_they_pay: false,
         equipment_soonest_maker_first: false,
         public_debt: None,
+        share_market: None,
         household_shares: Vec::new(),
         seller_reaches: Vec::new(),
         adjustments: vec![],
@@ -220,8 +222,21 @@ pub(super) fn market_clearing(policy: &NationalGamePolicy) -> Result<Option<Mark
                 opening_debt: debt.opening_debt,
                 borrowers: Vec::new(),
             });
+    // The share market: the terms; the plants held abroad join them once every claim is dealt.
+    clearing.share_market = policy.credit.share_market.map(|market| ShareMarketTerms {
+        loan_rate_ppm: market.loan_rate_bps * PPM_PER_BPS,
+        opening_years: market.opening_years,
+        trust_in_rise_ppm: market.trust_in_rise_bps * PPM_PER_BPS,
+        least_of_books_ppm: market.least_of_books_bps * PPM_PER_BPS,
+        opens_at: market.opens_at,
+        index_members: market.index_members,
+        plants_abroad: Vec::new(),
+    });
     Ok(Some(clearing))
 }
+
+/// The parts per million in a basis point.
+const PPM_PER_BPS: u32 = 100;
 
 /// The scale an account's want row carries: a luxury of an account named in the luxury scales has
 /// its scale, every other row (a comfort, an account with no scale) 10,000.

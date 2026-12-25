@@ -79,6 +79,8 @@ mod provider_plans;
 mod public_accounts;
 #[path = "support/reproduction.rs"]
 mod reproduction;
+#[path = "support/share_prices.rs"]
+mod share_prices;
 #[path = "support/shared_custom_count.rs"]
 mod shared_custom_count;
 #[path = "support/shared_custom_rows.rs"]
@@ -3369,7 +3371,9 @@ fn captured_with_ways(makers: u8) -> (CapturedEconomicCatalog, Census) {
 }
 
 /// The adjusted country on the real tick for `BABYLON_TICK_PERIODS` periods (thirteen unless set), with the
-/// bench's tables printed of each close (PER-370). Nothing is asserted but that no period is refused.
+/// bench's tables printed of each close (PER-370), the share market's prices and a digest of everything else in the
+/// state. `BABYLON_TICK_SHARES=off` plays the same game without the market: the digests of the two are the same.
+/// Nothing is asserted but that no period is refused.
 #[test]
 #[ignore = "PER-370: the adjusted country on the tick with the bench's readers, about a minute a period"]
 fn the_adjusted_country_is_read_on_the_tick() {
@@ -3386,11 +3390,13 @@ fn the_adjusted_country_is_read_on_the_tick() {
     let mut readers = TickReaders::read(opening.opening(), live.catalog());
     drop(opening);
     readers.open(&live);
+    let mut shares = share_prices::SharePrices::read();
     for period in 1..=periods {
         if let Err(error) = readers.close(&mut live, period) {
             println!("TICK REFUSED period {period} {error}");
             std::process::exit(1);
         }
+        shares.say(&live, period);
     }
 }
 
@@ -3463,9 +3469,24 @@ fn captured_game_with_orders_given() -> CapturedEconomicCatalog {
     )
 }
 
+/// The game's defines without the share market's table where `BABYLON_TICK_SHARES` is `off`.
+fn with_or_without_shares(defines: String) -> String {
+    const TABLE: &str = "\n[credit.share_market]\n";
+    match std::env::var("BABYLON_TICK_SHARES").as_deref() {
+        Err(_) | Ok("on") => defines,
+        Ok("off") => {
+            let (head, rest) = defines.split_once(TABLE).expect("the market's table");
+            let end = rest.find("\n[").expect("a table after the market's");
+            format!("{head}{}", &rest[end..])
+        }
+        Ok(other) => panic!("BABYLON_TICK_SHARES is on or off, not {other}"),
+    }
+}
+
 fn game_defines() -> Vec<u8> {
     let defines = String::from_utf8(RecordedWorld::Game.defines(OPENING_GAME))
         .expect("the game's defines are text");
+    let defines = with_or_without_shares(defines);
     let Ok(asked) = std::env::var("BABYLON_TICK_BILLS") else {
         return defines.into_bytes();
     };

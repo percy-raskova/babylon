@@ -541,6 +541,20 @@ REVOKE ALL ON public.v_observer_company_accounting_period_v1,
     public.v_observer_company_elimination_v1,
     public.v_observer_company_realization_entry_v1 FROM PUBLIC;
 
+-- Full observer share market, attached to the same source-validating period marker.
+CREATE VIEW public.v_observer_share_market_period_v1 AS
+SELECT b.*, p.foundation_sha256, p.tick_content_hash
+FROM babylon_state.share_market_period_v1 b JOIN public.v_observer_money_journal_period_v1 p USING(campaign_id,resolve_tick);
+CREATE VIEW public.v_observer_share_line_v1 AS
+SELECT b.*
+FROM babylon_state.share_line_v1 b JOIN public.v_observer_share_market_period_v1 p USING(campaign_id,resolve_tick);
+CREATE VIEW public.v_observer_share_place_v1 AS
+SELECT b.*
+FROM babylon_state.share_place_v1 b JOIN public.v_observer_share_market_period_v1 p USING(campaign_id,resolve_tick);
+REVOKE ALL ON public.v_observer_share_market_period_v1,
+    public.v_observer_share_line_v1,
+    public.v_observer_share_place_v1 FROM PUBLIC;
+
 -- Causal events are full-view data: only the full observer reads them, only for a
 -- committed period, and only rows bound to that period's marker content hash.
 CREATE VIEW public.v_observer_causal_event_v1 AS

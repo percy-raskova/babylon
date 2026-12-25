@@ -375,8 +375,8 @@ pub(super) const GROUNDS: u16 = 81;
 /// stores it by reference: its length and SHA-256 only, the frame itself kept beside the tail (PER-412). It takes
 /// the number after the public debt books (ADR362, section 79).
 pub(super) const CLASS_HOURS_SECTION: u16 = 80;
-/// The highest section a stored state names: the processes' grounds.
-pub(super) const LAST_SECTION: u16 = GROUNDS;
+/// The highest section a stored state names: the share market.
+pub(super) const LAST_SECTION: u16 = super::market::SECTION;
 pub(super) fn layout(id: u16) -> Option<Layout> {
     LAYOUTS
         .iter()

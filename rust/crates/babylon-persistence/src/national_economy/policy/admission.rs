@@ -9,9 +9,9 @@ use super::{
     GameHouseholdPolicy, GameHouseholdTimePolicy, GameJourneyTiming, GameMachines,
     GameMarketPolicy, GameMechanization, GameNeed, GameOwnershipClaim, GamePeripheryTechnique,
     GamePrice, GamePrison, GamePrisonKind, GamePrisonPrices, GamePrisons, GameProcurement,
-    GameProfile, GameProfileWage, GamePublicDebt, GameRecipe, GameServiceReach, GameWages,
-    InitialAgeDistribution, NationalGamePolicy, NationalGamePolicyError, OwnershipIssuer,
-    MAX_POLICY_BYTES, MAX_POLICY_BYTES_SCHEMA_8,
+    GameProfile, GameProfileWage, GamePublicDebt, GameRecipe, GameServiceReach, GameShareMarket,
+    GameWages, InitialAgeDistribution, NationalGamePolicy, NationalGamePolicyError,
+    OwnershipIssuer, MAX_POLICY_BYTES, MAX_POLICY_BYTES_SCHEMA_8,
 };
 use crate::national_economy::grain::NationalGrainError;
 use crate::national_economy::grain::NationalGrainGeneration;
@@ -938,6 +938,41 @@ fn periphery_technique(
 struct RawCredit {
     bills: bool,
     public_debt: Option<RawPublicDebt>,
+    share_market: Option<RawShareMarket>,
+}
+
+/// `[credit.share_market]`: the switch and its numbers.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawShareMarket {
+    evidence_class: String,
+    loan_rate_bps: u32,
+    loan_rate_source: String,
+    opening_years: u32,
+    trust_in_rise_bps: u32,
+    least_of_books_bps: u32,
+    opens_at: u64,
+    index_members: u32,
+}
+
+/// The terms of the share market as written; the engine refuses figures its rule cannot read.
+fn admit_share_market(raw: &RawShareMarket) -> Result<GameShareMarket, Error> {
+    if raw.evidence_class != "Designed"
+        || raw.loan_rate_source.trim().is_empty()
+        || raw.loan_rate_bps > 10_000
+        || raw.trust_in_rise_bps > 10_000
+        || raw.least_of_books_bps > 10_000
+    {
+        return Err(Error::Profile("credit share market terms".into()));
+    }
+    Ok(GameShareMarket {
+        loan_rate_bps: raw.loan_rate_bps,
+        opening_years: raw.opening_years,
+        trust_in_rise_bps: raw.trust_in_rise_bps,
+        least_of_books_bps: raw.least_of_books_bps,
+        opens_at: raw.opens_at,
+        index_members: raw.index_members,
+    })
 }
 
 /// `[credit.public_debt]` (ADR362): the switch and its four numbers.
@@ -996,6 +1031,11 @@ impl TryFrom<RawCredit> for GameCreditPolicy {
         Ok(Self {
             bills: raw.bills,
             public_debt,
+            share_market: raw
+                .share_market
+                .as_ref()
+                .map(admit_share_market)
+                .transpose()?,
         })
     }
 }

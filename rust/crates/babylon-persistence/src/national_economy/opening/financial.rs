@@ -13,11 +13,12 @@ use babylon_material_circuit::PublicSpendingRule;
 use crate::national_economy::grain::FinancialDomainId;
 use babylon_material_circuit::FinalDemandPrincipalId;
 use babylon_material_circuit::{
-    AccountId, CashAccount, DistributionPolicy, EquityCarryingValue, GoodId, InstitutionLocation,
-    OwnershipClaim, PublicAllocation, PublicBudget, PublicDebtBorrower, PublicTransferTreatment,
-    SiteId, TaxBasis, TaxPolicy, UnitId,
+    AccountId, CashAccount, CorridorId, DistributionPolicy, EquityCarryingValue, GoodId,
+    InstitutionLocation, OwnershipClaim, PlantHeldAbroad, PlantsAbroad, PublicAllocation,
+    PublicBudget, PublicDebtBorrower, PublicTransferTreatment, SiteId, TaxBasis, TaxPolicy, UnitId,
 };
-use std::collections::BTreeMap;
+use babylon_tick::labour_access::region_lane;
+use std::collections::{BTreeMap, BTreeSet};
 
 pub(super) fn wire(builder: &mut Builder<'_>) -> Result<()> {
     fund::check_share_table(builder)?;
@@ -83,6 +84,66 @@ pub(super) fn wire(builder: &mut Builder<'_>) -> Result<()> {
     provider_grants(builder, &grants, &mut budgets)?;
     public_accounts(builder, budgets)?;
     regions_borrow_at_home(builder);
+    list_plants_abroad(builder)?;
+    Ok(())
+}
+
+/// Under the share market, the plants of each region abroad that owners in the counties hold themselves: a line of
+/// their own on the market, named by the lane the region's goods leave by, so that a rule that shuts the lane takes
+/// the line off the market.
+fn list_plants_abroad(builder: &mut Builder<'_>) -> Result<()> {
+    let regions: BTreeMap<SiteId, ForeignCounterpart> = builder
+        .actors
+        .values()
+        .filter_map(|actor| match actor.location {
+            EconomicLocation::Foreign(region) => Some((actor.site_id, region)),
+            _ => None,
+        })
+        .collect();
+    let opening = &mut builder.opening;
+    let Some(terms) = opening
+        .market_clearing
+        .as_mut()
+        .and_then(|policy| policy.share_market.as_mut())
+    else {
+        return Ok(());
+    };
+    let at_home: BTreeSet<AccountId> = opening
+        .households
+        .iter()
+        .filter(|row| matches!(row.location, EconomicLocation::County(_)))
+        .map(|row| AccountId::Household(row.principal_id))
+        .collect();
+    let mut held = BTreeMap::<CorridorId, BTreeMap<SiteId, (u64, u64)>>::new();
+    for claim in &opening.institutions.ownership {
+        let Some(&region) = regions.get(&claim.issuer_site_id) else {
+            continue;
+        };
+        let (at_home_shares, all) = held
+            .entry(region_lane(region))
+            .or_default()
+            .entry(claim.issuer_site_id)
+            .or_default();
+        *all = all
+            .checked_add(claim.shares)
+            .ok_or(NationalOpeningError::Arithmetic)?;
+        if at_home.contains(&claim.beneficiary) {
+            // No more than `all`, which fits.
+            *at_home_shares += claim.shares;
+        }
+    }
+    terms.plants_abroad = held
+        .into_iter()
+        .map(|(lane, plants)| PlantsAbroad {
+            lane,
+            plants: plants
+                .into_iter()
+                .filter(|&(_, (shares, _))| shares > 0)
+                .map(|(site, (shares, of))| PlantHeldAbroad { site, shares, of })
+                .collect(),
+        })
+        .filter(|region| !region.plants.is_empty())
+        .collect();
     Ok(())
 }
 

@@ -7,8 +7,8 @@
 use crate::PublicDebtTerms;
 use crate::{
     AdjustmentRule, FinalDemandPrincipalId, GoodId, HouseholdPurchaseShare, HouseholdWant,
-    MaterialCircuitError, MechanizationIndustry, MechanizationRange, SellerOpeningReach, SiteId,
-    UnitId,
+    MaterialCircuitError, MechanizationIndustry, MechanizationRange, SellerOpeningReach,
+    ShareMarketTerms, SiteId, UnitId,
 };
 use babylon_kernel::currency::Currency;
 
@@ -252,6 +252,10 @@ pub struct MarketClearingPolicy {
     /// of its place's businesses when short, and pays its creditors or City PD's force first by its order. Needs
     /// budgets that follow receipts or spend idle cash. `None` keeps bytes.
     pub public_debt: Option<PublicDebtTerms>,
+    /// The share market: at every close each company gets the price all its shares would fetch, worked out from the
+    /// profit it makes, and so do the plants that owners in this country hold in each region abroad. It reads the
+    /// period and moves no money. `None` keeps bytes.
+    pub share_market: Option<ShareMarketTerms>,
     /// The rules of ADR314 this policy asks for, in the order of `AdjustmentRule`, each once.
     /// Empty keeps today's behaviour and bytes.
     pub adjustments: Vec<AdjustmentRule>,

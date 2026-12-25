@@ -211,6 +211,11 @@ const RESTOCK_SOONEST_CATALOG_SCHEMA_VERSION: u16 = 52;
 /// ADR392 B13).
 const RESTART_ORDERS_CATALOG_SCHEMA_VERSION: u16 = 54;
 
+/// `share_market`: a market policy that carries the terms writes this version after 54 where that is written, else
+/// after every version before it, and before every other version, then every byte the same catalog writes without
+/// it, then its terms as a tail after the public debt terms. 55 to 60 are other rules'.
+const SHARE_MARKET_CATALOG_SCHEMA_VERSION: u16 = 61;
+
 /// The bytes of a market policy's public debt terms, written last where it carries them: the base rate, the step,
 /// the highest rate and the bound's periods as u32; the opening debt as i128; then the count of borrowers as u32 and each
 /// borrower's account, its lenders, counted as u32, in order, and whether it passes on what it holds, as one byte.
@@ -687,6 +692,9 @@ fn append_tail_versions(
         if policy.restart_counts_orders_and_idle_machines {
             out.extend_from_slice(&RESTART_ORDERS_CATALOG_SCHEMA_VERSION.to_be_bytes());
         }
+        if policy.share_market.is_some() {
+            out.extend_from_slice(&SHARE_MARKET_CATALOG_SCHEMA_VERSION.to_be_bytes());
+        }
     }
     if !kept_to_own_maker(catalog).is_empty() {
         out.extend_from_slice(&OTHERS_ONLY_WHILE_SHUT_CATALOG_SCHEMA_VERSION.to_be_bytes());
@@ -800,7 +808,7 @@ pub(crate) fn bytes(catalog: &MaterialCatalogDefinition) -> Result<Vec<u8>, Mate
 }
 
 /// The tails after the body, in order: handling blocks, want scales and shares where their versions were written,
-/// then the mechanization ranges where the switch is set, the public debt terms, and the processes that keep to
+/// then the mechanization ranges where the switch is set, the public debt terms, the terms of the share market, and the processes that keep to
 /// their own maker of machines while the way to it is open.
 fn append_tails(
     out: &mut Vec<u8>,
@@ -823,6 +831,13 @@ fn append_tails(
     }
     append_mechanization(out, catalog)?;
     append_public_debt(out, catalog)?;
+    if let Some(terms) = catalog
+        .market_clearing
+        .as_ref()
+        .and_then(|policy| policy.share_market.as_ref())
+    {
+        super::share_market::append_terms(out, terms)?;
+    }
     let kept = kept_to_own_maker(catalog);
     if kept.is_empty() {
         return Ok(());

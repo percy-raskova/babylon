@@ -221,6 +221,7 @@ pub(super) fn world() -> (MaterialCatalog, MaterialCircuitState) {
         }],
         public_allocations: rows(),
         debt_books: vec![debt],
+        share_market: None,
         ..FinancialInstitutions::empty()
     };
     let state = MaterialCircuitState {

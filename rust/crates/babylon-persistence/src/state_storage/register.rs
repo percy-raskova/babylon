@@ -39,7 +39,7 @@ pub(crate) const REFERENCE_MODE: u8 = 6;
 pub(crate) const MAX_BYTES: usize = MAX_MATERIAL_WORLD_REGISTER_BYTES;
 
 // Canonical bytes retain their 1 GB limit; storage also owns compression and
-// framing for at most seventy sections. This stays below PostgreSQL's bytea bound.
+// framing for at most eighty sections. This stays below PostgreSQL's bytea bound.
 pub(crate) const MAX_STATE_PACKAGE_BYTES: usize = MAX_BYTES + MAX_BYTES / 256 + 16_384;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

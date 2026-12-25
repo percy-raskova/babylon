@@ -27,6 +27,7 @@ mod period_records;
 mod place_payments;
 mod publication_watch;
 mod queue;
+mod share_prices;
 mod site_blocks;
 mod site_storage_keys;
 mod statement_integrity;
@@ -60,6 +61,10 @@ pub(crate) use period_records::{ClosedWorld, RecordedPeriod};
 pub use place_payments::{PaymentSide, PlacePayment};
 pub use publication_watch::JournalPublicationWatch;
 pub use queue::{JournalQueue, JournalQueueError};
+pub use share_prices::{
+    CompanyTurn, PlaceShares, ShareIndex, ShareLineKind, ShareMarketReading, ShareQuote,
+    ShareReason, Walkout,
+};
 pub use statement_read::PublishedSitePeriod;
 pub(crate) use storage::VIEWS;
 pub use storage::{prune_money_journal_detail, MoneyJournalWriter};

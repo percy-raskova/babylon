@@ -12,6 +12,8 @@ meta:
   lifecycle_public_programs_techniques_schema_version: 32
   bills_techniques_schema_version: 33
   lifecycle_bills_techniques_schema_version: 34
+  first_public_debt_schema_version: 35
+  first_share_market_schema_version: 47
   evidence_class: Designed
   rust_owner: babylon-material-circuit
 
@@ -603,6 +605,23 @@ market_clearing:
     54 after version 50 where that is written, else after every version before it, and before every other
     version, then the bytes the same catalog writes without it. A catalog that does not set the flag reads the
     markets alone
+  share_market: >-
+    terms, not a flag (D261225-every-company-has-a-share-price): [loan_rate_ppm_u32, opening_years_u32,
+    trust_in_rise_ppm_u32, least_of_books_ppm_u32, opens_at_period_u64, index_members_u32, regions_u32 then for
+    each region in lane order its lane_corridor_id, plants_u32 and for each plant in site order site_id,
+    shares_u64, of_u64], written after the public debt terms. A catalog that carries them writes u16 61 after
+    version 54 where that is written, else after every version before it, and before every other version. At each
+    close, after owners are paid and before machines are ordered, the state's share_market is written anew: a line
+    for each company that holds a claim on a workplace, from the workplaces' books by its shares, and a line for
+    the plants abroad that households of the counties hold themselves, by region. A line's yearly sales, costs and
+    other gains each move by one part in min(closes so far, 13) of the gap to thirteen times the period's own; its
+    plain price is their sum over the ask, one part in opening_years, and never under least_of_books of its
+    books, nor under 0; its price is the plain price times 1 + trust_in_rise * (last price / remembered price
+    - 1); its remembered price moves by one part in min(closes since the opening, 13) of the gap to the price. All
+    integer, each quotient truncated. Before opens_at every price is 0. A region whose lane the period holds at 0
+    grams costs 0 in it. The index opens at 10,000 and moves as the summed price of the index_members companies
+    dearest at the close before. It posts no money and no row of any other table reads it. A catalog without the
+    terms writes no share market
   PER370_restart_prices_unoffered_input_free: >-
     one asking and no stored field. One batch's cost of a maker, as the restart and the raise of resting prices
     read it, counts at price zero an input that has no service input row of the workplace, no offer of any
@@ -1413,6 +1432,8 @@ error_codes:
   household_lifecycle_invariant: 37
   market_clearing_invariant: 38
   public_program_invariant: 39
+  housing_invariant: 40
+  share_market_invariant: 41
 
 monetary_accounting:
   opening: capture explicit cash endowments and employment terms; no default accounts, credit, or hidden issuance
@@ -1665,6 +1686,13 @@ financial_institutions:
     written under 22 to 26 (29 to 32 with techniques) as before. Row [creditor_site_id, debtor_site_id, due_i128,
     overdue_i128]: two distinct sites with accounts, neither part negative, not both 0. Version 27 has no lifecycle
     book, 28 has one (PER-393); 33 and 34 are 27 and 28 with the techniques' rows after the bills (PER-388).
+  share_market: >-
+    The frame's very last tail, written only under schema versions 47 to 70: the versions 22 and 24 to 46 in rising
+    order, each with the market. It holds [index_u64 in millionths of a point, lines_u32 then for each line in id order
+    kind_u8, id, books_i128, yearly_sales_i128, yearly_costs_i128, yearly_other_i128, price_i128, remembered_i128].
+    kind_u8: {company: 1, plants_abroad: 2}, the id of the second being its region's lane. It is there from the close
+    of period 1 on exactly where the catalog carries the market's terms
+    (D261225-every-company-has-a-share-price).
   tail: Written only under schema versions 25 to 28 and 31 to 34 (a state with a budget in proportion, a program,
     or a payer with two tax rows, or a layoff record), after the contributions. A u32 count equal to the count of
     public_budgets and one budget_rule_u8 for each budget in its order; then the programs (u32 count, rows of

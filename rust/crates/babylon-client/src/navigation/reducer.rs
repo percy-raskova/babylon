@@ -9,8 +9,8 @@ use super::god_mode::GodMode;
 use super::intent::Navigate;
 use super::place::Place;
 use super::snapshot::NavigationSnapshot;
-use super::state::Perspective;
-use super::table::{self, Move, SessionFacts};
+use super::state::{ClassesPlate, Perspective};
+use super::table::{self, Move, PlateTurn, SessionFacts};
 use crate::observer::ObserverSession;
 use crate::observer_title;
 
@@ -153,6 +153,7 @@ fn write_next_states(world: &mut World, step: Move) {
     set_next(world, step.launch);
     set_next(world, step.overlay);
     set_next(world, step.popover);
+    set_next(world, step.map_level);
     if let Some(place) = step.place {
         set_next(world, Some(place.workspace()));
         match place {
@@ -161,6 +162,15 @@ fn write_next_states(world: &mut World, step: Move) {
             Place::Organizer(inspector) => set_next(world, Some(inspector)),
             Place::Classes(rail) => set_next(world, Some(rail)),
         }
+    }
+    if let Some(turn) = step.plate {
+        let side = match turn {
+            PlateTurn::Next => world
+                .get_resource::<State<ClassesPlate>>()
+                .map(|plate| plate.get().turned()),
+            PlateTurn::Ties => Some(ClassesPlate::Ties),
+        };
+        set_next(world, side);
     }
 }
 

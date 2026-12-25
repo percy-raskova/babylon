@@ -320,6 +320,59 @@ struct DevelopmentPeriod {
     aid_resolutions: Vec<OrganizerAidResolution>,
 }
 
+/// Every report acquired in one period, as its caption and text read on screen.
+fn reports_from(view: &OrganizerView, period: u64) -> String {
+    view.observations
+        .iter()
+        .filter(|row| row.acquired_period == period)
+        .map(|row| {
+            format!(
+                "{} {}",
+                super::presentation::report_caption(row),
+                super::presentation::report(&row.report)
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// The reply for one captured period of the campaign that `opening` began.
+fn closed(
+    row: DevelopmentPeriod,
+    opening: &OrganizerSnapshot,
+    session: &ObserverSession,
+) -> OrganizerSnapshot {
+    let body_scope = OrganizerBodyScope {
+        campaign_id: *session.campaign.canonical_bytes(),
+        actor_id: row.view.actor_id,
+        period: row.view.period,
+        content_digest: row.view.content_digest,
+        source: None,
+    };
+    OrganizerSnapshot {
+        county_review: None,
+        government: None,
+        abroad: None,
+        prisons: None,
+        land: None,
+        holding: None,
+        engagement: None,
+        view: row.view,
+        collection_resolutions: row.collection_resolutions,
+        aid_resolutions: row.aid_resolutions,
+        fights: Vec::new(),
+        body: OrganizerBodyDisclosure::Unavailable,
+        body_scope,
+        duration: opening.duration,
+        continued: false,
+        pending: None,
+        collection: None,
+        aid: vec![],
+        pending_aid: vec![],
+        city_pd_encounters: vec![],
+    }
+}
+
 #[test]
 fn new_national_developments_pause_with_short_feedback_and_retain_full_dated_facts() {
     let periods: Vec<DevelopmentPeriod> = serde_json::from_str(include_str!(
@@ -343,33 +396,7 @@ fn new_national_developments_pause_with_short_feedback_and_retain_full_dated_fac
         else {
             panic!("only Status requested");
         };
-        let body_scope = OrganizerBodyScope {
-            campaign_id: *session.campaign.canonical_bytes(),
-            actor_id: row.view.actor_id,
-            period,
-            content_digest: row.view.content_digest,
-            source: None,
-        };
-        let snapshot = OrganizerSnapshot {
-            county_review: None,
-            government: None,
-            abroad: None,
-            land: None,
-            engagement: None,
-            view: row.view,
-            collection_resolutions: row.collection_resolutions,
-            aid_resolutions: row.aid_resolutions,
-            fights: Vec::new(),
-            body: OrganizerBodyDisclosure::Unavailable,
-            body_scope,
-            duration: opening.duration,
-            continued: false,
-            pending: None,
-            collection: None,
-            aid: vec![],
-            pending_aid: vec![],
-            city_pd_encounters: vec![],
-        };
+        let snapshot = closed(row, &opening, &session);
         session.playing = true;
         client
             .status(request_id, snapshot, &mut session)
@@ -390,34 +417,23 @@ fn new_national_developments_pause_with_short_feedback_and_retain_full_dated_fac
         let view = client.view.as_ref().expect("admitted view");
         let dispatch = super::workspace::dispatch(&client, period).expect("dated dispatch");
         let practices = super::presentation::dispatch_practices(&dispatch);
-        let reports = view
-            .observations
-            .iter()
-            .filter(|row| row.acquired_period == period)
-            .map(|row| {
-                format!(
-                    "{} {}",
-                    super::presentation::report_caption(row),
-                    super::presentation::report(&row.report)
-                )
-            })
-            .collect::<Vec<_>>()
-            .join("\n");
+        let reports = reports_from(view, period);
         if period == 1 {
             assert!(
-                practices.contains("$1,450") && practices.contains("2 shared material hours"),
+                practices.contains("$1,450") && practices.contains("2 shared hours"),
                 "{practices}"
             );
         }
         if period == 2 {
             let support = super::developments::current_support(&client.aid_resolutions, period);
             assert!(
-                support.contains("$1,450") && support.contains("P2 partner response"),
+                support.contains("$1,450")
+                    && support.contains("In period 2 we asked them to work with us"),
                 "{support}"
             );
         }
         assert!(
-            reports.contains("unmet") && reports.contains(&format!("{period}")),
+            reports.contains("short") && reports.contains(&format!("{period}")),
             "exact current reports remain: {reports}"
         );
     }

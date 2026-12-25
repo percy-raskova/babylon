@@ -22,9 +22,10 @@ use crate::production_projection::diagnostics::Timing;
 use crate::CampaignFoundation;
 use babylon_practice_contract::OrganizerCollectionResolution;
 use babylon_practice_contract::{
-    OrganizerAidMaterialPostings, OrganizerAidResolutionReceipt, OrganizerChoice, OrganizerConfig,
-    OrganizerHearingReceipt, OrganizerHearingReview, OrganizerInquiry, OrganizerObservation,
-    OrganizerOutcome, OrganizerPartnerResponse, OrganizerReceipt, OrganizerReport,
+    OrganizerAidMaterialPostings, OrganizerAidResolutionReceipt, OrganizerChoice,
+    OrganizerCollectionOutcome, OrganizerConfig, OrganizerHearingReceipt, OrganizerHearingReview,
+    OrganizerInquiry, OrganizerObservation, OrganizerOutcome, OrganizerPartnerResponse,
+    OrganizerReceipt, OrganizerReport,
 };
 use babylon_tick::material_world::MaterialWorldRegister;
 use postgres::Config;
@@ -376,8 +377,8 @@ fn validate_encounter_grant(
 fn encounter_signal(value: &CityPdEncounter) -> Result<ArchiveSignal, SemanticArchiveError> {
     ArchiveSignal::try_new(
         encounter_key(value),
-        format!("Public venue check-in in period {}", value.resolve_period),
-        format!("The venue's published check-in records a City PD visit by organization {} at this workplace. This log does not establish personal attendance by the organizer.", value.visitor_actor_id),
+        format!("City PD came by in period {}", value.resolve_period),
+        "The venue's public check-in log shows City PD at this workplace. It doesn't show whether our organizer was there.".into(),
         encounter_citation(value)?,
     )
 }
@@ -490,7 +491,7 @@ fn report_text(observation: &OrganizerObservation) -> String {
             previous_labor_hours,
             performed_labor_hours,
         } => format!(
-            "Performed modeled work decreased from {previous_labor_hours} to {performed_labor_hours} labor-hours. Actual shift schedules and wages are not modeled."
+            "The people here worked {performed_labor_hours} hours, down from {previous_labor_hours}. The report says nothing of shifts or pay."
         ),
         OrganizerReport::Work {
             performed_labor_hours,
@@ -498,7 +499,7 @@ fn report_text(observation: &OrganizerObservation) -> String {
             previous_labor_hours,
             previous_output_kg,
         } => format!(
-            "{performed_labor_hours} performed labor-hours; {output_kg} kg output. Previous report: {} labor-hours, {} kg.",
+            "The people here worked {performed_labor_hours} hours and made {output_kg} kg. In the report before, hours were {} and kg made {}.",
             previous_labor_hours.map_or_else(|| "unknown".into(), |value| value.to_string()),
             previous_output_kg.map_or_else(|| "unknown".into(), |value| value.to_string())
         ),
@@ -507,129 +508,129 @@ fn report_text(observation: &OrganizerObservation) -> String {
             consumed_batches,
             expired_batches,
         } => format!(
-            "Workplace maintenance availability: {enabled_batches} enabled batches; {consumed_batches} consumed; {expired_batches} expired. Provider-private accounts remain withheld."
+            "Repairs covered {enabled_batches} batches of work here: {consumed_batches} were used and {expired_batches} ran out unused. Whoever does the repairs keeps their own accounts to themselves."
         ),
     };
     format!(
-        "Observed period {}; acquired period {}. {detail}",
+        "Seen in period {}; it reached us in period {}. {detail}",
         observation.observed_period, observation.acquired_period
     )
 }
 /// What the receipt's practice was, in words.
 const fn practice_text(choice: OrganizerChoice) -> &'static str {
     match choice {
-        OrganizerChoice::Collect => "Collect a voluntary contribution",
-        OrganizerChoice::InviteToHearing(_) => "Invite a delegation to the county relief hearing",
-        OrganizerChoice::ReviewContact(_) => "County review contact",
-        OrganizerChoice::LocalAid => "Local aid",
-        OrganizerChoice::RemoteAid => "Cross-region support",
-        OrganizerChoice::Inquiry(OrganizerInquiry::WorkLost) => "Ask about work and output",
-        OrganizerChoice::Inquiry(OrganizerInquiry::MaintenanceReceived) => "Ask about maintenance",
-        OrganizerChoice::Inquiry(OrganizerInquiry::Workplace(_)) => {
-            "Investigate a workplace of the county"
+        OrganizerChoice::Collect => "Asked a group for money",
+        OrganizerChoice::InviteToHearing(_) => {
+            "Invited a delegation to the county's relief hearing"
         }
-        OrganizerChoice::Reinforce => "Reinforce workplace contact",
-        OrganizerChoice::OrganizeAt { .. } => "Organize at a workplace of the county",
-        OrganizerChoice::Hold => "Keep current routine",
-        OrganizerChoice::PauseStanding => "Pause neighborhood work",
-        OrganizerChoice::ResumeStanding => "Resume neighborhood work",
-        OrganizerChoice::CallStrike { .. } => "Call a stoppage at the workplace",
-        OrganizerChoice::WithdrawStrike => "Withdraw the call",
-        OrganizerChoice::MeetTenants { .. } => "Meet a landlord's tenants",
-        OrganizerChoice::CallRentStrike { .. } => "Call a rent strike",
-        OrganizerChoice::EndRentStrike { .. } => "End the rent strike",
-        OrganizerChoice::Agitate { .. } => "Agitate among the class",
-        OrganizerChoice::DeclareDoctrine { .. } => "Declare a doctrine node",
-        OrganizerChoice::DeclareCampaign { .. } => "Declare a campaign for the county's body",
-        OrganizerChoice::FileCandidacy { .. } => "File a member for a seat of the county's body",
-        OrganizerChoice::Canvass { .. } => "Canvass the neighbourhood's doors",
-        OrganizerChoice::SendMembers { .. } => "Send the members' contact hours",
-        OrganizerChoice::MoveBill { .. } => "Move a bill from the organization's seat",
-        OrganizerChoice::Engage(_) => "Meet the State in the street",
+        OrganizerChoice::ReviewContact(_) => "Talked with a household about the county's review",
+        OrganizerChoice::LocalAid => "Gave help nearby",
+        OrganizerChoice::RemoteAid => "Sent help to another county",
+        OrganizerChoice::Inquiry(OrganizerInquiry::WorkLost) => {
+            "Asked about the hours worked and what was made"
+        }
+        OrganizerChoice::Inquiry(OrganizerInquiry::MaintenanceReceived) => "Asked about repairs",
+        OrganizerChoice::Inquiry(OrganizerInquiry::Workplace(_)) => "Looked into a workplace",
+        OrganizerChoice::Reinforce => "Visited people at the workplace",
+        OrganizerChoice::OrganizeAt { .. } => "Organized at a workplace",
+        OrganizerChoice::Hold => "Kept our routine",
+        OrganizerChoice::PauseStanding => "Paused our neighborhood visits",
+        OrganizerChoice::ResumeStanding => "Took up our neighborhood visits again",
+        OrganizerChoice::CallStrike { .. } => "Called a strike",
+        OrganizerChoice::WithdrawStrike => "Took back the strike call",
+        OrganizerChoice::MeetTenants { .. } => "Met a landlord's tenants",
+        OrganizerChoice::CallRentStrike { .. } => "Called a rent strike",
+        OrganizerChoice::EndRentStrike { .. } => "Ended the rent strike",
+        OrganizerChoice::Agitate { .. } => "Agitated",
+        OrganizerChoice::DeclareDoctrine { .. } => "Took up a line of doctrine",
+        OrganizerChoice::DeclareCampaign { .. } => "Declared a campaign for the county's seats",
+        OrganizerChoice::FileCandidacy { .. } => "Filed one of us for a county seat",
+        OrganizerChoice::Canvass { .. } => "Went door to door",
+        OrganizerChoice::SendMembers { .. } => "Told our members where to spend their hours",
+        OrganizerChoice::SendToPrison { work: Some(_) } => {
+            "Told our members to spend their hours on a prison"
+        }
+        OrganizerChoice::SendToPrison { work: None } => {
+            "Brought our members' hours back from the prison"
+        }
+        OrganizerChoice::MoveBill { .. } => "Moved a bill from our seat",
+        OrganizerChoice::Engage(_) => "Met the State in the street",
     }
 }
 
 fn receipt_text(receipt: &OrganizerReceipt) -> String {
     let practice = practice_text(receipt.choice);
     let outcome = match receipt.outcome {
-        OrganizerOutcome::CollectionCompleted => {
-            "Voluntary contribution collected; funds available for later aid"
+        OrganizerOutcome::CollectionCompleted => "They gave. The money pays for help we give later",
+        OrganizerOutcome::CollectionRefused => {
+            "They gave nothing, and our routine didn't run in its place"
         }
-        OrganizerOutcome::CollectionRefused => "Collection refused; no standing fallback",
-        OrganizerOutcome::AidScheduled => "Support committed for material resolution",
-        OrganizerOutcome::AidAwaitingSupport => "Support remains in transit",
-        OrganizerOutcome::NoQualifyingSupport => "Support did not qualify joint work",
-        OrganizerOutcome::AidPracticeCompleted => "Independent aid practice completed",
-        OrganizerOutcome::AidPracticeUncompleted => "Independent aid practice uncompleted",
-        OrganizerOutcome::EvidenceObtained => "Evidence obtained",
-        OrganizerOutcome::HearingInvitationIssued => "Hearing invitation delivered",
-        OrganizerOutcome::ReviewContactMade => {
-            "Reached out to one household for the county review."
+        OrganizerOutcome::AidScheduled => {
+            "The gift was promised, and goes out with the next period"
         }
-        OrganizerOutcome::EvidenceWithheld => "No report obtained",
-        OrganizerOutcome::ContactCompleted => "Mutual contact completed",
-        OrganizerOutcome::ContactUncompleted => "Contact attempt uncompleted",
-        OrganizerOutcome::InsufficientTime => "Insufficient committed time",
-        OrganizerOutcome::StandingPaused => "Standing work paused",
-        OrganizerOutcome::StandingResumed => "Standing work resumed",
+        OrganizerOutcome::AidAwaitingSupport => "It's still on its way",
+        OrganizerOutcome::NoQualifyingSupport => {
+            "Nothing arrived, so there was no work to do together"
+        }
+        OrganizerOutcome::AidPracticeCompleted => "They worked on it with us",
+        OrganizerOutcome::AidPracticeUncompleted => "They didn't work on it with us",
+        OrganizerOutcome::EvidenceObtained => "We got a report",
+        OrganizerOutcome::HearingInvitationIssued => "The invitation reached them",
+        OrganizerOutcome::ReviewContactMade => "We reached one household",
+        OrganizerOutcome::EvidenceWithheld => "We got no report",
+        OrganizerOutcome::ContactCompleted => "We met",
+        OrganizerOutcome::ContactUncompleted => "We didn't get to meet",
+        OrganizerOutcome::InsufficientTime => "We had too few hours for it",
+        OrganizerOutcome::StandingPaused => "Our visits are paused",
+        OrganizerOutcome::StandingResumed => "Our visits go on again",
         OrganizerOutcome::StrikeCalled => "The call was put to everyone who works there",
         OrganizerOutcome::StrikeWithdrawn => "The call was withdrawn",
         OrganizerOutcome::TenantsMet => "The tenants met; homes joined their committee",
         OrganizerOutcome::RentStrikeCalled => {
-            "The rent strike was called; the committee withholds its rent from the next collection"
+            "The committee holds back its rent from the next rent day on"
         }
-        OrganizerOutcome::RentStrikeEnded => {
-            "The rent strike was ended; the rent put aside goes to the landlord"
-        }
-        OrganizerOutcome::AgitationHeld => "Agitation held; readiness rose there and around it",
-        OrganizerOutcome::DoctrineDeclared => "The node was declared; the organization holds it",
-        OrganizerOutcome::DoctrineStudied => {
-            "The hours went toward the node; the organization does not hold it yet"
-        }
+        OrganizerOutcome::RentStrikeEnded => "The rent put aside goes to the landlord",
+        OrganizerOutcome::AgitationHeld => "People there and around it are readier to act",
+        OrganizerOutcome::DoctrineDeclared => "We hold it now",
+        OrganizerOutcome::DoctrineStudied => "We studied it, and don't hold it yet",
         OrganizerOutcome::DoctrineNotDeclared => {
-            "Nothing was declared; a node this one requires had lapsed, or the node is not open yet"
+            "We couldn't take it up: a line it rests on had lapsed, or it isn't open yet"
         }
-        OrganizerOutcome::DoctrineFundsShort => {
-            "Nothing was declared; the organization's account could not pay the node's price"
-        }
-        OrganizerOutcome::AidResponseRetained => "Earlier coordination response retained",
-        OrganizerOutcome::NoAuthorizedPractice => "No authorized practice",
+        OrganizerOutcome::DoctrineFundsShort => "We couldn't take it up: we didn't have the money",
+        OrganizerOutcome::AidResponseRetained => "What they said before still stands",
+        OrganizerOutcome::NoAuthorizedPractice => "We had nothing planned",
         OrganizerOutcome::WorkplaceContactMade => {
-            "Contact made at the workplace; readiness reached the households paid there"
+            "We invited the people paid there who were ready to act"
         }
-        OrganizerOutcome::WorkplaceInvestigated => {
-            "The workplace was investigated; the forecast of a call there is known"
-        }
-        OrganizerOutcome::CampaignDeclared => "The campaign and its programme were declared",
-        OrganizerOutcome::CandidacyFiled => {
-            "The candidacy was filed; the fee is owed to the county"
-        }
+        OrganizerOutcome::WorkplaceInvestigated => "We know now what a strike there would do",
+        OrganizerOutcome::CampaignDeclared => "The campaign and what we promise are public",
+        OrganizerOutcome::CandidacyFiled => "They're on the ballot, and we owe the county the fee",
         OrganizerOutcome::FilingFeeShort => {
-            "Nothing was filed; the organization's account could not pay the fee"
+            "Nobody was filed: we didn't have the money for the fee"
         }
-        OrganizerOutcome::CanvassMade => "The neighbourhood was canvassed",
-        OrganizerOutcome::MembersSent => "The members' contact hours go where the order sends them",
-        OrganizerOutcome::BillMoved => "The bill was moved for the body's vote",
-        OrganizerOutcome::Engaged => "The engagement was fought; the journal keeps every play",
+        OrganizerOutcome::CanvassMade => "We talked with people at their doors",
+        OrganizerOutcome::MembersSent => "They go where we asked",
+        OrganizerOutcome::BillMoved => "The county votes on it next",
+        OrganizerOutcome::Engaged => "The fight is over, and our record keeps every card played",
     };
     let response = match receipt.partner_response {
-        OrganizerPartnerResponse::Participated => "participated",
-        OrganizerPartnerResponse::Refused => "refused",
-        OrganizerPartnerResponse::NoResponse => "no response",
-        OrganizerPartnerResponse::UnableToParticipate => "unable to participate",
-        OrganizerPartnerResponse::NotRequested => "participation not requested",
+        OrganizerPartnerResponse::Participated => "they took part",
+        OrganizerPartnerResponse::Refused => "they said no",
+        OrganizerPartnerResponse::NoResponse => "they didn't answer",
+        OrganizerPartnerResponse::UnableToParticipate => "they couldn't take part",
+        OrganizerPartnerResponse::NotRequested => "we didn't ask for one",
     };
     let source = if receipt.commitment_id.is_some() {
         if receipt.standing_work {
-            "specific ruling · saved routine"
+            "a plan of ours for our routine"
         } else {
-            "specific ruling"
+            "a plan of ours"
         }
     } else {
-        "saved routine"
+        "our routine"
     };
     format!(
-        "Period {}: {practice}\nSource: {source}\nResult: {outcome}\nTime spent: {} organizer-hours\nIndependent partner: {response}\nFactory recovery is a separate material result.",
+        "Period {}: {practice}\nWhere it came from: {source}\nWhat came of it: {outcome}\nTime spent: {} organizer-hours\nTheir answer: {response}",
         receipt.period, receipt.hours_spent
     )
 }
@@ -1158,9 +1159,9 @@ impl HearingEvidence<'_> {
             Self::Minutes(hearing) => hearing_signal(actor, hearing),
             Self::Review(hearing, review) => {
                 let report = match review.speaker_actor_ids.as_slice() {
-                    [] => "The county docket recorded no agreed speaking turns.".into(),
+                    [] => "The county's record has no agreed speaking turns.".into(),
                     [first, reply] => format!(
-                        "The county docket recorded the opening turn for {} and the reply for {}.",
+                        "The county's record gives the opening turn to {} and the reply to {}.",
                         hearing_actor_label(hearing, *first)?,
                         hearing_actor_label(hearing, *reply)?,
                     ),
@@ -1231,7 +1232,7 @@ fn organizer_page(
         .skip(skip)
         .map(PageEvidence::signal)
         .collect::<Result<Vec<_>, _>>()?;
-    ArchivePageInput::try_new(subject,receipt.resolve_tick(),*receipt.tick_content_hash(),"Designed Wayne scenario: these fictional organizations and modeled workplace do not represent observed organizations or the whole workforce. What have we learned or performed, and which commitment should we review next?".into(),signals,Vec::new())
+    ArchivePageInput::try_new(subject,receipt.resolve_tick(),*receipt.tick_content_hash(),"What have we learned and done here, and what do we look at next? The game made up these organizations and this workplace.".into(),signals,Vec::new())
 }
 
 fn observation_signal(
@@ -1243,7 +1244,7 @@ fn observation_signal(
             "{} from period {}",
             match &observation.report {
                 OrganizerReport::Partner { facts, .. } => facts.title(),
-                _ => "Workplace evidence",
+                _ => "What we learned at the workplace",
             },
             observation.observed_period
         ),
@@ -1359,7 +1360,7 @@ fn county_session_signal(
 fn practice_signal(receipt: &OrganizerReceipt) -> Result<ArchiveSignal, SemanticArchiveError> {
     ArchiveSignal::try_new(
         format!("practice-{}", hex(&receipt.receipt_id)),
-        format!("Practice in period {}", receipt.period),
+        format!("What we did in period {}", receipt.period),
         receipt_text(receipt),
         citation(
             receipt.actor_id,
@@ -1376,42 +1377,50 @@ struct AidSupportEvidence<'a> {
     admission: u64,
     dispatch: u64,
     resolution: u64,
-    original_commitment: &'a [u8; 32],
-    material_commitment: &'a [u8; 32],
-    good: &'a [u8; 32],
-    unit: &'a [u8; 32],
     status: OrganizerFoodDelivery,
     cash_status: OrganizerAidCashStatus,
     material_postings: &'a OrganizerAidMaterialPostings,
 }
 
+/// A sum of money in dollars and cents, rounded down to the cent.
+fn dollars(micros: impl Into<i128>) -> String {
+    let cents = micros.into() / 10_000;
+    format!("${}.{:02}", cents / 100, cents % 100)
+}
+
+/// What came of the money in a gift, on the day it was sent.
+const fn cash_text(status: OrganizerAidCashStatus) -> &'static str {
+    match status {
+        OrganizerAidCashStatus::NotRequested => "We offered no money.",
+        OrganizerAidCashStatus::Granted => "The money went through when it was sent.",
+        OrganizerAidCashStatus::Unfunded => "We didn't have the money when it was due.",
+        OrganizerAidCashStatus::ReceivingRefused => "They turned the money away.",
+    }
+}
+
 fn aid_support_text(evidence: &AidSupportEvidence<'_>) -> String {
     let support = match evidence.status {
-        OrganizerFoodDelivery::NotRequested => "No food selected; cash is adjudicated independently.".into(),
+        OrganizerFoodDelivery::NotRequested => "We sent no food.".into(),
         OrganizerFoodDelivery::AwaitingDelivery =>
-            "Pending: surviving freight remains in transit.".into(),
-        OrganizerFoodDelivery::ReceivingRefused => "Food receiving was refused; cash settles independently.".into(),
+            "The food is still on its way.".into(),
+        OrganizerFoodDelivery::ReceivingRefused => "They turned the food away.".into(),
         OrganizerFoodDelivery::TerminalFailure =>
-            "Terminal food failure: no food was granted in this period; no surviving food delivery remains.".into(),
+            "No food reached them, and none is on its way.".into(),
         OrganizerFoodDelivery::Granted { granted_quantity } => format!(
-            "Granted quantity: {granted_quantity}. The partner decides independently whether to participate."
+            "{granted_quantity} units of food reached them. Whether to take part is their own choice."
         ),
     };
     format!(
-        "Original human admission period: {}\nMaterial dispatch period: {}\nActual support resolution period: {}\nOriginal commitment: {}\nMaterial commitment: {}\nGood: {}; unit: {}\n{support}\nActual material postings in period {}: Dispatched food: {} units; donor household fulfillment: {} hours. Aid payer cash: gift paid {} micro-units; fulfillment is separate from independent coordination. Cash outcome: {} at original dispatch. Freight loss: {} units in this period.\nDesigned eligibility requires positive cash settled at original dispatch or a food grant with positive bounded same-period consumption credit. It does not prove donated units caused additional consumption or released time; receiving support does not authorize agreement or participation.",
+        "We decided on it in period {}, it left in period {}, and this is how it stood in period {}.\n{support}\nIn period {}, {} units of food left us, {} were lost on the way, and our households gave {} hours to send them. We paid them {}. {}\nThe record doesn't show whether they ate more for it, or had more time. Help doesn't oblige them to agree with us or to take part.",
         evidence.admission,
         evidence.dispatch,
         evidence.resolution,
-        hex(evidence.original_commitment),
-        hex(evidence.material_commitment),
-        hex(evidence.good),
-        hex(evidence.unit),
         evidence.resolution,
         evidence.material_postings.dispatched_quantity,
+        evidence.material_postings.lost_quantity,
         evidence.material_postings.fulfillment_hours,
-        evidence.material_postings.payer_cash_granted_micros,
-        evidence.cash_status.label(),
-        evidence.material_postings.lost_quantity
+        dollars(evidence.material_postings.payer_cash_granted_micros),
+        cash_text(evidence.cash_status),
     )
 }
 
@@ -1420,10 +1429,6 @@ fn aid_signal(row: &OrganizerAidResolutionReceipt) -> Result<ArchiveSignal, Sema
         admission: row.authorization.gift.commitment.command.expected_period,
         dispatch: row.authorization.dispatch_period,
         resolution: row.support.period,
-        original_commitment: &row.authorization.gift.commitment.commitment_id,
-        material_commitment: &row.support.material_commitment_id,
-        good: &row.support.good_id,
-        unit: &row.support.unit_id,
         status: row.support.status.into(),
         cash_status: row.support.cash_status,
         material_postings: &row.support.material_postings,
@@ -1434,15 +1439,15 @@ fn aid_signal(row: &OrganizerAidResolutionReceipt) -> Result<ArchiveSignal, Sema
         babylon_practice_contract::OrganizerAllocation::Aid {
             food_quantity,
             cash_micros,
-        } => format!(" Original request {food_quantity} food units and {cash_micros} cash micros."),
+        } => format!(
+            " We had set aside {food_quantity} units of food and {}.",
+            dollars(cash_micros)
+        ),
         _ => return Err(SemanticArchiveError::StoredPageMismatch),
     };
     ArchiveSignal::try_new(
         format!("practice-{}", hex(&row.practice.receipt_id)),
-        format!(
-            "Aid support and independent practice in period {}",
-            row.practice.period
-        ),
+        format!("Our gift, as it stood in period {}", row.practice.period),
         format!(
             "{}\n{}{request}",
             receipt_text(&row.practice),
@@ -1632,23 +1637,48 @@ impl CapturedOrganizerProjection {
     }
 }
 
+/// What came of asking a household group for money.
+const fn collection_text(outcome: OrganizerCollectionOutcome) -> &'static str {
+    match outcome {
+        OrganizerCollectionOutcome::Collected => "They gave all we asked for.",
+        OrganizerCollectionOutcome::PartiallyCollected => "They gave part of it.",
+        OrganizerCollectionOutcome::CashConsentRefused => "They said no.",
+        OrganizerCollectionOutcome::ProtectedConsumptionUnmet => {
+            "They couldn't get all they need themselves, so they gave nothing."
+        }
+        OrganizerCollectionOutcome::ProtectedServiceUnmet => {
+            "They couldn't pay for all the services they need, so they gave nothing."
+        }
+        OrganizerCollectionOutcome::ProtectedClosingStockUnmet => {
+            "They had too little put by at home, so they gave nothing."
+        }
+        OrganizerCollectionOutcome::DuePaymentUnmet => {
+            "They had bills they couldn't pay, so they gave nothing."
+        }
+        OrganizerCollectionOutcome::InsufficientCash => {
+            "They had no money to spare beyond what they keep."
+        }
+        OrganizerCollectionOutcome::InsufficientContributionTime => "They didn't have the time.",
+    }
+}
+
 fn collection_signal(
     row: &OrganizerCollectionResolution,
 ) -> Result<ArchiveSignal, SemanticArchiveError> {
     let receipt = &row.practice;
     let text = format!(
-        "{}\nOriginal collection admission {}; actual resolution {}. Requested {} cash micros; collected {}; performed {} shared material hours. Collection result: {:?}. This original ruling replaces standing work once; refusal has no standing fallback. A successful gift funds later aid; no membership, agreement or additional time is credited.",
+        "{}\nWe decided to ask in period {}, and this is what came of it in period {}. We asked for {} and got {}. Asking took {} hours. {} The money pays for help we give later. Giving doesn't make anyone a member, or bind them to agree with us.",
         receipt_text(receipt),
         row.fact.admitted_period,
         row.fact.period,
-        row.fact.requested_cash_micros,
-        row.fact.collected_cash_micros,
+        dollars(row.fact.requested_cash_micros),
+        dollars(row.fact.collected_cash_micros),
         row.fact.performed_hours,
-        row.fact.outcome
+        collection_text(row.fact.outcome)
     );
     ArchiveSignal::try_new(
         format!("practice-{}", hex(&receipt.receipt_id)),
-        format!("Collection in period {}", receipt.period),
+        format!("What we asked for in period {}", receipt.period),
         text,
         citation(
             receipt.actor_id,
@@ -1981,12 +2011,14 @@ mod projection_tests {
         let unfunded = aid_signal(&row).expect("unfunded signal");
         row.support.cash_status = OrganizerAidCashStatus::ReceivingRefused;
         let refused = aid_signal(&row).expect("refused signal");
-        assert!(unfunded.value().contains("Cash outcome: unfunded"));
-        assert!(refused.value().contains("Cash outcome: receiving refused"));
+        assert!(unfunded
+            .value()
+            .contains("We didn't have the money when it was due."));
+        assert!(refused.value().contains("They turned the money away."));
         assert_ne!(unfunded.value(), refused.value());
         row.support.material_postings.lost_quantity = 1;
         let lost = aid_signal(&row).expect("positive freight loss");
-        assert!(lost.value().contains("Freight loss: 1"));
+        assert!(lost.value().contains("1 were lost on the way"));
         assert!(!refused.value().contains("household_consumed_quantity"));
     }
 
@@ -1998,34 +2030,27 @@ mod projection_tests {
         let material_postings = OrganizerAidMaterialPostings {
             dispatched_quantity: 0,
             fulfillment_hours: 0,
-            payer_cash_granted_micros: 6,
+            payer_cash_granted_micros: 6_000_000,
             lost_quantity: 0,
         };
         let mut evidence = AidSupportEvidence {
             admission: 0,
             dispatch: 1,
             resolution: 3,
-            original_commitment: &[1; 32],
-            material_commitment: &[2; 32],
-            good: &[3; 32],
-            unit: &[4; 32],
             status,
             cash_status: OrganizerAidCashStatus::Granted,
             material_postings: &material_postings,
         };
         let text = aid_support_text(&evidence);
-        assert!(text.contains("admission period: 0"));
-        assert!(text.contains("dispatch period: 1"));
-        assert!(text.contains("resolution period: 3"));
-        assert!(text.contains("Actual material postings in period 3"));
-        assert!(text.contains("Dispatched food: 0 units; donor household fulfillment: 0 hours"));
-        assert!(text.contains("Aid payer cash: gift paid 6 micro-units"));
-        assert!(text.contains("fulfillment is separate from independent coordination"));
-        assert!(text.contains(&hex(&[2; 32])));
-        assert!(text.contains("Granted quantity: 2"));
+        assert!(text.contains("We decided on it in period 0, it left in period 1"));
+        assert!(text.contains("this is how it stood in period 3"));
+        assert!(text.contains("In period 3, 0 units of food left us"));
+        assert!(text.contains("our households gave 0 hours to send them"));
+        assert!(text.contains("We paid them $6.00."));
+        assert!(text.contains("2 units of food reached them"));
         assert!(!text.contains("recipient total consumption"));
-        assert!(!text.contains("Bounded credit for this original"));
-        assert!(text.contains("partner decides independently"));
+        assert!(text.contains("Whether to take part is their own choice"));
+        assert!(text.contains("doesn't show whether they ate more"));
         let waiting = OrganizerFoodDelivery::AwaitingDelivery;
         let empty_postings = OrganizerAidMaterialPostings {
             dispatched_quantity: 0,
@@ -2036,25 +2061,25 @@ mod projection_tests {
         evidence.material_postings = &empty_postings;
         evidence.status = waiting;
         let text = aid_support_text(&evidence);
-        assert!(text.contains("Pending: surviving freight"));
-        assert!(text.contains("Aid payer cash: gift paid 0 micro-units"));
-        assert!(!text.contains("Granted quantity"));
+        assert!(text.contains("still on its way"));
+        assert!(text.contains("We paid them $0.00."));
+        assert!(!text.contains("reached them. Whether"));
         let failed = OrganizerFoodDelivery::TerminalFailure;
         evidence.status = failed;
         let text = aid_support_text(&evidence);
-        assert!(text.contains("Terminal food failure: no food was granted"));
+        assert!(text.contains("No food reached them, and none is on its way."));
         assert!(!text.contains("no support was granted"));
-        assert!(text.contains("donor household fulfillment: 0 hours"));
-        assert!(text.contains("gift paid 0"));
-        assert!(!text.contains("Pending:"));
+        assert!(text.contains("our households gave 0 hours"));
+        assert!(text.contains("We paid them $0.00."));
+        assert!(!text.contains("still on its way"));
         let cash_only = OrganizerAidMaterialPostings {
-            payer_cash_granted_micros: 6,
+            payer_cash_granted_micros: 6_000_000,
             ..empty_postings
         };
         evidence.material_postings = &cash_only;
         let text = aid_support_text(&evidence);
-        assert!(text.contains("Terminal food failure"));
-        assert!(text.contains("gift paid 6 micro-units"));
+        assert!(text.contains("No food reached them"));
+        assert!(text.contains("We paid them $6.00."));
         assert!(!text.contains("no support was granted"));
     }
 
@@ -2078,11 +2103,11 @@ mod projection_tests {
         let signal = practice_signal(&receipt)
             .expect("the fixture call `practice_signal` succeeds for the authored inputs");
         let text = signal.value();
-        assert!(text.contains("Period 1: Ask about work and output"));
-        assert!(text.contains("Result: No report obtained"));
-        assert!(text.contains("Independent partner: participated"));
+        assert!(text.contains("Period 1: Asked about the hours worked and what was made"));
+        assert!(text.contains("What came of it: We got no report"));
+        assert!(text.contains("Their answer: they took part"));
         assert!(text.contains("Time spent: 12 organizer-hours"));
-        assert!(text.contains("Source: specific ruling"));
+        assert!(text.contains("Where it came from: a plan of ours"));
         assert!(!text.contains("withheld"));
         receipt.standing_work = true;
         receipt.commitment_id = None;
@@ -2092,9 +2117,9 @@ mod projection_tests {
         let signal = practice_signal(&receipt)
             .expect("the fixture call `practice_signal` succeeds for the authored inputs");
         let text = signal.value();
-        assert!(text.contains("Period 1: Keep current routine"));
-        assert!(text.contains("Result: Mutual contact completed"));
-        assert!(text.contains("Source: saved routine"));
+        assert!(text.contains("Period 1: Kept our routine"));
+        assert!(text.contains("What came of it: We met"));
+        assert!(text.contains("Where it came from: our routine"));
 
         receipt.commitment_id = Some([3; 32]);
         receipt.standing_work = false;
@@ -2105,9 +2130,9 @@ mod projection_tests {
         let signal = practice_signal(&receipt)
             .expect("the fixture call `practice_signal` succeeds for the authored inputs");
         let text = signal.value();
-        assert!(text.contains("Period 1: Pause neighborhood work"));
-        assert!(text.contains("Result: Standing work paused"));
-        assert!(text.contains("Independent partner: participation not requested"));
+        assert!(text.contains("Period 1: Paused our neighborhood visits"));
+        assert!(text.contains("What came of it: Our visits are paused"));
+        assert!(text.contains("Their answer: we didn't ask for one"));
 
         receipt.standing_work = true;
         receipt.choice = OrganizerChoice::ResumeStanding;
@@ -2117,11 +2142,11 @@ mod projection_tests {
         let signal = practice_signal(&receipt)
             .expect("the fixture call `practice_signal` succeeds for the authored inputs");
         let text = signal.value();
-        assert!(text.contains("Period 1: Resume neighborhood work"));
-        assert!(text.contains("Source: specific ruling · saved routine"));
-        assert!(text.contains("Result: Contact attempt uncompleted"));
-        assert!(text.contains("Independent partner: refused"));
-        assert!(!text.contains("Result: Standing work resumed"));
+        assert!(text.contains("Period 1: Took up our neighborhood visits again"));
+        assert!(text.contains("Where it came from: a plan of ours for our routine"));
+        assert!(text.contains("What came of it: We didn't get to meet"));
+        assert!(text.contains("Their answer: they said no"));
+        assert!(!text.contains("What came of it: Our visits go on again"));
     }
 
     #[test]

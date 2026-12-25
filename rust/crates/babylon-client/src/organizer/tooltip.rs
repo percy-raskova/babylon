@@ -336,11 +336,7 @@ fn subject_tip(subject: OrganizerSubject, view: &OrganizerView) -> Composed {
             Composed {
                 heading: position.map_or_else(|| format!("Contributor {id}"), |p| p.label.clone()),
                 lines: position.map_or_else(
-                    || {
-                        vec![line(vec![words(
-                            "No position of this contributor is recorded.",
-                        )])]
-                    },
+                    || vec![line(vec![words("We don't know where they stand.")])],
                     |p| {
                         vec![
                             line(vec![words(format!(

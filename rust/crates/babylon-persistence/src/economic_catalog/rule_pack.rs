@@ -9,6 +9,7 @@ use babylon_tick::{ContentRuleSource, PrepareError};
 use std::borrow::Cow;
 use std::fmt::Formatter;
 use std::fmt::Result as FmtResult;
+use std::fmt::Write as _;
 
 /// Why a captured rule pack is refused.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -125,6 +126,26 @@ fn with_regions(declarations: &str) -> Cow<'_, str> {
     }
 }
 
+/// The jails and prisons of the game (`prisons.toml`): a mod's rules are checked against as many.
+pub(super) const PRISONS: usize = 27;
+
+/// The declarations with the prisons standing on them, where they declare any. The check reads how many nodes a query
+/// can meet from the world's own nodes, and bare declarations have none; the prisons' rules sum over them (ADR450).
+fn with_prisons(declarations: &str) -> Cow<'_, str> {
+    let Some(open) = declarations
+        .contains("(deffield prison/code ")
+        .then(|| declarations.trim_end().strip_suffix(')'))
+        .flatten()
+    else {
+        return Cow::Borrowed(declarations);
+    };
+    let mut nodes = String::new();
+    for code in 1..=PRISONS {
+        let _ = write!(nodes, "\n  (node prison-{code} NodeType/PRISON)");
+    }
+    Cow::Owned(format!("{open}{nodes})"))
+}
+
 /// Admit a national rule pack against the shipped rules its sections require: each shipped rule is
 /// present and unchanged, the pack declares the shipped intrinsics and no other, no added rule
 /// invokes a native operation, and the whole pack passes the BSL checker and the governance tables
@@ -199,7 +220,7 @@ pub(super) fn admit(
     babylon_tick::analyze_content_set_sources(
         ContentRuleSource {
             source_id: "declarations",
-            source: &with_regions(declarations),
+            source: &with_prisons(&with_regions(declarations)),
         },
         &preludes,
         &[ContentRuleSource {

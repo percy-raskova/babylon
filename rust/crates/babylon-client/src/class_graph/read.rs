@@ -662,6 +662,8 @@ mod tests {
             owners: Vec::new(),
             other_owners: None,
             links: Vec::new(),
+            groups: Vec::new(),
+            ties: Vec::new(),
         }
     }
 

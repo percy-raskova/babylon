@@ -99,6 +99,7 @@ WITH windows(first_tick,last_tick,comparison) AS (
         ('unallocated_service_expiry','site_stock','service_outputs'),
         ('unused_service_expiry','household_stock','service_performance'),
         ('unused_service_expiry','site_stock','service_performance'),
+        ('unused_service_expiry','equipment','equipment_wear'),
         ('maintenance_expiry','maintenance','maintenance')
     ) AS at_source) local_use
     -- Place only the geographic endpoint. The sink still has its recorded node

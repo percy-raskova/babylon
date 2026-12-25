@@ -1,7 +1,6 @@
 //! Bind compact site keys to the campaign's immutable physical opening roster.
 use super::payment_storage::Admission;
-use super::statement_storage::JournalPeriodSource;
-use super::JournalError;
+use super::{JournalError, RecordedPeriod};
 use babylon_material_circuit::SiteId;
 use postgres::types::ToSql;
 use postgres::Transaction;
@@ -62,26 +61,18 @@ fn admit_roster(
 
 pub(super) fn admit(
     tx: &mut Transaction<'_>,
-    source: &JournalPeriodSource,
+    period: &RecordedPeriod,
+    sites: &[SiteId],
     mode: Admission,
 ) -> Result<BTreeMap<SiteId, i32>, JournalError> {
     // A period's directory ordinal indexes its evidence. The site key indexes
     // this foundation roster independently, including when a period selects a subset.
-    let mut sites: Vec<_> = source
-        .foundation
-        .view()
-        .opening
-        .sites
-        .iter()
-        .map(|s| s.site_id)
-        .collect();
-    sites.sort_unstable();
     if sites.len() > 16_777_215 || sites.windows(2).any(|pair| pair[0] == pair[1]) {
         return Err(JournalError::Projection);
     }
     let raw: Vec<_> = sites.iter().map(|s| s.as_bytes().to_vec()).collect();
-    let campaign = source.payments.source.campaign_id.as_uuid();
-    let foundation = source.payments.source.identity.foundation_digest();
+    let campaign = period.campaign_id.as_uuid();
+    let foundation = period.identity.foundation_digest();
     let params: &[&(dyn ToSql + Sync)] = &[campaign, &foundation.as_slice(), &raw];
     let check = tx
         .query_one(VERIFY, params)
@@ -105,8 +96,8 @@ pub(super) fn admit(
     }
     admit_roster(tx, campaign, mode)?;
     sites
-        .into_iter()
+        .iter()
         .enumerate()
-        .map(|(n, id)| Ok((id, i32::try_from(n).map_err(|_| JournalError::Range)?)))
+        .map(|(n, &id)| Ok((id, i32::try_from(n).map_err(|_| JournalError::Range)?)))
         .collect()
 }

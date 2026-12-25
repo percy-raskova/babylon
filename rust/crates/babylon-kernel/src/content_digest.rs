@@ -45,6 +45,31 @@ pub fn sha256_of(bytes: &[u8]) -> [u8; 32] {
     Sha256::digest(bytes).into()
 }
 
+/// A SHA-256 over bytes that arrive in pieces, for an identity too long to hold whole.
+///
+/// It gives what [`sha256_of`] gives for the pieces joined in order.
+#[derive(Debug, Default)]
+pub struct Sha256Stream(Sha256);
+
+impl Sha256Stream {
+    /// Start over no bytes.
+    #[must_use]
+    pub fn new() -> Self {
+        Self(Sha256::new())
+    }
+
+    /// Append the next piece.
+    pub fn update(&mut self, bytes: &[u8]) {
+        self.0.update(bytes);
+    }
+
+    /// The digest of every piece so far.
+    #[must_use]
+    pub fn finish(self) -> [u8; 32] {
+        self.0.finalize().into()
+    }
+}
+
 /// Encode all 256 digest bits as 52 unpadded lowercase RFC 4648 base32 symbols.
 #[must_use]
 pub fn base32(bytes: &[u8; 32]) -> String {
@@ -70,7 +95,20 @@ pub fn base32(bytes: &[u8; 32]) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::ContentDigest;
+    use super::{sha256_of, ContentDigest, Sha256Stream};
+
+    #[test]
+    fn a_digest_of_pieces_is_the_digest_of_the_whole() {
+        let whole: Vec<u8> = (0..=255_u8).cycle().take(1_000).collect();
+        for size in [1, 7, 64, 999, 1_000] {
+            let mut stream = Sha256Stream::new();
+            for piece in whole.chunks(size) {
+                stream.update(piece);
+            }
+            assert_eq!(stream.finish(), sha256_of(&whole));
+        }
+        assert_eq!(Sha256Stream::new().finish(), sha256_of(b""));
+    }
 
     fn hex(bytes: [u8; 32]) -> String {
         use std::fmt::Write;

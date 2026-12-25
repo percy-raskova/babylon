@@ -1,0 +1,97 @@
+ADR500_the_other_side_of_the_class_plate:
+  status: accepted
+  date: '2026-12-24'
+  title: The other side of the class plate shows where a county's people stand, who pulls them and who they work beside, and computes nothing of its own
+  issue: PER-210
+  evidence_class: Design (a picture of figures the engine already keeps; no rule of the game changes)
+  authority:
+    - >-
+      Director, 2026-12-24 15:07Z: "Build with both picks", answering a plan
+      whose first step is a picture of wells, ties and pulls that changes no
+      rule.
+    - >-
+      Director, 2026-12-24 14:56Z: "The physics is how we visualize it. I mean,
+      I understand this is not a physics engine, but you get what I mean? Like,
+      if we model it as a physics system, then we can display it to the user as
+      an interactive gameplay surface."
+    - >-
+      Director, 2026-08-17 (PER-210): "for ideology and ISAs and all that can we
+      do some cool physics-like gravity simulations?", with the rule written
+      there that every force on screen answers to one named quantity of the
+      engine, and that a quantity the engine does not compute shows as absent
+      and never as decorative motion.
+    - ADR317 R1 and R4 (a household group is the particle, and no rate joins an hour to a dollar for a county).
+    - ADR366 (where a person stands is the side it rates its survival higher with).
+    - ADR342 and ADR410 L9 for the class graph and its plate.
+  context: |
+    The engine has weighed since ADR366 what each side pays a household and
+    with whom it survives. The player saw the result as four counts on a
+    class's panel. Nothing showed who pays whom, which groups stand beside one
+    another at work, or how the two sides compare. The plan for the social side
+    of the game needs a field on which a card can later act.
+  decision: |
+    T1. The class plate has two sides. The first is the county's body, as it
+    was. The second shows where its people stand. G opens the plate, and in the
+    workspace G, or the block in the corner, turns it over. Leaving the
+    workspace forgets the side.
+
+    T2. A ball is the people of one household group who stand on one side, as
+    large as they are many and never too small to see. A group that is split
+    has a ball on each of its sides, so no ball stands where nobody does. Its
+    colour is the class most of the group is in, as on the county's body, and
+    the key names each colour drawn. The balls of a side lie close together,
+    so their names stand at the edge of the plate with a line to each.
+
+    T3. There are three wells: going along, fascism and the movement. Each is as
+    deep as the hours on the clock of the people in it, on one scale. People
+    left stranded stand outside every well. A well takes the ink of its side
+    as far as it is deep: gold for the order, black for the fascists and red
+    for the movement. A side nobody stands on is flat and bare.
+
+    T4. Four sides command hours: the workplaces the State does not run, the
+    workplaces it runs, the player's organization, and imperial rent, which is
+    written with the letter phi. The number of phi here is the hours it hands
+    the county's people: each group's rent, in the hours that group's own wage
+    buys, added up. The plate keeps the place over the middle for phi and
+    prints its number there. How phi itself looks belongs to the look of the
+    game, and one drawing of it serves every screen.
+
+    T5. A pale gold line is what a side pays a group, in the hours that group's own
+    wage buys. It runs to where most of the group stands. A group nobody pays
+    a wage has no such hours, so its money is told in words and no line is
+    drawn. No rate joins an hour to a dollar for the county.
+
+    T6. A line between two balls is a tie: the two groups have workers at one
+    workplace or more in common. It is solid gold where the pay of one of the two
+    buys more hours than it works and the pay of the other does not, and gray
+    otherwise. This says nothing yet of whether they have stood together.
+
+    T7. A black line runs from the side a group lost the most people from to
+    each side that gained some of them, only where the period before was read
+    in the same campaign. The count says how many each side gained and lost
+    and not who went where, and the words over it say no more than that.
+
+    T8. It is placed, not pulled. No force is computed and none is implied, and
+    the plate's own box says so. A word from physics enters the rules of the
+    game only where it computes something there.
+
+    T9. The known-only view withholds where persons stand, so it shows words in
+    place of this side.
+  alternatives_rejected:
+    - >-
+      One ball for a group, floating at the mean of the places its people
+      stand: seen in a played game, a tenth of a group left stranded moved the
+      ball by a hair and nobody could tell.
+    - >-
+      Let the balls move under a simulated force: the player would read a
+      motion no figure stands behind.
+    - >-
+      One number of ideology for each group: the engine already counts where
+      each person stands and why, and a second score would drift from it.
+    - >-
+      Draw the pulls in dollars: a dollar buys a different number of hours for
+      each group, which is the point of the picture.
+  consequences: |
+    The hand of cards is laid over this side of the plate and draws no field of
+    its own. The other kinds of tie (against one another, and solidarity) and
+    the count of who has studied join it once a rule of the game makes them.

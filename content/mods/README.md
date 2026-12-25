@@ -76,6 +76,35 @@ the hours it takes to win one person over, and `region/holder` who holds the
 region: 1 its own owners, 2 rulers on a cut of what leaves, 3 its working people.
 Only a region with holder 2 can break away.
 
+## Change a jail or a prison
+
+Each jail and prison is a `PRISON` node. `prison/code` is its number, its place
+in `content/scenarios/national-rebuilt/prisons.toml`: 1 is Wayne County's jail.
+The engine writes the hours of public work paid for (`prison/public-hours`), the
+people out of work (`prison/workless`) and the hours our members gave
+(`prison/study-hours`, `prison/family-hours`) as a period closes. A mod that runs
+`:after metabolism` can write them again, and next period's rules read what it
+wrote. It can also write the prices: `prison/search-bps` is the part of the
+officers' hours that breaks up organizing, `prison/recruit-hours` what it takes to
+win one person over, `prison/control-capacity` the people one officer can hold by
+force, and `prison/hold-bps` the part of the people held that holds a prison.
+A prison with study or family hours has a line to the outside, and its people wait
+until that part is organized before they rise.
+
+```lisp
+(rule my-mod/letters-to-every-prison
+  :role mechanic
+  :evidence designed
+  :material-basis "Study groups outside write to every prison."
+  :fuel 64
+  (anchor :after metabolism)
+  (bindings
+    (binding study :field prison/study-hours))
+  (when #t)
+  (effects
+    (update-node self prison/study-hours (set (+ study 400)))))
+```
+
 ## Wear the land out, or heal it
 
 Each place's farmland is a `LAND` node. `land/code` is the state's FIPS number

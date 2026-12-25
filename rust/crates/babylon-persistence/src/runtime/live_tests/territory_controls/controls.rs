@@ -56,7 +56,7 @@ fn marker(tx: &mut Transaction<'_>, campaign: CampaignId, tick: i64) {
     )
     .expect("the test database applies the setup statement");
     tx.execute(
-        "INSERT INTO babylon_state.graph_keyframe_v1 VALUES($1,$2,1,0,$3,'\\x00'::bytea)",
+        "INSERT INTO babylon_state.graph_keyframe_v1 VALUES($1,$2,2,0,$3,'\\x00'::bytea)",
         &[campaign.as_uuid(), &tick, &&[1_u8; 32][..]],
     )
     .expect("the test database applies the setup statement");

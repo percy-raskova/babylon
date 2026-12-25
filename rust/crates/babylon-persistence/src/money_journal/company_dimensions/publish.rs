@@ -1,18 +1,13 @@
 //! Normalize the immutable, admitted opening ownership once per campaign.
 use super::rows::{Claim, Member, Parent, Source};
+use crate::money_journal::founding::CompanyDirectory;
 use crate::money_journal::payment_storage::Admission;
-use crate::money_journal::statement_storage::{self, Batch, JournalPeriodSource, Table};
-use crate::money_journal::JournalError;
-use crate::national_economy::companies::{CompanyCapture, CompanyFinances};
+use crate::money_journal::statement_storage::{self, Batch, Table};
+use crate::money_journal::{JournalError, RecordedPeriod};
 use postgres::Transaction;
 use serde::Serialize;
 use std::collections::BTreeMap;
 use uuid::Uuid;
-
-struct CompanyDirectory<'a> {
-    roster: &'a CompanyCapture,
-    finances: &'a CompanyFinances,
-}
 
 #[derive(Serialize)]
 struct Bound<'a, T> {
@@ -36,7 +31,7 @@ impl Binding {
     }
 }
 
-impl CompanyDirectory<'_> {
+impl CompanyDirectory {
     fn counts(&self) -> [usize; 3] {
         [
             self.roster.companies.len(),
@@ -116,26 +111,11 @@ impl CompanyDirectory<'_> {
 
 pub(in crate::money_journal) fn publish(
     tx: &mut Transaction<'_>,
-    source: &JournalPeriodSource,
+    period: &RecordedPeriod,
+    directory: Option<&CompanyDirectory>,
     mode: Admission,
 ) -> Result<(), JournalError> {
-    let catalog = source
-        .foundation
-        .foundation()
-        .graph_foundation()
-        .content_bundle()
-        .economic_catalog()
-        .ok_or(JournalError::Projection)?;
-    let directory = match (
-        catalog.national_companies(),
-        catalog.national_company_finances(),
-    ) {
-        (Some(roster), Some(finances)) => Some(CompanyDirectory { roster, finances }),
-        (None, None) => None,
-        _ => return Err(JournalError::Projection),
-    };
-    let payments = &source.payments.source;
-    let id = payments.campaign_id.as_uuid();
+    let id = period.campaign_id.as_uuid();
     let admission = if mode == Admission::Rebuild {
         tx.execute(
             "DELETE FROM babylon_state.economic_company_v1 WHERE campaign_id=$1",
@@ -152,7 +132,7 @@ pub(in crate::money_journal) fn publish(
             .query_one(count_sql, &[id])
             .map_err(|_| JournalError::Database)?;
         let stored: Vec<i64> = row.try_get(0).map_err(|_| JournalError::Projection)?;
-        let expected = directory.as_ref().map_or([0; 3], CompanyDirectory::counts);
+        let expected = directory.map_or([0; 3], CompanyDirectory::counts);
         let counts = stored
             .into_iter()
             .map(|n| usize::try_from(n).map_err(|_| JournalError::Range))
@@ -163,10 +143,10 @@ pub(in crate::money_journal) fn publish(
             _ => return Err(JournalError::Projection),
         }
     };
-    if let Some(directory) = &directory {
+    if let Some(directory) = directory {
         let key = Binding {
             campaign: id.to_string(),
-            digest: statement_storage::bytea(&payments.identity.foundation_digest()),
+            digest: statement_storage::bytea(&period.identity.foundation_digest()),
         };
         directory.stage(&mut Batch { tx, admission }, &key, id)?;
     }

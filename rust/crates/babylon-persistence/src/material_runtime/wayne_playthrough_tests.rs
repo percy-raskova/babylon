@@ -703,6 +703,7 @@ fn view_record(snapshot: &OrganizerSnapshot) -> Value {
     }
     json!({
         "view": view,
+        "fights": serde_json::to_value(&snapshot.fights).unwrap_or(Value::Null),
         "city_pd_encounters": serde_json::to_value(&snapshot.city_pd_encounters).unwrap_or(Value::Null),
         "pending": snapshot.pending.is_some(),
         "aid": snapshot.aid.len(),

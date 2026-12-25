@@ -286,3 +286,48 @@ fn the_bound_stops_at_what_the_market_plans() {
         vec![(50, 32, HiringLimit::Inputs)]
     );
 }
+
+/// The business of `business(50)` beside two households that want 30 units of the same utility each, at one
+/// provider that can make 70: the three ask 110 and someone is refused.
+fn crowded(service_inputs: ServiceInputs) -> ServiceFixture {
+    let mut fixture = ServiceFixture::new(
+        &[support::dollars(30_000), support::dollars(30_000)],
+        &[vec![(UTILITY, 30)], vec![(UTILITY, 30)]],
+    );
+    fixture.business = Some(support::dollars(40_000));
+    fixture.business_batches = 50;
+    fixture.utility_capacity = 70;
+    fixture.adjustments = vec![AdjustmentRule::HiringWithinMeans];
+    fixture.service_inputs = service_inputs;
+    fixture
+}
+
+#[test]
+fn a_business_that_was_refused_a_service_hires_for_what_it_got_and_half_of_the_rest() {
+    // The provider plans 70, more than the 50 the business asks. Read by what the market plans, the bound allows a
+    // full crew again, whatever the business was refused.
+    let closed = &run(&crowded(ServiceInputs::FromTheMarket), 1)[0];
+    let own = bought_at(closed, UTILITY);
+    let (asked, got) = (own[0].0, own[0].2);
+    assert_eq!((own.len(), asked), (1, 50));
+    assert!(got < asked, "the business is refused part of it: {own:?}");
+    assert_eq!(made(closed), got);
+    assert_eq!(bound_of(closed), vec![(50, 50, HiringLimit::None)]);
+    // Reading refusals, it hires for what it got and half of what it did not get.
+    let closed = &run(&crowded(ServiceInputs::ReadingRefusals), 1)[0];
+    assert_eq!(bought_at(closed, UTILITY), own);
+    assert_eq!(
+        bound_of(closed),
+        vec![(50, got + (asked - got).div_ceil(2), HiringLimit::Inputs)]
+    );
+}
+
+#[test]
+fn a_business_that_got_all_it_asked_for_is_bound_as_before() {
+    let mut fixture = tied(20, 100);
+    fixture.service_inputs = ServiceInputs::ReadingRefusals;
+    let closes = run(&fixture, 2);
+    // Its own provider refused 30 of the 50 and the second sold them: nothing was refused in the end.
+    assert_eq!(bound_of(&closes[0]), vec![(50, 50, HiringLimit::None)]);
+    assert_eq!(closes.iter().map(made).collect::<Vec<_>>(), vec![50; 2]);
+}

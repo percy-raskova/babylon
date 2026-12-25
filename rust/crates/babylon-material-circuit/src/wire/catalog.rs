@@ -211,9 +211,15 @@ const RESTOCK_SOONEST_CATALOG_SCHEMA_VERSION: u16 = 52;
 /// ADR392 B13).
 const RESTART_ORDERS_CATALOG_SCHEMA_VERSION: u16 = 54;
 
-/// `share_market`: a market policy that carries the terms writes this version after 54 where that is written, else
+/// `hiring_reads_refused_services` (D261225-workplace-refused-service-hires-less): a market policy that sets the
+/// switch writes this version after 50 where that is written, else after every version before it, and before every
+/// other version, then every byte the same catalog writes without it. 51 to 54 are other rules' (ADR466, ADR392 B13
+/// and ADR380 R4).
+const REFUSED_SERVICES_CATALOG_SCHEMA_VERSION: u16 = 55;
+
+/// `share_market`: a market policy that carries the terms writes this version after 55 where that is written, else
 /// after every version before it, and before every other version, then every byte the same catalog writes without
-/// it, then its terms as a tail after the public debt terms. 55 to 60 are other rules'.
+/// it, then its terms as a tail after the public debt terms. 56 to 60 are other rules'.
 const SHARE_MARKET_CATALOG_SCHEMA_VERSION: u16 = 61;
 
 /// The bytes of a market policy's public debt terms, written last where it carries them: the base rate, the step,
@@ -691,6 +697,9 @@ fn append_tail_versions(
         }
         if policy.restart_counts_orders_and_idle_machines {
             out.extend_from_slice(&RESTART_ORDERS_CATALOG_SCHEMA_VERSION.to_be_bytes());
+        }
+        if policy.hiring_reads_refused_services {
+            out.extend_from_slice(&REFUSED_SERVICES_CATALOG_SCHEMA_VERSION.to_be_bytes());
         }
         if policy.share_market.is_some() {
             out.extend_from_slice(&SHARE_MARKET_CATALOG_SCHEMA_VERSION.to_be_bytes());

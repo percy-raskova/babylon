@@ -68,6 +68,7 @@ pub fn adjust_market_clearing(policy: &mut MarketClearingPolicy) {
     policy.merchants_plan_held_back = true;
     policy.equipment_ordered_ahead = true;
     policy.services_follow_hours_worked = true;
+    policy.hiring_reads_refused_services = true;
     policy.services_serve_workplaces_first = true;
     policy.limits_share_the_margin = true;
     policy.employers_move_pay = true;

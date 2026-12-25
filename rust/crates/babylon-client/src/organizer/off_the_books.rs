@@ -16,7 +16,7 @@ pub(super) const TITLE: &str = "Living off the books";
 
 /// The decision question the page answers (UI-10).
 pub(super) const QUESTION: &str =
-    "How many people here can't live on wages and relief, and what would they gain from us?";
+    "What do wages and relief leave people here short of, and what fills the gap?";
 
 /// What the page leaves the reader with.
 const CLOSE: &str = "People who live this way owe the order nothing, and they aren't ours yet either. Relief, jobs and mutual aid make the street smaller.";
@@ -52,12 +52,12 @@ fn figures(street: &OrganizerStreet) -> String {
         dollars(street.stolen_pay_micros),
     );
     if street.short_micros == 0 {
-        text.push_str("\n\nNOBODY WENT SHORT\nWages and relief covered needs and rent, so the street was quiet.");
+        text.push_str("\n\nNO KIND OF HOUSEHOLD WENT SHORT\nWages and relief covered needs and rent in each kind of household taken together, so nobody sold or stole. This misses people who go short in a kind that gets by.");
         return text;
     }
     let _ = write!(
         text,
-        "\n\nPEOPLE WENT SHORT BY · {}\nWhat needs and rent cost beyond wages and relief.\nSelling drugs brought them · {}\nThey took · {}, of it {} from homes, mostly their neighbors', and {} from shops\nThey went without · {}",
+        "\n\nPEOPLE WENT SHORT BY · {}\nWhat needs and rent cost beyond wages and relief, by whole kinds of household. It misses people who go short in a kind that gets by.\nSelling drugs brought them · {}\nThey took · {}, of it {} from homes across the county and {} from shops\nThey went without · {}",
         dollars(street.short_micros),
         dollars(street.earned_micros),
         dollars(street.taken_micros),
@@ -173,7 +173,8 @@ mod tests {
             hours: 0,
             ..street()
         });
-        assert!(text.contains("NOBODY WENT SHORT"), "{text}");
+        assert!(text.contains("NO KIND OF HOUSEHOLD WENT SHORT"), "{text}");
+        assert!(text.contains("misses people who go short"), "{text}");
         assert!(!text.contains("The owners who run the trade"), "{text}");
     }
 

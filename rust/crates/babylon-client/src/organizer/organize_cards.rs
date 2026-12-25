@@ -119,6 +119,9 @@ fn card(view: &OrganizerView, places: &[Place], place: &Place) -> Sheet {
     if let Some(cut) = super::pay_cuts::card_line(view, place.workplace) {
         lines.push((Glyph::Coin, cut));
     }
+    if let Some(there) = super::militia::line(view, place.workplace) {
+        lines.push((Glyph::Flag, there));
+    }
     if let Some(demand) = super::organizing_demand::card_line(view, place.workplace) {
         lines.push((Glyph::Megaphone, demand));
     }

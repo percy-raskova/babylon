@@ -191,6 +191,7 @@ fn those_who_went_without_are_the_largest_share_of_any_one_need_and_programs_are
         movement: None,
         residents: &[],
         unhoused: &BTreeMap::new(),
+        offer: None,
     })
     .expect("the arithmetic stays in range");
     let shown = standings[&principal(1)];

@@ -15,6 +15,8 @@ pub struct GameNationsPolicy {
     pub county: CountyGeoid,
     /// How far the settler program's cut moves in a period, in basis points.
     pub step_bps: u64,
+    /// Whether the county can grow a militia that acts for the settler program (ADR481).
+    pub militia: bool,
     pub nations: Vec<GameNation>,
 }
 
@@ -45,6 +47,8 @@ pub(super) struct RawNations {
     evidence_class: String,
     county: String,
     step_bps: u64,
+    #[serde(default)]
+    militia: bool,
     groups_source: String,
     nation: Vec<RawNation>,
 }
@@ -112,6 +116,7 @@ impl RawNations {
         Ok(GameNationsPolicy {
             county,
             step_bps: self.step_bps,
+            militia: self.militia,
             nations,
         })
     }

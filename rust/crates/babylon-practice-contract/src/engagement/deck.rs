@@ -7,7 +7,8 @@ use serde::{Deserialize, Serialize};
 
 use super::card::{EngagementCard, EngagementCardKind, EngagementStrength};
 use crate::{
-    ForceKind, MemberRole, OrganizationMemberId, OrganizationRoster, OrganizerInvestigatedWorkplace,
+    FactionTarget, ForceKind, MemberRole, OrganizationMemberId, OrganizationRoster,
+    OrganizerInvestigatedWorkplace,
 };
 
 /// The units of agitation readiness one readiness card stands for.
@@ -344,6 +345,91 @@ pub struct EngagementFileCase {
     pub open: bool,
 }
 
+/// One crew of the county's faction, as the deck reads it (ADR481).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct EngagementFactionCrew {
+    /// The workplace its people come from (`SiteId` bytes).
+    pub site: [u8; 32],
+    pub people: u64,
+    /// Whether the movement has members at the same workplace, whom this crew knows by sight.
+    pub beside_ours: bool,
+}
+
+impl EngagementFactionCrew {
+    /// The identity of the card of the crew from `site`.
+    #[must_use]
+    pub fn card_id(site: &[u8; 32]) -> [u8; 32] {
+        EngagementCard::derive(
+            EngagementCardKind::Militia,
+            site,
+            EngagementStrength::Thin,
+            0,
+        )
+        .id
+    }
+}
+
+/// The county's faction on the other side of the table, where it comes for the movement (ADR481). The police do not
+/// come then.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct EngagementFaction {
+    pub target: FactionTarget,
+    /// Its crews, in workplace order.
+    pub crews: Vec<EngagementFactionCrew>,
+}
+
+/// The most crews a faction brings to one fight, those with the most people.
+///
+/// Designed (Amendment AO): the file cards' cap, so its deck adds no number. (1) Gameplay: one table holds it however
+/// large it grows, and what makes it dangerous is how many workplaces it has. (2) Realism: such a group comes in a few
+/// carloads and not all at once. (3) Effort to principle: it needs where its people live against the fight's place.
+pub const ENGAGEMENT_FACTION_CREWS_MAX: usize = ENGAGEMENT_FILE_CARDS_MAX;
+
+/// A faction's deck, in card-identity order.
+///
+/// - One crew card for each of its largest crews, at most [`ENGAGEMENT_FACTION_CREWS_MAX`]: Street, strength by its
+///   people as a slice's is by its households ([`slice_strength`]).
+/// - Its offer: Word, solid.
+/// - One lookout for each crew that comes from a workplace where the movement has members: Eyes, solid.
+fn faction_deck(side: &EngagementFaction) -> Vec<EngagementCard> {
+    let mut crews = side.crews.clone();
+    crews.sort_by(|left, right| {
+        right
+            .people
+            .cmp(&left.people)
+            .then(left.site.cmp(&right.site))
+    });
+    crews.truncate(ENGAGEMENT_FACTION_CREWS_MAX);
+    let mut deck = vec![EngagementCard::derive(
+        EngagementCardKind::MilitiaOffer,
+        b"the program",
+        EngagementStrength::Solid,
+        0,
+    )];
+    for crew in &crews {
+        let strength = slice_strength(crew.people);
+        let kind = EngagementCardKind::Militia;
+        deck.push(EngagementCard::derive(
+            kind,
+            &crew.site,
+            strength,
+            crew.people,
+        ));
+        if crew.beside_ours {
+            deck.push(EngagementCard::derive(
+                EngagementCardKind::MilitiaLookout,
+                &crew.site,
+                EngagementStrength::Solid,
+                0,
+            ));
+        }
+    }
+    deck.sort_by_key(|card| card.id);
+    deck
+}
+
 /// The State's side of a county, as the deck reads it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -364,6 +450,10 @@ pub struct EngagementStateSide {
     /// most [`ENGAGEMENT_INFORMANT_CARDS_MAX`], in household order.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub informants: Vec<EngagementInformant>,
+    /// The county's faction, where it comes for the movement this period: then the table is its own, and nobody of
+    /// the State's sits at it (ADR481).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub faction: Option<EngagementFaction>,
 }
 
 /// The State's deck, in card-identity order.
@@ -379,8 +469,13 @@ pub struct EngagementStateSide {
 /// - One informant card for each pool City PD runs informants from, at most
 ///   [`ENGAGEMENT_INFORMANT_CARDS_MAX`]: Eyes, strength by the share who would inform
 ///   ([`informant_strength`]), its persons who would.
+///
+/// Where the county's faction comes, the deck is that faction's alone.
 #[must_use]
 pub fn state_deck(side: &EngagementStateSide) -> Vec<EngagementCard> {
+    if let Some(faction) = &side.faction {
+        return faction_deck(faction);
+    }
     let mut deck = Vec::new();
     for index in 0..ENGAGEMENT_PATROLS {
         let mut source = Vec::with_capacity(21);

@@ -18,8 +18,8 @@ use babylon_kernel::H3CellId;
 use serde::{Deserialize, Serialize};
 
 use super::{
-    OrganizerChoice, OrganizerConfig, OrganizerEngagement, OrganizerError, OrganizerOutcome,
-    OrganizerReceipt, OrganizerRefusal, OrganizerState,
+    FactionTarget, OrganizerChoice, OrganizerConfig, OrganizerEngagement, OrganizerError,
+    OrganizerOutcome, OrganizerReceipt, OrganizerRefusal, OrganizerState,
 };
 use crate::{
     CityPdCase, CityPdCaseSource, CityPdCaseStatus, CityPdConfig, EngagementCard,
@@ -160,6 +160,9 @@ pub struct OrganizerEngagementRecord {
     pub progress: Option<EngagementProgress>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub refusal: Option<OrganizerEngagementRefusal>,
+    /// What the county's faction came for, where the fight was with it and not with the State (ADR481).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub faction: Option<FactionTarget>,
 }
 
 impl OrganizerEngagementRecord {
@@ -169,9 +172,21 @@ impl OrganizerEngagementRecord {
         self.progress.as_ref().and_then(EngagementProgress::result)
     }
 
-    /// The members the State took in the engagement, whom it holds in the carceral pipeline.
+    /// The members the State took in the engagement, whom it holds in the carceral pipeline. A faction holds nobody.
     #[must_use]
     pub fn captured_members(&self) -> Vec<OrganizationMemberId> {
+        if self.faction.is_some() {
+            return Vec::new();
+        }
+        self.members_with(EngagementFate::Captured)
+    }
+
+    /// The members a faction beat up in the engagement: those a fight with the State would have cost their freedom.
+    #[must_use]
+    pub fn members_beaten(&self) -> Vec<OrganizationMemberId> {
+        if self.faction.is_none() {
+            return Vec::new();
+        }
         self.members_with(EngagementFate::Captured)
     }
 
@@ -265,6 +280,9 @@ pub fn organizer_movement_deck(
             .filter(|row| row.quiet(period))
             .map(|row| row.member),
     );
+    if let Some(faction) = &state.faction {
+        unavailable.extend(faction.hurt(period));
+    }
     let (captured, sanctuary) =
         state
             .engagement
@@ -365,6 +383,7 @@ pub fn engagement_state_side(
         } else {
             Vec::new()
         },
+        faction: super::faction::faction_side(state, period),
     }
 }
 
@@ -442,6 +461,7 @@ pub fn fight_engagement(
         auto: engagement.auto,
         progress: None,
         refusal: None,
+        faction: state.faction.as_ref().map(|faction| faction.target),
     };
     let setup = match engagement_setup(engagement, deck, state, key) {
         Ok(setup) => setup,
@@ -513,11 +533,16 @@ pub fn apply_engagement(
         }
     }
     let engagement = state.engagement.get_or_insert_with(EngagementBook::default);
-    if result.came_through() && engagement.proven.is_none() {
+    // A fight the county's faction brought is no operation of the State's: it proves the movement where the faction came
+    // for a program and the program stood, and defending yourself is not an attack of your own (ADR481).
+    let proves = record.faction.is_none_or(super::faction::proves);
+    if proves && result.came_through() && engagement.proven.is_none() {
         engagement.proven = Some(record.period);
     }
     let window = u64::try_from(ENGAGEMENT_ULTRA_LEFT_WINDOW).unwrap_or(u64::MAX);
-    engagement.fought.push(record.period);
+    if record.faction.is_none() {
+        engagement.fought.push(record.period);
+    }
     engagement
         .fought
         .retain(|period| period.saturating_add(window) > record.period);

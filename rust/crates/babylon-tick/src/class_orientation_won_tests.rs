@@ -120,6 +120,7 @@ fn movement(provision: u128, concessions: Vec<Concession>) -> Movement {
             .map(|home| (principal(home), provision))
             .collect(),
         concessions,
+        turned_back: None,
     }
 }
 
@@ -142,6 +143,7 @@ fn receipts<'a>(
         movement,
         residents: &[],
         unhoused: &NO_HOMES,
+        offer: None,
     }
 }
 

@@ -10,11 +10,13 @@ use babylon_kernel::clock::CampaignDuration;
 use babylon_material_circuit::AidMandate;
 use babylon_material_circuit::{EmploymentTerms, PayFightWeighings, WorkplaceRow};
 use babylon_practice_contract::CountyReviewConfig;
+use babylon_practice_contract::FactionKind;
 use babylon_practice_contract::OrganizerAgitationTerms;
 use babylon_practice_contract::OrganizerCountyWorkplace;
 use babylon_practice_contract::OrganizerDoctrineTerms;
 use babylon_practice_contract::OrganizerDuesTerms;
 use babylon_practice_contract::OrganizerElectionTerms;
+use babylon_practice_contract::OrganizerFactionTerms;
 use babylon_practice_contract::OrganizerHearingConfig;
 use babylon_practice_contract::OrganizerObservation;
 use babylon_practice_contract::OrganizerOrganizationTerms;
@@ -324,6 +326,7 @@ pub(crate) fn assemble(
         collection: Some(collection),
         county_workplaces: county_workplaces(opening, site, strike),
         county_landlords: super::homes::county_landlords(policy.homes.as_ref()),
+        faction: faction_terms(&policy),
         inquiry_hours: d.inquiry_hours,
         contact_hours: d.contact_hours,
         partner_response_hours: d.partner_response_hours,
@@ -336,6 +339,17 @@ pub(crate) fn assemble(
     babylon_practice_contract::initial_organizer_state(&config)
         .map_err(|_| EconomicCatalogError::Identity)?;
     Ok(config)
+}
+
+/// The militia that acts for the settler program (ADR481), where the county's nations are counted and it can form.
+fn faction_terms(policy: &NationalGamePolicy) -> Option<OrganizerFactionTerms> {
+    policy
+        .nations
+        .as_ref()
+        .filter(|nations| nations.militia)
+        .map(|_| OrganizerFactionTerms {
+            kind: FactionKind::FascistVehicle,
+        })
 }
 
 fn hearing(

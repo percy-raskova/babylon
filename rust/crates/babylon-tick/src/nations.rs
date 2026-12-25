@@ -12,6 +12,8 @@
 //! those hours are, and how much the program takes, is decided by rules in BSL
 //! (`content/scenarios/national/nations.bsl`). A graph with no `NATION` hyperedge reads and writes nothing.
 
+use crate::class_orientation::OfferMade;
+use crate::leaning::Part;
 use crate::material_staffing::{
     self, MaterialStaffingError, StaffingComposition, StaffingEffectContext,
 };
@@ -27,8 +29,8 @@ use babylon_bsl::write_log::CollectingWriteLog;
 use babylon_graph::substrate::{GraphError, GraphSubstrate, HyperedgeId, NodeId};
 use babylon_kernel::currency::Currency;
 use babylon_material_circuit::{
-    CircuitAccounting, FinalDemandPrincipalId, MaterialCircuitError, MaterialCircuitTransition,
-    OrderReceipt, PreferenceClaim, PublicProgramTerms,
+    AccountId, CircuitAccounting, FinalDemandPrincipalId, MaterialCircuitError,
+    MaterialCircuitTransition, OrderReceipt, PreferenceClaim, PublicProgramTerms,
 };
 use babylon_practice_contract::{
     self as practice, CountyReviewError, OrganizerPeriodJournal, OrganizerState,
@@ -327,6 +329,75 @@ impl Nations {
     /// Whom the settler program takes from and pays this period.
     pub(crate) fn claims(&self) -> &[PreferenceClaim] {
         &self.claims
+    }
+
+    /// The settler program's offer as the period closed: the part of each household account's people it is made to, and
+    /// what it would pay each of them a period if it took all of the relief that it can take. `wages` and `dues_bps` are
+    /// what a member's dues are weighed on.
+    ///
+    /// # Errors
+    /// `Arithmetic` past the integers' range.
+    pub(crate) fn offer(
+        &self,
+        transition: &MaterialCircuitTransition,
+        dues_bps: u16,
+    ) -> Result<OfferMade> {
+        let mut own: BTreeMap<FinalDemandPrincipalId, [u64; 3]> = BTreeMap::new();
+        for body in &self.bodies {
+            for member in &body.members {
+                let [all, settler, oppressed] = own.entry(member.principal).or_default();
+                *all += member.own();
+                *settler += if body.settler { member.own() } else { 0 };
+                *oppressed += if body.oppressed { member.own() } else { 0 };
+            }
+        }
+        let mut offer = OfferMade {
+            dues_bps,
+            pays: self.program.is_some_and(|program| program.cut_bps > 0),
+            ..OfferMade::default()
+        };
+        for row in &transition.wage_accruals {
+            if let AccountId::Household(payee) = row.payee {
+                let paid = u128::try_from(row.amount.micro_units())
+                    .map_err(|_| NationsError::Arithmetic)?;
+                *offer.wages.entry(payee).or_default() += paid;
+            }
+        }
+        if let CircuitAccounting::Monetary(economy) = &transition.state.accounting {
+            let programs = &economy.financial.programs;
+            let preference = programs
+                .iter()
+                .find(|program| program.terms == PublicProgramTerms::Preference);
+            let mut pot = 0_u128;
+            for row in &transition.public_programs {
+                let Some(preference) =
+                    preference.filter(|program| program.payer == row.public_account)
+                else {
+                    continue;
+                };
+                let paid =
+                    u128::try_from(row.paid.micro_units()).map_err(|_| NationsError::Arithmetic)?;
+                let [all, _, oppressed] = own.get(&row.recipient).copied().unwrap_or_default();
+                pot += if row.program == preference.key {
+                    paid
+                } else {
+                    paid * u128::from(oppressed) / u128::from(all.max(1))
+                };
+            }
+            let settlers: u64 = own.values().map(|[_, settler, _]| settler).sum();
+            offer.each = pot / u128::from(settlers.max(1));
+        }
+        offer.to = own
+            .into_iter()
+            .map(|(principal, [all, settler, _])| {
+                let part = Part {
+                    part: u128::from(settler),
+                    whole: u128::from(all.max(1)),
+                };
+                (principal, part)
+            })
+            .collect();
+        Ok(offer)
     }
 
     /// The period's end: the counts move with the people, and each figure is written back through the observed

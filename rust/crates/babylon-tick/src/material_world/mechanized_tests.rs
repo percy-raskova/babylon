@@ -55,6 +55,7 @@ fn organizer() -> OrganizerConfig {
         aid_bindings: vec![],
         county_workplaces: Vec::new(),
         county_landlords: Vec::new(),
+        faction: None,
         inquiry_hours: 12,
         contact_hours: 8,
         partner_response_hours: 2,

@@ -1867,6 +1867,44 @@ impl PreparedMaterialWorld {
         ))
     }
 
+    /// Fight the county's faction where it finds the organizer alone (ADR481): the decks of the period's engagement at
+    /// `site`, with the organizer's own card for a hand. None where the deck holds no organizer.
+    ///
+    /// # Errors
+    ///
+    /// `Organizer` when the replay identity cannot key the engagement's dice.
+    pub(crate) fn organizer_found_alone(
+        &self,
+        rng: RngSeedContext<'_>,
+        config: &OrganizerConfig,
+        opening: &OrganizerState,
+        detentions: &PeriodDetentions,
+        site: u64,
+    ) -> Result<Option<OrganizerEngagementRecord>, MaterialWorldError> {
+        let offer = super::engagement::offer(
+            &self.register.state,
+            self.city_pd_opening.as_ref(),
+            &self.forces,
+            rng,
+            self.register.completed_tick,
+            config,
+            opening,
+            &detentions.held_members(),
+            site,
+        )?;
+        Ok(
+            babylon_practice_contract::organizer_alone(site, &offer.deck).map(|engagement| {
+                babylon_practice_contract::fight_engagement(
+                    &engagement,
+                    &offer.deck,
+                    &offer.state,
+                    offer.key,
+                    offer.period,
+                )
+            }),
+        )
+    }
+
     pub(crate) fn resolve_organization_meeting(
         &self,
         inputs: &OrganizationPeriod<'_>,

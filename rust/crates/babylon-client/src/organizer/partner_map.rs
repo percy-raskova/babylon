@@ -20,6 +20,7 @@ use babylon_kernel::geography::CountyGeoid;
 use babylon_persistence::runtime_session::{
     OrganizerAidKind, OrganizerChoice, OrganizerKnownAidPartner,
 };
+use babylon_practice_contract::FactionTarget;
 use bevy::a11y::AccessibilityNode;
 use bevy::input_focus::tab_navigation::TabGroup;
 use bevy::prelude::*;
@@ -47,6 +48,8 @@ pub(super) struct PartnerMarker {
     anchor: Vec3,
     selected: bool,
     food: Option<FoodTag>,
+    /// The militia comes for what this place gives in the period ahead (ADR481).
+    militia: bool,
 }
 
 #[derive(PartialEq, Eq)]
@@ -103,7 +106,23 @@ fn spawn_tag(parent: &mut ChildSpawnerCommands, marker: &PartnerMarker, scope: &
         overflow: Overflow::clip(),
         ..default()
     });
-    let (caption, color) = if let Some(food) = &marker.food {
+    let (caption, color) = if marker.militia {
+        let description = format!("The militia is coming for {}: meet them", marker.name);
+        tag.insert((
+            crate::ui::block(ColorToken::Chrome3),
+            DeclaredSurface::new(crate::decision_surface::SurfaceId::OrganizerWorkspace),
+            ActionButton(OrganizerAction::Follow(DatedLink::new(
+                &scope.session,
+                scope.session.viewed_tick,
+                Destination::Detail(DispatchDestination::Inspector(OrganizerInspector::Contact)),
+            ))),
+            ObserverFocusTarget::action(Some(scope.session.context())),
+            Name::new(description.clone()),
+        ))
+        .entry::<AccessibilityNode>()
+        .and_modify(move |mut node| node.set_label(description));
+        ("The militia ›\nis coming", theme::RED)
+    } else if let Some(food) = &marker.food {
         let description = format!(
             "Read food report from {} · {}",
             marker.name, food.description
@@ -185,6 +204,13 @@ fn partner_marker(
             OrganizerAidKind::Local => MapSymbol::LocalAid,
             OrganizerAidKind::Remote => MapSymbol::RemoteAid,
         },
+        militia: scope
+            .client
+            .view
+            .as_ref()
+            .filter(|view| view.period == scope.session.viewed_tick)
+            .and_then(crate::organizer::militia::coming)
+            == Some(FactionTarget::Program(partner.kind)),
         anchor,
         selected: scope.client.selected_subject
             == Some(OrganizerSubject::AidPartner(partner.actor_id)),
@@ -206,6 +232,7 @@ fn hearing_marker(scope: &Scope, anchors: &CountyAnchors) -> Option<PartnerMarke
         anchor: anchors.county_position(county)?,
         selected: false,
         food: None,
+        militia: false,
     })
 }
 

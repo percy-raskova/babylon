@@ -6,7 +6,9 @@
 #[path = "company_portfolio_bridge.rs"]
 pub(crate) mod portfolios;
 use crate::causal_events::ClosedPay;
-use crate::class_orientation::{self, ClassOrientationError, Movement, OrientationReceipts};
+use crate::class_orientation::{
+    self, ClassOrientationError, Movement, OfferMade, OrientationReceipts,
+};
 use crate::class_reading::{self, ClassReadingError, ClassReceipts};
 use crate::food_stamps::{self, FoodStampsError};
 use crate::homes::{Homes, HomesError};
@@ -33,6 +35,7 @@ use babylon_practice_contract::CountyGovernmentTerms;
 use babylon_practice_contract::PublicVenueHistory;
 use babylon_practice_contract::StateForces;
 use babylon_practice_contract::{EngagementInformant, EngagementSanctuary};
+use babylon_practice_contract::{FactionGround, FactionPlace};
 pub use portfolios::CompanyGraphError;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -178,6 +181,8 @@ pub(crate) struct MaterialBaseClose {
     /// The household pools with persons who would inform for City PD this period (ADR369); empty
     /// unless the graph carries the class layer.
     pub(crate) informants: Vec<EngagementInformant>,
+    /// The county as its faction finds it (ADR481); no workplace unless the graph counts nations.
+    pub(crate) ground: FactionGround,
 }
 
 pub(crate) struct MaterialBaseInputs<'a> {
@@ -566,6 +571,7 @@ impl MaterialBaseInputs<'_> {
         transition: &MaterialCircuitTransition,
         access: &LabourAccess,
         unhoused: &BTreeMap<FinalDemandPrincipalId, (u64, u64)>,
+        offer: Option<&OfferMade>,
     ) -> Result<ClassReadingClose, MaterialBaseError> {
         read_classes(
             graph,
@@ -578,6 +584,7 @@ impl MaterialBaseInputs<'_> {
                 movement: self.movement(transition).as_ref(),
                 unhoused,
                 broken_away: &access.broken_away(self.opening.state()),
+                offer,
             },
         )
     }
@@ -648,8 +655,24 @@ impl MaterialBaseInputs<'_> {
         // class hypergraph (ADR342). Without the class layer this reads and writes nothing.
         let home = Home::read(&access, self.opening.state(), &transition)?;
         let unhoused = homes.as_ref().map(Homes::unhoused).unwrap_or_default();
-        let (mut class_writes, class_hours, sanctuary, informants, transfer) =
-            self.classes(graph, context, &transition, &access, &unhoused)?;
+        let dues = self
+            .opening
+            .organizer_config()
+            .and_then(|config| config.dues)
+            .map_or(0, |dues| dues.share_bps);
+        let offer = nations
+            .as_ref()
+            .map(|nations| nations.offer(&transition, dues))
+            .transpose()?;
+        let (mut class_writes, class_hours, sanctuary, informants, transfer, places) = self
+            .classes(
+                graph,
+                context,
+                &transition,
+                &access,
+                &unhoused,
+                offer.as_ref(),
+            )?;
         class_writes.extend(layer_writes);
         let lives = RegionLife::read(&access, self.opening.state(), &transition, &transfer)?;
         let mut world = self.opening.prepare_transition(
@@ -684,6 +707,10 @@ impl MaterialBaseInputs<'_> {
             class_writes,
             sanctuary,
             informants,
+            ground: FactionGround {
+                places,
+                program_pays: offer.is_some_and(|offer| offer.pays),
+            },
         })
     }
 }
@@ -724,6 +751,7 @@ type ClassReadingClose = (
     Vec<EngagementSanctuary>,
     Vec<EngagementInformant>,
     TransferReading,
+    Vec<FactionPlace>,
 );
 
 /// What stands around the classes as the period closes.
@@ -734,6 +762,8 @@ struct Around<'a> {
     unhoused: &'a BTreeMap<FinalDemandPrincipalId, (u64, u64)>,
     /// The accounts of the regions that broke away.
     broken_away: &'a BTreeSet<AccountId>,
+    /// The settler program's offer, where nations are counted.
+    offer: Option<&'a OfferMade>,
 }
 
 /// The class reading of one closed period, read from the transition's receipts, and how each household group leans
@@ -759,6 +789,7 @@ fn read_classes(
                 Vec::new(),
                 Vec::new(),
                 TransferReading::default(),
+                Vec::new(),
             ));
         }
         (true, Some(ledger)) => ledger,
@@ -808,15 +839,24 @@ fn read_classes(
             movement: around.movement,
             residents: &opening.state().final_demand_principals,
             unhoused: around.unhoused,
+            offer: around.offer,
         },
         &mut memory,
     )
     .map_err(MaterialBaseError::ClassOrientation)?;
     let sanctuary = oriented.sanctuary().to_vec();
     let informants = oriented.informants().to_vec();
+    let found = oriented.found();
     let mut receipts = read.into_audit_receipts();
     receipts.extend(oriented.into_audit_receipts());
-    Ok((receipts, Some(memory), sanctuary, informants, reading))
+    Ok((
+        receipts,
+        Some(memory),
+        sanctuary,
+        informants,
+        reading,
+        found,
+    ))
 }
 
 /// Closed errors at the material session boundary.

@@ -396,6 +396,9 @@ fn append_workplace(
     if let Some(line) = super::pay_cuts::board_line(view, Some(workplace)) {
         let _ = write!(text, "\n{line}");
     }
+    if let Some(line) = super::militia::line(view, workplace) {
+        let _ = write!(text, "\n{line}");
+    }
     append_forecast(text, view, workplace, shown);
 }
 

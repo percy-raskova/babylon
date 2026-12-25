@@ -20,6 +20,7 @@ use super::{
     DoctrineBook, OrganizerDoctrineNotice, OrganizerDoctrinePayment, OrganizerDoctrineReceipt,
     OrganizerDoctrineStudy, OrganizerDoctrineTerms,
 };
+use super::{FactionBook, FactionRecord, OrganizerFactionNotice, OrganizerFactionTerms};
 use super::{
     OrganizationBook, OrganizationContract, OrganizerMeetingNotice, OrganizerMeetingOrder,
     OrganizerMeetingReceipt, OrganizerOrganizationTerms, OrganizerOrganizingDemand,
@@ -150,6 +151,10 @@ pub struct OrganizerConfig {
     /// identity order (ADR430). An empty list is not written.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub county_landlords: Vec<OrganizerCountyLandlord>,
+    /// The faction that acts on the county's people for a program of its own (ADR481). Present only in a campaign
+    /// whose county holds one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub faction: Option<OrganizerFactionTerms>,
     pub inquiry_hours: u64,
     pub contact_hours: u64,
     pub partner_response_hours: u64,
@@ -658,6 +663,10 @@ pub enum OrganizerRefusal {
     /// The campaign has no agitation terms or no organization book, so the organization cannot
     /// fight an engagement (Contact).
     EngagementUnavailable,
+    /// The county's faction broke up this aid last period: the people who come for it stay away for one (ADR481).
+    AidBrokenUp,
+    /// The county's faction beat the organizer up last period, who is laid up for one (ADR481).
+    OrganizerHurt,
     /// The workplace's hex will not hold a unit of readiness for each step the call asks (PER-56).
     ReadinessShort,
     /// The campaign does not play the doctrine tree, so the organization cannot declare a node.
@@ -1030,6 +1039,10 @@ pub struct OrganizerState {
     /// What the public sees of each captured landlord as the period closed, in identity order (ADR430).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub landlords: Vec<OrganizerLandlord>,
+    /// The county's faction: its members, what it does next and what its last fights left (ADR481). Absent until it
+    /// forms.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub faction: Option<FactionBook>,
 }
 
 /// Exact evidence produced by one resolved organizer period.
@@ -1071,6 +1084,9 @@ pub struct OrganizerPeriodJournalEntries {
     /// cost (Contact). Present exactly where an engagement resolved.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub engagement: Option<OrganizerEngagementRecord>,
+    /// What the county's faction did this period (ADR481).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub faction: Option<FactionRecord>,
 }
 
 impl OrganizerPeriodJournalEntries {
@@ -1092,6 +1108,7 @@ impl OrganizerPeriodJournalEntries {
             campaign_payment: None,
             motion: None,
             engagement: None,
+            faction: None,
         }
     }
 
@@ -1118,6 +1135,7 @@ impl OrganizerPeriodJournalEntries {
             && self.campaign_payment.is_none()
             && self.motion.is_none()
             && self.engagement.is_none()
+            && self.faction.is_none()
     }
 
     /// Merge two evidence sets for the same period in causal execution order.
@@ -1317,6 +1335,10 @@ pub struct OrganizerView {
     /// period that closed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pay_cuts: Option<OrganizerPayCuts>,
+    /// The county's faction: where it is, what it comes for next and what it last did (ADR481). Absent until it
+    /// forms.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub faction: Option<OrganizerFactionNotice>,
 }
 
 impl OrganizerView {

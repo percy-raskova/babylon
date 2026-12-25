@@ -724,6 +724,15 @@ pub(super) fn bulletin(scope: &Scope) -> Bulletin {
         .view
         .as_ref()
         .filter(|view| view.period == dispatch.period);
+    bulletin.tell_all(&live.map(super::militia::news).unwrap_or_default());
+    if live.and_then(super::militia::coming).is_some() {
+        bulletin.link(
+            &scope.session,
+            dispatch.period,
+            super::contact::TITLE.into(),
+            Destination::Detail(DispatchDestination::Inspector(OrganizerInspector::Contact)),
+        );
+    }
     bulletin.tell_all(&live.map(super::strike_sites::won_news).unwrap_or_default());
     if let Some(news) = live.and_then(super::strike_fund::paid_news) {
         bulletin.tell(&news);

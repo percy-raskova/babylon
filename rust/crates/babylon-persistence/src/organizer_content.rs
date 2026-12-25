@@ -126,6 +126,7 @@ pub(crate) fn config(
         time_binding: OrganizerTimeBindingMode::FixedTimeControl,
         county_workplaces: Vec::new(),
         county_landlords: Vec::new(),
+        faction: None,
         inquiry_hours: d.inquiry_hours,
         contact_hours: d.contact_hours,
         partner_response_hours: d.partner_response_hours,

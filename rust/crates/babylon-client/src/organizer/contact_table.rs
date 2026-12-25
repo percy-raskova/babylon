@@ -4,7 +4,7 @@
 //! A press on a card in the deck loads it or takes it out of the hand, and a press on a card in a sealed
 //! hand plays it.
 
-use super::contact::{self, ContactControl, ContactStage, ContactTable, QUESTION};
+use super::contact::{self, ContactControl, ContactStage, ContactTable, Them, QUESTION};
 use super::contact_tips::Rule;
 use super::table_room::{self, TableRoom};
 use super::ui::{self, ActionButton, DetailControls, OrganizerAction, TextPart};
@@ -99,7 +99,10 @@ fn picture(prints: &ContactPrints, kind: EngagementCardKind) -> ImageNode {
         EngagementCardKind::Dossier => (0.0, 2.0),
         EngagementCardKind::Narrative => (1.0, 2.0),
         EngagementCardKind::Qrf => (2.0, 2.0),
-        EngagementCardKind::Informant => (3.0, 2.0),
+        // The militia's cards borrow the nearest print until they are drawn: men in the street, a story, a watcher.
+        EngagementCardKind::Militia => (2.0, 2.0),
+        EngagementCardKind::MilitiaOffer => (1.0, 2.0),
+        EngagementCardKind::Informant | EngagementCardKind::MilitiaLookout => (3.0, 2.0),
     };
     let corner = Vec2::new(column, row) * PRINT;
     let mut image = ImageNode::new(prints.0.clone());
@@ -361,8 +364,12 @@ impl Deal<'_> {
         heading(felt, QUESTION, 22.0);
         felt.spawn(ui::text(
             format!(
-                "{place} · period {} · against City PD. Press a card to load it. Press it again to take it out.",
-                self.offer.period
+                "{place} · period {} · against {}. Press a card to load it. Press it again to take it out.",
+                self.offer.period,
+                match Them::of(self.offer) {
+                    Them::State => "City PD",
+                    Them::Militia => Them::Militia.name(),
+                }
             ),
             14.0,
             theme::GRAY,
@@ -461,7 +468,7 @@ impl Deal<'_> {
             });
         match &progress.status {
             EngagementStatus::AwaitingMovement { open, .. } => self.own_hand(felt, open),
-            EngagementStatus::Finished(result) => outcome(felt, result),
+            EngagementStatus::Finished(result) => outcome(felt, result, self.offer),
         }
     }
 
@@ -477,13 +484,14 @@ impl Deal<'_> {
             })
             .collect();
         let seen = progress.state_hand_visible();
+        let them = Them::of(self.offer);
         felt.spawn(lay_out::high(lay_out::rank(8.0), CARD_HEIGHT * BACK_SCALE))
             .with_children(|hand| {
                 hand.spawn(ui::text(
                     if seen {
-                        "We hold Eyes:\nthe State's hand"
+                        format!("We hold Eyes:\n{}'s hand", them.name())
                     } else {
-                        "The State's hand,\nface down"
+                        format!("{}'s hand,\nface down", them.leads())
                     },
                     14.0,
                     theme::GRAY,
@@ -591,7 +599,7 @@ impl Deal<'_> {
                 if !progress.turns.iter().any(played) {
                     cards.spawn(ui::text(
                         match side {
-                            EngagementSide::State => "The State",
+                            EngagementSide::State => Them::of(self.offer).leads(),
                             EngagementSide::Movement => "Ours",
                         },
                         13.0,
@@ -674,7 +682,11 @@ impl Deal<'_> {
 const BACK_SCALE: f32 = 0.3;
 
 /// How the fight came out: a stamp, and what it means in words.
-fn outcome(felt: &mut ChildSpawnerCommands, result: &EngagementResult) {
+fn outcome(
+    felt: &mut ChildSpawnerCommands,
+    result: &EngagementResult,
+    offer: &OrganizerEngagementOffer,
+) {
     let color = match result.outcome {
         EngagementOutcome::Clean => theme::GREEN,
         EngagementOutcome::Costly => theme::YELLOW,
@@ -698,8 +710,16 @@ fn outcome(felt: &mut ChildSpawnerCommands, result: &EngagementResult) {
             });
             row.spawn(lay_out::filling(lay_out::file(6.0)))
                 .with_children(|words| {
-                    words.spawn(ui::text(contact::proof_line(result), 16.0, theme::PAPER));
-                    words.spawn(ui::text(contact::outcome_lines(result), 14.0, theme::GRAY));
+                    words.spawn(ui::text(
+                        contact::proof_line(result, offer.state.faction.as_ref()),
+                        16.0,
+                        theme::PAPER,
+                    ));
+                    words.spawn(ui::text(
+                        contact::outcome_lines(result, Them::of(offer)),
+                        14.0,
+                        theme::GRAY,
+                    ));
                 });
         });
 }
@@ -722,7 +742,7 @@ pub(super) fn paint_rail(
         |offer| {
             let table = &client.contact;
             match (table.stage, table.progress(offer, false)) {
-                (ContactStage::Fighting, Some(progress)) => standing(&progress),
+                (ContactStage::Fighting, Some(progress)) => standing(&progress, Them::of(offer)),
                 _ => format!(
                     "{}\n\nA sealed hand is final, with no starting over.",
                     contact::state_words(offer)
@@ -736,7 +756,7 @@ pub(super) fn paint_rail(
 }
 
 /// The three rounds with whose each was, whose move it is, and the odds the State last drew from.
-fn standing(progress: &EngagementProgress) -> String {
+fn standing(progress: &EngagementProgress, them: Them) -> String {
     let now = match &progress.status {
         EngagementStatus::AwaitingMovement { round, .. } => Some(*round),
         EngagementStatus::Finished(_) => None,
@@ -748,18 +768,18 @@ fn standing(progress: &EngagementProgress) -> String {
             .iter()
             .find_map(|(decided, won)| (*decided == round).then_some(*won));
         let stands = match won {
-            Some(true) => "ours",
-            Some(false) => "the State's",
-            None if now == Some(round) => "our move",
-            None => "to come",
+            Some(true) => "ours".to_owned(),
+            Some(false) => format!("{}'s", them.name()),
+            None if now == Some(round) => "our move".to_owned(),
+            None => "to come".to_owned(),
         };
         words.push_str(round.label());
         words.push_str(" · ");
-        words.push_str(stands);
+        words.push_str(&stands);
         words.push('\n');
     }
     words.push('\n');
-    contact::append_last_draw(&mut words, progress);
+    contact::append_last_draw(&mut words, progress, them);
     if now.is_some() {
         words.push_str(
             "\nPress a card to play it. Pass to wait out the round. A pass in Approach refuses battle.",

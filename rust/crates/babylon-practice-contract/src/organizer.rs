@@ -14,6 +14,8 @@ mod campaign;
 pub use campaign::*;
 mod doctrine;
 pub use doctrine::*;
+mod faction;
+pub use faction::*;
 mod hearing;
 pub use hearing::*;
 

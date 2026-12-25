@@ -2165,6 +2165,39 @@ fn fight_engagement(
     Ok(())
 }
 
+/// Close the period of the county's faction (ADR481), after the organization's own: fight whom it finds alone, and keep
+/// what it did and what it does next. Nothing in a campaign without one.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "the faction's close reads the engagement's inputs and the county by name"
+)]
+fn close_faction(
+    candidate: &crate::material_world::PreparedMaterialWorld,
+    rng: babylon_kernel::replay::RngSeedContext<'_>,
+    config: &babylon_practice_contract::OrganizerConfig,
+    opening: &OrganizerState,
+    detentions: &PeriodDetentions,
+    ground: &babylon_practice_contract::FactionGround,
+    next: &mut OrganizerState,
+    journal: &mut OrganizerPeriodJournal,
+) -> Result<(), String> {
+    let Some(entry) = journal.periods.last_mut() else {
+        return Ok(());
+    };
+    let site = config
+        .agitation
+        .as_ref()
+        .map(|agitation| agitation.workplace_cell)
+        .filter(|_| babylon_practice_contract::faction_finds_organizer(opening, entry));
+    let alone = site
+        .map(|site| candidate.organizer_found_alone(rng, config, opening, detentions, site))
+        .transpose()
+        .map_err(|error| format!("engagement refused: {error}"))?
+        .flatten();
+    babylon_practice_contract::close_faction(config, next, entry, ground, alone.as_ref());
+    Ok(())
+}
+
 /// The organizer's acts the public venue publishes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum PublicAct {
@@ -2473,6 +2506,8 @@ where
     // (ADR369).
     let mut sanctuary = Vec::new();
     let mut informants = Vec::new();
+    // The county as its faction finds it when the period closes (ADR481).
+    let mut ground = babylon_practice_contract::FactionGround::default();
     let organizer_catalog = material_base.as_ref().map(|inputs| inputs.catalog);
     // The material cycle takes the inputs; the county's period after it still reads the
     // Commission's terms (ADR364).
@@ -2548,6 +2583,7 @@ where
             audit_receipts.extend(close.class_writes);
             sanctuary = close.sanctuary;
             informants = close.informants;
+            ground = close.ground;
             material = Some(close.world);
             per_rule_considered.push((id.clone(), 1));
             per_rule_fired.push((id.clone(), 1));
@@ -2725,6 +2761,18 @@ where
                         config,
                         opening,
                         &detentions,
+                        &mut next,
+                        &mut journal,
+                    )
+                    .map_err(|message| transaction_error(identity, message))?;
+                    // The county's faction does what it had picked and picks its next act (ADR481).
+                    close_faction(
+                        candidate,
+                        identity.rng_seed(),
+                        config,
+                        opening,
+                        &detentions,
+                        &ground,
                         &mut next,
                         &mut journal,
                     )

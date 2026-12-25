@@ -342,6 +342,13 @@ pub fn validate_organizer_state(state: &OrganizerState) -> Result<(), OrganizerE
             return Err(OrganizerError::InvalidState);
         }
     }
+    if state
+        .faction
+        .as_ref()
+        .is_some_and(|book| !super::faction::sound(book, state.period))
+    {
+        return Err(OrganizerError::InvalidState);
+    }
     super::aid::validate_aid_state(state)?;
     super::organization::validate_book_shape(state)?;
     super::agitation::validate_book_shape(state)?;
@@ -1009,6 +1016,7 @@ pub fn initial_organizer_state(config: &OrganizerConfig) -> Result<OrganizerStat
         engagement: None,
         tenant_act: None,
         landlords: vec![],
+        faction: None,
     })
 }
 
@@ -1354,6 +1362,7 @@ pub fn organizer_view(
             .as_ref()
             .map_or_else(Vec::new, |book| book.contracts.clone()),
         pay_cuts: None,
+        faction: super::faction::notice(config, state, journal),
         total_observation_count,
         observations,
         total_receipt_count,
@@ -1452,6 +1461,7 @@ fn choice_refusal(
     resolves_period: u64,
 ) -> Option<OrganizerRefusal> {
     super::organization::order_refusal(state, &command.meeting)
+        .or_else(|| super::faction::refusal(state, command.choice, resolves_period))
         .or_else(|| scheduled_choice_refusal(config, command.choice, resolves_period))
         .or_else(|| super::doctrine::refusal(config, state, command.choice))
         .or_else(|| strike_refusal(config, state, command.choice))

@@ -154,7 +154,7 @@ pub struct OrganizerSnapshot {
     pub engagement: Option<OrganizerEngagementOffer>,
 }
 
-/// How one fight with the State ended (Contact), from the period's journal.
+/// How one fight ended (Contact), from the period's journal.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct OrganizerFight {
@@ -162,6 +162,9 @@ pub struct OrganizerFight {
     /// The H3 cell index of the hex it was fought at.
     pub site: u64,
     pub result: EngagementResult,
+    /// Whether the militia was on the other side, and not the State (ADR481).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub militia: bool,
 }
 
 /// What an engagement at one site would be dealt in the next period (Contact): the movement's
@@ -649,6 +652,7 @@ pub(crate) fn fight_history(
                 period: record.period,
                 site: record.site,
                 result: record.result()?.clone(),
+                militia: record.faction.is_some(),
             })
         })
         .collect()

@@ -545,7 +545,7 @@ const fn practice_text(choice: OrganizerChoice) -> &'static str {
         OrganizerChoice::Canvass { .. } => "Canvass the neighbourhood's doors",
         OrganizerChoice::SendMembers { .. } => "Send the members' contact hours",
         OrganizerChoice::MoveBill { .. } => "Move a bill from the organization's seat",
-        OrganizerChoice::Engage(_) => "Meet the State in the street",
+        OrganizerChoice::Engage(_) => "Meet them in the street",
     }
 }
 

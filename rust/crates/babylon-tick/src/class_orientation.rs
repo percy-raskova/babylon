@@ -56,8 +56,9 @@ use babylon_material_circuit::{
     UnitId, WithheldReceipt,
 };
 use babylon_practice_contract::{
-    CityPdOutcome, EngagementInformant, EngagementSanctuary, ForceKind, OrganizationBook,
-    OrganizationMemberId, OrganizerPeriodJournal, OrganizerState, StateForces, StrikeLine,
+    CityPdOutcome, EngagementInformant, EngagementSanctuary, FactionPlace, ForceKind,
+    OrganizationBook, OrganizationMemberId, OrganizerPeriodJournal, OrganizerState, StateForces,
+    StrikeLine,
 };
 use std::collections::BTreeMap;
 use std::fmt::Formatter;
@@ -205,6 +206,8 @@ pub struct Movement {
     pub provision: BTreeMap<FinalDemandPrincipalId, u128>,
     /// The raises its strikes won, from its book's contracts.
     pub concessions: Vec<Concession>,
+    /// The people it had met at a workplace whom the county's faction turned back last period (ADR481).
+    pub turned_back: Option<(SiteId, u64)>,
 }
 
 impl Movement {
@@ -261,6 +264,11 @@ impl Movement {
                 .as_ref()
                 .is_some_and(|engagement| engagement.proven.is_some()),
             concessions: Concession::of_book(book),
+            turned_back: state
+                .faction
+                .as_ref()
+                .and_then(|faction| faction.turned_back)
+                .map(|crew| (SiteId::from_bytes(crew.site), crew.people)),
             ..Self::default()
         };
         for member in book.roster.members() {
@@ -370,6 +378,34 @@ pub struct OrientationReceipts<'a> {
     /// Each group's households with no home, out of all its households, where the graph holds a place's homes
     /// (ADR430).
     pub unhoused: &'a BTreeMap<FinalDemandPrincipalId, (u64, u64)>,
+    /// The settler program's offer in the county whose nations are counted; none without them (ADR480).
+    pub offer: Option<&'a OfferMade>,
+}
+
+/// The settler program's offer as a period closed: whom it is made to and what it is worth to them (R2 of ADR367).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct OfferMade {
+    /// The part of each household group's people that it is made to.
+    pub to: BTreeMap<FinalDemandPrincipalId, Part>,
+    /// What it would pay each of them a period, in micro-units.
+    pub each: u128,
+    /// What each household group was paid in wages, in micro-units.
+    pub wages: BTreeMap<FinalDemandPrincipalId, u128>,
+    /// A member's dues, as a share of their pay in basis points.
+    pub dues_bps: u16,
+    /// Whether the program is law and pays already.
+    pub pays: bool,
+}
+
+impl OfferMade {
+    /// Whether it is worth more to one of the `waged` people of `principal` than a member's dues would cost them.
+    fn worth_joining_for(&self, principal: FinalDemandPrincipalId, waged: u64) -> bool {
+        let wages = self.wages.get(&principal).copied().unwrap_or(0);
+        self.each
+            .saturating_mul(10_000)
+            .saturating_mul(u128::from(waged.max(1)))
+            > wages.saturating_mul(u128::from(self.dues_bps))
+    }
 }
 
 /// Closed refusals of the class orientation.
@@ -648,10 +684,58 @@ fn provided_for(
     Ok(u64::try_from(covered).unwrap_or(members).min(members))
 }
 
-/// The part of the people of `principal` to whom the fascist program is made. It offers what the transfer paid, to
-/// everyone who lived off it, until nations are counted (ADR367); the one place that says who it leaves out.
-const fn offered_to(_principal: FinalDemandPrincipalId) -> Part {
-    Part::ALL
+/// The part of the people of `principal` to whom the fascist program is made: those of the Settler nation, where the
+/// group's nations are counted (R2 of ADR367). Where they are not, in the rest of the country, it is everyone who lived
+/// off the transfer. The one place that says who it leaves out.
+fn offered_to(principal: FinalDemandPrincipalId, offer: Option<&OfferMade>) -> Part {
+    offer
+        .and_then(|offer| offer.to.get(&principal).copied())
+        .unwrap_or(Part::ALL)
+}
+
+/// Add one household group's people at each workplace to what the county's faction finds there (ADR481): those at work,
+/// those who took the offer and gain more by it than a member's dues, and those of the offered whom the movement met.
+fn find_people(
+    found: &mut BTreeMap<SiteId, FactionPlace>,
+    principal: FinalDemandPrincipalId,
+    offer: &OfferMade,
+    stake: &HouseholdStake,
+    leaning: &GroupLeaning,
+    (memory, workers): (&ClassHoursRegister, &Workers),
+) {
+    let Some(offered) = offer.to.get(&principal).copied() else {
+        return;
+    };
+    let waged = stake.at_work.values().map(|crew| crew.waged()).sum();
+    let took = if offer.worth_joining_for(principal, waged) {
+        leaning.holding.fascist
+    } else {
+        0
+    };
+    let took = Part {
+        part: u128::from(took),
+        whole: u128::from(leaning.holding.people().max(1)),
+    };
+    for (site, crew) in &stake.at_work {
+        let all = workers.get(site).copied().unwrap_or(0);
+        let met = memory
+            .workplaces
+            .get(site)
+            .map_or(0, crate::material_world::WorkplaceMemory::met_in_a_year);
+        let met = Part {
+            part: u128::from(met),
+            whole: u128::from(all.max(1)),
+        };
+        let place = found.entry(*site).or_insert(FactionPlace {
+            site: site.as_bytes(),
+            workers: all,
+            open: 0,
+            met: 0,
+        });
+        let holding = crew.over.saturating_add(crew.own);
+        place.open = place.open.saturating_add(took.of(holding));
+        place.met = place.met.saturating_add(met.of(offered.of(holding)));
+    }
 }
 
 /// The people at work at each workplace.
@@ -683,6 +767,11 @@ fn meet_at_work(
         memory.workplaces.entry(site).or_default();
     }
     let nobody = BTreeMap::new();
+    if let Some((site, people)) = movement.and_then(|movement| movement.turned_back) {
+        if let Some(place) = memory.workplaces.get_mut(&site) {
+            leaning::turn_back(place, people);
+        }
+    }
     memory.workplaces.retain(|site, place| {
         let meeting = Meeting {
             reached: movement.map_or(0, |movement| movement.reached_at(*site)),
@@ -717,9 +806,16 @@ pub struct ClassOrientationEffects {
     leanings: BTreeMap<NodeId, GroupLeaning>,
     sanctuary: Vec<EngagementSanctuary>,
     informants: Vec<EngagementInformant>,
+    found: BTreeMap<SiteId, FactionPlace>,
 }
 
 impl ClassOrientationEffects {
+    /// The workplaces of the county's people as its faction finds them, in workplace order (ADR481); none where no
+    /// nations are counted.
+    #[must_use]
+    pub fn found(&self) -> Vec<FactionPlace> {
+        self.found.values().copied().collect()
+    }
     #[must_use]
     pub fn audit_receipts(&self) -> &[AuditReceipt] {
         &self.audit_receipts
@@ -1088,9 +1184,20 @@ pub fn apply_class_orientation(
             won: won.get(&principal).copied().unwrap_or(0),
             provided_for: provided_for(receipts.movement, principal, &standing, &group)?,
             proven: receipts.movement.is_some_and(Movement::has_proven_itself),
-            offered: offered_to(principal),
+            offered: offered_to(principal, receipts.offer),
         };
         let leaning = leaning::lean(&showing, memory.groups.entry(principal).or_default());
+        if let Some(offer) = receipts.offer {
+            let people = (&*memory, &workers);
+            find_people(
+                &mut effects.found,
+                principal,
+                offer,
+                stake,
+                &leaning,
+                people,
+            );
+        }
         let rent = Currency::from_micro_units(
             i128::try_from(standing.rent_share).map_err(|_| ClassOrientationError::Arithmetic)?,
         );

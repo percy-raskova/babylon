@@ -255,9 +255,7 @@ pub(super) fn law_line(page: &CountyGovernmentPage, line: &LawLine) -> String {
         enacting_words(&line.row.enacting_act)
     );
     if !line.read_by_economy {
-        text.push_str(
-            "\n  The economy does not read this row yet: it changes no figure of the game.",
-        );
+        text.push_str("\n  This law is on the books, but nothing in the game follows it yet.");
     }
     text
 }

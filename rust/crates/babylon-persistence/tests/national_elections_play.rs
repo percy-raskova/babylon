@@ -892,7 +892,7 @@ fn debt_line(live: &Live, public: PublicAccountId) -> String {
                 format!(
                     "cash {} receipts {} owed {} rate {} skips {} protects {:?} sold {} due {} paid {} force {}/{}",
                     m(cash),
-                    m(book.receipts.micro_units()),
+                    m(book.receipts().micro_units()),
                     m(book.owed().map_or(0, Currency::micro_units)),
                     book.rate_bps,
                     book.skips_in_year(),

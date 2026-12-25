@@ -17,8 +17,9 @@ pub const ADJUSTMENT_RULES: [AdjustmentRule; 7] = [
 ];
 
 /// The makers of machines a home process gets a way to where the scenario names no number of its own: any
-/// maker fills an order (`equipment_from_any_maker`), so a buyer needs makers to choose among (PER-379).
-pub const ADJUSTED_EQUIPMENT_MAKERS: u8 = 3;
+/// maker fills an order (`equipment_from_any_maker`), so a buyer needs makers to choose among (PER-379). It is the
+/// most a scenario may name: with three, orders waited at short makers while others' machines stood unsold.
+pub const ADJUSTED_EQUIPMENT_MAKERS: u8 = 8;
 
 /// The makers of a stored good a buyer in a county gets a way to, those it was dealt among them: the nearest to it
 /// (ADR392 B13). It is the count that ADR466 gives the makers of machines.
@@ -32,7 +33,7 @@ pub const ADJUSTED_GOODS_MAKERS: u8 = 8;
 /// worked, so a struck workplace does not pay for services no one is at work to use (PER-395), and workplaces'
 /// standing orders for services served before anyone bids, so no workplace is outbid for its inputs (PER-395), and
 /// employers who move pay by a step: a cut where the workplace loses money and seekers would take its jobs, a
-/// raise where it cannot fill them (ADR323 PF4, PER-385), makers who close the gap to their buffer in parts
+/// raise where it cannot fill them and loses none (ADR323 PF4 and ADR474, PER-385), makers who close the gap to their buffer in parts
 /// (ADR379), owners who restart a stopped workplace at the size they can pay (ADR380), operating grants that cover
 /// a provider's shortfall alone, the rest of a public account's budget offered to its household support, and
 /// owners paid without a period cap (ADR381), and workplaces that save for a machine only what they still lack
@@ -59,6 +60,7 @@ pub fn adjust_market_clearing(policy: &mut MarketClearingPolicy) {
     policy.restock_soonest_maker_first = true;
     policy.public_budgets_spend_idle_cash = true;
     policy.restart_reads_every_supplier = true;
+    policy.restart_counts_orders_and_idle_machines = true;
     policy.restart_prices_unoffered_input_free = true;
     policy.owners_put_in_wages = true;
     policy.equipment_on_order_at_opening = true;
@@ -66,6 +68,7 @@ pub fn adjust_market_clearing(policy: &mut MarketClearingPolicy) {
     policy.merchants_plan_held_back = true;
     policy.equipment_ordered_ahead = true;
     policy.services_follow_hours_worked = true;
+    policy.hiring_reads_refused_services = true;
     policy.services_serve_workplaces_first = true;
     policy.limits_share_the_margin = true;
     policy.employers_move_pay = true;
@@ -77,4 +80,5 @@ pub fn adjust_market_clearing(policy: &mut MarketClearingPolicy) {
     policy.households_budget_each_want = true;
     policy.households_limit_each_unit = true;
     policy.hands_go_where_they_pay = true;
+    policy.equipment_soonest_maker_first = true;
 }

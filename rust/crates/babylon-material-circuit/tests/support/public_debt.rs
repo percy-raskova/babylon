@@ -39,6 +39,7 @@ fn terms() -> PublicDebtTerms {
         bound_periods: 2,
         opening_debt: Currency::from_micro_units(0),
         borrowers: vec![PublicDebtBorrower {
+            passes_on: true,
             account: super::treasury(),
             lenders: vec![super::site()],
         }],
@@ -65,6 +66,7 @@ fn policy(good: GoodId, unit: UnitId, debt: bool) -> MarketClearingPolicy {
         restock_soonest_maker_first: false,
         public_budgets_spend_idle_cash: false,
         restart_reads_every_supplier: false,
+        restart_counts_orders_and_idle_machines: false,
         restart_prices_unoffered_input_free: false,
         owners_put_in_wages: false,
         equipment_on_order_at_opening: false,
@@ -75,6 +77,7 @@ fn policy(good: GoodId, unit: UnitId, debt: bool) -> MarketClearingPolicy {
         mechanization: Vec::new(),
         mechanization_industries: Vec::new(),
         services_follow_hours_worked: false,
+        hiring_reads_refused_services: false,
         services_serve_workplaces_first: false,
         bills_between_businesses: false,
         limits_share_the_margin: false,
@@ -88,6 +91,7 @@ fn policy(good: GoodId, unit: UnitId, debt: bool) -> MarketClearingPolicy {
         households_budget_each_want: false,
         households_limit_each_unit: false,
         hands_go_where_they_pay: false,
+        equipment_soonest_maker_first: false,
         public_debt: debt.then(terms),
         household_shares: Vec::new(),
         seller_reaches: Vec::new(),
@@ -199,7 +203,7 @@ fn world(given: &World, debt: bool) -> (MaterialCatalog, MaterialCircuitState) {
     if debt {
         let mut book = DebtBook::opening(super::treasury(), &terms());
         book.protects = given.protects;
-        book.receipts = money(dollars(given.receipts));
+        book.year = vec![money(dollars(given.receipts))];
         book.claims = given
             .claim
             .map(|(principal, arrears, due)| DebtClaim {
@@ -386,6 +390,41 @@ fn cash_above_one_period_of_rows_repays_principal() {
         "a claim repaid whole is gone"
     );
     assert_eq!(total(&t.state), total(&state), "money is exact");
+}
+
+/// ADR471 G5: once it has paid, an account that owes nothing holds no more than one period of its rows. All it holds
+/// beyond that and the rows it pays goes to its households. An account that owes repays first and passes nothing on.
+#[test]
+fn an_account_that_owes_nothing_passes_on_what_it_holds_beyond_its_rows() {
+    let relief = |claim, public_cash, passes_on| {
+        let given = World {
+            lender_cash: 100,
+            public_cash,
+            receipts: 40,
+            claim,
+            protects: DebtOrder::Creditors,
+        };
+        let (mut catalog, state) = world(&given, true);
+        catalog = super::resealed(catalog, |d| {
+            let market = d.market_clearing.as_mut().expect("the world has a market");
+            market.public_grants_cover_shortfalls = true;
+            let debt = market.public_debt.as_mut().expect("the world has debt");
+            debt.borrowers[0].passes_on = passes_on;
+        });
+        let t = advance(&catalog, &state);
+        assert_eq!(total(&t.state), total(&state), "money is exact");
+        paid(&t)
+    };
+    // The workplace holds all it needs, so it asks for no grant. The other rows take 30, and 40 stay.
+    let free = |public_cash| relief(None, public_cash, true);
+    assert_eq!(free(200)[1], -1, "no grant is asked for");
+    assert_eq!(free(200)[3], dollars(5 + 130), "all beyond 30 and 40");
+    assert_eq!(free(74)[3], dollars(9), "4 beyond them");
+    assert_eq!(free(60)[3], dollars(5), "nothing beyond them");
+    let owes = Some((50, 0, 0));
+    assert_eq!(relief(owes, 200, true)[3], dollars(5), "it repays first");
+    let county = relief(None, 200, false);
+    assert_eq!(county[3], dollars(5), "a county pays its lines and no more");
 }
 
 #[test]

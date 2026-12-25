@@ -47,6 +47,13 @@ ADR373_the_game_opens_fitted_to_its_own_world:
     R3. The table is recorded again, and its pin moved, whenever the opening's
     numbers, the economy abroad or the game's rules change what households
     ask for on day one.
+
+    R4. (Added 2026-12-25, PER-405.) A test plays the first period on the
+    committed table and fails when a product's total or the households' money,
+    in the counties or abroad, is more than 1% from it: twice what the
+    recorder may leave. R3 had been missed since food aid, food stamps, rent
+    and the public offices' pay came in: leisure in the counties stood 4.5%
+    off in one period and 6.2% once the record had settled.
   measured: |
     Read with ADR373, ADR374 and ADR375 together, on the real tick, nobody
     acting, under the three session names of ADR343. `adjusted/tick-third`
@@ -68,6 +75,9 @@ ADR373_the_game_opens_fitted_to_its_own_world:
       national_household_units: the_game_opens_from_the_demand_of_its_own_world
       (the committed table is the recorder's text and the game reads it) and
       record_game_opening_demand (the recorder, run by name).
+    - >-
+      national_household_units:
+      the_committed_demand_is_what_the_game_s_first_period_buys (R4).
   related:
     - ADR327_shared_custom_now_own_pace_agencies_as_agents
     - ADR328_dice_for_actors_shared_custom_approved_agencies_framed

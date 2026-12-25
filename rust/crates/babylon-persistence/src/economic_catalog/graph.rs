@@ -6,7 +6,7 @@ use crate::national_economy::companies::CompanyCapture;
 use crate::national_economy::homes::HomesOpening;
 use crate::national_economy::street::StreetOpening;
 use crate::national_economy::{
-    self, GameAbroadPolitics, NationalAidCapture, NationalSupportClaimant,
+    self, GameAbroadPolitics, GameLand, NationalAidCapture, NationalSupportClaimant,
 };
 use babylon_bsl::scenario_seed::{
     EdgeSeed, GraphSeed, HyperedgeSeed, MemberSeed, NodeSeed, SeedAttribute, SeedValue,
@@ -128,6 +128,7 @@ fn region_nodes(
                     attribute(labour_access::SHIPPED_GRAMS, 0)?,
                     attribute(labour_access::LIMITED, 0)?,
                     attribute(labour_access::LIMIT_GRAMS, 0)?,
+                    attribute(labour_access::PROFITS_STAY, 0)?,
                     attribute(labour_access::PERSONS, 0)?,
                     attribute(labour_access::HOURS_GIVEN, 0)?,
                     attribute(labour_access::HOURS_BACK, 0)?,
@@ -231,34 +232,11 @@ fn land_rows(
         let place = land.places[&code];
         let batches: Vec<_> = farms.iter().map(|(_, batches)| *batches).collect();
         let key = farmland::land_key(scope, code);
-        let one = FACTOR_ONE_PPB;
         nodes.push(node(
             scope,
             &key,
             farmland::LAND,
-            vec![
-                attribute(farmland::CODE, code)?,
-                attribute(farmland::ACRES, place.acres)?,
-                attribute(farmland::OPEN_WEAR, place.open_wear_ppm)?,
-                attribute(farmland::FORMED_POUNDS, place.formed_pounds)?,
-                attribute(farmland::FARM_SHARE_BPS, land.farm_share_bps.into())?,
-                attribute(farmland::PACE, land.pace_ppb.into())?,
-                attribute(farmland::YIELD_LOSS_BPS, land.yield_loss_bps.into())?,
-                attribute(farmland::SOIL, one)?,
-                attribute(farmland::HOURS_FACTOR, one)?,
-                attribute(farmland::TONS_LOST, 0)?,
-                attribute(farmland::TONS_LOST_FOR_OTHERS, 0)?,
-                attribute(farmland::OPEN_BATCHES, batches.iter().sum())?,
-                attribute(farmland::BATCHES, 0)?,
-                attribute(farmland::MADE, 0)?,
-                attribute(farmland::SENT_ABROAD, 0)?,
-                attribute(farmland::OPEN_HOURS, work[&code])?,
-                attribute(farmland::HAND_YIELD, hand_yield)?,
-                attribute(farmland::COMMON_HOURS, 0)?,
-                attribute(farmland::COMMON_FOOD, 0)?,
-                attribute(farmland::TONS_KEPT, 0)?,
-                attribute(farmland::ACRES_KEPT, 0)?,
-            ],
+            land_fields(code, land, batches.iter().sum(), work[&code], hand_yield)?,
         )?);
         let land_name = local(scope, &key)?;
         let mut members = vec![MemberSeed::bare(land_name)];
@@ -276,6 +254,48 @@ fn land_rows(
         });
     }
     Ok((nodes, hyperedges))
+}
+
+/// One place's land as the game opens: whole soil and full wells, and nothing yet made on it. Its farms were planned
+/// to make `open_batches` in `open_hours` a period.
+fn land_fields(
+    code: u64,
+    land: &GameLand,
+    open_batches: u64,
+    open_hours: u64,
+    hand_yield: u64,
+) -> Result<Vec<SeedAttribute>> {
+    let place = land.places[&code];
+    // Where no stock is published, nothing is pumped from it and no harvest waits on it.
+    let wells = place.wells.unwrap_or_default();
+    let one = FACTOR_ONE_PPB;
+    Ok(vec![
+        attribute(farmland::CODE, code)?,
+        attribute(farmland::ACRES, place.acres)?,
+        attribute(farmland::OPEN_WEAR, place.open_wear_ppm)?,
+        attribute(farmland::FORMED_POUNDS, place.formed_pounds)?,
+        attribute(farmland::FARM_SHARE_BPS, land.farm_share_bps.into())?,
+        attribute(farmland::PACE, land.pace_ppb.into())?,
+        attribute(farmland::YIELD_LOSS_BPS, land.yield_loss_bps.into())?,
+        attribute(farmland::SOIL, one)?,
+        attribute(farmland::HOURS_FACTOR, one)?,
+        attribute(farmland::WELLS, one)?,
+        attribute(farmland::WELLS_LOSS_BPS, wells.loss_bps.into())?,
+        attribute(farmland::WELLS_PUMPED, wells.pumped_ppb.into())?,
+        attribute(farmland::WELLS_REFILL, wells.refill_ppb.into())?,
+        attribute(farmland::TONS_LOST, 0)?,
+        attribute(farmland::TONS_LOST_FOR_OTHERS, 0)?,
+        attribute(farmland::OPEN_BATCHES, open_batches)?,
+        attribute(farmland::BATCHES, 0)?,
+        attribute(farmland::MADE, 0)?,
+        attribute(farmland::SENT_ABROAD, 0)?,
+        attribute(farmland::OPEN_HOURS, open_hours)?,
+        attribute(farmland::HAND_YIELD, hand_yield)?,
+        attribute(farmland::COMMON_HOURS, 0)?,
+        attribute(farmland::COMMON_FOOD, 0)?,
+        attribute(farmland::TONS_KEPT, 0)?,
+        attribute(farmland::ACRES_KEPT, 0)?,
+    ])
 }
 
 /// `total` shared by `weights`, whole, with the units left over going to the largest remainders and, among equal

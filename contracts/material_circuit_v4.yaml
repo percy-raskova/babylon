@@ -472,6 +472,30 @@ market_clearing:
     their order. A catalog that sets the flag writes u16 50 after version 49 where that is written, else after every
     version before it, and before every other version, then the bytes the same catalog writes without it. A catalog
     that does not set the flag lets the first products of the order of paying take a merchant's whole hours and room
+  PER388_equipment_soonest_maker_first: >-
+    one asking and no stored field; read only where any maker with stock may fill an equipment order (PER-379).
+    Where it is set, the makers a buyer may choose are ordered by the periods the way to them takes, the sum of its
+    stages' travel periods and 0 for a local way, then by the price they post, then by site id. The makers of the
+    fewest periods are read first: the cheapest whose spare stock covers the order gets it, else the one with the
+    most spare stock where it has any, else the makers of the next periods are read the same way; where no maker has
+    any, the one with the most, which is none or less, gets it. The makers of later periods are read only for a
+    process whose last order its maker did not send whole; a new order goes to those of the fewest periods, whatever
+    they hold. A way that passes a corridor a rule holds at nothing in the period (ADR392 A3) is not read for a
+    buyer that has another. A machine is reckoned at the first maker's price
+    before one is chosen. So a buyer asks its own place's makers first, and only what they did not send of makers a
+    road reaches, then of those overseas. A catalog that sets
+    the flag writes u16 51 after version 50 where that is written, else after every version before it, and before
+    every other version, then the bytes the same catalog writes without it. A catalog that does not set the flag
+    orders the makers by price, then site id
+  PER388_others_only_while_shut: >-
+    a mark of an equipment policy (InvestmentPolicy.others_only_while_shut), kept in the catalog; read only where any
+    maker with stock may fill an equipment order (PER-379). The buyer has its policy's own maker alone while the way
+    to it is among those it may use. While that way passes a corridor a rule holds at nothing (ADR392 A3), read where
+    PER388_equipment_soonest_maker_first is set, the buyer's other makers are read as for any buyer; where every way
+    is shut, the ways are read as if none were. A catalog with a policy so marked writes u16 53 after version 51 where
+    that is written, else after every version before it, and before every other version, then the bytes the same
+    catalog writes without the marks, then the count of the marked policies as u32 and each one's process id, in
+    process order. Version 52 is the same rule for goods (ADR392 B13)
   PER370_equipment_fund_before_payout: >-
     one asking and no stored field. At the close, after the taxes and the collections and before a workplace
     pays its owners, each workplace with an equipment policy sets aside a fund: min(its net income of the
@@ -565,6 +589,20 @@ market_clearing:
     service, a provider that did not work or perform counts for nothing in the shared availability instead of
     failing the test. The input can be had when the sum covers what one batch lacks. A catalog that does not
     set the flag reads a good's first replenishment row alone and fails on a supplier that does not make it
+  ADR380_restart_counts_orders_and_idle_machines: >-
+    one asking and no stored field, read only where the restart is asked
+    (D261225-stopped-plant-counts-orders-could-not). Where it is set, what a maker's buyers were turned away
+    from, in the restart's test and in the owners' wages of a workplace without cash
+    (PER370_owners_put_in_wages), is what its markets of the closed period turned away and what its buyers
+    have on order with it after the close and it has not sent, less the stock it holds of the product, never
+    under 0. A maker of machines sells by order and clears no market, so without it its test found no buyer. A
+    merchant's lines read its markets alone. In the test of inputs, a supplier that works and made the input
+    in the closed period counts for the batches its machines can run in the next period where the bound on
+    hiring leaves its plan whole, and for what the bound leaves of its plan where it does not, less what its
+    other buyers took; without the flag it counts for its plan alone. A catalog that sets the flag writes u16
+    54 after version 50 where that is written, else after every version before it, and before every other
+    version, then the bytes the same catalog writes without it. A catalog that does not set the flag reads the
+    markets alone
   PER370_restart_prices_unoffered_input_free: >-
     one asking and no stored field. One batch's cost of a maker, as the restart and the raise of resting prices
     read it, counts at price zero an input that has no service input row of the workplace, no offer of any
@@ -679,6 +717,16 @@ market_clearing:
     hours kept those less the hours withheld. What it asked and did not bid for is added to the demand at the
     quote that the provider's next plan reads. A workplace with no hours withheld, a household and a catalog
     that does not set the flag bid for the whole share
+  ADR392_hiring_reads_refused_services: >-
+    one asking and no stored field, read only where the bound on hiring is asked
+    (D261225-workplace-refused-service-hires-less). Where it is set, a maker that is not a public provision
+    and that asked its own providers of a service it uses for more than all providers performed for it in the
+    closed period is bound, beside every other limit, to the batches that service feeds at what was performed
+    and half of the rest, rounded up, and to one batch at least. What it asked is the requested quantity of
+    its own orders; an order at another provider asks for the same units again and counts for what it
+    performed alone. A catalog that sets the flag writes u16 55 after version 50 where that is written, else
+    after every version before it, and before every other version, then the bytes the same catalog writes
+    without it. A catalog that does not set the flag is bound by what every provider plans alone
   PER395_services_serve_workplaces_first: >-
     one asking and no stored field. Where it is set, in each service market with a supply that covers less than
     half of what its bidders ask (supply x 1000000 < asks x 500000, the asks read as the stage's shortage reads
@@ -1752,7 +1800,8 @@ productive_equipment:
     installation_policies: [process_id, target_tag_u8, target_units_u64,
                             maximum_started_units_per_period, maximum_hours_per_period]
     investment_policies: [process_id, supplier_site_id, replacement_target_units, maximum_installed_units,
-                          maximum_purchase_per_period, expansion_earnings_fraction_bps_u16, cash_floor]
+                          maximum_purchase_per_period, expansion_earnings_fraction_bps_u16, cash_floor,
+                          others_only_while_shut (in the catalog, the tail of version 53)]
   asset_tag_u8: {installation: 0, installed: 1}
   installation_target_tag_u8: {fixed_units: 1, production_plan: 2}
   installation_target_payload: Fixed uses target units; production plan uses explicit replacement units.

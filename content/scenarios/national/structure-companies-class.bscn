@@ -98,6 +98,8 @@
   (deffield region/shipped-grams int extensive)
   (deffield region/limited int intensive)
   (deffield region/limit-grams int extensive)
+  ; 1 while the region's workplaces pay no owner outside it: that part goes to the households that work in them.
+  (deffield region/profits-stay int intensive)
   ; How the region's people lived in the last closed period, as the engine reads the receipts: the people, the
   ; hours they gave on the clock, the hours their wages brought back (ADR322 H1), and the hours that the taxes
   ; their government collected would hire at the region's own wage.
@@ -163,6 +165,13 @@
   ; The soil and the hours a batch takes on it, each against the opening's in parts per billion; and the tons lost in the last period, with those lost for food that crossed the border.
   (deffield land/soil int intensive)
   (deffield land/hours-factor int intensive)
+  ; The well water under the farms (ADR511): what is left of the opening's (parts per billion), the part of the harvest
+  ; lost with all of it (basis points), and what the opening's farming pumps and what comes back in a period
+  ; (billionths of the opening's). The last three are zero where no source says how much water a place has.
+  (deffield land/wells int intensive)
+  (deffield land/wells-loss-bps int intensive)
+  (deffield land/wells-pumped int intensive)
+  (deffield land/wells-refill int intensive)
   (deffield land/tons-lost int extensive)
   (deffield land/tons-lost-for-others int extensive)
   ; What the land's farms were planned to make a period as the game opened, and what the engine read that they made

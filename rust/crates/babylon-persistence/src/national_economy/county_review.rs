@@ -694,9 +694,10 @@ mod tests {
     }
 
     /// Wayne's opening configuration and roster, pinned before the rule of thirds was carried to
-    /// every place: the generalised band computation must leave both byte-identical.
+    /// every place: the generalised band computation must leave both byte-identical. The configuration carries the
+    /// digest of the world it opens in, which moved when the Minor Outlying Islands opened with nobody (ADR473).
     const WAYNE_OPENING_DIGESTS: [&str; 2] = [
-        "1bb693638dbba1742495ae465eb246f436791148c00825d5f614c074dd3ee6bb",
+        "0eb2e71091e4971020fade4ae9de61aa34e77ce9b4af55856a2b35eb4d293545",
         "74fa0cef3b0c238fa88890b2f856c6435784a07480dc649570968e3e6d0b20ab",
     ];
 

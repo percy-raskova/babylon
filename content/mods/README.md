@@ -85,6 +85,10 @@ the hours it takes to win one person over, and `region/holder` who holds the
 region: 1 its own owners, 2 rulers on a cut of what leaves, 3 its working people.
 Only a region with holder 2 can break away.
 
+A region that breaks away also stops paying owners outside it. `region/profits-stay`
+is 1 while that holds: what its workplaces earn for owners elsewhere goes to the
+households that work in them. A mod can set it to 1 or 0 on any region.
+
 ## Change a jail or a prison
 
 Each jail and prison is a `PRISON` node. `prison/code` is its number, its place
@@ -131,6 +135,13 @@ opening's farming wears it against that (1000000 is even), and
 sets the real pace, 16272. Ten times that, 162720, makes the soil wear and form
 ten times faster. What the farms made, `land/batches`, `land/made` and `land/sent-abroad`, is the
 engine's, and a mod can only read it.
+
+Where the well water under a state is published, `land/wells` is what is left of
+the opening's, in parts per billion. The game's rule takes `land/wells-pumped`
+from it each period, by how hard the farms work, and adds `land/wells-refill`.
+`land/wells-loss-bps` is the part of the harvest lost with all of the water. A mod
+can set all four. They are zero in a place with no published figure, so a mod can
+give one to any state.
 
 Members of the player's organization can tend common land. The engine writes the
 hours they gave in `land/common-hours`. The game's rule turns them into soil and

@@ -2,7 +2,8 @@
 
 use bevy::prelude::*;
 
-use super::{drawn, labels, mapping, scene, tooltip, wells};
+use super::ties_read::WebCounty;
+use super::{drawn, labels, mapping, scene, tooltip, web, wells};
 use crate::atlas::CountyAtlas;
 use crate::class_graph;
 use crate::class_graph::read::WAYNE_FIPS;
@@ -13,6 +14,7 @@ use crate::observer_focus::ObserverKeyboardClaim;
 use crate::observer_io::ObserverSet;
 use crate::observer_ui::ObserverCommand;
 use crate::wiki::nav::{WikiPageRequested, WikiPageTarget};
+use babylon_kernel::geography::CountyGeoid;
 use babylon_persistence::observer_reader::ClassRelation;
 use babylon_persistence::ArchivePageRef;
 
@@ -28,8 +30,11 @@ pub(crate) const OPEN_LABEL: &str = "Classes [G]";
 pub enum ClassesCommand {
     /// Enter the workspace.
     Open,
-    /// Turn its plate over: the county's body, or where its people stand.
+    /// Turn its plate to the next side: the county's body, where its people stand, or what ties it to
+    /// other places.
     Turn,
+    /// Show what ties this county to other places.
+    Web(CountyGeoid),
     /// Open the wiki page of this class of the county the workspace shows (ADR354).
     OpenPage(ClassRelation),
 }
@@ -66,6 +71,7 @@ impl Plugin for ClassesPlugin {
         labels::install(app);
         tooltip::install(app);
         wells::install(app);
+        web::install(app);
     }
 }
 
@@ -106,15 +112,25 @@ pub(super) fn navigate(
     mut intents: MessageWriter<Navigate>,
     mut pages: MessageWriter<WikiPageRequested>,
     (atlas, mut selected): (Option<Res<CountyAtlas>>, Option<ResMut<SelectedCounty>>),
+    mut web: ResMut<WebCounty>,
 ) {
     // The reducer applies an intent after this system, so the commands of one frame follow
     // the place in this value, and the last one is asked for once. The shell's button sends
     // `ObserverCommand::Classes` through the shell's own handlers; it asks what `Open` asks.
     let mut reach = Reach::from(&position);
-    let pressed = shell
+    let county = atlas
+        .as_ref()
+        .zip(selected.as_ref())
+        .and_then(|(atlas, selected)| atlas.county(selected.0?))
+        .and_then(|county| CountyGeoid::try_from(county.fips).ok());
+    let pressed: Vec<ClassesCommand> = shell
         .read()
-        .filter(|command| **command == ObserverCommand::Classes)
-        .map(|_| ClassesCommand::Open);
+        .filter_map(|command| match command {
+            ObserverCommand::Classes => Some(ClassesCommand::Open),
+            ObserverCommand::CountyWeb => county.map(ClassesCommand::Web),
+            _ => None,
+        })
+        .collect();
     for command in commands.read().copied().chain(pressed) {
         if !position.world_takes_input() {
             continue;
@@ -126,6 +142,11 @@ pub(super) fn navigate(
             }
             ClassesCommand::Turn => {
                 intents.write(Navigate::TurnPlate);
+            }
+            ClassesCommand::Web(county) => {
+                web.set_if_neq(WebCounty(county));
+                intents.write(Navigate::ClosePopover);
+                intents.write(Navigate::ShowTies);
             }
             // The wiki page is a panel of the map's dossier rail, so the reducer is asked
             // for that place and the page for the class. The dossier behind the panel is the

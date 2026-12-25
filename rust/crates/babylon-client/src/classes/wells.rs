@@ -51,8 +51,8 @@ use crate::tooltip::{self, Composed, Span};
 
 /// The name of this side of the plate.
 const PLATE_TITLE: &str = "Where the people of Wayne County stand";
-/// The words of the key that turns the plate back.
-const TURN_LABEL: &str = "The county's body [G]";
+/// The words of the key that turns the plate to its next side.
+const TURN_LABEL: &str = "What ties it to others [G]";
 /// The name of the box that says how to read the plate.
 const HOW_TO: &str = "How to read this";
 
@@ -374,7 +374,7 @@ pub(crate) fn plate_lines(depths: [f32; 3]) -> Vec<Vec3> {
 }
 
 /// The triangles of the surface under the lines: it hides what lies behind a wall of a well.
-fn plate_surface(depths: [f32; 3]) -> Vec<Vec3> {
+pub(super) fn plate_surface(depths: [f32; 3]) -> Vec<Vec3> {
     let at = |ring: u16, spoke: u16| {
         let turn = TAU * f32::from(spoke) / f32::from(SURFACE_SPOKES);
         let at = Vec2::from_angle(turn) * PLATE_REACH * f32::from(ring) / f32::from(SURFACE_RINGS);
@@ -415,14 +415,14 @@ fn surface_colour(depths: [f32; 3], at: Vec2) -> [f32; 4] {
         .to_f32_array()
 }
 
-fn mesh_of(topology: PrimitiveTopology, points: &[Vec3]) -> Mesh {
+pub(super) fn mesh_of(topology: PrimitiveTopology, points: &[Vec3]) -> Mesh {
     let points: Vec<[f32; 3]> = points.iter().map(Vec3::to_array).collect();
     Mesh::new(topology, RenderAssetUsages::default())
         .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, vec![[0.0, 1.0, 0.0]; points.len()])
         .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, points)
 }
 
-fn between(range: (f32, f32), share: f32) -> f32 {
+pub(super) fn between(range: (f32, f32), share: f32) -> f32 {
     range.0 + (range.1 - range.0) * share
 }
 
@@ -631,7 +631,7 @@ fn spawn_particles(
 
 /// Where the plate stands and how large it is drawn: the camera is fitted to the layout of the
 /// other side.
-fn plate_transform(positions: &LayoutPositions) -> Transform {
+pub(super) fn plate_transform(positions: &LayoutPositions) -> Transform {
     let scale = scene::layout_extent(positions) / PLATE_REACH * FILL;
     Transform::from_xyz(0.0, LIFT * scale, 0.0).with_scale(Vec3::splat(scale))
 }
@@ -1067,7 +1067,13 @@ fn fill(
     match &wanted {
         Shown::Nothing => {}
         Shown::Words(words) => {
-            let frame = labels::stand_in(&mut commands, root, *theme, &fonts, words);
+            let frame = labels::stand_in(
+                &mut commands,
+                root,
+                *theme,
+                &fonts,
+                (labels::MISSING_KIND, words),
+            );
             commands.entity(frame).insert(OverlayPart);
         }
         Shown::Names(_) => {

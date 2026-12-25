@@ -258,6 +258,8 @@ pub enum ObserverCommand {
     NetworkSector(NetworkSector),
     /// Open the class hypergraph's workspace; the Classes plugin admits it as the G key.
     Classes,
+    /// Open what ties the selected county to other places; the Classes plugin admits it.
+    CountyWeb,
     /// Open this state on the World map.
     OpenState(UsState),
     /// Open the state of the selected county on the World map.
@@ -1373,6 +1375,7 @@ fn button_visible(
         }
         ObserverCommand::Disclosure(PopoverKind::LensPicker) => map_lenses,
         ObserverCommand::WholeCountry => map && at.map_level().and_then(MapLevel::state).is_some(),
+        ObserverCommand::CountyWeb => map,
         ObserverCommand::OpenSelectedState => map && at.map_level() == Some(MapLevel::Country),
         _ => true,
     }

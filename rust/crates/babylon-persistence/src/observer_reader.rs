@@ -3,6 +3,7 @@
 mod bills;
 mod class_graph;
 mod company_decision;
+mod county_books;
 mod government;
 mod household;
 mod saved_readings;
@@ -10,6 +11,7 @@ mod saved_view;
 mod site_procurement;
 mod tiers;
 pub use bills::{AllBillsReading, BillStanding, SiteBillsReading};
+pub use county_books::CountyBooks;
 pub use household::HouseholdPeriodReport;
 pub use saved_readings::{FrameEvidence, SavedReadings, SiteReadings};
 pub use saved_view::{Keeper, SavedView, SavedViews, Wanted};

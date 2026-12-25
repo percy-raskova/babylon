@@ -568,7 +568,7 @@ fn from_the_books(
 fn the_graph_never_disagrees_with_the_books() {
     const LAST: u64 = 30;
     for seed in 1..=40 {
-        let mut walk = Walk(seed * 0x9E37_79B9);
+        let mut walk = Walk(seed * 0x9e37_79b9);
         let mut world = World::of(&DECLARATIONS.replace(":ceiling 40", ":ceiling 200"));
         let mut receipts = Vec::new();
         let mut ends = BTreeMap::new();

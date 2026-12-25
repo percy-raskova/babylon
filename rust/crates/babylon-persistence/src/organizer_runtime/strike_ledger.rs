@@ -5,6 +5,7 @@
 //! run of periods out at one workplace, cut where a contract says it was won.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::ops::Range;
 
 use babylon_graph::hypergraph_store::HypergraphStore;
 use babylon_graph::substrate::GraphSubstrate;
@@ -93,7 +94,7 @@ impl StrikeLedger {
         told
     }
 
-    fn parts(&self, site: SiteId, periods: std::ops::Range<u64>) -> BTreeMap<[u8; 32], (u64, u64)> {
+    fn parts(&self, site: SiteId, periods: Range<u64>) -> BTreeMap<[u8; 32], (u64, u64)> {
         let mut hours: BTreeMap<FinalDemandPrincipalId, BTreeMap<u64, u64>> = BTreeMap::new();
         for row in self.withheld.iter().filter(|row| {
             row.site_id == site && row.withheld_hours > 0 && periods.contains(&row.period)

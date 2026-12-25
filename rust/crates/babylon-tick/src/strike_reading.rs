@@ -38,6 +38,7 @@ use babylon_material_circuit::{FinalDemandPrincipalId, SiteId, WithheldReceipt};
 use babylon_practice_contract::OrganizerOutcome;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::{Formatter, Result as FmtResult};
+use std::result::Result as StdResult;
 
 /// The native composition's governed rule identity.
 pub const STRIKE_READING_ID: &str = "class/strike-reading";
@@ -147,7 +148,7 @@ impl From<MaterialStaffingError> for StrikeReadingError {
     }
 }
 
-type Result<T, E = StrikeReadingError> = std::result::Result<T, E>;
+type Result<T> = StdResult<T, StrikeReadingError>;
 
 /// How many strikes a campaign's graph may hold, and how many members one may have.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -12,7 +12,7 @@ use super::replay_session;
 use super::world_hash;
 use crate::material_replay::MaterialBaseError;
 use crate::material_world::organization_meeting::PeriodDetentions;
-use crate::strike_reading::{touches_a_strike, StrikeRoom};
+use crate::strike_reading::{self, StrikeRoom};
 use babylon_practice_contract::CountyGovernmentTerms;
 use babylon_practice_contract::OrganizerChoice;
 use babylon_practice_contract::OrganizerCommitment;
@@ -3015,7 +3015,12 @@ where
         .map_err(|error| {
             transaction_error(identity, format!("tick failed in rule {id}: {error}"))
         })?;
-        if organizer_catalog.is_some() && write_log.records.iter().any(touches_a_strike) {
+        if organizer_catalog.is_some()
+            && write_log
+                .records
+                .iter()
+                .any(strike_reading::touches_a_strike)
+        {
             return Err(TickTransactionError::Replay(ReplayTickError::MaterialBase(
                 MaterialBaseError::StrikeOwner {
                     rule_id: id.clone(),

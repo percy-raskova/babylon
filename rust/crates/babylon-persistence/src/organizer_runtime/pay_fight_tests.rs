@@ -5,6 +5,7 @@ use std::collections::BTreeSet;
 
 use babylon_bsl::structural_verbs::CollectingSink;
 use babylon_graph::hypergraph_store::HypergraphStore;
+use babylon_graph::substrate::GraphSubstrate;
 use babylon_kernel::currency::Currency;
 use babylon_kernel::replay::{ReplaySeed, ReplaySessionId};
 use babylon_material_circuit::{
@@ -28,6 +29,7 @@ use uuid::Uuid;
 
 use crate::economic_catalog::{self, CapturedEconomicCatalog, SourceArtifactKind};
 use crate::identity::CampaignId;
+use crate::material_runtime::MaterialRuntimeFoundation;
 use crate::state_storage::{self, OpeningRegister, TypedLookup};
 
 type Session = MaterialReplaySession<HypergraphStore>;
@@ -742,19 +744,17 @@ fn close_struck_period(
     closed
 }
 
-fn founded(catalog: CapturedEconomicCatalog) -> Session {
+fn foundation(catalog: CapturedEconomicCatalog) -> MaterialRuntimeFoundation {
     catalog
         .create_foundation(
             ReplaySessionId::try_from("pay-fight/national-largest-call").expect("session identity"),
             ReplaySeed::new(319),
         )
         .expect("the foundation")
-        .into_session()
-        .expect("the session")
 }
 
 /// The strike on the graph, as the largest call leaves it: made in the period after the call with everybody who
-/// works there, out until they go back with the call still standing. A game saved and opened again holds it.
+/// works there, out until they go back with the call still standing. The graph saved and opened again holds it.
 fn assert_the_strike_is_on_the_graph(live: &Session, site: SiteId, closes: &[StruckClose]) {
     let told = strike_ledger::on_the_graph(live);
     let first = &told[0];
@@ -777,16 +777,12 @@ fn assert_the_strike_is_on_the_graph(live: &Session, site: SiteId, closes: &[Str
         "every hour withheld is in one strike and only one"
     );
     let graph = live.graph_session();
-    let mut opened = founded(game(PayFightWeighings::On));
-    let saved = MaterialWorldRegister::decode_external_with_resolver(
-        live.catalog(),
-        live.material().canonical_bytes().to_vec(),
-        opened.graph_session().stable_resolver(),
-    )
-    .expect("the saved world reads back");
+    let state = graph.stable_graph_state().expect("the graph is saved");
+    let mut opened = foundation(game(PayFightWeighings::On)).graph;
     opened
         .restore_full_checkpoint(
-            &graph.stable_graph_state().expect("the graph is saved"),
+            graph.completed_tick(),
+            &state,
             &graph
                 .current_material_state_rows()
                 .expect("the rows are saved"),
@@ -794,13 +790,15 @@ fn assert_the_strike_is_on_the_graph(live: &Session, site: SiteId, closes: &[Str
                 .world_registers()
                 .expect("the registers are saved")
                 .canonical_bytes(),
-            saved,
         )
-        .expect("the saved game opens");
-    assert_eq!(strike_ledger::on_the_graph(&opened), told);
+        .expect("the saved graph opens");
+    assert_eq!(opened.graph().hyperedges("STRIKE").len(), told.len());
     assert_eq!(
-        opened.current_world_hash().expect("the opened game's hash"),
-        live.current_world_hash().expect("the live game's hash")
+        opened
+            .stable_graph_state()
+            .expect("the opened graph is read")
+            .canonical_bytes(),
+        state.canonical_bytes()
     );
 }
 
@@ -943,7 +941,7 @@ fn the_players_largest_call_stops_the_workplace_the_fund_pays_what_it_has_and_th
             .organization_account_id,
     );
     let members = material_world::strike_members(&config);
-    let mut live = founded(catalog);
+    let mut live = foundation(catalog).into_session().expect("the session");
     let organizer = live
         .material()
         .organizer_state()

@@ -167,6 +167,13 @@ ADR393_hunger_kills_a_class_from_its_poorest_up:
     last of them in period 43. The shortage of periods 64 to 72 doesn't come,
     and neither do its 1.5 million deaths. 161.9 million people are at work
     at home on average in periods 1 to 51, and 152.4 million in period 80.
+
+    On the main version of December 25 (8178292de), which adds the ordering
+    repair (ADR466) and the wells of nine states, the same start over 66
+    periods. The regions leave in periods 48 to 51. Again nobody at home or in
+    the dependencies starves, 1.87 million die south of the Sahara, none of
+    them after period 43, and the region isn't short of food. 161.9 million
+    people are at work at home on average in periods 1 to 51.
   abroad: |
     Africa south of the Sahara loses people to hunger even when it gets all
     the food it needs. In play, with ADR474, that is about 34,000 a period

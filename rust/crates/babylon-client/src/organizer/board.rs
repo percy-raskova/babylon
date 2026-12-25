@@ -262,7 +262,7 @@ fn dossier(root: &mut ChildSpawnerCommands) {
                 for (label, dest) in [
                     ("Reports we have", OrganizerInspector::Evidence),
                     ("Relationships", OrganizerInspector::Relationships),
-                    ("Practice history", OrganizerInspector::Receipts),
+                    ("What we've done", OrganizerInspector::Receipts),
                     (super::events::TITLE, OrganizerInspector::Events),
                     ("Personal notes", OrganizerInspector::Notes),
                 ] {
@@ -834,8 +834,9 @@ fn paint_history_links(
             let observation = report.observation;
             links.push((
                 format!(
-                    "{} · observed P{} / acquired P{}",
-                    report.source.label, observation.observed_period, observation.acquired_period
+                    "{} · {}",
+                    report.source.label,
+                    super::presentation::report_about(observation)
                 ),
                 DatedLink::new(
                     &scope.session,
@@ -1006,6 +1007,7 @@ pub(super) fn install(app: &mut App) {
     super::meeting_cards::install(app);
     super::campaign_cards::install(app);
     super::fund_cards::install(app);
+    super::aid_cards::install(app);
     super::government::install(app);
     super::prisons::install(app);
     super::government_read::install(app);

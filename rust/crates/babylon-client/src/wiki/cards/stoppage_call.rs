@@ -29,12 +29,10 @@ const NOT_HELD: &str = "The organization's view of this period holds no call of 
 
 const PAY_UNKNOWN: &str = "not known. The view carries the pay of our own households only for a call at our own workplace, and only once the world discloses it.";
 const FUND_ABSENT: &str = "none. This campaign keeps no fund behind a call.";
-const FUND_UNKNOWN: &str =
-    "not known. The world did not disclose the fund's money for this period.";
+const FUND_UNKNOWN: &str = "not known for this period.";
 const DUES_NONE: &str = "none. This campaign takes no dues from its members.";
-const FORECAST_UNKNOWN: &str =
-    "not known. The world disclosed no forecast of a call at this workplace.";
-const ASK_FORECAST_UNKNOWN: &str = "not known. The forecast holds no row for the steps asked.";
+const FORECAST_UNKNOWN: &str = "not known. There's no forecast of a call at this workplace.";
+const ASK_FORECAST_UNKNOWN: &str = "not known. There's no forecast for that raise.";
 
 /// The card's complete declaration: one file, one registry line.
 pub const SPEC: CardSpec = CardSpec {

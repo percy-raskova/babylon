@@ -29,7 +29,7 @@ mod industry;
 #[path = "money_map/publication.rs"]
 mod publication;
 #[path = "money_map/rail.rs"]
-mod rail;
+pub(crate) mod rail;
 
 #[path = "money_map/sankey.rs"]
 mod sankey;

@@ -5037,6 +5037,8 @@ fn a_table_that_does_not_fit_the_opening_is_refused() {
 /// both. Each trade's class life (ADR371), merged with those, moved both again. The labels of the county's
 /// workplaces, written in words (PER-366), then moved both, and so did the name of its households' own business.
 /// The stored graph then wrote each name once (ADR467), which moved the foundation's alone.
+/// What our members and the aid partners say of themselves, written in plain words (PER-372), then moved both. With the
+/// old words put back in `national_economy/organizer.rs`, both hold.
 /// Budgets of public workplaces abroad at their own region's prices (ADR471 G1) then moved the foundation's alone.
 /// The Minor Outlying Islands, whose residents nobody has counted, opening with nobody (ADR473) then moved both.
 const DEALT_OPENING_CATALOG_DIGEST: &str =

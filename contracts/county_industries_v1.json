@@ -1,0 +1,242 @@
+{
+  "contract": "CountyIndustriesV1",
+  "issue": "PER-405",
+  "note": "The industries a county page names, each within one of the game's twelve trades. Data centers and hosting offices are one code in the source: no public count tells the halls from the offices. 'lines' marks the ones that carry power, gas and water: a page lists them after the mines, mills and plants.",
+  "industries": [
+    {
+      "key": "iron_mines",
+      "label": "Iron mines",
+      "trade": "extraction",
+      "naics": [
+        "212210"
+      ]
+    },
+    {
+      "key": "copper_mines",
+      "label": "Copper, nickel, lead and zinc mines",
+      "trade": "extraction",
+      "naics": [
+        "212230"
+      ]
+    },
+    {
+      "key": "other_metal_mines",
+      "label": "Gold, silver and other metal mines",
+      "trade": "extraction",
+      "naics": [
+        "212220",
+        "212290"
+      ]
+    },
+    {
+      "key": "coal_mines",
+      "label": "Coal mines",
+      "trade": "extraction",
+      "naics": [
+        "2121"
+      ]
+    },
+    {
+      "key": "oil_and_gas",
+      "label": "Oil and gas wells",
+      "trade": "extraction",
+      "naics": [
+        "211",
+        "213111",
+        "213112"
+      ]
+    },
+    {
+      "key": "stone_and_sand",
+      "label": "Stone, sand, clay and salt",
+      "trade": "extraction",
+      "naics": [
+        "2123"
+      ]
+    },
+    {
+      "key": "logging",
+      "label": "Logging",
+      "trade": "extraction",
+      "naics": [
+        "1133"
+      ]
+    },
+    {
+      "key": "refineries",
+      "label": "Oil refineries",
+      "trade": "energy_utilities",
+      "naics": [
+        "324110"
+      ]
+    },
+    {
+      "key": "power_stations",
+      "label": "Power stations",
+      "trade": "energy_utilities",
+      "naics": [
+        "22111"
+      ]
+    },
+    {
+      "key": "power_lines",
+      "label": "Power lines and supply",
+      "trade": "energy_utilities",
+      "naics": [
+        "22112"
+      ],
+      "lines": true
+    },
+    {
+      "key": "gas_supply",
+      "label": "Gas supply",
+      "trade": "energy_utilities",
+      "naics": [
+        "2212"
+      ],
+      "lines": true
+    },
+    {
+      "key": "water_and_sewer",
+      "label": "Water and sewer works",
+      "trade": "energy_utilities",
+      "naics": [
+        "2213"
+      ],
+      "lines": true
+    },
+    {
+      "key": "steel_mills",
+      "label": "Steel mills and foundries",
+      "trade": "manufacturing",
+      "naics": [
+        "3311",
+        "3312",
+        "33151"
+      ]
+    },
+    {
+      "key": "aluminum",
+      "label": "Aluminum works",
+      "trade": "manufacturing",
+      "naics": [
+        "3313"
+      ]
+    },
+    {
+      "key": "copper_works",
+      "label": "Copper and other metal works",
+      "trade": "manufacturing",
+      "naics": [
+        "3314",
+        "33152"
+      ]
+    },
+    {
+      "key": "cement_and_glass",
+      "label": "Cement, concrete and glass",
+      "trade": "manufacturing",
+      "naics": [
+        "327"
+      ]
+    },
+    {
+      "key": "chemicals",
+      "label": "Chemical plants",
+      "trade": "manufacturing",
+      "naics": [
+        "325"
+      ]
+    },
+    {
+      "key": "plastics",
+      "label": "Plastics and rubber",
+      "trade": "manufacturing",
+      "naics": [
+        "326"
+      ]
+    },
+    {
+      "key": "paper",
+      "label": "Paper mills and box plants",
+      "trade": "manufacturing",
+      "naics": [
+        "322"
+      ]
+    },
+    {
+      "key": "chips",
+      "label": "Computer chip plants",
+      "trade": "capital_goods",
+      "naics": [
+        "334413"
+      ]
+    },
+    {
+      "key": "batteries",
+      "label": "Battery plants",
+      "trade": "capital_goods",
+      "naics": [
+        "3359"
+      ]
+    },
+    {
+      "key": "machinery",
+      "label": "Machine makers",
+      "trade": "capital_goods",
+      "naics": [
+        "333"
+      ]
+    },
+    {
+      "key": "aircraft_and_ships",
+      "label": "Aircraft and shipyards",
+      "trade": "capital_goods",
+      "naics": [
+        "3364",
+        "3366"
+      ]
+    },
+    {
+      "key": "car_plants",
+      "label": "Car and truck plants",
+      "trade": "consumer_goods",
+      "naics": [
+        "3361"
+      ]
+    },
+    {
+      "key": "car_parts",
+      "label": "Car parts and bodies",
+      "trade": "consumer_goods",
+      "naics": [
+        "3362",
+        "3363"
+      ]
+    },
+    {
+      "key": "food_plants",
+      "label": "Food and drink plants",
+      "trade": "food",
+      "naics": [
+        "311",
+        "3121"
+      ]
+    },
+    {
+      "key": "data_centers",
+      "label": "Data centers and hosting offices",
+      "trade": "business_services",
+      "naics": [
+        "518"
+      ]
+    }
+  ],
+  "left_off": [
+    {
+      "county": "26163",
+      "industry": "copper_mines",
+      "why": "The bureau files one workplace here under this code, but Wayne has no such mine: Michigan's list of nonferrous metal mines (Department of Environment, Great Lakes, and Energy, read 24 December 2026) has them all in the Upper Peninsula. It is most likely a mining company's office. The row stays in the table; the page leaves it off."
+    }
+  ]
+}

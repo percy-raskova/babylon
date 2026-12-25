@@ -4776,6 +4776,7 @@ mod tests {
             abroad: None,
             prisons: None,
             land: None,
+            holding: None,
             engagement: None,
             body: OrganizerBodyDisclosure::Unavailable,
             body_scope: super::super::tests::body_scope(),

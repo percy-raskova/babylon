@@ -48,7 +48,8 @@ impl SceneNode {
         let kind = match self.subject {
             OrganizerSubject::Collective(_) => "Collective",
             OrganizerSubject::AidPartner(_) => "Aid partner",
-            OrganizerSubject::Contributor(_) => "Contributor",
+            // Their own name already says whose members they are.
+            OrganizerSubject::Contributor(_) => return self.label.clone(),
             OrganizerSubject::WorkplaceCommittee(_) => "Workplace committee",
             OrganizerSubject::NeighborhoodGroup(_) => "Neighborhood group",
             OrganizerSubject::Workplace(_) => "Workplace",
@@ -63,17 +64,6 @@ pub(crate) enum RelationKind {
     RoutineContact,
     EarnedContact,
     BodyIncidence,
-}
-
-impl RelationKind {
-    pub fn marker(self) -> &'static str {
-        match self {
-            Self::Agreement => "A",
-            Self::RoutineContact => "R",
-            Self::EarnedContact => "E",
-            Self::BodyIncidence => "B",
-        }
-    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -208,13 +198,15 @@ impl OrganizerScene {
             }
         }
         let (body_shape, body_members, body_status) = match body {
-            OrganizerBodyDisclosure::Unavailable => {
-                (None, vec![], "Collective structure unknown".into())
-            }
+            OrganizerBodyDisclosure::Unavailable => (
+                None,
+                vec![],
+                "We don't know who makes up our collective".into(),
+            ),
             OrganizerBodyDisclosure::KnownAbsent => (
                 None,
                 vec![],
-                "No shared collective structure recorded".into(),
+                "Nothing here says who makes up our collective".into(),
             ),
             OrganizerBodyDisclosure::Partial(part) => {
                 let mut members = vec![collective];
@@ -226,7 +218,7 @@ impl OrganizerScene {
                             from: collective,
                             to: contributor,
                             kind: RelationKind::BodyIncidence,
-                            label: "Contributor link".into(),
+                            label: "Part of our collective".into(),
                         });
                     }
                 }
@@ -238,7 +230,7 @@ impl OrganizerScene {
                 (
                     Some(shape),
                     members,
-                    "Partial view of our collective · further links unknown".into(),
+                    "The ties we know of. There may be more.".into(),
                 )
             }
         };
@@ -329,7 +321,10 @@ mod tests {
             OrganizerScene::from_disclosure(&view, &OrganizerBodyDisclosure::Unavailable)
         );
         assert!(scene.body_shape.is_none());
-        assert_eq!(scene.body_status, "Collective structure unknown");
+        assert_eq!(
+            scene.body_status,
+            "We don't know who makes up our collective"
+        );
         assert!(!scene
             .relations
             .iter()
@@ -372,11 +367,11 @@ mod tests {
                     BodyShape::Membrane
                 })
             );
-            assert!(actual.body_status.contains("Partial"));
+            assert!(actual.body_status.contains("There may be more"));
             assert!(actual
                 .relations
                 .iter()
-                .any(|relation| relation.label == "Contributor link"));
+                .any(|relation| relation.label == "Part of our collective"));
             assert_ne!(
                 OrganizerSubject::Collective(1),
                 OrganizerSubject::Contributor(1)

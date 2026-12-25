@@ -7,8 +7,9 @@ use super::god_mode::GodMode;
 use super::place::Place;
 use super::snapshot::NavigationSnapshot;
 use super::state::{
-    ClassesPlate, ClassesRail, Comparing, Launch, MapLevel, MapRail, OrganizerInspector, Overlay,
-    Perspective, Popover, ProductionRail, Screen, TitleMenu, Workspace, WorldLive,
+    CirculationRail, ClassesPlate, ClassesRail, Comparing, Launch, MapLevel, MapRail,
+    OrganizerInspector, Overlay, Perspective, Popover, ProductionRail, Screen, TitleMenu,
+    Workspace, WorldLive,
 };
 use crate::map::UsState;
 
@@ -30,6 +31,7 @@ pub struct Navigation<'w> {
     production_rail: Option<Res<'w, State<ProductionRail>>>,
     organizer_inspector: Option<Res<'w, State<OrganizerInspector>>>,
     classes_rail: Option<Res<'w, State<ClassesRail>>>,
+    circulation_rail: Option<Res<'w, State<CirculationRail>>>,
     classes_plate: Option<Res<'w, State<ClassesPlate>>>,
     world_live: Option<Res<'w, State<WorldLive>>>,
     comparing: Option<Res<'w, State<Comparing>>>,
@@ -89,6 +91,7 @@ impl Navigation<'_> {
             self.production_rail(),
             self.organizer_inspector(),
             self.classes_rail(),
+            self.circulation_rail(),
         )
     }
 
@@ -150,6 +153,12 @@ impl Navigation<'_> {
     #[must_use]
     pub fn classes_rail(&self) -> Option<ClassesRail> {
         self.classes_rail.as_ref().map(|state| *state.get())
+    }
+
+    /// The rail of the money and the work; `None` outside them.
+    #[must_use]
+    pub fn circulation_rail(&self) -> Option<CirculationRail> {
+        self.circulation_rail.as_ref().map(|state| *state.get())
     }
 
     /// The inspector open in the organizer's workspace; closed outside that workspace.
@@ -228,6 +237,7 @@ impl Navigation<'_> {
             || state_moved(self.production_rail.as_ref())
             || state_moved(self.organizer_inspector.as_ref())
             || state_moved(self.classes_rail.as_ref())
+            || state_moved(self.circulation_rail.as_ref())
             || self.perspective.is_changed()
     }
 

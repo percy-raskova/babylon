@@ -25,6 +25,7 @@ pub const WIKI_CARDS: &[CardSpec] = &[
     super::cards::country_bills::SPEC,
     super::cards::county_work_change::SPEC,
     super::cards::county_utilities::SPEC,
+    super::cards::county_land::SPEC,
     super::cards::county_industries::SPEC,
     super::cards::agency_record::SPEC,
     super::cards::agency_acts::SPEC,

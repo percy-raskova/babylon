@@ -142,11 +142,12 @@ pub use services::{
     MAX_SERVICE_RECEIPTS_PER_PERIOD,
 };
 pub use staffing::{
-    advance_staffing, distribute_staffing_members, MemberLaborCapacityRow, PlaceStaffing,
-    PlaceStaffingError, PoolMembers, StaffingError, StaffingMemberBinding, StaffingMemberId,
-    StaffingMemberReceipt, StaffingMemberState, StaffingPlace, StaffingPolicy, StaffingPoolBinding,
-    StaffingPoolId, StaffingPoolState, StaffingReceipt, StaffingState, StaffingTransition,
-    StaffingWorkRequest, StaffingWorkSource, MAX_STAFFING_MEMBERS,
+    advance_staffing, capped_shares, distribute_staffing_members, ChancesByHousehold,
+    HouseholdChances, MemberLaborCapacityRow, PlaceStaffing, PlaceStaffingError, PoolMembers,
+    StaffingError, StaffingMemberBinding, StaffingMemberId, StaffingMemberReceipt,
+    StaffingMemberState, StaffingPlace, StaffingPolicy, StaffingPoolBinding, StaffingPoolId,
+    StaffingPoolState, StaffingReceipt, StaffingState, StaffingTransition, StaffingWorkRequest,
+    StaffingWorkSource, MAX_STAFFING_MEMBERS, ORDINARY_CHANCE,
 };
 pub use technique::{
     IndustryFrontier, MechanizationIndustry, MechanizationRange, ProcessTechnique,

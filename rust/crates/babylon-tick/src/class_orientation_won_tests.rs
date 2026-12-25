@@ -576,6 +576,7 @@ fn those_who_lost_ground_split_by_who_met_them_at_work() {
                 won: BTreeMap::new(),
             },
         )]),
+        ..ClassHoursRegister::default()
     };
     let [_, elsewhere] = led(&movement(0, vec![]), &mut memory);
     // 94 parts in 100 are gone, so four of the five it still pays are threatened; it had met two fifths of the place.

@@ -1,4 +1,5 @@
 use super::{self as nations, Body, Member};
+use crate::nation_work::NationChances;
 use babylon_graph::substrate::{HyperedgeId, NodeId};
 use babylon_material_circuit::FinalDemandPrincipalId;
 
@@ -11,6 +12,7 @@ fn member(group: u8, persons: u64, also: u64) -> Member {
         against: 0,
         taken: 0,
         paid: 0,
+        work: [0; 5],
     }
 }
 
@@ -21,6 +23,7 @@ fn body(at: u8, (oppressed, settler): (bool, bool), members: Vec<Member>) -> Bod
         county: 26_163,
         oppressed,
         settler,
+        chances: NationChances::default(),
         members,
     }
 }

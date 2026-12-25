@@ -13,9 +13,11 @@ use babylon_kernel::currency::Currency;
 use babylon_kernel::economic_location::EconomicLocation;
 use babylon_material_circuit::FinalDemandPrincipalId;
 use babylon_practice_contract as practice;
+use babylon_tick::nation_work::NationChances;
 use babylon_tick::nations::{
-    BODY_COUNTS, BODY_MONEY, LIBERATION_HOURS, MEMBER_COUNTS, MEMBER_MONEY, NATION, NATION_BODY,
-    OPPRESSED, PROGRAM_COUNTS, PROGRAM_MONEY, SETTLER, SETTLER_PROGRAM,
+    BODY_CHANCES, BODY_COUNTS, BODY_MONEY, BODY_WORK, LIBERATION_HOURS, MEMBER_COUNTS,
+    MEMBER_MONEY, MEMBER_WORK, NATION, NATION_BODY, OPPRESSED, PROGRAM_COUNTS, PROGRAM_MONEY,
+    SETTLER, SETTLER_PROGRAM,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::result::Result as StdResult;
@@ -34,6 +36,8 @@ pub struct NationOpening {
     pub name: String,
     pub oppressed: bool,
     pub settler: bool,
+    /// How its people fare with employers (ADR482).
+    pub work: NationChances,
     /// By household group: the persons who belong, and those of them another nation counts too.
     pub members: Vec<(FinalDemandPrincipalId, u64, u64)>,
 }
@@ -64,6 +68,7 @@ pub(super) fn count(
         name: format!("{NATION_PREFIX}{key}"),
         oppressed: nation.is_some_and(|nation| nation.oppressed),
         settler: nation.is_some_and(|nation| nation.settler),
+        work: nation.map_or(policy.unnamed, |nation| nation.work),
         members: Vec::new(),
     };
     let mut nations: Vec<NationOpening> = policy
@@ -185,6 +190,19 @@ impl NationsOpening {
                 _ => 0,
             })?;
             attributes.push(integer(LIBERATION_HOURS, 0)?);
+            let work = [
+                nation.work.called,
+                nation.work.called_with_record,
+                nation.work.let_go,
+                nation.work.looking_at_first,
+                nation.work.record_at_first,
+            ];
+            for (field, value) in BODY_CHANCES.into_iter().zip(work) {
+                attributes.push(integer(field, value)?);
+            }
+            for field in BODY_WORK {
+                attributes.push(integer(field, 0)?);
+            }
             nodes.push(NodeSeed {
                 local_name: nation.name.clone(),
                 node_type: NATION_BODY.to_owned(),
@@ -206,18 +224,15 @@ impl NationsOpening {
             .iter()
             .map(|nation| {
                 let mut members = vec![MemberSeed::bare(&nation.name)];
+                let counts: Vec<&str> = MEMBER_COUNTS.into_iter().chain(MEMBER_WORK).collect();
                 for (group, persons, also) in &nation.members {
                     members.push(MemberSeed {
                         local_name: home(*group).ok_or(NationalOpeningError::Identity)?,
-                        attributes: attributes(
-                            &MEMBER_COUNTS,
-                            &MEMBER_MONEY,
-                            |field| match field {
-                                "nation/persons" => *persons,
-                                "nation/also-counted" => *also,
-                                _ => 0,
-                            },
-                        )?,
+                        attributes: attributes(&counts, &MEMBER_MONEY, |field| match field {
+                            "nation/persons" => *persons,
+                            "nation/also-counted" => *also,
+                            _ => 0,
+                        })?,
                     });
                 }
                 Ok(HyperedgeSeed {

@@ -5,7 +5,8 @@
 //!
 //! `cargo test -p babylon-persistence --test national_newcomer_play -- --ignored --nocapture`, with
 //! `BABYLON_TICK_PERIODS` periods, `PLAY_ODDS` the least chance in a hundred it fights at, `PLAY_FIGHT_FROM`, and `PLAY_SITE` the start of the
-//! identity of the one workplace it organizes at.
+//! identity of the one workplace it organizes at. `PLAY_SEED` starts another game, and `PLAY_HIRE` plays it without part of what
+//! employers go by (ADR482): `alike`, `nation` or `record`.
 use std::cmp::{Ordering, Reverse};
 use std::fmt::Write as _;
 use std::io::Write as _;
@@ -13,8 +14,12 @@ use std::time::Instant;
 
 use babylon_bsl::structural_verbs::CollectingSink;
 use babylon_graph::hypergraph_store::HypergraphStore;
+use babylon_graph::stable_element::StableElementKey;
+use babylon_graph::substrate::GraphSubstrate;
 use babylon_kernel::replay::{ReplaySeed, ReplaySessionId};
-use babylon_persistence::economic_catalog::{self, CapturedEconomicCatalog};
+use babylon_persistence::economic_catalog::{
+    self, CapturedEconomicCatalog, EconomicCatalogInput, SourceArtifact, SourceArtifactKind,
+};
 use babylon_persistence::identity::CampaignId;
 use babylon_practice_contract::{
     EngagementBook, EngagementLane, EngagementResult, OrganizerAllocation, OrganizerChoice,
@@ -24,6 +29,7 @@ use babylon_practice_contract::{
 };
 use babylon_tick::material_replay::MaterialReplaySession;
 use babylon_tick::material_world::{self, EngagementOffer, StrikeForecastReceipts};
+use babylon_tick::nations;
 use babylon_tick::replay_session::ReplayCommitDisposition;
 use uuid::Uuid;
 
@@ -516,11 +522,65 @@ fn organization_line(live: &Live, view: &OrganizerView, odds: u32) -> String {
     )
 }
 
+/// The game's sources. `PLAY_HIRE` leaves out what employers go by: `alike` all of it, `nation` the record and
+/// `record` the nation (ADR482).
+fn game_input() -> EconomicCatalogInput {
+    let mut input = economic_catalog::national_game_catalog_input();
+    let ordinary: &[&str] = match env::<String>("PLAY_HIRE").as_deref() {
+        None => return input,
+        Some("alike") => &["called_bps", "let_go_bps", "called_with_record_bps"],
+        Some("nation") => &["called_with_record_bps"],
+        Some("record") => &["called_bps", "let_go_bps"],
+        Some(other) => panic!("PLAY_HIRE is alike, nation or record, not {other}"),
+    };
+    let source = input
+        .sources
+        .iter_mut()
+        .find(|source| source.kind() == SourceArtifactKind::NationalGamePolicy)
+        .expect("the game's defines");
+    let text = std::str::from_utf8(source.bytes()).expect("the defines are text");
+    let mut changed = 0;
+    let lines = text.lines().map(|line| {
+        let field = line.split(" = ").next().unwrap_or_default();
+        if ordinary.contains(&field) {
+            changed += 1;
+            format!("{field} = 10000")
+        } else {
+            line.to_owned()
+        }
+    });
+    let lines = lines.collect::<Vec<_>>().join("\n") + "\n";
+    *source = SourceArtifact::capture(SourceArtifactKind::NationalGamePolicy, lines.into_bytes());
+    assert!(changed > 0, "the game says how employers hire");
+    input
+}
+
+/// Who works and who looks for work in the county, by nation: at work, looking, looking for all of a year, those of them
+/// with a prison record, and everyone with one.
+fn hiring_lines(live: &Live) -> Vec<String> {
+    let session = live.graph_session();
+    let graph = session.graph();
+    let bodies = graph.nodes(nations::NATION_BODY).into_iter();
+    bodies
+        .map(|node| {
+            let name = match session.stable_resolver().node_key(node) {
+                Ok(StableElementKey::Node { local_name, .. }) => local_name.clone(),
+                other => panic!("a nation's name: {other:?}"),
+            };
+            let [at_work, looking, out, record, out_record] = nations::BODY_WORK
+                .map(|field| graph.node_attribute(node, field).expect("a count"));
+            format!(
+                "HIRE {name}: {at_work} at work, {looking} looking, {out} all year, {out_record} of them with a record, {record} with one"
+            )
+        })
+        .collect()
+}
+
 #[test]
 #[ignore = "a national game played by a newcomer: about a minute a period"]
 fn a_newcomer_plays_the_first_year() {
     let captured = CapturedEconomicCatalog::capture_national_campaign(
-        economic_catalog::national_game_catalog_input(),
+        game_input(),
         CampaignId::from_uuid(Uuid::from_u128(0x0026_1631_7036)),
     )
     .expect("the national campaign");
@@ -529,7 +589,7 @@ fn a_newcomer_plays_the_first_year() {
     let foundation = captured
         .create_foundation(
             ReplaySessionId::try_from(name.as_str()).expect("the session"),
-            ReplaySeed::new(319),
+            ReplaySeed::new(env("PLAY_SEED").unwrap_or(319)),
         )
         .expect("the foundation");
     say(&format!(
@@ -592,6 +652,10 @@ fn a_newcomer_plays_the_first_year() {
             organization_line(&live, &after, player.odds),
             at.elapsed().as_secs_f64()
         ));
+        say(&format!("JOBS {period}: {at_work} at work in the counties"));
+        for line in hiring_lines(&live) {
+            say(&line);
+        }
         if env::<u64>("PLAY_FORECASTS").is_some() {
             say(&forecasts(&after));
         }

@@ -7,11 +7,14 @@
 //!   the two parts of those who lost ground: who counts themselves with the people below, and who took the fascist
 //!   offer;
 //! - for each workplace, the people the movement's members met there for the first time in each period of the last
-//!   year, and the people who came over, by household group.
+//!   year, and the people who came over, by household group;
+//! - where a county's nations are counted, who works and for how long the others have looked for work, by household
+//!   group, nation and prison record.
 //!
 //! Everything is a count of people or money for one person. Nothing here names a person.
 
 use super::MaterialWorldError;
+use crate::nation_work::{WorkBook, Workers};
 use babylon_material_circuit::{FinalDemandPrincipalId, SiteId};
 use std::collections::BTreeMap;
 
@@ -82,6 +85,8 @@ impl WorkplaceMemory {
 pub struct ClassHoursRegister {
     pub groups: BTreeMap<FinalDemandPrincipalId, GroupMemory>,
     pub workplaces: BTreeMap<SiteId, WorkplaceMemory>,
+    /// Who works and who looks for work, by nation and prison record, where a county's nations are counted (ADR482).
+    pub work: WorkBook,
 }
 
 impl ClassHoursRegister {
@@ -96,7 +101,8 @@ impl ClassHoursRegister {
                 && row.met.first() != Some(&0)
                 && row.won.values().all(|won| *won > 0)
         });
-        if groups && workplaces {
+        let mut parts = self.work.values().flatten().flatten();
+        if groups && workplaces && parts.all(Workers::is_canonical) {
             Ok(())
         } else {
             Err(ClassHoursError::Memory)
@@ -106,8 +112,10 @@ impl ClassHoursRegister {
 
 /// The section's frame: its domain; the groups' count, then each one's principal, its periods' count (one byte), what
 /// each paid, and its two parts; the workplaces' count, then each one's site, its periods' count (one byte), the
-/// people met in each, the count of its groups and each one's principal and parts of people won. Counts are u64, and
-/// every number is big-endian.
+/// people met in each, the count of its groups and each one's principal and parts of people won. Where nations are
+/// counted the groups' work follows: their count, then each one's principal, the count of its nations and, for each
+/// nation's people without a record and then with one, those at work, the count of closes (one byte) and those looking at
+/// each. Counts are u64, and every number is big-endian.
 ///
 /// # Errors
 /// `ClassHours(Memory)` for a row no period leaves.
@@ -129,6 +137,17 @@ pub(super) fn encode(register: &ClassHoursRegister) -> Result<Vec<u8>, MaterialW
         for (principal, won) in &row.won {
             out.extend_from_slice(&principal.as_bytes());
             out.extend_from_slice(&won.to_be_bytes());
+        }
+    }
+    if !register.work.is_empty() {
+        put_count(&mut out, register.work.len())?;
+        for (principal, nations) in &register.work {
+            out.extend_from_slice(&principal.as_bytes());
+            put_count(&mut out, nations.len())?;
+            for part in nations.iter().flatten() {
+                out.extend_from_slice(&part.at_work.to_be_bytes());
+                put_periods(&mut out, &part.looking)?;
+            }
         }
     }
     Ok(out)
@@ -165,6 +184,16 @@ pub(super) fn decode(bytes: &[u8]) -> Result<ClassHoursRegister, MaterialWorldEr
         register
             .workplaces
             .insert(site, WorkplaceMemory { met, won });
+    }
+    if !reader.rest.is_empty() {
+        for _ in 0..reader.count(40)? {
+            let principal = FinalDemandPrincipalId::from_bytes(reader.take()?);
+            let mut nations = Vec::new();
+            for _ in 0..reader.count(18)? {
+                nations.push([reader.workers()?, reader.workers()?]);
+            }
+            register.work.insert(principal, nations);
+        }
     }
     if !reader.rest.is_empty() || encode(&register)? != bytes {
         return Err(MaterialWorldError::Wire);
@@ -208,6 +237,13 @@ impl Reader<'_> {
     fn periods(&mut self) -> Result<Vec<u64>, MaterialWorldError> {
         let [count] = self.take::<1>()?;
         (0..count).map(|_| self.number()).collect()
+    }
+
+    fn workers(&mut self) -> Result<Workers, MaterialWorldError> {
+        Ok(Workers {
+            at_work: self.number()?,
+            looking: self.periods()?,
+        })
     }
 
     /// A count of rows of at least `row_bytes` each, refused where the rest cannot hold them.

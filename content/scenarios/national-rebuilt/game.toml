@@ -365,6 +365,11 @@ county = "26163"
 # within what one budget changes. (3) Effort: laws passed step by step come later.
 step_bps = 1000
 groups_source = "Derived: each nation's persons laid over the household groups by the household incomes of its census race (American Community Survey 2023, five-year, B19001A to I), poorest first. The Census prints no incomes for Arab households by bracket: theirs are the mix of the Black and the white tables that has their median, $56,907 (S0201, 2025, one-year). Migrants' incomes are those of the Asian, Black and Hispanic tables. Designed: people in collective residence are dealt by the county's own shares"
+# Hiring counts a worker's nation and a prison record, and layoffs count nation (ADR482; the Director, 2026-12-25:
+# "Count both"). Ten-thousandths: 10000 is someone nobody turns away and nobody picks out.
+called_with_record_bps = 5400
+record_bps = 590
+work_source = "Observed: with a record 15 of 100 applications got a call or an offer and without one 28 of 100, men, both nations together, New York City 2004 (Pager, Western and Sugie 2009): 100 people with a record count as 54. Observed: 8.11 per cent of adults had a felony record in 2010 and 23.42 per cent of Black adults, who were 12.5 per cent of adults (Shannon and others 2017). Derived: 5.9 per cent of everyone else. No count was found for Wayne by nation"
 
 # The Settler nation: the one that the settler program pays.
 [[nations.nation]]
@@ -372,7 +377,8 @@ key = "settler"
 oppressed = false
 settler = true
 persons_bps = { no-earner-nonowner = 2453, earning-lower-paid-half = 3854, earning-better-paid-forty = 5156, earning-owner = 6115, no-earner-owner = 6115, collective-residence = 4109 }
-source = "Observed: 848,912 non-Hispanic white residents (American Community Survey 2024, five-year, B03002). Derived: less the 120,640 of Arab ancestry, whom the Census counts as white (R5 of ADR367)"
+looking_bps = 560
+source = "Observed: 848,912 non-Hispanic white residents (American Community Survey 2024, five-year, B03002). Derived: less the 120,640 of Arab ancestry, whom the Census counts as white (R5 of ADR367). Observed: 5.6 per cent of white people in the labor force were out of work (American Community Survey 2024, five-year, Wayne County)"
 
 # New Afrikans, the Black nation.
 [[nations.nation]]
@@ -380,7 +386,11 @@ key = "black"
 oppressed = true
 settler = false
 persons_bps = { no-earner-nonowner = 5447, earning-lower-paid-half = 3993, earning-better-paid-forty = 2538, earning-owner = 1466, no-earner-owner = 1466, collective-residence = 3680 }
-source = "Observed: 36.8 per cent of 1,772,259 residents, Black alone (American Community Survey 2024, five-year, S0501)"
+called_bps = 7400
+let_go_bps = 18000
+looking_bps = 1370
+record_bps = 2342
+source = "Observed: 36.8 per cent of 1,772,259 residents, Black alone (American Community Survey 2024, five-year, S0501). Observed: white applicants got 36 per cent more calls than Black ones with the same papers, 28 pooled field experiments in this country (Quillian and others 2017), so 100 Black applicants count as 74; Black men went from work to looking for work 1.9 times as often as white men in a month and Black women 1.7 times as often as white women, 1994 to 2016 (Cajner, Radler, Ratner and Vidangos, Federal Reserve, 2017), quits included, so 1.8 for both together; 13.7 per cent were out of work (American Community Survey 2024, five-year, Wayne County)"
 
 # Chicanos: people of Mexican origin, born here or not.
 [[nations.nation]]
@@ -388,7 +398,9 @@ key = "chicano"
 oppressed = true
 settler = false
 persons_bps = { no-earner-nonowner = 421, earning-lower-paid-half = 527, earning-better-paid-forty = 491, earning-owner = 335, no-earner-owner = 335, collective-residence = 471 }
-source = "Observed: 83,450 residents of Mexican origin (American Community Survey 2024, five-year, B03001)"
+called_bps = 8100
+looking_bps = 770
+source = "Observed: 83,450 residents of Mexican origin (American Community Survey 2024, five-year, B03001). Observed: white applicants got 24 per cent more calls than Latino ones (28 pooled field experiments, Quillian and others 2017), so 100 count as 81; 7.7 per cent of Hispanic people were out of work (American Community Survey 2024, five-year, Wayne County). They also lose their work more often, but schooling explains much of that, so their layoffs are left alone"
 
 # First Nations.
 [[nations.nation]]
@@ -396,7 +408,7 @@ key = "indigenous"
 oppressed = true
 settler = false
 persons_bps = { no-earner-nonowner = 31, earning-lower-paid-half = 41, earning-better-paid-forty = 21, earning-owner = 15, no-earner-owner = 15, collective-residence = 30 }
-source = "Observed: 0.3 per cent of residents, American Indian and Alaska Native alone (American Community Survey 2024, five-year)"
+source = "Observed: 0.3 per cent of residents, American Indian and Alaska Native alone (American Community Survey 2024, five-year). The Census count of those out of work here is too rough to use. Observed: 13,516 matched applications found no difference in calls for Indigenous applicants (Button and Walker 2020)"
 
 # The Arab community, a national minority of its own (R5 of ADR367).
 [[nations.nation]]
@@ -404,7 +416,8 @@ key = "arab"
 oppressed = true
 settler = false
 persons_bps = { no-earner-nonowner = 762, earning-lower-paid-half = 698, earning-better-paid-forty = 627, earning-owner = 574, no-earner-owner = 574, collective-residence = 681 }
-source = "Observed: 120,640 residents of Arab ancestry, give or take 4,954 (American Community Survey 2024, five-year, B04006). The 2020 Census counts 139,751 of Middle Eastern or North African origin, a wider group. Yemen and Lebanon are the two largest birthplaces"
+looking_bps = 590
+source = "Observed: 120,640 residents of Arab ancestry, give or take 4,954 (American Community Survey 2024, five-year, B04006). The 2020 Census counts 139,751 of Middle Eastern or North African origin, a wider group. Yemen and Lebanon are the two largest birthplaces. Observed: 5.9 per cent were out of work, give or take 2 (S0201, 2025, one-year). The one experiment on hiring in this country is small and imprecise, so they count in full"
 
 # Third World migrants (R6 of ADR367): people whose nations are elsewhere and who are held down here.
 [[nations.nation]]

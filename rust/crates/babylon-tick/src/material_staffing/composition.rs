@@ -1,6 +1,7 @@
 //! Leaf implementation for the parent module; public paths stay on the parent.
 
 use super::StaffingComposition;
+use crate::nation_work::WorkError;
 
 use std::collections::BTreeMap;
 
@@ -66,6 +67,8 @@ pub const STAFFING_FIELDS: [&str; 3] = [
 /// Closed composition, graph projection and effect refusals.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MaterialStaffingError {
+    /// The people whose nations are counted are not those the pools hold (ADR482).
+    Work(WorkError),
     EmptyBindings,
     InventoryHasLabor,
     NodeBinding,

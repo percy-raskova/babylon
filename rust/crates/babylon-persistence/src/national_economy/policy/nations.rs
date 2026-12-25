@@ -3,6 +3,8 @@
 
 use super::NationalGamePolicyError as Error;
 use babylon_kernel::geography::CountyGeoid;
+use babylon_material_circuit::ORDINARY_CHANCE;
+use babylon_tick::nation_work::NationChances;
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -16,6 +18,8 @@ pub struct GameNationsPolicy {
     /// How far the settler program's cut moves in a period, in basis points.
     pub step_bps: u64,
     pub nations: Vec<GameNation>,
+    /// How everyone no nation is named for fares with employers (ADR482).
+    pub unnamed: NationChances,
 }
 
 /// One nation, or one national minority, of the county.
@@ -30,6 +34,8 @@ pub struct GameNation {
     pub persons_bps: BTreeMap<String, u64>,
     /// Of its own persons, those whom another nation of the table counts too, in basis points.
     pub also_counted_bps: u64,
+    /// How its people fare with employers (ADR482).
+    pub work: NationChances,
 }
 
 impl GameNation {
@@ -46,6 +52,11 @@ pub(super) struct RawNations {
     county: String,
     step_bps: u64,
     groups_source: String,
+    /// How often one with a prison record is called back beside one of the same nation without.
+    called_with_record_bps: u64,
+    /// Of the people of the table's nations whom `record_bps` leaves out, and of everyone unnamed, who has a record.
+    record_bps: u64,
+    work_source: String,
     nation: Vec<RawNation>,
 }
 
@@ -58,7 +69,21 @@ struct RawNation {
     persons_bps: BTreeMap<String, u64>,
     #[serde(default)]
     also_counted_bps: u64,
+    /// How often one of its people is called back beside someone nobody turns away.
+    #[serde(default = "ordinary")]
+    called_bps: u64,
+    /// How often one of them is let go beside anyone else.
+    #[serde(default = "ordinary")]
+    let_go_bps: u64,
+    /// Of those who work or look for work, who looks as the game opens; the county's own share where no count says.
+    #[serde(default)]
+    looking_bps: u64,
+    record_bps: Option<u64>,
     source: String,
+}
+
+const fn ordinary() -> u64 {
+    ORDINARY_CHANCE
 }
 
 impl RawNations {
@@ -69,7 +94,15 @@ impl RawNations {
             return Err(Error::Evidence);
         }
         let county = CountyGeoid::try_from(self.county.as_str()).map_err(|_| Error::Location)?;
-        let sourced = std::iter::once(&self.groups_source)
+        let work = |called: u64, let_go: u64, looking: u64, record: Option<u64>| NationChances {
+            called,
+            called_with_record: self.called_with_record_bps,
+            let_go,
+            looking_at_first: looking,
+            record_at_first: record.unwrap_or(self.record_bps),
+        };
+        let sourced = [&self.groups_source, &self.work_source]
+            .into_iter()
             .chain(self.nation.iter().map(|row| &row.source))
             .all(|text| !text.trim().is_empty());
         let nations: Vec<GameNation> = self
@@ -81,6 +114,12 @@ impl RawNations {
                 settler: row.settler,
                 persons_bps: row.persons_bps,
                 also_counted_bps: row.also_counted_bps,
+                work: work(
+                    row.called_bps,
+                    row.let_go_bps,
+                    row.looking_bps,
+                    row.record_bps,
+                ),
             })
             .collect();
         let keys: BTreeSet<&str> = nations.iter().map(|row| row.key.as_str()).collect();
@@ -88,7 +127,25 @@ impl RawNations {
             .iter()
             .flat_map(|row| row.persons_bps.keys())
             .collect();
+        let unnamed = work(ORDINARY_CHANCE, ORDINARY_CHANCE, 0, None);
+        let chances = nations
+            .iter()
+            .map(|row| row.work)
+            .chain([unnamed])
+            .all(|work| {
+                let parts = [
+                    work.called,
+                    work.called_with_record,
+                    work.looking_at_first,
+                    work.record_at_first,
+                ];
+                parts.iter().all(|part| *part <= ORDINARY_CHANCE)
+                    && work.called > 0
+                    && work.called_with_record > 0
+                    && (1..=10 * ORDINARY_CHANCE).contains(&work.let_go)
+            });
         let sound = sourced
+            && chances
             && (1..=10_000).contains(&self.step_bps)
             && !groups.is_empty()
             && keys.len() == nations.len()
@@ -113,6 +170,7 @@ impl RawNations {
             county,
             step_bps: self.step_bps,
             nations,
+            unnamed,
         })
     }
 }
@@ -126,9 +184,12 @@ evidence_class = "Designed"
 county = "26163"
 step_bps = 1000
 groups_source = "a source"
+called_with_record_bps = 5400
+record_bps = 590
+work_source = "a source"
 nation = [
     { key = "settler", oppressed = false, settler = true, persons_bps = { earning-owner = 6000 }, source = "a source" },
-    { key = "black", oppressed = true, settler = false, persons_bps = { earning-owner = 3500 }, source = "a source" },
+    { key = "black", oppressed = true, settler = false, persons_bps = { earning-owner = 3500 }, called_bps = 7400, let_go_bps = 18000, looking_bps = 1370, record_bps = 2342, source = "a source" },
     { key = "migrants", oppressed = true, settler = false, persons_bps = { earning-owner = 1000 }, also_counted_bps = 5000, source = "a source" },
 ]
 "#;
@@ -148,6 +209,22 @@ nation = [
     }
 
     #[test]
+    fn a_nation_with_no_figure_of_its_own_fares_as_everyone_does() {
+        let policy = admit(TABLE).expect("the table is sound");
+        let of = |called, let_go, looking_at_first, record_at_first| NationChances {
+            called,
+            called_with_record: 5_400,
+            let_go,
+            looking_at_first,
+            record_at_first,
+        };
+        let works: Vec<_> = policy.nations.iter().map(|row| row.work).collect();
+        let anyone = of(10_000, 10_000, 0, 590);
+        assert_eq!(works, [anyone, of(7_400, 18_000, 1_370, 2_342), anyone]);
+        assert_eq!(policy.unnamed, anyone);
+    }
+
+    #[test]
     fn a_table_without_one_settler_nation_is_refused() {
         let refused = Err(Error::Profile("nations".into()));
         for (from, to) in [
@@ -159,6 +236,10 @@ nation = [
             ),
             ("\"black\"", "\"unnamed\""),
             ("step_bps = 1000", "step_bps = 0"),
+            ("called_bps = 7400", "called_bps = 0"),
+            ("called_bps = 7400", "called_bps = 10001"),
+            ("let_go_bps = 18000", "let_go_bps = 0"),
+            ("record_bps = 590", "record_bps = 10001"),
             ("{ earning-owner = 3500 }", "{ no-earner-owner = 3500 }"),
         ] {
             assert_eq!(admit(&TABLE.replace(from, to)), refused, "{to}");

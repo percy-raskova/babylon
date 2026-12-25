@@ -93,6 +93,7 @@ fn mixed_inventory_preserves_the_floor_remainder_through_transfer_and_depletion(
     let work = LaborNode::work(SiteId::from_bytes([1; 32]), UnitId::from_bytes([5; 32]));
     let customer = LaborNode::sink(LaborDisposition::HouseholdConsumption);
     let receipt = ReceiptRef::new(LaborReceiptFamily::Production, 0);
+    let sale = ReceiptRef::new(LaborReceiptFamily::LocalFulfillments, 0);
     let mut frame = Frame::new(Book::new());
     frame
         .credit(
@@ -128,10 +129,10 @@ fn mixed_inventory_preserves_the_floor_remainder_through_transfer_and_depletion(
     );
     frame.release_basis(first).expect("released transfer");
     frame
-        .release(source, customer, 1, receipt)
+        .release(source, customer, 1, sale)
         .expect("one more unit");
     frame
-        .release(source, customer, 1, receipt)
+        .release(source, customer, 1, sale)
         .expect("deplete residual");
     assert_eq!(
         frame

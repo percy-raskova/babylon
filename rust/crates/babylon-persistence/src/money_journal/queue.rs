@@ -174,8 +174,8 @@ impl<'a> JournalQueue<'a> {
         Ok(true)
     }
 
-    /// Save the full view of the newest period of each campaign that a running game plays. The game stores the
-    /// records of that period itself, so none of them brings the period here.
+    /// Save the full view of the newest period of each campaign that a running game plays, where the game doesn't
+    /// make it itself. The game stores the records of that period, so none of them brings the period here.
     fn save_views_of_play(&mut self) -> Result<(), JournalError> {
         let Some(views) = self.views.clone() else {
             return Ok(());

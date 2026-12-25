@@ -1,6 +1,8 @@
 name: CI
 
-# Dev validates changed executable inputs and a real PostgreSQL smoke.
+# A pull request to dev validates its changed inputs: every Rust test but the slow
+# ones (SLOW_TARGETS in tools/rust_test_report.py) and a real PostgreSQL smoke.
+# The push that lands it on dev runs the slow ones too.
 # Main PRs, manual runs and the nightly caller (nightly-full-suite.yml, a
 # schedule event) execute the full native and database suites.
 # The final gate fails on missing, failed, or unexpectedly skipped jobs.
@@ -29,7 +31,7 @@ jobs:
       rust: ${{ steps.scope.outputs.rust }}
       python: ${{ steps.scope.outputs.python }}
       postgres: ${{ steps.scope.outputs.postgres }}
-      full: ${{ steps.scope.outputs.full }}
+      every-rust-test: ${{ steps.scope.outputs.every-rust-test }}
       plan: ${{ steps.scope.outputs.plan }}
       pg-matrix: ${{ steps.scope.outputs.pg-matrix }}
     steps:
@@ -65,9 +67,16 @@ jobs:
         run: mise run check:static
 
   rust-gate:
-    name: Rust Validation
+    # Two machines, side by side: the tests inside the crates, with the doctests,
+    # Rustdoc and the causal comparison; and the test programs beside them, whose
+    # building is most of their cost.
+    name: Rust Validation (${{ matrix.part }})
     needs: scope
     if: needs.scope.outputs.rust == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [crates, programs]
     runs-on: ubuntu-latest
     # Measured over eleven hosted runs, 26 to 30 November 2026: this job took
     # 31 to 45 minutes, by the runner it drew, and its validation step alone
@@ -171,18 +180,22 @@ jobs:
       # (mise run rust:lint), so this job runs only the tests and Rustdoc.
       - name: Rust validation
         env:
-          FULL_QUALIFICATION: ${{ needs.scope.outputs.full }}
+          EVERY_RUST_TEST: ${{ needs.scope.outputs.every-rust-test }}
+          PART: ${{ matrix.part }}
         run: |
-          if [ "$FULL_QUALIFICATION" = true ]; then
-            mise run ci:rust-tests
+          if [ "$EVERY_RUST_TEST" = true ]; then
+            mise run ci:rust-tests -- --part "$PART"
           else
-            mise run rust:check-tests -- --dev
+            mise run rust:check-tests -- --dev --part "$PART"
             # Rustdoc on every PR too: a broken doc link otherwise reaches dev
             # and turns only the nightly full suite red.
-            (cd rust && RUSTDOCFLAGS='-D warnings' cargo doc --workspace --no-deps --locked)
+            if [ "$PART" = crates ]; then
+              (cd rust && RUSTDOCFLAGS='-D warnings' cargo doc --workspace --no-deps --locked)
+            fi
           fi
 
       - name: Qualify delivery and opening-stock behavior
+        if: matrix.part == 'crates'
         env:
           EXPERIMENT_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before || github.sha }}
           EXPERIMENT_PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
@@ -200,7 +213,7 @@ jobs:
             --output reports/test-results/causal/comparison
 
       - name: Publish causal comparison summary
-        if: always()
+        if: always() && matrix.part == 'crates'
         run: |
           if [ -f reports/test-results/causal/comparison/summary.md ]; then
             cat reports/test-results/causal/comparison/summary.md >> "$GITHUB_STEP_SUMMARY"
@@ -209,7 +222,7 @@ jobs:
           fi
 
       - name: Upload causal comparison evidence
-        if: always()
+        if: always() && matrix.part == 'crates'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: causal-comparison-${{ github.sha }}
@@ -221,7 +234,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: rust-test-results-${{ github.sha }}
+          name: rust-test-results-${{ matrix.part }}-${{ github.sha }}
           path: reports/test-results/rust/
           retention-days: 14
           if-no-files-found: error
@@ -235,6 +248,7 @@ jobs:
         # Same pinned audit and all-feature scope, without a second Rust
         # installation inside the action's container.
         # The dynamic-linking fence admits this exact physical audit command.
+        if: matrix.part == 'crates'
         # yamllint disable-line rule:line-length
         run: cargo-deny --log-level warn --manifest-path rust/Cargo.toml --all-features check advisories bans licenses sources
 
@@ -246,7 +260,7 @@ jobs:
       # check of the job is over when this runs.
       - name: Keep only the dependencies in the cargo cache
         if: >-
-          github.event_name == 'push' && github.ref == 'refs/heads/dev' &&
+          matrix.part == 'crates' && github.event_name == 'push' && github.ref == 'refs/heads/dev' &&
           success() && steps.cargo-cache.outputs.cache-hit != 'true'
         run: |
           set -euo pipefail
@@ -327,7 +341,7 @@ jobs:
 
       - name: Publish trusted cargo cache
         if: >-
-          github.event_name == 'push' && github.ref == 'refs/heads/dev' &&
+          matrix.part == 'crates' && github.event_name == 'push' && github.ref == 'refs/heads/dev' &&
           success() && steps.cargo-cache-size.outputs.within-bound == 'true' &&
           steps.cargo-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
@@ -453,6 +467,12 @@ jobs:
           python3 tools/check_baseline_ceremony.py
           --range "${{ github.event.pull_request.base.sha }}..${{ github.event.pull_request.head.sha }}"
           --respect-introduction
+      # Read the description now, not the event's copy: a reason added there needs only this job again.
+      - name: Dropped or loosened tests and changed settings have a reason
+        if: always() && github.event_name == 'pull_request' && github.base_ref == 'dev'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 tools/check_test_changes.py
 
   test-unit:
     name: Python Tooling Tests
@@ -614,7 +634,14 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      # The slowest tests run on dev and not here, so a red dev stops every merge but its repair.
+      - name: dev is not red
+        if: github.event_name == 'pull_request' && github.base_ref == 'dev'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 tools/dev_health.py
       - name: Require every selected job
+        if: always()
         env:
           CI_NEEDS: ${{ toJSON(needs) }}
         run: python3 tools/ci_scope.py --verify

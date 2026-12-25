@@ -99,7 +99,6 @@ def test_codeql_gates_main_and_scans_protected_branches_with_least_privilege() -
     assert init["with"]["queries"] == "security-extended"
     assert "security-and-quality" not in str(init["with"])
     assert ignored_paths == [
-        ".design-sync",
         "design",
         "rust/**/tests/**",
         "rust/**/tests.rs",

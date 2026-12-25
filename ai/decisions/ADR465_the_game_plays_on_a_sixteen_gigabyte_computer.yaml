@@ -58,8 +58,7 @@ ADR465_the_game_plays_on_a_sixteen_gigabyte_computer:
     after five minutes. A program that waits gives back what it holds first.
     A rebuild that can't ask for the lock goes ahead, and so does the
     Archive's after five minutes. Playing a turn never waits for either.
-    Since R7 this holds for the full view and for the records left to the
-    publisher.
+    Since R7 this holds for the views and the records left to the publisher.
 
     R6. The game's programs give freed memory back to the system at once.
     Their allocator kept it for a while by default.
@@ -76,8 +75,8 @@ ADR465_the_game_plays_on_a_sixteen_gigabyte_computer:
     older one. Leaving the game waits for them too.
 
     The game claims the campaign's records with a lock, and the publisher
-    leaves a claimed campaign's records alone. It still saves the full view
-    (ADR399), which takes its turn under R5. The game goes on from the hours
+    leaves a claimed campaign's records alone. The game makes the full view of
+    each period in the same way (ADR399 R1). The game goes on from the hours
     and the company books that the last period left. After a crash those may
     not be stored. The publisher then catches up, as before, and the game
     takes the records over again once it has. Records that can't be worked out

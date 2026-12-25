@@ -957,7 +957,7 @@ a different criterion: how much the answer changes what the first slice builds.*
 3. **Oppressor-nation counterpart.** ADR171 already carries one as a reference: the non-Hispanic
    white census universe (`H`, 192,609,332 persons) stands in for what MIM calls the settler nation,
    with a proxy disclosure, and ADR171 records that "SETTLER as an on-screen name awaits the
-   Director" (ADR171 decision, open questions 2 and 8; reports/national-oppression-proposal.md).
+   Director" (ADR171 decision, open questions 2 and 8; docs/gameplay/research/national-oppression-proposal.md).
    MIM's glossary defines the settler nation as a nation (FPLmimp p.19; settler-thesis ST-01), and
    membership in it is conferred by privilege over time (ST-23). Still open: the on-screen name, a
    producer that attaches the `H` reference and the named-nation shares to household cohorts in the

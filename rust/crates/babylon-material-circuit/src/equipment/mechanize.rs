@@ -152,10 +152,14 @@ pub(super) fn step_of(
         .checked_add(1)
         .ok_or(MaterialCircuitError::Arithmetic)?;
     let ground = crate::ground::factor(position, candidate.process);
-    let hours = [
-        crate::ground::hours(technique::hours(range, base, row.step)?, ground)?,
-        crate::ground::hours(technique::hours(range, base, next)?, ground)?,
-    ];
+    let stands = |step| {
+        crate::ground::hours(
+            technique::hours(range, base, step)?,
+            ground,
+            candidate.process,
+        )
+    };
+    let hours = [stands(row.step)?, stands(next)?];
     let wage = Currency::from_micro_units(wage);
     let Some(factor) = technique::next_machine_factor(
         range,

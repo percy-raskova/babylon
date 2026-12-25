@@ -410,11 +410,7 @@ def wayne_county_2010_spot_check(
 
 
 _AUDIT_SCHEMA_PATH = (
-    Path(__file__).resolve().parent.parent
-    / "specs"
-    / "067-qcew-ownership-normalization"
-    / "contracts"
-    / "audit_report.schema.json"
+    Path(__file__).resolve().parent.parent / "contracts" / "qcew_normalization_audit.schema.json"
 )
 
 

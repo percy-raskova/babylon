@@ -20,11 +20,6 @@ const MIN_BATCH_ITEM_CANONICAL_BYTES: usize =
 
 /// Canonical domain for current resolved-practice batches.
 pub const RESOLVED_PRACTICE_BATCH_DOMAIN_BYTES: &[u8] = b"babylon.resolved-practice-batch.v2";
-/// SHA-256 of the exact language-neutral current resolved-batch schema bytes.
-pub const RESOLVED_PRACTICE_BATCH_SOURCE_SHA256: [u8; 32] = [
-    0x67, 0xa5, 0x3f, 0x90, 0xde, 0x17, 0x45, 0x88, 0xe9, 0xee, 0x3f, 0x8f, 0x01, 0x48, 0xa2, 0x15,
-    0xa6, 0xe2, 0x05, 0x75, 0x3c, 0xe4, 0xb3, 0x6b, 0x2e, 0xe6, 0x70, 0xd9, 0xa3, 0xf9, 0x99, 0xdb,
-];
 /// Designed serialization and validation-fuel ceiling, not a political quota.
 pub const MAX_RESOLVED_PRACTICE_BATCH_ITEMS: usize = 4_096;
 /// Designed canonical-byte and decode-fuel ceiling for one complete batch.

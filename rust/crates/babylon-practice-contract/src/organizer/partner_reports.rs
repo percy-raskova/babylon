@@ -118,6 +118,12 @@ pub enum OrganizerPartnerFacts {
     },
 }
 
+/// A sum of money in dollars and cents, rounded down to the cent.
+fn dollars(micros: i128) -> String {
+    let cents = micros / 10_000;
+    format!("${}.{:02}", cents / 100, cents % 100)
+}
+
 impl OrganizerPartnerFacts {
     pub(super) const fn report_kind(&self) -> u8 {
         match self {
@@ -140,10 +146,26 @@ impl OrganizerPartnerFacts {
     #[must_use]
     pub fn detail(&self) -> String {
         match self {
-            Self::OpeningAssessment { commodity, required, opening_stock } => format!("Opening food assessment. {opening_stock} {} on hand. Current requirement {required}.", commodity.unit_label),
-            Self::FoodProvision { commodity, required, consumed, unmet, closing, purchased, settled_micros } => format!("{} required {required} {}, consumed {consumed}, unmet {unmet}, closing stock {closing}. Ordinary purchases {purchased}, settled {settled_micros} currency micros.", commodity.label, commodity.unit_label),
-            Self::EssentialServices { services } => services.iter().map(|s| format!("{} ({}). Required {}, performed {}, satisfied {}, unmet {}, unused {}, expired {}. Settled {} currency micros, refunded {}.",s.commodity.label,s.commodity.unit_label,s.required,s.performed,s.satisfied,s.unmet,s.unused,s.expired,s.settled_micros,s.refunded_micros)).collect::<Vec<_>>().join(" "),
-            Self::ParticipationTime { attended, protected, unpaid, contributed, remaining, .. } => format!("Completed labor-hours. Attended {attended}, protected {protected}, unpaid work {unpaid}, contributions {contributed}, remaining {remaining}."),
+            Self::OpeningAssessment { commodity, required, opening_stock } => format!(
+                "They had {opening_stock} {} in the house, and need {required} a period.",
+                commodity.unit_label
+            ),
+            Self::FoodProvision { commodity, required, consumed, unmet, closing, purchased, settled_micros } => format!(
+                "{}: they needed {required} {}, ate {consumed} and went {unmet} short. They bought {purchased} for {}, and had {closing} left.",
+                commodity.label, commodity.unit_label, dollars(*settled_micros)
+            ),
+            Self::EssentialServices { services } => services
+                .iter()
+                .map(|s| format!(
+                    "{}, in {}: they needed {} and got {}, so {} were missing. {} more were provided than they used, and {} ran out unused. They paid {} and got {} back.",
+                    s.commodity.label, s.commodity.unit_label, s.required, s.satisfied, s.unmet, s.unused, s.expired,
+                    dollars(s.settled_micros), dollars(s.refunded_micros)
+                ))
+                .collect::<Vec<_>>()
+                .join(" "),
+            Self::ParticipationTime { attended, protected, unpaid, contributed, remaining, .. } => format!(
+                "Their hours: {attended} at work, {protected} they keep for themselves, {unpaid} of unpaid work at home and {contributed} given to others. {remaining} were left."
+            ),
         }
     }
 

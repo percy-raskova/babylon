@@ -184,7 +184,7 @@ pub(super) fn lets_us(node: &TreeNode) -> String {
         return "We can call a strike, as a trade union does.".into();
     }
     if opens(node, PracticeId::Agitate) {
-        return "We can agitate, at the workplace and in the neighbourhood. It makes people ready for a strike."
+        return "We can agitate, at the workplace and in the neighborhood. It makes people ready for a strike."
             .into();
     }
     if !is_open(node) {

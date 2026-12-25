@@ -1005,6 +1005,26 @@ consumer = "rust/crates/babylon-client/src/app.rs::ClassesPlugin"
 effect = "The 3D class hypergraph of Wayne, opened by the 'Classes [G]' button of the organizer's masthead and the map's top bar or the G key; the known-only view reads the county's public statistics."
 
 [[subsystem]]
+id = "feature/where-they-stand"
+kind = "feature"
+status = "god-mode"
+producer = "rust/crates/babylon-client/src/classes/standing.rs::Standing"
+consumer = "rust/crates/babylon-client/src/classes/wells.rs::rebuild"
+effect = "The other side of the class plate, turned with G or the block in its corner: a ball for each household group, three wells as deep as the hours of the people who go along, stand with fascism or stand with the movement, gold lines for what the State and imperial rent pay each group in the hours its own wage buys, and a line between two groups that work at the same places (ADR500)."
+reason = "Where a person stands is the engine's reading of each household, which no public statistic counts, so the known-only view says so in words. The hand of cards laid over this side decides what the player sees of it in play."
+tracking = "PER-210"
+
+[[subsystem]]
+id = "feature/county-gates"
+kind = "feature"
+status = "god-mode"
+producer = "rust/crates/babylon-client/src/classes/ties_read.rs::web"
+consumer = "rust/crates/babylon-client/src/classes/web.rs::rebuild"
+effect = "The third side of the class plate, opened from the county panel of the World map, by a second press on a county or with G: a gate to each of the ten places the county pays and is paid by most, a gold line for the money and a teal one for the goods sent, and a press on a gate's name leads to that place (ADR522)."
+reason = "What another county is paid and sent is the engine's own record, which the organization has no way to know yet, so the known-only view says so in words."
+tracking = "PER-428"
+
+[[subsystem]]
 id = "feature/hypergraph-flow-arrows"
 kind = "feature"
 status = "live"

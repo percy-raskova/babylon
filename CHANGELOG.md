@@ -18,8 +18,18 @@
 - A region abroad can break away, over what happens inside it. The news says why it
   left and what that does to jobs, prices and imperial rent at home, and a board, The
   world abroad, shows how near each region is.
+- On the World map, press a state to open it by county and Esc to come back.
+- The World map says who holds our county, by who can walk in, who feeds people and who
+  gets paid. Nothing follows from it yet.
 - The first launch highlights New Game, and Continue names the version that holds an
   earlier game.
+- The class picture has another side: where the county's people stand, what the order
+  pays each group, and which groups work side by side. G turns it over.
+- Its third side shows what ties a county to others: a gate for each place it trades
+  with most, with the money, what it is for, and the goods both ways. Press a gate to
+  go there, or press a county twice on the World map to open its own.
+- An information box no longer runs off the edge of the window when the interface is
+  drawn larger.
 
 ### Install and save
 

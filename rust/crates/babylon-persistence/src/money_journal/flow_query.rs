@@ -16,7 +16,7 @@ const COVERAGE_SQL: &str = "SELECT p.resolve_tick,p.detail_retained,p.source_ide
  (p.resolve_tick BETWEEN $2::bigint AND $3::bigint OR p.resolve_tick BETWEEN $4::bigint AND $5::bigint) ORDER BY p.resolve_tick";
 
 #[derive(Debug, PartialEq, Eq)]
-struct ExpiredBinding {
+pub(super) struct ExpiredBinding {
     identity: Vec<u8>,
     digest: Vec<u8>,
     count: i64,
@@ -56,7 +56,7 @@ impl Bounds {
     }
 }
 
-fn coverage(
+pub(super) fn coverage(
     tx: &mut Transaction<'_>,
     campaign: CampaignId,
     b: &Bounds,
@@ -154,21 +154,30 @@ enum Stage<'a> {
     },
 }
 
+/// Refuses a frame that is no longer the one the journal wrote its period from.
+pub(super) fn check_frame(
+    tx: &mut Transaction<'_>,
+    campaign: CampaignId,
+    period: i64,
+    (foundation, tick_hash): (&str, &str),
+) -> Result<(), JournalError> {
+    let row = tx.query_opt(
+        "SELECT 1 FROM public.v_observer_money_journal_period_v1 WHERE campaign_id=$1 AND resolve_tick=$2 AND encode(foundation_sha256,'hex')=$3 AND encode(tick_content_hash,'hex')=$4",
+        &[campaign.as_uuid(), &period, &foundation, &tick_hash],
+    ).map_err(|_| JournalError::Database)?;
+    row.ok_or(JournalError::SourceChanged)?;
+    Ok(())
+}
+
 impl Ranking<'_> {
     fn check_frame(
         &self,
         tx: &mut Transaction<'_>,
         expected: Option<(&str, &str)>,
     ) -> Result<(), JournalError> {
-        let Some((foundation, tick_hash)) = expected else {
-            return Ok(());
-        };
-        let row = tx.query_opt(
-            "SELECT 1 FROM public.v_observer_money_journal_period_v1 WHERE campaign_id=$1 AND resolve_tick=$2 AND encode(foundation_sha256,'hex')=$3 AND encode(tick_content_hash,'hex')=$4",
-            &[self.campaign.as_uuid(), &self.bounds.last, &foundation, &tick_hash],
-        ).map_err(|_| JournalError::Database)?;
-        row.ok_or(JournalError::SourceChanged)?;
-        Ok(())
+        expected.map_or(Ok(()), |frame| {
+            check_frame(tx, self.campaign, self.bounds.last, frame)
+        })
     }
 
     fn run(&self, tx: &mut Transaction<'_>, stage: Stage<'_>) -> Result<String, JournalError> {

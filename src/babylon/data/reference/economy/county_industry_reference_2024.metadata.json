@@ -1,0 +1,73 @@
+{
+  "artifact": {
+    "bytes": 159754,
+    "columns": [
+      "county_geoid",
+      "industry",
+      "workplaces",
+      "jobs",
+      "jobs_rule"
+    ],
+    "format": "csv.gz",
+    "path": "src/babylon/data/reference/economy/county_industry_reference_2024.csv.gz",
+    "rows": 33924,
+    "sha256": "f1007f81be77e7649872891145970484a89a6c9d207d67f9809303fabe09b9ed"
+  },
+  "contract": "CountyIndustryReference2024V1",
+  "coverage": {
+    "by_jobs_rule": {
+      "placed": 7017,
+      "published": 6913,
+      "withheld": 19994
+    },
+    "counties": 3120,
+    "counties_with_no_listed_industry": [
+      "05117",
+      "08079",
+      "13125",
+      "13265",
+      "15005",
+      "21201",
+      "30033",
+      "31005",
+      "31007",
+      "31009",
+      "31075",
+      "31091",
+      "31115",
+      "31183",
+      "35021",
+      "38083",
+      "46017",
+      "46031",
+      "46089",
+      "46095",
+      "46137",
+      "48263",
+      "48269",
+      "48345"
+    ],
+    "rows_outside_the_game_s_counties": 438
+  },
+  "evidence_class": {
+    "jobs": "Observed where published, Derived where placed, blank where withheld",
+    "workplaces": "Observed"
+  },
+  "inputs": {
+    "files": {
+      "dim_county.parquet": "130b7679d0441d5c3c2183a2bef858073d3011039550bfbf015b380566c72032",
+      "dim_industry.parquet": "35d44434de50c30596c8fb4d6579d9b3f15988e9a523c98d75b6b5b65d82cd78",
+      "dim_time.parquet": "3bb6f2311761302049ce683590c3a7ed3ac6d8874ae7212e10b9bf740bf03c56",
+      "fact_qcew_annual.parquet": "ca3825a3d60831479313632073b7fc9a941d57dcf9b8940181c4713b6d442248"
+    },
+    "industries_sha256": "61106d99bc04c5381d986b3f7cc12a6bd70fbc897626e0dabe807128a4d95c18",
+    "published_basis_sha256": "ed14f8b98d1e30fdf232c50873348d7ea83094430550fdd448913c2456c07e12",
+    "release": "ci-data-v8"
+  },
+  "issue": "PER-405",
+  "license": "Bureau of Labor Statistics, QCEW: United States government work, public domain",
+  "native_readers": [
+    "babylon-persistence::county_industries"
+  ],
+  "regeneration": "UV_PROJECT_ENVIRONMENT=.venv mise exec -- uv run --frozen python tools/make_county_industry_reference.py <folder of the release's parquet files>"
+}

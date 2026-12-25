@@ -12,6 +12,7 @@ use super::replay_session;
 use super::world_hash;
 use crate::material_replay::MaterialBaseError;
 use crate::material_world::organization_meeting::PeriodDetentions;
+use crate::rent_strike_count;
 use babylon_practice_contract::CountyGovernmentTerms;
 use babylon_practice_contract::OrganizerChoice;
 use babylon_practice_contract::OrganizerCommitment;
@@ -2522,11 +2523,18 @@ where
                 enums: &prepared.enums,
                 resolver,
             };
-            let close = inputs
+            let mut close = inputs
                 .prepare(&mut working_graph, context, tick)
                 .map_err(|error| {
                     TickTransactionError::Replay(ReplayTickError::MaterialBase(error))
                 })?;
+            if let Some((homes, (config, ..))) = close.homes.as_ref().zip(organizer_opening) {
+                let seed = identity.rng_seed();
+                let counts =
+                    rent_strike_count::homes_to_win(prepared, resolver, seed, tick, homes, config)
+                        .map_err(|error| transaction_error(identity, error))?;
+                close.world.count_homes_to_win(&counts);
+            }
             audit_receipts.push(AuditReceipt {
                 rule_id: id.clone(),
                 role: loaded.contract.role,

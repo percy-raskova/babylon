@@ -1,4 +1,5 @@
 use super::{RuntimeSessionResponse, RuntimeSessionScope};
+use crate::organizer_runtime::{HoldingCount, HoldingPage};
 use crate::organizer_runtime::{
     OrganizerAidFunding, OrganizerAidOrdinaryOffer, OrganizerAidTransportPreview,
     OrganizerBodyDisclosure, OrganizerBodyScope, OrganizerCollectionPreview,
@@ -59,6 +60,19 @@ fn reply(payer: i128, gift: i128, price: i128) -> RuntimeSessionResponse {
             abroad: None,
             land: None,
             prisons: None,
+            holding: Some(HoldingPage {
+                period: 0,
+                county: "26163".into(),
+                hours: HoldingCount {
+                    order: 564_640,
+                    movement: 8,
+                },
+                food: None,
+                money: Some(HoldingCount {
+                    order: i128::from(i64::MAX) * 4,
+                    movement: 7,
+                }),
+            }),
             engagement: None,
             body: OrganizerBodyDisclosure::Unavailable,
             body_scope: OrganizerBodyScope {
@@ -184,6 +198,7 @@ fn a_landlords_money_survives_the_tagged_reply() {
         sitting_rent_micros: 780_000_000,
         asking_rent_micros: i128::MAX,
         mortgage_due_micros: 28_080_000_000,
+        homes_to_win: None,
         withheld_micros: 53_040_000_000,
         receiver: false,
     }];

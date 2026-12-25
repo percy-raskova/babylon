@@ -1,0 +1,88 @@
+ADR472_a_public_office_cuts_pay_when_its_public_body_left_it_short:
+  status: accepted
+  date: '2026-12-24'
+  title: A public office has no loss of its own to cut pay for; it cuts only where its public body paid less than its grants asked for
+  issue: PER-385
+  evidence_class: Derived (ADR325 N3 read with ADR323 PF4 and ADR314 A15)
+  authority:
+    - >-
+      ADR325 N3 (Director, 2026-11-25, asked what the economy's rules should do
+      with public providers; the text of the pick): "A public
+      provider runs on its public body's money, not on sales. The resting
+      price, the step-down and the owner's restart skip it. It hires within its
+      grant and is cut when its public body runs short, as the opening's rule
+      on public money already says."
+    - >-
+      ADR314 A15 (Director): "A cut for those at work is an act, taken by a
+      workplace that loses money and can replace them. The benefit and the
+      minimum wage are the floor."
+  context: |
+    The pay rule (ADR323 PF4) cut the rate 2.5% at every workplace whose net
+    income was under nothing. It read a public office's books like a
+    business's. A grant covers what an office's cash lacks (ADR381), so an
+    office that spends money it already holds shows a loss, and a grant for a
+    period's cash never covers the wear of machines. At Wayne County's federal
+    offices pay fell 45% in 34 periods this way.
+  decision: |
+    R1. THE SIGN. A public office is a workplace some public body grants its
+    operating money or its agency's payroll. Its own net income decides
+    nothing. It is short of money where one of those grants asked for more in
+    the period than its public body paid. Then it cuts by A15 as any employer
+    does: one step, if people looking for work would take the pay. A business
+    is read as before.
+
+    R2. WHAT HOLDS THE SPENDING. Nothing is added to any grant. An office
+    plans its hours from the cash it holds, and its public body offers no more
+    than it has, so an office whose costs outgrow its grant works fewer hours.
+    That is N3's "it hires within its grant".
+  measured: |
+    2026-12-24, dev 8144a01fd, nobody acting, the same dice with this rule and
+    without it. Wayne County's three public offices, the hourly pay and the
+    hours of a period, without the rule and with it:
+
+    | Period | Federal | State | Local |
+    |---|---|---|---|
+    | 1 | $54.57, 1.15M and $55.97, 1.15M | $35.09, 2.06M and the same | $35.11, 3.07M and the same |
+    | 26 | $34.60, 1.46M and $55.97, 1.21M | $29.39, 2.25M and $35.09, 2.26M | $25.26, 3.71M and $35.11, 3.32M |
+    | 51 | $24.27, 1.59M and $55.97, 1.18M | $26.56, 2.30M and $35.09, 1.99M | $21.70, 3.26M and $35.11, 3.08M |
+
+    Every grant to the three was paid in full in all 53 periods, so all of the
+    fall was the rule reading an office as a business. The published count for
+    federal public administration in Wayne County in 2024 is 6,774 people at
+    $2,239 a week, $55.97 an hour (QCEW). The opening takes its rate from that
+    table, so the check is the people: at 160 hours a period, period 51 has
+    about 7,400 with the rule and 9,900 without it. City PD's payroll was paid
+    in full, 564,640 hours, in every period.
+
+    People at work in the counties, in millions, without the rule and with it.
+    The first pair is these two games; the others are two starts of the
+    prisons branch, which had this rule merged in:
+
+    | Pair | Mean of periods 1 to 52 | Period 52 | Last period read by both |
+    |---|---|---|---|
+    | dev 8144a01fd | 162.6 and 162.3 | 158.1 and 157.2 | 53 |
+    | prisons, first start | 163.2 and 163.0 | 159.9 and 159.5 | 63: 155.9 and 132.3 |
+    | prisons, second start | 163.5 and 163.5 | 158.6 and 159.1 | 63: 153.5 and 156.7 |
+
+    To period 52 the rule costs 0.1 to 0.4 million jobs on average, about
+    what the offices' shorter hours come to (0.24 million). After it the pairs
+    disagree on the sign. The fall in the first start was read rate by rate:
+    six regions left in periods 50 to 54, shops got 98% of the consumer goods
+    they ordered in period 50 and 73% in period 60, and public offices got 62%
+    of theirs in period 56 while their pay held and their grants came in at
+    98% or more to period 58. The goods fell short, not the offices' money.
+  alternatives_rejected:
+    - >-
+      No pay cut at a public office at all: a city that runs out of money cuts
+      pay, and N3 says the office is cut then.
+    - >-
+      Leave the wear of machines out of an office's loss: it would still cut
+      pay in every period that it spends its own cash.
+    - >-
+      Raise each grant to the office's costs: that spends money its public
+      body may not have.
+  related:
+    - ADR325_the_countrys_numbers_before_the_pay_fight
+    - ADR323_the_pay_fight
+    - ADR381_a_grant_covers_what_a_public_workplace_needs
+    - ADR400_pay_cuts_are_the_countys_news

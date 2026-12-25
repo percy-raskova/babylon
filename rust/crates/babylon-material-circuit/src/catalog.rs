@@ -465,7 +465,7 @@ impl MaterialCatalogDefinition {
         validate_shares(policy, &named)
     }
 
-    fn route_stages(&self, route: RouteId) -> &[RouteStage] {
+    pub(crate) fn route_stages(&self, route: RouteId) -> &[RouteStage] {
         let start = self
             .route_stages
             .partition_point(|row| row.route_id < route);
@@ -670,6 +670,7 @@ mod tests {
             households_budget_each_need: false,
             equipment_fund_before_payout: false,
             restock_moves_to_other_makers: false,
+            restock_soonest_maker_first: false,
             public_budgets_spend_idle_cash: false,
             restart_reads_every_supplier: false,
             restart_prices_unoffered_input_free: false,
@@ -1135,6 +1136,23 @@ mod tests {
         let bytes = crate::wire::catalog_bytes(&sorted).expect("bytes");
         let head = crate::wire::MATERIAL_CATALOG_DOMAIN_BYTES.len() + 1;
         assert_eq!(bytes[head..head + 2], 50_u16.to_be_bytes());
+        assert_eq!(&bytes[head + 2..], &plain[head..]);
+    }
+
+    #[test]
+    fn the_soonest_maker_first_in_restocking_writes_version_fifty_two() {
+        let quiet = MaterialCatalog::try_new(asking(&[])).expect("valid");
+        let mut definition = asking(&[]);
+        definition
+            .market_clearing
+            .as_mut()
+            .expect("a policy")
+            .restock_soonest_maker_first = true;
+        let soonest = MaterialCatalog::try_new(definition).expect("valid");
+        let plain = crate::wire::catalog_bytes(&quiet).expect("bytes");
+        let bytes = crate::wire::catalog_bytes(&soonest).expect("bytes");
+        let head = crate::wire::MATERIAL_CATALOG_DOMAIN_BYTES.len() + 1;
+        assert_eq!(bytes[head..head + 2], 52_u16.to_be_bytes());
         assert_eq!(&bytes[head + 2..], &plain[head..]);
     }
 

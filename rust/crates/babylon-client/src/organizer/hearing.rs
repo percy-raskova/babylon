@@ -72,18 +72,18 @@ pub(super) fn has_entry(client: &OrganizerClient, session: &ObserverSession) -> 
 
 pub(super) const fn label(offer: OrganizerHearingOffer) -> &'static str {
     match offer {
-        OrganizerHearingOffer::ClaimantOnly => "Invite with claimant-only terms",
-        OrganizerHearingOffer::JointMinutes => "Invite with joint minutes",
+        OrganizerHearingOffer::ClaimantOnly => "Invite, but the claimants speak last",
+        OrganizerHearingOffer::JointMinutes => "Invite on equal terms",
     }
 }
 
 pub(super) const fn terms(offer: OrganizerHearingOffer) -> &'static str {
     match offer {
         OrganizerHearingOffer::ClaimantOnly => {
-            "The claimants keep the opening and reply. Only their delegate has to attend and agree."
+            "The claimants speak first and last. Only their delegate has to come and agree."
         }
         OrganizerHearingOffer::JointMinutes => {
-            "The claimants open and the invited group gets the reply. Both delegates have to attend and agree."
+            "The claimants speak first and the group we invite replies. Both delegates have to come and agree."
         }
     }
 }
@@ -112,7 +112,7 @@ pub(super) fn notice(view: &OrganizerView, period: u64, live: bool) -> String {
         if live && view.period == period {
             let decision = if invitation(view).is_some() {
                 format!(
-                    "\n\nJoint minutes · {}\n\nClaimant-only · {}\n\nWith either invitation, a delegate who attends can enter a demand in the minutes. Members set the limits of any agreement. New terms go back to them. If you keep the current routine, the claimants can still testify. The next review reserves no turns.",
+                    "\n\nOn equal terms · {}\n\nClaimants speak last · {}\n\nEither way, a delegate who comes can put a demand on record. Their members decide how far a delegate may go, and anything past that goes back to them. If we invite nobody, the claimants still speak, and nobody is promised a turn at the next review.",
                     terms(OrganizerHearingOffer::JointMinutes),
                     terms(OrganizerHearingOffer::ClaimantOnly),
                 )
@@ -120,7 +120,7 @@ pub(super) fn notice(view: &OrganizerView, period: u64, live: bool) -> String {
                 "\n\nInvitations open in the period before the hearing.".into()
             };
             return format!(
-                "Hearing in period {} · Wayne hearing notice at period {}\n\nStanding seat · {}\n{}\n{}\n\nInvitation seat · {}\n{}\n{}\n\nIssuing an invitation uses {} organizer-hours. Each attending group needs {} hours of its own time. The next review is scheduled for period {}. Aid decisions remain with the ordinary accounts.{decision}",
+                "The county holds a hearing in period {}. This is how it looks in period {}.\n\nWho has a seat · {}\n{}\n{}\n\nWho we can invite · {}\n{}\n{}\n\nInviting them takes {} of our hours, and each group that comes gives {} hours of its own. The county looks at it again in period {}. A hearing hands out no help itself.{decision}",
                 hearing.period,
                 view.period,
                 hearing.claimant_label,
@@ -135,58 +135,55 @@ pub(super) fn notice(view: &OrganizerView, period: u64, live: bool) -> String {
             );
         }
     }
-    "No hearing record is available for this period.".into()
+    "There was no hearing in this period.".into()
 }
 
 fn report(receipt: &OrganizerHearingReceipt, review: Option<&OrganizerHearingReview>) -> String {
     let outcome = match receipt.outcome {
         OrganizerHearingOutcome::NoOffer => {
-            "No invitation was issued. The claimant’s standing seat still applied."
+            "We invited nobody. The claimants still had their seat."
         }
         OrganizerHearingOutcome::NoQuorum => {
-            "One or more required delegates did not attend. No agreement was reached."
+            "A delegate who had to be there didn't come, so nothing was agreed."
         }
         OrganizerHearingOutcome::ReferredToMembers => {
-            "The proposal went back to members because it exceeded a delegate’s authority."
+            "It went back to the members, because it was more than a delegate could agree to."
         }
         OrganizerHearingOutcome::Settled if receipt.offer == Some(OrganizerHearingOffer::ClaimantOnly) => {
-            "The claimants’ delegate accepted on behalf of the households that authorized them. The agreement covers the claimants alone."
+            "The claimants’ delegate agreed for the households behind them. It covers the claimants alone."
         }
         OrganizerHearingOutcome::Settled => {
-            "Both delegates accepted the joint terms on behalf of the households that authorized them."
+            "Both delegates agreed, for the households behind them."
         }
     };
-    let mut text = format!(
-        "Period {} · Wayne hearing minutes\n\n{outcome}",
-        receipt.period
-    );
+    let mut text = format!("The Wayne hearing, period {}\n\n{outcome}", receipt.period);
     if let Some(offer) = receipt.offer {
-        let _ = write!(text, "\nTerms on the table · {}", terms(offer));
+        let _ = write!(text, "\nOn what terms · {}", terms(offer));
     }
     for testimony in &receipt.testimony {
         let _ = write!(
             text,
-            "\n\nDemand entered in the period {} minutes · {}\n{}",
+            "\n\nPut on record in period {} by {}\n{}",
             testimony.period, testimony.delegate_label, testimony.claim
         );
     }
-    append_seat(&mut text, "Standing seat", &receipt.claimant);
-    append_seat(&mut text, "Invitation seat", &receipt.partner);
+    append_seat(&mut text, "Who had a seat", &receipt.claimant);
+    append_seat(&mut text, "Who we could invite", &receipt.partner);
     if review.is_none() && receipt.outcome == OrganizerHearingOutcome::Settled {
         let _ = write!(
             text,
-            "\n\nAgreed speaking turns for the period {} review",
+            "\n\nWho speaks at the review in period {}",
             receipt.review_period
         );
         append_turns(&mut text, receipt, &receipt.review_access_actor_ids);
     }
-    text.push_str("\nAid decisions remain with the ordinary accounts.");
+    text.push_str("\nA hearing hands out no help itself.");
     if let Some(review) = review {
-        let mut report_back = format!("Period {} · County review report back", review.period);
+        let mut report_back = format!("The county's review, period {}", review.period);
         if review.speaker_actor_ids.is_empty() {
-            report_back.push_str("\nThe review recorded no agreed speaking turns.");
+            report_back.push_str("\nNobody had been promised a turn to speak.");
         } else {
-            report_back.push_str("\nThe county docket recorded these turns.");
+            report_back.push_str("\nThese people spoke.");
             append_turns(&mut report_back, receipt, &review.speaker_actor_ids);
         }
         report_back.push_str("\n\n");
@@ -197,7 +194,7 @@ fn report(receipt: &OrganizerHearingReceipt, review: Option<&OrganizerHearingRev
 }
 
 fn append_turns(text: &mut String, hearing: &OrganizerHearingReceipt, speakers: &[u64]) {
-    for (turn, actor) in ["Opening", "Reply"].into_iter().zip(speakers) {
+    for (turn, actor) in ["First", "Then"].into_iter().zip(speakers) {
         if let Some(seat) = [&hearing.claimant, &hearing.partner]
             .into_iter()
             .find(|seat| seat.actor_id == *actor)
@@ -214,29 +211,29 @@ fn delegation(value: &OrganizerHearingDelegation) -> String {
         "households"
     };
     format!(
-        "{} · authorized by {} {unit}",
+        "{}, speaking for {} {unit}",
         value.delegate_label, value.authorizing_households
     )
 }
 
 fn append_seat(text: &mut String, role: &str, seat: &OrganizerHearingSeat) {
     let detail = match seat.response {
-        OrganizerHearingResponse::NotInvited => "No invitation was issued.",
-        OrganizerHearingResponse::Withheld => "Members did not authorize attendance.",
-        OrganizerHearingResponse::NoTime => "The group did not have the hours to attend.",
+        OrganizerHearingResponse::NotInvited => "We didn't invite them.",
+        OrganizerHearingResponse::Withheld => "Their members didn't want a delegate to go.",
+        OrganizerHearingResponse::NoTime => "They didn't have the hours to come.",
         OrganizerHearingResponse::Attended => match seat.mandate {
-            Some(OrganizerHearingMandate::Withhold) | None => "Attendance was recorded.",
+            Some(OrganizerHearingMandate::Withhold) | None => "They came.",
             Some(OrganizerHearingMandate::EitherProceduralOffer) => {
-                "The delegate could settle either proposal as written."
+                "Their delegate could agree to either proposal as it stood."
             }
             Some(OrganizerHearingMandate::SpeakOnly) => {
-                "The delegate could speak and had to take any settlement back to members."
+                "Their delegate could speak, but had to take any agreement back to the members."
             }
             Some(OrganizerHearingMandate::Settle(OrganizerHearingOffer::ClaimantOnly)) => {
-                "The delegate could settle on claimant-only terms."
+                "Their delegate could agree only if the claimants speak last."
             }
             Some(OrganizerHearingMandate::Settle(OrganizerHearingOffer::JointMinutes)) => {
-                "The delegate could settle on joint minutes and shared access to the next review."
+                "Their delegate could agree on equal terms, with a turn at the next review."
             }
         },
     };

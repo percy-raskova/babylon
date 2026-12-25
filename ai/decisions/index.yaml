@@ -85,6 +85,11 @@ decisions:
     status: accepted
     date: '2026-12-23'
     file: ADR430_wayne_has_landlords_tenants_and_evictions.yaml
+  ADR433_rent_is_on_its_way_when_the_game_opens:
+    title: The game opens with the rent of the period before in the owners' hands, and a landlord's reserve is its own money
+    status: accepted
+    date: '2026-12-24'
+    file: ADR433_rent_is_on_its_way_when_the_game_opens.yaml
   ADR465_the_game_plays_on_a_sixteen_gigabyte_computer:
     title: The whole game plays on a computer with 16 GB of memory, so each part holds what it needs only while it works, and only one part at a time reads the world again
     status: accepted

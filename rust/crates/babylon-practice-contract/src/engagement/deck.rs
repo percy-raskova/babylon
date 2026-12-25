@@ -485,7 +485,9 @@ pub fn faction_loads(crews: &[FactionPeople]) -> Vec<(EngagementCard, Vec<Factio
 /// - Its offer: Word, solid once the program is law and pays, thin while it is a promise.
 /// - One lookout for each crew from a workplace where the movement has members, at most
 ///   [`ENGAGEMENT_FILE_CARDS_MAX`], the largest first: Eyes, solid.
-fn faction_deck(side: &EngagementFaction) -> Vec<EngagementCard> {
+/// - Where the organization went to it (ADR507), the story that the movement picked the fight: Word, solid, and heavy
+///   for an organization that keeps picking them ([`ultra_left`]).
+fn faction_deck(side: &EngagementFaction, ultra_left: bool) -> Vec<EngagementCard> {
     let crews: Vec<FactionPeople> = side
         .crews
         .iter()
@@ -505,6 +507,18 @@ fn faction_deck(side: &EngagementFaction) -> Vec<EngagementCard> {
         },
         0,
     ));
+    if side.target == FactionTarget::Sought {
+        deck.push(EngagementCard::derive(
+            EngagementCardKind::Narrative,
+            b"they came to us",
+            if ultra_left {
+                EngagementStrength::Heavy
+            } else {
+                EngagementStrength::Solid
+            },
+            0,
+        ));
+    }
     let mut beside: Vec<&EngagementFactionCrew> =
         side.crews.iter().filter(|crew| crew.beside_ours).collect();
     beside.sort_by(|left, right| {
@@ -620,7 +634,7 @@ fn patrols(side: &EngagementStateSide, numbers: Range<u64>) -> Vec<EngagementCar
 #[must_use]
 pub fn state_deck(side: &EngagementStateSide) -> Vec<EngagementCard> {
     if let Some(faction) = &side.faction {
-        return faction_deck(faction);
+        return faction_deck(faction, side.ultra_left);
     }
     let mut deck = patrols(side, 0..ENGAGEMENT_PATROLS);
     for sent in &side.outside {

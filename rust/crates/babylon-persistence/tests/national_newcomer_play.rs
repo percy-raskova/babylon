@@ -176,6 +176,7 @@ fn best_hand(
                     hand: picked,
                     plays: [ENGAGEMENT_UNUSED; ENGAGEMENT_PLAY_MAX],
                     auto: true,
+                    seeks_faction: false,
                 };
                 // Use the disclosed file and the patrols answering this hand's cadre.
                 // Guess with independent dice, never the period's key.

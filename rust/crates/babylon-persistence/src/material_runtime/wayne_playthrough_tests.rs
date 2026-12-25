@@ -1287,6 +1287,7 @@ fn sealed(
         hand,
         plays: [ENGAGEMENT_UNUSED; ENGAGEMENT_PLAY_MAX],
         auto: true,
+        seeks_faction: false,
     }
 }
 

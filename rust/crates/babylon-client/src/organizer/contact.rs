@@ -17,10 +17,10 @@ use babylon_persistence::runtime_session::{
 use babylon_practice_contract::{
     EngagementAct, EngagementCard, EngagementCardKind, EngagementFaction, EngagementFate,
     EngagementLane, EngagementOutcome, EngagementProgress, EngagementResult, EngagementSide,
-    EngagementStatus, EngagementWord, ForceKind, OrganizerEngagement, ENGAGEMENT_CADRE_PATROLS_MAX,
-    ENGAGEMENT_HAND_MAX, ENGAGEMENT_OUTSIDE_CARDS_MAX, ENGAGEMENT_PAID_WHOLE_BPS, ENGAGEMENT_PASS,
-    ENGAGEMENT_PATROL_OFFICERS, ENGAGEMENT_PLAY_MAX, ENGAGEMENT_RESERVE_PEOPLE_MAX,
-    ENGAGEMENT_UNUSED,
+    EngagementStatus, EngagementWord, FactionTarget, ForceKind, OrganizerEngagement,
+    ENGAGEMENT_CADRE_PATROLS_MAX, ENGAGEMENT_HAND_MAX, ENGAGEMENT_OUTSIDE_CARDS_MAX,
+    ENGAGEMENT_PAID_WHOLE_BPS, ENGAGEMENT_PASS, ENGAGEMENT_PATROL_OFFICERS, ENGAGEMENT_PLAY_MAX,
+    ENGAGEMENT_RESERVE_PEOPLE_MAX, ENGAGEMENT_UNUSED,
 };
 use std::fmt::Write as _;
 
@@ -32,10 +32,10 @@ pub(super) const QUESTION: &str =
     "Do we meet them in the street now, with which cards, and what will it cost us?";
 
 /// Who is on the other side of the table.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Them {
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum Them {
     State,
-    /// The militia, where it comes for us this period (ADR481).
+    /// The militia, where it comes for us this period (ADR481) or we go to it (ADR507).
     Militia,
 }
 
@@ -60,6 +60,14 @@ impl Them {
         match self {
             Self::State => "The State",
             Self::Militia => "The militia",
+        }
+    }
+
+    /// Whom we stand against, as the table heads it.
+    pub(super) const fn faced(self) -> &'static str {
+        match self {
+            Self::State => "City PD",
+            Self::Militia => self.name(),
         }
     }
 }
@@ -90,6 +98,8 @@ pub(crate) enum ContactControl {
     Draft,
     /// Clear the table and start again.
     Reset,
+    /// Go to this side instead of the other, where the militia is there to be found and does not come for us itself.
+    Face(Them),
 }
 
 /// The table: what the player has loaded and played, for the offer it was set from.
@@ -102,17 +112,34 @@ pub(crate) struct ContactTable {
     pub(super) hand: Vec<u8>,
     /// Our acts so far, as hand positions or [`ENGAGEMENT_PASS`].
     plays: Vec<u8>,
+    /// Whether we go to the militia and not to the State (ADR507).
+    seeks: bool,
+}
+
+/// Whether the other side of `offer` is the militia we go to.
+fn seeks(offer: &OrganizerEngagementOffer) -> bool {
+    matches!(&offer.state.faction, Some(faction) if faction.target == FactionTarget::Sought)
+}
+
+/// Turns `offer` to the side we face now, and leaves the other where it can be turned back to.
+fn turn(offer: &mut OrganizerEngagementOffer) {
+    std::mem::swap(&mut offer.state.faction, &mut offer.sought);
 }
 
 impl ContactTable {
-    /// Keeps the table where the new offer is the same deal, and clears it otherwise.
-    pub(super) fn follow(&mut self, offer: Option<&OrganizerEngagementOffer>) {
-        let dealt = offer.map(|offer| (offer.period, offer.deck_digest));
+    /// Keeps the table where the new offer is the same deal, facing whom we faced, and clears it otherwise.
+    pub(super) fn follow(&mut self, offer: Option<&mut OrganizerEngagementOffer>) {
+        let dealt = offer
+            .as_ref()
+            .map(|offer| (offer.period, offer.deck_digest));
         if self.dealt != dealt {
             *self = Self {
                 dealt,
                 ..Self::default()
             };
+        }
+        if let Some(offer) = offer.filter(|offer| self.seeks && offer.sought.is_some()) {
+            turn(offer);
         }
     }
 
@@ -133,6 +160,7 @@ impl ContactTable {
             hand,
             plays,
             auto,
+            seeks_faction: seeks(offer),
         }
     }
 
@@ -309,6 +337,10 @@ pub(super) fn state_words(offer: &OrganizerEngagementOffer) -> String {
             "\nThe city pays City PD for {} in 100 of its hours: in {unpaid} of 100 fights none of its officers comes.",
             100 - unpaid
         );
+    }
+    if let Some(faction) = &offer.sought {
+        text.push('\n');
+        text.push_str(&super::militia::to_be_found(faction));
     }
     if state.ultra_left {
         text.push_str(
@@ -651,7 +683,7 @@ pub(super) fn reading(client: &OrganizerClient, session: &ObserverSession) -> St
         "{QUESTION}\n\n{} · period {} · against {}\n{}\n{}\n",
         site_name(view, offer.site),
         offer.period,
-        super::militia::who_comes(view),
+        Them::of(offer).faced(),
         state_words(offer),
         file_words(offer).join("\n")
     );
@@ -688,11 +720,21 @@ pub(super) fn control_visible(
                         ContactControl::Draft => table.finished(offer),
                         // A sealed hand is locked: only a hand still loading can start over.
                         ContactControl::Reset => table.stage == ContactStage::Loading,
+                        ContactControl::Face(them) => can_face(table, offer, them),
                     }
                 }),
         ),
         _ => None,
     }
+}
+
+/// Whether we can turn to `them` from whom we face now: only while we load.
+fn can_face(table: &ContactTable, offer: &OrganizerEngagementOffer, them: Them) -> bool {
+    table.stage == ContactStage::Loading
+        && match them {
+            Them::Militia => offer.sought.is_some(),
+            Them::State => seeks(offer),
+        }
 }
 
 /// Whether a table control can be used now.
@@ -734,6 +776,7 @@ pub(super) fn control_enabled(
                 )
         }
         ContactControl::Reset => table.stage == ContactStage::Loading && !table.hand.is_empty(),
+        ContactControl::Face(them) => can_face(table, offer, them),
     }
 }
 
@@ -791,11 +834,21 @@ pub(super) fn perform(
             if table.stage != ContactStage::Loading {
                 return false;
             }
-            let dealt = table.dealt;
+            let (dealt, seeks) = (table.dealt, table.seeks);
             *table = ContactTable {
                 dealt,
+                seeks,
                 ..ContactTable::default()
             };
+        }
+        ContactControl::Face(them) => {
+            if !can_face(table, &offer, them) {
+                return false;
+            }
+            table.seeks = them == Them::Militia;
+            if let Some(offer) = client.engagement.as_mut() {
+                turn(offer);
+            }
         }
     }
     true
@@ -837,6 +890,7 @@ pub(super) fn dealt(period: u64, site: u64) -> OrganizerEngagementOffer {
             informants: Vec::new(),
             faction: None,
         },
+        sought: None,
         key: [7; 32],
     }
 }
@@ -852,7 +906,7 @@ mod tests {
 
     fn loaded(offer: &OrganizerEngagementOffer, positions: &[u8]) -> ContactTable {
         let mut table = ContactTable::default();
-        table.follow(Some(offer));
+        table.follow(Some(&mut offer.clone()));
         table.hand = positions.to_vec();
         table
     }
@@ -921,11 +975,11 @@ mod tests {
     fn a_new_deal_clears_the_table_and_the_same_deal_keeps_it() {
         let offer = offer();
         let mut table = loaded(&offer, &[0, 1]);
-        table.follow(Some(&offer));
+        table.follow(Some(&mut offer.clone()));
         assert_eq!(table.hand, vec![0, 1]);
         let mut next = offer.clone();
         next.period = 5;
-        table.follow(Some(&next));
+        table.follow(Some(&mut next.clone()));
         assert_eq!(table.hand, Vec::<u8>::new());
     }
 
@@ -940,6 +994,7 @@ mod tests {
                     site: 1,
                     result: finished(outcome, word),
                     militia: false,
+                    sought: false,
                 },
             )
         };
@@ -986,6 +1041,7 @@ mod tests {
                 site: 1,
                 result,
                 militia: false,
+                sought: false,
             },
         );
         assert!(

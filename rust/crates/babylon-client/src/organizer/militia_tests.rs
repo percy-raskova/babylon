@@ -3,8 +3,9 @@ use crate::organizer::tests;
 use babylon_persistence::runtime_session::{OrganizerAidKind, OrganizerChoice, OrganizerView};
 use babylon_practice_contract::{
     EngagementFaction, EngagementFactionCrew, FactionAttackEnd, FactionAttackRecord, FactionKind,
-    FactionRecord, FactionTarget, OrganizerFactionCrewNotice, OrganizerFactionNotice,
-    OrganizerRefusal, OrganizerStrikeTerms,
+    FactionRecord, FactionTarget, OrganizerEngagement, OrganizerFactionCrewNotice,
+    OrganizerFactionNotice, OrganizerRefusal, OrganizerStrikeTerms, ENGAGEMENT_HAND_MAX,
+    ENGAGEMENT_PLAY_MAX, ENGAGEMENT_UNUSED,
 };
 
 const FOOD: FactionTarget = FactionTarget::Program(OrganizerAidKind::Local);
@@ -61,8 +62,20 @@ fn the_warning_says_what_it_comes_for_when_and_what_we_can_do() {
         militia::next_move(&coming).expect("a warning").words,
         "The militia is coming for our local aid in period 21. Meet them, hold the aid back, or go ahead and risk it."
     );
-    assert_eq!(militia::who_comes(&coming), "the militia");
-    assert_eq!(militia::who_comes(&view(|_| ())), "City PD");
+    let met = |view: &OrganizerView, seeks_faction| {
+        let engagement = OrganizerEngagement {
+            site: 11,
+            deck: [0; 32],
+            hand: [ENGAGEMENT_UNUSED; ENGAGEMENT_HAND_MAX],
+            plays: [ENGAGEMENT_UNUSED; ENGAGEMENT_PLAY_MAX],
+            auto: true,
+            seeks_faction,
+        };
+        militia::who_is_met(view, &engagement)
+    };
+    assert_eq!(met(&coming, false), "the militia");
+    assert_eq!(met(&view(|_| ()), false), "City PD");
+    assert_eq!(met(&view(|_| ()), true), "the militia");
     let news = militia::news(&coming).join("\n");
     assert!(
         news.contains("City PD has them on file and stays away."),
@@ -81,7 +94,7 @@ fn the_news_says_how_it_ended_and_what_it_cost_each_side() {
     };
     assert_eq!(
         told(FOOD, FactionAttackEnd::Beaten),
-        "WE BEAT THE MILITIA. It came for our local aid with 14 people. 4 people left it for good. 10 people sit out the next period. Our members' households can count on what we provide. It won't come again before period 34."
+        "WE BEAT THE MILITIA. It came for our local aid with 14 people. 4 people left it for good. 10 people are off the street for now. Our members' households can count on what we provide. It won't come again before period 34."
     );
     assert_eq!(
         told(FOOD, FactionAttackEnd::BrokeUp),
@@ -90,6 +103,14 @@ fn the_news_says_how_it_ended_and_what_it_cost_each_side() {
     assert_eq!(
         told(FactionTarget::Organizer, FactionAttackEnd::FoundNobody),
         "THE MILITIA CAME FOR OUR ORGANIZER AND FOUND NOBODY."
+    );
+    assert_eq!(
+        told(FactionTarget::Sought, FactionAttackEnd::Beaten),
+        "WE BEAT THE MILITIA. We went to it and met 14 people. 4 people left it for good. 10 people are off the street for now. It proves nothing about what we provide, because we picked it."
+    );
+    assert_eq!(
+        told(FactionTarget::Sought, FactionAttackEnd::BrokeUp),
+        "THE MILITIA BEAT US. We went to it and met 14 people. It lost nobody."
     );
     let proves = "can count on what we provide";
     assert!(!told(FactionTarget::Organizer, FactionAttackEnd::Beaten).contains(proves));
@@ -163,5 +184,15 @@ fn the_table_says_who_came_and_that_the_police_did_not() {
     assert_eq!(
         militia::who_is_there(&faction),
         "The militia comes for our organizer: 9 people from 1 workplace. City PD has them on file and stays away."
+    );
+    // Going to it is our own choice, and the table says what the choice costs before a hand is loaded.
+    faction.target = FactionTarget::Sought;
+    assert_eq!(
+        militia::who_is_there(&faction),
+        "We go to the militia: 9 people from 1 workplace. City PD has them on file and stays away.\nThe county hears that we picked this fight. Winning thins the militia and proves nothing."
+    );
+    assert_eq!(
+        militia::to_be_found(&faction),
+        "Or go to the militia: 9 people are on the street."
     );
 }

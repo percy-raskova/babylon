@@ -83,6 +83,7 @@ fn fight(session: &mut Session) -> OrganizerEngagement {
         hand: strongest_hand(&offer.deck),
         plays: [ENGAGEMENT_UNUSED; ENGAGEMENT_PLAY_MAX],
         auto: true,
+        seeks_faction: false,
     };
     detention::advance_ordering(session, Some(OrganizerChoice::Engage(engagement)));
     engagement
@@ -149,6 +150,7 @@ fn an_engagement_is_fought_posted_back_and_its_captives_held() {
             site: record.site,
             result: result.clone(),
             militia: false,
+            sought: false,
         }],
         "the organizer is told how it ended"
     );
@@ -260,6 +262,7 @@ fn a_fight_called_off_is_not_on_the_record() {
         hand: strongest_hand(&offer.deck),
         plays,
         auto: false,
+        seeks_faction: false,
     };
     detention::advance_ordering(&mut session, Some(OrganizerChoice::Engage(engagement)));
     let outcome = session
@@ -291,6 +294,7 @@ fn a_stale_deck_refuses_the_engagement_and_nothing_is_fought() {
         ],
         plays: [ENGAGEMENT_UNUSED; ENGAGEMENT_PLAY_MAX],
         auto: true,
+        seeks_faction: false,
     };
     detention::advance_ordering(&mut session, Some(OrganizerChoice::Engage(engagement)));
     let register = session.material();
@@ -354,6 +358,7 @@ fn a_hand_played_card_by_card_is_the_fight_the_tick_replays() {
             hand: strongest_hand(&offer.deck),
             plays: [ENGAGEMENT_UNUSED; ENGAGEMENT_PLAY_MAX],
             auto: false,
+            seeks_faction: false,
         },
     );
     let local = babylon_practice_contract::replay_engagement(

@@ -393,6 +393,13 @@ step_bps = 1000
 # Whether a militia that acts for the settler program can form here (ADR481). It does once anybody has taken the
 # program's offer and gains more by it than a member's dues would cost.
 militia = true
+# Designed (Amendment AO), both on the page the Director approved on 25 December 2026 ("Build it that way"): of the
+# militia's people beaten in a fight, one in how many leaves for good, and how many turns the rest stay off the street.
+# (1) Gameplay: a win thins the militia for good and leaves the rest to come back. (2) Realism: one in four is the share
+# of the movement's own losses that is final. (3) Effort: it needs membership before and after such defeats, which no
+# source at hand holds. Bounds: at least 1, and 0 to 13 turns.
+militia_leaves_one_in = 4
+militia_out_periods = 1
 groups_source = "Derived: each nation's persons laid over the household groups by the household incomes of its census race (American Community Survey 2023, five-year, B19001A to I), poorest first. The Census prints no incomes for Arab households by bracket: theirs are the mix of the Black and the white tables that has their median, $56,907 (S0201, 2025, one-year). Migrants' incomes are those of the Asian, Black and Hispanic tables. Designed: people in collective residence are dealt by the county's own shares"
 # Hiring counts a worker's nation and a prison record, and layoffs count nation (ADR482; the Director, 2026-12-25:
 # "Count both"). Ten-thousandths: 10000 is someone nobody turns away and nobody picks out.

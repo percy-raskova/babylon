@@ -967,6 +967,14 @@ consumer = "rust/crates/babylon-client/src/organizer/militia.rs::next_move"
 effect = "The home screen leads with what the militia comes for in the next period and the choices that leaves, the map marks the partner whose aid it comes for, and the period's news says how it ended (ADR481)."
 
 [[subsystem]]
+id = "feature/going-to-the-militia"
+kind = "feature"
+status = "live"
+producer = "rust/crates/babylon-practice-contract/src/organizer/faction.rs::sought_side"
+consumer = "rust/crates/babylon-practice-contract/src/organizer/engagement.rs::engagement_against"
+effect = "The fight table turns from the State to the militia where some of it is on the street: a win takes one in four of those beaten for good and keeps the rest off the street for a period, proves nothing, and counts as an attack of the movement's own (ADR507)."
+
+[[subsystem]]
 id = "feature/nations-of-wayne"
 kind = "feature"
 status = "live"

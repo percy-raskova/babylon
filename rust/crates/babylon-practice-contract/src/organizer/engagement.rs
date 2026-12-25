@@ -442,6 +442,20 @@ pub fn engagement_state_side(
     }
 }
 
+/// The other side of the table of `engagement`, where `state` is the State's as the period opens: the county's faction,
+/// where the organization goes to it and it does not come by itself (ADR507).
+#[must_use]
+pub fn engagement_against(
+    engagement: &OrganizerEngagement,
+    opening: &OrganizerState,
+    mut state: EngagementStateSide,
+) -> EngagementStateSide {
+    if engagement.seeks_faction && state.faction.is_none() {
+        state.faction = super::faction::sought_side(opening, state.period);
+    }
+    state
+}
+
 /// Whether the ultra-left check opens the county's Word against the organization in `period`.
 #[must_use]
 pub fn engagement_ultra_left(state: &OrganizerState, period: u64) -> bool {
@@ -607,13 +621,14 @@ pub fn apply_engagement(
     }
     let engagement = state.engagement.get_or_insert_with(EngagementBook::default);
     // A fight the county's faction brought is no operation of the State's: it proves the movement where the faction came
-    // for a program and the program stood, and defending yourself is not an attack of your own (ADR481).
+    // for a program and the program stood, and defending yourself is not an attack of your own (ADR481). Going to it is
+    // one, and proves nothing (ADR507).
     let proves = record.faction.is_none_or(super::faction::proves);
     if proves && result.came_through() && engagement.proven.is_none() {
         engagement.proven = Some(record.period);
     }
     let window = u64::try_from(ENGAGEMENT_ULTRA_LEFT_WINDOW).unwrap_or(u64::MAX);
-    if record.faction.is_none() {
+    if matches!(record.faction, None | Some(FactionTarget::Sought)) {
         engagement.fought.push(record.period);
     }
     engagement
@@ -684,6 +699,13 @@ pub(super) fn refusal(
         || !plays_legal
     {
         return Some(OrganizerRefusal::InvalidCommand);
+    }
+    let resolves = state.period.saturating_add(1);
+    if engagement.seeks_faction
+        && super::sought_side(state, resolves).is_none()
+        && super::faction_side(state, resolves).is_none()
+    {
+        return Some(OrganizerRefusal::FactionOffTheStreet);
     }
     None
 }

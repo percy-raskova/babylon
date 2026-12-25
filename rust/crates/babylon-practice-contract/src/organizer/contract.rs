@@ -184,6 +184,9 @@ pub fn validate_organizer_config(config: &OrganizerConfig) -> Result<(), Organiz
     }) {
         return Err(OrganizerError::InvalidConfig);
     }
+    if config.faction.is_some_and(|faction| !faction.sound()) {
+        return Err(OrganizerError::InvalidConfig);
+    }
     if actors.contains(&0)
         || actors.iter().copied().collect::<BTreeSet<_>>().len() != actors.len()
         || authorities.contains(&[0; 16])

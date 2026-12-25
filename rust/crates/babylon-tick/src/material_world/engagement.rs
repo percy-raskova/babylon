@@ -14,8 +14,8 @@ use std::collections::BTreeSet;
 use babylon_kernel::replay::RngSeedContext;
 use babylon_material_circuit::MaterialCircuitState;
 use babylon_practice_contract::{
-    EngagementCard, EngagementCityPd, EngagementStateSide, OrganizationMemberId, OrganizerConfig,
-    OrganizerState, PublicVenueHistory, StateForces, ENGAGEMENT_PAID_WHOLE_BPS,
+    EngagementCard, EngagementCityPd, EngagementFaction, EngagementStateSide, OrganizationMemberId,
+    OrganizerConfig, OrganizerState, PublicVenueHistory, StateForces, ENGAGEMENT_PAID_WHOLE_BPS,
 };
 
 use super::doctrine_purchase;
@@ -69,6 +69,8 @@ pub struct EngagementOffer {
     pub deck_digest: [u8; 32],
     /// The State's side of the county, from which the State's deck is dealt.
     pub state: EngagementStateSide,
+    /// The county's faction, where the organization can go to it instead of to the State (ADR507).
+    pub sought: Option<EngagementFaction>,
     /// The dice key of the period's engagement.
     pub key: [u8; 32],
 }
@@ -144,6 +146,7 @@ pub(crate) fn offer(
         deck_digest: babylon_practice_contract::engagement_deck_digest(&deck),
         deck,
         state,
+        sought: babylon_practice_contract::sought_side(opening, period),
         key,
     })
 }

@@ -359,8 +359,10 @@ fn faction_terms(policy: &NationalGamePolicy) -> Option<OrganizerFactionTerms> {
         .nations
         .as_ref()
         .filter(|nations| nations.militia)
-        .map(|_| OrganizerFactionTerms {
+        .map(|nations| OrganizerFactionTerms {
             kind: FactionKind::FascistVehicle,
+            beaten_leave_one_in: nations.militia_leaves_one_in,
+            beaten_out_periods: nations.militia_out_periods,
         })
 }
 

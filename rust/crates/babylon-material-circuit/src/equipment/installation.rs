@@ -64,6 +64,7 @@ fn start_projects(
         .iter()
         .map(|p| super::choice::decision(catalog, state, content, position, p))
         .collect::<Result<Vec<_>>>()?;
+    super::growth::install_to_size(position, &mut decisions)?;
     if super::surplus::asked_for(catalog) {
         super::surplus::install_held(catalog, state, content, position, eligible, &mut decisions)?;
     }

@@ -8,8 +8,8 @@ use std::collections::BTreeMap;
 
 use super::Result;
 use crate::{
-    CircuitAccounting, GoodId, MaterialCatalog, MaterialCircuitError, MaterialCircuitState, SiteId,
-    UnitId,
+    CircuitAccounting, GoodId, MaterialCatalog, MaterialCircuitError, MaterialCircuitState,
+    ProcessId, SiteId, UnitId,
 };
 
 /// One seller's product: the site, the good and the unit.
@@ -171,29 +171,29 @@ enum Counted {
     Services,
 }
 
-/// What every site's standing plan costs it in a period, as far as its equipment runs it.
-fn of_plans(
+/// What a batch of each process costs its site in wages and in inputs at their prices. An input the site has no
+/// priced row for costs nothing.
+///
+/// # Errors
+/// As `of_sites`.
+pub(crate) fn batch_costs(
+    catalog: &MaterialCatalog,
+    state: &MaterialCircuitState,
+) -> Result<BTreeMap<ProcessId, i128>> {
+    costs_of_batches(catalog, state, Counted::WagesAndInputs)
+}
+
+/// What a batch of each process costs its site, of what is counted.
+fn costs_of_batches(
     catalog: &MaterialCatalog,
     state: &MaterialCircuitState,
     counted: Counted,
-) -> Result<BTreeMap<SiteId, i128>> {
+) -> Result<BTreeMap<ProcessId, i128>> {
     let CircuitAccounting::Monetary(economy) = &state.accounting else {
         return Ok(BTreeMap::new());
     };
-    let Some(recurring) = economy.recurring.as_ref() else {
-        return Ok(BTreeMap::new());
-    };
-    let next_period = state
-        .period
-        .checked_add(1)
-        .ok_or(MaterialCircuitError::Arithmetic)?;
     let wages = crate::recurring::spare_money::wages(economy, state.period)?;
     let prices = input_prices(catalog, state)?;
-    let plans: BTreeMap<_, u64> = recurring
-        .production
-        .iter()
-        .map(|row| (row.process_id, row.planned_batches))
-        .collect();
     let mut per_batch: BTreeMap<_, i128> = BTreeMap::new();
     let sites: BTreeMap<_, SiteId> = catalog
         .process_outputs
@@ -226,6 +226,36 @@ fn of_plans(
             price,
         )?;
     }
+    Ok(per_batch)
+}
+
+/// What every site's standing plan costs it in a period, as far as its equipment runs it.
+fn of_plans(
+    catalog: &MaterialCatalog,
+    state: &MaterialCircuitState,
+    counted: Counted,
+) -> Result<BTreeMap<SiteId, i128>> {
+    let CircuitAccounting::Monetary(economy) = &state.accounting else {
+        return Ok(BTreeMap::new());
+    };
+    let Some(recurring) = economy.recurring.as_ref() else {
+        return Ok(BTreeMap::new());
+    };
+    let next_period = state
+        .period
+        .checked_add(1)
+        .ok_or(MaterialCircuitError::Arithmetic)?;
+    let plans: BTreeMap<_, u64> = recurring
+        .production
+        .iter()
+        .map(|row| (row.process_id, row.planned_batches))
+        .collect();
+    let sites: BTreeMap<_, SiteId> = catalog
+        .process_outputs
+        .iter()
+        .map(|row| (row.process_id, row.site_id))
+        .collect();
+    let per_batch = costs_of_batches(catalog, state, counted)?;
     let mut need: BTreeMap<SiteId, i128> = BTreeMap::new();
     for (&process, &site) in &sites {
         let planned = plans.get(&process).copied().unwrap_or(0);

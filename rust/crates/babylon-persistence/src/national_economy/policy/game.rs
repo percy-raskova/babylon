@@ -15,8 +15,8 @@ use babylon_kernel::H3CellId;
 
 use crate::national_household_allocation::HouseholdBudgetKey;
 use babylon_material_circuit::{
-    CommodityKind, GoodId, HouseholdLifecycleRates, HouseholdNeedBasis, PayFightWeighings, UnitId,
-    WantTier,
+    CommodityKind, GoodId, GrowthTerms, HouseholdLifecycleRates, HouseholdNeedBasis,
+    PayFightWeighings, UnitId, WantTier,
 };
 
 use crate::national_transport::CargoClass;
@@ -136,6 +136,9 @@ pub struct NationalGamePolicy {
     /// mechanize_on_reinvest = true` and the side file's `[mechanization]` table are both written; absent in the
     /// shipped game. The opening derives each trade's range from it.
     pub mechanization: Option<GameMechanization>,
+    /// Growth out of surplus (ADR463), from `[growth_out_of_surplus]`; `None` lets a business grow only where its plan
+    /// already needs the machines.
+    pub growth: Option<GrowthTerms>,
     /// The pay fight's weighings (ADR323, PF5 and PF7; PER-371), an experiment switch: `On` exactly where
     /// `[economy_adjustment] pay_fight_weighings = true` is written, as the shipped game writes it (the Director's
     /// ruling of 2026-12-08); `Off` in the shipped ten-trade world. The weighings run
@@ -147,6 +150,10 @@ pub struct NationalGamePolicy {
     /// organization's member households pay it that share of their pay each period, in basis points, as shares
     /// of wages the weighings order; nothing of the opening reads it but the organizer's captured terms.
     pub member_dues_bps: Option<u16>,
+    /// The least a stopped plant must earn a year on the money its restart takes, in basis points, for the company that
+    /// owns it to hold that money back before it pays its shareholders (`[economy_adjustment]
+    /// company_restart_return_bps`, ADR464). A company holds nothing back where it is absent.
+    pub company_restart_return_bps: Option<u16>,
     pub counterparts: BTreeMap<ForeignCounterpart, GameProfile>,
     pub dependency: GameProfile,
 }

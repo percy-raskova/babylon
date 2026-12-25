@@ -108,5 +108,6 @@ pub(super) fn decode_position(
         techniques: Vec::new(),
         frontiers: Vec::new(),
         grounds: Vec::new(),
+        sizes: Vec::new(),
     })
 }

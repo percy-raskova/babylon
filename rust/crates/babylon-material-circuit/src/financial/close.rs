@@ -2,11 +2,13 @@ use super::bills::Owing;
 use super::cut;
 use super::debt;
 use super::follow::{self, KeptBack, RowOffer};
+use super::hold_back::Asked;
 use super::kept::Kept;
 use super::programs;
 use super::CapitalContributionReceipt;
 use super::DebtBook;
 use super::DebtPeriod;
+use super::DistributionPolicy;
 use super::DistributionReceipt;
 use super::FoodAidClaim;
 use super::PublicAllocation;
@@ -26,7 +28,10 @@ use crate::{
     MoneyTransferReceipt, PublicAccountId,
 };
 
-use crate::{AdjustmentRule, CompanyDistributionReceipt, MaterialCatalog, MaterialCircuitError};
+use crate::{
+    AdjustmentRule, CompanyDistributionReceipt, HeldForRestartReceipt, MaterialCatalog,
+    MaterialCircuitError,
+};
 use babylon_kernel::currency::Currency;
 use babylon_kernel::economic_location::EconomicLocation;
 use std::collections::BTreeMap;
@@ -118,6 +123,8 @@ pub(crate) struct FinancialClose {
     pub taxes: Vec<TaxReceipt>,
     pub distributions: Vec<DistributionReceipt>,
     pub company_distributions: Vec<CompanyDistributionReceipt>,
+    /// What the companies held back for their stopped plants before they paid their shareholders (ADR464).
+    pub held_for_restarts: Vec<HeldForRestartReceipt>,
     pub contributions: Vec<CapitalContributionReceipt>,
     /// What the opening did to the public debt books (ADR362), in account order.
     pub debt: Vec<PublicDebtReceipt>,
@@ -136,6 +143,7 @@ impl FinancialClose {
             taxes: vec![],
             distributions: vec![],
             company_distributions: vec![],
+            held_for_restarts: vec![],
             contributions: vec![],
             debt: vec![],
         };
@@ -600,12 +608,13 @@ impl FinancialClose {
         }
         Ok(())
     }
-    /// Pays the owners. `handling` is what the hours that were asked of each merchant would cost it in wages (ADR383).
+    /// Pays the owners. `handling` is what the hours that were asked of each merchant would cost it in wages (ADR383);
+    /// `asked` is what the stopped plants of each company asked of it at the last close (ADR464).
     pub(crate) fn distribute(
         &mut self,
         catalog: &MaterialCatalog,
         state: &mut MaterialCircuitState,
-        (handling, kept_at): (&BTreeMap<SiteId, i128>, &[EconomicLocation]),
+        (handling, kept_at, asked): (&BTreeMap<SiteId, i128>, &[EconomicLocation], &Asked),
         costs: &mut CostClose,
         movements: &mut Vec<MoneyTransferReceipt>,
     ) -> Result<()> {
@@ -632,16 +641,8 @@ impl FinancialClose {
             .iter()
             .map(|r| {
                 let issuer = AccountId::Site(r.issuer_site_id);
-                // What the issuer set aside for equipment (PER-370) is neither earnings nor cash of its owners;
-                // it is nothing unless the market policy asks for the fund. Under that policy the owners are
-                // paid of the period's net income alone: what was retained before stays with the workplace.
                 let fund = costs.fund(issuer);
-                let before_fund = if funded {
-                    costs.period_surplus(r.issuer_site_id)?
-                } else {
-                    costs.eligible_earnings(issuer)?
-                };
-                let earnings = super::sub(before_fund, fund)?.max(super::zero());
+                let (earnings, owed) = owed(costs, r, funded)?;
                 let kept = opens_on
                     .get(&r.issuer_site_id)
                     .map_or(r.cash_floor, |&money| r.cash_floor.max(money));
@@ -649,7 +650,6 @@ impl FinancialClose {
                 let kept = super::add(kept, bills)?;
                 let free = super::sub(super::available(e.book.cash(issuer)?, kept)?, fund)?
                     .max(super::zero());
-                let owed = super::fraction(earnings, u64::from(r.earnings_fraction_bps), 10_000)?;
                 let declared = if uncapped {
                     owed
                 } else {
@@ -665,8 +665,8 @@ impl FinancialClose {
             crate::adjustment::asks(&policy.adjustments, AdjustmentRule::CompaniesPassOn)
         });
         if !pass_on {
-            self.company_distributions =
-                super::company::pay(catalog, state.period, e, costs, movements)?;
+            (self.company_distributions, self.held_for_restarts) =
+                super::company::pay(catalog, state.period, (e, asked), costs, movements)?;
         }
         for (issuer, earnings, declared) in budgets {
             let start = e
@@ -715,11 +715,37 @@ impl FinancialClose {
             }
         }
         if pass_on {
-            self.company_distributions =
-                super::company::pay(catalog, state.period, e, costs, movements)?;
+            (self.company_distributions, self.held_for_restarts) =
+                super::company::pay(catalog, state.period, (e, asked), costs, movements)?;
         }
         Ok(())
     }
+}
+
+/// What an issuer has earned for its owners at this close, and the part of it that it owes them.
+///
+/// What it set aside for equipment (PER-370) is neither earnings nor cash of its owners; it is nothing unless the market
+/// policy asks for the fund. Under that policy (`funded`) the owners are paid of the period's net income alone: what was
+/// retained before stays with the workplace. The money of machines it let go is its owners' too: no income of the period,
+/// but what its sales paid for their wear (ADR463).
+fn owed(
+    costs: &CostClose,
+    policy: &DistributionPolicy,
+    funded: bool,
+) -> Result<(Currency, Currency)> {
+    let issuer = AccountId::Site(policy.issuer_site_id);
+    let before_fund = if funded {
+        costs.period_surplus(policy.issuer_site_id)?
+    } else {
+        costs.eligible_earnings(issuer)?
+    };
+    let released = costs.released(issuer);
+    let earnings = super::sub(before_fund, costs.fund(issuer))?.max(super::zero());
+    let share = super::fraction(earnings, u64::from(policy.earnings_fraction_bps), 10_000)?;
+    Ok((
+        super::add(earnings, released)?,
+        super::add(share, released)?,
+    ))
 }
 
 #[cfg(test)]

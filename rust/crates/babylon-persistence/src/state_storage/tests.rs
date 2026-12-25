@@ -2829,8 +2829,8 @@ fn a_state_with_debt_books_is_stored_with_the_books_last_and_whole() {
     assert_eq!(parsed[index + 1].id, 69, "the books end the state");
     assert_eq!(parsed[index].raw(&bytes), books);
     assert_eq!(parsed[index].count, None);
-    // Kept whole: no layout, so stored as it is and restored to the same bytes. Only the class layer's ledger
-    // frame, which ends a register, and the grounds of ADR440 take a higher number (PER-412).
+    // Kept whole: no layout, so stored as it is and restored to the same bytes. The class layer's ledger
+    // frame (PER-412), the grounds of ADR440 and the sizes of ADR463 take higher numbers.
     assert!(layout::layout(debt::SECTION).is_none());
     assert_eq!(
         (
@@ -2929,4 +2929,79 @@ fn debt_books_follow_the_techniques_and_the_grounds() {
         ]
     );
     assert_eq!(parsed[index + 3].raw(&bytes), books);
+}
+
+/// The rows of the machines two businesses mean to have, as the state writes them.
+fn size_rows() -> Vec<u8> {
+    let mut out = 2_u32.to_be_bytes().to_vec();
+    for (process, units) in [(41, 1_010_u64), (42, 0)] {
+        out.extend_from_slice(&[process; 32]);
+        out.extend_from_slice(&units.to_be_bytes());
+    }
+    out
+}
+
+/// The same register under the version that carries the machines the businesses mean to have (ADR463), with `rows`
+/// put at the end of the state and the state's length restated.
+fn with_sizes(bytes: &[u8], rows: &[u8]) -> (Vec<u8>, u16) {
+    let parsed = schema::sections(bytes).expect("the register is walked");
+    let start = |id| {
+        parsed
+            .iter()
+            .find(|section| section.id == id)
+            .expect("the section")
+            .start
+    };
+    let (state, end) = (start(1), start(69));
+    let version = state + babylon_material_circuit::MATERIAL_CIRCUIT_STATE_DOMAIN_BYTES.len() + 1;
+    let new = u16::from_be_bytes(bytes[version..version + 2].try_into().expect("2 bytes")) + 25;
+    let length = u64::from_be_bytes(bytes[state - 8..state].try_into().expect("8 bytes"))
+        + u64::try_from(rows.len()).expect("a short tail");
+    let mut out = [&bytes[..end], rows, &bytes[end..]].concat();
+    out[state - 8..state].copy_from_slice(&length.to_be_bytes());
+    out[version..version + 2].copy_from_slice(&new.to_be_bytes());
+    (out, new)
+}
+
+#[test]
+fn a_state_with_sizes_is_stored_with_their_rows_last_and_restored() {
+    let base = opening(MichiganContentPreset::FourWeekStandard)
+        .initial_register()
+        .canonical_bytes()
+        .to_vec();
+    let rows = size_rows();
+    let (booked, _, _) = with_books(&base, &debt::tests::books());
+    for (before, versions, last) in [
+        (&base, 47..=58, None),
+        (&booked, 60..=71, Some(debt::SECTION)),
+    ] {
+        let (bytes, version) = with_sizes(before, &rows);
+        assert!(versions.contains(&version), "{version}");
+        let parsed = schema::sections(&bytes).expect("a state with sizes is walked");
+        let index = parsed
+            .iter()
+            .position(|section| section.id == layout::SIZES)
+            .expect("the sizes' section");
+        assert_eq!(parsed[index + 1].id, 69, "the sizes end the state");
+        if let Some(id) = last {
+            assert_eq!(parsed[index - 1].id, id);
+        }
+        assert_eq!(parsed[index].raw(&bytes), rows);
+        assert_eq!(parsed[index].count, Some(2));
+        let mut lookup = TypedLookup::default();
+        let selected = register::block(&bytes, &parsed[index], None, &mut lookup)
+            .expect("the rows are stored");
+        let mut wire = Vec::new();
+        register::append_block(&mut wire, &bytes, &parsed[index], &selected)
+            .expect("the stored rows are framed");
+        let stored =
+            register::stored_section(&mut Cursor::new(&wire)).expect("the section is read back");
+        assert_eq!(stored.id, layout::SIZES);
+        assert_eq!(
+            restore_section(&stored, None, &lookup, lookup.entries().len())
+                .expect("the rows are restored"),
+            rows
+        );
+        assert_eq!(lookup.entries().len(), 2, "each row's process is interned");
+    }
 }

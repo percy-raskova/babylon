@@ -67,6 +67,8 @@ mod first_periods;
 mod household_accounts;
 #[path = "support/household_services.rs"]
 mod household_services;
+#[path = "support/machine_orders.rs"]
+mod machine_orders;
 #[path = "support/money_by_holder.rs"]
 mod money_by_holder;
 #[path = "support/money_circuit.rs"]
@@ -1669,7 +1671,9 @@ fn counted(period: &BenchPeriod) -> [u64; 8] {
             | AdjustmentReceipt::DeliveryPayment(_)
             | AdjustmentReceipt::RestockSizing(_)
             | AdjustmentReceipt::Bill(_)
-            | AdjustmentReceipt::PublicDebt(_) => continue,
+            | AdjustmentReceipt::PublicDebt(_)
+            | AdjustmentReceipt::MoneyUse(_)
+            | AdjustmentReceipt::HeldForRestart(_) => continue,
         };
         counts[at] += 1;
     }
@@ -3445,7 +3449,8 @@ fn a_strike_moves_its_suppliers_and_buyers_on_the_tick() {
     }
 }
 
-/// The country a new national game plays, as the runs on the tick read it. `BABYLON_TICK_BILLS` (`on` or `off`)
+/// The country a new national game plays, as the runs on the tick read it. `BABYLON_TICK_COMPANY_RESTARTS` (a return in
+/// basis points or `off`) sets what companies hold back for stopped plants. `BABYLON_TICK_BILLS` (`on` or `off`)
 /// sets bills between businesses (PER-393) for a measuring run; unset, the game's own setting stands.
 fn captured_game() -> CapturedEconomicCatalog {
     captured_from(&game_defines())
@@ -3463,9 +3468,20 @@ fn captured_game_with_orders_given() -> CapturedEconomicCatalog {
     )
 }
 
+/// The game's defines with what a run asks to change: `BABYLON_TICK_BILLS` is `on` or `off`; `BABYLON_TICK_GROWTH` is
+/// `off`, or the least return, the most let go and the most added of growth out of surplus (ADR463), in basis points,
+/// as `1000,25,100`; `BABYLON_TICK_MACHINES=on` lets businesses mechanize (PER-388).
 fn game_defines() -> Vec<u8> {
     let defines = String::from_utf8(RecordedWorld::Game.defines(OPENING_GAME))
         .expect("the game's defines are text");
+    let mut defines = with_company_restarts_asked(with_growth_asked(defines));
+    if std::env::var("BABYLON_TICK_MACHINES").is_ok_and(|asked| asked == "on") {
+        // The switch belongs to the defines' last table, `[economy_adjustment]`.
+        defines.push_str("mechanize_on_reinvest = true\n\n");
+        defines.push_str(include_str!(
+            "../../../../content/scenarios/national-rebuilt/mechanization.toml"
+        ));
+    }
     let Ok(asked) = std::env::var("BABYLON_TICK_BILLS") else {
         return defines.into_bytes();
     };
@@ -3481,6 +3497,46 @@ fn game_defines() -> Vec<u8> {
         other => panic!("BABYLON_TICK_BILLS is on or off, not {other}"),
     }
     .into_bytes()
+}
+
+/// The defines with the terms of growth out of surplus that `BABYLON_TICK_GROWTH` asks for, or without its table.
+fn with_growth_asked(defines: String) -> String {
+    let Ok(asked) = std::env::var("BABYLON_TICK_GROWTH") else {
+        return defines;
+    };
+    let start = defines
+        .find("[growth_out_of_surplus]\n")
+        .expect("the game gives the terms of growth");
+    let end = start + defines[start..].find("\n\n").expect("a table follows") + 1;
+    let table = if asked == "off" {
+        String::new()
+    } else {
+        let terms: Vec<&str> = asked.split(',').collect();
+        let [least, let_go, added] = terms[..] else {
+            panic!("BABYLON_TICK_GROWTH is off or three numbers, not {asked}");
+        };
+        format!(
+            "[growth_out_of_surplus]\nevidence_class = \"Designed\"\nleast_yearly_return_bps = {least}\n\
+             most_let_go_bps = {let_go}\nmost_added_bps = {added}\nusual_use_bps = 8000\n"
+        )
+    };
+    format!("{}{table}{}", &defines[..start], &defines[end..])
+}
+
+/// The defines with the least yearly return for which a company holds money back for its stopped plants (ADR464) that
+/// `BABYLON_TICK_COMPANY_RESTARTS` asks for, or without the line where it is `off`.
+fn with_company_restarts_asked(defines: String) -> String {
+    let Ok(asked) = std::env::var("BABYLON_TICK_COMPANY_RESTARTS") else {
+        return defines;
+    };
+    let line = "company_restart_return_bps = 1000\n";
+    assert_eq!(defines.matches(line).count(), 1, "the game's one return");
+    let written = if asked == "off" {
+        String::new()
+    } else {
+        format!("company_restart_return_bps = {asked}\n")
+    };
+    defines.replace(line, &written)
 }
 
 fn captured_from(defines: &[u8]) -> CapturedEconomicCatalog {

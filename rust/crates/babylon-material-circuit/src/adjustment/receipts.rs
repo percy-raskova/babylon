@@ -2,12 +2,13 @@
 
 use super::standing::StopHold;
 use crate::BillReceipt;
+use crate::MoneyUseReceipt;
 use crate::PublicDebtReceipt;
 use babylon_kernel::currency::Currency;
 
 use crate::{
-    AccountId, FinalDemandPrincipalId, GoodId, OrderId, SiteId, StaffingMemberId, StaffingPoolId,
-    UnitId,
+    AccountId, CompanyId, FinalDemandPrincipalId, GoodId, OrderId, SiteId, StaffingMemberId,
+    StaffingPoolId, UnitId,
 };
 
 /// What the rules of ADR314 did at one close, in the order they acted.
@@ -42,6 +43,30 @@ pub enum AdjustmentReceipt {
     /// What happened to one holder's claim on a public account at the opening: bonds sold, interest paid or
     /// overdue, principal repaid, interest charged (ADR362).
     PublicDebt(PublicDebtReceipt),
+    /// What a business did with the money one of its processes could take, and the yearly profit rates it weighed
+    /// (ADR463).
+    MoneyUse(MoneyUseReceipt),
+    /// What a company held back for its stopped plants before it paid its shareholders, and what of it they took
+    /// (ADR464).
+    HeldForRestart(HeldForRestartReceipt),
+}
+
+/// The money one company held back at one close for its stopped plants that would pay (ADR464). What they did not take
+/// stays in the company's cash, and is held again at the next close only if a plant asks again.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct HeldForRestartReceipt {
+    /// The period that closed.
+    pub period: u64,
+    /// The company.
+    pub company: CompanyId,
+    /// The stopped plants that asked it for money at the close before.
+    pub plants: u64,
+    /// What they asked together.
+    pub asked: Currency,
+    /// What it held back before it paid its shareholders: what they asked, or all it had where that is less.
+    pub held: Currency,
+    /// What its plants took of it at the end of this close.
+    pub put_in: Currency,
 }
 
 /// What one restocking row's decision used in place of its stored policy at one close. Written only where the

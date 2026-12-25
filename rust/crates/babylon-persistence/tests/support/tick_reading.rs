@@ -8,6 +8,7 @@ use super::country_bench::BenchPeriod;
 use super::equipment_count::EquipmentFacts;
 use super::first_periods::Facts;
 use super::household_accounts::Session;
+use super::machine_orders;
 use super::money_by_holder::{self, HolderCarried, HolderFacts, HolderOpen};
 use super::money_circuit::{self, Carried, CircuitFacts, CircuitOpen};
 use super::plan_terms::{self, PlanFacts, PlanOpen, PriceBase};
@@ -259,6 +260,7 @@ impl TickReaders {
         )]);
         reader(|| self.providers.close(&self.holders, stepped, state));
         reader(|| site_money::close(stepped, state));
+        reader(|| machine_orders::close(&self.facts, stepped));
         reader(|| bills_reading::close(&self.holders, stepped, state));
         reader(|| {
             money_by_holder::close(

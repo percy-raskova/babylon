@@ -33,7 +33,8 @@ use crate::national_economy::companies::{
 use babylon_kernel::content_digest;
 use babylon_kernel::geography::CountyGeoid;
 use babylon_material_circuit::{
-    CommodityKind, HouseholdNeedBasis, PayFightWeighings, ServiceStage, UnitId, MEMBER_DUES_BPS,
+    CommodityKind, GrowthTerms, HouseholdNeedBasis, PayFightWeighings, ServiceStage, UnitId,
+    MEMBER_DUES_BPS,
 };
 use babylon_practice_contract::{
     BodyTerms, CountyElectionCalendar, GovernmentError, Nomination, Party, PartyLine, PartyTerms,
@@ -98,6 +99,7 @@ struct RawPolicy {
     credit: Option<RawCredit>,
     economy_adjustment: Option<RawEconomyAdjustment>,
     mechanization: Option<RawMechanization>,
+    growth_out_of_surplus: Option<RawGrowth>,
     counterpart: BTreeMap<String, RawProfile>,
     dependency: RawProfile,
 }
@@ -1011,6 +1013,19 @@ struct RawEconomyAdjustment {
     mechanize_on_reinvest: Option<bool>,
     pay_fight_weighings: Option<bool>,
     member_dues: Option<bool>,
+    company_restart_return_bps: Option<u16>,
+}
+
+/// The least a stopped plant must earn a year for its company to hold money back for it (ADR464), where the table
+/// turns the adjusted economy on: at most the whole of the money, in basis points.
+fn company_restart_return(raw: Option<&RawEconomyAdjustment>) -> Result<Option<u16>, Error> {
+    let written = raw
+        .filter(|table| table.enabled)
+        .and_then(|table| table.company_restart_return_bps);
+    if written.is_some_and(|least| least > 10_000) {
+        return Err(Error::Profile("economy_adjustment".to_owned()));
+    }
+    Ok(written)
 }
 
 /// The pay fight's weighings: `On` exactly where the table writes the switch true.
@@ -1098,6 +1113,46 @@ struct RawMechanization {
     cost_cut_bps: u16,
     unlock_share_bps: u16,
     floor_hours_bps: u16,
+}
+
+/// The `[growth_out_of_surplus]` table as written (ADR463).
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawGrowth {
+    evidence_class: String,
+    least_yearly_return_bps: u32,
+    most_let_go_bps: u16,
+    most_added_bps: u16,
+    usual_use_bps: u16,
+}
+
+/// The terms of growth out of surplus: read under the adjusted economy only, `Designed`, with each share no more than
+/// the whole and a use above none.
+///
+/// # Errors
+/// `Profile("growth_out_of_surplus")` for the table without the adjusted economy or a term out of its bounds;
+/// `Evidence` for a table that is not `Designed`.
+fn growth(policy: &mut RawPolicy) -> Result<Option<GrowthTerms>, Error> {
+    let Some(raw) = policy.growth_out_of_surplus.take() else {
+        return Ok(None);
+    };
+    if raw.evidence_class != "Designed" {
+        return Err(Error::Evidence);
+    }
+    let terms = GrowthTerms {
+        least_yearly_return_bps: raw.least_yearly_return_bps,
+        most_let_go_bps: raw.most_let_go_bps,
+        most_added_bps: raw.most_added_bps,
+        usual_use_bps: raw.usual_use_bps,
+    };
+    let adjusted = policy
+        .economy_adjustment
+        .as_ref()
+        .is_some_and(|table| table.enabled);
+    if !adjusted || !terms.valid() {
+        return Err(Error::Profile("growth_out_of_surplus".to_owned()));
+    }
+    Ok(Some(terms))
 }
 
 /// The `[freight]` table as written (ADR405, ADR470).
@@ -1248,11 +1303,11 @@ const fn trade_set(schema_version: u16) -> TradeSet {
 pub(super) fn parse(source: &str) -> Result<NationalGamePolicy, Error> {
     let mut raw = read_raw(source)?;
     validate_globals(&raw)?;
-    let raw_keys = raw_keys(&mut raw);
-    let trades = trade_set(raw.schema_version);
+    let (raw_keys, trades) = (raw_keys(&mut raw), trade_set(raw.schema_version));
     let (wages, freight) = (wages(&raw, trades)?, freight(&raw, trades)?);
     let (county_review, county_government) = county_and_aid(&mut raw)?;
     let (homes, households) = (homes(&mut raw)?, households(&raw.households, trades)?);
+    let growth = growth(&mut raw)?;
     let mut commodities = commodities(raw.commodity, trades)?;
     let crossing_services = crossing_services(&mut raw.markets, trades, &commodities)?;
     let recipes = recipes(raw.process, &commodities, trades)?;
@@ -1338,8 +1393,10 @@ pub(super) fn parse(source: &str) -> Result<NationalGamePolicy, Error> {
         freight,
         economy_adjustment: economy_adjustment(raw.economy_adjustment.as_ref(), trades)?,
         mechanization: mechanization(raw.mechanization.take(), raw.economy_adjustment.as_ref())?,
+        growth,
         pay_fight_weighings: pay_fight_weighings(raw.economy_adjustment.as_ref()),
         member_dues_bps: member_dues_bps(raw.economy_adjustment.as_ref()),
+        company_restart_return_bps: company_restart_return(raw.economy_adjustment.as_ref())?,
         map_basis: keys.map_basis,
         counterparts,
         dependency,

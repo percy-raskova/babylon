@@ -2741,3 +2741,56 @@ fn the_neighbourhoods_district_is_one_of_the_commissions_seats() {
         "a game may write no district: its organizer then does not campaign"
     );
 }
+
+/// Growth out of surplus (ADR463): the game writes its four Designed numbers, and a text without the table lets a
+/// business grow only where its plan asks. The table is refused with a number out of its bounds, with a key it does
+/// not know, without the adjusted economy, or where it does not say that its numbers are Designed.
+#[test]
+fn growth_out_of_surplus_is_designed_bounded_and_absent_from_an_earlier_text() {
+    for shipped in [SOURCE, TWELVE] {
+        let policy = NationalGamePolicy::parse(shipped).expect("national policy");
+        assert_eq!(policy.growth, None);
+    }
+    let game = game_defines();
+    let terms = NationalGamePolicy::parse(&game)
+        .expect("the game's policy")
+        .growth
+        .expect("the game writes the terms");
+    assert_eq!(
+        (
+            terms.least_yearly_return_bps,
+            terms.most_let_go_bps,
+            terms.most_added_bps,
+            terms.usual_use_bps
+        ),
+        (1_000, 25, 100, 8_000)
+    );
+    let start = game.find("[growth_out_of_surplus]\n").expect("the table");
+    let end = start + game[start..].find("\n\n").expect("a table follows");
+    let table = &game[start..end];
+    let with = |from: &str, to: &str| {
+        assert_eq!(table.matches(from).count(), 1, "{from}");
+        [&game[..start], &table.replace(from, to), &game[end..]].concat()
+    };
+    for (from, to) in [
+        ("most_let_go_bps = 25", "most_let_go_bps = 10001"),
+        ("most_added_bps = 100", "most_added_bps = 10001"),
+        ("usual_use_bps = 8000", "usual_use_bps = 0"),
+        ("usual_use_bps = 8000", "usual_use_bps = 10001"),
+        ("usual_use_bps = 8000", "usual_use_bps = 8000\nmore = 1"),
+        ("usual_use_bps = 8000", ""),
+        ("\"Designed\"", "\"Observed\""),
+    ] {
+        assert!(
+            NationalGamePolicy::parse(&with(from, to)).is_err(),
+            "{from} to {to:?}"
+        );
+    }
+    let bounds = with("usual_use_bps = 8000", "usual_use_bps = 10000");
+    assert!(NationalGamePolicy::parse(&bounds).is_ok());
+    let alone = [SOURCE, "\n\n", table, "\n"].concat();
+    assert!(
+        NationalGamePolicy::parse(&alone).is_err(),
+        "without the adjusted economy"
+    );
+}

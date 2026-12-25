@@ -55,12 +55,24 @@ pub(super) fn node(
         attributes,
     })
 }
-fn company_nodes(scope: &str, companies: Option<&CompanyCapture>) -> Result<Vec<NodeSeed>> {
+/// Each company, with nothing chosen yet; and where companies hold money back for their stopped plants (ADR464), with
+/// nothing asked of it.
+fn company_nodes(
+    scope: &str,
+    companies: Option<&CompanyCapture>,
+    opening: &EconomicOpening,
+) -> Result<Vec<NodeSeed>> {
     let Some(companies) = companies else {
         return Ok(Vec::new());
     };
+    let asked: &[&str] = if opening.companies_hold_back() {
+        &company_graph::RESTART_FIELDS
+    } else {
+        &[]
+    };
     let fields = company_graph::FIELDS
         .iter()
+        .chain(asked)
         .map(|field| attribute(field, 0))
         .collect::<Result<Vec<_>>>()?;
     companies
@@ -343,7 +355,7 @@ pub(super) fn national_seed(
     organizer: Option<&OrganizerConfig>,
     city_pd: Option<&CityPdConfig>,
 ) -> Result<GraphSeed> {
-    let mut nodes = company_nodes(scope, sources.companies.as_ref())?;
+    let mut nodes = company_nodes(scope, sources.companies.as_ref(), opening)?;
     nodes.extend(county_nodes(sources)?);
     let seeks_in_place = opening.seeks_in_place();
     let pools: BTreeMap<_, _> = opening.staffing.iter().map(|r| (&r.workplace, r)).collect();

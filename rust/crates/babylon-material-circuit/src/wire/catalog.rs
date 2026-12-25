@@ -217,6 +217,16 @@ const RESTART_ORDERS_CATALOG_SCHEMA_VERSION: u16 = 54;
 /// and ADR380 R4).
 const REFUSED_SERVICES_CATALOG_SCHEMA_VERSION: u16 = 55;
 
+/// `company_restart_return_bps` (ADR464): a market policy that sets it writes this version after 55 where that is
+/// written, else after every version before it, and before every other version, then the return in basis points as u16,
+/// then every byte the same catalog writes without it.
+const COMPANY_RESTARTS_CATALOG_SCHEMA_VERSION: u16 = 56;
+
+/// `growth_out_of_surplus` (ADR463): a market policy that names the terms writes this version after 56 where that is
+/// written, else after every version before it, and before every other version, then every byte the same catalog
+/// writes without them, then the least yearly return as u32 and the two shares and the usual use as u16 each.
+const GROWTH_CATALOG_SCHEMA_VERSION: u16 = 57;
+
 /// The bytes of a market policy's public debt terms, written last where it carries them: the base rate, the step,
 /// the highest rate and the bound's periods as u32; the opening debt as i128; then the count of borrowers as u32 and each
 /// borrower's account, its lenders, counted as u32, in order, and whether it passes on what it holds, as one byte.
@@ -700,6 +710,19 @@ fn append_tail_versions(
     if !kept_to_own_maker(catalog).is_empty() {
         out.extend_from_slice(&OTHERS_ONLY_WHILE_SHUT_CATALOG_SCHEMA_VERSION.to_be_bytes());
     }
+    if let Some(policy) = &catalog.market_clearing {
+        if let Some(least) = policy.company_restart_return_bps {
+            out.extend_from_slice(&COMPANY_RESTARTS_CATALOG_SCHEMA_VERSION.to_be_bytes());
+            out.extend_from_slice(&least.to_be_bytes());
+        }
+    }
+    if catalog
+        .market_clearing
+        .as_ref()
+        .is_some_and(|policy| policy.growth_out_of_surplus.is_some())
+    {
+        out.extend_from_slice(&GROWTH_CATALOG_SCHEMA_VERSION.to_be_bytes());
+    }
     let blocks = catalog
         .handling_coefficients
         .iter()
@@ -833,15 +856,25 @@ fn append_tails(
     append_mechanization(out, catalog)?;
     append_public_debt(out, catalog)?;
     let kept = kept_to_own_maker(catalog);
-    if kept.is_empty() {
-        return Ok(());
+    if !kept.is_empty() {
+        super::state::append_bounded_rows(
+            out,
+            &kept,
+            crate::MAX_MATERIAL_CIRCUIT_ROWS,
+            |b, process| {
+                b.extend_from_slice(&process.as_bytes());
+            },
+        )?;
     }
-    super::state::append_bounded_rows(
-        out,
-        &kept,
-        crate::MAX_MATERIAL_CIRCUIT_ROWS,
-        |b, process| {
-            b.extend_from_slice(&process.as_bytes());
-        },
-    )
+    if let Some(terms) = catalog
+        .market_clearing
+        .as_ref()
+        .and_then(|policy| policy.growth_out_of_surplus)
+    {
+        out.extend_from_slice(&terms.least_yearly_return_bps.to_be_bytes());
+        out.extend_from_slice(&terms.most_let_go_bps.to_be_bytes());
+        out.extend_from_slice(&terms.most_added_bps.to_be_bytes());
+        out.extend_from_slice(&terms.usual_use_bps.to_be_bytes());
+    }
+    Ok(())
 }

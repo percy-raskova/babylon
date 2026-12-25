@@ -8,6 +8,8 @@ pub(crate) mod advance;
 mod ahead;
 pub(crate) mod delivery;
 
+pub(crate) mod growth;
+
 mod installation;
 
 mod investment;
@@ -28,6 +30,7 @@ mod surplus;
 
 mod validation;
 
+pub use growth::{GrowthTerms, MachineSize, MoneyUse, MoneyUseReceipt};
 pub use installation::equipment_installation_id;
 
 pub(crate) use installation::{install, work_requests};

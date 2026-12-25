@@ -368,6 +368,7 @@ mod tests {
             techniques: vec![],
             frontiers: Vec::new(),
             grounds: Vec::new(),
+            sizes: Vec::new(),
         };
         assert_eq!(row_limits(&content(), &position), Ok(()));
         assert_eq!(room_for_a_cohort(&position), Ok(()));
@@ -394,6 +395,7 @@ mod tests {
             techniques: vec![],
             frontiers: Vec::new(),
             grounds: Vec::new(),
+            sizes: Vec::new(),
         };
         assert_eq!(row_limits(&content(), &position), Ok(()));
         position.pending = pending(MAX_MATERIAL_CIRCUIT_ROWS + 1);

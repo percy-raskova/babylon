@@ -1,0 +1,200 @@
+ADR463_a_business_puts_its_money_where_it_earns_most_a_year:
+  status: accepted
+  date: '2026-12-24'
+  title: Before its owners are paid, a business puts its money where it earns most a year, and grows or lets machines go by it
+  issue: PER-370
+  evidence_class: The return is Derived from posted prices, wages and the business's own books; the least return and the two shares are Designed
+  authority:
+    - >-
+      Director, 2026-12-24, 13:37 UTC: "Build it", answering "Should I build
+      rule 6, growth out of surplus?" on the design in the document "Volume 2
+      in play", section 6. As put to the Director: after the ordering repair
+      (ADR466), with a cap on how much a business can cut in a turn, and
+      cards go ahead without it if it cannot hold the job limits of ADR343.
+    - >-
+      Director, 2026-12-24, 07:35 UTC: "the businesses as NPCs should
+      obviously be pushing towards maximizing the profit rate, but they need
+      to do that by like determining whether it's like in finances or it's
+      like expanding production, increasing the turnover time of
+      circulation".
+    - >-
+      Marx, Capital vol. 1, ch. 24: "Employing surplus-value as capital,
+      reconverting it into capital, is called accumulation of capital."
+    - 'ADR314 A19: capital goes where profit is, in rank order under a budget.'
+    - >-
+      ADR314, accepted 2026-11-21 on the Director's answers: "The companies'
+      weighted draw is replaced by a ranking by rate of profit, kept in the
+      script." It replaces the draw of ADR297 (2026-11-14, proposed), whose
+      four weights a condition are Designed.
+  context: |
+    A business bought more machines only where its plan already asked for
+    them, and a plan is cut to the machines there are. So it almost never
+    grew: in turns 14 to 26 of a game, US businesses made 329 billion
+    dollars of surplus a turn, paid their owners 242 billion, and bought 60
+    billion of machines while 56 billion wore out. It also replaced up to
+    the machines it opened with whether or not they earned anything.
+  decision: |
+    R1. (`growth_out_of_surplus`, catalog version 56) At the close and before
+    it pays its owners, a business reckons what one more of its machines
+    would earn a year on the money it ties up. What it earns a turn is what
+    the machine's batches sell for at the posted price, less their wages and
+    inputs at today's prices, less the machine's wear at today's price. What
+    it ties up is the machine's price, and the wages and inputs of the turns
+    until they come back: one, and as many more as the business's stocks and
+    what its buyers owe it hold of a turn's costs.
+
+    R2. The least return is what the money earns with the owners. Where a
+    machine earns it, and the business is full and sold what it made, it
+    aims at more machines than it holds. It is full where its plan runs as
+    large a part of its machines as US industry runs in usual times, 80
+    percent (the average of 1972 to 2025 is 79.4, Federal Reserve, G.17).
+
+    R3. Where a machine earns less, or more stand idle than in usual times,
+    the business lets machines that wear out go and replaces the rest.
+    Where a machine would lose money over a year, it buys none and runs
+    down, as ADR314 A19 has it: "A workplace that earns less than its
+    owner's other uses gets no new machines and runs down." Between that and
+    the least return the share of R4 slows the fall.
+
+    R4. Both are capped: past what its plan runs, a business adds no more
+    than one share of its machines a turn, and where a machine still covers
+    its wear it lets no more than another share go. Machines its plan is short of are not capped: where a machine
+    earns the least return it asks for all of them at once, as before this
+    rule, and its free money is the only bound. Where a share is
+    less than one machine, that part of the turns has one, each business in
+    its own. The machines a business means to have are kept from turn to
+    turn, so the shares cap what it wants and not what its makers happen to
+    send. It adds no more until what it added before stands.
+
+    R5. Where it may take a step of machines that save labor (PER-388), the
+    step has a yearly return too: the wages it saves less the wear it adds,
+    over the money it ties up. The business takes the step where that is
+    the better of the two uses and at least the least return, and its free
+    money pays for it. So saving labor and growing compete for one dollar.
+
+    R6. What it aims at is saved for before the owners are paid (ADR382), so
+    the owners get what nothing would earn enough on. No other rule pays
+    them less.
+
+    R7. A workplace that a public grant carries is not judged by profit
+    (ADR381), and neither is one that posts no price.
+
+    R8. It judges by prices and its own books, never by labour hours.
+
+    R9. Each close writes what every business did and the rates it compared,
+    and its workplace's page says so in words.
+
+    R10. A business the rule judges goes by its own return and its own free
+    money, not by its company's draw among four portfolios (ADR297). That
+    draw let a company add machines in about one turn of five while any of
+    its machines had worn out, so a business short of machines, with the
+    money and a machine that paid, mostly could not order. Only the choice
+    of where money goes changes. The shares of R4 stand, and a company still
+    funds what its draw selects.
+
+    R11. The money of the machines a business lets go goes back to its
+    owners in the same close, at the machine's price, as far as it lies idle:
+    out of the cash the business had saved before this period's income, over
+    its floor, its need of a period, its bills, every machine it still lacks
+    and the machines a year wears out. Its sales had paid for the machines
+    it lets go. Its owners are paid of net income alone, which counts that
+    wear as a cost, so without this the money lay idle for good. A business
+    keeps a year's wear because what it wants changes from turn to turn: in
+    a game that paid the money out whole, fuel makers and power plants had
+    none left to replace machines with, and power fell to 78 in 100 of its
+    plans by the 77th period.
+
+    What the draw stood for, and where it is now: a board that waits though
+    it has the money (the share a turn, and nothing new before what it
+    ordered stands); replacing before growing (what wears out is asked
+    first); growing by halves (the share again); a company that lost money
+    over three turns holding back (a machine that earns less than the least
+    return adds none and lets worn ones go); and one treasury choosing among
+    a company's workplaces, which stays open: ADR420's second step ranks
+    them by rate of profit.
+  consequences: |
+    Every figure here is NOBODY ACTING for 78 periods, with police abroad at
+    the settled 230 (ADR392), ADR466 and ADR464 in, and every game alike but
+    for this rule. At work at the end, in millions, and the worst thirteen
+    periods in the counties:
+      national-tick  counties 156.9 with the rule, 157.1 without
+                     abroad   3015 with, 3167 without
+                     worst    1.9 in 100 with, 2.3 without
+      tick-third     counties 158.4 with, 158.5 without
+                     abroad   3023 with, 3096 without
+                     worst    1.7 in 100 with, 2.3 without
+    So the rule holds the limits of ADR343 and leaves jobs in the counties
+    where they were.
+
+    ABROAD LOSES 3 TO 4 IN 100 OF ITS JOBS and no more of a crash. In the
+    games above nearly all of the loss comes after the 74th period, and most
+    of that was the opening's: a region's workplace opened with eight ages
+    of machines, so an eighth of them wore out at one close (ADR371 R7).
+    With fifty ages, from the same two starts, jobs abroad fall 2.4 and 2.9
+    in 100 from the 74th period to the 80th with the rule and 2.4 and 2.6
+    without. What is left is a level: 2.8 and 3.7 in 100 fewer at work
+    abroad at the 80th period, with the counties at 156.7 and 156.6 million
+    against 156.7 and 156.9.
+
+    Makers of goods abroad that earn less than their owners ask let worn
+    machines go, so the world abroad orders 12 to 13 in 100 fewer machines
+    over the periods 10 to 80 (one start). R11 took much of the loss away:
+    without it abroad ended at 2873. A pair to the 110th period, on eight
+    ages, has the gap at 3.4 in 100 over the periods 75 to 84 and 1.3 over
+    95 to 104.
+
+    NONE WHERE A MACHINE WOULD LOSE MONEY (R3). Until 2026-12-25 such a
+    business still replaced all but the share of R4. Two games from one
+    start (national-tick, 80 periods, fifty ages, nobody acting) differ in
+    that alone. At the 80th period 159.4 million are at work in the counties
+    with none bought and 156.7 with the share, 2977 and 2976 abroad, and the
+    worst thirteen periods lose 2.4 in 100 against 2.9. Machines over all
+    are 4.7 in 100 fewer than at the open against 3.9, food 17 against 14,
+    and the trades' rates stand 45 points apart against 52. One pair does
+    not show that it adds jobs, only that it does not cost any.
+
+    MONEY GOES WHERE IT EARNS MOST (the 76th period, national-tick, then
+    tick-third). What a business earns in a year on the money it ties up: 43
+    in 100 against 55, and 40 against 54. How far apart the trades are: 53
+    points against 63, and 42 against 57. A business in the best earning
+    quarter ordered 2.5 and 2.4 times the machines, for those it held, of
+    one in the worst quarter, against 1.9 and 2.0. Machines held since the
+    first period: household services up 15 and 14 in 100 against 3 and 2,
+    food down 15 and 14 against 9 and 9. Machines over all are as many as
+    without the rule, 5 in 100 fewer than at the open, or 4 in the second.
+
+    POWER RUNS SHORT NO MORE OFTEN than without it: 93 to 97 in 100 of its
+    plans from the 75th period in the first game against 93 to 98, and 99 in
+    both of the second.
+
+    MONEY STILL SITS WHERE IT IS NOT WANTED. The rule spends a business's own
+    money only. At the 76th period of an older game 2043 workplaces wanted
+    261 thousand machines and could pay for 63 thousand, power plants 204 of
+    6919, while owners were paid 214 thousand million dollars.
+
+    HOW IT GOT HERE. With the company's draw of R10 kept, or without ADR466,
+    the games of this rule ended anywhere from 128 to 151 million, over the
+    limits of ADR343 after the first region left. Paying out the whole price
+    of what is let go (R11) mended abroad and ended the counties at 139.
+  verification:
+    - >-
+      equipment/growth.rs a_machine_earns_its_margin_less_its_wear_on_all_the_money_it_ties_up,
+      a_business_that_sold_out_adds_its_share_where_a_machine_pays,
+      a_business_whose_machines_do_not_pay_lets_a_share_go_and_no_more,
+      a_business_whose_next_machine_would_lose_money_buys_none_and_runs_down and
+      idle_machines_go_where_a_machine_pays_and_the_ones_a_plan_runs_stay
+    - babylon-material-circuit tests/equipment_orders/growth.rs
+    - babylon-persistence tests/support/machine_orders.rs, the readings of the long games above
+  left_for_later: |
+    Shops. They own no machines, so the rule does not judge them, and their
+    number and room are what the opening gives them. In the third game they
+    had 10 of 289 thousand million dollars of sales left over wages and goods
+    in the 56th period and 32 of 321 in the 78th.
+    Lending idle money out, shares and takeovers, which need banks. New
+    workplaces. Smaller stocks as a way to turn money over faster (ADR460).
+  related:
+    - ADR297_national_company_accounts_and_investment
+    - ADR314_how_the_economy_adjusts
+    - ADR343_the_economy_is_good_enough_for_a_game
+    - ADR382_a_workplace_saves_only_what_a_machine_still_lacks
+    - ADR420_one_ontology_for_actors_acts_and_contradictions

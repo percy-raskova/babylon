@@ -28,13 +28,13 @@ use crate::{
 };
 
 /// The periods of a year.
-const YEAR: i128 = 13;
+pub(super) const PERIODS_PER_YEAR: i128 = 13;
 /// One whole in basis points.
 const WHOLE: i128 = 10_000;
 /// The machines a return is reckoned on, so that one that runs less than a batch a turn is read in whole numbers.
 const MANY: u64 = 1_000;
 /// The most turns the money of a batch is reckoned to be out: two years.
-const LONGEST_TURNOVER: i128 = 2 * YEAR;
+const LONGEST_TURNOVER: i128 = 2 * PERIODS_PER_YEAR;
 
 /// What a market policy that asks for growth out of surplus names (ADR463).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -119,7 +119,7 @@ impl Machine {
             }
             Some(Some(
                 earned
-                    .checked_mul(YEAR)?
+                    .checked_mul(PERIODS_PER_YEAR)?
                     .checked_mul(WHOLE)?
                     .div_euclid(tied),
             ))

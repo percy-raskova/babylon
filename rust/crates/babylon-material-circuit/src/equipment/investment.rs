@@ -572,6 +572,8 @@ pub(crate) struct PlanNeed {
     pub lacked: i128,
     /// The price of the machines the workplace lets go at this close and will not replace (ADR463).
     pub let_go: i128,
+    /// The price of the machines that wear out in a year where the workplace runs all it has (ADR463).
+    pub year: i128,
     /// The most of its equipment policies' cash floors.
     pub floor: Currency,
 }
@@ -653,6 +655,7 @@ pub(crate) fn plan_needs(
             expansion: 0,
             lacked: 0,
             let_go: 0,
+            year: 0,
             floor: p.cash_floor,
         });
         row.expansion = row
@@ -667,6 +670,15 @@ pub(crate) fn plan_needs(
         row.let_go = row
             .let_go
             .checked_add(cost(let_go)?)
+            .ok_or(MaterialCircuitError::Arithmetic)?;
+        // Batches in a year over the batches a machine lasts, each machine at its price.
+        let year = cost(reach.capacity)?
+            .checked_mul(super::growth::PERIODS_PER_YEAR)
+            .ok_or(MaterialCircuitError::Arithmetic)?
+            / i128::from(d.service_batches_per_unit).max(1);
+        row.year = row
+            .year
+            .checked_add(year)
             .ok_or(MaterialCircuitError::Arithmetic)?;
         row.floor = row.floor.max(p.cash_floor);
     }
@@ -705,11 +717,8 @@ fn decision(
     } = evidence.aim(catalog, (position, d), p, &reach, book)?;
     // A business the rule judges goes by its own return, not by its company's draw among portfolios (ADR463).
     let judged = weighed.is_some();
-    if let Some(weighed) = weighed {
-        evidence
-            .uses
-            .push(weighed.receipt(evidence.period, (p.process_id, b.site_id), size));
-    }
+    let used = weighed.map(|w| w.receipt(evidence.period, (p.process_id, b.site_id), size));
+    evidence.uses.extend(used);
     if let Some(factor) = step {
         super::mechanize::record(position, p.process_id, factor);
     }

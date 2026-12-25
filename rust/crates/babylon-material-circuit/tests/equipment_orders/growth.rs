@@ -170,8 +170,8 @@ fn no_more_go_than_the_share() {
 
 #[test]
 fn the_money_of_machines_let_go_goes_back_to_the_owner() {
-    // Its two machines, at 20 each, earn nothing: all go or none does.
-    let pays = |most_let_go_bps| {
+    // Its two machines, at 20 each, earn nothing: all go or none does. A year wears out a few dollars of them.
+    let pays = |most_let_go_bps, cash| {
         let mut world = selling_at(
             2,
             Some(GrowthTerms {
@@ -179,11 +179,13 @@ fn the_money_of_machines_let_go_goes_back_to_the_owner() {
                 ..TERMS
             }),
         );
-        world.cash = 200;
+        world.cash = cash;
         paid(&closed(&world))
     };
-    assert_eq!(pays(0), 100);
-    assert_eq!(pays(10_000), 140);
+    assert_eq!(pays(0, 200), 100);
+    assert_eq!(pays(10_000, 200), 140);
+    // With no more than its need, nothing lies idle, and it keeps what it has for the machines it may want.
+    assert_eq!(pays(10_000, 4), 100);
 }
 
 #[test]

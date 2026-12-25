@@ -252,6 +252,7 @@ mod tests {
         "business-income",
         "business-cash-flow",
         "business-accounts",
+        "company-hold",
         "business-bills",
         "business-sites",
         "business-stock",

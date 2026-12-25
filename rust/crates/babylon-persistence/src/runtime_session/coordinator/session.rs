@@ -16,6 +16,7 @@ use super::super::{
 use crate::archive_driver::{ArchiveDriver, ArchiveDriverEvent, ArchiveDriverRequestError};
 
 use crate::identity::CampaignId;
+use crate::organizer_archive::ClosedPeriodPages;
 
 use super::super::OrganizerCommand;
 use super::super::RuntimeSessionTail;
@@ -42,6 +43,8 @@ pub(in crate::runtime_session) enum SessionEvent {
 
 pub(in crate::runtime_session) trait ArchiveControl {
     fn refresh(&self, request_id: u64) -> Result<(), RuntimeSessionErrorCode>;
+    /// Take in the period the backend has just closed.
+    fn hand(&self, _closed: ClosedPeriodPages) {}
     fn stop(&self);
     fn finished(&self) -> bool;
     fn join_finished(&mut self) -> Result<(), RuntimeSessionErrorCode>;
@@ -54,6 +57,9 @@ impl ArchiveControl for ArchiveDriver {
                 ArchiveDriverRequestError::Full => RuntimeSessionErrorCode::StorageBusy,
                 ArchiveDriverRequestError::Stopped => RuntimeSessionErrorCode::ArchiveRefused,
             })
+    }
+    fn hand(&self, closed: ClosedPeriodPages) {
+        Self::hand(self, closed);
     }
     fn stop(&self) {
         self.request_stop();
@@ -345,7 +351,13 @@ impl<'a, W: Write, B: SessionBackend, D: ArchiveControl> Coordinator<'a, W, B, D
             .active
             .as_mut()
             .ok_or(RuntimeSessionErrorCode::CampaignAbsent)
-            .and_then(|active| active.backend.advance(expected_tail, &mut progress));
+            .and_then(|active| {
+                let tail = active.backend.advance(expected_tail, &mut progress)?;
+                if let Some(closed) = active.backend.closed_period() {
+                    active.archive.hand(closed);
+                }
+                Ok(tail)
+            });
         // Observation failure cannot abort authoritative work or fabricate an ACK.
         if let Some(code) = progress_failure {
             return Err(code);

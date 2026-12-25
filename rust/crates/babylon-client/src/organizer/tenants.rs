@@ -164,6 +164,15 @@ pub(super) fn strike_terms(view: &OrganizerView, landlord: u64) -> String {
     )
 }
 
+/// How many homes must withhold before the rent the others pay falls short of the landlord's lender, or none
+/// where it owes no lender or the rent falls short already.
+fn homes_that_break_it(row: &OrganizerLandlord) -> Option<u64> {
+    let paying = row.let_homes.saturating_sub(row.behind);
+    paying
+        .checked_sub(homes_its_lender_needs(row)?)
+        .map(|spare| spare + 1)
+}
+
 fn homes(count: u64) -> String {
     format!(
         "{} {}",
@@ -203,11 +212,15 @@ fn append_landlord(
             human_numbers::currency_to_dollar(row.mortgage_due_micros),
             homes(needs)
         );
+        if let Some(short) = homes_that_break_it(row).filter(|_| row.striking == 0) {
+            let _ = write!(
+                text,
+                "\nWith {} withholding, the rent no longer covers it",
+                homes(short)
+            );
+        }
     } else {
         text.push_str("\nIts mortgage · none");
-    }
-    if landlord.many {
-        return;
     }
     let _ = write!(text, "\nThe tenants' committee · {}", homes(row.organized));
     if row.striking > 0 {
@@ -240,7 +253,8 @@ fn append_landlord(
 /// The period's news of homes: our rent strikes, and whom the county's landlords put out.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub(super) struct HomesNews {
-    /// How each rent strike stands or ended, a line each, for the head of the period's news.
+    /// How each rent strike stands or ended and how large the committee we met has grown, a line each, for the
+    /// head of the period's news.
     pub(super) strikes: Vec<String>,
     /// The county's evictions, or none in a period without any step of one.
     pub(super) evictions: Option<String>,
@@ -290,6 +304,69 @@ fn strike_news(name: &str, row: &OrganizerLandlord) -> Option<String> {
     })
 }
 
+/// How large the tenants' committee is at the landlord whose tenants we met this period, and how many homes
+/// break the landlord.
+fn committee_news(view: &OrganizerView) -> Option<String> {
+    let met = view
+        .receipts
+        .iter()
+        .find_map(|receipt| match receipt.choice {
+            OrganizerChoice::MeetTenants { landlord } if receipt.period == view.period => {
+                Some(landlord)
+            }
+            _ => None,
+        })?;
+    let row = known(view, met).filter(|row| row.striking == 0)?;
+    let mut text = format!(
+        "THE TENANTS' COMMITTEE at {}: {} of {} are in it, and this meeting's homes join next period.",
+        landlord_name(view, met),
+        human_numbers::grouped(u128::from(row.organized)),
+        homes(row.let_homes)
+    );
+    if let Some(short) = homes_that_break_it(row) {
+        let _ = write!(
+            text,
+            " With {} withholding, the rent no longer covers the landlord's mortgage.",
+            homes(short)
+        );
+    }
+    Some(text)
+}
+
+/// Whether the period that closed carried out `choice`, a rent strike called or ended. It takes hold with the next
+/// collection, so the plan to order it is over though no strike shows yet.
+pub(super) fn just_ordered(view: &OrganizerView, choice: OrganizerChoice) -> bool {
+    matches!(
+        choice,
+        OrganizerChoice::CallRentStrike { .. } | OrganizerChoice::EndRentStrike { .. }
+    ) && view
+        .receipts
+        .iter()
+        .any(|receipt| receipt.period == view.period && receipt.choice == choice)
+}
+
+/// The first landlord whose tenants' committee could leave it short of its mortgage, in the home screen's words:
+/// none while a rent strike of ours stands, where no committee is large enough, or where we have called one before.
+pub(super) fn ready_committee(view: &OrganizerView) -> Option<String> {
+    if view.landlords.iter().any(|row| row.striking > 0) {
+        return None;
+    }
+    let row = view.landlords.iter().find(|row| {
+        let call = OrganizerChoice::CallRentStrike {
+            landlord: row.landlord,
+        };
+        refusal(view, call).is_none()
+            && !view.receipts.iter().any(|receipt| receipt.choice == call)
+            && homes_that_break_it(row).is_some_and(|short| row.organized >= short)
+    })?;
+    Some(format!(
+        "{} of {} at {} are in the tenants' committee. If they all withhold, the rent no longer covers the landlord's mortgage. We can call a rent strike.",
+        human_numbers::grouped(u128::from(row.organized)),
+        homes(row.let_homes),
+        landlord_name(view, row.landlord)
+    ))
+}
+
 /// The news of homes as `view`'s period closed.
 pub(super) fn news(view: &OrganizerView) -> HomesNews {
     let sum =
@@ -300,6 +377,7 @@ pub(super) fn news(view: &OrganizerView) -> HomesNews {
             .landlords
             .iter()
             .filter_map(|row| strike_news(&landlord_name(view, row.landlord), row))
+            .chain(committee_news(view))
             .collect(),
         evictions: (evicted > 0 || filed > 0).then(|| {
             format!(
@@ -308,6 +386,32 @@ pub(super) fn news(view: &OrganizerView) -> HomesNews {
                 homes(filed)
             )
         }),
+    }
+}
+
+/// The landlords that are too many to meet one by one, a line for each kind.
+fn append_the_many(text: &mut String, view: &OrganizerView) {
+    let many = view.county_landlords.iter().filter(|row| row.many);
+    let mut rows = many
+        .filter_map(|landlord| Some((landlord, known(view, landlord.landlord)?)))
+        .peekable();
+    if rows.peek().is_none() {
+        return;
+    }
+    text.push_str(
+        "\n\nMost homes belong to thousands of others, too many to organize against one by one:",
+    );
+    for (landlord, row) in rows {
+        let _ = write!(
+            text,
+            "\n{} · {} let, rent {} · {} behind, {} filed on, {} put out this period",
+            landlord.label,
+            homes(row.let_homes),
+            human_numbers::currency_to_dollar(row.sitting_rent_micros),
+            human_numbers::grouped(u128::from(row.behind)),
+            human_numbers::grouped(u128::from(row.filed)),
+            human_numbers::grouped(u128::from(row.evicted)),
+        );
     }
 }
 
@@ -335,11 +439,7 @@ pub(super) fn reading(client: &OrganizerClient, session: &ObserverSession) -> St
             households(sum(|row| row.evicted))
         );
     }
-    for landlord in view.county_landlords.iter().filter(|row| row.many) {
-        if let Some(row) = known(view, landlord.landlord) {
-            append_landlord(&mut text, Some(row), landlord);
-        }
-    }
+    append_the_many(&mut text, view);
     text.push_str("\n\nLANDLORDS WE CAN ORGANIZE AGAINST");
     text
 }

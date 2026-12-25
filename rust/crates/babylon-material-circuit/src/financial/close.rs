@@ -2,6 +2,7 @@ use super::bills::Owing;
 use super::cut;
 use super::debt;
 use super::follow::{self, RowOffer};
+use super::hold_back::Asked;
 use super::programs;
 use super::CapitalContributionReceipt;
 use super::DebtBook;
@@ -25,7 +26,10 @@ use crate::{
     MoneyTransferReceipt, PublicAccountId,
 };
 
-use crate::{AdjustmentRule, CompanyDistributionReceipt, MaterialCatalog, MaterialCircuitError};
+use crate::{
+    AdjustmentRule, CompanyDistributionReceipt, HeldForRestartReceipt, MaterialCatalog,
+    MaterialCircuitError,
+};
 use babylon_kernel::currency::Currency;
 use std::collections::BTreeMap;
 
@@ -93,6 +97,8 @@ pub(crate) struct FinancialClose {
     pub taxes: Vec<TaxReceipt>,
     pub distributions: Vec<DistributionReceipt>,
     pub company_distributions: Vec<CompanyDistributionReceipt>,
+    /// What the companies held back for their stopped plants before they paid their shareholders (ADR464).
+    pub held_for_restarts: Vec<HeldForRestartReceipt>,
     pub contributions: Vec<CapitalContributionReceipt>,
     /// What the opening did to the public debt books (ADR362), in account order.
     pub debt: Vec<PublicDebtReceipt>,
@@ -111,6 +117,7 @@ impl FinancialClose {
             taxes: vec![],
             distributions: vec![],
             company_distributions: vec![],
+            held_for_restarts: vec![],
             contributions: vec![],
             debt: vec![],
         };
@@ -584,12 +591,13 @@ impl FinancialClose {
         }
         Ok(())
     }
-    /// Pays the owners. `handling` is what the hours that were asked of each merchant would cost it in wages (ADR383).
+    /// Pays the owners. `handling` is what the hours that were asked of each merchant would cost it in wages (ADR383);
+    /// `asked` is what the stopped plants of each company asked of it at the last close (ADR464).
     pub(crate) fn distribute(
         &mut self,
         catalog: &MaterialCatalog,
         state: &mut MaterialCircuitState,
-        handling: &BTreeMap<SiteId, i128>,
+        (handling, asked): (&BTreeMap<SiteId, i128>, &Asked),
         costs: &mut CostClose,
         movements: &mut Vec<MoneyTransferReceipt>,
     ) -> Result<()> {
@@ -654,8 +662,8 @@ impl FinancialClose {
             crate::adjustment::asks(&policy.adjustments, AdjustmentRule::CompaniesPassOn)
         });
         if !pass_on {
-            self.company_distributions =
-                super::company::pay(catalog, state.period, e, costs, movements)?;
+            (self.company_distributions, self.held_for_restarts) =
+                super::company::pay(catalog, state.period, (e, asked), costs, movements)?;
         }
         for (issuer, earnings, declared) in budgets {
             let start = e
@@ -704,8 +712,8 @@ impl FinancialClose {
             }
         }
         if pass_on {
-            self.company_distributions =
-                super::company::pay(catalog, state.period, e, costs, movements)?;
+            (self.company_distributions, self.held_for_restarts) =
+                super::company::pay(catalog, state.period, (e, asked), costs, movements)?;
         }
         Ok(())
     }

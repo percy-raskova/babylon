@@ -10,8 +10,8 @@ use std::collections::BTreeMap;
 use super::receipts::StopReceipt;
 use crate::financial::credit::Owing;
 use crate::{
-    AccountId, MaterialCircuitError, MemberLaborUseReceipt, MonetaryCircuit, PlaceStaffingError,
-    SiteId, StaffingError, StaffingState,
+    AccountId, CompanyId, MaterialCircuitError, MemberLaborUseReceipt, MonetaryCircuit,
+    PlaceStaffingError, SiteId, StaffingError, StaffingState,
 };
 
 /// Whether the stop rule holds a workplace back.
@@ -49,18 +49,32 @@ impl WorkplaceStandingRow {
     }
 }
 
+/// What the stopped plants of one company that would pay asked of it at a close and did not get (ADR464).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct RestartAsk {
+    /// The plants that asked.
+    pub plants: u64,
+    /// What they asked together, in whole dollars: the company holds it back at the next close before it pays its
+    /// shareholders.
+    pub dollars: u64,
+}
+
 /// What the rules remember of each workplace from one close to the next. The caller keeps it, as it keeps the
 /// staffing state.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct WorkplaceStanding {
     rows: Vec<WorkplaceStandingRow>,
+    asks: BTreeMap<CompanyId, RestartAsk>,
 }
 
 impl WorkplaceStanding {
     /// Nothing remembered: the opening. Every workplace is `Free`.
     #[must_use]
     pub const fn opening() -> Self {
-        Self { rows: Vec::new() }
+        Self {
+            rows: Vec::new(),
+            asks: BTreeMap::new(),
+        }
     }
 
     /// The standing a caller kept outside the engine (PER-371): one row a workplace, put in site order.
@@ -75,7 +89,25 @@ impl WorkplaceStanding {
         {
             return Err(MaterialCircuitError::MarketClearingInvariant);
         }
-        Ok(Self { rows })
+        Ok(Self {
+            rows,
+            asks: BTreeMap::new(),
+        })
+    }
+
+    /// The same standing with what each company's stopped plants asked of it at the last close (ADR464); a company no
+    /// plant asked has no row.
+    #[must_use]
+    pub fn with_restart_asks(mut self, asks: BTreeMap<CompanyId, RestartAsk>) -> Self {
+        self.asks = asks;
+        self.asks.retain(|_, ask| ask.plants > 0);
+        self
+    }
+
+    /// What each company's stopped plants asked of it at the last close.
+    #[must_use]
+    pub const fn restart_asks(&self) -> &BTreeMap<CompanyId, RestartAsk> {
+        &self.asks
     }
 
     /// One row for each workplace the rules have seen, in site order.
@@ -349,7 +381,10 @@ pub(crate) fn test_workplaces(
         });
     }
     Ok(StopRound {
-        standing: WorkplaceStanding { rows },
+        standing: WorkplaceStanding {
+            rows,
+            asks: previous.asks.clone(),
+        },
         limits,
         receipts,
     })

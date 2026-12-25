@@ -2,13 +2,14 @@
 
 use super::run;
 
-use std::sync::mpsc::{self, SyncSender, TrySendError};
+use std::sync::mpsc::{self, Sender, SyncSender, TrySendError};
 
 use std::thread::{self, JoinHandle};
 
 use postgres::Config;
 
 use crate::identity::CampaignId;
+use crate::organizer_archive::ClosedPeriodPages;
 use crate::{ArchiveWorkerCancellation, SemanticArchiveError};
 use thread::Builder;
 use thread::Result as ThreadResult;
@@ -72,6 +73,7 @@ pub enum ArchiveDriverRequestError {
 /// One owned listener/worker thread and its nonblocking control boundary.
 pub struct ArchiveDriver {
     pub(super) requests: SyncSender<u64>,
+    pub(super) closed: Sender<ClosedPeriodPages>,
     pub(super) cancellation: ArchiveWorkerCancellation,
     pub(super) thread: Option<JoinHandle<Result<(), ArchiveDriverFailure>>>,
 }
@@ -96,12 +98,14 @@ impl ArchiveDriver {
         let cancellation = ArchiveWorkerCancellation::default();
         let worker_stop = cancellation.clone();
         let (requests, receiver) = mpsc::sync_channel(COMMAND_CAPACITY);
+        let (closed, periods) = mpsc::channel();
         let thread = Builder::new()
             .name("babylon-archive".into())
-            .spawn(move || run::run(&config, campaign, &receiver, &worker_stop, &sink))
+            .spawn(move || run::run(&config, campaign, &receiver, periods, &worker_stop, &sink))
             .map_err(|_| ArchiveDriverStartError::Spawn)?;
         Ok(Self {
             requests,
+            closed,
             cancellation,
             thread: Some(thread),
         })
@@ -121,6 +125,13 @@ impl ArchiveDriver {
                 TrySendError::Full(_) => ArchiveDriverRequestError::Full,
                 TrySendError::Disconnected(_) => ArchiveDriverRequestError::Stopped,
             })
+    }
+
+    /// Hand over what the pages of a period the game has just closed are written from, so that the worker reads
+    /// no world again for them. A worker that has stopped needs none.
+    pub(crate) fn hand(&self, closed: ClosedPeriodPages) {
+        // A worker that has gone has dropped its end.
+        let _ = self.closed.send(closed);
     }
 
     /// Request cooperative shutdown even when every message queue is full.

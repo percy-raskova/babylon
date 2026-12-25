@@ -5,7 +5,7 @@ use crate::archive_worker::ArchiveDossierProducer;
 use crate::identity::CampaignId;
 use crate::material_runtime::ArchiveFoundationCandidate;
 use crate::material_runtime::DurableMaterialRuntime;
-use crate::organizer_archive;
+use crate::organizer_archive::{self, ClosedPeriodPages};
 use crate::ArchiveProducerOutcome;
 use crate::ArchiveWorkerCancellation;
 use crate::{
@@ -101,11 +101,19 @@ fn organizer_owned_capture_survives_short_idle_and_preserves_historical_proofs()
         &receipt,
     );
 
-    assert_published_work_reauthenticates_fresh_source(
+    let recovered = assert_published_work_reauthenticates_fresh_source(
         &config,
         campaign,
         &receipt,
         &later,
+        &mut inspector,
+    );
+    assert_a_handed_period_writes_the_same_pages(
+        &config,
+        campaign,
+        &runtime,
+        &later,
+        &recovered,
         &mut inspector,
     );
     drop(runtime);
@@ -120,7 +128,7 @@ fn assert_published_work_reauthenticates_fresh_source(
     receipt: &PendingArchiveReceipt,
     later: &PendingArchiveReceipt,
     inspector: &mut Client,
-) {
+) -> ArchiveProducerOutcome {
     let mut publisher = SemanticArchiveStore::new(config)
         .connect("connect canonical capture control publication")
         .expect("the test database accepts the connection");
@@ -159,6 +167,53 @@ fn assert_published_work_reauthenticates_fresh_source(
     assert_fresh_geography_and_subject_data(
         inspector, &producer, campaign, later, &knowledge, &recovered,
     );
+    recovered
+}
+
+/// The game hands over the period it has just closed, and its pages are those read from the database (ADR465 R4).
+fn assert_a_handed_period_writes_the_same_pages(
+    config: &postgres::Config,
+    campaign: CampaignId,
+    runtime: &DurableMaterialRuntime,
+    later: &PendingArchiveReceipt,
+    read: &ArchiveProducerOutcome,
+    inspector: &mut Client,
+) {
+    let knowledge = ArchiveKnowledge::try_new(Vec::new())
+        .expect("the authored fixture satisfies the constructor invariants");
+    let closed = |content_hash| {
+        ClosedPeriodPages::of(
+            later.resolve_tick(),
+            content_hash,
+            runtime.session().material(),
+        )
+        .expect("the live session names its organizer's pages")
+    };
+    let producer = OrganizerDossierProducer::new(config);
+    producer.hand(closed(*later.tick_content_hash()));
+    // The subjects stand altered after the checks before this one.
+    assert!(
+        matches!(
+            producer.produce(*campaign.as_uuid(), later, &knowledge, 4),
+            Err(SemanticArchiveError::StoredPageMismatch)
+        ),
+        "a handed period refuses changed subject metadata too"
+    );
+    inspector.execute("UPDATE babylon_state.organizer_subject_v1 SET title=replace(title, ' altered', '') WHERE campaign_id=$1", &[campaign.as_uuid()]).expect("the test database applies the setup statement");
+    let handed = producer
+        .produce(*campaign.as_uuid(), later, &knowledge, 4)
+        .expect("the handed period writes its pages");
+    assert_eq!(&handed, read);
+    assert!(
+        !producer.holds_a_founding(),
+        "a handed period reads no founding"
+    );
+    producer.hand(closed([0; 32]));
+    let other = producer
+        .produce(*campaign.as_uuid(), later, &knowledge, 4)
+        .expect("another content is read from the database");
+    assert_eq!(&other, read);
+    assert!(producer.holds_a_founding());
 }
 
 fn assert_detached_capture_refuses_unconsumed_command(

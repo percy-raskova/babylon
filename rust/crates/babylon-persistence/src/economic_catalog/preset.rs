@@ -218,6 +218,11 @@ pub(super) const CLASS_STRUCTURE: &[u8] =
 /// two settings need no file for each pair.
 const ADJUSTMENT_FIELDS: &[u8] =
     include_bytes!("../../../../../content/scenarios/national/structure-adjustment-fields.bscn");
+/// What a stopped plant asked of its company (ADR464), added the same way where the policy has companies hold money back
+/// for a restart, which only a policy with the adjusted economy may.
+const COMPANY_RESTART_FIELDS: &[u8] = include_bytes!(
+    "../../../../../content/scenarios/national/structure-company-restart-fields.bscn"
+);
 /// The fields of a county's homes and landlords (ADR430), added the same way where the policy writes `[homes]`,
 /// which only a policy with both other settings may.
 const HOMES_FIELDS: &[u8] =
@@ -238,6 +243,10 @@ pub(super) fn company_structure(policy: Option<&NationalGamePolicy>) -> Vec<u8> 
     let mut text = body.to_vec();
     text.push(b'\n');
     text.extend_from_slice(ADJUSTMENT_FIELDS.trim_ascii_end());
+    if policy.is_some_and(|policy| policy.company_restart_return_bps.is_some()) {
+        text.push(b'\n');
+        text.extend_from_slice(COMPANY_RESTART_FIELDS.trim_ascii_end());
+    }
     if policy.is_some_and(|policy| policy.homes.is_some()) {
         text.push(b'\n');
         text.extend_from_slice(HOMES_FIELDS.trim_ascii_end());

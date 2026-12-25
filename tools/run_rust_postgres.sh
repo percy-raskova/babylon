@@ -663,10 +663,14 @@ if [ "$status" -eq 0 ]; then
     archive)
       # Current material fixtures commit real ticks. Bound each independent
       # acceptance group so one slow group cannot hide an unfinished later one.
-      run_phase archive_worker 600 cargo test -p babylon-persistence --lib \
-        archive_revision::worker::live_tests:: --locked -- --nocapture --ignored \
-        --skip ::bounds:: --skip ::revisions:: --skip ::wakeup:: \
-        --skip ::organizer_capture:: --skip ::short_publication:: --skip ::checkpoint_membership:: --test-threads=1 || status=$?
+      # A slow runner needs five minutes to build the tests, so the build has a clock of its own.
+      run_phase archive_test_build 600 cargo test -p babylon-persistence --lib --no-run --locked || status=$?
+      if [ "$status" -eq 0 ]; then
+        run_phase archive_worker 600 cargo test -p babylon-persistence --lib \
+          archive_revision::worker::live_tests:: --locked -- --nocapture --ignored \
+          --skip ::bounds:: --skip ::revisions:: --skip ::wakeup:: \
+          --skip ::organizer_capture:: --skip ::short_publication:: --skip ::checkpoint_membership:: --test-threads=1 || status=$?
+      fi
       for archive_group in organizer_capture short_publication bounds revisions wakeup; do
         [ "$status" -eq 0 ] || break
         run_phase "archive_$archive_group" 600 cargo test -p babylon-persistence --lib \

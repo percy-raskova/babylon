@@ -109,13 +109,35 @@ pub(super) fn taken_words(taken: &OrganizerDetentionNotice, period: u64) -> Stri
 pub(super) const NO_SUPPORT: &str =
     "A federal court holds them, and no money can free them sooner. The meeting can only absorb the loss.";
 
+/// What support costs for a member who had no hours to give: the price is their hours at the force's rate.
+pub(super) const FREE_SUPPORT: &str = "support costs nothing, because they had no hours to give us";
+
+/// What support does and what it costs, on the meeting's card.
+pub(super) fn support_offer(taken: &OrganizerDetentionNotice) -> String {
+    if taken.support_micros == 0 {
+        return "Support frees them one period sooner and costs nothing, because they had no hours to give us.".into();
+    }
+    format!(
+        "Support costs {} and frees them one period sooner.",
+        human_numbers::money(taken.support_micros)
+    )
+}
+
 /// What the meeting does or did about one detention, with the price of support.
 pub(super) fn answer_words(taken: &OrganizerDetentionNotice) -> String {
     let price = human_numbers::money(taken.support_micros);
     match taken.answer {
         None if taken.no_support.is_some() => NO_SUPPORT.into(),
+        None if taken.support_micros == 0 => format!(
+            "The meeting of period {} answers it: {FREE_SUPPORT}, and it frees them one period sooner.",
+            taken.meeting_period
+        ),
         None => format!(
             "The meeting of period {} answers it: pay support of {price} to free them one period sooner, or absorb the loss.",
+            taken.meeting_period
+        ),
+        Some(DetentionAnswer::PaySupport) if taken.support_micros == 0 => format!(
+            "The meeting of period {} gave support, which freed them one period sooner.",
             taken.meeting_period
         ),
         Some(DetentionAnswer::PaySupport) => format!(

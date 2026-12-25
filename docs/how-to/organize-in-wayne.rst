@@ -207,8 +207,8 @@ The county holds a review session every period from period 4, after that period'
 It ranks households by the wage tax each paid in the period just closed and pays relief down that
 list. A household that pays more than a household holding a unit of relief can take the unit. Your
 organizer can reach one household in a named position, from period 3 on. That household asks the
-county for a unit. This slice has no nation, no solidarity and no consciousness. Households act on
-their own money only.
+county for a unit. The county pages leave out nation, solidarity and consciousness. A household
+there acts on its own money only.
 
 Read the county before you choose:
 

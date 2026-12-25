@@ -23,11 +23,12 @@ use super::receipts::{
 };
 use super::rest::{self, Product};
 use super::restart_wages;
-use super::standing::{StopHold, WorkplaceStanding, WorkplaceStandingRow};
+use super::standing::{RestartAsk, StopHold, WorkplaceStanding, WorkplaceStandingRow};
 use crate::custom::SharedCustom;
 use crate::financial::credit::Owing;
+use crate::financial::hold_back;
 use crate::{
-    AccountId, CashTransferPurpose, CircuitAccounting, FinalDemandPrincipalId, GoodId,
+    AccountId, CashTransferPurpose, CircuitAccounting, CompanyId, FinalDemandPrincipalId, GoodId,
     HistoricalCostBook, IncomeReceipt, LaborCoefficient, MaterialCatalog, MaterialCircuitError,
     MaterialCircuitState, MaterialCircuitTransition, MonetaryBook, MonetaryCircuit,
     MoneyTransferReceipt, PricePolicy, ProcessId, PublicTransferTreatment, RecurringEconomy,
@@ -102,6 +103,73 @@ pub(crate) fn money_to_put_in(plan: i128, cash: i128) -> Option<i128> {
 /// money; never over the whole money.
 pub(super) fn least_to_put_in(money: i128, batch: i128, cash: i128) -> i128 {
     batch.saturating_sub(cash).max(1).min(money)
+}
+
+/// Whether a candidate's owner has a better use for its money: a company puts nothing into a plant that would earn less
+/// a year on it than the policy asks, where the policy has companies hold money back (ADR464, ADR318 L1).
+fn passed_over(
+    candidate: &Candidate,
+    owner: Option<AccountId>,
+    least_bps: Option<u16>,
+) -> Result<bool> {
+    match (owner, least_bps) {
+        (Some(AccountId::Company(_)), Some(least)) => {
+            Ok(!hold_back::clears(candidate.earn, candidate.plan, least)?)
+        }
+        _ => Ok(false),
+    }
+}
+
+/// What each candidate's owner put into it: the owner and the money, or nothing.
+type Seats = BTreeMap<SiteId, Option<(AccountId, i128)>>;
+
+/// What the plants that would pay asked of each company at this close and did not get, for its next payout. What was
+/// asked at the last close is gone, so money held back is judged again each period (ADR464).
+fn asks_of(
+    (candidates, seat_of): (&[Candidate], &Seats),
+    owner_of: impl Fn(SiteId) -> Option<AccountId>,
+) -> Result<BTreeMap<CompanyId, RestartAsk>> {
+    let arithmetic = MaterialCircuitError::Arithmetic;
+    let mut asks = BTreeMap::<CompanyId, RestartAsk>::new();
+    for candidate in candidates {
+        let unpaid = !matches!(seat_of.get(&candidate.site), Some(Some(_)));
+        let (true, Some(AccountId::Company(company))) = (unpaid, owner_of(candidate.site)) else {
+            continue;
+        };
+        let ask = asks.entry(company).or_default();
+        let dollars = hold_back::whole_dollars(candidate.money)?;
+        ask.plants = ask.plants.checked_add(1).ok_or(arithmetic)?;
+        ask.dollars = ask.dollars.checked_add(dollars).ok_or(arithmetic)?;
+    }
+    Ok(asks)
+}
+
+/// Write on each company's receipt what its plants took of the money it held back, and keep the rest of that money out
+/// of what the owners' wages may use: it was held for stopped plants alone (ADR464).
+fn settle_holds(
+    adjustments: &mut [AdjustmentReceipt],
+    seated: &[(SiteId, Option<(AccountId, i128)>)],
+    spares: &mut BTreeMap<AccountId, i128>,
+) -> Result<()> {
+    let arithmetic = MaterialCircuitError::Arithmetic;
+    let mut taken = BTreeMap::<AccountId, i128>::new();
+    for (owner, money) in seated.iter().filter_map(|(_, seat)| *seat) {
+        let sum = taken.entry(owner).or_default();
+        *sum = sum.checked_add(money).ok_or(arithmetic)?;
+    }
+    for row in adjustments {
+        let AdjustmentReceipt::HeldForRestart(row) = row else {
+            continue;
+        };
+        let owner = AccountId::Company(row.company);
+        let held = row.held.micro_units();
+        let put_in = taken.get(&owner).copied().unwrap_or(0).min(held);
+        row.put_in = Currency::from_micro_units(put_in);
+        if let Some(spare) = spares.get_mut(&owner) {
+            *spare = spare.checked_sub(held - put_in).ok_or(arithmetic)?;
+        }
+    }
+    Ok(())
 }
 
 /// Whether the catalog has an owner restart a workplace at the size its spare pays for (ADR380).
@@ -332,6 +400,9 @@ pub(super) struct PlantTables {
     suppliers: BTreeMap<Product, Vec<SiteId>>,
     /// Whether the test of inputs reads every supplier (`restart_reads_every_supplier`).
     every_supplier: bool,
+    /// Whether a supplier counts for the machines it does not plan to use
+    /// (`restart_counts_orders_and_idle_machines`).
+    idle_machines: bool,
     /// Whether an input nobody offers costs nothing (`restart_prices_unoffered_input_free`).
     unoffered_free: bool,
     /// The first output of each process: good, unit and units a batch.
@@ -358,6 +429,8 @@ impl PlantTables {
                 |row| row.supplier_site_id,
             ),
             every_supplier: policy.is_some_and(|policy| policy.restart_reads_every_supplier),
+            idle_machines: policy
+                .is_some_and(|policy| policy.restart_counts_orders_and_idle_machines),
             unoffered_free: policy.is_some_and(|policy| policy.restart_prices_unoffered_input_free),
             process_at: first_by(
                 &recurring.production,
@@ -513,10 +586,46 @@ impl PeriodTables {
     }
 }
 
+/// What buyers have on order with each maker and it has not sent, beyond the stock it holds of the product; empty
+/// where the policy does not ask the restart to count orders (`restart_counts_orders_and_idle_machines`).
+fn orders_it_cannot_fill(
+    catalog: &MaterialCatalog,
+    state: &MaterialCircuitState,
+    held: &BTreeMap<Product, u64>,
+) -> Result<BTreeMap<Product, u64>> {
+    let mut waiting: BTreeMap<Product, u64> = BTreeMap::new();
+    let asked = catalog
+        .market_clearing
+        .as_ref()
+        .is_some_and(|policy| policy.restart_counts_orders_and_idle_machines);
+    if !asked {
+        return Ok(waiting);
+    }
+    for order in &state.orders {
+        let unsent = order
+            .ordered
+            .checked_sub(order.shipped)
+            .ok_or(MaterialCircuitError::OrderInvariant)?;
+        let units = waiting
+            .entry((order.supplier_site_id, order.good_id, order.unit_id))
+            .or_insert(0);
+        *units = units
+            .checked_add(unsent)
+            .ok_or(MaterialCircuitError::Arithmetic)?;
+    }
+    for (product, units) in &mut waiting {
+        *units = units.saturating_sub(held.get(product).copied().unwrap_or(0));
+    }
+    Ok(waiting)
+}
+
 /// What the restart reads of the state's own books: they stand through the restart.
 pub(super) struct LedgerTables {
     /// The units each site holds of each product.
     pub(super) held: BTreeMap<Product, u64>,
+    /// The units of each product its buyers have on order and its stock does not cover
+    /// (`restart_counts_orders_and_idle_machines`).
+    waiting: BTreeMap<Product, u64>,
     /// The holder of the first ownership claim of each workplace.
     holder: BTreeMap<SiteId, AccountId>,
     /// The sites named as recipients of an operating grant by some public allocation.
@@ -528,7 +637,11 @@ pub(super) struct LedgerTables {
 }
 
 impl LedgerTables {
-    fn of(state: &MaterialCircuitState, economy: &MonetaryCircuit) -> Result<Self> {
+    fn of(
+        catalog: &MaterialCatalog,
+        state: &MaterialCircuitState,
+        economy: &MonetaryCircuit,
+    ) -> Result<Self> {
         let mut held: BTreeMap<Product, u64> = BTreeMap::new();
         for row in &state.inventory {
             let units = held
@@ -542,6 +655,7 @@ impl LedgerTables {
             *largest = (*largest).max(wage);
         }
         Ok(Self {
+            waiting: orders_it_cannot_fill(catalog, state, &held)?,
             held,
             holder: first_by(
                 &economy.financial.ownership,
@@ -591,7 +705,7 @@ impl CloseTables {
                 &crate::technique::labour_rows(catalog, &transition.state)?,
             ),
             period: PeriodTables::of(transition),
-            ledger: LedgerTables::of(&transition.state, economy)?,
+            ledger: LedgerTables::of(catalog, &transition.state, economy)?,
             owing: Owing::of(&economy.financial.bills)?,
         })
     }
@@ -1001,7 +1115,8 @@ fn needs_of(tables: &CloseTables, site: SiteId, line: &Line) -> Vec<(GoodId, Uni
 /// Whether `needs`, the inputs of one batch of a line of `site`, can be had at this close: it holds each, or each
 /// it lacks is made by a supplier that employs people and made it in the period that closed, and that the bound
 /// of this close lets it buy: what the supplier plans to make for the next period (capped at nameplate and at its
-/// own bound) less what its other buyers took, within the policy's caps for a service.
+/// own bound; where the policy counts idle machines, what they could make too) less what its other buyers took,
+/// within the policy's caps for a service.
 fn inputs_can_be_had(
     catalog: &MaterialCatalog,
     transition: &MaterialCircuitTransition,
@@ -1108,8 +1223,22 @@ fn supplier_rows(
     }
 }
 
-/// What a supplier plans to make of a product for the next period, when it works and made the product in the
-/// period that closed; `None` when it does not.
+/// The batches a supplier counts for: its plan, within its machines and within `own`, what the bound of this close
+/// leaves of it. A plan follows what was sold, so it leaves nothing for a buyer that was shut. With `idle_machines` a
+/// supplier whose plan the bound leaves whole lacks nothing but buyers and counts for all its machines run; one whose
+/// plan is cut is short itself.
+fn batches_it_could_run(idle_machines: bool, nameplate: u64, plan: u64, own: Option<u64>) -> u64 {
+    let planned = plan.min(nameplate);
+    let left = own.map_or(planned, |own| planned.min(own));
+    if idle_machines && left == planned {
+        nameplate
+    } else {
+        left
+    }
+}
+
+/// What a supplier plans to make of a product for the next period, or could with the machines it has where the
+/// policy counts them, when it works and made the product in the period that closed; `None` when it does not.
 fn planned_by(
     catalog: &MaterialCatalog,
     transition: &MaterialCircuitTransition,
@@ -1142,16 +1271,9 @@ fn planned_by(
             supplier,
             bound.next_period,
         )?;
-        let mut batches = tables
-            .plant
-            .planned
-            .get(&process)
-            .copied()
-            .unwrap_or(0)
-            .min(nameplate);
-        if let Some(&(own, _)) = bound.process.get(&process) {
-            batches = batches.min(own);
-        }
+        let plan = tables.plant.planned.get(&process).copied().unwrap_or(0);
+        let own = bound.process.get(&process).map(|&(own, _)| own);
+        let batches = batches_it_could_run(tables.plant.idle_machines, nameplate, plan, own);
         planned = batches
             .checked_mul(per_batch)
             .and_then(|made| planned.checked_add(made))
@@ -1189,14 +1311,20 @@ fn taken_by_others(
 }
 
 /// What was turned away of a line: a maker's, every market receipt of the site; a merchant's, those of its own
-/// good. The quantity each market wanted at the quote less what it sold.
+/// good. The quantity each market wanted at the quote less what it sold. Of a maker, also what its buyers have on
+/// order that its stock does not cover, where the restart counts orders.
 pub(super) fn turned_of(tables: &CloseTables, site: SiteId, line: Option<&Line>) -> Result<u64> {
+    let waiting = product_of(tables, site)
+        .filter(|_| tables.plant.process_at.contains_key(&site))
+        .and_then(|(good, unit)| tables.ledger.waiting.get(&(site, good, unit)))
+        .copied()
+        .unwrap_or(0);
     rows_at(&tables.period.clearings, &site)
         .iter()
         .filter(|&&(good, unit, _, _)| {
             line.is_none_or(|line| line.maker || (line.good, line.unit) == (good, unit))
         })
-        .try_fold(0_u64, |sum, &(_, _, demand, sold)| {
+        .try_fold(waiting, |sum, &(_, _, demand, sold)| {
             let short = demand.checked_sub(sold)?;
             sum.checked_add(short)
         })
@@ -1382,11 +1510,21 @@ pub(crate) fn restart_stopped(
         (&sites, standing, bound),
         outlay_periods,
     )?;
-    let mut candidates: Vec<Candidate> = tried.iter().filter_map(|row| row.candidate).collect();
+    let least_bps = hold_back::least_return(catalog);
+    let mut candidates = Vec::new();
+    for candidate in tried.iter().filter_map(|row| row.candidate) {
+        if !passed_over(&candidate, tables.holder_of(candidate.site), least_bps)? {
+            candidates.push(candidate);
+        }
+    }
     rank(&mut candidates);
     let seated = seat(&candidates, |site| tables.holder_of(site), &mut spares);
-    let seat_of: BTreeMap<SiteId, Option<(AccountId, i128)>> =
-        first_by(&seated, |(site, _)| *site, |(_, seat)| *seat);
+    let seat_of: Seats = first_by(&seated, |(site, _)| *site, |(_, seat)| *seat);
+    if least_bps.is_some() {
+        let asks = asks_of((&candidates, &seat_of), |site| tables.holder_of(site))?;
+        *standing = std::mem::take(standing).with_restart_asks(asks);
+        settle_holds(&mut transition.adjustments, &seated, &mut spares)?;
+    }
     let receipts = settle_tests(
         transition,
         standing,
@@ -1445,7 +1583,7 @@ fn settle_tests(
     transition: &mut MaterialCircuitTransition,
     standing: &mut WorkplaceStanding,
     (tried, tables): (&[Tried], &CloseTables),
-    seat_of: &BTreeMap<SiteId, Option<(AccountId, i128)>>,
+    seat_of: &Seats,
     moved: &mut bool,
 ) -> Result<Vec<AdjustmentReceipt>> {
     let period = transition.state.period;
@@ -1523,7 +1661,10 @@ fn bound_again(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{CashAccount, FinalDemandPrincipalId, IncomeStatement, MoneyTransferPurpose};
+    use crate::{
+        CashAccount, FinalDemandPrincipalId, HeldForRestartReceipt, IncomeStatement,
+        MoneyTransferPurpose,
+    };
 
     fn site(byte: u8) -> SiteId {
         SiteId::from_bytes([byte; 32])
@@ -1773,8 +1914,8 @@ mod tests {
             GoodsPriceCostEvidence, HouseholdTimeAccounting, LaborCompensation, LogisticsNodeId,
             MarketClearingPolicy, MarketClearingReceipt, MarketMoment, MaterialCatalogDefinition,
             MemberLaborCapacityRow, MerchantHandling, MerchantHandlingCoefficient, MerchantRole,
-            MonetaryBook, OwnershipClaim, PriceDecision, PriceReceipt, ReplenishmentPolicy,
-            SellerOffer, ServiceStage, SiteLogisticsNode, StaffingMemberId,
+            MonetaryBook, OrderAccessMode, OrderId, OwnershipClaim, PriceDecision, PriceReceipt,
+            ReplenishmentPolicy, SellerOffer, ServiceStage, SiteLogisticsNode, StaffingMemberId,
         };
 
         const STOPPED: u32 = 2_500;
@@ -1872,6 +2013,8 @@ mod tests {
                     restock_moves_to_other_makers: false,
                     public_budgets_spend_idle_cash: false,
                     restart_reads_every_supplier: false,
+                    restart_counts_orders_and_idle_machines: false,
+                    company_restart_return_bps: None,
                     restart_prices_unoffered_input_free: false,
                     owners_put_in_wages: false,
                     equipment_on_order_at_opening: false,
@@ -2162,7 +2305,7 @@ mod tests {
             let CircuitAccounting::Monetary(economy) = &state.accounting else {
                 panic!("the fixture is monetary");
             };
-            let tables = LedgerTables::of(&state, economy)?;
+            let tables = LedgerTables::of(&catalog(2), &state, economy)?;
             assert_eq!(
                 tables.rate,
                 BTreeMap::from([(workplace(1), 1_000_000), (workplace(2), 1_000_000)])
@@ -3134,6 +3277,270 @@ mod tests {
                 close_without_cash(&catalog, &mut transition, &mut bound)?,
                 []
             );
+            Ok(())
+        }
+
+        /// A supplier with ten batches of machines and a plan of six.
+        #[test]
+        fn a_supplier_counts_for_machines_it_has_no_buyers_for() {
+            assert_eq!(batches_it_could_run(false, 10, 6, Some(6)), 6);
+            assert_eq!(batches_it_could_run(true, 10, 6, Some(6)), 10);
+            assert_eq!(batches_it_could_run(true, 10, 6, None), 10);
+            // Its inputs or its money leave it four of the six: it has nothing over for another buyer.
+            assert_eq!(batches_it_could_run(true, 10, 6, Some(4)), 4);
+            // A full supplier counts for what it runs and no more.
+            assert_eq!(batches_it_could_run(true, 10, 14, Some(10)), 10);
+        }
+
+        /// The maker without cash sells by order, as a maker of machines does: no market of it cleared in the period.
+        /// Its buyers ordered twelve units, it sent two and holds three, so seven wait. The catalog counts orders when
+        /// `counting`.
+        fn maker_with_orders(
+            counting: bool,
+        ) -> Result<(MaterialCatalog, MaterialCircuitTransition, HiringBound)> {
+            let (catalog, mut transition, bound) = maker_without_cash(true, dollars(1_000))?;
+            let mut definition = catalog.into_definition();
+            if let Some(policy) = definition.market_clearing.as_mut() {
+                policy.restart_counts_orders_and_idle_machines = counting;
+            }
+            transition.market_clearings.clear();
+            for (buyer, ordered, shipped) in [(2, 8, 2), (3, 4, 0)] {
+                transition.state.orders.push(crate::OrderRow {
+                    order_id: OrderId::from_bytes([buyer; 32]),
+                    access_mode: OrderAccessMode::CommoditySale,
+                    buyer_site_id: workplace(u32::from(buyer)),
+                    supplier_site_id: workplace(1),
+                    good_id: good(),
+                    unit_id: unit(),
+                    ordered,
+                    shipped,
+                    lost: 0,
+                    delivered: 0,
+                    realized: 0,
+                });
+            }
+            transition.state.inventory.push(crate::InventoryRow {
+                site_id: workplace(1),
+                good_id: good(),
+                unit_id: unit(),
+                quantity: 3,
+            });
+            transition
+                .state
+                .inventory
+                .sort_by_key(|row| (row.site_id, row.good_id, row.unit_id));
+            Ok((MaterialCatalog::try_new(definition)?, transition, bound))
+        }
+
+        /// The units its buyers wait for are units it was asked for and did not sell: they pass the test of its line,
+        /// and without the switch the same maker is found to have no buyer.
+        #[test]
+        fn the_orders_a_maker_cannot_fill_count_as_buyers_turned_away() -> Result<()> {
+            for (counting, waiting) in [(true, 7), (false, 0)] {
+                let (catalog, transition, bound) = maker_with_orders(counting)?;
+                let tables = CloseTables::build(&catalog, &transition)?;
+                assert_eq!(turned_of(&tables, workplace(1), None)?, waiting);
+                // A batch of one unit costs $2 and sells at $3, and the input of three batches is on hand.
+                let line = Line {
+                    good: good(),
+                    unit: unit(),
+                    maker: true,
+                    per_batch: 1,
+                    nameplate: 10,
+                    cost: dollars(2),
+                    price: dollars(3),
+                };
+                let found = try_line(
+                    &catalog,
+                    &transition,
+                    &tables,
+                    &bound,
+                    workplace(1),
+                    &line,
+                    1,
+                )?;
+                assert_eq!(matches!(found, LineTest::Idle), !counting);
+            }
+            Ok(())
+        }
+
+        /// A maker without cash whose buyers wait on its orders asks its owner for wages, as one that a market turned
+        /// buyers away from does.
+        #[test]
+        fn a_maker_without_cash_and_with_orders_gets_its_wages_from_its_owner() -> Result<()> {
+            let (catalog, mut transition, mut bound) = maker_with_orders(true)?;
+            let receipts = close_without_cash(&catalog, &mut transition, &mut bound)?;
+            assert_eq!(receipts.len(), 1);
+            assert_eq!(receipts[0].turned, 7);
+            assert_eq!(receipts[0].money, Currency::from_micro_units(dollars(6)));
+            let (catalog, mut transition, mut bound) = maker_with_orders(false)?;
+            assert_eq!(
+                close_without_cash(&catalog, &mut transition, &mut bound)?,
+                []
+            );
+            Ok(())
+        }
+
+        fn company() -> CompanyId {
+            CompanyId::from_bytes([90; 32])
+        }
+
+        /// The maker without cash has been stopped for three periods, and it and the other workplace belong to one
+        /// company that holds `cash`, of which it held back `held`. A batch costs $2 and sells at `price`. A company
+        /// puts nothing into a plant that would earn it less than `least_bps` a year.
+        fn a_company_s_stopped_maker(
+            (cash, held): (i128, i128),
+            price: i128,
+            least_bps: Option<u16>,
+        ) -> Result<(
+            MaterialCatalog,
+            MaterialCircuitTransition,
+            HiringBound,
+            WorkplaceStanding,
+        )> {
+            let (catalog, mut transition, bound) = maker_without_cash(true, 0)?;
+            let mut definition = catalog.into_definition();
+            if let Some(policy) = definition.market_clearing.as_mut() {
+                policy.company_restart_return_bps = least_bps;
+                policy.restart_prices_unoffered_input_free = true;
+            }
+            let CircuitAccounting::Monetary(economy) = &mut transition.state.accounting else {
+                panic!("the fixture is monetary");
+            };
+            for claim in &mut economy.financial.ownership {
+                claim.beneficiary = AccountId::Company(company());
+            }
+            economy.book = MonetaryBook::open(vec![
+                CashAccount {
+                    id: AccountId::Company(company()),
+                    cash: Currency::from_micro_units(cash),
+                },
+                CashAccount {
+                    id: AccountId::Site(workplace(1)),
+                    cash: Currency::from_micro_units(0),
+                },
+                CashAccount {
+                    id: AccountId::Site(workplace(2)),
+                    cash: Currency::from_micro_units(dollars(5)),
+                },
+            ])?;
+            economy.costs =
+                HistoricalCostBook::open(&economy.book, vec![], vec![], vec![], vec![])?;
+            transition.income = quiet_income(&transition.state);
+            set_price(&mut transition, good(), price);
+            transition
+                .adjustments
+                .push(AdjustmentReceipt::HeldForRestart(HeldForRestartReceipt {
+                    period: 1,
+                    company: company(),
+                    plants: 1,
+                    asked: Currency::from_micro_units(dollars(1_000)),
+                    held: Currency::from_micro_units(held),
+                    put_in: Currency::from_micro_units(0),
+                }));
+            let standing = WorkplaceStanding::from_rows(vec![WorkplaceStandingRow {
+                quiet_periods: RESTART_QUIET_PERIODS,
+                ..WorkplaceStandingRow::new(workplace(1))
+            }])?
+            .with_restart_asks(BTreeMap::from([(
+                company(),
+                RestartAsk {
+                    plants: 1,
+                    dollars: 7,
+                },
+            )]));
+            Ok((
+                MaterialCatalog::try_new(definition)?,
+                transition,
+                bound,
+                standing,
+            ))
+        }
+
+        /// What the restart of the company's maker came to, what the maker asks of the company for the next close, and
+        /// what its company's receipt says was put in.
+        fn restarted(
+            (cash, held): (i128, i128),
+            price: i128,
+            least_bps: Option<u16>,
+        ) -> Result<(RestartTest, i128, u64, i128)> {
+            let (catalog, mut transition, mut bound, mut standing) =
+                a_company_s_stopped_maker((cash, held), price, least_bps)?;
+            let custom = SharedCustom::open(&catalog, &transition.state)?;
+            restart_stopped(
+                &catalog,
+                &mut transition,
+                &mut standing,
+                &mut bound,
+                (2, &custom),
+            )?;
+            let (mut restart, mut put_in) = (None, None);
+            for row in &transition.adjustments {
+                match row {
+                    AdjustmentReceipt::Restart(r) if r.site_id == workplace(1) => {
+                        restart = Some((r.test, r.money.micro_units()));
+                    }
+                    AdjustmentReceipt::HeldForRestart(r) => put_in = Some(r.put_in.micro_units()),
+                    _ => {}
+                }
+            }
+            let (test, money) = restart.expect("the maker is tested");
+            assert_eq!(
+                cash_of(&transition, AccountId::Company(company()))?,
+                cash - money,
+                "what is not put in stays the company's"
+            );
+            Ok((
+                test,
+                money,
+                standing
+                    .restart_asks()
+                    .get(&company())
+                    .map_or(0, |ask| ask.dollars),
+                put_in.expect("the company's receipt"),
+            ))
+        }
+
+        /// A plant that would pay asks its company for the money, and the company that has it restarts the plant. A
+        /// company that has none leaves the ask on the plant's row for its next payout.
+        #[test]
+        fn a_plant_that_would_pay_asks_its_company_until_it_is_paid() -> Result<()> {
+            let (test, _, asks, put_in) = restarted((0, 0), dollars(3), Some(1_000))?;
+            assert_eq!((test, put_in), (RestartTest::NoBuyer, 0));
+            assert!(asks > 0);
+            let asked = i128::from(asks) * 1_000_000;
+            let paid = restarted((dollars(1_000), asked), dollars(3), Some(1_000))?;
+            assert_eq!(paid, (RestartTest::Restarted, asked, 0, asked));
+            // Without the rule nothing is written down and the restart is as it was.
+            assert_eq!(restarted((0, 0), dollars(3), None)?.0, RestartTest::NoBuyer);
+            Ok(())
+        }
+
+        /// A plant that would earn less than the least return gets nothing, however much its company holds, and asks
+        /// for nothing: the ask of the close before is cleared, so the company pays the money out.
+        #[test]
+        fn a_plant_that_would_earn_too_little_gets_nothing_and_asks_nothing() -> Result<()> {
+            // Two dollars a batch, sold a tenth of a cent above it: far under a hundred per cent a year.
+            let price = dollars(2) + 1_000;
+            let got = restarted((dollars(1_000), dollars(50)), price, Some(10_000))?;
+            assert_eq!(got, (RestartTest::NoBuyer, 0, 0, 0));
+            // The same plant restarts under a rule that asks nothing of it.
+            let got = restarted((dollars(1_000), dollars(50)), price, Some(0))?;
+            assert_eq!(got.0, RestartTest::Restarted);
+            Ok(())
+        }
+
+        /// What stopped plants did not take of the money held for them pays no other workplace's wages.
+        #[test]
+        fn money_held_for_a_stopped_plant_pays_no_wages() -> Result<()> {
+            for (held, wages) in [(0, dollars(6)), (dollars(997), 0)] {
+                let (catalog, mut transition, mut bound, _) =
+                    a_company_s_stopped_maker((dollars(1_000), held), dollars(3), Some(1_000))?;
+                // The maker is not stopped long enough to be tested, so it asks for its wages alone.
+                let receipts = close_without_cash(&catalog, &mut transition, &mut bound)?;
+                assert_eq!(receipts.len(), 1);
+                assert_eq!(receipts[0].money.micro_units(), wages);
+            }
             Ok(())
         }
     }

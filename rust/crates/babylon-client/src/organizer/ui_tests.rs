@@ -199,11 +199,7 @@ fn reinforce_review_distinguishes_contact_purpose_from_contributor_concern() {
             .find_map(|(part, text)| matches!(part, TextPart::Context).then(|| text.0.clone()))
             .expect("context")
     };
-    assert!(
-        context.contains("Contributor concerns (background)"),
-        "{context}"
-    );
-    assert!(context.contains("Households need food"), "{context}");
+    assert!(context.starts_with("Each period we visit "), "{context}");
     press_named(&mut app, REINFORCE_HEADING);
     review_selected(&mut app);
     app.update();

@@ -16,8 +16,9 @@ use babylon_persistence::runtime_session::{
 use babylon_practice_contract::{
     OrganizationMemberId, OrganizerCountyWorkplace, OrganizerInquiry,
     OrganizerInvestigatedWorkplace, OrganizerMeetingNotice, OrganizerOrganizingDemand,
-    OrganizerPayCut, OrganizerPayCuts, OrganizerRefusal, OrganizerSliceNotice,
-    OrganizerStrikeAskForecast, OrganizerStrikeForecast, OrganizerStrikeTerms,
+    OrganizerOutcome, OrganizerPartnerResponse, OrganizerPayCut, OrganizerPayCuts,
+    OrganizerReceipt, OrganizerRefusal, OrganizerSliceNotice, OrganizerStrikeAskForecast,
+    OrganizerStrikeForecast, OrganizerStrikeTerms,
 };
 use bevy::prelude::*;
 
@@ -530,6 +531,42 @@ fn an_investigation_that_is_done_leaves_the_plan_and_one_we_plan_again_stays() {
             OrganizerChoice::Hold
         };
         assert_eq!(client.choice(), plan, "{last} {investigated}");
+    }
+}
+
+#[test]
+fn a_rent_strike_that_is_called_leaves_the_plan_before_it_shows() {
+    let call = OrganizerChoice::CallRentStrike { landlord: 7 };
+    // (the period of the view we had, the period the call was carried out in, whether it stays)
+    for (last, called, stays) in [(2, 3, false), (2, 2, true), (3, 3, true)] {
+        let (mut client, mut session, request, mut snapshot) =
+            crate::organizer::tests::status_fixture();
+        let RuntimeSessionRequest::OrganizerStatus { request_id, .. } = request else {
+            panic!("the fixture asks for the status");
+        };
+        client.view.as_mut().expect("fixture view").period = last;
+        client.draft.as_mut().expect("fixture draft").choice = call;
+        snapshot.view.receipts = vec![OrganizerReceipt {
+            receipt_id: [3; 32],
+            commitment_id: Some([4; 32]),
+            actor_id: snapshot.view.actor_id,
+            period: called,
+            choice: call,
+            standing_work: false,
+            outcome: OrganizerOutcome::RentStrikeCalled,
+            hours_spent: 2,
+            partner_actor_id: None,
+            partner_response: OrganizerPartnerResponse::NotRequested,
+            observation_ids: vec![],
+            contact_product_id: None,
+            time_use: vec![],
+        }];
+        snapshot.view.total_receipt_count = 1;
+        client
+            .status(request_id, snapshot, &mut session)
+            .expect("the status is admitted");
+        let plan = if stays { call } else { OrganizerChoice::Hold };
+        assert_eq!(client.choice(), plan, "{last} {called}");
     }
 }
 

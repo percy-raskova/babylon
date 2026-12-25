@@ -299,6 +299,13 @@ impl EconomicAdmissionOwner {
             .filter(|candidate| candidate.campaign == campaign)
             .map(|candidate| candidate.admitted.clone()))
     }
+    #[cfg(test)]
+    pub(crate) fn holds_any(&self) -> bool {
+        self.candidate
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .is_some()
+    }
     /// Give the retained admission back. The next read admits it again from the stored founding.
     pub(crate) fn let_go(&self) {
         let previous = self

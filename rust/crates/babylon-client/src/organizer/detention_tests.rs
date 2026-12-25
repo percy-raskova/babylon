@@ -226,6 +226,18 @@ fn the_reading_says_who_was_taken_for_how_long_and_whose_contacts_went_cold() {
         "the notice gives no sign of who City PD watches: {body}"
     );
 
+    // Support for a member with no hours to give costs nothing, and a price of $0.00 would not say why.
+    let idle = OrganizerDetentionNotice {
+        support_micros: 0,
+        ..taken(0xa1, 3)
+    };
+    let body = reading(&fixture(Some(notice(vec![idle], vec![]))));
+    assert_lines(
+        &body,
+        &["The meeting of period 4 answers it: support costs nothing, because they had no hours to give us, and it frees them one period sooner."],
+    );
+    assert!(!body.contains("$0.00"), "{body}");
+
     // A member free again whose contacts are still quiet, and an absorbed detention.
     let absorbed = OrganizerDetentionNotice {
         answer: Some(DetentionAnswer::Absorb),

@@ -388,7 +388,12 @@ impl MaterialBaseInputs<'_> {
                 )?,
             );
         }
-        let standing = material_staffing::read_standing(graph, context, self.labor)?;
+        let standing = material_staffing::read_standing(
+            graph,
+            context,
+            self.labor,
+            material_staffing::companies_asked(self.catalog),
+        )?;
         let inputs = PeriodCloseInputs {
             standing: Some(&standing),
             ..inputs

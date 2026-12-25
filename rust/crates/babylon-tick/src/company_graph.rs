@@ -21,6 +21,14 @@ pub const FIELDS: [&str; 7] = [
     SELECTION_PERIOD,
 ];
 
+/// The stopped plants that would pay and asked the company for money at the last close (ADR464).
+pub const RESTART_PLANTS: &str = "company/restart-plants";
+/// What they asked together, in whole dollars. The company holds it back at the next close before it pays its
+/// shareholders.
+pub const RESTART_DOLLARS: &str = "company/restart-dollars";
+/// The two, on every company of a world whose companies hold money back.
+pub const RESTART_FIELDS: [&str; 2] = [RESTART_PLANTS, RESTART_DOLLARS];
+
 #[must_use]
 pub fn company_key(scope: &str, company: CompanyId) -> StableElementKey {
     StableElementKey::Node {

@@ -10,7 +10,7 @@ use babylon_interface::kit::{
     key_hints, ramp_rule, FirstFocus, MenuListSelection, MenuRow, PartState, RowUnavailable,
 };
 use babylon_interface::theme::{
-    text, ColorToken, InterfaceFonts, Theme, TypeStyle, SIZE_DIALOG, SPACE_24, SPACE_8,
+    text, ColorToken, InterfaceFonts, Theme, TypeStyle, SIZE_DIALOG, SPACE_16, SPACE_24, SPACE_8,
 };
 use bevy::input_focus::tab_navigation::TabGroup;
 use bevy::input_focus::{FocusCause, InputFocus};
@@ -126,23 +126,20 @@ fn spawn_menu_plate(
     slots.root
 }
 
-/// Spawns the key hints as a root of their own at the foot of the window.
-fn spawn_hints(commands: &mut Commands, theme: Theme, fonts: &InterfaceFonts) {
+/// Spawns the key hints for the foot of the page's column: whatever room the status sentence leaves is above
+/// them, and a sentence of two lines pushes them down.
+fn spawn_hints(commands: &mut Commands, theme: Theme, fonts: &InterfaceFonts) -> Entity {
     let hints = key_hints::key_hints(commands, &theme, fonts, &HINTS);
     commands
         .entity(hints)
-        .insert((
-            KitSurface(SurfaceId::TitleLockup),
-            DespawnOnExit(TitleMenu::Home),
-            ZIndex(20),
-        ))
+        .insert(KitSurface(SurfaceId::TitleLockup))
         .entry::<Node>()
         .and_modify(|mut node| {
-            node.position_type = PositionType::Absolute;
-            node.left = percent(56);
-            node.right = percent(6);
-            node.bottom = Val::Px(SPACE_24);
+            node.margin = UiRect::top(Val::Auto);
+            node.padding = UiRect::top(Val::Px(SPACE_8));
+            node.flex_shrink = 0.0;
         });
+    hints
 }
 
 /// Spawns the page: the column with the title, the plate and the status sentence, and the
@@ -178,7 +175,7 @@ fn spawn_home_page(
     let rule_slot = commands
         .spawn(Node {
             width: Val::Px(SIZE_DIALOG),
-            margin: UiRect::vertical(Val::Px(SPACE_24)),
+            margin: UiRect::vertical(Val::Px(SPACE_16)),
             flex_shrink: 0.0,
             ..default()
         })
@@ -195,8 +192,8 @@ fn spawn_home_page(
                 &status_line,
             ),
             Node {
-                // Eight rows leave little room above the key hints at the smallest window:
-                // the status sentence sits close under the plate so the two never overlap.
+                // Eight rows leave little room above the key hints at the smallest window, so the
+                // status sentence sits close under the plate.
                 margin: UiRect::top(Val::Px(SPACE_8)),
                 max_width: Val::Px(SIZE_DIALOG),
                 flex_shrink: 0.0,
@@ -204,6 +201,7 @@ fn spawn_home_page(
             },
         ))
         .id();
+    let hints = spawn_hints(&mut commands, *theme, &fonts);
     commands
         .spawn((
             Node {
@@ -211,7 +209,7 @@ fn spawn_home_page(
                 left: percent(56),
                 right: percent(6),
                 top: percent(13),
-                bottom: percent(7),
+                bottom: Val::Px(SPACE_24),
                 flex_direction: FlexDirection::Column,
                 overflow: Overflow::scroll_y(),
                 ..default()
@@ -222,8 +220,7 @@ fn spawn_home_page(
             KitSurface(SurfaceId::TitleLockup),
             DespawnOnExit(TitleMenu::Home),
         ))
-        .add_children(&[title, subtitle, rule_slot, plate, status]);
-    spawn_hints(&mut commands, *theme, &fonts);
+        .add_children(&[title, subtitle, rule_slot, plate, status, hints]);
 }
 
 /// Writes the status sentence under the plate.
@@ -320,7 +317,7 @@ impl Plugin for TitleHomePlugin {
 
 #[cfg(test)]
 mod tests {
-    use babylon_interface::kit::{DialogRoot, MenuList};
+    use babylon_interface::kit::{DialogRoot, KeyHints, MenuList};
     use babylon_persistence::identity::CampaignId;
     use babylon_persistence::runtime_session::RuntimeSessionErrorCode;
     use bevy::ecs::system::RunSystemOnce as _;
@@ -475,6 +472,33 @@ mod tests {
             navigation_support::put_at(&mut walker, at);
             walker.update();
             assert_eq!(roots(&mut walker).len(), expected, "walked to {at:?}");
+        }
+    }
+
+    /// The status sentence may take two lines. The key hints follow it in the page's own column, and neither gives
+    /// up its height, so they never lie over each other.
+    #[test]
+    fn the_key_hints_follow_the_status_sentence_in_the_pages_column() {
+        let mut app = app_at(
+            navigation_support::continuable_session(),
+            NavigationSnapshot::title_home(),
+        );
+        let root = roots(&mut app)[0];
+        let world = app.world();
+        let column = world.get::<Children>(root).expect("the page has a column");
+        let at = |found: fn(&World, Entity) -> bool| {
+            column
+                .iter()
+                .position(|child| found(world, child))
+                .expect("the column holds it")
+        };
+        let status = at(|world, child| world.get::<HomeStatus>(child).is_some());
+        let hints = at(|world, child| world.get::<KeyHints>(child).is_some());
+        assert_eq!((status + 1, hints + 1), (hints, column.len()));
+        for part in [status, hints] {
+            let node = world.get::<Node>(column[part]).expect("laid out");
+            assert_eq!(node.position_type, PositionType::Relative);
+            assert!(node.flex_shrink.abs() < f32::EPSILON);
         }
     }
 

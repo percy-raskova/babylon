@@ -240,7 +240,7 @@ pub(super) fn members(view: &OrganizerView) -> Vec<OrganizationMemberId> {
 /// programme pledges. Gameplay: the client has no rate editor yet, and a programme that changes no
 /// household's books cannot win a seat (the Director's ruling of 19 December 2026 is that a county
 /// race is winnable through county relief), so the menu offers one relief pledge. Realism: a
-/// relief campaign asks for a grant that feeds a household, and a unit is a household's food for a
+/// relief campaign asks for a grant that feeds people, and a unit is one person's food for a
 /// period (`county_support_unit_price`), so doubling it is a plain ask. Effort: a principled figure
 /// needs the rate editor.
 pub(super) const RELIEF_PLEDGE_TIMES: i128 = 2;

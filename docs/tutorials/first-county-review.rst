@@ -29,8 +29,8 @@ Two things on the screen need a word before you begin.
 
 * A line marked **Designed** is a designed input. The designers set it. It is not a measurement of
   Wayne County.
-* The slice you play is small on purpose. Its own screens say so: "This slice has no nation, no
-  solidarity and no consciousness. Households act on their own money only."
+* The slice you play is small on purpose. Its own screens say so: "These county pages leave out
+  nation, solidarity and consciousness. A household here acts on its own money only."
 
 Step 1. Start the campaign
 --------------------------

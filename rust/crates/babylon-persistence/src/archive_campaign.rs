@@ -115,15 +115,15 @@ fn from_foundation(
             )?));
         }
     }
-    if organizer {
-        producers.insert(
-            0,
-            Box::new(OrganizerDossierProducer::from_captured(
-                config, campaign, foundation,
-            )),
-        );
+    let composite = CompositeArchiveDossierProducer::new(producers);
+    if !organizer {
+        return Ok(composite);
     }
-    Ok(CompositeArchiveDossierProducer::new(producers))
+    Ok(
+        composite.with_organizer(OrganizerDossierProducer::from_captured(
+            config, campaign, foundation,
+        )),
+    )
 }
 
 #[cfg(test)]

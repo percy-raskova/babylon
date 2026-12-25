@@ -35,7 +35,15 @@ ADR465_the_game_plays_on_a_sixteen_gigabyte_computer:
     first screen are gone: since the checkpoints (ADR387) the next period
     never used what they read.
 
-    R4. The Archive's writer gives its founding back when no receipt waits.
+    R4. The game hands the Archive's writer the period it has just closed: the
+    organizer's register, which the turn holds already, and not the world. The
+    writer checks it against the receipt's period and content hash and writes
+    from it, so it reads neither the founding nor a checkpoint and takes no
+    turn under R5. It waits 20 seconds for the handover, because a receipt can
+    be seen just before the turn has returned. A period that nobody handed
+    over, as after a crash or outside a game, is still read back from the
+    database, and so is a founding. The writer gives all of it back when no
+    receipt waits.
 
     R5. The two take turns, by a lock in the database they share. The
     Archive's pages are few and a player opens them first, so the records wait

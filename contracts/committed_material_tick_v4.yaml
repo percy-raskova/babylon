@@ -759,6 +759,7 @@ opening_records_receipts:
       12: bill
       13: public_debt
       14: money_use
+      15: held_for_restart
     money_use: Process 32, site 32, use u8 (0 keep, 1 grow, 2 save labor, 3 let go, 4 let idle go), machine's
       yearly return i64, step flag u8, step's yearly return i64, least yearly return u32, size before u64, size
       after u64; returns in basis points (ADR463). Written only where the market policy names growth out of
@@ -774,6 +775,9 @@ opening_records_receipts:
       price; its refunds are the units not sent at that price, plus whole units for any lost on the way. For
       an order placed in the same period, the unit price plus the advance is the order's price and the
       advance is the one reserved and settled at the order.
+    held_for_restart: Company 32, workplaces u64, asked i128, held i128, put in i128 (ADR464). What a company held
+      back for its stopped workplaces before it paid its shareholders, one row a company at most. At least one
+      workplace asked; the held is no more than the asked, and the put in no more than the held.
     restock_sizing: Order 32, target stock u64, maximum purchase u64, moved ask u64. What one restocking
       row's decision used in place of its stored policy. Written only where the pass sized the row to the
       labour employed to a target or a maximum other than the stored one, or the row asked its maker for what

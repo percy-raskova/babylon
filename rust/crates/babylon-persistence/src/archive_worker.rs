@@ -7,6 +7,7 @@ use std::sync::Arc;
 use uuid::Uuid;
 
 use crate::identity::CampaignId;
+use crate::organizer_archive::{ClosedPeriodPages, OrganizerDossierProducer};
 use crate::ArchiveKnowledge;
 use crate::{ArchiveDirtyBatch, ArchivePageInput, SemanticArchiveError, SemanticArchiveStore};
 use std::collections::BTreeMap;
@@ -270,7 +271,10 @@ impl ArchiveDossierProducer for NullArchiveDossierProducer {
 /// The composite registers the county dossier producer first and the place
 /// dossier producer second, so a foundation receipt drains every county
 /// page before the place head takes the remaining budget.
+///
+/// A campaign with an organizer writes the organizer's pages before any other.
 pub struct CompositeArchiveDossierProducer {
+    organizer: Option<OrganizerDossierProducer>,
     producers: Vec<Box<dyn ArchiveDossierProducer>>,
 }
 
@@ -278,10 +282,41 @@ impl CompositeArchiveDossierProducer {
     /// Construct one composite from the exact producer order it will query.
     #[must_use]
     pub fn new(producers: Vec<Box<dyn ArchiveDossierProducer>>) -> Self {
-        Self { producers }
+        Self {
+            organizer: None,
+            producers,
+        }
     }
 
-    /// Borrow the registered producers in query order.
+    /// Ask `organizer` before the registered producers.
+    #[must_use]
+    pub(crate) fn with_organizer(self, organizer: OrganizerDossierProducer) -> Self {
+        Self {
+            organizer: Some(organizer),
+            ..self
+        }
+    }
+
+    /// Whether some pages read the period's world, which the running game can hand over.
+    pub(crate) const fn reads_the_period(&self) -> bool {
+        self.organizer.is_some()
+    }
+
+    /// Hand over the period the game has just closed.
+    pub(crate) fn hand(&self, closed: ClosedPeriodPages) {
+        if let Some(organizer) = &self.organizer {
+            organizer.hand(closed);
+        }
+    }
+
+    /// Give back what only a period read from the database needs. What stays is small.
+    pub(crate) fn let_go(&self) {
+        if let Some(organizer) = &self.organizer {
+            organizer.let_go();
+        }
+    }
+
+    /// Borrow the registered producers in query order, without the organizer's.
     #[must_use]
     pub fn producers(&self) -> &[Box<dyn ArchiveDossierProducer>] {
         &self.producers
@@ -299,7 +334,11 @@ impl ArchiveDossierProducer for CompositeArchiveDossierProducer {
         let mut budget = page_budget;
         let mut remaining = 0usize;
         let mut merged: BTreeMap<_, ArchivePageInput> = BTreeMap::new();
-        for producer in &self.producers {
+        let organizer = self
+            .organizer
+            .iter()
+            .map(|organizer| -> &dyn ArchiveDossierProducer { organizer });
+        for producer in organizer.chain(self.producers.iter().map(Box::as_ref)) {
             let produced = producer.produce(campaign_id, receipt, knowledge, budget)?;
             archive_batch_matches_receipt(produced.batch(), receipt)?;
             remaining = remaining

@@ -236,6 +236,12 @@ fn whom_it_reaches(view: &OrganizerView, choice: OrganizerChoice) -> Option<Stri
             super::organize_sites::workplace_name(view, workplace)
         ));
     }
+    if let Some(act) = babylon_practice_contract::tenant_act(choice) {
+        return Some(format!(
+            "The tenants of {}",
+            super::tenants::landlord_name(view, act.landlord)
+        ));
+    }
     Some(match workspace::placed(view, choice) {
         workspace::AGITATE_AT_WORKPLACE
         | OrganizerChoice::CallStrike {

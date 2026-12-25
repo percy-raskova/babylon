@@ -34,7 +34,7 @@ ADR463_a_business_puts_its_money_where_it_earns_most_a_year:
     billion of machines while 56 billion wore out. It also replaced up to
     the machines it opened with whether or not they earned anything.
   decision: |
-    R1. (`growth_out_of_surplus`, catalog version 54) At the close and before
+    R1. (`growth_out_of_surplus`, catalog version 56) At the close and before
     it pays its owners, a business reckons what one more of its machines
     would earn a year on the money it ties up. What it earns a turn is what
     the machine's batches sell for at the posted price, less their wages and

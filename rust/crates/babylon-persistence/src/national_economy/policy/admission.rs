@@ -859,6 +859,19 @@ struct RawEconomyAdjustment {
     mechanize_on_reinvest: Option<bool>,
     pay_fight_weighings: Option<bool>,
     member_dues: Option<bool>,
+    company_restart_return_bps: Option<u16>,
+}
+
+/// The least a stopped plant must earn a year for its company to hold money back for it (ADR464), where the table
+/// turns the adjusted economy on: at most the whole of the money, in basis points.
+fn company_restart_return(raw: Option<&RawEconomyAdjustment>) -> Result<Option<u16>, Error> {
+    let written = raw
+        .filter(|table| table.enabled)
+        .and_then(|table| table.company_restart_return_bps);
+    if written.is_some_and(|least| least > 10_000) {
+        return Err(Error::Profile("economy_adjustment".to_owned()));
+    }
+    Ok(written)
 }
 
 /// The pay fight's weighings: `On` exactly where the table writes the switch true.
@@ -1173,7 +1186,7 @@ pub(super) fn parse(source: &str) -> Result<NationalGamePolicy, Error> {
         source_digests(source, raw.companies.as_ref())?;
     Ok(NationalGamePolicy {
         companies: companies(raw.companies, raw.schema_version)?,
-        grain,
+        grain: grain(&raw.grain)?,
         source_digest,
         grain_identity_policy_digest,
         period_days: raw.period_days,
@@ -1230,6 +1243,7 @@ pub(super) fn parse(source: &str) -> Result<NationalGamePolicy, Error> {
         growth,
         pay_fight_weighings: pay_fight_weighings(raw.economy_adjustment.as_ref()),
         member_dues_bps: member_dues_bps(raw.economy_adjustment.as_ref()),
+        company_restart_return_bps: company_restart_return(raw.economy_adjustment.as_ref())?,
         map_basis: keys.map_basis,
         counterparts,
         dependency,

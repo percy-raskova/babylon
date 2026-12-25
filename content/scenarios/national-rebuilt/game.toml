@@ -188,7 +188,11 @@ most_let_go_bps = 25
 most_added_bps = 100
 usual_use_bps = 8000
 
+# `company_restart_return_bps` (ADR464): a company holds back profit, before it pays its shareholders, for a plant of its
+# own that stopped and would pay again. It holds what restarting the plant takes, where the plant would earn at least
+# this much a year on it, and pays out the rest. A plant that would go on losing gets nothing. 1000 is ten per cent.
 [economy_adjustment]
 enabled = true
 pay_fight_weighings = true
 member_dues = true
+company_restart_return_bps = 1000

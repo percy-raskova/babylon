@@ -1,6 +1,6 @@
 use std::cell::RefCell;
-use std::collections::VecDeque;
-use std::sync::mpsc::{Receiver, TryRecvError};
+use std::collections::{BTreeMap, VecDeque};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, TryRecvError};
 use std::time::{Duration, Instant};
 
 use postgres::fallible_iterator::FallibleIterator as _;
@@ -9,6 +9,7 @@ use postgres::{Client, Config, NoTls};
 use super::{ArchiveDriverEvent, ArchiveDriverFailure};
 use crate::archive;
 use crate::identity::CampaignId;
+use crate::organizer_archive::ClosedPeriodPages;
 use crate::rebuild_turn::RebuildTurn;
 use crate::ArchiveKnowledge;
 use crate::ArchiveProducerOutcome;
@@ -24,6 +25,9 @@ use uuid::Uuid;
 const WAIT: Duration = Duration::from_millis(125);
 const MAX_RETRY: Duration = Duration::from_secs(2);
 const MAX_HINTS: usize = 256;
+/// How long the worker waits for the game to hand over the period whose commit woke it. The game does so within
+/// a second or so; without it the worker reads the period from the database.
+const HANDED_WITHIN: Duration = Duration::from_secs(20);
 
 pub(super) fn bounded_config(config: &Config) -> Config {
     let mut bounded = config.clone();
@@ -144,11 +148,58 @@ fn request_id(event: &ArchiveDriverEvent) -> Option<u64> {
     }
 }
 
+/// The closed periods the running game hands over, until their pages are written.
+pub(super) struct HandedPeriods {
+    from: Receiver<ClosedPeriodPages>,
+    waiting: BTreeMap<u64, ClosedPeriodPages>,
+}
+impl HandedPeriods {
+    pub(super) const fn new(from: Receiver<ClosedPeriodPages>) -> Self {
+        Self {
+            from,
+            waiting: BTreeMap::new(),
+        }
+    }
+    /// The period of `receipt`. With `patience` it waits that long for the game to hand it over.
+    pub(super) fn take(
+        &mut self,
+        receipt: &PendingArchiveReceipt,
+        patience: Duration,
+        cancellation: &ArchiveWorkerCancellation,
+    ) -> Result<Option<ClosedPeriodPages>, SemanticArchiveError> {
+        let started = Instant::now();
+        loop {
+            while let Ok(closed) = self.from.try_recv() {
+                self.waiting.insert(closed.tick(), closed);
+            }
+            // Receipts are settled in order, so nothing before this one is asked for again.
+            self.waiting = self.waiting.split_off(&receipt.resolve_tick());
+            if let Some(closed) = self.waiting.get(&receipt.resolve_tick()) {
+                return Ok(Some(closed.clone()).filter(|closed| closed.matches(receipt)));
+            }
+            cancellation.check()?;
+            if started.elapsed() >= patience {
+                return Ok(None);
+            }
+            match self.from.recv_timeout(WAIT) {
+                Ok(closed) => {
+                    self.waiting.insert(closed.tick(), closed);
+                }
+                Err(RecvTimeoutError::Timeout) => {}
+                Err(RecvTimeoutError::Disconnected) => return Ok(None),
+            }
+        }
+    }
+}
+
 struct DriverState {
     listener: Option<Client>,
     producer: Option<CompositeArchiveDossierProducer>,
     turn: Option<RebuildTurn>,
     dirty: bool,
+    /// Whether a commit woke the worker, so that the game hands the period over.
+    woken: bool,
+    handed: HandedPeriods,
     retry_at: Option<Instant>,
     backoff: Duration,
     request: Option<u64>,
@@ -156,12 +207,14 @@ struct DriverState {
     last_refusal: Option<ArchiveDriverFailure>,
 }
 impl DriverState {
-    fn new() -> Self {
+    fn new(handed: Receiver<ClosedPeriodPages>) -> Self {
         Self {
             listener: None,
             producer: None,
             turn: None,
             dirty: true,
+            woken: false,
+            handed: HandedPeriods::new(handed),
             retry_at: None,
             backoff: WAIT,
             request: None,
@@ -222,10 +275,11 @@ pub(super) fn run(
     config: &Config,
     campaign: CampaignId,
     requests: &Receiver<u64>,
+    closed: Receiver<ClosedPeriodPages>,
     cancellation: &ArchiveWorkerCancellation,
     sink: &impl Fn(ArchiveDriverEvent) -> bool,
 ) -> Result<(), ArchiveDriverFailure> {
-    let mut state = DriverState::new();
+    let mut state = DriverState::new(closed);
     let mut worker = ArchiveWorker::new(config);
     while !cancellation.is_stopped() {
         state.outbox.flush(sink);
@@ -242,7 +296,10 @@ pub(super) fn run(
             maintain(&mut state, config, campaign, &mut worker, cancellation);
         } else if let Some(client) = &mut state.listener {
             match notification(client) {
-                Ok(wake) => state.dirty = wake,
+                Ok(wake) => {
+                    state.dirty = wake;
+                    state.woken = wake;
+                }
                 Err(failure) => state.failure(failure),
             }
         } else {
@@ -260,15 +317,20 @@ pub(super) fn sweep_with_factory<P: crate::ArchiveDossierProducer, T>(
     owner: &RefCell<Option<P>>,
     cancellation: &ArchiveWorkerCancellation,
     factory: impl Fn() -> Result<P, SemanticArchiveError>,
+    prepare: impl Fn(&P, &PendingArchiveReceipt) -> Result<(), SemanticArchiveError>,
     sweep: impl FnOnce(&dyn crate::ArchiveDossierProducer) -> Result<T, SemanticArchiveError>,
 ) -> Result<T, SemanticArchiveError> {
-    struct LazyProducer<'a, P, F> {
+    struct LazyProducer<'a, P, F, G> {
         owner: &'a RefCell<Option<P>>,
         cancellation: &'a ArchiveWorkerCancellation,
         factory: F,
+        prepare: G,
     }
-    impl<P: crate::ArchiveDossierProducer, F: Fn() -> Result<P, SemanticArchiveError>>
-        crate::ArchiveDossierProducer for LazyProducer<'_, P, F>
+    impl<
+            P: crate::ArchiveDossierProducer,
+            F: Fn() -> Result<P, SemanticArchiveError>,
+            G: Fn(&P, &PendingArchiveReceipt) -> Result<(), SemanticArchiveError>,
+        > crate::ArchiveDossierProducer for LazyProducer<'_, P, F, G>
     {
         fn produce(
             &self,
@@ -284,10 +346,11 @@ pub(super) fn sweep_with_factory<P: crate::ArchiveDossierProducer, T>(
                 *owner = Some(admitted);
                 self.cancellation.check()?;
             }
-            owner
+            let producer = owner
                 .as_ref()
-                .ok_or(SemanticArchiveError::StoredPageMismatch)?
-                .produce(campaign, receipt, knowledge, page_budget)
+                .ok_or(SemanticArchiveError::StoredPageMismatch)?;
+            (self.prepare)(producer, receipt)?;
+            producer.produce(campaign, receipt, knowledge, page_budget)
         }
     }
     cancellation.check()?;
@@ -295,6 +358,7 @@ pub(super) fn sweep_with_factory<P: crate::ArchiveDossierProducer, T>(
         owner,
         cancellation,
         factory,
+        prepare,
     })
 }
 
@@ -316,29 +380,56 @@ fn maintain(
     }
     let owner = RefCell::new(state.producer.take());
     let turn = RefCell::new(state.turn.take());
+    let handed = RefCell::new(&mut state.handed);
+    let patience = if state.woken {
+        HANDED_WITHIN
+    } else {
+        Duration::ZERO
+    };
+    // The sweep keeps no transaction open while it waits here.
+    let take_turn = || {
+        if turn.borrow().is_none() {
+            let taken = RebuildTurn::wait(&bounded_config(config), || !cancellation.is_stopped());
+            *turn.borrow_mut() = taken;
+        }
+        cancellation.check()
+    };
     let result = sweep_with_factory(
         &owner,
         cancellation,
         || {
-            // The sweep keeps no transaction open while it waits here.
-            let taken = RebuildTurn::wait(&bounded_config(config), || !cancellation.is_stopped());
-            *turn.borrow_mut() = taken;
-            cancellation.check()?;
+            take_turn()?;
             crate::captured_archive_producer(config, campaign)
+        },
+        |producer, receipt| {
+            if !producer.reads_the_period() {
+                return Ok(());
+            }
+            match handed.borrow_mut().take(receipt, patience, cancellation)? {
+                Some(closed) => producer.hand(closed),
+                // Reading the period's world again takes gigabytes, so it is done in turn.
+                None => take_turn()?,
+            }
+            Ok(())
         },
         |producer| worker.sweep_cancellable(campaign, producer, cancellation),
     );
-    // The admitted founding holds a gigabyte and a half that nothing reads between turns, so it stays only
-    // while receipts still wait. The producer is given back before the turn is.
-    if result
+    // The founding and a period's world hold gigabytes that nothing reads between turns, so they stay only
+    // while receipts still wait. They are given back before the turn is.
+    let settled = !result
         .as_ref()
-        .is_ok_and(ArchiveWorkerSweepReport::has_pending_work)
-    {
-        state.producer = owner.into_inner();
-        state.turn = turn.into_inner();
-    } else {
-        drop(owner);
+        .is_ok_and(ArchiveWorkerSweepReport::has_pending_work);
+    state.producer = owner.into_inner();
+    if settled {
+        if result.is_err() {
+            state.producer = None;
+        }
+        if let Some(producer) = &state.producer {
+            producer.let_go();
+        }
         drop(turn);
+    } else {
+        state.turn = turn.into_inner();
     }
     match result {
         Ok(report) => {
@@ -361,11 +452,12 @@ fn maintain(
 mod tests {
     use super::*;
     use std::cell::RefCell;
+    use std::sync::mpsc;
 
     #[test]
     fn stopped_completion_preserves_refusal_when_event_sink_is_full() {
         let refusal = ArchiveDriverFailure::Refused(SemanticArchiveError::StoredPageMismatch);
-        let mut state = DriverState::new();
+        let mut state = DriverState::new(mpsc::channel().1);
         state.failure(refusal.clone());
         state.outbox.flush(&|_| false);
         assert!(state.outbox.has_refusal());
@@ -375,7 +467,7 @@ mod tests {
     #[test]
     fn queued_but_unobserved_refusal_remains_in_completion_result() {
         let refusal = ArchiveDriverFailure::Refused(SemanticArchiveError::ReceiptConflict);
-        let mut state = DriverState::new();
+        let mut state = DriverState::new(mpsc::channel().1);
         state.failure(refusal.clone());
         let queue = RefCell::new(Vec::new());
         state.outbox.flush(&|event| {

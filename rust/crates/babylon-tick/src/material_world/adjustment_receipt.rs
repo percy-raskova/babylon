@@ -4,12 +4,13 @@ use super::monetary_receipt;
 use super::{MaterialWorldError, ReceiptCursor};
 use babylon_kernel::currency::Currency;
 use babylon_material_circuit::{
-    AccountId, AdjustmentReceipt, AdvanceReturnReceipt, BillEvent, BillReceipt,
-    DeliveryPaymentReceipt, FinalDemandPrincipalId, GoodId, GoodsOfferReceipt, HiringBoundReceipt,
-    HiringLimit, MoneyUse, MoneyUseReceipt, OrderId, OwnerSpareReceipt, PlaceMoveReceipt,
-    ProcessId, PublicAccountId, PublicDebtEvent, PublicDebtReceipt, RestartReceipt, RestartTest,
-    RestingPriceReceipt, RestingPriceToCostReceipt, RestockSizingReceipt, SiteId, StaffingMemberId,
-    StaffingMemberReceipt, StaffingPoolId, StopHold, StopReceipt, UnitId,
+    AccountId, AdjustmentReceipt, AdvanceReturnReceipt, BillEvent, BillReceipt, CompanyId,
+    DeliveryPaymentReceipt, FinalDemandPrincipalId, GoodId, GoodsOfferReceipt,
+    HeldForRestartReceipt, HiringBoundReceipt, HiringLimit, MoneyUse, MoneyUseReceipt, OrderId,
+    OwnerSpareReceipt, PlaceMoveReceipt, ProcessId, PublicAccountId, PublicDebtEvent,
+    PublicDebtReceipt, RestartReceipt, RestartTest, RestingPriceReceipt, RestingPriceToCostReceipt,
+    RestockSizingReceipt, SiteId, StaffingMemberId, StaffingMemberReceipt, StaffingPoolId,
+    StopHold, StopReceipt, UnitId,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::result::Result as StdResult;
@@ -41,6 +42,7 @@ fn period_of(row: &AdjustmentReceipt) -> u64 {
         AdjustmentReceipt::Bill(r) => r.period,
         AdjustmentReceipt::PublicDebt(r) => r.period,
         AdjustmentReceipt::MoneyUse(r) => r.period,
+        AdjustmentReceipt::HeldForRestart(r) => r.period,
     }
 }
 
@@ -82,6 +84,9 @@ fn rule(row: &AdjustmentReceipt, tick: u64) -> Result<()> {
         AdjustmentReceipt::Bill(r) => r.amount.micro_units() > 0 && r.creditor != r.debtor,
         AdjustmentReceipt::PublicDebt(r) => r.amount.micro_units() > 0,
         AdjustmentReceipt::MoneyUse(r) => r.valid(),
+        AdjustmentReceipt::HeldForRestart(r) => {
+            r.plants > 0 && r.put_in.micro_units() >= 0 && r.put_in <= r.held && r.held <= r.asked
+        }
     };
     if lawful && Some(period_of(row)) == period {
         Ok(())
@@ -114,6 +119,15 @@ fn put_claim(out: &mut Vec<u8>, parties: [[u8; 32]; 2], tag: u8, amount: Currenc
     }
     out.push(tag);
     put_money(out, amount);
+}
+
+/// What a company held back for its stopped plants (ADR464).
+fn put_hold(out: &mut Vec<u8>, row: &HeldForRestartReceipt) {
+    out.extend_from_slice(&row.company.as_bytes());
+    out.extend_from_slice(&row.plants.to_be_bytes());
+    for amount in [row.asked, row.held, row.put_in] {
+        put_money(out, amount);
+    }
 }
 
 fn put_money(out: &mut Vec<u8>, amount: Currency) {
@@ -243,6 +257,7 @@ fn put_fields(row: &AdjustmentReceipt, out: &mut Vec<u8>) {
             }
         }
         AdjustmentReceipt::MoneyUse(r) => put_money_use(out, r),
+        AdjustmentReceipt::HeldForRestart(r) => put_hold(out, r),
         // Written by `claim_fields` before the match.
         AdjustmentReceipt::Bill(_) | AdjustmentReceipt::PublicDebt(_) => {}
     }
@@ -264,6 +279,7 @@ const fn kind(row: &AdjustmentReceipt) -> u8 {
         AdjustmentReceipt::Bill(_) => 12,
         AdjustmentReceipt::PublicDebt(_) => 13,
         AdjustmentReceipt::MoneyUse(_) => 14,
+        AdjustmentReceipt::HeldForRestart(_) => 15,
     }
 }
 
@@ -481,6 +497,14 @@ pub(super) fn decode(cursor: &mut ReceiptCursor<'_>, tick: u64) -> Result<Adjust
             sent_units: cursor.u64()?,
             unit_price: money(cursor)?,
             advance_per_unit: money(cursor)?,
+        }),
+        15 => AdjustmentReceipt::HeldForRestart(HeldForRestartReceipt {
+            period,
+            company: CompanyId::from_bytes(cursor.take()?),
+            plants: cursor.u64()?,
+            asked: money(cursor)?,
+            held: money(cursor)?,
+            put_in: money(cursor)?,
         }),
         11 => AdjustmentReceipt::RestockSizing(RestockSizingReceipt {
             period,
@@ -796,7 +820,19 @@ mod tests {
             }),
             public_debt_row(),
             money_use_row(),
+            hold_row(),
         ]
+    }
+
+    fn hold_row() -> AdjustmentReceipt {
+        AdjustmentReceipt::HeldForRestart(HeldForRestartReceipt {
+            period: 5,
+            company: CompanyId::from_bytes([14; 32]),
+            plants: 2,
+            asked: Currency::from_micro_units(90),
+            held: Currency::from_micro_units(60),
+            put_in: Currency::from_micro_units(45),
+        })
     }
 
     fn public_debt_row() -> AdjustmentReceipt {

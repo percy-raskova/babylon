@@ -172,7 +172,7 @@ fn the_board_lays_the_wells_that_have_fallen_the_emptiest_first() {
         (46, 1_000_000_000, 47),
         (56, 999_990_000, 78),
     ] {
-        let mut place = place(code, 1_000_000_000, 0, 0);
+        let mut place = place(code, 1_000, 0, 0);
         place.wells_ppb = Some(left);
         place.wells_loss_bps = needs;
         watered.places.push(place);
@@ -187,7 +187,7 @@ fn the_board_lays_the_wells_that_have_fallen_the_emptiest_first() {
         [
             "Texas: 99.3% of its well water is left. 4.3% of its harvest needs that water.",
             "California: 99.6% of its well water is left. 25.1% of its harvest needs that water.",
-            "Wyoming: Nearly all of its well water is left. 0.7% of its harvest needs that water.",
+            "Wyoming: Nearly all of its well water is left. 0.8% of its harvest needs that water.",
         ]
     );
 }

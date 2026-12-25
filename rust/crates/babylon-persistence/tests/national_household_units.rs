@@ -4,7 +4,8 @@ use babylon_bsl::structural_verbs::CollectingSink;
 use babylon_graph::hypergraph_store::HypergraphStore;
 use babylon_graph::stable_element::StableElementKey;
 use babylon_kernel::currency::Currency;
-use babylon_kernel::economic_location::EconomicLocation;
+use babylon_kernel::economic_identity::EconomicFunction;
+use babylon_kernel::economic_location::{EconomicLocation, ForeignCounterpart};
 use babylon_kernel::replay::{ReplaySeed, ReplaySessionId};
 use babylon_material_circuit::PublicProgramTerms;
 use babylon_material_circuit::{
@@ -1154,22 +1155,22 @@ fn the_country_s_sizes() {
     assert_eq!(sizes.places_with_households, 187);
     assert_eq!(
         sizes.workplaces_by_scope,
-        BTreeMap::from([("dependency", 60), ("domestic", 7283), ("foreign", 120)])
+        BTreeMap::from([("dependency", 50), ("domestic", 7283), ("foreign", 120)])
     );
     assert_eq!(
         sizes.household_accounts_by_scope,
-        BTreeMap::from([("dependency", 6), ("domestic", 1584), ("foreign", 12)])
+        BTreeMap::from([("dependency", 5), ("domestic", 1584), ("foreign", 12)])
     );
-    assert_eq!(sizes.pools, 7463);
-    assert_eq!(sizes.members, 21062);
-    assert_eq!(sizes.employment_terms, 21062);
-    assert_eq!(sizes.member_labor_rows, 21062);
-    assert_eq!(sizes.offers_goods, 2123);
-    assert_eq!(sizes.offers_services, 4999);
-    assert_eq!(sizes.market_rows_at_most, 9245);
+    assert_eq!(sizes.pools, 7453);
+    assert_eq!(sizes.members, 21052);
+    assert_eq!(sizes.employment_terms, 21052);
+    assert_eq!(sizes.member_labor_rows, 21052);
+    assert_eq!(sizes.offers_goods, 2117);
+    assert_eq!(sizes.offers_services, 4994);
+    assert_eq!(sizes.market_rows_at_most, 9228);
     assert_eq!(sizes.members_outside_their_place, 0);
-    assert_eq!(sizes.seeker_rows, 67461);
-    assert_eq!(sizes.members_with_seekers, 67509);
+    assert_eq!(sizes.seeker_rows, 67451);
+    assert_eq!(sizes.members_with_seekers, 67499);
 }
 
 /// The bench opens on the state the game's session opens with. Both states are digested under the
@@ -1818,10 +1819,10 @@ fn every_pool_has_a_member_for_each_household_of_its_place() {
     for pool in bench.members() {
         total += pool.members.len();
     }
-    assert_eq!(total, 67_509);
+    assert_eq!(total, 67_499);
     let rows = country_seekers::seeker_rows(catalog.opening(), bench.places(), Wages::Default)
         .expect("the seekers' rows build");
-    assert_eq!(rows.members.len(), 67_509 - 21_062);
+    assert_eq!(rows.members.len(), 67_499 - 21_052);
     assert_eq!(rows.terms.len(), rows.members.len());
     assert_eq!(rows.hours.len(), rows.members.len());
 }
@@ -2192,7 +2193,7 @@ fn record_country_bench_timings() {
 }
 
 /// The sites of public provisioning at the opening, by scope: all, and those funded by a grant.
-/// The lead measured 977 (976 with a grant): 959 domestic (958), 6 in dependencies, 12 foreign.
+/// They are 976 (975 with a grant): 959 domestic (958), 5 in dependencies, 12 foreign.
 #[test]
 fn the_country_s_public_providers() {
     let (_catalog, census, bench) = open_census(RuleSet::None);
@@ -2212,7 +2213,7 @@ fn the_country_s_public_providers() {
         count("foreign", false),
     ];
     println!("public providers [all, granted, domestic, domestic granted, dependency, foreign]: {figures:?}");
-    assert_eq!(figures, [977, 976, 959, 958, 6, 12]);
+    assert_eq!(figures, [976, 975, 959, 958, 5, 12]);
 }
 
 /// In the first period with all six rules, the `public` column holds every public-provider receipt of
@@ -2561,22 +2562,22 @@ fn the_twelve_trades_sizes() {
     assert_eq!(sizes.places_with_households, 187);
     assert_eq!(
         sizes.workplaces_by_scope,
-        BTreeMap::from([("dependency", 72), ("domestic", 8475), ("foreign", 144)])
+        BTreeMap::from([("dependency", 60), ("domestic", 8475), ("foreign", 144)])
     );
     assert_eq!(
         sizes.household_accounts_by_scope,
-        BTreeMap::from([("dependency", 6), ("domestic", 1900), ("foreign", 12)])
+        BTreeMap::from([("dependency", 5), ("domestic", 1900), ("foreign", 12)])
     );
-    assert_eq!(sizes.pools, 8691);
-    assert_eq!(sizes.members, 23283);
-    assert_eq!(sizes.employment_terms, 23283);
-    assert_eq!(sizes.member_labor_rows, 23283);
-    assert_eq!(sizes.offers_goods, 4792);
-    assert_eq!(sizes.offers_services, 5914);
-    assert_eq!(sizes.market_rows_at_most, 15498);
+    assert_eq!(sizes.pools, 8679);
+    assert_eq!(sizes.members, 23271);
+    assert_eq!(sizes.employment_terms, 23271);
+    assert_eq!(sizes.member_labor_rows, 23271);
+    assert_eq!(sizes.offers_goods, 4784);
+    assert_eq!(sizes.offers_services, 5908);
+    assert_eq!(sizes.market_rows_at_most, 15476);
     assert_eq!(sizes.members_outside_their_place, 0);
-    assert_eq!(sizes.seeker_rows, 94416);
-    assert_eq!(sizes.members_with_seekers, 94416);
+    assert_eq!(sizes.seeker_rows, 94404);
+    assert_eq!(sizes.members_with_seekers, 94404);
 }
 
 /// The twelve trades open on the bench: the baseline closes one period under the scenario's own policy,
@@ -3760,9 +3761,192 @@ fn a_buyer_at_home_has_ways_to_its_nearest_makers() {
     assert!(full * 100 > count(&buyers) * 95, "{full} have eight makers");
 }
 
+/// The most each workplace may take of each good and service, and what all of it costs at the prices its sellers post.
+fn taken_from_sellers(
+    opening: &EconomicOpening,
+) -> BTreeMap<(SiteId, GoodId, UnitId), (i128, i128)> {
+    let posted: BTreeMap<_, _> = opening
+        .policies
+        .offers
+        .iter()
+        .map(|row| {
+            (
+                (row.site_id, row.good_id, row.unit_id),
+                row.unit_price.micro_units(),
+            )
+        })
+        .collect();
+    let mut taken: BTreeMap<_, (i128, i128)> = BTreeMap::new();
+    let services = opening.policies.service_inputs.iter().map(|row| {
+        let bought = (row.good_id, row.unit_id, row.maximum_purchase);
+        (row.buyer_site_id, row.provider_site_id, bought)
+    });
+    let goods = opening.policies.replenishment.iter().map(|row| {
+        let bought = (row.good_id, row.unit_id, row.maximum_purchase);
+        (row.buyer_site_id, row.supplier_site_id, bought)
+    });
+    for (buyer, seller, (good, unit, most)) in services.chain(goods) {
+        let row = taken.entry((buyer, good, unit)).or_default();
+        row.0 += i128::from(most);
+        row.1 += i128::from(most) * posted[&(seller, good, unit)];
+    }
+    taken
+}
+
+/// The regions abroad whose government keeps a debt book; every book's lenders are the place's own businesses.
+fn regions_that_borrow(opening: &EconomicOpening) -> BTreeSet<EconomicLocation> {
+    let terms = opening
+        .market_clearing
+        .as_ref()
+        .and_then(|market| market.public_debt.as_ref())
+        .expect("the game has public debt");
+    let governments: BTreeMap<_, _> = opening
+        .institutions
+        .locations
+        .iter()
+        .map(|row| (row.account, row.location))
+        .collect();
+    let sites: BTreeMap<_, _> = opening
+        .sites
+        .iter()
+        .map(|site| (site.site_id, (site.location, site.function)))
+        .collect();
+    let mut borrowing = BTreeSet::new();
+    for borrower in &terms.borrowers {
+        let at = governments[&AccountId::Public(borrower.account)];
+        assert_ne!(borrower.lenders.len(), 0);
+        for lender in &borrower.lenders {
+            let (home, function) = sites[lender];
+            assert_eq!(home, at, "a government borrows at home");
+            assert_ne!(function, EconomicFunction::PublicProvisioning);
+        }
+        if matches!(at, EconomicLocation::Foreign(_)) {
+            borrowing.insert(at);
+        }
+    }
+    assert_eq!(
+        terms.borrowers.len(),
+        13,
+        "the twelve regions and Wayne County"
+    );
+    borrowing
+}
+
+/// ADR471: a public workplace abroad opens asking its government for what its fees leave of its own costs: its pay,
+/// its inputs at the prices of the sellers it buys from, and the wear of its machines. Each region's government
+/// keeps a debt book and borrows from the region's own businesses alone.
+#[test]
+fn a_government_abroad_pays_its_own_prices_and_borrows_at_home() {
+    let defines = game_defines();
+    let policy = NationalGamePolicy::parse(std::str::from_utf8(&defines).expect("text"))
+        .expect("the defines admit");
+    let game = captured_from(&defines);
+    let opening = game.opening();
+    let price = |key: &str| {
+        policy.commodities[key]
+            .price
+            .as_ref()
+            .expect("a priced good")
+            .opening
+            .micro_units()
+    };
+    let taken = taken_from_sellers(opening);
+    let employed: BTreeMap<_, _> = opening
+        .staffing
+        .iter()
+        .flat_map(|pool| &pool.members)
+        .map(|member| (member.member.member_id(), member.employed))
+        .collect();
+    let recipe = &policy.recipes[&EconomicFunction::PublicProvisioning];
+    let (mut regions, mut saved, mut granted) = (BTreeSet::new(), 0, 0);
+    for site in &opening.sites {
+        if site.function != EconomicFunction::PublicProvisioning
+            || !matches!(site.location, EconomicLocation::Foreign(_))
+        {
+            continue;
+        }
+        let pay: i128 = opening
+            .employment
+            .iter()
+            .filter(|row| row.site_id == site.site_id)
+            .map(|row| {
+                i128::from(employed[&row.member_id])
+                    * i128::from(policy.work_hours_per_person)
+                    * row.compensation.wage_rate().micro_units()
+            })
+            .sum();
+        let batches = i128::from(site.processes[0].planned_batches);
+        let (mut own, mut countrys) = (0, 0);
+        for (key, &a_batch) in &recipe.inputs {
+            let good = &policy.commodities[key];
+            let (units, paid) = taken[&(site.site_id, good.good_id, good.unit_id)];
+            let needed = batches * i128::from(a_batch);
+            own += (paid + units - 1) / units * needed;
+            countrys += price(key) * needed;
+        }
+        let fees = batches * i128::from(recipe.output_units_per_batch) * price(&recipe.output);
+        let grant: i128 = opening
+            .institutions
+            .public_allocations
+            .iter()
+            .filter(|row| row.recipient == AccountId::Site(site.site_id))
+            .map(|row| row.amount_per_period.micro_units())
+            .sum();
+        let wear = grant + fees - pay - own;
+        assert!(
+            (0..=(pay + own) / 20).contains(&wear),
+            "{}: {wear} of {} is left for wear",
+            site.location,
+            pay + own
+        );
+        regions.insert(site.location);
+        saved += countrys - own;
+        granted += grant;
+    }
+    assert_eq!(regions.len(), 12);
+    assert!(
+        saved * 2 > granted,
+        "at the country's prices the grants would be half as large again and more"
+    );
+    assert_eq!(regions_that_borrow(opening), regions);
+}
+
+/// ADR471: businesses in Africa south of the Sahara pay their region's own rate on operating income, and every
+/// other payer abroad the country's.
+#[test]
+fn a_region_with_a_tax_rate_of_its_own_pays_it() {
+    let defines = game_defines();
+    let policy = NationalGamePolicy::parse(std::str::from_utf8(&defines).expect("text"))
+        .expect("the defines admit");
+    let africa = ForeignCounterpart::SubSaharanAfrica;
+    let own = policy.abroad_operating_income_tax_bps[&africa];
+    let countrys = policy.financial.operating_income_tax_bps;
+    assert_eq!(policy.abroad_operating_income_tax_bps.len(), 1);
+    assert!(own > countrys);
+    let game = captured_from(&defines);
+    let opening = game.opening();
+    let places: BTreeMap<_, _> = opening
+        .sites
+        .iter()
+        .map(|site| (AccountId::Site(site.site_id), site.location))
+        .collect();
+    let mut rates: BTreeMap<_, BTreeSet<u16>> = BTreeMap::new();
+    for row in &opening.institutions.taxes {
+        if let Some(EconomicLocation::Foreign(region)) = places.get(&row.payer) {
+            assert_eq!(row.basis, TaxBasis::PositiveOperatingIncome);
+            rates.entry(*region).or_default().insert(row.rate_bps);
+        }
+    }
+    assert_eq!(rates.len(), 12);
+    for (region, rates) in rates {
+        let expected = if region == africa { own } else { countrys };
+        assert_eq!(rates, BTreeSet::from([expected]), "{region:?}");
+    }
+}
+
 /// ADR403: the country's fund owes each dependency's working household a thirteenth of its yearly food aid and
 /// pensions a period, less the fractions of a micro a person, and opens holding its reserve of what it owes.
-/// The Minor Outlying Islands have no program, and no region abroad is paid.
+/// Nobody lives in the Minor Outlying Islands, and no region abroad is paid.
 #[test]
 fn the_fund_owes_the_dependencies_their_food_aid_and_pensions() {
     let game = captured_game();
@@ -4025,7 +4209,7 @@ fn the_setting_writes_the_seekers_the_bench_makes() {
         .map(|pool| pool.members.len())
         .sum();
     println!("SEEKERS members without {without}, with {with}");
-    assert_eq!((without, with), (23_283, 94_416));
+    assert_eq!((without, with), (23_271, 94_404));
     assert_eq!(members_of(own.members()), with);
     assert_eq!(
         adjusted.employment.len(),
@@ -4853,10 +5037,12 @@ fn a_table_that_does_not_fit_the_opening_is_refused() {
 /// both. Each trade's class life (ADR371), merged with those, moved both again. The labels of the county's
 /// workplaces, written in words (PER-366), then moved both, and so did the name of its households' own business.
 /// The stored graph then wrote each name once (ADR467), which moved the foundation's alone.
+/// Budgets of public workplaces abroad at their own region's prices (ADR471 G1) then moved the foundation's alone.
+/// The Minor Outlying Islands, whose residents nobody has counted, opening with nobody (ADR473) then moved both.
 const DEALT_OPENING_CATALOG_DIGEST: &str =
-    "41c7251289c54f4c86f538e0992e3928a56bf4499e19017caabd2a1e59ae7938";
+    "a604b5b0131bc670143fd78cfea9718e48388d1f03dfbb4d90b1012c4b3105cc";
 const DEALT_OPENING_FOUNDATION_DIGEST: &str =
-    "531556e4694f424318c7a5679f3bd0f4e9448b31c8b2cc458629bb449eeb0e24";
+    "dcc968ed5f68d11db2a2c65fed9796d5ca6e4eee8a5078fe21712c0adb4ff599";
 
 /// Task 13, step 1: a side file with no demand row compiles every byte of Task 12's opening, catalog and state.
 #[test]
@@ -5040,11 +5226,11 @@ fn a_cash_table_that_does_not_fit_the_opening_is_refused_by_name() {
 
 /// The sha256 of the committed side file's text, as the census pins its text (`national_opening_census.rs`). The
 /// recorder writes the file; record it again, and this pin with it, whenever the numbers change.
-const DEMAND_TEXT_SHA256: &str = "dd10e41201f73a7e453beff9234563e454900bb86d88a2e5af295cca50cceb4a";
+const DEMAND_TEXT_SHA256: &str = "20ba5e1e5222dcbae296ee6b85af719080833375e65ee2329f840b6303cc782f";
 
 /// The sha256 of the game's own side file's text, pinned as the rebuilt country's is.
 const GAME_DEMAND_TEXT_SHA256: &str =
-    "06d178c8212809c6e1df4a7bf3b0c9478705b5972eb75826e690e22e9f731d5b";
+    "a128ecd82583ecd10e4d73b78cd44d6a9500fec556446884a74aadcc14f730b2";
 
 /// The side file of the country a new national game plays (ADR373).
 const OPENING_GAME: &[u8] =
@@ -5190,6 +5376,39 @@ fn play_round(world: RecordedWorld, side: &[u8]) -> Round {
         paid,
         compile,
     }
+}
+
+/// How far the game's first period may be from the table it opens from, in parts of a million of each product's
+/// total and of the households' money, in the counties and abroad. The recorder rests when half of what a round
+/// moves is under `STILL_PPM`, so a table it has just written is within twice that.
+const COMMITTED_DEMAND_PPM: u128 = 2 * demand_record::STILL_PPM;
+
+/// The game's table of day-one demand is what its own first period buys. A change to the rules, the numbers or the
+/// programs that moves what people buy moves this too: then record the table again (`record_game_opening_demand`).
+#[test]
+fn the_committed_demand_is_what_the_game_s_first_period_buys() {
+    let played = play_round(RecordedWorld::Game, OPENING_GAME);
+    let text = std::str::from_utf8(OPENING_GAME).expect("the side file is text");
+    let (table, cash) = demand_record::read_side(text);
+    let bought = demand_record::table(&played.opening, &played.reading);
+    let paid = cash_rows_of(&played.opening, &played.paid);
+    let mut stale = Vec::new();
+    for (scope, places) in [
+        ("counties", Counties::domestic(&played.opening)),
+        ("abroad", Counties::abroad(&played.opening)),
+    ] {
+        for (figure, ppm) in places.drift((&table, &bought), (&cash, &paid)) {
+            println!("DEMAND {scope} {figure}: {ppm} ppm from the committed table");
+            if ppm > COMMITTED_DEMAND_PPM {
+                stale.push(format!("{scope} {figure} {ppm} ppm"));
+            }
+        }
+    }
+    assert!(
+        stale.is_empty(),
+        "the committed table is stale, record it again: {}",
+        stale.join(", ")
+    );
 }
 
 /// What one round brought to the rest: the table and the money it compiled, what it recorded, the next table and

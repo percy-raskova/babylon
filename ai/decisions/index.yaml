@@ -76,7 +76,8 @@ meta:
   # ADR430 = homes, rent and evictions in Wayne (mainline; ADR430 to ADR439 are this work's).
   # ADR395 = the dependencies' ways out when a maker is short, ADR403 = their food aid and pensions, ADR404 = food
   # stamps, ADR405 = goods go the way that costs least,
-  # ADR470 = fuel by pipeline and to every place, ADR472 = when a public office cuts pay (PER-405).
+  # ADR470 = fuel by pipeline and to every place, ADR471 = what governments abroad pay and borrow,
+  # ADR472 = when a public office cuts pay, ADR473 = nobody lives where nobody was counted (PER-405).
   # ADR465 = the whole game on a computer with 16 GB of memory (mainline).
   # ADR450-459 = jails and prisons, claimed 2026-12-23.
   # ADR467 = the stored world writes each name once (mainline).
@@ -136,6 +137,16 @@ decisions:
     status: accepted
     date: '2026-12-23'
     file: ADR408_aid_is_weighed_at_what_the_goods_cost_to_supply.yaml
+  ADR473_nobody_lives_where_nobody_was_counted:
+    title: A place whose residents no source counts opens with nobody living there, so the Minor Outlying Islands have no households, workplaces or money
+    status: accepted
+    date: '2026-12-24'
+    file: ADR473_nobody_lives_where_nobody_was_counted.yaml
+  ADR471_a_government_abroad_pays_its_own_prices_and_borrows_at_home:
+    title: A government abroad opens with a budget at its own region's prices, borrows from its own businesses when it is short, and can hold a year of taxes against its debt
+    status: accepted
+    date: '2026-12-24'
+    file: ADR471_a_government_abroad_pays_its_own_prices_and_borrows_at_home.yaml
   ADR472_a_public_office_cuts_pay_when_its_public_body_left_it_short:
     title: A public office has no loss of its own to cut pay for; it cuts only where its public body paid less than its grants asked for
     status: accepted

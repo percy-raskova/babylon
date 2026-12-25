@@ -49,8 +49,9 @@ BASIS: Final = 10_000
 MAX_ROUNDS: Final = 100
 MAX_MICROS_BITS: Final = 70  # the closure searches money a person below 2^70 micros
 DEPENDENCY: Final = "dependency"
-# `UsDependency::m49` in wire order: the compiler admits a dependency's place by these codes.
-DEPENDENCY_CODES: Final[tuple[str, ...]] = ("016", "316", "580", "630", "581", "850")
+# `UsDependency::m49` in wire order, without the Minor Outlying Islands (581), where nobody lives: the compiler
+# admits a dependency's place by these codes.
+DEPENDENCY_CODES: Final[tuple[str, ...]] = ("016", "316", "580", "630", "850")
 POOLED_EXTERNAL: Final = "pooled-external"  # `HouseholdBudgetKey::PooledExternal`'s label
 # A place's one maker of machines keeps up its own (Task 14c, decision 3; Task 14p, decision 6): its
 # own machines serve this many times the batches of `machine_life_batches`, a life no game reaches.
@@ -505,7 +506,7 @@ def _finish(
 
 def scale_rows(opening: Mapping[str, RegionOpening]) -> dict[str, int]:
     """The luxury scales abroad as the compiler admits them (decision 9): a counterpart is
-    `<key>:pooled-external`; the dependency, whose places the compiler admits by M49 code, is six
+    `<key>:pooled-external`; the dependency, whose places the compiler admits by M49 code, is five
     rows at the same scale. Sorted by account."""
     rows: dict[str, int] = {}
     for key, region in sorted(opening.items()):

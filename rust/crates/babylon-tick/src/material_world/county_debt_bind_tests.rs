@@ -61,6 +61,7 @@ fn terms() -> PublicDebtTerms {
         bound_periods: 2,
         opening_debt: money(0),
         borrowers: vec![PublicDebtBorrower {
+            passes_on: false,
             account: county(),
             lenders: vec![site()],
         }],

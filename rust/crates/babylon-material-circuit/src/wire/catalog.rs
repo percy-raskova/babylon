@@ -180,8 +180,8 @@ const HANDS_PAY_CATALOG_SCHEMA_VERSION: u16 = 50;
 const RESTOCK_SOONEST_CATALOG_SCHEMA_VERSION: u16 = 52;
 
 /// The bytes of a market policy's public debt terms, written last where it carries them: the base rate, the step,
-/// the highest rate and the bound's periods as u32; the opening debt as i128; then the count of borrowers as u32 and each borrower's account
-/// and its lenders, counted as u32, in order.
+/// the highest rate and the bound's periods as u32; the opening debt as i128; then the count of borrowers as u32 and each
+/// borrower's account, its lenders, counted as u32, in order, and whether it passes on what it holds, as one byte.
 fn append_public_debt(
     out: &mut Vec<u8>,
     catalog: &MaterialCatalogDefinition,
@@ -213,7 +213,9 @@ fn append_public_debt(
                 &borrower.lenders,
                 crate::MAX_MATERIAL_CIRCUIT_ROWS,
                 |b, lender| b.extend_from_slice(&lender.as_bytes()),
-            )
+            )?;
+            b.push(u8::from(borrower.passes_on));
+            Ok(())
         },
     )
 }

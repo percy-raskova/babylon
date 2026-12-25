@@ -7,6 +7,7 @@ use super::programs;
 use super::CapitalContributionReceipt;
 use super::DebtBook;
 use super::DebtPeriod;
+use super::DistributionPolicy;
 use super::DistributionReceipt;
 use super::FoodAidClaim;
 use super::PublicAllocation;
@@ -622,19 +623,8 @@ impl FinancialClose {
             .iter()
             .map(|r| {
                 let issuer = AccountId::Site(r.issuer_site_id);
-                // What the issuer set aside for equipment (PER-370) is neither earnings nor cash of its owners;
-                // it is nothing unless the market policy asks for the fund. Under that policy the owners are
-                // paid of the period's net income alone: what was retained before stays with the workplace.
                 let fund = costs.fund(issuer);
-                let before_fund = if funded {
-                    costs.period_surplus(r.issuer_site_id)?
-                } else {
-                    costs.eligible_earnings(issuer)?
-                };
-                // The money of machines it let go is its owners' too: no income of the period, but their own put in
-                // long ago (ADR463).
-                let released = costs.released(issuer);
-                let earnings = super::sub(before_fund, fund)?.max(super::zero());
+                let (earnings, owed) = owed(costs, r, funded)?;
                 let kept = opens_on
                     .get(&r.issuer_site_id)
                     .map_or(r.cash_floor, |&money| r.cash_floor.max(money));
@@ -642,11 +632,6 @@ impl FinancialClose {
                 let kept = super::add(kept, bills)?;
                 let free = super::sub(super::available(e.book.cash(issuer)?, kept)?, fund)?
                     .max(super::zero());
-                let owed = super::add(
-                    super::fraction(earnings, u64::from(r.earnings_fraction_bps), 10_000)?,
-                    released,
-                )?;
-                let earnings = super::add(earnings, released)?;
                 let declared = if uncapped {
                     owed
                 } else {
@@ -717,6 +702,32 @@ impl FinancialClose {
         }
         Ok(())
     }
+}
+
+/// What an issuer has earned for its owners at this close, and the part of it that it owes them.
+///
+/// What it set aside for equipment (PER-370) is neither earnings nor cash of its owners; it is nothing unless the market
+/// policy asks for the fund. Under that policy (`funded`) the owners are paid of the period's net income alone: what was
+/// retained before stays with the workplace. The money of machines it let go is its owners' too: no income of the period,
+/// but what its sales paid for their wear (ADR463).
+fn owed(
+    costs: &CostClose,
+    policy: &DistributionPolicy,
+    funded: bool,
+) -> Result<(Currency, Currency)> {
+    let issuer = AccountId::Site(policy.issuer_site_id);
+    let before_fund = if funded {
+        costs.period_surplus(policy.issuer_site_id)?
+    } else {
+        costs.eligible_earnings(issuer)?
+    };
+    let released = costs.released(issuer);
+    let earnings = super::sub(before_fund, costs.fund(issuer))?.max(super::zero());
+    let share = super::fraction(earnings, u64::from(policy.earnings_fraction_bps), 10_000)?;
+    Ok((
+        super::add(earnings, released)?,
+        super::add(share, released)?,
+    ))
 }
 
 #[cfg(test)]

@@ -1149,8 +1149,7 @@ const fn trade_set(schema_version: u16) -> TradeSet {
 pub(super) fn parse(source: &str) -> Result<NationalGamePolicy, Error> {
     let mut raw = read_raw(source)?;
     validate_globals(&raw)?;
-    let raw_keys = raw_keys(&mut raw);
-    let trades = trade_set(raw.schema_version);
+    let (raw_keys, trades) = (raw_keys(&mut raw), trade_set(raw.schema_version));
     let (wages, freight) = (wages(&raw, trades)?, freight(&raw, trades)?);
     let (county_review, county_government) = county_and_aid(&mut raw)?;
     let (homes, growth) = (homes(&mut raw)?, growth(&mut raw)?);
@@ -1186,7 +1185,7 @@ pub(super) fn parse(source: &str) -> Result<NationalGamePolicy, Error> {
         source_digests(source, raw.companies.as_ref())?;
     Ok(NationalGamePolicy {
         companies: companies(raw.companies, raw.schema_version)?,
-        grain: grain(&raw.grain)?,
+        grain,
         source_digest,
         grain_identity_policy_digest,
         period_days: raw.period_days,

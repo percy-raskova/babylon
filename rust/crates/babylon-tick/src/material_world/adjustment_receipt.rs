@@ -810,18 +810,22 @@ mod tests {
                 kept: 10,
                 planned_gain: 4,
             }),
-            AdjustmentReceipt::AdvanceReturn(AdvanceReturnReceipt {
-                period: 5,
-                order_id: OrderId::from_bytes([10; 32]),
-                maker_site_id: site_id,
-                buyer_site_id: SiteId::from_bytes([11; 32]),
-                units: 3,
-                advance_per_unit: Currency::from_micro_units(50),
-            }),
+            advance_return_row(site_id),
             public_debt_row(),
             money_use_row(),
             hold_row(),
         ]
+    }
+
+    fn advance_return_row(site_id: SiteId) -> AdjustmentReceipt {
+        AdjustmentReceipt::AdvanceReturn(AdvanceReturnReceipt {
+            period: 5,
+            order_id: OrderId::from_bytes([10; 32]),
+            maker_site_id: site_id,
+            buyer_site_id: SiteId::from_bytes([11; 32]),
+            units: 3,
+            advance_per_unit: Currency::from_micro_units(50),
+        })
     }
 
     fn hold_row() -> AdjustmentReceipt {

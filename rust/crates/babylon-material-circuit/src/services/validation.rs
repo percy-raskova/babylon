@@ -293,6 +293,17 @@ mod tests {
             .collect()
     }
 
+    /// Where the merchant and the maker stand.
+    fn nodes() -> Vec<SiteLogisticsNode> {
+        [5, 7]
+            .into_iter()
+            .map(|n| SiteLogisticsNode {
+                site_id: limit_fixture::site(n),
+                node_id: LogisticsNodeId::from_bytes([n; 32]),
+            })
+            .collect()
+    }
+
     fn build(
         merchant: bool,
         ordered: bool,
@@ -304,13 +315,7 @@ mod tests {
             company_portfolios: None,
             company_payouts: vec![],
             capacity_policy: CapacitySupply::FiniteSchedule,
-            site_logistics_nodes: [5, 7]
-                .into_iter()
-                .map(|n| SiteLogisticsNode {
-                    site_id: limit_fixture::site(n),
-                    node_id: LogisticsNodeId::from_bytes([n; 32]),
-                })
-                .collect(),
+            site_logistics_nodes: nodes(),
             process_outputs: vec![],
             input_coefficients: vec![],
             labor_coefficients: vec![],

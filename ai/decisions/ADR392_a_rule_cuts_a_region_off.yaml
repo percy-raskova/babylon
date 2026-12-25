@@ -302,12 +302,24 @@ ADR392_a_rule_cuts_a_region_off:
     materials, food or consumer goods then reaches 58 to 71 makers at home,
     and of resources, which go by routes of their own, 19. No way, route or
     row is added to the catalog or the state.
-    It does so only once none of its own makers has a unit left for it, and
-    only for what they did not send: the nearest by periods first, and of
+    It does so only once none of the makers it still buys from has a unit left
+    for it (a maker in a region that has left counts for nothing here, however
+    much it holds), and only for what they did not send: the nearest by periods first, and of
     those the one with the most left, one maker at a time, so that a small
     order is not cut over dozens of makers. Its money, its target and the
     posted price bind as before, and what a short maker sells still goes to
     those who pay most. Makers and buyers abroad keep the ways they had.
+    Played with and without it from period 25 to 64 from two starts, on the same
+    dice, with the police abroad at 2.3 of every 100 tax hours. Over periods 41
+    to 64 Michigan's public offices pay for 38.4 and 38.6 million hours a
+    period, against 32.3 and 33.2 without it and about 42 before the shortages;
+    police and prison guards follow those hours. At home 159.7 and 159.9 million
+    work, against 157.6 and 158.8, and nobody goes without a need, against up to
+    1.9 million a period. The regions leave in the same periods. It softens what
+    losing them does at home: 122 and 121 million side with the order, against
+    111 and 113. What stays short is mostly consumer goods. At period 52, 284
+    buyers lacked 1.4 billion units while 59 makers at home held 1.6 billion,
+    and no route joined most of those buyers to them.
 
   alternatives_rejected:
     - >-

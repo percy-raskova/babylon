@@ -82,7 +82,6 @@ ALLOWED_TOP_LEVEL_FILES: frozenset[str] = frozenset(
         ".vale.ini",  # repo-specific exceptions merged with the global Vale configuration
         ".yamllint.yaml",
         "AGENTS.md",
-        "babylon.code-workspace",
         "docker-compose.yml",
         "docker-compose.ci.yml",  # CI override: tmpfs datadir + runner-sized conf (ADR176 r.33)
         "CHANGELOG.md",

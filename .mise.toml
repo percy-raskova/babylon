@@ -1011,10 +1011,6 @@ run = "tools/scripts/midi-play.sh"
 description = "List all MIDI files in the music directory"
 run = "find $MUSIC_DIR -name '*.mid' -printf '  %P\\n' | sort && echo '' && echo \"Total: $(find $MUSIC_DIR -name '*.mid' | wc -l) files\""
 
-[tasks."midi:generate-fascist"]
-description = "Generate all fascist faction MIDI tracks"
-run = "cd tools/fascist_soundtrack && for f in generate_*.py; do echo \"Generating: $f\"; uv run python \"$f\"; done"
-
 [tasks."midi:generate-sfx"]
 description = "Regenerate the interface SFX suite from assets/sfx/manifest.toml (deterministic)"
 run = "uv run python tools/audio/sfx/generate_sfx.py"

@@ -940,6 +940,9 @@ fn fixture_based_native_election_screens() {
                 joined_period: 1,
             }],
             left: Vec::new(),
+            cadre: Vec::new(),
+            learners: Vec::new(),
+            can_learn: Vec::new(),
         });
     });
 }
@@ -1015,6 +1018,9 @@ fn fixture_based_native_meeting_cards() {
                 joined_period: 1,
             }],
             left: Vec::new(),
+            cadre: Vec::new(),
+            learners: Vec::new(),
+            can_learn: Vec::new(),
         });
     });
 }

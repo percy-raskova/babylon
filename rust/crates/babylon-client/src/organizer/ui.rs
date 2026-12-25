@@ -107,6 +107,8 @@ pub(crate) enum OrganizerAction {
     MeetingAnswer(AgendaItemId, MeetingChoice),
     /// Answers one member's detention for the next meeting in the personal draft.
     DetentionAnswer(OrganizationMemberId, DetentionAnswer),
+    /// Name a member to begin a year of work toward cadre, or take the name back.
+    Train(OrganizationMemberId),
     /// One control of the Contact card table.
     Contact(ContactControl),
 }
@@ -1348,9 +1350,9 @@ pub(super) fn enabled(
         OrganizerAction::Inspect(OrganizerInspector::Meeting) => {
             super::meeting::has_entry(client, session)
         }
-        OrganizerAction::MeetingAnswer(..) | OrganizerAction::DetentionAnswer(..) => {
-            super::meeting::control_enabled(action, client, session)
-        }
+        OrganizerAction::MeetingAnswer(..)
+        | OrganizerAction::DetentionAnswer(..)
+        | OrganizerAction::Train(_) => super::meeting::control_enabled(action, client, session),
         OrganizerAction::Inspect(reading) => {
             super::reading_entry::has_entry(reading, client, session)
                 .unwrap_or(client.view.is_some())
@@ -1533,6 +1535,7 @@ fn feedback(action: OrganizerAction) -> Option<OrganizerFeedback> {
         | OrganizerAction::ChooseRosterSlot(_)
         | OrganizerAction::MeetingAnswer(..)
         | OrganizerAction::DetentionAnswer(..)
+        | OrganizerAction::Train(_)
         | OrganizerAction::Choose(_) => Some(OrganizerFeedback::Select),
         OrganizerAction::Inspect(_)
         | OrganizerAction::InspectSubjectEvidence
@@ -1716,7 +1719,9 @@ fn perform_action(
                 choose_approach(client, reach, focus, now, choice);
             });
         }
-        OrganizerAction::MeetingAnswer(..) | OrganizerAction::DetentionAnswer(..) => {
+        OrganizerAction::MeetingAnswer(..)
+        | OrganizerAction::DetentionAnswer(..)
+        | OrganizerAction::Train(_) => {
             return super::meeting::perform(action, client, session);
         }
         OrganizerAction::Contact(control) => {
@@ -2386,9 +2391,9 @@ fn button_selected(action: OrganizerAction, client: &OrganizerClient) -> bool {
         OrganizerAction::SetSceneMode(mode) => mode == client.scene_mode,
         OrganizerAction::SelectSubject(subject) => Some(subject) == client.selected_subject,
         OrganizerAction::ChooseRosterSlot(slot) => super::county::slot_selected(client, slot),
-        OrganizerAction::MeetingAnswer(..) | OrganizerAction::DetentionAnswer(..) => {
-            super::meeting::control_selected(action, client)
-        }
+        OrganizerAction::MeetingAnswer(..)
+        | OrganizerAction::DetentionAnswer(..)
+        | OrganizerAction::Train(_) => super::meeting::control_selected(action, client),
         OrganizerAction::Follow(link) => {
             matches!(link.destination, Destination::Subject(subject) if Some(subject) == client.selected_subject)
         }

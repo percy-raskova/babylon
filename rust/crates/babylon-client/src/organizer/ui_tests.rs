@@ -2714,6 +2714,7 @@ fn navigation_draft() -> OrganizerDraft {
         selected_reference: None,
         meeting_struggle: BTreeSet::new(),
         meeting_support: BTreeSet::new(),
+        meeting_train: None,
     }
 }
 

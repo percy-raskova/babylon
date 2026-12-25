@@ -8,8 +8,8 @@ use babylon_persistence::runtime_session::{
     OrganizerMeetingNotice, OrganizerMeetingNoticeItem,
 };
 use babylon_practice_contract::{
-    DetentionAnswer, DetentionSupportBar, OrganizerColdContactsNotice, OrganizerDetentionNotice,
-    OrganizerMemberSlides,
+    DetentionAnswer, DetentionSupportBar, OrganizerCadreNotice, OrganizerColdContactsNotice,
+    OrganizerDetentionNotice, OrganizerLearnerNotice, OrganizerLearnerTurn, OrganizerMemberSlides,
 };
 use bevy::prelude::App;
 use std::collections::BTreeSet;
@@ -55,6 +55,9 @@ fn notice() -> OrganizerMeetingNotice {
         cold: Vec::new(),
         slices: Vec::new(),
         left: Vec::new(),
+        cadre: Vec::new(),
+        learners: Vec::new(),
+        can_learn: Vec::new(),
     }
 }
 
@@ -142,7 +145,7 @@ fn the_board_opens_the_meeting_and_each_agenda_item_has_its_two_answers() {
     let cards = board(&app);
     for words in [
         "3 things need your answer before the meeting of period 4.",
-        "With us: 4 whole household groups. To struggle over one act takes 2 of our organizer's 16 hours a period.",
+        "With us: 4 whole household groups. We have no cadre yet. There is room for 1 more to learn. To struggle over one act takes 2 of our organizer's 16 hours a period.",
         "Loose talk: Rowan Kiln The evidence is from period 3.",
         "Rowan Kiln: A whole household group. 2 of 3 slides.",
     ] {
@@ -621,3 +624,78 @@ mod events_tests;
 /// The City PD detention notice's tests, here for the same reason.
 #[path = "detention_tests.rs"]
 mod detention_tests;
+
+fn trained(app: &App) -> Option<OrganizationMemberId> {
+    let client = app.world().resource::<OrganizerClient>();
+    let session = app.world().resource::<ObserverSession>();
+    client
+        .make_command(session, OrganizerChoice::Hold)
+        .expect("the live fixture makes a command")
+        .meeting
+        .train
+}
+
+/// The meeting names one member to learn: pressing another moves the name, and pressing the same one takes it back.
+#[test]
+fn one_member_is_named_to_learn_and_the_name_can_be_taken_back() {
+    let mut app = meeting_fixture();
+    {
+        let mut client = app.world_mut().resource_mut::<OrganizerClient>();
+        let notice = client
+            .view
+            .as_mut()
+            .and_then(|view| view.meeting.as_mut())
+            .expect("fixture notice");
+        notice.can_learn = vec![member(0xa1), member(0xb2)];
+    }
+    app.update();
+    act(
+        &mut app,
+        OrganizerAction::Inspect(OrganizerInspector::Meeting),
+    );
+    assert_eq!(trained(&app), None);
+    act(&mut app, OrganizerAction::Train(member(0xa1)));
+    assert_eq!(trained(&app), Some(member(0xa1)));
+    act(&mut app, OrganizerAction::Train(member(0xb2)));
+    assert_eq!(trained(&app), Some(member(0xb2)), "one name a period");
+    act(&mut app, OrganizerAction::Train(member(0xb2)));
+    assert_eq!(trained(&app), None);
+    act(&mut app, OrganizerAction::Train(member(0xc3)));
+    assert_eq!(trained(&app), None, "only who the meeting may name");
+}
+
+/// The board says who is cadre, and of each learner what is still missing.
+#[test]
+fn the_board_says_why_a_learner_is_not_cadre_yet() {
+    let mut app = meeting_fixture();
+    {
+        let mut client = app.world_mut().resource_mut::<OrganizerClient>();
+        let notice = client
+            .view
+            .as_mut()
+            .and_then(|view| view.meeting.as_mut())
+            .expect("fixture notice");
+        notice.cadre = vec![OrganizerCadreNotice {
+            member: member(0xa1),
+            since: Some(3),
+        }];
+        notice.learners = vec![OrganizerLearnerNotice {
+            member: member(0xb2),
+            began: 1,
+            turns: 2,
+            struggle: None,
+            last_turn: Some(OrganizerLearnerTurn::Held),
+        }];
+    }
+    app.update();
+    let cards = board(&app);
+    for words in [
+        "We have 1 cadre. There is room for 1 more to learn.",
+        "Cadre since period 3.",
+        "2 of 13 periods of work done.",
+        "Needs 11 periods more, and one strike or street fight.",
+        "Held last period, so the year waited.",
+    ] {
+        assert!(cards.contains(words), "{words:?} is missing: {cards}");
+    }
+}

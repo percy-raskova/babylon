@@ -149,7 +149,7 @@ pub(super) fn restore<C>(
     let closed_fund = stored.as_ref().and_then(|tick| tick.closed_fund.clone());
     let body_attribution = crate::organizer_runtime::opening_body_attribution(&foundation);
     let records = GameRecords::of(&foundation, captured.tick == 0);
-    let mut session = foundation.into_session()?;
+    let (mut session, views) = foundation.into_played()?;
     if captured.continued {
         session.continue_past_final_period()?;
     }
@@ -179,6 +179,7 @@ pub(super) fn restore<C>(
         history,
         decision: None,
         records,
+        views,
     })
 }
 

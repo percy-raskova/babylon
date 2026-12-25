@@ -27,9 +27,10 @@ fn five_designed_processes_share_four_cited_observed_contexts_without_allocating
     let mut snapshot = opening();
     let before = snapshot.clone();
     rows::attach_observed_context(
-        &MichiganContentPreset::FourWeekStandard
+        MichiganContentPreset::FourWeekStandard
             .admitted(&crate::test_support::catalog())
-            .expect("the fixture admits the authored value"),
+            .expect("the fixture admits the authored value")
+            .view(),
         ObserverVisibility::FullObserver,
         &mut snapshot,
     )
@@ -107,7 +108,7 @@ fn missing_or_misidentified_visible_owner_refuses_without_partial_publication() 
         mutate(&mut snapshot);
         let unchanged = snapshot.clone();
         assert!(rows::attach_observed_context(
-            &admitted,
+            admitted.view(),
             ObserverVisibility::FullObserver,
             &mut snapshot
         )
@@ -139,8 +140,12 @@ fn preview_clears_context_for_both_current_staffed_presets() {
     let admitted = MichiganContentPreset::FourWeekStandard
         .admitted(&crate::test_support::catalog())
         .expect("the fixture admits the authored value");
-    rows::attach_observed_context(&admitted, ObserverVisibility::FullObserver, &mut disclosed)
-        .expect("the fixture call `attach_observed_context` succeeds for the authored inputs");
+    rows::attach_observed_context(
+        admitted.view(),
+        ObserverVisibility::FullObserver,
+        &mut disclosed,
+    )
+    .expect("the fixture call `attach_observed_context` succeeds for the authored inputs");
     for preset in crate::michigan_content::MICHIGAN_CONTENT_PRESETS
         .into_iter()
         .filter(|preset| !preset.delivery().is_statewide())
@@ -151,9 +156,10 @@ fn preview_clears_context_for_both_current_staffed_presets() {
         ] {
             let mut candidate = disclosed.clone();
             rows::attach_observed_context(
-                &preset
+                preset
                     .admitted(&crate::test_support::catalog())
-                    .expect("the fixture admits the authored value"),
+                    .expect("the fixture admits the authored value")
+                    .view(),
                 visibility,
                 &mut candidate,
             )
@@ -180,9 +186,10 @@ fn delivery_presets_share_observed_context_without_assigning_jobs() {
         (MichiganContentPreset::FourWeekDelayed, &mut delayed),
     ] {
         rows::attach_observed_context(
-            &preset
+            preset
                 .admitted(&crate::test_support::catalog())
-                .expect("the fixture admits the authored value"),
+                .expect("the fixture admits the authored value")
+                .view(),
             ObserverVisibility::FullObserver,
             snapshot,
         )

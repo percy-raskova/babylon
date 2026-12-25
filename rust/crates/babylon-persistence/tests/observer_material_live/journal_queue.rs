@@ -205,6 +205,44 @@ fn store_own_periods(
     assert_eq!(kept, (6..=18).collect::<Vec<_>>());
 }
 
+/// A game that plays the campaign makes the full view of each period it closes, and readers find it as soon as the
+/// period is committed. The view is the one the save gives, on every page.
+/// Only a national game makes its views, so `runtime` plays one, from its opening.
+pub(super) fn make_own_views(
+    runtime: &mut DurableMaterialRuntime,
+    observer: &Config,
+    campaign: CampaignId,
+) {
+    let cache = std::env::temp_dir().join(format!("babylon-own-view-{}", std::process::id()));
+    let views = SavedViews::at(cache.clone());
+    runtime.make_own_views(Some(views.clone()));
+    for _ in 1..=2 {
+        super::advance_material_period(runtime);
+    }
+    let started = Instant::now();
+    while views.is_made(campaign) {
+        assert!(
+            started.elapsed() < Duration::from_secs(30),
+            "a view stands soon after its period is committed"
+        );
+        thread::sleep(Duration::from_millis(20));
+    }
+    super::saved_view::reads_as_the_save_does(&views, observer, campaign, 2);
+    // Nothing is left for the publisher to save, and no other period's view stays.
+    let reader = ObserverEconomyReader::connect(observer, ObserverVisibility::FullObserver)
+        .expect("confined observer");
+    assert_eq!(
+        reader.newest_unsaved(&views, campaign).expect("the newest"),
+        None
+    );
+    assert!(reader
+        .saved_view(&views, campaign, 1)
+        .expect("no file is damaged")
+        .is_none());
+    runtime.make_own_views(None);
+    std::fs::remove_dir_all(&cache).expect("remove the test's own views");
+}
+
 fn check_publication_wakeup(
     worker: &mut Worker,
     database: &mut Client,

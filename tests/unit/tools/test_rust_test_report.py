@@ -325,11 +325,26 @@ def _dev_metadata() -> dict[str, object]:
 
 def test_dev_selection_runs_every_target_but_the_slow_ones() -> None:
     """A new target runs on a pull request without an entry anywhere."""
-    arguments = rust_test_report.dev_target_arguments(_dev_metadata())
+    arguments = rust_test_report.target_arguments(_dev_metadata(), dev=True)
 
     assert arguments[:2] == ["--lib", "--bins"]
     assert set(arguments[2::2]) == {"--test"}
     assert arguments[3::2] == ["canonical_vectors", "new_contract", "new_rule"]
+
+
+@pytest.mark.parametrize("dev", [False, True])
+def test_the_two_parts_of_a_run_are_the_run(dev: bool) -> None:
+    """What CI builds on two machines is every target, each once, and the slow ones only in a full run."""
+    metadata = _dev_metadata()
+    whole = rust_test_report.target_arguments(metadata, dev=dev)
+    parts = [
+        rust_test_report.target_arguments(metadata, dev=dev, part=part)
+        for part in rust_test_report.PARTS
+    ]
+    assert parts[0] == ["--lib", "--bins"]
+    assert parts[0] + parts[1] == whole
+    slow = {name for names in rust_test_report.SLOW_TARGETS.values() for name in names}
+    assert slow.isdisjoint(whole) if dev else slow <= set(whole)
 
 
 def test_every_slow_target_exists_and_says_how_long_it_takes() -> None:
@@ -359,7 +374,7 @@ def test_dev_selection_refuses_incomplete_metadata(fault: str) -> None:
         metadata["packages"][-2]["targets"].append({"kind": ["test"], "name": "*"})
 
     with pytest.raises(ValueError, match="dev Rust selection"):
-        rust_test_report.dev_target_arguments(metadata)
+        rust_test_report.target_arguments(metadata, dev=True)
 
 
 def test_report_cli_dev_is_explicit_and_full_remains_default(
@@ -371,7 +386,12 @@ def test_report_cli_dev_is_explicit_and_full_remains_default(
 
     assert rust_test_report.main(["run", "--workspace", "--dev"]) == 0
     assert rust_test_report.main(["run", "--workspace"]) == 0
-    assert [call["dev"] for call in calls] == [True, False]
+    assert rust_test_report.main(["run", "--workspace", "--dev", "--part", "programs"]) == 0
+    assert [(call["dev"], call["part"]) for call in calls] == [
+        (True, None),
+        (False, None),
+        (True, "programs"),
+    ]
     assert all(call["workspace"] for call in calls)
 
 
@@ -413,7 +433,7 @@ def test_report_runs_one_nextest_command_with_the_selected_cargo_targets(
     assert "--tests" not in command
     assert len(metadata_calls) == int(dev)
     if dev:
-        assert command[7:] == rust_test_report.dev_target_arguments(_dev_metadata())
+        assert command[7:] == rust_test_report.target_arguments(_dev_metadata(), dev=True)
     else:
         assert len(command) == 7
 

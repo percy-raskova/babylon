@@ -25,6 +25,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from tools.check_test_changes import current_description  # noqa: E402
 
+#: The Rust tests run in two jobs side by side, "Rust Validation (crates)" and "Rust Validation (programs)".
 JOB: Final = "Rust Validation"
 RECENT_PUSHES: Final = 20
 REPAIR: Final = re.compile(r"^\W*Repairs dev:\s*\S+(?:\s+\S+){2,}", re.MULTILINE)
@@ -45,16 +46,19 @@ def red_push(
 ) -> dict[str, Any] | None:
     """The newest push that ran the Rust tests, if they failed there; none while a newer one still runs."""
     for run in runs:
-        jobs = [job for job in jobs_of(run["id"]) if job["name"] == JOB]
+        jobs = [job for job in jobs_of(run["id"]) if job["name"].startswith(JOB)]
         if not jobs:
             if run["status"] == "completed":
                 continue
             return None
-        if jobs[0]["status"] != "completed":
+        if any(job["status"] != "completed" for job in jobs):
             return None
-        if jobs[0]["conclusion"] in {"skipped", "cancelled"}:
+        ends = {job["conclusion"] for job in jobs}
+        if ends - {"success", "skipped", "cancelled"}:
+            return run
+        if ends & {"skipped", "cancelled"}:
             continue
-        return None if jobs[0]["conclusion"] == "success" else run
+        return None
     return None
 
 

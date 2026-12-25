@@ -38,6 +38,18 @@ def test_a_failed_push_holds_the_next_merge(ending: str) -> None:
     assert _red((_push(2), [_job(ending)]), (_push(1), [_job("success")])) == 2
 
 
+def test_one_red_half_is_enough_and_both_have_to_end() -> None:
+    crates, programs = f"{dev_health.JOB} (crates)", f"{dev_health.JOB} (programs)"
+    assert _red((_push(1), [_job("success", crates), _job("failure", programs)])) == 1
+    assert _red((_push(1), [_job("success", crates), _job("success", programs)])) is None
+    older = (_push(1), [_job("failure", crates)])
+    assert (
+        _red((_push(2, "in_progress"), [_job("success", crates), _job(None, programs)]), older)
+        is None
+    )
+    assert _red((_push(2), [_job("success", crates), _job("cancelled", programs)]), older) == 1
+
+
 def test_the_newest_push_decides() -> None:
     assert _red((_push(2), [_job("success")]), (_push(1), [_job("failure")])) is None
 

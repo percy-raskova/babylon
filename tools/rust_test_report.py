@@ -48,6 +48,9 @@ SLOW_TARGETS: Final = {
     },
 }
 
+#: The tests inside the crates, and the test programs beside them.
+PARTS: Final = ("crates", "programs")
+
 EXIT_CLASSES: Final = {
     0: "success",
     4: "no_tests_selected",
@@ -524,8 +527,12 @@ def _integration_names(package: dict[str, Any]) -> set[str]:
     return names
 
 
-def dev_target_arguments(metadata: object) -> list[str]:
-    """Select every target but the slow ones in one Cargo union, refusing a slow one that is gone."""
+def target_arguments(metadata: object, *, dev: bool, part: str | None = None) -> list[str]:
+    """Select the targets of a run in one Cargo union.
+
+    A dev run leaves out the slow targets, and a slow one that is gone is refused. The two parts are what CI
+    builds side by side: the tests inside the crates, and the test programs beside them.
+    """
     if not isinstance(metadata, dict):
         raise ValueError("dev Rust selection: metadata must be an object")
     packages, members = metadata.get("packages"), metadata.get("workspace_members")
@@ -573,8 +580,11 @@ def dev_target_arguments(metadata: object) -> list[str]:
             raise ValueError(
                 f"dev Rust selection: slow targets share a name: {', '.join(sorted(shared))}"
             )
-        selected -= set(slow)
-    return ["--lib", "--bins", *(part for name in sorted(selected) for part in ("--test", name))]
+        if dev:
+            selected -= set(slow)
+    inside = ["--lib", "--bins"]
+    programs = [argument for name in sorted(selected) for argument in ("--test", name)]
+    return {None: inside + programs, "crates": inside, "programs": programs}[part]
 
 
 def run_nextest(
@@ -583,6 +593,7 @@ def run_nextest(
     workspace: bool,
     extra_args: Sequence[str],
     dev: bool = False,
+    part: str | None = None,
     report_root: Path = DEFAULT_REPORT_ROOT,
 ) -> int:
     """Run nextest once and always finalize a structured receipt."""
@@ -592,17 +603,18 @@ def run_nextest(
     junit_source = RUST_ROOT / "target" / "nextest" / profile / "junit.xml"
     junit_source.unlink(missing_ok=True)
     command = ["cargo", "nextest", "run", "--profile", profile, "--locked"]
-    if workspace or dev:
+    selects = dev or part is not None
+    if workspace or selects:
         command.append("--workspace")
     started_at = _utc_now()
     started = time.monotonic()
     try:
-        if dev:
+        if selects:
             if extra_args:
                 raise ValueError(
-                    "dev Rust selection: --dev cannot include scoped nextest arguments"
+                    "dev Rust selection: --dev and --part cannot include scoped nextest arguments"
                 )
-            command.extend(dev_target_arguments(read_cargo_metadata()))
+            command.extend(target_arguments(read_cargo_metadata(), dev=dev, part=part))
     except ValueError as error:
         diagnostic = f"{error}\n"
         (report_dir / "run.log").write_text(diagnostic, encoding="utf-8")
@@ -898,6 +910,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     run_parser.add_argument("--profile", default="ci")
     run_parser.add_argument("--workspace", action="store_true")
     run_parser.add_argument("--dev", action="store_true", help="select the dev workspace contracts")
+    run_parser.add_argument(
+        "--part", choices=PARTS, help="run one of the two parts that CI builds side by side"
+    )
     run_parser.add_argument("extra", nargs=argparse.REMAINDER)
     subparsers.add_parser("summarize", help="print the explicit latest report")
     subparsers.add_parser("rerun-failed", help="rerun failure IDs from the latest report")
@@ -910,6 +925,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             profile=args.profile,
             workspace=args.workspace,
             dev=args.dev,
+            part=args.part,
             extra_args=_extra_arguments(args.extra),
         )
     if args.command == "summarize":

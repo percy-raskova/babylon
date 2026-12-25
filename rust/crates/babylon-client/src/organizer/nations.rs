@@ -1,6 +1,6 @@
 //! The nations of Wayne (ADR480): who lives in the county, what each nation's people spent against those who hold
 //! power over them, and the public record of the fascist program, whom it takes from and whom it pays (R2 and R4 of
-//! ADR367).
+//! ADR367). It also says who works, who is shut out of work, and whom employers turn away (ADR482).
 //!
 //! The reading and the period's news read one page of the organizer's snapshot, `NationsPage`. All of it is public.
 //! The game's fascists call their program the Homestead Preference, a name of the game's own.
@@ -13,6 +13,13 @@ use std::fmt::Write as _;
 
 /// The title of the reading, and the label of the board's control that opens it.
 pub(super) const TITLE: &str = "The nations of Wayne";
+
+/// How often employers call back and let go someone they treat like everybody else, in ten-thousandths.
+const ORDINARY: u64 = 10_000;
+/// The game's own figure for the Black nation, by which the sources below are the ones that a page is read from.
+const SHIPPED: (&str, u64) = ("black", 7_400);
+/// Where the game's figures come from (ADR482).
+const SOURCES: &str = "Calls back: 28 hiring experiments in this country, pooled in 2017, and for a prison record men in New York City, 2004. Let go: Federal Reserve counts from 1994 to 2016, women and men, which count people who quit too.\n";
 
 /// The page the client holds, where it is `period`'s.
 pub(super) fn page_at(client: &OrganizerClient, period: u64) -> Option<&NationsPage> {
@@ -127,6 +134,95 @@ fn append_nation(text: &mut String, row: &NationRow) {
     text.push('\n');
 }
 
+/// The people counted in a line of work, by how many.
+fn people(count: u64) -> String {
+    human_numbers::grouped(count.into())
+}
+
+/// Who works and who looks for work, by nation, and who of them has looked for a year.
+fn append_work(text: &mut String, page: &NationsPage) {
+    text.push_str("\nWHO WORKS AND WHO IS SHUT OUT\n");
+    for row in &page.nations {
+        let work = row.work;
+        let _ = write!(
+            text,
+            "{} · {} at work · {} looking for work",
+            name(row),
+            people(work.at_work),
+            people(work.looking)
+        );
+        if work.shut_out > 0 {
+            let _ = write!(text, " · {} of them for a year", people(work.shut_out));
+        }
+        text.push('\n');
+    }
+    let sum = |of: fn(&NationRow) -> u64| page.nations.iter().map(of).sum::<u64>();
+    let (shut_out, record) = (
+        sum(|row| row.work.shut_out),
+        sum(|row| row.work.shut_out_with_record),
+    );
+    if shut_out > 0 {
+        let _ = writeln!(
+            text,
+            "{} have looked for a year. {} of them have a prison record.",
+            people(shut_out),
+            people(record)
+        );
+    }
+}
+
+/// How many of a hundred others an employer treats as it does a hundred of these.
+fn of_a_hundred(bps: u64) -> u64 {
+    (bps + 50) / 100
+}
+
+/// Whom employers turn away and let go more often than others, with where the shipped figures come from.
+fn append_employers(text: &mut String, page: &NationsPage) {
+    let mut lines = Vec::new();
+    for row in &page.nations {
+        let work = row.work;
+        if work.called_bps < ORDINARY {
+            lines.push(format!(
+                "{} · 100 who apply are called back as often as {} others",
+                name(row),
+                of_a_hundred(work.called_bps)
+            ));
+        }
+        if work.let_go_bps > ORDINARY {
+            lines.push(format!(
+                "{} · 100 at work are let go as often as {} others",
+                name(row),
+                of_a_hundred(work.let_go_bps)
+            ));
+        }
+    }
+    let record = page
+        .nations
+        .iter()
+        .map(|row| row.work.called_with_record_bps);
+    if let Some(least) = record.min().filter(|least| *least < ORDINARY) {
+        lines.push(format!(
+            "People with a prison record · 100 who apply are called back as often as {} without one",
+            of_a_hundred(least)
+        ));
+    }
+    if lines.is_empty() {
+        return;
+    }
+    text.push_str("\nWHOM EMPLOYERS TURN AWAY\n");
+    for line in lines {
+        text.push_str(&line);
+        text.push('\n');
+    }
+    if page
+        .nations
+        .iter()
+        .any(|row| (row.key.as_str(), row.work.called_bps) == SHIPPED)
+    {
+        text.push_str(SOURCES);
+    }
+}
+
 fn append_hours(text: &mut String, page: &NationsPage) {
     text.push_str("\nHOURS AGAINST THE BOSSES, THE LANDLORDS AND THE POLICE\n");
     let mut any = false;
@@ -155,6 +251,8 @@ fn body(page: &NationsPage) -> String {
     for row in &page.nations {
         append_nation(&mut text, row);
     }
+    append_work(&mut text, page);
+    append_employers(&mut text, page);
     append_hours(&mut text, page);
     text
 }

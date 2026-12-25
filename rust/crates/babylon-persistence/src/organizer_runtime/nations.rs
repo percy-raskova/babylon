@@ -32,6 +32,27 @@ pub struct NationRow {
     /// What the settler program took from its people, in millionths of the currency unit.
     pub taken_micros: i64,
     pub paid_micros: i64,
+    pub work: NationWorkRow,
+}
+
+/// A nation's people in the county's labor force, and how often employers call them back and let them go (ADR482).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NationWorkRow {
+    pub at_work: u64,
+    pub looking: u64,
+    /// Those of them who have looked for work for a year or longer.
+    pub shut_out: u64,
+    /// Those at work or looking who have a prison record.
+    pub with_record: u64,
+    /// Those shut out for the year who have one.
+    pub shut_out_with_record: u64,
+    /// How often one of them is called back beside someone nobody turns away, in ten-thousandths.
+    pub called_bps: u64,
+    /// How often one with a prison record is, beside one of the same nation without.
+    pub called_with_record_bps: u64,
+    /// How often one of them is let go beside anyone else.
+    pub let_go_bps: u64,
 }
 
 /// The settler program in the closed period.
@@ -74,7 +95,20 @@ fn nation(
         _ => None,
     }
     .ok_or(RuntimeSessionErrorCode::StorageRefused)?;
+    let [at_work, looking, shut_out, with_record, shut_out_with_record] = nations::BODY_WORK;
+    let [called, called_with_record, let_go, ..] = nations::BODY_CHANCES;
+    let work = NationWorkRow {
+        at_work: read(at_work)?,
+        looking: read(looking)?,
+        shut_out: read(shut_out)?,
+        with_record: read(with_record)?,
+        shut_out_with_record: read(shut_out_with_record)?,
+        called_bps: read(called)?,
+        called_with_record_bps: read(called_with_record)?,
+        let_go_bps: read(let_go)?,
+    };
     Ok(NationRow {
+        work,
         key: key.to_owned(),
         oppressed: read(nations::OPPRESSED)? > 0,
         settler: read(nations::SETTLER)? > 0,

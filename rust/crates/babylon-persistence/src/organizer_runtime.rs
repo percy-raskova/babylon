@@ -31,7 +31,7 @@ pub use abroad::{
 pub use collection_preview::OrganizerCollectionPreview;
 pub use holding::{Hold, HoldingCount, HoldingPage, HoldingSide};
 pub use land::{LandPage, LandPlace};
-pub use nations::{NationRow, NationsPage, SettlerProgramRow};
+pub use nations::{NationRow, NationWorkRow, NationsPage, SettlerProgramRow};
 pub use people_there::PeopleThere;
 pub use prisons::{PrisonOrganizing, PrisonRow, PrisonStanding, PrisonsPage};
 

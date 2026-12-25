@@ -60,6 +60,44 @@ pub(crate) fn advance_records(
     closing_period: u64,
     receipts: &[StaffingMemberReceipt],
 ) -> Result<()> {
+    rewrite_records(economy, closing_period, receipts, advance_layoffs)
+}
+
+/// Install the records the staffing in places worked out, since who left one list for another workplace is not in
+/// the member receipts. `kept` holds the members with a record, and none where nobody can have one.
+///
+/// # Errors
+/// As `advance_records`, and `PublicProgramInvariant` for a record of a member that cannot have one.
+pub(crate) fn install_records(
+    economy: &mut MonetaryCircuit,
+    closing_period: u64,
+    receipts: &[StaffingMemberReceipt],
+    kept: &[(StaffingMemberId, Vec<u64>)],
+) -> Result<()> {
+    let by_member: BTreeMap<_, _> = kept.iter().map(|row| (row.0, &row.1)).collect();
+    rewrite_records(economy, closing_period, receipts, |_, window, receipt| {
+        let cohorts = by_member
+            .get(&receipt.member.member_id())
+            .map_or(Vec::new(), |row| (*row).clone());
+        if cohorts.len() > window {
+            return Err(MaterialCircuitError::PublicProgramInvariant);
+        }
+        Ok(cohorts)
+    })?;
+    let installed = economy.financial.layoffs.iter().map(|row| row.member_id);
+    if !installed.eq(by_member.into_keys()) {
+        return Err(MaterialCircuitError::PublicProgramInvariant);
+    }
+    Ok(())
+}
+
+/// Write every record of layoffs anew, each member's by `next` from what it held, the window and its receipt.
+fn rewrite_records(
+    economy: &mut MonetaryCircuit,
+    closing_period: u64,
+    receipts: &[StaffingMemberReceipt],
+    next: impl Fn(&[u64], usize, &StaffingMemberReceipt) -> Result<Vec<u64>>,
+) -> Result<()> {
     let invalid = MaterialCircuitError::PublicProgramInvariant;
     let (recipients, window) = program_window(economy);
     let old = std::mem::take(&mut economy.financial.layoffs);
@@ -99,7 +137,7 @@ pub(crate) fn advance_records(
             }
             continue;
         };
-        let cohorts = advance_layoffs(
+        let cohorts = next(
             held.map_or(&[][..], |r| r.cohorts.as_slice()),
             window,
             receipt,
@@ -139,9 +177,56 @@ pub(crate) fn advance_layoffs(
     window: usize,
     receipt: &StaffingMemberReceipt,
 ) -> Result<Vec<u64>> {
-    let invalid = MaterialCircuitError::PublicProgramInvariant;
+    let mut next = aged(cohorts, window, receipt)?;
+    // (d) Hires take the newest covered first, then the uncovered, who have no cohort.
+    let mut hires = receipt.hires;
+    for cohort in &mut next {
+        let taken = hires.min(*cohort);
+        *cohort -= taken;
+        hires -= taken;
+    }
+    looking_only(next, receipt)
+}
+
+/// As `advance_layoffs`, for a world whose people look for work in their place (ADR494): in (d) hires take from every
+/// cohort, and from the uncovered, the part it has of the people looking, so that how long someone has looked and
+/// whether a benefit is left to them decide nothing.
+///
+/// # Errors
+/// As `advance_layoffs`.
+pub(crate) fn advance_layoffs_evenly(
+    cohorts: &[u64],
+    window: usize,
+    receipt: &StaffingMemberReceipt,
+) -> Result<Vec<u64>> {
+    let mut next = aged(cohorts, window, receipt)?;
+    let covered = sum(&next)?;
+    let uncovered = receipt
+        .closing_reserve
+        .checked_add(receipt.hires)
+        .and_then(|looking| looking.checked_sub(covered))
+        .ok_or(MaterialCircuitError::PublicProgramInvariant)?;
+    take_evenly(&mut next, uncovered, receipt.hires)?;
+    looking_only(next, receipt)
+}
+
+/// Take `persons` from the cohorts and the uncovered, each by the part it has of them all, by largest remainder.
+/// Returns how many of the uncovered it took; the cohorts are what is left of them.
+pub(crate) fn take_evenly(cohorts: &mut [u64], uncovered: u64, persons: u64) -> Result<u64> {
+    let mut looking = vec![uncovered];
+    looking.extend_from_slice(cohorts);
+    let shares = crate::staffing::proportional_shares(persons, &looking)
+        .map_err(|_| MaterialCircuitError::PublicProgramInvariant)?;
+    for (cohort, taken) in cohorts.iter_mut().zip(&shares[1..]) {
+        *cohort -= taken;
+    }
+    Ok(shares[0])
+}
+
+/// The cohorts after (a), (b) and (c) of `advance_layoffs`.
+fn aged(cohorts: &[u64], window: usize, receipt: &StaffingMemberReceipt) -> Result<Vec<u64>> {
     if window == 0 || window > MAX_LAYOFF_PERIODS {
-        return Err(invalid);
+        return Err(MaterialCircuitError::PublicProgramInvariant);
     }
     let mut next = cohorts.to_vec();
     // (a) The people who left the reserve unhired leave from the oldest end.
@@ -156,19 +241,17 @@ pub(crate) fn advance_layoffs(
     next.truncate(window);
     // (c) Separations start a new cohort at the front.
     next[0] = receipt.separations;
-    // (d) Hires take the newest covered first, then the uncovered, who have no cohort.
-    let mut hires = receipt.hires;
-    for cohort in &mut next {
-        let taken = hires.min(*cohort);
-        *cohort -= taken;
-        hires -= taken;
-    }
+    Ok(next)
+}
+
+/// (e) of `advance_layoffs`, and the refusal of a record that would exceed the closing reserve.
+fn looking_only(mut next: Vec<u64>, receipt: &StaffingMemberReceipt) -> Result<Vec<u64>> {
     // (e) Trailing zeros are dropped, and nobody is covered who is not looking.
     while next.last() == Some(&0) {
         next.pop();
     }
     if sum(&next)? > receipt.closing_reserve {
-        return Err(invalid);
+        return Err(MaterialCircuitError::PublicProgramInvariant);
     }
     Ok(next)
 }
@@ -224,7 +307,7 @@ pub(crate) fn layoff_due(
 
 #[cfg(test)]
 mod tests {
-    use super::{advance_layoffs, layoff_due};
+    use super::{advance_layoffs, advance_layoffs_evenly, layoff_due};
     use crate::{
         FinalDemandPrincipalId, SiteId, StaffingMemberBinding, StaffingMemberId,
         StaffingMemberReceipt, StaffingPoolId, UnitId,
@@ -275,6 +358,19 @@ mod tests {
     #[test]
     fn hires_take_the_newest_first() {
         assert_eq!(advance(&[3, 2], 7, (5, 4, 0)), [0, 0, 1]);
+    }
+
+    /// ADR494: a hundred look: fifty laid off a period ago, thirty three periods ago and twenty with no benefit left.
+    /// Where ten of them find work, a tenth of each do.
+    #[test]
+    fn in_a_place_hires_take_everyone_looking_alike() {
+        let evenly = |hires| {
+            advance_layoffs_evenly(&[50, 0, 30], 7, &receipt(100, hires, 0)).expect("it advances")
+        };
+        assert_eq!(evenly(0), [0, 50, 0, 30]);
+        assert_eq!(evenly(10), [0, 45, 0, 27]);
+        assert_eq!(evenly(50), [0, 25, 0, 15]);
+        assert_eq!(evenly(100), Vec::<u64>::new());
     }
 
     #[test]

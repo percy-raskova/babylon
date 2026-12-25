@@ -74,6 +74,14 @@ ADR474_no_raise_at_a_loss:
     region leaves at period 43. Without the rule the same start had its first
     break at 47.
 
+    WITH THE ORDERING REPAIR (ADR466) in, the first start again, 52 periods
+    under each rule. Work in the United States averages 161.9 million under
+    the old rule and 162.0 under this one, and 159.6 and 158.6 in period 52.
+    The worst period loses 0.7% and 0.8% of the people at work, the worst 26
+    periods 3.9% and 4.2%. The first region leaves at period 46 and 43. Africa
+    south of the Sahara isn't short of food under either, because the old
+    rule's shortage comes after period 60.
+
     NO STUTTER. A trade abroad held its pay for a single period between two
     raises 32 times under the old rule (in 59 periods) and 29 under this one (in
     66) from the first start, 62 and 20 (in 68 each) from the second.

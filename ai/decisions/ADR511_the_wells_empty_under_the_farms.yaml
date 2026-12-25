@@ -102,6 +102,14 @@ ADR511_the_wells_empty_under_the_farms:
     six regions break away in both, the first at period 34 on this branch's
     settings for police abroad, which #1391 changes.
 
+    A SECOND START agrees, played on this branch with dev 1125cb84e. At
+    period 52 Texas has 97.2% of its well water left, California 98.1%,
+    Kansas 98.2%, Colorado 98.6% and New Mexico 99.0%. 159.6 million are at
+    work against 159.5 without falling wells, never more than 0.46% apart.
+    The worst turn is -0.6% against -0.5% and the worst year -2.7% against
+    -2.5%. Africa south of the Sahara breaks away first in both, at period 47
+    and at 48, and Mexico the period after. Peak memory is 6.3 GB against 6.2.
+
     OVER A WHOLE GAME, by estimate at the opening's work: after 260 periods,
     twenty years, California has 91% of its water left and has lost 2.2% of
     its harvest, New Mexico 0.7%, Texas 0.6%, and the others under 0.4%. So

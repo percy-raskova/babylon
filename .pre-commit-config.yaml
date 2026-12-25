@@ -350,7 +350,7 @@ repos:
         exclude: '^\.codex/host/'
 
   - repo: https://github.com/hadolint/hadolint
-    rev: v2.15.1
+    rev: v2.17.0
     hooks:
       - id: hadolint-docker
         files: 'Dockerfile'

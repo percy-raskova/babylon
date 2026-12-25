@@ -9,7 +9,8 @@ use super::place::Place;
 use super::reducer::NavigationSet;
 use super::snapshot::NavigationSnapshot as At;
 use super::state::{
-    ClassesRail, Launch, MapRail, OrganizerInspector, ProductionRail, TitleMenu, Workspace,
+    ClassesPlate, ClassesRail, Launch, MapRail, OrganizerInspector, ProductionRail, TitleMenu,
+    Workspace,
 };
 use super::support;
 use super::view::Navigation;
@@ -176,6 +177,37 @@ fn a_rail_is_forgotten_when_its_workspace_is_left() {
         world.run_schedule(StateTransition);
         assert_eq!(support::position(&app), At::in_game_at(closed));
     }
+}
+
+#[test]
+fn the_plate_turns_over_and_back_and_is_forgotten_when_its_workspace_is_left() {
+    let plate = |app: &App| {
+        app.world()
+            .get_resource::<State<ClassesPlate>>()
+            .map(|plate| *plate.get())
+    };
+    let mut app = support::navigation_app();
+    support::put_at(&mut app, At::in_game());
+    assert_eq!(plate(&app), None, "no other workspace has the plate");
+    let classes = At::in_game_at(Place::Classes(ClassesRail::History));
+    support::put_at(&mut app, classes);
+    assert_eq!(plate(&app), Some(ClassesPlate::Economy));
+    for side in [
+        ClassesPlate::Standing,
+        ClassesPlate::Economy,
+        ClassesPlate::Standing,
+    ] {
+        assert_eq!(
+            support::navigate(&mut app, Navigate::TurnPlate),
+            classes,
+            "turning the plate keeps the place and its rail"
+        );
+        assert_eq!(plate(&app), Some(side));
+    }
+    assert_eq!(support::refusals(&app), 0);
+    support::navigate(&mut app, Navigate::Show(Place::MAP));
+    support::navigate(&mut app, Navigate::Show(Place::CLASSES));
+    assert_eq!(plate(&app), Some(ClassesPlate::Economy));
 }
 
 #[test]

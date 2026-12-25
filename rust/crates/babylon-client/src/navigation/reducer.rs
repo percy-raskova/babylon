@@ -9,7 +9,7 @@ use super::god_mode::GodMode;
 use super::intent::Navigate;
 use super::place::Place;
 use super::snapshot::NavigationSnapshot;
-use super::state::Perspective;
+use super::state::{ClassesPlate, Perspective};
 use super::table::{self, Move, SessionFacts};
 use crate::observer::ObserverSession;
 use crate::observer_title;
@@ -153,6 +153,12 @@ fn write_next_states(world: &mut World, step: Move) {
     set_next(world, step.launch);
     set_next(world, step.overlay);
     set_next(world, step.popover);
+    if step.turn_plate {
+        let turned = world
+            .get_resource::<State<ClassesPlate>>()
+            .map(|plate| plate.get().turned());
+        set_next(world, turned);
+    }
     if let Some(place) = step.place {
         set_next(world, Some(place.workspace()));
         match place {

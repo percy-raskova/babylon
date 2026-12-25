@@ -21,9 +21,9 @@ mod counties;
 
 pub use class_graph::{
     ClassLink, ClassLinkTarget, ClassNode, ClassOrientation, ClassRelation, ClassSurvival,
-    CountyClassGraph, MovementStanding, OtherOwners, OwnerNode, OwnersAggregate, PublicClassGraph,
-    PublicClassLink, PublicLinkTarget, SurvivalWeighing, WorkforceGroup, WorkforceGroupKey,
-    WorkplacePlacement, NAMED_OWNERS, PUBLIC_UNITS,
+    CountyClassGraph, HouseholdGroup, HouseholdTie, MovementStanding, OtherOwners, OwnerNode,
+    OwnersAggregate, PublicClassGraph, PublicClassLink, PublicLinkTarget, SurvivalWeighing,
+    WorkforceGroup, WorkforceGroupKey, WorkplacePlacement, NAMED_OWNERS, PUBLIC_UNITS,
 };
 
 pub use company_decision::CompanyDecisionReport;

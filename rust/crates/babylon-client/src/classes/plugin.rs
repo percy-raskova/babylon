@@ -2,7 +2,7 @@
 
 use bevy::prelude::*;
 
-use super::{drawn, labels, mapping, scene, tooltip};
+use super::{drawn, labels, mapping, scene, tooltip, wells};
 use crate::atlas::CountyAtlas;
 use crate::class_graph;
 use crate::class_graph::read::WAYNE_FIPS;
@@ -28,6 +28,8 @@ pub(crate) const OPEN_LABEL: &str = "Classes [G]";
 pub enum ClassesCommand {
     /// Enter the workspace.
     Open,
+    /// Turn its plate over: the county's body, or where its people stand.
+    Turn,
     /// Open the wiki page of this class of the county the workspace shows (ADR354).
     OpenPage(ClassRelation),
 }
@@ -63,6 +65,7 @@ impl Plugin for ClassesPlugin {
         drawn::install(app);
         labels::install(app);
         tooltip::install(app);
+        wells::install(app);
     }
 }
 
@@ -83,10 +86,16 @@ fn inputs(
     mut commands: MessageWriter<ClassesCommand>,
 ) {
     if position.world_takes_input()
-        && !claim.is_some_and(|claim| claim.blocks_world_shortcuts())
+        // A focused button keeps Enter and Space alone, so a click on one takes no key away.
+        && !claim.is_some_and(|claim| claim.claimed(ENTRY_KEY))
         && keys.just_pressed(ENTRY_KEY)
     {
-        commands.write(ClassesCommand::Open);
+        // In the workspace the same key turns the plate over.
+        commands.write(if position.workspace() == Some(Workspace::Classes) {
+            ClassesCommand::Turn
+        } else {
+            ClassesCommand::Open
+        });
     }
 }
 
@@ -114,6 +123,9 @@ pub(super) fn navigate(
             ClassesCommand::Open => {
                 reach.enter(Workspace::Classes);
                 intents.write(Navigate::ClosePopover);
+            }
+            ClassesCommand::Turn => {
+                intents.write(Navigate::TurnPlate);
             }
             // The wiki page is a panel of the map's dossier rail, so the reducer is asked
             // for that place and the page for the class. The dossier behind the panel is the
@@ -199,6 +211,7 @@ mod tests {
         support as navigation, ClassesRail, NavigationSnapshot as At, Perspective, Place,
         PopoverKind,
     };
+    use crate::observer_focus::ObserverKeyboardClaim;
     use crate::observer_map3d::CLASSES_LAYER;
     use crate::observer_ui::{ObserverCommand, ObserverFeedback};
 
@@ -267,6 +280,23 @@ mod tests {
             .press(ENTRY_KEY);
         paused.update();
         assert_eq!(navigation::position(&paused), At::pause_menu());
+    }
+
+    #[test]
+    fn the_entry_key_answers_while_a_button_holds_the_focus_and_not_while_a_note_does() {
+        for (note, expected) in [(false, Place::CLASSES), (true, Place::MAP)] {
+            let mut app = app_at(At::in_game());
+            let mut claim = ObserverKeyboardClaim::focused();
+            if note {
+                claim.claim(ENTRY_KEY);
+            }
+            app.insert_resource(claim);
+            app.world_mut()
+                .resource_mut::<ButtonInput<KeyCode>>()
+                .press(ENTRY_KEY);
+            app.update();
+            assert_eq!(navigation::position(&app), At::in_game_at(expected));
+        }
     }
 
     #[test]

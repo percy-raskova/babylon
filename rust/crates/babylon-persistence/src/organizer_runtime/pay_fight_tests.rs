@@ -404,6 +404,13 @@ fn the_national_close_weighs_the_organizers_call_and_the_register_is_stored_whol
         SiteId::from_bytes(terms.site_id),
         UnitId::from_bytes(terms.unit_id)
     )));
+    let read = stored_and_read_back(&live, &authority, closed);
+    assert_eq!(read.canonical_bytes(), closed.canonical_bytes());
+    assert_eq!(read.pay_fight(), Some(section));
+    live.commit_prepared_and_publish(&mut CollectingSink::default(), candidate, |_, _| {
+        Ok::<_, &'static str>(ReplayCommitDisposition::Committed)
+    })
+    .expect("the close is kept");
     let page = super::contradictions::read(&live).expect("the contradictions read");
     let [workplaces] = page.owners.as_slice() else {
         panic!("one owner faces a call: {:?}", page.owners);
@@ -421,9 +428,6 @@ fn the_national_close_weighs_the_organizers_call_and_the_register_is_stored_whol
         .find(|option| option.act == SheetAct::GiveWay(terms))
         .expect("the owner may give way");
     assert_eq!(answer.barred, Some(Barred::CostsLessThanTheAsk));
-    let read = stored_and_read_back(&live, &authority, closed);
-    assert_eq!(read.canonical_bytes(), closed.canonical_bytes());
-    assert_eq!(read.pay_fight(), Some(section));
 }
 
 /// The game's foundation, closed one period with no choice of the organizer's standing.

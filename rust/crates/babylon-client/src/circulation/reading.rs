@@ -1,0 +1,417 @@
+//! The money and the work of one committed period, summed by place.
+
+use std::collections::BTreeMap;
+
+use babylon_kernel::economic_location::EconomicLocation;
+use babylon_kernel::geography::CountyGeoid;
+use babylon_persistence::money_journal::{CountryFlow, CountryMoney, Held, MoneyPurpose};
+use babylon_persistence::observer_reader::CountyBooks;
+use babylon_persistence::production_observation::ProductionSnapshot;
+
+/// What money that goes from one place to another is for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub(crate) enum Stream {
+    /// Goods and services, rent, and the debts of trade.
+    Trade,
+    /// Taxes, public pay and relief, and public debt.
+    Public,
+    /// Profits paid out to owners.
+    Profits,
+    /// Wages of people who work in another place than they live in.
+    Wages,
+}
+
+impl Stream {
+    pub(crate) const ALL: [Self; 4] = [Self::Trade, Self::Public, Self::Profits, Self::Wages];
+
+    const fn of(purpose: MoneyPurpose) -> Self {
+        match purpose {
+            MoneyPurpose::WagePayment => Self::Wages,
+            MoneyPurpose::OwnershipDistribution => Self::Profits,
+            MoneyPurpose::Tax
+            | MoneyPurpose::PublicTransfer
+            | MoneyPurpose::PublicDebtSale
+            | MoneyPurpose::PublicDebtInterest
+            | MoneyPurpose::PublicDebtRepayment => Self::Public,
+            _ => Self::Trade,
+        }
+    }
+
+    pub(crate) const fn name(self) -> &'static str {
+        match self {
+            Self::Trade => "in trade",
+            Self::Public => "in public money",
+            Self::Profits => "in profits",
+            Self::Wages => "in wages",
+        }
+    }
+}
+
+/// An amount of each stream, in millionths of a dollar.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Streams([u128; Stream::ALL.len()]);
+
+impl Streams {
+    pub(crate) const fn get(&self, stream: Stream) -> u128 {
+        self.0[stream as usize]
+    }
+
+    pub(crate) const fn add(&mut self, stream: Stream, amount: u128) {
+        let sum = &mut self.0[stream as usize];
+        *sum = sum.saturating_add(amount);
+    }
+
+    pub(crate) fn all(&self) -> u128 {
+        self.0
+            .iter()
+            .fold(0, |sum, amount| sum.saturating_add(*amount))
+    }
+}
+
+/// People at the workplaces of a place.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Workers {
+    pub(crate) employed: u64,
+    /// Looking for work.
+    pub(crate) reserve: u64,
+}
+
+impl Workers {
+    pub(crate) const fn all(self) -> u64 {
+        self.employed.saturating_add(self.reserve)
+    }
+}
+
+/// One place of the country, with what its businesses held and who worked there.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Standing {
+    pub(crate) cash: Held,
+    pub(crate) stock: Held,
+    /// What the goods sold in the period had cost.
+    pub(crate) sold: u128,
+    pub(crate) workers: Workers,
+}
+
+/// The money and the work of one period.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Reading {
+    /// What went from the first place to the second.
+    pub(crate) flows: BTreeMap<(EconomicLocation, EconomicLocation), Streams>,
+    /// The places of the country, by the county that names each.
+    pub(crate) places: BTreeMap<CountyGeoid, Standing>,
+    /// The territories, which have no counties on the map.
+    pub(crate) territories: BTreeMap<EconomicLocation, Standing>,
+    /// Which counties keep one set of books.
+    pub(crate) books: CountyBooks,
+    /// What companies that stand in no one place took in, and paid out.
+    pub(crate) companies: (u128, u128),
+}
+
+/// One end of a flow as the far side of a place sees it.
+pub(crate) type Far = BTreeMap<EconomicLocation, Streams>;
+
+impl Reading {
+    /// Sums the settled payments, the books and the staffing of a period.
+    pub(crate) fn of(
+        money: &CountryMoney,
+        books: CountyBooks,
+        production: &ProductionSnapshot,
+    ) -> Self {
+        let mut reading = Self {
+            books,
+            ..Self::default()
+        };
+        for flow in &money.flows {
+            reading.take(flow);
+        }
+        for row in &money.books {
+            if let Some(place) = reading.standing(row.place) {
+                (place.cash, place.stock, place.sold) = (row.cash, row.stock, row.sold);
+            }
+        }
+        let sites: BTreeMap<&str, EconomicLocation> = production
+            .sites
+            .iter()
+            .map(|site| (site.id.as_str(), site.location))
+            .collect();
+        for pool in &production.staffing_accounts {
+            let place = sites
+                .get(pool.site_id.as_str())
+                .and_then(|place| reading.standing(*place));
+            if let Some(Standing { workers, .. }) = place {
+                workers.employed = workers.employed.saturating_add(pool.employed);
+                workers.reserve = workers.reserve.saturating_add(pool.reserve);
+            }
+        }
+        reading
+    }
+
+    /// Where the sums of a place go; `None` for a region abroad, whose own books are not told.
+    fn standing(&mut self, place: EconomicLocation) -> Option<&mut Standing> {
+        match place {
+            EconomicLocation::County(county) => {
+                Some(self.places.entry(county.geoid()).or_default())
+            }
+            EconomicLocation::Dependency(_) => Some(self.territories.entry(place).or_default()),
+            EconomicLocation::Foreign(_) => None,
+        }
+    }
+
+    fn take(&mut self, flow: &CountryFlow) {
+        let amount = flow.amount_micros;
+        match (flow.from, flow.to) {
+            (Some(from), Some(to)) if from != to => self
+                .flows
+                .entry((from, to))
+                .or_default()
+                .add(Stream::of(flow.purpose), amount),
+            (None, Some(_)) => self.companies.1 = self.companies.1.saturating_add(amount),
+            (Some(_), None) => self.companies.0 = self.companies.0.saturating_add(amount),
+            _ => {}
+        }
+    }
+
+    /// All that went from one place to another, by what it was for.
+    pub(crate) fn crossed(&self) -> Streams {
+        let mut all = Streams::default();
+        for streams in self.flows.values() {
+            for stream in Stream::ALL {
+                all.add(stream, streams.get(stream));
+            }
+        }
+        all
+    }
+
+    /// The country's places and its territories as one.
+    pub(crate) fn country(&self) -> Standing {
+        self.places.values().chain(self.territories.values()).fold(
+            Standing::default(),
+            |mut all, place| {
+                for (sum, held) in [(&mut all.cash, place.cash), (&mut all.stock, place.stock)] {
+                    sum.opening = sum.opening.saturating_add(held.opening);
+                    sum.closing = sum.closing.saturating_add(held.closing);
+                }
+                all.sold = all.sold.saturating_add(place.sold);
+                let workers = &mut all.workers;
+                workers.employed = workers.employed.saturating_add(place.workers.employed);
+                workers.reserve = workers.reserve.saturating_add(place.workers.reserve);
+                all
+            },
+        )
+    }
+
+    /// What came into a place and what left it, by the other end.
+    pub(crate) fn both_ways(&self, place: CountyGeoid) -> (Far, Far) {
+        let here = |end: EconomicLocation| matches!(end, EconomicLocation::County(county) if county.geoid() == place);
+        let (mut into, mut out) = (Far::new(), Far::new());
+        for ((from, to), streams) in &self.flows {
+            if here(*to) {
+                into.insert(*from, *streams);
+            } else if here(*from) {
+                out.insert(*to, *streams);
+            }
+        }
+        (into, out)
+    }
+}
+
+/// How many periods of the sales of this one a stock lasts; `None` where nothing was sold.
+pub(crate) fn lasts(stock: u128, sold: u128) -> Option<f32> {
+    (sold > 0).then(|| ratio(stock, sold))
+}
+
+/// One amount in another, to draw with.
+#[allow(
+    clippy::cast_precision_loss,
+    clippy::cast_possible_truncation,
+    reason = "a share to draw with needs three digits"
+)]
+pub(crate) fn ratio(part: u128, whole: u128) -> f32 {
+    if whole == 0 {
+        0.0
+    } else {
+        (part as f64 / whole as f64) as f32
+    }
+}
+
+/// An amount in billions of dollars, to draw with.
+pub(crate) fn billions(micros: u128) -> f32 {
+    ratio(micros, 1_000_000_000_000_000)
+}
+
+#[cfg(test)]
+pub(crate) mod support {
+    use super::*;
+
+    pub(crate) fn county(code: &str) -> CountyGeoid {
+        CountyGeoid::try_from(code).expect("a county")
+    }
+
+    pub(crate) fn place(key: &str) -> EconomicLocation {
+        key.parse().expect("a place")
+    }
+
+    pub(crate) const BILLION: u128 = 1_000_000_000_000_000;
+
+    fn flow(
+        from: Option<&str>,
+        to: Option<&str>,
+        purpose: MoneyPurpose,
+        billions: u128,
+    ) -> CountryFlow {
+        CountryFlow {
+            from: from.map(place),
+            to: to.map(place),
+            purpose,
+            reference: None,
+            amount_micros: billions * BILLION,
+        }
+    }
+
+    /// Wayne, Cook and Los Angeles, with Canada.
+    pub(crate) fn money() -> CountryMoney {
+        let (wayne, cook, angeles) = ("county:26163", "county:17031", "county:06037");
+        CountryMoney {
+            flows: vec![
+                flow(Some(wayne), Some(wayne), MoneyPurpose::WagePayment, 9),
+                flow(Some(wayne), Some(cook), MoneyPurpose::DeliverySettlement, 3),
+                flow(Some(wayne), Some(cook), MoneyPurpose::Tax, 1),
+                flow(Some(cook), Some(wayne), MoneyPurpose::PublicTransfer, 2),
+                flow(
+                    Some(cook),
+                    Some(angeles),
+                    MoneyPurpose::OwnershipDistribution,
+                    4,
+                ),
+                flow(
+                    Some("foreign:canada"),
+                    Some(wayne),
+                    MoneyPurpose::DeliverySettlement,
+                    5,
+                ),
+                flow(Some(cook), None, MoneyPurpose::OwnershipDistribution, 7),
+                flow(None, Some(angeles), MoneyPurpose::OwnershipDistribution, 6),
+            ],
+            books: [
+                (wayne, 4, 2, 1),
+                (cook, 8, 9, 3),
+                ("foreign:canada", 50, 50, 9),
+            ]
+            .map(
+                |(key, opening, closing, stock)| babylon_persistence::money_journal::PlaceBooks {
+                    place: place(key),
+                    cash: Held {
+                        opening: opening * BILLION,
+                        closing: closing * BILLION,
+                    },
+                    stock: Held {
+                        opening: stock * BILLION,
+                        closing: BILLION,
+                    },
+                    sold: 2 * BILLION,
+                },
+            )
+            .to_vec(),
+        }
+    }
+
+    pub(crate) fn books() -> CountyBooks {
+        let own = ["26163", "17031", "06037"].map(|code| (county(code), county(code)));
+        let shared =
+            [("26125", "26163"), ("26099", "26163")].map(|(code, hub)| (county(code), county(hub)));
+        CountyBooks::of(own.into_iter().chain(shared)).expect("the books")
+    }
+
+    /// The reading of [`money`], with people at work in Wayne.
+    pub(crate) fn reading() -> Reading {
+        let mut reading = Reading {
+            books: books(),
+            ..Reading::default()
+        };
+        let money = money();
+        for flow in &money.flows {
+            reading.take(flow);
+        }
+        for row in &money.books {
+            if let Some(standing) = reading.standing(row.place) {
+                *standing = Standing {
+                    cash: row.cash,
+                    stock: row.stock,
+                    sold: row.sold,
+                    workers: Workers {
+                        employed: 900_000,
+                        reserve: 100_000,
+                    },
+                };
+            }
+        }
+        reading
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::support::{self, BILLION};
+    use super::*;
+
+    #[test]
+    fn money_between_two_places_is_summed_by_what_it_was_for() {
+        let reading = support::reading();
+        let of = |from, to| reading.flows[&(support::place(from), support::place(to))];
+        let out = of("county:26163", "county:17031");
+        assert_eq!(out.get(Stream::Trade), 3 * BILLION);
+        assert_eq!(out.get(Stream::Public), BILLION);
+        assert_eq!(out.all(), 4 * BILLION);
+        let crossed = reading.crossed();
+        assert_eq!(crossed.get(Stream::Trade), 8 * BILLION);
+        assert_eq!(crossed.get(Stream::Public), 3 * BILLION);
+        assert_eq!(crossed.get(Stream::Profits), 4 * BILLION);
+        // Wages stay where they are paid until somebody lives elsewhere.
+        assert_eq!(crossed.get(Stream::Wages), 0);
+    }
+
+    #[test]
+    fn companies_in_no_one_place_are_told_apart_and_flow_nowhere() {
+        let reading = support::reading();
+        assert_eq!(reading.companies, (7 * BILLION, 6 * BILLION));
+        assert_eq!(reading.crossed().all(), 15 * BILLION);
+    }
+
+    #[test]
+    fn a_place_knows_who_paid_it_and_whom_it_paid() {
+        let (into, out) = support::reading().both_ways(support::county("26163"));
+        let ends = |far: &Far| far.keys().map(ToString::to_string).collect::<Vec<_>>();
+        assert_eq!(ends(&into), ["county:17031", "foreign:canada"]);
+        assert_eq!(ends(&out), ["county:17031"]);
+    }
+
+    #[test]
+    fn the_country_is_its_places_without_the_regions_abroad() {
+        let country = support::reading().country();
+        assert_eq!(country.cash.opening, 12 * BILLION);
+        assert_eq!(country.cash.closing, 11 * BILLION);
+        assert_eq!(country.workers.all(), 2_000_000);
+    }
+
+    #[test]
+    fn a_territory_counts_with_the_country_and_a_region_abroad_does_not() {
+        let mut reading = support::reading();
+        let before = reading.country();
+        assert!(reading.standing(support::place("foreign:canada")).is_none());
+        let island = reading
+            .standing(support::place("dependency:630"))
+            .expect("a territory holds its own");
+        island.cash.closing = BILLION;
+        assert_eq!(
+            reading.country().cash.closing,
+            before.cash.closing + BILLION
+        );
+        assert_eq!(reading.places.len(), 2);
+    }
+
+    #[test]
+    fn a_stock_lasts_as_many_periods_as_the_sales_it_covers() {
+        assert_eq!(lasts(3 * BILLION, 2 * BILLION), Some(1.5));
+        assert_eq!(lasts(BILLION, 0), None);
+    }
+}

@@ -120,24 +120,20 @@ pub(super) fn control_visible(
     }
 }
 
-/// The landlord's name, as the campaign captured it.
+/// The landlord's name as the campaign captured it, for the inside of a sentence, where a name that opens with "The"
+/// goes on in lower case.
 pub(super) fn landlord_name(view: &OrganizerView, landlord: u64) -> String {
     view.county_landlords
         .iter()
         .find(|row| row.landlord == landlord)
         .map_or_else(
             || "a landlord of the county".into(),
-            |row| row.label.clone(),
+            |row| {
+                row.label
+                    .strip_prefix("The ")
+                    .map_or_else(|| row.label.clone(), |rest| format!("the {rest}"))
+            },
         )
-}
-
-/// The same inside a sentence, where a name that opens with "The" goes on in lower case.
-fn name_within(view: &OrganizerView, landlord: u64) -> String {
-    let name = landlord_name(view, landlord);
-    match name.strip_prefix("The ") {
-        Some(rest) => format!("the {rest}"),
-        None => name,
-    }
 }
 
 /// The homes that must pay for a landlord to meet its lender, at the rent its tenants pay.
@@ -370,10 +366,20 @@ fn newly_met(view: &OrganizerView, landlord: u64) -> bool {
 /// tenants. So a strike we have called is not named again until we meet them again, and an old meeting keeps
 /// nothing else off the home screen.
 pub(super) fn ready_committee(view: &OrganizerView) -> Option<String> {
+    let row = ready(view)?;
+    Some(format!(
+        "{} of {} at {} are in the tenants' committee. As things stand, the landlord has to give way if they all hold back rent. We can call a rent strike.",
+        human_numbers::grouped(u128::from(row.organized)),
+        homes(row.let_homes),
+        landlord_name(view, row.landlord)
+    ))
+}
+
+fn ready(view: &OrganizerView) -> Option<&OrganizerLandlord> {
     if view.landlords.iter().any(|row| row.striking > 0) {
         return None;
     }
-    let row = view.landlords.iter().find(|row| {
+    view.landlords.iter().find(|row| {
         let call = OrganizerChoice::CallRentStrike {
             landlord: row.landlord,
         };
@@ -382,34 +388,15 @@ pub(super) fn ready_committee(view: &OrganizerView) -> Option<String> {
             && row
                 .homes_to_win
                 .is_some_and(|needed| row.organized >= needed)
-    })?;
-    Some(format!(
-        "{} of {} at {} are in the tenants' committee. As things stand, the landlord has to give way if they all hold back rent. We can call a rent strike.",
-        human_numbers::grouped(u128::from(row.organized)),
-        homes(row.let_homes),
-        name_within(view, row.landlord)
-    ))
+    })
 }
 
 /// Whose tenants to meet, in the home screen's words: those of the landlord whose committee lacks the fewest homes
 /// to make it give way. None before the first period closes, while a rent strike of ours stands, and once a
 /// committee is large enough, which [`ready_committee`] says.
 pub(super) fn whom_to_meet(view: &OrganizerView) -> Option<String> {
-    if view.landlords.iter().any(|row| row.striking > 0) || ready_committee(view).is_some() {
-        return None;
-    }
-    let (row, needed) = view
-        .landlords
-        .iter()
-        .filter_map(|row| Some((row, row.homes_to_win?)))
-        .filter(|(row, needed)| {
-            let meet = OrganizerChoice::MeetTenants {
-                landlord: row.landlord,
-            };
-            row.organized < *needed && refusal(view, meet).is_none()
-        })
-        .min_by_key(|(row, needed)| (needed - row.organized, row.landlord))?;
-    let name = name_within(view, row.landlord);
+    let (row, needed) = to_meet(view)?;
+    let name = landlord_name(view, row.landlord);
     let gives_way = format!(
         "{} of its {} hold back rent, the landlord has to give way.",
         human_numbers::grouped(u128::from(needed)),
@@ -423,6 +410,22 @@ pub(super) fn whom_to_meet(view: &OrganizerView) -> Option<String> {
             homes(row.organized)
         )
     })
+}
+
+fn to_meet(view: &OrganizerView) -> Option<(&OrganizerLandlord, u64)> {
+    if view.landlords.iter().any(|row| row.striking > 0) || ready(view).is_some() {
+        return None;
+    }
+    view.landlords
+        .iter()
+        .filter_map(|row| Some((row, row.homes_to_win?)))
+        .filter(|(row, needed)| {
+            let meet = OrganizerChoice::MeetTenants {
+                landlord: row.landlord,
+            };
+            row.organized < *needed && refusal(view, meet).is_none()
+        })
+        .min_by_key(|(row, needed)| (needed - row.organized, row.landlord))
 }
 
 /// The news of homes as `view`'s period closed.
@@ -555,6 +558,28 @@ pub(super) struct LandlordRows {
     shown: Option<Shown>,
 }
 
+/// The landlords we can organize against, as their rows lie: the one we strike, or else the one that the home screen
+/// names, comes first, so that its controls are in sight.
+pub(super) fn listed(view: &OrganizerView) -> Vec<&OrganizerCountyLandlord> {
+    let mut rows: Vec<_> = view
+        .county_landlords
+        .iter()
+        .filter(|row| !row.many)
+        .collect();
+    let named = view
+        .landlords
+        .iter()
+        .find(|row| row.striking > 0)
+        .or_else(|| ready(view))
+        .or_else(|| to_meet(view).map(|(row, _)| row));
+    if let Some(at) =
+        named.and_then(|named| rows.iter().position(|row| row.landlord == named.landlord))
+    {
+        rows[..=at].rotate_right(1);
+    }
+    rows
+}
+
 /// The panel of rows, empty until a view names the county's landlords.
 pub(super) fn spawn_rows(body: &mut ChildSpawnerCommands) {
     body.spawn((
@@ -571,8 +596,9 @@ fn sync_rows(
     mut commands: Commands,
 ) {
     let shown = client.view.as_ref().map(|view| {
-        let rows = view.county_landlords.iter().filter(|row| !row.many);
-        let rows = rows.map(|row| (row.clone(), known(view, row.landlord).cloned()));
+        let rows = listed(view)
+            .into_iter()
+            .map(|row| (row.clone(), known(view, row.landlord).cloned()));
         (view.contact_hours, rows.collect::<Vec<_>>())
     });
     for (panel, mut rows) in &mut panels {

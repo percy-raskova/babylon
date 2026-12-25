@@ -1,3 +1,5 @@
+# FROZEN on 2026-12-24. Add nothing here: an ADR needs its own file and no entry.
+# Ask `python3 tools/decisions.py about <topic>`.
 meta:
   version: 1.136.0
   updated: '2026-12-19'
@@ -76,7 +78,7 @@ meta:
   # ADR430 = homes, rent and evictions in Wayne (mainline; ADR430 to ADR439 are this work's).
   # ADR395 = the dependencies' ways out when a maker is short, ADR403 = their food aid and pensions, ADR404 = food
   # stamps, ADR405 = goods go the way that costs least,
-  # ADR470 = fuel by pipeline and to every place (PER-405).
+  # ADR470 = fuel by pipeline and to every place, ADR472 = when a public office cuts pay (PER-405).
   # ADR465 = the whole game on a computer with 16 GB of memory (mainline).
   # ADR450-459 = jails and prisons, claimed 2026-12-23.
   # ADR467 = the stored world writes each name once (mainline).
@@ -92,6 +94,11 @@ decisions:
     status: accepted
     date: '2026-12-24'
     file: ADR433_rent_is_on_its_way_when_the_game_opens.yaml
+  ADR434_the_engine_counts_what_a_rent_strike_takes:
+    title: The engine counts how many homes a rent strike takes to win, by playing it out, and the home screen says whose tenants to meet from the first turns
+    status: accepted
+    date: '2026-12-24'
+    file: ADR434_the_engine_counts_what_a_rent_strike_takes.yaml
   ADR467_a_saved_world_writes_each_name_once:
     title: A saved world writes each name once, so the game's graph takes under a sixth of the room it did and class rules and nation have space to grow
     status: accepted
@@ -142,6 +149,11 @@ decisions:
     status: accepted
     date: '2026-12-23'
     file: ADR408_aid_is_weighed_at_what_the_goods_cost_to_supply.yaml
+  ADR472_a_public_office_cuts_pay_when_its_public_body_left_it_short:
+    title: A public office has no loss of its own to cut pay for; it cuts only where its public body paid less than its grants asked for
+    status: accepted
+    date: '2026-12-24'
+    file: ADR472_a_public_office_cuts_pay_when_its_public_body_left_it_short.yaml
   ADR470_fuel_goes_by_pipe_and_reaches_every_place:
     title: Fuel and ore go by pipeline and tanker as well as by rail and barge, and into a place none of those reaches they go as ordinary freight
     status: accepted

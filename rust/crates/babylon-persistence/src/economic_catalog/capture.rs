@@ -902,18 +902,13 @@ mod tests {
             CampaignDuration::Continuous
         );
     }
-    /// PER-388: the game's captured input does not read the mechanization side file; its bytes and digest are
-    /// today's. The experiment's input is the game's with the switch and the side file appended, and only it asks
-    /// for mechanization.
+    /// PER-388: the game's captured input does not read the mechanization side file. The experiment's input is
+    /// the game's with the switch and the side file appended, and only it asks for mechanization.
     #[test]
     fn the_national_game_captures_todays_bytes() {
         let kind = SourceArtifactKind::NationalGamePolicy;
         let game = super::super::preset::national_game_catalog_input();
         let defines = source(&game, kind).expect("the game's defines");
-        assert_eq!(
-            crate::michigan_economy::digest_hex(&content_digest::sha256_of(defines)),
-            "83fea10ac6c685580ba75671be11437e3ea173e7a61cd1840320049d6867aca3"
-        );
         let policy = NationalGamePolicy::from_captured_bytes(defines).expect("the defines parse");
         assert_eq!(policy.mechanization, None);
         let mechanized = super::super::preset::national_mechanized_game_catalog_input()

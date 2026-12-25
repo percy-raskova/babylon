@@ -2,18 +2,11 @@
 
 <!-- vale off -->
 
-This file lists every settled design ruling, one line each, with its source and
-date. Before you propose a design, or ask the Director a question, search this
-file for the topic (`rg -i '<topic>' ai/decisions/LEDGER.md`), then read the
-record it points to, then check git history for an earlier implementation
-(section 4). Bring the Director only what this file and history leave open. If
-two lines here disagree, the later one governs unless a line says otherwise;
-say which two you found.
-
-Keep it current: add a line in the same PR that records a new ruling. A ruling
-with an ADR needs no hand-written line; section 5 is generated from
-`ai/decisions/index.yaml` by `mise run decisions:ledger`, and
-`mise run check:decisions-ledger` fails in CI when it is stale.
+**Frozen on 2026-12-24. Add nothing here.** Every row of sections 1 to 1.2 is a
+file of its own in `ai/decisions/rulings/`, and `python3 tools/decisions.py
+about <topic>` answers from those files and the ADRs. This file stays as it was
+until the old records move, for the links that name it. Section 4, on deleted
+code, is still the place to look.
 
 ## 1. Rulings recorded outside an ADR
 
@@ -196,6 +189,7 @@ see how much.
 | [ADR521](ADR521_three_counts_say_who_holds_the_county.yaml) | 2026-12-24 | accepted | Three counts say who holds the organization's county, shown on the World map and changing nothing |  |
 | [ADR520](ADR520_the_map_opens_a_state_and_goes_back.yaml) | 2026-12-24 | accepted | The World map shows the country by state, a press opens a state by county, and one step leads back |  |
 | [ADR500](ADR500_the_other_side_of_the_class_plate.yaml) | 2026-12-24 | accepted | The other side of the class plate shows where a county's people stand, who pulls them and who they work beside, and computes nothing of its own |  |
+| [ADR472](ADR472_a_public_office_cuts_pay_when_its_public_body_left_it_short.yaml) | 2026-12-24 | accepted | A public office has no loss of its own to cut pay for; it cuts only where its public body paid less than its grants asked for |  |
 | [ADR470](ADR470_fuel_goes_by_pipe_and_reaches_every_place.yaml) | 2026-12-24 | accepted | Fuel and ore go by pipeline and tanker as well as by rail and barge, and into a place none of those reaches they go as ordinary freight |  |
 | [ADR468](ADR468_a_rule_reads_whose_number_it_says_and_counts_whole_people.yaml) | 2026-12-24 | accepted | A rule says whose number it reads inside a loop, an int field takes whole numbers alone, and nobody offers a question that no one may answer |  |
 | [ADR467](ADR467_a_saved_world_writes_each_name_once.yaml) | 2026-12-24 | accepted | A saved world writes each name once, so the game's graph takes under a sixth of the room it did and class rules and nation have space to grow |  |
@@ -205,6 +199,7 @@ see how much.
 | [ADR450](ADR450_people_held_are_counted_once.yaml) | 2026-12-23 | accepted | Jails and prisons are workplaces that public agencies hold, and everyone held is counted once as they come and go |  |
 | [ADR441](ADR441_members_tend_common_land.yaml) | 2026-12-23 | accepted | Members can tend common land, where an hour of theirs undoes the wear of an hour of farm work and grows food for neighbors who go without |  |
 | [ADR440](ADR440_farming_wears_the_soil.yaml) | 2026-12-23 | accepted | Farms stand on land that somebody holds, working it harder than it can bear wears it out, part of that for good, and worn soil makes the same food take more hours |  |
+| [ADR434](ADR434_the_engine_counts_what_a_rent_strike_takes.yaml) | 2026-12-24 | accepted | The engine counts how many homes a rent strike takes to win, by playing it out, and the home screen says whose tenants to meet from the first turns |  |
 | [ADR433](ADR433_rent_is_on_its_way_when_the_game_opens.yaml) | 2026-12-24 | accepted | The game opens with the rent of the period before in the owners' hands, and a landlord's reserve is its own money |  |
 | [ADR430](ADR430_wayne_has_landlords_tenants_and_evictions.yaml) | 2026-12-23 | accepted | Wayne County has landlords, tenants and rent on the game's graph, a home is lost by the law's own steps, and tenants can organize and strike |  |
 | [ADR420](ADR420_one_ontology_for_actors_acts_and_contradictions.yaml) | 2026-12-23 | accepted | Two kinds of actor, organizations and groups, act through one record that memory, the database and the cards share; a business acts through its owner, and contradictions are measured inside organizations too |  |

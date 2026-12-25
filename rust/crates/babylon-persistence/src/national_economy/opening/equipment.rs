@@ -1033,7 +1033,7 @@ fn policies(
             sourcing.network,
             (locations, cargo),
             actor,
-            supplier,
+            &[supplier],
         )?);
     }
     for maker in makers {

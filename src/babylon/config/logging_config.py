@@ -36,7 +36,7 @@ from babylon.config.log import ContextAwareFilter, JSONFormatter
 if TYPE_CHECKING:
     pass
 
-# Constants for log rotation (from logging-architecture.yaml spec)
+# Constants for log rotation
 MAIN_LOG_MAX_BYTES: int = 10_000_000  # 10MB
 MAIN_LOG_BACKUP_COUNT: int = 5  # 50MB total
 

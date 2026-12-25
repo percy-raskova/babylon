@@ -73,6 +73,8 @@ pub(super) fn spawn(commands: &mut Commands) {
                 crate::organizer::organize_cards::spawn(body);
                 crate::organizer::abroad_cards::spawn(body);
                 crate::organizer::prisons::spawn(body);
+                crate::organizer::tenant_cards::spawn(body);
+                crate::organizer::land_cards::spawn(body);
                 crate::organizer::meeting_cards::spawn(body);
                 crate::organizer::campaign_cards::spawn(body);
                 crate::organizer::fund_cards::spawn(body);
@@ -89,20 +91,20 @@ pub(super) fn spawn(commands: &mut Commands) {
                 ));
                 crate::organizer::hearing::spawn_choices(body);
                 crate::organizer::county::spawn_roster(body);
-                crate::organizer::tenants::spawn_rows(body);
                 crate::organizer::government::spawn_rows(body);
-                crate::organizer::land::spawn_rows(body);
                 body.spawn((ui::column(), DetailControls(OrganizerInspector::Evidence)))
                     .with_children(|controls| {
-                        ui::button(controls, "Report Archive", OrganizerAction::ArchiveReport);
-                        ui::button(
-                            controls,
-                            "Plan help from this report",
-                            OrganizerAction::DraftFromReport,
-                        );
-                        neighbor(controls, ReportDirection::Previous);
-                        neighbor(controls, ReportDirection::Next);
+                        controls.spawn(ui::row()).with_children(|sides| {
+                            neighbor(sides, ReportDirection::Previous);
+                            neighbor(sides, ReportDirection::Next);
+                        });
                         controls.spawn(ui::row()).with_children(|buttons| {
+                            ui::button(
+                                buttons,
+                                "Plan help from this report",
+                                OrganizerAction::DraftFromReport,
+                            );
+                            ui::button(buttons, "Report Archive", OrganizerAction::ArchiveReport);
                             ui::button(
                                 buttons,
                                 "Keep it in my notes",
@@ -317,9 +319,10 @@ fn neighbor(parent: &mut ChildSpawnerCommands, direction: ReportDirection) {
     let next = direction == ReportDirection::Next;
     parent
         .spawn(Node {
-            width: percent(100),
+            width: percent(48),
             flex_shrink: 0.0,
             row_gap: px(3),
+            align_items: AlignItems::Start,
             ..ui::column()
         })
         .with_children(|line| {

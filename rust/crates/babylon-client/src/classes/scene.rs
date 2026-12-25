@@ -651,7 +651,7 @@ fn model(
             *model = ClassSceneModel {
                 scene: None,
                 fault: Some(format!(
-                    "The class hypergraph of Wayne County cannot be drawn: {error}."
+                    "This picture of Wayne County can't be drawn: {error}."
                 )),
                 revision,
             };

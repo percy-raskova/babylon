@@ -224,7 +224,8 @@ carry their names; `classes/callouts.rs` sets every other name at the side with 
 `classes/standing.rs` says what one reading holds and where each part goes, with no system in it, and
 `classes/wells.rs` draws it. A part is placed by a count and never by a force. Hang what you add under
 `WellsRoot`, which carries the scale, and name a group by its `Particle::id`: a new period replaces the
-parts, so an entity or an index does not last. `Navigate::TurnPlate` turns to the next side.
+parts, so an entity or an index does not last. Φ carries no figure there while
+`standing::CLASS_RULES_IN` is false, because its hours are to come from the class rules. `Navigate::TurnPlate` turns to the next side.
 
 **Its third side.** `ClassesPlate::Ties` shows what ties a place to every other (ADR522). `classes/ties.rs`
 holds the numbers, with no system in it, `classes/ties_read.rs` reads them (the payments first, the people
@@ -246,6 +247,9 @@ painter of your own.
 - Words on a board are `ui::text` in `theme::PAPER`, with `ObserverFontRole::Display` for a heading. A
   control is `ui::button`. Words on a printed sheet are `theme::PRINT`.
 - A reading that takes a sheet of its own takes an arm in `report_view.rs`, where the paper is chosen.
+- The button that opens a board goes on one of the four `SHELVES` of `organizer/board.rs`. A shelf with
+  no board to open hides its heading.
+- A group of a county's households is named by `household_names::plain`, and never by its budget's key.
 - A flow, a class or an owner in the class hypergraph takes its colour from `visuals::medium_colour`
   or `scene::class_colour`. A new medium takes a named colour in `observer_theme.rs`.
 - A colour that means something new is a token in `tokens.json`, and
@@ -586,9 +590,13 @@ Stage 3 built `Workspace`, its three rails and `Perspective`. These points say h
 - **The land** (ADR440, ADR441) is the reading `OrganizerInspector::Land`. The board's "The land"
   button opens it at the live period of a game whose farms stand on land. It answers "How much
   soil does farming leave us, and whose soil does this country eat from?" from the committed page
-  of the land. Its one control drafts the members' standing order: to tend common land, or back to
-  their workplaces. The hours they gave come from the organizer view, and the soil they put back
-  and the food they grew from the page.
+  of the land. `organizer/land_cards.rs` lays a card for common land, one for Michigan and the states
+  most worn, and one for each region abroad that is worn. Common land's card drafts the members'
+  standing order: to tend it, or back to their workplaces. The hours they gave come from the
+  organizer view, and the soil they put back and the food they grew from the page.
+- **Tenants and landlords** (ADR430, ADR434) is the reading `OrganizerInspector::Tenants`.
+  `organizer/tenant_cards.rs` lays a card for each landlord, one with a rent strike first and then
+  the one that lacks the fewest homes to win, with the orders its tenants can take now.
 - **The government** (ADR364, design G.3) is the reading `OrganizerInspector::Government`. The
   board's "Government" button opens it. It answers "Who holds the county, what law is in force
   over us, and what can our seats do this period?": each seat, each row of law by government

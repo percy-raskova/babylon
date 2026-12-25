@@ -111,4 +111,4 @@ See Also
 
 - :doc:`/concepts/george-jackson-model` - Consciousness bifurcation
 - :doc:`/concepts/imperial-rent` - Economic conditions affecting survival
-- :doc:`/reference/formulas` - Complete formula reference with examples
+- ``formulas`` - Complete formula reference with examples

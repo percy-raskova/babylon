@@ -50,11 +50,11 @@ fn forecast(lost_profit_micros: i128, employer_count_micros: i128) -> OrganizerS
     }
 }
 
-const fn buyers(county: i128, state: i128, country: i128, world: i128) -> Buyers {
+const fn buyers(near: i128, state: i128, home: i128, world: i128) -> Buyers {
     Buyers {
-        county,
+        county: near,
         state,
-        country,
+        country: home,
         world,
     }
 }

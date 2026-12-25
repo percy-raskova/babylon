@@ -197,26 +197,30 @@ pub(super) fn buyers(
     Some(bought)
 }
 
-/// The turns of a full stoppage after which the employer gives way to `ask`, counting `part` of its `whole` sales:
-/// that part of what stoppages have cost it this year, and of what each further turn would.
+/// The turns of a full stoppage after which the employer gives way to `ask`, counting only what each of `within` buys
+/// of the `whole`: that part of what stoppages have cost it this year, and of what each further turn would.
 fn turns_out(
     forecast: &OrganizerStrikeForecast,
     ask: &OrganizerStrikeAskForecast,
-    part: i128,
+    within: [i128; 4],
     whole: i128,
-) -> Option<Option<u16>> {
+) -> Option<[Option<u16>; 4]> {
     let needed = ask.year_of_ask_micros.checked_mul(whole)?;
-    for turns in 1..=YEAR {
-        let cost = forecast
-            .lost_profit_micros
-            .checked_mul(turns)?
-            .checked_add(forecast.employer_count_micros)?
-            .checked_mul(part)?;
-        if cost > needed {
-            return Some(Some(u16::try_from(turns).ok()?));
+    let mut won = [None; 4];
+    for (won, part) in won.iter_mut().zip(within) {
+        for turns in 1..=YEAR {
+            let cost = forecast
+                .lost_profit_micros
+                .checked_mul(turns)?
+                .checked_add(forecast.employer_count_micros)?
+                .checked_mul(part)?;
+            if cost > needed {
+                *won = Some(u16::try_from(turns).ok()?);
+                break;
+            }
         }
     }
-    Some(None)
+    Some(won)
 }
 
 /// One ask's level, where the workplace sells anything. None where a figure does not fit.
@@ -230,21 +234,11 @@ fn ask_level(
     if whole <= 0 {
         return None;
     }
-    let mut turns = [None; 4];
-    for (turn, part) in turns.iter_mut().zip(within) {
-        *turn = turns_out(forecast, ask, part, whole)?;
-    }
-    let [county, state, country, world] = turns;
+    let turns = turns_out(forecast, ask, within, whole)?;
+    let [near, state, home, world] = turns;
     // Nothing narrower than the county is counted: a crew does not buy what it makes.
     let decided = world.map(|_| {
-        level::decided_from(&[
-            None,
-            None,
-            Some(county),
-            Some(state),
-            Some(country),
-            Some(world),
-        ])
+        level::decided_from(&[None, None, Some(near), Some(state), Some(home), Some(world)])
     });
     Some(AskLevel {
         asked_steps: ask.asked_steps,

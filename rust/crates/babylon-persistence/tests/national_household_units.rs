@@ -5042,9 +5042,9 @@ fn a_table_that_does_not_fit_the_opening_is_refused() {
 /// Budgets of public workplaces abroad at their own region's prices (ADR471 G1) then moved the foundation's alone.
 /// The Minor Outlying Islands, whose residents nobody has counted, opening with nobody (ADR473) then moved both.
 const DEALT_OPENING_CATALOG_DIGEST: &str =
-    "a604b5b0131bc670143fd78cfea9718e48388d1f03dfbb4d90b1012c4b3105cc";
+    "0c50c99b3dba186bfc14a6c8f913b4eaf9ea36a26f54aacddde82ac333933616";
 const DEALT_OPENING_FOUNDATION_DIGEST: &str =
-    "dcc968ed5f68d11db2a2c65fed9796d5ca6e4eee8a5078fe21712c0adb4ff599";
+    "73ad945e4e6590f40a610721c9137bd2a7ce6bede4f99f740702a28d28c61dc1";
 
 /// Task 13, step 1: a side file with no demand row compiles every byte of Task 12's opening, catalog and state.
 #[test]

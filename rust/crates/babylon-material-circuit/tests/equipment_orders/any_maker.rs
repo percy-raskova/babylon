@@ -3,7 +3,8 @@
 use super::support::{self, Maker, Rules, World};
 use babylon_material_circuit::{
     AccountId, CircuitAccounting, MaterialCircuitError, MaterialCircuitState, OrderAccessMode,
-    OrderId, OrderRow, OutboundOrderId, PurchaseEscrow,
+    OrderId, OrderRow, OutboundOrderId, PeriodCloseInputs, PurchaseEscrow, SharedCapacitySupply,
+    SiteId,
 };
 
 /// A buyer with cash for a machine and ways to the makers given as `(stock, price)`, the first the dealt one.
@@ -214,4 +215,77 @@ fn a_principal_whose_buyer_is_its_seller_is_a_monetary_refusal() {
         MaterialCircuitError::from(refused),
         MaterialCircuitError::MonetaryInvariant
     );
+}
+
+/// The maker the buyer's order goes to where a rule holds the corridors of the makers in `shut` at nothing.
+fn ordered_from(soonest: bool, shut: &[usize]) -> SiteId {
+    let mut world = choosing(&[(2, 15), (2, 20)]);
+    world.rules.soonest = soonest;
+    ordered_in(&world, shut)
+}
+
+fn ordered_in(world: &World, shut: &[usize]) -> SiteId {
+    let limits: Vec<_> = shut
+        .iter()
+        .map(|&maker| SharedCapacitySupply {
+            corridor_id: World::corridor(maker),
+            grams_per_period: 0,
+        })
+        .collect();
+    let (catalog, state) = (world.catalog(), world.state());
+    let closed = babylon_material_circuit::close_material_period_with_inputs(
+        &catalog,
+        &state,
+        &PeriodCloseInputs {
+            limits: &limits,
+            ..PeriodCloseInputs::none()
+        },
+    )
+    .expect("the close");
+    let mut labour = state.labor.clone();
+    labour.retain(|row| row.period == closed.next_period());
+    let CircuitAccounting::Monetary(economy) = &state.accounting else {
+        panic!("the world has money");
+    };
+    let mut members = economy.member_labor.clone();
+    members.retain(|row| row.period == closed.next_period());
+    closed
+        .finish_with_workforce(&catalog, labour, members)
+        .expect("the finish")
+        .investment[0]
+        .supplier_site_id
+}
+
+#[test]
+fn an_order_turns_from_a_maker_behind_a_shut_corridor() {
+    assert_eq!(ordered_from(true, &[]), support::maker(0));
+    assert_eq!(ordered_from(true, &[0]), support::maker(1));
+}
+
+#[test]
+fn a_buyer_whose_makers_are_all_behind_shut_corridors_asks_as_before() {
+    assert_eq!(ordered_from(true, &[0, 1]), support::maker(0));
+}
+
+#[test]
+fn without_the_flag_a_shut_corridor_moves_no_order() {
+    assert_eq!(ordered_from(false, &[0]), support::maker(0));
+}
+
+/// ADR466 R4: a buyer that keeps to its own maker asks it though it is dearer and has nothing to send, turns to the
+/// other while a rule holds the way to its own shut, and asks its own as before where both ways are shut.
+#[test]
+fn a_buyer_that_keeps_to_its_own_maker_asks_the_other_only_while_its_way_is_shut() {
+    for soonest in [false, true] {
+        let mut world = choosing(&[(0, 20), (2, 15)]);
+        world.rules.soonest = soonest;
+        world.rules.others_only_while_shut = true;
+        assert_eq!(ordered_in(&world, &[]), support::maker(0));
+    }
+    let mut world = choosing(&[(0, 20), (2, 15)]);
+    world.rules.soonest = true;
+    world.rules.others_only_while_shut = true;
+    assert_eq!(ordered_in(&world, &[0]), support::maker(1));
+    assert_eq!(ordered_in(&world, &[1]), support::maker(0));
+    assert_eq!(ordered_in(&world, &[0, 1]), support::maker(0));
 }

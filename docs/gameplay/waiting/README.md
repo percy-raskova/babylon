@@ -6,6 +6,7 @@ then let the folder go and add its row to [`docs/history.md`](../../history.md).
 | Folder | Waits for | What it holds |
 | --- | --- | --- |
 | `cards/` | event and game cards | The history sweep: cases, traps and doctrine rulings to write events from |
+| `contradictions/` | levels, Aufhebung and adjoint cylinders in the game (asked for on 25 December 2026) | The July program that built them in Python, the readings of Lawvere behind it, and what the port found |
 | `epoch3-visions/` | cards, and the systems after 0.6.0 | The Director's early visions, one file for each system. The file and class names in them are those of the old engine |
 | `events-climate-water/` | event cards, climate and water | How an event reaches the simulation, an atlas of historical events, and the calculus of metabolism |
 | `ideology-and-ties/` | the social side of the graph | The 17 changes of a tie, ideology by place, and notes on organizations as networks |

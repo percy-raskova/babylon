@@ -6,7 +6,7 @@ use super::ProductionProjectionError;
 use crate::production_observation::ProductionOutboundKind;
 use babylon_material_circuit::{
     GoodId, MaterialCatalog, MaterialCircuitState, OrderId, OrderRow, OutboundOrderId, RouteId,
-    SiteId, SupplierRoute, SupplierTransport, UnitId,
+    SiteId, SupplierTransport, SupplyWays, UnitId,
 };
 use babylon_tick::material_world::MaterialTickReceipts;
 use std::collections::BTreeMap;
@@ -103,24 +103,6 @@ pub(super) fn same_rows<T: Clone + Ord>(before: &[T], after: &[T]) -> bool {
     before == after
 }
 
-type RelationKey = (SiteId, SiteId, GoodId, UnitId);
-
-fn supplier_relations(catalog: &MaterialCatalog) -> Result<BTreeMap<RelationKey, &SupplierRoute>> {
-    let mut relations = BTreeMap::new();
-    for r in &catalog.supplier_routes {
-        if relations
-            .insert(
-                (r.buyer_site_id, r.supplier_site_id, r.good_id, r.unit_id),
-                r,
-            )
-            .is_some()
-        {
-            return Err(ProductionProjectionError::State);
-        }
-    }
-    Ok(relations)
-}
-
 fn delivery_facts(
     catalog: &MaterialCatalog,
     orders: &PeriodOrders,
@@ -149,7 +131,7 @@ fn delivery_facts(
             return Err(ProductionProjectionError::State);
         }
     }
-    let relations = supplier_relations(catalog)?;
+    let ways = SupplyWays::of(catalog);
     let mut facts = Vec::new();
     for (order, _) in orders.deliveries.values().filter(|(row, _)| {
         !orders
@@ -160,19 +142,19 @@ fn delivery_facts(
         let closing = next
             .remove(&order.order_id)
             .ok_or(ProductionProjectionError::State)?;
-        let route = relations
-            .get(&(
-                order.buyer_site_id,
-                order.supplier_site_id,
-                order.good_id,
-                order.unit_id,
-            ))
-            .copied();
+        let route = ways.way((
+            order.buyer_site_id,
+            order.supplier_site_id,
+            order.good_id,
+            order.unit_id,
+        ));
         let dispatch = dispatches.remove(&order.order_id);
         let transfer = local.remove(&order.order_id);
-        let quantity = match route.map(|row| row.transport_kind) {
+        let quantity = match route.as_ref().map(|row| row.transport_kind) {
             Some(SupplierTransport::Staged) if transfer.is_none() => {
-                if dispatch.is_some_and(|row| Some(row.route_id) != route.map(|row| row.route_id)) {
+                if dispatch
+                    .is_some_and(|row| Some(row.route_id) != route.as_ref().map(|row| row.route_id))
+                {
                     return Err(ProductionProjectionError::State);
                 }
                 dispatch.map_or(0, |row| row.quantity)
@@ -207,7 +189,7 @@ fn delivery_facts(
             buyer: Some(order.buyer_site_id),
             good: order.good_id,
             unit: order.unit_id,
-            route: route.map(|row| row.route_id),
+            route: route.as_ref().map(|row| row.route_id),
             transport: route.map(|row| row.transport_kind),
             requested: order
                 .ordered

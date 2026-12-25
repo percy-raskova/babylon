@@ -1,12 +1,14 @@
 //! Restocking that moves to a buyer's other makers (PER-370): what a short maker did not sell of a buyer's
 //! dealt order is bought of the buyer's other makers that have units left, at their posted price.
 
-use super::restock_support::{Buyer, Restock, Supplier};
+use super::restock_support::{self, Buyer, Restock, Supplier};
 use super::support;
 use babylon_material_circuit::{
-    AdjustmentReceipt, CircuitAccounting, MaterialCircuitState, MaterialCircuitTransition,
-    MoneyTransferPurpose, OrderId, OutboundOrderId,
+    AdjustmentReceipt, AttendancePlan, CircuitAccounting, LaborCapacityRow, MaterialCatalog,
+    MaterialCircuitState, MaterialCircuitTransition, MoneyTransferPurpose, OrderId,
+    OutboundOrderId, PeriodCloseInputs, SharedCapacitySupply,
 };
+use std::collections::{BTreeMap, BTreeSet};
 
 /// The posted price of every maker, in dollars.
 const PRICE: i128 = 100;
@@ -151,7 +153,7 @@ fn a_maker_asked_for_more_than_it_has_left_divides_it_by_the_asks() {
     let mut second: Vec<(u64, u64)> = closed
         .procurement
         .iter()
-        .filter(|row| row.supplier_site_id == super::restock_support::supplier_site(1))
+        .filter(|row| row.supplier_site_id == restock_support::supplier_site(1))
         .map(|row| (row.desired_quantity, row.admitted_quantity))
         .collect();
     second.sort_unstable();
@@ -162,7 +164,7 @@ fn a_maker_asked_for_more_than_it_has_left_divides_it_by_the_asks() {
     let mut again: Vec<(u64, u64)> = closed
         .procurement
         .iter()
-        .filter(|row| row.supplier_site_id == super::restock_support::supplier_site(1))
+        .filter(|row| row.supplier_site_id == restock_support::supplier_site(1))
         .map(|row| (row.desired_quantity, row.admitted_quantity))
         .collect();
     again.sort_unstable();
@@ -325,4 +327,198 @@ fn a_maker_that_no_row_names_is_asked_over_the_buyer_s_way_to_it() {
     fixture.soonest = false;
     let (_, closed) = close(&fixture);
     assert_eq!(rows(&closed), vec![(100, 10)]);
+}
+
+/// `by_periods` with a second buyer in the first one's place that wants nothing. The first buyer has a supply way to
+/// the first maker and to those whose cap is 0, and the second to the others, so a route of the catalog runs from each
+/// maker's place to both.
+/// Restocking reaches between the places where `reaches` says so.
+fn past_the_ways(
+    makers: &[(u64, u64, u16)],
+    cash: i128,
+    reaches: bool,
+) -> (MaterialCatalog, MaterialCircuitState) {
+    let mut fixture = by_periods(makers, cash);
+    fixture.buyers.push(buyer(1_000, 0));
+    let (catalog, mut state) = fixture.build();
+    let (first, second) = (
+        restock_support::buyer_site(0),
+        restock_support::buyer_site(1),
+    );
+    let mut definition = catalog.into_definition();
+    let firsts: BTreeSet<_> = (0..makers.len())
+        .filter(|&maker| maker == 0 || makers[maker].1 == 0)
+        .map(restock_support::supplier_site)
+        .collect();
+    let own = |buyer, maker| (buyer == first) == firsts.contains(&maker);
+    definition
+        .supplier_routes
+        .retain(|way| own(way.buyer_site_id, way.supplier_site_id));
+    let nodes: BTreeMap<_, _> = definition
+        .site_logistics_nodes
+        .iter()
+        .map(|row| (row.site_id, row.node_id))
+        .collect();
+    for row in &mut definition.site_logistics_nodes {
+        if row.site_id == second {
+            row.node_id = nodes[&first];
+        }
+    }
+    for stage in &mut definition.route_stages {
+        stage.to_node_id = nodes[&first];
+    }
+    if reaches {
+        let places: BTreeSet<_> = definition
+            .site_logistics_nodes
+            .iter()
+            .map(|row| row.node_id)
+            .collect();
+        definition
+            .market_clearing
+            .as_mut()
+            .expect("the fixture clears its markets")
+            .restock_reaches_between = places.into_iter().collect();
+    }
+    let CircuitAccounting::Monetary(economy) = &mut state.accounting else {
+        panic!("the fixture is monetary")
+    };
+    economy
+        .recurring
+        .as_mut()
+        .expect("a recurring economy")
+        .replenishment
+        .retain(|row| own(row.buyer_site_id, row.supplier_site_id));
+    let catalog = MaterialCatalog::try_new(definition).expect("the fixture catalog is valid");
+    (catalog, state)
+}
+
+/// What the first buyer asked of each maker and was admitted, in the makers' order.
+fn first_buyer_s(closed: &MaterialCircuitTransition) -> Vec<(u64, u64)> {
+    closed
+        .procurement
+        .iter()
+        .filter(|row| row.buyer_site_id == restock_support::buyer_site(0))
+        .map(|row| (row.desired_quantity, row.admitted_quantity))
+        .collect()
+}
+
+#[test]
+fn a_buyer_whose_makers_have_sold_out_asks_the_others_a_route_reaches() {
+    // Its own maker holds 10 of the 100. Of the makers past its ways the second and the third are one period away and
+    // the fourth two. The third has the most left of the near ones and is asked for the 90, then the second for the 60
+    // it did not have, then the fourth for the last 40.
+    let makers = [(10, 100, 1), (20, 1, 1), (30, 1, 1), (1000, 1, 2)];
+    let (catalog, state) = past_the_ways(&makers, 1_000_000, true);
+    let advance = babylon_material_circuit::advance_material_circuit;
+    let closed = advance(&catalog, &state).expect("the fixture period closes");
+    assert_eq!(
+        first_buyer_s(&closed),
+        vec![(100, 10), (60, 20), (90, 30), (40, 40)]
+    );
+    assert_eq!(total(&state), total(&closed.state));
+    // The orders are sent over the routes and arrive: the near ones first, then the far one.
+    let near = advance(&catalog, &closed.state).expect("the second period closes");
+    let far = advance(&catalog, &near.state).expect("the third period closes");
+    let held = |state: &MaterialCircuitState| {
+        state
+            .inventory
+            .iter()
+            .filter(|row| row.site_id == restock_support::buyer_site(0))
+            .map(|row| row.quantity)
+            .sum::<u64>()
+    };
+    assert_eq!((held(&near.state), held(&far.state)), (60, 100));
+    // Without the places the buyer has its own maker's 10 units and no more.
+    let (catalog, state) = past_the_ways(&makers, 1_000_000, false);
+    let closed = advance(&catalog, &state).expect("the fixture period closes");
+    assert_eq!(first_buyer_s(&closed), vec![(100, 10)]);
+}
+
+#[test]
+fn a_buyer_goes_past_its_ways_only_once_its_own_makers_have_nothing_left() {
+    // Its maker has all it wants.
+    let makers = [(1000, 100, 1), (1000, 1, 1)];
+    let (catalog, state) = past_the_ways(&makers, 1_000_000, true);
+    let advance = babylon_material_circuit::advance_material_circuit;
+    let closed = advance(&catalog, &state).expect("the fixture period closes");
+    assert_eq!(first_buyer_s(&closed), vec![(100, 100)]);
+    // Its maker's short market takes $2,500 of its $3,000 for 10 units, and the rest pays for 5 past it.
+    let makers = [(10, 100, 1), (1000, 1, 1)];
+    let (catalog, state) = past_the_ways(&makers, 10 * SHORT_PRICE + 5 * PRICE, true);
+    let closed = advance(&catalog, &state).expect("the fixture period closes");
+    let admitted: Vec<_> = first_buyer_s(&closed).iter().map(|row| row.1).collect();
+    assert_eq!(admitted, vec![10, 5]);
+}
+
+#[test]
+fn a_maker_behind_a_row_that_purchases_nothing_keeps_no_buyer_from_going_past() {
+    // The second maker is the buyer's own and holds 1000, but the row to it purchases nothing, as the rows to a region
+    // that has left do. The first has 10 of the 100, and the third, past the buyer's ways, is asked for the rest.
+    let makers = [(10, 100, 1), (1000, 0, 1), (1000, 1, 2)];
+    let (catalog, state) = past_the_ways(&makers, 1_000_000, true);
+    let closed = babylon_material_circuit::advance_material_circuit(&catalog, &state)
+        .expect("the fixture period closes");
+    assert_eq!(first_buyer_s(&closed), vec![(100, 10), (0, 0), (90, 90)]);
+}
+
+#[test]
+fn no_buyer_goes_past_its_ways_over_a_route_held_shut() {
+    // The second maker's route passes a corridor held at nothing, so the third, a period farther, is asked.
+    let makers = [(10, 100, 1), (1000, 1, 1), (1000, 1, 2)];
+    let (catalog, mut state) = past_the_ways(&makers, 1_000_000, true);
+    // A close with inputs is handed the next period's hours, so nobody at work is written down.
+    let buyers = [
+        restock_support::buyer_site(0),
+        restock_support::buyer_site(1),
+    ];
+    let hours = |period| {
+        buyers.map(|site_id| LaborCapacityRow {
+            site_id,
+            unit_id: support::hours(),
+            period,
+            available: 0,
+        })
+    };
+    state.labor = hours(1).to_vec();
+    let CircuitAccounting::Monetary(economy) = &mut state.accounting else {
+        panic!("the fixture is monetary")
+    };
+    let recurring = economy.recurring.as_mut().expect("a recurring economy");
+    recurring.attendance = buyers
+        .map(|site_id| AttendancePlan {
+            site_id,
+            unit_id: support::hours(),
+            period: 1,
+            planned_hours: 0,
+        })
+        .to_vec();
+    let way = catalog
+        .supplier_routes
+        .iter()
+        .find(|way| way.supplier_site_id == restock_support::supplier_site(1))
+        .expect("the second maker's way");
+    let corridor = state
+        .route_stage_capacities
+        .iter()
+        .find(|row| row.route_id == way.route_id)
+        .expect("its corridor")
+        .corridor_id;
+    let limits = [SharedCapacitySupply {
+        corridor_id: corridor,
+        grams_per_period: 0,
+    }];
+    let inputs = PeriodCloseInputs {
+        limits: &limits,
+        ..PeriodCloseInputs::none()
+    };
+    let closed =
+        babylon_material_circuit::close_material_period_with_inputs(&catalog, &state, &inputs)
+            .and_then(|closed| closed.finish_with_labor(&catalog, hours(2).to_vec()))
+            .expect("the fixture period closes");
+    assert_eq!(first_buyer_s(&closed), vec![(100, 10), (90, 90)]);
+    assert!(closed
+        .procurement
+        .iter()
+        .all(|row| row.buyer_site_id != restock_support::buyer_site(0)
+            || row.supplier_site_id != restock_support::supplier_site(1)));
 }

@@ -705,6 +705,7 @@ fn plain_policy() -> MarketClearingPolicy {
         equipment_fund_before_payout: false,
         restock_moves_to_other_makers: false,
         restock_soonest_maker_first: false,
+        restock_reaches_between: Vec::new(),
         public_budgets_spend_idle_cash: false,
         restart_reads_every_supplier: false,
         restart_prices_unoffered_input_free: false,

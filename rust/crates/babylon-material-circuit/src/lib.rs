@@ -64,6 +64,8 @@ mod production;
 mod recurring;
 mod services;
 mod staffing;
+mod supply_reach;
+pub use supply_reach::{SupplyReach, SupplyWays};
 pub mod technique;
 pub use ground::{ProcessGround, MAX_HOURS_FACTOR_PPB};
 mod tiers;

@@ -8,7 +8,8 @@ use babylon_material_circuit::AccountId;
 
 use super::fund::Indices;
 use super::{
-    actors, aid, claimant, external, financial, fund, household_time, markets, routes, templates,
+    actors, aid, claimant, dealing, external, financial, fund, household_time, markets, routes,
+    templates,
 };
 
 use super::super::{GameCommodity, NationalGamePolicy};
@@ -57,7 +58,7 @@ use babylon_material_circuit::FinalDemandPrincipalId;
 use babylon_material_circuit::HouseholdTimeAccounting;
 use babylon_material_circuit::MaterialCircuitError;
 use claimant::NationalSupportClaimant;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Formatter;
 
 /// Specific opening refusals; no source absence becomes an invented observation.
@@ -324,6 +325,7 @@ impl<'a> Builder<'a> {
         household_time::wire(&mut builder, time_controls)?;
         sort_principals(&mut builder);
         wire_wants(&mut builder)?;
+        wire_reach(&mut builder);
         builder
             .opening
             .policies
@@ -651,6 +653,27 @@ fn wire_wants(builder: &mut Builder<'_>) -> Result<()> {
         clearing.household_wants = wants;
     }
     Ok(())
+}
+
+/// Name the counties' places of work as those between which restocking goes past a buyer's supply ways
+/// (ADR392 B18), where the market policy asks the soonest maker first.
+fn wire_reach(builder: &mut Builder<'_>) {
+    let Some(clearing) = builder
+        .opening
+        .market_clearing
+        .as_mut()
+        .filter(|clearing| clearing.restock_soonest_maker_first)
+    else {
+        return;
+    };
+    let places: BTreeSet<LogisticsNodeId> = builder
+        .opening
+        .sites
+        .iter()
+        .filter(|site| dealing::state(site.location).is_some())
+        .map(|site| site.logistics_node_id)
+        .collect();
+    clearing.restock_reaches_between = places.into_iter().collect();
 }
 
 fn sort_principals(builder: &mut Builder<'_>) {

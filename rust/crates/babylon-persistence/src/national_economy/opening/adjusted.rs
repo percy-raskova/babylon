@@ -39,7 +39,8 @@ pub const ADJUSTED_GOODS_MAKERS: u8 = 8;
 /// (ADR382), and a budget for each want beside the one for each need, so a market a little short does not take all
 /// of its buyers' spare money (ADR389), and a limit on what one unit costs an account, so a shop's last units do
 /// not take the budgets of all its households (ADR407).
-/// What a maker did not send of a restocking order is asked of the soonest other maker first (ADR392 B13).
+/// What a maker did not send of a restocking order is asked of the soonest other maker first (ADR392 B13); the opening
+/// then names the counties' places, between which a buyer goes past its supply ways (B18).
 /// It leaves `equipment_from_realized_surplus` and
 /// `public_budgets_follow_receipts` as they are, with every term the scenario wrote (the paying order, the
 /// shares, the reaches and the wants).

@@ -282,8 +282,50 @@ ADR392_a_rule_cuts_a_region_off:
     regions near it before the far ones. A stopped workplace counts these
     makers when it reads whether its inputs can be had. Money and goods move
     by the rules that were there.
+    B18. A buyer at home whose makers have all sold out asks farther ones in
+    the same close. Eight makers are enough in an ordinary period and not in a
+    short one: the eight of a place are the eight of all its buyers, and they
+    sell out together. A public office feels it first, because it never bids
+    over the posted price (ADR330) and is left what the others did not take.
+    From period 53 of one game and 50 of another, Michigan's public offices
+    lacked materials and consumer goods while no maker of their eight had a
+    unit left. At period 57, 11 of the 21 lacked 30 million units, and home
+    makers they had no way to held 13.5 billion unsold. Offices short of goods
+    work fewer hours, so fewer police and prison guards are paid.
+    A greater number of ways does not mend it. Sixteen for each buyer would be
+    553,000 supply ways, over the 524,288 a catalog may hold, and would be a
+    larger set that sells out together. But a route joins two places and not
+    two firms. The counties' 11,000 routes were laid for one buyer's order and
+    another's, and carry any order of their cargo. So a buyer asks along the
+    routes that already come to its place (`restock_reaches_between`, which
+    the adjusted economy gives the counties' places). The middle buyer of
+    materials, food or consumer goods then reaches 58 to 71 makers at home,
+    and of resources, which go by routes of their own, 19. No way, route or
+    row is added to the catalog or the state.
+    It does so only once none of the makers it still buys from has a unit left
+    for it (a maker in a region that has left counts for nothing here, however
+    much it holds), and only for what they did not send: the nearest by periods first, and of
+    those the one with the most left, one maker at a time, so that a small
+    order is not cut over dozens of makers. Its money, its target and the
+    posted price bind as before, and what a short maker sells still goes to
+    those who pay most. Makers and buyers abroad keep the ways they had.
+    Played with and without it from period 25 to 64 from two starts, on the same
+    dice, with the police abroad at 2.3 of every 100 tax hours. Over periods 41
+    to 64 Michigan's public offices pay for 38.4 and 38.6 million hours a
+    period, against 32.3 and 33.2 without it and about 42 before the shortages;
+    police and prison guards follow those hours. At home 159.7 and 159.9 million
+    work, against 157.6 and 158.8, and nobody goes without a need, against up to
+    1.9 million a period. The regions leave in the same periods. It softens what
+    losing them does at home: 122 and 121 million side with the order, against
+    111 and 113. What stays short is mostly consumer goods. At period 52, 284
+    buyers lacked 1.4 billion units while 59 makers at home held 1.6 billion,
+    and no route joined most of those buyers to them.
 
   alternatives_rejected:
+    - >-
+      More ways for public offices alone (B18): any buyer whose eight makers
+      sold out is as badly off, and a rule for one kind of buyer would be a
+      ration that nobody in the game decided.
     - >-
       A restocking row to each of the eight makers, as ADR378 gives the
       regions: some 220,000 rows more, over the 262,144 a state may hold, each
@@ -323,5 +365,8 @@ ADR392_a_rule_cuts_a_region_off:
     region that is shut (B12), whose parts `recurring/closed_ways.rs` tests.
     circuit tests/market_clearing/moved_restocking.rs: what a maker did not
     sell goes to the soonest maker first, then farther, over a row or a way
-    beside the rows (B13). persistence tests/national_household_units.rs:
-    a_buyer_at_home_has_ways_to_its_nearest_makers.
+    beside the rows (B13); past them only once every maker of the buyer has
+    sold out, one maker at a time, over no route held shut (B18). persistence
+    tests/national_household_units.rs:
+    a_buyer_at_home_has_ways_to_its_nearest_makers and
+    a_buyer_at_home_reaches_makers_past_its_supply_ways.

@@ -11,7 +11,7 @@ use crate::michigan_economy;
 use babylon_kernel::content_digest;
 use babylon_material_circuit::{
     CircuitAccounting, MaterialCatalog, MaterialCircuitState, RouteId, SupplierRoute,
-    SupplierTransport,
+    SupplierTransport, SupplyWays,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::result::Result as StdResult;
@@ -48,12 +48,27 @@ pub(super) fn project(
     let totals = relation_totals(history)?;
     let unused = beside_the_rows(state);
     let mut left_out = 0;
+    // An order that went past the supply ways (ADR392 B18) stands in a relation the catalog's routes give.
+    let ways = SupplyWays::of(catalog);
+    let past = totals
+        .keys()
+        .filter(|(_, key)| !metadata.routes.contains_key(key))
+        .map(|&(route, key)| {
+            ways.way(key)
+                .filter(|way| way.route_id == route)
+                .ok_or(ProductionProjectionError::Content)
+        })
+        .collect::<Result<Vec<_>>>()?;
     let mut result = Vec::with_capacity(catalog.supplier_routes.len());
     let mut definitions = BTreeMap::<RouteId, PhysicalRouteDefinition>::new();
-    for relation in &catalog.supplier_routes {
-        if metadata.routes.get(&key(relation)).copied() != Some(relation) {
-            return Err(ProductionProjectionError::Content);
-        }
+    if catalog
+        .supplier_routes
+        .iter()
+        .any(|relation| metadata.routes.get(&key(relation)).copied() != Some(relation))
+    {
+        return Err(ProductionProjectionError::Content);
+    }
+    for relation in catalog.supplier_routes.iter().chain(&past) {
         let total = totals.get(&(relation.route_id, key(relation))).copied();
         if total.is_none() && unused(relation) {
             left_out += 1;
@@ -118,7 +133,7 @@ pub(super) fn project(
                 .ok_or(ProductionProjectionError::State)?,
         });
     }
-    if result.len() + left_out != metadata.routes.len() {
+    if result.len() + left_out != metadata.routes.len() + past.len() {
         return Err(ProductionProjectionError::Content);
     }
     Ok((result, definitions.into_values().collect()))

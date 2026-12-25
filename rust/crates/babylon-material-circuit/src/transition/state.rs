@@ -30,7 +30,8 @@ use crate::{
     InventoryRow, LaborCapacityRow, MaterialCatalog, MaterialCircuitError, MaterialCircuitState,
     MaterialCircuitTransition, OrderId, RealizationReceipt, RouteId, RouteStage,
     RoutedDispatchReceipt, RoutedFreightLot, SiteId, StaffingPoolBinding, StaffingWorkRequest,
-    UnitId, FREIGHT_LOSS_PARTS_PER_MILLION, MAX_MATERIAL_CIRCUIT_ROWS, MAX_ROUTE_STAGES_PER_ROUTE,
+    SupplyWays, UnitId, FREIGHT_LOSS_PARTS_PER_MILLION, MAX_MATERIAL_CIRCUIT_ROWS,
+    MAX_ROUTE_STAGES_PER_ROUTE,
 };
 
 use crate::adjustment::{GoodsOfferReceipt, HiringBound, RestingPriceReceipt, StopRound};
@@ -104,8 +105,6 @@ use outbound::OutboundReceipts;
 use outbound::OutboundSelection;
 
 pub(crate) type SupplierKey = (SiteId, SiteId, GoodId, UnitId);
-
-pub(crate) type SupplyPath = (RouteId, SupplierTransport);
 
 pub(crate) type CapacityKey = (u64, CorridorId);
 
@@ -337,24 +336,6 @@ pub(crate) fn order_index(state: &MaterialCircuitState, order: OrderId) -> Optio
         .ok()
 }
 
-pub(crate) fn supplier_routes(catalog: &MaterialCatalog) -> BTreeMap<SupplierKey, SupplyPath> {
-    catalog
-        .supplier_routes
-        .iter()
-        .map(|row| {
-            (
-                (
-                    row.buyer_site_id,
-                    row.supplier_site_id,
-                    row.good_id,
-                    row.unit_id,
-                ),
-                (row.route_id, row.transport_kind),
-            )
-        })
-        .collect()
-}
-
 pub(crate) fn expected_stage_arrival(
     lot: &RoutedFreightLot,
     legs: &[RouteStage],
@@ -372,7 +353,7 @@ pub(crate) fn validate_orders_and_freight(
     catalog: &MaterialCatalog,
     state: &MaterialCircuitState,
 ) -> Result<(), MaterialCircuitError> {
-    let routes = supplier_routes(catalog);
+    let routes = SupplyWays::of(catalog);
     let backlog = state.derived_backlog()?;
     let mut in_transit = BTreeMap::<OrderId, u128>::new();
     for lot in state.freight.iter().take(crate::MAX_FREIGHT_LOTS + 1) {
@@ -392,7 +373,7 @@ pub(crate) fn validate_orders_and_freight(
             || lot.dispatch_period >= state.period
             || lot.stage_arrival_period < state.period
             || usize::from(lot.current_stage_index) >= legs.len()
-            || routes.get(&supplier_key) != Some(&(lot.route_id, SupplierTransport::Staged))
+            || routes.get(&supplier_key) != Some((lot.route_id, SupplierTransport::Staged))
             || lot.source_site_id != order.supplier_site_id
             || lot.destination_site_id != order.buyer_site_id
             || lot.good_id != order.good_id
@@ -423,7 +404,7 @@ pub(crate) fn validate_orders_and_freight(
                 order.good_id,
                 order.unit_id,
             ))
-            .is_some_and(|(_, mode)| *mode == SupplierTransport::Local);
+            .is_some_and(|(_, mode)| mode == SupplierTransport::Local);
         if (local
             && (order.lost != 0
                 || order.shipped != order.delivered

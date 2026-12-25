@@ -23,11 +23,18 @@
 //! them (PER-379). A way beside the rows carries nothing until the pass asks its maker, takes an equal part with the
 //! other such makers of its periods, and has a receipt only in a close that asked it.
 //!
+//! Where the policy also names places (`restock_reaches_between`, ADR392 B18), a buyer all of whose makers have sold out
+//! goes on to the makers its supply ways do not name: those in the named places from which a route of the catalog
+//! already brings the good's cargo to its own (`SupplyReach`), over no route that a rule holds shut. The nearest by
+//! periods come first here too, and a buyer asks one of them a round, the one with the most left (all of those that
+//! tie), so that a small order is not cut over dozens of makers. Its cash and its target bind as before.
+//!
 //! A row's receipt adds to what it asked the most it asked of the maker in the pass, after the cut to its cash.
 //! A purchase is at the maker's posted price and is part of the buyer's one order with that maker: the units
 //! are added to the order, its principal and its receipt (asked and admitted). Nothing is kept from one close to
 //! the next, and no buyer or maker is served by the order of an identifier. Every number is whole.
 
+use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet};
 use std::result::Result as StdResult;
 
@@ -38,8 +45,9 @@ use crate::clearing::MarketMoment;
 use crate::financial::credit::Owing;
 use crate::transition::SupplierKey;
 use crate::{
-    CircuitAccounting, MaterialCatalog, MaterialCircuitError, MaterialCircuitState, OrderId,
-    OutboundOrderId, ReplenishmentPolicy, SiteId, SupplierTransport,
+    CircuitAccounting, MarketClearingPolicy, MaterialCatalog, MaterialCircuitError,
+    MaterialCircuitState, OrderId, OutboundOrderId, ReplenishmentPolicy, RouteId, SiteId,
+    SupplierRoute, SupplierTransport, SupplyReach,
 };
 
 type Result<T> = StdResult<T, MaterialCircuitError>;
@@ -72,17 +80,34 @@ fn makers_nobody_restocks_from(
     moving: &Moving,
     market: &Market<'_>,
 ) -> Result<BTreeMap<StockKey, (Currency, u64)>> {
-    let mut makers = BTreeMap::new();
     if !soonest_first(market.catalog()) {
-        return Ok(makers);
+        return Ok(BTreeMap::new());
     }
+    let sellers = market
+        .catalog()
+        .supplier_routes
+        .iter()
+        .filter(|way| wanting.contains_key(&(way.buyer_site_id, way.good_id, way.unit_id)))
+        .map(seller_of);
+    standing_offers(state, sellers, moving, market)
+}
+
+/// The maker's product at the far end of a way.
+const fn seller_of(way: &SupplierRoute) -> StockKey {
+    (way.supplier_site_id, way.good_id, way.unit_id)
+}
+
+/// The posted price and the units left of each of these makers' products whose market nobody's row held.
+fn standing_offers(
+    state: &MaterialCircuitState,
+    sellers: impl Iterator<Item = StockKey>,
+    moving: &Moving,
+    market: &Market<'_>,
+) -> Result<BTreeMap<StockKey, (Currency, u64)>> {
+    let mut makers = BTreeMap::new();
     let mut read = BTreeSet::new();
-    for way in &market.catalog().supplier_routes {
-        let seller = (way.supplier_site_id, way.good_id, way.unit_id);
-        if moving.held.contains(&seller)
-            || !wanting.contains_key(&(way.buyer_site_id, way.good_id, way.unit_id))
-            || !read.insert(seller)
-        {
+    for seller in sellers {
+        if moving.held.contains(&seller) || !read.insert(seller) {
             continue;
         }
         let units = market.offer.supply(seller.0, seller.1, seller.2, 1)?;
@@ -118,15 +143,7 @@ impl Ways {
             let Some(want) = wanting.get(&(way.buyer_site_id, good, unit)) else {
                 continue;
             };
-            let periods = if way.transport_kind == SupplierTransport::Local {
-                0
-            } else {
-                catalog
-                    .route_stages(way.route_id)
-                    .iter()
-                    .map(|stage| u32::from(stage.travel_periods))
-                    .sum()
-            };
+            let periods = periods_of(catalog, way);
             let seller = (way.supplier_site_id, good, unit);
             if let Some(&(index, _)) = want.rows.iter().find(|row| row.1 == seller) {
                 ways.periods.insert(index, periods);
@@ -136,25 +153,45 @@ impl Ways {
             if want.unmet == 0 || !left.contains_key(&seller) || shut.contains(&key) {
                 continue;
             }
-            let own = want.rows.iter().map(|&(index, _)| &policies[index]);
-            let target = own.clone().map(|row| row.target_stock).max();
-            if let (Some(target_stock), Some(cash_floor)) =
-                (target, own.map(|row| row.cash_floor).max())
-            {
-                let row = ReplenishmentPolicy {
-                    buyer_site_id: way.buyer_site_id,
-                    supplier_site_id: way.supplier_site_id,
-                    good_id: good,
-                    unit_id: unit,
-                    target_stock,
-                    maximum_purchase: 0,
-                    cash_floor,
-                };
+            if let Some(row) = row_beside(way, want, policies) {
                 ways.beside.push((row, periods));
             }
         }
         ways
     }
+}
+
+/// The periods a way takes: none within a place, else the sum of its stages'.
+fn periods_of(catalog: &MaterialCatalog, way: &SupplierRoute) -> u32 {
+    if way.transport_kind == SupplierTransport::Local {
+        return 0;
+    }
+    catalog
+        .route_stages(way.route_id)
+        .iter()
+        .map(|stage| u32::from(stage.travel_periods))
+        .sum()
+}
+
+/// A row that stands for a way beside the buyer's own: it purchases nothing of its own, and holds the largest target
+/// and the highest cash floor of the buyer's rows of the good.
+fn row_beside(
+    way: &SupplierRoute,
+    want: &Wanting,
+    policies: &[ReplenishmentPolicy],
+) -> Option<ReplenishmentPolicy> {
+    let own = want.rows.iter().map(|&(index, _)| &policies[index]);
+    let target_stock = own.clone().map(|row| row.target_stock).max()?;
+    let cash_floor = own.map(|row| row.cash_floor).max()?;
+    Some(ReplenishmentPolicy {
+        buyer_site_id: way.buyer_site_id,
+        supplier_site_id: way.supplier_site_id,
+        good_id: way.good_id,
+        unit_id: way.unit_id,
+        target_stock,
+        maximum_purchase: 0,
+        cash_floor,
+    })
 }
 
 /// What the first pass left for this one: each row's receipt and what it was sold, and the makers whose market
@@ -296,6 +333,9 @@ struct Pass {
     periods: BTreeMap<usize, u32>,
     /// The rows from here on stand for ways beside the buyers' own rows.
     own: usize,
+    /// The rows from here on stand for ways past the supply ways (`restock_reaches_between`): a buyer asks one of them
+    /// a round, the one with the most left.
+    past: usize,
 }
 
 impl Pass {
@@ -344,33 +384,121 @@ impl Pass {
             quotes.insert(seller, quote);
             left.insert(seller, units);
         }
-        let own = policies.len();
         let ways = Ways::read(market.catalog(), policies, &wanting, &left, shut);
-        let mut periods = ways.periods;
-        for (row, taken) in ways.beside {
-            let index = policies.len();
-            let key = (row.buyer_site_id, row.good_id, row.unit_id);
-            let held = |ledger: &StockLedger| ledger.get(&key).copied().unwrap_or(0);
-            let position = held(on_hand).saturating_add(held(&accepted.pending));
-            room.insert(index, row.target_stock.saturating_sub(position));
-            periods.insert(index, taken);
-            if let Some(want) = wanting.get_mut(&key) {
-                want.rows
-                    .push((index, (row.supplier_site_id, row.good_id, row.unit_id)));
-            }
-            policies.push(row);
-        }
-        Ok(Self {
+        let mut pass = Self {
             wanting,
             left,
-            periods,
-            own,
+            periods: ways.periods,
+            own: policies.len(),
+            past: usize::MAX,
             quotes,
             spent: BTreeMap::new(),
             moved: BTreeMap::new(),
             room,
             full: BTreeSet::new(),
-        })
+        };
+        pass.add(policies, ways.beside, (on_hand, &accepted.pending));
+        Ok(pass)
+    }
+
+    /// Rows for ways beside the buyers' own, each with the periods its way takes.
+    fn add(
+        &mut self,
+        policies: &mut Vec<ReplenishmentPolicy>,
+        beside: Vec<(ReplenishmentPolicy, u32)>,
+        (on_hand, pending): (&StockLedger, &StockLedger),
+    ) {
+        for (row, taken) in beside {
+            let index = policies.len();
+            let key = (row.buyer_site_id, row.good_id, row.unit_id);
+            let held = |ledger: &StockLedger| ledger.get(&key).copied().unwrap_or(0);
+            let position = held(on_hand).saturating_add(held(pending));
+            self.room
+                .insert(index, row.target_stock.saturating_sub(position));
+            self.periods.insert(index, taken);
+            if let Some(want) = self.wanting.get_mut(&key) {
+                want.rows
+                    .push((index, (row.supplier_site_id, row.good_id, row.unit_id)));
+            }
+            policies.push(row);
+        }
+    }
+
+    /// Whether a buyer's row may still ask its maker.
+    fn is_open(&self, &(index, seller): &(usize, StockKey)) -> bool {
+        self.left.contains_key(&seller) && !self.full.contains(&index)
+    }
+
+    /// Whether a buyer's row is open and asks for anything.
+    fn may_ask(&self, row: &(usize, StockKey), policies: &[ReplenishmentPolicy]) -> bool {
+        self.is_open(row) && self.weight(row.0, policies) > 0
+    }
+
+    /// Go past the supply ways where the policy names places: each buyer still short, none of whose makers has a unit
+    /// left for it, gets a row for each other maker a route of the catalog reaches. Gives whether any did.
+    fn go_past(
+        &mut self,
+        state: &MaterialCircuitState,
+        policies: &mut Vec<ReplenishmentPolicy>,
+        moving: &Moving,
+        market: &Market<'_>,
+        (on_hand, pending, shut): (&StockLedger, &StockLedger, &BTreeSet<SupplierKey>),
+    ) -> Result<bool> {
+        let catalog = market.catalog();
+        let named = |policy: &MarketClearingPolicy| policy.restock_reaches_between.is_empty();
+        if catalog.market_clearing.as_ref().is_none_or(named) {
+            return Ok(false);
+        }
+        // A buyer that still has a maker open is short of cash and not of makers. A row that purchases nothing, as one
+        // whose way is shut does, asks its maker nothing, however much that maker holds.
+        self.wanting.retain(|_, want| want.unmet > 0);
+        let sold_out: Vec<StockKey> = self
+            .wanting
+            .iter()
+            .filter(|(_, want)| !want.rows.iter().any(|row| self.may_ask(row, policies)))
+            .map(|(&key, _)| key)
+            .collect();
+        if sold_out.is_empty() {
+            return Ok(false);
+        }
+        let reach = SupplyReach::of(catalog);
+        let shut: BTreeSet<RouteId> = catalog
+            .supplier_routes
+            .iter()
+            .filter(|way| {
+                let (good, unit) = (way.good_id, way.unit_id);
+                shut.contains(&(way.buyer_site_id, way.supplier_site_id, good, unit))
+            })
+            .map(|way| way.route_id)
+            .collect();
+        let sellers = reach.makers();
+        for (seller, (quote, units)) in standing_offers(state, sellers, moving, market)? {
+            if let Entry::Vacant(entry) = self.quotes.entry(seller) {
+                entry.insert(quote);
+                self.left.insert(seller, units);
+            }
+        }
+        let mut beside = Vec::new();
+        for key in sold_out {
+            let want = &self.wanting[&key];
+            let tried: BTreeSet<StockKey> = want.rows.iter().map(|&(_, seller)| seller).collect();
+            for way in reach.ways_to(key.0, (key.1, key.2)) {
+                let seller = seller_of(&way);
+                if tried.contains(&seller)
+                    || !self.left.contains_key(&seller)
+                    || shut.contains(&way.route_id)
+                {
+                    continue;
+                }
+                if let Some(row) = row_beside(&way, want, policies) {
+                    beside.push((row, periods_of(catalog, &way)));
+                }
+            }
+        }
+        self.past = policies.len();
+        let any = !beside.is_empty();
+        self.add(policies, beside, (on_hand, pending));
+        Ok(any)
     }
 
     /// What a row may still ask: its room less the units moved to it.
@@ -400,6 +528,27 @@ impl Pass {
         if let Some(least) = open.iter().map(|(index, _)| periods(index)).min() {
             open.retain(|(index, _)| periods(index) == least);
         }
+        let units = |seller: &StockKey| self.left.get(seller).copied().unwrap_or(0);
+        if open.iter().any(|&(index, _)| index >= self.past) {
+            let most = open.iter().map(|(_, seller)| units(seller)).max();
+            open.retain(|(_, seller)| Some(units(seller)) == most);
+        }
+    }
+
+    /// Rounds until nothing moves. A round that is not the last either ends a maker, fills a row or sells every ask, so
+    /// the makers and the rows bound the rounds.
+    fn rounds(
+        &mut self,
+        state: &MaterialCircuitState,
+        owing: &Owing,
+        policies: &[ReplenishmentPolicy],
+    ) -> Result<()> {
+        for _ in 0..=self.quotes.len().saturating_add(self.room.len()) {
+            if !self.round(state, owing, policies)? {
+                break;
+            }
+        }
+        Ok(())
     }
 
     /// One round: every buyer asks, every maker sells. Gives whether anything moved, or, where the soonest makers are
@@ -414,15 +563,16 @@ impl Pass {
         // A buyer's asks of all its goods are paid from one purse, so they are cut together.
         let mut buyers: BTreeMap<SiteId, Asking> = BTreeMap::new();
         for (&key, wanting) in &self.wanting {
+            if wanting.unmet == 0 {
+                continue;
+            }
             let mut open: Vec<_> = wanting
                 .rows
                 .iter()
-                .filter(|(index, seller)| {
-                    self.left.contains_key(seller) && !self.full.contains(index)
-                })
+                .filter(|row| self.is_open(row))
                 .copied()
                 .collect();
-            if wanting.unmet == 0 || open.is_empty() {
+            if open.is_empty() {
                 continue;
             }
             self.soonest(&mut open, policies);
@@ -509,12 +659,10 @@ pub(super) fn move_unmet(
         return Ok(());
     };
     let mut pass = Pass::read(state, policies, accepted, &moving, market, (on_hand, shut))?;
-    // A round that is not the last either ends a maker, fills a row or sells every ask, so the makers and the rows
-    // bound the rounds.
-    for _ in 0..=pass.quotes.len().saturating_add(pass.room.len()) {
-        if !pass.round(state, &accepted.owing, policies)? {
-            break;
-        }
+    pass.rounds(state, &accepted.owing, policies)?;
+    let held = (on_hand, &accepted.pending, shut);
+    if pass.go_past(state, policies, &moving, market, held)? {
+        pass.rounds(state, &accepted.owing, policies)?;
     }
     // A maker asked over a way beside the rows gets its receipt here, before any purchase of the pass is made.
     for (&index, &(_, asked)) in pass.moved.range(pass.own..) {

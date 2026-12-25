@@ -1,10 +1,20 @@
-use super::*;
 use crate::economic_catalog::{self, CapturedEconomicCatalog};
 use crate::identity::CampaignId;
+use crate::organizer_runtime::contradictions::PoliceAgainstOrganization;
+use crate::organizer_runtime::levels::{self, AskLevel, Buyers, Standing};
 use crate::organizer_runtime::strike_fund::ClosedFundReceipts;
+use crate::organizer_runtime::{RegionHolder, RegionStanding};
 use babylon_bsl::structural_verbs::CollectingSink;
+use babylon_kernel::economic_location::EconomicLocation;
+use babylon_kernel::level::Level;
 use babylon_kernel::replay::{ReplaySeed, ReplaySessionId};
-use babylon_tick::material_world::PreparedMaterialWorld;
+use babylon_material_circuit::{
+    AccountId, CircuitAccounting, MoneyLocation, MoneyTransferPurpose, OutboundOrderId,
+};
+use babylon_practice_contract::{
+    OrganizerStrikeAskForecast, OrganizerStrikeForecast, OrganizerStrikeTerms,
+};
+use babylon_tick::material_world::{self, PreparedMaterialWorld};
 use babylon_tick::replay_session::ReplayCommitDisposition;
 use std::collections::BTreeSet;
 use uuid::Uuid;
@@ -50,7 +60,7 @@ const fn buyers(county: i128, state: i128, country: i128, world: i128) -> Buyers
 }
 
 fn level(buyers: Buyers, asked: i128) -> Option<AskLevel> {
-    ask_level(&forecast(100, 0), &ask(2, asked), &buyers)
+    levels::ask_level(&forecast(100, 0), &ask(2, asked), &buyers)
 }
 
 #[test]
@@ -66,7 +76,7 @@ fn a_place_is_as_far_as_the_smallest_one_that_holds_it_and_the_county() {
         ("foreign:canada", Level::World),
         ("dependency:630", Level::World),
     ] {
-        assert_eq!(reach(wayne, place(text)), level, "{text}");
+        assert_eq!(levels::reach(wayne, place(text)), level, "{text}");
     }
 }
 
@@ -95,7 +105,7 @@ fn asking_for_less_brings_a_strike_nearer_and_what_it_cost_already_counts() {
         level(sales, 40).expect("a level").decided,
         Some(Level::County)
     );
-    let begun = ask_level(&forecast(100, 500), &ask(2, 150), &sales).expect("a level");
+    let begun = levels::ask_level(&forecast(100, 500), &ask(2, 150), &sales).expect("a level");
     assert_eq!(begun.decided, Some(Level::County));
 }
 
@@ -192,7 +202,7 @@ fn set_aside(prepared: &PreparedMaterialWorld) -> i128 {
         panic!("the country holds money");
     };
     let config = register.organizer_config().expect("organizer");
-    let here: BTreeSet<AccountId> = workplaces(config).map(AccountId::Site).collect();
+    let here: BTreeSet<AccountId> = levels::workplaces(config).map(AccountId::Site).collect();
     let open: BTreeSet<OutboundOrderId> = economy
         .book
         .purchases()

@@ -16,7 +16,7 @@ use babylon_kernel::currency::Currency;
 use babylon_kernel::opposition::Sides;
 use babylon_material_circuit::{CircuitAccounting, Employer, Employers};
 use babylon_practice_contract::{OrganizerStrikeTerms, RankedParticipant};
-use babylon_tick::class_orientation::wider_force_hours;
+use babylon_tick::class_orientation;
 use babylon_tick::material_replay::MaterialReplaySession;
 use babylon_tick::material_world::MaterialWorldRegister;
 use serde::{Deserialize, Serialize};
@@ -178,7 +178,7 @@ fn police(session: &MaterialReplaySession<HypergraphStore>) -> Option<PoliceAgai
         .city_pd()
         .zip(register.organizer_journal()?.latest())
         .map_or((0, 0), |(pd, last)| {
-            wider_force_hours(pd, session.forces(), last.period)
+            class_orientation::wider_force_hours(pd, session.forces(), last.period)
         });
     Some(PoliceAgainstOrganization {
         police_hours: hours("class-body/repression-hours")?,

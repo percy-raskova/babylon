@@ -9,7 +9,7 @@
 use std::collections::BTreeMap;
 
 use babylon_kernel::economic_location::{DomesticCounty, EconomicLocation};
-use babylon_kernel::level::{decided_from, Level};
+use babylon_kernel::level::{self, Level};
 use babylon_material_circuit::{
     AccountId, CircuitAccounting, FinalDemandPrincipalId, MoneyLocation, MoneyTransferPurpose,
     OutboundOrderId, SiteId,
@@ -237,7 +237,7 @@ fn ask_level(
     let [county, state, country, world] = turns;
     // Nothing narrower than the county is counted: a crew does not buy what it makes.
     let decided = world.map(|_| {
-        decided_from(&[
+        level::decided_from(&[
             None,
             None,
             Some(county),
@@ -319,7 +319,7 @@ impl PoliceAgainstOrganization {
                 (0, _) => Level::State,
                 _ => Level::Country,
             },
-            decided: decided_from(&[None, None, leads(county), leads(state), whole, whole]),
+            decided: level::decided_from(&[None, None, leads(county), leads(state), whole, whole]),
         })
     }
 }

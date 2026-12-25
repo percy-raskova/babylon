@@ -15,7 +15,7 @@ fn view(notice: impl FnOnce(&mut OrganizerFactionNotice)) -> OrganizerView {
         formed: 1,
         crews: Vec::new(),
         coming: None,
-        signs_up_again: None,
+        back_from: None,
         broke_up: None,
         hurt: Vec::new(),
         last: None,
@@ -70,13 +70,13 @@ fn the_news_says_how_it_ended_and_what_it_cost_each_side() {
     let told = |target, end| {
         militia::news(&view(|notice| {
             notice.last = Some(attack(target, end));
-            notice.signs_up_again = (end == FactionAttackEnd::Beaten).then_some(34);
+            notice.back_from = (end == FactionAttackEnd::Beaten).then_some(34);
         }))
         .join("\n")
     };
     assert_eq!(
         told(FOOD, FactionAttackEnd::Beaten),
-        "WE BEAT THE MILITIA. It came for our local aid with 14 people. 7 people left it. It signs nobody up before period 34, unless it wins a fight. Our members' households can count on what we provide."
+        "WE BEAT THE MILITIA. It came for our local aid with 14 people. 7 people left it. It signs nobody up and comes for nobody before period 34. Our members' households can count on what we provide."
     );
     assert_eq!(
         told(FOOD, FactionAttackEnd::BrokeUp),

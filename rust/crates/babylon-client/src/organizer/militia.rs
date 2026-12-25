@@ -115,8 +115,8 @@ fn attack_news(notice: &OrganizerFactionNotice) -> Option<String> {
             } else {
                 String::new()
             };
-            let until = notice.signs_up_again.map_or_else(String::new, |period| {
-                format!(" It signs nobody up before period {period}, unless it wins a fight.")
+            let until = notice.back_from.map_or_else(String::new, |period| {
+                format!(" It signs nobody up and comes for nobody before period {period}.")
             });
             format!("WE BEAT THE MILITIA. It came for {ours} with {came}.{quit}{until}")
         }

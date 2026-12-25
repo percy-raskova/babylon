@@ -19,8 +19,8 @@ use babylon_kernel::replay::{ReplaySeed, ReplaySessionId};
 use babylon_persistence::economic_catalog::{self, CapturedEconomicCatalog};
 use babylon_persistence::identity::CampaignId;
 use babylon_practice_contract::{
-    EngagementBook, EngagementCard, EngagementLane, EngagementResult, EngagementSetup,
-    OrganizerAllocation, OrganizerChoice, OrganizerCommand, OrganizerCommitment,
+    EngagementBook, EngagementCard, EngagementLane, EngagementOutcome, EngagementResult,
+    EngagementSetup, OrganizerAllocation, OrganizerChoice, OrganizerCommand, OrganizerCommitment,
     OrganizerEngagement, OrganizerHearingOffer, OrganizerInquiry, OrganizerMeetingOrder,
     OrganizerStrikeForecast, OrganizerStrikeTerms, OrganizerView, TreeNodeId, ENGAGEMENT_HAND_MAX,
     ENGAGEMENT_PLAY_MAX, ENGAGEMENT_UNUSED,
@@ -129,8 +129,12 @@ fn already_won(view: &OrganizerView, workplace: OrganizerStrikeTerms) -> bool {
 }
 
 /// The strongest hand of the deck by the player's own guess: the State's deck as the county shows it, against dice of
-/// the player's own and never the period's. With the chance in a hundred of coming through.
-fn best_hand(deck: &[EngagementCard], state: &[EngagementCard]) -> (u32, Vec<u8>) {
+/// the player's own and never the period's. With the chance in a hundred that the fight ends as `good` says.
+fn best_hand(
+    deck: &[EngagementCard],
+    state: &[EngagementCard],
+    good: fn(&EngagementResult) -> bool,
+) -> (u32, Vec<u8>) {
     let lane = |lane: EngagementLane| {
         let mut held: Vec<usize> = (0..deck.len())
             .filter(|&at| deck[at].lane() == lane)
@@ -169,7 +173,7 @@ fn best_hand(deck: &[EngagementCard], state: &[EngagementCard]) -> (u32, Vec<u8>
                     through += u32::from(
                         babylon_practice_contract::replay_engagement(&setup, &[], true)
                             .ok()
-                            .and_then(|fight| fight.result().map(EngagementResult::came_through))
+                            .and_then(|fight| fight.result().map(good))
                             .unwrap_or(false),
                     );
                 }
@@ -185,6 +189,13 @@ fn best_hand(deck: &[EngagementCard], state: &[EngagementCard]) -> (u32, Vec<u8>
         }
     }
     (best.0 / 4, best.1)
+}
+
+fn held_the_street(result: &EngagementResult) -> bool {
+    matches!(
+        result.outcome,
+        EngagementOutcome::Clean | EngagementOutcome::Costly
+    )
 }
 
 /// Whether an ask at the workplace is sure to win and is not won yet.
@@ -390,10 +401,14 @@ impl Player {
     fn meet(&mut self, live: &Live, view: &OrganizerView) -> Option<OrganizerChoice> {
         let site = view.agitation?.workplace_cell;
         let offer = live.engagement_offer(site).ok()??;
-        let (odds, picked) = best_hand(
-            &offer.deck,
-            &babylon_practice_contract::state_deck(&offer.state),
-        );
+        // A fight we pick is for the proof. The militia only has to be kept from what it came for.
+        let good = if offer.state.faction.is_some() {
+            held_the_street
+        } else {
+            EngagementResult::came_through
+        };
+        let deck = babylon_practice_contract::state_deck(&offer.state);
+        let (odds, picked) = best_hand(&offer.deck, &deck, good);
         self.odds = odds;
         if odds < env("PLAY_ODDS").unwrap_or(20) {
             return None;

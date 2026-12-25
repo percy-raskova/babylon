@@ -66,8 +66,12 @@ pub enum FactionTarget {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum FactionAct {
+    /// It does nothing: nobody is open to it, or it lost a fight within the year.
+    Wait,
     Recruit,
-    SetAgainst { site: [u8; 32] },
+    SetAgainst {
+        site: [u8; 32],
+    },
     Attack(FactionTarget),
 }
 
@@ -100,7 +104,7 @@ pub struct FactionBook {
     /// What it does next.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub plan: Option<FactionPlan>,
-    /// The period of the last fight it lost, until it wins one or a year has passed. It signs nobody up while this
+    /// The period of the last fight it lost, until a year has passed. It signs nobody up and comes for nobody while this
     /// stands.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub beaten: Option<u64>,
@@ -371,10 +375,11 @@ fn street(state: &OrganizerState) -> u64 {
     })
 }
 
-/// Pick the act of the next period. It comes for a program whenever there is one and it outnumbers the people who
-/// would stand there. Otherwise it does what reaches the most people for its hours, and an attack on the organizer
-/// reaches as many as the organization's own work did. An attack takes its members' hours for the period after too,
-/// so it never comes twice running.
+/// Pick the act of the next period. A faction that lost a fight within the year signs nobody up and comes for nobody.
+/// Any other comes for a program whenever there is one and it outnumbers the people who would stand there. Otherwise it
+/// does what reaches the most people for its hours, and an attack on the organizer reaches as many as the
+/// organization's own work did. An attack takes its members' hours for the period after too, so it never comes twice
+/// running.
 fn pick(
     config: &OrganizerConfig,
     state: &OrganizerState,
@@ -383,7 +388,8 @@ fn pick(
     ground: &FactionGround,
     attacked: bool,
 ) -> FactionAct {
-    let may_attack = !attacked
+    let may_attack = book.beaten.is_none()
+        && !attacked
         && config.agitation.is_some()
         && book.people() > street(state)
         && street(state) > 0;
@@ -406,6 +412,7 @@ fn pick(
     }
     match turned {
         Some(crew) if set_against > recruits => FactionAct::SetAgainst { site: crew.site },
+        _ if recruits == 0 => FactionAct::Wait,
         _ => FactionAct::Recruit,
     }
 }
@@ -567,7 +574,6 @@ fn settle_attack(
             book.beaten = Some(period);
         }
         FactionAttackEnd::BrokeUp => {
-            book.beaten = None;
             book.broke_up = Some(FactionPlan {
                 period: period.saturating_add(1),
                 act: FactionAct::Attack(target),
@@ -642,7 +648,7 @@ pub fn close_faction(
         Some(FactionPlan {
             act: FactionAct::Recruit,
             ..
-        }) if book.beaten.is_none() => record.signed_up = sign_up(config, &mut book, ground),
+        }) => record.signed_up = sign_up(config, &mut book, ground),
         Some(FactionPlan {
             act: FactionAct::SetAgainst { .. },
             ..
@@ -738,9 +744,9 @@ pub struct OrganizerFactionNotice {
     /// What it comes for in the coming period.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub coming: Option<FactionTarget>,
-    /// The first period it can sign people up again after a fight it lost.
+    /// The first period it can sign people up or come for us again after a fight it lost.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub signs_up_again: Option<u64>,
+    pub back_from: Option<u64>,
     /// What is closed to the organization in the coming period because the faction won.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub broke_up: Option<FactionTarget>,
@@ -787,7 +793,7 @@ pub(super) fn notice(
             })
             .collect(),
         coming: book.attack(coming),
-        signs_up_again: book
+        back_from: book
             .beaten
             .map(|at| at.saturating_add(TICKS_PER_YEAR).saturating_add(1)),
         broke_up: book.broke_up.and_then(|plan| match plan.act {

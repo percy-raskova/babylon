@@ -259,7 +259,7 @@ fn its_table_seats_its_largest_crews_and_nobody_of_the_states() {
 }
 
 #[test]
-fn losing_costs_it_members_and_its_recruiting_until_a_year_has_passed() {
+fn losing_costs_it_members_and_a_year_without_recruits() {
     let mut state = at(4);
     state.faction = Some(coming(&[(1, 9), (2, 3)], 5, FOOD));
     let (mut next, journal) = ending(&state, FactionAttackEnd::Beaten);
@@ -280,6 +280,29 @@ fn losing_costs_it_members_and_its_recruiting_until_a_year_has_passed() {
         let signed = journal.faction.expect("a record").signed_up;
         assert_eq!(signed > 0, period == 19, "period {period}: {signed}");
     }
+}
+
+/// With nobody left to sign up, it comes for an organizer who was out working, and not when it lost a fight within
+/// the year.
+#[test]
+fn a_beaten_one_comes_for_nobody() {
+    let config = config();
+    let next_act = |beaten: Option<u64>| {
+        let state = at(4);
+        let choice = OrganizerChoice::Agitate { site: site() };
+        let resolved = agitation::resolve(&config, &state, Some(choice), 100);
+        let (mut next, mut journal) = (resolved.state, resolved.journal);
+        next.faction = Some(FactionBook {
+            plan: None,
+            beaten,
+            ..coming(&[(1, 9)], 5, FOOD)
+        });
+        let county = ground(&[place(1, 1_000, 9, 0)]);
+        babylon_practice_contract::close_faction(&config, &mut next, &mut journal, &county, None);
+        next.faction.and_then(|book| book.plan).expect("an act").act
+    };
+    assert_eq!(next_act(None), FactionAct::Attack(FactionTarget::Organizer));
+    assert_eq!(next_act(Some(3)), FactionAct::Wait);
 }
 
 #[test]

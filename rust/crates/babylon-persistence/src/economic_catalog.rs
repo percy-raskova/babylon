@@ -19,6 +19,7 @@ mod mods_tests;
 mod national;
 mod places;
 mod preset;
+mod prisons;
 mod rule_pack;
 #[cfg(test)]
 pub(crate) mod rule_pack_tests;

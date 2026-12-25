@@ -1,21 +1,16 @@
 //! Recover prior carry from a marker-bound checkpoint, or replay canonical periods on a cache miss.
 use super::company_books::CompanyPublication;
-use super::labor_facts::LaborFacts;
-use super::{labor_replay, storage, JournalError, JournalPeriodSource};
+use super::{
+    labor_replay, storage, ClosedWorld, JournalError, JournalFounding, PeriodRecords,
+    RecordedPeriod,
+};
 use crate::identity::CampaignId;
 use crate::observer_reader::ReceiptPurpose;
 use crate::observer_reader::{
     ObserverEconomyError, ObserverEconomyReader, ObserverMaterialCursor, ObserverVisibility,
 };
-use crate::recorded_labor::RecordedLaborCheckpoint;
 use babylon_tick::material_replay::IdentifiedMaterialTick;
 use postgres::Row;
-
-pub(super) struct LaborPublication {
-    pub company: Option<CompanyPublication>,
-    pub facts: LaborFacts,
-    pub checkpoint: RecordedLaborCheckpoint,
-}
 
 pub(super) struct LaborSeed {
     pub period: u64,
@@ -83,13 +78,14 @@ pub(super) fn previous_checkpoint(
     }
 }
 
+/// A committed period's rows, from its world read back from the database.
 pub(super) fn period(
     observer: &ObserverEconomyReader,
     campaign: CampaignId,
     target: u64,
     cursor: &mut Option<ObserverMaterialCursor>,
     purpose: ReceiptPurpose,
-) -> Result<(JournalPeriodSource, LaborPublication), JournalError> {
+) -> Result<(JournalFounding, PeriodRecords), JournalError> {
     labor_replay::through(
         observer,
         campaign,
@@ -98,27 +94,30 @@ pub(super) fn period(
         None,
         purpose,
         |at, foundation, source, report, ledger| {
-            let facts = LaborFacts::from_report(foundation, &report)
-                .map_err(|_| ObserverEconomyError::InvalidProjection)?;
-            let checkpoint = ledger
-                .checkpoint()
-                .map_err(ObserverEconomyError::RecordedLabor)?;
-            let company = CompanyPublication::derive(observer, at, foundation, &source).map_err(
-                |e| match e {
-                    JournalError::Observer(e) => e,
-                    JournalError::Authority => ObserverEconomyError::Authority,
-                    JournalError::Database => ObserverEconomyError::Database,
-                    _ => ObserverEconomyError::InvalidProjection,
-                },
-            )?;
-            Ok((
-                at.journal_period(foundation, source)?,
-                LaborPublication {
-                    company,
-                    facts,
-                    checkpoint,
-                },
-            ))
+            let records = || {
+                let founding = JournalFounding::of(foundation)?;
+                let company = CompanyPublication::derive(observer, at, foundation, &source)?;
+                let world = ClosedWorld {
+                    period: RecordedPeriod {
+                        campaign_id: source.campaign_id,
+                        identity: source.identity,
+                    },
+                    opening: at
+                        .labor_opening(foundation)
+                        .map_err(JournalError::Observer)?,
+                    closing: at.current_register().ok_or(JournalError::Projection)?,
+                    receipts: &source.receipts,
+                };
+                let checkpoint = ledger.checkpoint().map_err(|_| JournalError::Projection)?;
+                let records = PeriodRecords::of(&founding, &world, (&report, checkpoint), company)?;
+                Ok((founding, records))
+            };
+            records().map_err(|e| match e {
+                JournalError::Observer(e) => e,
+                JournalError::Authority => ObserverEconomyError::Authority,
+                JournalError::Database => ObserverEconomyError::Database,
+                _ => ObserverEconomyError::InvalidProjection,
+            })
         },
     )
     .map(|(_, publication)| publication)

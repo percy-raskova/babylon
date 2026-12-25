@@ -56,6 +56,7 @@ fn homes(striking: u64) -> HomesBook {
             unhoused: 0,
             out_of_work: (0, 1),
             wages: 0,
+            money: 0,
         }],
         landlords: vec![HomesLandlord {
             account: ORGANIZATION,

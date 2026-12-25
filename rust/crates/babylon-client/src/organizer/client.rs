@@ -13,13 +13,13 @@ use babylon_persistence::runtime_session::OrganizerAllocation;
 use babylon_persistence::ArchiveEvidenceClass;
 
 use babylon_persistence::runtime_session::{
-    AbroadPage, CityPdEncounter, CountyReviewProjection, OrganizerAidPending,
-    OrganizerAidResolution, OrganizerBodyDisclosure, OrganizerBodyScope, OrganizerBodySource,
-    OrganizerChoice, OrganizerCollectionPreview, OrganizerCollectionResolution, OrganizerCommand,
-    OrganizerCommitment, OrganizerEngagementOffer, OrganizerFight, OrganizerKnownAidPartner,
-    OrganizerMaterialAidPreview, OrganizerPreview, OrganizerRefusal, OrganizerSnapshot,
-    OrganizerView, RuntimeSessionRequest, RuntimeSessionScope, CITY_PD_ENCOUNTER_SCHEMA_VERSION,
-    RUNTIME_SESSION_PROTOCOL_VERSION,
+    AbroadPage, CityPdEncounter, CountyReviewProjection, HoldingPage, LandPage,
+    OrganizerAidPending, OrganizerAidResolution, OrganizerBodyDisclosure, OrganizerBodyScope,
+    OrganizerBodySource, OrganizerChoice, OrganizerCollectionPreview,
+    OrganizerCollectionResolution, OrganizerCommand, OrganizerCommitment, OrganizerEngagementOffer,
+    OrganizerFight, OrganizerKnownAidPartner, OrganizerMaterialAidPreview, OrganizerPreview,
+    OrganizerRefusal, OrganizerSnapshot, OrganizerView, PrisonsPage, RuntimeSessionRequest,
+    RuntimeSessionScope, CITY_PD_ENCOUNTER_SCHEMA_VERSION, RUNTIME_SESSION_PROTOCOL_VERSION,
 };
 
 use bevy::prelude::*;
@@ -311,6 +311,12 @@ pub(crate) struct OrganizerClient {
     /// What the country gets from each region abroad at the viewed period (ADR392), absent for a world whose
     /// graph holds no region.
     pub(super) abroad: Option<AbroadPage>,
+    /// The jails and prisons at the viewed period (ADR450), absent for a world that holds none.
+    pub(super) prisons: Option<PrisonsPage>,
+    /// The farmland at the viewed period (ADR440), absent for a world whose farms stand on none.
+    pub(super) land: Option<LandPage>,
+    /// Who holds the organization's county at the viewed period, by three counts (ADR521).
+    pub(super) holding: Option<HoldingPage>,
     /// God mode's full read of the county's government, for the readings of the government.
     pub(super) government_read: GovernmentRead,
 }
@@ -871,6 +877,9 @@ impl OrganizerClient {
         self.install_county(snapshot.county_review);
         self.government = snapshot.government;
         self.abroad = snapshot.abroad;
+        self.prisons = snapshot.prisons;
+        self.land = snapshot.land;
+        self.holding = snapshot.holding;
         if context.observation.tick == context.durable_tick {
             self.contact.follow(snapshot.engagement.as_ref());
             self.engagement = snapshot.engagement;
@@ -1189,6 +1198,7 @@ impl Plugin for OrganizerPlugin {
         super::abroad_cards::install_tips(app);
         super::contact_tips::install(app);
         super::doctrine_tips::install(app);
+        super::prisons::install_tips(app);
     }
 }
 
@@ -1199,4 +1209,16 @@ pub(crate) fn report_reading(
     period: u64,
 ) -> String {
     presentation::observation(view, observation, period)
+}
+
+/// Who holds the organization's county at the viewed period, where the client's page is of it (ADR521).
+pub(crate) fn holding_page<'a>(
+    client: &'a OrganizerClient,
+    session: &ObserverSession,
+) -> Option<&'a HoldingPage> {
+    client
+        .holding
+        .as_ref()
+        .filter(|page| page.period == session.viewed_tick)
+        .filter(|_| client.campaign == Some(*session.campaign.as_uuid()))
 }

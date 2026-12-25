@@ -1562,6 +1562,33 @@ artifacts:
       Preserve the four-person rounded-leaf versus world-control residual.
       Domestic play still uses the ACS county capture. This context does
       not create workers, households, production, needs, cash or capacity.
+  - name: cropland_erosion_reference_2022
+    format: csv
+    source_table: null
+    generator: tools/farmland_2022_sources.json
+    mode: register
+    rows: 50
+    sha256: fc0b5603e1f5e4cee51807477db309708de24225937a6791767340c4b8c49f54
+    home: src/babylon/data/reference/economy/cropland_erosion_reference_2022.csv
+    material_relation: >-
+      ADR440: cropland acres and the tons of soil an acre loses to water and
+      to wind, for 49 states and the Caribbean area, 2022. Transcribed from
+      the USDA NRCS National Resources Inventory (public domain); acres and
+      rates add up to the published national totals. Alaska and the District
+      of Columbia have no row. tools/make_farmland_reference.py reads it.
+  - name: arable_land_reference_2021
+    format: csv
+    source_table: null
+    generator: tools/farmland_2022_sources.json
+    mode: register
+    rows: 206
+    sha256: 595b7d93b0cc7f860bae712f74de675c44ce4921238b003c8d8ffc625cb2f0c4
+    home: src/babylon/data/reference/economy/arable_land_reference_2021.csv
+    material_relation: >-
+      ADR440: hectares of arable land by country, 2021, from FAO by the World
+      Bank's World Development Indicators (AG.LND.ARBL.HA, CC BY 4.0), with
+      each country's two-letter code added by hand to join it to the regions
+      abroad. Taiwan has no row. tools/make_farmland_reference.py reads it.
   - name: national_cohort_reference_2024
     format: csv.gz
     source_table: null
@@ -1634,6 +1661,22 @@ artifacts:
       the county, its state, the nation, or the nation over all ownerships.
       Placed values are derived shares, never observations. Nothing hydrates a
       campaign, and the reader is babylon-persistence::national_trade_pay.
+  - name: county_industry_reference_2024
+    format: csv.gz
+    source_table: null
+    generator: tools/make_county_industry_reference.py
+    mode: register
+    rows: 33924
+    sha256: f1007f81be77e7649872891145970484a89a6c9d207d67f9809303fabe09b9ed
+    home: src/babylon/data/reference/economy/county_industry_reference_2024.csv.gz
+    material_relation: >-
+      Part of PER-405: the 27 industries that turn raw materials into goods, by
+      county, for the county page (the land and raw materials design, step 1).
+      Workplaces are the bureau's own counts. Jobs are published, placed within
+      a wider published total, or left blank where the bureau withholds them
+      and nothing published bounds them. Built from the reference release's
+      six-digit QCEW rows and the version 2 jobs basis. Nothing hydrates a
+      campaign, and the reader is babylon-persistence::county_industries.
   - name: national_trade_accounts_2024
     format: csv.gz
     source_table: null

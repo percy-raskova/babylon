@@ -1,7 +1,7 @@
 //! Source-compatible directed paths, finite shared pools and coarse game journeys.
 use super::{Builder, NationalOpeningError, Result};
 use crate::economic_catalog::CatalogCapacity;
-use crate::national_economy::{GameCargoWays, GameGoodsWay, NationalGamePolicy};
+use crate::national_economy::{GameCargoWays, GameCommodity, GameGoodsWay, NationalGamePolicy};
 use crate::national_transport::{CargoClass, NationalTransportReference};
 use babylon_kernel::economic_identity::TradeSet;
 use babylon_kernel::economic_location::{EconomicLocation, ForeignCounterpart};
@@ -10,7 +10,7 @@ use babylon_tick::labour_access;
 use babylon_kernel::content_digest;
 use babylon_material_circuit::{
     AidTransport, CommodityKind, CorridorId, GoodId, RollingProcessSupply, RouteId, RouteStage,
-    RouteStageCapacity, SharedCapacitySupply, SupplierRoute, SupplierTransport, UnitId,
+    RouteStageCapacity, SharedCapacitySupply, SiteId, SupplierRoute, SupplierTransport, UnitId,
 };
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -385,7 +385,8 @@ fn fit_rooms(builder: &Builder<'_>, capacities: &mut BTreeMap<CorridorId, u64>) 
 /// What the opening's own rows may ask of each pool in one period, in grams, summed over the routes that pass it:
 /// - each restocking row on the route: its `maximum_purchase` times `grams_per_unit`. Under the adjusted economy,
 ///   where a maker with nothing to sell sends its part of the ask to the buyer's other makers (`moved_ask`), it is
-///   what the buyer purchases of the good in all, since any one of them may have to send the whole;
+///   what the buyer purchases of the good in all, since any one of them may have to send the whole, and each way
+///   that the buyer has beside its rows (`dealing::ways_at_home`) carries as much;
 /// - each machine policy on the route (the buyer's process, its supplier, the equipment good): the units of the
 ///   LARGEST of the buyer's opening cohorts times the equipment's grams. A workplace's machines come due one cohort
 ///   at a time (`valuation/equipment.rs` `wear`); the order is sent in the next period's first pass, ahead of the
@@ -438,15 +439,20 @@ fn traffic(builder: &Builder<'_>) -> Result<BTreeMap<CorridorId, u128>> {
         let whole = wholes.entry((row.buyer_site_id, row.good_id, row.unit_id));
         *whole.or_default() += u128::from(row.maximum_purchase);
     }
-    for row in &opening.policies.replenishment {
-        let key = (row.good_id, row.unit_id);
-        let asked = if builder.policy.economy_adjustment {
-            wholes[&(row.buyer_site_id, key.0, key.1)]
-        } else {
-            u128::from(row.maximum_purchase)
-        };
-        if let Some(route) = routes.get(&(row.buyer_site_id, row.supplier_site_id, key.0, key.1)) {
-            add(route, asked * grams_of(&key)?);
+    if builder.policy.economy_adjustment {
+        // Over a row's way as over one beside the rows.
+        for (&(buyer, _, good, unit), route) in &routes {
+            if let Some(whole) = wholes.get(&(buyer, good, unit)) {
+                add(route, whole * grams_of(&(good, unit))?);
+            }
+        }
+    } else {
+        for row in &opening.policies.replenishment {
+            let key = (row.good_id, row.unit_id);
+            let way = (row.buyer_site_id, row.supplier_site_id, key.0, key.1);
+            if let Some(route) = routes.get(&way) {
+                add(route, u128::from(row.maximum_purchase) * grams_of(&key)?);
+            }
         }
     }
     if let CatalogCapacity::Rolling(RollingProcessSupply::Equipment(equipment)) = &opening.capacity
@@ -611,6 +617,28 @@ fn add_stage(
     Ok(())
 }
 
+/// The supply way of a good from a maker to a buyer, each with its place: local within one place, else over the
+/// route between the two.
+pub(super) fn supply_way(
+    (maker, from): (SiteId, EconomicLocation),
+    (buyer, to): (SiteId, EconomicLocation),
+    good: &GameCommodity,
+    cargo: CargoClass,
+) -> SupplierRoute {
+    SupplierRoute {
+        buyer_site_id: buyer,
+        supplier_site_id: maker,
+        good_id: good.good_id,
+        unit_id: good.unit_id,
+        route_id: route_id(from, to, cargo),
+        transport_kind: if from == to {
+            SupplierTransport::Local
+        } else {
+            SupplierTransport::Staged
+        },
+    }
+}
+
 fn add_replenishment_routes(builder: &mut Builder<'_>) -> Result<()> {
     for row in &builder.opening.policies.replenishment {
         let from = builder
@@ -630,23 +658,13 @@ fn add_replenishment_routes(builder: &mut Builder<'_>) -> Result<()> {
             .find(|g| g.good_id == row.good_id && g.unit_id == row.unit_id)
             .ok_or(NationalOpeningError::Policy)?;
         let cargo = good.cargo.ok_or(NationalOpeningError::Policy)?;
-        let id = route_id(from, to, cargo);
-        builder
-            .opening
-            .logistics
-            .supplier_routes
-            .push(SupplierRoute {
-                buyer_site_id: row.buyer_site_id,
-                supplier_site_id: row.supplier_site_id,
-                good_id: row.good_id,
-                unit_id: row.unit_id,
-                route_id: id,
-                transport_kind: if from == to {
-                    SupplierTransport::Local
-                } else {
-                    SupplierTransport::Staged
-                },
-            });
+        let way = supply_way(
+            (row.supplier_site_id, from),
+            (row.buyer_site_id, to),
+            good,
+            cargo,
+        );
+        builder.opening.logistics.supplier_routes.push(way);
     }
     Ok(())
 }

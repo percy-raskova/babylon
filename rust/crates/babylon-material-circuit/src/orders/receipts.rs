@@ -4,7 +4,8 @@ use super::model::{
     AboveRollsCause, FundPaymentOrder, OrganizationPaymentOrder, StaffingOrder, WageShareOrder,
 };
 use crate::{
-    FinalDemandPrincipalId, MaterialCircuitError, SiteId, StaffingMemberId, StaffingPoolId, UnitId,
+    FinalDemandPrincipalId, GoodId, MaterialCircuitError, SiteId, StaffingMemberId, StaffingPoolId,
+    UnitId,
 };
 use babylon_kernel::currency::Currency;
 use std::collections::BTreeMap;
@@ -28,6 +29,8 @@ pub enum OrderReceipt {
     WageShare(WageShareReceipt),
     /// A payment of an organization to an account that is not a household's.
     OrganizationPayment(OrganizationPaymentReceipt),
+    /// Goods grown on common land that one household took.
+    CommonHarvest(CommonHarvestReceipt),
 }
 
 /// A rate order applied.
@@ -148,6 +151,38 @@ pub struct OrganizationPaymentReceipt {
     pub order: OrganizationPaymentOrder,
     /// The index of its transfer in the period's `money_transfers`.
     pub transfer_ordinal: u32,
+}
+
+/// What one household took of a harvest from common land (ADR441).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CommonHarvestReceipt {
+    /// The period.
+    pub period: u64,
+    /// The household.
+    pub household: FinalDemandPrincipalId,
+    /// The good.
+    pub good_id: GoodId,
+    /// Its unit.
+    pub unit_id: UnitId,
+    /// How much it took, at least one unit.
+    pub quantity: u64,
+    /// The hours of work in what it took.
+    pub hours: u64,
+}
+
+/// What the households took of the harvests from common land among the orders of a close, by household, good and
+/// unit.
+#[must_use]
+pub fn common_harvests_of(orders: &[OrderReceipt]) -> Vec<CommonHarvestReceipt> {
+    let mut rows: Vec<_> = orders
+        .iter()
+        .filter_map(|row| match row {
+            OrderReceipt::CommonHarvest(harvest) => Some(*harvest),
+            _ => None,
+        })
+        .collect();
+    rows.sort_unstable_by_key(|row| (row.household, row.good_id, row.unit_id));
+    rows
 }
 
 /// A share of wages taken. `transfer_ordinal` is `None` when nothing was owed (no pay).

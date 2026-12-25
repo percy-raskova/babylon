@@ -324,6 +324,7 @@ pub(crate) fn canonicalize(position: &mut EquipmentPosition) {
         .frontiers
         .retain(|row| row.open_steps > 0 || row.built_since_open > 0);
     position.frontiers.sort_by_key(|row| row.definition_id);
+    crate::ground::canonicalize(position);
 }
 
 /// The catalog's market policy where it sets the switch.
@@ -437,7 +438,7 @@ pub(crate) fn validate_techniques(
             return Err(MaterialCircuitError::EquipmentInvariant);
         }
     }
-    Ok(())
+    crate::ground::validate(catalog, position)
 }
 
 /// The step a process stands at, its factor and whether a step is pending: step 0 at the catalog's factor with
@@ -544,19 +545,25 @@ pub(crate) fn open_steps(
     Ok(())
 }
 
-/// A catalog's labour row at a step of its process: its hours of a batch are `hours` at the step.
+/// A catalog's labour row as its process stands: its hours of a batch are `hours` at its step, on the ground it
+/// works (ADR440).
 fn stepped(
     catalog: &MaterialCatalog,
     row: &LaborCoefficient,
-    step: u16,
+    position: &EquipmentPosition,
 ) -> Result<LaborCoefficient> {
-    if step == 0 {
-        return Ok(row.clone());
+    let step = standing(position, row.process_id).step;
+    let mut quantity_per_batch = row.quantity_per_batch;
+    if step > 0 {
+        let range =
+            range_of(catalog, row.process_id).ok_or(MaterialCircuitError::EquipmentInvariant)?;
+        quantity_per_batch = hours(range, quantity_per_batch, step)?;
     }
-    let range =
-        range_of(catalog, row.process_id).ok_or(MaterialCircuitError::EquipmentInvariant)?;
     Ok(LaborCoefficient {
-        quantity_per_batch: hours(range, row.quantity_per_batch, step)?,
+        quantity_per_batch: crate::ground::hours(
+            quantity_per_batch,
+            crate::ground::factor(position, row.process_id),
+        )?,
         ..row.clone()
     })
 }
@@ -575,8 +582,8 @@ pub fn labour(
     let Ok(index) = rows.binary_search_by_key(&process, |row| row.process_id) else {
         return Ok(None);
     };
-    let step = standing(&state.capacity_reservations.equipment, process).step;
-    stepped(catalog, &rows[index], step).map(Some)
+    let position = &state.capacity_reservations.equipment;
+    stepped(catalog, &rows[index], position).map(Some)
 }
 
 /// The catalog's labour rows at the steps a state's processes stand at, in the catalog's order: the catalog's
@@ -589,13 +596,13 @@ pub fn labour_rows<'a>(
     state: &MaterialCircuitState,
 ) -> Result<Cow<'a, [LaborCoefficient]>> {
     let position = &state.capacity_reservations.equipment;
-    if position.techniques.iter().all(|row| row.step == 0) {
+    if position.grounds.is_empty() && position.techniques.iter().all(|row| row.step == 0) {
         return Ok(Cow::Borrowed(&catalog.labor_coefficients));
     }
     catalog
         .labor_coefficients
         .iter()
-        .map(|row| stepped(catalog, row, standing(position, row.process_id).step))
+        .map(|row| stepped(catalog, row, position))
         .collect::<Result<Vec<_>>>()
         .map(Cow::Owned)
 }

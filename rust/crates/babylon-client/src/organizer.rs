@@ -13,6 +13,7 @@ mod aid_cards;
 mod amount_editor;
 mod archive_nav;
 mod draft;
+mod prisons;
 
 mod county;
 mod developments;
@@ -23,6 +24,7 @@ pub(crate) mod event_page;
 mod events;
 mod evidence;
 mod hearing;
+pub(crate) mod land;
 mod meeting;
 mod meeting_cards;
 mod membership;
@@ -210,7 +212,9 @@ pub(crate) mod tests {
             organizing_demands: Vec::new(),
             county_forecast: Vec::new(),
             won_contracts: Vec::new(),
+            common_land: None,
             pay_cuts: None,
+            prison_work: None,
         };
         (
             OrganizerClient {
@@ -546,6 +550,8 @@ pub(crate) mod tests {
             county_review: None,
             government: None,
             abroad: None,
+            prisons: None,
+            land: None,
             engagement: None,
             body: OrganizerBodyDisclosure::Unavailable,
             body_scope: body_scope(),
@@ -1071,6 +1077,8 @@ pub(crate) mod tests {
                     county_review: None,
                     government: None,
                     abroad: None,
+                    prisons: None,
+                    land: None,
                     engagement: None,
                     body: OrganizerBodyDisclosure::Unavailable,
                     body_scope: body_scope(),
@@ -1204,6 +1212,8 @@ pub(crate) mod tests {
                         county_review: None,
                         government: None,
                         abroad: None,
+                        prisons: None,
+                        land: None,
                         engagement: None,
                         body: OrganizerBodyDisclosure::Unavailable,
                         body_scope: body_scope(),

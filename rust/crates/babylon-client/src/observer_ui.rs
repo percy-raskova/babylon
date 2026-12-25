@@ -15,12 +15,12 @@ use crate::campaign_browser::ComparisonPanel;
 use crate::decision_surface::{DeclaredSurface, SurfaceId};
 use crate::map::CountyMapScope;
 use crate::map::{HoveredCounty, SelectedCounty};
-use crate::map_economy_lens;
 use crate::map_economy_lens::MapLensProjection;
 use crate::map_economy_lens::WorkforceMetric;
 use crate::map_economy_lens::{
     CountyLensReading, EconomyMetric, MapLens, MaterialLensKind, ScopeTransition,
 };
+use crate::map_soil;
 use crate::navigation::Workspace;
 use crate::navigation::{
     Navigation, NavigationSnapshot, Overlay, Place, Popover, PopoverKind, Screen, TitleMenu,
@@ -247,6 +247,8 @@ pub enum ObserverCommand {
     Relationships,
     /// Choose the agitation readiness lens of the World map.
     Readiness,
+    /// Color the World map by the soil its farms have lost (ADR440).
+    Soil,
     RoadLayer(RoadLayer),
     NetworkSector(NetworkSector),
     /// Open the class hypergraph's workspace; the Classes plugin admits it as the G key.
@@ -860,6 +862,7 @@ fn spawn_lens_controls(panel: &mut ChildSpawnerCommands) {
             crate::observer_map3d::readiness::KEY_LABEL,
             ObserverCommand::Readiness,
         );
+        button(bar, map_soil::KEY_LABEL, ObserverCommand::Soil);
     });
     spawn_full_view_route(panel);
     panel.spawn(block_label(
@@ -1335,6 +1338,7 @@ fn button_visible(
         ObserverCommand::Money
         | ObserverCommand::Relationships
         | ObserverCommand::Readiness
+        | ObserverCommand::Soil
         | ObserverCommand::RoadLayer(_)
         | ObserverCommand::NetworkSector(_)
         | ObserverCommand::Workforce(_)
@@ -1652,6 +1656,7 @@ fn paint_buttons(
         let selected = match (button.command, &ui.lens) {
             (ObserverCommand::Money, MapLens::Money)
             | (ObserverCommand::Readiness, MapLens::Readiness)
+            | (ObserverCommand::Soil, MapLens::Soil)
             | (ObserverCommand::Relationships, MapLens::Relationships) => true,
             (ObserverCommand::RoadLayer(layer), _) => layer == ui.road_layer,
             (ObserverCommand::NetworkSector(sector), _) => sector == ui.network_sector,
@@ -1841,6 +1846,7 @@ fn world_shortcuts(
             ObserverCommand::MaterialLens(MaterialLensKind::InboundInTransit),
         ),
         (KeyCode::Digit8, ObserverCommand::Readiness),
+        (KeyCode::Digit9, ObserverCommand::Soil),
         (KeyCode::Comma, ObserverCommand::CycleGood(true)),
         (KeyCode::Period, ObserverCommand::CycleGood(false)),
         (
@@ -2124,6 +2130,7 @@ fn lens_source(selected: &MapLens, lens: &MapLensProjection) -> String {
                 MapLens::Workforce(_) => format!("{}\nPeople are counted once per owner workforce pool. Select a county, then a cohort to follow its circuit. Reference sectors have no modeled workforce account.", lens.evidence),
                 MapLens::Money => "Each ribbon joins the recorded origin and destination. A county anchor represents the account location or catchment hub.".into(),
                 MapLens::Readiness => crate::observer_map3d::readiness::help(),
+                MapLens::Soil => map_soil::help(),
                 MapLens::Relationships => "County geography anchors aggregate owners. Solid lines follow captured physical roads; dashed lines identify schematic supply relations. County terminals do not locate factories.".into(),
                 MapLens::Qcew(_) => "OBSERVED | BLS QCEW | 2024 annual\nJobs are annual averages; weekly wages are means. Monetary values are dollars, not physical output.".into(),
                 MapLens::Material {kind, ..} => format!("{}\n{}\nZero is a measured account; unavailable and unmodeled counties have no numeric reading.", lens.evidence, match kind {MaterialLensKind::ProducedThisPeriod => "Output in the selected period; foundation has no production receipt.",MaterialLensKind::OnHand => "Stock held at the end of the selected period. Commodities remain with the disclosed owner until transfer or final-demand fulfillment.",MaterialLensKind::InboundInTransit => "Actual lots destined for disclosed accounts at this hub, counted once. This is not traffic passing through the county."}),
@@ -2172,7 +2179,7 @@ fn repaint(
         Some(read) => crate::dossier::availability_label(read),
         None => &archive_status,
     };
-    let lens = map_economy_lens::project_map_lens(installed, &ui.lens);
+    let lens = map_soil::read(&ui.lens, installed, organizer.as_deref(), state.viewed_tick);
     let turn = observer_controls::turn_presentation(&state);
     for (kind, mut text) in &mut texts {
         if matches!(kind, ObserverText::EvidenceDetails) {
@@ -2192,7 +2199,7 @@ fn repaint(
             ObserverText::Status => status_with_organizer_message(&turn.status, organizer.as_deref(), &state),
             ObserverText::Legend => match &ui.lens {
                 MapLens::Money | MapLens::Relationships | MapLens::Readiness => String::new(),
-                MapLens::Workforce(_) | MapLens::Qcew(_) => format!("0..{} {}", lens.maximum().map_or_else(|| "-".into(), grouped), lens.unit),
+                MapLens::Workforce(_) | MapLens::Qcew(_) | MapLens::Soil => format!("0..{} {}", lens.maximum().map_or_else(|| "-".into(), grouped), lens.unit),
                 MapLens::Material {..} => lens.good_label.as_ref().map_or_else(|| "Material unavailable".into(), |good|format!("{good} ({})", lens.unit)),
             },
             ObserverText::County => county.as_ref().map_or_else(|| "Select a county".into(), |county| county.name.to_owned()),
@@ -3417,6 +3424,18 @@ pub(crate) mod tests {
                 .collect::<Vec<_>>(),
             [ObserverCommand::Readiness]
         );
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(KeyCode::Digit9);
+        app.update();
+        let pressed: Vec<_> = app
+            .world_mut()
+            .resource_mut::<Messages<ObserverCommand>>()
+            .drain()
+            .collect();
+        assert!(pressed.contains(&ObserverCommand::Soil));
+        assert_eq!(map_soil::KEY_LABEL, "Soil [9]");
+        assert!(map_soil::help().contains("key 9"));
         assert_eq!(crate::observer_map3d::readiness::KEY_LABEL, "Readiness [8]");
         assert!(crate::observer_map3d::readiness::help().contains("key 8"));
         app.world_mut()
@@ -3431,6 +3450,10 @@ pub(crate) mod tests {
             .query::<&ObserverButton>()
             .iter(world)
             .any(|button| button.command == ObserverCommand::Readiness));
+        assert!(world
+            .query::<&ObserverButton>()
+            .iter(world)
+            .any(|button| button.command == ObserverCommand::Soil));
     }
 
     #[test]

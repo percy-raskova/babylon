@@ -68,7 +68,9 @@ pub(super) fn control_visible(
             Some(open.lists_boards() && has_entry(client, session))
         }
         OrganizerAction::Choose(choice)
-            if drafts(choice) && open == OrganizerInspector::Campaign =>
+            if drafts(choice)
+                && !super::land::drafts(choice)
+                && open == OrganizerInspector::Campaign =>
         {
             Some(has_entry(client, session))
         }
@@ -131,6 +133,9 @@ pub(super) fn refusal(
 ) -> Option<OrganizerRefusal> {
     if !drafts(choice) && !matches!(choice, OrganizerChoice::MoveBill { .. }) {
         return None;
+    }
+    if let Some(admitted) = super::land::admits(view, choice) {
+        return admitted.err();
     }
     let Some(page) = client.government.as_ref() else {
         return Some(OrganizerRefusal::CampaignUnavailable);

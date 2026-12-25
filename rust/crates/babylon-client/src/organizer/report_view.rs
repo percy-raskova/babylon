@@ -72,6 +72,7 @@ pub(super) fn spawn(commands: &mut Commands) {
                 crate::organizer::strike_cards::spawn(body);
                 crate::organizer::organize_cards::spawn(body);
                 crate::organizer::abroad_cards::spawn(body);
+                crate::organizer::prisons::spawn(body);
                 crate::organizer::meeting_cards::spawn(body);
                 crate::organizer::campaign_cards::spawn(body);
                 crate::organizer::fund_cards::spawn(body);
@@ -90,6 +91,7 @@ pub(super) fn spawn(commands: &mut Commands) {
                 crate::organizer::county::spawn_roster(body);
                 crate::organizer::tenants::spawn_rows(body);
                 crate::organizer::government::spawn_rows(body);
+                crate::organizer::land::spawn_rows(body);
                 body.spawn((ui::column(), DetailControls(OrganizerInspector::Evidence)))
                     .with_children(|controls| {
                         ui::button(controls, "Report Archive", OrganizerAction::ArchiveReport);

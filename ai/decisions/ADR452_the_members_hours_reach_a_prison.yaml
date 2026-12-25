@@ -1,0 +1,74 @@
+ADR452_the_members_hours_reach_a_prison:
+  status: accepted
+  date: '2026-12-23'
+  title: A standing order sends the members' contact hours to the people held in one jail or prison or to their families, and what a household loses to prison joins homes and rent by counts
+  evidence_class: Designed
+  authority:
+    - >-
+      Director, 2026-12-23, "Inside and outside" (ADR451): winning takes support
+      outside as well as organization inside, so the player needs an act for each.
+    - >-
+      ADR363 R2: members organize with their own hours. ADR364 B.6: a standing
+      order sends those hours to doors, and it costs the organizer none.
+    - >-
+      ADR420: every act says who did what to whom. Here the organization's
+      members give hours to a prison's people or to their families.
+  context: |
+    The organization could act on workplaces, doors, seats and the street. No act
+    of it reached a jail or a prison, and the rules of ADR451 read hours from
+    outside.
+  decision: |
+    C1. ONE ORDER. `SendToPrison` names one jail or prison and whom the hours go
+    to: study with the people held, or work with their families. It stands until
+    it is changed. The organizer spends no hours on it, and the members' hours go
+    one way at a time: to workplaces, to doors, or to one prison. While they go
+    to a prison they invite nobody at work and carry no programme.
+
+    C2. WHAT THE HOURS DO. The engine writes them on the prison's node,
+    `prison/study-hours` and `prison/family-hours`, after the period that they
+    were given in, and the rules read them in the next. Study wins people over inside; work
+    with families wins families over; and in an uprising both count as support
+    outside.
+
+    C3. WHAT THE PLAYER SEES. The board Jails and prisons opens on one sentence
+    and lays a card for each of the four places that press: ours, those that
+    have risen and the most crowded. A second board lays one for every place,
+    with the officers and posts, who came and who went home. Under each card
+    stand its orders. The period's news tells of an uprising when it begins,
+    while it stands and when it ends. Those are public. How many are organized
+    inside is shown where the organization's own members work, and in the full
+    view.
+
+    C4. ITS NAME AS A TARGET. An order is an act done to a workplace (ADR420
+    K2): a public agency holds the prison and its officers work there, so it is
+    a workplace and never an actor. The economy gives a prison no site, so its
+    number gives the workplace's identity, and the campaign's register of names
+    holds each prison's name under it. The order that calls the members back is
+    done to the organization itself.
+
+    C5. HOMES AND RENT. A household whose earner is taken loses that wage, and
+    can lose its home. That needs one count from each side, and neither builds a
+    second rule of the other's:
+    - prisons give, for each county and period, the persons taken
+      (`prison/taken`) and the persons who come home (`prison/released` and
+      `prison/freed`);
+    - the household's side turns them into earners gone from a household group
+      and back, so its wage income falls and rises with them, and rent falls due
+      on what is left.
+    It is built where both are in the game. Until then a taken person's household
+    keeps its wage, and the board says nothing of it.
+  alternatives_rejected:
+    - >-
+      An act that costs the organizer's hours: the members carry this work, as
+      they carry contacts at work and at doors.
+    - >-
+      Hours to every prison at once: which place to stand with is the choice.
+  consequences: |
+    A mod can write the two fields after the period to send hours of its own.
+    A member whom City PD holds gives no hours, as before (ADR344).
+  verification: |
+    babylon-practice-contract tests/organizer/prison.rs: the order stands until it
+    is called back, and names a prison of the world and members to send.
+    babylon-tick tests/prison_uprisings.rs: hours from outside carry the
+    organizing inside, and winning takes them. babylon-client prisons_tests.rs:
+    the news, the reading and the orders its rows draft.

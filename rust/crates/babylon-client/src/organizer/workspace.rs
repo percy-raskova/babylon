@@ -211,6 +211,8 @@ pub(super) enum PossibleBenefit {
     DoctrineNotOpen,
     /// An act of the organization's campaign for the county's body (ADR364).
     Campaign,
+    /// The members' contact hours at a prison, inside or with the families (ADR452).
+    Prison,
     PauseRoutine,
     NoPractice,
 }
@@ -359,6 +361,7 @@ fn captured_parties<'a>(
         | OrganizerChoice::FileCandidacy { .. }
         | OrganizerChoice::Canvass { .. }
         | OrganizerChoice::SendMembers { .. }
+        | OrganizerChoice::SendToPrison { .. }
         | OrganizerChoice::MoveBill { .. } => (None, None),
         OrganizerChoice::Inquiry(_) | OrganizerChoice::Reinforce => (
             Some(NamedSubject {
@@ -442,6 +445,7 @@ fn possible_benefit(view: &OrganizerView, choice: OrganizerChoice) -> PossibleBe
         | OrganizerChoice::Canvass { .. }
         | OrganizerChoice::SendMembers { .. }
         | OrganizerChoice::MoveBill { .. } => PossibleBenefit::Campaign,
+        OrganizerChoice::SendToPrison { .. } => PossibleBenefit::Prison,
         OrganizerChoice::LocalAid => PossibleBenefit::LocalGift,
         OrganizerChoice::RemoteAid => PossibleBenefit::RemoteGift,
     }
@@ -475,7 +479,8 @@ fn practice<'a>(
         | OrganizerChoice::PauseStanding
         | OrganizerChoice::WithdrawStrike
         | OrganizerChoice::EndRentStrike { .. }
-        | OrganizerChoice::SendMembers { .. } => Some(0),
+        | OrganizerChoice::SendMembers { .. }
+        | OrganizerChoice::SendToPrison { .. } => Some(0),
         OrganizerChoice::InviteToHearing(_) => {
             super::hearing::invitation(view).map(|hearing| hearing.attendance_hours)
         }
@@ -661,6 +666,7 @@ fn availability(
         .or_else(|| agitation_refusal(view, choice))
         .or_else(|| super::doctrine::refusal(view, choice))
         .or_else(|| super::campaign::refusal(client, view, choice))
+        .or_else(|| super::prisons::refusal(view, choice))
     {
         return ChoiceAvailability::Refused(refusal);
     }

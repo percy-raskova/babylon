@@ -17,6 +17,7 @@ use crate::atlas::CountyAtlas;
 use crate::county_palette;
 use crate::map::{HoveredCounty, SelectedCounty};
 use crate::map_economy_lens::MapLens;
+use crate::map_soil;
 use crate::navigation::Navigation;
 use crate::navigation::Workspace;
 use crate::observer::ObserverSession;
@@ -25,7 +26,7 @@ use crate::observer_io::ObserverSet;
 use crate::observer_theme as theme;
 use crate::observer_ui::{grouped, ObserverFrame, ObserverUiState, ObserverViewport};
 use crate::orbit::{self, OrbitRig, PointerDrag, PointerGesture};
-use crate::organizer::{OrganizerInspector, OrganizerOverlay};
+use crate::organizer::{OrganizerClient, OrganizerInspector, OrganizerOverlay};
 use crate::wiki::page::WikiPageCover;
 
 #[path = "money_map.rs"]
@@ -38,7 +39,6 @@ pub(crate) mod readiness;
 mod relationships;
 #[path = "map_scene.rs"]
 mod scene;
-use crate::map_economy_lens;
 use crate::observer::ObservationContext;
 use crate::tessellate::Tessellation;
 use crate::ui::Interaction;
@@ -121,6 +121,15 @@ struct MapObservation<'w> {
     view: Navigation<'w>,
     selected: Res<'w, SelectedCounty>,
     hovered: Res<'w, HoveredCounty>,
+    organizer: Option<Res<'w, OrganizerClient>>,
+}
+
+impl MapObservation<'_> {
+    /// Whether the lens reads the organizer's page and that page may have changed.
+    fn land_changed(&self) -> bool {
+        let page = self.organizer.as_ref();
+        self.ui.lens == MapLens::Soil && page.is_some_and(DetectChanges::is_changed)
+    }
 }
 
 #[allow(
@@ -307,7 +316,8 @@ fn update_observation(
     mut last_context: Local<Option<(ObservationContext, MapLens)>>,
 ) {
     let context = (input.session.context(), input.ui.lens.clone());
-    let data_changed = input.frame.is_changed() || last_context.as_ref() != Some(&context);
+    let data_changed =
+        input.frame.is_changed() || input.land_changed() || last_context.as_ref() != Some(&context);
     let outline_changed = input.selected.is_changed() || input.hovered.is_changed();
     if !(data_changed || outline_changed || input.view.is_changed() || input.ui.is_changed()) {
         return;
@@ -316,7 +326,12 @@ fn update_observation(
         *last_context = Some(context);
     }
     let frame = input.frame.for_session(&input.session);
-    let projection = map_economy_lens::project_map_lens(frame, &input.ui.lens);
+    let projection = map_soil::read(
+        &input.ui.lens,
+        frame,
+        input.organizer.as_deref(),
+        input.session.viewed_tick,
+    );
     let maximum = projection.maximum();
     // Outside a game the slabs keep the look of the workspace the campaign opens in.
     let scene = input.view.scene(input.session.organizer_enabled);

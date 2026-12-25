@@ -2,11 +2,12 @@
 //! receipts the fold needs, borrowed and in the order of their source.
 use crate::model::RecordedLaborError;
 use babylon_material_circuit::{
-    AidReceipt, ArrivalReceipt, CollectionReceipt, EquipmentWearReceipt, FinalDemandPrincipalId,
-    FreightLossReceipt, HouseholdConsumptionReceipt, HouseholdServiceReceipt, HouseholdWantReceipt,
-    InstallationReceipt, LocalRetailFulfillmentReceipt, LocalTransferReceipt, MaintenanceReceipt,
-    MaterialCircuitState, MerchantHandlingReceipt, OrderId, ProcurementReceipt, ProductionReceipt,
-    RoutedDispatchReceipt, ServiceOutputReceipt, ServicePerformanceReceipt, UnitId,
+    AidReceipt, ArrivalReceipt, CollectionReceipt, CommonHarvestReceipt, EquipmentWearReceipt,
+    FinalDemandPrincipalId, FreightLossReceipt, HouseholdConsumptionReceipt,
+    HouseholdServiceReceipt, HouseholdWantReceipt, InstallationReceipt,
+    LocalRetailFulfillmentReceipt, LocalTransferReceipt, MaintenanceReceipt, MaterialCircuitState,
+    MerchantHandlingReceipt, OrderId, ProcurementReceipt, ProductionReceipt, RoutedDispatchReceipt,
+    ServiceOutputReceipt, ServicePerformanceReceipt, UnitId,
 };
 use std::collections::BTreeMap;
 
@@ -40,6 +41,8 @@ pub struct ReceiptView<'a> {
     /// What each household wanted and bought beyond its need, by tier.
     pub household_wants: &'a [HouseholdWantReceipt],
     pub household_consumption: &'a [HouseholdConsumptionReceipt],
+    /// What each household took of the food grown on common land, read from the period's orders.
+    pub common_harvests: Vec<CommonHarvestReceipt>,
 }
 
 /// One period: the number it closes, the states either side of it, and its receipts.

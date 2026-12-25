@@ -193,6 +193,13 @@ pub enum OrganizerInspector {
     /// The regions abroad: what each sends the country, which are cut off, and what the loss does at home
     /// (ADR392).
     Abroad,
+    /// The jails and prisons: who is held, where an uprising stands, and the order that sends our members' hours there
+    /// (ADR450, ADR452).
+    Prisons,
+    /// Every jail and prison, one by one: what the reading of the jails and prisons leaves behind a tap.
+    PrisonRoll,
+    /// The land: how much soil each place's farming has left, and whose soil the country's food comes from (ADR440).
+    Land,
     /// Contact: the card table of an engagement with the State at the street, where the
     /// organizer loads a hand, plays it out against the State's dice or leaves it to the engine.
     Contact,

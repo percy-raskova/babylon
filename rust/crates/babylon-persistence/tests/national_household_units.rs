@@ -5038,6 +5038,8 @@ impl RecordedWorld {
                 TWELVE_TRADES_DEFINES,
                 side,
                 include_bytes!("../../../../content/scenarios/national-rebuilt/abroad.toml"),
+                include_bytes!("../../../../content/scenarios/national-rebuilt/land.toml"),
+                include_bytes!("../../../../content/scenarios/national-rebuilt/prisons.toml"),
                 include_bytes!("../../../../content/scenarios/national-rebuilt/game.toml"),
             ]
             .join(&b'\n'),

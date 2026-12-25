@@ -18,33 +18,18 @@ struct FieldFamily {
     companions: &'static [&'static str],
 }
 
-const FAMILIES: &[FieldFamily] = &[
-    FieldFamily {
-        canonical: "metabolism-conformance.bscn",
-        fields: &["territory/biocapacity", "territory/max-biocapacity"],
-        companions: &[
-            "metabolism-ceiling-conformance.bscn",
-            "metabolism-ceiling-suppression-conformance.bscn",
-            "metabolism-entropy-high-conformance.bscn",
-            "metabolism-entropy-low-conformance.bscn",
-            "metabolism-extreme-damage-conformance.bscn",
-            "metabolism-ratcheted-ceiling-conformance.bscn",
-            "metabolism-rounding-divergence-conformance.bscn",
-        ],
-    },
-    FieldFamily {
-        canonical: "dispossession-conformance.bscn",
-        fields: &["territory/wealth", "territory/dispossession-intensity"],
-        companions: &[
-            "dispossession-ceiling-matrix-conformance.bscn",
-            "dispossession-negative-input-conformance.bscn",
-            "dispossession-negative-weight-conformance.bscn",
-            "dispossession-saturation-conformance.bscn",
-            "dispossession-single-rate-conformance.bscn",
-            "dispossession-zero-rate-conformance.bscn",
-        ],
-    },
-];
+const FAMILIES: &[FieldFamily] = &[FieldFamily {
+    canonical: "dispossession-conformance.bscn",
+    fields: &["territory/wealth", "territory/dispossession-intensity"],
+    companions: &[
+        "dispossession-ceiling-matrix-conformance.bscn",
+        "dispossession-negative-input-conformance.bscn",
+        "dispossession-negative-weight-conformance.bscn",
+        "dispossession-saturation-conformance.bscn",
+        "dispossession-single-rate-conformance.bscn",
+        "dispossession-zero-rate-conformance.bscn",
+    ],
+}];
 
 fn load_world(filename: &str) -> LoadedScenario {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))

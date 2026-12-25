@@ -547,6 +547,12 @@ const fn practice_text(choice: OrganizerChoice) -> &'static str {
         OrganizerChoice::FileCandidacy { .. } => "Filed one of us for a county seat",
         OrganizerChoice::Canvass { .. } => "Went door to door",
         OrganizerChoice::SendMembers { .. } => "Told our members where to spend their hours",
+        OrganizerChoice::SendToPrison { work: Some(_) } => {
+            "Told our members to spend their hours on a prison"
+        }
+        OrganizerChoice::SendToPrison { work: None } => {
+            "Brought our members' hours back from the prison"
+        }
         OrganizerChoice::MoveBill { .. } => "Moved a bill from our seat",
         OrganizerChoice::Engage(_) => "Met the State in the street",
     }

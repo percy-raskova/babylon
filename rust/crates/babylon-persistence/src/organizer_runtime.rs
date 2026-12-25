@@ -13,6 +13,8 @@ mod government_tests;
 pub(crate) use government::disclose_government;
 #[cfg(test)]
 mod pay_fight_tests;
+#[cfg(test)]
+pub(crate) mod strike_ledger;
 pub use encounter::{CityPdEncounter, CITY_PD_ENCOUNTER_SCHEMA_VERSION};
 
 mod material_preview;

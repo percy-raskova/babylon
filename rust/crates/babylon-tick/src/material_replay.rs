@@ -25,7 +25,9 @@ use crate::replay_session::{
     IdentifiedTickReport, PreparedReplayCommitError, PreparedReplayTick, ReplayCommitDisposition,
     ReplayTickError, ReplayTickSession,
 };
+use crate::strike_reading::{self, StrikeBooks, StrikeReadingError, StrikeRoom};
 use babylon_bsl::causal_contract::AuditReceipt;
+use babylon_bsl::ties::ShapeChange;
 use babylon_graph::stable_element::StableElementResolver;
 use babylon_kernel::currency::Currency;
 use babylon_practice_contract::CountyGovernmentTerms;
@@ -79,6 +81,12 @@ pub enum MaterialBaseError {
     ClassOrientation(ClassOrientationError),
     /// The homes of the period (ADR430) do not add up, or the graph does not hold them whole.
     Homes(HomesError),
+    /// The strikes of the period (ADR502) do not agree with the graph's, or have no room on it.
+    Strikes(StrikeReadingError),
+    /// A BSL rule made or cut a strike, or could: the engine writes them from the period's books alone.
+    StrikeOwner {
+        rule_id: String,
+    },
     Company(CompanyGraphError),
     /// The regions abroad and their lanes (ADR392).
     LabourAccess(LabourAccessError),
@@ -169,6 +177,8 @@ pub(crate) struct MaterialBaseClose {
     /// The household pools with persons who would inform for City PD this period (ADR369); empty
     /// unless the graph carries the class layer.
     pub(crate) informants: Vec<EngagementInformant>,
+    /// The ties the period's strikes made and cut (ADR502).
+    pub(crate) strikes: ShapeChange,
 }
 
 pub(crate) struct MaterialBaseInputs<'a> {
@@ -515,6 +525,7 @@ impl MaterialBaseInputs<'_> {
         self,
         graph: &mut impl GraphSubstrate,
         context: StaffingEffectContext<'_>,
+        strike_room: Option<StrikeRoom>,
         tick: i64,
     ) -> Result<MaterialBaseClose, MaterialBaseError> {
         if u64::try_from(tick).ok() != self.opening.completed_tick().checked_add(1) {
@@ -561,10 +572,7 @@ impl MaterialBaseInputs<'_> {
             .resident_workforce_attrition
             .clone_from(&effects.attrition);
         // The law's steps move before the classes are read: a household put out of its home goes without.
-        let home_writes = match &mut homes {
-            Some(homes) => homes.close(graph, context, &transition.household_lifecycle)?,
-            None => Vec::new(),
-        };
+        let home_writes = close_homes(homes.as_mut(), graph, context, &transition)?;
         let need_writes = food_stamps::publish(
             graph,
             context,
@@ -587,6 +595,8 @@ impl MaterialBaseInputs<'_> {
             (self.movement(&transition).as_ref(), &unhoused),
         )?;
         class_writes.extend(home_writes);
+        let strikes =
+            self.read_strikes(graph, context, strike_room, &transition, &mut class_writes)?;
         let lives = RegionLife::read(&access, self.opening.state(), &transition, &wage_hours)?;
         let mut world = self.opening.prepare_transition(
             self.catalog,
@@ -620,8 +630,46 @@ impl MaterialBaseInputs<'_> {
             class_writes,
             sanctuary,
             informants,
+            strikes,
         })
     }
+
+    /// The strikes of the closed period, from its withheld hours and from what the world held as it opened. Its
+    /// audit receipts join `writes`.
+    fn read_strikes(
+        &self,
+        graph: &mut impl GraphSubstrate,
+        context: StaffingEffectContext<'_>,
+        room: Option<StrikeRoom>,
+        transition: &MaterialCircuitTransition,
+        writes: &mut Vec<AuditReceipt>,
+    ) -> Result<ShapeChange, MaterialBaseError> {
+        let period = self.opening.completed_tick().saturating_add(1);
+        let books = StrikeBooks {
+            period,
+            withheld: &withheld_of(transition),
+            ended: &|site| strike_reading::how_it_ended(self.opening, site, period),
+        };
+        let (receipts, shape) =
+            strike_reading::apply_strike_reading(graph, context, self.labor, room, books)
+                .map_err(MaterialBaseError::Strikes)?
+                .into_parts();
+        writes.extend(receipts);
+        Ok(shape)
+    }
+}
+
+/// Carries the homes through the law's steps of the closed period; nothing in a campaign without them.
+fn close_homes(
+    homes: Option<&mut Homes>,
+    graph: &mut impl GraphSubstrate,
+    context: StaffingEffectContext<'_>,
+    transition: &MaterialCircuitTransition,
+) -> Result<Vec<AuditReceipt>, HomesError> {
+    homes.map_or_else(
+        || Ok(Vec::new()),
+        |homes| homes.close(graph, context, &transition.household_lifecycle),
+    )
 }
 
 /// Writes the companies' portfolios of the closed period to the graph; nothing without a register of them.

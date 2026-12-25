@@ -12,6 +12,7 @@ use super::replay_session;
 use super::world_hash;
 use crate::material_replay::MaterialBaseError;
 use crate::material_world::organization_meeting::PeriodDetentions;
+use crate::strike_reading::{touches_a_strike, StrikeRoom};
 use babylon_practice_contract::CountyGovernmentTerms;
 use babylon_practice_contract::OrganizerChoice;
 use babylon_practice_contract::OrganizerCommitment;
@@ -34,6 +35,8 @@ use babylon_bsl::evaluator::Value;
 use babylon_bsl::fuel::{CardinalityCeilings, IntrinsicCosts};
 
 use babylon_bsl::intrinsic_host::KernelIntrinsicHost;
+
+use babylon_bsl::manifest::CeilingRow;
 
 use babylon_bsl::probability::{KernelInstanceIdentity, ProbabilityError};
 
@@ -69,7 +72,7 @@ use babylon_graph::working_copy::DetachedCopy;
 use babylon_kernel::replay::{ReplaySeed, ReplaySessionId, RngSeedContext};
 use babylon_material_circuit::{MaterialCatalog, MaterialCircuitState};
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use babylon_bsl::causal_contract;
 use babylon_bsl::declarations;
@@ -281,6 +284,8 @@ pub(crate) struct PreparedRules {
     /// scenario declaring no `defvocabulary` at all, exactly the
     /// load-side `LoadContext::vocabulary_registry` convention.
     pub vocabulary: Option<ClosedVocabulary>,
+    /// The room the scenario declares for the ties its rules, and the engine, may make (§3.7).
+    pub declared_ceilings: BTreeMap<String, CeilingRow>,
 }
 
 /// Why `prepare_rules` (or [`diagnose_content_set_sources`]) refused a content set —
@@ -1714,6 +1719,7 @@ pub(crate) fn prepare_rules_with_instances<G: GraphSubstrate + CanonicalState>(
         scenario_scope: scenario.id,
         hyperedge_content_ids: scenario.hyperedge_content_ids,
         vocabulary: scenario.vocabulary,
+        declared_ceilings: scenario.declared_ceilings,
     })
 }
 
@@ -2614,7 +2620,12 @@ where
                 resolver,
             };
             let close = inputs
-                .prepare(&mut working_graph, context, tick)
+                .prepare(
+                    &mut working_graph,
+                    context,
+                    StrikeRoom::declared(&prepared.declared_ceilings),
+                    tick,
+                )
                 .map_err(|error| {
                     TickTransactionError::Replay(ReplayTickError::MaterialBase(error))
                 })?;
@@ -2638,6 +2649,11 @@ where
             audit_receipts.extend(close.region_writes);
             audit_receipts.extend(close.need_writes);
             audit_receipts.extend(close.class_writes);
+            names
+                .follow(&working_graph, &close.strikes)
+                .map_err(|error| {
+                    transaction_error(identity, format!("the period's strikes: {error}"))
+                })?;
             sanctuary = close.sanctuary;
             informants = close.informants;
             material = Some(close.world);
@@ -2999,6 +3015,13 @@ where
         .map_err(|error| {
             transaction_error(identity, format!("tick failed in rule {id}: {error}"))
         })?;
+        if organizer_catalog.is_some() && write_log.records.iter().any(touches_a_strike) {
+            return Err(TickTransactionError::Replay(ReplayTickError::MaterialBase(
+                MaterialBaseError::StrikeOwner {
+                    rule_id: id.clone(),
+                },
+            )));
+        }
         names
             .follow(&working_graph, &outcome.shape)
             .map_err(|error| {

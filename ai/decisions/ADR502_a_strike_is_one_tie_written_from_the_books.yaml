@@ -1,0 +1,100 @@
+ADR502_a_strike_is_one_tie_written_from_the_books:
+  status: accepted
+  date: '2026-12-25'
+  title: A strike stands on the graph as one tie between a workplace and everybody who came out there, written once from the game's own books, and no rule can write one
+  issue: PER-210
+  evidence_class: Implemented
+  authority:
+    - >-
+      Director, 2026-12-24: "through actually interacting with the people and
+      organizing with people ... that is how the player intervenes and changes
+      the orientation of the nature of the dyadic edges between the household
+      groups".
+    - >-
+      Director, 2026-12-24, on whether a strike counts by itself: "Strikes need
+      study". So a rule has to be able to read who struck.
+    - >-
+      ADR323 (the pay fight), ADR349 (the call and how it ends) and ADR501 (ties
+      a rule can make).
+  context: |
+    The plan for solidarity counts people who have stood together in a fight.
+    The pay fight knows who that is, but it kept it in its own records: the
+    hours each member withheld are receipts of the period, and the call and the
+    contract are in the register. The graph, which is all a rule can read, held
+    nothing of a strike.
+  decision: |
+    S1. A strike is one STRIKE tie. It holds the workplace and every household
+    group that has come out there in it, so two strikes in one turn never mix
+    their people.
+
+    S2. The tie says how long and how it ended: `strike/began`, the first turn
+    out; `strike/turns`, how many turns running; and `strike/end`, which is
+    STANDING while people are out and then WON, CALLED_OFF or WENT_BACK. Each
+    group's membership says its own part: `strike/hours`, the hours it has
+    withheld in this strike, and `strike/turns-out`, the turns it was out.
+
+    S3. The engine writes it, right after the period closes, from the same
+    receipts that dock the pay. It decides nothing and keeps no second count.
+
+    S4. How a strike ended is written in the turn after its last, because that
+    is when the books know. A contract that holds from that turn, or without a
+    book of contracts the order that raises the rate, says it was won. A call
+    withdrawn says it was called off. Otherwise the people went back.
+
+    S5. A strike is over when a turn passes with nobody out at the workplace. If
+    people come out again, even on the same call, that is another strike. So is
+    coming out in the very turn a win takes hold.
+
+    S6. No rule may write a strike. One that could make a strike, or set what
+    one says, does not load into a campaign with the engine. One that cuts a
+    strike loses its whole period. So the graph and the books cannot disagree.
+
+    S7. A tie's roster never changes (D26). When another group comes out, the
+    tie is made again with everybody in it and all it said.
+
+    S8. The game declares room for 260 strikes, one a turn until the verdict in
+    turn 260. When it is full, the oldest strike that is over makes way, and one
+    that people are still out in never does. A campaign whose largest workforce
+    could not fit in one strike does not open.
+
+    S9. A campaign has strikes on its graph exactly when it has the class
+    hypergraph and weighs the pay fight. Any other keeps its bytes.
+  alternatives_rejected:
+    - >-
+      A field for hours struck on every membership of every workforce. The
+      opening's graph comes within 150 KB of its 128 MiB bound, and a zero for each
+      worker in the country does not fit.
+    - >-
+      One tie from each group to the workplace. The end of one strike would then
+      be written once for each group in it.
+    - >-
+      Letting a rule write the strike from facts put on the graph. The rule would
+      be a second count of the first one's hours.
+    - >-
+      Cutting the tie when the strike ends. A rule could then never read a win,
+      since the win is known only when nobody is out any more.
+  consequences: |
+    Nothing counts a strike yet. No shipped rule reads one, and no number in play
+    moves. What standing together is worth comes with the class rules.
+
+    The game's opening holds seven more declarations and a type of tie, so its
+    identity changes, and a campaign founded before does not open in it.
+
+    A declarations file may now say how much room a type of tie has. Until now
+    only a scenario with its people written out could.
+
+    Kitchens and study groups need the same: one tie, written from the act.
+  verification: |
+    rust/crates/babylon-tick/src/strike_reading_tests.rs plays 40 made-up games of
+    30 turns, with anybody out anywhere and every kind of end, and after each turn
+    sets every strike on the graph against the receipts read a second way.
+
+    rust/crates/babylon-tick/tests/pay_fight_replay.rs runs the turn: a rule reads
+    how a strike ended in the turn it is written, a saved game holds it, no rule
+    writes one, and each end is read from a real register.
+
+    the_players_largest_call_stops_the_workplace_the_fund_pays_what_it_has_and_the_people_go_back
+    plays the shipped country and compares the graph with the books after every
+    close of the strike, then saves the game and opens it again.
+  related:
+    - ADR501_a_rule_makes_a_tie_and_cuts_one

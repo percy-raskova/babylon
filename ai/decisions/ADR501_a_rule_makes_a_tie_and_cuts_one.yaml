@@ -108,17 +108,15 @@ ADR501_a_rule_makes_a_tie_and_cuts_one:
       Binding the campaign's identity to the names that stand now. Every stored
       turn would then carry another identity than the campaign it belongs to.
   consequences: |
-    No rule in play changes: no shipped rule makes or cuts a tie, and no
-    shipped scenario declares a ceiling. The player's ties (solidarity, living
-    off another, grudges, kitchens, strikes) stand on this once the class rules
-    are in.
+    No rule in play changes: no shipped rule makes or cuts a tie. The player's
+    ties (solidarity, living off another, grudges, kitchens) stand on this once
+    the class rules are in.
 
     No stored form changes: no table, no column and no byte of a game whose
     rules make no tie.
 
-    The engine keeps a strike in its own records today, and the graph does not
-    hold it. A rule can tie strikers together only once the act is written on
-    the graph, which is part of making ties count.
+    A rule can tie people together by an act only where the act is on the graph.
+    ADR502 puts strikes there.
   verification: |
     rust/crates/babylon-tick/tests/ties_by_rule.rs runs each form through the
     game's own turn runner. In ties.rs, 400 seeded worlds take

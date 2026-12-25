@@ -34,6 +34,7 @@ use crate::replay_identity::{
     PreparedEnvironment, ReplayTickIdentityError, StableWorld, TickPayload, WorldRegisterManifest,
     WorldRegisterSet,
 };
+use crate::strike_reading::{self, StrikeRoom};
 use crate::tick_runner::{self, ChangedNames, ReplayedTick};
 use crate::{EventRecord, PreparedRules, TickReport};
 use babylon_bsl::causal_contract;
@@ -640,6 +641,7 @@ pub struct ReplayTickSession<G> {
     resolver: StableElementResolver,
     /// The names of the graph held, once a rule made or cut ties.
     changed_names: Option<StableElementResolver>,
+    /// Whether a rule, or the engine's own reading of strikes, makes or cuts ties.
     rules_change_ties: bool,
     register_manifest: WorldRegisterManifest,
     prepared_environment: PreparedEnvironment,
@@ -660,6 +662,15 @@ pub struct PreparedReplayTick<G> {
     events: Vec<EventRecord>,
     report: IdentifiedTickReport,
     names: Option<StableElementResolver>,
+}
+
+/// The room for the period's strikes, in a session whose engine writes them (ADR502).
+fn strike_room(prepared: &PreparedRules) -> Option<StrikeRoom> {
+    StrikeRoom::declared(&prepared.declared_ceilings).filter(|_| {
+        prepared.rules.iter().any(|(_, loaded)| {
+            loaded.execution == babylon_bsl::rule_pipeline::RuleExecution::MaterialCycle
+        })
+    })
 }
 
 /// Whether any rule makes or cuts ties, so a checkpoint may hold others than the opening's (ADR501).
@@ -833,7 +844,15 @@ impl<G: GraphSubstrate + CanonicalState + AllocatorState + DetachedCopy> ReplayT
         .map_err(|error| ReplayTickError::Preparation {
             message: error.to_string(),
         })?;
-        let rules_change_ties = rules_change_ties(&prepared)?;
+        let strikes = strike_room(&prepared);
+        if let Some(room) = strikes {
+            room.admit(&graph).map_err(|error| {
+                ReplayTickError::MaterialBase(crate::material_replay::MaterialBaseError::Strikes(
+                    error,
+                ))
+            })?;
+        }
+        let rules_change_ties = strikes.is_some() || rules_change_ties(&prepared)?;
         if rules_change_ties {
             refuse_a_made_name(&prepared)?;
         }
@@ -995,6 +1014,22 @@ impl<G: GraphSubstrate + CanonicalState + AllocatorState + DetachedCopy> ReplayT
                     error,
                 })
             })?;
+            let owns_strikes = |effect: &EffectSignature| {
+                matches!(
+                    effect,
+                    EffectSignature::HyperedgeField(field) | EffectSignature::MembershipField(field)
+                        if strike_reading::FIELDS.contains(&field.as_str())
+                )
+            };
+            if loaded.tie_room.contains_key(strike_reading::STRIKE_TYPE)
+                || effects.iter().any(owns_strikes)
+            {
+                return Err(ReplayTickError::MaterialBase(
+                    MaterialBaseError::StrikeOwner {
+                        rule_id: rule_id.clone(),
+                    },
+                ));
+            }
             for effect in effects {
                 if let EffectSignature::NodeField(field) = effect {
                     if companies

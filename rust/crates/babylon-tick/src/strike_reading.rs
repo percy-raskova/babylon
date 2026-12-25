@@ -1,0 +1,678 @@
+//! The strikes of each period, read from its books onto the graph (ADR502).
+//!
+//! A strike is one `STRIKE` tie: the workplace and every household group that has come out there in it. It is
+//! made in the first period hours are withheld at a workplace, and it carries who struck, where, for how long
+//! and how it ended:
+//!
+//! - `strike/began`: the first period out;
+//! - `strike/turns`: how many periods running it has been out, so its last is `began + turns - 1`;
+//! - `strike/end`: `STANDING`, or how it ended, written in the period after its last;
+//! - `strike/hours` and `strike/turns-out`, on each group's membership: the hours the group has withheld in it
+//!   and the periods it was out.
+//!
+//! This step is the only writer of them. Nothing here decides anything: who struck and for how many hours is the
+//! period's withheld-hours receipts summed by workplace and household, and how a strike ended is what the
+//! register holds as the period opens ([`how_it_ended`]). A rule that made or cut a strike, or wrote one of these
+//! fields, is refused, so the graph and the books cannot tell two stories.
+//!
+//! The step runs only in a campaign that declares room for strikes. The oldest strike that is over makes way when
+//! that room is full. The caller discards the whole candidate on any returned error.
+
+use crate::material_staffing::{
+    self, MaterialStaffingError, StaffingComposition, StaffingEffectContext,
+};
+use crate::material_world::{self, MaterialWorldRegister};
+use babylon_bsl::causal_contract::{
+    self, AuditReceipt, ContractError, EvidenceClass, RuleContract, RuleRole,
+};
+use babylon_bsl::evaluator::{EvalCode, EvalError};
+use babylon_bsl::manifest::CeilingRow;
+use babylon_bsl::structural_verbs::{
+    EffectExecutor, PendingWrite, UpdateOp, WriteOperand, WriteTarget,
+};
+use babylon_bsl::ties::{PendingEffect, PendingShape, ShapeChange, TieRoom};
+use babylon_bsl::types::{BslType, FieldKind};
+use babylon_bsl::write_log::{CollectingWriteLog, MintedMemberValue, Write, WriteRecord};
+use babylon_graph::substrate::{GraphError, GraphSubstrate, HyperedgeId, NodeId};
+use babylon_material_circuit::{FinalDemandPrincipalId, SiteId, WithheldReceipt};
+use babylon_practice_contract::OrganizerOutcome;
+use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::{Formatter, Result as FmtResult};
+
+/// The native composition's governed rule identity.
+pub const STRIKE_READING_ID: &str = "class/strike-reading";
+
+const STRIKE: &str = "STRIKE";
+/// The type of a strike's tie, as a scenario declares room for it.
+pub(crate) const STRIKE_TYPE: &str = "HyperedgeType/STRIKE";
+const WORKFORCE: &str = "WORKFORCE";
+const BUSINESS: &str = "BUSINESS";
+const HOUSEHOLD: &str = "HOUSEHOLD";
+const BEGAN: &str = "strike/began";
+const TURNS: &str = "strike/turns";
+const END: &str = "strike/end";
+const HOURS: &str = "strike/hours";
+const TURNS_OUT: &str = "strike/turns-out";
+const STRIKE_END: &str = "StrikeEnd";
+
+/// Every field this step owns: no rule may write one.
+pub(crate) const FIELDS: [&str; 5] = [BEGAN, TURNS, END, HOURS, TURNS_OUT];
+
+/// How a strike stands, or how it ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StrikeEnd {
+    /// People were out in the last period read.
+    Standing,
+    /// The employer gave way.
+    Won,
+    /// The organization called it off.
+    CalledOff,
+    /// The people went back to work, with the call still standing or with no call to stand.
+    WentBack,
+}
+
+impl StrikeEnd {
+    const ALL: [Self; 4] = [Self::Standing, Self::Won, Self::CalledOff, Self::WentBack];
+
+    const fn member(self) -> &'static str {
+        match self {
+            Self::Standing => "STANDING",
+            Self::Won => "WON",
+            Self::CalledOff => "CALLED_OFF",
+            Self::WentBack => "WENT_BACK",
+        }
+    }
+}
+
+/// Closed refusals of the strike reading.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum StrikeReadingError {
+    /// A field the reading writes, or the names a strike's end can have, are undeclared or declared otherwise.
+    FieldDeclaration(&'static str),
+    /// A workplace or household node did not resolve.
+    Node(MaterialStaffingError),
+    /// A receipt names a site no staffing binding owns.
+    UnknownWorkplace(SiteId),
+    /// A receipt names a household no node binding owns.
+    UnknownHousehold(FinalDemandPrincipalId),
+    Graph(GraphError),
+    /// A `STRIKE` tie holds no one workplace with its household groups.
+    Shape(HyperedgeId),
+    /// A stored value of a strike is not one this step writes.
+    Stored(&'static str),
+    /// A strike still standing was not out in the period before.
+    Gap(HyperedgeId),
+    /// More strikes stand at once than the campaign declares room for.
+    Full(u64),
+    /// A workforce is larger than the strike that could hold all of it.
+    Crew {
+        members: usize,
+        room: u64,
+    },
+    /// The hours of a strike leave their exact range.
+    Arithmetic,
+    Effect {
+        code: Option<EvalCode>,
+        message: String,
+    },
+    Audit(ContractError),
+}
+
+impl std::fmt::Display for StrikeReadingError {
+    fn fmt(&self, f: &mut Formatter<'_>) -> FmtResult {
+        write!(f, "strike reading refused: {self:?}")
+    }
+}
+
+impl std::error::Error for StrikeReadingError {}
+
+impl From<EvalError> for StrikeReadingError {
+    fn from(error: EvalError) -> Self {
+        Self::Effect {
+            code: error.code,
+            message: error.message,
+        }
+    }
+}
+
+impl From<GraphError> for StrikeReadingError {
+    fn from(error: GraphError) -> Self {
+        Self::Graph(error)
+    }
+}
+
+impl From<MaterialStaffingError> for StrikeReadingError {
+    fn from(error: MaterialStaffingError) -> Self {
+        Self::Node(error)
+    }
+}
+
+type Result<T, E = StrikeReadingError> = std::result::Result<T, E>;
+
+/// How many strikes a campaign's graph may hold, and how many members one may have.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct StrikeRoom {
+    strikes: u64,
+    members: u64,
+}
+
+impl StrikeRoom {
+    /// The room a scenario declares, if it declares any.
+    #[must_use]
+    pub fn declared(ceilings: &BTreeMap<String, CeilingRow>) -> Option<Self> {
+        let row = ceilings.get(STRIKE_TYPE)?;
+        Some(Self {
+            strikes: row.ceiling,
+            members: row.max_members?,
+        })
+    }
+
+    /// Refuse a campaign in which a whole workforce could come out and not fit in one strike: found when the
+    /// campaign is made, never by the turn it happens in.
+    ///
+    /// # Errors
+    /// `Crew` for a workforce over the declared members.
+    pub fn admit(self, graph: &impl GraphSubstrate) -> Result<()> {
+        for workforce in graph.hyperedges(WORKFORCE) {
+            let members = graph.members_of(workforce)?.len();
+            if u64::try_from(members).map_or(true, |members| members > self.members) {
+                return Err(StrikeReadingError::Crew {
+                    members,
+                    room: self.members,
+                });
+            }
+        }
+        Ok(())
+    }
+}
+
+/// What the reading of one closed period needs from its books.
+#[derive(Clone, Copy)]
+pub struct StrikeBooks<'a> {
+    /// The period the receipts are of.
+    pub period: u64,
+    pub withheld: &'a [WithheldReceipt],
+    /// How the strike that was out at a workplace in the period before ended, asked only where nobody is out
+    /// now or where it was won: [`how_it_ended`] of the register the period opened with.
+    pub ended: &'a dyn Fn(SiteId) -> StrikeEnd,
+}
+
+/// The recorded writes, their audit receipts and the ties made and cut; all empty where no one struck and no
+/// strike ended.
+#[derive(Debug, Default)]
+pub struct StrikeReading {
+    writes: Vec<WriteRecord>,
+    audit_receipts: Vec<AuditReceipt>,
+    shape: ShapeChange,
+}
+
+impl StrikeReading {
+    #[must_use]
+    pub fn writes(&self) -> &[WriteRecord] {
+        &self.writes
+    }
+
+    /// The audit receipts, and the ties made and cut, for the tick that keeps both.
+    #[must_use]
+    pub fn into_parts(self) -> (Vec<AuditReceipt>, ShapeChange) {
+        (self.audit_receipts, self.shape)
+    }
+}
+
+/// How the strike that was out at `site` ended, from what the register holds as `period` opens, the period after
+/// the strike's last.
+///
+/// An employer that gives way leaves a contract that holds from this period on or, where the organization keeps
+/// no contracts, the order that raises the rate. A call that no longer stands and was not won was withdrawn.
+/// With the call still standing, or none ever put, the people went back on their own.
+#[must_use]
+pub fn how_it_ended(opening: &MaterialWorldRegister, site: SiteId, period: u64) -> StrikeEnd {
+    let (Some(config), Some(state)) = (opening.organizer_config(), opening.organizer_state())
+    else {
+        return StrikeEnd::WentBack;
+    };
+    if state.organization.as_ref().is_some_and(|book| {
+        book.contracts
+            .iter()
+            .any(|row| row.site_id == site.as_bytes() && row.from_period == period)
+    }) {
+        return StrikeEnd::Won;
+    }
+    if material_world::strike_calls(config, state)
+        .iter()
+        .any(|call| call.site_id == site)
+    {
+        return StrikeEnd::WentBack;
+    }
+    let withdrawn = opening
+        .organizer_journal()
+        .and_then(|journal| journal.latest())
+        .is_some_and(|entries| {
+            entries
+                .receipts()
+                .any(|receipt| receipt.outcome == OrganizerOutcome::StrikeWithdrawn)
+        });
+    if withdrawn {
+        return StrikeEnd::CalledOff;
+    }
+    let raised = opening
+        .pay_fight()
+        .and_then(|section| section.orders())
+        .is_some_and(|orders| orders.rates.iter().any(|order| order.site_id == site));
+    if raised {
+        StrikeEnd::Won
+    } else {
+        StrikeEnd::WentBack
+    }
+}
+
+/// Whether a record of what a rule did makes or cuts a strike.
+pub(crate) fn touches_a_strike(record: &WriteRecord) -> bool {
+    matches!(
+        &record.write,
+        Write::HyperedgeAdded { hyperedge_type, .. } | Write::HyperedgeRemoved { hyperedge_type, .. }
+            if hyperedge_type == STRIKE
+    )
+}
+
+/// One group's part in a strike.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct Part {
+    hours: u64,
+    turns_out: u64,
+}
+
+/// What a strike's tie says.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Strike {
+    workplace: NodeId,
+    began: u64,
+    turns: u64,
+    end: StrikeEnd,
+    parts: BTreeMap<NodeId, Part>,
+}
+
+/// Read one closed period's strikes onto the graph.
+///
+/// # Errors
+/// Refuses undeclared fields, unresolved nodes, a stored strike this step could not have written, more strikes
+/// standing at once than there is room for, or a refused effect.
+pub fn apply_strike_reading(
+    graph: &mut impl GraphSubstrate,
+    context: StaffingEffectContext<'_>,
+    composition: &StaffingComposition,
+    room: Option<StrikeRoom>,
+    books: StrikeBooks<'_>,
+) -> Result<StrikeReading> {
+    let Some(room) = room else {
+        return Ok(StrikeReading::default());
+    };
+    let names = EndNames::read(context)?;
+    let strikes = graph
+        .hyperedges(STRIKE)
+        .into_iter()
+        .map(|id| Ok((id, read_strike(graph, &names, id)?)))
+        .collect::<Result<Vec<_>>>()?;
+    let standing = strikes
+        .iter()
+        .any(|(_, row)| row.end == StrikeEnd::Standing);
+    if !standing && books.withheld.iter().all(|row| row.withheld_hours == 0) {
+        return Ok(StrikeReading::default());
+    }
+    validate_fields(context)?;
+    let places = Places::read(graph, context, composition)?;
+    let out = places.out(books.withheld)?;
+    let effects = plan(&strikes, out, room, books, &places, &names)?;
+    apply(graph, context, room, &effects)
+}
+
+/// What the period does to the graph: the ties cut first, so that each leaves its room to the ones made.
+fn plan(
+    strikes: &[(HyperedgeId, Strike)],
+    mut out: BTreeMap<NodeId, BTreeMap<NodeId, u64>>,
+    room: StrikeRoom,
+    books: StrikeBooks<'_>,
+    places: &Places,
+    names: &EndNames,
+) -> Result<Vec<PendingEffect>> {
+    let mut cut = Vec::new();
+    let mut made = Vec::new();
+    let mut fields = Vec::new();
+    let mut over = BTreeSet::new();
+    let mut standing = 0_usize;
+    for (id, strike) in strikes {
+        if strike.end != StrikeEnd::Standing {
+            over.insert((strike.began, *id));
+            continue;
+        }
+        if strike.began.checked_add(strike.turns) != Some(books.period) {
+            return Err(StrikeReadingError::Gap(*id));
+        }
+        let end = (books.ended)(places.site(strike.workplace)?);
+        // A win ends it even if people are out again at once: that is the next strike.
+        let crew = if end == StrikeEnd::Won {
+            None
+        } else {
+            out.remove(&strike.workplace)
+        };
+        let Some(crew) = crew else {
+            fields.push(PendingEffect::Field(set(
+                WriteTarget::Hyperedge(*id),
+                END,
+                names.ordinal(end)?,
+            )));
+            over.insert((strike.began, *id));
+            continue;
+        };
+        standing += 1;
+        let went_on = go_on(strike, &crew)?;
+        if went_on.parts.len() == strike.parts.len() {
+            fields.push(PendingEffect::Field(set(
+                WriteTarget::Hyperedge(*id),
+                TURNS,
+                exact(went_on.turns)?,
+            )));
+            for member in crew.keys() {
+                let target = WriteTarget::Membership {
+                    hyperedge: *id,
+                    member: *member,
+                };
+                let part = went_on.parts[member];
+                fields.push(PendingEffect::Field(set(
+                    target.clone(),
+                    HOURS,
+                    exact(part.hours)?,
+                )));
+                fields.push(PendingEffect::Field(set(
+                    target,
+                    TURNS_OUT,
+                    exact(part.turns_out)?,
+                )));
+            }
+        } else {
+            // A tie's members never change: with more of them it is made again, whole, in the same place.
+            cut.push(PendingEffect::Shape(PendingShape::RemoveHyperedge(*id)));
+            made.push(tie(&went_on, names)?);
+        }
+    }
+    for (workplace, crew) in out {
+        if u64::try_from(over.len() + standing).map_or(true, |held| held >= room.strikes) {
+            // The oldest strike that is over makes way.
+            let (_, oldest) = over
+                .pop_first()
+                .ok_or(StrikeReadingError::Full(room.strikes))?;
+            fields.retain(|effect| !writes_to(effect, oldest));
+            cut.push(PendingEffect::Shape(PendingShape::RemoveHyperedge(oldest)));
+        }
+        standing += 1;
+        let parts = crew
+            .into_iter()
+            .map(|(member, hours)| {
+                (
+                    member,
+                    Part {
+                        hours,
+                        turns_out: 1,
+                    },
+                )
+            })
+            .collect();
+        made.push(tie(
+            &Strike {
+                workplace,
+                began: books.period,
+                turns: 1,
+                end: StrikeEnd::Standing,
+                parts,
+            },
+            names,
+        )?);
+    }
+    cut.extend(made);
+    cut.extend(fields);
+    Ok(cut)
+}
+
+/// Whether an effect writes to the strike `id`.
+fn writes_to(effect: &PendingEffect, id: HyperedgeId) -> bool {
+    matches!(effect, PendingEffect::Field(write) if write.target == WriteTarget::Hyperedge(id))
+}
+
+/// The strike with one more period out: each group in `crew` a period and its hours longer, and any group that
+/// was not in it before now in it.
+fn go_on(strike: &Strike, crew: &BTreeMap<NodeId, u64>) -> Result<Strike> {
+    let mut next = strike.clone();
+    next.turns = more(next.turns, 1)?;
+    for (member, hours) in crew {
+        let part = next.parts.entry(*member).or_default();
+        part.hours = more(part.hours, *hours)?;
+        part.turns_out = more(part.turns_out, 1)?;
+    }
+    Ok(next)
+}
+
+fn more(value: u64, by: u64) -> Result<u64> {
+    value.checked_add(by).ok_or(StrikeReadingError::Arithmetic)
+}
+
+fn exact(value: u64) -> Result<f64> {
+    material_staffing::exact_real(value).map_err(|_| StrikeReadingError::Arithmetic)
+}
+
+fn set(target: WriteTarget, field: &str, value: f64) -> PendingWrite {
+    PendingWrite {
+        target,
+        field: field.to_owned(),
+        op: UpdateOp::Set,
+        operand: WriteOperand::Real(value),
+    }
+}
+
+/// The tie of one strike, whole.
+fn tie(strike: &Strike, names: &EndNames) -> Result<PendingEffect> {
+    let mut members: Vec<NodeId> = strike.parts.keys().copied().collect();
+    members.push(strike.workplace);
+    members.sort_unstable();
+    let mut member_values = Vec::with_capacity(strike.parts.len() * 2);
+    for (member, part) in &strike.parts {
+        for (field, value) in [(HOURS, part.hours), (TURNS_OUT, part.turns_out)] {
+            member_values.push(MintedMemberValue {
+                member: *member,
+                field: field.to_owned(),
+                value: WriteOperand::Real(exact(value)?),
+            });
+        }
+    }
+    Ok(PendingEffect::Shape(PendingShape::AddHyperedge {
+        hyperedge_type: STRIKE.to_owned(),
+        members,
+        fields: vec![
+            (BEGAN.to_owned(), exact(strike.began)?),
+            (TURNS.to_owned(), exact(strike.turns)?),
+            (END.to_owned(), names.ordinal(strike.end)?),
+        ],
+        member_values,
+    }))
+}
+
+fn apply(
+    graph: &mut impl GraphSubstrate,
+    context: StaffingEffectContext<'_>,
+    room: StrikeRoom,
+    effects: &[PendingEffect],
+) -> Result<StrikeReading> {
+    let mut log = CollectingWriteLog::new();
+    let shape = {
+        let room = TieRoom::from([(STRIKE_TYPE.to_owned(), room.strikes)]);
+        let mut executor =
+            EffectExecutor::observed(context.types, context.enums, STRIKE_READING_ID, &mut log)
+                .with_room(room);
+        for effect in effects {
+            executor.apply_pending_effect(effect, graph)?;
+        }
+        executor.into_shape_change()
+    };
+    let contract = RuleContract {
+        rule_id: STRIKE_READING_ID.to_owned(),
+        role: RuleRole::Mechanic,
+        evidence: EvidenceClass::Derived,
+    };
+    let audit_receipts = causal_contract::reduce_audit_receipts(&contract, &[], &log.records)
+        .map_err(StrikeReadingError::Audit)?;
+    Ok(StrikeReading {
+        writes: log.records,
+        audit_receipts,
+        shape,
+    })
+}
+
+fn read_strike(graph: &impl GraphSubstrate, names: &EndNames, id: HyperedgeId) -> Result<Strike> {
+    let mut workplace = None;
+    let mut parts = BTreeMap::new();
+    for node in graph.members_of(id)? {
+        match graph.node_type_of(node)? {
+            HOUSEHOLD => {
+                let read = |field| whole(graph.membership_attribute(id, node, field)?, field);
+                let part = Part {
+                    hours: read(HOURS)?,
+                    turns_out: read(TURNS_OUT)?,
+                };
+                parts.insert(node, part);
+            }
+            BUSINESS if workplace.is_none() => workplace = Some(node),
+            _ => return Err(StrikeReadingError::Shape(id)),
+        }
+    }
+    let read = |field| whole(graph.hyperedge_attribute(id, field)?, field);
+    Ok(Strike {
+        workplace: workplace.ok_or(StrikeReadingError::Shape(id))?,
+        began: read(BEGAN)?,
+        turns: read(TURNS)?,
+        end: names.end(graph.hyperedge_attribute(id, END)?)?,
+        parts,
+    })
+}
+
+fn whole(value: f64, field: &'static str) -> Result<u64> {
+    if value < 0.0 || value.fract() != 0.0 {
+        return Err(StrikeReadingError::Stored(field));
+    }
+    format!("{value:.0}")
+        .parse()
+        .map_err(|_| StrikeReadingError::Stored(field))
+}
+
+/// The numbers the graph stores for the names of a strike's end.
+struct EndNames([(StrikeEnd, f64); 4]);
+
+impl EndNames {
+    fn read(context: StaffingEffectContext<'_>) -> Result<Self> {
+        let undeclared = StrikeReadingError::FieldDeclaration(STRIKE_END);
+        let Some(names) = context.enums.resolve(STRIKE_END) else {
+            return Err(undeclared);
+        };
+        let mut ordinals = [(StrikeEnd::Standing, 0.0); 4];
+        for (slot, end) in ordinals.iter_mut().zip(StrikeEnd::ALL) {
+            let Some(ordinal) = context.enums.ordinal(names, end.member()) else {
+                return Err(undeclared);
+            };
+            *slot = (end, f64::from(ordinal));
+        }
+        Ok(Self(ordinals))
+    }
+
+    fn ordinal(&self, end: StrikeEnd) -> Result<f64> {
+        self.0
+            .iter()
+            .find_map(|(name, ordinal)| (*name == end).then_some(*ordinal))
+            .ok_or(StrikeReadingError::FieldDeclaration(STRIKE_END))
+    }
+
+    fn end(&self, stored: f64) -> Result<StrikeEnd> {
+        self.0
+            .iter()
+            .find_map(|(name, ordinal)| (ordinal.to_bits() == stored.to_bits()).then_some(*name))
+            .ok_or(StrikeReadingError::Stored(END))
+    }
+}
+
+/// The nodes of the campaign's workplaces and households, by the names its receipts use.
+struct Places {
+    sites: BTreeMap<SiteId, NodeId>,
+    workplaces: BTreeMap<NodeId, SiteId>,
+    homes: BTreeMap<FinalDemandPrincipalId, NodeId>,
+}
+
+impl Places {
+    fn read(
+        graph: &impl GraphSubstrate,
+        context: StaffingEffectContext<'_>,
+        composition: &StaffingComposition,
+    ) -> Result<Self> {
+        let mut places = Self {
+            sites: BTreeMap::new(),
+            workplaces: BTreeMap::new(),
+            homes: BTreeMap::new(),
+        };
+        for row in composition.bindings() {
+            let node = material_staffing::resolve_node(graph, context, row.subject(), BUSINESS)?;
+            places.sites.insert(row.pool().site_id(), node);
+            places.workplaces.insert(node, row.pool().site_id());
+        }
+        for row in composition.households() {
+            let node = material_staffing::resolve_node(graph, context, row.subject(), HOUSEHOLD)?;
+            places.homes.insert(row.principal(), node);
+        }
+        Ok(places)
+    }
+
+    fn site(&self, workplace: NodeId) -> Result<SiteId> {
+        self.workplaces
+            .get(&workplace)
+            .copied()
+            .ok_or(StrikeReadingError::Node(MaterialStaffingError::NodeBinding))
+    }
+
+    /// The hours each household group withheld at each workplace; a receipt of no hours is nobody out.
+    fn out(&self, withheld: &[WithheldReceipt]) -> Result<BTreeMap<NodeId, BTreeMap<NodeId, u64>>> {
+        let mut out: BTreeMap<NodeId, BTreeMap<NodeId, u64>> = BTreeMap::new();
+        for row in withheld.iter().filter(|row| row.withheld_hours > 0) {
+            let workplace = *self
+                .sites
+                .get(&row.site_id)
+                .ok_or(StrikeReadingError::UnknownWorkplace(row.site_id))?;
+            let home = *self
+                .homes
+                .get(&row.payee)
+                .ok_or(StrikeReadingError::UnknownHousehold(row.payee))?;
+            let hours = out.entry(workplace).or_default().entry(home).or_default();
+            *hours = more(*hours, row.withheld_hours)?;
+        }
+        Ok(out)
+    }
+}
+
+fn validate_fields(context: StaffingEffectContext<'_>) -> Result<()> {
+    let on_members: BTreeSet<&str> = [HOURS, TURNS_OUT].into();
+    for field in FIELDS {
+        let declared = context.types.fields.get(field);
+        let typed = if field == END {
+            context.enums.resolve(STRIKE_END).is_some_and(|names| {
+                declared.is_some_and(|declaration| declaration.ty == BslType::Enum(names))
+            })
+        } else {
+            declared.is_some_and(|declaration| {
+                declaration.ty == BslType::Int && declaration.kind == FieldKind::Extensive
+            })
+        };
+        let on_a_member = context.types.membership_fields.contains_key(field);
+        if !typed || on_a_member != on_members.contains(field) {
+            return Err(StrikeReadingError::FieldDeclaration(field));
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+#[path = "strike_reading_tests.rs"]
+mod tests;

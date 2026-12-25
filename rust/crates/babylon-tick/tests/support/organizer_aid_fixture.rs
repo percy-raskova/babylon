@@ -110,7 +110,7 @@ use babylon_tick::replay_session::{ReplayCommitDisposition, ReplayTickSession};
 pub(crate) type Session = MaterialReplaySession<HypergraphStore>;
 pub(crate) type Candidate = PreparedMaterialTick<HypergraphStore>;
 
-const SCENARIO: &str = r"
+pub(crate) const SCENARIO: &str = r"
 (scenario organizer/replay
   (deffield social-class/employed-population int extensive)
   (deffield social-class/reserve-population int extensive)
@@ -838,6 +838,18 @@ pub(crate) fn try_session_with_pay_fight(
     organizer: OrganizerConfig,
     pay_fight: Option<PayFightRegister>,
 ) -> Result<Session, MaterialReplayError> {
+    try_session_in(SCENARIO, foundation, rules, material, organizer, pay_fight)
+}
+
+/// `try_session_with_pay_fight` on another graph with the same workplaces and people.
+pub(crate) fn try_session_in(
+    scenario: &str,
+    foundation: &MichiganDynamicHexFoundation,
+    rules: &str,
+    material: Materials,
+    organizer: OrganizerConfig,
+    pay_fight: Option<PayFightRegister>,
+) -> Result<Session, MaterialReplayError> {
     let Materials {
         catalog,
         state: opening,
@@ -848,7 +860,7 @@ pub(crate) fn try_session_with_pay_fight(
         rule_pipeline::split_content(rules).expect("the authored content splits into its sections");
     let forms = parsed.into_iter().map(|rule| rule.form).collect::<Vec<_>>();
     let graph = ReplayTickSession::new(
-        SCENARIO,
+        scenario,
         None,
         rules,
         HypergraphStore::new(),
@@ -969,6 +981,13 @@ pub(crate) fn commitment_with_allocation(
 }
 
 pub(crate) fn prepare(session: &Session, accepted: Option<&OrganizerCommitment>) -> Candidate {
+    try_prepare(session, accepted).expect("the session prepares the authored organizer advance")
+}
+
+pub(crate) fn try_prepare(
+    session: &Session,
+    accepted: Option<&OrganizerCommitment>,
+) -> Result<Candidate, MaterialReplayError> {
     let actions = babylon_practice_contract::organizer_action_batch(
         session
             .material()
@@ -982,9 +1001,7 @@ pub(crate) fn prepare(session: &Session, accepted: Option<&OrganizerCommitment>)
         session.graph_session().session_identity().clone(),
     )
     .expect("the authored action batch builds");
-    session
-        .prepare_advance_with_organizer(&actions, accepted)
-        .expect("the session prepares the authored organizer advance")
+    session.prepare_advance_with_organizer(&actions, accepted)
 }
 
 pub(crate) fn commit(session: &mut Session, sink: &mut CollectingSink, candidate: Candidate) {

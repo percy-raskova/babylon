@@ -1,0 +1,13 @@
+  ; Strikes (ADR502). A STRIKE joins a workplace to every household group that has come out there. The engine
+  ; writes it from the period's own books, the hours withheld and the call, and no rule may: rules read it. Room
+  ; for one strike a turn until the verdict in turn 260; past that, the oldest that is over makes way.
+  (ceiling HyperedgeType/STRIKE :ceiling 260 :max-members 64)
+  ; STANDING while people are out. The other names are how it ended, written the turn after its last.
+  (defenum StrikeEnd (STANDING WON CALLED_OFF WENT_BACK))
+  ; The first turn out, and how many turns running: the last turn out is began + turns - 1.
+  (deffield strike/began int extensive)
+  (deffield strike/turns int extensive)
+  (deffield strike/end enum StrikeEnd)
+  ; The hours a group has withheld in this strike, and the turns it was out.
+  (deffield strike/hours int extensive :member NodeType/HOUSEHOLD)
+  (deffield strike/turns-out int extensive :member NodeType/HOUSEHOLD)

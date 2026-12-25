@@ -63,6 +63,22 @@ ADR380_an_owner_restarts_the_part_it_can_pay:
     session without them held 153.2 and 141.8 at period 39. The part of it
     that is this rule was not run alone. ADR383's `measured` has the
     readings of the whole set.
+
+    R4 and R5, 2026-12-25, one pair of games on the same dice: nobody
+    acting, all six regions abroad gone by period 15, the switch on from
+    period 60 in one of them, both to period 105. Over periods 96 to 105 it
+    held 137.6 million at work against 136.3. Up to period 86 the two are
+    nearly the same, and a gap this small may be chance.
+    At period 86, 114 private makers of machines stand still in both games.
+    Without the switch all 114 fail because the orders waiting with them are
+    not counted. With it 28 still have too few buyers, 66 cannot get a
+    service they need (36 business services, 14 space, 10 power, 6 others),
+    and 20 are short only of money, which their owners do not have.
+    Providers are full for want of machines while machine makers stand still
+    for want of providers: 45 of the 66 have a provider at home that already
+    runs every machine it has. That is why the economy does not climb back.
+    This rule clears its own obstacle and leaves that one; the ordering
+    repair (ADR466) is judged together with it.
   alternatives_rejected:
     - >-
       Restart each workplace at one batch and let it grow from its earnings:

@@ -640,7 +640,6 @@ impl MaterialBaseInputs<'_> {
         let aid_inputs = self.aid_inputs()?;
         let agency_inputs = self.agency_inputs(context.resolver)?;
         let collection_inputs = self.collection_inputs()?;
-        let previous = self.opening.company_portfolios();
         let selections = self.selections(graph, context)?;
         // The homes with the landlords' decisions of last period; the close collects this one's rent (ADR430).
         let mut homes = Homes::open(graph, context, composition, self.opening)?;
@@ -656,13 +655,14 @@ impl MaterialBaseInputs<'_> {
                 aid: &aid_inputs,
                 collections: &collection_inputs,
                 agency: &agency_inputs,
-                previous,
+                previous: self.opening.company_portfolios(),
                 selections: &selections,
                 homes: homes.as_ref().map(|homes| &homes.book),
                 standing: None,
                 starved: &starved,
                 limits: access.limits(),
                 grounds: farmland.grounds(),
+                kept_at: access.kept_at(),
                 food_aid: &food_aid,
             },
             orders.as_deref(),

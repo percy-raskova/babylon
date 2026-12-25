@@ -5,6 +5,7 @@ mod company;
 mod cut;
 mod debt;
 pub(crate) mod follow;
+mod kept;
 pub use company::validate_company_distributions;
 pub(crate) use company::{validate_company_accounts, validate_company_policy};
 
@@ -21,8 +22,8 @@ mod validation;
 pub(crate) use close::FinancialClose;
 
 pub(crate) use layoffs::{
-    advance_layoffs, advance_records, holds_after_layoff_program, layoff_due, program_window,
-    record_holders,
+    advance_layoffs_evenly, advance_records, holds_after_layoff_program, install_records,
+    layoff_due, program_window, record_holders, take_evenly,
 };
 
 pub use model::*;

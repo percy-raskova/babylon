@@ -2,6 +2,7 @@ use super::bills::Owing;
 use super::cut;
 use super::debt;
 use super::follow::{self, KeptBack, RowOffer};
+use super::kept::Kept;
 use super::programs;
 use super::CapitalContributionReceipt;
 use super::DebtBook;
@@ -27,6 +28,7 @@ use crate::{
 
 use crate::{AdjustmentRule, CompanyDistributionReceipt, MaterialCatalog, MaterialCircuitError};
 use babylon_kernel::currency::Currency;
+use babylon_kernel::economic_location::EconomicLocation;
 use std::collections::BTreeMap;
 
 /// The period's book, costs and movements while one public account pays.
@@ -603,7 +605,7 @@ impl FinancialClose {
         &mut self,
         catalog: &MaterialCatalog,
         state: &mut MaterialCircuitState,
-        handling: &BTreeMap<SiteId, i128>,
+        (handling, kept_at): (&BTreeMap<SiteId, i128>, &[EconomicLocation]),
         costs: &mut CostClose,
         movements: &mut Vec<MoneyTransferReceipt>,
     ) -> Result<()> {
@@ -617,6 +619,8 @@ impl FinancialClose {
         let CircuitAccounting::Monetary(e) = &mut state.accounting else {
             return Ok(());
         };
+        let homes = &state.final_demand_principals;
+        let there = Kept::read(kept_at, homes, (&e.financial.locations, &e.employment));
         let funded = crate::equipment::fund::asked_for(catalog);
         // Makers are paid before owners: what an issuer owes on bills stays in its cash until the next open (ADR398).
         let owing = Owing::of(&e.financial.bills)?;
@@ -673,7 +677,7 @@ impl FinancialClose {
                 .financial
                 .ownership
                 .partition_point(|r| r.issuer_site_id <= issuer);
-            let claims = &e.financial.ownership[start..end];
+            let claims = there.entitled(issuer, &e.financial.ownership[start..end]);
             let total = claims.iter().try_fold(0_u64, |n, r| {
                 n.checked_add(r.shares)
                     .ok_or(MaterialCircuitError::Arithmetic)
@@ -682,7 +686,7 @@ impl FinancialClose {
                 super::add(n, super::fraction(declared, r.shares, total)?)
             })?;
             let mut remainder = super::sub(declared, floors)?.micro_units();
-            for r in claims {
+            for r in claims.iter() {
                 let extra = i128::from(remainder > 0);
                 remainder -= extra;
                 let paid = super::add(

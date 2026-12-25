@@ -263,6 +263,41 @@ fn asked_of_mexico(
     ]
 }
 
+/// What India's workplaces paid their owners in a period, in micro-units: to those in India, and to those elsewhere.
+fn paid_to_owners_of_india(receipts: &MaterialTickReceipts) -> [i128; 2] {
+    let captured = capture(AS_SHIPPED, &ModRules::default()).expect("the game captures");
+    let india = EconomicLocation::Foreign(ForeignCounterpart::India);
+    let opening = captured.opening();
+    let sites: BTreeSet<_> = opening
+        .sites
+        .iter()
+        .filter(|site| site.location == india)
+        .map(|site| site.site_id)
+        .collect();
+    // India's households, and its government, which owns the public workplaces.
+    let there: BTreeSet<_> = opening
+        .institutions
+        .locations
+        .iter()
+        .filter(|row| row.location == india)
+        .map(|row| row.account)
+        .chain(
+            opening
+                .households
+                .iter()
+                .filter(|row| row.location == india)
+                .map(|row| AccountId::Household(row.principal_id)),
+        )
+        .collect();
+    let mut paid = [0; 2];
+    for row in &receipts.distributions {
+        if sites.contains(&row.issuer_site_id) {
+            paid[usize::from(!there.contains(&row.beneficiary))] += row.paid.micro_units();
+        }
+    }
+    paid
+}
+
 /// What buyers were sold by makers that no restocking row of theirs names: the orders and the units. Every such order
 /// is one of a buyer in a county from a maker in another or the same one, with what it asked within its room.
 fn sold_beside_the_rows(live: &Live, receipts: &MaterialTickReceipts) -> [u64; 2] {
@@ -380,16 +415,25 @@ fn a_region_sends_only_what_a_rule_leaves_from_the_period_it_acts() {
         "{rows} rows, {asked} asked, {sold} sold"
     );
     let before = an_open_world(&live);
+    let second = advance(&mut live);
     assert_eq!(
-        asked_of_mexico(&advance(&mut live), &sites),
+        asked_of_mexico(&second, &sites),
         [rows, 0, 0],
         "nobody orders what the shut lane cannot carry"
     );
+    let open = paid_to_owners_of_india(&second);
+    println!("owners in India and elsewhere were paid {open:?} micro-units before the break");
+    assert!(open.iter().all(|paid| *paid > 0), "{open:?}");
     only_the_mods_regions_are_limited(&live, &before.0);
     a_limited_region_keeps_its_last_open_period(&live, &before);
     each_region_is_held_and_works(&live);
 
-    advance(&mut live);
+    let broken = paid_to_owners_of_india(&advance(&mut live));
+    println!("and {broken:?} in the period of the break");
+    assert!(
+        broken[0] > 0 && broken[1] == 0,
+        "no owner elsewhere is paid from the period it breaks away: {broken:?}"
+    );
     let [holder, cause, since, sent, members] = [
         labour_access::HOLDER,
         labour_access::CAUSE,

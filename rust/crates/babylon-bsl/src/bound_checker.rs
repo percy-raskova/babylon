@@ -761,7 +761,7 @@ pub(crate) fn declared_fuel(items: &[SExpr]) -> Result<u64, BoundError> {
 
 /// §3.7's static `add-hyperedge` check: a `<members>` list longer than the
 /// declared `:max-members` is `E-LOAD-042` — the length is fixed in source
-/// text. Recurses through `guard` effect items.
+/// text. Recurses through `guard` and `for-each` effect items.
 fn check_member_lists(
     effect_item: &SExpr,
     ceilings: &CardinalityCeilings,
@@ -770,7 +770,7 @@ fn check_member_lists(
         return Ok(());
     };
     match head_symbol(items) {
-        Some("guard") => {
+        Some("guard" | "for-each") => {
             for nested in &items[1..] {
                 check_member_lists(nested, ceilings)?;
             }

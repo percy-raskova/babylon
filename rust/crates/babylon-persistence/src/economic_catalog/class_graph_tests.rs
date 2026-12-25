@@ -34,7 +34,7 @@ use uuid::Uuid;
 /// The stable graph digest of the shipped national world. ADR420 and ADR421 moved it: a company is an organization, and
 /// its node carries what money costs it and its order in place of the old weights.
 const SHIPPED_GRAPH_DIGEST: &str =
-    "4a03d122ba14a13073d25903f7ca34debe33db1589780dde365e938d2868fcb8";
+    "53c12003b6be65e9bd65cfbdb4583534787de0a227a3373d44e69f69ef8cb2dc";
 
 const DEFINES: &[u8] = include_bytes!("../../../../../content/scenarios/national/defines.toml");
 
@@ -124,9 +124,9 @@ fn the_class_declarations_are_the_company_declarations_and_the_class_block() {
             "PARTICIPANT_BODY CLASS_BODY REGION COUNTRY LANDLORD HOUSING_COURT LAND PRISON))",
         )
         .replace(
-            "(defvocabulary HyperedgeType (ORGANIZATION_BODY))",
+            "(defvocabulary HyperedgeType (ORGANIZATION_BODY COALITION))",
             concat!(
-                "(defvocabulary HyperedgeType (ORGANIZATION_BODY WORKFORCE OWNERS CLASS",
+                "(defvocabulary HyperedgeType (ORGANIZATION_BODY COALITION WORKFORCE OWNERS CLASS",
                 " TENANCY HOLDERS MORTGAGE HOLDING))"
             ),
         );

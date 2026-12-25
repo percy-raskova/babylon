@@ -389,8 +389,7 @@ pub fn check_enum_ref_kinds(expr: &SExpr) -> Result<(), GrammarError> {
 /// two registries that must stay independent.
 ///
 /// **Payload-LABEL-only at `emit`, corrected (G1, #534 fix round 2 — one
-/// root cause with the sibling fix in `structural_verbs::
-/// find_deferred_shape_verb`; supersedes F5(a), #534 fix round item 5,
+/// root cause with `check_type_operands_are_enum_refs`; supersedes F5(a), #534 fix round item 5,
 /// which itself mirrored `check_type_operands_are_enum_refs`'s R2 fix,
 /// #528 delta-verify rider).** `emit`'s `<payload-item>` label is an
 /// unconstrained `Atom::Symbol` (§2.8's `<payload-item> ::= (<symbol>
@@ -414,8 +413,7 @@ pub fn check_enum_ref_kinds(expr: &SExpr) -> Result<(), GrammarError> {
 /// its LABEL (element 0).
 ///
 /// **G1's own fix still assumed two invariants no check here established
-/// (H1, #534 fix round 3 — one root cause with `structural_verbs::
-/// find_deferred_shape_verb`'s own sibling fix): that `items[1]` really is
+/// (H1, #534 fix round 3): that `items[1]` really is
 /// `emit`'s type operand (so `items[2..]` are genuinely payload items),
 /// and that a payload item has exactly two elements (so `pair.get(1)`
 /// finds its whole value).** Neither holds once a SECOND malformation is
@@ -435,22 +433,6 @@ pub fn check_enum_ref_kinds(expr: &SExpr) -> Result<(), GrammarError> {
 /// refuses this exact malformed-nested-`emit` shape outright, but this
 /// function must not rely on that gate having run first (it is driven
 /// directly by this module's own tests, same as its two siblings).
-///
-/// **Several of the sixteen typed positions cannot fire through the
-/// production load pipeline in slice 1.** `add-node`, `add-edge`,
-/// `remove-edge` and `add-hyperedge` are four of `ENUM_REF_POSITIONS`'
-/// rows, but every rule using any of them is ALREADY refused, earlier and
-/// unconditionally, by [`crate::structural_verbs::
-/// check_no_deferred_shape_verbs`] (`rule_pipeline::load_rule_form` calls
-/// it before this function's own gating block even opens) — so a rule
-/// reaching this walk at all has none of the six graph-shape verbs
-/// anywhere in it, and these four rows' own membership checks are dead
-/// code in that pipeline (live only for this module's own direct unit
-/// tests, which drive `check_enum_ref_membership` without that earlier
-/// gate). The remaining twelve positions (`nodes`, `edges`, `neighbors`
-/// ×2, `hyperedges`, `members-of`, `hyperedges-of`, `the`,
-/// `edge-between`, `domain`, `emit`) carry no such earlier refusal and
-/// fire in production exactly as this doc otherwise describes.
 ///
 /// # Errors
 ///
@@ -531,20 +513,6 @@ pub fn check_enum_ref_membership(
 /// per-operand cost sum rather than extracted by `enum_ref_key` — even
 /// though it mints nothing (it is a REMOVAL verb); the const/function
 /// names below were widened, and renamed off "minting", accordingly.
-///
-/// `add-node`/`add-edge`/`remove-edge` are ALSO three of the six
-/// graph-shape verbs `structural_verbs::check_no_deferred_shape_verbs`
-/// refuses unconditionally at load (§4.2 chapter C4's collect-then-apply
-/// gap, #519 fix round) — every rule using any of them is refused there
-/// regardless of this gate, so in `rule_pipeline::load_rule_form`'s full
-/// pipeline THIS check changes no observable outcome for them today. It
-/// still earns its place: it runs EARLIER in that pipeline (naming the
-/// actual shape defect rather than the unrelated deferred-verb gap when
-/// a rule happens to carry both), it is the only gate at all for a
-/// caller that drives this module's checks directly (as this module's
-/// own tests do), and it stops being redundant the day these verbs gain
-/// collect-then-apply support. `emit` carries no such second gate — this
-/// is its ONLY load-time shape check.
 const TYPE_OPERAND_HEADS: [&str; 4] = ["emit", "add-node", "add-edge", "remove-edge"];
 
 /// Walk a form tree and refuse a non-`<enum-ref>` child at
@@ -556,8 +524,7 @@ const TYPE_OPERAND_HEADS: [&str; 4] = ["emit", "add-node", "add-edge", "remove-e
 ///
 /// **Payload-LABEL-only, corrected (H1, #534 fix round 3 — the third
 /// walker G1 (#534 fix round 2) should have fixed alongside its two
-/// siblings, `grammar::check_enum_ref_membership` and `structural_verbs::
-/// find_deferred_shape_verb`; supersedes the original R2 fix, #528
+/// siblings; supersedes the original R2 fix, #528
 /// delta-verify rider).** `emit`'s `<payload-item>` label is an
 /// unconstrained `Atom::Symbol` (§2.8's `<payload-item> ::= (<symbol>
 /// <expr>)`), so a payload item happening to be labeled `emit` — a LABEL,
@@ -1208,11 +1175,7 @@ mod tests {
         // uncovered type-operand shape as emit/add-node/add-edge — it
         // mints nothing, but its type operand is folded into the same
         // generic per-operand cost sum, so the same typo survives every
-        // load-time check the same way. Driven in isolation (this
-        // function directly), not through the full rule pipeline: a
-        // remove-edge rule is ALSO refused by
-        // `structural_verbs::check_no_deferred_shape_verbs` at load,
-        // which would mask this check entirely if driven end to end.
+        // load-time check the same way.
         assert!(super::check_type_operands_are_enum_refs(&e(
             "(remove-edge EdgeType_SOLIDARITY a b)"
         ))
@@ -1252,9 +1215,7 @@ mod tests {
 
     #[test]
     fn a_nested_emit_missing_its_own_type_operand_in_a_payload_value_still_refuses_type_operand() {
-        // H1 (#534 fix round 3, residual of G1 — one root cause with
-        // `structural_verbs::find_deferred_shape_verb`'s own sibling
-        // fix): R2's head-position-only stop (the test above) never
+        // H1 (#534 fix round 3, residual of G1): R2's head-position-only stop (the test above) never
         // recursed into a payload item's VALUE at all, so a SECOND
         // malformation nested there — here, a payload item whose value is
         // itself headed `emit` but MISSING its own type operand — escaped
@@ -1524,8 +1485,7 @@ mod tests {
         .is_ok());
     }
 
-    // ---- H1 (#534 fix round 3, residual of G1 — one root cause with
-    // `structural_verbs::find_deferred_shape_verb`'s own sibling fix):
+    // ---- H1 (#534 fix round 3, residual of G1):
     // the G1 descent assumed items[1] is emit's type operand (`skip(2)`)
     // and that a payload item has exactly 2 elements (`pair.get(1)`).
     // Neither invariant is established when this function is driven

@@ -49,6 +49,7 @@ fn nations_with_values() -> StableGraphState {
             })
             .collect(),
             membership_currency: Vec::new(),
+            cursors: None,
         },
     )
     .expect("the authored rows compose a stable graph state")

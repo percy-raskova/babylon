@@ -7,15 +7,15 @@ use crate::identity::CampaignId;
 use crate::michigan_material::MichiganDeliveryPreset;
 pub use crate::organizer_runtime::{
     AbroadPage, AgentSheet, Barred, BreakCause, CityPdEncounter, ContradictionsPage, Hold,
-    HoldingCount, HoldingPage, HoldingSide, HomeMeasures, LandPage, LandPlace,
-    OrganizerAidCapacity, OrganizerAidFoodPreview, OrganizerAidFunding, OrganizerAidOrdinaryOffer,
-    OrganizerAidPending, OrganizerAidResolution, OrganizerAidRouteStage, OrganizerAidTime,
-    OrganizerAidTransfer, OrganizerAidTransportPreview, OrganizerBodyDisclosure, OrganizerBodyPart,
-    OrganizerBodyScope, OrganizerBodySource, OrganizerCollectionPreview, OrganizerEngagementOffer,
-    OrganizerFight, OrganizerFoodDelivery, OrganizerMaterialAidPreview, OrganizerSnapshot,
-    PoliceAgainstOrganization, PrisonOrganizing, PrisonRow, PrisonStanding, PrisonsPage,
-    RegionAbroad, RegionHolder, RegionLoss, RegionStanding, SheetAct, SheetActor, SheetOption,
-    StruckWorkplace, CITY_PD_ENCOUNTER_SCHEMA_VERSION,
+    HoldingCount, HoldingPage, HoldingSide, HomeMeasures, LandPage, LandPlace, LocalAgainstPolice,
+    OrganizationLocal, OrganizerAidCapacity, OrganizerAidFoodPreview, OrganizerAidFunding,
+    OrganizerAidOrdinaryOffer, OrganizerAidPending, OrganizerAidResolution, OrganizerAidRouteStage,
+    OrganizerAidTime, OrganizerAidTransfer, OrganizerAidTransportPreview, OrganizerBodyDisclosure,
+    OrganizerBodyPart, OrganizerBodyScope, OrganizerBodySource, OrganizerCollectionPreview,
+    OrganizerEngagementOffer, OrganizerFight, OrganizerFoodDelivery, OrganizerMaterialAidPreview,
+    OrganizerSnapshot, PoliceAgainstOrganization, PrisonOrganizing, PrisonRow, PrisonStanding,
+    PrisonsPage, RegionAbroad, RegionHolder, RegionLoss, RegionStanding, SheetAct, SheetActor,
+    SheetOption, StruckWorkplace, CITY_PD_ENCOUNTER_SCHEMA_VERSION,
 };
 
 pub use babylon_practice_contract::{

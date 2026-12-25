@@ -27,6 +27,7 @@ use crate::replay_session::{
     IdentifiedTickReport, PreparedReplayCommitError, PreparedReplayTick, ReplayCommitDisposition,
     ReplayTickError, ReplayTickSession,
 };
+use crate::roster_graph::{self, RosterGraphError};
 use crate::workplace_events::WorkplaceChanges;
 use babylon_bsl::causal_contract::AuditReceipt;
 use babylon_graph::stable_element::StableElementResolver;
@@ -100,6 +101,8 @@ pub enum MaterialBaseError {
     },
     /// The jails and prisons (ADR450).
     Prisons(PrisonError),
+    /// The organization's roster on its node and its members' workplaces (ADR423).
+    Roster(RosterGraphError),
     CompanyFieldOwner {
         rule_id: String,
         field: String,
@@ -108,6 +111,12 @@ pub enum MaterialBaseError {
     StaffingFieldOwner {
         rule_id: String,
         field: String,
+    },
+    /// A BSL rule could take out of the graph what the engine opened and still reads (ADR423): no rule brings in a node
+    /// of this type, so none may remove one.
+    OpeningElementRemoval {
+        rule_id: String,
+        node_type: String,
     },
     /// The existing bounded effect analyzer refused the retained rule AST.
     StaffingEffectAnalysis {
@@ -190,6 +199,8 @@ pub(crate) struct MaterialBaseClose {
     pub(crate) need_writes: Vec<AuditReceipt>,
     /// The writes on the jails and prisons; empty unless the graph has them (ADR450).
     pub(crate) prison_writes: Vec<AuditReceipt>,
+    /// The roster's counts as the period opened; empty in a world that keeps no locals.
+    pub(crate) roster_writes: Vec<AuditReceipt>,
     /// The class reading's audit receipts and the homes'; empty unless the graph carries either layer.
     pub(crate) class_writes: Vec<AuditReceipt>,
     /// The household pools with persons at the revolutionary corner this period (ADR368); empty
@@ -664,6 +675,7 @@ impl MaterialBaseInputs<'_> {
         // class hypergraph (ADR342). Without the class layer this reads and writes nothing.
         let home = Home::read(&access, self.opening.state(), &transition)?;
         let unhoused = homes.as_ref().map(Homes::unhoused).unwrap_or_default();
+        let movement = self.movement(&transition);
         let (mut class_writes, class_hours, sanctuary, informants, wage_hours) = read_classes(
             graph,
             context,
@@ -671,7 +683,7 @@ impl MaterialBaseInputs<'_> {
             self.catalog,
             self.opening,
             &transition,
-            (self.movement(&transition).as_ref(), &unhoused),
+            (movement.as_ref(), &unhoused),
         )?;
         class_writes.extend(home_writes);
         let lives = RegionLife::read(&access, self.opening.state(), &transition, &wage_hours)?;
@@ -688,7 +700,7 @@ impl MaterialBaseInputs<'_> {
             class_hours,
         )?;
         world.read_landlords(Homes::disclosed(homes.as_ref(), self.opening));
-        let company_writes = publish_companies(graph, context, self.catalog, &world)?;
+        let company_writes = publish_companies(graph, context, self.catalog, world.register())?;
         let region_writes = labour_access::publish(
             graph,
             context,
@@ -700,6 +712,8 @@ impl MaterialBaseInputs<'_> {
             },
             world.register().completed_tick(),
         )?;
+        let roster_writes =
+            publish_roster(graph, context, composition, self.opening, movement.as_ref())?;
         Ok(MaterialBaseClose {
             world: world
                 .with_pay_steps(pay_steps)
@@ -710,6 +724,7 @@ impl MaterialBaseInputs<'_> {
             land_writes,
             need_writes,
             prison_writes,
+            roster_writes,
             class_writes,
             sanctuary,
             informants,
@@ -718,21 +733,39 @@ impl MaterialBaseInputs<'_> {
     }
 }
 
-/// Writes the companies' portfolios of the closed period to the graph; nothing without a register of them.
+/// Write what each company's script reads of the closed period. A world without companies writes nothing.
 fn publish_companies(
     graph: &mut impl GraphSubstrate,
     context: StaffingEffectContext<'_>,
     catalog: &MaterialCatalog,
-    world: &PreparedMaterialWorld,
+    closed: &MaterialWorldRegister,
 ) -> Result<Vec<AuditReceipt>, MaterialBaseError> {
-    Ok(world
-        .register()
+    closed
         .company_portfolios()
         .zip(catalog.company_portfolios)
-        .map(|(register, policy)| portfolios::publish(graph, context, policy, register))
-        .transpose()
-        .map_err(MaterialBaseError::Company)?
-        .unwrap_or_default())
+        .map_or(Ok(Vec::new()), |(register, policy)| {
+            portfolios::publish(graph, context, policy, register)
+        })
+        .map_err(MaterialBaseError::Company)
+}
+
+/// Write what the organization's roster and its fight with the forces were as the period opened. A world with no
+/// organization book writes nothing.
+fn publish_roster(
+    graph: &mut impl GraphSubstrate,
+    context: StaffingEffectContext<'_>,
+    composition: &StaffingComposition,
+    opening: &MaterialWorldRegister,
+    movement: Option<&Movement>,
+) -> Result<Vec<AuditReceipt>, MaterialBaseError> {
+    opening
+        .organizer_config()
+        .zip(opening.organizer_state())
+        .zip(movement)
+        .map_or(Ok(Vec::new()), |(organizer, movement)| {
+            roster_graph::publish(graph, context, composition, organizer, movement)
+        })
+        .map_err(MaterialBaseError::Roster)
 }
 
 /// The hours withheld by order in one closed period (ADR323), in member order.

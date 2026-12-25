@@ -1,6 +1,7 @@
 //! Typed field effects collected against immutable prestate and applied in source order.
-//! Node, edge, and hyperedge updates share one pending-write algebra. Events retain
-//! prestate observations. Graph-shape verbs remain refused by the content loader.
+//! Node, edge, and hyperedge updates share one pending-write algebra, and changes of the
+//! graph's shape ([`shape`]) stand among them in one sequence. Events retain prestate
+//! observations.
 
 use crate::evaluator::{EvalCode, EvalEnv, EvalError, Value};
 use crate::fuel::cost;
@@ -9,6 +10,7 @@ use crate::intrinsic_host::IntrinsicHost;
 use crate::query::EdgeKey;
 use crate::query::Element;
 use crate::reader::{Atom, SExpr};
+use crate::shape_verbs::{AppliedShape, MintScope, PendingEffect};
 use crate::typecheck::TypeEnv;
 use crate::types::{BslType, EnumRegistry, EnumTypeId, FieldKind};
 use crate::write_log::{Write, WriteObserver, WriteRecord};
@@ -61,8 +63,8 @@ pub enum UpdateOp {
 /// reading the target at collect time would make three subjects each
 /// adding to one carrier lose two of the three contributions.
 ///
-/// Node, edge, and hyperedge writes share one ordered batch. Events are
-/// collected against the same prestate; graph-shape verbs remain refused.
+/// Node, edge, and hyperedge writes share one ordered batch, with the changes
+/// of shape a rule makes. Events are collected against the same prestate.
 ///
 /// **The algebra, named (CT4P B1, issue #525).** The collected batch —
 /// `Vec<PendingWrite>`, `tick.rs`'s `all_pending` — is the **free monoid**
@@ -134,11 +136,11 @@ pub enum WriteTarget {
     },
 }
 
-fn plain(message: impl Into<String>) -> EvalError {
+pub(crate) fn plain(message: impl Into<String>) -> EvalError {
     EvalError::plain(message)
 }
 
-fn from_graph(e: GraphError) -> EvalError {
+pub(crate) fn from_graph(e: GraphError) -> EvalError {
     // Every GraphSubstrate failure is the §2.8 existence discipline:
     // absence is never success, presence is never overwritten, a member
     // list is a set (E-EVAL-031).
@@ -152,7 +154,7 @@ fn from_graph(e: GraphError) -> EvalError {
 /// yields the canonical +0.0 bit pattern.) Every write lane funnels
 /// through here: the direct update paths and the collect-then-apply
 /// APPLY phase must agree bit-for-bit.
-fn canonical_zero(v: f64) -> f64 {
+pub(crate) fn canonical_zero(v: f64) -> f64 {
     if v == 0.0 {
         0.0
     } else {
@@ -192,7 +194,7 @@ fn combine_and_check_finite(
 /// Executes one rule's effect list against a substrate, carrying the
 /// effect-list-scoped names `add-node`/`add-hyperedge` introduce.
 pub struct EffectExecutor<'a> {
-    types: &'a TypeEnv,
+    pub(crate) types: &'a TypeEnv,
     /// **§2.13 addendum (D101).** The content-declared closed-enum
     /// registry — `numeric_write_value`'s enum branch resolves a written
     /// `<enum-ref>`'s ordinal through this, exactly as `bind_subject`
@@ -213,6 +215,12 @@ pub struct EffectExecutor<'a> {
     /// substrate, rather than panicking in debug builds or wrapping in
     /// release builds. Counts writes performed, not effect items considered.
     next_write_ordinal: u64,
+    /// The names minted for the subject being collected.
+    pub(crate) scope: MintScope,
+    /// The next slot a collected mint takes. A slot is one rule's, across all its subjects.
+    pub(crate) next_slot: u32,
+    /// What the applied effects made of the graph's shape.
+    pub(crate) applied: AppliedShape,
 }
 
 impl<'a> EffectExecutor<'a> {
@@ -225,6 +233,9 @@ impl<'a> EffectExecutor<'a> {
             observer: None,
             attribution: String::new(),
             next_write_ordinal: 0,
+            scope: MintScope::default(),
+            next_slot: 0,
+            applied: AppliedShape::default(),
         }
     }
 
@@ -249,13 +260,16 @@ impl<'a> EffectExecutor<'a> {
             observer: Some(observer),
             attribution: rule.into(),
             next_write_ordinal: 0,
+            scope: MintScope::default(),
+            next_slot: 0,
+            applied: AppliedShape::default(),
         }
     }
 
     /// Refuse a write whose observation ordinal cannot be represented.
     /// Every mutation site calls this before touching the substrate; the
     /// recorder repeats the check defensively before publishing the record.
-    fn ensure_record_capacity(&self) -> Result<(), EvalError> {
+    pub(crate) fn ensure_record_capacity(&self) -> Result<(), EvalError> {
         u32::try_from(self.next_write_ordinal)
             .map(|_| ())
             .map_err(|_| {
@@ -269,7 +283,7 @@ impl<'a> EffectExecutor<'a> {
     /// Hand one completed mutation to the observer, if any. Call sites are
     /// AFTER the substrate accepted the write, never before: a write that
     /// failed leaves no record.
-    fn record(&mut self, write: Write) -> Result<(), EvalError> {
+    pub(crate) fn record(&mut self, write: Write) -> Result<(), EvalError> {
         self.ensure_record_capacity()?;
         let ordinal = u32::try_from(self.next_write_ordinal).map_err(|_| {
             EvalError::coded(
@@ -380,7 +394,7 @@ impl<'a> EffectExecutor<'a> {
     /// Events observe that same prestate. Guards and loops preserve source order.
     ///
     /// # Errors
-    /// Refuses malformed effects, evaluation/fuel faults, and unsupported graph-shape verbs.
+    /// Refuses malformed effects and evaluation/fuel faults.
     pub fn collect_effects(
         &mut self,
         effect_items: &[SExpr],
@@ -388,7 +402,7 @@ impl<'a> EffectExecutor<'a> {
         host: &dyn IntrinsicHost,
         sink: &mut dyn EventSink,
         fuel: &mut u64,
-    ) -> Result<Vec<PendingWrite>, EvalError> {
+    ) -> Result<Vec<PendingEffect>, EvalError> {
         let mut pending = Vec::new();
         self.collect_items(effect_items, env, host, sink, fuel, &mut pending)?;
         Ok(pending)
@@ -405,7 +419,7 @@ impl<'a> EffectExecutor<'a> {
         host: &dyn IntrinsicHost,
         sink: &mut dyn EventSink,
         fuel: &mut u64,
-        pending: &mut Vec<PendingWrite>,
+        pending: &mut Vec<PendingEffect>,
     ) -> Result<(), EvalError> {
         for item in items {
             self.collect_item(item, env, host, sink, fuel, pending)?;
@@ -424,7 +438,7 @@ impl<'a> EffectExecutor<'a> {
         host: &dyn IntrinsicHost,
         sink: &mut dyn EventSink,
         fuel: &mut u64,
-        pending: &mut Vec<PendingWrite>,
+        pending: &mut Vec<PendingEffect>,
     ) -> Result<(), EvalError> {
         let SExpr::List(items) = item else {
             return Err(plain(format!(
@@ -446,15 +460,18 @@ impl<'a> EffectExecutor<'a> {
                 if nested.is_empty() {
                     return Err(plain("(guard …) requires at least one effect item"));
                 }
-                let taken = crate::evaluator::as_bool(crate::evaluator::evaluate(cond, env, host, fuel)?)?;
+                let taken =
+                    crate::evaluator::as_bool(crate::evaluator::evaluate(cond, env, host, fuel)?)?;
                 if taken {
+                    let outer = self.scope.clone();
                     self.collect_items(nested, env, host, sink, fuel, pending)?;
+                    self.scope = outer;
                 }
                 Ok(())
             }
             "update-node" => {
                 let write = self.collect_update_node(items, env, host, fuel)?;
-                pending.push(write);
+                pending.push(PendingEffect::Write(write));
                 Ok(())
             }
             "emit" => Self::emit(items, env, host, sink, fuel),
@@ -463,27 +480,30 @@ impl<'a> EffectExecutor<'a> {
                     Self::for_each_prelude(items.as_slice(), env, host, fuel)?;
                 for element in elements {
                     let child = crate::evaluator::with_element(env, elem_name.clone(), element);
+                    let outer = self.scope.clone();
                     self.collect_items(effect_items, &child, host, sink, fuel, pending)?;
+                    self.scope = outer;
                 }
                 Ok(())
             }
-            verb @ ("add-node" | "remove-node" | "add-edge" | "remove-edge" | "add-hyperedge"
-            | "remove-hyperedge") => Err(plain(format!(
-                "({verb} …) is a deferred graph-shape verb; effect collection accepts field updates, emit, guard, and for-each"
-            ))),
+            verb if Self::is_shape_verb(verb) => {
+                let change = self.collect_shape_change(verb, items, env, host, fuel)?;
+                pending.push(PendingEffect::Shape(change));
+                Ok(())
+            }
             "update-edge" => {
                 let write = self.collect_update_edge(items, env, host, fuel)?;
-                pending.push(write);
+                pending.push(PendingEffect::Write(write));
                 Ok(())
             }
             "update-hyperedge" => {
                 let write = self.collect_update_hyperedge(items, env, host, fuel)?;
-                pending.push(write);
+                pending.push(PendingEffect::Write(write));
                 Ok(())
             }
             "update-membership" => {
                 let write = self.collect_update_membership(items, env, host, fuel)?;
-                pending.push(write);
+                pending.push(PendingEffect::Write(write));
                 Ok(())
             }
             other => Err(plain(format!(
@@ -1169,7 +1189,7 @@ impl<'a> EffectExecutor<'a> {
     }
 
     /// An enum-ref operand's member name — the substrate's type string.
-    fn enum_member(expr: &SExpr) -> Result<&str, EvalError> {
+    pub(crate) fn enum_member(expr: &SExpr) -> Result<&str, EvalError> {
         match expr {
             SExpr::Atom(Atom::EnumRef { member, .. }) => Ok(member),
             other => Err(plain(format!(
@@ -1179,7 +1199,7 @@ impl<'a> EffectExecutor<'a> {
     }
 
     /// Resolve an expression evaluating to a `NodeRef` (`self` or a bound reference).
-    fn resolve_node(
+    pub(crate) fn resolve_node(
         expr: &SExpr,
         env: &EvalEnv<'_>,
         host: &dyn IntrinsicHost,
@@ -1194,7 +1214,7 @@ impl<'a> EffectExecutor<'a> {
     }
 
     /// Resolve a hyperedge-ref operand, symmetrically.
-    fn resolve_hyperedge(
+    pub(crate) fn resolve_hyperedge(
         expr: &SExpr,
         env: &EvalEnv<'_>,
         host: &dyn IntrinsicHost,
@@ -1261,7 +1281,7 @@ impl<'a> EffectExecutor<'a> {
     /// `verb` names the calling form (`update-node`, `update-edge`,
     /// `add-node`/`add-edge` field-init) for diagnostics only — the write
     /// law is identical on both target kinds (T3, ADR198 R3).
-    fn numeric_write_value(
+    pub(crate) fn numeric_write_value(
         &self,
         expr: &SExpr,
         env: &EvalEnv<'_>,
@@ -1410,7 +1430,7 @@ impl<'a> EffectExecutor<'a> {
     /// `int extensive` one counts something, so it never goes below zero. The
     /// save refuses a fraction too, but only at the end of the period, where it
     /// can't name the rule that wrote it.
-    fn store_range_check(&self, field: &str, value: f64) -> Result<(), EvalError> {
+    pub(crate) fn store_range_check(&self, field: &str, value: f64) -> Result<(), EvalError> {
         let Some(decl) = self.types.fields.get(field) else {
             return Err(plain(format!(
                 "unknown field {field} — the vocabulary is closed (§3.6); the \
@@ -1463,7 +1483,11 @@ impl<'a> EffectExecutor<'a> {
 /// `Value::Currency`; anything else is refused, naming what was found — the
 /// same "the entry point never decides the type system" discipline the
 /// sibling `*_write_value` functions hold.
-fn currency_write_value(value: Value, field: &str, verb: &str) -> Result<Currency, EvalError> {
+pub(crate) fn currency_write_value(
+    value: Value,
+    field: &str,
+    verb: &str,
+) -> Result<Currency, EvalError> {
     match value {
         Value::Currency(c) => Ok(c),
         other => Err(plain(format!(
@@ -1481,7 +1505,7 @@ fn currency_write_value(value: Value, field: &str, verb: &str) -> Result<Currenc
 /// lex-bound non-negative (`E-LEX-022`), but a rule-COMPUTED
 /// `Value::Currency` (e.g. a subtraction) is not checked anywhere upstream
 /// of this write.
-fn store_range_check_currency(field: &str, value: Currency) -> Result<(), EvalError> {
+pub(crate) fn store_range_check_currency(field: &str, value: Currency) -> Result<(), EvalError> {
     if value.micro_units() < 0 {
         return Err(EvalError::coded(
             EvalCode::StoreRangeViolation,
@@ -1492,171 +1516,6 @@ fn store_range_check_currency(field: &str, value: Currency) -> Result<(), EvalEr
         ));
     }
     Ok(())
-}
-
-/// The six graph-shape verbs Task 12's collect-then-apply pre-state split
-/// (§4.2 chapter C4) does not defer: deferring a MINTING verb needs a
-/// placeholder-id scheme that repair does not specify (see
-/// [`EffectExecutor::collect_effects`]'s own doc). The single source of
-/// truth [`check_no_deferred_shape_verbs`] (the LOAD-time gate) walks
-/// against.
-pub(crate) const DEFERRED_SHAPE_VERBS: [&str; 6] = [
-    "add-node",
-    "remove-node",
-    "add-edge",
-    "remove-edge",
-    "add-hyperedge",
-    "remove-hyperedge",
-];
-
-/// Refuse, **at load**, a rule whose `<when>`/`<effects>` use any of the
-/// `DEFERRED_SHAPE_VERBS` (#519 fix round, fix 4 — the regression this
-/// repairs). Before this gate such a rule loaded clean and only failed at
-/// RUNTIME, the first tick whose guard admitted a subject — the exact
-/// load-passes/execute-dies shape `tick.rs::check_sources_servable`
-/// exists to prevent for bindings, and a violation of this chapter's own
-/// law: "every check in this chapter runs at content load, before any
-/// tick executes" (§3). Walks guard/for-each nesting the same way
-/// [`crate::rule_pipeline`]'s fold walk (`typecheck_rule_folds`) does —
-/// the whole rule form, since these verbs are legal only in `<when>`
-/// (never — they are effect-position-only) or `<effects>`, and walking
-/// the header costs nothing extra.
-///
-/// `EffectExecutor::collect_items`'s own runtime refusal for these six
-/// verbs stays live as defense in depth for any caller that reaches
-/// `collect_effects` directly, bypassing this gate (as this module's own
-/// `the_collect_path_refuses_a_shape_verb_naming_it` test does) — but
-/// every rule `rule_pipeline::load_rule_form` accepts is now refused HERE
-/// first, before that arm can ever fire in production.
-///
-/// # Errors
-///
-/// An uncoded message (no §2 grammar production is violated — every one
-/// of these verbs IS legal content; this is Task 12's own composition
-/// limit, the same no-invented-codes precedent `LoadError::Content` and
-/// `evaluator.rs`'s `EFFECT_POSITION_ONLY`/`UNSERVED_EXPRESSION_HEADS`
-/// tables use) naming the verb and the follow-on that will serve it.
-pub fn check_no_deferred_shape_verbs(rule: &SExpr) -> Result<(), String> {
-    if let Some(verb) = find_deferred_shape_verb(rule) {
-        return Err(format!(
-            "({verb} …) is one of the six graph-shape verbs Task 12's \
-             collect-then-apply pre-state repair (§4.2 chapter C4) does \
-             not yet serve — deferring a MINTING verb needs a \
-             placeholder-id scheme this repair does not specify, so \
-             run_tick's two-pass split cannot defer {verb} the way it \
-             defers update-node. Refused HERE, at load (§3's own law: \
-             every check in this chapter runs at content load, before any \
-             tick executes), rather than letting the rule load clean and \
-             abort the first tick whose guard admits a subject. The \
-             follow-on that will serve {verb} is the placeholder-id \
-             design EffectExecutor::collect_effects's own doc escalates."
-        ));
-    }
-    Ok(())
-}
-
-/// Depth-first search for the first [`DEFERRED_SHAPE_VERBS`] head anywhere
-/// in `expr`. `Option<&str>` borrows the symbol straight out of the AST —
-/// no allocation for a check that runs on every rule at load.
-///
-/// **Payload-LABEL-only at `emit`, corrected (G1, #534 fix round 2 — one
-/// root cause with the sibling fix in `grammar::check_enum_ref_membership`;
-/// supersedes F5(b), #534 fix round item 5, which itself mirrored the
-/// same label-as-head misreading `grammar::check_type_operands_are_enum_
-/// refs` R2 fixed, #528 delta-verify rider).** `emit`'s own trailing
-/// operands are its type operand (an `<enum-ref>`, never a form) and zero
-/// or more `<payload-item>`s (`(<symbol> <expr>)`, §2.8) — a payload
-/// item's LABEL is an unconstrained `Atom::Symbol` that nothing stops
-/// content from spelling like one of `DEFERRED_SHAPE_VERBS` (`add-node`,
-/// `remove-edge`, …), even though it is a label, never a nested verb
-/// invocation. Before F5(b), the unconditional recursion below treated
-/// every child list's head as a fresh candidate wherever it sat, so
-/// `(emit EventType/RUPTURE (add-node 5) (severity 1))` — a payload item
-/// merely LABELED `add-node` — was wrongly refused as if it invoked the
-/// verb.
-///
-/// F5(b)'s own fix over-corrected: `return None` on a matched `emit` head
-/// skipped `emit`'s ENTIRE subtree, not just the payload LABELS. Its own
-/// justification — "none of `DEFERRED_SHAPE_VERBS` is legal in expression
-/// position, so nothing genuinely nested inside `emit`'s own operands
-/// could ever be a real match" — reasons about what content SHOULD look
-/// like, not what the reader will happily parse: nothing stops a payload
-/// item's VALUE from spelling `(add-node NodeType/SOCIAL_CLASS 5)`
-/// verbatim, and THIS is exactly the ILLEGAL-but-syntactically-present
-/// case [`check_no_deferred_shape_verbs`] exists to catch at load rather
-/// than let die mid-tick — stopping at `emit` silently let it back through
-/// (a rule loading clean and aborting the first tick whose guard admitted
-/// a subject, the exact shape this whole gate exists to prevent). The
-/// corrected discipline: once a matched `emit` head is confirmed, recurse
-/// into each payload item's element-1 VALUE ONLY — never treating the
-/// payload item itself as a form headed by its LABEL (element 0).
-/// `guard`/`for-each` are unaffected: neither head matches here, so a form
-/// headed by either still falls through to the unconditional recursion,
-/// reaching any REAL deferred-shape verb nested in their bodies exactly as
-/// before.
-///
-/// **G1's own fix still assumed two invariants no check here established
-/// (H1, #534 fix round 3 — one root cause with `grammar::
-/// check_enum_ref_membership`'s own sibling fix): that `items[1]` really
-/// is `emit`'s type operand (so `items[2..]` are genuinely payload
-/// items), and that a payload item has exactly two elements (so
-/// `pair.get(1)` finds its whole value).** Neither holds once a SECOND
-/// malformation is present. `(m (emit (add-node NodeType/SOCIAL_CLASS
-/// 5)))` is a payload item whose value is a NESTED `emit` MISSING its own
-/// type operand — `items[1]` there is `(add-node NodeType/SOCIAL_CLASS
-/// 5)` itself (the real verb invocation), not an `<enum-ref>`, and the
-/// old unconditional `skip(2)` silently treated it as "the confirmed type
-/// operand" and skipped it, so `add-node` was never inspected as a head
-/// at all. `(m 1 (add-node NodeType/SOCIAL_CLASS 5))` is an OVER-ARITY
-/// payload item — three elements, not two — so `pair.get(1)` (the literal
-/// `1`) never reached `pair[2]`, the real invocation. Corrected:
-/// `items[1]` is only trusted as `emit`'s type operand when it is
-/// genuinely an `<enum-ref>` (`items[2..]` payload, `pair[1..]` every
-/// value); otherwise no positional assumption is safe once the
-/// type-operand slot itself is broken, so every item after the head is
-/// recursed into in full (`items[1..]`, ordinary recursion) —
-/// `grammar::check_type_operands_are_enum_refs` is the earlier load-time
-/// gate that refuses this exact malformed-nested-`emit` shape outright,
-/// but this function must not rely on that gate having run first (it is
-/// driven directly by this module's own tests, same as its sibling).
-fn find_deferred_shape_verb(expr: &SExpr) -> Option<&str> {
-    let SExpr::List(items) = expr else {
-        return None;
-    };
-    if let Some(SExpr::Atom(Atom::Symbol(head))) = items.first() {
-        if DEFERRED_SHAPE_VERBS.contains(&head.as_str()) {
-            return Some(head.as_str());
-        }
-        if head == "emit" {
-            // Payload-LABEL-only (G1), guarded (H1): see this function's
-            // own doc for the full reasoning — `items[1]` is only trusted
-            // as emit's type operand when it is genuinely an `<enum-ref>`.
-            if matches!(items.get(1), Some(SExpr::Atom(Atom::EnumRef { .. }))) {
-                for payload_item in items.iter().skip(2) {
-                    if let SExpr::List(pair) = payload_item {
-                        for value in pair.iter().skip(1) {
-                            if let Some(verb) = find_deferred_shape_verb(value) {
-                                return Some(verb);
-                            }
-                        }
-                    }
-                }
-            } else {
-                for item in items.iter().skip(1) {
-                    if let Some(verb) = find_deferred_shape_verb(item) {
-                        return Some(verb);
-                    }
-                }
-            }
-            return None;
-        }
-    }
-    for item in items {
-        if let Some(verb) = find_deferred_shape_verb(item) {
-            return Some(verb);
-        }
-    }
-    None
 }
 
 #[cfg(test)]
@@ -1682,8 +1541,8 @@ impl EffectExecutor<'_> {
             };
             self.collect_effects(effects, &prestate, host, sink, fuel)?
         };
-        for write in &pending {
-            self.apply_pending_write(write, graph)?;
+        for effect in &pending {
+            self.apply_pending_effect(effect, graph)?;
         }
         Ok(())
     }
@@ -2432,8 +2291,8 @@ mod tests {
             collector.collect_effects(&items[1..], &env, &EmptyIntrinsicHost, &mut sink, fuel)?
         };
         let mut applier = EffectExecutor::new(types, enums);
-        for write in &pending {
-            applier.apply_pending_write(write, &mut *graph)?;
+        for effect in &pending {
+            applier.apply_pending_effect(effect, &mut *graph)?;
         }
         Ok(sink.events)
     }
@@ -2473,7 +2332,17 @@ mod tests {
             draw_context: None,
         };
         let mut collector = EffectExecutor::new(types, enums);
-        collector.collect_effects(&items[1..], &env, &EmptyIntrinsicHost, &mut sink, fuel)
+        collector
+            .collect_effects(&items[1..], &env, &EmptyIntrinsicHost, &mut sink, fuel)
+            .map(|pending| {
+                pending
+                    .into_iter()
+                    .map(|effect| match effect {
+                        PendingEffect::Write(write) => write,
+                        PendingEffect::Shape(change) => panic!("a field write, not {change:?}"),
+                    })
+                    .collect()
+            })
     }
 
     #[test]
@@ -2668,35 +2537,6 @@ mod tests {
             "outer = iteration order, inner = source order — composed, not \
              an unordered reduction anywhere (§2.8 chapter C6)"
         );
-    }
-
-    /// Defense in depth (#519 fix round, fix 3): `collect_effects` is
-    /// called directly here, bypassing `load_rule_form`'s LOAD-time gate
-    /// entirely (the fix round's own fix 4) — the collect path must refuse
-    /// a shape verb on its own, loudly, naming it, never silently doing
-    /// nothing. Before this test existed `collect_effects` had exactly one
-    /// caller in this whole crate (`collect_then_apply`, itself reachable
-    /// only from this module's own tests), and nothing exercised this arm
-    /// — proven by the verifier's mutation M5 (turn the six-verb refusal
-    /// into a silent `Ok(())`), which flipped zero tests in the crate.
-    #[test]
-    fn the_collect_path_refuses_a_shape_verb_naming_it() {
-        let mut graph = MemoryGraph::new();
-        let self_id = graph
-            .add_node("SOCIAL_CLASS")
-            .expect("the fixture adds a node with a registered kind");
-        let types = types();
-        let mut fuel = 64;
-        let err = collect_then_apply(
-            &mut graph,
-            &types,
-            &enums(),
-            HashMap::from([("self".to_owned(), Value::NodeRef(self_id))]),
-            "(effects (add-node NodeType/SOCIAL_CLASS recruit))",
-            &mut fuel,
-        )
-        .expect_err("the malformed batch is refused");
-        assert!(err.message.contains("add-node"), "{err}");
     }
 
     /// A `guard` whose condition evaluates to a non-`Bool` refuses loudly
@@ -3406,108 +3246,6 @@ mod tests {
             err.message
         );
         assert!(err.message.contains("OrgKind"), "{}", err.message);
-    }
-
-    // ---- F5(b) (#534 fix round item 5): `find_deferred_shape_verb`
-    // head-position discipline — the same label-as-head misreading R2
-    // (grammar.rs's `check_type_operands_are_enum_refs`) already fixed. ----
-
-    #[test]
-    fn a_payload_item_labeled_like_a_deferred_shape_verb_is_never_over_refused() {
-        // `emit`'s `<payload-item>` label is an unconstrained `Atom::Symbol`
-        // (§2.8's `<payload-item> ::= (<symbol> <expr>)`) — nothing stops
-        // content from naming one `add-node`, and that label is not a
-        // nested verb invocation. The buggy walk treated every child
-        // list's head as a fresh candidate and wrongly refused this exact
-        // form.
-        let (probe, _) = crate::reader::read("(emit EventType/RUPTURE (add-node 5) (severity 1))")
-            .expect("probe must parse");
-        assert!(
-            super::check_no_deferred_shape_verbs(&probe).is_ok(),
-            "a payload item's own LABEL must never be mistaken for a nested verb invocation"
-        );
-        // The same shape with a different label was always Ok — proves the
-        // probe isolates the label collision, not some other cause.
-        let (control, _) = crate::reader::read("(emit EventType/RUPTURE (foo 5) (severity 1))")
-            .expect("control must parse");
-        assert!(super::check_no_deferred_shape_verbs(&control).is_ok());
-    }
-
-    #[test]
-    fn a_genuine_verb_nested_inside_guard_or_for_each_is_still_caught() {
-        // The regression pair for the probe above: head-position-only
-        // stopping at `emit` must not blind the walk to a GENUINE nested
-        // deferred-shape verb inside `guard`/`for-each` effect bodies —
-        // neither head is `emit` nor a `DEFERRED_SHAPE_VERBS` member, so
-        // the walk must still fall through to the generic recursion and
-        // find the real verb.
-        for source in [
-            "(guard #t (remove-node self))",
-            "(for-each (edges EdgeType/SOLIDARITY) (remove-edge EdgeType/SOLIDARITY a b))",
-        ] {
-            let (probe, _) =
-                crate::reader::read(source).unwrap_or_else(|e| panic!("{source}: {e:?}"));
-            let err = super::check_no_deferred_shape_verbs(&probe).expect_err(source);
-            assert!(
-                err.contains("remove-node") || err.contains("remove-edge"),
-                "{source}: {err}"
-            );
-        }
-    }
-
-    // ---- H1 (#534 fix round 3, residual of G1 — one root cause with
-    // `grammar::check_enum_ref_membership`'s/`check_type_operands_are_
-    // enum_refs`'s own sibling fixes): the G1 descent assumed `items[1]`
-    // is `emit`'s type operand (`skip(2)`) and that a payload item has
-    // exactly 2 elements (`pair.get(1)`). A SECOND malformation — a
-    // type-operand-less nested `emit`, or an over-arity payload item —
-    // breaks both assumptions at once and hides a genuine deferred-shape
-    // verb from this walk. ----
-
-    #[test]
-    fn a_deferred_verb_behind_a_type_operand_less_nested_emit_still_refuses() {
-        // `(m (emit (add-node NodeType/SOCIAL_CLASS 5)))` is a payload
-        // item whose value is a NESTED `emit` MISSING its own type
-        // operand — under the OLD `skip(2)`, that nested emit's own
-        // `items[1]` (`(add-node NodeType/SOCIAL_CLASS 5)`, the verb
-        // invocation itself) was silently treated as "the confirmed type
-        // operand" and skipped, so `add-node` was never inspected as a
-        // head at all.
-        let (probe, _) = crate::reader::read(
-            "(emit EventType/RUPTURE (m (emit (add-node NodeType/SOCIAL_CLASS 5))))",
-        )
-        .expect("probe must parse");
-        let err = super::check_no_deferred_shape_verbs(&probe)
-            .expect_err("add-node behind a malformed nested emit must still be caught");
-        assert!(err.contains("add-node"), "{err}");
-    }
-
-    #[test]
-    fn remove_node_behind_a_type_operand_less_nested_emit_still_refuses() {
-        // The sibling probe with a REMOVAL verb (`remove-node`), not a
-        // minting one — proves the fix is not scoped to `add-node` alone.
-        let (probe, _) =
-            crate::reader::read("(emit EventType/RUPTURE (m (emit (remove-node self))))")
-                .expect("probe must parse");
-        let err = super::check_no_deferred_shape_verbs(&probe)
-            .expect_err("remove-node behind a malformed nested emit must still be caught");
-        assert!(err.contains("remove-node"), "{err}");
-    }
-
-    #[test]
-    fn a_deferred_verb_in_an_over_arity_payload_item_still_refuses() {
-        // `(m 1 (add-node NodeType/SOCIAL_CLASS 5))` is an over-arity
-        // payload item — THREE elements, not the well-formed
-        // `(<symbol> <expr>)` two — so `pair.get(1)` alone (the literal
-        // `1`) never reached `pair[2]`, the real `add-node` invocation.
-        // The fix descends `pair[1..]`, every element after the label.
-        let (probe, _) = crate::reader::read(
-            "(emit EventType/RUPTURE (m 1 (add-node NodeType/SOCIAL_CLASS 5)))",
-        )
-        .expect("probe must parse");
-        let err = super::check_no_deferred_shape_verbs(&probe)
-            .expect_err("every value after an over-arity payload item's label must be checked");
-        assert!(err.contains("add-node"), "{err}");
     }
 
     // ---------------- T3 PR B (issue #560, ADR198 R3): update-edge parity ----------------

@@ -19,6 +19,7 @@ pub(crate) use government::disclose_government;
 mod pay_fight_tests;
 pub use encounter::{CityPdEncounter, CITY_PD_ENCOUNTER_SCHEMA_VERSION};
 
+pub(crate) mod locals;
 mod material_preview;
 mod sheets;
 pub(crate) mod state_nodes;
@@ -32,6 +33,7 @@ pub use collection_preview::OrganizerCollectionPreview;
 pub use contradictions::{ContradictionsPage, PoliceAgainstOrganization, StruckWorkplace};
 pub use holding::{Hold, HoldingCount, HoldingPage, HoldingSide};
 pub use land::{LandPage, LandPlace};
+pub use locals::{LocalAgainstPolice, OrganizationLocal};
 pub use prisons::{PrisonOrganizing, PrisonRow, PrisonStanding, PrisonsPage};
 pub use sheets::{AgentSheet, Barred, SheetAct, SheetActor, SheetOption};
 

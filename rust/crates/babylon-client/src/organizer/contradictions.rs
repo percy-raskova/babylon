@@ -12,10 +12,10 @@ use crate::navigation::{GodMode, Perspective};
 use crate::observer::ObserverSession;
 use babylon_kernel::opposition::{Pole, Reading, Share, Sides};
 use babylon_persistence::runtime_session::{
-    AbroadPage, AgentSheet, Barred, ContradictionsPage, OrganizationMemberId, OrganizerView,
-    RegionHolder, SheetAct, SheetActor, SheetOption, StruckWorkplace,
+    AbroadPage, AgentSheet, Barred, ContradictionsPage, LocalAgainstPolice, OrganizationMemberId,
+    OrganizerView, RegionHolder, SheetAct, SheetActor, SheetOption, StruckWorkplace,
 };
-use babylon_practice_contract::{ForceKind, OrganizerStrikeTerms, DETENTION_WATCH_PERIODS};
+use babylon_practice_contract::{ForceKind, DETENTION_WATCH_PERIODS};
 use std::fmt::Write as _;
 
 /// The title of the reading, and the label of the board's control that opens it.
@@ -158,20 +158,10 @@ fn city_pd(text: &mut String, page: &ContradictionsPage) {
     }
 }
 
-/// A workplace of the county by the name its record gives it.
-fn place(view: &OrganizerView, terms: OrganizerStrikeTerms) -> String {
-    let named = view
-        .county_workplaces
-        .iter()
-        .any(|row| row.workplace == terms)
-        || view.other_strike_workplaces.contains(&terms);
-    strike_sites::workplace_name(view, named.then_some(terms))
-}
-
 fn workplace_line(view: &OrganizerView, row: &StruckWorkplace) -> String {
     format!(
         "{} · a year of what is asked {} · stoppages this year cost the owner {} · {}",
-        place(view, row.workplace),
+        strike_sites::place(view, row.workplace),
         human_numbers::currency_to_dollar(i128::from(row.year_of_ask_micros)),
         human_numbers::currency_to_dollar(i128::from(row.stoppages_micros)),
         OWNER.lead(row.sides().leading(), None)
@@ -201,7 +191,7 @@ fn owners(text: &mut String, page: &ContradictionsPage, view: &OrganizerView) {
     }
 }
 
-fn police(text: &mut String, page: &ContradictionsPage) {
+fn police(text: &mut String, page: &ContradictionsPage, view: &OrganizerView) {
     text.push_str("\n\nTHE POLICE AGAINST THE ORGANIZATION\nWhat the movement provides counts for less where the police spend more hours against it than its members give.");
     let Some(row) = page.police else {
         text.push_str("\nNo movement is read yet.");
@@ -213,6 +203,38 @@ fn police(text: &mut String, page: &ContradictionsPage) {
         human_numbers::grouped(u128::from(row.police_hours)),
         human_numbers::grouped(u128::from(row.member_hours)),
         POLICE.measured([row.sides()])
+    );
+    if page.locals.is_empty() {
+        return;
+    }
+    text.push_str("\nBy local, with what falls on the organization as a whole last:");
+    let mut rest = row.sides();
+    for local in &page.locals {
+        let sides = local.sides();
+        rest = Sides {
+            a: rest.a.saturating_sub(sides.a),
+            b: rest.b.saturating_sub(sides.b),
+        };
+        let _ = write!(
+            text,
+            "\n- {} · police hours {} · our hours {} · {}",
+            strike_sites::place(view, local.workplace),
+            human_numbers::grouped(sides.a),
+            human_numbers::grouped(sides.b),
+            POLICE.lead(sides.leading(), None)
+        );
+    }
+    let _ = write!(
+        text,
+        "\n- No local\u{2019}s own · police hours {} · our hours {}\nOver those parts, {}",
+        human_numbers::grouped(rest.a),
+        human_numbers::grouped(rest.b),
+        POLICE.measured(
+            page.locals
+                .iter()
+                .map(LocalAgainstPolice::sides)
+                .chain([rest])
+        )
     );
 }
 
@@ -259,10 +281,10 @@ fn actor_words(view: &OrganizerView, actor: &SheetActor) -> (String, &'static st
         ),
         SheetActor::Owner(places) => (
             match places.as_slice() {
-                [only] => format!("The owner of {}", place(view, *only)),
+                [only] => format!("The owner of {}", strike_sites::place(view, *only)),
                 [first, rest @ ..] => format!(
                     "The owner of {} and {} more",
-                    place(view, *first),
+                    strike_sites::place(view, *first),
                     rest.len()
                 ),
                 [] => "An owner".into(),
@@ -290,8 +312,10 @@ fn option_line(view: &OrganizerView, option: &SheetOption) -> String {
             "Detain {}",
             OrganizationMemberId::from_bytes(member).party_name()
         ),
-        SheetAct::GiveWay(terms) => format!("Give way at {}", place(view, terms)),
-        SheetAct::OrderMachines(terms) => format!("Order machines for {}", place(view, terms)),
+        SheetAct::GiveWay(terms) => format!("Give way at {}", strike_sites::place(view, terms)),
+        SheetAct::OrderMachines(terms) => {
+            format!("Order machines for {}", strike_sites::place(view, terms))
+        }
     };
     if let Some(price) = option.price {
         if price.hours > 0 {
@@ -352,7 +376,7 @@ pub(super) fn reading(
     );
     city_pd(&mut text, page);
     owners(&mut text, page, view);
-    police(&mut text, page);
+    police(&mut text, page, view);
     regions(&mut text, abroad::page_at(client, session.viewed_tick));
     sheets(&mut text, view, &page.sheets);
     text

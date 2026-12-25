@@ -695,8 +695,10 @@ mod tests {
 
     /// Wayne's opening configuration and roster, pinned before the rule of thirds was carried to
     /// every place: the generalised band computation must leave both byte-identical.
+    /// The configuration binds the defines, so it moved when a company's weights left them (ADR421, PER-425); the
+    /// roster held.
     const WAYNE_OPENING_DIGESTS: [&str; 2] = [
-        "1bb693638dbba1742495ae465eb246f436791148c00825d5f614c074dd3ee6bb",
+        "ea7390d25c0e99c10cc451ac1daef8fa81f9c048b808984b4c973ca61a32e88f",
         "74fa0cef3b0c238fa88890b2f856c6435784a07480dc649570968e3e6d0b20ab",
     ];
 

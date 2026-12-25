@@ -1,10 +1,13 @@
 //! The rule sets of the country bench: the price of a short market, and the adjustment rules each
 //! set asks for.
 use super::country_bench::{BenchError, Parts, RuleSet};
-use babylon_material_circuit::{AdjustmentRule, GoodId, MarketClearingPolicy, UnitId};
+use babylon_kernel::economic_location::EconomicLocation;
+use babylon_material_circuit::{
+    AdjustmentRule, GoodId, LogisticsNodeId, MarketClearingPolicy, UnitId,
+};
 use babylon_persistence::economic_catalog::{EconomicCatalogError, EconomicOpening};
 use babylon_persistence::national_economy::ADJUSTMENT_RULES;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// The seven products in the order a buyer's purse reaches them (price plan Task 8, decision 1).
 pub const PAYING_ORDER: [&str; 7] = [
@@ -34,7 +37,7 @@ pub fn market_policy(
             policy.adjustments = rules_of(set);
         }
         policy.service_inputs_from_the_market = mended(set);
-        ask_parts(&mut policy, set);
+        ask_parts(&mut policy, set, opening);
         return Ok(Some(policy));
     }
     if matches!(set, RuleSet::None) {
@@ -71,6 +74,7 @@ pub fn market_policy(
         equipment_fund_before_payout: false,
         restock_moves_to_other_makers: false,
         restock_soonest_maker_first: false,
+        restock_reaches_between: Vec::new(),
         public_budgets_spend_idle_cash: false,
         restart_reads_every_supplier: false,
         restart_prices_unoffered_input_free: false,
@@ -101,7 +105,7 @@ pub fn market_policy(
         seller_reaches: Vec::new(),
         adjustments: rules_of(set),
     };
-    ask_parts(&mut policy, set);
+    ask_parts(&mut policy, set, opening);
     Ok(Some(policy))
 }
 
@@ -114,7 +118,7 @@ const fn mended(set: RuleSet) -> bool {
 }
 
 /// The rules of PER-379 and PER-380 a set asks for; every other set asks for none.
-fn ask_parts(policy: &mut MarketClearingPolicy, set: RuleSet) {
+fn ask_parts(policy: &mut MarketClearingPolicy, set: RuleSet, opening: &EconomicOpening) {
     let RuleSet::CountryMended(parts) = set else {
         return;
     };
@@ -130,6 +134,11 @@ fn ask_parts(policy: &mut MarketClearingPolicy, set: RuleSet) {
     policy.equipment_fund_before_payout = parts.has(Parts::EQUIPMENT_FUND);
     policy.restock_moves_to_other_makers = parts.has(Parts::RESTOCK_MOVES);
     policy.restock_soonest_maker_first = parts.has(Parts::RESTOCK_MOVES);
+    policy.restock_reaches_between = if parts.has(Parts::RESTOCK_MOVES) {
+        counties_places(opening)
+    } else {
+        Vec::new()
+    };
     policy.public_budgets_spend_idle_cash = parts.has(Parts::IDLE_PUBLIC_CASH);
     policy.restart_reads_every_supplier = parts.has(Parts::RESTART_SUPPLIERS);
     policy.restart_prices_unoffered_input_free = parts.has(Parts::RESTART_UNOFFERED);
@@ -150,6 +159,17 @@ fn ask_parts(policy: &mut MarketClearingPolicy, set: RuleSet) {
     policy.households_budget_each_want = parts.has(Parts::WANT_BUDGET);
     policy.households_limit_each_unit = parts.has(Parts::UNIT_LIMIT);
     policy.hands_go_where_they_pay = parts.has(Parts::HANDS_PAY);
+}
+
+/// The places of the counties' workplaces, in order.
+fn counties_places(opening: &EconomicOpening) -> Vec<LogisticsNodeId> {
+    let places: BTreeSet<LogisticsNodeId> = opening
+        .sites
+        .iter()
+        .filter(|site| matches!(site.location, EconomicLocation::County(_)))
+        .map(|site| site.logistics_node_id)
+        .collect();
+    places.into_iter().collect()
 }
 
 /// The adjustment rules of a set, in the order of `AdjustmentRule`. The stop rule needs the seekers, so

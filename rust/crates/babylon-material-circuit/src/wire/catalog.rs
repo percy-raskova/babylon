@@ -179,6 +179,11 @@ const HANDS_PAY_CATALOG_SCHEMA_VERSION: u16 = 50;
 /// catalog writes without it. 51 is the same rule for machines (ADR466).
 const RESTOCK_SOONEST_CATALOG_SCHEMA_VERSION: u16 = 52;
 
+/// `restock_reaches_between` (ADR392 B18): a market policy that names places writes this version after 52 where that is
+/// written, else after every version before it, and before every other version, then every byte the same catalog writes
+/// without them, then the places, counted as u32, in order.
+const RESTOCK_REACH_CATALOG_SCHEMA_VERSION: u16 = 57;
+
 /// The bytes of a market policy's public debt terms, written last where it carries them: the base rate, the step,
 /// the highest rate and the bound's periods as u32; the opening debt as i128; then the count of borrowers as u32 and each borrower's account
 /// and its lenders, counted as u32, in order.
@@ -647,6 +652,9 @@ fn append_tail_versions(
         if policy.restock_soonest_maker_first {
             out.extend_from_slice(&RESTOCK_SOONEST_CATALOG_SCHEMA_VERSION.to_be_bytes());
         }
+        if !policy.restock_reaches_between.is_empty() {
+            out.extend_from_slice(&RESTOCK_REACH_CATALOG_SCHEMA_VERSION.to_be_bytes());
+        }
     }
     let blocks = catalog
         .handling_coefficients
@@ -757,7 +765,7 @@ pub(crate) fn bytes(catalog: &MaterialCatalogDefinition) -> Result<Vec<u8>, Mate
 }
 
 /// The tails after the body, in order: handling blocks, want scales and shares where their versions were written,
-/// then the mechanization ranges where the switch is set.
+/// then the mechanization ranges, the public debt and the places restocking reaches between, where they are set.
 fn append_tails(
     out: &mut Vec<u8>,
     catalog: &MaterialCatalogDefinition,
@@ -778,5 +786,18 @@ fn append_tails(
         append_shares(out, catalog)?;
     }
     append_mechanization(out, catalog)?;
-    append_public_debt(out, catalog)
+    append_public_debt(out, catalog)?;
+    let Some(policy) = catalog
+        .market_clearing
+        .as_ref()
+        .filter(|policy| !policy.restock_reaches_between.is_empty())
+    else {
+        return Ok(());
+    };
+    super::state::append_bounded_rows(
+        out,
+        &policy.restock_reaches_between,
+        crate::MAX_MATERIAL_CIRCUIT_ROWS,
+        |b, place| b.extend_from_slice(&place.as_bytes()),
+    )
 }

@@ -7,8 +7,8 @@
 use crate::PublicDebtTerms;
 use crate::{
     AdjustmentRule, FinalDemandPrincipalId, GoodId, HouseholdPurchaseShare, HouseholdWant,
-    MaterialCircuitError, MechanizationIndustry, MechanizationRange, SellerOpeningReach, SiteId,
-    UnitId,
+    LogisticsNodeId, MaterialCircuitError, MechanizationIndustry, MechanizationRange,
+    SellerOpeningReach, SiteId, UnitId,
 };
 use babylon_kernel::currency::Currency;
 
@@ -98,6 +98,12 @@ pub struct MarketClearingPolicy {
     /// only what they did not sell is asked of the makers of the next periods (ADR392 B13, the rule ADR466 gives
     /// machines). `false` asks every maker that has units left at once and keeps bytes.
     pub restock_soonest_maker_first: bool,
+    /// The places between which what moves may go past a buyer's supply ways: with `restock_soonest_maker_first`, a
+    /// buyer in one of them whose makers of a good have all sold out asks, in the same close, every other maker of the
+    /// good in these places from whose place a route of the catalog already carries the good's cargo to the buyer's
+    /// (ADR392 B18, `SupplyReach`). The ones of the fewest periods are asked first, and among them the one with the most
+    /// left, one maker a round. In the places' order, each once. None keeps the supply ways alone and bytes.
+    pub restock_reaches_between: Vec<LogisticsNodeId>,
     /// Public accounts spend their idle cash (PER-380): at each close a public account that spends in order up to a
     /// cap is given, as its budget for the next period, what it received in the closed period (as
     /// `public_budgets_follow_receipts` counts it) and a thirteenth of its cash above its floor and one period of

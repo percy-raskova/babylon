@@ -14,9 +14,8 @@ use super::super::RouteId;
 use super::super::RoutedDispatchReceipt;
 use super::super::RoutedFreightLot;
 use super::super::SiteId;
-use super::super::SupplierKey;
-use super::super::SupplyPath;
 use super::super::UnitId;
+use crate::SupplyWays;
 
 use crate::valuation::CostClose;
 use crate::CircuitAccounting;
@@ -152,7 +151,7 @@ fn askable(state: &MaterialCircuitState, row: &OrderRow, funded_only: bool) -> u
 
 pub(in crate::transition) fn outbound_orders(
     state: &MaterialCircuitState,
-    routes: &BTreeMap<SupplierKey, SupplyPath>,
+    routes: &SupplyWays<'_>,
     selection: &OutboundSelection<'_>,
     funded_only: bool,
 ) -> Vec<OutboundOrder> {
@@ -164,7 +163,7 @@ pub(in crate::transition) fn outbound_orders(
                 row.good_id,
                 row.unit_id,
             ))
-            .map(|(route, _)| *route);
+            .map(|(route, _)| route);
         OutboundOrder {
             id: OutboundOrderId::Delivery(row.order_id),
             stock: (row.supplier_site_id, row.good_id, row.unit_id),
@@ -498,7 +497,7 @@ pub(in crate::transition) fn apply_dispatches(
     catalog: &MaterialCatalog,
     state: &mut MaterialCircuitState,
     inventory: &mut InventoryLedger,
-    routes: &BTreeMap<SupplierKey, SupplyPath>,
+    routes: &SupplyWays<'_>,
     allocations: &[u64],
     receipts: &mut Vec<RoutedDispatchReceipt>,
     costs: &mut CostClose,
@@ -515,7 +514,9 @@ pub(in crate::transition) fn apply_dispatches(
             order.good_id,
             order.unit_id,
         );
-        let (route, mode) = routes[&supplier_key];
+        let (route, mode) = routes
+            .get(&supplier_key)
+            .ok_or(MaterialCircuitError::OrderInvariant)?;
         let local = mode == SupplierTransport::Local;
         let key = (order.supplier_site_id, order.good_id, order.unit_id);
         let available = inventory.get(&key).copied().unwrap_or(0);
@@ -819,7 +820,7 @@ pub(in crate::transition) fn dispatch_orders_with_aid(
         prepared: aid,
         receipts: aid_receipts,
     } = aid;
-    let routes = super::super::supplier_routes(catalog);
+    let routes = SupplyWays::of(catalog);
     let orders = outbound_orders(
         state,
         &routes,

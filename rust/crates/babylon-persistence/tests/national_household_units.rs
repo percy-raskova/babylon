@@ -10,8 +10,9 @@ use babylon_material_circuit::PublicProgramTerms;
 use babylon_material_circuit::{
     self as engine, AccountId, AdjustmentReceipt, CircuitAccounting, EmploymentTerms,
     FinalDemandPrincipalId, GoodId, LaborCompensation, MaterialCircuitState,
-    MemberLaborCapacityRow, OutboundOrderId, PoolMembers, PublicSpendingRule, RestartTest, SiteId,
-    StaffingMemberState, StopHold, TaxBasis, TaxPolicy, UnitId, MAX_STAFFING_MEMBERS,
+    MemberLaborCapacityRow, OutboundOrderId, PoolMembers, PublicSpendingRule, RestartTest, RouteId,
+    SiteId, StaffingMemberState, StopHold, SupplyReach, TaxBasis, TaxPolicy, UnitId,
+    MAX_STAFFING_MEMBERS,
 };
 use babylon_persistence::economic_catalog;
 use babylon_persistence::economic_catalog::{
@@ -3758,6 +3759,55 @@ fn a_buyer_at_home_has_ways_to_its_nearest_makers() {
     );
     assert!(of_shops > 2_500, "{of_shops} goods of shops");
     assert!(full * 100 > count(&buyers) * 95, "{full} have eight makers");
+}
+
+/// ADR392 B18: past its eight nearest makers a buyer in a county reaches every other maker at home from whose place a
+/// route already carries the good's cargo to its own. It takes no supply way and no route more, so the ways stay under
+/// their limit, and no maker abroad is among them.
+#[test]
+fn a_buyer_at_home_reaches_makers_past_its_supply_ways() {
+    let adjusted = captured_with_adjustment(Adjustment::On);
+    let opening = adjusted.opening();
+    let compiled = opening.compile().expect("the opening compiles");
+    let reach = SupplyReach::of(&compiled.catalog);
+    let at_home: BTreeSet<SiteId> = opening
+        .sites
+        .iter()
+        .filter(|site| matches!(site.location, EconomicLocation::County(_)))
+        .map(|site| site.site_id)
+        .collect();
+    let mut listed = BTreeMap::<_, BTreeMap<SiteId, RouteId>>::new();
+    for way in &opening.logistics.supplier_routes {
+        if at_home.contains(&way.buyer_site_id) && at_home.contains(&way.supplier_site_id) {
+            listed
+                .entry((way.good_id, way.unit_id, way.buyer_site_id))
+                .or_default()
+                .insert(way.supplier_site_id, way.route_id);
+        }
+    }
+    let mut makers = BTreeMap::<GoodId, Vec<usize>>::new();
+    for ((good, unit, buyer), own) in &listed {
+        let reached: BTreeMap<SiteId, RouteId> = reach
+            .ways_to(*buyer, (*good, *unit))
+            .map(|way| (way.supplier_site_id, way.route_id))
+            .collect();
+        assert!(own
+            .iter()
+            .all(|(maker, route)| reached.get(maker) == Some(route)));
+        assert!(reached
+            .keys()
+            .all(|maker| at_home.contains(maker) && maker != buyer));
+        makers.entry(*good).or_default().push(reached.len());
+    }
+    let mut middles = Vec::new();
+    for reached in makers.values_mut() {
+        reached.sort_unstable();
+        middles.push(reached[reached.len() / 2]);
+    }
+    println!("HOME-REACH the middle buyer of each good reaches {middles:?} makers at home");
+    middles.sort_unstable();
+    // Resources go by routes of their own, which join fewer places.
+    assert!(middles[0] > 12 && middles[1] > 40, "{middles:?}");
 }
 
 /// ADR403: the country's fund owes each dependency's working household a thirteenth of its yearly food aid and

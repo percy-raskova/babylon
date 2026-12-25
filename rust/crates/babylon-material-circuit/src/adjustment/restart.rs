@@ -31,7 +31,7 @@ use crate::{
     HistoricalCostBook, IncomeReceipt, LaborCoefficient, MaterialCatalog, MaterialCircuitError,
     MaterialCircuitState, MaterialCircuitTransition, MonetaryBook, MonetaryCircuit,
     MoneyTransferReceipt, PricePolicy, ProcessId, PublicTransferTreatment, RecurringEconomy,
-    ServiceInputPolicy, SiteId, UnitId,
+    ServiceInputPolicy, SiteId, SupplyReach, UnitId,
 };
 
 type Result<T> = StdResult<T, MaterialCircuitError>;
@@ -331,6 +331,8 @@ pub(super) struct PlantTables {
     /// The suppliers of every replenishment row of each (buyer, good, unit), in the rows' order; where restocking
     /// asks the soonest maker first, then the makers of its supply ways.
     suppliers: BTreeMap<Product, Vec<SiteId>>,
+    /// The makers a buyer reaches past its supply ways (ADR392 B18); none where the policy names no places.
+    reach: SupplyReach,
     /// Whether the test of inputs reads every supplier (`restart_reads_every_supplier`).
     every_supplier: bool,
     /// Whether an input nobody offers costs nothing (`restart_prices_unoffered_input_free`).
@@ -368,6 +370,7 @@ impl PlantTables {
         }
         Self {
             suppliers,
+            reach: SupplyReach::of(catalog),
             every_supplier: policy.is_some_and(|policy| policy.restart_reads_every_supplier),
             unoffered_free: policy.is_some_and(|policy| policy.restart_prices_unoffered_input_free),
             process_at: first_by(
@@ -1103,10 +1106,13 @@ fn supplier_rows(
             .collect()
     } else if tables.plant.every_supplier {
         let mut seen = BTreeSet::new();
+        let past = tables.plant.reach.ways_to(site, (good, unit));
         rows_at(&tables.plant.suppliers, &(site, good, unit))
             .iter()
-            .filter(|supplier| seen.insert(**supplier))
-            .map(|supplier| (*supplier, u64::MAX))
+            .copied()
+            .chain(past.map(|way| way.supplier_site_id))
+            .filter(|supplier| seen.insert(*supplier))
+            .map(|supplier| (supplier, u64::MAX))
             .collect()
     } else {
         tables
@@ -1883,6 +1889,7 @@ mod tests {
                     equipment_fund_before_payout: false,
                     restock_moves_to_other_makers: false,
                     restock_soonest_maker_first: false,
+                    restock_reaches_between: Vec::new(),
                     public_budgets_spend_idle_cash: false,
                     restart_reads_every_supplier: false,
                     restart_prices_unoffered_input_free: false,

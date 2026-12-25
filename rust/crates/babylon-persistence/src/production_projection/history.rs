@@ -5,7 +5,7 @@ use super::ProductionProjectionError;
 use babylon_material_circuit::OrderRow;
 use babylon_material_circuit::{
     FinalDemandOrder, FinalDemandPrincipalId, GoodId, MaterialCatalog, MaterialCircuitState,
-    OrderId, RouteId, SiteId, UnitId,
+    OrderId, RouteId, SiteId, SupplyWays, UnitId,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::result::Result as StdResult;
@@ -49,33 +49,18 @@ impl OrderHistory {
         if state.period != 1 {
             return Err(ProductionProjectionError::History);
         }
-        let mut routes = BTreeMap::new();
-        for row in &catalog.supplier_routes {
-            if routes
-                .insert(
-                    (
-                        row.buyer_site_id,
-                        row.supplier_site_id,
-                        row.good_id,
-                        row.unit_id,
-                    ),
-                    row.route_id,
-                )
-                .is_some()
-            {
-                return Err(ProductionProjectionError::State);
-            }
-        }
+        let ways = SupplyWays::of(catalog);
         let mut result = Self::default();
         for row in &state.orders {
-            let route = *routes
-                .get(&(
+            let route = ways
+                .way((
                     row.buyer_site_id,
                     row.supplier_site_id,
                     row.good_id,
                     row.unit_id,
                 ))
-                .ok_or(ProductionProjectionError::State)?;
+                .ok_or(ProductionProjectionError::State)?
+                .route_id;
             if result
                 .deliveries
                 .insert(row.order_id, delivery(row, route))
@@ -208,28 +193,17 @@ impl OrderHistory {
         {
             return Err(ProductionProjectionError::History);
         }
-        let routes: BTreeMap<_, _> = catalog
-            .supplier_routes
-            .iter()
-            .map(|r| {
-                (
-                    (r.buyer_site_id, r.supplier_site_id, r.good_id, r.unit_id),
-                    r.route_id,
-                )
-            })
-            .collect();
-        if routes.len() != catalog.supplier_routes.len() {
-            return Err(ProductionProjectionError::State);
-        }
+        let ways = SupplyWays::of(catalog);
         for (&id, (before, after)) in &period.deliveries {
-            let route = *routes
-                .get(&(
+            let route = ways
+                .way((
                     before.buyer_site_id,
                     before.supplier_site_id,
                     before.good_id,
                     before.unit_id,
                 ))
-                .ok_or(ProductionProjectionError::State)?;
+                .ok_or(ProductionProjectionError::State)?
+                .route_id;
             let opening = delivery(before, route);
             if self
                 .deliveries

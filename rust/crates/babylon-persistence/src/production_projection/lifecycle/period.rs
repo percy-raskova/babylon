@@ -10,7 +10,7 @@ use babylon_material_circuit::{
     AccountId, AdjustmentReceipt, CircuitAccounting, FinalDemandOrder, HouseholdPurchasePolicy,
     MarketMoment, MaterialCatalog, MaterialCircuitState, MonetaryCircuit, MoneyLocation,
     MoneyTransferPurpose, OrderAccessMode, OrderId, OrderRow, OutboundOrderId, ProcurementReceipt,
-    PurchaseEscrow, RecurringEconomy, ReplenishmentPolicy, RestockSizingReceipt,
+    PurchaseEscrow, RecurringEconomy, ReplenishmentPolicy, RestockSizingReceipt, SupplyWays,
 };
 
 use babylon_tick::material_world::MaterialTickReceipts;
@@ -329,8 +329,13 @@ pub(in crate::production_projection) fn offer_index(
 }
 
 /// Whether restocking may ask the maker of a receipt over a supply way that no row of the buyer stands for (ADR392
-/// B13): the policy asks what moved of the soonest makers, and the catalog gives the buyer the way.
-pub(super) fn has_way_beside(catalog: &MaterialCatalog, row: &ProcurementReceipt) -> bool {
+/// B13): the policy asks what moved of the soonest makers, and the catalog gives the buyer the way, or one of its
+/// routes does between the places the policy names (B18).
+pub(super) fn has_way_beside(
+    catalog: &MaterialCatalog,
+    ways: &SupplyWays<'_>,
+    row: &ProcurementReceipt,
+) -> bool {
     let key = (
         row.buyer_site_id,
         row.supplier_site_id,
@@ -340,18 +345,7 @@ pub(super) fn has_way_beside(catalog: &MaterialCatalog, row: &ProcurementReceipt
     let asked_for = catalog.market_clearing.as_ref().is_some_and(|policy| {
         policy.restock_moves_to_other_makers && policy.restock_soonest_maker_first
     });
-    asked_for
-        && catalog
-            .supplier_routes
-            .binary_search_by_key(&key, |way| {
-                (
-                    way.buyer_site_id,
-                    way.supplier_site_id,
-                    way.good_id,
-                    way.unit_id,
-                )
-            })
-            .is_ok()
+    asked_for && ways.way(key).is_some()
 }
 
 /// Whether a procurement receipt of a way beside the buyer's rows holds what its decision used: its sizing row says
@@ -423,6 +417,7 @@ pub(in crate::production_projection) fn admit_firms(
         return Err(ProductionProjectionError::State);
     }
     let targets = own_targets(receipts, |key| expected.contains_key(key));
+    let ways = SupplyWays::of(catalog);
     let mut sizings = restock_sizings(receipts)?;
     let cleared = cleared_prices(receipts, MarketMoment::Restocking)?;
     for row in &receipts.procurement {
@@ -437,7 +432,7 @@ pub(in crate::production_projection) fn admit_firms(
             sized_as_decided(row, policy, sizing)
         } else {
             let own = targets.get(&(key.0, key.2, key.3)).copied();
-            has_way_beside(catalog, row) && asked_beside_the_rows(row, own, sizing)
+            has_way_beside(catalog, &ways, row) && asked_beside_the_rows(row, own, sizing)
         };
         if row.period != prior.period
             || row.order_id

@@ -24,8 +24,7 @@ pub(crate) use state::{
     validate_route_stages, MaterialContext,
 };
 use state::{
-    freight_lot_id, grams_per_unit, route_stages, site_node, stage_capacities, supplier_routes,
-    CapacityKey, SupplyPath,
+    freight_lot_id, grams_per_unit, route_stages, site_node, stage_capacities, CapacityKey,
 };
 
 use crate::inventory::{credit_inventory, debit_inventory, InventoryKey, InventoryLedger};

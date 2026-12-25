@@ -403,6 +403,17 @@ impl MaterialCatalogDefinition {
         {
             return Err(MaterialCircuitError::MarketClearingInvariant);
         }
+        // Restocking goes past the supply ways only where it asks the soonest maker first, between places that are.
+        let reached = &policy.restock_reaches_between;
+        if !reached.is_empty()
+            && (!policy.restock_soonest_maker_first
+                || !policy.restock_moves_to_other_makers
+                || !policy.restock_by_shares
+                || reached.len() > MAX_MATERIAL_CIRCUIT_ROWS
+                || !reached.windows(2).all(|pair| pair[0] < pair[1]))
+        {
+            return Err(MaterialCircuitError::MarketClearingInvariant);
+        }
         // Public debt (ADR362) is paid from budgets that follow receipts or spend idle cash.
         if let Some(terms) = &policy.public_debt {
             let funded =
@@ -671,6 +682,7 @@ mod tests {
             equipment_fund_before_payout: false,
             restock_moves_to_other_makers: false,
             restock_soonest_maker_first: false,
+            restock_reaches_between: Vec::new(),
             public_budgets_spend_idle_cash: false,
             restart_reads_every_supplier: false,
             restart_prices_unoffered_input_free: false,
@@ -1154,6 +1166,49 @@ mod tests {
         let head = crate::wire::MATERIAL_CATALOG_DOMAIN_BYTES.len() + 1;
         assert_eq!(bytes[head..head + 2], 52_u16.to_be_bytes());
         assert_eq!(&bytes[head + 2..], &plain[head..]);
+    }
+
+    #[test]
+    fn places_restocking_reaches_between_write_version_fifty_seven_and_then_the_places() {
+        let place = |id| crate::LogisticsNodeId::from_bytes([id; 32]);
+        let reaching = |places: Vec<_>, soonest| {
+            let mut definition = asking(&[]);
+            let policy = definition.market_clearing.as_mut().expect("a policy");
+            policy.restock_by_shares = true;
+            policy.restock_moves_to_other_makers = true;
+            policy.restock_soonest_maker_first = soonest;
+            policy.restock_reaches_between = places;
+            MaterialCatalog::try_new(definition)
+        };
+        let plain = crate::wire::catalog_bytes(&reaching(vec![], true).expect("valid"));
+        let plain = plain.expect("bytes");
+        let bytes =
+            crate::wire::catalog_bytes(&reaching(vec![place(1), place(2)], true).expect("valid"))
+                .expect("bytes");
+        let version = 57_u16.to_be_bytes();
+        let at = bytes
+            .windows(4)
+            .position(|pair| pair[..2] == 52_u16.to_be_bytes() && pair[2..] == version)
+            .expect("the version after 52")
+            + 2;
+        let mut expected = plain[..at].to_vec();
+        expected.extend_from_slice(&version);
+        expected.extend_from_slice(&plain[at..]);
+        expected.extend_from_slice(&2_u32.to_be_bytes());
+        expected.extend_from_slice(&[1; 32]);
+        expected.extend_from_slice(&[2; 32]);
+        assert_eq!(bytes, expected);
+        // The places are in order, each once, and only where the soonest maker is asked first.
+        for (places, soonest) in [
+            (vec![place(2), place(1)], true),
+            (vec![place(1), place(1)], true),
+            (vec![place(1), place(2)], false),
+        ] {
+            assert!(matches!(
+                reaching(places, soonest),
+                Err(MaterialCircuitError::MarketClearingInvariant)
+            ));
+        }
     }
 
     #[test]

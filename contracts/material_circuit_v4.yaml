@@ -458,6 +458,20 @@ market_clearing:
     makers of the ways with those of the rows. A catalog that sets the flag writes u16 52 after version 50 where that
     is written, else after every version before it, and before every other version, then the bytes the same catalog
     writes without it. A catalog that does not set the flag asks the makers of the rows, all at once
+  ADR392_restock_reaches_between: >-
+    asked only beside restock_soonest_maker_first, one asking and a list of places, the catalog's logistics nodes, in
+    order and each once (ADR392 B18). Where it names any, a buyer in a named place that was not sold all of its dealt
+    order, and none of whose makers (its rows' and its supply ways') has a unit left for it, goes on in the same close
+    to every other maker of the good in a named place from whose place a route of the catalog already carries the
+    good's cargo to the buyer's. A maker is a site some supply way of the good starts from; two goods are of one cargo
+    where a route of the catalog carries both; a route that passes a corridor held at nothing in the period is none.
+    Again only those of the fewest periods are asked in a round, and of them the one with the most units left (each of
+    those that tie), until the order is filled, the buyer's cash is spent or no maker is left. The way's target, cash
+    floor, receipt and sizing row are those of a supply way beside the rows. An order over such a way is sent, lost
+    and paid as any other, over the route that gives it; the catalog holds no supply way for it, and no row, route or
+    stage is added. The restart's test of inputs, where it reads every supplier, reads these makers too. A catalog
+    that names places writes u16 57 after version 52, and before every other version, then the bytes the same catalog
+    writes without them, then the places, counted as u32, last. A catalog that names none asks the supply ways alone
   PER370_hands_go_where_they_pay: >-
     one asking and no stored field (ADR409). Where it is set, two things follow. Where merchants sell households'
     goods, each merchant reads, as the period's sales open, the bids its buyers would make for every product it

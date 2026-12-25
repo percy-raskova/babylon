@@ -117,8 +117,9 @@ Before a merge, complete these steps:
 
 1. Confirm the base branch and record the exact reviewed head SHA.
 2. Confirm that blocking checks completed successfully for that exact reviewed
-   head SHA and base branch. Verified asynchronous CodeQL scans do not delay
-   `dev`; known open findings still block. CodeQL gates PRs to `main` as
+   head SHA and base branch. `New Security Alerts` must pass: a new alert
+   blocks, and an old alert that is open on `dev` does not. CodeQL gates PRs
+   to `main` as
    [the acceptance policy](docs/agents/governance.md#pr-acceptance) requires.
 3. Inspect the available Copilot input.
 4. Treat absent, stale, incomplete, identity-mismatched, or API-failed Copilot

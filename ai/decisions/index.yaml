@@ -93,6 +93,11 @@ decisions:
     status: accepted
     date: '2026-12-24'
     file: ADR433_rent_is_on_its_way_when_the_game_opens.yaml
+  ADR434_the_engine_counts_what_a_rent_strike_takes:
+    title: The engine counts how many homes a rent strike takes to win, by playing it out, and the home screen says whose tenants to meet from the first turns
+    status: accepted
+    date: '2026-12-24'
+    file: ADR434_the_engine_counts_what_a_rent_strike_takes.yaml
   ADR467_a_saved_world_writes_each_name_once:
     title: A saved world writes each name once, so the game's graph takes under a sixth of the room it did and class rules and nation have space to grow
     status: accepted

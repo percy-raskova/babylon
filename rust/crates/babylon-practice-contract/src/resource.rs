@@ -28,11 +28,6 @@ pub const PRACTICE_RESOURCE_CAPACITY_CANONICAL_BYTES: usize =
 /// Canonical domain for one current allocation outcome.
 pub const PRACTICE_RESOURCE_ALLOCATION_OUTCOME_DOMAIN_BYTES: &[u8] =
     b"babylon.practice-resource-allocation-outcome.v2";
-/// SHA-256 of the exact language-neutral current resource-allocation schema bytes.
-pub const PRACTICE_RESOURCE_ALLOCATION_SOURCE_SHA256: [u8; 32] = [
-    0x81, 0x98, 0x57, 0x8a, 0xa3, 0xf3, 0xed, 0xef, 0x72, 0xb5, 0x95, 0xb3, 0xd2, 0x08, 0xf6, 0xda,
-    0x96, 0x50, 0x9f, 0x35, 0xb7, 0x3a, 0x41, 0xc8, 0xcc, 0x6f, 0x3c, 0x87, 0x04, 0xf9, 0xd5, 0xf8,
-];
 
 /// Designed validation and fuel ceiling, not an actor capacity or political quota.
 pub const MAX_PRACTICE_RESOURCE_REQUESTS: usize = 65_536;

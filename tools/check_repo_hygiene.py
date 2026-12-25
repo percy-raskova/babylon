@@ -42,7 +42,7 @@ ALLOWED_TOP_LEVEL_DIRS: frozenset[str] = frozenset(
         ".codex",  # Codex worktree setup and shared Rust host policy (PER-286)
         ".github",
         ".mise",  # split Mise task modules loaded from the root config
-        "ai",  # Claude's owned tree: context yamls, decisions/ ADRs, scratch/
+        "ai",  # decisions/, the theory contract and the BSL standard
         "assets",
         "content",  # Authored campaign parameters captured by the native runtime (ADR258)
         "contracts",
@@ -50,11 +50,9 @@ ALLOWED_TOP_LEVEL_DIRS: frozenset[str] = frozenset(
         "docker",
         "docs",
         "infra",  # babylon-infra git submodule (gitlink), separate infrastructure scope
-        "project",  # long-horizon governance: programs/owner/execution/notes
         "reports",  # tracked audit evidence; run artifacts are gitignored
         "rust",  # in-tree Rust/Ratatui client workspace (raster cutover, Amendment AC/ADR150)
         "security",  # pip-audit expiring-ignores policy (program 15)
-        "specs",
         "src",
         "tests",
         "tools",
@@ -83,7 +81,6 @@ ALLOWED_TOP_LEVEL_FILES: frozenset[str] = frozenset(
         ".vale.ini",  # repo-specific exceptions merged with the global Vale configuration
         ".yamllint.yaml",
         "AGENTS.md",
-        "babylon.code-workspace",
         "docker-compose.yml",
         "docker-compose.ci.yml",  # CI override: tmpfs datadir + runner-sized conf (ADR176 r.33)
         "CHANGELOG.md",

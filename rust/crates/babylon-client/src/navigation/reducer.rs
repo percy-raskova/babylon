@@ -161,6 +161,7 @@ fn write_next_states(world: &mut World, step: Move) {
             Place::Production(rail) => set_next(world, Some(rail)),
             Place::Organizer(inspector) => set_next(world, Some(inspector)),
             Place::Classes(rail) => set_next(world, Some(rail)),
+            Place::Circulation(rail) => set_next(world, Some(rail)),
         }
     }
     if let Some(turn) = step.plate {

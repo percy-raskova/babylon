@@ -211,6 +211,12 @@ const RESTOCK_SOONEST_CATALOG_SCHEMA_VERSION: u16 = 52;
 /// ADR392 B13).
 const RESTART_ORDERS_CATALOG_SCHEMA_VERSION: u16 = 54;
 
+/// `hiring_reads_refused_services` (D261225-workplace-refused-service-hires-less): a market policy that sets the
+/// switch writes this version after 50 where that is written, else after every version before it, and before every
+/// other version, then every byte the same catalog writes without it. 51 to 54 are other rules' (ADR466, ADR392 B13
+/// and ADR380 R4).
+const REFUSED_SERVICES_CATALOG_SCHEMA_VERSION: u16 = 55;
+
 /// The bytes of a market policy's public debt terms, written last where it carries them: the base rate, the step,
 /// the highest rate and the bound's periods as u32; the opening debt as i128; then the count of borrowers as u32 and each
 /// borrower's account, its lenders, counted as u32, in order, and whether it passes on what it holds, as one byte.
@@ -686,6 +692,9 @@ fn append_tail_versions(
         }
         if policy.restart_counts_orders_and_idle_machines {
             out.extend_from_slice(&RESTART_ORDERS_CATALOG_SCHEMA_VERSION.to_be_bytes());
+        }
+        if policy.hiring_reads_refused_services {
+            out.extend_from_slice(&REFUSED_SERVICES_CATALOG_SCHEMA_VERSION.to_be_bytes());
         }
     }
     if !kept_to_own_maker(catalog).is_empty() {

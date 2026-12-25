@@ -185,6 +185,7 @@ see how much.
 
 | ADR | Date | Status | Ruling | Later ADRs that supersede it in whole or part |
 | --- | --- | --- | --- | --- |
+| [ADR524](ADR524_money_and_work_lie_on_two_maps_over_each_other.yaml) | 2026-12-25 | accepted | The country's money lies as rivers and pools on one map and its goods and jobs on another under it, drawn from the period's own payments, books and staffing |  |
 | [ADR522](ADR522_a_county_has_gates_to_every_other.yaml) | 2026-12-24 | accepted | The class plate has a third side, where a county's money and goods go out through gates to every other place and a press on a gate leads there |  |
 | [ADR521](ADR521_three_counts_say_who_holds_the_county.yaml) | 2026-12-24 | accepted | Three counts say who holds the organization's county, shown on the World map and changing nothing |  |
 | [ADR520](ADR520_the_map_opens_a_state_and_goes_back.yaml) | 2026-12-24 | accepted | The World map shows the country by state, a press opens a state by county, and one step leads back |  |

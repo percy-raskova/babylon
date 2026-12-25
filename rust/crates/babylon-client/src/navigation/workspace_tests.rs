@@ -9,8 +9,8 @@ use super::place::Place;
 use super::reducer::NavigationSet;
 use super::snapshot::NavigationSnapshot as At;
 use super::state::{
-    ClassesPlate, ClassesRail, Launch, MapRail, OrganizerInspector, ProductionRail, TitleMenu,
-    Workspace,
+    CirculationRail, ClassesPlate, ClassesRail, Launch, MapRail, OrganizerInspector,
+    ProductionRail, TitleMenu, Workspace,
 };
 use super::support;
 use super::view::Navigation;
@@ -105,6 +105,16 @@ fn the_classes_workspace_is_a_place_with_a_rail_that_holds_only_history() {
     // An organizer campaign and an observer campaign both open elsewhere.
     assert_ne!(Workspace::opening(true), Workspace::Classes);
     assert_ne!(Workspace::opening(false), Workspace::Classes);
+}
+
+#[test]
+fn the_circulation_is_a_place_with_a_rail_that_holds_only_history() {
+    assert_eq!(Place::entering(Workspace::Circulation), Place::CIRCULATION);
+    let circulation = At::in_game_at(Place::Circulation(CirculationRail::History));
+    assert_eq!(circulation.workspace(), Some(Workspace::Circulation));
+    assert_eq!(circulation.classes_rail(), None);
+    assert_eq!(circulation.map_rail(), None);
+    assert!(!Place::CIRCULATION.shows_dossier() && !Place::CIRCULATION.shows_readings());
 }
 
 #[test]

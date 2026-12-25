@@ -717,6 +717,16 @@ market_clearing:
     hours kept those less the hours withheld. What it asked and did not bid for is added to the demand at the
     quote that the provider's next plan reads. A workplace with no hours withheld, a household and a catalog
     that does not set the flag bid for the whole share
+  ADR392_hiring_reads_refused_services: >-
+    one asking and no stored field, read only where the bound on hiring is asked
+    (D261225-workplace-refused-service-hires-less). Where it is set, a maker that is not a public provision
+    and that asked its own providers of a service it uses for more than all providers performed for it in the
+    closed period is bound, beside every other limit, to the batches that service feeds at what was performed
+    and half of the rest, rounded up, and to one batch at least. What it asked is the requested quantity of
+    its own orders; an order at another provider asks for the same units again and counts for what it
+    performed alone. A catalog that sets the flag writes u16 55 after version 50 where that is written, else
+    after every version before it, and before every other version, then the bytes the same catalog writes
+    without it. A catalog that does not set the flag is bound by what every provider plans alone
   PER395_services_serve_workplaces_first: >-
     one asking and no stored field. Where it is set, in each service market with a supply that covers less than
     half of what its bidders ask (supply x 1000000 < asks x 500000, the asks read as the stage's shortage reads

@@ -17,6 +17,7 @@ use uuid::Uuid;
 
 type Live = MaterialReplaySession<HypergraphStore>;
 
+const CALIFORNIA: u64 = 6;
 const MICHIGAN: u64 = 26;
 const NEW_MEXICO: u64 = 35;
 const LATIN_AMERICA: u64 = farmland::ABROAD + 9;
@@ -206,6 +207,14 @@ fn hard_worked_soil_costs_the_next_harvest_more_hours() {
         "every place's farms wear the soil faster than it forms: {soil:?}"
     );
     assert!(factor[&NEW_MEXICO] > factor[&MICHIGAN]);
+    // California's farms pump 908 millionths of its well water in a period of the opening's work and 573 come back;
+    // Michigan's stock of it is nowhere published, so nothing is taken from it (ADR511).
+    let wells = read(&live, farmland::WELLS);
+    assert!(
+        (one - 700_000..one - 100_000).contains(&wells[&CALIFORNIA]),
+        "{wells:?}"
+    );
+    assert_eq!(wells[&MICHIGAN], one);
     let tons = read(&live, farmland::TONS_LOST);
     // The survey's 4.74 tons an acre of 364 million acres is 1.7 billion tons a year, about 133 million a period.
     let home: u64 = tons
@@ -250,6 +259,8 @@ fn land_that_cannot_be_worked_is_refused() {
         ("place = \"26\"", "place = \"99\""),
         ("place = \"26\"", "place = \"27\""),
         ("acres = 7897500", "acres = 0"),
+        ("wells_loss_bps = 2512\n", ""),
+        ("wells_loss_bps = 2512", "wells_loss_bps = 10000"),
     ] {
         assert!(capture(change, &ModRules::default()).is_err(), "{change:?}");
     }

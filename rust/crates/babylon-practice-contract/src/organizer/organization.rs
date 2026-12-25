@@ -887,7 +887,10 @@ fn book_stage(
 
 /// The book keeps what the fund paid each member on the roster within the year that ends at its
 /// period, each benefit strike pay of a period it has closed, in member, period and receipt order.
-fn validate_brought(book_period: u64, book: &OrganizationBook) -> Result<(), OrganizerError> {
+pub(super) fn validate_brought(
+    book_period: u64,
+    book: &OrganizationBook,
+) -> Result<(), OrganizerError> {
     let mut last = None;
     for row in &book.brought {
         let benefit = &row.benefit;

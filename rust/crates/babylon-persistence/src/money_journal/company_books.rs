@@ -6,4 +6,4 @@ mod selected;
 pub use selected::SelectedCompanyAccounts;
 mod source;
 pub(super) use publish::publish;
-pub(super) use source::CompanyPublication;
+pub(super) use source::{ClosedPeriodBooks, CompanyPublication};

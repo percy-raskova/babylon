@@ -52,10 +52,13 @@ ADR399_the_full_view_is_saved_as_each_period_closes:
     opened again without its view. The process still takes its turn under
     ADR465, one rebuild at a time and none while a turn is played. A process
     that cannot save a view lets go of its lock, which ends the wait.
+    Nobody saves a view of a game's opening, so before the first period
+    closes the window reads the save at once.
 
     A player may order the next turn as soon as the view shows the last one.
     The journal's process then drops its work and its memory (ADR465 R5), and
-    writes the journals of such turns when the player rests, oldest first.
+    saves the newest view when the player rests. The running game writes the
+    journals of such turns itself, oldest first (ADR465 R7).
 
     R6. UNITS THAT NOBODY SENT. A period's sale takes what was paid for and
     not sent off the order and returns the money. The orders list of a

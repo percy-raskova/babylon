@@ -294,6 +294,7 @@ pub(super) fn open(
         _ => RuntimeSessionErrorCode::StorageRefused,
     })?;
     runtime.set_decision_host(DecisionHost::open());
+    runtime.store_own_records(config);
     let foundation_digest = michigan_economy::digest_hex(&runtime.session().foundation_digest());
     let tail = durable_tail(config, campaign)?;
     let admitted_tail = RuntimeSessionTail {

@@ -4784,12 +4784,13 @@ fn a_table_that_does_not_fit_the_opening_is_refused() {
 /// The county's election terms in the rebuilt defines (ADR364, cf1092aa5), merged with those, then moved
 /// both. Each trade's class life (ADR371), merged with those, moved both again. The labels of the county's
 /// workplaces, written in words (PER-366), then moved both, and so did the name of its households' own business.
+/// The stored graph then wrote each name once (ADR467), which moved the foundation's alone.
 /// What our members and the aid partners say of themselves, written in plain words (PER-372), then moved both. With the
 /// old words put back in `national_economy/organizer.rs`, both hold.
 const DEALT_OPENING_CATALOG_DIGEST: &str =
     "66495b26eb7549ef6868551265ebaa08c27eacf1954192e9b23540e1fb0cbf2f";
 const DEALT_OPENING_FOUNDATION_DIGEST: &str =
-    "5e8cd0b1c9159552f33d49bdbd609106e5a3025b07caaa1eddd67b95b9481d8e";
+    "3a3cda34a5a9df7da843e825c16bf6afc95dc2636b84c9886d4393717ddadcfe";
 
 /// Task 13, step 1: a side file with no demand row compiles every byte of Task 12's opening, catalog and state.
 #[test]

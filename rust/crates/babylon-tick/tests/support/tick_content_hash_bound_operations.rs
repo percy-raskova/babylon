@@ -556,7 +556,7 @@ impl GeneratedState {
     fn f64_rows(recipe: AttributeRecipe) -> Vec<(NodeId, String, f64)> {
         match recipe {
             AttributeRecipe::None | AttributeRecipe::Full { .. } => Vec::new(),
-            AttributeRecipe::Indexed { count, pattern } => (0..=524_288)
+            AttributeRecipe::Indexed { count, pattern } => (0..=1_048_576)
                 .take(count)
                 .map(|index| (NodeId(0), patterned_symbol(&pattern, index), 0.0))
                 .collect(),
@@ -607,7 +607,7 @@ impl CanonicalState for GeneratedState {
     fn all_currency_attributes(&self) -> Vec<(NodeId, String, Currency)> {
         match &self.node_currency {
             AttributeRecipe::None | AttributeRecipe::ByteBoundary { .. } => Vec::new(),
-            AttributeRecipe::Full { count, length } => (0..524_288)
+            AttributeRecipe::Full { count, length } => (0..1_048_576)
                 .take(*count)
                 .map(|index| {
                     (
@@ -617,7 +617,7 @@ impl CanonicalState for GeneratedState {
                     )
                 })
                 .collect(),
-            AttributeRecipe::Indexed { count, pattern } => (0..=524_288)
+            AttributeRecipe::Indexed { count, pattern } => (0..=1_048_576)
                 .take(*count)
                 .map(|index| {
                     (

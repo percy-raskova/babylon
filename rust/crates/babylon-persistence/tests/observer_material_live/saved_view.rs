@@ -22,7 +22,7 @@ pub(super) fn reads_as_the_save_does(
     let view = reader
         .saved_view(views, campaign, period)
         .expect("a sound file")
-        .expect("the watcher saves a period's view before its journal");
+        .unwrap_or_else(|| panic!("nobody saved the view of period {period}"));
     assert_eq!(
         view.evidence,
         snapshot.production_evidence_digest().expect("evidence")

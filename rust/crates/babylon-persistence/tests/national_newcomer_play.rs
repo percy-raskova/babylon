@@ -574,10 +574,11 @@ fn militia_line(live: &Live) -> String {
         || "MILITIA none".to_owned(),
         |book| {
             format!(
-                "MILITIA {} people at {} workplaces, beaten {:?}, next {:?} | did {last:?}",
+                "MILITIA {} people at {} workplaces, last came {:?}, sitting out {}, next {:?} | did {last:?}",
                 book.people(),
                 book.crews.len(),
-                book.beaten,
+                book.came,
+                book.out.iter().map(|crew| crew.people).sum::<u64>(),
                 book.plan.map(|plan| plan.act),
             )
         },

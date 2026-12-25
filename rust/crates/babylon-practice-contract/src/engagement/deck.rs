@@ -356,20 +356,6 @@ pub struct EngagementFactionCrew {
     pub beside_ours: bool,
 }
 
-impl EngagementFactionCrew {
-    /// The identity of the card of the crew from `site`.
-    #[must_use]
-    pub fn card_id(site: &[u8; 32]) -> [u8; 32] {
-        EngagementCard::derive(
-            EngagementCardKind::Militia,
-            site,
-            EngagementStrength::Thin,
-            0,
-        )
-        .id
-    }
-}
-
 /// The county's faction on the other side of the table, where it comes for the movement (ADR481). The police do not
 /// come then.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -382,29 +368,81 @@ pub struct EngagementFaction {
     pub crews: Vec<EngagementFactionCrew>,
 }
 
-/// The most crews a faction brings to one fight, those with the most people.
+/// How many of a faction's people one card stands for.
 ///
-/// Designed (Amendment AO): the file cards' cap, so its deck adds no number. (1) Gameplay: one table holds it however
-/// large it grows, and what makes it dangerous is how many workplaces it has. (2) Realism: such a group comes in a few
-/// carloads and not all at once. (3) Effort to principle: it needs where its people live against the fight's place.
-pub const ENGAGEMENT_FACTION_CREWS_MAX: usize = ENGAGEMENT_FILE_CARDS_MAX;
+/// Designed (Amendment AO): twelve, on the page of 25 December 2026 that the Director approved ("Build it that way").
+/// (1) Gameplay: size shows as cards, so a militia left alone outgrows a table a few cadre can hold. (2) Realism: such a
+/// group comes in carloads. (3) Effort to principle: it needs a record of how many come to such attacks, which no source
+/// at hand holds.
+pub const ENGAGEMENT_FACTION_CARD_PEOPLE: u64 = 12;
+
+/// The most cards of its people a faction's deck holds.
+///
+/// Designed (Amendment AO): twelve, the bound that page's odds were played with. (1) Gameplay: its hand holds six, so
+/// twelve of them already fill it. (2) Realism: not all of a large group comes. (3) Effort to principle: as above.
+pub const ENGAGEMENT_FACTION_CARDS_MAX: usize = 12;
+
+/// People of a faction who work at one workplace: the workplace (`SiteId` bytes) and how many.
+pub type FactionPeople = ([u8; 32], u64);
+
+/// The people a faction brings, a carload at a time: each load's card and whom it stands for, by workplace. Its largest
+/// crews fill the loads first.
+#[must_use]
+pub fn faction_loads(crews: &[FactionPeople]) -> Vec<(EngagementCard, Vec<FactionPeople>)> {
+    let mut crews = crews.to_vec();
+    crews.sort_by(|left, right| right.1.cmp(&left.1).then(left.0.cmp(&right.0)));
+    let mut loads: Vec<Vec<FactionPeople>> = Vec::new();
+    let mut room = 0;
+    for (site, mut people) in crews {
+        while people > 0 {
+            if room == 0 {
+                if loads.len() == ENGAGEMENT_FACTION_CARDS_MAX {
+                    break;
+                }
+                loads.push(Vec::new());
+                room = ENGAGEMENT_FACTION_CARD_PEOPLE;
+            }
+            let aboard = people.min(room);
+            if let Some(load) = loads.last_mut() {
+                load.push((site, aboard));
+            }
+            people -= aboard;
+            room -= aboard;
+        }
+    }
+    (0_u64..)
+        .zip(loads)
+        .map(|(index, load)| {
+            let people = load.iter().map(|(_, people)| people).sum();
+            let card = EngagementCard::derive(
+                EngagementCardKind::Militia,
+                &index.to_be_bytes(),
+                slice_strength(people),
+                people,
+            );
+            (card, load)
+        })
+        .collect()
+}
 
 /// A faction's deck, in card-identity order.
 ///
-/// - One crew card for each of its largest crews, at most [`ENGAGEMENT_FACTION_CREWS_MAX`]: Street, strength by its
+/// - One card for every [`ENGAGEMENT_FACTION_CARD_PEOPLE`] of its people, and one for the rest: Street, strength by its
 ///   people as a slice's is by its households ([`slice_strength`]).
 /// - Its offer: Word, solid once the program is law and pays, thin while it is a promise.
-/// - One lookout for each crew that comes from a workplace where the movement has members: Eyes, solid.
+/// - One lookout for each crew from a workplace where the movement has members, at most
+///   [`ENGAGEMENT_FILE_CARDS_MAX`], the largest first: Eyes, solid.
 fn faction_deck(side: &EngagementFaction) -> Vec<EngagementCard> {
-    let mut crews = side.crews.clone();
-    crews.sort_by(|left, right| {
-        right
-            .people
-            .cmp(&left.people)
-            .then(left.site.cmp(&right.site))
-    });
-    crews.truncate(ENGAGEMENT_FACTION_CREWS_MAX);
-    let mut deck = vec![EngagementCard::derive(
+    let crews: Vec<FactionPeople> = side
+        .crews
+        .iter()
+        .map(|crew| (crew.site, crew.people))
+        .collect();
+    let mut deck: Vec<EngagementCard> = faction_loads(&crews)
+        .into_iter()
+        .map(|(card, _)| card)
+        .collect();
+    deck.push(EngagementCard::derive(
         EngagementCardKind::MilitiaOffer,
         b"the program",
         if side.program_pays {
@@ -413,25 +451,28 @@ fn faction_deck(side: &EngagementFaction) -> Vec<EngagementCard> {
             EngagementStrength::Thin
         },
         0,
-    )];
-    for crew in &crews {
-        let strength = slice_strength(crew.people);
-        let kind = EngagementCardKind::Militia;
-        deck.push(EngagementCard::derive(
-            kind,
-            &crew.site,
-            strength,
-            crew.people,
-        ));
-        if crew.beside_ours {
-            deck.push(EngagementCard::derive(
-                EngagementCardKind::MilitiaLookout,
-                &crew.site,
-                EngagementStrength::Solid,
-                0,
-            ));
-        }
-    }
+    ));
+    let mut beside: Vec<&EngagementFactionCrew> =
+        side.crews.iter().filter(|crew| crew.beside_ours).collect();
+    beside.sort_by(|left, right| {
+        right
+            .people
+            .cmp(&left.people)
+            .then(left.site.cmp(&right.site))
+    });
+    deck.extend(
+        beside
+            .into_iter()
+            .take(ENGAGEMENT_FILE_CARDS_MAX)
+            .map(|crew| {
+                EngagementCard::derive(
+                    EngagementCardKind::MilitiaLookout,
+                    &crew.site,
+                    EngagementStrength::Solid,
+                    0,
+                )
+            }),
+    );
     deck.sort_by_key(|card| card.id);
     deck
 }

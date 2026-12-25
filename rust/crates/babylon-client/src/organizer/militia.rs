@@ -111,14 +111,16 @@ fn attack_news(notice: &OrganizerFactionNotice) -> Option<String> {
         }
         FactionAttackEnd::Beaten => {
             let quit = if attack.left > 0 {
-                format!(" {} left it.", people(attack.left))
+                format!(" {} left it for good.", people(attack.left))
             } else {
                 String::new()
             };
-            let until = notice.back_from.map_or_else(String::new, |period| {
-                format!(" It signs nobody up and comes for nobody before period {period}.")
-            });
-            format!("WE BEAT THE MILITIA. It came for {ours} with {came}.{quit}{until}")
+            let out = if attack.out > 0 {
+                format!(" {} sit out the next period.", people(attack.out))
+            } else {
+                String::new()
+            };
+            format!("WE BEAT THE MILITIA. It came for {ours} with {came}.{quit}{out}")
         }
         FactionAttackEnd::BrokeUp => {
             let closed = match attack.target {
@@ -134,7 +136,10 @@ fn attack_news(notice: &OrganizerFactionNotice) -> Option<String> {
             )
         }
     };
-    Some(told + proved)
+    let again = notice.back_from.map_or_else(String::new, |period| {
+        format!(" It won't come again before period {period}.")
+    });
+    Some(told + proved + &again)
 }
 
 /// The news of the militia at the close the view is of: what it did, whom of ours it hurt, and what it comes for next.
@@ -211,6 +216,13 @@ pub(super) fn who_is_there(faction: &EngagementFaction) -> String {
     );
     if beside > 0 {
         text.push_str("\nSome of them work beside our members and know our faces.");
+    }
+    if matches!(faction.target, FactionTarget::Program(_)) {
+        // Found in play: three wins on the street proved nothing, because no card of the hand spoke to the county.
+        text.push_str(
+            "\nBring Readiness or Supporters, who tell the county what happened. Without them we can beat the militia \
+             and still prove nothing.",
+        );
     }
     text
 }

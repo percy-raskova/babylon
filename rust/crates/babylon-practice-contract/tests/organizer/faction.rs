@@ -7,7 +7,8 @@ use babylon_practice_contract::{
     FactionAct, FactionAttackEnd, FactionBook, FactionCrew, FactionGround, FactionKind,
     FactionPlace, FactionPlan, FactionTarget, OrganizerAidKind, OrganizerChoice, OrganizerConfig,
     OrganizerEngagementRecord, OrganizerFactionTerms, OrganizerPeriodJournalEntries,
-    OrganizerRefusal, OrganizerState, StateForces, ENGAGEMENT_FACTION_CREWS_MAX,
+    OrganizerRefusal, OrganizerState, StateForces, ENGAGEMENT_FACTION_CARDS_MAX,
+    FACTION_ATTACK_PERIODS,
 };
 
 use super::{agitation, organization};
@@ -65,7 +66,8 @@ fn coming(rows: &[(u8, u64)], period: u64, target: FactionTarget) -> FactionBook
             period,
             act: FactionAct::Attack(target),
         }),
-        beaten: None,
+        came: None,
+        out: Vec::new(),
         turned_back: None,
         broke_up: None,
         injuries: Vec::new(),
@@ -216,26 +218,38 @@ fn an_act_still_stands_while_its_own_period_closes_and_none_outlives_it() {
 }
 
 #[test]
-fn its_table_seats_its_largest_crews_and_nobody_of_the_states() {
-    let mut state = at(4);
-    let rows: Vec<(u8, u64)> = (1..=6).map(|site| (site, u64::from(site) * 10)).collect();
-    state.faction = Some(coming(&rows, 5, FOOD));
-    let side = babylon_practice_contract::engagement_state_side(
-        None,
-        &state,
-        &StateForces::default(),
-        5,
-        true,
-        None,
+fn its_table_seats_a_card_for_every_twelve_and_nobody_of_the_states() {
+    let table = |rows: &[(u8, u64)]| {
+        let mut state = at(4);
+        state.faction = Some(coming(rows, 5, FOOD));
+        babylon_practice_contract::engagement_state_side(
+            None,
+            &state,
+            &StateForces::default(),
+            5,
+            true,
+            None,
+        )
+    };
+    let loads = |rows: &[(u8, u64)]| {
+        let mut people: Vec<u64> = state_deck(&table(rows))
+            .iter()
+            .filter(|card| card.kind == EngagementCardKind::Militia)
+            .map(|card| card.people)
+            .collect();
+        people.sort_unstable();
+        people
+    };
+    assert_eq!(
+        loads(&[(1, 3), (2, 2)]),
+        [5],
+        "a carload from two workplaces"
     );
+    assert_eq!(loads(&[(1, 12)]), [12]);
+    assert_eq!(loads(&[(1, 20), (2, 9)]), [5, 12, 12]);
+    assert_eq!(loads(&[(1, 900)]), [12; ENGAGEMENT_FACTION_CARDS_MAX]);
+    let side = table(&[(1, 20), (2, 9)]);
     let deck = state_deck(&side);
-    let people: BTreeSet<u64> = deck
-        .iter()
-        .filter(|card| card.kind == EngagementCardKind::Militia)
-        .map(|card| card.people)
-        .collect();
-    assert_eq!(people, BTreeSet::from([30, 40, 50, 60]));
-    assert_eq!(people.len(), ENGAGEMENT_FACTION_CREWS_MAX);
     assert!(deck.iter().all(|card| matches!(
         card.kind,
         EngagementCardKind::Militia
@@ -259,50 +273,65 @@ fn its_table_seats_its_largest_crews_and_nobody_of_the_states() {
 }
 
 #[test]
-fn losing_costs_it_members_and_a_year_without_recruits() {
-    let mut state = at(4);
-    state.faction = Some(coming(&[(1, 9), (2, 3)], 5, FOOD));
-    let (mut next, journal) = ending(&state, FactionAttackEnd::Beaten);
-    let attack = journal
-        .faction
-        .and_then(|record| record.attack)
-        .expect("it came");
-    let book = next.faction.clone().expect("it stands");
-    assert!(attack.met && attack.left > 0);
-    assert_eq!(book.people(), 12 - attack.left);
-    assert_eq!(book.beaten, Some(5));
+fn of_those_beaten_one_in_four_leaves_and_the_rest_sit_out_a_period() {
+    for (rows, left) in [
+        (&[(1, 9), (2, 3)][..], 3),
+        (&[(1, 1)], 1),
+        (&[(1, 2), (2, 3)], 2),
+    ] {
+        let people: u64 = rows.iter().map(|(_, people)| people).sum();
+        let mut state = at(4);
+        state.faction = Some(coming(rows, 5, FOOD));
+        let (mut next, journal) = ending(&state, FactionAttackEnd::Beaten);
+        let attack = journal
+            .faction
+            .and_then(|record| record.attack)
+            .expect("it came");
+        let book = next.faction.clone().expect("it stands");
+        assert!(attack.met);
+        assert_eq!((attack.left, attack.out), (left, people - left));
+        assert_eq!(book.people(), people - left);
 
-    let county = ground(&[place(1, 1_000, 500, 0), place(2, 1_000, 500, 0)]);
-    for period in 6..20 {
-        next.period = period;
-        let mut journal = entries(period);
-        babylon_practice_contract::close_faction(&config(), &mut next, &mut journal, &county, None);
-        let signed = journal.faction.expect("a record").signed_up;
-        assert_eq!(signed > 0, period == 19, "period {period}: {signed}");
+        // The founder comes with them, so nobody signs anybody up while they sit out.
+        let county = ground(&[place(1, 1_000, 500, 0), place(2, 1_000, 500, 0)]);
+        for (period, signs) in [(6, attack.out == 0), (7, true)] {
+            next.period = period;
+            let mut journal = entries(period);
+            babylon_practice_contract::close_faction(
+                &config(),
+                &mut next,
+                &mut journal,
+                &county,
+                None,
+            );
+            let signed = journal.faction.expect("a record").signed_up;
+            assert_eq!(signed > 0, signs, "period {period}: {signed}");
+        }
     }
 }
 
-/// With nobody left to sign up, it comes for an organizer who was out working, and not when it lost a fight within
-/// the year.
+/// With nobody left to sign up, it comes for an organizer who was out working, and not again for five periods.
 #[test]
-fn a_beaten_one_comes_for_nobody() {
+fn it_comes_at_most_every_fifth_period() {
     let config = config();
-    let next_act = |beaten: Option<u64>| {
+    let next_act = |came: Option<u64>| {
         let state = at(4);
         let choice = OrganizerChoice::Agitate { site: site() };
         let resolved = agitation::resolve(&config, &state, Some(choice), 100);
         let (mut next, mut journal) = (resolved.state, resolved.journal);
         next.faction = Some(FactionBook {
             plan: None,
-            beaten,
+            came,
             ..coming(&[(1, 9)], 5, FOOD)
         });
         let county = ground(&[place(1, 1_000, 9, 0)]);
         babylon_practice_contract::close_faction(&config, &mut next, &mut journal, &county, None);
         next.faction.and_then(|book| book.plan).expect("an act").act
     };
-    assert_eq!(next_act(None), FactionAct::Attack(FactionTarget::Organizer));
-    assert_eq!(next_act(Some(3)), FactionAct::Wait);
+    let comes = FactionAct::Attack(FactionTarget::Organizer);
+    assert_eq!(next_act(None), comes);
+    assert_eq!(next_act(Some(6 - FACTION_ATTACK_PERIODS)), comes);
+    assert_eq!(next_act(Some(7 - FACTION_ATTACK_PERIODS)), FactionAct::Wait);
 }
 
 #[test]

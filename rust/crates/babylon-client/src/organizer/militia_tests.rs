@@ -39,7 +39,12 @@ fn attack(target: FactionTarget, end: FactionAttackEnd) -> FactionRecord {
             met: true,
             came: 14,
             left: if end == FactionAttackEnd::Beaten {
-                7
+                4
+            } else {
+                0
+            },
+            out: if end == FactionAttackEnd::Beaten {
+                10
             } else {
                 0
             },
@@ -76,7 +81,7 @@ fn the_news_says_how_it_ended_and_what_it_cost_each_side() {
     };
     assert_eq!(
         told(FOOD, FactionAttackEnd::Beaten),
-        "WE BEAT THE MILITIA. It came for our local aid with 14 people. 7 people left it. It signs nobody up and comes for nobody before period 34. Our members' households can count on what we provide."
+        "WE BEAT THE MILITIA. It came for our local aid with 14 people. 4 people left it for good. 10 people sit out the next period. Our members' households can count on what we provide. It won't come again before period 34."
     );
     assert_eq!(
         told(FOOD, FactionAttackEnd::BrokeUp),
@@ -145,12 +150,18 @@ fn the_table_says_who_came_and_that_the_police_did_not() {
     };
     assert_eq!(
         militia::who_is_there(&faction),
-        "The militia comes for our local aid: 14 people from 2 workplaces. City PD has them on file and stays away.\nSome of them work beside our members and know our faces."
+        "The militia comes for our local aid: 14 people from 2 workplaces. City PD has them on file and stays away.\nSome of them work beside our members and know our faces.\nBring Readiness or Supporters, who tell the county what happened. Without them we can beat the militia and still prove nothing."
     );
     faction.crews.truncate(1);
     faction.crews[0].beside_ours = false;
     assert_eq!(
         militia::who_is_there(&faction),
-        "The militia comes for our local aid: 9 people from 1 workplace. City PD has them on file and stays away."
+        "The militia comes for our local aid: 9 people from 1 workplace. City PD has them on file and stays away.\nBring Readiness or Supporters, who tell the county what happened. Without them we can beat the militia and still prove nothing."
+    );
+    // Beating it off the organizer proves nothing whatever we bring, so there is nothing to tell.
+    faction.target = FactionTarget::Organizer;
+    assert_eq!(
+        militia::who_is_there(&faction),
+        "The militia comes for our organizer: 9 people from 1 workplace. City PD has them on file and stays away."
     );
 }

@@ -155,6 +155,8 @@ struct Reading<'a> {
     /// Where the policy takes service inputs from the market (PER-370): what every provider of each service in the
     /// order of paying plans to make in the next period within its capacity, by product.
     market: Option<BTreeMap<(GoodId, UnitId), u64>>,
+    /// What each workplace may count on of a service it was refused in the closed period (`refused`).
+    refused: BTreeMap<Product, u64>,
 }
 
 /// The rows the reckoning looks up by key, found once for the call in place of one scan of a long list for each
@@ -472,6 +474,11 @@ impl Reading<'_> {
                     None => crate::services::shared_availability(rows, &available)?,
                 };
                 by_inputs = by_inputs.min(for_me / input.quantity_per_batch);
+                let product = (request.site_id, input.good_id, input.unit_id);
+                if let Some(&units) = self.refused.get(&product) {
+                    // It keeps one batch at least: a workplace that works no batch bids for nothing.
+                    by_inputs = by_inputs.min((units / input.quantity_per_batch).max(1));
+                }
             }
             let price = crate::services::shared_price(rows, &prices)?;
             per = i128::from(input.quantity_per_batch)
@@ -668,6 +675,7 @@ pub(crate) fn bound_hiring(
             next_period,
             tables,
             market,
+            refused: refused(catalog, performance)?,
         };
         let requests =
             crate::production::derive_shared_labor_requests(catalog, state, next_period)?;
@@ -793,6 +801,56 @@ fn market_plans(
     Ok(Some(plans))
 }
 
+/// The units a workplace may count on of each service that it asked for in the closed period and did not get in full,
+/// where the policy asks (`hiring_reads_refused_services`): `counts_on` of what it asked its own providers and of
+/// what any provider performed for it.
+fn refused(
+    catalog: &MaterialCatalog,
+    performance: &[ServicePerformanceReceipt],
+) -> Result<BTreeMap<Product, u64>> {
+    let read = catalog
+        .market_clearing
+        .as_ref()
+        .is_some_and(|policy| policy.hiring_reads_refused_services);
+    let mut rows: BTreeMap<Product, (u64, u64)> = BTreeMap::new();
+    for row in performance.iter().filter(|_| read) {
+        let AccountId::Site(buyer) = row.buyer else {
+            continue;
+        };
+        let (asked, got) = rows
+            .entry((buyer, row.good_id, row.unit_id))
+            .or_insert((0, 0));
+        // An order at another provider asks again for what its own refused, so its own orders alone say what it asked.
+        let own = crate::services::recurring_service_order_id(
+            row.period,
+            row.buyer,
+            row.provider_site_id,
+            row.good_id,
+            row.unit_id,
+        );
+        if row.order_id == own {
+            *asked = asked
+                .checked_add(row.requested_quantity)
+                .ok_or(MaterialCircuitError::Arithmetic)?;
+        }
+        *got = got
+            .checked_add(row.performed_quantity)
+            .ok_or(MaterialCircuitError::Arithmetic)?;
+    }
+    Ok(rows
+        .into_iter()
+        .filter(|(_, (asked, got))| got < asked)
+        .map(|(product, (asked, got))| (product, counts_on(asked, got)))
+        .collect())
+}
+
+/// What a workplace that asked for `asked` units of a service and got `got` counts on in the next period: what it got
+/// and half of what it was refused. One that is refused again and again hires half as many each period, and goes on
+/// bidding, so it takes its place back when it can pay for it.
+fn counts_on(asked: u64, got: u64) -> u64 {
+    got + asked.saturating_sub(got).div_ceil(2)
+}
+
 /// What a maker can have of a service input from its market: what the market's providers plan, but no more than
 /// its own rows let it ask, each row the lower of its cap and its maximum.
 fn within_caps(plans: u64, rows: &[&ServiceInputPolicy]) -> Result<u64> {
@@ -818,7 +876,7 @@ fn offered(made: u64, others: u64, mine: u64) -> u64 {
 
 #[cfg(test)]
 mod tests {
-    use super::{batches_within, offered, provider_first, within_caps};
+    use super::{batches_within, counts_on, offered, provider_first, within_caps};
     use crate::services::ServiceInputPolicy;
     use crate::{GoodId, ProcessId, SiteId, UnitId};
     use babylon_kernel::currency::Currency;
@@ -884,6 +942,15 @@ mod tests {
         assert_eq!(within_caps(500, &[&first, &second]), Ok(90));
         assert_eq!(within_caps(500, &[&first]), Ok(70));
         assert_eq!(within_caps(0, &[&first]), Ok(0));
+    }
+
+    #[test]
+    fn a_workplace_counts_on_what_it_got_and_half_of_what_it_was_refused() {
+        assert_eq!(counts_on(100, 100), 100);
+        assert_eq!(counts_on(100, 60), 80);
+        // Refused all of it, it comes back at half its size, and never at nothing.
+        assert_eq!(counts_on(100, 0), 50);
+        assert_eq!(counts_on(1, 0), 1);
     }
 
     #[test]

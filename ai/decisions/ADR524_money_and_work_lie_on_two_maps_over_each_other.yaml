@@ -1,0 +1,73 @@
+ADR524_money_and_work_lie_on_two_maps_over_each_other:
+  status: accepted
+  date: '2026-12-25'
+  title: The country's money lies as rivers and pools on one map and its goods and jobs on another under it, drawn from the period's own payments, books and staffing
+  issue: PER-428
+  evidence_class: Derived (sums of one committed period's settled payments, statements and staffing)
+  authority:
+    - >-
+      Director, 2026-12-25: "when the finance market's out of whack, it has
+      real-life consequences for actual production and industry and
+      warehouses", "keep an eye towards ... how it visualizes the physics of
+      the flows of money", and "Build it" on the stacked view of money.
+    - ADR522, whose places, books and payments these are.
+    - ADR413, by which only imperial rent glows.
+  context: |
+    The game writes down every payment and every business's books, and a screen
+    showed them for one place at a time. A sketch tried two ways to show the
+    whole country. On one map, a skin of prices hid the money under it. On maps
+    over each other the eye goes down from money to work.
+  decision: |
+    F1. TWO MAPS, ONE PLACE. The money hangs over the work, and a place stands
+    at the same point of both. The map of what shares sell for joins above them
+    once the game has a market. Until then nothing stands in for it.
+
+    F2. RIVERS. A payment between two places goes over the places between them,
+    and a way that much money takes draws the rest to it. A river is as wide as
+    all the dollars that pass there, on one scale for every period. It is dark
+    where it leaves and bright where it arrives. A way once found stays, so only
+    a number can change a river.
+
+    F3. FOUR STREAMS. Goods and services, taxes and public money, profits, and
+    wages lie side by side. Wages are all paid where people live today, so that
+    stream is empty, and the workspace leaves it out until commuters fill it.
+
+    F4. POOLS. Cash standing still is a pool as large as its dollars. The ring
+    is what it opened the period with.
+
+    F5. WORK. A block's side is what the place sells and its height how long the
+    stock lasts, so its bulk is the stock. A post's bulk is the people who work
+    in the place or look for work there, red for those at work. Clear glass is
+    what was sold off since the period opened, and who has no work.
+
+    F6. ONE PLACE. A press opens a place on the same two maps: what came in on
+    the left, what went out on the right, a crate for a tenth of a period's
+    goods and twenty figures for its people.
+
+    F7. WHAT IS TOLD AND NOT DRAWN. Companies that stand in no one place are a
+    line of words, and the cash of the regions abroad is left out. The full view
+    alone reads any of this.
+
+    F8. BESIDE THE COUNTRY. Alaska, Hawaii, the territories and the regions
+    abroad stand beside the 48 states, and their rivers land on the nearest
+    coast. An inset of the map would put Alaska's money in Mexico.
+  alternatives_rejected:
+    - >-
+      A line for each payment between two places: about six thousand lines cross
+      each other and none can be followed.
+    - >-
+      One map with prices as a skin over the ground: the skin hides the rivers.
+    - >-
+      Rivers that run while nothing changes: only a number may move anything.
+  consequences: |
+    A new read sums one period's payments by the places of their ends and the
+    closing books by place. It writes nothing, and no byte of a campaign
+    changes. The key is Y. The payments of a new game's first period were
+    written down only after eight minutes, because the check of who owns which
+    company joined rows that had no statistics yet; the journal now takes them
+    first.
+  verification: |
+    Tests in the client's `circulation` modules (no dollar is lost on the way, a
+    way stays when amounts change, a width is its dollars), the read against
+    the committed settlements in `payment_flows.rs`, and the installed window
+    on a virtual display with a played game.

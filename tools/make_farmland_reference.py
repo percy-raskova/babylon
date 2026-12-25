@@ -4,6 +4,7 @@
 Each place with farmland opens with its acres, how fast its use wears the soil against how fast soil comes back
 (the erosion measured on its cropland over the soil that forms there), and the soil that forms. The numbers
 that every place shares, the pace, the yield that soil carries and the farm share, are written here with their reasons.
+Where a state's well water is published, `tools/farm_water.py` adds its wells (ADR511).
 """
 
 from __future__ import annotations
@@ -15,6 +16,8 @@ import json
 from collections import defaultdict
 from decimal import ROUND_HALF_EVEN, Decimal
 from pathlib import Path
+
+from tools import farm_water
 
 ROOT = Path(__file__).resolve().parents[1]
 ECONOMY = ROOT / "src/babylon/data/reference/economy"
@@ -69,6 +72,15 @@ HEADER = """\
 #
 # Alaska and the District of Columbia have no cropland in the survey, and the Pacific dependencies no row at all, so
 # no soil wears there.
+#
+# Where the well water under a state is published (the eight states over the High Plains aquifer, and California for its
+# Central Valley), its wells follow (ADR511; Geological Survey and Department of Agriculture, public domain). No other
+# place has a published stock, so its wells never fall and the game says it has no figure. All three are Derived:
+#   wells_pumped_ppb is what the farms pump in a period and wells_refill_ppb what comes back in one, in billionths of the
+#   water left as the game opens: what farms pumped from wells in 2023, less what the aquifer lost a year from 2000 to
+#   2019 (California: 2001 to 2008).
+#   wells_loss_bps is the part of the harvest lost with all of that water: by its sales, what grows on watered land over
+#   what the same land gives dry, times the part of the farms' water that comes from their own wells.
 #
 # farm_share_bps: Derived. The part of a food batch's hours that is work on the land and not in a plant: 1,186,143
 #   of the 3,276,552 jobs of the game's food trade in the 2024 census of employment (NAICS 111, 112, 114, 1151 and
@@ -142,6 +154,17 @@ def whole(value: Decimal) -> int:
     return int(value.quantize(Decimal(1), rounding=ROUND_HALF_EVEN))
 
 
+def wells_of(key: str, wells: dict[str, farm_water.Wells]) -> str:
+    """The lines of a place's wells, or nothing where no stock is published."""
+    if (row := wells.get(key)) is None:
+        return ""
+    return (
+        f"wells_loss_bps = {whole(row.loss * 10_000)}\n"
+        f"wells_pumped_ppb = {whole(row.pumped * 1_000_000_000)}\n"
+        f"wells_refill_ppb = {whole(row.refill * 1_000_000_000)}\n"
+    )
+
+
 def place(key: str, acres: Decimal, wear: Decimal, pounds: int) -> str:
     """One row of the table."""
     return (
@@ -170,6 +193,7 @@ def table() -> str:
         "hand_hours_per_household": 20,
     }
     text = HEADER + "".join(f"{key} = {value}\n" for key, value in numbers.items())
+    wells = farm_water.wells()
     for row in erosion_rows():
         tons = Decimal(row["sheet_rill_tons_per_acre"]) + Decimal(row["wind_tons_per_acre"])
         text += f"\n# {row['name']}" + place(
@@ -178,6 +202,7 @@ def table() -> str:
             tons * POUNDS_PER_TON / formed,
             whole(formed),
         )
+        text += wells_of(row["place"], wells)
     abroad = sources["erosion_abroad"]
     cropland = Decimal(abroad["cropland_mg_per_hectare"]) / Decimal(abroad["world_mg_per_hectare"])
     acres = acres_abroad()

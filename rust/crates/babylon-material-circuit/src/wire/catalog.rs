@@ -179,8 +179,8 @@ const HANDS_PAY_CATALOG_SCHEMA_VERSION: u16 = 50;
 /// writes without it.
 const SOONEST_MAKER_CATALOG_SCHEMA_VERSION: u16 = 51;
 
-/// `others_only_while_shut` (ADR466 R4): a catalog with an equipment policy that sets it writes this version after
-/// 51 and before every other version, then every byte the same catalog writes without it, then a tail with the
+/// `others_only_while_shut` (ADR466 R4): a catalog with an equipment policy that sets it writes this version last of
+/// these switches' and before every other version, then every byte the same catalog writes without it, then a tail with the
 /// processes of those policies. 52 is the same rule for goods (ADR392 B13).
 const OTHERS_ONLY_WHILE_SHUT_CATALOG_SCHEMA_VERSION: u16 = 53;
 
@@ -204,6 +204,11 @@ fn kept_to_own_maker(catalog: &MaterialCatalogDefinition) -> Vec<ProcessId> {
 /// that is written, else after every version before it, and before every other version, then every byte the same
 /// catalog writes without it. 51 is the same rule for machines (ADR466).
 const RESTOCK_SOONEST_CATALOG_SCHEMA_VERSION: u16 = 52;
+
+/// `restart_counts_orders_and_idle_machines` (ADR380 R4 and R5): a market policy that sets the switch writes this
+/// version after 50 where that is written, else after every version before it, and before every other version, then
+/// every byte the same catalog writes without it. 51 to 53 are other rules' (ADR466 and ADR392 B13).
+const RESTART_ORDERS_CATALOG_SCHEMA_VERSION: u16 = 54;
 
 /// The bytes of a market policy's public debt terms, written last where it carries them: the base rate, the step,
 /// the highest rate and the bound's periods as u32; the opening debt as i128; then the count of borrowers as u32 and each
@@ -677,6 +682,9 @@ fn append_tail_versions(
         }
         if policy.restock_soonest_maker_first {
             out.extend_from_slice(&RESTOCK_SOONEST_CATALOG_SCHEMA_VERSION.to_be_bytes());
+        }
+        if policy.restart_counts_orders_and_idle_machines {
+            out.extend_from_slice(&RESTART_ORDERS_CATALOG_SCHEMA_VERSION.to_be_bytes());
         }
     }
     if !kept_to_own_maker(catalog).is_empty() {

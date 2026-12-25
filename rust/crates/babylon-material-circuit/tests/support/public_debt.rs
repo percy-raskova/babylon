@@ -66,6 +66,7 @@ fn policy(good: GoodId, unit: UnitId, debt: bool) -> MarketClearingPolicy {
         restock_soonest_maker_first: false,
         public_budgets_spend_idle_cash: false,
         restart_reads_every_supplier: false,
+        restart_counts_orders_and_idle_machines: false,
         restart_prices_unoffered_input_free: false,
         owners_put_in_wages: false,
         equipment_on_order_at_opening: false,

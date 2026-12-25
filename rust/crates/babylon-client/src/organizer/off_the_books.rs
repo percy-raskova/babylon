@@ -21,6 +21,9 @@ pub(super) const QUESTION: &str =
 /// What the page leaves the reader with.
 const CLOSE: &str = "People who live this way owe the order nothing, and they aren't ours yet either. Relief, jobs and mutual aid make the street smaller.";
 
+/// Which figures were counted by somebody and which are the game's own arithmetic (ADR490, ADR491, ADR493).
+const SOURCES: &str = "WHERE THESE NUMBERS COME FROM\nPublished: what the whole country spends on drugs (RAND, 2016) and loses to theft (FBI, 2019), what employers steal in Michigan (Economic Policy Institute, 2017), and how many people Wayne's jail holds and for how long (Michigan Public, 2022).\nOur own math: Wayne's part of the drug money, the theft and the stolen pay, and how many people are taken to jail in a period. That counts only people who stay: the jail booked at least 24,000 people in the year to June 2019 (Vera Institute).";
+
 /// Whether the board offers the page: the live view holds the county's street economy.
 pub(super) fn has_entry(client: &OrganizerClient, session: &ObserverSession) -> bool {
     super::strike_fund::live_view(client, session).is_some_and(|view| view.street.is_some())
@@ -106,7 +109,7 @@ pub(super) fn reading(client: &OrganizerClient, session: &ObserverSession) -> St
         || "This shows once the first period closes.".into(),
         |street| {
             format!(
-                "{QUESTION}\n\nRead at period {}\n\n{}{}\n\n{CLOSE}",
+                "{QUESTION}\n\nRead at period {}\n\n{}{}\n\n{CLOSE}\n\n{SOURCES}",
                 view.period,
                 figures(street),
                 prisons::page_at(client, view.period)
@@ -120,7 +123,7 @@ pub(super) fn reading(client: &OrganizerClient, session: &ObserverSession) -> St
 
 #[cfg(test)]
 mod tests {
-    use super::figures;
+    use super::{figures, SOURCES};
     use babylon_practice_contract::OrganizerStreet;
 
     const MILLION: i128 = 1_000_000_000_000;
@@ -172,5 +175,15 @@ mod tests {
         });
         assert!(text.contains("NOBODY WENT SHORT"), "{text}");
         assert!(!text.contains("The owners who run the trade"), "{text}");
+    }
+
+    #[test]
+    fn the_page_tells_a_published_count_from_our_own_math() {
+        let (published, ours) = SOURCES
+            .split_once("Our own math: ")
+            .expect("both kinds of figure");
+        assert!(published.contains("Published: what the whole country spends on drugs"));
+        assert!(ours.contains("Wayne's part of the drug money"));
+        assert!(ours.contains("taken to jail in a period"));
     }
 }

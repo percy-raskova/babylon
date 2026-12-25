@@ -321,14 +321,18 @@ fn waynes_people_who_go_short_turn_to_the_street() {
     let mut live = session(&name);
     let periods = std::env::var("BABYLON_TICK_PERIODS")
         .map_or(PERIODS, |text| text.parse().expect("a count of periods"));
+    // The rules have read nothing before the first period closes, so nobody is on the street in it. After that the
+    // street is open whenever somebody went short in the period before.
+    let mut someone_is_short = false;
     for period in 1..=periods {
         let receipts = step(&mut live);
         let reading = read(&live);
         say(&reading, period);
         holds_together(&reading, &receipts);
         println!("  home {}", away_from_home(&live, &receipts));
-        // The rules have read nothing before the first period closes, so nobody is on the street in it.
-        assert_eq!(reading.sold > 0, period > 1);
-        assert_eq!(reading.hours > 0.0, period > 1);
+        assert_eq!(reading.sold > 0, someone_is_short);
+        assert_eq!(reading.hours > 0.0, someone_is_short);
+        someone_is_short = reading.groups.iter().any(|row| row.short > 0.0);
+        assert!(period > 1 || someone_is_short, "Wayne opens short");
     }
 }

@@ -418,6 +418,23 @@ pub(super) fn contract_at(
         .find(|contract| contract.workplace() == workplace && contract.covers(next))
 }
 
+/// Whether a contract we won covers, in the next period, the workplace a call names: `None` for our own.
+pub(super) fn call_under_contract(
+    view: &OrganizerView,
+    workplace: Option<OrganizerStrikeTerms>,
+) -> bool {
+    match workplace {
+        Some(terms) => contract_at(view, terms).is_some(),
+        None => view
+            .won_contracts
+            .iter()
+            .map(OrganizationContract::workplace)
+            .any(|terms| {
+                super::pay_cuts::is_own(view, terms) && contract_at(view, terms).is_some()
+            }),
+    }
+}
+
 /// Whether the view forecasts a call where our members work, and shows none that could win at any of them where we
 /// may call.
 pub(super) fn none_wins(view: &OrganizerView) -> bool {

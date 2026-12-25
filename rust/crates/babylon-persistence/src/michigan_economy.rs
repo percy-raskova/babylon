@@ -113,10 +113,15 @@ impl std::fmt::Display for MichiganEconomyError {
 }
 impl std::error::Error for MichiganEconomyError {}
 
+/// A national view spells out millions of identities, so this looks each digit up and formats nothing.
 pub(crate) fn digest_hex(bytes: &[u8]) -> String {
+    const DIGITS: [char; 16] = [
+        '0', '1', '2', '3', '4', '5', '6', '7', '8', '9', 'a', 'b', 'c', 'd', 'e', 'f',
+    ];
     let mut output = String::with_capacity(bytes.len() * 2);
     for byte in bytes {
-        write!(&mut output, "{byte:02x}").expect("String write");
+        output.push(DIGITS[usize::from(byte >> 4)]);
+        output.push(DIGITS[usize::from(byte & 15)]);
     }
     output
 }
@@ -357,6 +362,15 @@ mod tests {
         include_str!("../../../../tests/fixtures/qcew_economics/baseline.csv");
     const GENERATED_CHANGED: &str =
         include_str!("../../../../tests/fixtures/qcew_economics/changed.csv");
+
+    #[test]
+    fn a_digest_is_spelled_two_digits_to_a_byte() {
+        for byte in 0..=u8::MAX {
+            assert_eq!(digest_hex(&[byte]), format!("{byte:02x}"));
+        }
+        assert_eq!(digest_hex(&[1, 0xab]), "01ab");
+        assert_eq!(digest_hex(&[]), "");
+    }
 
     #[test]
     fn diagnostic_interval_changes_foundation_identity_without_rescaling_source_facts() {

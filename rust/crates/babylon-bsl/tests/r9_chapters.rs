@@ -301,26 +301,25 @@ mod c1_edge_and_hyperedge_attributes {
         assert_eq!(err.spec_code(), "E-LOAD-032");
     }
 
-    /// D30: the same foreign-type reference under two enclosing bodies of
-    /// that type is ambiguous — repaired by naming an element with `:as`.
+    /// D30, as amended: a field of the subject's type inside a body over that type is ambiguous,
+    /// and is repaired by saying whose field is meant.
     #[test]
-    fn an_ambiguous_foreign_field_reference_is_e_type_013() {
+    fn an_ambiguous_field_reference_is_e_type_013() {
         let source = super::rule(
-            "(bindings (binding claim :field organization/claim-strength)) \
-             (when (< (fold sum (nodes NodeType/ORGANIZATION) \
-                        (fold max (nodes NodeType/ORGANIZATION) claim)) 5)) \
+            "(bindings (binding wealth :field social-class/wealth)) \
+             (when (< (fold sum (nodes NodeType/SOCIAL_CLASS) wealth) 5)) \
              (effects (update-node self social-class/agitation (add 0.05i)))",
         );
         let form = super::e(&source);
         let decls =
             babylon_bsl::bindings::parse_bindings(&form).expect("the authored bindings parse");
-        let err = babylon_bsl::scope::check_foreign_field_scoping(
+        let err = babylon_bsl::scope::check_field_scoping(
             &form,
             &decls,
             Some("social-class"),
             &super::vocabulary(),
         )
-        .expect_err("the malformed input is rejected by `check_foreign_field_scoping`");
+        .expect_err("the malformed input is rejected by `check_field_scoping`");
         assert_eq!(err.spec_code(), "E-TYPE-013");
     }
 
@@ -698,7 +697,8 @@ mod c4_rule_domain {
 
     /// D43's stated property, proved: a binding referenced only inside a
     /// fold body never enters `U`, so adding one cannot change how many
-    /// times a rule fires.
+    /// times a rule fires. The loader refuses this rule all the same, by
+    /// `check_field_scoping`: a binding holds no element's number (ADR468).
     #[test]
     fn a_fold_scoped_binding_never_changes_the_firing_multiplicity() {
         assert_eq!(
@@ -963,13 +963,13 @@ mod c7_computed_bindings {
              (effects (update-node self social-class/agitation (add 0.05i)))",
         ));
         let d = babylon_bsl::bindings::parse_bindings(&form).expect("the authored bindings parse");
-        let err = babylon_bsl::scope::check_foreign_field_scoping(
+        let err = babylon_bsl::scope::check_field_scoping(
             &form,
             &d,
             Some("social-class"),
             &super::vocabulary(),
         )
-        .expect_err("the malformed input is rejected by `check_foreign_field_scoping`");
+        .expect_err("the malformed input is rejected by `check_field_scoping`");
         assert_eq!(err.spec_code(), "E-TYPE-010");
     }
 }
@@ -1977,28 +1977,34 @@ mod c8_typed_neighbours_and_naming {
         );
     }
 
-    /// §2.5's foreign-field rule now applies through `neighbors` exactly as
-    /// it does through `nodes`: the annotated type legalises its own fields
-    /// inside the body. Six systems need exactly this read.
+    /// §2.5 refuses a foreign type's binding inside a body over `neighbors` as it does anywhere else. The
+    /// six systems that need the read write it with `field-of`, which the annotated result type legalises.
     #[test]
-    fn a_fold_body_over_neighbors_legalises_the_annotated_types_fields() {
-        let form = super::e(&super::rule(
-            "(bindings (binding claim :field organization/claim-strength)) \
-             (when (< (fold mean (neighbors self EdgeType/SOLIDARITY :in \
-                                   NodeType/ORGANIZATION) claim) 5)) \
-             (effects (update-node self social-class/agitation (add 0.05i)))",
-        ));
-        let decls =
-            babylon_bsl::bindings::parse_bindings(&form).expect("the authored bindings parse");
-        assert_eq!(
-            babylon_bsl::scope::check_foreign_field_scoping(
+    fn a_fold_body_over_neighbors_reads_the_annotated_types_field_by_field_of() {
+        for (read, answer) in [
+            ("claim", Err("E-TYPE-010")),
+            ("(field-of it organization/claim-strength)", Ok(())),
+        ] {
+            let form = super::e(&super::rule(&format!(
+                "(bindings (binding claim :field organization/claim-strength)) \
+                 (when (< (fold mean (neighbors self EdgeType/SOLIDARITY :in \
+                                       NodeType/ORGANIZATION) {read}) 5)) \
+                 (effects (update-node self social-class/agitation (add 0.05i)))"
+            )));
+            let decls =
+                babylon_bsl::bindings::parse_bindings(&form).expect("the authored bindings parse");
+            let checked = babylon_bsl::scope::check_field_scoping(
                 &form,
                 &decls,
                 Some("social-class"),
-                &super::vocabulary()
-            ),
-            Ok(())
-        );
+                &super::vocabulary(),
+            );
+            assert_eq!(
+                checked.map_err(|refused| refused.spec_code()),
+                answer,
+                "{read}"
+            );
+        }
     }
 
     /// D54: `:as` names the element, and the name shares the rule's binding
@@ -3517,35 +3523,30 @@ mod verification_repairs {
         ));
         let decls =
             babylon_bsl::bindings::parse_bindings(&form).expect("the authored bindings parse");
-        let err = babylon_bsl::scope::check_foreign_field_scoping(
+        let err = babylon_bsl::scope::check_field_scoping(
             &form,
             &decls,
             Some("social-class"),
             &super::vocabulary(),
         )
-        .expect_err("the malformed input is rejected by `check_foreign_field_scoping`");
+        .expect_err("the malformed input is rejected by `check_field_scoping`");
         assert_eq!(err.spec_code(), "E-TYPE-010");
     }
 
-    /// …and the dual: a legal read under exactly one enclosing body of that
-    /// type must NOT be reported ambiguous just because a `neighbors` sits
-    /// between. The old walk double-counted and fired `E-TYPE-013`.
+    /// …and the dual: the operand of a `neighbors` sits outside the body that query introduces, so the
+    /// subject's own field may stand there though the neighbours are of the subject's type.
     #[test]
-    fn one_enclosing_body_plus_a_neighbors_operand_is_not_ambiguous() {
-        // The `neighbors` result type must BE the owner type, or
-        // `matches_owner` is false and the vector passes against the
-        // pre-fix walk too — the vacuity the re-review caught.
+    fn a_neighbors_operand_reads_the_subjects_own_field() {
         let form = super::e(&rule(
-            "(bindings (binding claim :field organization/claim-strength)) \
-             (when (< (fold sum (nodes NodeType/ORGANIZATION) \
-                        (fold count (neighbors claim EdgeType/SOLIDARITY :out \
-                                      NodeType/ORGANIZATION) 1)) 5)) \
+            "(bindings (binding wealth :field social-class/wealth)) \
+             (when (< (fold count (neighbors wealth EdgeType/SOLIDARITY :out \
+                                    NodeType/SOCIAL_CLASS) 1) 5)) \
              (effects (update-node self social-class/agitation (add 0.05i)))",
         ));
         let decls =
             babylon_bsl::bindings::parse_bindings(&form).expect("the authored bindings parse");
         assert_eq!(
-            babylon_bsl::scope::check_foreign_field_scoping(
+            babylon_bsl::scope::check_field_scoping(
                 &form,
                 &decls,
                 Some("social-class"),

@@ -11,6 +11,12 @@ services:
       POSTGRES_PASSWORD: test
       POSTGRES_DB: babylon_test
     shm_size: 256m
+    # Docker keeps a container's log for as long as the container, so the log has a ceiling.
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
     command: ["postgres", "-c", "config_file=/etc/postgresql/postgresql.conf"]
     volumes:
       - saves:/var/lib/postgresql/data

@@ -2,6 +2,7 @@
 
 mod bills;
 mod class_graph;
+mod closing_view;
 mod company_decision;
 mod county_books;
 mod government;
@@ -10,7 +11,9 @@ mod saved_readings;
 mod saved_view;
 mod site_procurement;
 mod tiers;
+mod view_parts;
 pub use bills::{AllBillsReading, BillStanding, SiteBillsReading};
+pub(crate) use closing_view::{ClosedView, ClosingPeriod, GameViews, ViewFounding};
 pub use county_books::CountyBooks;
 pub use household::HouseholdPeriodReport;
 pub use saved_readings::{FrameEvidence, SavedReadings, SiteReadings};

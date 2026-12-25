@@ -9,8 +9,9 @@
 //!
 //! 1. The economy is held as the period opens: each group's cash, its hours on the rolls and its rate.
 //! 2. The employer's ask is on the mean hours the workplace's waged people worked over its last thirteen periods
-//!    with no hours withheld there, the periods L is the mean of, as PF7 fixes it when the call is first put
-//!    (ADR349 R11). Where it has no such period, or no hour worked in any, there is no forecast.
+//!    with no hours withheld there, as PF7 fixes it when the call is first put (ADR349 R11). That is at the close of
+//!    the period that opens, so the hours on the rolls in it are the last of the thirteen (ADR349 R14). Where the
+//!    book holds no such period, or no hour worked in any, there is no forecast.
 //! 3. A period with every waged hour there withheld sells nothing the workplace makes, and its machines still wear
 //!    out: it loses their wear of a period (ADR406). Where owners or unpaid family have hours on the rolls there
 //!    too they keep working, and such a period makes the usual profit less the part the waged hours make of that
@@ -95,7 +96,8 @@ pub struct PeriodForecast {
 pub struct AskForecast {
     /// The steps of pay asked.
     pub asked_steps: u16,
-    /// A year of what is asked on the mean hours the workplace worked over its last thirteen unstruck periods.
+    /// A year of what is asked on the mean hours the call will fix it on, over the workplace's last thirteen unstruck
+    /// periods with the one that opens among them (ADR349 R14).
     pub year_of_ask: Currency,
     /// The periods of full stoppage after which the employer gives way; none where a year of them would not.
     pub periods_needed: Option<u64>,
@@ -251,9 +253,10 @@ pub fn forecast(
         unstruck,
         all_hours: site_all,
     };
-    let Some(hours_before) = reading
-        .book
-        .hours_before(reading.site_id, reading.unit_id)?
+    let Some(hours_before) =
+        reading
+            .book
+            .hours_at_the_call(reading.site_id, reading.unit_id, total_hours)?
     else {
         return Ok(None);
     };

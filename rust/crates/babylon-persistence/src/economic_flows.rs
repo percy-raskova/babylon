@@ -10,6 +10,6 @@ pub(crate) use accounts::FoundingAccounts;
 pub use model::{
     CountyInternalPoint, EconomicFlowError, EconomicPaymentPeriod, FlowAccount, Settlement,
 };
-pub(crate) use payments::{account_settlements, project, settle, settlements};
+pub(crate) use payments::{account_settlements, project, settle};
 
 pub(crate) use principals::Principals;

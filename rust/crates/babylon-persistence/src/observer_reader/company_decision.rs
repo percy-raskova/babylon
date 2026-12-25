@@ -1,11 +1,10 @@
 //! One company's evidence and the order its script gave, from one committed observer snapshot.
 use super::{ObserverEconomyError, ObserverEconomyReader, ObserverMaterialCursor};
 use crate::economic_catalog::CapturedEconomicCatalog;
-use crate::economic_content::EconomicContentAdmission;
 use crate::identity::CampaignId;
 use crate::michigan_economy;
 use crate::national_economy::companies::CompanyKey;
-use crate::observer_material::ObserverFrameClose;
+use crate::observer_material::ClosedFrame;
 use babylon_graph::stable_element::StableElementKey;
 use babylon_graph::stable_state::StableGraphNodeF64Row;
 use babylon_material_circuit::{CompanyId, CompanyPortfolioEvidence, SiteId};
@@ -71,7 +70,18 @@ impl CompanyOrders {
             .map(|order| order.least_rate_ppm)
     }
 }
-enum DecisionSubject {
+
+/// What a company's decision is read with of the campaign's founding.
+#[derive(Clone, Copy)]
+pub(super) struct CompanyFounding<'a> {
+    pub(super) capture: &'a CapturedEconomicCatalog,
+    /// Whether the campaign's own rules decide on company portfolios.
+    pub(super) holds_portfolios: bool,
+    pub(super) scope: &'a str,
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum DecisionSubject {
     Company(CompanyId),
     Site(SiteId),
 }
@@ -163,59 +173,57 @@ impl ObserverMaterialCursor {
         tick_hash: [u8; 32],
     ) -> Result<Option<CompanyDecisionReport>, ObserverEconomyError> {
         let (expected, close) = self.displayed_frame(campaign, tick, foundation, tick_hash)?;
-        close.decision(campaign, &expected, subject)
+        decision(
+            campaign,
+            CompanyFounding {
+                capture: expected.economic_catalog(),
+                holds_portfolios: expected.material_catalog().company_portfolios.is_some(),
+                scope: expected.foundation_graph().scenario_scope(),
+            },
+            close.frame(&expected),
+            subject,
+        )
     }
 }
-impl ObserverFrameClose {
-    fn decision(
-        &self,
-        campaign: CampaignId,
-        expected: &EconomicContentAdmission,
-        subject: DecisionSubject,
-    ) -> Result<Option<CompanyDecisionReport>, ObserverEconomyError> {
-        let catalog = expected
-            .foundation()
-            .graph_foundation()
-            .content_bundle()
-            .economic_catalog()
-            .ok_or(ObserverEconomyError::ScenarioMismatch)?;
-        if catalog.national_companies().is_some()
-            != expected.material_catalog().company_portfolios.is_some()
-        {
-            return Err(ObserverEconomyError::InvalidProjection);
-        }
-        let Some(key) = subject.company_key(catalog)? else {
-            return Ok(None);
-        };
-        let rows = &self
-            .register
-            .company_portfolios()
-            .ok_or(ObserverEconomyError::InvalidProjection)?
-            .companies;
-        let company = key.id();
-        let evidence = rows
-            .binary_search_by_key(&company, |row| row.company)
-            .ok()
-            .map(|index| &rows[index])
-            .filter(|row| row.period == self.register.completed_tick())
-            .ok_or(ObserverEconomyError::InvalidProjection)?;
-        let least_rate_ppm = self
-            .orders
-            .least_rate_ppm(
-                expected.foundation_graph().scenario_scope(),
-                company,
-                evidence.period,
-            )
-            .ok_or(ObserverEconomyError::InvalidProjection)?;
-        Ok(Some(CompanyDecisionReport {
-            campaign,
-            foundation_sha256: expected.digest(),
-            tick_content_hash: *self.identity.tick_content_hash().as_bytes(),
-            company_label: key.label(),
-            evidence: evidence.clone(),
-            least_rate_ppm,
-        }))
+
+/// The governed outcome of the subject's company at the close; `None` for a business of no company.
+pub(super) fn decision(
+    campaign: CampaignId,
+    founding: CompanyFounding<'_>,
+    close: ClosedFrame<'_>,
+    subject: DecisionSubject,
+) -> Result<Option<CompanyDecisionReport>, ObserverEconomyError> {
+    let catalog = founding.capture;
+    if catalog.national_companies().is_some() != founding.holds_portfolios {
+        return Err(ObserverEconomyError::InvalidProjection);
     }
+    let Some(key) = subject.company_key(catalog)? else {
+        return Ok(None);
+    };
+    let rows = &close
+        .register
+        .company_portfolios()
+        .ok_or(ObserverEconomyError::InvalidProjection)?
+        .companies;
+    let company = key.id();
+    let evidence = rows
+        .binary_search_by_key(&company, |row| row.company)
+        .ok()
+        .map(|index| &rows[index])
+        .filter(|row| row.period == close.register.completed_tick())
+        .ok_or(ObserverEconomyError::InvalidProjection)?;
+    let least_rate_ppm = close
+        .orders
+        .least_rate_ppm(founding.scope, company, evidence.period)
+        .ok_or(ObserverEconomyError::InvalidProjection)?;
+    Ok(Some(CompanyDecisionReport {
+        campaign,
+        foundation_sha256: close.identity.foundation_digest(),
+        tick_content_hash: *close.identity.tick_content_hash().as_bytes(),
+        company_label: key.label(),
+        evidence: evidence.clone(),
+        least_rate_ppm,
+    }))
 }
 
 impl ObserverEconomyReader {

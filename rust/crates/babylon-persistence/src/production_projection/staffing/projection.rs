@@ -143,12 +143,17 @@ pub(crate) fn project_staffing_accounts(
     Ok(accounts)
 }
 
+/// Whether an event reports the staffing of a workplace.
+pub(crate) fn is_staffing(event_type: &str, emitting_rule: &str) -> bool {
+    event_type == EVENT || emitting_rule == STAFFING_COMPOSITION_ID
+}
+
 pub(in crate::production_projection) fn event_receipts(
     events: &[StoredEvent],
 ) -> Result<BTreeMap<Vec<u8>, [u64; 12]>> {
     let mut receipts = BTreeMap::new();
     for event in events {
-        if event.event_type != EVENT && event.emitting_rule != STAFFING_COMPOSITION_ID {
+        if !is_staffing(&event.event_type, &event.emitting_rule) {
             continue;
         }
         if event.event_type != EVENT

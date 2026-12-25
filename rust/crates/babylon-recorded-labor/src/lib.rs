@@ -7,6 +7,7 @@ mod circulation;
 mod claim;
 mod fold;
 mod household_work;
+mod losses;
 mod model;
 mod production;
 mod services;
@@ -20,6 +21,7 @@ mod tests;
 pub use book::{Book, Carry, Frame, Handed, Position};
 pub use claim::{split_hours, Claim, ClaimError, ClaimHours, Mix, Paid, Purses};
 pub use fold::{check_opening, fold_period, opening_book, positions_of, FoldedPeriod};
+pub use losses::{loss_place, Loss, LossPlace, LOSSES};
 pub use model::{
     LaborBasis, LaborDisposition, LaborEdge, LaborId, LaborNode, LaborReceiptFamily, ReceiptRef,
     RecordedLaborError, RecordedLaborPosition, MICROS_PER_HOUR, MICROS_PER_UNIT,

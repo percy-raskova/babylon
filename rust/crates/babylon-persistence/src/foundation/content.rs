@@ -149,6 +149,13 @@ impl FoundationContentBundle {
             canonical_bytes,
         })
     }
+    /// The admitted catalog, where the campaign was founded from one.
+    pub(crate) fn into_economic_catalog(self) -> Option<Box<CapturedEconomicCatalog>> {
+        match self.sources {
+            FoundationSources::Economic(catalog) => Some(catalog),
+            FoundationSources::Authored(_) => None,
+        }
+    }
     /// Borrow the already admitted source-derived opening without regeneration.
     #[must_use]
     pub fn economic_catalog(&self) -> Option<&CapturedEconomicCatalog> {

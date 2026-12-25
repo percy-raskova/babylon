@@ -905,6 +905,131 @@ fn after_a_part_stoppage_the_forecast_asks_on_the_hours_worked_before_it() {
     }
 }
 
+/// The book after closes of `periods` in which the first `idle` had nobody waged at work there.
+fn history_of_a_new_employer(
+    held: &Held,
+    periods: RangeInclusive<u64>,
+    idle: usize,
+) -> PayFightBook {
+    let mut before = held.reading_part_struck(held.part_struck);
+    for row in &mut before.labor {
+        if row.site_id == held.workplace.site_id() {
+            row.attended_hours = 0;
+        }
+    }
+    let mut book = PayFightBook::default();
+    for (closed, period) in periods.enumerate() {
+        let world = if closed < idle { &before } else { held };
+        book = weigh_close(
+            world,
+            &book,
+            period,
+            Currency::from_micro_units(0),
+            &PeriodOrders::none(period),
+            &[],
+            Funding::Unpaid,
+        )
+        .book;
+    }
+    book
+}
+
+#[test]
+fn where_people_were_just_hired_a_strike_forecast_sure_is_won() {
+    // Nobody waged worked in the first two of the history's four closes. A year of six steps is 0.325 x 6 = 1.95
+    // periods' pay, so the people stay out one period. On the last close's mean, half their hours, it is 0.975 of a
+    // period's pay, and the 1.07 a period out costs the employer would pass it. But the call fixes its ask a close
+    // later, on three fifths of their hours: 1.17, which it does not pass, and the strike is lost.
+    let pay = strikers_pay(SHOP_A, savings());
+    let held = Held::new(SHOP_A, 0, times(pay, 107, 100), savings());
+    let cash = Currency::from_micro_units(0);
+    let book = history_of_a_new_employer(&held, HISTORY, 2);
+    let forecast = forecast(&held, &book, cash);
+    for steps in 1..=8 {
+        let row = ask(&forecast, steps);
+        let played = play(&held, &book, cash, steps, Funding::FromTheFund);
+        assert_eq!(
+            row.wins_after, played.won,
+            "ask {steps}: the employer gives way when the forecast says, and only then"
+        );
+    }
+    let six = ask(&forecast, 6);
+    assert_eq!(
+        (six.struck_with_fund, six.wins_after),
+        (1, None),
+        "one period out does not win six steps: {six:?}"
+    );
+    let eight = ask(&forecast, 8);
+    assert_eq!(
+        (eight.struck_with_fund, eight.wins_after),
+        (2, Some(2)),
+        "two periods out win eight: {eight:?}"
+    );
+}
+
+#[test]
+fn the_forecast_asks_on_the_hours_the_call_is_fixed_on() {
+    // Fourteen closes, nobody waged at work in the first five: the book keeps a year of them, and the oldest leaves
+    // as the period of the call joins.
+    let held = Held::new(SHOP_A, 0, support::dollars(500), savings());
+    let cash = Currency::from_micro_units(0);
+    let called = 16;
+    let book = history_of_a_new_employer(&held, 2..=15, 5);
+    let state = held.state(called, cash);
+    let read = |book: &PayFightBook| {
+        engine::forecast_strike(
+            &ForecastReading {
+                book,
+                state: &state,
+                site_id: held.workplace.site_id(),
+                unit_id: ids::hours_unit(),
+                wear: Currency::from_micro_units(0),
+                stock: StockCover::default(),
+                fund: None,
+                shares: &[],
+            },
+            1..=8,
+        )
+        .expect("the forecast")
+        .expect("the workplace pays a wage")
+    };
+    let forecast = read(&book);
+    let step = engine::national_pay_step(forecast.rate).expect("a step");
+    let year = |steps: u16, hours: u64| {
+        let rise = Currency::from_micro_units(step.micro_units() * i128::from(steps));
+        engine::year_of_ask(rise, hours).expect("a year")
+    };
+    let key = (held.workplace.site_id(), ids::hours_unit());
+    let none_out = PeriodOrders::none(called);
+    let calls = [weighings::call(held.workplace, 6)];
+    let put = weigh_close(
+        &held,
+        &book,
+        called,
+        cash,
+        &none_out,
+        &calls,
+        Funding::Unpaid,
+    )
+    .book;
+    let fixed = put.asks()[&key].hours_before;
+    let before = book
+        .hours_before(key.0, key.1)
+        .expect("hours")
+        .expect("worked");
+    assert!(
+        before < fixed,
+        "{before} at the last close, {fixed} at the call's"
+    );
+    assert_eq!(ask(&forecast, 6).year_of_ask, year(6, fixed));
+    // Once the call stands its people may be out in the period that opens, whose hours then join nothing.
+    let kept = put
+        .hours_before(key.0, key.1)
+        .expect("hours")
+        .expect("worked");
+    assert!(ask(&read(&put), 6).year_of_ask >= year(6, kept));
+}
+
 /// The one test of where an organization may organize and call a stoppage (ADR349 R10, ADR360 R2): a workplace
 /// where a row of employment pays a wage to people on the rolls, and no other. A workplace its owner and family
 /// work with wage rows no one is on is not one.

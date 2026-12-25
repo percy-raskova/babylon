@@ -20,15 +20,30 @@ ADR399_the_full_view_is_saved_as_each_period_closes:
     in memory or read them again. The process that publishes the money journal
     does the same reading for each period that closes, beside the window.
   decision: |
-    R1. ONE READING. The journal's process saves the finished full view of a
-    campaign's newest period to a file, before the period's journal and from
-    the same reading of the period. The window opens that file. The journal's
-    own transaction still compares the period with the save before it commits.
+    R1. THE TURN THAT CLOSES MAKES THE VIEW. While it prepares its own storage
+    it works the finished full view out of the two worlds it holds, on threads
+    of its own, and writes it to a file beside the period's transaction. The
+    file takes its name once the period is committed, so nobody finds the view
+    of a period that isn't there. The window opens that file. A view that
+    can't be made never stops a turn.
+
+    The bytes are the ones a reader of the save writes: both go through the
+    same code, and a test compares them. The game leaves out the proof of the
+    saved bytes that a reader makes first, because it has not read any. Loading
+    a game still makes that proof, and so does whoever makes a view from the
+    save.
+
+    The journal's process still makes the newest view from the save where the
+    game has not: after a crash, in a new version, and for a campaign that
+    isn't national. It does so before the period's journal and from the same
+    reading.
 
     R2. WHAT IS SAVED. The view itself, the digest of its evidence, and what
     the pages of a workplace, a company, a county and a household ask of the
     period beyond the view. The window keeps the file open and reads one
-    subject at a time, so it does not hold the books.
+    subject at a time, so it does not hold the books. The view is packed in
+    three parts that are written and read side by side: the shipments, the
+    events, and the rest.
 
     R3. A COPY, NEVER A SOURCE. The file names the campaign, the period, the
     founding, the period's digest and envelope, the version of the
@@ -42,7 +57,9 @@ ADR399_the_full_view_is_saved_as_each_period_closes:
     the player alone. A campaign keeps its newest period, and the folder the
     four campaigns played last.
 
-    R5. WAITING. While the journal's process runs it holds a lock beside the
+    R5. WAITING. A game that closes a period holds a lock that names the
+    campaign until that period's view stands or is given up, and a window
+    waits for it. While the journal's process runs it holds a lock beside the
     files, which the system releases with the process. A window that asks for
     the newest period and finds no file waits for it as long as the lock is
     held, at most ten minutes, and then reads the save itself. While it waits
@@ -52,13 +69,19 @@ ADR399_the_full_view_is_saved_as_each_period_closes:
     opened again without its view. The process still takes its turn under
     ADR465, one rebuild at a time and none while a turn is played. A process
     that cannot save a view lets go of its lock, which ends the wait.
+    A window that waits for a view whose maker has stopped says that the view
+    couldn't be opened, and goes back to the organization's own view, from
+    where the game is played. The player can ask for it again. The launcher
+    starts a journal's process that has stopped again, at most every ten
+    seconds. A game without an organization has no other view, and there the
+    window reads the save.
     Nobody saves a view of a game's opening, so before the first period
     closes the window reads the save at once.
 
-    A player may order the next turn as soon as the view shows the last one.
-    The journal's process then drops its work and its memory (ADR465 R5), and
-    saves the newest view when the player rests. The running game writes the
-    journals of such turns itself, oldest first (ADR465 R7).
+    A player may order the next turn as soon as the view shows the last one,
+    and may change the view while a turn closes. The full view then shows the
+    last closed period, and a line beside the turn's progress says which one.
+    The player may also leave a full view that is still being read.
 
     R6. UNITS THAT NOBODY SENT. A period's sale takes what was paid for and
     not sent off the order and returns the money. The orders list of a
@@ -89,10 +112,10 @@ ADR399_the_full_view_is_saved_as_each_period_closes:
       Write the journal first: the view would come a minute and a half later,
       and the pages that need the journal say that it is being written.
   consequences: |
-    The window that stays in the full view gets a turn's figures about two
-    minutes after the turn closes on the computer below: the Archive's pages
-    go first, then the reading. The normal view is not affected. A view takes
-    110 to 160 megabytes of disk for each of four campaigns.
+    The window that stays in the full view shows a turn's figures four to
+    eight seconds after the turn closes, on the computer below. The normal view is
+    not affected. A view takes 110 to 165 megabytes of disk for each of four
+    campaigns.
   verification: |
     On a computer with 4 cores and 16 GB and no graphics card, in the game's
     own window, in a national game, without City PD's model.
@@ -109,6 +132,32 @@ ADR399_the_full_view_is_saved_as_each_period_closes:
 
     ADR465 has the game's memory while the journals are written.
 
+    These figures are from the views that the journal's process made. In the
+    same game's window, that process gave a turn's view 84 seconds after the
+    turn, with nothing drawn, and 160 with the full view drawn beside it.
+
+    Since the closing turn makes the view (R1), on the same computer:
+
+      seconds from a turn's commit to the view's file       under 0.3
+      from the commit to the figures, the full view open,
+        turns 15 and 20                                    4.3 and 7.8
+      from the switch to the full view, with no turn closing        3
+      from the switch while a turn closes, to the last one's        5
+      from the switch right after a game is opened again          4.3
+        and where the game had not made the view                   25
+      the whole game's worst, GB                                 11.5
+
+    Reading the file takes 1.5 seconds at rest and 3.3 to 3.8 beside the
+    storing of the last turn's records. The rest is the window's own drawing,
+    a frame at a time and without a graphics card.
+
+    A turn takes no longer. In one game, with nothing else at work and each
+    turn ordered after a rest, turns 16 and 17 took 89 and 79 seconds with the
+    view made in them, and turns 18 and 19 took 82 and 89 without. The
+    preparation of a period's storage takes 15 seconds, where it took 20: it
+    joins the period's orders once and not twice. The files of two periods
+    equal, to the last byte, the ones made from the save.
+
     Before this record the switch took 48 to 78 seconds, by the version, and
     the window then drew nothing for another 65. In a save of 52 turns made by
     an earlier version of the game, reading a saved view took 5.3 seconds and
@@ -116,8 +165,9 @@ ADR399_the_full_view_is_saved_as_each_period_closes:
     the save took 71 at both and up to 6.0 GB. This version refuses that save,
     so its window has not been opened at turn 50.
     saved_view::tests hold R2 to R5, a newer version's among them. The live
-    test money_journal_retains_thirteen_periods holds the saved view to the
-    one read from the save.
+    test money_journal_retains_thirteen_periods holds the publisher's view to
+    the one read from the save, and
+    a_national_game_makes_the_view_of_each_period_it_closes the game's own.
   related:
     - ADR387_a_saved_game_loads_in_time_that_does_not_grow_with_it
     - ADR390_babylon_ships_as_a_debian_package

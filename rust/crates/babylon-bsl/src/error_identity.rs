@@ -243,8 +243,9 @@ fn domain_identity(err: &DomainError) -> Option<ErrorIdentity> {
 /// `binding` — so (like [`vocabulary_identity`]) this never returns `None`.
 fn scope_identity(err: &ScopeError) -> ErrorIdentity {
     match err {
-        ScopeError::ForeignFieldOutsideBody { binding, .. }
-        | ScopeError::AmbiguousForeignField { binding, .. } => ErrorIdentity::Name(binding.clone()),
+        ScopeError::ForeignField { binding, .. } | ScopeError::AmbiguousField { binding, .. } => {
+            ErrorIdentity::Name(binding.clone())
+        }
     }
 }
 

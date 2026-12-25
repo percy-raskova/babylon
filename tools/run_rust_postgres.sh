@@ -582,8 +582,9 @@ if [ "$status" -eq 0 ]; then
       ;;
     session_progress)
       # Exercise the actual protocol producer and launcher through distinct
-      # session processes, recovery and the native committed-state reader.
-      run_phase session_client_build 600 cargo build -p babylon-client --bin babylon-client --locked || status=$?
+      # session processes, recovery and the native committed-state reader. A cold build of the
+      # client alone passes 600 seconds; that limit stopped this shard for seven weeks.
+      run_phase session_client_build 1500 cargo build -p babylon-client --bin babylon-client --locked || status=$?
       if [ "$status" -eq 0 ]; then
         cd "$REPO_ROOT"
         run_phase session_progress 600 env BABYLON_RUNTIME_DSN="$BOOTSTRAP_DSN" \

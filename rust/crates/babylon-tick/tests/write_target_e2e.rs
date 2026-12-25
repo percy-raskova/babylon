@@ -68,7 +68,7 @@ const GIVE: &str = r#"
     (for-each (neighbors self EdgeType/TRIBUTE :out NodeType/SOCIAL_CLASS)
       (update-node self social-class/wealth (set kept))
       (update-node it social-class/wealth (add given))
-      (update-node it social-class/last-heard (set wealth))
+      (update-node it social-class/last-heard (set (field-of self social-class/wealth)))
       (update-edge (edge-between EdgeType/TRIBUTE self it) tribute/value-flow (set given))
       (emit EventType/GIVEN (source self) (target it) (amount given)))))
 "#;

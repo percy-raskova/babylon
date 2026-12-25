@@ -644,6 +644,7 @@ def test_local_auto_publication_uses_separate_credentials_and_reaps_its_child(
     # The two name one folder of saved full views, for one version of the game (ADR399).
     assert view_place.items() <= worker.options["env"].items()
     assert view_place.items() <= client.options["env"].items()
+    assert view_place.items() <= runtime.options["env"].items()
     assert (
         not {"PGPASSWORD", "BABYLON_READER_DSN", "BABYLON_SESSION_STDIO"}
         & worker.options["env"].keys()
@@ -652,6 +653,54 @@ def test_local_auto_publication_uses_separate_credentials_and_reaps_its_child(
     assert "BABYLON_OBSERVER_DSN" not in runtime.options["env"]
     assert "BABYLON_RUNTIME_DSN" not in client.options["env"]
     assert worker.returncode == 0 and worker.stdin.closed
+
+
+def test_a_publisher_that_stops_is_started_again_while_the_window_is_open(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    clock = [0.0]
+    publishers: list[Any] = []
+
+    class Child:
+        def __init__(self, args: list[str], **kwargs: Any) -> None:
+            self.args = args
+            self.returncode: int | None = None
+            self.stdin = io.BytesIO() if kwargs["stdin"] == subprocess.PIPE else None
+            self.is_client = args[0].endswith("client")
+            if args[0].endswith("projections"):
+                publishers.append(self)
+
+        def wait(self, timeout: float | None = None) -> int:
+            if self.is_client and clock[0] < 100:
+                clock[0] += 10
+                if clock[0] == 20:
+                    # The system takes it when memory runs out.
+                    publishers[0].returncode = -9
+                raise subprocess.TimeoutExpired(self.args, timeout or 0)
+            self.returncode = 0 if self.returncode is None else self.returncode
+            return self.returncode
+
+        def poll(self) -> int | None:
+            return self.returncode
+
+    monkeypatch.setattr(launcher.subprocess, "Popen", Child)
+    monkeypatch.setattr(launcher.time, "monotonic", lambda: clock[0])
+    environment = {"BABYLON_RUNTIME_DSN": "owner", "BABYLON_OBSERVER_DSN": "observer"}
+    code = launcher.run_pair(
+        tmp_path / "runtime",
+        tmp_path / "client",
+        tmp_path,
+        environment,
+        environment,
+        defines_path=tmp_path / "defines",
+        initial_target=launcher.OpenCampaignTarget(CAMPAIGN),
+        analytics_binary=tmp_path / "babylon-economic-projections",
+    )
+    assert code == 0
+    first, second = publishers
+    assert first.stdin.closed and first.args == second.args
+    assert second.returncode == 0 and second.stdin.closed, "the new one is finished with the game"
+    assert "stopped with code -9. Starting them again." in capsys.readouterr().err
 
 
 def test_windowed_qualification_binds_owned_children_after_closing_parent_pipes(

@@ -44,11 +44,11 @@ fn a_duplicate_adr_number_fails() {
 }
 
 #[test]
-fn a_file_with_no_index_entry_fails() {
+fn a_file_needs_no_index_entry() {
     let (_, stdout) = fixture_run();
     assert!(
-        stdout.contains("ADR901_gamma") && stdout.contains("no index.yaml entry"),
-        "expected an ADR901_gamma sync FAIL, got:\n{stdout}"
+        !stdout.contains("ADR901_gamma"),
+        "every branch used to edit index.yaml for its record, got:\n{stdout}"
     );
 }
 

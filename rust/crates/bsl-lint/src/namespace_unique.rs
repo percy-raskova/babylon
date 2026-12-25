@@ -3,9 +3,8 @@
 //! estate; the other spans every crate's `src/`, outside any one BSL
 //! content set).
 //!
-//! (a) `ai/decisions/ADR<N>_*.yaml` — every number unique, every filename
-//! stem present as an `index.yaml` key, every `index.yaml` key backed by a
-//! file (bidirectional sync).
+//! (a) `ai/decisions/ADR<N>_*.yaml` — every number unique, every
+//! `index.yaml` key backed by a file.
 //!
 //! (b) BSL spec-code (`E-<FAMILY>-<NNN>`) string literals in every crate's
 //! `src/` (never `tests/` — assertions aren't emission sites, and never a
@@ -142,8 +141,8 @@ const ALLOWLIST: &[(&str, &[&str], &str)] = &[
     (
         "E-TYPE-010",
         &["babylon-bsl/src/domain.rs", "babylon-bsl/src/scope.rs"],
-        "bsl-language.rst:733,854,936 — a foreign node type read outside a fold body over \
-         that type is E-TYPE-010 at both the domain-resolution site and foreign-field scoping",
+        "bsl-language.rst:733,854,936 — a binding of a foreign node type is E-TYPE-010 at \
+         both the domain-resolution site and field scoping",
     ),
     (
         "E-TYPE-011",
@@ -177,7 +176,7 @@ pub fn run(repo: &Repo, roots: &[String]) -> Result<Vec<Finding>, String> {
     Ok(findings)
 }
 
-// ── (a) ai/decisions/ <-> index.yaml ────────────────────────────────────
+// ── (a) ai/decisions/ and index.yaml ────────────────────────────────────
 
 fn adr_filename_re() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
@@ -243,52 +242,18 @@ fn check_adr_registry(repo: &Repo, decisions_dir: &Path) -> Result<Vec<Finding>,
     keys.sort();
     keys.dedup();
 
-    findings.extend(set_diff_findings(
-        repo,
-        decisions_dir,
-        &stems,
-        &keys,
-        "has no index.yaml entry",
-        "has no backing ADR file",
-    ));
+    // A record needs no index entry: every branch that added one edited the same lines of this file.
+    for key in keys.iter().filter(|key| !stems.contains(key)) {
+        findings.push(Finding {
+            check: CHECK,
+            file: repo.display_path(&index_path),
+            line: 0,
+            what: format!("{key} has no backing ADR file"),
+            evidence: "index.yaml key with no matching file stem".to_owned(),
+            severity: Severity::Fail,
+        });
+    }
     Ok(findings)
-}
-
-fn set_diff_findings(
-    repo: &Repo,
-    decisions_dir: &Path,
-    stems: &[String],
-    keys: &[String],
-    stem_only_msg: &str,
-    key_only_msg: &str,
-) -> Vec<Finding> {
-    let mut findings = Vec::new();
-    let decisions_display = repo.display_path(decisions_dir);
-    for stem in stems {
-        if !keys.contains(stem) {
-            findings.push(Finding {
-                check: CHECK,
-                file: decisions_display.clone(),
-                line: 0,
-                what: format!("{stem} {stem_only_msg}"),
-                evidence: format!("{decisions_display}/{stem}.yaml exists"),
-                severity: Severity::Fail,
-            });
-        }
-    }
-    for key in keys {
-        if !stems.contains(key) {
-            findings.push(Finding {
-                check: CHECK,
-                file: repo.display_path(&decisions_dir.join("index.yaml")),
-                line: 0,
-                what: format!("{key} {key_only_msg}"),
-                evidence: "index.yaml key with no matching file stem".to_owned(),
-                severity: Severity::Fail,
-            });
-        }
-    }
-    findings
 }
 
 // ── (b) E-code cross-file duplicate scan ────────────────────────────────

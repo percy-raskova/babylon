@@ -77,6 +77,9 @@ const SAVED_VIEW_POLL: Duration = Duration::from_millis(100);
 /// Designed: how long nobody may keep the views before the full view stops waiting. The process that keeps them starts
 /// over where a turn begins while it works, and is back within a second.
 const SAVED_VIEW_KEEPER_GAP: Duration = Duration::from_secs(3);
+/// Designed: how long the full view waits for anybody to keep the views before it reads the save itself, which takes
+/// minutes and a third of the computer's memory. The launcher starts a keeper that stopped again within ten seconds.
+const SAVED_VIEW_KEEPER_START: Duration = Duration::from_secs(15);
 
 // Allows the bounded 120-second storage statement to finish before recovery cleanup.
 pub(crate) const SHUTDOWN_TIMEOUT_SECS: f64 = 150.0;
@@ -169,6 +172,8 @@ impl ReadCursor {
 }
 
 enum ObservationOutput {
+    /// Whoever was making the full view has stopped, so none is coming.
+    ViewLost,
     Frame {
         prepared: Box<PreparedObservation>,
         source: FrameSource,
@@ -1534,6 +1539,41 @@ const fn view_is_coming(period: u64, durable: u64) -> bool {
     period > 0 && period == durable
 }
 
+/// What a view that is not there yet has before it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Outlook {
+    Coming,
+    NotComing,
+    Lost,
+}
+
+impl Outlook {
+    /// `was_kept` says whether anybody was seen making the view since the wait began, and `unkept` how long nobody was.
+    fn of(coming: bool, was_kept: bool, unkept: Duration, waited: Duration) -> Self {
+        let gap = if was_kept {
+            SAVED_VIEW_KEEPER_GAP
+        } else {
+            SAVED_VIEW_KEEPER_START
+        };
+        if coming && unkept < gap && waited < SAVED_VIEW_PATIENCE {
+            Self::Coming
+        } else if coming && unkept >= gap && was_kept {
+            Self::Lost
+        } else {
+            Self::NotComing
+        }
+    }
+}
+
+/// What came of waiting for a saved full view.
+enum AwaitedView {
+    Saved(Box<SavedView>),
+    /// None is on its way, so the save has to be read.
+    NotComing,
+    /// One was on its way, and whoever was making it has stopped.
+    Lost,
+}
+
 /// The saved full view of the period. The newest period's is on its way while the game that is running saves one for
 /// each period it closes, and waiting for it spares this process the books of the whole country.
 async fn saved_view(
@@ -1541,25 +1581,28 @@ async fn saved_view(
     views: &SavedViews,
     requested: &ObservationContext,
     coming: bool,
-) -> Option<SavedView> {
+) -> AwaitedView {
     let started = Instant::now();
     let mut asked = None;
     let mut last_kept = started;
+    let mut was_kept = false;
     loop {
         // Asked first: a view saved just before its keeper stopped still counts.
-        if views.is_kept() {
+        if views.is_kept() || views.is_made(requested.campaign) {
             last_kept = Instant::now();
+            was_kept = true;
         }
-        let kept = coming
-            && last_kept.elapsed() < SAVED_VIEW_KEEPER_GAP
-            && started.elapsed() < SAVED_VIEW_PATIENCE;
+        let outlook = Outlook::of(coming, was_kept, last_kept.elapsed(), started.elapsed());
         match reader.saved_view(views, requested.campaign, requested.tick) {
-            Ok(Some(view)) => return Some(view),
-            Ok(None) if kept => asked = asked.or_else(|| views.want(requested.campaign)),
-            Ok(None) => return None,
+            Ok(Some(view)) => return AwaitedView::Saved(Box::new(view)),
+            Ok(None) => match outlook {
+                Outlook::Coming => asked = asked.or_else(|| views.want(requested.campaign)),
+                Outlook::Lost => return AwaitedView::Lost,
+                Outlook::NotComing => return AwaitedView::NotComing,
+            },
             Err(error) => {
                 bevy::log::warn!(reason = %error, "saved full view refused; reading the save itself");
-                return None;
+                return AwaitedView::NotComing;
             }
         }
         thread::sleep(SAVED_VIEW_POLL);
@@ -1573,9 +1616,20 @@ async fn read_saved_frame(
     views: Option<SavedViews>,
     requested: &ObservationContext,
     coming: bool,
+    game_behind: bool,
 ) -> Option<ObservationRead> {
     let started = Instant::now();
-    let view = saved_view(reader.as_ref().ok()?, &views?, requested, coming).await?;
+    let view = match saved_view(reader.as_ref().ok()?, &views?, requested, coming).await {
+        AwaitedView::Saved(view) => view,
+        AwaitedView::Lost if game_behind => {
+            return Some(ObservationRead {
+                result: Ok(ObservationOutput::ViewLost),
+                cursor: ReadCursor::KnownPreview,
+            })
+        }
+        // A game that is only watched has no other view to go back to.
+        AwaitedView::NotComing | AwaitedView::Lost => return None,
+    };
     let presentation_read_elapsed_ns = qualification::elapsed(started).ok()?;
     bevy::log::info!(target: "babylon_client::timing",
         stage = "saved_full_view_read",
@@ -1695,6 +1749,24 @@ fn start_period_proof(
     }
 }
 
+/// The reader a view may use: all of the books for the full view and for an audit, else only what the player knows.
+fn reader_for(
+    cache: &mut ObservationCache,
+    perspective: Perspective,
+    audited: bool,
+) -> Result<ObserverEconomyReader, ObserverEconomyError> {
+    match (audited, perspective) {
+        (true, _) | (_, Perspective::FullObserver) => cache.reader(
+            ObserverVisibility::FullObserver,
+            ObserverEconomyReader::from_observer_env,
+        ),
+        (false, Perspective::PlayerKnowledge) => cache.reader(
+            ObserverVisibility::KnownPreview,
+            ObserverEconomyReader::from_known_env,
+        ),
+    }
+}
+
 pub(crate) fn start_observation(
     mut state: ResMut<ObserverSession>,
     mut pending: ResMut<PendingObservation>,
@@ -1781,16 +1853,7 @@ pub(crate) fn start_observation(
     let context = state.context();
     let requested = context.clone();
     let qualified = qualification.is_some();
-    let reader = match (audit_work.is_some(), requested.perspective) {
-        (true, _) | (_, Perspective::FullObserver) => cache.reader(
-            ObserverVisibility::FullObserver,
-            ObserverEconomyReader::from_observer_env,
-        ),
-        (false, Perspective::PlayerKnowledge) => cache.reader(
-            ObserverVisibility::KnownPreview,
-            ObserverEconomyReader::from_known_env,
-        ),
-    };
+    let reader = reader_for(&mut cache, requested.perspective, audit_work.is_some());
     let cursor = if qualified
         && requested.perspective == Perspective::PlayerKnowledge
         && audit_work.is_none()
@@ -1802,8 +1865,9 @@ pub(crate) fn start_observation(
     };
     let views = views_for(&requested, qualified);
     let coming = view_is_coming(requested.tick, state.durable_tick);
+    let organizer = state.organizer_enabled;
     let task = AsyncComputeTaskPool::get().spawn(async move {
-        match read_saved_frame(&reader, views, &requested, coming).await {
+        match read_saved_frame(&reader, views, &requested, coming, organizer).await {
             Some(read) => read,
             None => read_frame(reader, audit_work, requested, cursor),
         }
@@ -1842,12 +1906,58 @@ fn capture_installed_known(
     audit.installed_known(state, snapshot, presentation_read_elapsed_ns)
 }
 
+pub(crate) const FULL_VIEW_LOST: &str =
+    "The full view couldn't be opened. Your game goes on. Press K to try again.";
+
+/// The way back to what the organization knows, for a full view that can't be opened. The game is played from there, so
+/// a full view that is lost never stops it.
+#[derive(SystemParam)]
+pub(crate) struct BackToTheGame<'w> {
+    navigate: MessageWriter<'w, Navigate>,
+    refresh: ResMut<'w, DossierRefresh>,
+    feedback: ResMut<'w, ObserverFeedback>,
+    time: Res<'w, Time>,
+}
+
+impl BackToTheGame<'_> {
+    fn go(&mut self) {
+        self.navigate.write(Navigate::SwitchPerspective);
+        self.refresh.bump();
+        self.feedback
+            .tell(FULL_VIEW_LOST, self.time.elapsed_secs_f64());
+    }
+}
+
+/// Hand an installed frame to the audit of a qualified session. An ordinary one has none.
+fn publish_source(
+    state: &ObserverSession,
+    frame: &ObserverFrame,
+    source: FrameSource,
+    audit: Option<&mut NativeAudit>,
+) -> Result<(), String> {
+    match source {
+        FrameSource::Qualified(candidate) => audit
+            .ok_or_else(|| "native audit publication capability absent".to_string())?
+            .commit(state, *candidate)
+            .map(drop),
+        FrameSource::Ordinary {
+            presentation_read_elapsed_ns,
+        } => match audit.filter(|audit| audit.live_known_close(state)) {
+            Some(audit) => {
+                capture_installed_known(audit, state, frame, presentation_read_elapsed_ns)
+            }
+            None => Ok(()),
+        },
+    }
+}
+
 pub(crate) fn collect_observation(
     mut state: ResMut<ObserverSession>,
     mut pending: ResMut<PendingObservation>,
     mut cache: ResMut<ObservationCache>,
     mut frame: ResMut<ObserverFrame>,
     ui: Res<ObserverUiState>,
+    mut back: BackToTheGame,
     mut qualification: Option<ResMut<NativeAudit>>,
 ) {
     let quitting = state.quit_requested && qualification.is_some();
@@ -1875,6 +1985,13 @@ pub(crate) fn collect_observation(
         return;
     }
     match result.result {
+        Ok(ObservationOutput::ViewLost) => {
+            bevy::log::warn!(
+                tick = context.tick,
+                "whoever was making the full view has stopped"
+            );
+            back.go();
+        }
         Ok(ObservationOutput::PeriodProof(candidate)) => {
             if let Some(audit) = qualification.as_deref_mut() {
                 let cursor = result.cursor.into_material();
@@ -1895,36 +2012,10 @@ pub(crate) fn collect_observation(
                 ui.stop_on_delivery,
             );
             if installed {
-                if let FrameSource::Qualified(candidate) = source {
-                    let published = qualification
-                        .as_deref_mut()
-                        .ok_or_else(|| "native audit publication capability absent".to_string())
-                        .and_then(|audit| audit.commit(&state, *candidate));
-                    if let Err(error) = published {
-                        state.fail(error);
-                        return;
-                    }
-                } else if let FrameSource::Ordinary {
-                    presentation_read_elapsed_ns,
-                } = source
-                {
-                    if let Some(audit) = qualification
-                        .as_deref_mut()
-                        .filter(|a| a.live_known_close(&state))
-                    {
-                        let capture = capture_installed_known(
-                            audit,
-                            &state,
-                            &frame,
-                            presentation_read_elapsed_ns,
-                        );
-                        if let Err(error) = capture {
-                            state.fail(error);
-                            return;
-                        }
-                    }
+                match publish_source(&state, &frame, source, qualification.as_deref_mut()) {
+                    Ok(()) => result.cursor.install(&mut cache),
+                    Err(error) => state.fail(error),
                 }
-                result.cursor.install(&mut cache);
             }
         }
         Err(error) => {
@@ -1945,7 +2036,14 @@ pub(crate) fn collect_observation(
                 perspective = ?context.perspective,
                 reason = %error,
                 "authenticated observer read refused");
-            state.fail(error);
+            if qualification.is_none()
+                && state.organizer_enabled
+                && context.perspective == Perspective::FullObserver
+            {
+                back.go();
+            } else {
+                state.fail(error);
+            }
         }
     }
 }
@@ -2226,6 +2324,84 @@ mod proof_tests {
     }
 
     #[test]
+    fn a_view_whose_maker_stopped_is_lost_and_one_that_nobody_made_is_read() {
+        let (second, gap) = (Duration::from_secs(1), SAVED_VIEW_KEEPER_GAP);
+        assert_eq!(Outlook::of(true, false, second, second), Outlook::Coming);
+        assert_eq!(Outlook::of(true, true, second, second), Outlook::Coming);
+        assert_eq!(Outlook::of(true, true, gap, gap), Outlook::Lost);
+        assert_eq!(
+            Outlook::of(true, false, gap, gap),
+            Outlook::Coming,
+            "the launcher may be starting one"
+        );
+        let start = SAVED_VIEW_KEEPER_START;
+        assert_eq!(Outlook::of(true, false, start, start), Outlook::NotComing);
+        assert_eq!(
+            Outlook::of(true, true, second, SAVED_VIEW_PATIENCE),
+            Outlook::NotComing
+        );
+        assert_eq!(Outlook::of(false, true, second, second), Outlook::NotComing);
+    }
+
+    /// The game is played from the organization's own view, so a full view that can't be opened leads back there.
+    #[test]
+    fn a_full_view_that_cannot_be_opened_leads_back_to_the_game() {
+        let refused = "the database went away";
+        for (refusal, organizer, goes_on) in [
+            (None, true, true),
+            (Some(refused), true, true),
+            (Some(refused), false, false),
+        ] {
+            let mut session = ObserverSession::new(CampaignId::from_uuid(Uuid::nil()));
+            session.ready(3, None);
+            session.organizer_enabled = organizer;
+            session.key_view(Perspective::FullObserver);
+            let context = session.context();
+            let read = ObservationRead {
+                result: refusal.map_or(Ok(ObservationOutput::ViewLost), |cause: &str| {
+                    Err(cause.to_owned())
+                }),
+                cursor: ReadCursor::KnownPreview,
+            };
+            let mut app = App::new();
+            app.add_plugins(MinimalPlugins);
+            let task = AsyncComputeTaskPool::get().spawn(async move { read });
+            app.insert_resource(finished(task, context))
+                .insert_resource(session)
+                .init_resource::<ObservationCache>()
+                .init_resource::<ObserverFrame>()
+                .init_resource::<ObserverUiState>()
+                .add_systems(Update, collect_observation);
+            open_way_back(&mut app);
+            app.update();
+            let session = app.world().resource::<ObserverSession>();
+            assert_eq!(session.phase == SessionPhase::Failed, !goes_on);
+            let sent = app.world().resource::<Messages<Navigate>>().len();
+            assert_eq!(sent, usize::from(goes_on));
+            assert_eq!(
+                app.world().resource::<ObserverFeedback>().message,
+                goes_on.then_some(FULL_VIEW_LOST)
+            );
+        }
+    }
+
+    fn finished(task: Task<ObservationRead>, context: ObservationContext) -> PendingObservation {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !task.is_finished() {
+            assert!(Instant::now() < deadline, "a ready task stalled");
+            thread::yield_now();
+        }
+        PendingObservation(Some((context, task)))
+    }
+
+    /// What `collect_observation` needs to lead back to the game.
+    fn open_way_back(app: &mut App) {
+        app.init_resource::<DossierRefresh>()
+            .init_resource::<ObserverFeedback>()
+            .add_message::<Navigate>();
+    }
+
+    #[test]
     fn known_preview_read_disposition_survives_actual_error_and_stale_collection() {
         for stale in [false, true] {
             qualification::with_source_fixture(|audit, mut session, _status| {
@@ -2263,6 +2439,7 @@ mod proof_tests {
                 .init_resource::<ObserverFrame>()
                 .init_resource::<ObserverUiState>()
                 .add_systems(Update, (start_observation, collect_observation).chain());
+                open_way_back(&mut app);
                 let task = AsyncComputeTaskPool::get().spawn(async move { result });
                 let deadline = Instant::now() + Duration::from_secs(5);
                 while !task.is_finished() {
@@ -2338,6 +2515,7 @@ mod proof_tests {
                 Update,
                 (start_observation, collect_observation, finish_shutdown).chain(),
             );
+            open_way_back(&mut app);
             let task = AsyncComputeTaskPool::get().spawn(async {
                 bevy::tasks::futures_lite::future::pending::<ObservationRead>().await
             });
@@ -2414,6 +2592,7 @@ mod proof_tests {
                 .init_resource::<ObserverUiState>()
                 .init_resource::<DossierRefresh>()
                 .add_systems(Update, (start_observation, collect_observation).chain());
+                open_way_back(&mut app);
                 let task = AsyncComputeTaskPool::get().spawn(async {
                     bevy::tasks::futures_lite::future::pending::<ObservationRead>().await
                 });

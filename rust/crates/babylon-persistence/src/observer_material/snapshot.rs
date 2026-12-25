@@ -219,12 +219,26 @@ pub(crate) struct ObserverFrameClose {
     opening: MaterialRegisterBoundary,
 }
 
+/// One closed period as the pages of the full view read it, whoever holds it: a reader that authenticated it from
+/// the save, or the game that is closing it.
+#[derive(Clone, Copy)]
+pub(crate) struct ClosedFrame<'a> {
+    pub(crate) identity: &'a IdentifiedMaterialTick,
+    pub(crate) opening: &'a MaterialWorldRegister,
+    pub(crate) register: &'a MaterialWorldRegister,
+    pub(crate) receipts: &'a MaterialTickReceipts,
+    pub(crate) orders: &'a CompanyOrders,
+}
+
 impl ObserverFrameClose {
-    pub(crate) fn opening<'a>(
-        &'a self,
-        admission: &'a EconomicContentAdmission,
-    ) -> &'a MaterialWorldRegister {
-        self.opening.resolve(admission)
+    pub(crate) fn frame<'a>(&'a self, admission: &'a EconomicContentAdmission) -> ClosedFrame<'a> {
+        ClosedFrame {
+            identity: &self.identity,
+            opening: self.opening.resolve(admission),
+            register: &self.register,
+            receipts: &self.receipts,
+            orders: &self.orders,
+        }
     }
 }
 
@@ -1615,7 +1629,7 @@ pub(crate) fn attribute_production(
     tick: u64,
 ) -> Result<ProductionSnapshot, ObserverEconomyError> {
     crate::production_projection::context::attach_observed_context(
-        expected,
+        expected.view(),
         visibility,
         &mut production,
     )

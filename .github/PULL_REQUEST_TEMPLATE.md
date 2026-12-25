@@ -45,6 +45,13 @@ Exact reviewed head SHA: <!-- Use the full 40-character commit SHA. -->
 
 Disposition and evidence:
 
+## Tests and settings this change drops or moves
+
+<!-- `python3 tools/check_test_changes.py --base origin/dev` prints a line for each test that is
+     removed, switched off or no longer asserts what it did, each file whose numbers moved, and
+     each file of game settings that changed. Copy the lines and say why after each. CI stays red
+     until every line has its reason. Delete this section when it prints none. -->
+
 ## Baseline disposition
 
 <!-- Select one disposition. Never bless a baseline to hide a fault. -->

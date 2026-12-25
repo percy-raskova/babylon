@@ -6,16 +6,21 @@
 //! first close. The ledger must read those wants, or it refuses the period and the observer publishes no
 //! journal for a national game.
 //!
-//! `cargo test -p babylon-persistence --test national_recorded_labor -- --ignored --nocapture`
+//! The same closes hold what the money map says of a county: hours that a household's purchase or an idle machine
+//! ends stay where they ended.
+//!
+//! `cargo test -p babylon-persistence --test national_recorded_labor -- --nocapture`
 use babylon_bsl::structural_verbs::CollectingSink;
 use babylon_kernel::replay::{ReplaySeed, ReplaySessionId};
-use babylon_material_circuit::AccountId;
+use babylon_material_circuit::{AccountId, MaterialCatalog, MaterialCircuitState};
 use babylon_persistence::economic_catalog::{self, CapturedEconomicCatalog};
 use babylon_persistence::identity::CampaignId;
-use babylon_persistence::recorded_labor::RecordedLaborLedger;
+use babylon_persistence::recorded_labor::{
+    LaborDisposition, LaborNode, LaborReceiptFamily, RecordedLaborLedger, RecordedLaborPeriod,
+};
 use babylon_tick::material_world::{self, MaterialTickReceipts};
 use babylon_tick::replay_session::ReplayCommitDisposition;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use uuid::Uuid;
 
 /// Two closes: the second opens on the book the first closed, as a published game's does.
@@ -41,8 +46,61 @@ fn service_wants(period: u64, receipts: &MaterialTickReceipts) -> usize {
         .count()
 }
 
+/// The game's trades meet the losses that the money map keeps in a county, and nothing it has no word for. What a
+/// household buys beyond its need it buys at a shop of its own county, so the shop's county is where it's used.
+fn hours_end_where_the_money_map_says(
+    period: u64,
+    read: &RecordedLaborPeriod,
+    receipts: &MaterialTickReceipts,
+    (catalog, state): (&MaterialCatalog, &MaterialCircuitState),
+) {
+    let shops: BTreeMap<_, _> = catalog
+        .merchants
+        .iter()
+        .map(|row| (row.site_id, row.location))
+        .collect();
+    let homes: BTreeMap<_, _> = state
+        .final_demand_principals
+        .iter()
+        .map(|row| (row.id, row.location))
+        .collect();
+    let mut met = BTreeSet::new();
+    for edge in &read.edges {
+        let LaborNode::Sink { purpose } = edge.destination else {
+            continue;
+        };
+        let place =
+            babylon_recorded_labor::loss_place(edge.source, edge.destination, edge.receipt.family);
+        assert!(
+            place.is_some(),
+            "period {period}: {edge:?} ends nowhere the map knows"
+        );
+        if purpose == LaborDisposition::HouseholdConsumption
+            && edge.receipt.family == LaborReceiptFamily::LocalFulfillments
+        {
+            let sale = &receipts.local_fulfillments[edge.receipt.ordinal];
+            assert_eq!(
+                shops[&sale.retailer_site_id], homes[&sale.demand_principal_id],
+                "period {period}: {sale:?} crosses a county line"
+            );
+        }
+        met.insert((edge.source.kind(), edge.receipt.family));
+    }
+    for loss in [
+        ("site_stock", LaborReceiptFamily::LocalFulfillments),
+        ("work", LaborReceiptFamily::Handling),
+    ] {
+        assert!(met.contains(&loss), "period {period}: {loss:?} was not met");
+    }
+    if period > 1 {
+        assert!(
+            met.contains(&("equipment", LaborReceiptFamily::EquipmentWear)),
+            "period {period}: no machine stood idle"
+        );
+    }
+}
+
 #[test]
-#[ignore = "the national game's foundation and two closes, about two minutes"]
 fn the_stored_ledger_reads_the_national_game_s_first_closes() {
     let captured = CapturedEconomicCatalog::capture_national_campaign(
         economic_catalog::national_game_catalog_input(),
@@ -90,6 +148,12 @@ fn the_stored_ledger_reads_the_national_game_s_first_closes() {
                 panic!("the stored ledger refused period {period} of the national game: {error:?}")
             });
         assert_eq!(read.period, period);
+        hours_end_where_the_money_map_says(
+            period,
+            &read,
+            &receipts,
+            (&catalog, live.material().state()),
+        );
         assert_eq!(
             read.opening_recorded_micro_hours + read.direct_micro_hours,
             read.closing_recorded_micro_hours + read.released_micro_hours,

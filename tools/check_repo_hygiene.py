@@ -40,10 +40,8 @@ ALLOWED_TOP_LEVEL_DIRS: frozenset[str] = frozenset(
         ".agents",  # AGENTS.md cross-tool standard config
         ".claude",  # Claude Code project settings/agents
         ".codex",  # Codex worktree setup and shared Rust host policy (PER-286)
-        ".design-sync",  # claude.ai/design converter durable inputs
         ".github",
         ".mise",  # split Mise task modules loaded from the root config
-        ".understand-anything",
         "ai",  # Claude's owned tree: context yamls, decisions/ ADRs, scratch/
         "assets",
         "content",  # Authored campaign parameters captured by the native runtime (ADR258)
@@ -52,10 +50,8 @@ ALLOWED_TOP_LEVEL_DIRS: frozenset[str] = frozenset(
         "docker",
         "docs",
         "infra",  # babylon-infra git submodule (gitlink), separate infrastructure scope
-        "output",  # tracked delivery evidence: demo screenshots (spec-113 Living Map, ADR066)
         "project",  # long-horizon governance: programs/owner/execution/notes
         "reports",  # tracked audit evidence; run artifacts are gitignored
-        "results",  # gitignored output dir; tracked .gitkeep only
         "rust",  # in-tree Rust/Ratatui client workspace (raster cutover, Amendment AC/ADR150)
         "security",  # pip-audit expiring-ignores policy (program 15)
         "specs",

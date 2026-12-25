@@ -531,7 +531,7 @@ pub fn cash_rows(
 
 /// The counties' places (by label) and households (by name): the scope `domestic` of `economy_health`.
 pub struct Counties {
-    places: BTreeSet<String>,
+    pub places: BTreeSet<String>,
     households: BTreeSet<String>,
 }
 

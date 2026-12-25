@@ -1819,6 +1819,7 @@
         }
       ],
       "public_workplace_contact": false,
+      "reports_maintenance": true,
       "receipts": [],
       "resource_digest": [
         149,

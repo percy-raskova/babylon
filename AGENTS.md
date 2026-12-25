@@ -7,13 +7,19 @@ live boundary, and `docs/agents/governance.md` for contributor authority.
 
 ## Settled decisions come first
 
-Before you propose a design or ask the Director a question, search
-`ai/decisions/LEDGER.md` for the topic, read the record it points to, and
-check git history for an earlier implementation (the ledger's section 4 lists
-the deleting commits; read old code with `git show <commit>^:<path>`). Port or
-adapt settled work and cite it. Ask only what the ledger and history leave
-open, and say what you checked. Record a new ruling in the ledger in the same
-PR (ADRs are listed by `mise run decisions:ledger`).
+Before you propose a design or ask the Director a question, ask the record:
+
+```bash
+python3 tools/decisions.py about evictions     # what holds: the Director's rulings, then the designs
+python3 tools/decisions.py said evictions      # the Director's words
+python3 tools/decisions.py pending evictions   # what waits on open branches
+```
+
+Then check git history (section 4 of `ai/decisions/LEDGER.md` lists the deleting commits).
+Port settled work and cite it. Ask only what these leave open.
+
+Write a ruling down the hour it is given, in its own pull request (`decisions.py new ruling`). Never edit one in dev;
+write a later one that replaces it. An ADR needs its file alone: `LEDGER.md` and `index.yaml` are frozen.
 
 ## Babylon
 
@@ -37,7 +43,8 @@ ADR250's gate list stays as history in Linear's "Old plan" milestones. File new
 work under milestones 1 to 4.
 
 The Director's rulings of 2026-12-03 and 2026-12-17 (game length, god mode,
-the action grammar, scope for the 2027-01-08 checkpoint) are in the ledger.
+the action grammar, scope for the 2027-01-08 checkpoint) are in `ai/decisions/rulings/`.
+Version 0.6.0 carries every feature in work and the cards; the design book is `docs/gameplay/`.
 
 Read `CONSTITUTION.md` v4.6.0 before a change to game law. ADR221 maps its predecessors and preserves history. `ai/mantras.yaml` restates its orientation; where they differ, the Constitution governs.
 
@@ -189,5 +196,6 @@ Read `docs/agents/gotchas.md` for per-tick `WorldState.events`, graph round-trip
 
 ## Records
 
-Keep old ADRs and reports unchanged. Add an ADR for a new architecture decision.
+Never rewrite an old ADR or report. Add an ADR for a new architecture decision.
+A finished paper can leave the tree. [`docs/history.md`](docs/history.md) names the commit that still holds it.
 Linear owns status and tasks. Check source and executable evidence before claiming behavior.

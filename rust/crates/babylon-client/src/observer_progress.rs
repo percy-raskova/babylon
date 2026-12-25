@@ -1,5 +1,5 @@
 //! Elapsed wall time for acknowledged client lifecycle phases, never a forecast.
-use crate::observer::{ObservationContext, ObserverSession, SessionPhase};
+use crate::observer::{ObservationContext, ObserverSession, Perspective, SessionPhase};
 use babylon_persistence::identity::CampaignId;
 use babylon_persistence::runtime_session::RuntimeAdvanceStage;
 use bevy::prelude::*;
@@ -56,11 +56,23 @@ pub(crate) struct OperationProgress {
     started: Duration,
     seconds: u64,
     stage: Option<RuntimeAdvanceStage>,
+    /// The period that the full view shows. While the next one closes, that is the last one.
+    full_view: Option<u64>,
+    /// Whether an organizer's game is behind the full view, to go back to.
+    game_behind: bool,
     hidden: bool,
 }
+
+fn full_view(state: &ObserverSession) -> Option<u64> {
+    let context = state.context();
+    (context.perspective == Perspective::FullObserver).then_some(context.tick)
+}
+
 impl OperationProgress {
     fn observe(&mut self, state: &ObserverSession, now: Duration) {
         self.hidden = state.quit_requested;
+        self.full_view = full_view(state);
+        self.game_behind = state.organizer_enabled;
         let operation = Operation::current(state);
         if operation == self.operation {
             self.seconds = now.saturating_sub(self.started).as_secs();
@@ -115,7 +127,19 @@ impl OperationProgress {
             Operation::Reading(context) => format!("Opening period {}", context.tick),
             Operation::RefreshingOrganizer(_) => "Reading where we stand".into(),
         };
-        Some(format!("{phase} · {}s elapsed", self.seconds))
+        let elapsed = format!("{phase} · {}s elapsed", self.seconds);
+        Some(match (self.operation.as_ref()?, self.full_view) {
+            (Operation::Advancing { .. }, Some(0)) => {
+                format!("{elapsed} · This view still shows the opening")
+            }
+            (Operation::Advancing { .. }, Some(shown)) => {
+                format!("{elapsed} · This view still shows period {shown}")
+            }
+            (Operation::Reading(_), Some(_)) if self.game_behind => {
+                format!("{elapsed} · Press K to go back to your game")
+            }
+            _ => elapsed,
+        })
     }
 }
 
@@ -129,6 +153,7 @@ pub(crate) fn track(
     // Clock-only repaint must not rebuild the national economic projection.
     if state.quit_requested != progress.hidden
         || operation != progress.operation
+        || full_view(&state) != progress.full_view
         || (operation.is_some() && seconds != progress.seconds)
     {
         progress.observe(&state, time.elapsed());
@@ -197,7 +222,7 @@ mod tests {
             progress
                 .caption()
                 .expect("the fixture call `caption` succeeds for the authored inputs"),
-            "Period 1 begins · 7s elapsed"
+            "Period 1 begins · 7s elapsed · This view still shows the opening"
         );
         assert_eq!(state.durable_tick, 0);
         assert!(state.acknowledge(request, 1, Some("committed".into())));
@@ -248,7 +273,7 @@ mod tests {
                 progress
                     .caption()
                     .expect("the fixture call `caption` succeeds for the authored inputs"),
-                "Period 4 · The economy moves · 7s elapsed"
+                "Period 4 · The economy moves · 7s elapsed · This view still shows period 3"
             );
             let before = progress.caption();
             assert!(progress
@@ -283,6 +308,43 @@ mod tests {
                     .starts_with("Opening period"));
             }
         }
+    }
+
+    /// A player who opens the full view while a turn closes sees the last turn's, and is told so. The normal view says
+    /// nothing of it: the board belongs to the turn that is being played.
+    #[test]
+    fn the_full_view_says_which_period_it_shows_while_the_next_one_closes() {
+        let mut state = ObserverSession::new(CampaignId::from_uuid(Uuid::from_u128(7)));
+        state.set_perspective(Perspective::PlayerKnowledge);
+        state.ready(3, None);
+        assert!(state.installed(&state.context()));
+        let request = state.begin_advance().expect("the turn begins");
+        let mut progress = OperationProgress::default();
+        progress.observe(&state, Duration::from_secs(10));
+        progress.observe(&state, Duration::from_secs(12));
+        assert_eq!(
+            progress.caption().as_deref(),
+            Some("Period 4 begins · 2s elapsed")
+        );
+        state.set_perspective(Perspective::FullObserver);
+        progress.observe(&state, Duration::from_secs(13));
+        assert_eq!(
+            progress.caption().as_deref(),
+            Some("Period 4 begins · 3s elapsed · This view still shows period 3")
+        );
+        assert!(state.installed(&state.context()));
+        assert!(state.acknowledge(request, 4, None));
+        progress.observe(&state, Duration::from_secs(14));
+        assert_eq!(
+            progress.caption().as_deref(),
+            Some("Opening period 4 · 0s elapsed")
+        );
+        state.organizer_enabled = true;
+        progress.observe(&state, Duration::from_secs(15));
+        assert_eq!(
+            progress.caption().as_deref(),
+            Some("Opening period 4 · 1s elapsed · Press K to go back to your game")
+        );
     }
 
     #[test]

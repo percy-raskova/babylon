@@ -31,6 +31,6 @@ mod period;
 
 pub(super) use period::{join, recurring};
 use period::{monetary, offer_index, shrink, Result};
-pub(crate) use period::{validate_period, PeriodOrders};
+pub(crate) use period::{validate_joined, validate_period, PeriodOrders};
 
 use super::ProductionProjectionError;

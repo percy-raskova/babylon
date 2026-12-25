@@ -69,6 +69,15 @@ def test_distribution_contains_the_complete_pinned_statewide_authority(
     service = compose["services"]["babylon-pg"]
     assert (service["image"], service["pull_policy"]) == (IMAGE, "never")
     assert "build" not in service
+    # A day of play once wrote 17 GB of saves into the database's log. The log holds no parameter of
+    # a statement, and Docker keeps at most 30 MB of it.
+    assert service["logging"] == {
+        "driver": "json-file",
+        "options": {"max-size": "10m", "max-file": "3"},
+    }
+    settings = (destination / "distribution/postgresql.conf").read_text().splitlines()
+    assert "log_parameter_max_length = 0" in settings
+    assert "log_parameter_max_length_on_error = 0" in settings
     assert not list(destination.rglob("Dockerfile"))
     assert json.loads((destination / "release.json").read_text())["database_image"] == IMAGE
     assert (destination / "docker/database-image.tar.gz").read_bytes() == (

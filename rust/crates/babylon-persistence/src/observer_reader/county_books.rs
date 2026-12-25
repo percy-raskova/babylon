@@ -6,7 +6,7 @@
 
 use super::class_graph;
 use super::{ObserverEconomyError, ObserverEconomyReader};
-use crate::economic_content::EconomicContentHandle;
+use crate::economic_catalog::CapturedEconomicCatalog;
 use crate::identity::CampaignId;
 use crate::national_economy::grain::{
     CapturedCatchment, ContributionDestination, CountyContribution,
@@ -59,16 +59,12 @@ impl CountyBooks {
     }
 }
 
-/// The books of the opening in `content`.
+/// The books of the opening in `capture`.
 pub(super) fn of_opening(
-    content: &EconomicContentHandle,
+    capture: &CapturedEconomicCatalog,
 ) -> Result<CountyBooks, ObserverEconomyError> {
-    let witness = content
-        .foundation()
-        .graph_foundation()
-        .content_bundle()
-        .economic_catalog()
-        .and_then(|catalog| catalog.national_generation())
+    let witness = capture
+        .national_generation()
         .ok_or(ObserverEconomyError::ScenarioMismatch)?;
     rows(&witness.catchments, &witness.counties)
         .and_then(CountyBooks::of)
@@ -116,7 +112,7 @@ impl ObserverEconomyReader {
         self.with_statement_source(campaign, tick, |transaction, expected| {
             let frame = (campaign, tick, foundation, tick_hash);
             let (_, hash) = class_graph::authenticated_period(transaction, frame, expected)?;
-            Ok((of_opening(expected)?, Some(hash)))
+            Ok((of_opening(expected.economic_catalog())?, Some(hash)))
         })
     }
 }

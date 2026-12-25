@@ -19,9 +19,9 @@ live says why, names the Linear issue that wires it in, and says when.
    `:member NodeType/HOUSEHOLD`, whose name holds the word nation) before the nationalism guard
    ships as a `live` or `god-mode` row `feature/nationalism-guard` (ADR171 OQ9, ADR366 R8; the guard is defined in ADR367).
 
-The gate also runs `mise run check:decisions-ledger`, which fails when the generated ADR
-table in `ai/decisions/LEDGER.md` no longer matches `ai/decisions/index.yaml`. Fix it with
-`mise run decisions:ledger`. That check is fast, so it runs on every commit.
+The gate also runs `mise run check:decisions`, which fails when a ruling lacks her words, names a
+record that does not exist, or repeats words that another ruling holds. It takes a second, so it
+runs on every commit.
 
 ## The floating ratchet
 

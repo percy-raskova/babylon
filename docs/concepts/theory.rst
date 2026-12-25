@@ -171,8 +171,9 @@ Evidence and Source Ledger
 
 .. vale ste.UnapprovedWords = YES
 
-This ledger lists two supplied external PDF artifacts. The repository contains
-the clipping. A local mirror can supply the 1935 chapter. None grants executable
+This ledger lists two supplied external PDF artifacts and one clipping. The
+repository does not contain them. The ledger gives the web address of the
+clipping. A local mirror can supply the 1935 chapter. None grants executable
 authority.
 
 .. vale off
@@ -219,14 +220,14 @@ Edition: supplied clipping; mixed-admissibility source
 sha256: 373c2b594f932cbc7fcf590a784e6b48b9031a9bf7363e9b33a58fdc074454b1
 Evidence class: Observed
 Executable authority: false
-Availability: repository_file
-Repository path: ai/_inbox/archive/theory-of-the-party-ill-will.md
+Availability: supplied_external_artifact
+Source URL: https://illwill.com/theory-of-the-party
 Scope: Retains only bounded observations about situated practice when
 independently corroborated by permitted book findings. Cannot authorize
 organization kinds, party relations, or mechanics.
-Anchor: repository lines 30-42
+Anchor: clipping lines 30-42
 Admissibility: bounded_with_independent_corroboration
-Quarantined ranges: repository lines 44-46; repository lines 74-130
+Quarantined ranges: clipping lines 44-46; clipping lines 74-130
 Corroborating findings: H8; W10; W20; W36; W37; W39; W40; W45; W62-W65
 
 .. vale on

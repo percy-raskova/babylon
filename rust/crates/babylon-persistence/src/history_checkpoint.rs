@@ -15,7 +15,7 @@ mod checkpoint;
 mod tests;
 
 pub(crate) use checkpoint::{
-    digest, next_checkpoint, HistoryCheckpoint, LookupChains, NextCheckpoint,
+    checkpoint_bytes, digest, orders_after, HistoryCheckpoint, LookupChains,
 };
 #[cfg(test)]
 pub(crate) use checkpoint::{

@@ -35,6 +35,15 @@ The runtime refuses a new game if a mod file:
 The game engine owns some fields, such as the company portfolio and staffing
 fields. A mod that writes one of these fields fails when the game founds.
 
+A rule that writes a fraction into an `int` field, or a number below zero into
+an `int extensive` one, stops the turn and names the field. Round the number
+first.
+
+In a loop such as `(fold sum (nodes NodeType/REGION) …)`, read the element's
+field with `(field-of it region/…)`. A name from `bindings` holds the number of
+the node the rule runs on, so the runtime refuses it inside a loop over that
+same type.
+
 A mod adds rules only. It cannot declare fields, change a shipped rule or
 remove one.
 

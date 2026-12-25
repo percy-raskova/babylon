@@ -4,6 +4,7 @@ use crate::michigan_content::MichiganContentPreset;
 use crate::michigan_material::MichiganDeliveryPreset;
 use crate::michigan_material::MichiganMaterialCatalog;
 use crate::money_journal::GameRecords;
+use crate::observer_reader::GameViews;
 use crate::{material_storage, CommittedTickReceipt};
 use babylon_bsl::structural_verbs::CollectingSink;
 use babylon_practice_contract::OrderedPracticeActionBatch;
@@ -34,6 +35,7 @@ fn runtime() -> DurableMaterialRuntime {
     let lookup_chain = material_storage::initial_lookup_chain(&lookup)
         .expect("the opening register builds its first lookup chain");
     let records = GameRecords::of(&foundation, true);
+    let views = GameViews::of(None, foundation.initial_register());
     DurableMaterialRuntime {
         config: Config::new(),
         campaign: CampaignId::from_uuid(Uuid::nil()),
@@ -51,6 +53,7 @@ fn runtime() -> DurableMaterialRuntime {
         history: None,
         decision: None,
         records,
+        views,
     }
 }
 

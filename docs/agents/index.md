@@ -23,7 +23,7 @@ Content-oriented catalog of all agent-facing documentation. Updated after every 
 
 ## Decisions
 
-- [Decisions ledger](../../ai/decisions/LEDGER.md) — every settled ruling, one line each, and where deleted implementations live in git history. Search it before proposing a design or asking the Director.
+- `python3 tools/decisions.py about <topic>` — what was decided, in whose words, and what carries it. Ask it before you propose a design or ask the Director. [The old ledger](../../ai/decisions/LEDGER.md) is frozen; its section 4 says where deleted implementations live in git history.
 
 ## Specifications
 
@@ -32,7 +32,7 @@ Content-oriented catalog of all agent-facing documentation. Updated after every 
 
 ## AI State
 
-- Decisions: `ai/decisions/LEDGER.md` (ADR records in `ai/decisions/`)
+- Decisions: `ai/decisions/` (a file for each ruling and each ADR)
 - Plan and status: Linear project P-PER-1
 - State: `ai/state.yaml` (historical evidence only)
 

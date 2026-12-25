@@ -9,29 +9,38 @@ import os
 import subprocess
 from pathlib import Path
 
-# The nightly database shard that runs each live test source, and the journal's for its own code. A pull
-# request that edits one runs its shard; every other pull request to dev keeps the smoke alone.
+# The nightly database shard that runs each live test source. A pull request that edits one runs its
+# shard; every other pull request to dev keeps the smoke alone. The money journal's own code counts too:
+# only its shard runs the queries behind the money map.
 _PERSISTENCE = "rust/crates/babylon-persistence/"
 LIVE_TEST_SHARDS = {
     f"{_PERSISTENCE}src/runtime.rs": "runtime",
     f"{_PERSISTENCE}src/runtime/live_tests/city_pd_atomic.rs": "city_pd_atomic",
     f"{_PERSISTENCE}src/archive_revision/worker/live_tests/": "archive",
-    f"{_PERSISTENCE}src/money_journal/": "money_journal",
     f"{_PERSISTENCE}tests/observer_material_live/organizer.rs": "organizer",
     f"{_PERSISTENCE}tests/observer_material_live/state_opponent_history.rs": "city_pd_history",
     f"{_PERSISTENCE}tests/observer_material_live/state_opponent_nonwitness.rs": "city_pd_nonwitness",
+    f"{_PERSISTENCE}src/money_journal": "money_journal",
+    f"{_PERSISTENCE}tests/observer_material_live/money_journal": "money_journal",
+    f"{_PERSISTENCE}tests/observer_material_live/payment_flows.rs": "money_journal",
+    f"{_PERSISTENCE}tests/observer_material_live/recorded_labor.rs": "money_journal",
     f"{_PERSISTENCE}tests/reader_role_live": "reader",
     "rust/crates/babylon-client/tests/dossier_cli_live": "client",
 }
 
 
+# Finished plans, specifications and reports, whatever their file type.
+HISTORY = ("reports/", "project/", "specs/", "openwiki/", "design/mockups/", ".design-sync/", "ai/")
+
+
 def live_shards(paths: list[str]) -> list[str]:
-    """The shards whose own tests these paths edit, in the table's order."""
-    return [
+    """The shards whose own tests these paths edit, each once, in the table's order."""
+    edited = (
         shard
         for source, shard in LIVE_TEST_SHARDS.items()
         if any(path.startswith(source) for path in paths)
-    ]
+    )
+    return list(dict.fromkeys(edited))
 
 
 def scope(paths: list[str], *, full: bool) -> dict[str, bool]:
@@ -71,6 +80,9 @@ def scope(paths: list[str], *, full: bool) -> dict[str, bool]:
             path.endswith((".png", ".jpg", ".jpeg", ".webp", ".pdf"))
         ):
             continue
+        elif path.startswith(HISTORY) and not path.startswith("ai/decisions/"):
+            # No Rust source, content or database test reads these. Some Python tests do.
+            selected["python"] = True
         else:
             selected = dict.fromkeys(selected, True)
     return {"full": full, **selected}
@@ -153,8 +165,16 @@ def main() -> None:
             "city_pd_atomic",
             "city_pd_history",
             "city_pd_nonwitness",
+            "money_journal",
         ]
-    outputs = {**plan, "plan": json.dumps(plan), "pg-matrix": json.dumps({"focus": focus})}
+    # A merge has its pull request's tree, which ran every test but the slow ones: here those run too.
+    every_rust_test = full or event_name == "push"
+    outputs = {
+        **plan,
+        "every-rust-test": every_rust_test,
+        "plan": json.dumps(plan),
+        "pg-matrix": json.dumps({"focus": focus}),
+    }
     with Path(os.environ["GITHUB_OUTPUT"]).open("a") as output:
         for key, value in outputs.items():
             output.write(f"{key}={json.dumps(value) if isinstance(value, bool) else value}\n")

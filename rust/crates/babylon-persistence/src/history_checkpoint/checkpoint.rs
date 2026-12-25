@@ -2,15 +2,15 @@
 
 use crate::production_projection::history::{Delivery, FinalOrder, FinalTotals, OrderHistory};
 use crate::production_projection::lifecycle;
-use crate::production_projection::ProductionProjectionError;
+use crate::production_projection::CompletedPeriod;
 use babylon_kernel::content_digest;
 use babylon_material_circuit::{
     FinalDemandOrder, FinalDemandPrincipalId, GoodId, MaterialCatalog, MaterialCircuitState,
     OrderId, RouteId, SiteId, UnitId,
 };
 use babylon_tick::material_replay::IdentifiedMaterialTick;
-use babylon_tick::material_world;
-use babylon_tick::material_world::{MaterialTickReceipts, PreparedMaterialWorld};
+use babylon_tick::material_world::MaterialTickReceipts;
+use std::borrow::Borrow;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Exact domain and version of the stored history checkpoint.
@@ -45,7 +45,7 @@ pub(crate) enum HistoryCheckpointError {
 
 /// The state a full observer fold carries forward after one committed period, beyond the
 /// period's own register and receipts.
-pub(crate) struct HistoryCheckpoint {
+pub(crate) struct HistoryCheckpoint<Orders = OrderHistory> {
     /// The completed period this fold ends at.
     pub(crate) resolve_tick: u64,
     /// The campaign's composite material foundation.
@@ -55,16 +55,16 @@ pub(crate) struct HistoryCheckpoint {
     /// The previous period's storage lookup chain.
     pub(crate) previous_lookup_chain: [u8; 32],
     /// The order history after the period.
-    pub(crate) orders: OrderHistory,
+    pub(crate) orders: Orders,
 }
 
-impl HistoryCheckpoint {
+impl<Orders: Borrow<OrderHistory>> HistoryCheckpoint<Orders> {
     /// Encode the canonical bytes. Maps are written in their key order.
     ///
     /// # Errors
     /// Refuses a checkpoint whose bytes pass [`MAX_HISTORY_CHECKPOINT_BYTES`].
     pub(crate) fn encode(&self) -> Result<Vec<u8>, HistoryCheckpointError> {
-        let orders = &self.orders;
+        let orders = self.orders.borrow();
         let mut bytes = Vec::new();
         bytes.extend_from_slice(DOMAIN);
         bytes.extend_from_slice(&self.resolve_tick.to_be_bytes());
@@ -103,7 +103,9 @@ impl HistoryCheckpoint {
         }
         Ok(bytes)
     }
+}
 
+impl HistoryCheckpoint {
     /// Decode exact canonical bytes for the named period and foundation.
     ///
     /// # Errors
@@ -201,76 +203,40 @@ pub(crate) struct LookupChains {
     pub(crate) current: [u8; 32],
 }
 
-/// What a commit stores beside a candidate period: the order history after it and the bytes of
-/// its checkpoint.
-pub(crate) struct NextCheckpoint {
-    /// Absent when the previous history is unknown or the fold refuses.
-    pub(crate) orders: Option<OrderHistory>,
-    /// Absent with the history, or when the bytes pass their bound.
-    pub(crate) bytes: Option<Vec<u8>>,
-}
-
-/// Fold the candidate period into the previous period's order history exactly as the observer's
-/// replay does, and encode its checkpoint. A refusal yields no checkpoint and never refuses the
-/// period: the period then commits as before, and observers replay it.
-pub(crate) fn next_checkpoint(
+/// The order history after a closing period whose orders are joined: the previous period's, with this one folded in
+/// exactly as the observer's replay does: the single lifecycle validator, then the order index. `None` where the
+/// previous one is unknown or the fold refuses, which never refuses the period: it then commits without a
+/// checkpoint, and observers replay it.
+pub(crate) fn orders_after(
     previous: Option<&OrderHistory>,
     catalog: &MaterialCatalog,
     prior: &MaterialCircuitState,
-    material: &PreparedMaterialWorld,
+    current: &MaterialCircuitState,
+    receipts: &MaterialTickReceipts,
+    period: &CompletedPeriod,
+) -> Option<OrderHistory> {
+    let period = period.orders();
+    let mut orders = previous?.clone();
+    lifecycle::validate_joined(catalog, prior, current, receipts, period).ok()?;
+    orders.record(catalog, prior, period).ok()?;
+    Some(orders)
+}
+
+/// The bytes of a closing period's checkpoint. `None` where they pass their bound.
+pub(crate) fn checkpoint_bytes(
+    orders: &OrderHistory,
     identity: &IdentifiedMaterialTick,
     chains: LookupChains,
-) -> NextCheckpoint {
-    let none = || NextCheckpoint {
-        orders: None,
-        bytes: None,
-    };
-    let Some(mut orders) = previous.cloned() else {
-        return none();
-    };
-    let Ok(receipts) = material_world::decode_material_receipts(material.receipt_bytes()) else {
-        return none();
-    };
-    if fold_period(
-        &mut orders,
-        catalog,
-        prior,
-        material.register().state(),
-        &receipts,
-    )
-    .is_err()
-    {
-        return none();
-    }
-    drop(receipts);
-    let checkpoint = HistoryCheckpoint {
+) -> Option<Vec<u8>> {
+    HistoryCheckpoint {
         resolve_tick: identity.resolve_tick(),
         foundation_digest: identity.foundation_digest(),
         lookup_chain: chains.current,
         previous_lookup_chain: chains.previous,
         orders,
-    };
-    let bytes = checkpoint.encode().ok();
-    NextCheckpoint {
-        orders: Some(checkpoint.orders),
-        bytes,
     }
-}
-
-/// Fold one committed period into the order history exactly as the observer's replay does:
-/// the single lifecycle validator, then the order index.
-///
-/// # Errors
-/// Returns the validator's or the index's refusal; the history is then unusable.
-fn fold_period(
-    orders: &mut OrderHistory,
-    catalog: &MaterialCatalog,
-    prior: &MaterialCircuitState,
-    current: &MaterialCircuitState,
-    receipts: &MaterialTickReceipts,
-) -> Result<(), ProductionProjectionError> {
-    let period = lifecycle::validate_period(catalog, prior, current, receipts)?;
-    orders.record(catalog, prior, &period)
+    .encode()
+    .ok()
 }
 
 fn put_count(bytes: &mut Vec<u8>, count: usize) -> Result<(), HistoryCheckpointError> {

@@ -15,7 +15,7 @@ mod adjusted_tests;
 #[path = "staffing/projection.rs"]
 mod projection;
 
-pub(crate) use projection::project_staffing_accounts;
 use projection::{integer, Result, Stocks};
+pub(crate) use projection::{is_staffing, project_staffing_accounts};
 
 use super::ProductionProjectionError;

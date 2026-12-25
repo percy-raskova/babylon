@@ -17,7 +17,7 @@ pub const MAX_IDENTITY_SECTION_BYTES: usize = 67_108_864;
 pub const MAX_GOVERNANCE_UTF8_BYTES: usize = 4_194_304;
 /// Maximum bytes in one intrinsic identity shared by fuel and replay identity.
 pub(crate) const MAX_INTRINSIC_IDENTITY_BYTES: usize = 96;
-const MAX_EXACT_BINARY64_INTEGER: f64 = 9_007_199_254_740_992.0;
+pub(crate) const MAX_EXACT_BINARY64_INTEGER: f64 = 9_007_199_254_740_992.0;
 
 /// One grammar violation in the shared intrinsic identity validator.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

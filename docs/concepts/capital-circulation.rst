@@ -267,7 +267,7 @@ signals can be consumed separately or combined by downstream systems.
 See Also
 --------
 
-- :doc:`/reference/circulation-system` -- API reference for all types and functions
+- ``circulation-system`` -- API reference for all types and functions
 - :doc:`/concepts/volume-i-theory` -- Volume I: production of surplus value
 - :doc:`/concepts/imperial-rent` -- Imperial rent and unequal exchange
 - :doc:`/concepts/reproductive-labor` -- Department III and shadow labor

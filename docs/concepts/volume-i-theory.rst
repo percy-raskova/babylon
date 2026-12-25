@@ -324,7 +324,7 @@ dynamics of accumulation.
 See Also
 --------
 
-- :doc:`/reference/volume-i-production` — Data types, formulas, and parameters
+- ``volume-i-production`` — Data types, formulas, and parameters
 - :doc:`/concepts/imperial-rent` — How imperial rent extracts from periphery
 - :doc:`/concepts/survival-calculus` — How material conditions drive action
 - :doc:`/concepts/george-jackson-model` — Consciousness bifurcation dynamics

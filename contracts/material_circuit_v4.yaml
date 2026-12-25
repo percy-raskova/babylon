@@ -775,12 +775,12 @@ market_clearing:
     place each household has the part that it has of the people looking there, by largest remainder, and so has each
     workplace whose people it stands among; a workplace takes on those of its own people who have a part, and one
     that still lacks hands, the highest wage first, then the one that lacks most, then site order, takes whole
-    persons from the other workplaces' people, each household by the part it has left: those that no record of
-    layoffs covers first, then the covered by the periods since they were laid off, the newest first; how many a
-    place employs is what its workplaces ask for, as far as its people go; a person moved joins the host's member of
-    their household for good, both labor forces change, and the move is a receipt
-    (PlaceMove); the record of layoffs advances as if a covered person who left were hired back by the member they
-    left and an uncovered one had left its reserve before the decision; the staffing that does not ask for the rule
+    persons from the other workplaces' people, each household by the part it has left; of the people of one
+    household on one list, those its own workplace takes on and those another does are each time, by largest
+    remainder, the part that the uncovered and each period's laid off have of the list, so a record of layoffs
+    decides nothing; how many a place employs is what its workplaces ask for, as far as its people go; a person moved
+    joins the host's member of their household for good, both labor forces change, and the move is a receipt
+    (PlaceMove); the record of layoffs loses whoever found work, there or elsewhere; the staffing that does not ask for the rule
     refuses a catalog that does, and the place staffing refuses one that does not
   ADR314_bound: >-
     when a catalog asks for HiringWithinMeans, at the close after the next period's plans and prices, each workplace

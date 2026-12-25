@@ -64,6 +64,12 @@ fn asked(closed: &MaterialCircuitTransition) -> (u64, u64, u64) {
     )
 }
 
+/// Owners who ask for more than a machine earns at 3 a unit, which is over 100% a year.
+const ASKING: GrowthTerms = GrowthTerms {
+    least_yearly_return_bps: 20_000,
+    ..TERMS
+};
+
 /// What the business did with its money, if the rule judged it.
 fn used(closed: &MaterialCircuitTransition) -> Option<MoneyUseReceipt> {
     let mut uses = closed.adjustments.iter().filter_map(|row| match row {
@@ -81,9 +87,13 @@ fn a_business_says_what_it_did_with_its_money_and_why() {
     assert_eq!(row.chosen, MoneyUse::Grow);
     assert!(row.machine_yearly_bps >= 500 && row.size_after > row.size_before);
     assert_eq!(row.step_yearly_bps, None, "it has no range to step along");
+    let row = used(&closed(&selling_at(3, Some(ASKING)))).expect("the rule judged it");
+    assert_eq!(row.chosen, MoneyUse::LetGo);
+    assert!((0..20_000).contains(&row.machine_yearly_bps) && row.size_after < row.size_before);
+    // One that would lose money: it has all of its machines, and none has worn out yet.
     let row = used(&closed(&selling_at(2, Some(TERMS)))).expect("the rule judged it");
     assert_eq!(row.chosen, MoneyUse::LetGo);
-    assert!(row.machine_yearly_bps < 500 && row.size_after < row.size_before);
+    assert!(row.machine_yearly_bps < 0 && row.size_after == row.size_before);
     let mut idle = selling_at(3, Some(TERMS));
     idle.installed = 10;
     idle.replacement_target = 10;
@@ -158,10 +168,10 @@ fn worn_machines_are_replaced_where_they_pay_and_go_where_they_do_not() {
 #[test]
 fn no_more_go_than_the_share() {
     let mut world = selling_at(
-        2,
+        3,
         Some(GrowthTerms {
             most_let_go_bps: 0,
-            ..TERMS
+            ..ASKING
         }),
     );
     world.cohorts = vec![(1, 2), (1, 300)];
@@ -169,14 +179,27 @@ fn no_more_go_than_the_share() {
 }
 
 #[test]
+fn a_business_whose_next_machine_would_lose_money_replaces_none_whatever_the_share() {
+    let mut world = selling_at(
+        2,
+        Some(GrowthTerms {
+            most_let_go_bps: 0,
+            ..TERMS
+        }),
+    );
+    world.cohorts = vec![(1, 2), (1, 300)];
+    assert_eq!(asked(&closed(&world)), (0, 0, 0));
+}
+
+#[test]
 fn the_money_of_machines_let_go_goes_back_to_the_owner() {
-    // Its two machines, at 20 each, earn nothing: all go or none does. A year wears out a few dollars of them.
+    // Its two machines, at 20 each, earn less than their owner asks: all go or none does. A year wears out a few dollars of them.
     let pays = |most_let_go_bps, cash| {
         let mut world = selling_at(
-            2,
+            3,
             Some(GrowthTerms {
                 most_let_go_bps,
-                ..TERMS
+                ..ASKING
             }),
         );
         world.cash = cash;

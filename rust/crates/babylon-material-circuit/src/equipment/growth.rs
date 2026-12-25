@@ -11,6 +11,7 @@
 //!   times;
 //! - where a machine earns less, or more stand idle than in usual times, it lets machines that wear out go, no more a turn than the policy's
 //!   share, and replaces the rest as before;
+//! - where a machine would lose money over a year, it buys none and runs down;
 //! - else it replaces what wears out, as before.
 //!
 //! What it aims at is saved for before the owners are paid (`fund`), so the owners get what no machine would earn
@@ -347,6 +348,16 @@ pub(super) fn steer(terms: GrowthTerms, yearly: i128, standing: &Standing) -> Re
             } else {
                 MoneyUse::Keep
             }),
+        });
+    }
+    if yearly < 0 {
+        // It would lose money: none is bought, and the business runs down with those it has.
+        return Ok(Aim {
+            target: 0,
+            replacement: 0,
+            size: installed.min(size),
+            step: None,
+            weighed: weighed(MoneyUse::LetGo),
         });
     }
     Ok(Aim {
@@ -689,6 +700,22 @@ mod tests {
                 (aim(9_975, 9_975, 9_975), MoneyUse::LetGo)
             );
         }
+    }
+
+    #[test]
+    fn a_business_whose_next_machine_would_lose_money_buys_none_and_runs_down() {
+        for sold in [false, true] {
+            let losing = standing(10_000, 9_900, 9_900, sold);
+            assert_eq!(steer(-1, &losing), (aim(0, 0, 9_900), MoneyUse::LetGo));
+            // One that covers its wear and no more still replaces all but its share.
+            assert_eq!(
+                steer(0, &losing),
+                (aim(9_975, 9_975, 9_975), MoneyUse::LetGo)
+            );
+        }
+        // Machines ordered before that came past its size do not raise it.
+        let more = standing(9_000, 9_100, 9_000, true);
+        assert_eq!(steer(-1, &more), (aim(0, 0, 9_000), MoneyUse::LetGo));
     }
 
     #[test]

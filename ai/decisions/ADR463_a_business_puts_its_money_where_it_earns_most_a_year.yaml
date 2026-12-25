@@ -51,10 +51,14 @@ ADR463_a_business_puts_its_money_where_it_earns_most_a_year:
 
     R3. Where a machine earns less, or more stand idle than in usual times,
     the business lets machines that wear out go and replaces the rest.
+    Where a machine would lose money over a year, it buys none and runs
+    down, as ADR314 A19 has it: "A workplace that earns less than its
+    owner's other uses gets no new machines and runs down." Between that and
+    the least return the share of R4 slows the fall.
 
     R4. Both are capped: past what its plan runs, a business adds no more
-    than one share of its machines a turn, and it lets no more than another
-    share go. Machines its plan is short of are not capped: where a machine
+    than one share of its machines a turn, and where a machine still covers
+    its wear it lets no more than another share go. Machines its plan is short of are not capped: where a machine
     earns the least return it asks for all of them at once, as before this
     rule, and its free money is the only bound. Where a share is
     less than one machine, that part of the turns has one, each business in
@@ -139,6 +143,16 @@ ADR463_a_business_puts_its_money_where_it_earns_most_a_year:
     ages, has the gap at 3.4 in 100 over the periods 75 to 84 and 1.3 over
     95 to 104.
 
+    NONE WHERE A MACHINE WOULD LOSE MONEY (R3). Until 2026-12-25 such a
+    business still replaced all but the share of R4. Two games from one
+    start (national-tick, 80 periods, fifty ages, nobody acting) differ in
+    that alone. At the 80th period 159.4 million are at work in the counties
+    with none bought and 156.7 with the share, 2977 and 2976 abroad, and the
+    worst thirteen periods lose 2.4 in 100 against 2.9. Machines over all
+    are 4.7 in 100 fewer than at the open against 3.9, food 17 against 14,
+    and the trades' rates stand 45 points apart against 52. One pair does
+    not show that it adds jobs, only that it does not cost any.
+
     MONEY GOES WHERE IT EARNS MOST (the 76th period, national-tick, then
     tick-third). What a business earns in a year on the money it ties up: 43
     in 100 against 55, and 40 against 54. How far apart the trades are: 53
@@ -166,7 +180,8 @@ ADR463_a_business_puts_its_money_where_it_earns_most_a_year:
     - >-
       equipment/growth.rs a_machine_earns_its_margin_less_its_wear_on_all_the_money_it_ties_up,
       a_business_that_sold_out_adds_its_share_where_a_machine_pays,
-      a_business_whose_machines_do_not_pay_lets_a_share_go_and_no_more and
+      a_business_whose_machines_do_not_pay_lets_a_share_go_and_no_more,
+      a_business_whose_next_machine_would_lose_money_buys_none_and_runs_down and
       idle_machines_go_where_a_machine_pays_and_the_ones_a_plan_runs_stay
     - babylon-material-circuit tests/equipment_orders/growth.rs
     - babylon-persistence tests/support/machine_orders.rs, the readings of the long games above

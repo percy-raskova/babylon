@@ -78,6 +78,10 @@ const fn choice(reading: &MoneyUseReading) -> (&'static str, &'static str) {
             "It is changing to machines that save labor",
             "They earn more than another of the machines it has. It will need fewer hours for the same goods.",
         ),
+        MoneyUse::LetGo if reading.machine_yearly_bps < 0 => (
+            "It is running down",
+            "Another machine would lose money, so it buys none and wears out those it has.",
+        ),
         MoneyUse::LetGo => (
             "It is shrinking",
             "Another machine earns less than its owners ask, so they take the profit and some worn machines \
@@ -190,7 +194,16 @@ mod tests {
     }
 
     #[test]
-    fn a_business_that_loses_on_a_machine_is_shrinking() {
+    fn a_business_that_earns_too_little_on_a_machine_shrinks_and_one_that_loses_runs_down() {
+        let shrinking = text(&MoneyUseReading {
+            chosen: MoneyUse::LetGo,
+            machine_yearly_bps: 0,
+            step_yearly_bps: None,
+            size_after: 199,
+            wanted: 0,
+            ..GROWING
+        });
+        assert_eq!(shrinking[0], "It is shrinking");
         let rows = text(&MoneyUseReading {
             chosen: MoneyUse::LetGo,
             machine_yearly_bps: -55,
@@ -199,7 +212,7 @@ mod tests {
             wanted: 0,
             ..GROWING
         });
-        assert_eq!(rows[0], "It is shrinking");
+        assert_eq!(rows[0], "It is running down");
         assert_eq!(rows[2], "Another machine earns a year  -0.6%");
         assert_eq!(rows.last().expect("rows"), "Machines it means to have  200");
     }

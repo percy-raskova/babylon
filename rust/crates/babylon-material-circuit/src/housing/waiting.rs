@@ -330,7 +330,7 @@ impl Book {
     }
 
     /// People took in as many households as `hours` allow: those outside first, then those in shelters.
-    pub(super) fn take_in(&mut self, hours: u64) {
+    fn take_in(&mut self, hours: u64) {
         let mut left = hours.checked_div(self.terms.after.host_hours).unwrap_or(0);
         let outside: Vec<u64> = self.groups.iter().map(|row| row.waiting.outside).collect();
         let from_outside = book::apportion(left, &outside);
@@ -345,9 +345,11 @@ impl Book {
         }
     }
 
-    /// The period closes for those without a home: a period more has gone by for each, records end, `out` of each
-    /// group were put out, and the shelters fill.
+    /// The period closes for those without a home: members take in people who found none in it, a period more has
+    /// gone by for each, records end, `out` of each group were put out, and the shelters fill.
     pub(super) fn wait_a_period(&mut self, out: &[u64]) {
+        let hours = std::mem::take(&mut self.taking_in);
+        self.take_in(hours);
         let after = self.terms.after;
         for (at, out) in out.iter().enumerate() {
             let tenants = self.rented(at);

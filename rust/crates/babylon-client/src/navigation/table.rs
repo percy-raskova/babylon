@@ -11,6 +11,15 @@ use super::place::Place;
 use super::snapshot::NavigationSnapshot;
 use super::state::{Launch, MapLevel, Overlay, Popover, Screen, TitleMenu, Workspace};
 
+/// A turn of the plate of the class workspace.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum PlateTurn {
+    /// To its next side.
+    Next,
+    /// To what ties the county to other places.
+    Ties,
+}
+
 /// The next state values of one allowed transition. A field left `None` stays as Bevy leaves it.
 ///
 /// Entering a state gives its sub-states their defaults, so a move that
@@ -25,8 +34,8 @@ pub(super) struct Move {
     pub(super) popover: Option<Popover>,
     pub(super) place: Option<Place>,
     pub(super) map_level: Option<MapLevel>,
-    /// Whether the plate of the class workspace turns over.
-    pub(super) turn_plate: bool,
+    /// How the plate of the class workspace turns.
+    pub(super) plate: Option<PlateTurn>,
     /// Whether the session is keyed to the other view.
     pub(super) switch_view: bool,
 }
@@ -55,16 +64,26 @@ impl Move {
             popover: None,
             place: None,
             map_level: None,
-            turn_plate: false,
+            plate: None,
             switch_view: false,
         }
     }
 
-    /// Turns the plate over, where the class workspace takes input.
+    /// Turns the plate to its next side, where the class workspace takes input.
     fn turned_plate(position: NavigationSnapshot) -> Option<Self> {
         let shown = position.workspace() == Some(Workspace::Classes);
         (shown && position.world_takes_input()).then(|| Self {
-            turn_plate: true,
+            plate: Some(PlateTurn::Next),
+            ..Self::stay()
+        })
+    }
+
+    /// Enters the class workspace on the side of the ties, or turns its plate to them.
+    fn ties(position: NavigationSnapshot) -> Option<Self> {
+        let place = (position.workspace() != Some(Workspace::Classes)).then_some(Place::CLASSES);
+        position.world_takes_input().then(|| Self {
+            place,
+            plate: Some(PlateTurn::Ties),
             ..Self::stay()
         })
     }
@@ -235,6 +254,7 @@ pub(super) fn decide(
         },
         Navigate::OpenState(_) | Navigate::CloseState => map_level(position, intent),
         Navigate::TurnPlate => Move::turned_plate(position),
+        Navigate::ShowTies => Move::ties(position),
         Navigate::TogglePopover(_)
         | Navigate::ClosePopover
         | Navigate::ReplayInterfaceTour

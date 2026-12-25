@@ -412,7 +412,7 @@ fn balls(particles: &[Particle], depths: [f32; 3]) -> Vec<Ball> {
 }
 
 /// The first point of the spiral where a ball of `radius` covers none that stands.
-fn free_point(stood: &[(Vec2, f32)], radius: f32) -> Vec2 {
+pub(super) fn free_point(stood: &[(Vec2, f32)], radius: f32) -> Vec2 {
     let point = |step: u16| {
         let step = f32::from(step);
         Vec2::from_angle(step * TRY_TURN) * TRY_STEP * step.sqrt()

@@ -1669,28 +1669,11 @@ impl ObserverEconomyReader {
         ) -> Result<T, ObserverEconomyError>,
     ) -> Result<T, ObserverEconomyError> {
         self.with_statement_source(campaign, tick, |transaction, expected| {
-            let period = i64::try_from(tick).map_err(|_| ObserverEconomyError::TickAbsent)?;
-            if period == 0 {
-                return Err(ObserverEconomyError::TickAbsent);
-            }
-            let committed = transaction
-                .query_opt(
-                    "SELECT tick_content_hash FROM public.v_committed_tick_status_v1 \
-                     WHERE campaign_id = $1 AND resolve_tick = $2",
-                    &[campaign.as_uuid(), &period],
-                )
-                .map_err(|_| ObserverEconomyError::Database)?
-                .ok_or(ObserverEconomyError::TickAbsent)?;
-            let hash: [u8; 32] = committed
-                .try_get::<_, Vec<u8>>(0)
-                .ok()
-                .and_then(|bytes| bytes.try_into().ok())
-                .ok_or(REFUSED)?;
-            if michigan_economy::digest_hex(&expected.digest()) != foundation
-                || michigan_economy::digest_hex(&hash) != tick_hash
-            {
-                return Err(ObserverEconomyError::SourceChanged);
-            }
+            let (period, hash) = authenticated_period(
+                transaction,
+                (campaign, tick, foundation, tick_hash),
+                expected,
+            )?;
             let scope = expected.foundation_graph().scenario_scope();
             let graph = kept_graph(transaction, campaign, period, scope)?;
             let stored = county_rows(&graph, county)?;
@@ -1698,6 +1681,38 @@ impl ObserverEconomyReader {
             Ok((project(county, &stored, expected)?, Some(hash)))
         })
     }
+}
+
+/// The number and the tick identity of a closed period, once the frame `(campaign, tick, foundation, tick_hash)`
+/// is still the committed one.
+pub(super) fn authenticated_period(
+    transaction: &mut Transaction<'_>,
+    (campaign, tick, foundation, tick_hash): (CampaignId, u64, &str, &str),
+    expected: &EconomicContentHandle,
+) -> Result<(i64, [u8; 32]), ObserverEconomyError> {
+    let period = i64::try_from(tick).map_err(|_| ObserverEconomyError::TickAbsent)?;
+    if period == 0 {
+        return Err(ObserverEconomyError::TickAbsent);
+    }
+    let committed = transaction
+        .query_opt(
+            "SELECT tick_content_hash FROM public.v_committed_tick_status_v1 \
+             WHERE campaign_id = $1 AND resolve_tick = $2",
+            &[campaign.as_uuid(), &period],
+        )
+        .map_err(|_| ObserverEconomyError::Database)?
+        .ok_or(ObserverEconomyError::TickAbsent)?;
+    let hash: [u8; 32] = committed
+        .try_get::<_, Vec<u8>>(0)
+        .ok()
+        .and_then(|bytes| bytes.try_into().ok())
+        .ok_or(REFUSED)?;
+    if michigan_economy::digest_hex(&expected.digest()) != foundation
+        || michigan_economy::digest_hex(&hash) != tick_hash
+    {
+        return Err(ObserverEconomyError::SourceChanged);
+    }
+    Ok((period, hash))
 }
 
 /// The full reading of one county: [`aggregate`], with each named owner's company label.

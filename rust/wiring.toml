@@ -1015,6 +1015,16 @@ reason = "Where a person stands is the engine's reading of each household, which
 tracking = "PER-210"
 
 [[subsystem]]
+id = "feature/county-gates"
+kind = "feature"
+status = "god-mode"
+producer = "rust/crates/babylon-client/src/classes/ties_read.rs::web"
+consumer = "rust/crates/babylon-client/src/classes/web.rs::rebuild"
+effect = "The third side of the class plate, opened from the county panel of the World map, by a second press on a county or with G: a gate to each of the ten places the county pays and is paid by most, a gold line for the money and a teal one for the goods sent, and a press on a gate's name leads to that place (ADR522)."
+reason = "What another county is paid and sent is the engine's own record, which the organization has no way to know yet, so the known-only view says so in words."
+tracking = "PER-428"
+
+[[subsystem]]
 id = "feature/hypergraph-flow-arrows"
 kind = "feature"
 status = "live"

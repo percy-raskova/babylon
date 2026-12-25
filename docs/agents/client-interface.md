@@ -224,7 +224,13 @@ carry their names; `classes/callouts.rs` sets every other name at the side with 
 `classes/standing.rs` says what one reading holds and where each part goes, with no system in it, and
 `classes/wells.rs` draws it. A part is placed by a count and never by a force. Hang what you add under
 `WellsRoot`, which carries the scale, and name a group by its `Particle::id`: a new period replaces the
-parts, so an entity or an index does not last. `Navigate::TurnPlate` alone changes the side.
+parts, so an entity or an index does not last. `Navigate::TurnPlate` turns to the next side.
+
+**Its third side.** `ClassesPlate::Ties` shows what ties a place to every other (ADR522). `classes/ties.rs`
+holds the numbers, with no system in it, `classes/ties_read.rs` reads them (the payments first, the people
+after), and `classes/web.rs` draws the gates. `WebCounty` says whose web it is. To open the web of a county from another screen, send
+`ClassesCommand::Web`, or `ObserverCommand::CountyWeb` for the selected one. A county that shares its books
+opens as the place that holds them, so name it with `place_name` and never by the county alone.
 
 **Adding to a screen that already wears the look.** Use these pieces and bring no colour, border or
 painter of your own.

@@ -148,7 +148,6 @@ pub(super) fn recover_and_follow(
         "every committed period has identity-bound coverage"
     );
     store_own_periods(runtime, database, writer, &reader, campaign);
-    make_own_views(runtime, observer, campaign);
 }
 
 /// A game that plays the campaign goes on from the stored records and stores those of its own periods, with no
@@ -208,11 +207,16 @@ fn store_own_periods(
 
 /// A game that plays the campaign makes the full view of each period it closes, and readers find it as soon as the
 /// period is committed. The view is the one the save gives, on every page.
-fn make_own_views(runtime: &mut DurableMaterialRuntime, observer: &Config, campaign: CampaignId) {
+/// Only a national game makes its views, so `runtime` plays one, from its opening.
+pub(super) fn make_own_views(
+    runtime: &mut DurableMaterialRuntime,
+    observer: &Config,
+    campaign: CampaignId,
+) {
     let cache = std::env::temp_dir().join(format!("babylon-own-view-{}", std::process::id()));
     let views = SavedViews::at(cache.clone());
     runtime.make_own_views(Some(views.clone()));
-    for _ in 19..=20 {
+    for _ in 1..=2 {
         super::advance_material_period(runtime);
     }
     let started = Instant::now();
@@ -223,7 +227,7 @@ fn make_own_views(runtime: &mut DurableMaterialRuntime, observer: &Config, campa
         );
         thread::sleep(Duration::from_millis(20));
     }
-    super::saved_view::reads_as_the_save_does(&views, observer, campaign, 20);
+    super::saved_view::reads_as_the_save_does(&views, observer, campaign, 2);
     // Nothing is left for the publisher to save, and no other period's view stays.
     let reader = ObserverEconomyReader::connect(observer, ObserverVisibility::FullObserver)
         .expect("confined observer");
@@ -232,7 +236,7 @@ fn make_own_views(runtime: &mut DurableMaterialRuntime, observer: &Config, campa
         None
     );
     assert!(reader
-        .saved_view(&views, campaign, 19)
+        .saved_view(&views, campaign, 1)
         .expect("no file is damaged")
         .is_none());
     runtime.make_own_views(None);

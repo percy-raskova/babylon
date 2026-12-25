@@ -88,6 +88,7 @@ impl CompanyDirectory {
                     .iter()
                     .map(|r| key.row(Source::from(r))),
             )?;
+            count_opening_rows(batch.tx)?;
         }
         // A single ordered scan compares every recovered field, including share totals,
         // original carrying value, exact beneficial weights and the captured foundation.
@@ -107,6 +108,20 @@ impl CompanyDirectory {
             self.finances.claims.iter().map(|r| key.row(Claim::from(r))),
         )
     }
+}
+
+/// Count the opening's rows before they are read back, in the transaction that stores them. Until then the statistics
+/// know only the campaigns stored before this one, so `PostgreSQL` expects a single row of it and joins the views of the
+/// claims row by row: 9 minutes for the played country's 44,161 shares, where the first campaign of a database takes
+/// 5 seconds.
+fn count_opening_rows(tx: &mut Transaction<'_>) -> Result<(), JournalError> {
+    tx.batch_execute(
+        "ANALYZE babylon_state.site_principal_v1;
+         ANALYZE babylon_state.economic_company_v1;
+         ANALYZE babylon_state.economic_company_member_key_v1;
+         ANALYZE babylon_state.economic_company_original_share_v1",
+    )
+    .map_err(|_| JournalError::Database)
 }
 
 pub(in crate::money_journal) fn publish(

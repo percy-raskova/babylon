@@ -454,6 +454,7 @@ fn national_money_journal_matches_nonzero_source_and_sql_aggregation() {
     assert_eq!(cli["page"]["total"]["current"]["net_micros"], "0");
     let totals = assert_source_totals(&observer, &observer_config, campaign, &source, &expected);
     let mut owner = target.writer.connect(NoTls).expect("owner connection");
+    super::payment_flows::opening_rows_are_counted(&mut owner, campaign);
     movement_blocks::retained_money(&mut owner, campaign);
     check_reserve_payer_integrity(&mut owner, &observer, &writer, campaign);
     super::labor_storage_sql::national_descriptor_sources(&mut owner, campaign);

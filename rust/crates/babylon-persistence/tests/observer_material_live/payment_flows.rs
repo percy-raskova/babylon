@@ -1313,6 +1313,34 @@ fn alter_original_holding(owner: &mut Client, campaign: CampaignId) -> (i32, Str
     (row.get(0), row.get(1), row.get(2))
 }
 
+/// The publication that stores a campaign's opening counts its rows in the same transaction, so a second campaign in a
+/// database is planned as the first is. `last_analyze` leaves out what autovacuum does, which comes too late: it can't
+/// see the rows before the publication commits.
+pub(super) fn opening_rows_are_counted(owner: &mut Client, campaign: CampaignId) {
+    for table in [
+        "site_principal_v1",
+        "economic_company_v1",
+        "economic_company_member_key_v1",
+        "economic_company_original_share_v1",
+    ] {
+        let row = owner
+            .query_one(
+                "SELECT t.last_analyze IS NOT NULL,
+                        $2::text = ANY(s.most_common_vals::text::text[])
+                 FROM pg_catalog.pg_stat_user_tables t
+                 JOIN pg_catalog.pg_stats s ON (s.schemaname,s.tablename)=(t.schemaname,t.relname)
+                 WHERE t.schemaname='babylon_state' AND t.relname=$1::text::name AND s.attname='campaign_id'",
+                &[&table, &campaign.as_uuid().to_string()],
+            )
+            .expect("the table's statistics");
+        assert_eq!(
+            (row.get::<_, bool>(0), row.get::<_, Option<bool>>(1)),
+            (true, Some(true)),
+            "the publication counts the rows of {table}, and this campaign's are among them"
+        );
+    }
+}
+
 pub(super) fn check_company_rebuild(
     owner: &mut Client,
     observer: &ObserverEconomyReader,

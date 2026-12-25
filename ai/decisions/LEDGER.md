@@ -185,11 +185,15 @@ see how much.
 
 | ADR | Date | Status | Ruling | Later ADRs that supersede it in whole or part |
 | --- | --- | --- | --- | --- |
+| [ADR524](ADR524_money_and_work_lie_on_two_maps_over_each_other.yaml) | 2026-12-25 | accepted | The country's money lies as rivers and pools on one map and its goods and jobs on another under it, drawn from the period's own payments, books and staffing |  |
 | [ADR522](ADR522_a_county_has_gates_to_every_other.yaml) | 2026-12-24 | accepted | The class plate has a third side, where a county's money and goods go out through gates to every other place and a press on a gate leads there |  |
 | [ADR521](ADR521_three_counts_say_who_holds_the_county.yaml) | 2026-12-24 | accepted | Three counts say who holds the organization's county, shown on the World map and changing nothing |  |
 | [ADR520](ADR520_the_map_opens_a_state_and_goes_back.yaml) | 2026-12-24 | accepted | The World map shows the country by state, a press opens a state by county, and one step leads back |  |
 | [ADR500](ADR500_the_other_side_of_the_class_plate.yaml) | 2026-12-24 | accepted | The other side of the class plate shows where a county's people stand, who pulls them and who they work beside, and computes nothing of its own |  |
+| [ADR474](ADR474_no_raise_at_a_loss.yaml) | 2026-12-25 | accepted | A business that is losing money holds its pay, even when it cannot fill its hours |  |
+| [ADR473](ADR473_nobody_lives_where_nobody_was_counted.yaml) | 2026-12-24 | accepted | A place whose residents no source counts opens with nobody living there, so the Minor Outlying Islands have no households, workplaces or money |  |
 | [ADR472](ADR472_a_public_office_cuts_pay_when_its_public_body_left_it_short.yaml) | 2026-12-24 | accepted | A public office has no loss of its own to cut pay for; it cuts only where its public body paid less than its grants asked for |  |
+| [ADR471](ADR471_a_government_abroad_pays_its_own_prices_and_borrows_at_home.yaml) | 2026-12-24 | accepted | A government abroad opens with a budget at its own region's prices, borrows from its own businesses when it is short, and can hold a year of taxes against its debt |  |
 | [ADR470](ADR470_fuel_goes_by_pipe_and_reaches_every_place.yaml) | 2026-12-24 | accepted | Fuel and ore go by pipeline and tanker as well as by rail and barge, and into a place none of those reaches they go as ordinary freight |  |
 | [ADR468](ADR468_a_rule_reads_whose_number_it_says_and_counts_whole_people.yaml) | 2026-12-24 | accepted | A rule says whose number it reads inside a loop, an int field takes whole numbers alone, and nobody offers a question that no one may answer |  |
 | [ADR467](ADR467_a_saved_world_writes_each_name_once.yaml) | 2026-12-24 | accepted | A saved world writes each name once, so the game's graph takes under a sixth of the room it did and class rules and nation have space to grow |  |

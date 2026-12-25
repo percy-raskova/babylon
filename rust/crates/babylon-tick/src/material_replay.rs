@@ -613,7 +613,6 @@ impl MaterialBaseInputs<'_> {
         let aid_inputs = self.aid_inputs()?;
         let agency_inputs = self.agency_inputs(context.resolver)?;
         let collection_inputs = self.collection_inputs()?;
-        let previous = self.opening.company_portfolios();
         let selections = self.selections(graph, context)?;
         // The homes and the street economy as the rules of last period left them (ADR430, ADR490).
         let mut places = Places::open(graph, context, composition, self.catalog, self.opening)?;
@@ -629,13 +628,14 @@ impl MaterialBaseInputs<'_> {
                 aid: &aid_inputs,
                 collections: &collection_inputs,
                 agency: &agency_inputs,
-                previous,
+                previous: self.opening.company_portfolios(),
                 selections: &selections,
                 homes,
                 street,
                 standing: None,
                 limits: access.limits(),
                 grounds: farmland.grounds(),
+                kept_at: access.kept_at(),
                 food_aid: &food_aid,
             },
             orders.as_deref(),

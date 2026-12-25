@@ -5,6 +5,7 @@ mod company;
 mod cut;
 mod debt;
 pub(crate) mod follow;
+mod kept;
 pub use company::validate_company_distributions;
 pub(crate) use company::{validate_company_accounts, validate_company_policy};
 
@@ -29,7 +30,7 @@ pub use model::*;
 
 pub(crate) use bills::Drawn as BillsDrawn;
 pub use bills::{Bill, BillEvent, BillReceipt};
-pub use debt::room as debt_room;
+pub use debt::{bound as debt_bound, room as debt_room};
 pub use debt::{
     lending_floor, DebtBook, DebtClaim, DebtMemory, DebtOrder, DebtPeriod, PublicDebtBorrower,
     PublicDebtEvent, PublicDebtReceipt, PublicDebtTerms, DEBT_YEAR_PERIODS,

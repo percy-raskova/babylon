@@ -146,12 +146,13 @@ ADR392_a_rule_cuts_a_region_off:
     organizer's `member_assignment_hours`), a person takes 4 to win over (a
     contact and its answer), an arrest takes 8 (`detention_hours`). Two are
     Designed for play (Amendment AO):
-    - `police_bps` 400: four of every 100 hours of tax pay for police. It is
+    - `police_bps` 230: 2.3 of every 100 hours of tax pay for police. It is
       what sets when the first region leaves, and the Director chose the turn
-      (B10): near 45, where 200 gives 26. States and localities in the United
-      States spent the same 4% of their direct spending on police in 2021
-      (Urban Institute); police budgets for twelve regions would take a data
-      source the game does not hold.
+      (B10): near 45. It was 400 until governments abroad paid their way out
+      of their own taxes (ADR471). States and localities in the United States
+      spent 4% of their direct spending on police in 2021 (Urban Institute);
+      police budgets for twelve regions would take a data source the game does
+      not hold.
     - `opening_members_per_million` 1,000: where a movement opens (ADR334
       V5), one person in a thousand is in it. It gives every movement a start
       that can still fail; it claims no real organization's size; and nobody
@@ -224,6 +225,23 @@ ADR392_a_rule_cuts_a_region_off:
     45, and before 40 in 13 to 35 of 100. The Director asked for slower breaks,
     near 45. 350 sits nearer on average and lets more games break early, so
     400 stands (Designed).
+    SET AGAIN, 2026-12-24, with governments abroad that live on their own
+    taxes (ADR471), orders that turn away from a shut region (B12) and buyers
+    at home that turn to other makers, nobody acting.
+    - `police_bps` 230, first break: 34 (adjusted/tick-third), 47
+      (adjusted/tick-read) and 48 (adjusted/national-tick). India leaves first
+      in each. All six are gone by 41, 49 and 53: India's movement is the
+      largest, and the hours it sends carry most of the others. At turn 62,
+      155 to 158 million people are at work at home, against about 162 before
+      the first break.
+    - `police_bps` 300: 40 (adjusted/tick-third); none had left by 48
+      (adjusted/national-tick) and 47 (adjusted/tick-read).
+    Replaying the measured lives of those games with the same draws puts the
+    middle one's first break at 42 with 220 and at 47 with 230, so 230 stands
+    (Designed).
+    READ AGAIN, 2026-12-25, on the demand recorded again (ADR373 R4):
+    adjusted/tick-read breaks first at 47, Latin America and Africa south of
+    the Sahara together, then India and Mexico at 48. So 230 stands.
     With nobody acting every region goes in the end: a movement loses people
     only to arrests, and what wages do not bring back wins more a period than
     the police find, up to about 600. What would leave the end open is a

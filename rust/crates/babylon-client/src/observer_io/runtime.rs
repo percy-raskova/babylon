@@ -1520,7 +1520,7 @@ pub(crate) fn apply_presentation_command(
         ObserverCommand::Evidence => ui.evidence_open = !ui.evidence_open,
         // The Classes plugin reads the same messages and opens its workspace; the shell's
         // own state does not change.
-        ObserverCommand::Classes | ObserverCommand::CountyWeb => {}
+        ObserverCommand::Classes | ObserverCommand::Circulation | ObserverCommand::CountyWeb => {}
         _ => unreachable!("transport commands are applied before presentation dispatch"),
     }
 }

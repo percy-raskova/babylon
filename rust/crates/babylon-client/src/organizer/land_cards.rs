@@ -1,6 +1,6 @@
-//! The board of the land (ADR440, ADR441): a sentence on what the country's fields lost, a card for the members'
-//! common land with its order, a card for the state we organize in and for the most worn, and one for each place
-//! abroad whose soil this country eats from.
+//! The board of the land (ADR440, ADR441, ADR511): a sentence on what the country's fields lost, a card for the
+//! members' common land with its order, a card for the state we organize in and for the most worn, one for each state
+//! whose wells have fallen furthest, and one for each place abroad whose soil this country eats from.
 
 use super::land::{self, ONE};
 use super::rule_boxes::{self, Rules};
@@ -21,7 +21,7 @@ use bevy::prelude::*;
 
 const RULE: &str = "land/rule/";
 
-/// What the rules say, each in a box over its heading (ADR440, ADR441).
+/// What the rules say, each in a box over its heading (ADR440, ADR441, ADR511).
 const RULES: &Rules = &[
     (
         "How soil wears",
@@ -38,16 +38,28 @@ const RULES: &Rules = &[
             "They invite nobody at work meanwhile. The order stands until we bring them back.",
         ],
     ),
+    (
+        "How wells run dry",
+        &[
+            "Farms in nine states pump water out of the ground, most of them faster than rain puts it back. The harvest that needed the lost water then takes more work.",
+            "Each figure is a whole state's average, so its driest counties run out first.",
+            "Nobody publishes how much well water the other states have left.",
+        ],
+    ),
 ];
 
 /// How many of the country's most worn places the board lays, beside the one we organize in.
 const WORST: usize = 6;
+
+/// How many states' wells the board lays, the emptiest first.
+const EMPTIEST: usize = 4;
 
 /// What the board shows.
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Shown {
     lead: String,
     home: Vec<Sheet>,
+    wells: Vec<Sheet>,
     abroad: Vec<Sheet>,
 }
 
@@ -107,6 +119,42 @@ fn place_card(place: &LandPlace) -> Sheet {
         ));
     }
     card
+}
+
+/// One state's wells: the water they have left of what they opened with, and how much of the harvest needs it.
+fn wells_card(place: &LandPlace, left: u64) -> Sheet {
+    let mut card = Sheet::named(CardStock::Index, land::place_name(place.code));
+    card.lines.push((
+        Glyph::Hourglass,
+        match land::percent(left, ONE).as_str() {
+            "100.0%" => "Nearly all of its well water is left.".into(),
+            left => format!("{left} of its well water is left."),
+        },
+    ));
+    card.lines.push((
+        Glyph::Bowl,
+        format!(
+            "{} of its harvest needs that water.",
+            land::percent(place.wells_loss_bps, 10_000)
+        ),
+    ));
+    card
+}
+
+/// The states whose wells have fallen, the emptiest first.
+fn wells(page: &LandPage) -> Vec<Sheet> {
+    let mut fallen: Vec<_> = page
+        .places
+        .iter()
+        .filter_map(|place| Some((place.wells_ppb?, place)))
+        .filter(|(left, _)| *left < ONE)
+        .collect();
+    fallen.sort_by_key(|(left, place)| (*left, place.code));
+    fallen
+        .into_iter()
+        .take(EMPTIEST)
+        .map(|(left, place)| wells_card(place, left))
+        .collect()
 }
 
 /// The members' common land: what it takes and gives, and the order that would change it.
@@ -209,6 +257,7 @@ fn shown_of(client: &OrganizerClient, session: &ObserverSession) -> Option<Shown
             .into_iter()
             .chain(home.into_iter().map(place_card))
             .collect(),
+        wells: wells(page),
         abroad: abroad.into_iter().map(place_card).collect(),
     })
 }
@@ -257,11 +306,16 @@ fn lay_board(board: &mut ChildSpawnerCommands, shown: &Shown) {
         .insert(ObserverFontRole::Display);
     rule_boxes::headings(board, RULE, RULES);
     sheets::lay(board, FOUR_IN_A_ROW, &shown.home);
-    if !shown.abroad.is_empty() {
-        board
-            .spawn(ui::text("The land abroad", 20.0, theme::PAPER))
-            .insert(ObserverFontRole::Display);
-        sheets::lay(board, FOUR_IN_A_ROW, &shown.abroad);
+    for (heading, cards) in [
+        ("The emptiest wells", &shown.wells),
+        ("The land abroad", &shown.abroad),
+    ] {
+        if !cards.is_empty() {
+            board
+                .spawn(ui::text(heading, 20.0, theme::PAPER))
+                .insert(ObserverFontRole::Display);
+            sheets::lay(board, FOUR_IN_A_ROW, cards);
+        }
     }
 }
 
@@ -295,7 +349,7 @@ pub(super) fn told(
     session: &ObserverSession,
 ) -> Option<(Vec<String>, Vec<OrganizerChoice>)> {
     let shown = shown_of(client, session)?;
-    let cards = || shown.home.iter().chain(&shown.abroad);
+    let cards = || shown.home.iter().chain(&shown.wells).chain(&shown.abroad);
     let words = std::iter::once(shown.lead.clone())
         .chain(cards().map(Sheet::words))
         .collect();

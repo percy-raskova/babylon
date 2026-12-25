@@ -9,7 +9,7 @@ use crate::organizer::doctrine_table::{Pamphlet, StateSide};
 use crate::organizer::next_move::{NextMove, Step};
 use crate::organizer::workspace::{self, AGITATE_AT_WORKPLACE};
 use crate::organizer::{
-    doctrine, doctrine_table, next_move, table_room, OrganizerClient, OrganizerInspector,
+    doctrine, doctrine_table, next_move, table_room, tenants, OrganizerClient, OrganizerInspector,
 };
 use babylon_interface::theme::{InterfaceThemePlugin, PrintedStock, SheetLight};
 use babylon_persistence::runtime_session::{
@@ -824,7 +824,7 @@ fn a_call_that_cannot_win_at_our_workplace_sends_us_to_the_countys_others() {
         (FROM_THE_MASSES_TO_THE_MASSES, 2),
         (LABOUR_ARISTOCRACY_THESIS, 3),
     ];
-    let told = |own: Option<u32>, investigated: bool| {
+    let told = |own: Option<u32>, investigated: bool, readiness: u32| {
         let mut app = playing(&lines, 2);
         {
             let mut client = app.world_mut().resource_mut::<OrganizerClient>();
@@ -843,10 +843,17 @@ fn a_call_that_cannot_win_at_our_workplace_sends_us_to_the_countys_others() {
             }
             view.county_forecast = vec![there];
         }
-        next(&mut app, 2, None)
+        next(&mut app, readiness, None)
     };
-    assert_eq!(told(Some(3), false).step, Some(Step::Call));
-    let unknown = told(None, false);
+    assert_eq!(told(Some(3), false, 2).step, Some(Step::Call));
+    let unknown = told(None, false, 2);
+    assert_eq!(
+        told(None, false, 0),
+        unknown,
+        "with nobody ready, we still look for a strike that wins before we agitate"
+    );
+    assert_eq!(told(Some(3), false, 0).step, Some(Step::Agitate));
+    assert_eq!(told(None, true, 0).step, Some(Step::Agitate));
     assert_eq!(unknown.step, Some(Step::Organize));
     assert!(
         unknown
@@ -857,7 +864,7 @@ fn a_call_that_cannot_win_at_our_workplace_sends_us_to_the_countys_others() {
         "we are told where to look first, and not what a call there would do: {}",
         unknown.words
     );
-    let known = told(None, true);
+    let known = told(None, true, 2);
     assert_eq!(known.step, Some(Step::Organize));
     assert!(
         known.words.contains("A strike would win at The mill"),
@@ -1124,4 +1131,16 @@ fn a_saved_order_for_a_line_that_is_not_open_says_it_spends_nothing() {
     let open = declare(SOCIAL_INVESTIGATION);
     assert!(!doctrine::not_open(view, open));
     assert_eq!(doctrine::declaration_hours(view, open), Some(4));
+}
+
+#[test]
+fn a_landlords_name_goes_on_in_lower_case_inside_a_sentence() {
+    let (_, _, app) = among_tenants(0, 0);
+    let client = app.world().resource::<OrganizerClient>();
+    let view = client.view.as_ref().expect("fixture status");
+    assert_eq!(
+        tenants::landlord_name(view, 8),
+        "the owner of the Seven Mile flats"
+    );
+    assert_eq!(tenants::landlord_name(view, 7), "Linwood");
 }

@@ -1153,8 +1153,9 @@ struct Breath<'w> {
     pulses: Res<'w, ClassPulses>,
 }
 
+/// The pointer over the scene's rectangle.
 #[derive(SystemParam)]
-struct Pointer<'w, 's> {
+pub(crate) struct Pointer<'w, 's> {
     windows: Query<'w, 's, &'static Window, With<PrimaryWindow>>,
     viewport: Res<'w, ObserverViewport>,
     mouse: Res<'w, ButtonInput<MouseButton>>,
@@ -1164,7 +1165,7 @@ struct Pointer<'w, 's> {
 
 impl Pointer<'_, '_> {
     /// What the pointer asks of the camera; `None` while it is outside the scene.
-    fn gesture(&self) -> Option<PointerGesture> {
+    pub(crate) fn gesture(&self) -> Option<PointerGesture> {
         let cursor = self.windows.single().ok()?.cursor_position()?;
         self.viewport.0?.contains(cursor).then(|| PointerGesture {
             drag: PointerDrag {
@@ -1216,7 +1217,7 @@ fn steer(
 }
 
 /// The part of the window the camera draws to, in physical pixels.
-fn physical_viewport(rect: Rect, window: &Window) -> Viewport {
+pub(crate) fn physical_viewport(rect: Rect, window: &Window) -> Viewport {
     Viewport {
         physical_position: (rect.min * window.scale_factor()).as_uvec2(),
         physical_size: (rect.size() * window.scale_factor()).as_uvec2(),

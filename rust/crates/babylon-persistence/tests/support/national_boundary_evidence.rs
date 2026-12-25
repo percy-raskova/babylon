@@ -244,7 +244,7 @@ pub(super) fn production_boundary(
         })
         .collect();
     assert_eq!(foreign.len(), 12);
-    assert_eq!(dependencies.len(), 6);
+    assert_eq!(dependencies.len(), 5);
     let digest = &observation.production_evidence;
     let geoids: Vec<_> = counties.into_iter().collect();
     let roster_digest = hex(&Sha256::digest(

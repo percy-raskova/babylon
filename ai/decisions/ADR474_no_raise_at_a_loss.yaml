@@ -53,7 +53,8 @@ ADR474_no_raise_at_a_loss:
     first.
   measured: |
     Two pairs of games on a test copy with the same rule, nobody acting, each
-    pair on the same dice. The copy also holds the hunger rule of ADR393.
+    pair on the same dice. The copy also holds the hunger rule of ADR393, and
+    neither farmland nor prisons.
 
     FOOD IN AFRICA SOUTH OF THE SAHARA. Under the old rule the region runs 22%
     short of food at period 64 from the first start and 19% short at period 66
@@ -67,6 +68,11 @@ ADR474_no_raise_at_a_loss:
 
     THE BREAKS. The first region leaves in the same period under both rules, 36
     from the first start and 40 from the second.
+
+    THE FINISHED RULE was then played for 70 periods on the branch that
+    carries it. Nobody in Africa south of the Sahara goes short, and the first
+    region leaves at period 43. Without the rule the same start had its first
+    break at 47.
 
     NO STUTTER. A trade abroad held its pay for a single period between two
     raises 32 times under the old rule (in 59 periods) and 29 under this one (in

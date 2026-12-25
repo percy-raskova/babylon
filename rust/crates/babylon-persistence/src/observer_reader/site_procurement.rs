@@ -2,10 +2,9 @@
 
 use super::saved_readings::wire;
 use super::{ObserverEconomyError, ObserverMaterialCursor};
-use crate::economic_catalog::CommodityLabel;
-use crate::economic_content::EconomicContentAdmission;
+use crate::economic_catalog::{CommodityLabel, EconomicOpening};
 use crate::identity::CampaignId;
-use crate::observer_material::ObserverFrameClose;
+use crate::observer_material::ClosedFrame;
 use babylon_kernel::currency::Currency;
 use babylon_material_circuit::{
     AccountId, GoodId, MoneyTransferPurpose, OrderId, OrderRow, OutboundOrderId,
@@ -183,32 +182,28 @@ impl ObserverMaterialCursor {
         tick_hash: [u8; 32],
     ) -> Result<SiteProcurementReading> {
         let (admission, close) = self.displayed_frame(campaign, tick, foundation, tick_hash)?;
-        if !admission
-            .view()
-            .opening
-            .sites
-            .iter()
-            .any(|site| site.site_id == buyer)
-        {
+        let opening = admission.view().opening;
+        if !opening.sites.iter().any(|site| site.site_id == buyer) {
             return Err(ObserverEconomyError::SiteAbsent);
         }
-        Ok(readings(&admission, close, |site| site == buyer)?
-            .remove(&buyer)
-            .unwrap_or_default())
+        Ok(
+            readings(opening, close.frame(&admission), |site| site == buyer)?
+                .remove(&buyer)
+                .unwrap_or_default(),
+        )
     }
 }
 
 /// What each buyer that `asked` holds for asked for and received at the close, over one pass of the period's rows.
 /// A buyer with neither has no entry.
 pub(super) fn readings(
-    admission: &EconomicContentAdmission,
-    close: &ObserverFrameClose,
+    opening: &EconomicOpening,
+    close: ClosedFrame<'_>,
     asked: impl Fn(SiteId) -> bool,
 ) -> Result<BTreeMap<SiteId, SiteProcurementReading>> {
-    let opening = admission.view().opening;
-    let rows = &close.receipts;
+    let rows = close.receipts;
     let earlier: BTreeMap<OrderId, &OrderRow> = close
-        .opening(admission)
+        .opening
         .state()
         .orders
         .iter()

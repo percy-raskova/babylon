@@ -258,6 +258,8 @@ pub(crate) fn button(
     label: &str,
     action: OrganizerAction,
 ) -> Entity {
+    #[cfg(test)]
+    super::button_words::hold(label, action);
     parent
         .spawn((
             ui::block(super::action_style::accent(action)),
@@ -2423,12 +2425,16 @@ fn paint_buttons(scope: &Scope, buttons: &mut PaintedButtons) {
                 Display::None
             };
         }
-        if matches!(button.0, OrganizerAction::Open) {
-            let next = if scope.session.organizer_enabled {
-                Display::Flex
-            } else {
-                Display::None
-            };
+        let stands = match button.0 {
+            OrganizerAction::Open => Some(scope.session.organizer_enabled),
+            OrganizerAction::Choose(choice @ OrganizerChoice::Inquiry(_)) => {
+                let view = scope.client.view.as_ref();
+                Some(view.is_none_or(|view| workspace::offered(view, choice)))
+            }
+            _ => None,
+        };
+        if let Some(stands) = stands {
+            let next = if stands { Display::Flex } else { Display::None };
             if node.display != next {
                 node.display = next;
             }
@@ -2587,7 +2593,7 @@ mod native_capture_tests;
 
 #[cfg(test)]
 #[path = "closing_report_tests.rs"]
-mod closing_report_tests;
+pub(super) mod closing_report_tests;
 #[cfg(test)]
 #[path = "historical_status_tests.rs"]
 mod historical_status_tests;

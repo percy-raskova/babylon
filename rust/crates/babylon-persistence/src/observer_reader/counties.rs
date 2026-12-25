@@ -4,7 +4,7 @@ use super::{
     ObserverVisibility, SNAPSHOT_COLUMNS,
 };
 use crate::economic_catalog::EconomicSourceView;
-use crate::national_counties::NationalCountyReference;
+use crate::national_counties::{CountyReference, NationalCountyReference};
 
 use babylon_kernel::geography::{CountyGeoid, NationalCountyRoster, NATIONAL_COUNTY_COUNT};
 use postgres::Error;
@@ -50,6 +50,30 @@ pub(super) fn read(
         }
         _ => Err(ObserverEconomyError::ScenarioMismatch),
     }
+}
+/// The whole of every county, as the full view shows it: what was observed there. No period changes that.
+pub(super) fn observed(source: &NationalCountyReference) -> Result<Vec<ObserverCountyEconomy>> {
+    source
+        .counties()
+        .iter()
+        .map(|county| {
+            project(
+                county.geoid(),
+                ObserverVisibility::FullObserver,
+                values(county),
+                [true; 4],
+            )
+        })
+        .collect()
+}
+fn values(county: &CountyReference) -> [Option<u64>; 4] {
+    let workplace = county.workplaces();
+    [
+        workplace.establishments.value(),
+        workplace.jobs.value(),
+        workplace.annual_payroll_usd.value(),
+        workplace.mean_weekly_wage_usd.value(),
+    ]
 }
 fn national(
     transaction: &mut Transaction<'_>,
@@ -99,13 +123,7 @@ fn national(
             if county.geoid() != identity {
                 return Err(ObserverEconomyError::InvalidProjection);
             }
-            let workplace = county.workplaces();
-            [
-                workplace.establishments.value(),
-                workplace.jobs.value(),
-                workplace.annual_payroll_usd.value(),
-                workplace.mean_weekly_wage_usd.value(),
-            ]
+            values(county)
         } else {
             [None; 4]
         };

@@ -248,3 +248,6 @@ snapshot_report.html
 /rust/target.nix-retired-20260904/
 # Dedicated reference-data interpreter and venv (ADR252).
 /.cache/babylon/
+
+# Built from ai/decisions by tools/decisions.py
+/.cache/

@@ -1893,6 +1893,7 @@ mod tests {
                     .collect(),
                 process_outputs: vec![],
                 input_coefficients: vec![],
+                trades: vec![],
                 labor_coefficients: vec![],
                 commodities: vec![CommodityDefinition {
                     good_id: good(),
@@ -2148,6 +2149,7 @@ mod tests {
                 investment: vec![],
                 public_budgets: vec![],
                 public_programs: vec![],
+                preference_takings: vec![],
                 taxes: vec![],
                 distributions: vec![],
                 company_basis: vec![],

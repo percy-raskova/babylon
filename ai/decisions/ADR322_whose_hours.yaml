@@ -186,6 +186,25 @@ ADR322_whose_hours:
         test folds every reference run of every form built.
   consequences:
     - >-
+        H2 in the ledger (2026-12-24). A workplace of the catalog can carry
+        the share of its hours that is stored, in ten-thousandths; one
+        without a share stores all of them. The rest is posted from the work
+        to `stores_nothing`, an end of its own, so given, stored and ended
+        still balance to the micro-hour. It holds for every hour worked at
+        the workplace: making, handling, installing and repairing. Whole
+        hours are split, the part that stores nothing rounded down. The
+        hours a good takes by its recipe, which value the opening stock and
+        the profit rate, use the same shares. A catalog that names no share
+        keeps its bytes and its digest.
+    - >-
+        Which trades (H2's short list). The shares are the ones ADR420 K9
+        derives, held once in the scenario's `[value_accounts]` table and
+        read by the ledger and by the accounts of value against price alike:
+        business services 7,586 and building with housing 8,183, for the
+        lending, letting and guarding inside those trades; every other
+        trade that sells 10,000. Police and the rest of public provision
+        hand over nothing that is sold, so no share is named for them.
+    - >-
         The design is `docs/superpowers/specs/2026-11-23-stored-hours-in-the-small-world-design.md`.
         About seven tasks; the lead first told the Director about five, and
         the Director kept the order at seven (H3). One part, the proof that
@@ -232,9 +251,6 @@ ADR322_whose_hours:
         where the hours in a group's goods were given, and what its hours on
         the clock are paid, with no rate between hours and money. With the
         country's design.
-    - >-
-        The short list of trades whose hours store nothing (H2). Ruled by the
-        Director when banks, landlords' companies and police are designed.
     - >-
         The balance that the rules of outlook read: whether a group's outlook
         reads its hours given against its hours back, split by the claim, and

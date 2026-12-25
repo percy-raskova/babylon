@@ -1,4 +1,5 @@
-//! Contact, the card table of an engagement with the State at the street.
+//! Contact, the card table of an engagement at the street, with the State or with the militia that comes for us
+//! (ADR481).
 //!
 //! The runtime deals the table in the organizer's snapshot: the movement's deck, the State's side of
 //! the county and the period's dice key. The player loads a hand of at most six cards, seals it, and
@@ -15,19 +16,52 @@ use babylon_persistence::runtime_session::{
     OrganizerChoice, OrganizerEngagementOffer, OrganizerFight, OrganizerView,
 };
 use babylon_practice_contract::{
-    EngagementAct, EngagementCard, EngagementCardKind, EngagementFate, EngagementLane,
-    EngagementOutcome, EngagementProgress, EngagementResult, EngagementSide, EngagementStatus,
-    EngagementWord, OrganizerEngagement, ENGAGEMENT_HAND_MAX, ENGAGEMENT_PASS, ENGAGEMENT_PLAY_MAX,
-    ENGAGEMENT_UNUSED,
+    EngagementAct, EngagementCard, EngagementCardKind, EngagementFaction, EngagementFate,
+    EngagementLane, EngagementOutcome, EngagementProgress, EngagementResult, EngagementSide,
+    EngagementStatus, EngagementWord, OrganizerEngagement, ENGAGEMENT_HAND_MAX, ENGAGEMENT_PASS,
+    ENGAGEMENT_PLAY_MAX, ENGAGEMENT_UNUSED,
 };
 use std::fmt::Write as _;
 
 /// The reading's title, as the board's control names it.
-pub(super) const TITLE: &str = "Meet the State";
+pub(super) const TITLE: &str = "Meet them in the street";
 
 /// The question the table answers (UI-10).
 pub(super) const QUESTION: &str =
-    "Do we meet the State in the street now, with which cards, and what will it cost us?";
+    "Do we meet them in the street now, with which cards, and what will it cost us?";
+
+/// Who is on the other side of the table.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Them {
+    State,
+    /// The militia, where it comes for us this period (ADR481).
+    Militia,
+}
+
+impl Them {
+    pub(super) const fn of(offer: &OrganizerEngagementOffer) -> Self {
+        if offer.state.faction.is_some() {
+            Self::Militia
+        } else {
+            Self::State
+        }
+    }
+
+    pub(super) const fn name(self) -> &'static str {
+        match self {
+            Self::State => "the State",
+            Self::Militia => "the militia",
+        }
+    }
+
+    /// The name where a sentence begins with it.
+    pub(super) const fn leads(self) -> &'static str {
+        match self {
+            Self::State => "The State",
+            Self::Militia => "The militia",
+        }
+    }
+}
 
 /// Where the table stands: loading the hand, or playing it out.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -230,6 +264,9 @@ fn counted<N: std::fmt::Display + PartialEq + From<u8>>(count: N, noun: &str) ->
 
 pub(super) fn state_words(offer: &OrganizerEngagementOffer) -> String {
     let state = &offer.state;
+    if let Some(faction) = &state.faction {
+        return super::militia::who_is_there(faction);
+    }
     let open_files = state.cases.iter().filter(|case| case.open).count();
     let closed = state.cases.len() - open_files;
     let reserves: u64 = state.reserves.iter().map(|(_, people)| *people).sum();
@@ -277,7 +314,7 @@ fn append_deck(text: &mut String, table: &ContactTable, offer: &OrganizerEngagem
     text.push_str(RULES);
 }
 
-fn lane_line(progress: &EngagementProgress, lane: EngagementLane) -> String {
+fn lane_line(progress: &EngagementProgress, lane: EngagementLane, them: Them) -> String {
     let words = |side| {
         let cards: Vec<&str> = progress
             .table(side, lane)
@@ -290,14 +327,15 @@ fn lane_line(progress: &EngagementProgress, lane: EngagementLane) -> String {
         }
     };
     format!(
-        "{} · us: {} · the State: {}",
+        "{} · us: {} · {}: {}",
         lane.label(),
         words(EngagementSide::Movement),
+        them.name(),
         words(EngagementSide::State)
     )
 }
 
-pub(super) fn append_last_draw(text: &mut String, progress: &EngagementProgress) {
+pub(super) fn append_last_draw(text: &mut String, progress: &EngagementProgress, them: Them) {
     let Some(draw) = progress
         .turns
         .iter()
@@ -320,13 +358,19 @@ pub(super) fn append_last_draw(text: &mut String, progress: &EngagementProgress)
             format!("{act} {} in {}", odds.weight, draw.total)
         })
         .collect();
-    let _ = writeln!(text, "The State's last draw: {}", shares.join(" · "));
+    let _ = writeln!(text, "{}'s last draw: {}", them.leads(), shares.join(" · "));
 }
 
 /// What the fight means for the class orientation: whether the organization came through the
 /// State's action, which proves the provision it brings its members' households (ADR366 R5). The
 /// Word lane decides only whether a survival the street already showed is read as one.
-pub(super) fn proof_line(result: &EngagementResult) -> &'static str {
+pub(super) fn proof_line(
+    result: &EngagementResult,
+    faction: Option<&EngagementFaction>,
+) -> &'static str {
+    if let Some(faction) = faction {
+        return super::militia::proof_line(result, faction.target);
+    }
     if result.came_through() {
         "The State failed here and the county saw it: this proves what we provide, so our members' households can count on it."
     } else if matches!(
@@ -342,13 +386,12 @@ pub(super) fn proof_line(result: &EngagementResult) -> &'static str {
 }
 
 /// How the county reads the fight, and what each side lost by it.
-pub(super) fn outcome_lines(result: &EngagementResult) -> String {
+pub(super) fn outcome_lines(result: &EngagementResult, them: Them) -> String {
     let mut text = match result.word {
-        EngagementWord::Won => "the county reads it our way",
-        EngagementWord::Even => "neither story carries",
-        EngagementWord::Lost => "the county reads it the State's way",
-    }
-    .to_owned();
+        EngagementWord::Won => "the county reads it our way".to_owned(),
+        EngagementWord::Even => "neither story carries".to_owned(),
+        EngagementWord::Lost => format!("the county reads it {}'s way", them.name()),
+    };
     if !result.lost.is_empty() {
         let lost: Vec<String> = result
             .lost
@@ -372,25 +415,36 @@ pub(super) fn outcome_lines(result: &EngagementResult) -> String {
 pub(super) fn fight_news(place: &str, fight: &OrganizerFight) -> String {
     let place = place.to_lowercase();
     let result = &fight.result;
+    let them = if fight.militia {
+        Them::Militia
+    } else {
+        Them::State
+    };
     let mut news = match result.outcome {
         EngagementOutcome::Clean | EngagementOutcome::Costly => {
             format!("WE HELD THE STREET. The fight was {place}.")
         }
         EngagementOutcome::Blown => {
-            format!("THE STATE HELD THE STREET. The fight was {place}.")
+            format!(
+                "{} HELD THE STREET. The fight was {place}.",
+                them.name().to_uppercase()
+            )
         }
         EngagementOutcome::Aborted => {
             format!("NO FIGHT. We refused battle {place}.")
         }
     };
     if result.outcome != EngagementOutcome::Aborted {
-        news.push_str(match result.word {
-            EngagementWord::Won => " The county reads the fight our way.",
-            EngagementWord::Even => " Neither side's story of the fight carries.",
-            EngagementWord::Lost => " The county reads the fight the State's way.",
-        });
+        match result.word {
+            EngagementWord::Won => news.push_str(" The county reads the fight our way."),
+            EngagementWord::Even => news.push_str(" Neither side's story of the fight carries."),
+            EngagementWord::Lost => {
+                let _ = write!(news, " The county reads the fight {}'s way.", them.name());
+            }
+        }
     }
-    if result.came_through() {
+    // What the militia came for says whether beating it off proves anything; its own news tells that.
+    if result.came_through() && them == Them::State {
         news.push_str(" Our members' households can count on what we provide.");
     }
     let fate = |fate| {
@@ -407,7 +461,10 @@ pub(super) fn fight_news(place: &str, fight: &OrganizerFight) -> String {
     };
     let people: Vec<_> = [
         were(fate(EngagementFate::Killed), "killed"),
-        were(fate(EngagementFate::Captured), "taken"),
+        were(
+            fate(EngagementFate::Captured),
+            if fight.militia { "hurt" } else { "taken" },
+        ),
     ]
     .into_iter()
     .flatten()
@@ -427,11 +484,11 @@ pub(super) fn fight_news(place: &str, fight: &OrganizerFight) -> String {
     }
     let materiel = left(EngagementCardKind::Captured);
     if materiel > 0 {
-        let _ = write!(
-            news,
-            " The State took back {} of its materiel.",
-            counted(materiel, "piece")
-        );
+        let pieces = counted(materiel, "piece");
+        let _ = match them {
+            Them::State => write!(news, " The State took back {pieces} of its materiel."),
+            Them::Militia => write!(news, " The militia took {pieces} of our materiel."),
+        };
     }
     if !result.captured.is_empty() {
         let _ = write!(
@@ -449,29 +506,31 @@ fn append_fight(
     offer: &OrganizerEngagementOffer,
     progress: &EngagementProgress,
 ) {
+    let them = Them::of(offer);
     for (round, won) in &progress.rounds {
-        let _ = writeln!(
-            text,
-            "{} · {}",
-            round.label(),
-            if *won { "ours" } else { "the State's" }
-        );
+        let _ = if *won {
+            writeln!(text, "{} · ours", round.label())
+        } else {
+            writeln!(text, "{} · {}'s", round.label(), them.name())
+        };
     }
     for lane in EngagementLane::ALL {
-        let _ = writeln!(text, "{}", lane_line(progress, lane));
+        let _ = writeln!(text, "{}", lane_line(progress, lane, them));
     }
-    append_last_draw(text, progress);
+    append_last_draw(text, progress, them);
     if progress.state_hand_visible() {
         let cards: Vec<String> = progress.state_hand.iter().map(card_words).collect();
         let _ = writeln!(
             text,
-            "We hold Eyes, so we see the State's hand: {}",
+            "We hold Eyes, so we see {}'s hand: {}",
+            them.name(),
             cards.join("; ")
         );
     } else {
         let _ = writeln!(
             text,
-            "The State's hand is face down: {} cards",
+            "{}'s hand is face down: {} cards",
+            them.leads(),
             progress.state_hand.len()
         );
     }
@@ -491,9 +550,16 @@ fn append_fight(
         }
         EngagementStatus::Finished(result) => {
             let _ = write!(text, "\nOutcome: {} · ", result.outcome.label());
-            let _ = write!(text, "{}\n{}", outcome_lines(result), proof_line(result));
-            text.push_str(
-                "\nDraft the engagement to review it. Who is killed and who is taken is drawn when the period resolves.",
+            let _ = write!(
+                text,
+                "{}\n{}",
+                outcome_lines(result, them),
+                proof_line(result, offer.state.faction.as_ref())
+            );
+            let _ = write!(
+                text,
+                "\nDraft the engagement to review it. Who is killed and who is {} is drawn when the period resolves.",
+                if them == Them::Militia { "hurt" } else { "taken" }
             );
         }
     }
@@ -506,9 +572,10 @@ pub(super) fn reading(client: &OrganizerClient, session: &ObserverSession) -> St
     };
     let table = &client.contact;
     let mut text = format!(
-        "{QUESTION}\n\n{} · period {} · against City PD\n{}\n",
+        "{QUESTION}\n\n{} · period {} · against {}\n{}\n",
         site_name(view, offer.site),
         offer.period,
+        super::militia::who_comes(view),
         state_words(offer)
     );
     match (table.stage, table.progress(offer, false)) {
@@ -690,6 +757,7 @@ pub(super) fn dealt(period: u64, site: u64) -> OrganizerEngagementOffer {
             reserves: Vec::new(),
             ultra_left: false,
             informants: Vec::new(),
+            faction: None,
         },
         key: [7; 32],
     }
@@ -733,6 +801,7 @@ mod tests {
                     period: 3,
                     site: 1,
                     result: finished(outcome, word),
+                    militia: false,
                 },
             )
         };
@@ -778,6 +847,7 @@ mod tests {
                 period: 3,
                 site: 1,
                 result,
+                militia: false,
             },
         );
         assert!(
@@ -871,7 +941,7 @@ mod tests {
 
     #[test]
     fn the_outcome_says_whether_the_fight_proves_the_movement_provision() {
-        let proven = |outcome, word| proof_line(&finished(outcome, word));
+        let proven = |outcome, word| proof_line(&finished(outcome, word), None);
         for word in [EngagementWord::Won, EngagementWord::Even] {
             for outcome in [EngagementOutcome::Clean, EngagementOutcome::Costly] {
                 assert!(proven(outcome, word).contains("proves what we provide"));

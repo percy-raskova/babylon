@@ -124,6 +124,7 @@ pub(crate) fn snapshot() -> ProductionSnapshot {
         national_observed_contexts: Vec::new(),
         process_attributions: Vec::new(),
         workplace_causes: Vec::new(),
+        value_against_price: None,
         scenario_label: "Navigation fixture".into(),
         duration: babylon_kernel::clock::CampaignDuration::Finite { final_period: 8 },
         sites: vec![

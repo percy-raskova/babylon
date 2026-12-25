@@ -1,0 +1,152 @@
+ADR480_waynes_people_have_nations_and_the_fascist_program_takes:
+  status: accepted
+  date: '2026-12-24'
+  title: Wayne County's households hold their people's nations by count, an oppressed nation's hours are counted by what they are spent against, and the fascist program pays the Settler nation out of the relief owed to everyone it holds down
+  issue: PER-371
+  evidence_class: Designed (the program's step and the shares by household group; the counts of each nation are Observed, each with its source)
+  authority:
+    - >-
+      Director, 2026-12-24 13:57Z: "the things with nation and race are very
+      important. We have to include those as well. But that should really be
+      rooted in, like, the correct ideological theory in the game. So you
+      should look at this, like the theory and stuff."
+    - >-
+      Director, 2026-12-24 14:12Z, on the design with its two open calls and
+      Claude's pick for each: "Build it as designed". The first call: the
+      fascist program takes relief, public jobs and homes from oppressed
+      nations and migrants, with no new federal money. The second: nation is the
+      main contradiction inside the United States, and it is measured and shown
+      only.
+    - >-
+      ADR315 H1 and H2, ADR367 R1 to R6, ADR171 (OQ0, OQ1, OQ8): the shape, the
+      guard, the program, the Arab community and migrants. This record builds
+      them and reopens none.
+  context: |
+    ADR315 settled that a nation is a hyperedge over household groups, and ADR367
+    what the nationalism guard is and what the fascists offer. Neither was
+    built, and no household carried a nation. ADR367 R2 said whom the program
+    pays and left open where its money comes from.
+  decision: |
+    N1. WHO BELONGS. A nation is a NATION_BODY node, and a NATION hyperedge joins
+    it to the household groups its people live in. Each membership holds how
+    many of the group's persons belong. No group is split, no account is, and no
+    class is read from a nation. Wayne has six: the Settler nation, the Black
+    nation, the Chicano nation, the Indigenous nations, the Arab community (R5)
+    and Third World migrants (R6). A seventh node, "unnamed", holds the people no
+    nation of the table is named for, so that every person of a group is counted.
+    Being unnamed is not being Settler: the program neither takes from them nor
+    pays them.
+
+    N2. OVERLAP IS SHOWN. A migrant from Africa or the Caribbean stands in the
+    Black nation and among the migrants. The second membership says how many of
+    its persons the first counts too, and a group's memberships less those add up
+    to its living people in every period. Whoever is counted twice is taken from
+    once.
+
+    N3. THE COUNTS MOVE WITH THE PEOPLE. A group's deaths and births fall on its
+    memberships in proportion, in whole people. The game has no birth or death
+    rate by nation yet.
+
+    N4. THE GUARD, FIRST DUTY (R1.1). The engine counts the hours each nation's
+    people spent against those who hold power over them: every hour struck by
+    order, on whatever line, and the hours that members gave the organization's
+    work and their fellow workers. The rule `nation/insofar-as` says which are
+    national liberation: an oppressed nation's, all of them, and no other. It
+    reads no class, no programme and no flag. Hours at doors for a seat are left
+    out.
+
+    N5. THE PROGRAM TAKES (R2, and the Director's first call). It is a public
+    program of the fund that pays relief. While a region abroad has broken away
+    and the classes at home draw less imperial rent than in its last open period,
+    the rule `nation/settler-program` raises its cut by a step a period, to all of
+    it at most; once the rent is back, it lowers it a step a period. The close
+    takes that part of what the fund owes each group for its oppressed people and
+    pays all of it to the groups' Settler people, by their counts. What the fund
+    owes in all does not change by a cent. A fund that is short cuts the relief and
+    the program alike, so what is recorded as taken is the money that moved. The
+    program's node records the cut, the period it began and what moved, and each
+    nation's node its own share.
+
+    N6. IT TAKES RELIEF FIRST. The relief is the aid of the laid off, of
+    households without an earner and of collective residences, and food stamps.
+    Public jobs and homes, which the Director's call names too, follow once a job
+    and a home are held by nation.
+
+    N7. SHOWN ONLY. Nation against nation is the main contradiction inside the
+    country, and it is measured and shown. No rule reads it to decide a class's
+    corner, except through what the program pays and takes (R2, R3).
+
+    N8. IT IS ON SCREEN. A board, "The nations of Wayne", says who lives in the
+    county by nation and how many are counted twice, whose hours went against the
+    bosses, the landlords and the police, and which were national liberation,
+    and the program's public record: since when, what it took this period and from
+    whom, whom it paid, and what it takes next. The period's news tells the
+    program once as it becomes law and once as it ends. Its name in the game is
+    the Homestead Preference, the game's own invention.
+  not_built_yet: |
+    The registry row feature/nationalism-guard does not exist, and the wiring gate
+    refuses the household fields of this record until it does. It goes live only
+    when these are built:
+    - the corners: what the program pays or takes is read by class orientation,
+      and liberation hours reach the national liberation height (R1.1, R2). It
+      waits for the redesign of the class rules, where class is what a household
+      owns (the Director, 2026-12-24);
+    - an oppressed nation's owners winning a seat or a contract for themselves
+      counts with the order (R1.2), and their organization is a faction and never
+      the player's (R1.3);
+    - the program also pays whoever draws a repression wage (R2).
+  left_for_later: |
+    Police and jail by nation, once prisons are in; homes and jobs by nation;
+    places outside Wayne, where nobody is counted and the program takes from and
+    pays nobody; Puerto Rico (ADR171 OQ4).
+  consequences: |
+    Played for 62 periods on dev with homes in, nobody acting
+    (`national_nations.rs`, seed 319). The game opens with 741,166 people of the
+    Settler nation, 638,443 of the Black nation, 120,050 of the Arab community,
+    83,914 of the Chicano nation, 66,226 migrants (9,738 of them in the Black
+    nation too), 5,336 of the Indigenous nations and 126,862 of no nation named:
+    each within 3 per cent of the Census. Every group's counts added up to its
+    living people in every period.
+
+    Sub-Saharan Africa broke away in period 48 and Mexico in period 49. Imperial
+    rent fell below its last open period's in period 51, so the program took its
+    first tenth in period 53 and all of the relief by period 62. It paid the
+    Settler households $34 million in its first period and $273 million in its
+    tenth. The fund was short by then, and had the money for 72 cents of every
+    dollar owed.
+
+    The counties had 159.4 million people at work in period 45 and 136.5 million
+    in period 62. No game without the program was played on the same dev beside
+    this one, so how much of that fall is the breaks' and how much the program's
+    is not known.
+
+  how_the_counts_were_made: |
+    Each nation's persons come from the American Community Survey (five-year,
+    2024), as `[nations]` in game.toml cites them. They are laid over the game's
+    household groups by household income, poorest group first, from the income
+    tables by race (five-year, 2023). Three things there are approximations. The
+    Census prints no Arab incomes by bracket, so theirs are the mix of two tables
+    that has their median. It prints none for migrants, so theirs are those of
+    the race tables. And all 120,640 people of Arab ancestry are taken out of the
+    non-Hispanic white count, though a few may have answered otherwise.
+  alternatives_rejected:
+    - >-
+      New federal money for the program. The Director chose that it takes.
+    - >-
+      Household groups by nation. ADR315 H1 rules it out, and it would multiply
+      every account by seven.
+    - >-
+      Spreading the unnamed people over the named nations. Then the Settler
+      nation would hold Japanese and Puerto Rican households, and the program
+      would pay them.
+    - >-
+      Judging a movement by its leaders' class. Stalin's Emir answers it: what
+      counts is what it does to imperialism.
+  related:
+    - ADR171_national_question_rulings
+    - ADR315_homes_rent_and_nation
+    - ADR317_field_and_particles
+    - ADR366_class_orientation_from_what_each_household_survives_on
+    - ADR367_the_nationalism_guard_and_the_fascist_offer
+    - ADR392_a_rule_cuts_a_region_off
+    - ADR404_food_stamps_go_on_when_the_benefit_ends

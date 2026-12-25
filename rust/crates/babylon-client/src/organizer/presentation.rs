@@ -33,7 +33,7 @@ pub(super) fn choice(value: OrganizerChoice) -> &'static str {
         super::workspace::AGITATE_AT_WORKPLACE => "Agitate at the workplace",
         super::workspace::AGITATE_IN_NEIGHBOURHOOD => "Agitate in the neighborhood",
         OrganizerChoice::Agitate { .. } => "Agitate nearby",
-        OrganizerChoice::Engage(_) => "Meet the State in the street",
+        OrganizerChoice::Engage(_) => "Meet them in the street",
         OrganizerChoice::Collect => "Collect a voluntary contribution",
         OrganizerChoice::LocalAid => "Organize local aid",
         OrganizerChoice::RemoteAid => "Organize remote solidarity",
@@ -218,12 +218,8 @@ pub(super) fn refusal(value: OrganizerRefusal) -> &'static str {
         OrganizerRefusal::WrongCampaign => {
             "Another game was opened. Look over the plan again."
         }
-        OrganizerRefusal::WrongAuthority => {
-            "This is not ours to decide."
-        }
-        OrganizerRefusal::StalePeriod => {
-            "A period has passed. Look over the plan again."
-        }
+        OrganizerRefusal::WrongAuthority => "This is not ours to decide.",
+        OrganizerRefusal::StalePeriod => "A period has passed. Look over the plan again.",
         OrganizerRefusal::ContentChanged | OrganizerRefusal::ResourceContractChanged => {
             "The rules of this game changed. Open it again, then look over the plan."
         }
@@ -261,6 +257,9 @@ pub(super) fn refusal(value: OrganizerRefusal) -> &'static str {
         }
         OrganizerRefusal::StrikeWorkplaceWithoutMembers => {
             "None of our members works there. We can only call a strike where we have members."
+        }
+        OrganizerRefusal::AidBrokenUp | OrganizerRefusal::OrganizerHurt => {
+            super::militia::refusal_words(value)
         }
         OrganizerRefusal::NoStrikeCalled => "There's no strike to call off.",
         OrganizerRefusal::TenantsUnavailable
@@ -1202,7 +1201,7 @@ pub(super) fn approach(view: &OrganizerView, choice: OrganizerChoice) -> String 
         OrganizerChoice::CallRentStrike { landlord } => format!("{hours} organizer-hours\nAt {}\n{}\nThe rent is put aside, not lost; the strike stands until the landlord gives way, the court rules or we end it\n{displacement}\nHappens in period {resolves}", super::tenants::landlord_name(view, landlord), super::tenants::strike_terms(view, landlord)),
         OrganizerChoice::EndRentStrike { landlord } => format!("{hours} organizer-hours\nEnd the rent strike at {}\nThe rent put aside goes to the landlord\nHappens in period {resolves}", super::tenants::landlord_name(view, landlord)),
         OrganizerChoice::Agitate { site } => format!("{}\nReadiness rises there and next door, and fades each period\n{displacement}\nHappens in period {resolves}", agitation(view, site, &hours)),
-        OrganizerChoice::Engage(engagement) => format!("{hours} organizer-hours\n{} · against City PD\n{}\n{displacement}\nHappens in period {resolves}", super::contact::site_name(view, engagement.site), super::contact::hand_line(&engagement)),
+        OrganizerChoice::Engage(engagement) => format!("{hours} organizer-hours\n{} · against {}\n{}\n{displacement}\nHappens in period {resolves}", super::contact::site_name(view, engagement.site), super::militia::who_comes(view), super::contact::hand_line(&engagement)),
         OrganizerChoice::DeclareDoctrine { .. } => format!("{}{}\n{displacement}\nHappens in period {resolves}", super::doctrine::declaration_terms(choice), super::doctrine::study_terms(view, choice).map(|terms| format!("\n{terms}")).unwrap_or_default()),
         OrganizerChoice::DeclareCampaign { .. } | OrganizerChoice::FileCandidacy { .. } | OrganizerChoice::Canvass { .. } | OrganizerChoice::MoveBill { .. } => format!("{hours} organizer-hours\n{displacement}\nHappens in period {resolves}"),
         OrganizerChoice::SendToPrison { .. } => format!("A standing order; no organizer-hours{}\nHappens in period {resolves}", super::prisons::order_ended(view, choice)),
@@ -2113,6 +2112,7 @@ const fn plain_title(open: OrganizerInspector) -> &'static str {
         OrganizerInspector::Prisons => super::prisons::TITLE,
         OrganizerInspector::PrisonRoll => super::prisons::ROLL_TITLE,
         OrganizerInspector::Land => super::land::TITLE,
+        OrganizerInspector::Nations => super::nations::TITLE,
         OrganizerInspector::StrikeSites => super::strike_sites::TITLE,
         OrganizerInspector::OrganizeSites => super::organize_sites::TITLE,
         OrganizerInspector::Tenants => super::tenants::TITLE,
@@ -2362,6 +2362,9 @@ pub(super) fn inspector_text(
     }
     if open == OrganizerInspector::PrisonRoll {
         inspector_body = super::prisons::roll(client, session, view_shown, god_mode);
+    }
+    if open == OrganizerInspector::Nations {
+        inspector_body = super::nations::reading(client, session);
     }
     if open == OrganizerInspector::StrikeSites {
         inspector_body = super::strike_sites::reading(client, session, view_shown, god_mode);
@@ -3817,6 +3820,7 @@ mod tests {
             strike_forecast: Vec::new(),
             county_workplaces: Vec::new(),
             county_landlords: Vec::new(),
+            faction: None,
             landlords: Vec::new(),
             investigated_workplaces: Vec::new(),
             organizing_demands: Vec::new(),

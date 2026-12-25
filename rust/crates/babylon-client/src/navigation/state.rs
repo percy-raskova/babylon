@@ -254,6 +254,8 @@ pub enum OrganizerInspector {
     PrisonRoll,
     /// The land: how much soil each place's farming has left, and whose soil the country's food comes from (ADR440).
     Land,
+    /// The nations of the county's people, and what the settler program takes and pays (ADR480).
+    Nations,
     /// Contact: the card table of an engagement with the State at the street, where the
     /// organizer loads a hand, plays it out against the State's dice or leaves it to the engine.
     Contact,

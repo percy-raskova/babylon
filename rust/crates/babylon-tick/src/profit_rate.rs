@@ -8,6 +8,7 @@
 //! the sites that paid them.
 
 mod composition;
+mod period_orders;
 mod reading;
 mod recipe_hours;
 

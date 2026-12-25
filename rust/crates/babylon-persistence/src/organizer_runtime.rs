@@ -19,6 +19,8 @@ mod pay_fight_tests;
 pub use encounter::{CityPdEncounter, CITY_PD_ENCOUNTER_SCHEMA_VERSION};
 
 mod material_preview;
+mod nations;
+pub(crate) mod people_there;
 pub(crate) mod state_nodes;
 mod strike_fund;
 mod strike_pay;
@@ -29,6 +31,8 @@ pub use abroad::{
 pub use collection_preview::OrganizerCollectionPreview;
 pub use holding::{Hold, HoldingCount, HoldingPage, HoldingSide};
 pub use land::{LandPage, LandPlace};
+pub use nations::{NationRow, NationsPage, SettlerProgramRow};
+pub use people_there::PeopleThere;
 pub use prisons::{PrisonOrganizing, PrisonRow, PrisonStanding, PrisonsPage};
 
 pub(crate) use material_preview::decimal_i128;

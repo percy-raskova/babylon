@@ -41,6 +41,9 @@ mod diagnostics_tests;
 mod city_pd_bail_tests;
 
 #[cfg(test)]
+mod people_there_tests;
+
+#[cfg(test)]
 mod public_debt_tests;
 
 #[cfg(test)]

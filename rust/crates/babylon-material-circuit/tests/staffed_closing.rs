@@ -108,6 +108,7 @@ fn opening() -> (MaterialCatalog, MaterialCircuitState) {
                     unit_id: unit(2),
                     quantity_per_batch: 2,
                 }],
+                trades: vec![],
                 labor_coefficients: vec![LaborCoefficient {
                     process_id: process(1),
                     unit_id: unit(1),

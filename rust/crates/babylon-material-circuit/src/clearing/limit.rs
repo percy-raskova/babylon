@@ -416,6 +416,7 @@ pub(crate) mod tests {
                     quantity_per_batch: 1,
                 },
             ],
+            trades: vec![],
             labor_coefficients: vec![LaborCoefficient {
                 process_id: process,
                 unit_id: hours(),

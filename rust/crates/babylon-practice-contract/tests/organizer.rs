@@ -66,3 +66,6 @@ mod prison;
 
 #[path = "organizer/engagement_books.rs"]
 mod engagement_books;
+
+#[path = "organizer/faction.rs"]
+mod faction;

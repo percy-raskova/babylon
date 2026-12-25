@@ -7,10 +7,15 @@ mod land;
 #[path = "policy/game.rs"]
 mod game;
 
+pub(crate) use admission::{refused_stock, StockTable};
+pub(crate) use game::stock_for;
 mod homes;
+mod nations;
 
 pub use homes::{GameHomesPolicy, GameLandlord, GameLandlordPool};
 pub use land::{GameLand, GameLandPlace};
+pub(crate) use nations::UNNAMED;
+pub use nations::{GameNation, GameNationsPolicy};
 
 pub use game::{
     CashRow, DemandRow, GameAbroadPolitics, GameAidPolicy, GameCargoWays, GameCityPdPolicy,
@@ -22,7 +27,8 @@ pub use game::{
     GameOrganizerPolicy, GameOwnershipClaim, GamePeripheryTechnique, GamePlaceGrant, GamePrice,
     GamePrison, GamePrisonKind, GamePrisonPrices, GamePrisons, GameProcurement, GameProfile,
     GameProfileWage, GameProgram, GameProgramRecipients, GameProgramTerms, GamePublicDebt,
-    GameRecipe, GameServiceReach, GameWages, GameWant, InitialAgeDistribution, NationalGamePolicy,
-    NationalGamePolicyError, OpeningCustom, OwnershipIssuer, ResidentOpeningCounts, VenueLogReader,
-    DEMAND_PRODUCTS, MAX_GAME_PROGRAM_SHARE_BPS, MAX_POLICY_BYTES, MAX_POLICY_BYTES_SCHEMA_8,
+    GameRecipe, GameServiceReach, GameStocksByTrade, GameUnpaidWork, GameValueAccounts, GameWages,
+    GameWant, InitialAgeDistribution, NationalGamePolicy, NationalGamePolicyError, OpeningCustom,
+    OwnershipIssuer, ResidentOpeningCounts, VenueLogReader, DEMAND_PRODUCTS,
+    MAX_GAME_PROGRAM_SHARE_BPS, MAX_POLICY_BYTES, MAX_POLICY_BYTES_SCHEMA_8,
 };

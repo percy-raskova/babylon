@@ -145,6 +145,7 @@ fn an_engagement_is_fought_posted_back_and_its_captives_held() {
             period: 2,
             site: record.site,
             result: result.clone(),
+            militia: false,
         }],
         "the organizer is told how it ended"
     );

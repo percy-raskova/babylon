@@ -4777,6 +4777,8 @@ mod tests {
             prisons: None,
             land: None,
             holding: None,
+            people_there: Vec::new(),
+            nations: None,
             engagement: None,
             body: OrganizerBodyDisclosure::Unavailable,
             body_scope: super::super::tests::body_scope(),

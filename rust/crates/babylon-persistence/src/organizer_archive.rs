@@ -554,7 +554,7 @@ const fn practice_text(choice: OrganizerChoice) -> &'static str {
             "Brought our members' hours back from the prison"
         }
         OrganizerChoice::MoveBill { .. } => "Moved a bill from our seat",
-        OrganizerChoice::Engage(_) => "Met the State in the street",
+        OrganizerChoice::Engage(_) => "Met them in the street",
     }
 }
 

@@ -633,6 +633,9 @@ fn compile_program(
         &GameProgramTerms::DecidedByRule { jobless_periods } => {
             (PublicProgramTerms::FoodAid { jobless_periods }, ids, vec![])
         }
+        GameProgramTerms::TakenFromOppressedNations => {
+            (PublicProgramTerms::Preference, ids, vec![])
+        }
         GameProgramTerms::YearlyByDependency { a_year } => {
             let mut kept = Vec::new();
             let mut amounts = Vec::new();

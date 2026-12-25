@@ -742,10 +742,7 @@ impl MaterialWorldRegister {
             .as_ref()
             .map(|register| pay_fight::encode(register, completed_tick))
             .transpose()?;
-        let class_hours_bytes = class_hours
-            .as_ref()
-            .map(|register| class_hours::encode(register, catalog, &state))
-            .transpose()?;
+        let class_hours_bytes = class_hours.as_ref().map(class_hours::encode).transpose()?;
         let bytes = register_bytes(
             completed_tick,
             state_bytes,
@@ -1340,10 +1337,7 @@ impl MaterialWorldRegister {
             .pay_fight
             .map(|frame| pay_fight::decode(frame, tick))
             .transpose()?;
-        let class_hours = frames
-            .class_hours
-            .map(|frame| class_hours::decode(frame, catalog, &state))
-            .transpose()?;
+        let class_hours = frames.class_hours.map(class_hours::decode).transpose()?;
         let canonical_length = [
             canonical_state.len(),
             canonical_organizer.len(),
@@ -1400,15 +1394,8 @@ impl MaterialWorldRegister {
             return Err(MaterialWorldError::ClassHours(ClassHoursError::NotKept));
         }
         let transition = babylon_material_circuit::advance_material_circuit(catalog, &self.state)?;
-        let class_hours = self
-            .class_hours
-            .as_ref()
-            .map(|ledger| {
-                crate::class_wage_hours::read_carried(catalog, ledger, &self.state, &transition)
-                    .map(|(_, next)| next)
-                    .map_err(|_| MaterialWorldError::ClassHours(ClassHoursError::Reading))
-            })
-            .transpose()?;
+        // No rule reads the classes on this route, so what they remember stands still.
+        let class_hours = self.class_hours.clone();
         self.prepare_transition(
             catalog,
             transition,
@@ -1903,6 +1890,44 @@ impl PreparedMaterialWorld {
             offer.key,
             offer.period,
         ))
+    }
+
+    /// Fight the county's faction where it finds the organizer alone (ADR481): the decks of the period's engagement at
+    /// `site`, with the organizer's own card for a hand. None where the deck holds no organizer.
+    ///
+    /// # Errors
+    ///
+    /// `Organizer` when the replay identity cannot key the engagement's dice.
+    pub(crate) fn organizer_found_alone(
+        &self,
+        rng: RngSeedContext<'_>,
+        config: &OrganizerConfig,
+        opening: &OrganizerState,
+        detentions: &PeriodDetentions,
+        site: u64,
+    ) -> Result<Option<OrganizerEngagementRecord>, MaterialWorldError> {
+        let offer = super::engagement::offer(
+            &self.register.state,
+            self.city_pd_opening.as_ref(),
+            &self.forces,
+            rng,
+            self.register.completed_tick,
+            config,
+            opening,
+            &detentions.held_members(),
+            site,
+        )?;
+        Ok(
+            babylon_practice_contract::organizer_alone(site, &offer.deck).map(|engagement| {
+                babylon_practice_contract::fight_engagement(
+                    &engagement,
+                    &offer.deck,
+                    &offer.state,
+                    offer.key,
+                    offer.period,
+                )
+            }),
+        )
     }
 
     pub(crate) fn resolve_organization_meeting(

@@ -230,6 +230,10 @@ pub use production_projection::causes::{
     ProductionWorkplaceCause,
 };
 
+pub use production_projection::value_against_price::{
+    ProductionPlaceValue, ProductionValueAgainstPrice,
+};
+
 pub use production_projection::prices::{
     CompletedGoodsPrice, GoodsPriceBasis, GoodsPriceReason, ProductionGoodsPriceAccount,
 };

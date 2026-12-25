@@ -13,7 +13,7 @@ use super::households::ProductionHouseholdAccount;
 use super::material_balance::CompletedMaterialBalance;
 use super::outbound::CompletedPeriod;
 use super::prices::ProductionGoodsPriceAccount;
-use crate::economic_catalog::EconomicProjectionView;
+use crate::economic_catalog::{EconomicProjectionView, EconomicSourceView};
 use crate::production_observation::{
     PhysicalRouteDefinition, ProductionFinalDemandAccount, ProductionFreight,
     ProductionFreightCapacityAccount, ProductionFreightOrderDefinition, ProductionLaborAccount,
@@ -22,6 +22,7 @@ use crate::production_observation::{
 };
 
 use babylon_tick::material_world::{MaterialTickReceipts, MaterialWorldRegister};
+use babylon_tick::value_accounts::ValueAccountsError;
 
 #[cfg(test)]
 use crate::economic_catalog::CapturedEconomicCatalog;
@@ -30,6 +31,7 @@ use crate::michigan_economy;
 use crate::michigan_material::MichiganDeliveryPreset;
 #[cfg(test)]
 use crate::michigan_material::MichiganMaterialCatalog;
+use crate::ProductionValueAgainstPrice;
 use babylon_material_circuit::{MaterialCatalog, MaterialCircuitError, MaterialCircuitState};
 use diagnostics::Stage;
 use history::OrderHistory;
@@ -307,6 +309,7 @@ fn project(
     });
     let (circulation, events, holdings) = (circulation?, events?, holdings?);
     let (physical_edges, road_source) = physical_context(&metadata);
+    let value_against_price = value_against_price(&view, done)?;
     Ok(ProductionSnapshot {
         scenario_label: view.preset_id.to_owned(),
         duration: view.duration,
@@ -333,8 +336,32 @@ fn project(
         national_observed_contexts: vec![],
         process_attributions: vec![],
         workplace_causes: holdings.workplace_causes,
+        value_against_price,
         provenance: provenance(&view),
     })
+}
+
+/// Hours given against money got over the closed period, where the scenario says how much of each trade's hours
+/// makes value.
+fn value_against_price(
+    view: &EconomicProjectionView<'_>,
+    done: Option<&MaterialTickReceipts>,
+) -> Result<Option<ProductionValueAgainstPrice>> {
+    let EconomicSourceView::National {
+        value: Some(value), ..
+    } = view.sources
+    else {
+        return Ok(None);
+    };
+    done.map(|receipts| {
+        ProductionValueAgainstPrice::read(receipts, value).map_err(|error| match error {
+            ValueAccountsError::Arithmetic => ProductionProjectionError::Arithmetic,
+            ValueAccountsError::Statement(_) | ValueAccountsError::Unplaced(_) => {
+                ProductionProjectionError::State
+            }
+        })
+    })
+    .transpose()
 }
 
 pub(crate) fn project_freight(

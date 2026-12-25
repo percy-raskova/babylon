@@ -156,6 +156,7 @@ fn opening() -> (MaterialCatalog, MaterialCircuitState) {
             unit_id: unit(1),
             quantity_per_batch: 80,
         }],
+        trades: vec![],
         labor_coefficients: vec![LaborCoefficient {
             process_id: process(),
             unit_id: unit(2),
@@ -308,6 +309,7 @@ fn config() -> OrganizerConfig {
         time_binding: OrganizerTimeBindingMode::FixedTimeControl,
         county_workplaces: Vec::new(),
         county_landlords: Vec::new(),
+        faction: None,
         inquiry_hours: 12,
         contact_hours: 8,
         partner_response_hours: 2,

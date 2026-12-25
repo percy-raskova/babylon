@@ -7,7 +7,8 @@ use super::CapitalContributionReceipt;
 use super::DebtBook;
 use super::DebtPeriod;
 use super::DistributionReceipt;
-use super::FoodAidClaim;
+use super::PreferenceTaking;
+use super::ProgramClaims;
 use super::PublicAllocation;
 use super::PublicBudgetReceipt;
 use super::PublicDebtReceipt;
@@ -113,6 +114,7 @@ fn grant_caps(
 pub(crate) struct FinancialClose {
     pub public_budgets: Vec<PublicBudgetReceipt>,
     pub programs: Vec<PublicProgramReceipt>,
+    pub preference: Vec<PreferenceTaking>,
     pub taxes: Vec<TaxReceipt>,
     pub distributions: Vec<DistributionReceipt>,
     pub company_distributions: Vec<CompanyDistributionReceipt>,
@@ -126,11 +128,12 @@ impl FinancialClose {
         state: &mut MaterialCircuitState,
         costs: &mut CostClose,
         movements: &mut Vec<MoneyTransferReceipt>,
-        food_aid: &[FoodAidClaim],
+        claims: ProgramClaims<'_>,
     ) -> Result<Self> {
         let mut result = Self {
             public_budgets: vec![],
             programs: vec![],
+            preference: vec![],
             taxes: vec![],
             distributions: vec![],
             company_distributions: vec![],
@@ -138,7 +141,7 @@ impl FinancialClose {
             debt: vec![],
         };
         result.contribute(state, costs, movements)?;
-        result.public_funding(catalog, state, costs, movements, food_aid)?;
+        result.public_funding(catalog, state, costs, movements, claims)?;
         Ok(result)
     }
     fn contribute(
@@ -197,15 +200,16 @@ impl FinancialClose {
         state: &mut MaterialCircuitState,
         costs: &mut CostClose,
         movements: &mut Vec<MoneyTransferReceipt>,
-        food_aid: &[FoodAidClaim],
+        claims: ProgramClaims<'_>,
     ) -> Result<()> {
         // What the programs owe is read from the state as the period opens, before any payment.
-        let dues = match &state.accounting {
+        let (dues, taken) = match &state.accounting {
             CircuitAccounting::Monetary(e) => {
-                programs::program_dues(state, &e.financial.programs, food_aid)?
+                programs::program_dues(state, &e.financial.programs, claims)?
             }
             CircuitAccounting::PhysicalControl => return Ok(()),
         };
+        self.preference = taken;
         let period = state.period;
         let follows = follow::applies(catalog, period);
         let covers = follows && follow::covers_shortfalls(catalog);

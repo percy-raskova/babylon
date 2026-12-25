@@ -24,6 +24,7 @@ use crate::national_ages::NationalAgeReference;
 use crate::national_cohorts::NationalCohortReference;
 use crate::national_counties::NationalCountyReference;
 use crate::national_economy::homes::HomesOpening;
+use crate::national_economy::nations::{self, NationsOpening};
 use crate::national_household_allocation::{HouseholdAllocationError, HouseholdBudgetKey};
 use crate::national_households::NationalHouseholdReference;
 use crate::national_resident_allocation::AllocationError;
@@ -254,6 +255,23 @@ impl<'a> Builder<'a> {
         )
     }
 
+    /// Who of the county's people belongs to which nation.
+    fn count_nations(&self) -> Result<Option<NationsOpening>> {
+        nations::count(
+            &self.opening,
+            &self.household_keys,
+            self.policy.nations.as_ref(),
+        )
+    }
+
+    /// Each trade's hours and pay, for the value accounts the policy keeps.
+    fn wire_trades(&mut self) {
+        if let Some(accounts) = &self.policy.value_accounts {
+            self.opening.policies.trades =
+                accounts.trades(&self.opening, &self.policy.pay_by_trade);
+        }
+    }
+
     pub(super) fn finish(
         self,
         counties: &NationalCountyReference,
@@ -323,6 +341,7 @@ impl<'a> Builder<'a> {
         routes::finish(&mut builder)?;
         household_time::wire(&mut builder, time_controls)?;
         sort_principals(&mut builder);
+        builder.wire_trades();
         wire_wants(&mut builder)?;
         builder
             .opening
@@ -345,6 +364,7 @@ impl<'a> Builder<'a> {
             .map_err(NationalOpeningError::Treasury)?;
         // The landlords' money comes out of their owners' (ADR430), before the detail counts the households' cash.
         let homes = builder.wire_homes(companies.as_ref())?;
+        let nations = builder.count_nations()?;
         // The background workplace rows report each site's cash after its opening transfer.
         let detail = super::detail::partition(&builder, &builder.aid)?;
         if policy.economy_adjustment {
@@ -356,6 +376,7 @@ impl<'a> Builder<'a> {
             finances,
             companies,
             homes,
+            nations,
             opening: builder.opening,
             household_keys: builder.household_keys,
             workplace_wages: builder.workplace_wages,
@@ -450,6 +471,7 @@ impl<'a> Builder<'a> {
                 policies: CatalogPolicies {
                     company_portfolios: None,
                     company_payouts: vec![],
+                    trades: vec![],
                     aid_mandates: Vec::new(),
                     household_time: HouseholdTimeAccounting::NotModeled,
                     household_time_policy: Vec::new(),
@@ -607,6 +629,12 @@ pub(in crate::national_economy) fn quantity(a: u64, b: u64) -> Result<u64> {
     a.checked_mul(b).ok_or(NationalOpeningError::Arithmetic)
 }
 
+/// `quantity x bps / 10,000`, rounded up.
+pub(in crate::national_economy) fn stock_for(quantity: u64, bps: u64) -> Result<u64> {
+    crate::national_economy::policy::stock_for(quantity, bps)
+        .ok_or(NationalOpeningError::Arithmetic)
+}
+
 pub(in crate::national_economy) fn amount(quantity: u64, price: Currency) -> Result<Currency> {
     price
         .micro_units()
@@ -625,6 +653,8 @@ pub(in crate::national_economy) fn sum_amount(left: Currency, right: Currency) -
 pub struct NationalOpening {
     /// The county's homes and their landlords, where the policy writes `[homes]` (ADR430).
     pub homes: Option<HomesOpening>,
+    /// The nations of the county's people, where the policy writes `[nations]` (ADR480).
+    pub nations: Option<NationsOpening>,
     pub companies: Option<CompanyCapture>,
     pub finances: Option<CompanyFinances>,
     pub representation: NationalGenerationWitness,

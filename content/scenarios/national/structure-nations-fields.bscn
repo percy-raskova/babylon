@@ -1,0 +1,32 @@
+  ; Nations (ADR480, carrying out H1 of ADR315 and ADR367). A nation is a hyperedge: NATION joins its own node,
+  ; a NATION_BODY, to the household groups its people live in, with how many of each group's persons belong. The
+  ; census counts some people in two nations; also-counted says how many of a membership's persons another one
+  ; counts too. A nation is who people belong to. No rule reads it off a household to decide what the household does.
+  (deffield nation-body/county-fips int extensive)
+  ; 1 for a nation or a national minority held down here, and 1 for the nation that the settler program pays.
+  (deffield nation-body/oppressed int intensive)
+  (deffield nation-body/settler int intensive)
+  (deffield nation-body/persons int extensive)
+  (deffield nation-body/also-counted int extensive)
+  ; The hours its people spent in the period against those who hold power over them: the police and the State, a
+  ; landlord, an employer. The engine counts them; which of them are national liberation is a rule's to say.
+  (deffield nation-body/hours-against int extensive)
+  (deffield nation-body/liberation-hours int extensive)
+  (deffield nation-body/taken currency extensive)
+  (deffield nation-body/paid currency extensive)
+  (deffield nation/persons int extensive :member NodeType/HOUSEHOLD)
+  (deffield nation/also-counted int extensive :member NodeType/HOUSEHOLD)
+  (deffield nation/hours-against int extensive :member NodeType/HOUSEHOLD)
+  (deffield nation/taken currency extensive :member NodeType/HOUSEHOLD)
+  (deffield nation/paid currency extensive :member NodeType/HOUSEHOLD)
+  ; The settler program (R2 of ADR367), a public program with a public record: the part of the relief owed to
+  ; oppressed nations that it takes, how far that part moves in a period, the classes' imperial rent now, the most
+  ; they drew in the last open period of a region that has broken away (0 while none has), since when the program has
+  ; taken, and what it took and paid in the period.
+  (deffield settler-program/cut-bps int intensive)
+  (deffield settler-program/step-bps int intensive)
+  (deffield settler-program/rent int extensive)
+  (deffield settler-program/lost-rent int extensive)
+  (deffield settler-program/since int intensive)
+  (deffield settler-program/taken currency extensive)
+  (deffield settler-program/paid currency extensive)

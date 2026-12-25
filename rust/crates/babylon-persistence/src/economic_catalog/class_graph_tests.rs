@@ -121,13 +121,13 @@ fn the_class_declarations_are_the_company_declarations_and_the_class_block() {
     let widened = company
         .replace(
             "PARTICIPANT_BODY COMPANY))",
-            "PARTICIPANT_BODY COMPANY CLASS_BODY REGION COUNTRY LANDLORD HOUSING_COURT LAND PRISON))",
+            "PARTICIPANT_BODY COMPANY CLASS_BODY REGION COUNTRY LANDLORD HOUSING_COURT LAND PRISON NATION_BODY SETTLER_PROGRAM))",
         )
         .replace(
             "(defvocabulary HyperedgeType (ORGANIZATION_BODY))",
             concat!(
                 "(defvocabulary HyperedgeType (ORGANIZATION_BODY WORKFORCE OWNERS CLASS",
-                " TENANCY HOLDERS MORTGAGE HOLDING))"
+                " TENANCY HOLDERS MORTGAGE HOLDING NATION))"
             ),
         );
     let head = widened
@@ -142,7 +142,7 @@ fn the_class_declarations_are_the_company_declarations_and_the_class_block() {
 /// The household node of each principal, and the staffing cells summed per (workplace, household).
 struct Expected {
     homes: BTreeMap<String, EconomicLocation>,
-    cells: BTreeMap<(String, String), (u64, u64)>,
+    cells: BTreeMap<(String, String), u64>,
 }
 
 fn expected(catalog: &CapturedEconomicCatalog) -> Expected {
@@ -163,9 +163,7 @@ fn expected(catalog: &CapturedEconomicCatalog) -> Expected {
             .to_owned();
         for member in &pool.members {
             let home = by_principal[&member.member.household_id()].clone();
-            let cell: &mut (u64, u64) = cells.entry((workplace.clone(), home)).or_default();
-            cell.0 += member.employed;
-            cell.1 += member.reserve;
+            *cells.entry((workplace.clone(), home)).or_default() += member.employed;
         }
     }
     Expected { homes, cells }
@@ -244,14 +242,14 @@ fn the_setting_on_seeds_workforces_owners_and_six_classes_per_place() {
         let workplace = names[business[0]].clone();
         for member in members.iter().filter(|m| **m != *business[0]) {
             let home = names[member].clone();
-            let (employed, reserve) = expected.cells[&(workplace.clone(), home)];
+            let employed = expected.cells[&(workplace.clone(), home)];
             #[allow(
                 clippy::cast_precision_loss,
                 reason = "staffing counts are exact in f64"
             )]
-            let (employed, reserve) = (employed as f64, reserve as f64);
+            let employed = employed as f64;
             assert!((read(&graph, edge, *member, "workforce/employed") - employed).abs() < 0.5);
-            assert!((read(&graph, edge, *member, "workforce/reserve") - reserve).abs() < 0.5);
+            assert!(read(&graph, edge, *member, "workforce/left-out").abs() < f64::EPSILON);
             assert!(read(&graph, edge, *member, "workforce/hours").abs() < f64::EPSILON);
             assert!(read(&graph, edge, *member, "workforce/wages").abs() < f64::EPSILON);
             seen += 1;
@@ -323,8 +321,10 @@ fn the_setting_on_seeds_workforces_owners_and_six_classes_per_place() {
                 "class/hours",
                 "class/income",
                 "class/hours-commanded",
-                "class/hours-unknown",
-                "class/units-unmeasured",
+                "class/liberal",
+                "class/revolutionary",
+                "class/fascist",
+                "class/stranded",
             ] {
                 assert!(
                     read(&graph, edge, member, field).abs() < f64::EPSILON,

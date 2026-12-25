@@ -55,6 +55,7 @@ fn county_side() -> EngagementStateSide {
         reserves: vec![(ForceKind::StatePolice, 40)],
         ultra_left: false,
         informants: Vec::new(),
+        faction: None,
     }
 }
 

@@ -189,7 +189,7 @@ fn many_ties() -> CountyClassGraph {
             workplaces: 1,
             households,
             employed: households,
-            reserve: 0,
+            left_out: 0,
             hours: 0,
             wages_micros: 0,
         });

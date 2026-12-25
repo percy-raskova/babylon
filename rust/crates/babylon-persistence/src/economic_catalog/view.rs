@@ -8,6 +8,7 @@ use crate::michigan_sectors::MichiganCountySectors;
 use crate::national_ages::NationalAgeReference;
 use crate::national_cohorts::NationalCohortReference;
 use crate::national_counties::NationalCountyReference;
+use crate::national_economy::ValueOpening;
 use crate::national_households::NationalHouseholdReference;
 use crate::national_resident_workforce::NationalResidentWorkforceReference;
 use crate::national_trade_pay::NationalTradePayReference;
@@ -35,6 +36,8 @@ pub enum EconomicSourceView<'a> {
         ages: Option<&'a NationalAgeReference>,
         world: &'a WorldReference,
         transport: &'a NationalTransportReference,
+        /// What the accounts of value against price know of the opening (ADR461); none where the scenario keeps no accounts of it.
+        value: Option<&'a ValueOpening>,
     },
 }
 

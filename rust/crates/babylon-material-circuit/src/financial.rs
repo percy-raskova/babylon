@@ -12,6 +12,7 @@ mod layoffs;
 
 mod model;
 
+mod preference;
 mod programs;
 
 mod receipts;
@@ -26,6 +27,8 @@ pub(crate) use layoffs::{
 };
 
 pub use model::*;
+pub use preference::{PreferenceClaim, PreferenceTaking};
+pub(crate) use programs::ProgramClaims;
 
 pub(crate) use bills::Drawn as BillsDrawn;
 pub use bills::{Bill, BillEvent, BillReceipt};

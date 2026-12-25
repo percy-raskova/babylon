@@ -168,7 +168,7 @@ fn session_with_material(material: Materials) -> Session {
 
 fn household_time_session() -> Session {
     use babylon_material_circuit::{
-        HouseholdNeedBasis, HouseholdTimeAccounting, HouseholdTimeBook, HouseholdTimeCommitment,
+        HouseholdTimeAccounting, HouseholdTimeBasis, HouseholdTimeBook, HouseholdTimeCommitment,
         HouseholdTimePolicy, HouseholdUnmetTimeBurden,
     };
     let Materials {
@@ -191,11 +191,11 @@ fn household_time_session() -> Session {
         eligible_persons: 1,
         hours_per_eligible_person: 224,
         protected: HouseholdTimeCommitment {
-            basis: HouseholdNeedBasis::Households,
+            basis: HouseholdTimeBasis::Households,
             hours_per_basis: 32,
         },
         routine_provisioning: HouseholdTimeCommitment {
-            basis: HouseholdNeedBasis::Households,
+            basis: HouseholdTimeBasis::Households,
             hours_per_basis: 16,
         },
         unmet_burdens: vec![HouseholdUnmetTimeBurden {

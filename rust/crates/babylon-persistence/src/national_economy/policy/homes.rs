@@ -104,7 +104,7 @@ struct RawPool {
 }
 
 /// A landlord's key is part of its node's name: lower-case words joined by hyphens.
-fn key(text: &str) -> bool {
+pub(super) fn key(text: &str) -> bool {
     !text.is_empty()
         && text.len() <= 48
         && text.split('-').all(|word| {

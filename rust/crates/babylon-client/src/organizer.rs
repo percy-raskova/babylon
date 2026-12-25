@@ -29,6 +29,7 @@ mod land_cards;
 mod meeting;
 mod meeting_cards;
 mod membership;
+mod nations;
 pub(crate) mod navigation;
 
 mod part_walkout;
@@ -60,6 +61,7 @@ mod fund_cards;
 mod government;
 mod government_read;
 mod government_words;
+mod militia;
 mod next_move;
 mod organize_cards;
 mod organize_sites;
@@ -212,6 +214,7 @@ pub(crate) mod tests {
             strike_forecast: Vec::new(),
             county_workplaces: Vec::new(),
             county_landlords: Vec::new(),
+            faction: None,
             landlords: Vec::new(),
             investigated_workplaces: Vec::new(),
             organizing_demands: Vec::new(),
@@ -558,6 +561,8 @@ pub(crate) mod tests {
             prisons: None,
             land: None,
             holding: None,
+            people_there: Vec::new(),
+            nations: None,
             engagement: None,
             body: OrganizerBodyDisclosure::Unavailable,
             body_scope: body_scope(),
@@ -1117,6 +1122,8 @@ pub(crate) mod tests {
                     prisons: None,
                     land: None,
                     holding: None,
+                    people_there: Vec::new(),
+                    nations: None,
                     engagement: None,
                     body: OrganizerBodyDisclosure::Unavailable,
                     body_scope: body_scope(),
@@ -1253,6 +1260,8 @@ pub(crate) mod tests {
                         prisons: None,
                         land: None,
                         holding: None,
+                        people_there: Vec::new(),
+                        nations: None,
                         engagement: None,
                         body: OrganizerBodyDisclosure::Unavailable,
                         body_scope: body_scope(),

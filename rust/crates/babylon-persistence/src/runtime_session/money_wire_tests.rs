@@ -73,6 +73,8 @@ fn reply(payer: i128, gift: i128, price: i128) -> RuntimeSessionResponse {
                     movement: 7,
                 }),
             }),
+            people_there: Vec::new(),
+            nations: None,
             engagement: None,
             body: OrganizerBodyDisclosure::Unavailable,
             body_scope: OrganizerBodyScope {
@@ -127,6 +129,7 @@ fn reply(payer: i128, gift: i128, price: i128) -> RuntimeSessionResponse {
                 strike_forecast: Vec::new(),
                 county_workplaces: Vec::new(),
                 county_landlords: Vec::new(),
+                faction: None,
                 landlords: Vec::new(),
                 investigated_workplaces: Vec::new(),
                 organizing_demands: Vec::new(),

@@ -296,9 +296,14 @@ fn from_view(view: &OrganizerView) -> Option<NextMove> {
     view.strike.as_ref()?;
     let agitates = notice.opens(AGITATION.0, AGITATION.1);
     let calls = notice.opens(CALL.0, CALL.1);
-    if strike_sites::call_stands(view) {
+    if let Some(call) = view.strike.as_ref().and_then(|notice| notice.call) {
+        let now = if call.called_period < view.period {
+            "Our strike call stands. Each close tells who stopped work and what it cost the employer: the dispatch has both."
+        } else {
+            "Our strike call stands. Each household decides whether to stop, and we learn it when the period closes."
+        };
         return Some(NextMove {
-            words: "Our strike call stands. Each household decides whether to stop, and we learn it when the period closes. Meanwhile, look into the workplace we could strike next.".into(),
+            words: format!("{now} Meanwhile, look into the workplace we could strike next."),
             step: Some(Step::Organize),
         });
     }

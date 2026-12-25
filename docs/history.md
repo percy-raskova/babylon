@@ -29,6 +29,7 @@ A path that changed after that day has its newer text in `git log`.
 | Finished plans, and designs that a later one replaced | `docs/superpowers/`, `docs/architecture-reset/` | The pull requests hold what was built. The designs behind today's game moved to `docs/gameplay/designs/` |
 | Drawings of the July screens | `design/mockups/` | The Bevy client has its own art in `design/bevy-assets/` |
 | Audits, reviews and playtest reports | `reports/*.md` and most folders of `reports/` | Finished. The dossiers that a rule rests on moved to `docs/gameplay/research/`, and how the economy was measured to `docs/reference/economy-measures/` |
+| The manual of the Python engine | 81 pages of `docs/concepts/`, `docs/reference/`, `docs/how-to/`, `docs/tutorials/` and `docs/commentary/`, with the essay in `docs/concepts/vibe-coding/` | The engine is gone. The theory pages stay in `docs/concepts/` |
 | Raw output behind old reports | folders in `reports/` that end in `-assets`, and the JSON, CSV, text and script files of `reports/`, `reports/country-*`, `reports/economy-repair-2026-11-20/` and `reports/household-units-2026-11-20/` | The reports keep the numbers that matter |
 
 ## Papers that moved

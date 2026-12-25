@@ -47,7 +47,7 @@ use crate::wiki::nav::WikiNavigation;
 pub(crate) const WAYNE_FIPS: [u8; 5] = *b"26163";
 
 /// What the workspace says while no observation is asked for.
-pub(crate) const NOT_READ: &str = "The class hypergraph of Wayne County is not read yet.";
+pub(crate) const NOT_READ: &str = "The picture of Wayne County isn't drawn yet.";
 
 /// The county the workspace shows.
 pub(crate) fn wayne() -> CountyGeoid {
@@ -160,13 +160,13 @@ impl ClassGraphRefusal {
     pub(crate) fn words(self) -> String {
         match self {
             Self::NoPeriodClosed => {
-                "No period has closed yet, so the record holds no class hypergraph.".into()
+                "This picture is drawn when the first period closes. Advance one period to see who works for whom.".into()
             }
-            Self::NotCaptured => "This campaign has no class hypergraph: its opening seeded none, so no period stores one.".into(),
-            Self::NotKept => "The class reading is kept for the last two periods only; this period is older.".into(),
-            Self::SourceChanged => "The class hypergraph of Wayne County was not read: the committed period changed under the read.".into(),
+            Self::NotCaptured => "This game was started before the picture of its classes was kept, so there is none to draw.".into(),
+            Self::NotKept => "Only the last two periods are kept here, and this one is older.".into(),
+            Self::SourceChanged => "The period moved on while this was being drawn.".into(),
             Self::Unavailable(error) => {
-                format!("The class hypergraph of Wayne County was not read ({error}).")
+                format!("The picture of Wayne County couldn't be drawn ({error}).")
             }
         }
     }
@@ -254,7 +254,7 @@ impl ClassGraphReading {
             Some(Ok(_)) => None,
             Some(Err(refusal)) => Some(refusal.words()),
             None => Some(format!(
-                "Reading the class hypergraph of Wayne County at period {}…",
+                "Drawing Wayne County as period {} closed…",
                 key.context.tick
             )),
         }
@@ -961,7 +961,7 @@ mod tests {
         if reading(&app).result().is_none() {
             assert_eq!(
                 reading(&app).words().as_deref(),
-                Some("Reading the class hypergraph of Wayne County at period 1…")
+                Some("Drawing Wayne County as period 1 closed…")
             );
         }
     }
@@ -1009,27 +1009,27 @@ mod tests {
             (
                 Reader::ClassHypergraphNotCaptured,
                 ClassGraphRefusal::NotCaptured,
-                "This campaign has no class hypergraph: its opening seeded none, so no period stores one.",
+                "This game was started before the picture of its classes was kept, so there is none to draw.",
             ),
             (
                 Reader::ClassHypergraphPeriodNotKept,
                 ClassGraphRefusal::NotKept,
-                "The class reading is kept for the last two periods only; this period is older.",
+                "Only the last two periods are kept here, and this one is older.",
             ),
             (
                 Reader::SourceChanged,
                 ClassGraphRefusal::SourceChanged,
-                "The class hypergraph of Wayne County was not read: the committed period changed under the read.",
+                "The period moved on while this was being drawn.",
             ),
             (
                 Reader::Database,
                 ClassGraphRefusal::Unavailable(Reader::Database),
-                "The class hypergraph of Wayne County was not read (observer economics refused: Database).",
+                "The picture of Wayne County couldn't be drawn (observer economics refused: Database).",
             ),
             (
                 Reader::Authority,
                 ClassGraphRefusal::Unavailable(Reader::Authority),
-                "The class hypergraph of Wayne County was not read (observer economics refused: Authority).",
+                "The picture of Wayne County couldn't be drawn (observer economics refused: Authority).",
             ),
         ] {
             assert_eq!(ClassGraphRefusal::from(error), refusal);
@@ -1037,7 +1037,7 @@ mod tests {
         }
         assert_eq!(
             ClassGraphRefusal::NoPeriodClosed.words(),
-            "No period has closed yet, so the record holds no class hypergraph."
+            "This picture is drawn when the first period closes. Advance one period to see who works for whom."
         );
     }
 

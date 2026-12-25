@@ -8,7 +8,7 @@ Money, and Supporter Labor (SL) consumed, strained and reproduced — so that
 scarcity is a visceral political drama every single period, and never an upkeep
 slider?*
 
-The framing in `ai/epochs/epoch3/resource-sinks.yaml` is the thing to kill. It
+The framing in `docs/gameplay/waiting/epoch3-visions/resource-sinks.yaml` is the thing to kill. It
 opens with "without sinks, economies inflate. By tick 100, player has infinite
 resources" and then answers with `burnout: rate 0.02`, `defection: base_rate
 0.01`, `enthusiasm_decay: rate 0.03`, `life_pressures: rate 0.02`,
@@ -1644,13 +1644,13 @@ bigger than the left-hand column"* and does the rest.
 
 **Repository, read directly.**
 
-`ai/epochs/epoch3/resource-sinks.yaml` (full, 390 lines) ·
-`ai/epochs/epoch3/vanguard-economy.yaml` (full, 907 lines) ·
-`ai/epochs/epoch3/reproductive-labor.yaml` (full, 220 lines) ·
-`ai/epochs/epoch3/political-economy-liquidity.yaml` (income, fundraising,
+`docs/gameplay/waiting/epoch3-visions/resource-sinks.yaml` (full, 390 lines) ·
+`docs/gameplay/waiting/epoch3-visions/vanguard-economy.yaml` (full, 907 lines) ·
+`docs/gameplay/waiting/epoch3-visions/reproductive-labor.yaml` (full, 220 lines) ·
+`docs/gameplay/waiting/epoch3-visions/political-economy-liquidity.yaml` (income, fundraising,
 corruption metrics, fund constants) ·
-`ai/epochs/epoch3/strategy-layer.yaml` (the three traps and their hidden costs) ·
-`ai/epochs/epoch3/state-attention-economy.yaml` (Threads as allocation, not
+`docs/gameplay/waiting/epoch3-visions/strategy-layer.yaml` (the three traps and their hidden costs) ·
+`docs/gameplay/waiting/epoch3-visions/state-attention-economy.yaml` (Threads as allocation, not
 expenditure) ·
 `ai/decisions/ADR176_director_rulings_batch_gds_dispositions.yaml` (items 37, 38) ·
 `ai/decisions/ADR180_gate_clearing_rulings_batch.yaml` (R8–R14) ·

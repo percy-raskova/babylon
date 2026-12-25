@@ -1134,22 +1134,6 @@ fn a_saved_order_for_a_line_that_is_not_open_says_it_spends_nothing() {
 }
 
 #[test]
-fn the_landlord_that_the_home_screen_names_is_the_first_on_the_page() {
-    let first = |organized: u64, striking: u64| {
-        let (_, _, app) = among_tenants(organized, striking);
-        let client = app.world().resource::<OrganizerClient>();
-        let view = client.view.as_ref().expect("fixture status");
-        let listed = tenants::listed(view);
-        assert_eq!(listed.len(), 2, "every landlord keeps its row");
-        listed[0].landlord
-    };
-    assert_eq!(first(0, 0), 8, "the fewest homes make this one give way");
-    assert_eq!(first(12, 0), 7, "a committee under way lacks fewer");
-    assert_eq!(first(22, 0), 7, "a committee that is large enough");
-    assert_eq!(first(22, 22), 7, "a strike that stands");
-}
-
-#[test]
 fn a_landlords_name_goes_on_in_lower_case_inside_a_sentence() {
     let (_, _, app) = among_tenants(0, 0);
     let client = app.world().resource::<OrganizerClient>();

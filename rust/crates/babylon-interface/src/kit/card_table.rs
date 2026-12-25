@@ -91,6 +91,16 @@ pub fn centred(node: Node) -> Node {
     }
 }
 
+/// `node`, going on in a new row where it runs out of room, its rows `gap` pixels apart.
+#[must_use]
+pub fn wrapping(node: Node, gap: f32) -> Node {
+    Node {
+        flex_wrap: FlexWrap::Wrap,
+        row_gap: Val::Px(gap),
+        ..node
+    }
+}
+
 /// `node`, with its ranks at its foot.
 #[must_use]
 pub fn footed(node: Node) -> Node {

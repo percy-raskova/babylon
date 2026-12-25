@@ -399,11 +399,11 @@ topology).
 See Also
 --------
 
-- :doc:`/reference/dialectical-field-topology` — Data types,
+- ``dialectical-field-topology`` — Data types,
   formulas, parameters, state machine
 - :doc:`/concepts/george-jackson-model` — Consciousness
   bifurcation dynamics
 - :doc:`/concepts/imperial-rent` — Imperial rent extraction
 - :doc:`/concepts/percolation-theory` — Topology and phase
   transitions
-- :doc:`/concepts/topology` — Graph topology concepts
+- ``topology`` — Graph topology concepts

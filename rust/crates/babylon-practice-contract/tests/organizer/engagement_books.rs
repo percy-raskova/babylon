@@ -2,10 +2,11 @@
 
 use babylon_kernel::H3CellId;
 use babylon_practice_contract::{
-    AgitationBook, EngagementCard, EngagementCardKind, EngagementLoss, EngagementOutcome,
-    EngagementProgress, EngagementResult, EngagementStatus, EngagementStrength, EngagementWord,
-    ForceJurisdiction, ForceKind, ForcePayroll, OrganizerConfig, OrganizerEngagementRecord,
-    OrganizerState, StateForces, AGITATION_SITE_UNITS, ENGAGEMENT_READINESS_UNITS,
+    AgitationBook, EngagementAct, EngagementCard, EngagementCardKind, EngagementLoss,
+    EngagementOutcome, EngagementProgress, EngagementResult, EngagementRound, EngagementSide,
+    EngagementStatus, EngagementStrength, EngagementTurn, EngagementWord, ForceJurisdiction,
+    ForceKind, ForcePayroll, OrganizerConfig, OrganizerEngagementRecord, OrganizerState,
+    StateForces, AGITATION_SITE_UNITS, ENGAGEMENT_READINESS_UNITS,
 };
 
 use super::agitation::{self, HEXAGON};
@@ -34,7 +35,23 @@ fn clean() -> EngagementResult {
     }
 }
 
+/// The card of officers a force from outside the city played.
+fn sent(force: ForceKind) -> EngagementTurn {
+    let tag = [u8::from(force == ForceKind::Federal)];
+    let mut card =
+        EngagementCard::derive(EngagementCardKind::Qrf, &tag, EngagementStrength::Heavy, 12);
+    card.force = Some(force);
+    EngagementTurn {
+        round: EngagementRound::Contact,
+        side: EngagementSide::State,
+        act: EngagementAct::Play(0),
+        card: Some(card),
+        draw: None,
+    }
+}
+
 fn fought(period: u64, result: EngagementResult) -> OrganizerEngagementRecord {
+    let turns = result.reserves_spent.iter().copied().map(sent).collect();
     OrganizerEngagementRecord {
         period,
         site: HEXAGON,
@@ -42,7 +59,7 @@ fn fought(period: u64, result: EngagementResult) -> OrganizerEngagementRecord {
         auto: true,
         progress: Some(EngagementProgress {
             state_hand: vec![],
-            turns: vec![],
+            turns,
             rounds: vec![],
             status: EngagementStatus::Finished(result),
         }),
@@ -198,9 +215,10 @@ fn a_reserve_the_state_spent_is_away_until_it_recovers() {
     let (config, mut state) = campaign();
     let forces = forces();
     let ready = |state: &OrganizerState, period| {
-        babylon_practice_contract::engagement_reserves(state, &forces, period)
+        // Two acts on file: one card of officers from each force.
+        babylon_practice_contract::engagement_outside_forces(state, &forces, period, 2)
             .into_iter()
-            .map(|(kind, _)| kind)
+            .map(|sent| sent.force)
             .collect::<Vec<_>>()
     };
     let all = vec![ForceKind::StatePolice, ForceKind::Federal];

@@ -54,7 +54,6 @@ ALLOWED_TOP_LEVEL_DIRS: frozenset[str] = frozenset(
         "reports",  # tracked audit evidence; run artifacts are gitignored
         "rust",  # in-tree Rust/Ratatui client workspace (raster cutover, Amendment AC/ADR150)
         "security",  # pip-audit expiring-ignores policy (program 15)
-        "specs",
         "src",
         "tests",
         "tools",

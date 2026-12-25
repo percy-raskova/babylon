@@ -21,4 +21,5 @@ A path that changed after that day has its newer text in `git log`.
 | A drawing of the organizer's screen | `design/organizer-workplace/` | The screen is built |
 | Settings of tools that nobody runs here | `.understand-anything/`, `docs/puppeteer-config.json`, `docs/out.svg`, `docs/adr094-gates.md` | Unused |
 | Old task lists and a second change log | `.github/project/`, `docs/CHANGELOG.md` | Linear owns tasks. `CHANGELOG.md` at the root is the live one |
+| Specifications of the Python engine and the web client, 001 to 108 | `specs/` | The engine and the client are gone. 42 of the specs hold answers that the Director gave: read them with `git grep -n "→ A:" 0a079d3df -- specs/`. The 17 changes of a tie stay in `docs/gameplay/waiting/ideology-and-ties/`, and D261225-clauses-old-constitution-keep-home-old says where the clauses of the old Constitution live |
 | Raw output behind old reports | folders in `reports/` that end in `-assets`, and the JSON, CSV, text and script files of `reports/`, `reports/country-*`, `reports/economy-repair-2026-11-20/` and `reports/household-units-2026-11-20/` | The reports keep the numbers that matter |

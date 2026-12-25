@@ -1108,15 +1108,6 @@ reason = "Nothing outside its tests uses it."
 tracking = "Director: delete or wire (integration inventory 2026-12-17)"
 
 [[subsystem]]
-id = "feature/practice-strike-batch-slice"
-kind = "feature"
-status = "test-only"
-producer = "rust/crates/babylon-practice-contract/src/strike.rs"
-effect = "Early strike, batch and slice-split practice contracts (strike.rs, batch.rs, slice_split.rs)."
-reason = "Orphaned or duplicated by the live organizer contracts; only tests reach them."
-tracking = "Director: delete (integration inventory 2026-12-17)"
-
-[[subsystem]]
 id = "feature/economy-bar"
 kind = "feature"
 status = "test-only"

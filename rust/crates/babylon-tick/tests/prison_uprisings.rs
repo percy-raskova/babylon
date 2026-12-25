@@ -76,7 +76,7 @@ const QUIET: Prison = Prison {
 };
 
 /// What a period leaves, nothing yet.
-const NOTHING_YET: [&str; 27] = [
+const NOTHING_YET: [&str; 29] = [
     "taken",
     "taken-street",
     "leaving",
@@ -104,6 +104,8 @@ const NOTHING_YET: [&str; 27] = [
     "home-lost",
     "first-gone",
     "first-back",
+    "ended",
+    "new-record",
 ];
 
 struct World(ReplayTickSession<HypergraphStore>, ReplaySessionId);
@@ -157,6 +159,7 @@ impl World {
                 ("drug-bps", 2_500),
                 ("theft-bps", 2_400),
                 ("looking-bps", 2_900),
+                ("had-record-bps", 4_300),
                 ("month-hours", 160),
                 ("visited-bps", 3_100),
                 ("death-bps", 226),
@@ -442,6 +445,7 @@ fn a_countys_people_away_are_counted_until_they_come_home() {
         ..QUIET
     };
     let mut world = World::open("prison/away", &[jail, prison]);
+    let mut records = 0;
     for period in 1..=20 {
         let before = world.read("held")[0] + world.read("away")[0];
         let first = world.read("first-held")[0] + world.read("first-away")[0];
@@ -460,7 +464,15 @@ fn a_countys_people_away_are_counted_until_they_come_home() {
         );
         assert!(one("first-held") <= one("held") && one("first-away") <= one("away"));
         assert!(one("held-street") <= one("held"));
+        // 57 of every 100 home from a term begun in play are new to a record, whatever the periods' own rounding (ADR495).
+        records += one("new-record");
+        assert_eq!(records, one("ended") * 57 / 100);
+        assert!(
+            one("ended") <= one("home") * period,
+            "only people who came home"
+        );
     }
+    assert!(records > 0, "somebody came home from a term begun in play");
     assert_eq!(world.read("home-lost"), [0, 0]);
     // 49 in 100 of those taken are taken for the street, so about that part of the jail stays theirs.
     let part = world.read("held-street")[0] * 100 / world.read("held")[0];

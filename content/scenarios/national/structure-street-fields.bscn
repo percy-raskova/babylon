@@ -25,6 +25,10 @@
   (deffield street-trade/hours int extensive :member NodeType/HOUSEHOLD)
   ; Its people in jail or prison (ADR493): they are gone from its people and its work.
   (deffield street-trade/away int extensive :member NodeType/HOUSEHOLD)
+  ; Its people with a felony record (ADR495), at home or away, and the part of its adults, in parts of 10,000, who have
+  ; one as the game opens.
+  (deffield street-trade/record int extensive :member NodeType/HOUSEHOLD)
+  (deffield street-trade/record-bps int intensive :member NodeType/HOUSEHOLD)
   (deffield street-trade/spent currency extensive :member NodeType/HOUSEHOLD)
   (deffield street-trade/earned currency extensive :member NodeType/HOUSEHOLD)
   (deffield street-trade/took currency extensive :member NodeType/HOUSEHOLD)

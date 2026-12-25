@@ -11,6 +11,7 @@ const DOORS: Doors = Doors {
     looking_bps: 2_900,
     first_gone: 0,
     first_back: 0,
+    new_record: 0,
 };
 
 fn home(name: u8, looking: u64, workforce: u64, hours: u64, away: u64) -> Home {
@@ -20,6 +21,7 @@ fn home(name: u8, looking: u64, workforce: u64, hours: u64, away: u64) -> Home {
         workforce,
         hours,
         away,
+        record: 0,
     }
 }
 
@@ -75,6 +77,18 @@ fn those_held_as_the_game_opens_are_shared_by_workers() {
     assert_eq!(away.moved[0].home, 67);
     assert_eq!(away.counts.iter().sum::<u64>(), 1_010);
     assert_eq!(away.hours, [0, 0, 0]);
+}
+
+/// A record stays with the group, and the new ones go to the groups whose people were away (ADR495).
+#[test]
+fn whoever_is_new_to_a_record_is_one_groups_and_nobody_loses_one() {
+    let known = county().map(|row| Home { record: 70, ..row });
+    let doors = Doors {
+        new_record: 10,
+        ..DOORS
+    };
+    assert_eq!(share(doors, &known).records, [76, 74, 70]);
+    assert_eq!(share(DOORS, &known).records, [70, 70, 70]);
 }
 
 #[test]

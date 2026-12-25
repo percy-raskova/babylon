@@ -330,6 +330,9 @@
 ; term ends when, so nobody's county makes their term longer. From it and from the jail's own doors comes how many of the
 ; county's people come home. Those who were in state prison as the game opened are counted apart, since the Census counted
 ; them where they were held.
+; Whoever comes home from state prison has a felony record from then on (ADR495). Those who were there as the game opened
+; are among the people it opens with, and part of the others had one before. The count of all who came home is kept, so
+; that rounding loses nobody.
 (rule control-ratio/prison-p7-home
   :role mechanic
   :evidence derived
@@ -351,10 +354,17 @@
     (binding lost-part :expr (if (> there 0) (/ lost-there there) (- 0 0c)))
     (binding back :expr (floor (* ours out-part)))
     (binding killed :expr (floor (* ours lost-part)))
-    (binding first-back :expr (floor (* first (+ out-part lost-part)))))
+    (binding first-back :expr (floor (* first (+ out-part lost-part))))
+    (binding had :field prison/had-record-bps)
+    (binding ended-before :field prison/ended)
+    (binding ended :expr (+ ended-before (if (> back first-back) (- back first-back) 0)))
+    (binding new-before :expr (floor (/ (* ended-before (- 10000 had)) 10000)))
+    (binding new :expr (floor (/ (* ended (- 10000 had)) 10000))))
   (when (= kind 1))
   (effects
     (update-node self prison/first-back (set first-back))
+    (update-node self prison/ended (set ended))
+    (update-node self prison/new-record (set (- new new-before)))
     (update-node self prison/first-away (set (- first first-back)))
     (update-node self prison/away (set (- ours (+ back killed))))
     (update-node self prison/home (set (+ out back)))

@@ -101,7 +101,7 @@ pub(crate) const READER_PRIVILEGE_CENSUS_SQL: &str = "WITH RECURSIVE role_closur
     'v_observer_tick_event_field_v2', 'v_observer_tick_choice_receipt_v1', \
     'v_observer_tick_choice_receipt_branch_v1', 'v_observer_tick_choice_receipt_carrier_element_v1', \
     'v_observer_checkpoint_manifest', 'v_observer_checkpoint_section_v1', \
-    'v_observer_archive_dirty_receipt_v1', 'v_observer_tick_action_batch_v1','v_observer_history_checkpoint_v1','v_observer_money_journal_period_v1','v_observer_money_movement_v1','v_observer_money_movement_total_v1','v_observer_economic_flow_location_v1','v_observer_economic_flow_account_v1','v_observer_economic_company_v1','v_observer_economic_company_member_v1','v_observer_economic_company_claim_v1','v_observer_economic_company_claim_source_v1','v_observer_economic_flow_account_v2','v_observer_economic_payment_v1','v_observer_site_statement_v1','v_observer_site_stock_balance_v1','v_observer_company_accounting_period_v1','v_observer_company_accounting_checkpoint_v1','v_observer_company_statement_balance_v1','v_observer_company_statement_income_v1','v_observer_company_statement_cash_flow_v1','v_observer_company_elimination_v1','v_observer_company_realization_entry_v1','v_observer_labor_period_v1','v_observer_labor_checkpoint_v1','v_observer_labor_node_v1','v_observer_labor_movement_v1','v_observer_labor_position_v1','v_observer_share_market_period_v1','v_observer_share_line_v1','v_observer_share_place_v1','v_observer_causal_event_v1','v_observer_event_decision_v1','v_observer_actor_v1','v_observer_workplace_v1'))), \
+    'v_observer_archive_dirty_receipt_v1', 'v_observer_tick_action_batch_v1','v_observer_history_checkpoint_v1','v_observer_money_journal_period_v1','v_observer_money_movement_v1','v_observer_money_movement_total_v1','v_observer_economic_flow_location_v1','v_observer_economic_flow_account_v1','v_observer_economic_company_v1','v_observer_economic_company_member_v1','v_observer_economic_company_claim_v1','v_observer_economic_company_claim_source_v1','v_observer_economic_flow_account_v2','v_observer_economic_payment_v1','v_observer_site_statement_v1','v_observer_site_stock_balance_v1','v_observer_company_accounting_period_v1','v_observer_company_accounting_checkpoint_v1','v_observer_company_statement_balance_v1','v_observer_company_statement_income_v1','v_observer_company_statement_cash_flow_v1','v_observer_company_elimination_v1','v_observer_company_realization_entry_v1','v_observer_labor_period_v1','v_observer_labor_checkpoint_v1','v_observer_labor_node_v1','v_observer_labor_movement_v1','v_observer_labor_position_v1','v_share_market_period_v1','v_share_line_v1','v_observer_share_place_v1','v_observer_causal_event_v1','v_observer_event_decision_v1','v_observer_actor_v1','v_observer_workplace_v1'))), \
     held AS (\
     SELECT restricted.nspname || '.' || restricted.relname || ':' || acl.privilege_type || \
     CASE WHEN acl.is_grantable THEN ' (grantable)' ELSE '' END AS entry \
@@ -133,7 +133,7 @@ const READER_VIEW_IDENTITY_SQL: &str = "SELECT relation.relkind::pg_catalog.text
 const READER_SESSION_AUTHORITY_SQL: &str = "SELECT current_user::pg_catalog.text, \
     (SELECT pg_roles.rolsuper FROM pg_catalog.pg_roles WHERE pg_roles.rolname = current_user)";
 /// Exact fog-safe projection grants on the one current schema.
-pub(crate) const READER_VIEWS: [&str; 12] = [
+pub(crate) const READER_VIEWS: [&str; 14] = [
     "public.v_archive_revision_atom_v2",
     "public.v_archive_revision_grant_v2",
     "public.v_archive_revision_index_v2",
@@ -146,6 +146,8 @@ pub(crate) const READER_VIEWS: [&str; 12] = [
     "public.v_known_county_economy_v1",
     "public.v_material_campaign_identity_v2",
     "public.v_observer_economy_foundation_v1",
+    "public.v_share_line_v1",
+    "public.v_share_market_period_v1",
 ];
 /// Known-acknowledged-commit tick status read. The read goes through the view
 /// only; `babylon_state.tick_commit` stays revoked from the reader role.

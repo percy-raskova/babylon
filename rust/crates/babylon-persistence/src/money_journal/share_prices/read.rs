@@ -5,34 +5,29 @@ use crate::money_journal::{flow_query, storage, JournalError};
 use crate::observer_reader::ObserverEconomyReader;
 use babylon_kernel::economic_location::{EconomicLocation, ForeignCounterpart};
 use babylon_tick::labour_access::region_lane;
-use postgres::{Row, Transaction};
+use postgres::{Client, Row, Transaction};
 
 const PERIOD: &str = "
-    SELECT index_micropoints, loan_rate_ppm, index_members
-    FROM public.v_observer_share_market_period_v1 WHERE campaign_id=$1 AND resolve_tick=$2";
+    SELECT index_micropoints, loan_rate_ppm, index_members,
+        encode(foundation_sha256,'hex')=$3 AND encode(tick_content_hash,'hex')=$4 AS framed
+    FROM public.v_share_market_period_v1 WHERE campaign_id=$1 AND resolve_tick=$2";
 
 const HISTORY: &str = "
-    SELECT resolve_tick, index_micropoints FROM public.v_observer_share_market_period_v1
+    SELECT resolve_tick, index_micropoints FROM public.v_share_market_period_v1
     WHERE campaign_id=$1 AND resolve_tick<=$2 AND index_micropoints>0 ORDER BY resolve_tick";
 
 const LINES: &str = "
-    SELECT l.kind, l.line_id, l.moved_by, l.crew_hours, l.withheld_hours, l.walkouts, l.walkout_location, c.label,
-        l.books_micros::text AS books, l.yearly_sales_micros::text AS yearly_sales,
-        l.yearly_costs_micros::text AS yearly_costs, l.yearly_other_micros::text AS yearly_other,
-        l.price_micros::text AS price, l.price_before_micros::text AS price_before,
-        i.sales_micros::text AS sales, i.profit_micros::text AS profit,
-        i.distributions_micros::text AS paid_out
-    FROM public.v_observer_share_line_v1 l
-    LEFT JOIN public.v_observer_economic_company_v1 c
-        ON l.kind='company' AND (c.campaign_id,c.company_id)=(l.campaign_id,l.line_id)
-    LEFT JOIN public.v_observer_company_statement_income_v1 i
-        ON l.kind='company' AND i.scope='consolidated'
-        AND (i.campaign_id,i.resolve_tick,i.company_id)=(l.campaign_id,l.resolve_tick,l.line_id)
-    WHERE l.campaign_id=$1 AND l.resolve_tick=$2 ORDER BY l.price_micros DESC, l.kind, l.line_id";
+    SELECT kind, line_id, moved_by, crew_hours, withheld_hours, walkouts, walkout_location, label,
+        books_micros::text AS books, yearly_sales_micros::text AS yearly_sales,
+        yearly_costs_micros::text AS yearly_costs, yearly_other_micros::text AS yearly_other,
+        price_micros::text AS price, price_before_micros::text AS price_before,
+        sales_micros::text AS sales, profit_micros::text AS profit, distributions_micros::text AS paid_out
+    FROM public.v_share_line_v1
+    WHERE campaign_id=$1 AND resolve_tick=$2 ORDER BY price_micros DESC, kind, line_id";
 
 const PRICES: &str = "
-    SELECT resolve_tick, price_micros::text AS price FROM public.v_observer_share_line_v1
-    WHERE campaign_id=$1 AND resolve_tick<=$2 AND kind=$3 AND line_id=$4 ORDER BY resolve_tick";
+    SELECT resolve_tick, price_micros::text AS price FROM public.v_share_line_v1
+    WHERE campaign_id=$1 AND resolve_tick<=$2 AND kind=$3 AND line_id=$4 AND price_micros>0 ORDER BY resolve_tick";
 
 const PLACES: &str = "
     SELECT location_key, books_micros::text AS books, price_micros::text AS price
@@ -215,111 +210,78 @@ impl Snapshot<'_> {
 }
 
 impl ObserverEconomyReader {
-    fn share_snapshot<T>(
+    /// Read under one snapshot, with the period's own row: `read` runs only where the period has a market.
+    fn in_share_market<T>(
         &self,
-        campaign: CampaignId,
-        period: u64,
-        frame: (&str, &str),
-        read: impl FnOnce(&mut Snapshot<'_>) -> Result<T, JournalError>,
-    ) -> Result<T, JournalError> {
+        client: Result<Client, JournalError>,
+        (campaign, period): (CampaignId, u64),
+        (foundation, tick_hash): (&str, &str),
+        read: impl FnOnce(&mut Snapshot<'_>, &Row) -> Result<T, JournalError>,
+    ) -> Result<Option<T>, JournalError> {
         let period = i64::try_from(period).map_err(|_| JournalError::Range)?;
-        let mut client = storage::open_observer(self)?;
+        let mut client = client?;
         let mut tx = flow_query::snapshot(&mut client)?;
-        let recorded = tx
+        let row = tx
             .query_opt(
-                "SELECT 1 FROM public.v_observer_money_journal_period_v1 WHERE campaign_id=$1 AND resolve_tick=$2",
-                &[campaign.as_uuid(), &period],
+                PERIOD,
+                &[campaign.as_uuid(), &period, &foundation, &tick_hash],
             )
-            .map_err(|_| JournalError::Database)?;
-        recorded.ok_or(JournalError::CoverageAbsent)?;
-        flow_query::check_frame(&mut tx, campaign, period, frame)?;
+            .map_err(|_| JournalError::Database)?
+            .ok_or(JournalError::CoverageAbsent)?;
+        if !cell::<bool>(&row, "framed")? {
+            return Err(JournalError::SourceChanged);
+        }
+        if cell::<Option<i64>>(&row, "index_micropoints")?.is_none() {
+            return Ok(None);
+        }
         let mut snapshot = Snapshot {
             tx,
             campaign,
             period,
         };
-        let read = read(&mut snapshot)?;
+        let read = read(&mut snapshot, &row)?;
         snapshot.tx.commit().map_err(|_| JournalError::Database)?;
-        Ok(read)
+        Ok(Some(read))
     }
 
     /// The share market as a closed period left it, if it still is the installed frame's; `None` in a world without
-    /// one.
+    /// one. The papers print it, so the organization's view reads it as well as the full one.
     /// # Errors
-    /// Refuses non-observer credentials, a period not written down yet (`CoverageAbsent`) and a stale frame
-    /// (`SourceChanged`).
+    /// Refuses a period not written down yet (`CoverageAbsent`) and a stale frame (`SourceChanged`).
     pub fn share_market_for_frame(
         &self,
         campaign: CampaignId,
         period: u64,
-        foundation_sha256: &str,
-        tick_content_hash: &str,
+        frame: (&str, &str),
     ) -> Result<Option<ShareMarketReading>, JournalError> {
-        self.share_snapshot(
-            campaign,
-            period,
-            (foundation_sha256, tick_content_hash),
-            |snapshot| {
-                let Some(row) = snapshot.rows(PERIOD)?.pop() else {
-                    return Ok(None);
-                };
-                Ok(Some(ShareMarketReading {
-                    loan_rate_ppm: u32::try_from(cell::<i32>(&row, "loan_rate_ppm")?)
-                        .map_err(|_| JournalError::Projection)?,
-                    index_members: usize::try_from(cell::<i64>(&row, "index_members")?)
-                        .map_err(|_| JournalError::Projection)?,
-                    history: snapshot
-                        .rows(HISTORY)?
-                        .iter()
-                        .map(|row| {
-                            Ok(ShareIndex {
-                                period: count(row, "resolve_tick")?,
-                                index: count(row, "index_micropoints")?,
-                            })
-                        })
-                        .collect::<Result<_, JournalError>>()?,
-                    lines: snapshot
-                        .rows(LINES)?
-                        .iter()
-                        .map(quote)
-                        .collect::<Result<_, _>>()?,
-                }))
-            },
-        )
-    }
-
-    /// What the workplaces of each place are worth on the books and what the shares in them cost, if the period still
-    /// is the installed frame's; empty in a world without a share market.
-    /// # Errors
-    /// Refuses what [`Self::share_market_for_frame`] refuses.
-    pub fn share_places_for_frame(
-        &self,
-        campaign: CampaignId,
-        period: u64,
-        foundation_sha256: &str,
-        tick_content_hash: &str,
-    ) -> Result<Vec<PlaceShares>, JournalError> {
-        self.share_snapshot(
-            campaign,
-            period,
-            (foundation_sha256, tick_content_hash),
-            |snapshot| {
-                snapshot
-                    .rows(PLACES)?
+        let client = storage::open_reader(self);
+        self.in_share_market(client, (campaign, period), frame, |snapshot, row| {
+            Ok(ShareMarketReading {
+                loan_rate_ppm: u32::try_from(cell::<i32>(row, "loan_rate_ppm")?)
+                    .map_err(|_| JournalError::Projection)?,
+                index_members: usize::try_from(cell::<i64>(row, "index_members")?)
+                    .map_err(|_| JournalError::Projection)?,
+                history: snapshot
+                    .rows(HISTORY)?
                     .iter()
                     .map(|row| {
-                        Ok(PlaceShares {
-                            place: place(cell(row, "location_key")?)?,
-                            books: amount(row, "books")?,
-                            price: amount(row, "price")?,
+                        Ok(ShareIndex {
+                            period: count(row, "resolve_tick")?,
+                            index: count(row, "index_micropoints")?,
                         })
                     })
-                    .collect()
-            },
-        )
+                    .collect::<Result<_, JournalError>>()?,
+                lines: snapshot
+                    .rows(LINES)?
+                    .iter()
+                    .map(quote)
+                    .collect::<Result<_, _>>()?,
+            })
+        })
     }
 
-    /// What the shares of one line cost at every close since the market opened, up to a closed period.
+    /// What the shares of one line cost at every close since the market opened, up to a closed period; empty in a
+    /// world without a share market.
     /// # Errors
     /// Refuses what [`Self::share_market_for_frame`] refuses.
     pub fn share_prices_for_frame(
@@ -335,7 +297,8 @@ impl ObserverEconomyReader {
                 ("plants_abroad", region_lane(region).as_bytes())
             }
         };
-        self.share_snapshot(campaign, period, frame, |snapshot| {
+        let client = storage::open_reader(self);
+        self.in_share_market(client, (campaign, period), frame, |snapshot, _| {
             snapshot
                 .tx
                 .query(
@@ -347,5 +310,33 @@ impl ObserverEconomyReader {
                 .map(|row| Ok((count(row, "resolve_tick")?, amount(row, "price")?)))
                 .collect()
         })
+        .map(Option::unwrap_or_default)
+    }
+
+    /// What the workplaces of each place are worth on the books and what the shares in them cost, if the period still
+    /// is the installed frame's; empty in a world without a share market.
+    /// # Errors
+    /// Refuses non-observer credentials, and what [`Self::share_market_for_frame`] refuses.
+    pub fn share_places_for_frame(
+        &self,
+        campaign: CampaignId,
+        period: u64,
+        frame: (&str, &str),
+    ) -> Result<Vec<PlaceShares>, JournalError> {
+        let client = storage::open_observer(self);
+        self.in_share_market(client, (campaign, period), frame, |snapshot, _| {
+            snapshot
+                .rows(PLACES)?
+                .iter()
+                .map(|row| {
+                    Ok(PlaceShares {
+                        place: place(cell(row, "location_key")?)?,
+                        books: amount(row, "books")?,
+                        price: amount(row, "price")?,
+                    })
+                })
+                .collect()
+        })
+        .map(Option::unwrap_or_default)
     }
 }

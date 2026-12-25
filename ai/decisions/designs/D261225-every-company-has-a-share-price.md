@@ -49,9 +49,14 @@ R8. A REGION THAT BREAKS AWAY. While a rule holds its lane at nothing its line c
 nobody pays for what they could not collect on.
 
 R9. WHY A PRICE MOVED is read from the two closes it lies between: what the line sold, what it cost to run, its other
-gains and losses, or what buyers count on. The screen names the one that moved it most.
+gains and losses, or what buyers count on. The screen names the one that moved it most. Where that is a fall in what it
+sold, and the hours its crews withheld are the larger part of the fall, the screen names the walkout, with its place and
+its hours.
 
-R10. EXACT. Whole numbers throughout, each division rounded toward nothing, so a replay gives the same prices.
+R10. WHO MAY READ IT. The papers print the market, so the organization's view reads every line's price and what moved it,
+as the full view does. What stands in each place is read in the full view alone.
+
+R11. EXACT. Whole numbers throughout, each division rounded toward nothing, so a replay gives the same prices.
 
 ## Left out
 

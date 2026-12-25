@@ -541,18 +541,28 @@ REVOKE ALL ON public.v_observer_company_accounting_period_v1,
     public.v_observer_company_elimination_v1,
     public.v_observer_company_realization_entry_v1 FROM PUBLIC;
 
--- Full observer share market, attached to the same source-validating period marker.
-CREATE VIEW public.v_observer_share_market_period_v1 AS
-SELECT b.*, p.foundation_sha256, p.tick_content_hash
-FROM babylon_state.share_market_period_v1 b JOIN public.v_observer_money_journal_period_v1 p USING(campaign_id,resolve_tick);
-CREATE VIEW public.v_observer_share_line_v1 AS
-SELECT b.*
-FROM babylon_state.share_line_v1 b JOIN public.v_observer_share_market_period_v1 p USING(campaign_id,resolve_tick);
+-- What the papers print of the share market, which both readers may see: every closed period that is written down,
+-- with its index where the world has a market, and each line's price, books and reports, with the name of a company.
+CREATE VIEW public.v_share_market_period_v1 WITH (security_barrier = true) AS
+SELECT p.campaign_id,p.resolve_tick,p.foundation_sha256,p.tick_content_hash,
+    m.index_micropoints,m.loan_rate_ppm,m.index_members
+FROM public.v_observer_money_journal_period_v1 p
+LEFT JOIN babylon_state.share_market_period_v1 m USING(campaign_id,resolve_tick);
+CREATE VIEW public.v_share_line_v1 WITH (security_barrier = true) AS
+SELECT l.*,c.label,i.sales_micros,i.profit_micros,i.distributions_micros
+FROM babylon_state.share_line_v1 l
+JOIN public.v_observer_money_journal_period_v1 p USING(campaign_id,resolve_tick)
+LEFT JOIN public.v_observer_economic_company_v1 c
+    ON l.kind='company' AND (c.campaign_id,c.company_id)=(l.campaign_id,l.line_id)
+LEFT JOIN babylon_state.company_statement_income_v1 i
+    ON l.kind='company' AND i.scope='consolidated'
+    AND (i.campaign_id,i.resolve_tick,i.company_id)=(l.campaign_id,l.resolve_tick,l.line_id);
+-- What the shares cost over the places where the plants stand, for the full observer.
 CREATE VIEW public.v_observer_share_place_v1 AS
 SELECT b.*
-FROM babylon_state.share_place_v1 b JOIN public.v_observer_share_market_period_v1 p USING(campaign_id,resolve_tick);
-REVOKE ALL ON public.v_observer_share_market_period_v1,
-    public.v_observer_share_line_v1,
+FROM babylon_state.share_place_v1 b JOIN public.v_observer_money_journal_period_v1 p USING(campaign_id,resolve_tick);
+REVOKE ALL ON public.v_share_market_period_v1,
+    public.v_share_line_v1,
     public.v_observer_share_place_v1 FROM PUBLIC;
 
 -- Causal events are full-view data: only the full observer reads them, only for a

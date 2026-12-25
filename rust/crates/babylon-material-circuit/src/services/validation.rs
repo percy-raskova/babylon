@@ -293,6 +293,21 @@ mod tests {
             .collect()
     }
 
+    fn service_inputs(present: bool) -> Vec<ServiceInputPolicy> {
+        present
+            .then(|| ServiceInputPolicy {
+                buyer_site_id: limit_fixture::site(7),
+                provider_site_id: limit_fixture::site(5),
+                good_id: limit_fixture::good(1),
+                unit_id: limit_fixture::units(),
+                quantity_per_period: 1,
+                maximum_purchase: 1,
+                cash_floor: Currency::from_micro_units(0),
+            })
+            .into_iter()
+            .collect()
+    }
+
     fn build(
         merchant: bool,
         ordered: bool,
@@ -335,19 +350,7 @@ mod tests {
             maintenance_binding: None,
             aid_mandates: vec![],
             household_time_policy: vec![],
-            service_inputs: if service {
-                vec![ServiceInputPolicy {
-                    buyer_site_id: limit_fixture::site(7),
-                    provider_site_id: limit_fixture::site(5),
-                    good_id: limit_fixture::good(1),
-                    unit_id: limit_fixture::units(),
-                    quantity_per_period: 1,
-                    maximum_purchase: 1,
-                    cash_floor: Currency::from_micro_units(0),
-                }]
-            } else {
-                vec![]
-            },
+            service_inputs: service_inputs(service),
             household_needs: vec![],
             market_clearing: ordered.then(|| MarketClearingPolicy {
                 plans_from_spare_money: false,

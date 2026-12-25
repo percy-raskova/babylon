@@ -71,6 +71,17 @@ pub enum StableElementKey {
 }
 
 impl StableElementKey {
+    /// The nonzero id this key gives its actor: the first eight bytes of the key's digest (ADR420
+    /// K1: one id for each actor).
+    ///
+    /// None for a key with no canonical bytes, or whose digest begins with eight zero bytes.
+    #[must_use]
+    pub fn actor_id(&self) -> Option<u64> {
+        let digest = content_digest::sha256_of(&self.canonical_bytes().ok()?);
+        let (id, _) = digest.split_first_chunk::<8>()?;
+        Some(u64::from_be_bytes(*id)).filter(|id| *id != 0)
+    }
+
     /// Decode one exact standalone binary stable-element key.
     ///
     /// # Errors

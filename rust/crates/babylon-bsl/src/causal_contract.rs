@@ -300,16 +300,16 @@ pub const GOVERNED_RULE_ATTRIBUTIONS: &[GovernedRuleAttribution] = &[
         role: RuleRole::Mechanic,
         evidence: EvidenceClass::Derived,
         owner: "Director",
-        date: "2026-11-14",
-        adr: "ADR297",
+        date: "2026-12-23",
+        adr: "ADR421",
     },
     GovernedRuleAttribution {
         rule_id: "company/portfolio-investment",
         role: RuleRole::Mechanic,
         evidence: EvidenceClass::Designed,
         owner: "Director",
-        date: "2026-11-14",
-        adr: "ADR297",
+        date: "2026-12-23",
+        adr: "ADR421",
     },
     governed_attribution("control-ratio/c01-prisoner-census", RuleRole::Mechanic),
     governed_attribution("control-ratio/c02-publish-census", RuleRole::Mechanic),
@@ -1977,8 +1977,8 @@ mod tests {
                 "vitality/food-stamps" | "vitality/need-evidence" => {
                     (EvidenceClass::Derived, "2026-12-23", "ADR404")
                 }
-                "company/portfolio-evidence" => (EvidenceClass::Derived, "2026-11-14", "ADR297"),
-                "company/portfolio-investment" => (EvidenceClass::Designed, "2026-11-14", "ADR297"),
+                "company/portfolio-evidence" => (EvidenceClass::Derived, "2026-12-23", "ADR421"),
+                "company/portfolio-investment" => (EvidenceClass::Designed, "2026-12-23", "ADR421"),
                 "control-ratio/measured" => (EvidenceClass::Derived, "2026-12-23", "ADR450"),
                 "control-ratio/prison-p1-doors" | "control-ratio/prison-p2-custody" => {
                     (EvidenceClass::Designed, "2026-12-23", "ADR450")

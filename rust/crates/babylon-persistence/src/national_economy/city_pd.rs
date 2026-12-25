@@ -40,7 +40,7 @@ pub(crate) fn actor_id() -> Result<u64> {
 
 /// The nonzero actor identifier a stable key derives: the first eight bytes of its digest.
 pub(crate) fn actor_id_of(key: &StableElementKey) -> Result<u64> {
-    crate::campaign_names::actor_id_of(key).ok_or(EconomicCatalogError::Identity)
+    key.actor_id().ok_or(EconomicCatalogError::Identity)
 }
 
 pub(crate) fn public_venue(input: &EconomicCatalogInput) -> Result<PublicVenueHistory> {

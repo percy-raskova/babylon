@@ -27,11 +27,13 @@ use crate::replay_session::{
     IdentifiedTickReport, PreparedReplayCommitError, PreparedReplayTick, ReplayCommitDisposition,
     ReplayTickError, ReplayTickSession,
 };
+use crate::workplace_events::WorkplaceChanges;
 use babylon_bsl::causal_contract::AuditReceipt;
 use babylon_graph::stable_element::StableElementResolver;
 use babylon_kernel::currency::Currency;
 use babylon_kernel::economic_location::EconomicLocation;
 use babylon_practice_contract::CountyGovernmentTerms;
+use babylon_practice_contract::EventError;
 use babylon_practice_contract::PublicVenueHistory;
 use babylon_practice_contract::StateForces;
 use babylon_practice_contract::{EngagementInformant, EngagementSanctuary};
@@ -84,6 +86,8 @@ pub enum MaterialBaseError {
     /// The homes of the period (ADR430) do not add up, or the graph does not hold them whole.
     Homes(HomesError),
     Company(CompanyGraphError),
+    /// The close's staffing could not be read for the workplaces it closed (ADR420).
+    Workplaces(EventError),
     /// The regions abroad and their lanes (ADR392).
     LabourAccess(LabourAccessError),
     Farmland(FarmlandError),
@@ -163,6 +167,11 @@ impl From<MaterialStaffingError> for MaterialBaseError {
 impl From<HomesError> for MaterialBaseError {
     fn from(error: HomesError) -> Self {
         Self::Homes(error)
+    }
+}
+impl From<EventError> for MaterialBaseError {
+    fn from(error: EventError) -> Self {
+        Self::Workplaces(error)
     }
 }
 impl From<LabourAccessError> for MaterialBaseError {
@@ -578,8 +587,8 @@ impl MaterialBaseInputs<'_> {
         farmland::publish(graph, context, farmland, &harvests)
     }
 
-    /// The period to play is the one after the opening's, and the graph's staffing matches the opening's.
-    fn check_opening(
+    /// Refuses a period other than the next, and an opening whose labor the graph does not hold.
+    fn admit(
         &self,
         graph: &impl GraphSubstrate,
         context: StaffingEffectContext<'_>,
@@ -599,7 +608,7 @@ impl MaterialBaseInputs<'_> {
         context: StaffingEffectContext<'_>,
         tick: i64,
     ) -> Result<MaterialBaseClose, MaterialBaseError> {
-        self.check_opening(graph, context, tick)?;
+        self.admit(graph, context, tick)?;
         let composition = self.labor;
         let aid_inputs = self.aid_inputs()?;
         let agency_inputs = self.agency_inputs(context.resolver)?;
@@ -668,6 +677,7 @@ impl MaterialBaseInputs<'_> {
         let lives = RegionLife::read(&access, self.opening.state(), &transition, &wage_hours)?;
         let prison_writes = prisons::publish(graph, context, self.opening, &transition)?;
         let land_writes = self.record_harvests(graph, context, &farmland, &transition)?;
+        let workplaces = WorkplaceChanges::read(self.catalog, self.opening.state(), &transition)?;
         let mut world = self.opening.prepare_transition(
             self.catalog,
             transition,
@@ -678,7 +688,7 @@ impl MaterialBaseInputs<'_> {
             class_hours,
         )?;
         world.read_landlords(Homes::disclosed(homes.as_ref(), self.opening));
-        let company_writes = publish_companies(graph, context, &world)?;
+        let company_writes = publish_companies(graph, context, self.catalog, &world)?;
         let region_writes = labour_access::publish(
             graph,
             context,
@@ -691,7 +701,9 @@ impl MaterialBaseInputs<'_> {
             world.register().completed_tick(),
         )?;
         Ok(MaterialBaseClose {
-            world: world.with_pay_steps(pay_steps),
+            world: world
+                .with_pay_steps(pay_steps)
+                .with_workplace_changes(workplaces),
             staffing: effects,
             company_writes,
             region_writes,
@@ -710,12 +722,14 @@ impl MaterialBaseInputs<'_> {
 fn publish_companies(
     graph: &mut impl GraphSubstrate,
     context: StaffingEffectContext<'_>,
+    catalog: &MaterialCatalog,
     world: &PreparedMaterialWorld,
 ) -> Result<Vec<AuditReceipt>, MaterialBaseError> {
     Ok(world
         .register()
         .company_portfolios()
-        .map(|register| portfolios::publish(graph, context, register))
+        .zip(catalog.company_portfolios)
+        .map(|(register, policy)| portfolios::publish(graph, context, policy, register))
         .transpose()
         .map_err(MaterialBaseError::Company)?
         .unwrap_or_default())
@@ -1395,6 +1409,8 @@ impl<G: GraphSubstrate + CanonicalState + AllocatorState + DetachedCopy> Materia
             ClosedPay {
                 fight: pay_fight.as_ref(),
                 steps: material.pay_steps(),
+                workplaces: Some(material.workplace_changes()),
+                scope: self.graph.stable_resolver().scenario_scope(),
             },
             self.catalog
                 .market_clearing

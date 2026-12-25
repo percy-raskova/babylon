@@ -170,11 +170,8 @@ impl MaterialCatalogDefinition {
             }
         }
         crate::financial::validate_company_policy(&self.company_payouts)?;
-        if let Some(policy) = self.company_portfolios {
-            policy.validate()?;
-            if self.company_payouts.is_empty() {
-                return Err(MaterialCircuitError::FinancialInvariant);
-            }
+        if self.company_portfolios.is_some() && self.company_payouts.is_empty() {
+            return Err(MaterialCircuitError::FinancialInvariant);
         }
         self.validate_unique()?;
         self.validate_routes()?;

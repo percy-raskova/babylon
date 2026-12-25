@@ -33,7 +33,7 @@ use crate::material_storage::AdmittedReceiptWitness;
 use crate::material_storage::LookupAnchor;
 use crate::material_storage::OpeningRegister;
 use crate::michigan_economy;
-use crate::observer_reader::{CommittedMaterialReceipts, CompanyDraws};
+use crate::observer_reader::{CommittedMaterialReceipts, CompanyOrders};
 use crate::observer_reader::{
     ObserverEconomyError, ObserverVisibility, ProductionHistoryTarget, ProductionOutputPoint,
 };
@@ -214,7 +214,7 @@ pub struct ObserverMaterialCursor {
 pub(crate) struct ObserverFrameClose {
     pub(crate) register: PeriodRegister,
     pub(crate) identity: IdentifiedMaterialTick,
-    pub(crate) draws: CompanyDraws,
+    pub(crate) orders: CompanyOrders,
     pub(crate) receipts: MaterialReceiptHandle,
     opening: MaterialRegisterBoundary,
 }
@@ -1419,7 +1419,7 @@ pub(crate) fn committed_receipts(
         journal_connection,
     )?;
     let identity = current.identity;
-    let displayed_close = Some(frame_close(&history, current)?);
+    let displayed_close = Some(frame_close(&history, &current)?);
     let result = read_committed_receipts(campaign, tick, expected, &history, &identity)?;
     *cursor = Some(ObserverMaterialCursor {
         campaign,
@@ -1491,7 +1491,7 @@ pub(crate) fn committed_observation(
     let identity = current.identity;
     let staffing = project_authenticated_staffing(expected, &history, &current, previous.as_ref())?;
     drop(previous);
-    let displayed_close = Some(frame_close(&history, current)?);
+    let displayed_close = Some(frame_close(&history, &current)?);
     drop(staffing_timing);
     let projection_timing = Timing::start(Stage::CurrentProjection, tick);
     let mut production = production_projection::project_economic_current(
@@ -1530,7 +1530,7 @@ pub(crate) fn committed_observation(
 
 fn frame_close(
     history: &MaterialHistory,
-    current: StoredMaterialTick<'_>,
+    current: &StoredMaterialTick<'_>,
 ) -> Result<ObserverFrameClose, ObserverEconomyError> {
     let MaterialRegisterBoundary::Period(register) = &history.register else {
         return Err(ObserverEconomyError::InvalidProjection);
@@ -1538,7 +1538,7 @@ fn frame_close(
     Ok(ObserverFrameClose {
         register: register.clone(),
         identity: current.identity,
-        draws: current.company_draws,
+        orders: CompanyOrders::read(current.graph.node_view().node_f64)?,
         opening: history
             .opening
             .clone()
@@ -1578,7 +1578,7 @@ fn authenticated_staffing(
     let (current, previous) =
         authenticated_history_endpoints(transaction, campaign, expected, history, None)?;
     let staffing = project_authenticated_staffing(expected, history, &current, previous.as_ref())?;
-    Ok((staffing, Some(frame_close(history, current)?)))
+    Ok((staffing, Some(frame_close(history, &current)?)))
 }
 
 pub(crate) fn project_authenticated_staffing(

@@ -18,6 +18,7 @@
 //! What those come to is the rules' to say (`content/scenarios/national/world-abroad.bsl`).
 use crate::class_orientation;
 use crate::class_wage_hours::HouseholdWageHours;
+use crate::company_graph;
 use crate::material_staffing::{self, MaterialStaffingError, StaffingEffectContext};
 use crate::material_world::PlaceMoves;
 use babylon_bsl::causal_contract::{
@@ -562,24 +563,11 @@ fn stored_rent(graph: &impl GraphSubstrate) -> Result<u64, LabourAccessError> {
                     source,
                 })
             })?;
-        total = whole(rent)
+        total = company_graph::whole_number(rent)
             .and_then(|rent| total.checked_add(rent))
             .ok_or(LabourAccessError::Measure)?;
     }
     Ok(total)
-}
-
-/// A stored whole number, if it is one that a real holds exactly.
-fn whole(value: f64) -> Option<u64> {
-    (value.fract() == 0.0 && (0.0..=9.0e15).contains(&value)).then(|| {
-        #[allow(
-            clippy::cast_possible_truncation,
-            clippy::cast_sign_loss,
-            reason = "checked above to be a whole number in the exact range of a real"
-        )]
-        let whole = value as u64;
-        whole
-    })
 }
 
 /// Every write of one close, read before the first of them is applied: the country's measures, how each region's

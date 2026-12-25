@@ -28,7 +28,7 @@ pub(crate) fn actor_id(name: &str) -> Result<u64, MichiganDefinesError> {
         scenario: MICHIGAN_COHORT_SCENARIO.to_owned(),
         local_name: name.to_owned(),
     };
-    crate::campaign_names::actor_id_of(&key).ok_or(MichiganDefinesError::Canonical)
+    key.actor_id().ok_or(MichiganDefinesError::Canonical)
 }
 fn authority(campaign: CampaignId, actor: u64) -> [u8; 16] {
     let mut bytes = b"babylon.organizer-input-authority.v1\0".to_vec();

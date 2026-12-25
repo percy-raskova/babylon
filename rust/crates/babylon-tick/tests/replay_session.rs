@@ -1767,35 +1767,36 @@ fn tick_payload_is_exact_and_order_sensitive_without_reencoding_fired() {
 }
 
 #[test]
-fn company_portfolio_uses_one_replay_keyed_draw_and_only_current_company_evidence() {
+fn each_company_gives_one_order_and_only_on_its_own_evidence_of_the_period() {
     use std::fmt::Write as _;
 
     const STRUCTURE: &str =
         include_str!("../../../../content/scenarios/national/structure-companies.bscn");
     const RULE: &str = include_str!("../../../../content/scenarios/national/company-portfolio.bsl");
-    let fields = ["defer", "replacement", "modest", "larger"];
-    let outcomes = [
-        "DEFER",
-        "REPLACEMENT_ONLY",
-        "MODEST_EXPANSION",
-        "LARGER_EXPANSION",
-    ];
     let mut scenario = STRUCTURE
         .trim_end()
         .strip_suffix(')')
         .expect("scenario closes")
         .to_owned();
-    for node in 0..5 {
-        write!(scenario, "\n(node c{node} NodeType/COMPANY").expect("String write");
-        for (branch, field) in fields.iter().enumerate() {
-            let weight = u8::from(branch == node || node == 4);
-            write!(scenario, " (company/{field}-weight {weight})").expect("String write");
-        }
-        let period = u8::from(node != 4);
-        write!(scenario, " (company/evidence-period {period}) (company/selected-portfolio 0) (company/selection-period 0))").expect("String write");
+    // (what money costs the company, the period of its evidence): the last one's evidence is stale.
+    for (node, (money_cost, evidence)) in [(0, 1), (7_000, 1), (90_000, 0)].into_iter().enumerate()
+    {
+        write!(
+            scenario,
+            "\n(node c{node} NodeType/ORGANIZATION (organization/kind OrgKind/BUSINESS) \
+             (organization/county-fips 0) (organization/money-cost {money_cost}) \
+             (organization/evidence-period {evidence}) (organization/least-rate 0) \
+             (organization/order-period 0))"
+        )
+        .expect("String write");
     }
+    // An organization of another kind holds no company evidence, so it orders nothing.
+    scenario.push_str(
+        "\n(node movement NodeType/ORGANIZATION (organization/kind OrgKind/CIVIL_SOCIETY) \
+         (organization/county-fips 26163))",
+    );
     scenario.push(')');
-    let id = ReplaySessionId::try_from("company/branch-contract").expect("session id");
+    let id = ReplaySessionId::try_from("company/order-contract").expect("session id");
     let mut session = ReplayTickSession::new(
         &scenario,
         None,
@@ -1809,59 +1810,18 @@ fn company_portfolio_uses_one_replay_keyed_draw_and_only_current_company_evidenc
     )
     .expect("admitted production rule");
     let actions = OrderedPracticeActionBatch::empty(id, 1).expect("empty batch");
-    let mut sink = CollectingSink::default();
     let report = session
-        .advance(&mut sink, &actions)
-        .expect("four governed draws");
-    assert_eq!(report.rng_seed(), ReplaySeed::new(37));
-    let receipts = &report.report().choice_receipts;
-    assert_eq!(receipts.len(), 4);
-    for ((index, receipt), expected) in (0_u8..).zip(receipts).zip(outcomes) {
-        assert_eq!(receipt.rule_id(), "company/portfolio-investment");
-        assert_eq!(receipt.sample(), "company/investment-portfolio");
-        assert_eq!(receipt.slot(), 0);
-        assert_eq!(
-            receipt.stable_carrier(),
-            &StableElementKey::Node {
-                scenario: "economy/national-world".into(),
-                local_name: format!("c{index}")
-            }
-        );
-        assert_eq!(receipt.selected_outcome(), expected);
-        assert!(receipt
-            .branches()
-            .iter()
-            .map(|b| b.member.as_str())
-            .eq(outcomes));
-        let winner = &receipt.branches()[usize::from(index)];
-        assert_eq!(winner.tickets.start, 0);
-        assert_eq!(winner.tickets.end, 1_u128 << 64);
-        assert!(receipt
-            .branches()
-            .iter()
-            .filter(|b| b.member != expected)
-            .all(|b| b.tickets.count == 0));
-        let node = NodeId(u64::from(index));
-        assert_eq!(
-            session
-                .graph()
-                .node_attribute(node, "company/selected-portfolio")
-                .expect("selected portfolio"),
-            f64::from(index)
-        );
-        assert_eq!(
-            session
-                .graph()
-                .node_attribute(node, "company/selection-period")
-                .expect("selected period"),
-            1.0
-        );
-    }
-    assert_eq!(
-        session
-            .graph()
-            .node_attribute(NodeId(4), "company/selection-period")
-            .expect("unselected period"),
-        0.0
+        .advance(&mut CollectingSink::default(), &actions)
+        .expect("each company gives its order");
+    assert!(
+        report.report().choice_receipts.is_empty(),
+        "a company's order takes no dice: it puts money where profit is highest"
     );
+    let field = |node, name| session.graph().node_attribute(NodeId(node), name).ok();
+    for (node, least_rate, order_period) in [(0, 0.0, 1.0), (1, 7_000.0, 1.0), (2, 0.0, 0.0)] {
+        assert_eq!(field(node, "organization/least-rate"), Some(least_rate));
+        assert_eq!(field(node, "organization/order-period"), Some(order_period));
+    }
+    assert_eq!(field(3, "organization/least-rate"), None);
+    assert_eq!(field(3, "organization/order-period"), None);
 }

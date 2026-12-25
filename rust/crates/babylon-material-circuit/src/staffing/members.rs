@@ -178,15 +178,30 @@ impl StaffingMemberReceipt {
 /// Allocate at most the available total with exact largest remainders.
 /// Caller order resolves equal remainders; callers supply canonical identities.
 pub(crate) fn proportional_shares(total: u64, weights: &[u64]) -> Result<Vec<u64>, StaffingError> {
-    let sum = weights.iter().try_fold(0_u64, |n, w| {
-        n.checked_add(*w).ok_or(StaffingError::Arithmetic)
-    })?;
-    if total > sum {
+    if total > sum(weights)? {
         return Err(StaffingError::PopulationInvariant);
     }
+    shares_by(total, weights)
+}
+
+fn sum(weights: &[u64]) -> Result<u64, StaffingError> {
+    weights.iter().try_fold(0_u64, |n, w| {
+        n.checked_add(*w).ok_or(StaffingError::Arithmetic)
+    })
+}
+
+/// Divide a total by weights with exact largest remainders, whatever the weights add up to.
+/// Caller order resolves equal remainders; callers supply canonical identities.
+/// # Errors
+/// `PopulationInvariant` for people and no weight to divide them by; `Arithmetic` for an overflow.
+pub(crate) fn shares_by(total: u64, weights: &[u64]) -> Result<Vec<u64>, StaffingError> {
+    let sum = sum(weights)?;
     let mut result = vec![0; weights.len()];
     if total == 0 {
         return Ok(result);
+    }
+    if sum == 0 {
+        return Err(StaffingError::PopulationInvariant);
     }
     let mut remainders = Vec::with_capacity(weights.len());
     let mut assigned = 0_u64;
@@ -215,6 +230,19 @@ pub fn distribute_staffing_members(
     receipt: &StaffingReceipt,
     members: &[StaffingMemberState],
 ) -> Result<Vec<StaffingMemberReceipt>, StaffingError> {
+    distribute_hires(receipt, members, None)
+}
+
+/// `distribute_staffing_members` where `taken_on`, when it is given, says how many of each member's people the
+/// workplace takes on, in member order.
+///
+/// # Errors
+/// As `distribute_staffing_members`, and `PopulationInvariant` when `taken_on` is not the receipt's hires.
+pub(crate) fn distribute_hires(
+    receipt: &StaffingReceipt,
+    members: &[StaffingMemberState],
+    taken_on: Option<&[u64]>,
+) -> Result<Vec<StaffingMemberReceipt>, StaffingError> {
     if members.is_empty() && receipt.binding().labor_force() == 0 {
         return Ok(vec![]);
     }
@@ -239,18 +267,21 @@ pub fn distribute_staffing_members(
         return Err(StaffingError::PopulationInvariant);
     }
     let hiring = receipt.hires() != 0;
-    let weights = members
-        .iter()
-        .map(|m| if hiring { m.reserve } else { m.employed })
-        .collect::<Vec<_>>();
-    let shares = proportional_shares(
-        if hiring {
-            receipt.hires()
-        } else {
-            receipt.separations()
-        },
-        &weights,
-    )?;
+    let shares = match taken_on {
+        Some(taken_on) if hiring => {
+            if taken_on.len() != members.len() || sum(taken_on)? != receipt.hires() {
+                return Err(StaffingError::PopulationInvariant);
+            }
+            taken_on.to_vec()
+        }
+        _ => {
+            let weights = members
+                .iter()
+                .map(|m| if hiring { m.reserve } else { m.employed })
+                .collect::<Vec<_>>();
+            proportional_shares(receipt.hires().max(receipt.separations()), &weights)?
+        }
+    };
     members
         .into_iter()
         .zip(shares)

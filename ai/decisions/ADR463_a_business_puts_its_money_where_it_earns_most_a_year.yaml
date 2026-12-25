@@ -109,54 +109,50 @@ ADR463_a_business_puts_its_money_where_it_earns_most_a_year:
     a company's workplaces, which stays open: ADR420's second step ranks
     them by rate of profit.
   consequences: |
-    NOBODY ACTING, 78 periods of `adjusted/national-tick`, alike but for what
-    is named, at work in the counties at the end, the worst period and the
-    worst thirteen:
-      orders stuck in regions that left mended (#1372), nothing else:
-        without the rule            131.8 million, 4.2 and 15.0 in 100
-        with it, the draw kept      141.2 million, 3.1 and 18.6 in 100
-        with it, the draw left out  150.7 million, 2.5 and 5.8 in 100
-      and buyers at home turning to makers at home (ADR466 R4):
-        without the rule            153.0 million, 1.2 and 3.3 in 100
-        with it, the draw left out  128.1 million, 5.8 and 18.6 in 100
-    So the rule's effect on jobs has no settled sign. Before the first region
-    leaves every one of these games is far inside the limits of ADR343.
+    Every figure here is NOBODY ACTING for 78 periods, with police abroad at
+    the settled 230 (ADR392), ADR466 and ADR464 in, and every game alike but
+    for this rule. At work at the end, in millions, and the worst thirteen
+    periods in the counties:
+      national-tick  counties 156.9 with the rule, 157.1 without
+                     abroad   3015 with, 3167 without
+                     worst    1.9 in 100 with, 2.3 without
+      tick-third     counties 158.4 with, 158.5 without
+                     abroad   3023 with, 3096 without
+                     worst    1.7 in 100 with, 2.3 without
+    So the rule holds the limits of ADR343 and leaves jobs in the counties
+    where they were.
 
-    What ends the last game is fuel. From the 74th period the power plants
-    ask for it from makers that have none, and whole counties stop for want
-    of power and rooms: 184 of 636 suppliers of power were short of goods at
-    the end, and 147 in the game without the rule, 45 a period before.
+    ABROAD LOSES 2 TO 5 IN 100 OF ITS JOBS, nearly all of it after the 75th period:
+    until then the two games are within 2 in 100. Makers of goods abroad
+    hold 9.5 million million dollars at the end of the first game against 7.7
+    without the rule, owners there are paid 2.2 a period against 2.7, and households buy
+    fewer services. R11 took most of this away: without it abroad ended at
+    2873. Whether the rest goes on is not known from 78 periods, and longer
+    games have to say so before this is called settled.
 
-    With two more repairs joined (an owner restarts the part it can pay,
-    ADR380 R4 and R5, and makers' room in the order it is asked, still a
-    trial) and the draw left out, from two starts, at the 76th period:
-      national-tick   158.9 million with the rule, 159.5 without
-      tick-third      158.9 with, 159.0 without
-      the worst thirteen: 1.8 in 100 with, 2.4 without, from both
-    So the rule holds the limits of ADR343 and leaves jobs where they were.
+    MONEY GOES WHERE IT EARNS MOST (the 76th period, national-tick, then
+    tick-third). What a business earns in a year on the money it ties up: 43
+    in 100 against 55, and 40 against 54. How far apart the trades are: 53
+    points against 63, and 42 against 57. A business in the best earning
+    quarter ordered 2.5 and 2.4 times the machines, for those it held, of
+    one in the worst quarter, against 1.9 and 2.0. Machines held since the
+    first period: household services up 15 and 14 in 100 against 3 and 2,
+    food down 15 and 14 against 9 and 9. Machines over all are as many as
+    without the rule, 5 in 100 fewer than at the open, or 4 in the second.
 
-    MONEY GOES WHERE IT EARNS MOST (tick-third, the 76th period, with and
-    without the rule). What a business earns in a year on the money it ties
-    up: 41 in 100 against 52 over all. How far apart the trades are: 41
-    points against 54. A business in the best earning quarter ordered 2.6
-    times the machines, for those it held, of one in the worst quarter,
-    against 2.0. Machines held since the first period: household services up
-    10 in 100 against none, extraction up 9 against 5, food down 15 against
-    10, manufacturing down 11 against 6.
-
-    MORE IS NOT MADE. At the posted prices output is 1673 against 1578
-    thousand million dollars, and prices are higher by as much: 12 in 100 at
-    the makers, 4 for services. By volume it is 1 to 3 in 100 less.
-    Households spend more on care and less on leisure, which runs at 74 in
-    100 of its opening against 96.
+    POWER RUNS SHORT NO MORE OFTEN than without it: 93 to 97 in 100 of its
+    plans from the 75th period in the first game against 93 to 98, and 99 in
+    both of the second.
 
     MONEY STILL SITS WHERE IT IS NOT WANTED. The rule spends a business's own
-    money only. At the 76th period 2043 workplaces wanted 261 thousand
-    machines and could pay for 63 thousand, power plants 204 of 6919, while
-    owners were paid 214 thousand million dollars.
+    money only. At the 76th period of an older game 2043 workplaces wanted
+    261 thousand machines and could pay for 63 thousand, power plants 204 of
+    6919, while owners were paid 214 thousand million dollars.
 
-    Orders for more than half of the machines a business holds come about as
-    often with the rule as without it.
+    HOW IT GOT HERE. With the company's draw of R10 kept, or without ADR466,
+    the games of this rule ended anywhere from 128 to 151 million, over the
+    limits of ADR343 after the first region left. Paying out the whole price
+    of what is let go (R11) mended abroad and ended the counties at 139.
   verification:
     - >-
       equipment/growth.rs a_machine_earns_its_margin_less_its_wear_on_all_the_money_it_ties_up,

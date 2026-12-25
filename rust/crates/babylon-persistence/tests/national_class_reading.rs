@@ -23,6 +23,9 @@ use uuid::Uuid;
 #[path = "support/class_print.rs"]
 mod class_print;
 use class_print::Reading;
+#[path = "support/game_books.rs"]
+mod game_books;
+use game_books::GameBooks;
 
 const DEFINES: &[u8] = include_bytes!("../../../../content/scenarios/national/defines.toml");
 
@@ -696,9 +699,9 @@ fn capture_class_game() -> CapturedEconomicCatalog {
         .expect("the class game captures")
 }
 
-/// The class reading on the game's country: each of its first three periods closes with the
+/// The class reading on the game's country: each of its first six periods closes with the
 /// setting on, and its class hypergraph conserves that period's receipts as the ten-trade
-/// world's does.
+/// world's does. The same play has its books added up a second time.
 ///
 /// The game founds with the setting on since the ceremony of 2026-12-11 raised the graph and
 /// foundation bounds to 128 MiB, and its money stands on the memberships' exact lane.
@@ -706,7 +709,9 @@ fn capture_class_game() -> CapturedEconomicCatalog {
 fn the_game_reads_its_relations_into_the_class_hypergraph() {
     let started = Instant::now();
     // The game's capture carries the campaign's organizer, so it founds as a campaign founds it.
-    let mut live = capture_class_game()
+    let country = capture_class_game();
+    let sites = game_books::sites_of(&country);
+    let mut live = country
         .create_foundation(
             ReplaySessionId::try_from("class/game-reading").expect("stable campaign"),
             ReplaySeed::new(319),
@@ -719,8 +724,9 @@ fn the_game_reads_its_relations_into_the_class_hypergraph() {
         started.elapsed().as_secs(),
         class_hours_frame_bytes(&live)
     );
+    let mut books = GameBooks::open(sites, &live);
     let mut owed = BTreeMap::new();
-    for period in 1..=3 {
+    for period in 1..=6 {
         let started = Instant::now();
         let (receipts, hash) = advance(&mut live);
         println!(
@@ -739,7 +745,9 @@ fn the_game_reads_its_relations_into_the_class_hypergraph() {
             "class game: period {period} imperial rent {rent} micro-hours on {bribed} classes"
         );
         owed = assert_food_stamps(&live, &receipts, &owed);
+        books.read(&live, &receipts);
     }
+    books.close();
 }
 
 /// ADR404 on the game's own country. This period paid food stamps to the households in `owed` and nobody else.

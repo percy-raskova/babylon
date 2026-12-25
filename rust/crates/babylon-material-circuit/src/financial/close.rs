@@ -1,7 +1,7 @@
 use super::bills::Owing;
 use super::cut;
 use super::debt;
-use super::follow::{self, RowOffer};
+use super::follow::{self, KeptBack, RowOffer};
 use super::programs;
 use super::CapitalContributionReceipt;
 use super::DebtBook;
@@ -66,6 +66,29 @@ fn group_by_payer(
         grouped.entry(due.0.public_account).or_default().push(due);
     }
     grouped
+}
+
+/// What an account's standing rows ask for in one period.
+fn standing_of(rows: &[PublicAllocation]) -> Result<Currency> {
+    rows.iter()
+        .try_fold(super::zero(), |sum, r| super::add(sum, r.amount_per_period))
+}
+
+/// What an account with a debt book keeps of its free cash as it funds. What its grants leave repays what it owes
+/// (ADR362 R3). One that owes nothing and passes on keeps a period of its rows and passes the rest on, as an account
+/// without a book does (ADR471 G5).
+fn kept_back(
+    passes_on: bool,
+    book: &DebtBook,
+    rows: &[PublicAllocation],
+    free: Currency,
+) -> Result<KeptBack> {
+    let kept = if passes_on && book.owed()? == super::zero() {
+        standing_of(rows)?
+    } else {
+        free
+    };
+    Ok(KeptBack { free, kept })
 }
 
 /// The cap of each row of one account (ADR381): an operating grant to a workplace is capped at what the
@@ -236,25 +259,23 @@ impl FinancialClose {
             match budget.rule {
                 PublicSpendingRule::CappedInOrder if follows && debt.is_some() => {
                     let (terms, book) = debt.ok_or(MaterialCircuitError::FinancialInvariant)?;
-                    let lenders = terms
-                        .borrowers
-                        .iter()
-                        .find(|b| b.account == account)
-                        .map_or(&[][..], |b| b.lenders.as_slice());
+                    let borrower = terms.borrowers.iter().find(|b| b.account == account);
+                    let passes_on = borrower.is_some_and(|b| b.passes_on);
+                    let kept_back = Some(kept_back(passes_on, book, rows, free)?);
+                    let offers =
+                        follow::row_offers(budget.period_cap, rows, caps.as_deref(), kept_back)?;
+                    let lenders = borrower.map_or(&[][..], |b| b.lenders.as_slice());
                     let books = BookedFunding {
                         terms,
                         book,
                         lenders,
                         policies,
                     };
-                    // A book keeps what the grants leave: it repays from idle cash (ADR362 R3).
-                    let offers =
-                        follow::row_offers(budget.period_cap, rows, caps.as_deref(), false)?;
                     self.fund_with_book(&mut run, rows, &offers, free, books)?;
                 }
                 PublicSpendingRule::CappedInOrder if follows => {
                     let offers =
-                        follow::row_offers(budget.period_cap, rows, caps.as_deref(), true)?;
+                        follow::row_offers(budget.period_cap, rows, caps.as_deref(), None)?;
                     self.fund_from_receipts(&mut run, rows, &offers, free)?;
                 }
                 PublicSpendingRule::CappedInOrder => {
@@ -363,12 +384,7 @@ impl FinancialClose {
         book.force_asked = Currency::from_micro_units(force_asked);
         book.force_paid = Currency::from_micro_units(force_paid);
         debt::settle_service(&mut debt_run, book, terms, service_paid)?;
-        let standing = rows
-            .iter()
-            .try_fold(0_i128, |sum, r| {
-                sum.checked_add(r.amount_per_period.micro_units())
-            })
-            .ok_or(MaterialCircuitError::Arithmetic)?;
+        let standing = standing_of(rows)?.micro_units();
         debt::repay(&mut debt_run, book, free.micro_units() - spent, standing)?;
         book.last = DebtPeriod::of(
             book.account,
@@ -406,12 +422,10 @@ impl FinancialClose {
             &self.distributions,
             &self.company_distributions,
         )?;
-        // A debt book's bound reads what its account received in the period that closes (ADR362 R3).
+        // A debt book's bound reads what its account received over the last year, this period in it (ADR362 R3).
         for book in &mut e.financial.debt_books {
-            book.receipts = received
-                .get(&book.account)
-                .copied()
-                .unwrap_or_else(super::zero);
+            let taken = received.get(&book.account).copied();
+            book.close_period(taken.unwrap_or_else(super::zero));
         }
         if !spends {
             follow::write_budgets(&mut e.financial.public_budgets, &received);

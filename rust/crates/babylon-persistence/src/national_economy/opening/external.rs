@@ -37,12 +37,11 @@ pub(super) fn world(builder: &mut Builder<'_>, source: &WorldReference) -> Resul
         )?;
     }
     for dependency in UsDependency::ALL {
-        let persons = source
-            .dependency(dependency)
-            .population()
-            .persons()
-            .unwrap_or(builder.policy.dependency.missing_population_game_persons);
-        let profile = builder.policy.dependency.profile.clone();
+        // A dependency whose residents nobody has counted opens with nobody living there.
+        let Some(persons) = source.dependency(dependency).population().persons() else {
+            continue;
+        };
+        let profile = builder.policy.dependency.clone();
         add(
             builder,
             EconomicLocation::Dependency(dependency),
@@ -88,10 +87,7 @@ fn add(
     if weights.len() != functions.len() {
         return Err(NationalOpeningError::Policy);
     }
-    let mut employed = partition(counts.employed, weights)?;
-    if builder.policy.trades == TradeSet::Twelve {
-        staff(&mut employed);
-    }
+    let employed = partition(counts.employed, weights)?;
     let reserve = partition(counts.reserve, weights)?;
     for (index, function) in functions.iter().copied().enumerate() {
         let mut identity = b"NationalExternalSiteV1\0".to_vec();
@@ -260,35 +256,6 @@ fn staffing(
     Ok(())
 }
 
-/// Schema 8: one person at work for every trade that the apportionment left with nobody, each taken from the
-/// trade that then has the most at work (a tie to the trade first in the order) while that trade has two or more.
-/// A place abroad buys in its own place: a household each period service (`markets::households`, which refuses an
-/// opening where one has nobody at work) and its shop each good it does not take from the country. A place too
-/// small for its mix of jobs to reach every trade is staffed so: the dependency with no observed residents opens
-/// with 19 persons at work, and its mix by hours gives none to consumer goods, energy, extraction or leisure. A
-/// larger place has someone in every trade by its mix and is left as written. Where nobody can be spared the
-/// place is left as it is, and the opening is refused where its households are wired.
-///
-/// Staffed so, a place is lawful and may still make next to nothing: a trade whose batch takes more hours than
-/// its persons work plans no batch, and a service is served only by a provider that plans one
-/// (`babylon-material-circuit`, `services/close.rs` `allocate`). In the rebuilt scenario the place of 50 is so
-/// for energy, and most recipes take utility: it is a placeholder, not a working place.
-fn staff(employed: &mut [u64]) {
-    for index in 0..employed.len() {
-        if employed[index] > 0 {
-            continue;
-        }
-        let Some(most) = (0..employed.len())
-            .filter(|at| employed[*at] >= 2)
-            .max_by(|a, b| employed[*a].cmp(&employed[*b]).then(b.cmp(a)))
-        else {
-            return;
-        };
-        employed[most] -= 1;
-        employed[index] += 1;
-    }
-}
-
 /// Exact apportionment over any number of trades. Remainder ties follow the captured source-key order.
 fn partition(persons: u64, weights: &[u16]) -> Result<Vec<u64>> {
     if weights.iter().map(|w| u64::from(*w)).sum::<u64>() != 10_000 {
@@ -324,34 +291,7 @@ fn partition(persons: u64, weights: &[u16]) -> Result<Vec<u64>> {
 
 #[cfg(test)]
 mod tests {
-    use super::{partition, staff};
-
-    #[test]
-    fn a_small_place_has_someone_in_every_trade() {
-        // The dependency's mix of jobs by hours (27 November), in the policy's order of the twelve trades.
-        let hours = [1644, 310, 658, 222, 1930, 70, 49, 226, 3791, 9, 406, 685];
-        // The dependency with no observed residents: 50 game residents, 19 of them at work. Consumer goods,
-        // energy and extraction take one each from household services, then leisure from distribution, which
-        // ties with household services at 4 and comes first.
-        let mut small = partition(19, &hours).expect("the weights sum to 10,000");
-        assert_eq!(small, [3, 1, 1, 0, 4, 0, 0, 1, 7, 0, 1, 1]);
-        staff(&mut small);
-        assert_eq!(small, [3, 1, 1, 1, 3, 1, 1, 1, 4, 1, 1, 1]);
-        // The smallest observed dependency, the Northern Mariana Islands with 17,932 at work, has someone
-        // in every trade by its mix and is left as written.
-        let mut large = partition(17_932, &hours).expect("the weights sum to 10,000");
-        let written = large.clone();
-        staff(&mut large);
-        assert_eq!(large, written);
-        assert!(large.iter().all(|at_work| *at_work > 0));
-        // A trade is never emptied to fill another: with nobody to spare the place stays as it is.
-        let mut none_to_spare = vec![1, 0, 1];
-        staff(&mut none_to_spare);
-        assert_eq!(none_to_spare, [1, 0, 1]);
-        let mut one_to_spare = vec![2, 0, 0];
-        staff(&mut one_to_spare);
-        assert_eq!(one_to_spare, [1, 1, 0]);
-    }
+    use super::partition;
 
     #[test]
     fn partition_keeps_its_rule() {

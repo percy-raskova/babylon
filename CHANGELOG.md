@@ -30,6 +30,8 @@
   go there, or press a county twice on the World map to open its own.
 - A county's page lists its mines, mills and plants, and says how many people live in
   homes that went short of power, gas and water that period.
+- A county's page says what its land is used for, from the 2024 satellite map: crops,
+  pasture, forest, towns and roads, wetland and water.
 - An information box no longer runs off the edge of the window when the interface is
   drawn larger.
 

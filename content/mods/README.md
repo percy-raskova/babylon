@@ -132,6 +132,13 @@ sets the real pace, 16272. Ten times that, 162720, makes the soil wear and form
 ten times faster. What the farms made, `land/batches`, `land/made` and `land/sent-abroad`, is the
 engine's, and a mod can only read it.
 
+Where the well water under a state is published, `land/wells` is what is left of
+the opening's, in parts per billion. The game's rule takes `land/wells-pumped`
+from it each period, by how hard the farms work, and adds `land/wells-refill`.
+`land/wells-loss-bps` is the part of the harvest lost with all of the water. A mod
+can set all four. They are zero in a place with no published figure, so a mod can
+give one to any state.
+
 Members of the player's organization can tend common land. The engine writes the
 hours they gave in `land/common-hours`. The game's rule turns them into soil and
 into `land/common-food`, the units of food that go to the households of the

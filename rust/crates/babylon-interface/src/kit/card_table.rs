@@ -142,6 +142,16 @@ pub fn pinned(node: Node, inset: f32) -> Node {
     }
 }
 
+/// `node`, on the right of what it stands on, `inset` pixels in, and `top` pixels under its upper edge, clear of the
+/// words there.
+#[must_use]
+pub fn pinned_under(node: Node, inset: f32, top: f32) -> Node {
+    Node {
+        top: Val::Px(top),
+        ..pinned(node, inset)
+    }
+}
+
 /// `node`, in the lower right corner of what it stands on, `inset` pixels in from its edges.
 #[must_use]
 pub fn pinned_low(node: Node, inset: f32) -> Node {

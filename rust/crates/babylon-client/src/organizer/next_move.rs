@@ -267,6 +267,29 @@ pub(super) fn beside(client: &OrganizerClient, session: &ObserverSession) -> Opt
     tenants::whom_to_meet(view)
 }
 
+/// A workplace to look into, once we can call a strike and know of none that would win. It comes before agitation:
+/// readiness fades each period, so people made ready before we know where a strike wins are made ready for nothing.
+fn look_first(view: &OrganizerView) -> Option<NextMove> {
+    if !strike_sites::none_wins(view) || organize_sites::known_win(view).is_some() {
+        return None;
+    }
+    let first = organize_sites::first_to_investigate(view)?;
+    let looked = match view.investigated_workplaces.len() {
+        0 => String::new(),
+        1 => ", or at the one we've looked into".into(),
+        count => format!(
+            ", or at the {} we've looked into",
+            crate::human_numbers::grouped(u128::try_from(count).unwrap_or_default())
+        ),
+    };
+    Some(NextMove {
+        words: format!(
+            "We can call a strike, but the forecast shows none winning where our members work now{looked}. Investigate the county's other workplaces to find one where it would. Start with {first}."
+        ),
+        step: Some(Step::Organize),
+    })
+}
+
 fn from_view(view: &OrganizerView) -> Option<NextMove> {
     let notice = view.doctrine.as_ref()?;
     let agitation = view.agitation?;
@@ -288,6 +311,8 @@ fn from_view(view: &OrganizerView) -> Option<NextMove> {
             notice,
             AGITATION.0,
         )
+    } else if let Some(next) = calls.then(|| look_first(view)).flatten() {
+        next
     } else if agitation.workplace_readiness_after_fade == 0 {
         NextMove {
             words: "We can agitate now. It makes people at the workplace ready, and a strike call needs them ready.".into(),
@@ -302,11 +327,7 @@ fn from_view(view: &OrganizerView) -> Option<NextMove> {
     } else if strike_sites::none_wins(view) && !view.county_workplaces.is_empty() {
         let words = organize_sites::known_win(view).map_or_else(
             || {
-                let first = organize_sites::first_to_investigate(view)
-                    .map_or_else(String::new, |place| format!(" Start with {place}."));
-                format!(
-                    "We can call a strike, but the forecast shows none winning where our members work now. Investigate the county's other workplaces to find one where it would.{first}"
-                )
+                "We can call a strike, but the forecast shows none winning at any workplace here now. Look again as pay and prices move.".into()
             },
             |place| {
                 format!(

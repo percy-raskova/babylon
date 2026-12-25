@@ -3,11 +3,14 @@ use super::accounting;
 use super::Cursor;
 use crate::{
     DebtBook, DebtClaim, DebtMemory, DebtOrder, DebtPeriod, MaterialCircuitError, PublicAccountId,
-    SiteId, MAX_MATERIAL_CIRCUIT_ROWS,
+    SiteId, DEBT_YEAR_PERIODS, MAX_MATERIAL_CIRCUIT_ROWS,
 };
 
+/// The periods whose receipts a book keeps at most.
+const YEAR: usize = DEBT_YEAR_PERIODS as usize;
+
 /// Per book, in account order: the account, 32 bytes; the rate as u32; the skips as u16; the order as u8; the
-/// receipts, the force's asked and paid as `i128` each; the last opening's sale, service due, service paid and
+/// receipts of its last year, counted as u32, `i128` each; the force's asked and paid as `i128` each; the last opening's sale, service due, service paid and
 /// repayment as `i128` each and its lenders as u32; the memory as a u8 flag and, where set, its three
 /// counts as u64, its skips as u32 and its arrears as `i128`; then its claims, counted as u32, each the holder, 32 bytes, then principal, arrears and
 /// due, `i128` each.
@@ -17,7 +20,9 @@ pub(super) fn append(output: &mut Vec<u8>, books: &[DebtBook]) -> Result<(), Mat
         b.extend_from_slice(&book.rate_bps.to_be_bytes());
         b.extend_from_slice(&book.skips.to_be_bytes());
         b.push(book.protects as u8);
-        b.extend_from_slice(&book.receipts.micro_units().to_be_bytes());
+        super::append_bounded_rows(b, &book.year, YEAR, |b, received| {
+            b.extend_from_slice(&received.micro_units().to_be_bytes());
+        })?;
         b.extend_from_slice(&book.force_asked.micro_units().to_be_bytes());
         b.extend_from_slice(&book.force_paid.micro_units().to_be_bytes());
         let last = &book.last;
@@ -49,7 +54,7 @@ pub(super) fn decode(cursor: &mut Cursor<'_>) -> Result<Vec<DebtBook>, MaterialC
             rate_bps: b.u32()?,
             skips: b.u16()?,
             protects: DebtOrder::of_tag(b.u8()?).ok_or(MaterialCircuitError::WireEnum)?,
-            receipts: accounting::decode_currency(b)?,
+            year: super::decode_bounded_rows(b, YEAR, accounting::decode_currency)?,
             force_asked: accounting::decode_currency(b)?,
             force_paid: accounting::decode_currency(b)?,
             last: {

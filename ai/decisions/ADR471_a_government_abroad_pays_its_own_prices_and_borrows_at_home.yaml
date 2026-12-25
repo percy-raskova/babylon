@@ -1,0 +1,180 @@
+ADR471_a_government_abroad_pays_its_own_prices_and_borrows_at_home:
+  status: accepted
+  date: '2026-12-24'
+  title: A government abroad opens with a budget at its own region's prices, borrows from its own businesses when it is short, and can hold a year of taxes against its debt
+  issue: PER-405
+  evidence_class: >-
+    G1 Derived from the opening's own prices; G2 what ADR362 R2 already says;
+    G3 a rate Derived from a published share; G4 Designed
+  authority:
+    - >-
+      ADR362 R2 (Director, 2026-12-15, "Merge both when green"): "every
+      account that keeps a book borrows from its own place's businesses, at
+      home and abroad alike".
+    - >-
+      PER-380 ruling, 2026-12-03 (coordinator under delegation): a public
+      budget follows its receipts, and a deficit is covered by public debt.
+    - >-
+      ADR343 criterion 6 (Director, 2026-12-04 and 05): the periphery
+      survives.
+    - >-
+      Coordinator, 2026-12-24, told to the Director, who can overrule it: all
+      three steps in one change, the African rate recorded as solved from the
+      published share, and the bound read from a year of taxes.
+  context: |
+    The twelve governments abroad opened spending 3,231 thousand million
+    dollars a period and taxed 1,500 in period 1 and 2,000 to 2,700 after it.
+    Their savings were gone by period 28, and then public jobs were cut.
+
+    Most of that gap was a mistake. A public workplace's opening grant is its
+    pay, its inputs and the wear of its machines, less its fees. The compiler
+    counted the inputs of a workplace abroad at the country's prices, while the
+    sellers it buys from post their own region's lower prices (O5, schema 8).
+    It already corrected the workplace's cash for that and not its grant. At
+    their own prices the twelve open at 1,927. In play public workplaces asked
+    for about 1,700 to 1,900 from period 4 on, since a grant covers only what
+    a workplace lacks (ADR381). The rest went to households as support until
+    the savings ran out.
+
+    Africa south of the Sahara is a second fault. A tax on wages comes after
+    needs (ADR313 O8), and a household there spends its whole wage on needs,
+    so the wage tax collects next to nothing. Its government took about 10 of
+    every 100 dollars of wages and profits. Its real governments take 15.8.
+  decision: |
+    G1. OWN PRICES. The opening grant of a public workplace in a region abroad
+    counts each input at the average of what the sellers it buys from post,
+    weighed by the most it may take from each. Workplaces in the counties and
+    the dependencies keep the scenario's prices. No household's opening money
+    moves, so the opening isn't recorded again (ADR407).
+
+    G2. EACH REGION BORROWS AT HOME. Every region's government keeps a debt
+    book on Wayne County's terms (ADR362 R3 and R4: the rate, the step for a
+    skip, the highest rate). It opens owing nothing, and its lenders are the
+    region's own businesses, every site but its public workplaces, out of
+    their cash above their payroll floor. What its rows leave repays what it
+    owes.
+    A region chooses no order: it pays its creditors first, and it has no
+    police row of its own. This stands until banks lend.
+
+    G3. AFRICA'S OWN RATE. `[[abroad.tax]]` gives a region its own rate on its
+    businesses' operating income, with the share of output it is solved for
+    and where that share is published. Africa south of the Sahara has the one
+    row. The rate is not a published rate.
+    It was solved in the game, with nobody acting, over 52 periods and with G5
+    in. At 46.6% the region's taxes came to 16.1 of every 100 dollars of its
+    wages and profits, at 48.2% to 16.5 and at 50% to 17.2. A straight line
+    through the three gives the published 15.8 at 45.8%, and a game at that
+    rate gave 15.9, with 158.4 million at work in the country. It has to be solved
+    again when the region's profits change much.
+
+    G4. A YEAR OF TAXES. What an account may owe is two periods of its
+    receipts at the average of the last 13 periods that closed, or of as many
+    as there are. ADR362 R3 read the last period alone, so an account could
+    borrow least in the very period its taxes fell. This holds for every book,
+    Wayne County's as well. A book now keeps the receipts of its last 13
+    periods.
+
+    G5. NO HOARDING. A government abroad that owes nothing keeps one period of
+    its budget and passes the rest on to its households as support, as an
+    account without a book does (ADR381 R2). The first build of this record
+    left it out: the governments that take in more than they spend, Canada,
+    the European Union, Japan and the rest of Europe, kept the difference, and
+    their regions lost about a tenth of their jobs over a year. A county pays
+    each line its session wrote and no more, so Wayne County passes nothing on,
+    and relief there is still won.
+  measured: |
+    2026-12-24, the class game of round three (e14ec4b42), nobody acting, 52
+    periods, the same dice. Public work is each government's hours over the
+    periods against its first period's. The first three games are without G5.
+
+    | | Before | One period's taxes | A year of taxes | A year, and G5 |
+    |---|---|---|---|---|
+    | Africa's rate | the country's | 50% | 50% | 46.6% |
+    | Public work abroad | 90.7% | 96.4% | 97.3% | 95.9% |
+    | Africa south of the Sahara | 50% | 91% | 93% | 82% |
+    | Latin America and the Caribbean | 87% | 79% | 79% | 87% |
+    | Worst part of its food a region went without | 27% | none | none | none |
+    | At work in the country, period 52, millions | 158.3 | 156.9 | 156.2 | 158.6 |
+    | At work abroad, period 52, millions | 3,187 | 3,094 | 3,098 | 3,144 |
+    | At work abroad, the average, millions | 3,247 | | 3,153 | 3,198 |
+    | Support to households abroad, thousand million dollars a period | 928 | | 18 | 206 |
+    | Worst 13 periods for jobs in the country | -2.1% | -2.4% | -2.6% | -2.2% |
+    | Breaks | none | none | none | none |
+
+    The year of taxes holds more public work than one period's, so it stays.
+
+    What it costs, region by region: people at work, the average of the 52
+    periods in millions, against the support its households lost as a part of
+    their wages.
+
+    | Region | Before | A year, no G5 | With G5 | Change | Support lost |
+    |---|---|---|---|---|---|
+    | Canada | 17.6 | 15.8 | 17.4 | -1.6% | 0.7% |
+    | China | 579.1 | 562.7 | 567.0 | -2.1% | 13.1% |
+    | European Union | 189.9 | 169.1 | 191.3 | 0.8% | 0.8% |
+    | India | 602.2 | 584.0 | 582.6 | -3.2% | 27.2% |
+    | Japan | 51.9 | 46.9 | 52.4 | 1.0% | 0.9% |
+    | Latin America and the Caribbean | 211.6 | 205.9 | 207.4 | -2.0% | 9.2% |
+    | Mexico | 53.3 | 52.0 | 52.5 | -1.5% | 12.2% |
+    | Rest of Asia and the Pacific | 593.3 | 585.7 | 588.4 | -0.8% | 10.4% |
+    | Rest of Europe | 64.9 | 58.6 | 61.7 | -4.9% | 2.8% |
+    | Russia | 59.3 | 57.8 | 58.9 | -0.7% | 10.1% |
+    | Africa south of the Sahara | 547.4 | 544.5 | 546.8 | -0.1% | 3.5% |
+    | West Asia and North Africa | 276.6 | 270.0 | 271.6 | -1.8% | 19.1% |
+
+    The inflated budgets had left hundreds of thousand millions of dollars a
+    period over, and each region paid them out to its households as support.
+    That money bought more goods than their wages could. Most of it is gone,
+    and with it 49 million jobs abroad on average, 1.5%. The country keeps its
+    own: 158.6 million at work at period 52 against 158.3. Nobody goes short
+    of food for it. About a fifth of the old support comes back with G5, paid
+    out of taxes the governments did collect. The rest of Europe is the one
+    region that loses more jobs than its lost support explains, 4.9% against
+    2.8% of its wages. It isn't hoarding: its savings stay at two turns of
+    budget. It is pay. With the old support that region had nearly everyone
+    at work in 28 of the 52 periods, fewer than 3 in 100 looking, and its
+    businesses bid the hourly wage up by a quarter. Now that happens in 14
+    periods and the wage stays where it opened, so its people spend less.
+    Canada shows the same in its pay, not in its jobs. Between games that
+    differ only in Africa's rate the region's loss runs from 2.4% to 4.9%, so
+    about half of it is chance.
+
+    PAST THE FIRST YEAR, 2026-12-25, one game of 80 periods with its books
+    read. Africa south of the Sahara runs up to a fifth short of food from
+    period 63 to 72. Borrowing is not the cause. From period 30 to 58 its
+    shops lent about 57 thousand million dollars and were repaid 77, while
+    what they held fell from 650 to 139. Their wages rose 86% and their sales
+    32%: the region has nearly nobody looking for work, so an employer that
+    lacks anybody raises its pay a step every period (ADR314 A15), and a
+    price's step is smaller. In four games without this change the region
+    runs 8 to 18% short from periods 49 to 54 on, so the change puts the
+    shortage off and does not make it.
+  left_out: |
+    - DEBT OWED ABROAD. In the real world these governments owe much of their
+      debt to lenders in the rich countries, and what they pay on it is a
+      large part of imperial rent. Here every region owes only its own
+      businesses, so no rent leaves this way, and the
+      game understates imperial rent by that much. It belongs to banks, after 0.6.0.
+    - OPENING DEBT. The regions open owing nothing, and real ones don't.
+    - DEFICITS AS LARGE AS THE REAL ONES. The bound is two periods of taxes;
+      real governments owe far more.
+    - The published share of 15.8 is the unweighted average of 39 countries
+      and counts North Africa's.
+  alternatives_rejected:
+    - >-
+      Own prices alone: played for 52 periods. Six regions cut public jobs,
+      because the inflated budgets had also been feeding sales and taxes, and
+      Africa south of the Sahara broke away at period 48.
+    - >-
+      Lenders abroad, or the businesses of the United States: that is imperial
+      rent, and it needs banks to carry it.
+    - >-
+      A wage tax in Africa that comes before needs: it would take food from
+      people to pay for public work.
+    - >-
+      Record the opening again with the smaller support counted: ADR407 tried
+      that for another change, and it overshot abroad.
+  consequences: |
+    Breaks abroad come later, because movements there are weaker, so the police
+    abroad have to be set again to hold the Director's "Slower breaks" (ADR392).
+    The two changes merge together.

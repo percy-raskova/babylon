@@ -22,6 +22,8 @@ mod national_capture;
 // changed, so V11_FOUNDATION_DIGEST holds.
 // The four foundation digests then moved together: a saved foundation covers the stored bytes of its graph, and the
 // stored graph writes each name once (ADR467). The catalogs' and the configs' digests held.
+// The Minor Outlying Islands, whose residents nobody has counted, open with nobody (ADR473). That moved every
+// digest of an opening and the counts below, V11_FOUNDATION_DIGEST's too: the setting left the schemas they share.
 // PER-425 moved the six world digests by design: a company is an organization of kind business (ADR420 R1), so its
 // node's type and fields changed in the structure that every compiler captures. It then moved all eight: what a
 // company lets its workplaces buy is no longer drawn (ADR421), so the weights of its old draw left the defines, which
@@ -113,6 +115,11 @@ fn the_shipped_foundations_keep_their_digests() {
     );
     let campaign_catalog_digest = trade::hex(&campaign_catalog.digest());
     let campaign_foundation = foundation_digest(campaign_catalog);
+    println!(
+        "foundation {foundation} campaign {campaign_catalog_digest} {campaign_foundation} county review {} city pd {}",
+        trade::hex(&county_review),
+        trade::hex(&city_pd)
+    );
     assert_eq!(foundation, FOUNDATION_DIGEST);
     assert_eq!(campaign_catalog_digest, CAMPAIGN_CATALOG_DIGEST);
     assert_eq!(campaign_foundation, CAMPAIGN_FOUNDATION_DIGEST);
@@ -170,6 +177,7 @@ fn earlier_compilers_keep_their_digests() {
         CapturedEconomicCatalog::capture(scale, None).expect("the experiment input captures");
     assert_eq!(scale.compiler_version(), "national-company-scale-v4");
     let scale_digest = foundation_digest(scale);
+    println!("v11 {v11_digest} company scale {scale_digest}");
     assert_eq!(v11_digest, V11_FOUNDATION_DIGEST);
     assert_eq!(scale_digest, COMPANY_SCALE_FOUNDATION_DIGEST);
 }
@@ -180,13 +188,13 @@ fn the_shipped_opening_keeps_its_counts() {
         .expect("the shipped roster captures");
     let opening = catalog.opening();
     let members: usize = opening.staffing.iter().map(|p| p.members.len()).sum();
-    assert_eq!(opening.sites.len(), 7_463, "sites");
-    assert_eq!(opening.households.len(), 1_602, "household rows");
-    assert_eq!(members, 21_062, "staffing members");
-    assert_eq!(opening.employment.len(), 21_062, "employment terms");
+    assert_eq!(opening.sites.len(), 7_453, "sites");
+    assert_eq!(opening.households.len(), 1_601, "household rows");
+    assert_eq!(members, 21_052, "staffing members");
+    assert_eq!(opening.employment.len(), 21_052, "employment terms");
     assert_eq!(
         opening.institutions.ownership.len(),
-        7_782,
+        7_772,
         "ownership claims"
     );
     assert_eq!(opening.recipes.len(), 9, "recipes");

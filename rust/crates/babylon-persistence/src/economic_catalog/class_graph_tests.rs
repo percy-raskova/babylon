@@ -31,8 +31,9 @@ use std::fmt::Write as _;
 use std::time::Instant;
 use uuid::Uuid;
 
-/// The stable graph digest of the shipped national world. ADR420 and ADR421 moved it: a company is an organization, and
-/// its node carries what money costs it and its order in place of the old weights.
+/// The stable graph digest of the shipped national world, computed at 8af0c363 before ADR342.
+/// The Minor Outlying Islands opening with nobody (ADR473) then moved it. ADR420 and ADR421 moved it again: a company is
+/// an organization, and its node carries what money costs it and its order in place of the old weights.
 const SHIPPED_GRAPH_DIGEST: &str =
     "4a03d122ba14a13073d25903f7ca34debe33db1589780dde365e938d2868fcb8";
 

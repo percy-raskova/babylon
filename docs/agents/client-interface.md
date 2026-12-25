@@ -671,6 +671,13 @@ Stage 3 built `Workspace`, its three rails and `Perspective`. These points say h
   read, it shows the reason in a kit missing-state frame, and no number (UI-07). A label takes
   the pointer and anchors the tooltip of its node (`tooltip.rs`), which reads the drawn scene
   and nothing else. A class's tooltip links its wiki page, the class page of ADR354.
+- **The money and the work** (ADR524) are the workspace `Workspace::Circulation`: two maps over
+  each other, opened by `Money [Y]`. `src/circulation/read.rs` reads a period's payments, books
+  and staffing in the full view alone, and `reading.rs` sums them by place. `rivers.rs` finds the
+  way of each payment from neighbour to neighbour and keeps it for the game, so only a number
+  changes a river. `picture.rs` (the country) and `close.rs` (one place) turn the reading into
+  parts and names with arithmetic alone, `scene.rs` draws them on render layer 4, and `names.rs`
+  leaves out a name that has no room.
 - **The dossier** is a rail of the map only. The Archive command does nothing in another
   workspace.
 - **`Reach`.** The reducer applies an intent after the system that sent it. A system whose

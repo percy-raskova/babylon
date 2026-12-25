@@ -224,15 +224,14 @@ persons_per_household = 3
 wage_fraction_bps = 3750
 #@builder region:remaining_asia_pacific
 
-# Separate dependencies use source persons when available. The missing UM
-# observation stays missing; its 50 temporary game residents are Designed.
+# A dependency opens with the persons its source counts. Nobody has counted residents in the
+# Minor Outlying Islands, so nobody lives there.
 [dependency]
 participation_bps = 4500
 opening_employment_bps = 9000
 persons_per_household = 3
 wage_fraction_bps = 10000
 #@builder region:dependency
-missing_population_game_persons = 50
 
 # Designed terms captured in existing NationalGamePolicy artifact.
 [aid]

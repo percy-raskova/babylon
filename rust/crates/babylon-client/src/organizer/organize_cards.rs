@@ -51,7 +51,7 @@ const RULES: &Rules = &[
     (
         "The order of the cards",
         &[
-            "Places we know come first, then those that just cut pay.",
+            "The place the headline names comes first, then those we know, then those that just cut pay.",
             "The rest go by their published books: those that take the most for each dollar of pay come first, since a strike costs them the most.",
         ],
     ),
@@ -99,6 +99,9 @@ fn card(view: &OrganizerView, places: &[Place], place: &Place) -> Sheet {
         ),
         (None, false) => (Glyph::Lens, "We haven't looked into it.".into()),
     });
+    if let Some(why) = &place.why_not {
+        lines.push((Glyph::Coin, why.clone()));
+    }
     if let Some(cut) = super::pay_cuts::card_line(view, place.workplace) {
         lines.push((Glyph::Coin, cut));
     }
@@ -137,28 +140,63 @@ fn card(view: &OrganizerView, places: &[Place], place: &Place) -> Sheet {
     }
 }
 
+/// The county's workplaces as the cards lie: the one the headline names first, so that its controls are in sight,
+/// then the reading's order.
+fn places(view: &OrganizerView) -> Vec<organize_sites::Place> {
+    let mut places = organize_sites::places(view);
+    let named =
+        organize_sites::known_win(view).or_else(|| organize_sites::first_to_investigate(view));
+    if let Some(at) = places
+        .iter()
+        .position(|place| Some(&place.name) == named.as_ref())
+    {
+        places[..=at].rotate_right(1);
+    }
+    places
+}
+
 /// The board in one sentence: where to go next.
 fn lead(view: &OrganizerView) -> String {
     if let Some(place) = organize_sites::known_win(view) {
         return format!("A strike could win at {place}. Organize there, and we can call it.");
     }
     organize_sites::first_to_investigate(view).map_or_else(
-        || "We've looked into every workplace here, and a strike would win at none of them now.".into(),
+        || {
+            "We've looked into every workplace here, and a strike would win at none of them now."
+                .into()
+        },
         |place| {
-            format!("Start with {place}. Investigate it, and we'll know whether a strike there could win.")
+            if super::strike_sites::none_wins(view) {
+                format!("No strike we know of would win now. Look into {place} next.")
+            } else {
+                format!("Look into {place} next.")
+            }
         },
     )
+}
+
+/// Why the headline names that place, where it is one we haven't looked into: its published books, which promise
+/// nothing of a strike there.
+fn why_there(view: &OrganizerView) -> &'static str {
+    if organize_sites::known_win(view).is_some()
+        || organize_sites::first_to_investigate(view).is_none()
+    {
+        return "";
+    }
+    "By its books it takes the most for each dollar of pay, so a strike would cost it the most. Whether one would win, we only learn by looking.\n"
 }
 
 /// What the board shows of the live period, or `None` where there is nowhere else to organize.
 pub(super) fn shown(client: &OrganizerClient, session: &ObserverSession) -> Option<Shown> {
     let view = strike_fund::live_view(client, session)?;
-    let places = organize_sites::places(view);
+    let places = places(view);
     (!places.is_empty()).then(|| Shown {
         lead: lead(view),
         cost: format!(
-            "Investigating takes {} of our organizer-hours, and organizing takes {}.",
-            view.inquiry_hours, view.contact_hours
+            "{}Investigating takes {} of our organizer-hours, and organizing takes {}.",
+            why_there(view),
+            view.inquiry_hours,
+            view.contact_hours
         ),
         cards: places
             .iter()

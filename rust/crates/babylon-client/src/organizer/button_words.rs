@@ -5,13 +5,14 @@
 //! right in one place and wrong in the other.
 
 use super::ui::closing_report_tests::strike_fund_tests::campaign_tests;
+use super::ui::closing_report_tests::tenant_cards_tests::figures;
 use super::ui::{tests, ActionButton, OrganizerAction};
 use super::{campaign_cards, meeting, presentation, OrganizerClient, OrganizerInspector};
 use babylon_practice_contract::{
     AgendaItemId, DetentionAnswer, MeetingChoice, OrganizationMemberId, OrganizerChoice,
     OrganizerCountyLandlord, OrganizerElectionBook, OrganizerHearingOffer, OrganizerInquiry,
-    OrganizerMemberHours, OrganizerPrisonHours, OrganizerPrisonWork, OrganizerStrikeTerms,
-    PartyLine, Road,
+    OrganizerLandlord, OrganizerMemberHours, OrganizerPrisonHours, OrganizerPrisonWork,
+    OrganizerStrikeTerms, PartyLine, Road,
 };
 use bevy::prelude::*;
 
@@ -220,41 +221,46 @@ fn drawn(app: &mut App) -> Vec<OrganizerChoice> {
 }
 
 #[test]
-fn a_landlord_s_row_has_a_button_for_each_act_at_its_homes() {
+fn a_landlord_s_card_has_a_button_for_each_act_its_homes_can_take_now() {
     let (mut app, _) = tests::admitted_scene_fixture();
-    app.world_mut()
-        .resource_mut::<OrganizerClient>()
-        .view
-        .as_mut()
-        .expect("fixture status")
-        .county_landlords = [(7, false), (8, true)]
+    let striking = OrganizerLandlord {
+        striking: 12,
+        ..figures(9, 12, None)
+    };
+    let view = &mut app.world_mut().resource_mut::<OrganizerClient>().view;
+    let view = view.as_mut().expect("fixture status");
+    view.county_landlords = [(6, false), (7, false), (8, true), (9, false)]
         .map(|(landlord, many)| OrganizerCountyLandlord {
             landlord,
             label: format!("Landlord {landlord}"),
             many,
         })
         .to_vec();
-    app.update();
-    app.update();
-    let acts = drawn(&mut app);
-    let at = |landlord| {
-        [
-            OrganizerChoice::MeetTenants { landlord },
-            OrganizerChoice::CallRentStrike { landlord },
-            OrganizerChoice::EndRentStrike { landlord },
-        ]
-    };
-    for act in at(7) {
-        assert_eq!(
-            acts.iter().filter(|found| **found == act).count(),
-            1,
-            "{act:?}"
-        );
+    view.landlords = vec![figures(6, 0, Some(22)), figures(7, 22, Some(22)), striking];
+    app.world_mut()
+        .write_message(OrganizerAction::Inspect(OrganizerInspector::Tenants));
+    for _ in 0..4 {
+        app.update();
     }
-    assert!(
-        at(8).iter().all(|act| !acts.contains(act)),
-        "many owners at once are nobody to organize against"
-    );
+    let acts = drawn(&mut app);
+    let meet = |landlord| OrganizerChoice::MeetTenants { landlord };
+    let call = |landlord| OrganizerChoice::CallRentStrike { landlord };
+    let end = |landlord| OrganizerChoice::EndRentStrike { landlord };
+    for (landlord, open) in [
+        (6, vec![meet(6)]),
+        (7, vec![meet(7), call(7)]),
+        // Many owners at once are nobody to organize against.
+        (8, vec![]),
+        (9, vec![meet(9), end(9)]),
+    ] {
+        for act in [meet(landlord), call(landlord), end(landlord)] {
+            assert_eq!(
+                acts.iter().filter(|found| **found == act).count(),
+                usize::from(open.contains(&act)),
+                "{act:?}"
+            );
+        }
+    }
 }
 
 #[test]

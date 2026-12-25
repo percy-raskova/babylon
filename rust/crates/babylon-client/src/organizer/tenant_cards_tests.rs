@@ -6,7 +6,8 @@ use crate::organizer::tenant_cards::{self, Shown};
 use crate::organizer::OrganizerClient;
 use babylon_practice_contract::{OrganizerChoice, OrganizerCountyLandlord, OrganizerLandlord};
 
-fn figures(landlord: u64, organized: u64, needed: Option<u64>) -> OrganizerLandlord {
+/// A landlord with 48 homes, this many of them in the committee, that gives way to this many.
+pub(crate) fn figures(landlord: u64, organized: u64, needed: Option<u64>) -> OrganizerLandlord {
     OrganizerLandlord {
         landlord,
         homes: 48,

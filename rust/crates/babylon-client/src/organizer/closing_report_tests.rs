@@ -518,7 +518,7 @@ mod land_tests;
 
 /// The tests of the landlords' cards, here for the same reason.
 #[path = "tenant_cards_tests.rs"]
-mod tenant_cards_tests;
+pub(crate) mod tenant_cards_tests;
 
 /// The report with `graph` read for the final period, as the class read leaves it.
 fn report_with(app: &App, graph: ClassGraph) -> String {

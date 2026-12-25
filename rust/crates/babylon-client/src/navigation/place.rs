@@ -1,6 +1,8 @@
 //! `Place`: a workspace with its rail, as one value.
 
-use super::state::{ClassesRail, MapRail, OrganizerInspector, ProductionRail, Workspace};
+use super::state::{
+    CirculationRail, ClassesRail, MapRail, OrganizerInspector, ProductionRail, Workspace,
+};
 
 /// Where the player is inside the game: one workspace and the rail open in it.
 ///
@@ -15,6 +17,8 @@ pub enum Place {
     Organizer(OrganizerInspector),
     /// The class hypergraph with this rail.
     Classes(ClassesRail),
+    /// The money and the work of the country with this rail.
+    Circulation(CirculationRail),
 }
 
 impl Place {
@@ -26,6 +30,8 @@ impl Place {
     pub const ORGANIZER: Self = Self::Organizer(OrganizerInspector::Closed);
     /// The class hypergraph with no rail.
     pub const CLASSES: Self = Self::Classes(ClassesRail::Closed);
+    /// The money and the work of the country with no rail.
+    pub const CIRCULATION: Self = Self::Circulation(CirculationRail::Closed);
 
     /// The workspace of this place.
     #[must_use]
@@ -35,6 +41,7 @@ impl Place {
             Self::Production(_) => Workspace::Production,
             Self::Organizer(_) => Workspace::Organizer,
             Self::Classes(_) => Workspace::Classes,
+            Self::Circulation(_) => Workspace::Circulation,
         }
     }
 
@@ -46,6 +53,7 @@ impl Place {
             Workspace::Production => Self::PRODUCTION,
             Workspace::Organizer => Self::ORGANIZER,
             Workspace::Classes => Self::CLASSES,
+            Workspace::Circulation => Self::CIRCULATION,
         }
     }
 
@@ -58,6 +66,7 @@ impl Place {
                 | Self::Production(ProductionRail::History)
                 | Self::Organizer(OrganizerInspector::History)
                 | Self::Classes(ClassesRail::History)
+                | Self::Circulation(CirculationRail::History)
         )
     }
 
@@ -81,6 +90,7 @@ impl Place {
             Self::Production(_) => Self::Production(ProductionRail::History),
             Self::Organizer(_) => Self::Organizer(OrganizerInspector::History),
             Self::Classes(_) => Self::Classes(ClassesRail::History),
+            Self::Circulation(_) => Self::Circulation(CirculationRail::History),
         }
     }
 
@@ -122,6 +132,7 @@ impl Place {
         production_rail: Option<ProductionRail>,
         inspector: Option<OrganizerInspector>,
         classes_rail: Option<ClassesRail>,
+        circulation_rail: Option<CirculationRail>,
     ) -> Option<Self> {
         Some(match workspace? {
             Workspace::Map => Self::Map(map_rail.expect("the map has its rail")),
@@ -133,6 +144,9 @@ impl Place {
             }
             Workspace::Classes => {
                 Self::Classes(classes_rail.expect("the class hypergraph has its rail"))
+            }
+            Workspace::Circulation => {
+                Self::Circulation(circulation_rail.expect("the circulation has its rail"))
             }
         })
     }

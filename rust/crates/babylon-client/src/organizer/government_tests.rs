@@ -121,7 +121,7 @@ fn the_board_opens_the_government_with_the_law_its_status_and_the_row_that_preem
         "a preempted row names the row above that voids it: {body}"
     );
     assert!(
-        body.contains("The economy does not read this row yet"),
+        body.contains("nothing in the game follows it yet"),
         "{body}"
     );
     assert!(body.contains("ELECTION LAW · Observed"), "{body}");

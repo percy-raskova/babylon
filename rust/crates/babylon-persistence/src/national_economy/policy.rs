@@ -10,7 +10,7 @@ mod game;
 mod homes;
 
 pub use homes::{GameHomesPolicy, GameLandlord, GameLandlordPool};
-pub use land::{GameLand, GameLandPlace};
+pub use land::{GameLand, GameLandPlace, GameLandWells};
 
 pub use game::{
     CashRow, DemandRow, GameAbroadPolitics, GameAidPolicy, GameCargoWays, GameCityPdPolicy,

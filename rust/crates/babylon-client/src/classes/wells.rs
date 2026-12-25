@@ -805,7 +805,7 @@ fn open(mut commands: Commands) {
     commands.spawn((
         StandingOverlay,
         Shown::Nothing,
-        labels::overlay(ClassesPlate::Standing),
+        labels::overlay(SurfaceId::ClassHypergraph, ClassesPlate::Standing),
     ));
 }
 

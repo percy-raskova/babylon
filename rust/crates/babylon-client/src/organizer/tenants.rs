@@ -56,7 +56,7 @@ pub(super) const fn act_rule(
                 "The committee puts its rent aside from the next collection on.",
                 "Every landlord keeps some money in hand, so the more homes withhold, the sooner it runs out.",
                 "One that can no longer pay its lender gives way and cuts the rent.",
-                "One that owes nobody can wait for the court, which in the end orders the rent paid over.",
+                "After a few periods the court orders the rent paid over, so one that owes nobody, or has enough in hand, can wait for that.",
             ],
         ),
         OrganizerTenantActKind::Ended => (
@@ -118,24 +118,20 @@ pub(super) fn control_visible(
     }
 }
 
-/// The landlord's name, as the campaign captured it.
+/// The landlord's name as the campaign captured it, for the inside of a sentence, where a name that opens with "The"
+/// goes on in lower case.
 pub(super) fn landlord_name(view: &OrganizerView, landlord: u64) -> String {
     view.county_landlords
         .iter()
         .find(|row| row.landlord == landlord)
         .map_or_else(
             || "a landlord of the county".into(),
-            |row| row.label.clone(),
+            |row| {
+                row.label
+                    .strip_prefix("The ")
+                    .map_or_else(|| row.label.clone(), |rest| format!("the {rest}"))
+            },
         )
-}
-
-/// The same inside a sentence, where a name that opens with "The" goes on in lower case.
-fn name_within(view: &OrganizerView, landlord: u64) -> String {
-    let name = landlord_name(view, landlord);
-    match name.strip_prefix("The ") {
-        Some(rest) => format!("the {rest}"),
-        None => name,
-    }
 }
 
 /// The homes that must pay for a landlord to meet its lender, at the rent its tenants pay.
@@ -293,7 +289,12 @@ pub(super) fn strike_news(name: &str, row: &OrganizerLandlord) -> Option<String>
                 human_numbers::currency_to_dollar(row.sitting_rent_micros)
             ),
             OrganizerRentStrikeEnd::Lost => format!(
-                "The rent strike at {name} was lost: the court gave the landlord the rent put aside."
+                "The rent strike at {name} was lost: the court gave the landlord the rent put aside. {}",
+                if row.mortgage_due_micros > 0 {
+                    "Until it ruled, the landlord could still pay its lender."
+                } else {
+                    "The landlord owes no lender, so it could wait for the ruling."
+                }
             ),
             OrganizerRentStrikeEnd::Ended => format!(
                 "The rent strike at {name} was ended, and the landlord has the rent put aside."
@@ -380,7 +381,7 @@ pub(super) fn ready_committee(view: &OrganizerView) -> Option<String> {
         "{} of {} at {} are in the tenants' committee. As things stand, the landlord has to give way if they all hold back rent. We can call a rent strike.",
         human_numbers::grouped(u128::from(row.organized)),
         homes(row.let_homes),
-        name_within(view, row.landlord)
+        landlord_name(view, row.landlord)
     ))
 }
 
@@ -402,7 +403,7 @@ pub(super) fn whom_to_meet(view: &OrganizerView) -> Option<String> {
             row.organized < *needed && refusal(view, meet).is_none()
         })
         .min_by_key(|(row, needed)| (needed - row.organized, row.landlord))?;
-    let name = name_within(view, row.landlord);
+    let name = landlord_name(view, row.landlord);
     let gives_way = format!(
         "{} of its {} hold back rent, the landlord has to give way.",
         human_numbers::grouped(u128::from(needed)),

@@ -56,6 +56,8 @@ const MAP_LAYER: usize = 2;
 /// The render layer of the class hypergraph's scene. The production view draws on layer 1,
 /// the map on layer 2 and the interface on layer 31.
 pub(crate) const CLASSES_LAYER: usize = 3;
+/// The render layer of the money and the work of the country (`circulation`).
+pub(crate) const CIRCULATION_LAYER: usize = 4;
 const METRES_TO_SCENE: f32 = 0.001;
 const BASE_HEIGHT: f32 = 3.0;
 const DATA_HEIGHT: f32 = 125.0;
@@ -902,7 +904,7 @@ fn sync_camera(
     // page shows the world around its panel.
     let active = match scene {
         Workspace::Map | Workspace::Organizer => true,
-        Workspace::Production | Workspace::Classes => false,
+        Workspace::Production | Workspace::Classes | Workspace::Circulation => false,
     };
     if camera.is_active != active {
         camera.is_active = active;

@@ -82,6 +82,9 @@ pub struct InvestmentPolicy {
     pub maximum_purchase_per_period: u64,
     pub expansion_earnings_fraction_bps: u16,
     pub cash_floor: Currency,
+    /// Whether the supplier alone is asked while a way to it is open, and the site's other makers only while a rule
+    /// holds that way shut (ADR466 R4). Read where any maker with stock may fill an order.
+    pub others_only_while_shut: bool,
 }
 /// Authored equipment definitions and policies; installed position is current state.
 #[derive(Debug, Clone, PartialEq, Eq)]

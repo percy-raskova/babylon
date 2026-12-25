@@ -1,4 +1,4 @@
-//! The farmland of the country and of the regions abroad (ADR440), on the organizer's snapshot: how much soil each
+//! The farmland of the country and of the regions abroad (ADR440, ADR511), on the organizer's snapshot: how much soil each
 //! place has left, what its last harvest took, and what of that went into food for the other side of the border.
 //!
 //! A soil survey, farm output and customs are all published, so every figure here is public.
@@ -22,6 +22,10 @@ pub struct LandPlace {
     pub acres: u64,
     /// The soil against the day the game opened, in parts per billion.
     pub soil_ppb: u64,
+    /// The water left in the wells under its farms against the day the game opened, in parts per billion, and the part
+    /// of its harvest that is lost with all of it, in basis points: none where no source says how much there is.
+    pub wells_ppb: Option<u64>,
+    pub wells_loss_bps: u64,
     /// The hours a batch of food takes there against the opening's, in parts per billion.
     pub hours_factor_ppb: u64,
     /// The soil that forms in a year, in tons.
@@ -65,10 +69,14 @@ pub(crate) fn read(graph: &impl GraphSubstrate, period: u64) -> Result<Option<La
         .map(|node| {
             let read = |field| abroad::whole(graph, node, field);
             let acres = read(farmland::ACRES)?;
+            let pumped = read(farmland::WELLS_PUMPED)?;
+            let wells = read(farmland::WELLS)?;
             Ok(LandPlace {
                 code: read(farmland::CODE)?,
                 acres,
                 soil_ppb: read(farmland::SOIL)?,
+                wells_ppb: (pumped > 0).then_some(wells),
+                wells_loss_bps: read(farmland::WELLS_LOSS_BPS)?,
                 hours_factor_ppb: read(farmland::HOURS_FACTOR)?,
                 formed_tons: acres
                     .checked_mul(read(farmland::FORMED_POUNDS)?)

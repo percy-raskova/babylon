@@ -8,7 +8,7 @@ use babylon_material_circuit::{
     OrderRow, OutboundOrderId, PurchaseEscrow, SiteId, SupplierRoute, UnitId,
 };
 use babylon_tick::material_world::MaterialTickReceipts;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 pub(super) fn admit(
     catalog: &MaterialCatalog,
     prior: &MaterialCircuitState,
@@ -69,22 +69,37 @@ pub(super) fn admit(
     }
     Ok(())
 }
+/// The ways by what a receipt names of them.
+pub(super) fn ways_of(routes: &[SupplierRoute]) -> BTreeSet<(SiteId, SiteId, GoodId, UnitId)> {
+    routes
+        .iter()
+        .map(|way| {
+            (
+                way.buyer_site_id,
+                way.supplier_site_id,
+                way.good_id,
+                way.unit_id,
+            )
+        })
+        .collect()
+}
 /// What the catalog's market policy lets an equipment order be: of the policy's own maker and within the
 /// policy's units a period, or, where the policy asks, of any maker the buyer's site has a supply way to
 /// (`equipment_from_any_maker`) and of as many units as were asked (`equipment_without_opening_ceiling`).
-pub(super) struct OrderRules<'a> {
-    /// The supply ways of the catalog, where any maker may fill an order.
-    pub(super) any_maker: Option<&'a [SupplierRoute]>,
+pub(super) struct OrderRules {
+    /// The supply ways of the catalog's machines, where any maker may fill an order: the buyer, the maker, the good
+    /// and the unit.
+    pub(super) any_maker: Option<BTreeSet<(SiteId, SiteId, GoodId, UnitId)>>,
     pub(super) without_ceiling: bool,
 }
 
-impl<'a> OrderRules<'a> {
-    fn of(catalog: &'a MaterialCatalog) -> Self {
+impl OrderRules {
+    fn of(catalog: &MaterialCatalog) -> Self {
         let policy = catalog.market_clearing.as_ref();
         Self {
             any_maker: policy
                 .is_some_and(|policy| policy.equipment_from_any_maker)
-                .then_some(catalog.supplier_routes.as_slice()),
+                .then(|| ways_of(&catalog.supplier_routes)),
             without_ceiling: policy.is_some_and(|policy| policy.equipment_without_opening_ceiling),
         }
     }
@@ -98,14 +113,10 @@ impl<'a> OrderRules<'a> {
         stored: SiteId,
         machine: (GoodId, UnitId),
     ) -> bool {
-        let Some(ways) = self.any_maker else {
+        let Some(ways) = &self.any_maker else {
             return maker == stored;
         };
-        maker != buyer
-            && ways.iter().any(|way| {
-                (way.buyer_site_id, way.supplier_site_id) == (buyer, maker)
-                    && (way.good_id, way.unit_id) == machine
-            })
+        maker != buyer && ways.contains(&(buyer, maker, machine.0, machine.1))
     }
 
     /// The most units one period's order admits under the policy's ceiling, or any where it is set aside.

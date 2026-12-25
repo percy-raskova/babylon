@@ -23,9 +23,9 @@ mod national_capture;
 // The four foundation digests then moved together: a saved foundation covers the stored bytes of its graph, and the
 // stored graph writes each name once (ADR467). The catalogs' and the configs' digests held.
 // PER-425 moved the six world digests by design: a company is an organization of kind business (ADR420 R1), so its
-// node's type and fields changed in the structure that every compiler captures. It then moved all eight: a company
-// puts its money where profit is highest (ADR421), so the weights of its old draw left the defines, which every
-// digest binds, and its node carries what money costs it and its order in their place.
+// node's type and fields changed in the structure that every compiler captures. It then moved all eight: what a
+// company lets its workplaces buy is no longer drawn (ADR421), so the weights of its old draw left the defines, which
+// every digest binds, and its node carries what money costs it and its order in their place.
 const CATALOG_DIGEST: &str = "bb7bdbfdfae02b4e4a6caa9d599d4f0ab07dcbb9fc571d36afce5108114c9d82";
 const FOUNDATION_DIGEST: &str = "c273e65b18cb22c3898600f1aa673d2efb633fb079c67c451f13df84fbbe1e33";
 // What our members and the aid partners say of themselves in a campaign, written in plain words (PER-372),

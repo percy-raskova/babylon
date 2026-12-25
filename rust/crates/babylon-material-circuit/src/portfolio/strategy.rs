@@ -1,4 +1,5 @@
-//! Capital goes where profit is (ADR314 A19): the uses in order of their rate of profit, under the money there is.
+//! Which of a company's uses may buy machines, and with what money (ADR421): each with its workplace's own cash, and
+//! the highest rate of profit first where the company itself holds any (ADR314 A19). Today it holds none.
 use super::model::{self, Result};
 use super::{CompanyPortfolioEvidence, CompanyProcessEvidence, CompanyProcessPlan};
 use crate::{CompanyId, MaterialCircuitError, SiteId};
@@ -47,7 +48,7 @@ impl CompanyPortfolioEvidence {
         })
     }
 
-    /// The company's uses in the order money reaches them: the highest rate of profit first, equal rates by
+    /// The company's uses in the order the treasury reaches them: the highest rate of profit first, equal rates by
     /// identity. A use with no rate comes last.
     #[must_use]
     pub fn ranked(&self) -> Vec<&CompanyProcessEvidence> {

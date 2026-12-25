@@ -175,7 +175,7 @@ kind = "rule-file"
 status = "live"
 producer = "content/scenarios/national/company-portfolio.bsl"
 consumer = "rust/crates/babylon-persistence/src/economic_catalog/preset.rs::national/company-portfolio.bsl"
-effect = "Each company's order for its money: the least rate of profit at which it puts any in. The engine pays its workplaces from the highest rate down (ADR421)."
+effect = "The least rate of profit at which a company's workplace may buy machines. Each buys with its own money, and one that made less buys none (ADR421)."
 
 [[subsystem]]
 id = "rule/national/organizer-cycle"

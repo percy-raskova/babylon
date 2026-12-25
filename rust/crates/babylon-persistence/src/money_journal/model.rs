@@ -19,6 +19,8 @@ pub enum JournalError {
     Range,
     Projection,
     CoverageAbsent,
+    /// The period's single payments are no longer kept, only its sums.
+    DetailExpired,
     SiteAbsent,
     CompanyBooksNotCaptured,
     SourceChanged,

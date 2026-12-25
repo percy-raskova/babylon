@@ -189,6 +189,22 @@ pub(super) fn interaction_fixture() -> (App, Entity, Scope, Connection) {
     (app, entity, scope, chosen)
 }
 
+/// While a period's records are being written, the rail says which period is missing and how far they go.
+#[test]
+fn records_that_are_behind_name_the_period_they_reach() {
+    let (_, _, mut scope, _) = interaction_fixture();
+    scope.context.tick = 8;
+    assert_eq!(
+        super::rail::being_written(&scope, Some(6)),
+        "Period 8 has closed, and its payments are being written. They are written up to period 6."
+    );
+    scope.measure = state::Measure::Labor;
+    assert_eq!(
+        super::rail::being_written(&scope, None),
+        "Period 8 has closed, and its hours are being written."
+    );
+}
+
 #[test]
 fn the_money_map_is_interactive_only_in_a_live_world_with_no_popover() {
     for position in crate::observer_map3d::scene::projection_fixture::covered_positions()

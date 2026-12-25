@@ -8,6 +8,7 @@ use super::{
 use super::{CompanyEntry, CompanyEntryKind};
 use crate::economic_catalog::CapturedEconomicCatalog;
 use crate::economic_flows::Principals;
+use crate::national_economy::companies::CompanyCapture;
 use crate::{michigan_economy, site_financial_statements};
 use babylon_kernel::currency::Currency;
 use babylon_material_circuit::{
@@ -23,12 +24,7 @@ pub struct CompanyBooks {
     pub(super) next: u64,
 }
 impl CompanyBooks {
-    pub(crate) fn for_checkpoint(
-        capture: &CapturedEconomicCatalog,
-    ) -> Result<Self, CompanyStatementsError> {
-        let roster = capture
-            .national_companies()
-            .ok_or(CompanyStatementsError::MembershipNotCaptured)?;
+    pub(crate) fn for_checkpoint(roster: &CompanyCapture) -> Result<Self, CompanyStatementsError> {
         let members: BTreeMap<_, _> = roster
             .members
             .iter()

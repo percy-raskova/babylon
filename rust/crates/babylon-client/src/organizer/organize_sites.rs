@@ -287,7 +287,7 @@ fn append_forecast(
         return;
     }
     let Some(row) = forecast_at(view, workplace) else {
-        text.push_str("\nThe forecast of a call there · not known. The world disclosed none here: nobody there was paid a wage in the period that closed.");
+        text.push_str("\nThere's no forecast of a call there: nobody there was paid a wage in the period that closed.");
         return;
     };
     let _ = write!(text, "\n{}", super::strike_sites::figures(row));

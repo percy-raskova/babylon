@@ -19,11 +19,12 @@ use babylon_persistence::runtime_session::{
 use babylon_practice_contract::{
     DoctrineAdoption, DoctrineLines, DoctrineStudy, OrganizerAgitationNotice,
     OrganizerCountyLandlord, OrganizerCountyWorkplace, OrganizerDoctrineNotice,
-    OrganizerInvestigatedWorkplace, OrganizerLandlord, OrganizerStateNodeUse,
-    OrganizerStrikeAskForecast, OrganizerStrikeCall, OrganizerStrikeForecast, OrganizerStrikeTerms,
-    TreeKind, TreeNodeId, BINDING_MEETINGS, CRITICISM_AND_SELF_CRITICISM, DETAIN_KNOWN_ORGANIZERS,
-    DOCTRINE_NOT_OPEN, FROM_THE_MASSES_TO_THE_MASSES, LABOUR_ARISTOCRACY_THESIS,
-    OBSERVE_PUBLIC_ACTIVITY, SOCIAL_INVESTIGATION, WAGE_DEMANDS, WORKPLACE_COMMITTEES,
+    OrganizerInvestigatedWorkplace, OrganizerLandlord, OrganizerOutcome, OrganizerPartnerResponse,
+    OrganizerReceipt, OrganizerStateNodeUse, OrganizerStrikeAskForecast, OrganizerStrikeCall,
+    OrganizerStrikeForecast, OrganizerStrikeTerms, TreeKind, TreeNodeId, BINDING_MEETINGS,
+    CRITICISM_AND_SELF_CRITICISM, DETAIN_KNOWN_ORGANIZERS, DOCTRINE_NOT_OPEN,
+    FROM_THE_MASSES_TO_THE_MASSES, LABOUR_ARISTOCRACY_THESIS, OBSERVE_PUBLIC_ACTIVITY,
+    SOCIAL_INVESTIGATION, WAGE_DEMANDS, WORKPLACE_COMMITTEES,
 };
 use bevy::prelude::*;
 
@@ -865,42 +866,72 @@ fn a_call_that_cannot_win_at_our_workplace_sends_us_to_the_countys_others() {
     );
 }
 
+/// One landlord of 48 homes in `app`'s view, with `organized` of them in the tenants' committee, and what we did
+/// there lately, oldest first.
+fn at_linwood(app: &mut App, organized: u64, striking: u64, acts: &[OrganizerChoice]) {
+    let mut client = app.world_mut().resource_mut::<OrganizerClient>();
+    let view = client.view.as_mut().expect("fixture status");
+    view.county_landlords = vec![OrganizerCountyLandlord {
+        landlord: 7,
+        label: "Linwood".into(),
+        many: false,
+    }];
+    // 45 homes let and 3 behind leave 42 paying, and the lender needs the rent of 36.
+    view.landlords = vec![OrganizerLandlord {
+        landlord: 7,
+        homes: 48,
+        let_homes: 45,
+        behind: 3,
+        filed: 0,
+        ordered: 0,
+        evicted: 0,
+        organized,
+        striking,
+        strike_periods: u64::from(striking > 0),
+        strike_end: None,
+        sitting_rent_micros: 780_000_000,
+        asking_rent_micros: 780_000_000,
+        mortgage_due_micros: 36 * 780_000_000,
+        withheld_micros: 0,
+        receiver: false,
+    }];
+    let actor_id = view.actor_id;
+    view.receipts = (1..)
+        .zip(acts)
+        .map(|(period, &choice)| OrganizerReceipt {
+            receipt_id: [3; 32],
+            commitment_id: None,
+            actor_id,
+            period,
+            choice,
+            standing_work: false,
+            outcome: OrganizerOutcome::TenantsMet,
+            hours_spent: 2,
+            partner_actor_id: None,
+            partner_response: OrganizerPartnerResponse::NotRequested,
+            observation_ids: vec![],
+            contact_product_id: None,
+            time_use: vec![],
+        })
+        .collect();
+}
+
+const MET: OrganizerChoice = OrganizerChoice::MeetTenants { landlord: 7 };
+const CALLED: OrganizerChoice = OrganizerChoice::CallRentStrike { landlord: 7 };
+
 #[test]
 fn a_tenants_committee_large_enough_to_break_its_landlord_is_the_next_move() {
-    let told = |organized, striking| {
+    let told = |organized, striking, acts: &[OrganizerChoice]| {
         let mut app = playing(&[], 0);
-        {
-            let mut client = app.world_mut().resource_mut::<OrganizerClient>();
-            let view = client.view.as_mut().expect("fixture status");
-            view.county_landlords = vec![OrganizerCountyLandlord {
-                landlord: 7,
-                label: "Linwood".into(),
-                many: false,
-            }];
-            // 45 homes let and 3 behind leave 42 paying, and the lender needs the rent of 36.
-            view.landlords = vec![OrganizerLandlord {
-                landlord: 7,
-                homes: 48,
-                let_homes: 45,
-                behind: 3,
-                filed: 0,
-                ordered: 0,
-                evicted: 0,
-                organized,
-                striking,
-                strike_periods: u64::from(striking > 0),
-                strike_end: None,
-                sitting_rent_micros: 780_000_000,
-                asking_rent_micros: 780_000_000,
-                mortgage_due_micros: 36 * 780_000_000,
-                withheld_micros: 0,
-                receiver: false,
-            }];
-        }
+        at_linwood(&mut app, organized, striking, acts);
         next(&mut app, 0, None)
     };
-    assert_eq!(told(6, 0).step, Some(Step::Line), "six homes break nobody");
-    let ready = told(12, 0);
+    assert_eq!(
+        told(6, 0, &[MET]).step,
+        Some(Step::Line),
+        "six homes break nobody"
+    );
+    let ready = told(12, 0, &[MET]);
     assert_eq!(ready.step, Some(Step::Tenants));
     assert!(
         ready
@@ -909,7 +940,26 @@ fn a_tenants_committee_large_enough_to_break_its_landlord_is_the_next_move() {
         "{}",
         ready.words
     );
-    assert_eq!(told(12, 12).step, Some(Step::Line), "one strike at a time");
+    assert_eq!(
+        told(12, 12, &[MET]).step,
+        Some(Step::Line),
+        "one strike at a time"
+    );
+    assert_eq!(
+        told(12, 0, &[MET, CALLED]).step,
+        Some(Step::Line),
+        "a strike already called is not named again"
+    );
+    assert_eq!(
+        told(12, 0, &[]).step,
+        Some(Step::Line),
+        "an old committee hides nothing once its meetings are long past"
+    );
+    assert_eq!(
+        told(12, 0, &[CALLED, MET]).step,
+        Some(Step::Tenants),
+        "tenants met again can strike again"
+    );
 }
 
 #[test]
@@ -990,6 +1040,16 @@ fn agitation_carried_from_period_to_period_does_not_hide_the_call_it_opens() {
     app.update();
     let told = next(&mut app, 2, None);
     assert_eq!(told.step, Some(Step::Call));
+    assert!(
+        told.words
+            .contains("The plan picked now is to agitate again"),
+        "{}",
+        told.words
+    );
+    // Nor does it hide a tenants' committee that is ready.
+    at_linwood(&mut app, 12, 0, &[MET]);
+    let told = next(&mut app, 2, None);
+    assert_eq!(told.step, Some(Step::Tenants));
     assert!(
         told.words
             .contains("The plan picked now is to agitate again"),

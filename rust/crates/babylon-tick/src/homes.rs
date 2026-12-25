@@ -50,6 +50,12 @@ use std::result::Result as StdResult;
 pub const HOMES_ID: &str = "homes/period";
 
 pub const LANDLORD: &str = "LANDLORD";
+/// The fields of a landlord that a reading of its county takes: where it lets, the homes on strike, the rent of
+/// a sitting tenant and the rent collected in the period.
+pub const LANDLORD_COUNTY: &str = "landlord/county-fips";
+pub const LANDLORD_STRIKING: &str = "landlord/striking";
+pub const LANDLORD_SITTING_RENT: &str = "landlord/sitting-rent";
+pub const LANDLORD_COLLECTED: &str = "landlord/collected";
 pub const TENANCY: &str = "TENANCY";
 pub const HOLDERS: &str = "HOLDERS";
 pub const MORTGAGE: &str = "MORTGAGE";
@@ -63,13 +69,13 @@ pub const SHARE: &str = "holders/share";
 
 /// Whole-number fields of a landlord, in declaration order.
 pub const LANDLORD_COUNTS: [&str; 17] = [
-    "landlord/county-fips",
+    LANDLORD_COUNTY,
     "landlord/company",
     "landlord/homes",
     "landlord/let",
     "landlord/empty",
     "landlord/late",
-    "landlord/striking",
+    LANDLORD_STRIKING,
     "landlord/strike-periods",
     "landlord/missed",
     "landlord/receiver",
@@ -86,12 +92,12 @@ pub const STRIKE_END: &str = "landlord/strike-end";
 /// Money fields of a landlord.
 pub const LANDLORD_MONEY: [&str; 11] = [
     "landlord/asking-rent",
-    "landlord/sitting-rent",
+    LANDLORD_SITTING_RENT,
     "landlord/floor-rent",
     "landlord/mortgage-due",
     "landlord/reserve",
     "landlord/cash",
-    "landlord/collected",
+    LANDLORD_COLLECTED,
     "landlord/taken",
     "landlord/owed",
     "landlord/mean-owed",

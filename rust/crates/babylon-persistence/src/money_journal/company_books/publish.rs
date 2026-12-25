@@ -2,8 +2,7 @@
 use super::{rows, CompanyPublication};
 use crate::money_journal::payment_storage::Admission;
 use crate::money_journal::statement_storage::Batch;
-use crate::money_journal::JournalError;
-use crate::observer_reader::CommittedMaterialReceipts;
+use crate::money_journal::{JournalError, RecordedPeriod};
 use postgres::types::ToSql;
 use postgres::Transaction;
 
@@ -44,7 +43,7 @@ const INSERT_CHECKPOINT: &str = "
 
 pub(in crate::money_journal) fn publish(
     tx: &mut Transaction<'_>,
-    source: &CommittedMaterialReceipts,
+    source: &RecordedPeriod,
     data: Option<&CompanyPublication>,
     mode: Admission,
     retained: bool,
@@ -101,8 +100,8 @@ pub(in crate::money_journal) fn publish(
             .map(|row| row.try_get::<_, bool>(0))
             .transpose()
             .map_err(|_| JournalError::Projection)?;
-        let expects_checkpoint = retained || tick % 13 == 0;
-        if matches != expects_checkpoint.then_some(true) {
+        // The newest period keeps its checkpoint past its detail, until another follows it.
+        if !matches.unwrap_or(!retained && tick % 13 != 0) {
             return Err(JournalError::Projection);
         }
     } else {

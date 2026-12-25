@@ -81,7 +81,8 @@ pub(super) fn retention_and_repair(
     money_journal::prune_money_journal_detail(&mut pruning, campaign, 14)
         .expect("old detail cutoff");
     let kept:Vec<i64>=pruning.query("SELECT resolve_tick FROM public.v_observer_labor_checkpoint_v1 WHERE campaign_id=$1 ORDER BY resolve_tick",&[id]).expect("sparse checkpoints").iter().map(|row|row.get(0)).collect();
-    assert_eq!(kept, [13]);
+    // The year's own checkpoint, and the newest period's, which the next one goes on from.
+    assert_eq!(kept, [13, 14]);
     pruning
         .rollback()
         .expect("retain the existing suite's configured cutoff");

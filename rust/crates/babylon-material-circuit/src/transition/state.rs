@@ -1020,13 +1020,12 @@ impl ClosedMaterialPeriod {
         Ok(Some(round))
     }
 
-    /// Finish after `staff_in_places`: advance the record of layoffs with the moves, install the hours, and
+    /// Finish after `staff_in_places`: install the record of layoffs after the moves and the hours, and
     /// put the moves in `adjustments`.
     ///
     /// # Errors
     /// As `finish_with_staffing`; `MarketClearingInvariant` when the catalog does not ask for
-    /// `SeekingInPlace`; `PublicProgramInvariant` when the record the engine keeps is not the one the moves
-    /// mean.
+    /// `SeekingInPlace`; `PublicProgramInvariant` for a record of a member that cannot have one.
     pub fn finish_with_place_staffing(
         mut self,
         catalog: &MaterialCatalog,
@@ -1038,18 +1037,12 @@ impl ClosedMaterialPeriod {
             .checked_sub(1)
             .ok_or(MaterialCircuitError::Arithmetic)?;
         if let CircuitAccounting::Monetary(economy) = &mut self.transition.state.accounting {
-            crate::financial::advance_records(economy, closing, &staffing.record_receipts)?;
-            if let Some(expected) = &staffing.records {
-                let kept: Vec<_> = economy
-                    .financial
-                    .layoffs
-                    .iter()
-                    .map(|record| (record.member_id, record.cohorts.clone()))
-                    .collect();
-                if &kept != expected {
-                    return Err(MaterialCircuitError::PublicProgramInvariant);
-                }
-            }
+            crate::financial::install_records(
+                economy,
+                closing,
+                &staffing.member_receipts,
+                staffing.records.as_deref().unwrap_or(&[]),
+            )?;
         }
         // PF4: the employers' steps of pay, at the boundary, from the first hour of the next period.
         if !staffing.pay_steps.is_empty() {

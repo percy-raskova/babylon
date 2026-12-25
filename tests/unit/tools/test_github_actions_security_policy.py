@@ -102,7 +102,7 @@ def test_every_rust_test_file_that_codeql_skips_is_built_for_tests_alone() -> No
     assert shipped == []
 
 
-def test_codeql_gates_main_and_scans_protected_branches_with_least_privilege() -> None:
+def test_codeql_scans_pull_requests_and_protected_branches_with_least_privilege() -> None:
     workflow = _workflow("codeql.yml")
     triggers = _triggers(workflow)
     analyze = workflow["jobs"]["analyze"]
@@ -112,8 +112,14 @@ def test_codeql_gates_main_and_scans_protected_branches_with_least_privilege() -
     codeql_config = yaml.safe_load(init["with"]["config"])
     ignored_paths = codeql_config["paths-ignore"]
 
-    assert triggers["pull_request"] == {"branches": ["main"]}
+    assert triggers["pull_request"] == {"branches": ["main", "dev"]}
     assert triggers["push"] == {"branches": ["main", "dev"]}
+    new_alerts = workflow["jobs"]["new-alerts"]
+    assert new_alerts["needs"] == "analyze"
+    assert new_alerts["if"] == "github.event_name == 'pull_request'"
+    assert new_alerts["permissions"] == {"contents": "read", "security-events": "read"}
+    assert "continue-on-error" not in new_alerts
+    assert new_alerts["steps"][-1]["run"] == "python3 tools/new_alerts.py"
     assert workflow["concurrency"]["cancel-in-progress"] is True
     assert analyze["permissions"] == {
         "actions": "read",

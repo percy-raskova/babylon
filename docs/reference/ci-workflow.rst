@@ -37,7 +37,9 @@ GitHub's live rulesets; the policy synchronization is a separate operation.
 
 CodeQL continues on dev and main pull requests, protected-branch pushes,
 weekly runs and manual dispatch. Its native code-scanning rule requires zero
-open alerts. Gitleaks, Trivy, Python dependency auditing and cargo-deny retain
+open alerts. On a pull request, the job ``New Security Alerts`` fails on an
+alert that the target branch does not have, and names its file and line.
+The scan runs beside CI and takes about 17 minutes. Gitleaks, Trivy, Python dependency auditing and cargo-deny retain
 their existing security responsibilities.
 
 Main qualification

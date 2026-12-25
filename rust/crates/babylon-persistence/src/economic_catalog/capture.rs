@@ -865,6 +865,10 @@ mod tests {
         ));
         by_hand.push(b'\n');
         by_hand.extend_from_slice(include_bytes!(
+            "../../../../../content/scenarios/national-rebuilt/prisons.toml"
+        ));
+        by_hand.push(b'\n');
+        by_hand.extend_from_slice(include_bytes!(
             "../../../../../content/scenarios/national-rebuilt/game.toml"
         ));
         assert_eq!(defines, by_hand);
@@ -902,7 +906,7 @@ mod tests {
         let defines = source(&game, kind).expect("the game's defines");
         assert_eq!(
             crate::michigan_economy::digest_hex(&content_digest::sha256_of(defines)),
-            "0bf2a251cf6ffaa219e16087af939cb9b12467393f488e36192dca0695ed17e4"
+            "83fea10ac6c685580ba75671be11437e3ea173e7a61cd1840320049d6867aca3"
         );
         let policy = NationalGamePolicy::from_captured_bytes(defines).expect("the defines parse");
         assert_eq!(policy.mechanization, None);

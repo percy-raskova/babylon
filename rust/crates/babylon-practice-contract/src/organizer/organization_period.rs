@@ -46,7 +46,7 @@ use super::{
 use super::{
     OrganizationBrought, OrganizationContract, OrganizerMemberContactHours,
     OrganizerMemberContacts, OrganizerOrganizationTerms, OrganizerOrganizingDemand,
-    OrganizerStrikeCall, ORGANIZING_DEMAND_STEPS,
+    OrganizerPrisonWork, OrganizerStrikeCall, ORGANIZING_DEMAND_STEPS,
 };
 use crate::{
     AgendaItemId, AssignedWorkObservation, BenefitKind, CausalEvent, Detention,
@@ -899,8 +899,11 @@ struct WorkplaceReach<'a> {
     offers: &'a ContactOffers,
     /// The hours of members' contact that reach one household.
     contact_cost_hours: u64,
-    /// Where the members' hours go: at doors and on common land they invite nobody.
+    /// Where the members' hours go, but for those the order sends to a prison: at doors and on common land they
+    /// invite nobody.
     members_go: OrganizerMemberHours,
+    /// The prison the members' hours go to instead, where the order sends them to one (ADR452).
+    at_prison: Option<OrganizerPrisonWork>,
     sitting: EventId,
 }
 
@@ -951,18 +954,21 @@ fn reach_the_workplaces(
         }
         let receipt = member_contacts_receipt(config, state.period, place.0, place.1)?;
         // At doors the members' hours reach households of the home district, not of their
-        // workplace, and common land has room for them all: no workplace's count limits them and they
-        // invite nobody there.
-        let left_to_reach = if reach.members_go == OrganizerMemberHours::Workplaces {
-            free_total - spent
-        } else {
-            u64::MAX
-        };
+        // workplace, and common land and a prison have room for them all: no workplace's count limits them and
+        // they invite nobody there.
+        let left_to_reach =
+            if reach.at_prison.is_none() && reach.members_go == OrganizerMemberHours::Workplaces {
+                free_total - spent
+            } else {
+                u64::MAX
+            };
         let contacts = members_contacts_at(reach, place, receipt, left_to_reach)?;
         let reached = spent
             + contacts
                 .as_ref()
-                .filter(|contacts| !contacts.at_doors && !contacts.on_common_land)
+                .filter(|contacts| {
+                    !contacts.at_doors && !contacts.on_common_land && contacts.at_prison.is_none()
+                })
                 .map_or(0, |contacts| contacts.households_reached);
         made.extend(contacts);
         if reached == 0 {
@@ -1074,8 +1080,10 @@ fn members_contacts_at(
         receipt_id,
         hours,
         households_reached: contacts,
-        at_doors: reach.members_go == OrganizerMemberHours::Doors,
-        on_common_land: reach.members_go == OrganizerMemberHours::CommonLand,
+        at_doors: reach.at_prison.is_none() && reach.members_go == OrganizerMemberHours::Doors,
+        at_prison: reach.at_prison,
+        on_common_land: reach.at_prison.is_none()
+            && reach.members_go == OrganizerMemberHours::CommonLand,
     }))
 }
 
@@ -1855,6 +1863,7 @@ pub fn resolve_organization_period(
             offers: &offers,
             contact_cost_hours: terms.member_contact_cost_hours,
             members_go: super::campaign::members_go(config, &state),
+            at_prison: state.prison_work,
             sitting,
         },
         &mut state,

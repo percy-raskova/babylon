@@ -36,19 +36,27 @@ type Session = MaterialReplaySession<HypergraphStore>;
 /// The session's name unless the run gives its own.
 const SESSION: &str = "adjusted/national-homes";
 
-fn session(name: &str) -> Session {
+fn country() -> CapturedEconomicCatalog {
     CapturedEconomicCatalog::capture_national_campaign(
         economic_catalog::national_game_catalog_input(),
         CampaignId::from_uuid(Uuid::from_u128(0x0026_1631_7036)),
     )
     .expect("the national campaign")
-    .create_foundation(
-        ReplaySessionId::try_from(name).expect("session identity"),
-        ReplaySeed::new(319),
-    )
-    .expect("the country builds the foundation")
-    .into_session()
-    .expect("a typed replay session")
+}
+
+fn session(name: &str) -> Session {
+    found(country(), name)
+}
+
+fn found(country: CapturedEconomicCatalog, name: &str) -> Session {
+    country
+        .create_foundation(
+            ReplaySessionId::try_from(name).expect("session identity"),
+            ReplaySeed::new(319),
+        )
+        .expect("the country builds the foundation")
+        .into_session()
+        .expect("a typed replay session")
 }
 
 fn count(graph: &HypergraphStore, node: NodeId, field: &str) -> i64 {
@@ -269,6 +277,61 @@ fn landlord(live: &Session, label: &str) -> u64 {
 fn seen(live: &Session, landlord: u64) -> Option<&OrganizerLandlord> {
     let state = live.material().organizer_state().expect("the organizer");
     state.landlords.iter().find(|row| row.landlord == landlord)
+}
+
+/// The money the side file records for a household, in millionths of a dollar.
+fn recorded_cash(local_name: &str) -> i128 {
+    let rows = include_str!("../../../../content/scenarios/national-rebuilt/opening-game.toml");
+    let row = format!("{{ household = \"{local_name}\", micros = ");
+    let after = rows.split(&row).nth(1).expect("the household's row");
+    after
+        .split(' ')
+        .next()
+        .and_then(|text| text.parse().ok())
+        .expect("a whole count of millionths")
+}
+
+#[test]
+fn the_game_opens_with_the_rent_of_the_period_before_in_the_owners_hands() {
+    let country = country();
+    let owners: Vec<(String, i128)> = country
+        .opening()
+        .households
+        .iter()
+        .filter_map(|row| match &row.subject {
+            StableElementKey::Node { local_name, .. }
+                if local_name.ends_with("-owner-003236313633") =>
+            {
+                Some((local_name.clone(), row.opening_cash.micro_units()))
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(owners.len(), 2, "the county's owner groups");
+    let live = found(country, SESSION);
+    let graph = live.graph_session().graph();
+    let micros = |node: NodeId, field: &str| {
+        graph
+            .node_attribute_currency(node, field)
+            .expect("a landlord's money")
+            .micro_units()
+    };
+    let taken: i128 = graph
+        .nodes(homes::LANDLORD)
+        .into_iter()
+        .map(|node| {
+            i128::from(count(graph, node, "landlord/let")) * micros(node, "landlord/sitting-rent")
+                - micros(node, "landlord/mortgage-due")
+        })
+        .sum();
+    let handed_over: i128 = owners
+        .iter()
+        .map(|(name, cash)| cash - recorded_cash(name))
+        .sum();
+    assert!(
+        taken > 0 && (taken - handed_over).abs() < 10,
+        "{taken} taken, {handed_over} in hand"
+    );
 }
 
 #[test]

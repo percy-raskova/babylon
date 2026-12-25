@@ -59,6 +59,8 @@ pub(super) fn choice(value: OrganizerChoice) -> &'static str {
         OrganizerChoice::FileCandidacy { .. } => "File for a seat",
         OrganizerChoice::Canvass { .. } => "Canvass the neighbourhood",
         OrganizerChoice::SendMembers { .. } => "Send the members' hours",
+        OrganizerChoice::SendToPrison { work: Some(_) } => "Send the members' hours to a prison",
+        OrganizerChoice::SendToPrison { work: None } => "Bring the members back from the prison",
         OrganizerChoice::MoveBill { .. } => "Move a bill",
     }
 }
@@ -175,6 +177,12 @@ pub(super) fn flavor(view: &OrganizerView, choice: OrganizerChoice) -> &'static 
         }
         OrganizerChoice::SendMembers { .. } => {
             "Send the members' contact hours to doors in our district, to common land, or back to their workplaces."
+        }
+        OrganizerChoice::SendToPrison { work: Some(_) } => {
+            "Send the members' contact hours to the people held in one prison, or to their families."
+        }
+        OrganizerChoice::SendToPrison { work: None } => {
+            "Bring the members' contact hours back to their workplaces."
         }
         OrganizerChoice::MoveBill { .. } => "Move a bill from our seat for the body's vote.",
         OrganizerChoice::Collect => "Pass the hat; household needs and consent come first.",
@@ -306,7 +314,8 @@ pub(super) fn refusal(value: OrganizerRefusal) -> &'static str {
         | OrganizerRefusal::FilingFeeUncovered
         | OrganizerRefusal::NoMemberToName
         | OrganizerRefusal::CandidacyStands
-        | OrganizerRefusal::NoSeat => election_refusal(value),
+        | OrganizerRefusal::NoSeat
+        | OrganizerRefusal::PrisonWorkUnavailable => election_refusal(value),
     }
 }
 
@@ -328,6 +337,7 @@ const fn election_refusal(value: OrganizerRefusal) -> &'static str {
         OrganizerRefusal::NoMemberToName => "No member of ours to name for this.",
         OrganizerRefusal::CandidacyStands => "We already stand a candidate for this seat.",
         OrganizerRefusal::NoSeat => "We hold no seat to move a bill from.",
+        OrganizerRefusal::PrisonWorkUnavailable => "This campaign's world holds no prison.",
         _ => "This ruling is unavailable under the current action contract.",
     }
 }
@@ -676,7 +686,8 @@ fn practice_hours(view: &OrganizerView, choice: OrganizerChoice) -> u64 {
         | OrganizerChoice::PauseStanding
         | OrganizerChoice::WithdrawStrike
         | OrganizerChoice::EndRentStrike { .. }
-        | OrganizerChoice::SendMembers { .. } => 0,
+        | OrganizerChoice::SendMembers { .. }
+        | OrganizerChoice::SendToPrison { .. } => 0,
         OrganizerChoice::InviteToHearing(_) => {
             super::hearing::invitation(view).map_or(0, |hearing| hearing.attendance_hours)
         }
@@ -1176,7 +1187,8 @@ pub(super) fn approach(view: &OrganizerView, choice: OrganizerChoice) -> String 
         OrganizerChoice::Engage(engagement) => format!("{hours} organizer-hours\n{} · against City PD\n{}\n{displacement}\nHappens in period {resolves}", super::contact::site_name(view, engagement.site), super::contact::hand_line(&engagement)),
         OrganizerChoice::DeclareDoctrine { .. } => format!("{}{}\n{displacement}\nHappens in period {resolves}", super::doctrine::declaration_terms(choice), super::doctrine::study_terms(view, choice).map(|terms| format!("\n{terms}")).unwrap_or_default()),
         OrganizerChoice::DeclareCampaign { .. } | OrganizerChoice::FileCandidacy { .. } | OrganizerChoice::Canvass { .. } | OrganizerChoice::MoveBill { .. } => format!("{hours} organizer-hours\n{displacement}\nHappens in period {resolves}"),
-        OrganizerChoice::SendMembers { to } => format!("A standing order; no organizer-hours\n{}\nHappens in period {resolves}", super::land::order_words(to)),
+        OrganizerChoice::SendToPrison { .. } => format!("A standing order; no organizer-hours{}\nHappens in period {resolves}", super::prisons::order_ended(view, choice)),
+        OrganizerChoice::SendMembers { to } => format!("A standing order; no organizer-hours\n{}{}\nHappens in period {resolves}", super::land::order_words(to), super::prisons::order_ended(view, choice)),
         OrganizerChoice::Hold => {
             let routine = if view.standing.authorized {
                 "Visit them as we do each period\nOur routine goes on"
@@ -1812,7 +1824,8 @@ fn preview_routine(preview: &OrganizerPreview) -> &'static str {
         | OrganizerChoice::CallStrike { .. } => "Our neighborhood routine stays paused.",
         OrganizerChoice::WithdrawStrike
         | OrganizerChoice::EndRentStrike { .. }
-        | OrganizerChoice::SendMembers { .. } => "Our routine goes on as it is.",
+        | OrganizerChoice::SendMembers { .. }
+        | OrganizerChoice::SendToPrison { .. } => "Our routine goes on as it is.",
         OrganizerChoice::PauseStanding => "Our routine stops until we start it again.",
         OrganizerChoice::ResumeStanding => "Our routine starts again now and goes on from then.",
         OrganizerChoice::Hold => "Our routine goes on as it is. If it is paused, it stays paused.",
@@ -2092,6 +2105,8 @@ const fn plain_title(open: OrganizerInspector) -> &'static str {
         OrganizerInspector::ClosingReport => super::closing_report::TITLE,
         OrganizerInspector::StrikeFund => super::strike_fund::TITLE,
         OrganizerInspector::Abroad => super::abroad::TITLE,
+        OrganizerInspector::Prisons => super::prisons::TITLE,
+        OrganizerInspector::PrisonRoll => super::prisons::ROLL_TITLE,
         OrganizerInspector::Land => super::land::TITLE,
         OrganizerInspector::StrikeSites => super::strike_sites::TITLE,
         OrganizerInspector::OrganizeSites => super::organize_sites::TITLE,
@@ -2297,6 +2312,12 @@ pub(super) fn inspector_text(
     }
     if open == OrganizerInspector::Abroad {
         inspector_body = super::abroad::reading(client, session, classes);
+    }
+    if open == OrganizerInspector::Prisons {
+        inspector_body = super::prisons::reading(client, session);
+    }
+    if open == OrganizerInspector::PrisonRoll {
+        inspector_body = super::prisons::roll(client, session, view_shown, god_mode);
     }
     if open == OrganizerInspector::StrikeSites {
         inspector_body = super::strike_sites::reading(client, session, view_shown, god_mode);
@@ -3710,6 +3731,7 @@ mod tests {
             won_contracts: Vec::new(),
             common_land: None,
             pay_cuts: None,
+            prison_work: None,
         }
     }
 

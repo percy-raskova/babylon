@@ -345,8 +345,18 @@ pub(super) fn just_ordered(view: &OrganizerView, choice: OrganizerChoice) -> boo
         .any(|receipt| receipt.period == view.period && receipt.choice == choice)
 }
 
+/// Whether the last thing we did at `landlord`'s homes, in the acts the view still carries, was to meet its tenants.
+fn newly_met(view: &OrganizerView, landlord: u64) -> bool {
+    let last = view.receipts.iter().rev().find_map(|receipt| {
+        contract::tenant_act(receipt.choice).filter(|act| act.landlord == landlord)
+    });
+    last.is_some_and(|act| act.kind == OrganizerTenantActKind::Met)
+}
+
 /// The first landlord whose tenants' committee could leave it short of its mortgage, in the home screen's words:
-/// none while a rent strike of ours stands, where no committee is large enough, or where we have called one before.
+/// none while a rent strike of ours stands, where no committee is large enough, or where we haven't lately met the
+/// tenants. So a strike we have called is not named again until we meet them again, and an old meeting keeps
+/// nothing else off the home screen.
 pub(super) fn ready_committee(view: &OrganizerView) -> Option<String> {
     if view.landlords.iter().any(|row| row.striking > 0) {
         return None;
@@ -356,7 +366,7 @@ pub(super) fn ready_committee(view: &OrganizerView) -> Option<String> {
             landlord: row.landlord,
         };
         refusal(view, call).is_none()
-            && !view.receipts.iter().any(|receipt| receipt.choice == call)
+            && newly_met(view, row.landlord)
             && homes_that_break_it(row).is_some_and(|short| row.organized >= short)
     })?;
     Some(format!(

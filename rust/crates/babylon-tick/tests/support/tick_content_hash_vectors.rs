@@ -1362,19 +1362,23 @@ fn measure_graph_facts(recipe: &Value) -> u64 {
     )
 }
 
+/// The stored form of one node whose every field has a name of its own.
 fn measure_stable_graph_bytes(recipe: &Value) -> u64 {
-    let fixed = 20 + 1 + 4 + 1 + 4 + super::text(recipe, "scenario").len() as u64 + 7 * 5;
-    let node = 8
-        + super::text(recipe, "node_name").len() as u64
-        + super::text(recipe, "node_type").len() as u64;
-    let full = 17 + recipe_count(recipe, "full_qname_bytes");
-    let final_row = 17 + recipe_count(recipe, "final_qname_bytes");
-    let full_currency = 25 + recipe_count(recipe, "full_qname_bytes");
-    fixed
+    let name = |field: &str| 4 + super::text(recipe, field).len() as u64;
+    // The domain, a zero byte, the version and the scenario.
+    let header = 27 + 1 + 4 + name("scenario");
+    // One type, one node with its type's place, two empty type tables, two empty lists, and the
+    // field count of each of the six value sections.
+    let node = 4 + name("node_type") + 4 + name("node_name") + 4 + 4 * 4 + 6 * 4;
+    // A field is its name, a count of one, the node's place and the value.
+    let f64_field = |bytes| 4 + bytes + 4 + 4 + 8;
+    let currency_field = |bytes| 4 + bytes + 4 + 4 + 16;
+    let full = recipe_count(recipe, "full_qname_bytes");
+    header
         + node
-        + recipe_count(recipe, "full_node_f64_rows") * full
-        + recipe_count(recipe, "full_node_currency_rows") * full_currency
-        + final_row
+        + recipe_count(recipe, "full_node_f64_rows") * f64_field(full)
+        + recipe_count(recipe, "full_node_currency_rows") * currency_field(full)
+        + f64_field(recipe_count(recipe, "final_qname_bytes"))
 }
 
 fn measure_ordered_action_batch_bytes(recipe: &Value) -> u64 {
@@ -1509,9 +1513,9 @@ fn bound_contract(name: &str) -> (&'static str, u64, &'static str) {
         "resolver_manifest_bytes" => ("seal_stable_resolver", 16_777_216, "byte_limit"),
         "stable_graph_nodes" => ("encode_stable_graph", 262_144, "row_limit"),
         "stable_graph_elements" => ("encode_stable_graph", 65_536, "row_limit"),
-        "stable_graph_attribute_rows" => ("encode_stable_graph", 524_288, "row_limit"),
+        "stable_graph_attribute_rows" => ("encode_stable_graph", 1_048_576, "row_limit"),
         "stable_graph_hyperedge_members" => ("encode_stable_graph", 65_534, "hyperedge_members"),
-        "stable_graph_fact_units" => ("encode_stable_graph", 1_048_576, "aggregate_row_limit"),
+        "stable_graph_fact_units" => ("encode_stable_graph", 2_097_152, "aggregate_row_limit"),
         "stable_graph_bytes" => ("encode_stable_graph", 134_217_728, "byte_limit"),
         "ordered_action_items" => ("project_ordered_action_batch", 4_096, "row_limit"),
         "ordered_action_batch_bytes" => ("project_ordered_action_batch", 9_302_326, "byte_limit"),

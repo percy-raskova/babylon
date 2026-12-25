@@ -1,6 +1,6 @@
 //! Versioned, full-observer labor history from the captured foundation and committed receipts.
 use crate::identity::CampaignId;
-use crate::money_journal::{self, JournalError, LaborCarry, LaborFacts};
+use crate::money_journal::{self, JournalError, JournalFounding, LaborCarry, LaborFacts};
 use crate::observer_reader::ReceiptPurpose;
 use crate::observer_reader::{
     ObserverEconomyError, ObserverEconomyReader, ObserverMaterialCursor, ObserverVisibility,
@@ -83,7 +83,7 @@ impl RecordedLaborWindow<'_> {
         {
             return Err(JournalError::SourceChanged);
         }
-        LaborFacts::from_report(&foundation, &report.labor)
+        JournalFounding::of(&foundation)?.labor(&report.labor)
     }
 
     fn read_tick(&mut self, tick: u64) -> Result<CommittedLaborPeriod, ObserverEconomyError> {

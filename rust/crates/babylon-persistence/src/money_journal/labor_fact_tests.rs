@@ -1,5 +1,6 @@
 //! Labor scopes come from the admitted economic opening, including campaigns without cash postings.
 use super::labor_facts::LaborFacts;
+use super::JournalFounding;
 use crate::economic_content::EconomicContentAdmission;
 use crate::michigan_content::MichiganContentPreset;
 use crate::michigan_material::MichiganDeliveryPreset;
@@ -60,7 +61,9 @@ fn actual_site_geography_and_unlocated_freight_have_distinct_sql_nodes() {
             },
         }],
     };
-    let mut facts = LaborFacts::from_report(&foundation, &report).expect("normalized scope");
+    let mut facts = JournalFounding::of(&foundation)
+        .and_then(|founding| LaborFacts::from_report(&founding, &report))
+        .expect("normalized scope");
     assert_eq!(facts.nodes.len(), 2);
     let movement = &facts.movements[0];
     let source = &facts.nodes[usize::try_from(movement.source_node).expect("site ordinal")];
@@ -89,4 +92,15 @@ fn actual_site_geography_and_unlocated_freight_have_distinct_sql_nodes() {
     let digest = facts.fingerprint().expect("source digest");
     facts.movements[0].unknown_opening = false;
     assert_ne!(digest, facts.fingerprint().expect("changed provenance"));
+}
+
+/// A movement's receipt family reaches the database by its name, and the comparison reads its serialized form.
+#[test]
+fn a_receipt_family_is_stored_under_its_serialized_name() {
+    for family in LaborReceiptFamily::ALL {
+        assert_eq!(
+            serde_json::to_value(family).expect("a family serializes"),
+            family.name()
+        );
+    }
 }

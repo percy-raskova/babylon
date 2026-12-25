@@ -316,6 +316,7 @@ mod tests {
             won_contracts: Vec::new(),
             common_land: None,
             pay_cuts: None,
+            prison_work: None,
         }
     }
 

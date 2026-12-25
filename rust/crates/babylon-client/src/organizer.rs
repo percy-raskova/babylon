@@ -12,6 +12,7 @@ mod action_style;
 mod amount_editor;
 mod archive_nav;
 mod draft;
+mod prisons;
 
 mod county;
 mod developments;
@@ -212,6 +213,7 @@ pub(crate) mod tests {
             won_contracts: Vec::new(),
             common_land: None,
             pay_cuts: None,
+            prison_work: None,
         };
         (
             OrganizerClient {
@@ -547,6 +549,7 @@ pub(crate) mod tests {
             county_review: None,
             government: None,
             abroad: None,
+            prisons: None,
             land: None,
             engagement: None,
             body: OrganizerBodyDisclosure::Unavailable,
@@ -1073,6 +1076,7 @@ pub(crate) mod tests {
                     county_review: None,
                     government: None,
                     abroad: None,
+                    prisons: None,
                     land: None,
                     engagement: None,
                     body: OrganizerBodyDisclosure::Unavailable,
@@ -1209,6 +1213,7 @@ pub(crate) mod tests {
                         county_review: None,
                         government: None,
                         abroad: None,
+                        prisons: None,
                         land: None,
                         engagement: None,
                         body: OrganizerBodyDisclosure::Unavailable,

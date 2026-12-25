@@ -48,10 +48,8 @@ PEDANTIC_RUST_PACKAGES = [
     "babylon-persistence",
     "babylon-practice-contract",
     "babylon-recorded-labor",
-    "babylon-rtd",
     "babylon-tick",
     "bsl-lint",
-    "bsl-test",
 ]
 
 

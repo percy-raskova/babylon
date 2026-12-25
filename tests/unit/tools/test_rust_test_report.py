@@ -302,9 +302,9 @@ def _dev_metadata() -> dict[str, object]:
         [
             {
                 "id": "light",
-                "name": "babylon-rtd",
+                "name": "babylon-light",
                 "targets": [
-                    {"kind": ["lib"], "name": "babylon_rtd"},
+                    {"kind": ["lib"], "name": "babylon_light"},
                     {"kind": ["test"], "name": "canonical_vectors"},
                     {"kind": ["test"], "name": "new_contract"},
                 ],
@@ -356,7 +356,7 @@ def test_dev_selection_keeps_light_contracts_and_current_heavy_seams() -> None:
         "national_twelve_trades",
         "national_opening_census",
     } <= set(names)
-    assert {"heavy_matrix", "external_test", "babylon_rtd"}.isdisjoint(names)
+    assert {"heavy_matrix", "external_test", "babylon_light"}.isdisjoint(names)
 
 
 @pytest.mark.parametrize(

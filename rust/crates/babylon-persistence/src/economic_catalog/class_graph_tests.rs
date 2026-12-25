@@ -31,7 +31,8 @@ use std::fmt::Write as _;
 use std::time::Instant;
 use uuid::Uuid;
 
-/// The stable graph digest of the shipped national world, computed at 8af0c363 before ADR342.
+/// The stable graph digest of the shipped national world. ADR420 and ADR421 moved it: a company is an organization, and
+/// its node carries what money costs it and its order in place of the old weights.
 const SHIPPED_GRAPH_DIGEST: &str =
     "53c12003b6be65e9bd65cfbdb4583534787de0a227a3373d44e69f69ef8cb2dc";
 

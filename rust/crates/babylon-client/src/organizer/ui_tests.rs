@@ -1922,6 +1922,7 @@ fn every_board_of_the_dispatch_panel_scrolls_into_reach() {
         OrganizerInspector::Government,
         OrganizerInspector::Election,
         OrganizerInspector::Abroad,
+        OrganizerInspector::Land,
         OrganizerInspector::CountyLedger,
         OrganizerInspector::CountyRoster,
         OrganizerInspector::CountySession,
@@ -2762,6 +2763,7 @@ fn navigation_view() -> OrganizerView {
         organizing_demands: Vec::new(),
         county_forecast: Vec::new(),
         won_contracts: Vec::new(),
+        common_land: None,
         pay_cuts: None,
     }
 }

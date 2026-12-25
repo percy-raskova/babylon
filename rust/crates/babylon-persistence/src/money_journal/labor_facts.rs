@@ -179,6 +179,11 @@ fn describe(
             fact.unit_id = Some(unit);
             ("household_work", Some(id), household(id))
         }
+        LaborNode::CommonLand { good, unit } => {
+            fact.good_id = Some(good);
+            fact.unit_id = Some(unit);
+            ("common_land", None, None)
+        }
         LaborNode::Process { process } | LaborNode::Maintenance { process } => {
             fact.process_id = Some(process);
             let local = processes.get(&process).ok_or(JournalError::Projection)?;

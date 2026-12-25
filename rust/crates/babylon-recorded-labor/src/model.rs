@@ -105,6 +105,7 @@ pub enum LaborReceiptFamily {
     MemberLaborUse,
     AgencyPaid,
     Collections,
+    CommonHarvests,
 }
 
 impl LaborReceiptFamily {
@@ -209,6 +210,11 @@ pub enum LaborNode {
         household: LaborId,
         unit: LaborId,
     },
+    /// The members' work on common land, by what it grew (ADR441).
+    CommonLand {
+        good: LaborId,
+        unit: LaborId,
+    },
     Sink {
         purpose: LaborDisposition,
     },
@@ -271,6 +277,13 @@ impl LaborNode {
     pub fn household_work(id: FinalDemandPrincipalId, unit: UnitId) -> Self {
         Self::HouseholdWork {
             household: LaborId(id.as_bytes()),
+            unit: LaborId(unit.as_bytes()),
+        }
+    }
+    #[must_use]
+    pub fn common_land(good: GoodId, unit: UnitId) -> Self {
+        Self::CommonLand {
+            good: LaborId(good.as_bytes()),
             unit: LaborId(unit.as_bytes()),
         }
     }

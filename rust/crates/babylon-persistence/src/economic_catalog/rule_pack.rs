@@ -4,6 +4,7 @@
 use babylon_bsl::causal_contract::{self, EffectSignature};
 use babylon_bsl::rule_pipeline;
 use babylon_kernel::economic_location::ForeignCounterpart;
+use babylon_tick::farmland::{ABROAD, CARIBBEAN};
 use babylon_tick::{ContentRuleSource, PrepareError};
 use std::borrow::Cow;
 use std::fmt::Formatter;
@@ -100,26 +101,28 @@ const fn is_native(effect: &EffectSignature) -> bool {
     )
 }
 
-/// The declarations with the regions abroad standing on them, where they declare regions. The check reads how many
-/// nodes a query can meet from the world's own nodes, and bare declarations have none; a world with regions has one
-/// for each (ADR392), and a rule may sum over them.
+/// The declarations with the regions abroad and the places' farmland standing on them, where they declare those. The
+/// check reads how many nodes a query can meet from the world's own nodes, and bare declarations have none; a world
+/// with regions has one for each (ADR392) and one for each place's land (ADR440), and a rule may sum over them.
 fn with_regions(declarations: &str) -> Cow<'_, str> {
-    let Some(open) = declarations
-        .contains("(deffield region/code ")
-        .then(|| declarations.trim_end().strip_suffix(')'))
-        .flatten()
-    else {
-        return Cow::Borrowed(declarations);
-    };
-    let nodes = ForeignCounterpart::ALL
-        .map(|region| {
-            format!(
-                "\n  (node {} NodeType/REGION)",
-                region.as_str().replace('_', "-")
-            )
-        })
-        .concat();
-    Cow::Owned(format!("{open}{nodes})"))
+    let mut names = Vec::new();
+    if declarations.contains("(deffield region/code ") {
+        names.extend(ForeignCounterpart::ALL.map(|region| {
+            let name = region.as_str().replace('_', "-");
+            format!("\n  (node {name} NodeType/REGION)")
+        }));
+    }
+    if declarations.contains("(deffield land/code ") {
+        // The state codes, the Caribbean's among them, and the regions'.
+        let abroad = (1..=ForeignCounterpart::ALL.len() as u64).map(|region| ABROAD + region);
+        let codes = (1..=CARIBBEAN).chain(abroad);
+        names.extend(codes.map(|code| format!("\n  (node land-{code} NodeType/LAND)")));
+    }
+    let nodes = names.concat();
+    match declarations.trim_end().strip_suffix(')') {
+        Some(open) if !nodes.is_empty() => Cow::Owned(format!("{open}{nodes})")),
+        _ => Cow::Borrowed(declarations),
+    }
 }
 
 /// Admit a national rule pack against the shipped rules its sections require: each shipped rule is

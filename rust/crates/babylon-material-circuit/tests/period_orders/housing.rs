@@ -60,6 +60,7 @@ fn homes(striking: u64) -> HomesBook {
             waiting: HomesWaiting::default(),
             out_of_work: (0, 1),
             wages: 0,
+            money: 0,
         }],
         landlords: vec![HomesLandlord {
             account: ORGANIZATION,

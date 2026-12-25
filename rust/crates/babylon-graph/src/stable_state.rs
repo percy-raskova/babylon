@@ -3,11 +3,12 @@
 use std::collections::BTreeSet;
 use std::collections::TryReserveError;
 
-use babylon_kernel::content_digest;
+use babylon_kernel::content_digest::Sha256Stream;
 use babylon_kernel::currency::Currency;
 
 use crate::stable_element::StableIdentityError;
 use crate::stable_element::{StableElementKey, StableElementResolver};
+use crate::stable_stored_form;
 use crate::state_hash::CanonicalState;
 use crate::substrate::{HyperedgeId, NodeId};
 
@@ -18,11 +19,11 @@ pub const MAX_STABLE_GRAPH_ELEMENTS: usize = 65_536;
 /// Maximum aggregate actor and territory nodes in a current national graph.
 pub const MAX_STABLE_GRAPH_NODES: usize = 262_144;
 /// Maximum rows in one stable graph attribute section.
-pub const MAX_STABLE_GRAPH_ATTRIBUTES: usize = 524_288;
+pub const MAX_STABLE_GRAPH_ATTRIBUTES: usize = 1_048_576;
 /// Maximum members in one stable hyperedge.
 pub const MAX_STABLE_GRAPH_HYPEREDGE_MEMBERS: usize = 65_534;
 /// Maximum rows plus nested member references in stable graph state.
-pub const MAX_STABLE_GRAPH_FACT_UNITS: usize = 1_048_576;
+pub const MAX_STABLE_GRAPH_FACT_UNITS: usize = 2_097_152;
 /// Maximum complete stable graph-state canonical byte length: 128 MiB. Raised from 64 MiB by the
 /// ceremony of 2026-12-11 (the Director's ruling); the class game's graph measures 111 MB.
 pub const MAX_STABLE_GRAPH_STATE_BYTES: usize = 134_217_728;
@@ -182,7 +183,7 @@ impl StableGraphStateHash {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StableGraphState {
     scenario_scope: String,
-    canonical_bytes: Vec<u8>,
+    stored_bytes: Vec<u8>,
     digest: StableGraphStateHash,
     rows: StableGraphStateRows,
 }
@@ -194,10 +195,24 @@ impl StableGraphState {
         &self.scenario_scope
     }
 
-    /// Borrow the exact canonical bytes.
+    /// Borrow the exact bytes this state is stored as. Two states have equal stored bytes when,
+    /// and only when, they have equal rows and scope.
     #[must_use]
-    pub fn canonical_bytes(&self) -> &[u8] {
-        &self.canonical_bytes
+    pub fn stored_bytes(&self) -> &[u8] {
+        &self.stored_bytes
+    }
+
+    /// Write out the exact canonical bytes [`Self::digest`] is the SHA-256 of.
+    ///
+    /// They repeat every name in every row, about seven times the stored bytes in the national
+    /// game, so nothing holds them: this is for a reader that checks the identity byte by byte.
+    ///
+    /// # Errors
+    /// Returns the allocation or framing failure.
+    pub fn identity_bytes(&self) -> Result<Vec<u8>, StableIdentityError> {
+        let mut output = Vec::new();
+        write_identity(&mut output, &self.scenario_scope, &self.rows)?;
+        Ok(output)
     }
 
     /// Return SHA-256 of the exact canonical bytes.
@@ -227,14 +242,21 @@ pub fn encode_stable_graph_state<G: CanonicalState>(
     resolver.validate_topology(graph)?;
     let rows = resolve_rows(&listings, resolver)?;
     let scenario_scope = copy_stable_string("stable graph scenario", resolver.scenario_scope())?;
-    let capacity = stable_state_capacity(&scenario_scope, &rows)?;
-    validate_state_byte_size(capacity)?;
-    let canonical_bytes = encode_rows(&scenario_scope, &rows, capacity)?;
-    let digest = StableGraphStateHash(content_digest::sha256_of(&canonical_bytes));
+    seal_rows(scenario_scope, rows)
+}
+
+/// Store the sorted rows and identify them.
+fn seal_rows(
+    scenario_scope: String,
+    rows: StableGraphStateRows,
+) -> Result<StableGraphState, StableIdentityError> {
+    let stored_bytes = stable_stored_form::encode(&scenario_scope, &rows)?;
+    let mut hash = Sha256Stream::new();
+    write_identity(&mut hash, &scenario_scope, &rows)?;
     Ok(StableGraphState {
         scenario_scope,
-        canonical_bytes,
-        digest,
+        stored_bytes,
+        digest: StableGraphStateHash(hash.finish()),
         rows,
     })
 }
@@ -267,308 +289,35 @@ pub fn compose_stable_graph_state_from_rows(
         membership_currency: input.membership_currency,
     };
     validate_loaded_rows(&mut rows)?;
-    let capacity = stable_state_capacity(scenario, &rows)?;
-    validate_state_byte_size(capacity)?;
-    let canonical_bytes = encode_rows(scenario, &rows, capacity)?;
-    let digest = StableGraphStateHash(content_digest::sha256_of(&canonical_bytes));
-    Ok(StableGraphState {
-        scenario_scope: copy_stable_string("stable graph scenario", scenario)?,
-        canonical_bytes,
-        digest,
-        rows,
-    })
+    seal_rows(copy_stable_string("stable graph scenario", scenario)?, rows)
 }
 
 impl StableGraphState {
-    /// Decode one exact canonical stable graph-state frame.
+    /// Decode one exact stored stable graph state.
     ///
-    /// This is the strict inverse of [`encode_stable_graph_state`] and
-    /// [`compose_stable_graph_state_from_rows`]: the decoded rows re-encode to
-    /// the exact input bytes, and every frame the encoder could not produce is
-    /// refused rather than normalized.
+    /// This is the strict inverse of [`Self::stored_bytes`]: the decoded rows re-encode to the
+    /// exact input bytes, and every frame the encoder could not produce is refused rather than
+    /// normalized.
     ///
     /// # Errors
     /// Returns the first framing, scenario, numeric, ordering, bound,
     /// arithmetic, or allocation refusal.
     pub fn decode(bytes: &[u8]) -> Result<Self, StableIdentityError> {
-        let mut cursor = GraphStateCursor { bytes, position: 0 };
-        if cursor.take(STABLE_GRAPH_DOMAIN.len())? != STABLE_GRAPH_DOMAIN {
-            return Err(canonical_refusal("stable graph domain"));
-        }
-        if cursor.byte()? != 0 {
-            return Err(canonical_refusal("stable graph header flag"));
-        }
-        if cursor.u32()? != STABLE_GRAPH_STATE_LAYOUT_VERSION {
-            return Err(canonical_refusal("stable graph layout version"));
-        }
-        if cursor.byte()? != 0x01 {
-            return Err(canonical_refusal("stable graph scenario tag"));
-        }
-        let scenario = cursor.string("stable graph scenario")?;
-        let input = decode_state_rows(&mut cursor)?;
-        if cursor.position != bytes.len() {
-            return Err(canonical_refusal("stable graph trailing bytes"));
-        }
+        let (scenario, input) = stable_stored_form::decode(bytes)?;
         let state = compose_stable_graph_state_from_rows(&scenario, input)?;
-        if state.canonical_bytes.as_slice() != bytes {
-            return Err(canonical_refusal("stable graph canonical order"));
+        if state.stored_bytes.as_slice() != bytes {
+            return Err(StableIdentityError::CanonicalBytes {
+                field: "stored graph canonical order",
+            });
         }
         Ok(state)
     }
 }
 
-fn decode_state_rows(
-    cursor: &mut GraphStateCursor<'_>,
-) -> Result<StableGraphStateRowsInput, StableIdentityError> {
-    let nodes = cursor.section("nodes", 0x02, MAX_STABLE_GRAPH_NODES, |cursor| {
-        Ok((
-            cursor.string("stable node name")?,
-            cursor.string("stable node type")?,
-        ))
-    })?;
-    let node_f64 = cursor.section(
-        "node f64 attributes",
-        0x03,
-        MAX_STABLE_GRAPH_ATTRIBUTES,
-        |cursor| {
-            Ok((
-                cursor.string("stable node name")?,
-                cursor.string("stable node attribute")?,
-                cursor.u64()?,
-            ))
-        },
-    )?;
-    let edges = cursor.section("edges", 0x04, MAX_STABLE_GRAPH_ELEMENTS, |cursor| {
-        Ok((
-            cursor.string("stable edge type")?,
-            cursor.string("stable edge source")?,
-            cursor.string("stable edge target")?,
-            cursor.u64()?,
-        ))
-    })?;
-    let hyperedges = cursor.section("hyperedges", 0x05, MAX_STABLE_GRAPH_ELEMENTS, |cursor| {
-        let local_name = cursor.string("stable hyperedge name")?;
-        let hyperedge_type = cursor.string("stable hyperedge type")?;
-        let members = cursor.section_rows(
-            "hyperedge members",
-            MAX_STABLE_GRAPH_HYPEREDGE_MEMBERS,
-            |cursor| cursor.string("stable hyperedge member"),
-        )?;
-        Ok((local_name, hyperedge_type, members))
-    })?;
-    let edge_f64 = cursor.section(
-        "edge f64 attributes",
-        0x06,
-        MAX_STABLE_GRAPH_ATTRIBUTES,
-        |cursor| {
-            Ok((
-                cursor.string("stable edge type")?,
-                cursor.string("stable edge source")?,
-                cursor.string("stable edge target")?,
-                cursor.string("stable edge attribute")?,
-                cursor.u64()?,
-            ))
-        },
-    )?;
-    let node_currency = cursor.section(
-        "node Currency attributes",
-        0x07,
-        MAX_STABLE_GRAPH_ATTRIBUTES,
-        |cursor| {
-            Ok((
-                cursor.string("stable node name")?,
-                cursor.string("stable Currency attribute")?,
-                cursor.i128()?,
-            ))
-        },
-    )?;
-    let hyperedge_f64 = cursor.section(
-        "hyperedge f64 attributes",
-        0x08,
-        MAX_STABLE_GRAPH_ATTRIBUTES,
-        |cursor| {
-            Ok((
-                cursor.string("stable hyperedge name")?,
-                cursor.string("stable hyperedge attribute")?,
-                cursor.u64()?,
-            ))
-        },
-    )?;
-    let membership_f64 = decode_membership_f64(cursor)?;
-    let membership_currency = decode_membership_currency(cursor)?;
-    Ok(StableGraphStateRowsInput {
-        nodes,
-        node_f64,
-        edges,
-        hyperedges,
-        edge_f64,
-        node_currency,
-        hyperedge_f64,
-        membership_f64,
-        membership_currency,
-    })
-}
-
-/// Section 0x09 exists only when it has rows: a field-free world's bytes end
-/// at section 0x08 and keep every digest bound to them.
-fn decode_membership_f64(
-    cursor: &mut GraphStateCursor<'_>,
-) -> Result<Vec<StableMembershipF64Row>, StableIdentityError> {
-    match cursor.bytes.get(cursor.position) {
-        // Section 0x0A can follow section 0x08 directly: each is left out when empty.
-        None | Some(0x0a) => return Ok(Vec::new()),
-        Some(0x09) => {}
-        Some(_) => return Err(canonical_refusal("stable graph trailing bytes")),
-    }
-    let rows = cursor.section(
-        "membership f64 attributes",
-        0x09,
-        MAX_STABLE_GRAPH_ATTRIBUTES,
-        |cursor| {
-            Ok((
-                cursor.string("stable hyperedge name")?,
-                cursor.string("stable hyperedge member")?,
-                cursor.string("stable membership attribute")?,
-                cursor.u64()?,
-            ))
-        },
-    )?;
-    if rows.is_empty() {
-        return Err(canonical_refusal("stable graph empty membership section"));
-    }
-    Ok(rows)
-}
-
-/// Section 0x0A exists only when it has rows, as section 0x09 does.
-fn decode_membership_currency(
-    cursor: &mut GraphStateCursor<'_>,
-) -> Result<Vec<StableMembershipCurrencyRow>, StableIdentityError> {
-    match cursor.bytes.get(cursor.position) {
-        None => return Ok(Vec::new()),
-        Some(0x0a) => {}
-        Some(_) => return Err(canonical_refusal("stable graph trailing bytes")),
-    }
-    let rows = cursor.section(
-        "membership Currency attributes",
-        0x0a,
-        MAX_STABLE_GRAPH_ATTRIBUTES,
-        |cursor| {
-            Ok((
-                cursor.string("stable hyperedge name")?,
-                cursor.string("stable hyperedge member")?,
-                cursor.string("stable membership Currency attribute")?,
-                cursor.i128()?,
-            ))
-        },
-    )?;
-    if rows.is_empty() {
-        return Err(canonical_refusal(
-            "stable graph empty membership Currency section",
-        ));
-    }
-    Ok(rows)
-}
-
-fn canonical_refusal(field: &'static str) -> StableIdentityError {
-    StableIdentityError::CanonicalBytes { field }
-}
-
-struct GraphStateCursor<'a> {
-    bytes: &'a [u8],
-    position: usize,
-}
-
-impl GraphStateCursor<'_> {
-    fn take(&mut self, count: usize) -> Result<&[u8], StableIdentityError> {
-        let end =
-            self.position
-                .checked_add(count)
-                .ok_or(StableIdentityError::CapacityOverflow {
-                    field: "stable graph offset",
-                })?;
-        let slice = self
-            .bytes
-            .get(self.position..end)
-            .ok_or_else(|| canonical_refusal("stable graph truncated"))?;
-        self.position = end;
-        Ok(slice)
-    }
-
-    fn byte(&mut self) -> Result<u8, StableIdentityError> {
-        let mut value = [0_u8; 1];
-        value.copy_from_slice(self.take(1)?);
-        Ok(value[0])
-    }
-
-    fn u32(&mut self) -> Result<u32, StableIdentityError> {
-        let mut value = [0_u8; 4];
-        value.copy_from_slice(self.take(4)?);
-        Ok(u32::from_be_bytes(value))
-    }
-
-    fn u64(&mut self) -> Result<u64, StableIdentityError> {
-        let mut value = [0_u8; 8];
-        value.copy_from_slice(self.take(8)?);
-        Ok(u64::from_be_bytes(value))
-    }
-
-    fn i128(&mut self) -> Result<i128, StableIdentityError> {
-        let mut value = [0_u8; 16];
-        value.copy_from_slice(self.take(16)?);
-        Ok(i128::from_be_bytes(value))
-    }
-
-    fn string(&mut self, field: &'static str) -> Result<String, StableIdentityError> {
-        let length = usize::try_from(self.u32()?).unwrap_or(usize::MAX);
-        let text = std::str::from_utf8(self.take(length)?).map_err(|_| canonical_refusal(field))?;
-        copy_stable_string(field, text)
-    }
-
-    fn section<T, F>(
-        &mut self,
-        section: &'static str,
-        tag: u8,
-        maximum: usize,
-        row: F,
-    ) -> Result<Vec<T>, StableIdentityError>
-    where
-        F: Fn(&mut Self) -> Result<T, StableIdentityError>,
-    {
-        if self.byte()? != tag {
-            return Err(canonical_refusal("stable graph section tag"));
-        }
-        self.section_rows(section, maximum, row)
-    }
-
-    fn section_rows<T, F>(
-        &mut self,
-        section: &'static str,
-        maximum: usize,
-        row: F,
-    ) -> Result<Vec<T>, StableIdentityError>
-    where
-        F: Fn(&mut Self) -> Result<T, StableIdentityError>,
-    {
-        let actual = usize::try_from(self.u32()?).unwrap_or(usize::MAX);
-        if actual > maximum {
-            return Err(StableIdentityError::StateSectionLimit {
-                section,
-                actual,
-                maximum,
-            });
-        }
-        if actual > self.bytes.len() {
-            return Err(canonical_refusal("stable graph section count"));
-        }
-        let mut rows = reserve_rows(section, actual)?;
-        for _ in 0..actual {
-            rows.push(row(self)?);
-        }
-        Ok(rows)
-    }
-}
-
-fn copy_stable_string(field: &'static str, source: &str) -> Result<String, StableIdentityError> {
+pub(crate) fn copy_stable_string(
+    field: &'static str,
+    source: &str,
+) -> Result<String, StableIdentityError> {
     let mut output = String::new();
     output
         .try_reserve_exact(source.len())
@@ -786,7 +535,7 @@ fn validate_section(
     }
 }
 
-fn validate_state_byte_size(actual: usize) -> Result<(), StableIdentityError> {
+pub(crate) fn validate_state_byte_size(actual: usize) -> Result<(), StableIdentityError> {
     if actual <= MAX_STABLE_GRAPH_STATE_BYTES {
         Ok(())
     } else {
@@ -1157,117 +906,69 @@ fn finite_bits(value: f64, section: &'static str) -> Result<u64, StableIdentityE
     Ok(if value == 0.0 { 0 } else { value.to_bits() })
 }
 
-fn stable_state_capacity(
+/// Where the identity's canonical bytes go: a SHA-256, or a buffer for a reader that checks them.
+trait IdentitySink {
+    fn put(&mut self, bytes: &[u8]) -> Result<(), StableIdentityError>;
+}
+
+impl IdentitySink for Sha256Stream {
+    fn put(&mut self, bytes: &[u8]) -> Result<(), StableIdentityError> {
+        self.update(bytes);
+        Ok(())
+    }
+}
+
+impl IdentitySink for Vec<u8> {
+    fn put(&mut self, bytes: &[u8]) -> Result<(), StableIdentityError> {
+        self.try_reserve(bytes.len())
+            .map_err(|_: TryReserveError| StableIdentityError::Allocation {
+                field: "stable graph identity",
+                requested: bytes.len(),
+            })?;
+        self.extend_from_slice(bytes);
+        Ok(())
+    }
+}
+
+/// Write the canonical bytes of the identity: every row whole, in canonical order.
+fn write_identity(
+    output: &mut impl IdentitySink,
     scenario: &str,
     rows: &StableGraphStateRows,
-) -> Result<usize, StableIdentityError> {
-    let mut size = checked_add("stable graph bytes", STABLE_GRAPH_DOMAIN.len(), 1 + 4)?;
-    size = add_section_header(size, scenario.len())?;
-    size = add_rows_capacity(size, &rows.nodes, |row| strings_capacity(&[&row.0, &row.1]))?;
-    size = add_rows_capacity(size, &rows.node_f64, |row| {
-        add_fixed(strings_capacity(&[&row.0, &row.1])?, 8)
-    })?;
-    size = add_rows_capacity(size, &rows.edges, |row| {
-        add_fixed(strings_capacity(&[&row.0, &row.1, &row.2])?, 8)
-    })?;
-    size = add_rows_capacity(size, &rows.hyperedges, hyperedge_capacity)?;
-    size = add_rows_capacity(size, &rows.edge_f64, |row| {
-        add_fixed(strings_capacity(&[&row.0, &row.1, &row.2, &row.3])?, 8)
-    })?;
-    size = add_rows_capacity(size, &rows.node_currency, |row| {
-        add_fixed(strings_capacity(&[&row.0, &row.1])?, 16)
-    })?;
-    size = add_rows_capacity(size, &rows.hyperedge_f64, |row| {
-        add_fixed(strings_capacity(&[&row.0, &row.1])?, 8)
-    })?;
+) -> Result<(), StableIdentityError> {
+    output.put(STABLE_GRAPH_DOMAIN)?;
+    output.put(&[0])?;
+    output.put(&STABLE_GRAPH_STATE_LAYOUT_VERSION.to_be_bytes())?;
+    output.put(&[0x01])?;
+    append_str32(output, "stable graph scenario", scenario)?;
+    append_nodes(output, &rows.nodes)?;
+    append_node_f64(output, &rows.node_f64)?;
+    append_edges(output, &rows.edges)?;
+    append_hyperedges(output, &rows.hyperedges)?;
+    append_edge_f64(output, &rows.edge_f64)?;
+    append_node_currency(output, &rows.node_currency)?;
+    append_hyperedge_f64(output, &rows.hyperedge_f64)?;
     if !rows.membership_f64.is_empty() {
-        size = add_rows_capacity(size, &rows.membership_f64, |row| {
-            add_fixed(strings_capacity(&[&row.0, &row.1, &row.2])?, 8)
-        })?;
+        append_membership_f64(output, &rows.membership_f64)?;
     }
     if !rows.membership_currency.is_empty() {
-        size = add_rows_capacity(size, &rows.membership_currency, |row| {
-            add_fixed(strings_capacity(&[&row.0, &row.1, &row.2])?, 16)
-        })?;
+        append_membership_currency(output, &rows.membership_currency)?;
     }
-    Ok(size)
+    Ok(())
 }
 
-fn add_section_header(size: usize, row_bytes: usize) -> Result<usize, StableIdentityError> {
-    checked_add("stable graph bytes", size, 1 + 4 + row_bytes)
-}
-
-fn add_rows_capacity<T, F>(
-    mut size: usize,
-    rows: &[T],
-    row_size: F,
-) -> Result<usize, StableIdentityError>
-where
-    F: Fn(&T) -> Result<usize, StableIdentityError>,
-{
-    size = checked_add("stable graph bytes", size, 1 + 4)?;
-    for row in rows.iter().take(MAX_STABLE_GRAPH_ATTRIBUTES + 1) {
-        size = checked_add("stable graph bytes", size, row_size(row)?)?;
-    }
-    Ok(size)
-}
-
-fn hyperedge_capacity(row: &StableGraphHyperedgeRow) -> Result<usize, StableIdentityError> {
-    let mut size = add_fixed(strings_capacity(&[&row.0, &row.1])?, 4)?;
-    for member in row.2.iter().take(MAX_STABLE_GRAPH_HYPEREDGE_MEMBERS + 1) {
-        size = checked_add("stable graph bytes", size, 4 + member.len())?;
-    }
-    Ok(size)
-}
-
-fn strings_capacity(values: &[&String]) -> Result<usize, StableIdentityError> {
-    let mut size = 0usize;
-    for value in values.iter().take(4) {
-        size = checked_add("stable graph bytes", size, 4 + value.len())?;
-    }
-    Ok(size)
-}
-
-fn add_fixed(size: usize, fixed: usize) -> Result<usize, StableIdentityError> {
-    checked_add("stable graph bytes", size, fixed)
-}
-
-fn encode_rows(
-    scenario: &str,
-    rows: &StableGraphStateRows,
-    capacity: usize,
-) -> Result<Vec<u8>, StableIdentityError> {
-    let mut output = reserve_bytes("stable graph state", capacity)?;
-    output.extend_from_slice(STABLE_GRAPH_DOMAIN);
-    output.push(0);
-    output.extend_from_slice(&STABLE_GRAPH_STATE_LAYOUT_VERSION.to_be_bytes());
-    output.push(0x01);
-    append_str32(&mut output, "stable graph scenario", scenario)?;
-    append_nodes(&mut output, &rows.nodes)?;
-    append_node_f64(&mut output, &rows.node_f64)?;
-    append_edges(&mut output, &rows.edges)?;
-    append_hyperedges(&mut output, &rows.hyperedges)?;
-    append_edge_f64(&mut output, &rows.edge_f64)?;
-    append_node_currency(&mut output, &rows.node_currency)?;
-    append_hyperedge_f64(&mut output, &rows.hyperedge_f64)?;
-    if !rows.membership_f64.is_empty() {
-        append_membership_f64(&mut output, &rows.membership_f64)?;
-    }
-    if !rows.membership_currency.is_empty() {
-        append_membership_currency(&mut output, &rows.membership_currency)?;
-    }
-    debug_assert_eq!(output.len(), capacity);
-    Ok(output)
-}
-
-fn append_count(output: &mut Vec<u8>, tag: u8, count: usize) -> Result<(), StableIdentityError> {
-    output.push(tag);
-    output.extend_from_slice(&checked_u32("stable graph section count", count)?.to_be_bytes());
+fn append_count(
+    output: &mut impl IdentitySink,
+    tag: u8,
+    count: usize,
+) -> Result<(), StableIdentityError> {
+    output.put(&[tag])?;
+    output.put(&checked_u32("stable graph section count", count)?.to_be_bytes())?;
     Ok(())
 }
 
 fn append_nodes(
-    output: &mut Vec<u8>,
+    output: &mut impl IdentitySink,
     rows: &[StableGraphNodeRow],
 ) -> Result<(), StableIdentityError> {
     append_count(output, 0x02, rows.len())?;
@@ -1279,20 +980,20 @@ fn append_nodes(
 }
 
 fn append_node_f64(
-    output: &mut Vec<u8>,
+    output: &mut impl IdentitySink,
     rows: &[StableGraphNodeF64Row],
 ) -> Result<(), StableIdentityError> {
     append_count(output, 0x03, rows.len())?;
     for row in rows.iter().take(MAX_STABLE_GRAPH_ATTRIBUTES + 1) {
         append_str32(output, "stable node name", &row.0)?;
         append_str32(output, "stable node attribute", &row.1)?;
-        output.extend_from_slice(&row.2.to_be_bytes());
+        output.put(&row.2.to_be_bytes())?;
     }
     Ok(())
 }
 
 fn append_edges(
-    output: &mut Vec<u8>,
+    output: &mut impl IdentitySink,
     rows: &[StableGraphEdgeRow],
 ) -> Result<(), StableIdentityError> {
     append_count(output, 0x04, rows.len())?;
@@ -1300,22 +1001,20 @@ fn append_edges(
         append_str32(output, "stable edge type", &row.0)?;
         append_str32(output, "stable edge source", &row.1)?;
         append_str32(output, "stable edge target", &row.2)?;
-        output.extend_from_slice(&row.3.to_be_bytes());
+        output.put(&row.3.to_be_bytes())?;
     }
     Ok(())
 }
 
 fn append_hyperedges(
-    output: &mut Vec<u8>,
+    output: &mut impl IdentitySink,
     rows: &[StableGraphHyperedgeRow],
 ) -> Result<(), StableIdentityError> {
     append_count(output, 0x05, rows.len())?;
     for row in rows.iter().take(MAX_STABLE_GRAPH_ELEMENTS + 1) {
         append_str32(output, "stable hyperedge name", &row.0)?;
         append_str32(output, "stable hyperedge type", &row.1)?;
-        output.extend_from_slice(
-            &checked_u32("stable hyperedge member count", row.2.len())?.to_be_bytes(),
-        );
+        output.put(&checked_u32("stable hyperedge member count", row.2.len())?.to_be_bytes())?;
         for member in row.2.iter().take(MAX_STABLE_GRAPH_HYPEREDGE_MEMBERS + 1) {
             append_str32(output, "stable hyperedge member", member)?;
         }
@@ -1324,7 +1023,7 @@ fn append_hyperedges(
 }
 
 fn append_edge_f64(
-    output: &mut Vec<u8>,
+    output: &mut impl IdentitySink,
     rows: &[StableGraphEdgeF64Row],
 ) -> Result<(), StableIdentityError> {
     append_count(output, 0x06, rows.len())?;
@@ -1333,39 +1032,39 @@ fn append_edge_f64(
         append_str32(output, "stable edge source", &row.1)?;
         append_str32(output, "stable edge target", &row.2)?;
         append_str32(output, "stable edge attribute", &row.3)?;
-        output.extend_from_slice(&row.4.to_be_bytes());
+        output.put(&row.4.to_be_bytes())?;
     }
     Ok(())
 }
 
 fn append_node_currency(
-    output: &mut Vec<u8>,
+    output: &mut impl IdentitySink,
     rows: &[StableGraphNodeCurrencyRow],
 ) -> Result<(), StableIdentityError> {
     append_count(output, 0x07, rows.len())?;
     for row in rows.iter().take(MAX_STABLE_GRAPH_ATTRIBUTES + 1) {
         append_str32(output, "stable node name", &row.0)?;
         append_str32(output, "stable Currency attribute", &row.1)?;
-        output.extend_from_slice(&row.2.to_be_bytes());
+        output.put(&row.2.to_be_bytes())?;
     }
     Ok(())
 }
 
 fn append_hyperedge_f64(
-    output: &mut Vec<u8>,
+    output: &mut impl IdentitySink,
     rows: &[StableGraphHyperedgeF64Row],
 ) -> Result<(), StableIdentityError> {
     append_count(output, 0x08, rows.len())?;
     for row in rows.iter().take(MAX_STABLE_GRAPH_ATTRIBUTES + 1) {
         append_str32(output, "stable hyperedge name", &row.0)?;
         append_str32(output, "stable hyperedge attribute", &row.1)?;
-        output.extend_from_slice(&row.2.to_be_bytes());
+        output.put(&row.2.to_be_bytes())?;
     }
     Ok(())
 }
 
 fn append_membership_f64(
-    output: &mut Vec<u8>,
+    output: &mut impl IdentitySink,
     rows: &[StableMembershipF64Row],
 ) -> Result<(), StableIdentityError> {
     append_count(output, 0x09, rows.len())?;
@@ -1373,13 +1072,13 @@ fn append_membership_f64(
         append_str32(output, "stable hyperedge name", &row.0)?;
         append_str32(output, "stable hyperedge member", &row.1)?;
         append_str32(output, "stable membership attribute", &row.2)?;
-        output.extend_from_slice(&row.3.to_be_bytes());
+        output.put(&row.3.to_be_bytes())?;
     }
     Ok(())
 }
 
 fn append_membership_currency(
-    output: &mut Vec<u8>,
+    output: &mut impl IdentitySink,
     rows: &[StableMembershipCurrencyRow],
 ) -> Result<(), StableIdentityError> {
     append_count(output, 0x0a, rows.len())?;
@@ -1387,22 +1086,21 @@ fn append_membership_currency(
         append_str32(output, "stable hyperedge name", &row.0)?;
         append_str32(output, "stable hyperedge member", &row.1)?;
         append_str32(output, "stable membership Currency attribute", &row.2)?;
-        output.extend_from_slice(&row.3.to_be_bytes());
+        output.put(&row.3.to_be_bytes())?;
     }
     Ok(())
 }
 
 fn append_str32(
-    output: &mut Vec<u8>,
+    output: &mut impl IdentitySink,
     field: &'static str,
     value: &str,
 ) -> Result<(), StableIdentityError> {
-    output.extend_from_slice(&checked_u32(field, value.len())?.to_be_bytes());
-    output.extend_from_slice(value.as_bytes());
-    Ok(())
+    output.put(&checked_u32(field, value.len())?.to_be_bytes())?;
+    output.put(value.as_bytes())
 }
 
-fn checked_u32(field: &'static str, value: usize) -> Result<u32, StableIdentityError> {
+pub(crate) fn checked_u32(field: &'static str, value: usize) -> Result<u32, StableIdentityError> {
     u32::try_from(value).map_err(|_| StableIdentityError::IntegerConversion { field, value })
 }
 
@@ -1415,24 +1113,16 @@ fn checked_add(
         .ok_or(StableIdentityError::CapacityOverflow { field })
 }
 
-fn reserve_rows<T>(field: &'static str, count: usize) -> Result<Vec<T>, StableIdentityError> {
+pub(crate) fn reserve_rows<T>(
+    field: &'static str,
+    count: usize,
+) -> Result<Vec<T>, StableIdentityError> {
     let mut output = Vec::new();
     output
         .try_reserve_exact(count)
         .map_err(|_: TryReserveError| StableIdentityError::Allocation {
             field,
             requested: count,
-        })?;
-    Ok(output)
-}
-
-fn reserve_bytes(field: &'static str, capacity: usize) -> Result<Vec<u8>, StableIdentityError> {
-    let mut output = Vec::new();
-    output
-        .try_reserve_exact(capacity)
-        .map_err(|_: TryReserveError| StableIdentityError::Allocation {
-            field,
-            requested: capacity,
         })?;
     Ok(output)
 }
@@ -1600,10 +1290,14 @@ mod tests {
         )
     }
 
-    /// Section 0x0A is hand-written: tag, count, the three names, the i128 micro-units. It
-    /// follows section 0x08 directly when no membership carries a binary64 value.
+    fn identity(state: &crate::stable_state::StableGraphState) -> Vec<u8> {
+        state.identity_bytes().expect("the identity is written out")
+    }
+
+    /// Section 0x0A of the identity is hand-written: tag, count, the three names, the i128
+    /// micro-units. It follows section 0x08 directly when no membership carries a binary64 value.
     #[test]
-    fn the_tenth_section_is_pinned_and_decodes_with_or_without_the_ninth() {
+    fn the_tenth_section_is_pinned_with_or_without_the_ninth() {
         let bare = authored_state();
         let alone = compose_with_amounts(
             Vec::new(),
@@ -1623,12 +1317,9 @@ mod tests {
             &[0x04, 0x6f, 0x19, 0xcc, 0x44, 0x8d, 0x87, 0x21],
         ]
         .concat();
-        let mut expected = bare.canonical_bytes().to_vec();
-        expected.extend_from_slice(&section);
-        assert_eq!(alone.canonical_bytes(), expected.as_slice());
         assert_eq!(
-            super::StableGraphState::decode(&expected),
-            Ok(alone.clone())
+            identity(&alone),
+            [identity(&bare), section.clone()].concat()
         );
         assert_eq!(
             alone.rows().membership_currency(),
@@ -1640,10 +1331,10 @@ mod tests {
             vec![amount_row("hyperedge-a", "node-a", "market/wages")],
         )
         .expect("one membership carries a binary64 value and an amount");
-        assert!(both.canonical_bytes().ends_with(&section));
+        assert!(identity(&both).ends_with(&section));
         assert_eq!(
-            super::StableGraphState::decode(both.canonical_bytes()),
-            Ok(both)
+            both.digest().into_bytes(),
+            babylon_kernel::content_digest::sha256_of(&identity(&both))
         );
     }
 
@@ -1680,20 +1371,6 @@ mod tests {
                 hyperedge_local_name: "hyperedge-a".to_owned(),
                 member_local_name: "node-a".to_owned(),
                 qname: "market/households".to_owned(),
-            })
-        );
-    }
-
-    #[test]
-    fn stable_graph_refuses_an_empty_tenth_section() {
-        let state = authored_state();
-        let mut bytes = state.canonical_bytes().to_vec();
-        bytes.push(0x0a);
-        bytes.extend_from_slice(&0_u32.to_be_bytes());
-        assert_eq!(
-            super::StableGraphState::decode(&bytes),
-            Err(StableIdentityError::CanonicalBytes {
-                field: "stable graph empty membership Currency section"
             })
         );
     }
@@ -1740,72 +1417,6 @@ mod tests {
             ),
             Err(StableIdentityError::DuplicateFact {
                 section: "membership f64 attributes"
-            })
-        );
-    }
-
-    #[test]
-    fn stable_graph_refuses_an_empty_ninth_section() {
-        let state = authored_state();
-        let mut bytes = state.canonical_bytes().to_vec();
-        bytes.push(0x09);
-        bytes.extend_from_slice(&0_u32.to_be_bytes());
-        assert_eq!(
-            super::StableGraphState::decode(&bytes),
-            Err(StableIdentityError::CanonicalBytes {
-                field: "stable graph empty membership section"
-            })
-        );
-    }
-
-    #[test]
-    fn stable_graph_decoder_is_the_exact_inverse_of_the_encoder() {
-        let state = authored_state();
-        let decoded = super::StableGraphState::decode(state.canonical_bytes())
-            .expect("every canonical graph state decodes");
-        assert_eq!(decoded, state, "the decoder returns the encoded state");
-        assert_eq!(
-            decoded.canonical_bytes(),
-            state.canonical_bytes(),
-            "the decoded state preserves the exact canonical bytes"
-        );
-        assert_eq!(
-            decoded.digest(),
-            state.digest(),
-            "the decoded state preserves its identity digest"
-        );
-    }
-
-    #[test]
-    fn stable_graph_decoder_refuses_wrong_header_trailing_and_unsorted_bytes() {
-        let state = authored_state();
-        let bytes = state.canonical_bytes();
-        let mut wrong_domain = bytes.to_vec();
-        wrong_domain[0] ^= 0xff;
-        assert_eq!(
-            super::StableGraphState::decode(&wrong_domain),
-            Err(StableIdentityError::CanonicalBytes {
-                field: "stable graph domain"
-            })
-        );
-        let mut trailing = bytes.to_vec();
-        trailing.push(0);
-        assert_eq!(
-            super::StableGraphState::decode(&trailing),
-            Err(StableIdentityError::CanonicalBytes {
-                field: "stable graph trailing bytes"
-            })
-        );
-        let mut unsorted = bytes.to_vec();
-        let position = unsorted
-            .windows(9)
-            .position(|window| window == b"node-a\0\0\0")
-            .expect("the fixture encodes its first node name once");
-        unsorted[position] = b'z';
-        assert_eq!(
-            super::StableGraphState::decode(&unsorted),
-            Err(StableIdentityError::CanonicalBytes {
-                field: "stable graph canonical order"
             })
         );
     }

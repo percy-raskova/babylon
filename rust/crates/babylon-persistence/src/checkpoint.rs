@@ -385,7 +385,7 @@ fn checkpoint_source_sections(
         (
             FullCheckpointSectionTag::StableGraph,
             stable_graph_count,
-            report.result_stable_graph().canonical_bytes(),
+            report.result_stable_graph().stored_bytes(),
         ),
         (
             FullCheckpointSectionTag::WorldRegisters,

@@ -69,9 +69,10 @@ bounds:
   resolver_manifest_bytes: 16777216
   stable_graph_nodes: 262144
   stable_graph_elements: 65536
-  stable_graph_attribute_rows: 524288
+  stable_graph_attribute_rows: 1048576 # Raised from 524288 with the stored form (ADR467).
   stable_graph_hyperedge_members: 65534
-  stable_graph_fact_units: 1048576
+  stable_graph_fact_units: 2097152 # Raised from 1048576 with the stored form (ADR467).
+  # The stored form, which writes each name once; the bytes below are hashed and never held (ADR467).
   stable_graph_bytes: 134217728 # Raised from 67108864 by the ceremony of 2026-12-11.
   ordered_action_items: 4096
   ordered_action_batch_bytes: 9302326

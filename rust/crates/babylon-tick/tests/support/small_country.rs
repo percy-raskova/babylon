@@ -8,21 +8,28 @@ use crate::michigan_dynamic_hex_foundation;
 use crate::organizer_aid_fixture as fixture;
 use babylon_bsl::canonical_ast;
 use babylon_bsl::rule_pipeline;
-use babylon_circuit_worlds::{doubled, Household, Workplace, World};
+use babylon_circuit_worlds::{doubled, Household, Kind, Place, Workplace, World};
 use babylon_graph::hypergraph_store::HypergraphStore;
 use babylon_graph::stable_element::StableElementKey;
 use babylon_kernel::clock::CampaignDuration;
 use babylon_kernel::content_digest::{self, ContentDigest};
+use babylon_kernel::economic_location::{EconomicLocation, ForeignCounterpart};
 use babylon_kernel::replay::{ReplaySeed, ReplaySessionId};
 use babylon_kernel::tick_content_hash::RefDigest;
 use babylon_material_circuit::{
-    AccountId, CashAccount, CircuitAccounting, CommodityKind, HistoricalCostBook,
-    InstitutionLocation, MaterialCatalog, MaterialCircuitState, MonetaryBook,
-    OrganizationAccountId, StaffingMemberBinding, StaffingPoolBinding,
+    AccountId, CapacitySupply, CashAccount, CircuitAccounting, CommodityKind, CompanyId,
+    CompanyPayoutPolicy, CorridorCapacity, HistoricalCostBook, HouseholdLifecycleBook,
+    HouseholdLifecycleRates, HouseholdNeedBasis, HouseholdTimeAccounting, HouseholdTimeBook,
+    HouseholdTimeCommitment, HouseholdTimePolicy, InstalledProcessCapacity, InstitutionLocation,
+    LogisticsNodeId, MaterialCatalog, MaterialCatalogDefinition, MaterialCircuitState,
+    MonetaryBook, MonetaryCircuit, OrganizationAccountId, ResidentAges, RollingCapacitySupply,
+    RollingProcessSupply, RouteId, RouteStage, RouteStageCapacity, SharedCapacitySupply, SiteId,
+    StaffingMemberBinding, StaffingPoolBinding, SupplierTransport,
 };
 use babylon_practice_contract::{
     OrganizerConfig, OrganizerPeriodJournal, OrganizerTimeBindingMode,
 };
+use babylon_tick::labour_access;
 use babylon_tick::material_replay::MaterialReplaySession;
 use babylon_tick::material_staffing::{
     HouseholdNodeBinding, StaffingComposition, StaffingMemberNodeBinding, StaffingNodeBinding,
@@ -36,6 +43,9 @@ pub(crate) type Session = MaterialReplaySession<HypergraphStore>;
 
 /// The scenario every node of the country belongs to.
 pub(crate) const SCOPE: &str = "small/country";
+
+/// What a unit of any good weighs.
+pub(crate) const GRAMS: u64 = 1_000;
 
 const ADJUSTMENT_FIELDS: &str =
     include_str!("../../../../../content/scenarios/national/structure-adjustment-fields.bscn");
@@ -58,6 +68,9 @@ pub(crate) struct Additions<'a> {
     pub(crate) accounts: Vec<OrganizationAccountId>,
     /// The people who look for work at a workplace, beside those who have it there.
     pub(crate) looking: Vec<(Workplace, u64)>,
+    /// The region abroad that the second place lies in. Its farm then sells to the shop of the first as well, over
+    /// the region's own lane.
+    pub(crate) abroad: Option<ForeignCounterpart>,
 }
 
 /// A household's node.
@@ -93,12 +106,26 @@ pub(crate) fn open(added: &Additions<'_>, organizer: OrganizerConfig) -> Session
     let mut goods = catalog.into_definition();
     for good in &mut goods.commodities {
         if let CommodityKind::Storable { grams_per_unit } = &mut good.kind {
-            *grams_per_unit = 1_000;
+            *grams_per_unit = GRAMS;
         }
     }
-    let catalog = MaterialCatalog::try_new(goods).expect("the goods weigh a kilogram a unit");
     let mut state = doubled::opening_state_of(&world).expect("the country's opening");
-    open_accounts(&mut state, &added.accounts);
+    let mut accounts: Vec<_> = added
+        .accounts
+        .iter()
+        .map(|account| AccountId::Organization(*account))
+        .collect();
+    if let Some(region) = added.abroad {
+        trade_with(region, &mut goods, &mut state);
+        accounts.extend(
+            goods
+                .company_payouts
+                .iter()
+                .map(|row| AccountId::Company(row.company)),
+        );
+    }
+    let catalog = MaterialCatalog::try_new(goods).expect("the goods weigh a kilogram a unit");
+    open_accounts(&mut state, &accounts);
     let rules = format!(
         "{}\n{}\n{}\n{}",
         fixture::MATERIAL,
@@ -168,7 +195,6 @@ fn homes_of(host: Workplace) -> impl Iterator<Item = Workplace> {
 
 fn composition(world: &World, added: &Additions<'_>) -> StaffingComposition {
     let (bindings, _) = doubled::staffing_of(world).expect("the country's staffing");
-    let location = babylon_circuit_worlds::location().expect("the country's county");
     let rows = Workplace::ALL
         .into_iter()
         .zip(bindings)
@@ -193,7 +219,7 @@ fn composition(world: &World, added: &Additions<'_>) -> StaffingComposition {
                         StaffingMemberBinding::from_living_force(
                             host.pair_member_id(home),
                             home.workers().principal(),
-                            location,
+                            location_of(added, home.place),
                             force(home),
                         ),
                     )
@@ -259,30 +285,219 @@ fn scenario(world: &World, added: &Additions<'_>) -> String {
     text + ")"
 }
 
+/// Where a place lies: the country's county, or the region abroad.
+fn location_of(added: &Additions<'_>, place: Place) -> EconomicLocation {
+    match (place, added.abroad) {
+        (Place::B, Some(region)) => EconomicLocation::Foreign(region),
+        _ => babylon_circuit_worlds::location().expect("the country's county"),
+    }
+}
+
+/// The country's capacities open again every period, as a shared lane needs, in place of the dated tables.
+fn open_again_every_period(
+    goods: &mut MaterialCatalogDefinition,
+    state: &mut MaterialCircuitState,
+) {
+    state.corridor_capacities.retain(|row| row.period == 1);
+    state.corridor_capacities.sort_unstable();
+    state.capacities.retain(|row| row.period == 1);
+    let mut processes: Vec<_> = state
+        .capacities
+        .iter()
+        .map(|row| InstalledProcessCapacity {
+            process_id: row.process_id,
+            site_id: row.site_id,
+            batches_per_period: row.available_batches,
+        })
+        .collect();
+    processes.sort_unstable_by_key(|row| (row.site_id, row.process_id));
+    goods.capacity_policy = CapacitySupply::Rolling(Box::new(RollingCapacitySupply {
+        processes: RollingProcessSupply::CapturedNameplate(processes),
+        shared: state
+            .corridor_capacities
+            .iter()
+            .map(|row| SharedCapacitySupply {
+                corridor_id: row.corridor_id,
+                grams_per_period: row.available_grams,
+            })
+            .collect(),
+    }));
+}
+
+/// The people are counted, and nobody is born or dies.
+fn count_people(goods: &mut MaterialCatalogDefinition, economy: &mut MonetaryCircuit) {
+    let mut people = Vec::new();
+    for cohort in &economy
+        .recurring
+        .as_ref()
+        .expect("the country restocks")
+        .households
+    {
+        let nothing = || HouseholdTimeCommitment {
+            basis: HouseholdNeedBasis::Persons,
+            hours_per_basis: 0,
+        };
+        goods.household_time_policy.push(HouseholdTimePolicy {
+            principal_id: cohort.principal_id,
+            labor_unit_id: babylon_circuit_worlds::hours_unit(),
+            eligible_persons: cohort.persons,
+            hours_per_eligible_person: 40,
+            protected: nothing(),
+            routine_provisioning: nothing(),
+            unmet_burdens: vec![],
+        });
+        people.push((
+            cohort.principal_id,
+            ResidentAges {
+                age_18_64: cohort.persons,
+                ..ResidentAges::default()
+            },
+        ));
+    }
+    let rates = HouseholdLifecycleRates {
+        births_per_million_working_age_per_period: 0,
+        deaths_per_million_per_period: [0; 4],
+    };
+    economy.household_time = HouseholdTimeAccounting::Modeled(HouseholdTimeBook {
+        lifecycle: Some(
+            HouseholdLifecycleBook::new(rates, people).expect("the people are counted"),
+        ),
+        receipts: vec![],
+        contributions: vec![],
+    });
+}
+
+/// The second place lies in `region`, and its farm sells to the shop of the first over the region's lane, which
+/// takes a period and holds more than the farm ever sends.
+fn trade_with(
+    region: ForeignCounterpart,
+    goods: &mut MaterialCatalogDefinition,
+    state: &mut MaterialCircuitState,
+) {
+    let at = |place, kind| Workplace { place, kind }.site_id();
+    let (farm, shop) = (at(Place::B, Kind::Farm), at(Place::A, Kind::Shop));
+    let (route, lane) = (
+        RouteId::from_bytes([99; 32]),
+        labour_access::region_lane(region),
+    );
+    let node_of = |site: SiteId| LogisticsNodeId::from_bytes(site.as_bytes());
+    let mut supply = goods.supplier_routes[0].clone();
+    supply.buyer_site_id = shop;
+    supply.supplier_site_id = farm;
+    supply.route_id = route;
+    supply.transport_kind = SupplierTransport::Staged;
+    goods.supplier_routes.push(supply);
+    goods.route_stages.push(RouteStage {
+        route_id: route,
+        stage_index: 0,
+        from_node_id: node_of(farm),
+        to_node_id: node_of(shop),
+        travel_periods: 1,
+        loss_ppm: 0,
+    });
+    state.route_stage_capacities.push(RouteStageCapacity {
+        route_id: route,
+        stage_index: 0,
+        corridor_id: lane,
+    });
+    state.corridor_capacities.push(CorridorCapacity {
+        corridor_id: lane,
+        period: 1,
+        available_grams: 1_000_000_000,
+    });
+    open_again_every_period(goods, state);
+
+    let abroad = EconomicLocation::Foreign(region);
+    for merchant in &mut goods.merchants {
+        if merchant.site_id == at(Place::B, Kind::Shop) {
+            merchant.location = abroad;
+        }
+    }
+    for row in &mut state.final_demand_principals {
+        let household = Household::from_principal(row.id).expect("a household of the country");
+        if household.place() == Place::B {
+            row.location = abroad;
+        }
+    }
+    let CircuitAccounting::Monetary(economy) = &mut state.accounting else {
+        panic!("the country holds money");
+    };
+    // The region's farm belongs to a company, whose profit goes to the owners in the country.
+    let company = CompanyId::from_bytes([98; 32]);
+    for claim in &mut economy.financial.ownership {
+        if claim.issuer_site_id == farm {
+            claim.beneficiary = AccountId::Company(company);
+        }
+    }
+    goods.company_payouts.push(CompanyPayoutPolicy {
+        company,
+        earnings_bps: 10_000,
+        claims: vec![(
+            AccountId::Household(Household::Owner(Place::A).principal()),
+            1,
+        )],
+    });
+    count_people(goods, economy);
+    let orders = &mut economy
+        .recurring
+        .as_mut()
+        .expect("the country restocks")
+        .replenishment;
+    // Each of the two farms sends half of what the shop needs.
+    let mut order = orders
+        .iter_mut()
+        .find(|row| row.buyer_site_id == shop)
+        .map(|row| {
+            row.maximum_purchase /= 2;
+            row.clone()
+        })
+        .expect("the shop restocks");
+    order.supplier_site_id = farm;
+    orders.push(order);
+    orders.sort_unstable_by_key(|row| {
+        (
+            row.buyer_site_id,
+            row.supplier_site_id,
+            row.good_id,
+            row.unit_id,
+        )
+    });
+}
+
 /// `accounts` opened empty beside the country's own, each with its place, and the cost book opened again.
-fn open_accounts(state: &mut MaterialCircuitState, accounts: &[OrganizationAccountId]) {
+fn open_accounts(state: &mut MaterialCircuitState, accounts: &[AccountId]) {
     let location = state.final_demand_principals[0].location;
     let CircuitAccounting::Monetary(economy) = &mut state.accounting else {
         panic!("the country holds money");
     };
     let mut cash = economy.book.snapshot().accounts;
     for account in accounts {
-        let account = AccountId::Organization(*account);
         cash.push(CashAccount {
-            id: account,
+            id: *account,
             cash: fixture::money(0),
         });
-        economy
-            .financial
-            .locations
-            .push(InstitutionLocation { account, location });
+        // A company lies nowhere: its workplaces do.
+        if !matches!(account, AccountId::Company(_)) {
+            economy.financial.locations.push(InstitutionLocation {
+                account: *account,
+                location,
+            });
+        }
     }
     economy
         .financial
         .locations
         .sort_unstable_by_key(|row| row.account);
     economy.book = MonetaryBook::open(cash).expect("the accounts are distinct");
-    let costs = economy.costs.snapshot();
+    let mut costs = economy.costs.snapshot();
+    for share in &mut costs.equity {
+        let owner = economy
+            .financial
+            .ownership
+            .iter()
+            .find(|row| row.issuer_site_id == share.issuer_site_id);
+        share.owner = owner.expect("every workplace has an owner").beneficiary;
+    }
     economy.costs = HistoricalCostBook::open(
         &economy.book,
         costs.stocks,

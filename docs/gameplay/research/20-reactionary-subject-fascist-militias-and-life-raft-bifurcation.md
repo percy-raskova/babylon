@@ -131,7 +131,7 @@ what a collapsing $\Phi$ produces on the right: not a programme, a
 *decider*. It is also the correct emotional register for the militia's recruiting
 pitch, and the narrator should use it.
 
-**One correction to the existing spec.** `ai/epochs/epoch3/reactionary-subject.yaml`
+**One correction to the existing spec.** `docs/gameplay/waiting/epoch3-visions/reactionary-subject.yaml`
 asserts that the lumpenproletariat are "STRUCTURALLY incapable of fascism" and
 that they have "NO_DEFECTION: Never joins fascist faction." Marx says the
 opposite, and says it with the most famous passage in the book: Bonaparte
@@ -546,7 +546,7 @@ pointed at one node.
 
 ### 2.5 The Warlord flip is a change in the county's books, not a political choice
 
-`ai/epochs/epoch3/warlord-trajectory.yaml` currently branches on
+`docs/gameplay/waiting/epoch3-visions/warlord-trajectory.yaml` currently branches on
 `bourgeois_solvency`, `military_loyalty`, `revanchist_cohesion` and
 `settler_consciousness` — four fuzzy functions with unnamed thresholds, plus
 `prisoner_organization >= 0.5`. That is unbuildable under the constitution
@@ -917,7 +917,7 @@ this model says, and it is the reason the game is worth playing twice.
 
 ### 3.9 Conformance debt: what must be retired
 
-`ai/epochs/epoch3/reactionary-subject.yaml` contains three constructs that cannot
+`docs/gameplay/waiting/epoch3-visions/reactionary-subject.yaml` contains three constructs that cannot
 survive the constitution and should be replaced by the forms above:
 
 | Site | Current form | Violation | Replacement |
@@ -1109,10 +1109,10 @@ ever feel like history rather than a spreadsheet.
 ## 6. Sources read
 
 **Repository (read directly).**
-`ai/epochs/epoch3/reactionary-subject.yaml` (full, 682 lines) ·
-`ai/epochs/epoch3/warlord-trajectory.yaml` (full, 214 lines) ·
-`ai/epochs/epoch3/synopticon-spec.yaml` (header, theory, kill chain) ·
-`ai/epochs/epoch3/repression-logic.yaml` (header, overview) ·
+`docs/gameplay/waiting/epoch3-visions/reactionary-subject.yaml` (full, 682 lines) ·
+`docs/gameplay/waiting/epoch3-visions/warlord-trajectory.yaml` (full, 214 lines) ·
+`docs/gameplay/waiting/epoch3-visions/synopticon-spec.yaml` (header, theory, kill chain) ·
+`docs/gameplay/waiting/epoch3-visions/repression-logic.yaml` (header, overview) ·
 `docs/gameplay/2026-10-25-porch-01.md` (full) ·
 `docs/gameplay/2026-10-25-porch-02.md` (full) ·
 `docs/gameplay/porch-handoff.md` (full) ·

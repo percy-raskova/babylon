@@ -418,4 +418,4 @@ See Also
 
 - :doc:`/how-to/contribute` - Submit a pull request
 - :doc:`/how-to/run-ci-locally` - Test CI before pushing
-- :doc:`/tutorials/first-simulation` - Run your first simulation
+- ``first-simulation`` - Run your first simulation

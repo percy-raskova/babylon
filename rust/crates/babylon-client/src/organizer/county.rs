@@ -6,6 +6,7 @@
 //! player has reached a household in. This module formats what it is given and invents nothing.
 use super::ui::{self, ActionButton, DetailControls, OrganizerAction, TextPart};
 use super::{OrganizerClient, OrganizerInspector};
+use crate::household_names;
 use crate::human_numbers;
 use crate::observer::ObserverSession;
 use crate::observer_theme as theme;
@@ -128,7 +129,7 @@ pub(super) fn who_works(view: &CountyReviewProjection) -> String {
 fn position_name(position: &PositionView) -> String {
     runtime_session::position_name(
         position.key.band,
-        &position.group_label,
+        &household_names::plain(&position.group_label),
         position.workplace_label.as_deref(),
         position.pay_mode,
     )
@@ -436,7 +437,7 @@ fn ledger_lines(text: &mut String, view: &CountyReviewProjection) {
             text,
             "\n {}. {} · {} · {class}",
             index.saturating_add(1),
-            line.label,
+            household_names::plain(&line.label),
             human_numbers::money(line.amount_micros)
         );
     }
@@ -479,7 +480,12 @@ pub(super) fn ledger(view: &CountyReviewProjection) -> String {
     }
     text.push_str("\n\nThe roll by budget group");
     for (group, units) in &view.roll {
-        let _ = write!(text, "\n {group} · {}", counted(*units, "unit", "units"));
+        let _ = write!(
+            text,
+            "\n {} · {}",
+            household_names::plain(group),
+            counted(*units, "unit", "units")
+        );
     }
     text.push_str("\n\nThe order of the list is public. Read it in the household roster.");
     text

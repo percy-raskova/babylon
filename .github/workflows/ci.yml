@@ -453,6 +453,12 @@ jobs:
           python3 tools/check_baseline_ceremony.py
           --range "${{ github.event.pull_request.base.sha }}..${{ github.event.pull_request.head.sha }}"
           --respect-introduction
+      # Read the description now, not the event's copy: a reason added there needs only this job again.
+      - name: Dropped or loosened tests and changed settings have a reason
+        if: always() && github.event_name == 'pull_request' && github.base_ref == 'dev'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 tools/check_test_changes.py
 
   test-unit:
     name: Python Tooling Tests

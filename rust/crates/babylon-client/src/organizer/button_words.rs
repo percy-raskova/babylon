@@ -5,7 +5,7 @@
 //! right in one place and wrong in the other.
 
 use super::ui::closing_report_tests::strike_fund_tests::campaign_tests;
-use super::ui::closing_report_tests::tenant_cards_tests::figures;
+use super::ui::closing_report_tests::tenant_cards_tests;
 use super::ui::{tests, ActionButton, OrganizerAction};
 use super::{campaign_cards, meeting, presentation, OrganizerClient, OrganizerInspector};
 use babylon_practice_contract::{
@@ -225,7 +225,7 @@ fn a_landlord_s_card_has_a_button_for_each_act_its_homes_can_take_now() {
     let (mut app, _) = tests::admitted_scene_fixture();
     let striking = OrganizerLandlord {
         striking: 12,
-        ..figures(9, 12, None)
+        ..tenant_cards_tests::figures(9, 12, None)
     };
     let view = &mut app.world_mut().resource_mut::<OrganizerClient>().view;
     let view = view.as_mut().expect("fixture status");
@@ -236,7 +236,11 @@ fn a_landlord_s_card_has_a_button_for_each_act_its_homes_can_take_now() {
             many,
         })
         .to_vec();
-    view.landlords = vec![figures(6, 0, Some(22)), figures(7, 22, Some(22)), striking];
+    view.landlords = vec![
+        tenant_cards_tests::figures(6, 0, Some(22)),
+        tenant_cards_tests::figures(7, 22, Some(22)),
+        striking,
+    ];
     app.world_mut()
         .write_message(OrganizerAction::Inspect(OrganizerInspector::Tenants));
     for _ in 0..4 {

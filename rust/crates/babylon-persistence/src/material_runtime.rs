@@ -74,6 +74,8 @@ mod company_cash_floor_tests;
 mod maintenance_tests;
 
 #[cfg(test)]
+mod wayne_plan_tests;
+#[cfg(test)]
 mod wayne_playthrough_tests;
 
 #[cfg(test)]

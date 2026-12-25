@@ -82,11 +82,13 @@ fn fresh() -> i64 {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeSet;
+
     use super::*;
 
     #[test]
     fn each_game_picks_its_own_number_of_six_digits() {
-        let picked: std::collections::BTreeSet<i64> = (0..50)
+        let picked: BTreeSet<i64> = (0..50)
             .map(|_| {
                 for_new_game(
                     RuntimeSessionPreset::NationalWorld,

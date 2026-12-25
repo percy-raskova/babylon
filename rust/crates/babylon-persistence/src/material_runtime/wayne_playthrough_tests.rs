@@ -51,12 +51,11 @@ use postgres::Config;
 use serde_json::{json, Map, Value};
 use uuid::Uuid;
 
+use super::wayne_plan_tests as plan;
 use super::DurableMaterialRuntime;
 use crate::economic_catalog::{self, CapturedEconomicCatalog, EconomicOpening};
 use crate::identity::CampaignId;
 use crate::organizer_runtime::OrganizerSnapshot;
-
-mod plan;
 
 /// The campaign of every run: each run has its own database.
 const CAMPAIGN: u128 = 0x0026_1631_7036;
@@ -723,7 +722,7 @@ fn view_record(snapshot: &OrganizerSnapshot) -> Value {
 }
 
 /// The first bytes of a household's principal, in hex, to tell groups apart in the record.
-fn short(household: &[u8; 32]) -> String {
+pub(super) fn short(household: &[u8; 32]) -> String {
     hex8(household)
 }
 
@@ -1163,7 +1162,7 @@ fn best_call(
 
 /// The forecast the view carries at a workplace: as a place to call, or as another workplace of the county. The
 /// view carries every county workplace's; the client's known view shows one only once investigated (R7).
-fn forecast_row(
+pub(super) fn forecast_row(
     view: &OrganizerView,
     workplace: OrganizerStrikeTerms,
 ) -> Option<&OrganizerStrikeForecast> {
@@ -1216,7 +1215,7 @@ fn next_to_investigate(view: &OrganizerView) -> Option<OrganizerStrikeTerms> {
 }
 
 /// Whether the contract we won at `workplace` holds in the next period, so that no call goes there.
-fn already_won(view: &OrganizerView, workplace: OrganizerStrikeTerms) -> bool {
+pub(super) fn already_won(view: &OrganizerView, workplace: OrganizerStrikeTerms) -> bool {
     view.won_contracts
         .iter()
         .any(|contract| contract.workplace() == workplace && contract.covers(view.period + 1))
@@ -1840,6 +1839,11 @@ fn wayne_playthrough() {
         writeln!(out, "{record}").expect("the period is written");
         out.flush().expect("the record is flushed");
         let (workplaces, landlords) = plan::wins(&snapshot.view);
+        if planned {
+            for margin in plan::margins(&snapshot.view) {
+                println!("PLAY margin at period {period}: {margin}");
+            }
+        }
         println!("PLAY wins so far at period {period}: {workplaces} workplaces, {landlords} landlords gave way now");
         println!(
             "PLAY period {period} -> {} choice={} why=\"{why}\" advance {advance_s:.1}s turn {:.1}s",

@@ -1,18 +1,20 @@
 //! A newcomer who does only what the home screen's plan says, and nothing else: no hearing, no meeting's answers.
 //!
 //! The order is the client's own (`organizer/next_move.rs`), read off the same view: a call that stands sends the
-//! newcomer to look into the next workplace; then the line that opens agitation, agitation itself, the line that opens
-//! the call, the workplace to investigate or organize at, and the call that wins the most there. Beside it the home
-//! screen says whose tenants to meet: `BABYLON_PLAYTHROUGH_POLICY=plan-tenants` does that instead, and calls the rent
-//! strike once the plan says the committee is large enough.
+//! newcomer to look into the next workplace; then the line that opens agitation; where we can call and know of no strike
+//! that wins, a workplace to look into; agitation itself; the line that opens the call; the workplace to organize at;
+//! and the call that wins the most there. Beside it the home screen says whose tenants to meet:
+//! `BABYLON_PLAYTHROUGH_POLICY=plan-tenants` does that instead, and calls the rent strike once the plan says the
+//! committee is large enough.
 use std::cmp::Ordering;
 
 use babylon_practice_contract::{
     OrganizerChoice, OrganizerInquiry, OrganizerRentStrikeEnd, OrganizerStrikeForecast,
-    OrganizerStrikeTerms, OrganizerView, PracticeId, PracticeTargetTag, TreeKind,
+    OrganizerStrikeTerms, OrganizerTenantActKind, OrganizerView, PracticeId, PracticeTargetTag,
+    TreeKind,
 };
 
-use super::{already_won, forecast_row};
+use super::wayne_playthrough_tests as playthrough;
 
 /// The policy of the headline, and the policy of the line beside it.
 pub(super) const HEADLINE: &str = "plan";
@@ -46,7 +48,7 @@ fn takes_the_most(
     b: OrganizerStrikeTerms,
 ) -> Ordering {
     let books = |workplace| {
-        forecast_row(view, workplace)
+        playthrough::forecast_row(view, workplace)
             .filter(|row| row.strikers_pay_micros > 0)
             .map(|row| (row.lost_usual_profit_micros, row.strikers_pay_micros))
     };
@@ -72,7 +74,9 @@ fn first_to_investigate(view: &OrganizerView) -> Option<OrganizerChoice> {
 fn known_win(view: &OrganizerView) -> Option<OrganizerStrikeTerms> {
     view.county_forecast
         .iter()
-        .filter(|row| investigated(view, row.workplace) && !already_won(view, row.workplace))
+        .filter(|row| {
+            investigated(view, row.workplace) && !playthrough::already_won(view, row.workplace)
+        })
         .filter_map(|row| Some((most_won(row)?, row.workplace)))
         .max_by_key(|(steps, _)| *steps)
         .map(|(_, workplace)| workplace)
@@ -104,7 +108,7 @@ fn tenants(view: &OrganizerView, meets: bool) -> Option<Pick> {
                 babylon_practice_contract::tenant_act(receipt.choice)
                     .filter(|act| act.landlord == landlord)
             })
-            .is_some_and(|act| act.kind == babylon_practice_contract::OrganizerTenantActKind::Met)
+            .is_some_and(|act| act.kind == OrganizerTenantActKind::Met)
     };
     let one = |landlord: u64| {
         view.county_landlords
@@ -147,7 +151,7 @@ fn tenants(view: &OrganizerView, meets: bool) -> Option<Pick> {
 fn call(view: &OrganizerView, ready: u16) -> Option<OrganizerChoice> {
     view.strike_forecast
         .iter()
-        .filter(|row| !already_won(view, row.workplace))
+        .filter(|row| !playthrough::already_won(view, row.workplace))
         .flat_map(|row| row.asks.iter().map(move |ask| (row.workplace, ask)))
         .filter(|(_, ask)| ask.wins_after.is_some() && ask.asked_steps <= ready)
         .max_by_key(|(_, ask)| ask.asked_steps)
@@ -188,30 +192,36 @@ fn headline(line: [&str; 3], view: &OrganizerView) -> Option<Pick> {
             "plan: take up a line that opens agitation",
         ));
     }
+    let calls = notice.opens(PracticeId::Strike, PracticeTargetTag::LaborProcess);
+    let wins = view
+        .strike_forecast
+        .iter()
+        .any(|row| !playthrough::already_won(view, row.workplace) && most_won(row).is_some());
+    let none_wins = !view.strike_forecast.is_empty() && !wins;
+    if calls && none_wins && known_win(view).is_none() {
+        if let Some(look) = first_to_investigate(view) {
+            return Some((
+                look,
+                "plan: no strike we know of wins, look into the first named",
+            ));
+        }
+    }
     if agitation.workplace_readiness_after_fade == 0 {
         return Some((agitate, "plan: people aren't ready, agitate"));
     }
-    if !notice.opens(PracticeId::Strike, PracticeTargetTag::LaborProcess) {
+    if !calls {
         return Some((
             next_of(line, view)?,
             "plan: take up a line that opens the call",
         ));
     }
-    let wins = view
-        .strike_forecast
-        .iter()
-        .any(|row| !already_won(view, row.workplace) && most_won(row).is_some());
-    if !view.strike_forecast.is_empty() && !wins && !view.county_workplaces.is_empty() {
-        return Some(match known_win(view) {
-            Some(workplace) => (
-                OrganizerChoice::OrganizeAt { workplace },
-                "plan: a strike would win there, organize there",
-            ),
-            None => (
-                first_to_investigate(view)?,
-                "plan: none wins where we are, investigate the first named",
-            ),
-        });
+    if none_wins && !view.county_workplaces.is_empty() {
+        // With every workplace looked into and none that wins, the plan says to look again later and names no act.
+        let workplace = known_win(view)?;
+        return Some((
+            OrganizerChoice::OrganizeAt { workplace },
+            "plan: a strike would win there, organize there",
+        ));
     }
     let ready = u16::try_from(agitation.workplace_readiness_after_fade).unwrap_or(u16::MAX);
     Some(call(view, ready).map_or(
@@ -237,4 +247,38 @@ pub(super) fn wins(view: &OrganizerView) -> (usize, usize) {
             .filter(|row| row.strike_end == Some(OrganizerRentStrikeEnd::Won))
             .count(),
     )
+}
+
+/// Each workplace where a call may be made, and one we looked into, with what its largest winning ask, or its largest
+/// ask, costs the employer and what the employer can take: the margin that a win stands on.
+pub(super) fn margins(view: &OrganizerView) -> Vec<String> {
+    view.strike_forecast
+        .iter()
+        .chain(
+            view.county_forecast
+                .iter()
+                .filter(|row| investigated(view, row.workplace)),
+        )
+        .flat_map(|row| {
+            let told = most_won(row).or_else(|| row.asks.iter().map(|ask| ask.asked_steps).max());
+            row.asks
+                .iter()
+                .filter(move |ask| Some(ask.asked_steps) == told)
+                .map(move |ask| {
+                    format!(
+                        "{} ask {}: costs {} against {}, wins after {:?}",
+                        playthrough::short(&row.workplace.site_id),
+                        ask.asked_steps,
+                        ask.periods
+                            .iter()
+                            .map(|period| period.count_micros)
+                            .max()
+                            .unwrap_or(0)
+                            / 1_000_000,
+                        ask.year_of_ask_micros / 1_000_000,
+                        ask.wins_after
+                    )
+                })
+        })
+        .collect()
 }

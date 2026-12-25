@@ -835,6 +835,12 @@ impl OrganizerClient {
         Ok(())
     }
 
+    /// Keep the organization's locals and the partners in one coalition with it, as the viewed period closed.
+    fn install_coalition(&mut self, locals: Vec<OrganizationLocal>, allies: Vec<u64>) {
+        self.locals = locals;
+        self.allies = allies;
+    }
+
     pub(crate) fn status(
         &mut self,
         request_id: u64,
@@ -900,8 +906,7 @@ impl OrganizerClient {
         self.holding = snapshot.holding;
         self.contradictions =
             super::contradictions::held(snapshot.contradictions, context.observation.perspective);
-        self.locals = snapshot.locals;
-        self.allies = snapshot.allies;
+        self.install_coalition(snapshot.locals, snapshot.allies);
         if context.observation.tick == context.durable_tick {
             self.contact.follow(snapshot.engagement.as_ref());
             self.engagement = snapshot.engagement;

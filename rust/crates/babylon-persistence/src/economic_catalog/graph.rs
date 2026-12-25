@@ -5,7 +5,7 @@ use super::{EconomicCatalogError, EconomicHouseholdSeed, EconomicOpening};
 use crate::national_economy::companies::CompanyCapture;
 use crate::national_economy::homes::HomesOpening;
 use crate::national_economy::{
-    self, GameAbroadPolitics, NationalAidCapture, NationalSupportClaimant,
+    self, GameAbroadPolitics, GameLand, NationalAidCapture, NationalSupportClaimant,
 };
 use babylon_bsl::scenario_seed::{
     EdgeSeed, GraphSeed, HyperedgeSeed, MemberSeed, NodeSeed, SeedAttribute, SeedValue,
@@ -258,7 +258,7 @@ fn land_rows(
 /// to make `open_batches` in `open_hours` a period.
 fn land_fields(
     code: u64,
-    land: &national_economy::GameLand,
+    land: &GameLand,
     open_batches: u64,
     open_hours: u64,
     hand_yield: u64,

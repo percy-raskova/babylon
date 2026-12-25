@@ -351,15 +351,18 @@ fn debts(live: &Session) -> Debts {
         .collect()
 }
 
-/// The county owes what it owed, more by the bonds it sold and less by what it repaid; interest that fell due is
-/// paid or stays owed.
+/// Each county and government abroad owes what it owed, more by the bonds it sold and less by what it repaid;
+/// interest that fell due is paid or stays owed.
 fn debts_add_up(
     before: &Debts,
     after: &Debts,
     receipts: &MaterialTickReceipts,
     faults: &mut Faults,
 ) {
-    faults.holds(|| "no county owes anything".to_owned(), !after.is_empty());
+    faults.holds(
+        || "no public account keeps a book of debt".to_owned(),
+        !after.is_empty(),
+    );
     for (account, (principal, arrears, _)) in after {
         let (was, was_arrears, was_due) = before.get(account).copied().unwrap_or_default();
         let moved = |wanted: CashTransferPurpose, credit: bool| -> i128 {
@@ -377,9 +380,10 @@ fn debts_add_up(
         let sold = moved(CashTransferPurpose::PublicDebtSale, true);
         let repaid = moved(CashTransferPurpose::PublicDebtRepayment, false);
         let interest = moved(CashTransferPurpose::PublicDebtInterest, false);
-        faults.same("the county's bonds", *principal, was + sold - repaid);
+        let who = format!("public account {}", babylon_tick::hex(&account.as_bytes()));
+        faults.same(&format!("{who}: bonds"), *principal, was + sold - repaid);
         faults.same(
-            "the county's unpaid interest",
+            &format!("{who}: unpaid interest"),
             *arrears,
             was_arrears + was_due - interest,
         );

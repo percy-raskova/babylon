@@ -2380,15 +2380,18 @@ fn close_with_rules(
     starved: &[StarvedHousehold],
 ) -> Result<ClosedMaterialPeriod, MaterialCircuitError> {
     let (previous, selections) = company;
+    let (.., limits, _grounds) = support;
     let mut portfolios = CompanyInvestment::prepare(catalog, opening, previous, selections)?;
     let mut close = close_support_parts(catalog, opening, support, &mut portfolios, orders)?;
     let next_period = following_period(&close.state)?;
+    let shut = crate::recurring::closed_ways::read(catalog, &close.state, limits);
     let investment = crate::equipment::invest(
         catalog,
         &mut close.state,
         &close.costs,
         &mut close.money_transfers,
         &portfolios,
+        &shut,
     )?;
     close.funded.services.plan(
         catalog,

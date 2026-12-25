@@ -30,6 +30,8 @@ mod valuation;
 mod state;
 
 #[cfg(test)]
+pub(crate) use catalog::bytes as catalog_definition_bytes;
+#[cfg(test)]
 pub(crate) use catalog::MATERIAL_CATALOG_DOMAIN_BYTES;
 pub(crate) use state::catalog_bytes;
 pub(crate) use state::Cursor;

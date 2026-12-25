@@ -1081,8 +1081,7 @@ fn every_workplace_can_pay_for_its_first_period() {
         unplanned,
         BTreeMap::from([
             ("CapitalGoods".to_owned(), (1, 49)),
-            // One person in Kusilvak, Alaska, whose hours are fewer than a batch takes.
-            ("LeisureHospitality".to_owned(), (1, 1)),
+            ("LeisureHospitality".to_owned(), (1, 1))
         ])
     );
 }

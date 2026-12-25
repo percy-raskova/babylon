@@ -3702,7 +3702,6 @@ fn a_buyer_abroad_can_order_from_every_region() {
         assert!(ways.regions.values().all(|&units| units <= 2));
         trading += usize::from(ways.own);
     }
-    println!("{trading} buyers of a good abroad");
     assert!(trading > 450, "{trading} buyers of a good abroad");
 }
 

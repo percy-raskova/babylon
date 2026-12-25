@@ -46,26 +46,28 @@ ADR510_offices_care_and_leisure_buy_no_ore:
     smaller ones. The engine rounds the batches a machine runs in a period up to a whole number, so the batch sets
     how much room a trade's machines have to spare. At 20,000 units the power supplier's fell from 31 in 100 to 2.
   measured: |
-    The rebuilt opening, before and after: restocking rows 64,097 and 57,434, supplier routes 71,739 and 65,076,
+    The rebuilt opening, before and after: restocking rows 64,071 and 57,410, supplier routes 71,703 and 65,042,
     route stages 10,030 and 9,694. Every balance of the accounts still closes within 1 in 1,000. Power costs 3.1 in
     100 more a unit, and no other price moves by 1 in 100.
 
-    Games of 52 periods from two seeds, nobody acting. The table of day-one demand (ADR373) on the main branch at
-    8144a01fd was out of date: recorded again there with nothing else changed, leisure rises from 38.1 to 40.8
-    billion units and the owners' opening money falls from 1,140 to 1,105 billion dollars. A provider's units a batch
-    follow that table, so an hour in leisure makes about 6 in 100 more. This change records the table again (ADR373,
-    R3), so it is compared with the main branch recorded again, called "before" here.
+    Games of 80 periods from two seeds, nobody acting, on the main branch that holds governments abroad (#1455) and
+    the table of day-one demand recorded with it, each played without this change and with it. This change records
+    the table again (ADR373, R3).
 
-    - At work at home from period 13 to 52, on average against before: 0.20 and 0.17 million more. In period 52:
-      158.1 million before and 158.7 now in the first seed, 159.1 and 158.4 in the second.
-    - Care sells 1 in 100 more, power 2 in 100 more, leisure 0.8 to 0.9 in 100 less.
-    - Recording the main branch's table again costs 0.70 and 0.92 million jobs by itself, from period 13, and moves
-      the first break abroad from period 38 to 34 in the first seed.
-    - Without R5 the change cost another 0.37 and 0.14 million jobs from period 13: about 80 of 636 power suppliers
-      ran at full capacity each period, against 4 before. They were short of machines, not of fuel or money.
-    - Worst 13 periods -2.67 in 100 before and -2.72 now, and -3.09 and -2.81. The limit is 15.
-    - The first region abroad breaks away in period 34 before and now, and in 47 before and now.
-    - Peak memory 6.08 and 6.16 GB before, 5.93 and 6.02 GB now. A turn took 59 and 62 seconds.
+    - At work at home in period 52: 156.7 million without and 159.1 with it in the first seed, 157.2 and 157.9 in the
+      second. In period 80: 150.0 and 149.7, 153.1 and 153.2. On average over periods 13 to 80 it adds 0.33 and 0.15
+      million. The two games of a seed are never more than 1.5 in 100 apart.
+    - Worst 13 periods -3.26 in 100 without and -3.61 with it, and -2.92 and -2.89. The limit is 15.
+    - The first region abroad breaks away in period 36 without and 35 with it, and in 52 and 53. All six are gone by
+      period 41 in the first seed, and by 57 and 56 in the second.
+    - The first prison uprising is in period 60 without and with it in the first seed. In the second it is in period
+      20 without, put down the period after, and in 64 with it. Without it the next one there is in period 62.
+    - Peak memory 4.00 GB without and 3.89 with it in the second seed. A period took 71 and 68 seconds, both games
+      side by side.
+
+    R5 was measured on the older main branch at 8144a01fd: without it the change cost 0.37 and 0.14 million jobs from
+    period 13, because about 80 of 636 power suppliers ran at full capacity each period, against 4 before. They were
+    short of machines, not of fuel or money.
 
     `opening-custom.toml`, which only test worlds read, keeps its rows from before: its recorder did not settle on
     the new numbers within its 40 rounds.

@@ -14,16 +14,17 @@
 # The prices are the game's own (`defines.toml`): member_hours is the organizer's `member_assignment_hours`,
 # recruit_hours one contact with its answer (`contact_hours` and `partner_response_hours`), arrest_hours City PD's
 # `detention_hours`. Two numbers are Designed for play (Amendment AO):
-#   police_bps: 4 of every 100 hours of tax pay for police. It sets when the first region leaves: near turn 45, as
-#     the Director chose on 2026-12-23 ("Slower breaks"); at 2 it leaves near turn 26. The country's states and
-#     localities spent the same 4% of their direct general expenditures on police in 2021 (Urban Institute,
-#     "Criminal Justice Expenditures: Police, Corrections, and Courts", $135 billion).
+#   police_bps: 2.3 of every 100 hours of tax pay for police. It sets when the first region leaves: near turn 45, as
+#     the Director chose on 2026-12-23 ("Slower breaks"). It was 4 until governments abroad came to live on their
+#     own taxes (ADR471), with which the breaks come later at the same number (ADR392 B10).
+#     The country's states and localities spent 4% of their direct general expenditures on police in 2021 (Urban
+#     Institute, "Criminal Justice Expenditures: Police, Corrections, and Courts", $135 billion).
 #   opening_members_per_million: one person in a thousand. The game holds no count of organized people abroad.
 [abroad.politics]
 member_hours = 2
 recruit_hours = 4
 arrest_hours = 8
-police_bps = 400
+police_bps = 230
 opening_members_per_million = 1000
 rulers_on_a_cut = [
     "mexico",
@@ -40,6 +41,18 @@ movements_open = [
     "sub_saharan_africa",
     "remaining_asia_pacific",
 ]
+
+# What a region's businesses pay on operating income where it isn't the country's rate (ADR471 G3). A household in
+# Africa south of the Sahara spends its whole wage on what it needs, and a tax comes after needs (ADR313 O8), so its
+# wage tax collects next to nothing and its government took 10 of every 100 dollars of output against the 15.8 that
+# its real governments take. The rate below isn't a published one: it is the one that brings in 15.8 of every 100
+# dollars of the region's wages and profits over 52 periods of the game with nobody acting.
+[[abroad.tax]]
+region = "sub_saharan_africa"
+evidence_class = "Derived"
+operating_income_tax_bps = 4580
+share_of_output_bps = 1580
+share_source = "OECD, Revenue Statistics in Africa 2026: tax-to-GDP ratio, unweighted average of 39 African countries, 2024, 15.8 per cent (countries of North Africa among them)"
 
 # The ownership claims across a border.
 # Data: BEA direct investment positions on a historical-cost basis, 2024, millions of dollars, fetched from
@@ -720,7 +733,7 @@ share_bps = 10
 
 # What the United States pays people in its dependencies out of the country's fund (ADR403), whole dollars a year by
 # UN M49 code: 016 American Samoa, 316 Guam, 580 Northern Mariana Islands, 630 Puerto Rico, 850 US Virgin Islands.
-# The Minor Outlying Islands (581) have no program. The opening turns each sum into an amount a person a period.
+# Nobody lives in the Minor Outlying Islands (581). The opening turns each sum into an amount a person a period.
 #
 # Food aid. Three dependencies get a fixed yearly grant (Nutrition Assistance Program), read at fna.usda.gov on
 # 2026-12-23: Puerto Rico 2,922,936,000 and the Northern Marianas 34,812,000 (fiscal 2025), American Samoa

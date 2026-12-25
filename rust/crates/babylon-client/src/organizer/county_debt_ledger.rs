@@ -55,7 +55,7 @@ pub(super) fn lines(ledger: &CountyDebtLedger) -> String {
     );
     let _ = write!(
         text,
-        "\nRoom to borrow · {} (bound: {} periods of receipts, {}, less what it owes)",
+        "\nRoom to borrow · {} (bound: {} periods of receipts at the last year's average, {}, less what it owes)",
         money(ledger.room_micros),
         ledger.bound_periods,
         money(ledger.bound_micros)

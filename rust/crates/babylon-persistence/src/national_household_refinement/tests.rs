@@ -431,8 +431,8 @@ fn assert_location_coverage(fixture: &NationalFixture) {
     );
     assert_eq!(
         dependencies.len(),
-        6,
-        "every bounded dependency participates"
+        5,
+        "every dependency with counted residents participates"
     );
     for child in &fixture.aid.children {
         assert!(

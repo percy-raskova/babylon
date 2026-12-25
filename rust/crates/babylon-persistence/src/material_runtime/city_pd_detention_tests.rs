@@ -758,6 +758,37 @@ fn the_opening_view_names_no_node_though_the_state_holds_its_root() {
         .contains("state_nodes_used"));
 }
 
+/// The full view as City PD decides to detain `supporter`: what it weighed, and its choice among what it could have
+/// done.
+fn assert_page_of_the_detention(
+    session: &Session,
+    supporter: OrganizationMemberId,
+    pending: &PendingDetention,
+    price: EventCost,
+) {
+    let page = contradictions_of(session);
+    assert_eq!(page.documented, pending.ranking);
+    assert!(page.owners.is_empty(), "no call stands");
+    let city = &page.sheets[0];
+    assert_eq!(city.actor, SheetActor::Force(ForceKind::CityPd));
+    assert_eq!(city.options[0].act, SheetAct::Wait);
+    let chosen: Vec<_> = city.options.iter().filter(|row| row.chosen).collect();
+    let [chosen] = chosen.as_slice() else {
+        panic!("one act is chosen: {city:?}");
+    };
+    assert_eq!(
+        (chosen.act, chosen.price, chosen.barred),
+        (
+            SheetAct::Detain {
+                member: supporter.to_bytes()
+            },
+            Some(price),
+            None
+        )
+    );
+    assert_eq!(page.police, None, "this campaign keeps no class bodies");
+}
+
 #[test]
 #[allow(
     clippy::too_many_lines,
@@ -906,27 +937,7 @@ fn city_pd_watches_a_member_a_captured_record_names_then_detains_after_a_second_
     let row = pending.ranking[0];
     assert_eq!(row.participant_id, supporter.to_bytes());
     assert_eq!((row.new_ties, row.new_acts), (1, 2));
-    let page = contradictions_of(&session);
-    assert_eq!(page.documented, pending.ranking);
-    assert!(page.owners.is_empty(), "no call stands");
-    let city = &page.sheets[0];
-    assert_eq!(city.actor, SheetActor::Force(ForceKind::CityPd));
-    assert_eq!(city.options[0].act, SheetAct::Wait);
-    let chosen: Vec<_> = city.options.iter().filter(|row| row.chosen).collect();
-    let [chosen] = chosen.as_slice() else {
-        panic!("one act is chosen: {city:?}");
-    };
-    assert_eq!(
-        (chosen.act, chosen.price, chosen.barred),
-        (
-            SheetAct::Detain {
-                member: supporter.to_bytes()
-            },
-            Some(record.terms.price),
-            None
-        )
-    );
-    assert_eq!(page.police, None, "this campaign keeps no class bodies");
+    assert_page_of_the_detention(&session, supporter, pending, record.terms.price);
 
     // The detention begins the period after, and the member's ties go cold from that period.
     let began = last_watch + 2;

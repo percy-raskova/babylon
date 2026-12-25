@@ -1215,6 +1215,8 @@ impl Plugin for OrganizerPlugin {
         super::contact_tips::install(app);
         super::doctrine_tips::install(app);
         super::prisons::install_tips(app);
+        super::tenant_cards::install_tips(app);
+        super::land_cards::install_tips(app);
     }
 }
 

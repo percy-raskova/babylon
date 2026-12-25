@@ -170,7 +170,7 @@ fn campaign_switch_installs_known_geography_and_preserves_admitted_wayne_selecti
         world
             .query::<&Text>()
             .iter(world)
-            .filter(|text| text.0.contains("relocated inset"))
+            .filter(|text| text.0.contains("out of its place"))
             .count(),
         2
     );

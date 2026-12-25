@@ -563,6 +563,7 @@ fn stepped(
         quantity_per_batch: crate::ground::hours(
             quantity_per_batch,
             crate::ground::factor(position, row.process_id),
+            row.process_id,
         )?,
         ..row.clone()
     })

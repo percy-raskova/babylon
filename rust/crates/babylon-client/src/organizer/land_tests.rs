@@ -2,7 +2,7 @@
 use super::super::{tests, ActionButton, OrganizerAction};
 use crate::navigation::support;
 use crate::observer::ObserverSession;
-use crate::organizer::{land, OrganizerClient, OrganizerInspector};
+use crate::organizer::{land, land_cards, OrganizerClient, OrganizerInspector};
 use babylon_persistence::runtime_session::{LandPage, LandPlace};
 use babylon_practice_contract::{
     OrganizerChoice, OrganizerCommonLand, OrganizerMemberHours, OrganizerRefusal,
@@ -46,8 +46,8 @@ fn the_soil_is_news_once_a_year() {
     }
     assert_eq!(
         land::news(&page(26)).expect("the year's news"),
-        "THE LAND, AT THE YEAR'S END. This country's fields lost 2,570,000 tons of soil in the period, and \
-         1,000,000 tons can form in that time. The same food takes 4.9% more work than on the day we began.\n\
+        "THE LAND, AT THE YEAR'S END. This country's fields lost 2.6 million tons of soil in the period, and \
+         1 million tons can form in that time. The same food takes 4.9% more work than on the day we began.\n\
          The food it bought abroad cost other people 10 million tons of theirs.\n\
          The most worn is New Mexico, with 75.0% of its soil left."
     );
@@ -75,11 +75,15 @@ fn fixture(land: Option<LandPage>) -> App {
 }
 
 fn offered(app: &mut App) -> bool {
+    shows(app, LAND)
+}
+
+fn shows(app: &mut App, action: OrganizerAction) -> bool {
     let world = app.world_mut();
     world
         .query::<(&ActionButton, &Node)>()
         .iter(world)
-        .any(|(button, node)| button.0 == LAND && node.display != Display::None)
+        .any(|(button, node)| button.0 == action && node.display != Display::None)
 }
 
 #[test]
@@ -95,19 +99,64 @@ fn the_board_opens_the_reading_where_farms_stand_on_land() {
         support::position(&app).inspector(),
         OrganizerInspector::Land
     );
-    let world = app.world();
-    let text = land::reading(
-        world.resource::<OrganizerClient>(),
-        world.resource::<ObserverSession>(),
-    );
-    assert!(text.starts_with(land::QUESTION), "{text}");
-    for line in [
-        "PERIOD 3\nThis country's fields lost",
-        "THE MOST WORN HERE\nNew Mexico · 75.0% of its soil left · lost 2,300,000 tons · food takes 9.1% more work\nMichigan",
-        "THE LAND ABROAD\nLatin America and the Caribbean · 90.0% of its soil left · lost 40 million tons, which takes 6 years to form, 25.0% of it to feed this country",
+    for action in [
+        OrganizerAction::ArchiveWorkplace,
+        OrganizerAction::ArchiveOrganization,
+        OrganizerAction::OpenOrganizationWiki,
     ] {
-        assert!(text.contains(line), "{line} is in:\n{text}");
+        assert!(!shows(&mut app, action), "{action:?} stands under a board");
     }
+    let (words, orders) = told(&app);
+    assert_eq!(orders, []);
+    assert!(
+        words[0].starts_with("This country's fields lost "),
+        "{words:#?}"
+    );
+    assert_eq!(
+        words[1..],
+        [
+            "Michigan, where we are: 98.0% of its soil is left. Its fields lost 270,000 tons in the period. The same food takes 0.7% more work.",
+            "New Mexico: 75.0% of its soil is left. Its fields lost 2.3 million tons in the period. The same food takes 9.1% more work.",
+            "Latin America and the Caribbean: 90.0% of its soil is left. Its fields lost 40 million tons in the period. That takes 6 years to form. 25.0% of that was lost to feed this country. The same food takes 3.6% more work.",
+        ]
+    );
+    let text = land::reading(
+        app.world().resource::<OrganizerClient>(),
+        app.world().resource::<ObserverSession>(),
+    );
+    assert!(
+        text.contains(
+            "The food this country bought abroad cost other people 10 million tons of their soil."
+        ),
+        "{text}"
+    );
+}
+
+#[test]
+fn land_that_has_not_worn_is_not_called_the_most_worn() {
+    let mut whole = page(3);
+    for place in &mut whole.places {
+        place.soil_ppb = 1_000_000_000;
+        place.hours_factor_ppb = 1_000_000_000;
+        place.tons_lost = 0;
+        place.tons_lost_for_others = 0;
+    }
+    let (words, _) = told(&fixture(Some(whole)));
+    assert_eq!(
+        words,
+        [
+            "This country's fields lost no soil in the period.",
+            "Michigan, where we are: All of its soil is left. Its fields lost no soil in the period.",
+        ]
+    );
+}
+
+fn told(app: &App) -> (Vec<String>, Vec<OrganizerChoice>) {
+    land_cards::told(
+        app.world().resource::<OrganizerClient>(),
+        app.world().resource::<ObserverSession>(),
+    )
+    .expect("a board of land")
 }
 
 /// The fixture on its land board, with what the organization knows of its common land.
@@ -125,24 +174,6 @@ fn tended(common_land: OrganizerCommonLand, page: LandPage) -> App {
     app
 }
 
-fn read(app: &App) -> String {
-    land::reading(
-        app.world().resource::<OrganizerClient>(),
-        app.world().resource::<ObserverSession>(),
-    )
-}
-
-/// The labels and acts that the board shows, in order.
-fn shown(app: &App) -> Vec<(String, Option<OrganizerChoice>)> {
-    land::controls(
-        app.world().resource::<OrganizerClient>(),
-        app.world().resource::<ObserverSession>(),
-    )
-    .into_iter()
-    .map(|control| (control.label, control.choice))
-    .collect()
-}
-
 const fn send(to: OrganizerMemberHours) -> OrganizerChoice {
     OrganizerChoice::SendMembers { to }
 }
@@ -154,15 +185,12 @@ fn the_board_sends_members_to_common_land_and_brings_them_back() {
         hours: 0,
         members: true,
     };
-    let app = tended(ready, page(3));
+    let (words, orders) = told(&tended(ready, page(3)));
+    assert_eq!(orders, [send(OrganizerMemberHours::CommonLand)]);
     assert_eq!(
-        shown(&app),
-        [(
-            "Send the members to tend common land · a standing order, no hours".to_owned(),
-            Some(send(OrganizerMemberHours::CommonLand))
-        )]
+        words[1],
+        "Common land: Our members could tend it. That saves soil and feeds neighbors who go without."
     );
-    assert!(read(&app).contains("COMMON LAND\nOur members could tend common land."));
 
     let ordered = OrganizerCommonLand {
         ordered: true,
@@ -173,43 +201,44 @@ fn the_board_sends_members_to_common_land_and_brings_them_back() {
     harvest.places[0].common_food = 114;
     harvest.places[0].tons_kept = 75;
     harvest.places[0].acres_kept = 360;
-    let app = tended(ordered, harvest);
+    let (words, orders) = told(&tended(ordered, harvest));
+    assert_eq!(orders, [send(OrganizerMemberHours::Workplaces)]);
     assert_eq!(
-        shown(&app),
-        [(
-            "Bring the members back to their workplaces · a standing order, no hours".to_owned(),
-            Some(send(OrganizerMemberHours::Workplaces))
-        )]
+        words[1],
+        "Common land: Our members tend it until we bring them back. They gave it 1,240 hours. What they save and grow shows within two periods. They kept 360 acres in Michigan from wearing and saved 75 tons of soil. They grew 114 units of food, for neighbors who would have gone without."
     );
-    let text = read(&app);
-    for line in [
-        "COMMON LAND\nOur members tend common land. That order stands until we bring them back.\nThey gave it 1,240 hours in the period.",
-        "In the period their work kept 360 acres in Michigan from wearing and saved 75 tons of soil, where its fields lost 270,000 tons. It grew 114 units of food, which went first to neighbors who would have gone without.",
-    ] {
-        assert!(text.contains(line), "{line} is in:\n{text}");
-    }
 }
 
 #[test]
 fn an_organization_with_nobody_to_send_is_told_so_and_a_country_without_land_offers_nothing() {
-    let app = tended(
+    let (words, orders) = told(&tended(
         OrganizerCommonLand {
             ordered: false,
             hours: 0,
             members: false,
         },
         page(3),
+    ));
+    assert_eq!(orders, []);
+    assert!(
+        words[1].ends_with(super::super::presentation::refusal(
+            OrganizerRefusal::NoMemberToName
+        )),
+        "{words:#?}"
     );
-    let [(label, _)] = &shown(&app)[..] else {
-        panic!("one control");
-    };
-    assert!(label.ends_with(&format!(
-        "REFUSED: {}",
-        super::super::presentation::refusal(OrganizerRefusal::NoMemberToName)
-    )));
-    assert!(read(&app).contains("We have nobody to send yet."));
 
-    let bare = fixture(Some(page(3)));
-    assert_eq!(shown(&bare), []);
-    assert!(!read(&bare).contains("COMMON LAND"));
+    let (words, orders) = told(&fixture(Some(page(3))));
+    assert_eq!(orders, []);
+    assert!(!words.iter().any(|card| card.starts_with("Common land")));
+}
+
+#[test]
+fn soil_that_has_worn_a_little_is_not_called_whole() {
+    let mut worn = page(3);
+    worn.places[0].soil_ppb = 999_990_000;
+    let (words, _) = told(&fixture(Some(worn)));
+    assert!(
+        words[1].starts_with("Michigan, where we are: Nearly all of its soil is left."),
+        "{words:#?}"
+    );
 }

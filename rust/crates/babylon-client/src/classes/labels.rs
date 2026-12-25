@@ -61,7 +61,7 @@ const PLATE_TITLE: &str = "The body of Wayne County";
 /// The words of the key that turns the plate to its next side.
 const TURN_LABEL: &str = "Where they stand [G]";
 /// The line over the words that stand in place of the graph.
-pub(super) const MISSING_KIND: &str = "Class hypergraph · Wayne County";
+pub(super) const MISSING_KIND: &str = "The classes of Wayne County";
 /// The gap between the foot of a node and the top of its label, in window pixels.
 const LABEL_DROP: f32 = 3.0;
 /// How near the pointer must be to the centre of a node to pin its label, in window pixels.

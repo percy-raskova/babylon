@@ -4,7 +4,7 @@
 //! row, the row count, the body bytes and the SHA-256 of the row frames that kind would emit in
 //! the graph family of `committed_material_tick_v3`. The digests bind the period's envelope
 //! without the rows. Only the tail and the period before it keep the whole graph, as one zstd
-//! keyframe of the stable graph state's canonical bytes; every period keeps its node rows.
+//! keyframe of the stable graph state's stored bytes; every period keeps its node rows.
 use std::cmp::Ordering;
 use std::collections::TryReserveError;
 
@@ -12,6 +12,7 @@ use babylon_graph::stable_state::{
     StableGraphNodeCurrencyRow, StableGraphNodeF64Row, StableGraphNodeRow, StableGraphState,
     StableGraphStateRows, MAX_STABLE_GRAPH_STATE_BYTES,
 };
+use babylon_kernel::content_digest;
 use sha2::{Digest as _, Sha256};
 
 use crate::committed_tick_envelope::CommittedTickRow;
@@ -22,8 +23,9 @@ use crate::storage_compression::{self, StorageCompressionError};
 /// The nine kinds of v1 graph row, in tag order.
 pub(crate) const GRAPH_COMPONENT_COUNT: usize = 9;
 
-/// The one keyframe codec: a single zstd frame of the canonical stable graph state.
-pub(crate) const KEYFRAME_CODEC_ZSTD: i16 = 1;
+/// The one keyframe codec: a single zstd frame of the stable graph state's stored form. Codec 1,
+/// a frame of the identity's canonical bytes, went with the layout that wrote it (ADR467).
+pub(crate) const KEYFRAME_CODEC_ZSTD: i16 = 2;
 
 /// Designed (Amendment AO): level 3 keeps a class-game keyframe near a second of compression
 /// work; level 9 bought a few percent more for several times the time.
@@ -244,7 +246,7 @@ pub(crate) enum KeyframeRefusal {
     Frame,
     /// The keyframe does not name the bytes the period's checkpoint names.
     Reference,
-    /// The bytes are not a canonical stable graph state of the campaign's scope.
+    /// The bytes are not a stored stable graph state of the campaign's scope.
     Graph,
     /// The decoded graph's component digests differ from the period's stored digests.
     Digests,
@@ -260,7 +262,7 @@ pub(crate) struct GraphKeyframe {
 
 impl GraphKeyframe {
     pub(crate) fn compose(graph: &StableGraphState) -> Result<Self, StorageCompressionError> {
-        let bytes = graph.canonical_bytes();
+        let bytes = graph.stored_bytes();
         let frame = storage_compression::compress_exact_at(
             bytes,
             MAX_STABLE_GRAPH_STATE_BYTES,
@@ -269,7 +271,7 @@ impl GraphKeyframe {
         Ok(Self {
             decoded_length: i64::try_from(bytes.len())
                 .map_err(|_| storage_compression::StorageCompressionError::LengthLimit)?,
-            decoded_sha256: graph.digest().into_bytes(),
+            decoded_sha256: content_digest::sha256_of(bytes),
             frame,
         })
     }
@@ -333,7 +335,7 @@ impl StoredKeyframe {
         .map_err(|_| KeyframeRefusal::Frame)?;
         drop(self.frame);
         let graph = StableGraphState::decode(&bytes).map_err(|_| KeyframeRefusal::Graph)?;
-        if graph.scenario_scope() != scope || graph.digest().as_bytes() != &reference.sha256 {
+        if graph.scenario_scope() != scope {
             return Err(KeyframeRefusal::Graph);
         }
         Ok(graph)

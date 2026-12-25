@@ -534,6 +534,7 @@ fn wayne_config() -> OrganizerConfig {
         })
         .collect();
     OrganizerConfig {
+        prisons: None,
         doctrine: None,
         election: None,
         agitation: None,

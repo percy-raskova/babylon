@@ -161,6 +161,11 @@ ADR465_the_game_plays_on_a_sixteen_gigabyte_computer:
     every row of the money, labor and company records is the same but for the
     hash of the save's own schema. A game opened again at period 5 went on
     from its stored records.
+    In the game's own window, with the full view open and drawn without a
+    graphics card, all parts held 11.1 GB at the most. Turn 8's records were
+    stored 57 seconds after it closed, before the view was. The view took 160
+    seconds, where it took 95 with nothing beside it: the records, the view
+    and the drawing share four cores.
     The live test money_journal_retains_thirteen_periods holds what a game
     stores to the publisher's own rows.
   related:

@@ -622,6 +622,17 @@ fn stable_state<G: GraphSubstrate + CanonicalState>(value: &StateFixture<G>) -> 
         .expect("the fixture graph encodes its stable state")
 }
 
+/// The bytes the state's digest covers, checked against the digest.
+fn identity(state: &StableGraphState) -> Vec<u8> {
+    let bytes = state.identity_bytes().expect("the identity is written out");
+    assert_eq!(
+        state.digest().into_bytes(),
+        babylon_kernel::content_digest::sha256_of(&bytes),
+        "the digest is the SHA-256 of the identity's bytes"
+    );
+    bytes
+}
+
 /// The eight-section fixture's pinned bytes, shared by the two tests that pin them.
 fn eight_section_pinned_bytes() -> Vec<u8> {
     [
@@ -682,7 +693,7 @@ fn stable_graph_state_eight_sections_and_scalar_bytes_are_exact() {
     let value = state_fixture::<MemoryGraph>(false);
     let expected = eight_section_pinned_bytes();
 
-    assert_eq!(stable_state(&value).canonical_bytes(), expected);
+    assert_eq!(identity(&stable_state(&value)), expected);
 }
 
 #[test]
@@ -723,7 +734,7 @@ fn stable_graph_state_writes_every_empty_section() {
         &0_u32.to_be_bytes(),
     ]
     .concat();
-    assert_eq!(state.canonical_bytes(), expected);
+    assert_eq!(identity(&state), expected);
 }
 
 #[test]
@@ -743,10 +754,7 @@ fn stable_graph_state_ignores_substrate_and_runtime_handle_allocation() {
     );
     let memory_state = stable_state(&memory);
     let hypergraph_state = stable_state(&hypergraph);
-    assert_eq!(
-        memory_state.canonical_bytes(),
-        hypergraph_state.canonical_bytes()
-    );
+    assert_eq!(identity(&memory_state), identity(&hypergraph_state));
     assert_eq!(memory_state.digest(), hypergraph_state.digest());
 }
 
@@ -955,14 +963,11 @@ fn a_membership_free_stable_graph_keeps_its_bytes() {
         &0.25_f64.to_bits().to_be_bytes(),
     ]
     .concat();
-    assert!(state.canonical_bytes().ends_with(&tail));
+    assert!(identity(&state).ends_with(&tail));
     // And the bytes are the pinned array of the eight-section test, whole.
-    assert_eq!(
-        state.canonical_bytes(),
-        eight_section_pinned_bytes().as_slice()
-    );
+    assert_eq!(identity(&state), eight_section_pinned_bytes());
     let decoded =
-        StableGraphState::decode(state.canonical_bytes()).expect("a membership-free state decodes");
+        StableGraphState::decode(state.stored_bytes()).expect("a membership-free state decodes");
     assert_eq!(decoded, state);
 }
 
@@ -996,7 +1001,7 @@ fn the_ninth_section_is_pinned_byte_for_byte() {
         &2.5_f64.to_bits().to_be_bytes(),
     ]
     .concat();
-    assert!(state.canonical_bytes().ends_with(&tail));
+    assert!(identity(&state).ends_with(&tail));
     assert_eq!(
         state.rows().membership_f64(),
         &[(
@@ -1014,7 +1019,7 @@ fn membership_values_round_trip_through_stable_bytes_and_restore() {
     let (_, state) = membership_state(&source);
     assert_eq!(state.rows().membership_f64().len(), 3);
     let decoded =
-        StableGraphState::decode(state.canonical_bytes()).expect("the encoded state decodes");
+        StableGraphState::decode(state.stored_bytes()).expect("the encoded state decodes");
     assert_eq!(decoded, state);
 
     let mut target = membership_store(false);
@@ -1032,7 +1037,7 @@ fn membership_values_round_trip_through_stable_bytes_and_restore() {
         source.graph.state_hash().expect("the source store hashes"),
     );
     let (_, again) = membership_state(&target);
-    assert_eq!(again.canonical_bytes(), state.canonical_bytes());
+    assert_eq!(identity(&again), identity(&state));
 }
 
 #[test]
@@ -1091,9 +1096,9 @@ fn membership_amounts_round_trip_through_stable_bytes_and_restore_and_clear() {
         &9_i128.to_be_bytes(),
     ]
     .concat();
-    assert!(state.canonical_bytes().ends_with(&tail));
+    assert!(identity(&state).ends_with(&tail));
     let decoded =
-        StableGraphState::decode(state.canonical_bytes()).expect("the encoded state decodes");
+        StableGraphState::decode(state.stored_bytes()).expect("the encoded state decodes");
     assert_eq!(decoded, state);
 
     let mut target = membership_store(false);
@@ -1117,7 +1122,7 @@ fn membership_amounts_round_trip_through_stable_bytes_and_restore_and_clear() {
         Ok(wages)
     );
     let (_, again) = membership_state(&target);
-    assert_eq!(again.canonical_bytes(), state.canonical_bytes());
+    assert_eq!(identity(&again), identity(&state));
 
     // A restore from a source with no amount leaves none in the live store.
     target

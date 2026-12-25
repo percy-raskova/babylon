@@ -17,8 +17,8 @@ use super::nonnegative_decimal_i128;
 use super::StrikeLine;
 use super::{
     OrganizerConfig, OrganizerError, OrganizerInvestigatedWorkplace, OrganizerPeriodJournal,
-    OrganizerPeriodJournalEntries, OrganizerRefusal, OrganizerState, OrganizerStrikeTerms,
-    OrganizerTimeUse,
+    OrganizerPeriodJournalEntries, OrganizerPrisonWork, OrganizerRefusal, OrganizerState,
+    OrganizerStrikeTerms, OrganizerTimeUse,
 };
 use crate::{
     AgendaItem, AgendaItemId, AgendaItemKey, BenefitKind, Detention, DetentionAgendaItem,
@@ -52,6 +52,10 @@ pub struct OrganizerOrganizationTerms {
     /// at their workplace. Nothing exactly where `member_contact_hours` is nothing.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub member_contact_cost_hours: u64,
+    /// The hours a period each member household of a slice gives to common land once the members are sent there
+    /// (ADR441). Nothing, and not written, where the campaign's country keeps no land of its farms.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub common_land_hours: u64,
 }
 
 #[allow(
@@ -112,6 +116,14 @@ pub struct OrganizerMemberContacts {
     /// nobody, rather than to the workplace (design B.6). Not written for the workplace.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub at_doors: bool,
+    /// The prison the hours went to, and whom there they were given (ADR452): they invite nobody at the workplace.
+    /// Not written for the workplace or for doors.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub at_prison: Option<OrganizerPrisonWork>,
+    /// Whether the hours went to common land instead (ADR441), where they save soil and grow food, and invite
+    /// nobody. Never with `at_doors`, and not written for the workplace.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub on_common_land: bool,
 }
 
 impl OrganizerMemberContacts {
@@ -726,6 +738,8 @@ pub(super) fn validate_terms(config: &OrganizerConfig) -> Result<(), OrganizerEr
         || terms.split_threshold == 0
         // Members' contact hours and the hours one household takes are written together.
         || (terms.member_contact_hours == 0) != (terms.member_contact_cost_hours == 0)
+        // Only members who can give hours to contacts have them to give to the land.
+        || (terms.common_land_hours > 0 && terms.member_contact_hours == 0)
     {
         return Err(OrganizerError::InvalidConfig);
     }
@@ -998,6 +1012,12 @@ fn member_contacts_valid(
         let valid = terms.member_contact_cost_hours > 0
             && row.receipt_id != [0; 32]
             && row.households_reached > 0
+            && [row.at_doors, row.at_prison.is_some(), row.on_common_land]
+                .into_iter()
+                .filter(|elsewhere| *elsewhere)
+                .count()
+                <= 1
+            && (terms.common_land_hours > 0 || !row.on_common_land)
             && ordered
             && row.hours_given()
                 == row

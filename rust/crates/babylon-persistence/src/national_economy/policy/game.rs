@@ -3,7 +3,7 @@ use crate::national_economy::companies::CompanyPolicy;
 use crate::national_economy::grain::NationalGrainError;
 use crate::national_economy::grain::NationalGrainPolicy;
 
-use super::{admission, GameHomesPolicy};
+use super::{admission, GameHomesPolicy, GameLand};
 use babylon_practice_contract::OrganizerSharingBasis;
 use babylon_practice_contract::{BodyTerms, CountyElectionCalendar, PartyTerms};
 
@@ -117,6 +117,10 @@ pub struct NationalGamePolicy {
     /// Who holds the regions abroad and what their movements open with (`[abroad.politics]`, ADR392). `None` when
     /// absent: every region is held by its own owners, no movement is open, and none breaks away.
     pub abroad_politics: Option<GameAbroadPolitics>,
+    /// Each place's farmland and what working it does (`[land]`, ADR440). `None` when absent: no soil wears.
+    pub land: Option<GameLand>,
+    /// The jails and prisons (`[prisons]`, ADR450). `None` when absent: nobody is held.
+    pub prisons: Option<GamePrisons>,
     /// Credit between accounts (`[credit]`, PER-393); every instrument off when absent.
     pub credit: GameCreditPolicy,
     /// Whether the opening asks for the adjusted economy (`[economy_adjustment]`, PER-371): the seven
@@ -293,6 +297,82 @@ pub struct GameAbroadPolitics {
     pub opening_members_per_million: u32,
     /// The regions held by rulers on a cut, each with whether a movement opens in it (ADR334 V5).
     pub rulers_on_a_cut: BTreeMap<ForeignCounterpart, bool>,
+}
+
+/// The `[prisons]` table (ADR450, ADR451): the prices of organizing inside and of the force against it, and each
+/// jail and prison, in the order of their codes from 1.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GamePrisons {
+    pub prices: GamePrisonPrices,
+    pub places: Vec<GamePrison>,
+}
+
+/// What organizing inside and breaking it up take, in hours, persons, periods and parts of 10,000.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GamePrisonPrices {
+    /// The hours a period of one officer's post.
+    pub post_hours: u16,
+    /// The hours a period that an organized person or a family gives.
+    pub member_hours: u16,
+    /// Those an organized person gives while the people held hold the prison.
+    pub rising_hours: u16,
+    /// The hours that one person takes to win over.
+    pub recruit_hours: u16,
+    /// The officers' hours that breaking up one person's organizing takes.
+    pub search_hours: u16,
+    /// The part of the officers' hours that goes to it.
+    pub search_bps: u16,
+    /// The hours of an officer's shift, and of a family's day outside.
+    pub shift_hours: u16,
+    /// The people that one officer can hold by force.
+    pub control_capacity: u16,
+    /// The part of the people held that holds a prison.
+    pub hold_bps: u16,
+    /// The periods past the first that half can hold with too few outside.
+    pub hold_periods: u16,
+    /// The periods that a settlement holds for.
+    pub terms_periods: u16,
+    /// The part of the people held who are organized at the opening, and of those who come in from outside.
+    pub organized_bps: u16,
+    /// The part of the people arrested who were out of work, at the opening.
+    pub workless_bps: u16,
+    /// The part of the people held whose family still visits.
+    pub visited_bps: u16,
+    /// The part of those who rose who die when the State retakes a prison.
+    pub death_bps: u16,
+}
+
+/// Whose a prison is: a county's jail or a state's prison.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GamePrisonKind {
+    /// A county's jail: it takes people in from the street and sends part of them on to prison.
+    Jail {
+        /// The people it takes in a period at the opening.
+        intake_per_period: u64,
+        /// Of those who leave it, the part who go on to prison.
+        sent_bps: u16,
+        /// The people other counties' courts and parole send to prison, for each 10,000 of the jail's own.
+        elsewhere_bps: u32,
+    },
+    /// A state's prison, with what the State gives it in a year, in dollars.
+    StatePrison { year_dollars: u64 },
+}
+
+/// One jail or prison at the opening.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GamePrison {
+    pub key: String,
+    pub name: String,
+    pub county: CountyGeoid,
+    pub kind: GamePrisonKind,
+    /// The people held.
+    pub held: u64,
+    /// The officers' posts, and those filled.
+    pub posts: u64,
+    pub officers: u64,
+    /// Of the people held, the part who leave in a period.
+    pub leave_bps: u16,
 }
 
 /// The periphery technique of PER-378: two techniques a trade, the core's and the periphery's.

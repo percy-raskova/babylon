@@ -1247,7 +1247,7 @@ CREATE INDEX graph_vector_exact_access_v1 ON babylon_state.graph_node_vector_v1 
 CREATE TABLE babylon_state.graph_node_manifest_v1 (
  campaign_id uuid NOT NULL, resolve_tick bigint NOT NULL CHECK(resolve_tick>=1),
  node_count bigint NOT NULL CHECK(node_count BETWEEN 0 AND 262144),
- f64_count bigint NOT NULL CHECK(f64_count BETWEEN 0 AND 524288),
+ f64_count bigint NOT NULL CHECK(f64_count BETWEEN 0 AND 1048576),
  node_chunks bigint NOT NULL CHECK(node_chunks>=0), f64_chunks bigint NOT NULL CHECK(f64_chunks>=0),
  PRIMARY KEY(campaign_id,resolve_tick),
  FOREIGN KEY(campaign_id,resolve_tick) REFERENCES babylon_state.tick_commit DEFERRABLE INITIALLY DEFERRED
@@ -1430,7 +1430,7 @@ END $$;
 CREATE CONSTRAINT TRIGGER graph_node_marker_complete_v1 AFTER INSERT ON babylon_state.tick_commit DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION babylon_state.graph_node_marker_complete_v1();
 -- committed_material_tick_v4: every period keeps the nine component digests of its stable
 -- graph (row count, body bytes and SHA-256 of the v1 graph rows of each kind); only the tail
--- and the period before it keep the whole graph, as one zstd keyframe of its canonical bytes.
+-- and the period before it keep the whole graph, as one zstd keyframe of its stored form.
 -- Committing period T deletes the keyframes older than T-1 in the marker's transaction.
 CREATE TABLE babylon_state.graph_component_digest_v1 (
     campaign_id uuid NOT NULL,
@@ -1445,7 +1445,7 @@ CREATE TABLE babylon_state.graph_component_digest_v1 (
 CREATE TABLE babylon_state.graph_keyframe_v1 (
     campaign_id uuid NOT NULL,
     resolve_tick bigint NOT NULL CHECK (resolve_tick >= 1),
-    codec smallint NOT NULL CHECK (codec = 1),
+    codec smallint NOT NULL CHECK (codec = 2),
     decoded_length bigint NOT NULL CHECK (decoded_length BETWEEN 0 AND 134217728),
     decoded_sha256 bytea NOT NULL CHECK (octet_length(decoded_sha256) = 32),
     frame bytea NOT NULL CHECK (octet_length(frame) BETWEEN 1 AND 135266304),

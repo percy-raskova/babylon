@@ -20,9 +20,9 @@ use crate::{
     CapacityRow, CorridorCapacity, CorridorId, EquipmentDefinitionId, EquipmentPosition,
     FreightLotId, GoodId, IndustryFrontier, InputOutputCoefficient, InventoryRow, LaborCapacityRow,
     LaborCoefficient, MaterialCircuitError, MaterialCircuitState, OrderAccessMode, OrderId,
-    OrderRow, ProcessId, ProcessOutput, ProcessTechnique, ProductionCommitment, RouteId,
-    RouteStage, RouteStageCapacity, RoutedFreightLot, SiteId, SiteLogisticsNode, SupplierRoute,
-    UnitId, MAX_MATERIAL_CIRCUIT_ROWS,
+    OrderRow, ProcessGround, ProcessId, ProcessOutput, ProcessTechnique, ProductionCommitment,
+    RouteId, RouteStage, RouteStageCapacity, RoutedFreightLot, SiteId, SiteLogisticsNode,
+    SupplierRoute, UnitId, MAX_MATERIAL_CIRCUIT_ROWS,
 };
 use babylon_kernel::content_digest;
 
@@ -74,7 +74,9 @@ fn state_version(state: &MaterialCircuitState) -> u16 {
         bills,
         techniques: {
             let position = &state.capacity_reservations.equipment;
-            !position.techniques.is_empty() || !position.frontiers.is_empty()
+            !position.techniques.is_empty()
+                || !position.frontiers.is_empty()
+                || !position.grounds.is_empty()
         },
     });
     if debt {
@@ -715,12 +717,16 @@ fn encode_canonical_state(
 /// The rows of the processes' techniques and the industries' frontiers as the frame's last tail, only where there
 /// are any (PER-388): the count of techniques as u32, then each row's process, step as u16, pending as u8, machine
 /// factor as u64 and pending machine factor as u64; then the count of frontiers as u32 and each row's definition,
-/// open steps as u16 and machines built since the last opening as u64.
+/// open steps as u16 and machines built since the last opening as u64; then the count of grounds as u32 (ADR440)
+/// and each row's process and hours factor as u64.
 fn append_techniques(
     output: &mut Vec<u8>,
     position: &EquipmentPosition,
 ) -> Result<(), MaterialCircuitError> {
-    if position.techniques.is_empty() && position.frontiers.is_empty() {
+    if position.techniques.is_empty()
+        && position.frontiers.is_empty()
+        && position.grounds.is_empty()
+    {
         return Ok(());
     }
     append_rows(output, &position.techniques, |b, row| {
@@ -734,6 +740,10 @@ fn append_techniques(
         b.extend_from_slice(&row.definition_id.as_bytes());
         b.extend_from_slice(&row.open_steps.to_be_bytes());
         b.extend_from_slice(&row.built_since_open.to_be_bytes());
+    })?;
+    append_rows(output, &position.grounds, |b, row| {
+        b.extend_from_slice(&row.process_id.as_bytes());
+        b.extend_from_slice(&row.hours_factor_ppb.to_be_bytes());
     })
 }
 
@@ -763,6 +773,15 @@ fn decode_frontiers(
             definition_id: EquipmentDefinitionId::from_bytes(bytes.array()?),
             open_steps: bytes.u16()?,
             built_since_open: bytes.u64()?,
+        })
+    })
+}
+
+fn decode_grounds(cursor: &mut Cursor<'_>) -> Result<Vec<ProcessGround>, MaterialCircuitError> {
+    decode_rows(cursor, |bytes| {
+        Ok(ProcessGround {
+            process_id: ProcessId::from_bytes(bytes.array()?),
+            hours_factor_ppb: bytes.u64()?,
         })
     })
 }
@@ -867,6 +886,7 @@ pub fn decode_material_circuit_state_for_encoding(
     if techniques {
         state.capacity_reservations.equipment.techniques = decode_techniques(&mut cursor)?;
         state.capacity_reservations.equipment.frontiers = decode_frontiers(&mut cursor)?;
+        state.capacity_reservations.equipment.grounds = decode_grounds(&mut cursor)?;
     }
     if debt {
         let books = super::debt::decode(&mut cursor)?;

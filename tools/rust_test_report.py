@@ -42,6 +42,8 @@ DEV_INTEGRATION_TARGETS: Final = {
         "organizer_aid_replay",
         "organizer_aid_renewal",
         "probability_projection_contract",
+        # The national game's rules on a country small enough for every pull request.
+        "small_country",
     ),
     "babylon-persistence": (
         "persistence_semantic_vectors",
@@ -65,6 +67,7 @@ DEV_INTEGRATION_TARGETS: Final = {
         "national_household_units",
         "national_twelve_trades",
         "national_opening_census",
+        "national_homes_opening",
     ),
     "babylon-client": ("decision_surface_contract", "dynamic_linking_fence"),
 }

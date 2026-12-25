@@ -242,11 +242,6 @@ decisions:
     status: accepted
     date: '2026-12-24'
     file: ADR411_a_line_opens_only_when_it_has_work_to_do.yaml
-  ADR392_a_rule_cuts_a_region_off:
-    title: A region abroad breaks away once its people live better with their own movement than by going along, and imperial rent falls with its goods
-    status: accepted
-    date: '2026-12-23'
-    file: ADR392_a_rule_cuts_a_region_off.yaml
   ADR389_a_want_pays_at_most_twice_its_posted_cost:
     title: In the adjusted economy what a household spends on a comfort or a luxury grows as it gets dear, to twice its posted cost at most, so a market a little short is a little dear and does not take its buyers' spare money
     status: accepted

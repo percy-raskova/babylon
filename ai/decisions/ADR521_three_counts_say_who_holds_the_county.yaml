@@ -1,0 +1,70 @@
+ADR521_three_counts_say_who_holds_the_county:
+  status: accepted
+  date: '2026-12-24'
+  title: Three counts say who holds the organization's county, shown on the World map and changing nothing
+  issue: PER-428
+  evidence_class: Derived (each figure is read from the closed period; nothing is stored and no rule reads it)
+  authority:
+    - >-
+      Director, 2026-12-24: "also have to factor in, like, the political control
+      of territories ... who controls territories, where are your people
+      located", and "All three picks" on the design of the same day, whose
+      second and third steps are these counts.
+    - >-
+      Director, 2026-12-17, "Keep O÷R": the organization against its repression
+      is what the movement's survival is weighed by.
+    - ADR362 R7, by which an unpaid force can keep no node and detain no one.
+  context: |
+    Nothing in the game said who holds a place. The design settles it by three
+    counts, each of two amounts of one thing: who can walk in, who keeps people
+    alive, and who gets paid. The first two settle the place and the third
+    follows. The counts are to be seen for a while before any rule reads them.
+  decision: |
+    H1. WHO CAN WALK IN. The hours of police the county's own payment of its
+    force covered at the last opening (`state_tree_turn::force_budget_paid`),
+    against the hours the organization's members gave in the period that closed,
+    as the class orientation counts them (`Movement::read`, its O). So hours
+    struck under a call on the anti-imperialist line are among them.
+
+    H2. WHO FEEDS PEOPLE. The person-days of food that people of the county ate
+    in the period, less what the organization brought them or grew on common
+    land (ADR441), against what it brought or grew.
+
+    H3. WHO GETS PAID. The taxes collected from people of the county and the
+    rent its landlords collected, against the dues members paid and the rent of
+    homes on strike.
+
+    H4. THE HOLDER. The side with more leads a count. A side that leads the
+    first two holds the county; where they differ the county is split. A tie
+    stays with the order, which holds the county as a campaign opens. The page
+    keeps no holder: a tie between periods goes to whoever held the place only
+    once the counts take effect.
+
+    H5. WHAT IS SHOWN. The World map's county panel gives the holder, the three
+    counts with a bar each, and what they leave out. Before a period has closed
+    the second and third say that they are not known yet. Of every county but
+    the organization's the panel says that the game doesn't count it.
+
+    H6. WHAT THE GAME DOES NOT SAY, and the panel names it: the hours State
+    Police and federal agents spend in the county, since both forces are
+    Michigan's; the taxes of companies, since a company's workplaces are in many
+    counties; and who houses and cares for people.
+  alternatives_rejected:
+    - >-
+      A share of the State Police by population: a number nobody published,
+      where the design asks for none to be filled in.
+    - >-
+      A color on the map for the holder: one county of 3,144 would have one.
+      It comes with movements in other places.
+    - >-
+      The hours the police spent against the organization, the orientation's R,
+      as the order's side of H1. It measures what they did, not what they could.
+  consequences: |
+    No committed byte changes: the page is read from the register, the graph and
+    the closed period's receipts, which the runtime already keeps for the strike
+    fund. The hours of police stand at 564,640 in every period of the newest
+    long game to period 72, because the county's taxes hold. The count reads
+    what is paid, so it follows whatever the county does later.
+  verification: |
+    Tests in `organizer_runtime/holding.rs`, `money_wire_tests.rs` and the
+    client's `holding.rs`, and the installed window on a virtual display.

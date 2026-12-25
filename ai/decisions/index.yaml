@@ -220,6 +220,11 @@ decisions:
     status: accepted
     date: '2026-12-23'
     file: ADR410_the_game_is_played_on_the_organizers_table.yaml
+  ADR521_three_counts_say_who_holds_the_county:
+    title: Three counts say who holds the organization's county, shown on the World map and changing nothing
+    status: accepted
+    date: '2026-12-24'
+    file: ADR521_three_counts_say_who_holds_the_county.yaml
   ADR520_the_map_opens_a_state_and_goes_back:
     title: The World map shows the country by state, a press opens a state by county, and one step leads back
     status: accepted

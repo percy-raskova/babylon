@@ -76,9 +76,11 @@ ADR494_people_looking_for_work_are_one_list:
     people. It does not last: over all 15 periods Wayne has 3,300 fewer jobs from
     the first start and 1,100 more from the second.
 
-    The rows of the test economy recorded for the seekers' forms
-    (`tests/adjustment_bench/digests`) cannot say what this moves. The ones of
-    the form without seekers no longer reproduce either, and no check runs them.
+    The recorded rows of the test economy (`tests/adjustment_bench/digests`)
+    cannot say what this moves. No check runs them, and two sets were played
+    here: the closest form with seekers and the one without both had rows that
+    no longer reproduced before this ruling. With it four more rows with seekers
+    differ, as they should. They are not recorded again here.
   left_for_later: |
     Whether a workplace calls back the people it laid off a turn or two ago
     before anyone else. Many do. It would be a rule of its own, for the

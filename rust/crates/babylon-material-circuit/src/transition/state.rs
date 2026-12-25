@@ -2381,7 +2381,7 @@ fn close_with_rules(
     orders: Option<&PeriodOrders>,
 ) -> Result<ClosedMaterialPeriod, MaterialCircuitError> {
     let (previous, selections) = company;
-    let (.., limits, _grounds) = support;
+    let (.., limits, _grounds, _kept_at) = support;
     let mut portfolios = CompanyInvestment::prepare(catalog, opening, previous, selections)?;
     let mut close = close_support_parts(catalog, opening, support, &mut portfolios, orders)?;
     let next_period = following_period(&close.state)?;

@@ -254,13 +254,16 @@ fn percent(part: u64, whole: u64) -> String {
     format!("{}.{}%", tenths / 10, tenths % 10)
 }
 
-/// Tons in words: whole millions from ten of them up, else grouped.
+/// Tons in words: whole millions from ten of them up, millions to a tenth from one up, else grouped.
 fn tons(tons: u128) -> String {
-    if tons >= 10_000_000 {
+    if tons >= 9_950_000 {
         format!(
             "{} million tons",
             human_numbers::grouped((tons + 500_000) / 1_000_000)
         )
+    } else if tons >= 1_000_000 {
+        let tenths = (tons + 50_000) / 100_000;
+        format!("{}.{} million tons", tenths / 10, tenths % 10)
     } else {
         format!("{} tons", human_numbers::grouped(tons))
     }

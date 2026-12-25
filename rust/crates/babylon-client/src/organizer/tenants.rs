@@ -59,7 +59,7 @@ pub(super) const fn act_rule(
                 "The committee puts its rent aside from the next collection on.",
                 "Every landlord keeps some money in hand, so the more homes withhold, the sooner it runs out.",
                 "One that can no longer pay its lender gives way and cuts the rent.",
-                "One that owes nobody can wait for the court, which in the end orders the rent paid over.",
+                "After a few periods the court orders the rent paid over, so one that owes nobody, or has enough in hand, can wait for that.",
             ],
         ),
         OrganizerTenantActKind::Ended => (
@@ -295,7 +295,12 @@ fn strike_news(name: &str, row: &OrganizerLandlord) -> Option<String> {
                 human_numbers::currency_to_dollar(row.sitting_rent_micros)
             ),
             OrganizerRentStrikeEnd::Lost => format!(
-                "The rent strike at {name} was lost: the court gave the landlord the rent put aside."
+                "The rent strike at {name} was lost: the court gave the landlord the rent put aside. {}",
+                if row.mortgage_due_micros > 0 {
+                    "Until it ruled, the landlord could still pay its lender."
+                } else {
+                    "The landlord owes no lender, so it could wait for the ruling."
+                }
             ),
             OrganizerRentStrikeEnd::Ended => format!(
                 "The rent strike at {name} was ended, and the landlord has the rent put aside."

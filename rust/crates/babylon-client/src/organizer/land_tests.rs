@@ -46,8 +46,8 @@ fn the_soil_is_news_once_a_year() {
     }
     assert_eq!(
         land::news(&page(26)).expect("the year's news"),
-        "THE LAND, AT THE YEAR'S END. This country's fields lost 2,570,000 tons of soil in the period, and \
-         1,000,000 tons can form in that time. The same food takes 4.9% more work than on the day we began.\n\
+        "THE LAND, AT THE YEAR'S END. This country's fields lost 2.6 million tons of soil in the period, and \
+         1.0 million tons can form in that time. The same food takes 4.9% more work than on the day we began.\n\
          The food it bought abroad cost other people 10 million tons of theirs.\n\
          The most worn is New Mexico, with 75.0% of its soil left."
     );
@@ -103,7 +103,7 @@ fn the_board_opens_the_reading_where_farms_stand_on_land() {
     assert!(text.starts_with(land::QUESTION), "{text}");
     for line in [
         "PERIOD 3\nThis country's fields lost",
-        "THE MOST WORN HERE\nNew Mexico · 75.0% of its soil left · lost 2,300,000 tons · food takes 9.1% more work\nMichigan",
+        "THE MOST WORN HERE\nNew Mexico · 75.0% of its soil left · lost 2.3 million tons · food takes 9.1% more work\nMichigan",
         "THE LAND ABROAD\nLatin America and the Caribbean · 90.0% of its soil left · lost 40 million tons, which takes 6 years to form, 25.0% of it to feed this country",
     ] {
         assert!(text.contains(line), "{line} is in:\n{text}");

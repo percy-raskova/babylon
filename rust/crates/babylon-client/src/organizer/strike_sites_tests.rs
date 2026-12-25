@@ -19,7 +19,7 @@ use babylon_practice_contract::{
     OrganizerCountyWorkplace, OrganizerLandlord, OrganizerOutcome, OrganizerPartnerResponse,
     OrganizerPayCut, OrganizerPayCuts, OrganizerReceipt, OrganizerRefusal, OrganizerRentStrikeEnd,
     OrganizerStrikeAskForecast, OrganizerStrikeCall, OrganizerStrikeDeciderForecast,
-    OrganizerStrikeForecast, OrganizerStrikePeriodForecast, OrganizerStrikeTerms,
+    OrganizerStrikeForecast, OrganizerStrikePeriodForecast, OrganizerStrikeTerms, OrganizerView,
 };
 use bevy::prelude::*;
 
@@ -665,6 +665,28 @@ fn the_dispatch_tells_who_cut_pay_and_leads_to_the_board_that_answers_it() {
     );
 }
 
+/// A lost strike says why the landlord could wait for the court.
+fn a_lost_strike_says_why_the_landlord_could_wait(view: &mut OrganizerView) {
+    view.landlords[0].strike_end = Some(OrganizerRentStrikeEnd::Lost);
+    for (mortgage, why) in [
+        (
+            1,
+            "Until it ruled, the landlord could still pay its lender.",
+        ),
+        (
+            0,
+            "The landlord owes no lender, so it could wait for the ruling.",
+        ),
+    ] {
+        view.landlords[0].mortgage_due_micros = mortgage;
+        let news = tenants::news(view);
+        assert!(
+            news.strikes.first().is_some_and(|line| line.ends_with(why)),
+            "{news:?}"
+        );
+    }
+}
+
 /// How a rent strike went leads the period's news, and the county's evictions are told after our own work. Both
 /// lead to the page of the landlords.
 #[test]
@@ -731,6 +753,7 @@ fn the_dispatch_tells_how_a_rent_strike_went_and_whom_landlords_put_out() {
     ] {
         assert_eq!(super::presentation::choice_at(Some(&view), choice), named);
     }
+    a_lost_strike_says_why_the_landlord_could_wait(&mut view);
     // The period we met a landlord's tenants says how large their committee is and what makes the landlord give way.
     view.landlords.truncate(1);
     view.landlords[0].strike_end = None;

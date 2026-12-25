@@ -324,7 +324,10 @@ fn select_county(
         None if selected.0 != Some(county.atlas_index) => {
             selected.0 = Some(county.atlas_index);
         }
-        None => {}
+        // The county that is already chosen: its web of ties opens.
+        None => {
+            commands.write(ObserverCommand::CountyWeb);
+        }
     }
 }
 

@@ -1,0 +1,91 @@
+ADR522_a_county_has_gates_to_every_other:
+  status: accepted
+  date: '2026-12-24'
+  title: The class plate has a third side, where a county's money and goods go out through gates to every other place and a press on a gate leads there
+  issue: PER-428
+  evidence_class: Derived (each figure is the engine's own record of the closed period; nothing is stored and no rule reads it)
+  authority:
+    - >-
+      Director, 2026-12-24: "when you click on a county, instead of zooming in
+      on the county, it would take you to, like, that county's topology, and
+      it's linked to all the other counties, whether through trade, through
+      labor, through imports, exports, what organizations are there", and "All
+      three picks" on the design of the same day, whose third step this is.
+    - ADR520, whose way in from the country to a state to a county ends here.
+    - ADR500, the plate this is a side of.
+    - ADR410 L9 for the paper, the inks and the names on the plate.
+  context: |
+    The map says where a county is and the class plate says who lives in it.
+    Nothing said where its money goes or where its goods come from. The game
+    has recorded both since the money journal: who paid whom, by place, and what
+    each freight leg brought. The side that shows where people stand (ADR500)
+    is full at the smallest window the game supports.
+  decision: |
+    G1. A SIDE OF ITS OWN. The plate turns from the county's body to where its
+    people stand to what ties it to other places. The first two sides stay the
+    organization's county. The third shows any county.
+
+    G2. TWO TIES. Money is every payment between accounts here and accounts
+    there in the period. Goods are the freight sent off in the period, by its
+    weight. Freight takes a period or more and is paid for when it arrives, so
+    the plate counts it when it leaves and the money for it shows later. Each
+    is shown both ways. A gate's two lines are as wide as the root of its share
+    of the heaviest gate, each tie on its own scale: a dollar and a tonne are
+    never added.
+
+    G2a. WHAT THE MONEY IS FOR. Goods can come in where money comes in too: the
+    place sells services, which weigh nothing, and owes for the goods only on
+    arrival. So a gate names the use that takes more than half of the money
+    each way ("mostly" up to 95%), its box lists every use with the trade that
+    did a service, and How to read this says when goods are paid for.
+
+    G3. TEN GATES. The ten places that the most money goes to and comes from
+    have a gate. The plate says what part of all the money crossing they carry
+    and lists the rest. The gates stand evenly. Places of this country keep the
+    order of their bearings from the county and stand as near to them as that
+    lets them. Regions abroad, and companies whose accounts stand in no one
+    place, stand together in the room left.
+
+    G4. A PRESS LEADS THERE. A gate to a county opens that county's web. A
+    region abroad and a company in many places have none, so their names are no
+    key. One key leads back to the organization's county, and leaving this side
+    leads back as well.
+
+    G5. SHARED BOOKS. The economy keeps its books by place, and one place is
+    often several counties. A county that shares its books opens as that place,
+    the title says how many counties share it, and the box names each of them.
+    The figures are never divided among them.
+
+    G6. THE FULL VIEW ALONE. The organization doesn't know another county's
+    payments, so the known-only view says so in words in place of the web.
+
+    G7. WORK IS MISSING, and the plate says it: the game doesn't hold who lives
+    in one county and works in another.
+
+    G8. THE MONEY FIRST. The payments of one place and the goods show as soon
+    as they are read. The balls of the people follow, because who lives where
+    is told only after the reader has checked the campaign's opening. Which
+    counties share books is saved beside the full view for the same reason.
+  alternatives_rejected:
+    - >-
+      Gates at the rim of the side that shows where people stand: at 1366 by
+      768 its wells, its names and its keys already fill the plate.
+    - >-
+      Goods by what arrived: in the first period nothing has arrived yet, and
+      what does arrive is already told by the money that pays for it.
+    - >-
+      Goods in dollars: freight between two sites of one company has no
+      price, and a price would say the same as the money line.
+    - >-
+      One gate for each county, with a place's figures split by population: a
+      number the game doesn't have.
+  consequences: |
+    No committed byte of a campaign changes; the view saved beside it gains one
+    record, and a view saved before this is read the slow way. The web is read when this side shows and not
+    before. The ties of steps 4 to 8 of the design (organizations, and work
+    once commuting is in the game) join the same gates.
+  verification: |
+    Tests in the client's `classes/ties_tests.rs` and `classes/web_tests.rs` and
+    in persistence's `county_books.rs`, a live comparison of the place's
+    payments with the journal's own settlements, and the installed window on a virtual
+    display with Wayne's web and one of a place that shares its books.

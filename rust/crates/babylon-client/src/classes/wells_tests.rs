@@ -121,10 +121,15 @@ fn turning_the_plate_trades_one_picture_for_the_other() {
         Visibility::Hidden
     );
     assert_eq!(count::<ClassesOverlay>(&mut app), 0);
-    assert_eq!(count::<TurnKey>(&mut app), 1, "the way back shows");
+    assert_eq!(count::<TurnKey>(&mut app), 1, "the way on shows");
     turn(&mut app);
+    assert_eq!(
+        *app.world().resource::<State<ClassesPlate>>().get(),
+        ClassesPlate::Ties
+    );
     assert_eq!(shown::<WellsRoot>(&mut app), Visibility::Hidden);
     assert_eq!(count::<PartName>(&mut app), 0);
+    turn(&mut app);
     assert_eq!(count::<ClassesOverlay>(&mut app), 1);
     assert_eq!(count::<TurnKey>(&mut app), 1);
 }

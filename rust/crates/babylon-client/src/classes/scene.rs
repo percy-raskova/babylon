@@ -932,7 +932,7 @@ fn show_graph(
     model: Res<ClassSceneModel>,
     mut roots: Query<&mut Visibility, With<GraphRoot>>,
 ) {
-    let next = if position.classes_plate() != Some(ClassesPlate::Standing)
+    let next = if matches!(position.classes_plate(), None | Some(ClassesPlate::Economy))
         && words(&reading, &model).is_none()
     {
         Visibility::Inherited

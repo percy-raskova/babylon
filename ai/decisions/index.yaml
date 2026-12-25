@@ -236,6 +236,11 @@ decisions:
     status: accepted
     date: '2026-12-24'
     file: ADR520_the_map_opens_a_state_and_goes_back.yaml
+  ADR522_a_county_has_gates_to_every_other:
+    title: The class plate has a third side, where a county's money and goods go out through gates to every other place and a press on a gate leads there
+    status: accepted
+    date: '2026-12-24'
+    file: ADR522_a_county_has_gates_to_every_other.yaml
   ADR412_a_member_goes_by_a_party_name:
     title: A member of the organization goes by a party name made from its own identity, and the money map says what an account is and where
     status: accepted

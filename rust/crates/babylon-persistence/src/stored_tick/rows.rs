@@ -704,10 +704,9 @@ impl CapturedCheckpointRows {
             if tag_u8 == 1 {
                 // The graph section is named, never carried: a keyframe the period keeps was
                 // admitted against these same length and digest.
-                if graph
-                    .whole()
-                    .is_some_and(|whole| whole.digest().as_bytes() != &reference.digest)
-                {
+                if graph.whole().is_some_and(|whole| {
+                    content_digest::sha256_of(whole.stored_bytes()) != reference.digest
+                }) {
                     return Err(RustPersistenceRuntimeError::CampaignConflict);
                 }
                 summaries.push((tag_u8, graph_count, reference.digest));

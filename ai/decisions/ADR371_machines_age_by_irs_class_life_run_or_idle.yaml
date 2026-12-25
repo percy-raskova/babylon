@@ -143,7 +143,14 @@ ADR371_machines_age_by_irs_class_life_run_or_idle:
     Haltiwanger and Power 1995), and a trade's evens out over its plants:
     the counties, with about 300 workplaces a trade, show no such beat.
     So the lump belongs to a workplace and not to a region's whole trade.
-    MEASURED
+
+    Measured with fifty ages for a region's workplace, two games of 84
+    periods each with ADR463 and without it, nobody acting: from the
+    74th period to the 80th, jobs abroad fall 2.4 and 2.9 in 100 with it
+    and 2.4 and 2.6 without, against 8.0 and 5.1 before, and the
+    counties hold 156.6 to 156.9 million at work at the 80th. ADR463
+    then costs a level and no crash: 2.8 and 3.7 in 100 fewer at work
+    abroad at the 80th.
   open_questions:
     - Whether the regions abroad open with ages of their own, from their investment of the last years, in place of an even spread (R7).
     - Whether idle wear gets its own income statement line instead of unused_service_expense (needs a receipt format bump).

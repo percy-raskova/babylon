@@ -4,6 +4,9 @@ mod agitation;
 #[path = "organizer/aid.rs"]
 mod aid;
 
+#[path = "organizer/cadre.rs"]
+mod cadre;
+
 #[path = "organizer/compact.rs"]
 mod compact;
 

@@ -3,11 +3,12 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use babylon_practice_contract::{
     EngagementAct, EngagementCard, EngagementCardKind, EngagementError, EngagementFileCase,
-    EngagementInformant, EngagementLane, EngagementOutcome, EngagementResult, EngagementRound,
-    EngagementSanctuary, EngagementSetup, EngagementSide, EngagementStateSide, EngagementStatus,
-    EngagementStrength, EngagementWord, ForceKind, MemberRole, MemberSlice, OrganizationMember,
-    OrganizationMemberId, OrganizationRoster, OrganizerInvestigatedWorkplace, OrganizerStrikeTerms,
-    ENGAGEMENT_FATE_WEIGHTS, ENGAGEMENT_HAND_MAX, ENGAGEMENT_PASS, ENGAGEMENT_PLAY_MAX,
+    EngagementInformant, EngagementLane, EngagementOutcome, EngagementOutsideForce,
+    EngagementResult, EngagementRound, EngagementSanctuary, EngagementSetup, EngagementSide,
+    EngagementStateSide, EngagementStatus, EngagementStrength, EngagementWord, ForceKind,
+    MemberRole, MemberSlice, OrganizationMember, OrganizationMemberId, OrganizationRoster,
+    OrganizerInvestigatedWorkplace, OrganizerStrikeTerms, ENGAGEMENT_FATE_WEIGHTS,
+    ENGAGEMENT_HAND_MAX, ENGAGEMENT_PAID_WHOLE_BPS, ENGAGEMENT_PASS, ENGAGEMENT_PLAY_MAX,
     ENGAGEMENT_RESERVE_PEOPLE_MAX,
 };
 
@@ -35,6 +36,14 @@ fn mixed_hand() -> Vec<EngagementCard> {
     ]
 }
 
+fn police(force: ForceKind, cards: u64) -> EngagementOutsideForce {
+    EngagementOutsideForce {
+        force,
+        positions: 40,
+        cards,
+    }
+}
+
 fn county_side() -> EngagementStateSide {
     EngagementStateSide {
         county: *b"26163",
@@ -45,14 +54,17 @@ fn county_side() -> EngagementStateSide {
                 case_id: [9; 32],
                 observed_receipt: true,
                 open: true,
+                observed_period: 6,
             },
             EngagementFileCase {
                 case_id: [10; 32],
                 observed_receipt: false,
                 open: false,
+                observed_period: 5,
             },
         ],
-        reserves: vec![(ForceKind::StatePolice, 40)],
+        outside: vec![police(ForceKind::StatePolice, 1)],
+        paid_bps: ENGAGEMENT_PAID_WHOLE_BPS,
         ultra_left: false,
         informants: Vec::new(),
     }
@@ -62,6 +74,7 @@ fn setup(seed: u8) -> EngagementSetup {
     EngagementSetup {
         movement_hand: mixed_hand(),
         state_deck: babylon_practice_contract::state_deck(&county_side()),
+        state_on_top: babylon_practice_contract::state_on_top(&county_side(), 1),
         key: [seed; 32],
     }
 }
@@ -79,14 +92,17 @@ fn replay_is_deterministic() {
 }
 
 #[test]
-fn state_hand_is_drawn_from_its_deck() {
-    let setup = setup(3);
+fn state_hand_is_six_cards_drawn_from_its_deck_and_all_it_holds_on_top() {
+    let mut setup = setup(3);
+    let spare = (60..66).map(|tag| thing(EngagementCardKind::Qrf, EngagementStrength::Heavy, tag));
+    setup.state_deck.extend(spare);
     let progress =
         babylon_practice_contract::replay_engagement(&setup, &[], true).expect("auto duel");
-    assert!(progress.state_hand.len() <= ENGAGEMENT_HAND_MAX);
-    for card in &progress.state_hand {
+    let (drawn, on_top) = progress.state_hand.split_at(ENGAGEMENT_HAND_MAX);
+    for card in drawn {
         assert!(setup.state_deck.contains(card));
     }
+    assert_eq!(on_top, setup.state_on_top.as_slice());
     let distinct: BTreeSet<_> = progress.state_hand.iter().map(|card| card.id).collect();
     assert_eq!(distinct.len(), progress.state_hand.len());
 }
@@ -182,7 +198,7 @@ fn malformed_hands_are_refused() {
 fn overwhelming_force_annihilates_and_captures() {
     let side = EngagementStateSide {
         cases: Vec::new(),
-        reserves: Vec::new(),
+        outside: Vec::new(),
         investigators: 0,
         ..county_side()
     };
@@ -192,6 +208,7 @@ fn overwhelming_force_annihilates_and_captures() {
                 .map(|tag| person(EngagementCardKind::Cadre, EngagementStrength::Heavy, tag))
                 .collect(),
             state_deck: babylon_practice_contract::state_deck(&side),
+            state_on_top: babylon_practice_contract::state_on_top(&side, 6),
             key: [seed; 32],
         };
         let progress =
@@ -301,31 +318,162 @@ fn only_a_fight_the_state_failed_and_the_county_did_not_read_its_way_comes_throu
     }
 }
 
+fn count(cards: &[EngagementCard], kind: EngagementCardKind) -> usize {
+    cards.iter().filter(|card| card.kind == kind).count()
+}
+
 #[test]
-fn state_deck_reads_the_file_and_the_forces() {
-    let deck = babylon_practice_contract::state_deck(&county_side());
-    let count = |kind| deck.iter().filter(|card| card.kind == kind).count();
-    assert_eq!(count(EngagementCardKind::Patrol), 3);
-    assert_eq!(count(EngagementCardKind::Investigator), 2);
-    assert_eq!(count(EngagementCardKind::Dossier), 1);
-    assert_eq!(count(EngagementCardKind::Narrative), 1);
-    let reserve = deck
+fn the_state_draws_officers_and_holds_what_it_knows_on_top() {
+    let side = county_side();
+    let drawn = babylon_practice_contract::state_deck(&side);
+    assert_eq!(count(&drawn, EngagementCardKind::Patrol), 3);
+    assert_eq!(count(&drawn, EngagementCardKind::Qrf), 1);
+    assert_eq!(drawn.len(), 4, "nothing but officers is drawn");
+    let sent = drawn
         .iter()
         .find(|card| card.kind == EngagementCardKind::Qrf)
-        .expect("the state force's reserve");
-    assert_eq!(reserve.force, Some(ForceKind::StatePolice));
-    assert_eq!(reserve.people, ENGAGEMENT_RESERVE_PEOPLE_MAX);
-    let dossier = deck
+        .expect("the state police");
+    assert_eq!(sent.force, Some(ForceKind::StatePolice));
+    assert_eq!(sent.people, ENGAGEMENT_RESERVE_PEOPLE_MAX);
+    let on_top = babylon_practice_contract::state_on_top(&side, 0);
+    assert_eq!(count(&on_top, EngagementCardKind::Investigator), 2);
+    assert_eq!(count(&on_top, EngagementCardKind::Dossier), 1);
+    assert_eq!(count(&on_top, EngagementCardKind::Narrative), 1);
+    assert_eq!(on_top.len(), 4);
+    let dossier = on_top
         .iter()
         .find(|card| card.kind == EngagementCardKind::Dossier)
         .expect("a dossier");
     assert_eq!(dossier.strength, EngagementStrength::Heavy);
-    let ultra = babylon_practice_contract::state_deck(&EngagementStateSide {
-        ultra_left: true,
+    let ultra = babylon_practice_contract::state_on_top(
+        &EngagementStateSide {
+            ultra_left: true,
+            ..county_side()
+        },
+        0,
+    );
+    assert_eq!(ultra.len(), on_top.len() + 1);
+    for cards in [&drawn, &ultra] {
+        assert!(cards.windows(2).all(|pair| pair[0].id < pair[1].id));
+    }
+}
+
+#[test]
+fn a_patrol_answers_each_of_the_first_two_cadre_and_a_county_that_does_not_pay_sends_fewer() {
+    let officers = |paid_bps, cadre| {
+        let side = EngagementStateSide {
+            paid_bps,
+            ..county_side()
+        };
+        let of = |cards: Vec<EngagementCard>| {
+            cards
+                .iter()
+                .filter(|card| card.kind == EngagementCardKind::Patrol)
+                .map(|card| card.people)
+                .sum::<u64>()
+        };
+        (
+            of(babylon_practice_contract::state_deck(&side)),
+            of(babylon_practice_contract::state_on_top(&side, cadre)),
+        )
+    };
+    let whole = ENGAGEMENT_PAID_WHOLE_BPS;
+    assert_eq!(
+        [0, 1, 2, 3, 6].map(|cadre| officers(whole, cadre)),
+        [(6, 0), (6, 2), (6, 4), (6, 4), (6, 4)]
+    );
+    // Five sixths of six officers is five: two patrols and one officer alone.
+    assert_eq!(officers(8_334, 0), (5, 0));
+    // Two thirds of six is four, and two thirds of ten is six.
+    assert_eq!(officers(6_667, 2), (4, 2));
+    assert_eq!(officers(0, 2), (0, 0));
+}
+
+#[test]
+fn a_case_counts_through_the_year_of_its_act_and_no_longer() {
+    let filed = |observed_period, open| EngagementFileCase {
+        case_id: [u8::try_from(observed_period).expect("small"); 32],
+        observed_receipt: true,
+        open,
+        observed_period,
+    };
+    let held = |period| {
+        babylon_practice_contract::state_on_top(
+            &EngagementStateSide {
+                period,
+                cases: vec![filed(3, true), filed(4, false)],
+                ..county_side()
+            },
+            0,
+        )
+    };
+    assert_eq!(filed(3, true).last_period(), 15);
+    let known = |period| {
+        let cards = held(period);
+        (
+            count(&cards, EngagementCardKind::Dossier),
+            count(&cards, EngagementCardKind::Narrative),
+        )
+    };
+    assert_eq!([15, 16, 17].map(known), [(1, 1), (0, 1), (0, 0)]);
+}
+
+#[test]
+fn closed_cases_tell_one_story_and_the_file_shows_its_acts_before_its_notices() {
+    let side = EngagementStateSide {
+        cases: (0..9)
+            .map(|tag| EngagementFileCase {
+                case_id: [tag; 32],
+                observed_receipt: tag % 2 == 1,
+                open: tag < 6,
+                observed_period: 7 - u64::from(tag % 4),
+            })
+            .collect(),
         ..county_side()
-    });
-    assert_eq!(ultra.len(), deck.len() + 1);
-    assert!(deck.windows(2).all(|pair| pair[0].id < pair[1].id));
+    };
+    let cards = babylon_practice_contract::state_on_top(&side, 0);
+    assert_eq!(count(&cards, EngagementCardKind::Narrative), 1);
+    let heavy = cards
+        .iter()
+        .filter(|card| card.kind == EngagementCardKind::Dossier)
+        .filter(|card| card.strength == EngagementStrength::Heavy)
+        .count();
+    assert_eq!(count(&cards, EngagementCardKind::Dossier), 4);
+    assert_eq!(heavy, 3, "all three open cases that document an act");
+}
+
+#[test]
+fn each_documented_act_brings_officers_from_outside_in_turn_less_those_still_away() {
+    use ForceKind::{Federal, StatePolice};
+    let forces = [(StatePolice, 40), (Federal, 9)];
+    let sent = |acts, away: &[(ForceKind, u64)]| {
+        babylon_practice_contract::outside_forces(&forces, acts, |kind| {
+            away.iter()
+                .filter(|(force, _)| *force == kind)
+                .map(|(_, cards)| *cards)
+                .sum()
+        })
+        .iter()
+        .map(|row| (row.force, row.cards))
+        .collect::<Vec<_>>()
+    };
+    assert_eq!(sent(0, &[]), vec![]);
+    assert_eq!(sent(1, &[]), vec![(StatePolice, 1)]);
+    assert_eq!(sent(2, &[]), vec![(StatePolice, 1), (Federal, 1)]);
+    assert_eq!(sent(3, &[]), vec![(StatePolice, 2), (Federal, 1)]);
+    for acts in 4..8 {
+        assert_eq!(sent(acts, &[]), vec![(StatePolice, 2), (Federal, 2)]);
+    }
+    assert_eq!(sent(2, &[(StatePolice, 1)]), vec![(Federal, 1)]);
+    assert_eq!(
+        sent(3, &[(StatePolice, 1)]),
+        vec![(StatePolice, 1), (Federal, 1)]
+    );
+    assert_eq!(
+        babylon_practice_contract::outside_forces(&[], 3, |_| 0),
+        vec![],
+        "a campaign that carries no other force is sent none"
+    );
 }
 
 #[test]
@@ -355,6 +503,7 @@ fn roster() -> OrganizationRoster {
                 unit_id: [7; 32],
                 households: 12,
                 invited_period: 3,
+                apart: None,
             },
             3,
         ),
@@ -562,8 +711,8 @@ fn households_city_pd_runs_informants_from_sit_at_the_states_table() {
         ],
         ..county_side()
     };
-    let deck = babylon_practice_contract::state_deck(&side);
-    let without = babylon_practice_contract::state_deck(&county_side());
+    let deck = babylon_practice_contract::state_on_top(&side, 0);
+    let without = babylon_practice_contract::state_on_top(&county_side(), 0);
     assert_eq!(
         deck.len(),
         without.len() + 3,
@@ -603,14 +752,14 @@ fn households_city_pd_runs_informants_from_sit_at_the_states_table() {
         ],
         "the share who would inform sets the word, the persons the number"
     );
-    assert_eq!(deck, babylon_practice_contract::state_deck(&side));
+    assert_eq!(deck, babylon_practice_contract::state_on_top(&side, 0));
     assert!(deck.windows(2).all(|pair| pair[0].id < pair[1].id));
     let crowded = EngagementStateSide {
         informants: (0..10).map(|tag| pool(tag, 10, 20)).collect(),
         ..county_side()
     };
     assert_eq!(
-        babylon_practice_contract::state_deck(&crowded)
+        babylon_practice_contract::state_on_top(&crowded, 0)
             .iter()
             .filter(|card| card.kind == EngagementCardKind::Informant)
             .count(),

@@ -1043,6 +1043,7 @@ impl MaterialWorldRegister {
         super::engagement::offer(
             &self.state,
             self.city_pd.as_ref(),
+            super::engagement::paid_bps(self.city_pd.as_ref(), &self.state),
             forces,
             rng,
             period,
@@ -1504,6 +1505,7 @@ impl MaterialWorldRegister {
             organizer_aid_support,
             organizer_collection_fact,
             partner_reports,
+            city_pd_paid_opening: super::engagement::paid_bps(self.city_pd.as_ref(), &self.state),
             city_pd_opening: self.city_pd.clone(),
             county_review_opening: self.county_review.clone(),
             county_labor_facts,
@@ -1710,6 +1712,9 @@ pub struct PreparedMaterialWorld {
     organizer_collection_fact: Option<OrganizerCollectionFact>,
     partner_reports: Vec<(u64, OrganizerPartnerFacts)>,
     city_pd_opening: Option<CityPdRegister>,
+    /// The share of City PD's payroll the county had paid as the period opened, in basis points: what the offer of the
+    /// period's fight was dealt from, before this period's opening pays again.
+    city_pd_paid_opening: u16,
     county_review_opening: Option<CountyReviewRegister>,
     county_labor_facts: Option<CountyLaborFacts>,
     public_venue_opening: Option<PublicVenueHistory>,
@@ -1871,6 +1876,7 @@ impl PreparedMaterialWorld {
         let offer = super::engagement::offer(
             &self.register.state,
             self.city_pd_opening.as_ref(),
+            self.city_pd_paid_opening,
             &self.forces,
             rng,
             self.register.completed_tick,

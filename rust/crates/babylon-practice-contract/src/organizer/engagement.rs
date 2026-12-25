@@ -24,11 +24,11 @@ use super::{
 use crate::{
     CityPdCase, CityPdCaseSource, CityPdCaseStatus, CityPdConfig, EngagementCard,
     EngagementCardKind, EngagementError, EngagementFate, EngagementFileCase, EngagementInformant,
-    EngagementOutcome, EngagementProgress, EngagementResult, EngagementSanctuary, EngagementSetup,
-    EngagementStateSide, EngagementWord, ForceKind, OrganizationMemberId, StateForces,
-    ENGAGEMENT_HAND_MAX, ENGAGEMENT_INFORMANT_CARDS_MAX, ENGAGEMENT_PASS,
-    ENGAGEMENT_READINESS_UNITS, ENGAGEMENT_SANCTUARY_CARDS_MAX, ENGAGEMENT_ULTRA_LEFT_WINDOW,
-    ENGAGEMENT_UNUSED,
+    EngagementOutcome, EngagementOutsideForce, EngagementProgress, EngagementResult,
+    EngagementSanctuary, EngagementSetup, EngagementStateSide, EngagementWord, ForceKind,
+    OrganizationMemberId, StateForces, ENGAGEMENT_HAND_MAX, ENGAGEMENT_INFORMANT_CARDS_MAX,
+    ENGAGEMENT_PASS, ENGAGEMENT_READINESS_UNITS, ENGAGEMENT_SANCTUARY_CARDS_MAX,
+    ENGAGEMENT_ULTRA_LEFT_WINDOW, ENGAGEMENT_UNUSED,
 };
 
 /// The stream of the campaign seed an engagement's dice are drawn from.
@@ -44,12 +44,27 @@ pub const ENGAGEMENT_RNG_DOMAIN: &str = "organizer/engagement";
 /// the State's capture does not hold.
 pub const ENGAGEMENT_RESERVE_RECOVERY_PERIODS: u64 = 2;
 
-/// One force's reserve the State spent against the organization.
+/// The officers one force sent against the organization in one fight.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct EngagementReserveSpent {
     pub force: ForceKind,
     pub period: u64,
+    /// The cards of officers the force played (ADR504 R3): one is not written.
+    #[serde(default = "one_card", skip_serializing_if = "is_one_card")]
+    pub cards: u64,
+}
+
+const fn one_card() -> u64 {
+    1
+}
+
+#[allow(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde's skip_serializing_if passes the field by reference"
+)]
+const fn is_one_card(cards: &u64) -> bool {
+    *cards == 1
 }
 
 /// What the organization's engagements left between periods.
@@ -181,6 +196,18 @@ impl OrganizerEngagementRecord {
         self.members_with(EngagementFate::Killed)
     }
 
+    /// The cards of officers `force` played in the engagement.
+    fn outside_cards_played(&self, force: ForceKind) -> u64 {
+        let played = self
+            .progress
+            .iter()
+            .flat_map(|progress| &progress.turns)
+            .filter_map(|turn| turn.card.as_ref())
+            .filter(|card| card.kind == EngagementCardKind::Qrf && card.force == Some(force))
+            .count();
+        u64::try_from(played).unwrap_or(u64::MAX)
+    }
+
     fn members_with(&self, fate: EngagementFate) -> Vec<OrganizationMemberId> {
         self.result()
             .map(|result| {
@@ -286,69 +313,83 @@ pub fn organizer_movement_deck(
     )
 }
 
-/// The forces above City PD whose reserve the State can commit in `period`, with their positions:
-/// each force the campaign carries whose reserve has recovered.
+/// The officers the forces above City PD can send in `period`, one card for each of the movement's `acts` the file
+/// documents (ADR504 R3): the state police answer the first, the federal agents the second, and so on in turn, each
+/// less the cards still away from a fight of the last [`ENGAGEMENT_RESERVE_RECOVERY_PERIODS`] periods.
 #[must_use]
-pub fn engagement_reserves(
+pub fn engagement_outside_forces(
     state: &OrganizerState,
     forces: &StateForces,
     period: u64,
-) -> Vec<(ForceKind, u64)> {
+    acts: usize,
+) -> Vec<EngagementOutsideForce> {
     let spent = state
         .engagement
         .as_ref()
         .map_or(&[][..], |book| book.reserves_spent.as_slice());
-    [ForceKind::StatePolice, ForceKind::Federal]
+    let carried: Vec<(ForceKind, u64)> = [ForceKind::StatePolice, ForceKind::Federal]
         .into_iter()
         .filter_map(|kind| forces.get(kind).map(|force| (kind, force.positions)))
-        .filter(|(kind, _)| {
-            !spent.iter().any(|row| {
-                row.force == *kind
+        .collect();
+    crate::outside_forces(&carried, acts, |kind| {
+        spent
+            .iter()
+            .filter(|row| {
+                row.force == kind
                     && period
                         < row
                             .period
                             .saturating_add(ENGAGEMENT_RESERVE_RECOVERY_PERIODS)
             })
-        })
-        .collect()
+            .map(|row| row.cards)
+            .sum()
+    })
 }
 
-/// The State's side of the organization's county in `period`, as the State's deck reads it:
-/// City PD's file and visits where the campaign plays City PD (no file and one investigator
-/// otherwise), the forces whose reserve has recovered, the ultra-left check, and, when
+/// The State's side of the organization's county in `period`, as a fight reads it: City PD's visits and the cases
+/// of its file that still count, a case whose act is over a year old bringing nothing (no file and one investigator
+/// where the campaign plays no City PD), the officers the forces above it send for the acts those cases document,
+/// `paid_bps`, the share of City PD's payroll the county paid, the ultra-left check, and, when
 /// `informant`, the State holding the informant node (ADR369), the informants the book kept in
 /// `fight_county` (ADR369 as amended 2026-12-18).
 #[must_use]
 pub fn engagement_state_side(
     city_pd: Option<(&CityPdConfig, &[CityPdCase])>,
+    paid_bps: u16,
     state: &OrganizerState,
     forces: &StateForces,
     period: u64,
     informant: bool,
     fight_county: Option<[u8; 5]>,
 ) -> EngagementStateSide {
-    let (county, investigators, cases) =
-        city_pd.map_or(([0; 5], 1, Vec::new()), |(config, cases)| {
-            (
-                config.county,
-                config.visits_per_period,
-                cases
-                    .iter()
-                    .map(|case| EngagementFileCase {
-                        case_id: case.case_id,
-                        observed_receipt: case.source_kind
-                            == CityPdCaseSource::ObservedOrganizerReceipt,
-                        open: case.status == CityPdCaseStatus::Open,
-                    })
-                    .collect(),
-            )
-        });
+    let (county, investigators, filed) = city_pd.map_or(([0; 5], 1, &[][..]), |(config, cases)| {
+        (config.county, config.visits_per_period, cases)
+    });
+    // The acts of ours the counting cases document, each once however many cases rest on it.
+    let mut acts = BTreeSet::new();
+    let mut cases = Vec::with_capacity(filed.len());
+    for case in filed {
+        let row = EngagementFileCase {
+            case_id: case.case_id,
+            observed_receipt: case.source_kind == CityPdCaseSource::ObservedOrganizerReceipt,
+            open: case.status == CityPdCaseStatus::Open,
+            observed_period: case.observed_period,
+        };
+        if !row.counts_in(period) {
+            continue;
+        }
+        if row.observed_receipt {
+            acts.insert(case.source_receipt_id.unwrap_or(case.source_id));
+        }
+        cases.push(row);
+    }
     EngagementStateSide {
         county,
         period,
         investigators,
         cases,
-        reserves: engagement_reserves(state, forces, period),
+        outside: engagement_outside_forces(state, forces, period, acts.len()),
+        paid_bps,
         ultra_left: engagement_ultra_left(state, period),
         informants: if informant {
             state
@@ -407,9 +448,15 @@ pub fn engagement_setup(
         }
         hand.push(*card);
     }
+    let cadre = hand
+        .iter()
+        .filter(|card| card.kind == EngagementCardKind::Cadre)
+        .count();
+    let cadre = u64::try_from(cadre).unwrap_or(u64::MAX);
     Ok(EngagementSetup {
         movement_hand: hand,
         state_deck: crate::state_deck(state),
+        state_on_top: crate::state_on_top(state, cadre),
         key,
     })
 }
@@ -475,7 +522,7 @@ impl OrganizationBook {
 /// Post a fought engagement into the organization's books, after the period's meeting.
 ///
 /// Members killed leave the roster; members captured stay on it, held by City PD from the period's
-/// journal. Each readiness card played uses [`ENGAGEMENT_READINESS_UNITS`] of the readiness at the
+/// journal. The fight goes into the year of each member of the hand who is learning (ADR503). Each readiness card played uses [`ENGAGEMENT_READINESS_UNITS`] of the readiness at the
 /// site; a Word won raises readiness there as an act of agitation does, and a Word lost spends a
 /// card's worth more. Captured materiel joins the deck, and the reserves the State committed stay
 /// spent until they recover. The first engagement the organization comes through proves its
@@ -501,6 +548,7 @@ pub fn apply_engagement(
                 book.lose_member(member)?;
             }
         }
+        super::cadre::fought(book, record)?;
     }
     if let (Some(target), Some(book), Ok(cell)) = (
         super::agitation::target(config),
@@ -554,10 +602,10 @@ pub fn apply_engagement(
             .push(super::EngagementReserveSpent {
                 force: *force,
                 period: record.period,
+                cards: record.outside_cards_played(*force),
             });
     }
     engagement.reserves_spent.sort();
-    engagement.reserves_spent.dedup_by_key(|row| row.force);
     Ok(())
 }
 

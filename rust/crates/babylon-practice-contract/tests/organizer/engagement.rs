@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 
 use babylon_practice_contract::{
     EngagementBook, EngagementCardKind, EngagementInformant, EngagementSanctuary, StateForces,
-    ENGAGEMENT_INFORMANT_CARDS_MAX, ENGAGEMENT_SANCTUARY_CARDS_MAX,
+    ENGAGEMENT_INFORMANT_CARDS_MAX, ENGAGEMENT_PAID_WHOLE_BPS, ENGAGEMENT_SANCTUARY_CARDS_MAX,
 };
 
 use super::organization;
@@ -124,6 +124,7 @@ fn the_pools_with_the_most_informers_are_kept_and_dealt_only_while_the_state_hol
     let forces = StateForces::default();
     let without = babylon_practice_contract::engagement_state_side(
         None,
+        ENGAGEMENT_PAID_WHOLE_BPS,
         &state,
         &forces,
         3,
@@ -136,6 +137,7 @@ fn the_pools_with_the_most_informers_are_kept_and_dealt_only_while_the_state_hol
     );
     let with = babylon_practice_contract::engagement_state_side(
         None,
+        ENGAGEMENT_PAID_WHOLE_BPS,
         &state,
         &forces,
         3,
@@ -143,10 +145,15 @@ fn the_pools_with_the_most_informers_are_kept_and_dealt_only_while_the_state_hol
         Some(WAYNE),
     );
     assert_eq!(with.informants, book.informants);
-    let deck = babylon_practice_contract::state_deck(&with);
+    let deck = babylon_practice_contract::state_on_top(&with, 0);
     assert_eq!(
         deck.len(),
-        babylon_practice_contract::state_deck(&without).len() + ENGAGEMENT_INFORMANT_CARDS_MAX
+        babylon_practice_contract::state_on_top(&without, 0).len() + ENGAGEMENT_INFORMANT_CARDS_MAX
+    );
+    assert_eq!(
+        babylon_practice_contract::state_deck(&with),
+        babylon_practice_contract::state_deck(&without),
+        "informants never cost the State an officer"
     );
     assert!(deck
         .iter()
@@ -208,8 +215,16 @@ fn a_fight_is_dealt_only_the_household_pools_of_its_county() {
     );
     let forces = StateForces::default();
     let side = |county| {
-        babylon_practice_contract::engagement_state_side(None, &state, &forces, 3, true, county)
-            .informants
+        babylon_practice_contract::engagement_state_side(
+            None,
+            ENGAGEMENT_PAID_WHOLE_BPS,
+            &state,
+            &forces,
+            3,
+            true,
+            county,
+        )
+        .informants
     };
     assert_eq!(side(Some(WAYNE)), vec![informers_in(WAYNE, 4, 20, 100)]);
     assert_eq!(

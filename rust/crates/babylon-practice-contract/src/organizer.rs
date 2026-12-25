@@ -6,6 +6,8 @@
 mod agitation;
 pub use agitation::*;
 
+mod cadre;
+pub use cadre::*;
 mod engagement;
 pub use engagement::*;
 

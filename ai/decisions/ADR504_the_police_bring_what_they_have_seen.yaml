@@ -1,0 +1,65 @@
+ADR504_the_police_bring_what_they_have_seen:
+  status: accepted
+  date: '2026-12-25'
+  title: The State brings to a fight what it knows, answers who the movement brings, and sends for help over each act it documented in the past year
+  issue: PER-210
+  evidence_class: >-
+    Designed (the Director's pick of a year, on odds the Director was shown);
+    the extra patrol for each of the first two cadre is set for play and has no
+    source
+  authority:
+    - >-
+      Director, 2026-12-25 02:29Z: "Build with both picks", answering a
+      question whose second pick was "an act stops counting against you after a
+      year", with the odds it gives: 17 in 100 alone, 65 with two cadre, 26
+      with two cadre and three acts on file.
+    - ADR347 (the state and federal forces; a growing file alone brings in the federal tier).
+    - The Contact design (the duel, the three patrols of two cards, officers away for two turns).
+  context: |
+    The State drew its six cards at random from patrols, files, informants and
+    one card for each outside force. So a thicker file crowded out officers
+    and helped the movement: three cadre came through 91 times in 100 with a
+    clean file and 98 with three acts on it. A force of thousands sent two
+    cards of twelve at most.
+  decision: |
+    R1. What they know. The six cards of the State's hand are drawn from
+    officers alone. The investigators, the open files, one story from the
+    closed ones, and the informants lie on top of the six, so knowing more
+    never costs the State an officer. A case counts in a fight for 13 turns,
+    the turn it was observed included, whether open or closed. The file itself
+    does not shrink: the case stays on it, and everything else that reads the
+    file, the federal tier among them, reads it as before.
+
+    R2. Who the movement brings, and who pays. City PD sends three patrols of
+    two officers, and one more for each of the first two cadre in the hand,
+    which also lies on top of the six. This number is set for play and has no
+    source. City PD's patrols shrink by the share of its hours the county did
+    not pay as the turn opened, and a part of an officer counts as one.
+
+    R3. What they have seen. Each act of the organization documented in that
+    year brings one card of twelve officers from outside the city, up to four
+    cards. The state police send the first, the federal agents the second, and
+    so on in turn. Two cases about one act bring one card. These officers are
+    on other payrolls and always come whole. Officers sent are away for two
+    turns, as before.
+
+    R4. What the table says. It says who the State can bring and why, and of
+    each thing on file the turn it is from and the last turn it counts.
+  alternatives_rejected:
+    - >-
+      Put the extra patrols among the cards drawn: they crowd out the outside
+      officers, which is the fault again.
+    - >-
+      One more patrol for every cadre: against informants a third cadre then
+      lowers the odds.
+    - >-
+      Charge the outside officers to Detroit: its paid hours are its own, and
+      the State and Washington pay theirs.
+  consequences: |
+    A test plays every step of the file against nobody up to four cadre. It
+    fails if a thicker file raises the odds, or if one of the first three cadre
+    lowers them while City PD is paid whole, by more than the count's own
+    noise. Where City PD is paid in part, two cadre are nearly sure and a third
+    may cost up to 5 points of it, because it takes a place in a hand of six.
+    The movement's own proof still lasts for good once won: that it should
+    lapse after a year was not part of the pick.

@@ -15,7 +15,9 @@
 //!    workplace's hex, a completed contact reaches further and uses it: the bound households
 //!    first, then a few households of each household group at the organization's workplace, one
 //!    unit a household, each group's as one slice (ADR348 R3). They decide next period.
-//! 4. Each cadre and supporter that was a member before this period is assigned the Designed
+//! 4. The member the order names begins a year of work toward cadre, coming out of its crew where it
+//!    is in one (ADR503). Each cadre, each learner and each supporter that is a whole group and was a
+//!    member before this period is assigned the Designed
 //!    hours. The hours its household had free are what it delivered; a shortfall is a liberal act
 //!    and an item of the next meeting. The organizer is not assigned: its shortfall is
 //!    `InsufficientTime` on its own receipt.
@@ -30,6 +32,7 @@ use std::ops::Range;
 
 use babylon_kernel::clock::TICKS_PER_YEAR;
 
+use super::cadre::Began;
 use super::contract;
 use super::naming;
 use super::OrganizerMemberHours;
@@ -51,9 +54,9 @@ use super::{
 use crate::{
     AgendaItemId, AssignedWorkObservation, BenefitKind, CausalEvent, Detention,
     DetentionAgendaItem, DetentionAnswer, EventActor, EventCause, EventCost, EventId, EventKind,
-    EventTarget, ForceKind, GridCell, GroupAtWorkplace, HouseholdStanding, MeetingChoice,
-    MeetingObservations, MeetingSitting, MeetingTerms, MemberRole, MemberSlice, MembershipBenefit,
-    MembershipChange, MembershipDecision, OrganizationDues, OrganizationMember,
+    EventTarget, ForceKind, GridCell, GroupAtWorkplace, HouseholdStanding, LiberalActKind,
+    MeetingChoice, MeetingObservations, MeetingSitting, MeetingTerms, MemberRole, MemberSlice,
+    MembershipBenefit, MembershipChange, MembershipDecision, OrganizationDues, OrganizationMember,
     OrganizationMemberId, OrganizationRoster, ORGANIZATION_MEMBER_JOINED, ORGANIZATION_MEMBER_LEFT,
 };
 
@@ -841,7 +844,11 @@ fn contact_offers(
         let Some(slice) = member.slice else {
             continue;
         };
-        if member.joined_period >= period || held.contains(&member.id.to_bytes()) {
+        // Cadre and learners give their hours to the organization's own work instead (ADR503).
+        if member.joined_period >= period
+            || held.contains(&member.id.to_bytes())
+            || member.is_assigned()
+        {
             continue;
         }
         let free = facts
@@ -994,6 +1001,7 @@ fn reach_the_workplaces(
                     unit_id: pool.unit_id,
                     households,
                     invited_period: state.period,
+                    apart: None,
                 }),
             });
         }
@@ -1538,6 +1546,33 @@ fn brought_after(
     Ok(rows.into_values().collect())
 }
 
+/// The hours one household out of a crew had free this period: its own share of its group's, or in the period it came out
+/// its part of the crew's. None where no receipt of the period shows them.
+fn free_out_of_a_crew(
+    facts: &[OrganizationSliceFacts],
+    opening: &OrganizationRoster,
+    member: &OrganizationMember,
+    began: Option<Began>,
+) -> u64 {
+    let of = |id: OrganizationMemberId| {
+        facts
+            .iter()
+            .find(|row| row.member == id)
+            .map_or(0, |row| row.contact_free_hours)
+    };
+    let crew = began
+        .filter(|began| began.learner == member.id)
+        .and_then(|began| began.crew);
+    match crew {
+        Some(crew) => opening
+            .member(crew)
+            .and_then(OrganizationMember::slice_households)
+            .and_then(|households| of(crew).checked_div(households))
+            .unwrap_or(0),
+        None => of(member.id),
+    }
+}
+
 /// Resolve the organization's internal life for the period `resolved` closed.
 ///
 /// `opening` and `opening_journal` are the state and the retained evidence the period opened
@@ -1818,6 +1853,8 @@ pub fn resolve_organization_period(
     )
     .map_err(|_| OrganizerError::InvalidState)?;
     let roster = name_public_contacts(config, &book.roster, roster, &journal, public_contacts)?;
+    let named = accepted.and_then(|commitment| commitment.command.meeting.train);
+    let (roster, began) = super::cadre::begin(roster, named, period)?;
     let brought = brought_after(&book.brought, workplace.strike_pay, &roster, period)?;
 
     // 3. The organization invites the households it reached, and those readiness let it reach:
@@ -1889,27 +1926,28 @@ pub fn resolve_organization_period(
     let mut assigned_work = Vec::new();
     let mut observations = MeetingObservations::default();
     for member in roster.members() {
-        // A slice gives the organization no practice hours of its own (ADR348 R7).
-        if member.role == MemberRole::Organizer
-            || member.joined_period >= period
-            || member.slice.is_some()
-        {
+        // A crew gives the organization no practice hours of its own (ADR348 R7).
+        if !member.is_assigned() || member.joined_period >= period {
             continue;
         }
         // A member City PD holds gives no hours, and their assignment lapses (ADR344 R1).
         if held_members.contains(&member.id.to_bytes()) {
             continue;
         }
-        let Some(row) = facts.get(&member.household) else {
-            continue;
+        let free = if member.slice.is_some() {
+            free_out_of_a_crew(workplace.slices, &book.roster, member, began)
+        } else {
+            let Some(row) = facts.get(&member.household) else {
+                continue;
+            };
+            let spent = sum_hours(uses.iter().copied().filter(|usage| {
+                bindings.iter().any(|binding| {
+                    binding.contributor_id == usage.contributor_id
+                        && binding.principal_id == member.household
+                })
+            }))?;
+            row.contribution_free_hours.saturating_sub(spent)
         };
-        let spent = sum_hours(uses.iter().copied().filter(|usage| {
-            bindings.iter().any(|binding| {
-                binding.contributor_id == usage.contributor_id
-                    && binding.principal_id == member.household
-            })
-        }))?;
-        let free = row.contribution_free_hours.saturating_sub(spent);
         let assigned_hours = terms.member_assignment_hours;
         let delivered_hours = assigned_hours.min(free);
         assigned_work.push(OrganizerAssignedWorkRow {
@@ -1957,6 +1995,32 @@ pub fn resolve_organization_period(
             .name(giver.member, meeting_receipt)
             .map_err(|_| OrganizerError::InvalidState)?;
     }
+    // The turn goes into each learner's year, and a year that is complete makes a cadre (ADR503).
+    let worked = assigned_work
+        .iter()
+        .filter(|row| row.delivered_hours == row.assigned_hours)
+        .map(|row| row.member)
+        .collect();
+    let taken_up = rows
+        .iter()
+        .filter(|row| {
+            row.choice == MeetingChoice::Struggle
+                && row.key.kind == LiberalActKind::SkippedAssignedWork
+        })
+        .map(|row| row.key.member)
+        .collect();
+    let struck = super::cadre::struck_members(config, &state, &journal, &roster)?;
+    let (roster, learners) = super::cadre::count(
+        &roster,
+        &super::cadre::LearningTurn {
+            period,
+            held: &held_members,
+            began,
+            worked: &worked,
+            struggled: &taken_up,
+            struck: &struck,
+        },
+    )?;
     let organizing_demands = demands_after(book, &journal, state.strike_call, period);
     journal.meeting = Some(OrganizerMeetingReceipt {
         receipt_id: meeting_receipt,
@@ -1974,6 +2038,7 @@ pub fn resolve_organization_period(
         acts,
         detentions: detention_rows,
         member_contacts,
+        learners,
     });
     state.organization = Some(OrganizationBook {
         // Each receipt of the period documents the members it involves.

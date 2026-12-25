@@ -1,13 +1,15 @@
 //! The two decks, drawn from the world as it stands: the movement's from the organizing layer, the
 //! State's from its forces and its file. Decks are never bought.
 
+use std::cmp::Reverse;
 use std::collections::BTreeSet;
 
 use serde::{Deserialize, Serialize};
 
 use super::card::{EngagementCard, EngagementCardKind, EngagementStrength};
 use crate::{
-    ForceKind, MemberRole, OrganizationMemberId, OrganizationRoster, OrganizerInvestigatedWorkplace,
+    ForceKind, MemberRole, OrganizationMemberId, OrganizationRoster,
+    OrganizerInvestigatedWorkplace, PUBLIC_ACT_MEMORY_PERIODS,
 };
 
 /// The units of agitation readiness one readiness card stands for.
@@ -333,18 +335,66 @@ pub fn movement_deck(
     deck
 }
 
-/// One case of City PD's file, as the State's deck reads it.
+/// The most patrols City PD adds for the cadre the movement brings: one for each of the first two (ADR504 R2).
+///
+/// Set for play, with no source (Amendment AO): one patrol a cadre is a number nobody measured. It facilitates play
+/// (two cadre are a real risk and no longer a sure win); it does not detract from realism (a department sends more
+/// officers where it meets more of the movement's own); a principled number would need the dispatch records the City PD
+/// capture does not hold. It stops at two because a third extra patrol made a third cadre a loss.
+pub const ENGAGEMENT_CADRE_PATROLS_MAX: u64 = 2;
+
+/// The most cards of officers from outside the city: one for each act of the movement's the file documents within the
+/// year, up to this many (ADR504 R3).
+///
+/// Designed (Amendment AO): four, the file cards' cap, so the State's side adds no number.
+pub const ENGAGEMENT_OUTSIDE_CARDS_MAX: usize = ENGAGEMENT_FILE_CARDS_MAX;
+
+/// The most investigators a fight deals, whatever City PD's visits.
+pub const ENGAGEMENT_INVESTIGATORS_MAX: u64 = 2;
+
+/// The whole of a payroll, in basis points.
+pub const ENGAGEMENT_PAID_WHOLE_BPS: u16 = 10_000;
+
+/// One case of City PD's file, as the State's side of a fight reads it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct EngagementFileCase {
     pub case_id: [u8; 32],
-    /// Whether the case rests on an organizer receipt City PD observed (a heavier file).
+    /// Whether the case rests on an organizer receipt City PD observed: an act of the movement's (a heavier file).
     pub observed_receipt: bool,
     /// Whether the case is open (a dossier) or closed (a story the State tells).
     pub open: bool,
+    /// The period of the act or notice the case rests on. The case counts through the year that begins with it.
+    pub observed_period: u64,
 }
 
-/// The State's side of a county, as the deck reads it.
+impl EngagementFileCase {
+    /// The last period the case counts against the movement: the year that begins with its act.
+    #[must_use]
+    pub const fn last_period(&self) -> u64 {
+        self.observed_period
+            .saturating_add(PUBLIC_ACT_MEMORY_PERIODS - 1)
+    }
+
+    /// Whether the case counts in a fight of `period`.
+    #[must_use]
+    pub const fn counts_in(&self, period: u64) -> bool {
+        period <= self.last_period()
+    }
+}
+
+/// The officers one force from outside the city can send to a fight.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct EngagementOutsideForce {
+    pub force: ForceKind,
+    /// The force's positions, the most officers one card can count.
+    pub positions: u64,
+    /// The cards the force sends: one for each documented act it answers, less those still away from an earlier fight.
+    pub cards: u64,
+}
+
+/// The State's side of a county, as a fight reads it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct EngagementStateSide {
@@ -354,10 +404,12 @@ pub struct EngagementStateSide {
     pub period: u64,
     /// City PD's visits a period: one investigator each, at least one.
     pub investigators: u64,
-    /// City PD's file, in case order.
+    /// City PD's file, in case order: the cases that count in `period`.
     pub cases: Vec<EngagementFileCase>,
-    /// The forces above City PD with reserve left this period, and their positions.
-    pub reserves: Vec<(ForceKind, u64)>,
+    /// The forces above City PD with officers to send this period, in force order.
+    pub outside: Vec<EngagementOutsideForce>,
+    /// The share of City PD's payroll the county paid, in basis points: its patrols shrink with it.
+    pub paid_bps: u16,
     /// Whether the ultra-left check opens the county's Word against the movement.
     pub ultra_left: bool,
     /// The pools City PD runs informants from, when the State holds the informant (ADR369): at
@@ -366,52 +418,123 @@ pub struct EngagementStateSide {
     pub informants: Vec<EngagementInformant>,
 }
 
-/// The State's deck, in card-identity order.
+/// A State card's source: the county, the period and an index.
+fn state_source(side: &EngagementStateSide, index: u64) -> Vec<u8> {
+    let mut source = Vec::with_capacity(21);
+    source.extend_from_slice(&side.county);
+    source.extend_from_slice(&side.period.to_be_bytes());
+    source.extend_from_slice(&index.to_be_bytes());
+    source
+}
+
+/// The officers City PD fields on `patrols` patrols of [`ENGAGEMENT_PATROL_OFFICERS`], less the share of the payroll the
+/// county did not pay.
+fn paid_officers(side: &EngagementStateSide, patrols: u64) -> u64 {
+    let paid = side.paid_bps.min(ENGAGEMENT_PAID_WHOLE_BPS);
+    patrols * ENGAGEMENT_PATROL_OFFICERS * u64::from(paid) / u64::from(ENGAGEMENT_PAID_WHOLE_BPS)
+}
+
+/// `officers` on patrol cards numbered from `first`, two to a patrol; an odd officer left over is a thin patrol of one.
+fn patrols(side: &EngagementStateSide, first: u64, mut officers: u64) -> Vec<EngagementCard> {
+    let mut cards = Vec::new();
+    let mut index = first;
+    while officers > 0 {
+        let on_patrol = officers.min(ENGAGEMENT_PATROL_OFFICERS);
+        officers -= on_patrol;
+        let strength = if on_patrol == ENGAGEMENT_PATROL_OFFICERS {
+            EngagementStrength::Solid
+        } else {
+            EngagementStrength::Thin
+        };
+        let mut card = EngagementCard::derive(
+            EngagementCardKind::Patrol,
+            &state_source(side, index),
+            strength,
+            on_patrol,
+        );
+        card.force = Some(ForceKind::CityPd);
+        cards.push(card);
+        index += 1;
+    }
+    cards
+}
+
+/// The officers the State draws its six cards from, in card-identity order.
 ///
-/// - [`ENGAGEMENT_PATROLS`] City PD patrols: Street, solid, [`ENGAGEMENT_PATROL_OFFICERS`] each.
-/// - One investigator a visit City PD may make: Eyes, solid, one person.
-/// - One dossier an open case, at most [`ENGAGEMENT_FILE_CARDS_MAX`]: Eyes, heavy where the case
-///   rests on an observed organizer receipt, else solid.
-/// - One narrative a closed case, at most [`ENGAGEMENT_FILE_CARDS_MAX`]: Word, solid.
+/// - City PD's own patrols, [`ENGAGEMENT_PATROLS`] of them: Street, solid, [`ENGAGEMENT_PATROL_OFFICERS`] each, fewer where
+///   the county did not pay the whole payroll.
+/// - The officers from outside the city: for each card a force sends, Street, heavy, its positions up to
+///   [`ENGAGEMENT_RESERVE_PEOPLE_MAX`].
+///
+/// What the police know lies on top of these ([`state_on_top`]), so knowing more never costs them an officer.
+#[must_use]
+pub fn state_deck(side: &EngagementStateSide) -> Vec<EngagementCard> {
+    let mut deck = patrols(side, 0, paid_officers(side, ENGAGEMENT_PATROLS));
+    for sent in &side.outside {
+        if sent.force == ForceKind::CityPd || sent.positions == 0 {
+            continue;
+        }
+        for index in 0..sent.cards {
+            let mut source = state_source(side, index);
+            source.push(match sent.force {
+                ForceKind::CityPd => 0,
+                ForceKind::StatePolice => 1,
+                ForceKind::Federal => 2,
+            });
+            let mut card = EngagementCard::derive(
+                EngagementCardKind::Qrf,
+                &source,
+                EngagementStrength::Heavy,
+                sent.positions.min(ENGAGEMENT_RESERVE_PEOPLE_MAX),
+            );
+            card.force = Some(sent.force);
+            deck.push(card);
+        }
+    }
+    deck.sort_by_key(|card| card.id);
+    deck
+}
+
+/// The cards the State holds on top of the six it draws, in card-identity order, against a hand with `cadre` cadre.
+///
+/// - One more patrol for each of the first [`ENGAGEMENT_CADRE_PATROLS_MAX`] cadre the movement brings.
+/// - One investigator a visit City PD may make, at least one and at most [`ENGAGEMENT_INVESTIGATORS_MAX`]: Eyes, solid.
+/// - One dossier an open case that counts, at most [`ENGAGEMENT_FILE_CARDS_MAX`], those that document an act first and
+///   the latest first: Eyes, heavy where the case documents an act, else solid.
+/// - One narrative for the closed cases that count, however many they are: Word, solid.
 /// - One heavy narrative when the ultra-left check opens the Word against the movement.
-/// - One reserve card for each force above City PD with reserve left: Street, heavy, its positions
-///   up to [`ENGAGEMENT_RESERVE_PEOPLE_MAX`].
 /// - One informant card for each pool City PD runs informants from, at most
 ///   [`ENGAGEMENT_INFORMANT_CARDS_MAX`]: Eyes, strength by the share who would inform
 ///   ([`informant_strength`]), its persons who would.
 #[must_use]
-pub fn state_deck(side: &EngagementStateSide) -> Vec<EngagementCard> {
-    let mut deck = Vec::new();
-    for index in 0..ENGAGEMENT_PATROLS {
-        let mut source = Vec::with_capacity(21);
-        source.extend_from_slice(&side.county);
-        source.extend_from_slice(&side.period.to_be_bytes());
-        source.extend_from_slice(&index.to_be_bytes());
-        let mut card = EngagementCard::derive(
-            EngagementCardKind::Patrol,
-            &source,
-            EngagementStrength::Solid,
-            ENGAGEMENT_PATROL_OFFICERS,
-        );
-        card.force = Some(ForceKind::CityPd);
-        deck.push(card);
-    }
-    for index in 0..side.investigators.max(1) {
-        let mut source = Vec::with_capacity(21);
-        source.extend_from_slice(&side.county);
-        source.extend_from_slice(&side.period.to_be_bytes());
-        source.extend_from_slice(&index.to_be_bytes());
+pub fn state_on_top(side: &EngagementStateSide, cadre: u64) -> Vec<EngagementCard> {
+    let answering = ENGAGEMENT_PATROLS + cadre.min(ENGAGEMENT_CADRE_PATROLS_MAX);
+    let extra = paid_officers(side, answering) - paid_officers(side, ENGAGEMENT_PATROLS);
+    let mut cards = patrols(side, ENGAGEMENT_PATROLS, extra);
+    for index in 0..side.investigators.clamp(1, ENGAGEMENT_INVESTIGATORS_MAX) {
         let mut card = EngagementCard::derive(
             EngagementCardKind::Investigator,
-            &source,
+            &state_source(side, index),
             EngagementStrength::Solid,
             1,
         );
         card.force = Some(ForceKind::CityPd);
-        deck.push(card);
+        cards.push(card);
     }
-    for case in side
+    let mut counting: Vec<EngagementFileCase> = side
         .cases
+        .iter()
+        .copied()
+        .filter(|case| case.counts_in(side.period))
+        .collect();
+    counting.sort_by_key(|case| {
+        (
+            Reverse(case.observed_receipt),
+            Reverse(case.observed_period),
+            case.case_id,
+        )
+    });
+    for case in counting
         .iter()
         .filter(|case| case.open)
         .take(ENGAGEMENT_FILE_CARDS_MAX)
@@ -421,22 +544,17 @@ pub fn state_deck(side: &EngagementStateSide) -> Vec<EngagementCard> {
         } else {
             EngagementStrength::Solid
         };
-        deck.push(EngagementCard::derive(
+        cards.push(EngagementCard::derive(
             EngagementCardKind::Dossier,
             &case.case_id,
             strength,
             0,
         ));
     }
-    for case in side
-        .cases
-        .iter()
-        .filter(|case| !case.open)
-        .take(ENGAGEMENT_FILE_CARDS_MAX)
-    {
-        deck.push(EngagementCard::derive(
+    if let Some(story) = counting.iter().find(|case| !case.open) {
+        cards.push(EngagementCard::derive(
             EngagementCardKind::Narrative,
-            &case.case_id,
+            &story.case_id,
             EngagementStrength::Solid,
             0,
         ));
@@ -445,37 +563,43 @@ pub fn state_deck(side: &EngagementStateSide) -> Vec<EngagementCard> {
         let mut source = Vec::with_capacity(13);
         source.extend_from_slice(&side.county);
         source.extend_from_slice(&side.period.to_be_bytes());
-        deck.push(EngagementCard::derive(
+        cards.push(EngagementCard::derive(
             EngagementCardKind::Narrative,
             &source,
             EngagementStrength::Heavy,
             0,
         ));
     }
-    for (force, positions) in &side.reserves {
-        if *force == ForceKind::CityPd || *positions == 0 {
-            continue;
-        }
-        let mut source = Vec::with_capacity(13);
-        source.extend_from_slice(&side.county);
-        source.extend_from_slice(&side.period.to_be_bytes());
-        source.push(match force {
-            ForceKind::CityPd => 0,
-            ForceKind::StatePolice => 1,
-            ForceKind::Federal => 2,
-        });
-        let mut card = EngagementCard::derive(
-            EngagementCardKind::Qrf,
-            &source,
-            EngagementStrength::Heavy,
-            (*positions).min(ENGAGEMENT_RESERVE_PEOPLE_MAX),
-        );
-        card.force = Some(*force);
-        deck.push(card);
-    }
-    deck.extend(informant_cards(&side.informants));
-    deck.sort_by_key(|card| card.id);
-    deck
+    cards.extend(informant_cards(&side.informants));
+    cards.sort_by_key(|card| card.id);
+    cards
+}
+
+/// The cards each of `forces` sends for `acts` documented acts, at most [`ENGAGEMENT_OUTSIDE_CARDS_MAX`] in all: the
+/// first act brings the first force, the second the second, and so on in turn (ADR504 R3). `away` is what each force has
+/// out from an earlier fight, which it cannot send again yet.
+#[must_use]
+pub fn outside_forces(
+    forces: &[(ForceKind, u64)],
+    acts: usize,
+    away: impl Fn(ForceKind) -> u64,
+) -> Vec<EngagementOutsideForce> {
+    let acts = acts.min(ENGAGEMENT_OUTSIDE_CARDS_MAX);
+    forces
+        .iter()
+        .enumerate()
+        .map(|(turn, (force, positions))| {
+            let answered = (0..acts).filter(|act| act % forces.len() == turn).count();
+            EngagementOutsideForce {
+                force: *force,
+                positions: *positions,
+                cards: u64::try_from(answered)
+                    .unwrap_or(0)
+                    .saturating_sub(away(*force)),
+            }
+        })
+        .filter(|sent| sent.cards > 0 && sent.positions > 0)
+        .collect()
 }
 
 /// City PD's informant cards: one for each pool with persons who would inform, at most

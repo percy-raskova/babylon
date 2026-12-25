@@ -169,6 +169,24 @@ fn no_more_go_than_the_share() {
 }
 
 #[test]
+fn the_money_of_machines_let_go_goes_back_to_the_owner() {
+    // Its two machines, at 20 each, earn nothing: all go or none does.
+    let pays = |most_let_go_bps| {
+        let mut world = selling_at(
+            2,
+            Some(GrowthTerms {
+                most_let_go_bps,
+                ..TERMS
+            }),
+        );
+        world.cash = 200;
+        paid(&closed(&world))
+    };
+    assert_eq!(pays(0), 100);
+    assert_eq!(pays(10_000), 140);
+}
+
+#[test]
 fn a_business_that_posts_no_price_is_not_judged() {
     let mut world = selling_at(2, Some(TERMS));
     world.output_price = None;

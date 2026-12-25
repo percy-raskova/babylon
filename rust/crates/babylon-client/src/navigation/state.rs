@@ -2,6 +2,8 @@
 
 use bevy::prelude::*;
 
+use crate::map::UsState;
+
 /// The screen the player is on. The default is the warning that opens the client.
 #[derive(States, Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Screen {
@@ -100,6 +102,31 @@ pub enum MapRail {
     Dossier,
     /// The history of committed periods.
     History,
+}
+
+/// How close the map stands: the whole country by state, or one state by county.
+///
+/// It exists in a game and not only on the map, so a visit to another workspace comes back to the
+/// state that was open.
+#[derive(SubStates, Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[source(Screen = Screen::InGame)]
+pub enum MapLevel {
+    /// The country. A press on the land opens its state.
+    #[default]
+    Country,
+    /// One state. A press on one of its counties selects it.
+    State(UsState),
+}
+
+impl MapLevel {
+    /// The state that is open; `None` over the whole country.
+    #[must_use]
+    pub const fn state(self) -> Option<UsState> {
+        match self {
+            Self::Country => None,
+            Self::State(state) => Some(state),
+        }
+    }
 }
 
 /// The rail of the production view. It exists only in [`Workspace::Production`].

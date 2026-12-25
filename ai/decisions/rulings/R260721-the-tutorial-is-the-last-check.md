@@ -3,7 +3,7 @@ date = "2026-07-21"
 topics = ["tests", "interface"]
 how = "reported"
 said = ["in terms of e2e testing, the tutorial itself can be a kind of behavior-driven development final set of checks. 'Does the Babylon System behave? Does every option that gets clicked work as advertised?' And the BDD itself can be educational about how the game works for developers."]
-where = "ai/_inbox/t6-tutorial-bdd-ruling.md; read it at the tag archive/old-version-2026-12-24 once the file is gone"
+where = "ai/_inbox/t6-tutorial-bdd-ruling.md; once the file is gone, read it in commit 0a079d3df"
 +++
 # The tutorial is the last check: does every option work as advertised?
 

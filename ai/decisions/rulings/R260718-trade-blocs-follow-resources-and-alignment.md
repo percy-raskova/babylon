@@ -3,7 +3,7 @@ date = "2026-07-18"
 topics = ["abroad", "land"]
 how = "typed"
 said = ["There's supposed to be an international trade system to simulate international trade as various blocs based upon distribution of natural resources and raw materials, as well as geopolitical alignment."]
-where = "docs/superpowers/specs/2026-07-18-consciousness-recoupling-design.md; read it at the tag archive/old-version-2026-12-24 once the file is gone"
+where = "docs/superpowers/specs/2026-07-18-consciousness-recoupling-design.md; once the file is gone, read it in commit 0a079d3df"
 +++
 # Trade abroad runs between blocs set by resources, raw materials and alignment
 

@@ -17,8 +17,8 @@ use super::nonnegative_decimal_i128;
 use super::StrikeLine;
 use super::{
     OrganizerConfig, OrganizerError, OrganizerInvestigatedWorkplace, OrganizerPeriodJournal,
-    OrganizerPeriodJournalEntries, OrganizerRefusal, OrganizerState, OrganizerStrikeTerms,
-    OrganizerTimeUse,
+    OrganizerPeriodJournalEntries, OrganizerPrisonWork, OrganizerRefusal, OrganizerState,
+    OrganizerStrikeTerms, OrganizerTimeUse,
 };
 use crate::{
     AgendaItem, AgendaItemId, AgendaItemKey, BenefitKind, Detention, DetentionAgendaItem,
@@ -116,6 +116,10 @@ pub struct OrganizerMemberContacts {
     /// nobody, rather than to the workplace (design B.6). Not written for the workplace.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub at_doors: bool,
+    /// The prison the hours went to, and whom there they were given (ADR452): they invite nobody at the workplace.
+    /// Not written for the workplace or for doors.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub at_prison: Option<OrganizerPrisonWork>,
     /// Whether the hours went to common land instead (ADR441), where they save soil and grow food, and invite
     /// nobody. Never with `at_doors`, and not written for the workplace.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -883,7 +887,10 @@ fn book_stage(
 
 /// The book keeps what the fund paid each member on the roster within the year that ends at its
 /// period, each benefit strike pay of a period it has closed, in member, period and receipt order.
-fn validate_brought(book_period: u64, book: &OrganizationBook) -> Result<(), OrganizerError> {
+pub(super) fn validate_brought(
+    book_period: u64,
+    book: &OrganizationBook,
+) -> Result<(), OrganizerError> {
     let mut last = None;
     for row in &book.brought {
         let benefit = &row.benefit;
@@ -1005,7 +1012,11 @@ fn member_contacts_valid(
         let valid = terms.member_contact_cost_hours > 0
             && row.receipt_id != [0; 32]
             && row.households_reached > 0
-            && !(row.at_doors && row.on_common_land)
+            && [row.at_doors, row.at_prison.is_some(), row.on_common_land]
+                .into_iter()
+                .filter(|elsewhere| *elsewhere)
+                .count()
+                <= 1
             && (terms.common_land_hours > 0 || !row.on_common_land)
             && ordered
             && row.hours_given()

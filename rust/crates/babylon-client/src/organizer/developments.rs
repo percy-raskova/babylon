@@ -1,9 +1,9 @@
 //! Dated changes that can interrupt Play, derived from the admitted sender and report views.
 use super::presentation;
 use babylon_persistence::runtime_session::{
-    OrganizerAidResolution, OrganizerAllocation, OrganizerCollectionResolution,
-    OrganizerFoodDelivery, OrganizerObservation, OrganizerOutcome, OrganizerPartnerFacts,
-    OrganizerReport, OrganizerReportCommodity, OrganizerView,
+    OrganizerAidCashStatus, OrganizerAidResolution, OrganizerAllocation,
+    OrganizerCollectionResolution, OrganizerFoodDelivery, OrganizerObservation, OrganizerOutcome,
+    OrganizerPartnerFacts, OrganizerReport, OrganizerReportCommodity, OrganizerView,
 };
 use std::collections::BTreeSet;
 
@@ -77,17 +77,35 @@ pub(super) fn dispatch_line(row: &OrganizerAidResolution) -> String {
         cash_micros,
     } = row.pending.allocation
     else {
-        return "Original aid request unavailable.".into();
+        return "We don't know what we set out to send.".into();
     };
     let mut remainder = String::new();
     if postings.payer_cash_granted_micros > 0 && postings.payer_cash_granted_micros < cash_micros {
-        remainder.push_str(" Partial cash settlement. The remainder closes unpaid.");
+        remainder.push_str(" That's part of the money; the rest won't be paid.");
     }
     if postings.dispatched_quantity > 0 && postings.dispatched_quantity < food_quantity {
-        remainder.push_str(" Partial food dispatch. The rest will not be retried.");
+        remainder.push_str(" That's part of the food; the rest won't go.");
     }
-    format!("P{} request: {} food parcels and {}. P{} dispatch: {} parcels, {} household hours. Cash at dispatch P{}: {} ({}).{remainder}",
-        row.pending.admitted_period,food_quantity,crate::human_numbers::money(cash_micros),transfer.dispatch_period,postings.dispatched_quantity,postings.fulfillment_hours,transfer.dispatch_period,crate::human_numbers::money(postings.payer_cash_granted_micros),transfer.cash_status.label())
+    let money = match transfer.cash_status {
+        OrganizerAidCashStatus::NotRequested => "We offered no money.".into(),
+        OrganizerAidCashStatus::Granted => format!(
+            "They got {} in money.",
+            crate::human_numbers::money(postings.payer_cash_granted_micros)
+        ),
+        OrganizerAidCashStatus::Unfunded => {
+            "They got no money, because we didn't have it when it was due.".into()
+        }
+        OrganizerAidCashStatus::ReceivingRefused => "They turned the money away.".into(),
+    };
+    format!(
+        "In period {} we set aside {} and {} to give. In period {}, {} left, for {}. {money}{remainder}",
+        row.pending.admitted_period,
+        presentation::parcels(food_quantity),
+        crate::human_numbers::money(cash_micros),
+        transfer.dispatch_period,
+        presentation::parcels(postings.dispatched_quantity),
+        presentation::hour_count(postings.fulfillment_hours)
+    )
 }
 
 pub(super) fn response_line(row: &OrganizerAidResolution) -> Option<String> {
@@ -101,10 +119,10 @@ pub(super) fn response_line(row: &OrganizerAidResolution) -> Option<String> {
         .then_some(&row.practice)
     })?;
     Some(format!(
-        "P{} partner response: {}. {} coordination hours used.",
+        "In period {} we asked them to work with us: {}. It took {}.",
         response.period,
         presentation::response(response.partner_response),
-        response.hours_spent
+        presentation::organizer_hours(response.hours_spent)
     ))
 }
 
@@ -121,21 +139,22 @@ fn support_changes(out: &mut Vec<(Notice, String)>, row: &OrganizerAidResolution
         out.push((
             Notice::Loss(original),
             format!(
-                "{} food parcels lost in P{period}.",
-                s.material_postings.lost_quantity
+                "{} got lost on the road in period {period}.",
+                presentation::parcels(s.material_postings.lost_quantity)
             ),
         ));
     }
     let physical = match s.status {
         OrganizerFoodDelivery::Granted { granted_quantity } => Some(format!(
-            "{granted_quantity} food parcels granted in P{period}."
+            "In period {period} they got {}.",
+            presentation::parcels(granted_quantity)
         )),
         OrganizerFoodDelivery::ReceivingRefused => {
-            Some(format!("Food receiving refused in P{period}."))
+            Some(format!("They turned the food away in period {period}."))
         }
-        OrganizerFoodDelivery::TerminalFailure => {
-            Some(format!("Food delivery ended without a grant in P{period}."))
-        }
+        OrganizerFoodDelivery::TerminalFailure => Some(format!(
+            "No food reached them in period {period}, and none is on the road."
+        )),
         OrganizerFoodDelivery::AwaitingDelivery | OrganizerFoodDelivery::NotRequested => None,
     };
     if let Some(line) = physical {
@@ -160,7 +179,7 @@ fn support_changes(out: &mut Vec<(Notice, String)>, row: &OrganizerAidResolution
     if row.practice.outcome == OrganizerOutcome::NoQualifyingSupport {
         out.push((
             Notice::Terminal(original),
-            "No qualifying support. No coordination time used.".into(),
+            "Nothing arrived, so we didn't ask them to work with us.".into(),
         ));
     }
 }
@@ -176,9 +195,7 @@ pub(super) fn material_support(row: &OrganizerAidResolution, period: u64) -> Str
         .collect();
     if row.support.period == period && row.support.status == OrganizerFoodDelivery::AwaitingDelivery
     {
-        lines.push(format!(
-            "Food remains in transit in P{period}; no food delivery is recorded."
-        ));
+        lines.push(format!("In period {period} the food is still on the road."));
     }
     lines.join("\n")
 }
@@ -256,11 +273,10 @@ fn shortfalls(view: &OrganizerView, row: &OrganizerObservation, out: &mut Vec<(N
             out.push((
                 Notice::Need(row.observation_id, commodity.good_id, commodity.unit_id),
                 format!(
-                    "{} reports {}: {} {} unmet in P{}.",
+                    "{} reports {}: {} short in period {}.",
                     presentation::partner(view, row.source_actor_id),
                     commodity.label,
-                    unmet,
-                    commodity.unit_label,
+                    super::partner_copy::amount_of(unmet, &commodity.unit_label),
                     row.observed_period
                 ),
             ));
@@ -322,23 +338,23 @@ mod tests {
         let p1 = periods[0]
             .install(&mut changes)
             .expect("first disclosed completed shortfalls, collection");
-        assert!(p1.contains("unmet") && p1.contains("$1,450"), "{p1}");
+        assert!(p1.contains("short") && p1.contains("$1,450"), "{p1}");
         let p2 = periods[1]
             .install(&mut changes)
             .expect("actual cash and response");
         assert!(
-            p2.contains("$1,450") && p2.contains("P2 partner response"),
+            p2.contains("$1,450") && p2.contains("In period 2 we asked them to work with us"),
             "{p2}"
         );
         assert!(
-            !p2.contains("unmet"),
+            !p2.contains("short"),
             "unchanged dated reports are quiet: {p2}"
         );
         assert_eq!(periods[1].install(&mut changes), None);
         let p3 = periods[2]
             .install(&mut changes)
             .expect("two changed service shortfalls");
-        assert_eq!(p3.matches("unmet").count(), 2, "{p3}");
+        assert_eq!(p3.matches(" short in period 3").count(), 2, "{p3}");
         assert!(
             !p3.contains("food") && !p3.contains("response") && !p3.contains("purchases"),
             "{p3}"

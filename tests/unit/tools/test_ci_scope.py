@@ -61,6 +61,7 @@ def test_release_events_emit_the_complete_database_matrix(tmp_path: Path, event_
         "archive",
         "reader",
         "client",
+        "money_journal",
         "organizer",
         "city_pd_atomic",
         "city_pd_history",
@@ -110,6 +111,9 @@ def test_a_live_database_test_that_changes_runs_its_own_shard() -> None:
     ) == ["runtime", "archive", "organizer"]
     assert ci_scope.live_shards([f"{persistence}/src/runtime/live_tests/city_pd_atomic.rs"]) == [
         "city_pd_atomic"
+    ]
+    assert ci_scope.live_shards([f"{persistence}/src/money_journal/storage.rs"]) == [
+        "money_journal"
     ]
     assert ci_scope.live_shards([f"{persistence}/src/archive_revision/worker.rs"]) == []
     assert ci_scope.live_shards(

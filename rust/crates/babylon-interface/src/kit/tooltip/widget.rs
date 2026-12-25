@@ -8,7 +8,8 @@ use bevy::picking::Pickable;
 use bevy::prelude::{
     ChildOf, Commands, Component, ComputedNode, Entity, FlexDirection, FlexWrap, Message,
     MessageWriter, MouseButton, Node, On, PositionType, Query, Rect, Res, ResMut, Resource,
-    SystemSet, Time, UiGlobalTransform, UiRect, Val, Vec2, Visibility, Window, With, Without,
+    SystemSet, Time, UiGlobalTransform, UiRect, UiScale, Val, Vec2, Visibility, Window, With,
+    Without,
 };
 use bevy::ui::GlobalZIndex;
 use bevy::window::PrimaryWindow;
@@ -195,6 +196,7 @@ impl HoverReads<'_, '_> {
 pub(crate) struct Placement<'w, 's> {
     layout: Query<'w, 's, (&'static ComputedNode, &'static UiGlobalTransform)>,
     windows: Query<'w, 's, &'static Window, With<PrimaryWindow>>,
+    scale: Option<Res<'w, UiScale>>,
 }
 
 /// The anchors that may sit inside a box, with the reach the kit last marked.
@@ -219,7 +221,8 @@ fn anchor_place(anchor: Entity, placement: &Placement) -> Rect {
         .ok()
         .and_then(Window::cursor_position)
         .unwrap_or(Vec2::ZERO);
-    Rect::from_center_half_size(pointer, Vec2::splat(SPACE_16 - SPACE_4))
+    let scale = placement.scale.as_ref().map_or(1.0, |scale| scale.0);
+    Rect::from_center_half_size(pointer / scale, Vec2::splat(SPACE_16 - SPACE_4))
 }
 
 /// Where a box of `size` opens for an anchor at `from`, in a window of `room`: its top left
@@ -403,9 +406,9 @@ pub(crate) fn place_tooltips(
     settings: Res<TooltipSettings>,
 ) {
     // With no window the room has no edge, and every box opens under its anchor.
-    let room = windows.single().map_or(Vec2::INFINITY, |window| {
-        Vec2::new(window.width(), window.height())
-    });
+    let window = windows
+        .single()
+        .map_or(Vec2::INFINITY, |window| window.physical_size().as_vec2());
     for (mut node, computed, mut from, mut visibility) in &mut boxes {
         let size = computed.size() * computed.inverse_scale_factor();
         // Layout has not measured the box yet: it stays hidden.
@@ -417,6 +420,9 @@ pub(crate) fn place_tooltips(
             from.measured = size;
             continue;
         }
+        // The box and its anchor are measured in the pixels of the interface, which its scale
+        // makes larger than the window's own.
+        let room = window * computed.inverse_scale_factor();
         let at = box_place(from.anchor, size, room);
         let (left, top) = (Val::Px(at.x), Val::Px(at.y));
         if node.left != left {

@@ -1,6 +1,8 @@
 //! The rule pack's admission over the shipped national rules and declarations.
 use super::preset::{self, ClassTheory, NationalGraph};
 use super::rule_pack::{self, RulePackReason, RulePackRefusal};
+use crate::economic_catalog::SourceArtifactKind;
+use crate::national_economy::NationalGamePolicy;
 
 /// A mechanic a modder adds: each organization records the period it last saw.
 pub(crate) const MOD_RULE: &str = r#"(rule mod-test/organization-period
@@ -173,28 +175,44 @@ fn an_added_intrinsic_is_refused() {
     assert_eq!(refusal.reason, RulePackReason::Intrinsic);
 }
 
-/// The regions abroad bring a file that declares `floor` (ADR392): a mod is still admitted beside it, and an
+/// The game's roster: the class theory with the regions abroad, the soil, the homes and the prisons.
+const GAME: ClassTheory = ClassTheory::Included {
+    abroad: true,
+    land: true,
+    homes: true,
+    prisons: true,
+};
+
+/// The game's defines, as the game captures them.
+fn game_policy() -> NationalGamePolicy {
+    preset::national_game_catalog_input()
+        .sources
+        .iter()
+        .find(|source| source.kind() == SourceArtifactKind::NationalGamePolicy)
+        .and_then(|source| NationalGamePolicy::from_captured_bytes(source.bytes()).ok())
+        .expect("the game's defines")
+}
+
+/// The declarations the game's rules are checked against: the classes', and the fields that its defines ask for.
+fn game_declarations() -> String {
+    String::from_utf8(preset::company_structure(Some(&game_policy())))
+        .expect("the declarations are text")
+}
+
+/// The class theory brings a rule that declares `floor` (ADR392): a mod is still admitted beside it, and an
 /// intrinsic of its own is still refused.
 #[test]
 fn a_mod_is_admitted_beside_a_shipped_intrinsic() {
-    let shipped = preset::national_county_review_rules(
-        NationalGraph::Companies,
-        ClassTheory::Included {
-            abroad: true,
-            land: false,
-            homes: false,
-        },
-    );
+    let shipped = preset::national_county_review_rules(NationalGraph::Companies, GAME);
     assert!(std::str::from_utf8(&shipped)
         .expect("the shipped rules are text")
         .contains("(intrinsic "));
-    let declarations =
-        std::str::from_utf8(preset::CLASS_STRUCTURE).expect("the declarations are text");
+    let declarations = game_declarations();
     let check = |added: &str| {
         let mut pack = shipped.clone();
         pack.push(b'\n');
         pack.extend_from_slice(added.as_bytes());
-        rule_pack::admit(&pack, &shipped, declarations, None)
+        rule_pack::admit(&pack, &shipped, &declarations, None)
     };
     check(MOD_RULE).expect("a mod rule beside a shipped intrinsic");
     let refusal = check("(intrinsic mod-test/double (x real) :returns real :cost 1)\n")
@@ -205,38 +223,81 @@ fn a_mod_is_admitted_beside_a_shipped_intrinsic() {
 #[test]
 fn a_mod_may_change_what_a_region_abroad_keeps() {
     // The shipped rules sum over the regions abroad (ADR392), so the check has to know how many can stand.
-    let shipped = preset::national_county_review_rules(
-        NationalGraph::Companies,
-        ClassTheory::Included {
-            abroad: true,
-            land: false,
-            homes: false,
-        },
-    );
-    let declarations =
-        std::str::from_utf8(preset::CLASS_STRUCTURE).expect("the declarations are text");
+    let shipped = preset::national_county_review_rules(NationalGraph::Companies, GAME);
+    let declarations = game_declarations();
     let mut pack = shipped.clone();
     pack.push(b'\n');
     pack.extend_from_slice(MOD_REGION_RULE.as_bytes());
-    rule_pack::admit(&pack, &shipped, declarations, None).expect("a mod over the regions abroad");
+    rule_pack::admit(&pack, &shipped, &declarations, None).expect("a mod over the regions abroad");
+}
+
+/// A mechanic a modder adds over the prisons: an officer holds six people by force, not four.
+const MOD_PRISON_RULE: &str = r#"(rule mod-test/armed-officers
+  :role mechanic
+  :evidence designed
+  :material-basis "A test mod: an officer holds six people by force."
+  :fuel 64
+  (anchor :after metabolism)
+  (bindings
+    (binding period :tick)
+    (binding held :field prison/held))
+  (when (and (= period 1) (> held 0)))
+  (effects (update-node self prison/control-capacity (set 6))))
+"#;
+
+/// The game's captured rules hold the class theory and the prisons, and a world without a prison the class theory alone.
+#[test]
+fn the_game_keeps_its_class_theory_beside_its_prisons() {
+    let holds = |pack: &[u8], rule: &str| {
+        std::str::from_utf8(pack)
+            .expect("the rules are text")
+            .contains(&format!("(rule {rule}\n"))
+    };
+    let theory = "economics/class-fundamental-theorem";
+    let prisons = "control-ratio/prison-p1-doors";
+    let rules = |classes| preset::national_material_rules(NationalGraph::Companies, classes);
+    let access = "imperial-rent/abroad-p2-movement";
+    for (abroad, held) in [(true, true), (true, false), (false, true), (false, false)] {
+        let pack = rules(ClassTheory::Included {
+            abroad,
+            land: abroad,
+            homes: true,
+            prisons: held,
+        });
+        assert!(holds(&pack, theory));
+        assert_eq!(holds(&pack, access), abroad);
+        assert_eq!(holds(&pack, prisons), held);
+        let text = std::str::from_utf8(&pack).expect("the rules are text");
+        assert_eq!(
+            text.matches("\n(intrinsic floor ").count(),
+            usize::from(abroad || held),
+            "a roster declares `floor` once"
+        );
+    }
+    let none = rules(ClassTheory::Left);
+    assert!(!holds(&none, theory) && !holds(&none, prisons));
+}
+
+#[test]
+fn a_mod_may_change_the_prisons_of_the_game() {
+    let shipped = preset::national_county_review_rules(NationalGraph::Companies, GAME);
+    let declarations = game_declarations();
+    let mut pack = shipped.clone();
+    pack.push(b'\n');
+    pack.extend_from_slice(MOD_PRISON_RULE.as_bytes());
+    rule_pack::admit(&pack, &shipped, &declarations, None).expect("a mod over the prisons");
+    let prisons = game_policy().prisons.expect("the game's prisons");
+    assert_eq!(prisons.places.len(), rule_pack::PRISONS);
 }
 
 #[test]
 fn a_mod_may_change_the_soil_of_a_place() {
-    let shipped = preset::national_county_review_rules(
-        NationalGraph::Companies,
-        ClassTheory::Included {
-            abroad: true,
-            land: true,
-            homes: false,
-        },
-    );
-    let declarations =
-        std::str::from_utf8(preset::CLASS_STRUCTURE).expect("the declarations are text");
+    let shipped = preset::national_county_review_rules(NationalGraph::Companies, GAME);
+    let declarations = game_declarations();
     let mut pack = shipped.clone();
     pack.push(b'\n');
     pack.extend_from_slice(MOD_LAND_RULE.as_bytes());
-    rule_pack::admit(&pack, &shipped, declarations, None).expect("a mod over the places' land");
+    rule_pack::admit(&pack, &shipped, &declarations, None).expect("a mod over the places' land");
 }
 
 #[test]

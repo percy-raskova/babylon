@@ -388,7 +388,7 @@ fn production_stable_graph_matches_cross_allocation_vectors() {
         let prior = stable_state::encode_stable_graph_state(&graph, &resolver)
             .expect("the fixture graph encodes its stable state");
         assert_eq!(
-            prior.canonical_bytes(),
+            prior.identity_bytes().expect("the identity is written out"),
             hex_bytes(text(
                 &row_by_id(&vectors, "cross-allocation-stable-graph").data,
                 "canonical_hex",
@@ -405,7 +405,9 @@ fn production_stable_graph_matches_cross_allocation_vectors() {
         let result = stable_state::encode_stable_graph_state(&graph, &resolver)
             .expect("the fixture graph encodes its stable state");
         assert_eq!(
-            result.canonical_bytes(),
+            result
+                .identity_bytes()
+                .expect("the identity is written out"),
             hex_bytes(text(
                 &row_by_id(&vectors, "result-stable-graph").data,
                 "canonical_hex",

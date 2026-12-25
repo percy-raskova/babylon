@@ -160,6 +160,7 @@ def main() -> None:
             "archive",
             "reader",
             "client",
+            "money_journal",
             "organizer",
             "city_pd_atomic",
             "city_pd_history",

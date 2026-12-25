@@ -74,19 +74,31 @@ pub(crate) fn config(
         d.partner_hours_per_period,
         d.partner_hours_per_period,
     ];
-    let concerns = ["Understand the workplace report while honoring the neighborhood commitment.", "Reduced modeled work threatens our practical position; actual shifts and wages are not modeled.", "Keep the existing neighborhood contact practice accountable."];
+    let concerns = [
+        "To understand what's happening at work, and still keep our promise to the neighborhood.",
+        "To keep the work: less of it weakens us. Nobody has told us the shifts or the pay.",
+        "To see our visits to the neighborhood keep happening.",
+    ];
     let objections = [
-        "An inquiry can use the time already promised to standing work.",
-        "A report is evidence, not a promise that the workplace will recover.",
-        "Replacing our routine must last only one period unless we explicitly pause it.",
+        "Asking around can use up time we promised to our routine.",
+        "A report is evidence. It doesn't promise that the workplace recovers.",
+        "A plan can take the place of our routine for one period only, unless we pause it ourselves.",
     ];
     let mut participants = Vec::new();
     for index in 0..3 {
         participants.push(OrganizerParticipant {
-        contributor_id: actor_id(CONTRIBUTOR_NAMES[index])?, label: format!("{} participant body", labels[index]), available_hours: hours[index],
-        commitments: vec![OrganizerContribution { actor_id: actors[index], hours: hours[index] }], concern: concerns[index].to_owned(), objection: objections[index].to_owned(),
-        review_condition: "Review after the resolving period using performed practice and attributed evidence.".to_owned(),
-    });
+            contributor_id: actor_id(CONTRIBUTOR_NAMES[index])?,
+            label: format!("Members of {}", labels[index]),
+            available_hours: hours[index],
+            commitments: vec![OrganizerContribution {
+                actor_id: actors[index],
+                hours: hours[index],
+            }],
+            concern: concerns[index].to_owned(),
+            objection: objections[index].to_owned(),
+            review_condition: "When a period closes, by what we did and what we were told."
+                .to_owned(),
+        });
     }
     participants.sort_by_key(|row| row.contributor_id);
     let partner = |index: usize| OrganizerPartner {
@@ -102,6 +114,7 @@ pub(crate) fn config(
     identity
         .extend_from_slice(&serde_json::to_vec(d).map_err(|_| MichiganDefinesError::Canonical)?);
     let config = OrganizerConfig {
+        prisons: None,
         doctrine: None,
         election: None,
         agitation: None,

@@ -1,0 +1,71 @@
+ADR520_the_map_opens_a_state_and_goes_back:
+  status: accepted
+  date: '2026-12-24'
+  title: The World map shows the country by state, a press opens a state by county, and one step leads back
+  issue: PER-428
+  evidence_class: Design (a view; no number, rule or saved byte changes)
+  authority:
+    - >-
+      Director, 2026-12-24: "you have the United States map, you click on a
+      state, zooms in on the state as the counties, but then when you click on a
+      county, instead of zooming in on the county, it would take you to, like,
+      that county's topology, and it's linked to all the other counties ... just
+      to have one gigantic fucking connected map", and "All three picks" on the
+      design of the same day.
+    - ADR350 and `docs/agents/client-interface.md`, which make a mode a state of
+      the tree.
+  context: |
+    The World map drew 3,144 counties at one level. A county near Detroit is
+    three pixels wide there, a state had no outline, and the only way closer was
+    the wheel. A press selected a county, so the first press on the country
+    picked one of three thousand specks.
+  decision: |
+    M1. The map has a level: the whole country, or one open state. It is a state
+    of the tree, `MapLevel`, that lives as long as the game does, so a visit to
+    another workspace comes back to the state that was open.
+
+    M2. Over the country the land reads by state. Each state has one of the four
+    fills of the map, never that of a state it touches, and its name. The whole
+    state answers the pointer, and a press opens it.
+
+    M3. In a state the camera fits its land, its counties carry their own fills
+    and names, and every other state steps back into the dark with no bar of a
+    reading on it. A press on a county selects it, as before, and turns it gold
+    where its fill carries no reading. A press on another state's land opens
+    that state.
+
+    M4. A strip at the top left says which land shows and how many counties a
+    state has. "United States" on it, or Escape, goes back one step; Escape over
+    the country still opens the menu. O opens the state of the selected county.
+    The arrow keys stay in the open state, and Home frames it again. Back
+    returns to the level that was left.
+
+    M5. The open state and the selected county keep together. A state that opens
+    lets go of a county outside it. A county selected elsewhere, from a page, a
+    trading partner or another workspace, opens its own state.
+
+    M6. Every lens works at both levels, and a reading keeps the scale of the
+    whole country, so a bar means the same before and after a state opens.
+
+    M7. Nothing lies over the land that the land doesn't need. A game that
+    can't see the economy said so in a box over the Northeast; the county panel
+    says it now, with the key of the full view.
+  alternatives_rejected:
+    - >-
+      Drawing state borders as thicker lines: the shared borders of the
+      simplified counties do not meet exactly, so the lines would double.
+    - >-
+      A level that follows the wheel: the same press would then mean two things
+      depending on how far the wheel had turned.
+    - >-
+      A scale of its own for each state: a county's bar would change height when
+      its state opens, with no change in the game.
+  consequences: |
+    Selecting a county from the country takes two presses in place of one. The
+    county's web of ties, which a press on a county is to open, comes with the
+    social board; until then the press selects and the panel at the right reads
+    it.
+  verification: |
+    Tests in `navigation/tests.rs`, `map_scope_tests.rs`, `map_trail.rs`,
+    `map/us_state.rs` and `county_palette.rs`, and the installed window on a
+    virtual display.

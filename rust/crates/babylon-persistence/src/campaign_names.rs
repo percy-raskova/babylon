@@ -11,7 +11,9 @@
 
 use babylon_graph::stable_element::StableElementKey;
 use babylon_kernel::content_digest;
-use babylon_practice_contract::{EventActor, ForceKind, OrganizerConfig, OrganizerStrikeTerms};
+use babylon_practice_contract::{
+    EventActor, ForceKind, OrganizerConfig, OrganizerPrisonTerms, OrganizerStrikeTerms,
+};
 use postgres::{Error, GenericClient, Row};
 
 use crate::identity::CampaignId;
@@ -205,8 +207,9 @@ fn in_id_order(mut actors: Vec<CampaignActor>) -> Result<Vec<CampaignActor>, Mat
     Ok(actors)
 }
 
-/// Every workplace an act of the campaign can be done to: the organization's own, then the others
-/// of its county, in site and unit order. None in a campaign that weighs no pay fight.
+/// Every workplace an act of the campaign can be done to: the organization's own, the others of its
+/// county, and the jails and prisons its members can be sent to, in site and unit order. The first
+/// two are none in a campaign that weighs no pay fight.
 fn workplaces_of(config: &OrganizerConfig) -> Vec<CampaignWorkplace> {
     let own = config.strike.map(|workplace| CampaignWorkplace {
         workplace,
@@ -221,6 +224,16 @@ fn workplaces_of(config: &OrganizerConfig) -> Vec<CampaignWorkplace> {
                 .map(|row| CampaignWorkplace {
                     workplace: row.workplace,
                     name: row.label.clone(),
+                }),
+        )
+        .chain(
+            config
+                .prisons
+                .iter()
+                .flat_map(OrganizerPrisonTerms::workplaces)
+                .map(|(workplace, name)| CampaignWorkplace {
+                    workplace,
+                    name: name.to_owned(),
                 }),
         )
         .collect();

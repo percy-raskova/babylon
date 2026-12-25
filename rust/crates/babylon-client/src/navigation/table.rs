@@ -2,14 +2,23 @@
 //!
 //! One arm of [`decide`] is one row of the table in
 //! `docs/superpowers/plans/2026-11-29-client-state-tree.md`, in the table's
-//! order. The three interface tour intents follow it; `docs/agents/client-interface.md`
+//! order. The three interface tour intents and the two of the map's level follow it; `docs/agents/client-interface.md`
 //! records them. An intent that no arm allows is refused: the function returns `None`.
 
 use super::god_mode::GodMode;
 use super::intent::Navigate;
 use super::place::Place;
 use super::snapshot::NavigationSnapshot;
-use super::state::{Launch, Overlay, Popover, Screen, TitleMenu};
+use super::state::{Launch, MapLevel, Overlay, Popover, Screen, TitleMenu, Workspace};
+
+/// A turn of the plate of the class workspace.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum PlateTurn {
+    /// To its next side.
+    Next,
+    /// To what ties the county to other places.
+    Ties,
+}
 
 /// The next state values of one allowed transition. A field left `None` stays as Bevy leaves it.
 ///
@@ -24,6 +33,9 @@ pub(super) struct Move {
     pub(super) overlay: Option<Overlay>,
     pub(super) popover: Option<Popover>,
     pub(super) place: Option<Place>,
+    pub(super) map_level: Option<MapLevel>,
+    /// How the plate of the class workspace turns.
+    pub(super) plate: Option<PlateTurn>,
     /// Whether the session is keyed to the other view.
     pub(super) switch_view: bool,
 }
@@ -51,8 +63,29 @@ impl Move {
             overlay: None,
             popover: None,
             place: None,
+            map_level: None,
+            plate: None,
             switch_view: false,
         }
+    }
+
+    /// Turns the plate to its next side, where the class workspace takes input.
+    fn turned_plate(position: NavigationSnapshot) -> Option<Self> {
+        let shown = position.workspace() == Some(Workspace::Classes);
+        (shown && position.world_takes_input()).then(|| Self {
+            plate: Some(PlateTurn::Next),
+            ..Self::stay()
+        })
+    }
+
+    /// Enters the class workspace on the side of the ties, or turns its plate to them.
+    fn ties(position: NavigationSnapshot) -> Option<Self> {
+        let place = (position.workspace() != Some(Workspace::Classes)).then_some(Place::CLASSES);
+        position.world_takes_input().then(|| Self {
+            place,
+            plate: Some(PlateTurn::Ties),
+            ..Self::stay()
+        })
     }
 
     /// Entering the game: the workspace the campaign opens in, with its rail closed.
@@ -70,6 +103,13 @@ impl Move {
     const fn place(place: Place) -> Self {
         Self {
             place: Some(place),
+            ..Self::stay()
+        }
+    }
+
+    const fn map_level(level: MapLevel) -> Self {
+        Self {
+            map_level: Some(level),
             ..Self::stay()
         }
     }
@@ -212,6 +252,9 @@ pub(super) fn decide(
             Screen::InGame => Some(Move::place(place)),
             Screen::Warning | Screen::Intro | Screen::Title => None,
         },
+        Navigate::OpenState(_) | Navigate::CloseState => map_level(position, intent),
+        Navigate::TurnPlate => Move::turned_plate(position),
+        Navigate::ShowTies => Move::ties(position),
         Navigate::TogglePopover(_)
         | Navigate::ClosePopover
         | Navigate::ReplayInterfaceTour
@@ -232,6 +275,19 @@ const fn switch_view(session: SessionFacts) -> Option<Move> {
         switch_view: true,
         ..Move::stay()
     })
+}
+
+/// The map's level rows. A state opens over the live world, over the country or from another state,
+/// in any workspace: a county chosen elsewhere opens its state on the map. Only an open state closes.
+fn map_level(position: NavigationSnapshot, intent: Navigate) -> Option<Move> {
+    if !position.world_takes_input() {
+        return None;
+    }
+    match (intent, position.map_level()?) {
+        (Navigate::OpenState(state), _) => Some(Move::map_level(MapLevel::State(state))),
+        (Navigate::CloseState, MapLevel::State(_)) => Some(Move::map_level(MapLevel::Country)),
+        _ => None,
+    }
 }
 
 /// The popover rows. The organizer's interface tour is a popover of the live world, and

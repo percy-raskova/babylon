@@ -33,7 +33,7 @@ fn ours(view: &OrganizerView, workplace: OrganizerStrikeTerms) -> bool {
 }
 
 /// Whether `workplace` is the organization's own: the view's lists name every other.
-fn is_own(view: &OrganizerView, workplace: OrganizerStrikeTerms) -> bool {
+pub(super) fn is_own(view: &OrganizerView, workplace: OrganizerStrikeTerms) -> bool {
     !view.other_strike_workplaces.contains(&workplace)
         && !view
             .county_workplaces

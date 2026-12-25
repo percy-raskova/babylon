@@ -30,6 +30,7 @@ use super::{
     OrganizerMemberHours, OrganizerMotion, OrganizerProgramme,
 };
 use super::{OrganizerCountyLandlord, OrganizerLandlord, OrganizerTenantAct};
+use super::{OrganizerPrisonNotice, OrganizerPrisonTerms, OrganizerPrisonWork};
 use crate::county_review::{ContactPreview, PositionKey};
 use crate::{EngagementBook, OrganizerEngagementRecord};
 use crate::{OrganizationMemberId, Road};
@@ -142,6 +143,10 @@ pub struct OrganizerConfig {
     /// elections the organization may run in.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub election: Option<OrganizerElectionTerms>,
+    /// The jails and prisons the members' hours may go to (ADR452): present only in a campaign whose world holds
+    /// any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prisons: Option<OrganizerPrisonTerms>,
     /// The workplaces of the organization's county besides its own where it may organize and investigate,
     /// captured when the campaign opens, in site and unit order (ADR360 R2). An empty list is not written.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -515,6 +520,12 @@ pub enum OrganizerChoice {
     SendMembers {
         to: OrganizerMemberHours,
     },
+    /// Send the members' contact hours to a jail or a prison, or bring them back with none (ADR452): a standing
+    /// order.
+    SendToPrison {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        work: Option<OrganizerPrisonWork>,
+    },
     /// Move a bill from a seat the organization holds.
     MoveBill {
         bill: OrganizerBill,
@@ -705,6 +716,8 @@ pub enum OrganizerRefusal {
     CandidacyStands,
     /// The organization holds no seat of the body to move a bill from.
     NoSeat,
+    /// The campaign's world holds no jail and no prison to send the members' hours to.
+    PrisonWorkUnavailable,
     /// A contract the organization won covers the workplace in the period the call would resolve:
     /// until its last period the organization calls no stoppage there (PF11, ADR323 F6).
     StrikeUnderContract,
@@ -1019,6 +1032,9 @@ pub struct OrganizerState {
     /// election terms (ADR364).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub election: Option<OrganizerElectionBook>,
+    /// The prison the members' contact hours go to, while the order stands (ADR452).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prison_work: Option<OrganizerPrisonWork>,
     /// What the organization's engagements left: captured materiel, the periods it fought and the
     /// reserves the State spent against it (Contact). Absent until the first engagement.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1273,6 +1289,10 @@ pub struct OrganizerView {
     /// The next meeting, present exactly where the campaign keeps an organization book (PER-401).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub meeting: Option<OrganizerMeetingNotice>,
+    /// The order that sends the members' hours to a prison, present exactly where the campaign's world holds one
+    /// (ADR452).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prison_work: Option<OrganizerPrisonNotice>,
     /// Agitation's terms and readiness, present exactly where the campaign has agitation terms (PER-56).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub agitation: Option<OrganizerAgitationNotice>,

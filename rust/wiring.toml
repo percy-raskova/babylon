@@ -246,6 +246,14 @@ reason = "In the roster with [class_hypergraph] on, which the shipped Wayne game
 tracking = "PER-405"
 
 [[subsystem]]
+id = "rule/national/prisons"
+kind = "rule-file"
+status = "live"
+producer = "content/scenarios/national/prisons.bsl"
+consumer = "rust/crates/babylon-persistence/src/economic_catalog/preset.rs::national/prisons.bsl"
+effect = "Wayne County's jail and Michigan's 26 state prisons take people in, send them on and let them go, everyone counted once. The people held rise once the organized among them, over those the officers can hold by force, pass the part of their needs that the officers still meet; half of them hold the prison, and winning also takes support outside (ADR450, ADR451)."
+
+[[subsystem]]
 id = "rule/michigan/material-cycle"
 kind = "rule-file"
 status = "live"
@@ -415,11 +423,10 @@ tracking = "wiring workstream (no PER issue yet)"
 [[subsystem]]
 id = "phase/control-ratio"
 kind = "phase"
-status = "test-only"
+status = "live"
 producer = "rust/crates/babylon-tick/src/phase_order.rs::control-ratio"
-effect = "The control-ratio slot of the causal spine."
-reason = "No rule of the national roster homes here; only the test-only pack control-ratio.bsl does."
-tracking = "wiring workstream (no PER issue yet)"
+consumer = "content/scenarios/national/prisons.bsl::control-ratio"
+effect = "Before the material period: who is held in the jails and prisons, how organizing inside goes, and how an uprising starts and ends (ADR450, ADR451)."
 
 [[subsystem]]
 id = "phase/metabolism"
@@ -980,6 +987,26 @@ consumer = "rust/crates/babylon-client/src/app.rs::ClassesPlugin"
 effect = "The 3D class hypergraph of Wayne, opened by the 'Classes [G]' button of the organizer's masthead and the map's top bar or the G key; the known-only view reads the county's public statistics."
 
 [[subsystem]]
+id = "feature/where-they-stand"
+kind = "feature"
+status = "god-mode"
+producer = "rust/crates/babylon-client/src/classes/standing.rs::Standing"
+consumer = "rust/crates/babylon-client/src/classes/wells.rs::rebuild"
+effect = "The other side of the class plate, turned with G or the block in its corner: a ball for each household group, three wells as deep as the hours of the people who go along, stand with fascism or stand with the movement, gold lines for what the State and imperial rent pay each group in the hours its own wage buys, and a line between two groups that work at the same places (ADR500)."
+reason = "Where a person stands is the engine's reading of each household, which no public statistic counts, so the known-only view says so in words. The hand of cards laid over this side decides what the player sees of it in play."
+tracking = "PER-210"
+
+[[subsystem]]
+id = "feature/county-gates"
+kind = "feature"
+status = "god-mode"
+producer = "rust/crates/babylon-client/src/classes/ties_read.rs::web"
+consumer = "rust/crates/babylon-client/src/classes/web.rs::rebuild"
+effect = "The third side of the class plate, opened from the county panel of the World map, by a second press on a county or with G: a gate to each of the ten places the county pays and is paid by most, a gold line for the money and a teal one for the goods sent, and a press on a gate's name leads to that place (ADR522)."
+reason = "What another county is paid and sent is the engine's own record, which the organization has no way to know yet, so the known-only view says so in words."
+tracking = "PER-428"
+
+[[subsystem]]
 id = "feature/hypergraph-flow-arrows"
 kind = "feature"
 status = "live"
@@ -1010,6 +1037,14 @@ status = "live"
 producer = "rust/crates/babylon-tick/src/labour_access.rs::publish"
 consumer = "rust/crates/babylon-client/src/organizer/abroad.rs::news"
 effect = "The period's news names a region abroad that breaks away, why, and what it sent before, and says how the counties' jobs, what a person paid for needed goods, the people who went without and imperial rent have moved since the first one did (ADR392). The board The world abroad lists all twelve regions and, in each, the hours that go to others and the part of the goods its people needed that they went without; in the full view it also shows how near each movement is to breaking away and counts where the county's households stand."
+
+[[subsystem]]
+id = "feature/jails-and-prisons"
+kind = "feature"
+status = "live"
+producer = "rust/crates/babylon-tick/src/prisons.rs::publish"
+consumer = "rust/crates/babylon-client/src/organizer/prisons.rs::news"
+effect = "The period's news tells where people held have risen, how many, what stands with them outside, and how it ended. The board Jails and prisons lists every place with who is held, the officers for its posts, and who came and went, and sends our members' hours to the people held there or to their families (ADR452). How many are organized inside shows where our members work and in the full view."
 
 [[subsystem]]
 id = "feature/land"

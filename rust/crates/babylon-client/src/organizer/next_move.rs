@@ -4,6 +4,9 @@
 //! what the committed view says of our own organization: the line it holds, who is ready to act, a call that
 //! stands and a plan already set. It names what a thing opens and never what it will bring: it forecasts
 //! nothing, and it chooses no line for the player.
+//!
+//! Beside it, once the first period has closed, stands whose tenants to meet (ADR434): homes are a second way to
+//! begin, open with no line taken up.
 use super::doctrine;
 use super::scene::OrganizerSubject;
 use super::ui::{self, OrganizerAction, Scope};
@@ -35,7 +38,7 @@ pub(super) enum Step {
     Call,
     /// Find a workplace of the county to organize at.
     Organize,
-    /// Call a rent strike where the tenants' committee is large enough.
+    /// Meet a landlord's tenants, or call a rent strike where their committee is large enough.
     Tenants,
 }
 
@@ -54,7 +57,7 @@ impl Step {
             Self::Agitate => "Plan to agitate",
             Self::Call => "See where a strike would win",
             Self::Organize => "See where to organize",
-            Self::Tenants => "See the tenants' committee",
+            Self::Tenants => "See the tenants and landlords",
         }
     }
 
@@ -199,9 +202,9 @@ pub(super) fn of(client: &OrganizerClient, session: &ObserverSession) -> Option<
     {
         // The plan is carried from period to period, so agitation picked long ago hides nothing it has opened.
         if matches!(client.choice(), OrganizerChoice::Agitate { .. }) {
-            if let Some(next) = from_view(view)
-                .filter(|next| matches!(next.step, Some(Step::Call | Step::Organize)))
-            {
+            if let Some(next) = from_view(view).filter(|next| {
+                matches!(next.step, Some(Step::Call | Step::Organize | Step::Tenants))
+            }) {
                 return Some(NextMove {
                     words: format!(
                         "{} The plan picked now is to agitate again: confirm it, or change it.",
@@ -251,6 +254,17 @@ fn tenants_move(view: &OrganizerView) -> Option<NextMove> {
         words: tenants::ready_committee(view)?,
         step: Some(Step::Tenants),
     })
+}
+
+/// Whose tenants to meet, beside the next move and never in its place: none before the first period closes, once
+/// this period's plan is set or is itself at a landlord's homes, or where the next move is the tenants' already.
+pub(super) fn beside(client: &OrganizerClient, session: &ObserverSession) -> Option<String> {
+    let view = doctrine::live_view(client, session)?;
+    let busy = session.phase == SessionPhase::Advancing || client.commitment.is_some();
+    if busy || babylon_practice_contract::tenant_act(client.choice()).is_some() {
+        return None;
+    }
+    tenants::whom_to_meet(view)
 }
 
 fn from_view(view: &OrganizerView) -> Option<NextMove> {
@@ -331,12 +345,18 @@ fn from_view(view: &OrganizerView) -> Option<NextMove> {
 enum Told {
     Stakes,
     Next,
+    /// Whose tenants to meet, over the control that opens them.
+    Beside,
 }
 
-/// Lays the two lines and the control under them. The control shown is the one the next move is made with.
+/// Lays the next move with its control under it, then whose tenants to meet with theirs. The controls shown are
+/// the ones the two are made with.
 pub(super) fn spawn(panel: &mut ChildSpawnerCommands) {
     panel.spawn((ui::text("", 15.0, theme::PAPER), Told::Next));
     for step in Step::ALL {
+        if step == Step::Tenants {
+            panel.spawn((ui::text("", 15.0, theme::PAPER), Told::Beside));
+        }
         panel
             .spawn((lay_out::rank(0.0), step))
             .with_children(|place| {
@@ -352,7 +372,7 @@ pub(super) fn spawn_stakes(panel: &mut ChildSpawnerCommands) {
         .insert(ObserverFontRole::Display);
 }
 
-/// Says both while our own organization is what the panel is about, at the live period. A line with nothing to say
+/// Says them while our own organization is what the panel is about, at the live period. A line with nothing to say
 /// takes no room.
 fn paint(
     scope: Scope,
@@ -366,12 +386,16 @@ fn paint(
             .is_none_or(|subject| subject == OrganizerSubject::Collective(view.actor_id))
     }) && scope.session.viewed_tick == scope.session.durable_tick;
     let next = ours.then(|| of(&scope.client, &scope.session)).flatten();
+    let beside = ours
+        .then(|| beside(&scope.client, &scope.session))
+        .flatten();
     for (told, mut text, mut node) in &mut lines {
         let words = match told {
             Told::Stakes if ours => stakes(&scope.session),
             Told::Next => next
                 .as_ref()
                 .map_or_else(String::new, |next| next.words.clone()),
+            Told::Beside => beside.clone().unwrap_or_default(),
             Told::Stakes => String::new(),
         };
         show(&mut node, !words.is_empty());
@@ -379,7 +403,8 @@ fn paint(
     }
     let step = next.and_then(|next| next.step);
     for (own, mut node) in &mut steps {
-        show(&mut node, step == Some(*own));
+        let tenants = *own == Step::Tenants && beside.is_some();
+        show(&mut node, tenants || step == Some(*own));
     }
 }
 

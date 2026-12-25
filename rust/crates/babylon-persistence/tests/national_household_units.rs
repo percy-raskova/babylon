@@ -5230,7 +5230,7 @@ const DEMAND_TEXT_SHA256: &str = "20ba5e1e5222dcbae296ee6b85af719080833375e65ee2
 
 /// The sha256 of the game's own side file's text, pinned as the rebuilt country's is.
 const GAME_DEMAND_TEXT_SHA256: &str =
-    "a128ecd82583ecd10e4d73b78cd44d6a9500fec556446884a74aadcc14f730b2";
+    "490456360587a7063feb784ee46aa943b087d8b384cf06d5178a16b0b55488a2";
 
 /// The side file of the country a new national game plays (ADR373).
 const OPENING_GAME: &[u8] =

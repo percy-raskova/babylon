@@ -34,7 +34,6 @@ Content-oriented catalog of all agent-facing documentation. Updated after every 
 
 - Decisions: `ai/decisions/` (a file for each ruling and each ADR)
 - Plan and status: Linear project P-PER-1
-- State: `ai/state.yaml` (historical evidence only)
 
 ## Changelog
 

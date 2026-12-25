@@ -80,9 +80,10 @@ ADR511_the_wells_empty_under_the_farms:
     district pumps and sells counts as river water, so California's part is
     too small.
 
-    W6. THE PLAYER. The board The land lists the nine under THE WELLS, the
-    emptiest first, with the water left and the part of the harvest that needs
-    it. A mod can set all four fields for any state.
+    W6. THE PLAYER. The board The land lays a card for each of the four
+    emptiest under "The emptiest wells", with the water left and the part of
+    the harvest that needs it. Wells that are full get no card. A mod can set
+    all four fields for any state.
 
     W7. LEFT OUT, with where each goes. Rivers, which carry more of the West's
     harvest than wells do: nothing wears them out at a steady pace, so they

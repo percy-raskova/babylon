@@ -206,4 +206,4 @@ See Also
 
 - :doc:`carceral-geography` - Spatial dimensions of carceral management
 - :doc:`theory` - MLM-TW theoretical foundation
-- :doc:`/reference/formulas` - Complete formula reference
+- ``formulas`` - Complete formula reference

@@ -1,3 +1,5 @@
+# FROZEN on 2026-12-24. Add nothing here: an ADR needs its own file and no entry.
+# Ask `python3 tools/decisions.py about <topic>`.
 meta:
   version: 1.136.0
   updated: '2026-12-19'

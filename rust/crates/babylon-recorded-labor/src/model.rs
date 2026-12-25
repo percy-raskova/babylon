@@ -293,6 +293,23 @@ impl LaborNode {
     pub fn sink(purpose: LaborDisposition) -> Self {
         Self::Sink { purpose }
     }
+    /// The kind of node, as the stored records name it.
+    #[must_use]
+    pub const fn kind(self) -> &'static str {
+        match self {
+            Self::SiteStock { .. } => "site_stock",
+            Self::HouseholdStock { .. } => "household_stock",
+            Self::Freight { .. } => "freight",
+            Self::Equipment { .. } => "equipment",
+            Self::Installation { .. } => "installation",
+            Self::Process { .. } => "process",
+            Self::Work { .. } => "work",
+            Self::Maintenance { .. } => "maintenance",
+            Self::HouseholdWork { .. } => "household_work",
+            Self::CommonLand { .. } => "common_land",
+            Self::Sink { .. } => "sink",
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]

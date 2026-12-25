@@ -29,45 +29,27 @@ MAX_LOG_TAIL_LINES: Final = 80
 MAX_SLOW_TESTS: Final = 20
 MAX_SUMMARY_FAILURES: Final = 20
 
-# Other workspace packages retain every integration target. These three packages
-# dominate integration linking; dev keeps their current cross-crate boundaries
-# and inexpensive source contracts. Full local/release runs select everything.
-DEV_INTEGRATION_TARGETS: Final = {
-    "babylon-tick": (
-        "tick_goldens",
-        "causal_contract_conformance",
-        "replay_session",
-        "staffed_material_replay",
-        "organizer_replay",
-        "organizer_aid_replay",
-        "organizer_aid_renewal",
-        "probability_projection_contract",
-    ),
-    "babylon-persistence": (
-        "persistence_semantic_vectors",
-        "material_runtime",
-        "foundation_content",
-        "runtime_foundation_checkpoint_contract",
-        "postgres_catalog_contract",
-        "reader_role_contract",
-        "archive_semantic_contract",
-        "archive_worker_contract",
-        "archive_page_vectors",
-        "michigan_material",
-        "national_trade_accounting",
-        "national_aid_accounting",
-        "statewide_material",
-        "spatial_reference_installer_contract",
-        # The shipped world's pins (PER-420): a change to the shipped content or
-        # defines must re-pin these in the same PR, so every PR runs them.
-        "shipped_world_bytes",
-        "national_class_reading",
-        "national_household_units",
-        "national_twelve_trades",
-        "national_opening_census",
-    ),
-    "babylon-client": ("decision_surface_contract", "dynamic_linking_fence"),
+# A pull request runs every test target but these, each with its reason. A new target needs no entry here: it runs.
+# They run when a change lands on dev, and every night. The seconds are one core's on a cloud machine, for all the
+# tests of the target, measured on 2026-12-24.
+SLOW_TARGETS: Final = {
+    "babylon-persistence": {
+        "national_labour_access": "353 s: seven periods of the real country",
+        "national_county_government": "204 s: the real country to an election",
+        "national_recorded_labor": "96 s: where hours end in two closes of the real country",
+        "simulation_experiment_long": "76 s: a long experiment",
+        "national_homes": "67 s: a rent strike on the real country",
+        "national_county_review": "48 s: a review session on the real country",
+        "national_world_reading": "47 s: five openings of the real country",
+        "national_city_pd_live": "41 s: City PD on the real country",
+        "national_standing_electorate": "41 s: the electorate of the real country",
+        "national_mod_rules": "25 s: two mods on the real country",
+        "national_company_replay": "20 s: companies on the real country",
+    },
 }
+
+#: The tests inside the crates, and the test programs beside them.
+PARTS: Final = ("crates", "programs")
 
 EXIT_CLASSES: Final = {
     0: "success",
@@ -545,8 +527,12 @@ def _integration_names(package: dict[str, Any]) -> set[str]:
     return names
 
 
-def dev_target_arguments(metadata: object) -> list[str]:
-    """Select one Cargo union, refusing missing required package/target pairs."""
+def target_arguments(metadata: object, *, dev: bool, part: str | None = None) -> list[str]:
+    """Select the targets of a run in one Cargo union.
+
+    A dev run leaves out the slow targets, and a slow one that is gone is refused. The two parts are what CI
+    builds side by side: the tests inside the crates, and the test programs beside them.
+    """
     if not isinstance(metadata, dict):
         raise ValueError("dev Rust selection: metadata must be an object")
     packages, members = metadata.get("packages"), metadata.get("workspace_members")
@@ -574,21 +560,31 @@ def dev_target_arguments(metadata: object) -> list[str]:
     if seen_members != set(members):
         raise ValueError("dev Rust selection: metadata omits a workspace member")
 
-    selected: set[str] = set()
-    for package, names in by_name.items():
-        if package not in DEV_INTEGRATION_TARGETS:
-            selected.update(names)
-    for package, required in DEV_INTEGRATION_TARGETS.items():
+    selected: set[str] = set().union(*by_name.values())
+    for package, slow in SLOW_TARGETS.items():
         if package not in by_name:
-            raise ValueError(f"dev Rust selection: required workspace package {package} is missing")
-        missing = set(required) - by_name[package]
-        if missing:
+            raise ValueError(f"dev Rust selection: workspace package {package} is missing")
+        gone = set(slow) - by_name[package]
+        if gone:
             raise ValueError(
-                f"dev Rust selection: required targets missing from {package}: "
-                f"{', '.join(sorted(missing))}"
+                f"dev Rust selection: slow targets missing from {package}: {', '.join(sorted(gone))}"
             )
-        selected.update(required)
-    return ["--lib", "--bins", *(part for name in sorted(selected) for part in ("--test", name))]
+        # Cargo selects a target by its name alone, so a slow one may share it with no other package.
+        shared = {
+            name
+            for name in slow
+            for other, names in by_name.items()
+            if other != package and name in names
+        }
+        if shared:
+            raise ValueError(
+                f"dev Rust selection: slow targets share a name: {', '.join(sorted(shared))}"
+            )
+        if dev:
+            selected -= set(slow)
+    inside = ["--lib", "--bins"]
+    programs = [argument for name in sorted(selected) for argument in ("--test", name)]
+    return {None: inside + programs, "crates": inside, "programs": programs}[part]
 
 
 def run_nextest(
@@ -597,6 +593,7 @@ def run_nextest(
     workspace: bool,
     extra_args: Sequence[str],
     dev: bool = False,
+    part: str | None = None,
     report_root: Path = DEFAULT_REPORT_ROOT,
 ) -> int:
     """Run nextest once and always finalize a structured receipt."""
@@ -606,17 +603,18 @@ def run_nextest(
     junit_source = RUST_ROOT / "target" / "nextest" / profile / "junit.xml"
     junit_source.unlink(missing_ok=True)
     command = ["cargo", "nextest", "run", "--profile", profile, "--locked"]
-    if workspace or dev:
+    selects = dev or part is not None
+    if workspace or selects:
         command.append("--workspace")
     started_at = _utc_now()
     started = time.monotonic()
     try:
-        if dev:
+        if selects:
             if extra_args:
                 raise ValueError(
-                    "dev Rust selection: --dev cannot include scoped nextest arguments"
+                    "dev Rust selection: --dev and --part cannot include scoped nextest arguments"
                 )
-            command.extend(dev_target_arguments(read_cargo_metadata()))
+            command.extend(target_arguments(read_cargo_metadata(), dev=dev, part=part))
     except ValueError as error:
         diagnostic = f"{error}\n"
         (report_dir / "run.log").write_text(diagnostic, encoding="utf-8")
@@ -912,6 +910,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     run_parser.add_argument("--profile", default="ci")
     run_parser.add_argument("--workspace", action="store_true")
     run_parser.add_argument("--dev", action="store_true", help="select the dev workspace contracts")
+    run_parser.add_argument(
+        "--part", choices=PARTS, help="run one of the two parts that CI builds side by side"
+    )
     run_parser.add_argument("extra", nargs=argparse.REMAINDER)
     subparsers.add_parser("summarize", help="print the explicit latest report")
     subparsers.add_parser("rerun-failed", help="rerun failure IDs from the latest report")
@@ -924,6 +925,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             profile=args.profile,
             workspace=args.workspace,
             dev=args.dev,
+            part=args.part,
             extra_args=_extra_arguments(args.extra),
         )
     if args.command == "summarize":

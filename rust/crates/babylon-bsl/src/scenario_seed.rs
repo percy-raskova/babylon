@@ -381,7 +381,7 @@ fn check_declaration_only(source: &str) -> Result<(), ScenarioError> {
             return Err(super::err("native declarations require declaration forms"));
         };
         if !matches!(parts.first(), Some(SExpr::Atom(Atom::Symbol(tag)))
-            if matches!(tag.as_str(), "defenum" | "defvocabulary" | "deffield" | "defconst"))
+            if matches!(tag.as_str(), "defenum" | "defvocabulary" | "deffield" | "defconst" | "ceiling"))
         {
             return Err(super::err(
                 "native graph source cannot contain authored instances",

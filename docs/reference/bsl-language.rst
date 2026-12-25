@@ -3406,7 +3406,8 @@ The declared number replaces the counted one in every bound. A scenario that
 already holds more is ``E-LOAD-041``. A rule that makes a tie of a type with no
 ceiling at all does not load (``E-LOAD-045``), and a tie past the ceiling is
 refused when the rule fires, because a bound proven over 8 ties says nothing
-about a ninth. A cut gives its place back.
+about a ninth. A cut gives its place back. The row is a declaration, so a file
+of declarations whose elements the engine seeds may hold it too (ADR502).
 
 3.8 Deliberate absences and their re-modellings
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~

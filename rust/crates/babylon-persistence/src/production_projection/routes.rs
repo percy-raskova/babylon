@@ -10,9 +10,10 @@ use crate::production_observation::{
 use crate::michigan_economy;
 use babylon_kernel::content_digest;
 use babylon_material_circuit::{
-    MaterialCatalog, MaterialCircuitState, RouteId, SupplierRoute, SupplierTransport,
+    CircuitAccounting, MaterialCatalog, MaterialCircuitState, RouteId, SupplierRoute,
+    SupplierTransport,
 };
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::result::Result as StdResult;
 type Result<T> = StdResult<T, ProductionProjectionError>;
 
@@ -45,11 +46,18 @@ pub(super) fn project(
 ) -> Result<(Vec<ProductionRoute>, Vec<PhysicalRouteDefinition>)> {
     let stages = stage_index(catalog, state)?;
     let totals = relation_totals(history)?;
+    let unused = beside_the_rows(state);
+    let mut left_out = 0;
     let mut result = Vec::with_capacity(catalog.supplier_routes.len());
     let mut definitions = BTreeMap::<RouteId, PhysicalRouteDefinition>::new();
     for relation in &catalog.supplier_routes {
         if metadata.routes.get(&key(relation)).copied() != Some(relation) {
             return Err(ProductionProjectionError::Content);
+        }
+        let total = totals.get(&(relation.route_id, key(relation))).copied();
+        if total.is_none() && unused(relation) {
+            left_out += 1;
+            continue;
         }
         let good = metadata.good(relation.good_id, relation.unit_id)?;
         if let std::collections::btree_map::Entry::Vacant(entry) =
@@ -89,10 +97,7 @@ pub(super) fn project(
         ) {
             return Err(ProductionProjectionError::State);
         }
-        let total = totals
-            .get(&(relation.route_id, key(relation)))
-            .copied()
-            .unwrap_or([0; 5]);
+        let total = total.unwrap_or([0; 5]);
         result.push(ProductionRoute {
             id: relation_id(key(relation)),
             physical_route_id: michigan_economy::digest_hex(&relation.route_id.as_bytes()),
@@ -113,10 +118,41 @@ pub(super) fn project(
                 .ok_or(ProductionProjectionError::State)?,
         });
     }
-    if result.len() != metadata.routes.len() {
+    if result.len() + left_out != metadata.routes.len() {
         return Err(ProductionProjectionError::Content);
     }
     Ok((result, definitions.into_values().collect()))
+}
+
+/// Whether a supply way lies beside its buyer's restocking rows of the good (ADR392 B13). Such a way is one the buyer
+/// may turn to in a shortage, and not a relation it stands in: it is shown once an order has gone over it.
+fn beside_the_rows(state: &MaterialCircuitState) -> impl Fn(&SupplierRoute) -> bool {
+    let rows = match &state.accounting {
+        CircuitAccounting::Monetary(economy) => economy
+            .recurring
+            .as_ref()
+            .map_or(&[][..], |rows| rows.replenishment.as_slice()),
+        CircuitAccounting::PhysicalControl => &[],
+    };
+    let named: BTreeSet<RelationKey> = rows
+        .iter()
+        .map(|row| {
+            (
+                row.buyer_site_id,
+                row.supplier_site_id,
+                row.good_id,
+                row.unit_id,
+            )
+        })
+        .collect();
+    let restocked: BTreeSet<_> = rows
+        .iter()
+        .map(|row| (row.buyer_site_id, row.good_id, row.unit_id))
+        .collect();
+    move |way| {
+        restocked.contains(&(way.buyer_site_id, way.good_id, way.unit_id))
+            && !named.contains(&key(way))
+    }
 }
 
 fn relation_totals(history: &OrderHistory) -> Result<BTreeMap<(RouteId, RelationKey), [u64; 5]>> {

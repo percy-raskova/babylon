@@ -685,6 +685,7 @@ fn the_dispatch_tells_how_a_rent_strike_went_and_whom_landlords_put_out() {
         sitting_rent_micros: 702_000_000,
         asking_rent_micros: 702_000_000,
         mortgage_due_micros: 0,
+        homes_to_win: None,
         withheld_micros: i128::from(striking) * 702_000_000,
         receiver: false,
     };
@@ -730,10 +731,10 @@ fn the_dispatch_tells_how_a_rent_strike_went_and_whom_landlords_put_out() {
     ] {
         assert_eq!(super::presentation::choice_at(Some(&view), choice), named);
     }
-    // The period we met a landlord's tenants says how large their committee is and what would break the landlord.
+    // The period we met a landlord's tenants says how large their committee is and what makes the landlord give way.
     view.landlords.truncate(1);
     view.landlords[0].strike_end = None;
-    view.landlords[0].mortgage_due_micros = 36 * 702_000_000;
+    view.landlords[0].homes_to_win = Some(22);
     let period = view.period;
     view.receipts = vec![OrganizerReceipt {
         receipt_id: [3; 32],
@@ -752,7 +753,7 @@ fn the_dispatch_tells_how_a_rent_strike_went_and_whom_landlords_put_out() {
     }];
     assert_eq!(
         tenants::news(&view).strikes,
-        ["THE TENANTS' COMMITTEE at Linwood: 40 of 45 homes are in it, and this meeting's homes join next period. With 7 homes withholding, the rent no longer covers the landlord's mortgage."]
+        ["THE TENANTS' COMMITTEE at Linwood: 40 of 45 homes are in it, and this meeting's homes join next period. As things stand, the landlord has to give way if 22 homes hold back rent."]
     );
     view.landlords.clear();
     assert_eq!(tenants::news(&view), tenants::HomesNews::default());
@@ -974,11 +975,15 @@ fn a_call_at_a_workplace_where_no_member_works_is_refused() {
 fn a_forecast_the_view_does_not_carry_is_not_known_and_never_zero() {
     let app = fixture(Some(notice(None)), Vec::new(), Vec::new());
     let body = known(&app);
-    assert_lines(
-        &body,
-        &["The forecast · not known. It is read from the receipts of the period that closed, and the world disclosed none for this period. Before the first close there is none."],
-    );
     assert!(!body.contains("$0"), "{body}");
+    assert!(!body.contains("The figures behind the cards"), "{body}");
+    // The card says there's no forecast.
+    let (_, told) = cards(&app);
+    assert!(
+        told.iter()
+            .any(|card| card.contains("There's no forecast for this period")),
+        "{told:?}"
+    );
 
     // A workplace the view lists with no forecast row of its own says so.
     let app = fixture(Some(notice(None)), vec![ELSEWHERE], vec![losing()]);
@@ -986,7 +991,7 @@ fn a_forecast_the_view_does_not_carry_is_not_known_and_never_zero() {
         &known(&app),
         &[
             "Another workplace of our members (site 15151515)",
-            "The forecast · not known. The world disclosed none here: nobody there was paid a wage in the period that closed.",
+            "There's no forecast here: nobody there was paid a wage in the period that closed.",
         ],
     );
 }

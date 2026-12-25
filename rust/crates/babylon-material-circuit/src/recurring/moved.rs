@@ -15,6 +15,14 @@
 //!   among the buyers in proportion to what each asked, rounded down, and sells no more in this pass;
 //! - what a buyer was still not sold is asked again of its makers that are left, until nothing moves.
 //!
+//! Where the policy also sets `restock_soonest_maker_first` (ADR392 B13), a buyer's makers are asked by the periods
+//! their ways take: none for a maker in its own place, else the sum of its stages'. Only the makers of the fewest
+//! periods are asked in a round, and those of the next periods once these have nothing left, or no room, for the
+//! buyer. So what a near maker did not send is what a farther one is asked. The makers are then not only those of the
+//! buyer's rows but every maker the catalog gives it a supply way to, as an order for a machine may go to any of
+//! them (PER-379). A way beside the rows carries nothing until the pass asks its maker, takes an equal part with the
+//! other such makers of its periods, and has a receipt only in a close that asked it.
+//!
 //! A row's receipt adds to what it asked the most it asked of the maker in the pass, after the cut to its cash.
 //! A purchase is at the maker's posted price and is part of the buyer's one order with that maker: the units
 //! are added to the order, its principal and its receipt (asked and admitted). Nothing is kept from one close to
@@ -25,12 +33,13 @@ use std::result::Result as StdResult;
 
 use babylon_kernel::currency::Currency;
 
-use super::firms::{self, Accepted, Market, ProcurementReceipt, StockKey};
+use super::firms::{self, Accepted, Market, ProcurementReceipt, StockKey, StockLedger};
 use crate::clearing::MarketMoment;
 use crate::financial::credit::Owing;
+use crate::transition::SupplierKey;
 use crate::{
     CircuitAccounting, MaterialCatalog, MaterialCircuitError, MaterialCircuitState, OrderId,
-    OutboundOrderId, ReplenishmentPolicy, SiteId,
+    OutboundOrderId, ReplenishmentPolicy, SiteId, SupplierTransport,
 };
 
 type Result<T> = StdResult<T, MaterialCircuitError>;
@@ -43,6 +52,111 @@ pub(super) fn asked_for(catalog: &MaterialCatalog) -> bool {
         .is_some_and(|policy| policy.restock_by_shares && policy.restock_moves_to_other_makers)
 }
 
+/// What the pass reads of the supply ways where the policy asks for the soonest maker first.
+#[derive(Default)]
+struct Ways {
+    /// By row, the periods the way from its maker takes; empty, so that every maker counts as equally near, where
+    /// the policy does not ask.
+    periods: BTreeMap<usize, u32>,
+    /// A row for each way of a buyer still short to a maker with units left that none of its own rows names, in the
+    /// ways' order. It purchases nothing of its own, and holds the largest target and the highest cash floor of the
+    /// buyer's rows of the good.
+    beside: Vec<(ReplenishmentPolicy, u32)>,
+}
+
+/// The posted price and the units left of each maker that a buyer still short has a way to and whose market nobody's
+/// row held: it stands at its posted price. None where the policy does not ask for the soonest maker first.
+fn makers_nobody_restocks_from(
+    state: &MaterialCircuitState,
+    wanting: &BTreeMap<StockKey, Wanting>,
+    moving: &Moving,
+    market: &Market<'_>,
+) -> Result<BTreeMap<StockKey, (Currency, u64)>> {
+    let mut makers = BTreeMap::new();
+    if !soonest_first(market.catalog()) {
+        return Ok(makers);
+    }
+    let mut read = BTreeSet::new();
+    for way in &market.catalog().supplier_routes {
+        let seller = (way.supplier_site_id, way.good_id, way.unit_id);
+        if moving.held.contains(&seller)
+            || !wanting.contains_key(&(way.buyer_site_id, way.good_id, way.unit_id))
+            || !read.insert(seller)
+        {
+            continue;
+        }
+        let units = market.offer.supply(seller.0, seller.1, seller.2, 1)?;
+        if let Some(quote) = firms::price_of(state, seller)?.filter(|_| units > 0) {
+            makers.insert(seller, (quote, units));
+        }
+    }
+    Ok(makers)
+}
+
+/// Whether the catalog's market policy asks the soonest maker first.
+pub(super) fn soonest_first(catalog: &MaterialCatalog) -> bool {
+    catalog
+        .market_clearing
+        .as_ref()
+        .is_some_and(|policy| policy.restock_soonest_maker_first)
+}
+
+impl Ways {
+    fn read(
+        catalog: &MaterialCatalog,
+        policies: &[ReplenishmentPolicy],
+        wanting: &BTreeMap<StockKey, Wanting>,
+        left: &BTreeMap<StockKey, u64>,
+        shut: &BTreeSet<SupplierKey>,
+    ) -> Self {
+        let mut ways = Self::default();
+        if !soonest_first(catalog) {
+            return ways;
+        }
+        for way in &catalog.supplier_routes {
+            let (good, unit) = (way.good_id, way.unit_id);
+            let Some(want) = wanting.get(&(way.buyer_site_id, good, unit)) else {
+                continue;
+            };
+            let periods = if way.transport_kind == SupplierTransport::Local {
+                0
+            } else {
+                catalog
+                    .route_stages(way.route_id)
+                    .iter()
+                    .map(|stage| u32::from(stage.travel_periods))
+                    .sum()
+            };
+            let seller = (way.supplier_site_id, good, unit);
+            if let Some(&(index, _)) = want.rows.iter().find(|row| row.1 == seller) {
+                ways.periods.insert(index, periods);
+                continue;
+            }
+            let key = (way.buyer_site_id, way.supplier_site_id, good, unit);
+            if want.unmet == 0 || !left.contains_key(&seller) || shut.contains(&key) {
+                continue;
+            }
+            let own = want.rows.iter().map(|&(index, _)| &policies[index]);
+            let target = own.clone().map(|row| row.target_stock).max();
+            if let (Some(target_stock), Some(cash_floor)) =
+                (target, own.map(|row| row.cash_floor).max())
+            {
+                let row = ReplenishmentPolicy {
+                    buyer_site_id: way.buyer_site_id,
+                    supplier_site_id: way.supplier_site_id,
+                    good_id: good,
+                    unit_id: unit,
+                    target_stock,
+                    maximum_purchase: 0,
+                    cash_floor,
+                };
+                ways.beside.push((row, periods));
+            }
+        }
+        ways
+    }
+}
+
 /// What the first pass left for this one: each row's receipt and what it was sold, and the makers whose market
 /// cleared at the posted price.
 #[derive(Default)]
@@ -51,10 +165,13 @@ pub(super) struct Moving {
     rows: BTreeMap<usize, (usize, u64)>,
     /// The posted price of each maker's product whose market sold at it.
     open: BTreeMap<StockKey, Currency>,
+    /// The makers' products whose market was held.
+    held: BTreeSet<StockKey>,
 }
 
 impl Moving {
     pub(super) fn note_market(&mut self, seller: StockKey, quote: Currency, price: Currency) {
+        self.held.insert(seller);
         if price == quote {
             self.open.insert(seller, quote);
         }
@@ -175,14 +292,20 @@ struct Pass {
     room: BTreeMap<usize, u64>,
     /// The rows whose own target cut an ask: they ask no more, and what they left is asked of the others.
     full: BTreeSet<usize>,
+    /// By row: the periods its maker's way takes; empty where every maker is asked at once.
+    periods: BTreeMap<usize, u32>,
+    /// The rows from here on stand for ways beside the buyers' own rows.
+    own: usize,
 }
 
 impl Pass {
     fn read(
-        policies: &[ReplenishmentPolicy],
+        state: &MaterialCircuitState,
+        policies: &mut Vec<ReplenishmentPolicy>,
         accepted: &Accepted<'_>,
         moving: &Moving,
         market: &Market<'_>,
+        (on_hand, shut): (&StockLedger, &BTreeSet<SupplierKey>),
     ) -> Result<Self> {
         let mut left = BTreeMap::new();
         for &seller in moving.open.keys() {
@@ -214,10 +337,35 @@ impl Pass {
                 wanting.insert(key, Wanting { unmet, rows });
             }
         }
+        let mut quotes = moving.open.clone();
+        for (seller, (quote, units)) in
+            makers_nobody_restocks_from(state, &wanting, moving, market)?
+        {
+            quotes.insert(seller, quote);
+            left.insert(seller, units);
+        }
+        let own = policies.len();
+        let ways = Ways::read(market.catalog(), policies, &wanting, &left, shut);
+        let mut periods = ways.periods;
+        for (row, taken) in ways.beside {
+            let index = policies.len();
+            let key = (row.buyer_site_id, row.good_id, row.unit_id);
+            let held = |ledger: &StockLedger| ledger.get(&key).copied().unwrap_or(0);
+            let position = held(on_hand).saturating_add(held(&accepted.pending));
+            room.insert(index, row.target_stock.saturating_sub(position));
+            periods.insert(index, taken);
+            if let Some(want) = wanting.get_mut(&key) {
+                want.rows
+                    .push((index, (row.supplier_site_id, row.good_id, row.unit_id)));
+            }
+            policies.push(row);
+        }
         Ok(Self {
             wanting,
             left,
-            quotes: moving.open.clone(),
+            periods,
+            own,
+            quotes,
             spent: BTreeMap::new(),
             moved: BTreeMap::new(),
             room,
@@ -232,7 +380,30 @@ impl Pass {
         room.saturating_sub(moved)
     }
 
-    /// One round: every buyer asks, every maker sells. Gives whether anything moved.
+    /// What a row counts for beside a buyer's others: what it purchases, and one for a way beside the rows.
+    fn weight(&self, index: usize, policies: &[ReplenishmentPolicy]) -> u64 {
+        if index < self.own {
+            policies[index].maximum_purchase
+        } else {
+            1
+        }
+    }
+
+    /// Keep of a buyer's makers those whose ways take the fewest periods. A row that purchases nothing, as one whose
+    /// way is shut does, asks nothing, so it holds back no maker farther away.
+    fn soonest(&self, open: &mut Vec<(usize, StockKey)>, policies: &[ReplenishmentPolicy]) {
+        if self.periods.is_empty() {
+            return;
+        }
+        open.retain(|&(index, _)| self.weight(index, policies) > 0);
+        let periods = |index: &usize| self.periods.get(index).copied().unwrap_or(0);
+        if let Some(least) = open.iter().map(|(index, _)| periods(index)).min() {
+            open.retain(|(index, _)| periods(index) == least);
+        }
+    }
+
+    /// One round: every buyer asks, every maker sells. Gives whether anything moved, or, where the soonest makers are
+    /// asked first, whether a maker or a row fell away, so that the next periods' are asked.
     fn round(
         &mut self,
         state: &MaterialCircuitState,
@@ -243,7 +414,7 @@ impl Pass {
         // A buyer's asks of all its goods are paid from one purse, so they are cut together.
         let mut buyers: BTreeMap<SiteId, Asking> = BTreeMap::new();
         for (&key, wanting) in &self.wanting {
-            let open: Vec<_> = wanting
+            let mut open: Vec<_> = wanting
                 .rows
                 .iter()
                 .filter(|(index, seller)| {
@@ -254,9 +425,10 @@ impl Pass {
             if wanting.unmet == 0 || open.is_empty() {
                 continue;
             }
+            self.soonest(&mut open, policies);
             let weights: Vec<u64> = open
                 .iter()
-                .map(|&(index, _)| policies[index].maximum_purchase)
+                .map(|&(index, _)| self.weight(index, policies))
                 .collect();
             let asking = buyers.entry(key.0).or_insert_with(Asking::new);
             for (&(index, seller), part) in open.iter().zip(split(wanting.unmet, &weights)) {
@@ -268,6 +440,8 @@ impl Pass {
                 asking.quotes.push(self.quotes[&seller].micro_units());
             }
         }
+        let mut any = false;
+        let by_periods = !self.periods.is_empty();
         for (buyer, mut asking) in buyers {
             let purse = asking
                 .purse
@@ -278,6 +452,7 @@ impl Pass {
                 let room = self.room_left(index);
                 if part > room {
                     self.full.insert(index);
+                    any |= by_periods;
                 }
                 let part = part.min(room);
                 if part > 0 {
@@ -285,7 +460,6 @@ impl Pass {
                 }
             }
         }
-        let mut any = false;
         for (seller, rows) in asks {
             let left = self.left.get(&seller).copied().unwrap_or(0);
             let asked: Vec<u64> = rows.iter().map(|row| row.2).collect();
@@ -309,6 +483,7 @@ impl Pass {
             }
             if short || taken == left {
                 self.left.remove(&seller);
+                any |= by_periods;
             } else {
                 self.left.insert(seller, left - taken);
             }
@@ -325,19 +500,35 @@ impl Pass {
 /// order of the first pass that is not among the state's.
 pub(super) fn move_unmet(
     state: &mut MaterialCircuitState,
-    policies: &[ReplenishmentPolicy],
+    policies: &mut Vec<ReplenishmentPolicy>,
     accepted: &mut Accepted<'_>,
     market: &mut Market<'_>,
+    (on_hand, shut): (&StockLedger, &BTreeSet<SupplierKey>),
 ) -> Result<()> {
-    let Some(moving) = accepted.moving.take() else {
+    let Some(mut moving) = accepted.moving.take() else {
         return Ok(());
     };
-    let mut pass = Pass::read(policies, accepted, &moving, market)?;
-    // A round that moves something either ends a maker, fills a row or sells every ask, so the makers and the rows
+    let mut pass = Pass::read(state, policies, accepted, &moving, market, (on_hand, shut))?;
+    // A round that is not the last either ends a maker, fills a row or sells every ask, so the makers and the rows
     // bound the rounds.
-    for _ in 0..=moving.open.len().saturating_add(pass.room.len()) {
+    for _ in 0..=pass.quotes.len().saturating_add(pass.room.len()) {
         if !pass.round(state, &accepted.owing, policies)? {
             break;
+        }
+    }
+    // A maker asked over a way beside the rows gets its receipt here, before any purchase of the pass is made.
+    for (&index, &(_, asked)) in pass.moved.range(pass.own..) {
+        if asked > 0 {
+            let policy = &policies[index];
+            let seller = (policy.supplier_site_id, policy.good_id, policy.unit_id);
+            let receipt = firms::receipt_of_nothing(
+                state.period,
+                policy,
+                (on_hand, &accepted.pending),
+                pass.quotes[&seller],
+            )?;
+            moving.note_row(index, accepted.receipts.len(), 0);
+            accepted.receipts.push((index, receipt));
         }
     }
     let orders: BTreeMap<OrderId, usize> = state
@@ -347,6 +538,9 @@ pub(super) fn move_unmet(
         .map(|(at, row)| (row.order_id, at))
         .collect();
     for (index, (units, asked)) in pass.moved {
+        if index >= pass.own && asked == 0 {
+            continue;
+        }
         let policy = &policies[index];
         let &(receipt_at, sold) = moving
             .rows
@@ -366,6 +560,9 @@ pub(super) fn move_unmet(
         receipt.admitted_quantity += units;
         let (id, price) = (receipt.order_id, receipt.unit_price);
         let seller = (policy.supplier_site_id, policy.good_id, policy.unit_id);
+        if index >= pass.own {
+            market.hold_without_bids(state.period, seller, price)?;
+        }
         market.offer.take(seller.0, seller.1, seller.2, units)?;
         market
             .table

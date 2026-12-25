@@ -66,6 +66,7 @@ pub mod profit_rate;
 
 mod phase_order;
 
+mod rent_strike_count;
 pub mod replay_identity;
 
 pub mod replay_session;

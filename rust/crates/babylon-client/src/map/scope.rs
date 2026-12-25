@@ -7,7 +7,7 @@ use babylon_persistence::observer_reader::ObserverCountyEconomy;
 
 use bevy::prelude::*;
 
-use super::{HoveredCounty, SelectedCounty};
+use super::{HoveredCounty, SelectedCounty, UsState};
 use crate::atlas::CountyAtlas;
 use crate::observer::ObserverSession;
 use crate::observer::SessionPhase;
@@ -40,25 +40,52 @@ impl std::fmt::Display for MapScopeError {
 impl std::error::Error for MapScopeError {}
 
 impl CountyMapScope {
+    #[cfg(test)]
+    pub(crate) fn holding(counties: Vec<usize>) -> Self {
+        Self {
+            counties,
+            ..Self::default()
+        }
+    }
+
     pub(crate) fn counties(&self) -> &[usize] {
         &self.counties
     }
     pub(crate) fn contains(&self, county: usize) -> bool {
         self.counties.binary_search(&county).is_ok()
     }
-    pub(crate) fn adjacent(&self, selected: Option<usize>, forward: bool) -> Option<usize> {
-        if self.counties.is_empty() {
+    /// The county after or before the selected one, among those of `state` when one is open and
+    /// of the whole country when none is.
+    pub(crate) fn adjacent(
+        &self,
+        atlas: &CountyAtlas,
+        state: Option<UsState>,
+        selected: Option<usize>,
+        forward: bool,
+    ) -> Option<usize> {
+        let counties: Vec<usize> = self.counties_of(atlas, state).collect();
+        if counties.is_empty() {
             return None;
         }
-        let current = selected.and_then(|county| self.counties.binary_search(&county).ok());
+        let current = selected.and_then(|county| counties.binary_search(&county).ok());
         let next = current.map_or(0, |index| {
             if forward {
-                (index + 1) % self.counties.len()
+                (index + 1) % counties.len()
             } else {
-                (index + self.counties.len() - 1) % self.counties.len()
+                (index + counties.len() - 1) % counties.len()
             }
         });
-        Some(self.counties[next])
+        Some(counties[next])
+    }
+    /// The counties of one state, or of the whole country, in ascending order.
+    pub(crate) fn counties_of<'a>(
+        &'a self,
+        atlas: &'a CountyAtlas,
+        state: Option<UsState>,
+    ) -> impl Iterator<Item = usize> + 'a {
+        self.counties.iter().copied().filter(move |&index| {
+            state.is_none_or(|state| atlas.county(index).is_some_and(|c| state.holds(c.fips)))
+        })
     }
     fn reconcile(
         &mut self,
@@ -236,14 +263,40 @@ mod tests {
             counties: counties.clone(),
             ..default()
         };
-        assert_eq!(scope.adjacent(None, true), Some(counties[0]));
-        assert_eq!(scope.adjacent(Some(counties[0]), false), Some(counties[1]));
-        assert_eq!(scope.adjacent(Some(counties[1]), true), Some(counties[0]));
+        let next = |selected, forward| scope.adjacent(&atlas, None, selected, forward);
+        assert_eq!(next(None, true), Some(counties[0]));
+        assert_eq!(next(Some(counties[0]), false), Some(counties[1]));
+        assert_eq!(next(Some(counties[1]), true), Some(counties[0]));
         assert!(!scope.contains(
             atlas
                 .index_of_fips("26163")
                 .expect("the fixture call `index_of_fips` succeeds for the authored inputs")
         ));
-        assert_eq!(CountyMapScope::default().adjacent(None, true), None);
+        assert_eq!(
+            CountyMapScope::default().adjacent(&atlas, None, None, true),
+            None
+        );
+    }
+    #[test]
+    fn keyboard_selection_stays_in_the_open_state() {
+        let atlas = atlas();
+        let counties = admit_counties(&atlas, &rows(&["26161", "26163", "39095"]))
+            .expect("the fixture admits the authored counties");
+        let scope = CountyMapScope {
+            counties,
+            ..default()
+        };
+        let at = |fips| atlas.index_of_fips(fips);
+        let michigan = UsState::of_county("26163");
+        let next = |selected| scope.adjacent(&atlas, michigan, selected, true);
+        assert_eq!(next(at("26161")), at("26163"));
+        assert_eq!(next(at("26163")), at("26161"));
+        assert_eq!(
+            next(at("39095")),
+            at("26161"),
+            "a county outside starts over"
+        );
+        assert_eq!(scope.counties_of(&atlas, michigan).count(), 2);
+        assert_eq!(scope.counties_of(&atlas, None).count(), 3);
     }
 }

@@ -1,4 +1,4 @@
-//! The ordinary unavailable heading must contain every wrapped native glyph.
+//! The ordinary heading must contain every wrapped native glyph.
 
 use super::NetworkProjection;
 use crate::navigation::{support, NavigationSnapshot};
@@ -7,7 +7,7 @@ use bevy::prelude::*;
 use bevy::text::TextLayoutInfo;
 
 #[test]
-fn rendered_unavailable_network_notice_fits_above_its_divider_at_all_native_fits() {
+fn rendered_network_notice_fits_above_its_divider_at_all_native_fits() {
     for (viewport, larger, scale) in [
         (UVec2::new(1366, 768), false, 1.0),
         (UVec2::new(1366, 768), true, 1.15),
@@ -43,7 +43,10 @@ fn rendered_unavailable_network_notice_fits_above_its_divider_at_all_native_fits
         let leaf = app
             .world_mut()
             .spawn(super::heading_bundle(
-                &NetworkProjection::default(),
+                &NetworkProjection {
+                    available: true,
+                    ..default()
+                },
                 NetworkSector::All,
             ))
             .id();

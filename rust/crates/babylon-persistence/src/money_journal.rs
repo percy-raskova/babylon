@@ -24,6 +24,7 @@ mod labor_verification;
 mod model;
 mod payment_storage;
 mod period_records;
+mod place_payments;
 mod publication_watch;
 mod queue;
 mod site_blocks;
@@ -56,6 +57,7 @@ pub use model::{
 };
 use period_records::PeriodRecords;
 pub(crate) use period_records::{ClosedWorld, RecordedPeriod};
+pub use place_payments::{PaymentSide, PlacePayment};
 pub use publication_watch::JournalPublicationWatch;
 pub use queue::{JournalQueue, JournalQueueError};
 pub use statement_read::PublishedSitePeriod;

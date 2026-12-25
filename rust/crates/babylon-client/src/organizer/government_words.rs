@@ -681,7 +681,7 @@ fn ledger_words(ledger: &CountyLedgerPage) -> String {
         let _ = write!(
             text,
             "\n{} · {}{}",
-            line.label,
+            crate::household_names::plain(&line.label),
             money(line.amount_micros),
             if line.first_class {
                 " · paid before relief"

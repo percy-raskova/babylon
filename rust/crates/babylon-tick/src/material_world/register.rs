@@ -70,6 +70,7 @@ use babylon_practice_contract::{CityPdCase, ObservedStoppage};
 use babylon_practice_contract::{CountyReviewState, HourCharge, SessionOutcome};
 use babylon_practice_contract::{OrganizationContract, OrganizerStrikeCall};
 use babylon_practice_contract::{OrganizerEngagement, OrganizerEngagementRecord};
+use std::collections::BTreeMap;
 use std::collections::BTreeSet;
 
 use babylon_material_circuit::ArrivalReceipt;
@@ -421,11 +422,21 @@ pub const RECEIPT_ROW_BYTES: [usize; RECEIPT_FAMILY_COUNT] = [
     agency_paid_receipt::ROW_BYTES,
 ];
 
+/// The rows of a zero-based family that the largest register is measured with. A family's own limit, but for the
+/// procurement receipts: they stay at the figure they had before a buyer had ways beside its rows, so the largest
+/// register, and the column that stores it, stay as they were. No period fills every family at once.
+const fn full_register_rows(index: usize) -> usize {
+    match index {
+        15 => babylon_material_circuit::MAX_REPLENISHMENT_POLICIES,
+        _ => receipt_row_limit(index),
+    }
+}
+
 pub(crate) const fn maximum_material_receipt_bytes() -> usize {
     let mut total = RECEIPT_DOMAIN.len() + 12 + RECEIPT_FAMILY_COUNT * 9;
     let mut index = 0;
     while index < RECEIPT_FAMILY_COUNT {
-        total += receipt_row_limit(index) * RECEIPT_ROW_BYTES[index];
+        total += full_register_rows(index) * RECEIPT_ROW_BYTES[index];
         index += 1;
     }
     total
@@ -1742,6 +1753,12 @@ impl PreparedMaterialWorld {
     pub(crate) fn read_street(&mut self, street: Option<OrganizerStreet>) {
         self.street = street;
     }
+    /// How many homes a rent strike takes to win at each landlord it could beat, by the landlord's identity.
+    pub(crate) fn count_homes_to_win(&mut self, counts: &BTreeMap<u64, u64>) {
+        for row in &mut self.landlords {
+            row.homes_to_win = counts.get(&row.landlord).copied();
+        }
+    }
     /// The candidate with the steps of pay its close's staffing decided.
     #[must_use]
     pub(crate) fn with_pay_steps(mut self, pay_steps: Vec<PayStepReceipt>) -> Self {
@@ -2571,7 +2588,8 @@ pub const fn receipt_row_limit(index: usize) -> usize {
         19 => STORED_SERVICE_RECEIPTS_PER_PERIOD,
         30 => babylon_material_circuit::MAX_INSTALLED_EQUIPMENT_COHORTS,
         11 | 27 | 28 | 40 => babylon_material_circuit::MAX_STAFFING_MEMBERS,
-        15 => babylon_material_circuit::MAX_REPLENISHMENT_POLICIES,
+        // One receipt a restocking order: a buyer orders over its rows, and over its ways beside them.
+        15 => babylon_material_circuit::MAX_SUPPLIER_ROUTES,
         18 | 24 => babylon_material_circuit::MAX_MONETARY_ACCOUNTS,
         25 | 37 => babylon_material_circuit::MAX_OWNERSHIP_CLAIMS,
         34 => babylon_material_circuit::MAX_AID_RECEIPTS_PER_PERIOD,

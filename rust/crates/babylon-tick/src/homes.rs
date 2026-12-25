@@ -50,6 +50,12 @@ use std::result::Result as StdResult;
 pub const HOMES_ID: &str = "homes/period";
 
 pub const LANDLORD: &str = "LANDLORD";
+/// The fields of a landlord that a reading of its county takes: where it lets, the homes on strike, the rent of
+/// a sitting tenant and the rent collected in the period.
+pub const LANDLORD_COUNTY: &str = "landlord/county-fips";
+pub const LANDLORD_STRIKING: &str = "landlord/striking";
+pub const LANDLORD_SITTING_RENT: &str = "landlord/sitting-rent";
+pub const LANDLORD_COLLECTED: &str = "landlord/collected";
 pub const TENANCY: &str = "TENANCY";
 pub const HOLDERS: &str = "HOLDERS";
 pub const MORTGAGE: &str = "MORTGAGE";
@@ -63,13 +69,13 @@ pub const SHARE: &str = "holders/share";
 
 /// Whole-number fields of a landlord, in declaration order.
 pub const LANDLORD_COUNTS: [&str; 17] = [
-    "landlord/county-fips",
+    LANDLORD_COUNTY,
     "landlord/company",
     "landlord/homes",
     "landlord/let",
     "landlord/empty",
     "landlord/late",
-    "landlord/striking",
+    LANDLORD_STRIKING,
     "landlord/strike-periods",
     "landlord/missed",
     "landlord/receiver",
@@ -86,12 +92,12 @@ pub const STRIKE_END: &str = "landlord/strike-end";
 /// Money fields of a landlord.
 pub const LANDLORD_MONEY: [&str; 11] = [
     "landlord/asking-rent",
-    "landlord/sitting-rent",
+    LANDLORD_SITTING_RENT,
     "landlord/floor-rent",
     "landlord/mortgage-due",
     "landlord/reserve",
     "landlord/cash",
-    "landlord/collected",
+    LANDLORD_COLLECTED,
     "landlord/taken",
     "landlord/owed",
     "landlord/mean-owed",
@@ -201,9 +207,9 @@ pub fn strike_account(scope: &str, landlord: &str) -> OrganizationAccountId {
 }
 
 /// Where a landlord and its tenancy stand on the graph.
-struct Place {
-    node: NodeId,
-    actor: u64,
+pub(crate) struct Place {
+    pub(crate) node: NodeId,
+    pub(crate) actor: u64,
     county: u64,
     company: u64,
     tenancy: HyperedgeId,
@@ -212,7 +218,7 @@ struct Place {
 /// A place's homes as the period opened, with where each figure stands on the graph.
 pub struct Homes {
     pub book: Book,
-    places: Vec<Place>,
+    pub(crate) places: Vec<Place>,
     groups: Vec<NodeId>,
 }
 
@@ -423,6 +429,88 @@ fn holders(
     Ok(owners)
 }
 
+impl Place {
+    /// Every figure of the landlord's own books, as its rules read them on the node `at`.
+    ///
+    /// # Errors
+    /// A count past what a field holds.
+    pub(crate) fn writes(&self, landlord: &Landlord, at: NodeId) -> Result<Vec<PendingWrite>> {
+        let at = WriteTarget::Node(at);
+        let mut writes = Vec::new();
+        let counts = [
+            self.county,
+            self.company,
+            landlord.homes,
+            landlord.let_homes(),
+            landlord.empty(),
+            landlord.behind(),
+            landlord.striking(),
+            landlord.strike_periods,
+            landlord.missed,
+            u64::from(landlord.receiver),
+            0,
+            0,
+            landlord.new_filings,
+            landlord.new_orders,
+            landlord.evicted,
+            landlord.turned_away,
+            landlord.stood_empty,
+        ];
+        for (field, value) in LANDLORD_COUNTS.into_iter().zip(counts) {
+            writes.push(count(at.clone(), field, value)?);
+        }
+        let end = match landlord.strike_end {
+            StrikeEnd::None => 0,
+            StrikeEnd::Won => 1,
+            StrikeEnd::Lost => 2,
+            StrikeEnd::Ended => 3,
+        };
+        writes.push(count(at.clone(), STRIKE_END, end)?);
+        let sums = [
+            landlord.asking,
+            landlord.sitting,
+            landlord.floor,
+            landlord.mortgage,
+            landlord.reserve,
+            landlord.cash,
+            landlord.collected,
+            landlord.taken,
+            landlord.owed(),
+            landlord.owed() / i128::from(landlord.behind().max(1)),
+            landlord.held(),
+        ];
+        for (field, value) in LANDLORD_MONEY.into_iter().zip(sums) {
+            writes.push(money(at.clone(), field, value));
+        }
+        Ok(writes)
+    }
+}
+
+/// The landlord's books on the node `at`, its rules' decisions among them.
+///
+/// # Errors
+/// A stored figure that is not whole.
+pub(crate) fn read_books(
+    graph: &impl GraphSubstrate,
+    at: NodeId,
+    landlord: &mut Landlord,
+) -> Result<()> {
+    let count = |field| node_count(graph, at, field);
+    let money = |field| node_money(graph, at, field);
+    landlord.homes = count("landlord/homes")?;
+    landlord.asking = money("landlord/asking-rent")?;
+    landlord.sitting = money("landlord/sitting-rent")?;
+    landlord.floor = money("landlord/floor-rent")?;
+    landlord.mortgage = money("landlord/mortgage-due")?;
+    landlord.reserve = money("landlord/reserve")?;
+    landlord.missed = count("landlord/missed")?;
+    landlord.receiver = count("landlord/receiver")? > 0;
+    landlord.strike_periods = count("landlord/strike-periods")?;
+    landlord.files = count("landlord/files")? > 0;
+    landlord.gives_way = count("landlord/gives-way")? > 0;
+    Ok(())
+}
+
 impl Homes {
     /// The homes a period opens with, and what the organization did at a landlord's homes in the period before,
     /// which stands as this period's rent falls due.
@@ -488,6 +576,7 @@ impl Homes {
                         unhoused: node_count(graph, household, UNHOUSED)?,
                         out_of_work: (0, 0),
                         wages: 0,
+                        money: 0,
                     });
                     groups.push(household);
                 }
@@ -508,24 +597,22 @@ impl Homes {
                 company: node_count(graph, node, "landlord/company")?,
                 tenancy,
             });
-            let count = |field| node_count(graph, node, field);
-            let money = |field| node_money(graph, node, field);
-            book.landlords.push(Landlord {
+            let mut landlord = Landlord {
                 account: landlord_account(scope, &name),
                 strike_account: strike_account(scope, &name),
                 lender: lenders.get(&node).copied(),
                 owners: owners.remove(&node).unwrap_or_default(),
-                homes: count("landlord/homes")?,
-                asking: money("landlord/asking-rent")?,
-                sitting: money("landlord/sitting-rent")?,
-                floor: money("landlord/floor-rent")?,
-                mortgage: money("landlord/mortgage-due")?,
-                reserve: money("landlord/reserve")?,
-                missed: count("landlord/missed")?,
-                receiver: count("landlord/receiver")? > 0,
-                strike_periods: count("landlord/strike-periods")?,
-                files: count("landlord/files")? > 0,
-                gives_way: count("landlord/gives-way")? > 0,
+                homes: 0,
+                asking: 0,
+                sitting: 0,
+                floor: 0,
+                mortgage: 0,
+                reserve: 0,
+                missed: 0,
+                receiver: false,
+                strike_periods: 0,
+                files: false,
+                gives_way: false,
                 tenants,
                 cash: 0,
                 collected: 0,
@@ -536,7 +623,9 @@ impl Homes {
                 turned_away: 0,
                 stood_empty: 0,
                 strike_end: StrikeEnd::None,
-            });
+            };
+            read_books(graph, node, &mut landlord)?;
+            book.landlords.push(landlord);
         }
         let principals = book.groups.iter().map(|group| group.principal);
         let pairs = out_of_work(graph, context, composition, principals)?;
@@ -613,6 +702,7 @@ impl Homes {
                 sitting_rent_micros: row.sitting,
                 asking_rent_micros: row.asking,
                 mortgage_due_micros: row.mortgage,
+                homes_to_win: None,
                 withheld_micros: row.held(),
                 receiver: row.receiver,
             })
@@ -674,52 +764,7 @@ impl Homes {
             writes.push(count(at, UNHOUSED, group.unhoused)?);
         }
         for (landlord, place) in self.book.landlords.iter().zip(&self.places) {
-            let at = WriteTarget::Node(place.node);
-            let counts = [
-                place.county,
-                place.company,
-                landlord.homes,
-                landlord.let_homes(),
-                landlord.empty(),
-                landlord.behind(),
-                landlord.striking(),
-                landlord.strike_periods,
-                landlord.missed,
-                u64::from(landlord.receiver),
-                0,
-                0,
-                landlord.new_filings,
-                landlord.new_orders,
-                landlord.evicted,
-                landlord.turned_away,
-                landlord.stood_empty,
-            ];
-            for (field, value) in LANDLORD_COUNTS.into_iter().zip(counts) {
-                writes.push(count(at.clone(), field, value)?);
-            }
-            let end = match landlord.strike_end {
-                StrikeEnd::None => 0,
-                StrikeEnd::Won => 1,
-                StrikeEnd::Lost => 2,
-                StrikeEnd::Ended => 3,
-            };
-            writes.push(count(at.clone(), STRIKE_END, end)?);
-            let sums = [
-                landlord.asking,
-                landlord.sitting,
-                landlord.floor,
-                landlord.mortgage,
-                landlord.reserve,
-                landlord.cash,
-                landlord.collected,
-                landlord.taken,
-                landlord.owed(),
-                landlord.owed() / i128::from(landlord.behind().max(1)),
-                landlord.held(),
-            ];
-            for (field, value) in LANDLORD_MONEY.into_iter().zip(sums) {
-                writes.push(money(at.clone(), field, value));
-            }
+            writes.extend(place.writes(landlord, place.node)?);
             for row in &landlord.tenants {
                 let at = WriteTarget::Membership {
                     hyperedge: place.tenancy,

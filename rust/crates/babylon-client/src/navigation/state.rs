@@ -2,6 +2,8 @@
 
 use bevy::prelude::*;
 
+use crate::map::UsState;
+
 /// The screen the player is on. The default is the warning that opens the client.
 #[derive(States, Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Screen {
@@ -102,6 +104,31 @@ pub enum MapRail {
     History,
 }
 
+/// How close the map stands: the whole country by state, or one state by county.
+///
+/// It exists in a game and not only on the map, so a visit to another workspace comes back to the
+/// state that was open.
+#[derive(SubStates, Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[source(Screen = Screen::InGame)]
+pub enum MapLevel {
+    /// The country. A press on the land opens its state.
+    #[default]
+    Country,
+    /// One state. A press on one of its counties selects it.
+    State(UsState),
+}
+
+impl MapLevel {
+    /// The state that is open; `None` over the whole country.
+    #[must_use]
+    pub const fn state(self) -> Option<UsState> {
+        match self {
+            Self::Country => None,
+            Self::State(state) => Some(state),
+        }
+    }
+}
+
 /// The rail of the production view. It exists only in [`Workspace::Production`].
 #[derive(SubStates, Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 #[source(Workspace = Workspace::Production)]
@@ -124,6 +151,33 @@ pub enum ClassesRail {
     Closed,
     /// The history of committed periods.
     History,
+}
+
+/// The side of the plate the class workspace shows. It exists only in [`Workspace::Classes`],
+/// beside its rail, and leaving the workspace forgets it.
+#[derive(SubStates, Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[source(Workspace = Workspace::Classes)]
+pub enum ClassesPlate {
+    /// The body of the county: who works for whom, and what flows between them.
+    #[default]
+    Economy,
+    /// Where the county's people stand: with the order, with fascism, with the movement, or
+    /// with nobody.
+    Standing,
+    /// What ties the county to other places: the money and the goods that go in and out.
+    Ties,
+}
+
+impl ClassesPlate {
+    /// The next side of the plate.
+    #[must_use]
+    pub const fn turned(self) -> Self {
+        match self {
+            Self::Economy => Self::Standing,
+            Self::Standing => Self::Ties,
+            Self::Ties => Self::Economy,
+        }
+    }
 }
 
 /// The inspector of the organizer's workspace. It exists only in [`Workspace::Organizer`].

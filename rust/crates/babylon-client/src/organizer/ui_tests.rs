@@ -1,5 +1,6 @@
 //! The organizer controls' tests: actions, focus, drafts and inspectors.
 
+use super::super::aid_cards;
 use super::super::draft::OrganizerDraft;
 use super::super::editor::NoteEditor;
 use crate::navigation::support;
@@ -63,7 +64,7 @@ fn observe_commands(
     seen.0.extend(events.read().copied());
 }
 
-pub(super) fn admitted_scene_fixture() -> (App, Option<OrganizerDraft>) {
+pub(in crate::organizer) fn admitted_scene_fixture() -> (App, Option<OrganizerDraft>) {
     use babylon_persistence::runtime_session::{
         OrganizerBodySource, OrganizerObservation, OrganizerReport,
     };
@@ -75,6 +76,7 @@ pub(super) fn admitted_scene_fixture() -> (App, Option<OrganizerDraft>) {
         tick_content_hash: [4; 32],
         world_hash: [5; 32],
     });
+    snapshot.view.reports_maintenance = true;
     for period in [2, 3] {
         snapshot.view.observations.push(OrganizerObservation {
             observation_id: [u8::try_from(period).expect("fixture period fits"); 32],
@@ -210,14 +212,15 @@ fn reinforce_review_distinguishes_contact_purpose_from_contributor_concern() {
         "{review}"
     );
     assert!(
-        review.contains("contact the workplace partner") && review.contains("report sharing"),
+        review.contains("meet the people at the workplace")
+            && review.contains("share reports with us"),
         "{review}"
     );
-    assert!(review.contains("not household aid"), "{review}");
+    assert!(review.contains("gives households nothing"), "{review}");
     assert!(
-        review.contains("If contact is completed")
+        review.contains("If we meet them")
             && review.contains("can renew")
-            && review.contains("does not itself provide a report"),
+            && review.contains("meeting itself brings no report"),
         "{review}"
     );
     assert!(
@@ -260,12 +263,12 @@ fn reinforce_review_distinguishes_contact_purpose_from_contributor_concern() {
         "{accepted}"
     );
     assert!(
-        accepted.contains("contact the workplace partner")
-            && accepted.contains("not household aid"),
+        accepted.contains("meet the people at the workplace")
+            && accepted.contains("gives households nothing"),
         "{accepted}"
     );
     assert!(
-        accepted.contains("If contact is completed") && accepted.contains("can renew"),
+        accepted.contains("If we meet them") && accepted.contains("can renew"),
         "{accepted}"
     );
     assert!(accepted.contains("The plan is set. Advance"), "{accepted}");
@@ -526,9 +529,7 @@ fn scene_selection_and_privacy() {
     app.update();
     let world = app.world_mut();
     let mut text = world.query::<&Text>();
-    assert!(text
-        .iter(world)
-        .any(|value| value.0 == "Historical evidence"));
+    assert!(text.iter(world).any(|value| value.0 == "Reports we have"));
 }
 
 fn assert_relationship_geometry(app: &mut App) {
@@ -645,8 +646,8 @@ fn scene_review_history_fallback_activates_by_pointer_and_keyboard() {
         OrganizerInspector::Direction,
     ] {
         for (label, target) in [
-            ("Historical evidence", OrganizerInspector::Evidence),
-            ("Practice history", OrganizerInspector::Receipts),
+            ("Reports we have", OrganizerInspector::Evidence),
+            ("What we've done", OrganizerInspector::Receipts),
             ("Personal notes", OrganizerInspector::Notes),
         ] {
             for keyboard in [false, true] {
@@ -781,7 +782,7 @@ fn scene_repaints_pending_refusal_history_and_authenticated_bodies() {
     assert!(client.status(request_id, snapshot, &mut session).is_ok());
     app.insert_resource(client).insert_resource(session);
     app.update();
-    assert!(scene_text(&mut app).contains("Collective structure unknown"));
+    assert!(scene_text(&mut app).contains("We don't know who makes up our collective"));
     inspect_period(&mut app, 2);
     app.update();
     assert!(scene_text(&mut app).contains("We have no picture of where we stood"));
@@ -811,7 +812,7 @@ fn scene_repaints_pending_refusal_history_and_authenticated_bodies() {
     app.insert_resource(client).insert_resource(session);
     app.update();
     let visible = scene_text(&mut app);
-    assert!(visible.contains("Partial view of our collective"));
+    assert!(visible.contains("The ties we know of. There may be more."));
     assert!(!visible.contains("Body key"), "{visible}");
     assert!(
         !visible.contains("organizer-participant-body-90"),
@@ -821,8 +822,9 @@ fn scene_repaints_pending_refusal_history_and_authenticated_bodies() {
         .write_message(OrganizerAction::Inspect(OrganizerInspector::Relationships));
     app.update();
     let details = painted_text(&mut app, true);
+    assert!(details.contains("There may be more."), "{details}");
     assert!(
-        details.contains("organizer-participant-body-90"),
+        !details.contains("organizer-participant-body-90"),
         "{details}"
     );
 }
@@ -867,7 +869,7 @@ fn relationship_map_summarizes_recent_contacts_without_losing_receipts() {
     app.update();
     let visible = scene_text(&mut app);
     assert!(
-        visible.contains("3 earned contacts in recent receipts"),
+        visible.contains("They met with us 3 times lately"),
         "{visible}"
     );
     assert!(!visible.contains("Earned contact · period 1"), "{visible}");
@@ -1050,7 +1052,7 @@ fn historical_inspectors_hide_current_totals_pending_and_later_reports() {
         OrganizerReceipt,
     };
     let (mut app, _) = reference_fixture();
-    press_named(&mut app, "Keep report in draft");
+    press_named(&mut app, "Keep it in my notes");
     press_named(&mut app, "Back");
     {
         let mut client = app.world_mut().resource_mut::<OrganizerClient>();
@@ -1093,33 +1095,34 @@ fn historical_inspectors_hide_current_totals_pending_and_later_reports() {
     }
     inspect_period(&mut app, 1);
     app.update();
-    press_named(&mut app, "Historical evidence");
+    press_named(&mut app, "Reports we have");
     let reports = painted_text(&mut app, true);
     assert!(!reports.contains("901"));
     assert!(!reports.contains("777 kg"));
-    assert!(reports.contains("as-of total is unavailable"));
+    assert!(
+        reports.contains("The Archive has each group's and workplace's reports up to this period")
+    );
     press_named(&mut app, "Back");
     press_named(&mut app, "Personal notes");
     press_named(&mut app, "Open saved references");
     let saved = painted_text(&mut app, true);
-    assert!(saved.contains("CURRENT PERSONAL DRAFT"));
+    assert!(saved.contains("your notebook as it is today"));
     assert!(!saved.contains("777 kg"));
     press_named(&mut app, "Back");
-    press_named(&mut app, "Practice history");
+    press_named(&mut app, "What we've done");
     let receipts = painted_text(&mut app, true);
     assert!(!receipts.contains("902"));
     assert!(!receipts.contains("99 organizer-hours"));
     assert!(!receipts.contains("Pending remote solidarity"));
-    assert!(!receipts.contains("No practice has completed"));
-    assert!(receipts.contains("as-of total is unavailable"));
-    assert!(receipts.contains("Our practice Archive"));
+    assert!(!receipts.contains("We hadn't finished anything"));
+    assert!(receipts.contains("Our Archive has the rest up to this period"));
     press_named(&mut app, "Back");
     inspect_period(&mut app, 2);
     app.update();
-    press_named(&mut app, "Historical evidence");
+    press_named(&mut app, "Reports we have");
     let earlier_report = painted_text(&mut app, true);
     assert!(earlier_report.contains("777 kg"));
-    assert!(earlier_report.contains("NOT IN CURRENT PERSONAL DRAFT"));
+    assert!(earlier_report.contains("It isn't in your notes today."));
 }
 
 #[test]
@@ -1994,6 +1997,31 @@ fn the_news_of_another_period_opens_at_its_first_line() {
 }
 
 #[test]
+fn a_shelf_of_boards_shows_its_heading_only_with_a_board_to_open() {
+    let mut app = measured_board(UVec2::new(1366, 768), 1.0, false, false);
+    app.update();
+    let world = app.world_mut();
+    let headings: Vec<_> = world
+        .query::<(&Text, &ComputedNode, &ChildOf)>()
+        .iter(world)
+        .filter(|(text, _, _)| ["Our people", "The State"].contains(&text.0.as_str()))
+        .map(|(text, node, shelf)| (text.0.clone(), node.size().x > 0.0, shelf.parent()))
+        .collect();
+    assert!(headings.len() >= 2, "{headings:?}");
+    for (heading, shown, shelf) in headings {
+        let open = world
+            .get::<Children>(shelf)
+            .expect("a shelf holds its boards")
+            .iter()
+            .filter(|part| world.get::<ActionButton>(*part).is_some())
+            .any(|part| world.get::<Node>(part).expect("a button").display != Display::None);
+        let put_away = world.get::<Node>(shelf).expect("a shelf").display == Display::None;
+        assert_eq!(put_away, !open, "{heading}");
+        assert!(!(shown && put_away), "{heading}");
+    }
+}
+
+#[test]
 fn native_workspace_opening_dispatch_uses_its_content_height() {
     let mut app = measured_board(UVec2::new(1366, 768), 1.0, false, false);
     {
@@ -2036,8 +2064,8 @@ fn native_workspace_opening_dispatch_uses_its_content_height() {
         .expect("dispatch panel")
         .parent();
     assert!(
-        // The boards are blocks, a little higher than a line of text, and wrap to several rows.
-        workspace_rect(&app, panel).height() < 240.0,
+        // The boards are blocks, a little higher than a line of text, and stand on four shelves of a row or more.
+        workspace_rect(&app, panel).height() < 270.0,
         "opening copy should not reserve a full decision-sized panel: {:?}",
         workspace_rect(&app, panel)
     );
@@ -2156,13 +2184,13 @@ fn assert_current_aid_stages(app: &App, aftermath: Entity, viewport: UVec2, scal
     let body = world.get::<Text>(aftermath).expect("typed P1 dispatch");
     assert!(
         body.0
-            .contains("Support committed; awaiting material resolution")
-            && body.0.contains("Support remains in transit"),
+            .contains("We decided to help, and it hasn't left yet")
+            && body.0.contains("Our help is still on the road"),
         "both actual stages remain distinct: {}",
         body.0
     );
     assert_eq!(
-        body.0.matches("Period 1 · accepted ruling").count(),
+        body.0.matches("Period 1 · our plan").count(),
         2,
         "one heading per actual commitment; independent same-choice commitment stays distinct: {}",
         body.0
@@ -2174,12 +2202,12 @@ fn assert_current_aid_stages(app: &App, aftermath: Entity, viewport: UVec2, scal
         body.0
     );
     assert!(
-        body.0.contains("Independent response") && body.0.contains("2 organizer-hours spent"),
+        body.0.contains("Their answer") && body.0.contains("It took 2 organizer-hours."),
         "actual response and hours lead the stages: {}",
         body.0
     );
     assert!(
-        body.0.find("Independent response") < body.0.find("awaiting material resolution"),
+        body.0.find("Their answer") < body.0.find("it hasn't left yet"),
         "current result precedes original provisional stage: {}",
         body.0
     );
@@ -2736,6 +2764,7 @@ fn navigation_view() -> OrganizerView {
         inquiry_hours: 12,
         contact_hours: 8,
         public_workplace_contact: false,
+        reports_maintenance: false,
         content_digest: [2; 32],
         resource_digest: [3; 32],
         standing: OrganizerStandingWork {
@@ -3246,7 +3275,7 @@ fn decision_footer_advances_through_the_existing_transport_and_refuses_held_hist
 #[test]
 fn draft_reference_controls_preserve_selection_history_and_nonexecuting_notes() {
     let (mut app, before) = reference_fixture();
-    press_named(&mut app, "Keep report in draft");
+    press_named(&mut app, "Keep it in my notes");
     let saved = app
         .world()
         .resource::<OrganizerClient>()
@@ -3256,7 +3285,7 @@ fn draft_reference_controls_preserve_selection_history_and_nonexecuting_notes() 
     assert_ne!(saved, before);
     assert_eq!(saved.choice, before.choice);
     assert_eq!(saved.notes, before.notes);
-    assert!(painted_text(&mut app, true).contains("\nIN PERSONAL DRAFT\n\n"));
+    assert!(painted_text(&mut app, true).contains("\nIt's in your notes."));
     assert!(app
         .world()
         .resource::<OrganizerClient>()
@@ -3272,7 +3301,7 @@ fn draft_reference_controls_preserve_selection_history_and_nonexecuting_notes() 
     press_named(&mut app, "Personal notes");
     press_named(&mut app, "Open saved references");
     let held = painted_text(&mut app, true);
-    assert!(held.contains("unavailable in this inspected view"));
+    assert!(held.contains("You can't read this saved report from the period you're looking at"));
     assert!(!held.contains("777 kg"));
     assert_eq!(
         app.world().resource::<OrganizerClient>().draft.as_ref(),
@@ -3281,7 +3310,7 @@ fn draft_reference_controls_preserve_selection_history_and_nonexecuting_notes() 
     inspect_period(&mut app, 3);
     app.update();
     assert!(painted_text(&mut app, true).contains("777 kg"));
-    press_named(&mut app, "Remove saved reference");
+    press_named(&mut app, "Take it out of my notes");
     let client = app.world().resource::<OrganizerClient>();
     assert_eq!(client.draft.as_ref(), Some(&before));
     assert!(client.pending.is_none());
@@ -3292,7 +3321,7 @@ fn draft_reference_controls_preserve_selection_history_and_nonexecuting_notes() 
 #[test]
 fn evicted_draft_reference_stays_saved_and_routes_to_earned_archive() {
     let (mut app, _) = reference_fixture();
-    press_named(&mut app, "Keep report in draft");
+    press_named(&mut app, "Keep it in my notes");
     press_named(&mut app, "Back");
     let retained = app.world().resource::<OrganizerClient>().draft.clone();
     let period = app.world().resource::<ObserverSession>().viewed_tick;
@@ -3311,7 +3340,7 @@ fn evicted_draft_reference_stays_saved_and_routes_to_earned_archive() {
     }
     press_named(&mut app, "Personal notes");
     press_named(&mut app, "Open saved references");
-    assert!(painted_text(&mut app, true).contains("Open Report Archive"));
+    assert!(painted_text(&mut app, true).contains("Pick another, or open the Archive"));
     assert!(!painted_text(&mut app, true).contains("777 kg"));
     assert_eq!(app.world().resource::<OrganizerClient>().draft, retained);
     assert!(app.world().resource::<OrganizerClient>().outbox.is_none());
@@ -3338,7 +3367,7 @@ fn evicted_draft_reference_stays_saved_and_routes_to_earned_archive() {
 fn draft_references_cannot_reopen_hidden_foreign_or_missing_observations() {
     for fault in 0..4 {
         let (mut app, _) = reference_fixture();
-        press_named(&mut app, "Keep report in draft");
+        press_named(&mut app, "Keep it in my notes");
         press_named(&mut app, "Back");
         {
             let mut client = app.world_mut().resource_mut::<OrganizerClient>();
@@ -3362,13 +3391,13 @@ fn draft_references_cannot_reopen_hidden_foreign_or_missing_observations() {
         press_named(&mut app, "Personal notes");
         press_named(&mut app, "Open saved references");
         let text = painted_text(&mut app, true);
-        assert!(text.contains("unavailable in this inspected view"));
+        assert!(text.contains("You can't read this saved report from the period you're looking at"));
         assert!(!text.contains("777 kg"));
         let retained = app.world().resource::<OrganizerClient>().draft.clone();
-        press_named(&mut app, "Keep report in draft");
+        press_named(&mut app, "Keep it in my notes");
         assert_eq!(app.world().resource::<OrganizerClient>().draft, retained);
         assert!(app.world().resource::<OrganizerClient>().outbox.is_none());
-        press_named(&mut app, "Remove saved reference");
+        press_named(&mut app, "Take it out of my notes");
     }
 }
 
@@ -3629,7 +3658,7 @@ fn pending_advance_paints_request_and_keeps_committed_navigation_and_notes_live(
             .get::<Text>(status)
             .expect("the fixture world holds the addressed component")
             .0,
-        "Period 4 begins · 0s elapsed"
+        "Period 4 begins · 0s elapsed · This view still shows period 3"
     );
     assert_eq!(app.world().resource::<ObserverSession>().durable_tick, 3);
     assert_pending_frame(&app, &context, &committed);
@@ -3641,7 +3670,7 @@ fn pending_advance_paints_request_and_keeps_committed_navigation_and_notes_live(
             .get::<Text>(status)
             .expect("the fixture world holds the addressed component")
             .0,
-        "Period 4 begins · 7s elapsed"
+        "Period 4 begins · 7s elapsed · This view still shows period 3"
     );
     app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::ZERO));
     exercise_actual_advance_progress(&mut app, &replies, status, &context, &committed);
@@ -3708,7 +3737,10 @@ fn exercise_actual_advance_progress(
                 .get::<Text>(status)
                 .expect("the fixture world holds the addressed component")
                 .0,
-            format!("Period 4 · {caption} · {}s elapsed", index + 8)
+            format!(
+                "Period 4 · {caption} · {}s elapsed · This view still shows period 3",
+                index + 8
+            )
         );
         assert_pending_frame(app, context, committed);
     }
@@ -3755,9 +3787,9 @@ fn exercise_pending_committed_panels(app: &mut App, reading: Entity, measures: E
         app.update();
         assert_eq!(support::position(app).inspector(), inspector);
         let expected = if inspector == OrganizerInspector::Relationships {
-            "CURRENT COMMUNICATION AGREEMENTS"
+            "WHO WE HAVE AN AGREEMENT WITH"
         } else {
-            "COMMITTED PRACTICE HISTORY"
+            "WHAT WE'VE DONE"
         };
         assert!(panel_has_visible_text(app, true, expected));
     }
@@ -4088,6 +4120,45 @@ fn a_board_opens_from_all_practices() {
     }
 }
 
+/// In the national game nobody may answer the question (its partners report work alone), and the card took the
+/// hours for nothing.
+#[test]
+fn a_question_that_nobody_may_answer_is_not_on_the_list() {
+    let maintenance = OrganizerChoice::Inquiry(OrganizerInquiry::MaintenanceReceived);
+    let (mut app, _) = admitted_scene_fixture();
+    press_named(&mut app, "Everything we can do");
+    for answered in [true, false] {
+        app.world_mut()
+            .resource_mut::<OrganizerClient>()
+            .view
+            .as_mut()
+            .expect("the fixture opens a scene")
+            .reports_maintenance = answered;
+        app.update();
+        let world = app.world_mut();
+        let cards: Vec<_> = world
+            .query::<(Entity, &ActionButton)>()
+            .iter(world)
+            .filter_map(|(entity, button)| match button.0 {
+                OrganizerAction::Choose(choice) => Some((entity, choice)),
+                _ => None,
+            })
+            .collect();
+        let shown: Vec<_> = cards
+            .into_iter()
+            .filter_map(|(entity, choice)| {
+                let drawn = world.get::<Node>(entity).map(|node| node.display);
+                (listed(world, entity) && drawn == Some(Display::Flex)).then_some(choice)
+            })
+            .collect();
+        let expected: Vec<_> = workspace::ALL_PRACTICES
+            .into_iter()
+            .filter(|choice| answered || *choice != maintenance)
+            .collect();
+        assert_eq!(shown, expected, "answered: {answered}");
+    }
+}
+
 #[test]
 fn all_practices_exposes_nine_choices_without_selecting_or_reviewing_one() {
     let (mut app, draft) = admitted_scene_fixture();
@@ -4200,7 +4271,7 @@ fn disclosed_visit_is_period_filtered_and_uses_existing_archive_navigation() {
         !text.contains("CITY PD VISIT"),
         "old encounter in the current dispatch: {text}"
     );
-    press_named(&mut app, "Practice history");
+    press_named(&mut app, "What we've done");
     let history = painted_text(&mut app, true);
     assert!(history.contains("CITY PD VISIT · PERIOD 2"), "{history}");
     assert!(history.contains("Cited workplace Archive"), "{history}");

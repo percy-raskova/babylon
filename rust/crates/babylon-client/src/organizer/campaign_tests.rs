@@ -361,7 +361,7 @@ fn the_board_opens_the_campaign_with_each_seat_the_cycle_s_dates_and_the_periods
         &board(&app),
         &[
             "We've declared no campaign for 2028. Pledge a programme, and we can file for a seat.",
-            "Each act takes 8 hours, and our organizer has 16 free. What our account holds isn't known: the world didn't disclose it for this period. We hold no seat.",
+            "Each act takes 8 hours, and our organizer has 16 free. We don't know yet what our account holds this period. We hold no seat.",
             "Filing opens once we've declared a campaign.",
             &format!(
                 "Filing closes: Period {}: {} periods left.",
@@ -586,7 +586,7 @@ fn a_standing_campaign_offers_each_seat_on_each_road_and_refuses_by_name() {
     assert_eq!(
         refusal(&app, OrganizerChoice::Canvass { site: 7 }),
         Some(OrganizerRefusal::InvalidCommand),
-        "a canvass knocks only at the neighbourhood's hex"
+        "a canvass knocks only at the neighborhood's hex"
     );
     assert_eq!(
         refusal(&app, file(16, Road::WithoutAffiliation)),

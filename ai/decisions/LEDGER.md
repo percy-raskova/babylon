@@ -2,18 +2,11 @@
 
 <!-- vale off -->
 
-This file lists every settled design ruling, one line each, with its source and
-date. Before you propose a design, or ask the Director a question, search this
-file for the topic (`rg -i '<topic>' ai/decisions/LEDGER.md`), then read the
-record it points to, then check git history for an earlier implementation
-(section 4). Bring the Director only what this file and history leave open. If
-two lines here disagree, the later one governs unless a line says otherwise;
-say which two you found.
-
-Keep it current: add a line in the same PR that records a new ruling. A ruling
-with an ADR needs no hand-written line; section 5 is generated from
-`ai/decisions/index.yaml` by `mise run decisions:ledger`, and
-`mise run check:decisions-ledger` fails in CI when it is stale.
+**Frozen on 2026-12-24. Add nothing here.** Every row of sections 1 to 1.2 is a
+file of its own in `ai/decisions/rulings/`, and `python3 tools/decisions.py
+about <topic>` answers from those files and the ADRs. This file stays as it was
+until the old records move, for the links that name it. Section 4, on deleted
+code, is still the place to look.
 
 ## 1. Rulings recorded outside an ADR
 
@@ -21,7 +14,10 @@ Newest first. "Director" is the project owner. Quotes are the Director's words.
 
 | Date | Ruling | Source |
 | --- | --- | --- |
-| 2026-12-24 | Crime is in the game as something people do to live, never as what defines a class ("the lumpen proletariat is not defined by criminality, it's defined by exclusion from the labor market"; "we should have a way to simulate crime in the game. Like drugs and stealing"). Two calls on its design ("Build with both picks"): (1) street money feeds people and counts for neither the order nor the organization, so they stay stranded and reachable; (2) being robbed counts as losing ground for people with something to lose, like a pay cut, so it can push them toward the fascist offer, and people with nothing just go shorter. The first joins how households lean, and the second with it, when the class rules are in. | Director, 2026-12-24; ADR490 |
+| 2026-12-24 | The play surface is one connected map ("just to have one gigantic fucking connected map that also displays the solidarity in the game metrics we've been designing"): the country, a state by county, a county's web of ties linked to every other county's, and "different nations, like a map painting game" on hexes once a revolution breaks out. "All three picks" on its design: (1) the map paints itself as hours, food and organizers move, and the player never paints it; (2) other places organize and break away on their own; (3) the map, the county webs and the counts of who holds a place go into `0.6.0` beside the cards, and the revolution follows right after. | Director, conversation with Claude; ADR520 for the first step |
+| 2026-12-24 | Political education turns people like a magnet: it "has to be like have a magnetizing effect or something, a way of orienting people and very intentionally inverting that relationship of like how people orient themselves towards capital and whatnot". The rule that carries it out is Claude's proposal and is not ruled. | Director, 2026-12-24 15:20Z, in the project chat |
+| 2026-12-24 | Strikes need study: a strike ties its people to each other, and they hear the movement once they also study with it ("Strikes need study", answering "Should strikers need study before they hear the movement?"). Follows the ruling of 2026-12-17 that a won strike is the ceiling of trade-union consciousness. | Director, 2026-12-24 15:20Z, conversation with Claude |
+| 2026-12-24 | The social side goes on the graph: ties between groups, ideology as a pull made of the labour each side commands, and a picture that shows both ("Build with both picks"). The two picks: (1) where two sides are fighting each other, meeting people is not enough to win them, and they have to have stood together, which changes section 7 of the class rules approved the same day; (2) a program that covers what people go without proves the movement too, not only a Contact fight, which changes ADR366 R5 and R6.3. The picture comes first and changes no rule. | Director, 2026-12-24 15:07Z, conversation with Claude; ADR500 for the picture |
 | 2026-12-24 | The screen for imperial rent is a beast's head with the Third World "In the beast's grip", chosen over "In the beast's face": the US is the one great eye, and the Third World's eyes are caught in the teeth. This settles the picture. Its pupils show pay at the world's average, by the Director's ruling of the same day on how imperial rent is read, and no figure stands on it until the value accounts it reads are in the game. | Director, conversation with Claude |
 | 2026-12-24 | A strike costs the employer only what the walkout stops, measured from the hours it withholds and the goods those hours would have made ("option 1", over counting the whole fall of the workplace's profit). Luck in prices or deliveries no longer wins or loses a strike, and the forecast of a part walkout is one figure. Replaces "Count the actual profit drop" (2026-12-15). | Director, conversation with Claude; ADR349 R13 |
 | 2026-12-24 | Imperial rent leads value against price: "that is the contradiction. That is the imperial rent. The differential in labor hours that can be purchased between the first and the third world. That's the entire point of what we're doing here", with Amin, Emmanuel and Wallerstein named as its sources. What prices move between trades inside one country is a smaller line. Rent and value against price are related by an identity and are not one number (ADR420 K9). Approved as described ("soubfs good i approve"). Claude's reading, told to the Director, whose approval was general and did not name it: selling and finance take a share of value and make none (Marx's line), kept for each trade in the data file as the part of its hours that makes value. What takes a share there is only what the pick of 2026-11-23 names (ADR322 H2): lending, renting out and guarding. | Director, 2026-12-24 07:46Z and 07:48Z, in the project chat; ADR420 R9, R10 |
@@ -189,12 +185,13 @@ see how much.
 
 | ADR | Date | Status | Ruling | Later ADRs that supersede it in whole or part |
 | --- | --- | --- | --- | --- |
-| [ADR494](ADR494_people_looking_for_work_are_one_list.yaml) | 2026-12-25 | accepted | Everyone who looks for work in a place is one list: no workplace calls its own people first, and each kind of household gets the part of the openings that it has of the people looking |  |
-| [ADR493](ADR493_jail_costs_the_household.yaml) | 2026-12-24 | accepted | Jail costs the household: whoever is taken is gone from its people, its pay, its care and its street money until they come home, and the rent stays |  |
-| [ADR492](ADR492_policing_the_street_is_a_vote.yaml) | 2026-12-24 | accepted | How the police go after the street is a policy with a name that the county's board can vote: sweeps, only reported thefts, or no jail for selling or stealing |  |
-| [ADR491](ADR491_arrests_follow_the_street.yaml) | 2026-12-24 | accepted | Arrests follow the hours people put into the street: the half of a jail's intake that was held for drugs or property rises and falls with them, and the rest with the hours the police are paid for |  |
-| [ADR490](ADR490_people_who_go_short_turn_to_the_street.yaml) | 2026-12-24 | accepted | In Wayne County people who still go short after wages, relief and rent sell drugs or take part of what they lack, every dollar of it comes from someone, and living by the street counts for neither the order nor the organization |  |
+| [ADR522](ADR522_a_county_has_gates_to_every_other.yaml) | 2026-12-24 | accepted | The class plate has a third side, where a county's money and goods go out through gates to every other place and a press on a gate leads there |  |
+| [ADR521](ADR521_three_counts_say_who_holds_the_county.yaml) | 2026-12-24 | accepted | Three counts say who holds the organization's county, shown on the World map and changing nothing |  |
+| [ADR520](ADR520_the_map_opens_a_state_and_goes_back.yaml) | 2026-12-24 | accepted | The World map shows the country by state, a press opens a state by county, and one step leads back |  |
+| [ADR500](ADR500_the_other_side_of_the_class_plate.yaml) | 2026-12-24 | accepted | The other side of the class plate shows where a county's people stand, who pulls them and who they work beside, and computes nothing of its own |  |
+| [ADR472](ADR472_a_public_office_cuts_pay_when_its_public_body_left_it_short.yaml) | 2026-12-24 | accepted | A public office has no loss of its own to cut pay for; it cuts only where its public body paid less than its grants asked for |  |
 | [ADR470](ADR470_fuel_goes_by_pipe_and_reaches_every_place.yaml) | 2026-12-24 | accepted | Fuel and ore go by pipeline and tanker as well as by rail and barge, and into a place none of those reaches they go as ordinary freight |  |
+| [ADR468](ADR468_a_rule_reads_whose_number_it_says_and_counts_whole_people.yaml) | 2026-12-24 | accepted | A rule says whose number it reads inside a loop, an int field takes whole numbers alone, and nobody offers a question that no one may answer |  |
 | [ADR467](ADR467_a_saved_world_writes_each_name_once.yaml) | 2026-12-24 | accepted | A saved world writes each name once, so the game's graph takes under a sixth of the room it did and class rules and nation have space to grow |  |
 | [ADR465](ADR465_the_game_plays_on_a_sixteen_gigabyte_computer.yaml) | 2026-12-24 | accepted | The whole game plays on a computer with 16 GB of memory, so each part holds what it needs only while it works, and only one part at a time reads the world again |  |
 | [ADR452](ADR452_the_members_hours_reach_a_prison.yaml) | 2026-12-23 | accepted | A standing order sends the members' contact hours to the people held in one jail or prison or to their families, and what a household loses to prison joins homes and rent by counts |  |
@@ -202,6 +199,7 @@ see how much.
 | [ADR450](ADR450_people_held_are_counted_once.yaml) | 2026-12-23 | accepted | Jails and prisons are workplaces that public agencies hold, and everyone held is counted once as they come and go |  |
 | [ADR441](ADR441_members_tend_common_land.yaml) | 2026-12-23 | accepted | Members can tend common land, where an hour of theirs undoes the wear of an hour of farm work and grows food for neighbors who go without |  |
 | [ADR440](ADR440_farming_wears_the_soil.yaml) | 2026-12-23 | accepted | Farms stand on land that somebody holds, working it harder than it can bear wears it out, part of that for good, and worn soil makes the same food take more hours |  |
+| [ADR434](ADR434_the_engine_counts_what_a_rent_strike_takes.yaml) | 2026-12-24 | accepted | The engine counts how many homes a rent strike takes to win, by playing it out, and the home screen says whose tenants to meet from the first turns |  |
 | [ADR433](ADR433_rent_is_on_its_way_when_the_game_opens.yaml) | 2026-12-24 | accepted | The game opens with the rent of the period before in the owners' hands, and a landlord's reserve is its own money |  |
 | [ADR430](ADR430_wayne_has_landlords_tenants_and_evictions.yaml) | 2026-12-23 | accepted | Wayne County has landlords, tenants and rent on the game's graph, a home is lost by the law's own steps, and tenants can organize and strike |  |
 | [ADR420](ADR420_one_ontology_for_actors_acts_and_contradictions.yaml) | 2026-12-23 | accepted | Two kinds of actor, organizations and groups, act through one record that memory, the database and the cards share; a business acts through its owner, and contradictions are measured inside organizations too |  |

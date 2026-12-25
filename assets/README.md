@@ -115,7 +115,7 @@ music/
                        tribute_bleed (unequal exchange, vertical), dissection (seven
                        organ solos, reassembled wronger), the_mask (the ticker's one
                        clean harmony, because the mask lies — Director-ruled Arm A;
-                       loop 160.0); cue bindings in CUE_MAP.md
+                       loop 160.0); cue bindings in ADR215
 ```
 
 `red_dawn` settles the estate's oldest debt: the Φ motif's D–A–D–F becomes
@@ -133,7 +133,7 @@ the integration guide.
 
 ## Sonic identity
 
-Follows `ai/epochs/epoch3/music-system.yaml`: root note **E**; the Phrygian ♭2
+Root note **E**; the Phrygian ♭2
 (E–F) is denial; the tritone **E–B♭ is the crisis signal**; minor→major resolution
 is reserved for revolutionary outcomes; harmony is solidarity, unison is conformity;
 CC93 chorus = solidarity, CC94 detune = atomization, CC71 resonance = repression.

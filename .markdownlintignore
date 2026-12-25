@@ -54,9 +54,6 @@ src/babylon/docs/
 # Census data documentation (external reference material)
 data/census/
 
-# Thoughts
-project/notes/
-
 .claude/
 antigravity-babylon/
 
@@ -64,8 +61,3 @@ antigravity-babylon/
 specs/
 docs/
 
-# Program record — narrative assessment/review/planning documents.
-# Evidence lines and tables are quoted verbatim; mechanical reformatting
-# would corrupt them (Immutability of History). Existing project/ docs
-# never passed these rules; the exclusion makes that explicit.
-project/

@@ -138,6 +138,15 @@ pub(crate) struct ObserverKeyboardClaim {
 }
 
 impl ObserverKeyboardClaim {
+    /// The claim of a frame in which a button holds the focus.
+    #[cfg(test)]
+    pub(crate) fn focused() -> Self {
+        Self {
+            blocks_world: true,
+            ..Self::default()
+        }
+    }
+
     pub(crate) const fn blocks_world_shortcuts(&self) -> bool {
         self.blocks_world
     }

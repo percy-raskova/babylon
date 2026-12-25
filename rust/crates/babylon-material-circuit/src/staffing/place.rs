@@ -51,9 +51,6 @@ pub struct PlaceStaffing {
     pub standing: WorkplaceStanding,
     /// What the stop rule decided of each workplace, in site order; empty when the catalog does not ask.
     pub(crate) stops: Vec<StopReceipt>,
-    /// The receipts the record of layoffs advances from: the decision with each move written as the hire or
-    /// departure it amounts to. Built and used inside the close; not published.
-    pub(crate) record_receipts: Vec<StaffingMemberReceipt>,
     /// The record of layoffs each member must hold after the close (the non-empty ones), when a program
     /// that pays after a layoff has recipients.
     pub(crate) records: Option<Vec<(StaffingMemberId, Vec<u64>)>>,
@@ -66,19 +63,6 @@ pub struct PlaceStaffing {
 }
 
 impl PlaceStaffing {
-    /// The receipts the record of layoffs advances from, one for each member in the order of
-    /// `member_receipts`: the engine's decision with each move written as the hire or departure it amounts
-    /// to (PER-371).
-    ///
-    /// A member that took persons on, and a member no move touched, closes here with the persons it has
-    /// after the moves. A member that lost persons does not: those of its people who left are written as
-    /// hired back (or as having left its opening reserve), so its `closing_employed` counts people who now
-    /// work at their host. `members` holds every member's persons after the moves.
-    #[must_use]
-    pub fn record_receipts(&self) -> &[StaffingMemberReceipt] {
-        &self.record_receipts
-    }
-
     /// What employers decided of their pay at this close by A15 (ADR323, PF4), in site and unit order: each
     /// workplace's old rate, its new rate and why. `finish_with_place_staffing` sets the new rates in the next
     /// state. Empty unless the catalog asks for `employers_move_pay`.
@@ -141,10 +125,8 @@ struct Slot {
     covered: Vec<u64>,
     /// The persons of this household that the pool took on from another pool.
     gained: u64,
-    /// Uncovered persons taken by another pool.
-    left_uncovered: u64,
-    /// Covered persons taken by another pool.
-    left_covered: u64,
+    /// The persons of it taken by another pool.
+    left: u64,
 }
 
 /// One pool through the period.
@@ -203,7 +185,7 @@ fn slots_of(
             let held = records
                 .get(&engine.member.member_id())
                 .map_or(&[][..], |record| record.cohorts.as_slice());
-            crate::financial::advance_layoffs(held, rules.window, &engine)?
+            crate::financial::advance_layoffs_evenly(held, rules.window, &engine)?
         } else {
             Vec::new()
         };
@@ -219,8 +201,7 @@ fn slots_of(
             uncovered,
             covered,
             gained: 0,
-            left_uncovered: 0,
-            left_covered: 0,
+            left: 0,
         });
     }
     Ok(slots)
@@ -356,8 +337,8 @@ fn openings_shared(
     Ok(looking)
 }
 
-/// Move `persons` of slot `(from, slot)` to the host's member of their household: first those whom no record of
-/// layoffs covers, then the newest laid off.
+/// Move `persons` of slot `(from, slot)` to the host's member of their household. Whether a record of layoffs
+/// covers them, and since when, decides nothing: each cohort and the uncovered lose the part they have (ADR494).
 fn take(
     pools: &mut [PoolWork],
     period: u64,
@@ -370,22 +351,13 @@ fn take(
     let household = source.engine.member.household_id();
     let from_member = source.engine.member.member_id();
     let from_pool = source.engine.pool_id;
-    let mut left = persons;
-    let mut leave = Vec::new();
-    let uncovered = left.min(source.uncovered);
+    let before = source.covered.clone();
+    let uncovered = crate::financial::take_evenly(&mut source.covered, source.uncovered, persons)?;
     source.uncovered -= uncovered;
-    source.left_uncovered += uncovered;
-    left -= uncovered;
-    leave.push((uncovered, None));
-    for (age, cohort) in source.covered.iter_mut().enumerate() {
-        let covered = left.min(*cohort);
-        *cohort -= covered;
-        source.left_covered += covered;
-        left -= covered;
-        leave.push((covered, u8::try_from(age).ok()));
-    }
-    if left > 0 {
-        return Err(refuse(StaffingError::PopulationInvariant));
+    source.left += persons;
+    let mut leave = vec![(uncovered, None)];
+    for (age, (was, is)) in before.iter().zip(&source.covered).enumerate() {
+        leave.push((was - is, u8::try_from(age).ok()));
     }
     let host = &mut pools[host];
     let at = host
@@ -449,76 +421,6 @@ fn fill(
     Ok(())
 }
 
-/// The receipt the record of layoffs advances from, for one member after the moves.
-///
-/// A member that took persons on records them as people at work from the opening on, since they come from another
-/// list and leave its own people looking for work as they are. A member that lost persons records
-/// the uncovered ones who left its opening reserve as having left it before the decision, and the others
-/// (the covered) as hires back, which draw the newest cohorts down.
-fn record_receipt(slot: &Slot) -> Result<StaffingMemberReceipt, StaffingError> {
-    let e = &slot.engine;
-    let arithmetic = StaffingError::Arithmetic;
-    let (gained, uncovered, covered) = (slot.gained, slot.left_uncovered, slot.left_covered);
-    if gained > 0 && uncovered + covered > 0 {
-        return Err(StaffingError::PopulationInvariant);
-    }
-    let receipt = if gained > 0 {
-        if e.separations != 0 {
-            return Err(StaffingError::PopulationInvariant);
-        }
-        let force = e
-            .member
-            .labor_force()
-            .checked_add(gained)
-            .ok_or(arithmetic)?;
-        let closing_employed = e.closing_employed.checked_add(gained).ok_or(arithmetic)?;
-        StaffingMemberReceipt {
-            member: StaffingMemberBinding::from_living_force(
-                e.member.member_id(),
-                e.member.household_id(),
-                e.member.residence(),
-                force,
-            ),
-            opening_employed: e.opening_employed.checked_add(gained).ok_or(arithmetic)?,
-            closing_employed,
-            next_opening_hours: closing_employed
-                .checked_mul(e.hours_per_person)
-                .ok_or(arithmetic)?,
-            ..e.clone()
-        }
-    } else if uncovered + covered > 0 {
-        let left_reserve = uncovered.min(e.opening_reserve);
-        let pseudo = (uncovered - left_reserve) + covered;
-        let (hires, separations) = if e.hires > 0 {
-            (e.hires + pseudo, 0)
-        } else if pseudo <= e.separations {
-            (0, e.separations - pseudo)
-        } else {
-            (pseudo - e.separations, 0)
-        };
-        let force = e.member.labor_force() - left_reserve;
-        let closing_employed = (e.opening_employed + hires)
-            .checked_sub(separations)
-            .ok_or(arithmetic)?;
-        StaffingMemberReceipt {
-            member: e.member.with_living_force(force)?,
-            opening_reserve: e.opening_reserve - left_reserve,
-            hires,
-            separations,
-            closing_employed,
-            closing_reserve: force.checked_sub(closing_employed).ok_or(arithmetic)?,
-            next_opening_hours: closing_employed
-                .checked_mul(e.hours_per_person)
-                .ok_or(arithmetic)?,
-            ..e.clone()
-        }
-    } else {
-        e.clone()
-    };
-    receipt.validate()?;
-    Ok(receipt)
-}
-
 /// A member's persons after the period, with the moves.
 fn member_after(slot: &Slot) -> Result<StaffingMemberState, StaffingError> {
     let e = &slot.engine;
@@ -528,8 +430,7 @@ fn member_after(slot: &Slot) -> Result<StaffingMemberState, StaffingError> {
         .ok_or(StaffingError::Arithmetic)?;
     let reserve = e
         .closing_reserve
-        .checked_sub(slot.left_uncovered)
-        .and_then(|n| n.checked_sub(slot.left_covered))
+        .checked_sub(slot.left)
         .ok_or(StaffingError::PopulationInvariant)?;
     let binding = StaffingMemberBinding::from_living_force(
         e.member.member_id(),
@@ -658,7 +559,6 @@ fn conclude(
     let mut member_labor = Vec::new();
     let mut after: BTreeMap<StaffingPoolId, Vec<StaffingMemberState>> = BTreeMap::new();
     let mut member_receipts = Vec::new();
-    let mut record_receipts = Vec::new();
     let mut records = Vec::new();
     let mut short = BTreeMap::new();
     for (work, closing) in pools.iter().zip(decided.state().pools()) {
@@ -677,7 +577,6 @@ fn conclude(
                     .ok_or(StaffingError::Arithmetic)?,
             });
             member_receipts.push(slot.engine.clone());
-            record_receipts.push(record_receipt(slot)?);
             let mut record = slot.covered.clone();
             while record.last() == Some(&0) {
                 record.pop();
@@ -737,7 +636,6 @@ fn conclude(
         moves,
         standing: WorkplaceStanding::opening(),
         stops: Vec::new(),
-        record_receipts,
         records: (rules.window > 0 && !rules.recipients.is_empty()).then_some(records),
         short,
         pay_steps: Vec::new(),
@@ -1049,17 +947,10 @@ mod tests {
         });
         let placed = run(&case).expect("the place staffs");
         assert_eq!(moved(&placed), [(pool_id(2), 1, 2, None)]);
-        let row = placed
-            .record_receipts()
-            .iter()
-            .find(|row| row.member.member_id() == member_id(1, 1))
-            .expect("the host's own member");
-        // Two of its four came back. The two it gained are at work and no hires of its list.
-        assert_eq!((row.hires, row.closing_employed), (2, 9));
-        assert_eq!(
-            crate::financial::advance_layoffs(&[4], 7, row).expect("the record"),
-            [0, 2]
-        );
+        // Two of its four came back, so its record holds the other two, and the two it gained are on none.
+        let host = &placed.members[0].members[0];
+        assert_eq!((host.employed(), host.reserve()), (9, 2));
+        assert_eq!(placed.records, Some(vec![(member_id(1, 1), vec![0, 2])]));
         assert_kept(&case, &placed);
     }
 
@@ -1114,39 +1005,34 @@ mod tests {
         }
     }
 
-    /// PER-371: the receipts of the record are the persons after the moves for a member that took people on
-    /// and for a member no move touched; a member whose people left is written with them hired back.
+    /// ADR494: of the people of one household on one list each has the same chance, however long ago they were laid off
+    /// and whether a benefit is left to them, both at the workplace that let them go and at another.
     #[test]
-    fn the_receipts_of_the_record_close_after_the_moves_except_where_people_left() {
-        let placed = run(&takes_case()).expect("the place staffs");
-        let after: BTreeMap<StaffingMemberId, (u64, u64)> = placed
-            .members
-            .iter()
-            .flat_map(|pool| pool.members.iter())
-            .map(|m| (m.binding().member_id(), (m.employed(), m.reserve())))
-            .collect();
-        let record: BTreeMap<StaffingMemberId, (u64, u64)> = placed
-            .record_receipts()
-            .iter()
-            .map(|row| {
-                (
-                    row.member.member_id(),
-                    (row.closing_employed, row.closing_reserve),
-                )
-            })
-            .collect();
-        assert_eq!(record.len(), placed.member_receipts.len());
-        // The host's two members took people on: the record closes with the persons they have.
-        for host in [member_id(1, 1), member_id(1, 2)] {
-            assert_eq!(record[&host], after[&host]);
-        }
-        assert_eq!(after[&member_id(1, 2)], (1, 0));
-        // One of household 2's two people left pool 2's opening reserve: the record shows that person gone.
-        assert_eq!(record[&member_id(2, 2)], after[&member_id(2, 2)]);
-        // Two of household 1's four, just let go and covered, left pool 2: the record writes them as hired back,
-        // so it counts two at work where nobody works.
-        assert_eq!(after[&member_id(2, 1)], (0, 2));
-        assert_eq!(record[&member_id(2, 1)], (2, 2));
+    fn people_with_and_without_a_benefit_find_work_alike() {
+        let shares = |own: bool| {
+            let need = |here: bool| if here { 100 } else { 0 };
+            let mut case = case(
+                &[
+                    (1, &[(1, 5, 200)], (need(own) + 5) * HPP, 5 * HPP),
+                    (2, &[(1, 5, 0)], (need(!own) + 5) * HPP, 5 * HPP),
+                ],
+                &[&[1, 2]],
+            );
+            case.recipients.insert(household(1));
+            case.records.push(LayoffRecord {
+                member_id: member_id(1, 1),
+                hours_per_person: HPP,
+                cohorts: vec![80, 40],
+            });
+            let placed = run(&case).expect("the place staffs");
+            assert_kept(&case, &placed);
+            assert_eq!(placed.members[0].members[0].reserve(), 100);
+            placed.records
+        };
+        // Of 200, 80 were laid off a period ago, 40 two periods ago and 80 have no benefit left: half of each go.
+        let half = Some(vec![(member_id(1, 1), vec![0, 40, 20])]);
+        assert_eq!(shares(true), half);
+        assert_eq!(shares(false), half);
     }
 
     /// PER-371: the order in which a caller gives a pool's members decides nothing. The engine reads them in

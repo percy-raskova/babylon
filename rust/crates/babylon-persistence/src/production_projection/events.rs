@@ -10,7 +10,9 @@ use crate::production_observation::{
 use crate::michigan_economy;
 use babylon_material_circuit::{OrderId, SupplierRoute, SupplierTransport};
 use babylon_tick::material_world::MaterialTickReceipts;
+use std::panic;
 use std::result::Result as StdResult;
+use std::thread;
 type Result<T> = StdResult<T, ProductionProjectionError>;
 type Emit<'a> = dyn FnMut(&str, Vec<String>, String, Option<ProductionDeliveryEvidence>) + 'a;
 
@@ -33,26 +35,71 @@ fn order_route<'a>(
     Ok(route)
 }
 
+/// The events of a period. A country's two halves of them take several seconds each, so they are told side by side;
+/// they are numbered in the order of the receipts.
 pub(super) fn project_events(
     metadata: &Metadata<'_>,
     history: &OrderHistory,
     receipts: &MaterialTickReceipts,
     digest: [u8; 32],
-    events: &mut Vec<ProductionEvent>,
-) -> Result<()> {
-    let receipt_digest = michigan_economy::digest_hex(&digest);
-    let mut emit = |kind: &str, subjects: Vec<String>, description: String, delivery_evidence| {
-        events.push(ProductionEvent {
-            id: format!("{receipt_digest}:{}", events.len()),
-            period: receipts.resolve_tick,
-            subject_site_ids: subjects,
-            kind: kind.to_owned(),
-            description,
-            receipt_digest: receipt_digest.clone(),
-            delivery_evidence,
-        });
+) -> Result<Vec<ProductionEvent>> {
+    let told = Told {
+        receipt_digest: michigan_economy::digest_hex(&digest),
+        period: receipts.resolve_tick,
     };
-    emit_production_events(metadata, receipts, &mut emit)?;
+    let (sent, received) = thread::scope(|scope| {
+        let received =
+            scope.spawn(|| told.by(|emit| emit_received(metadata, history, receipts, emit)));
+        let sent = told.by(|emit| emit_sent(metadata, history, receipts, emit));
+        let received = received
+            .join()
+            .unwrap_or_else(|panic| panic::resume_unwind(panic));
+        (sent, received)
+    });
+    let mut events = sent?;
+    events.extend(received?);
+    for (number, event) in events.iter_mut().enumerate() {
+        event.id = format!("{}:{number}", told.receipt_digest);
+    }
+    Ok(events)
+}
+
+/// What every event of a period says of it.
+struct Told {
+    receipt_digest: String,
+    period: u64,
+}
+
+impl Told {
+    /// The events that `emit_all` tells, not numbered yet.
+    fn by(
+        &self,
+        emit_all: impl FnOnce(&mut Emit<'_>) -> Result<()>,
+    ) -> Result<Vec<ProductionEvent>> {
+        let mut events = Vec::new();
+        emit_all(&mut |kind, subjects, description, delivery_evidence| {
+            events.push(ProductionEvent {
+                id: String::new(),
+                period: self.period,
+                subject_site_ids: subjects,
+                kind: kind.to_owned(),
+                description,
+                receipt_digest: self.receipt_digest.clone(),
+                delivery_evidence,
+            });
+        })?;
+        Ok(events)
+    }
+}
+
+/// What was made, sent off and handed over.
+fn emit_sent(
+    metadata: &Metadata<'_>,
+    history: &OrderHistory,
+    receipts: &MaterialTickReceipts,
+    emit: &mut Emit<'_>,
+) -> Result<()> {
+    emit_production_events(metadata, receipts, emit)?;
     for dispatch in &receipts.dispatches {
         let route = order_route(metadata, history, dispatch.order_id)?;
         if route.route_id != dispatch.route_id {
@@ -65,10 +112,19 @@ pub(super) fn project_events(
             dispatch.quantity,
             Some(dispatch.final_arrival_period),
             None,
-            &mut emit,
+            emit,
         )?;
     }
-    emit_local_trade_events(metadata, history, receipts, &mut emit)?;
+    emit_local_trade_events(metadata, history, receipts, emit)
+}
+
+/// What was lost on the way, and what came in.
+fn emit_received(
+    metadata: &Metadata<'_>,
+    history: &OrderHistory,
+    receipts: &MaterialTickReceipts,
+    emit: &mut Emit<'_>,
+) -> Result<()> {
     for loss in &receipts.losses {
         emit_route_event(
             metadata,
@@ -80,7 +136,7 @@ pub(super) fn project_events(
             loss.quantity,
             None,
             None,
-            &mut emit,
+            emit,
         )?;
     }
     for arrival in &receipts.arrivals {
@@ -94,7 +150,7 @@ pub(super) fn project_events(
             arrival.quantity,
             None,
             Some(ProductionDeliveryStage::Arrival),
-            &mut emit,
+            emit,
         )?;
     }
     for delivery in &receipts.deliveries {
@@ -108,7 +164,7 @@ pub(super) fn project_events(
             delivery.quantity,
             None,
             Some(ProductionDeliveryStage::Delivery),
-            &mut emit,
+            emit,
         )?;
     }
     for realization in &receipts.realizations {
@@ -122,7 +178,7 @@ pub(super) fn project_events(
             realization.quantity,
             None,
             Some(ProductionDeliveryStage::QuantityRealization),
-            &mut emit,
+            emit,
         )?;
     }
     Ok(())

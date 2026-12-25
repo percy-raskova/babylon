@@ -42,6 +42,14 @@ MAIN_CODEQL_CHECK_MANIFEST: Final[tuple[CheckRequirement, ...]] = (
     CheckRequirement("CodeQL", "blocking", frozenset({"SUCCESS"}), CODEQL_PRODUCER),
 )
 
+# The Director, 25 December 2026: only a new alert stops a merge into dev. GitHub's
+# own rule requires CI Gate alone, so the merge verifier asks for this check itself.
+DEV_SCAN_CHECK_MANIFEST: Final[tuple[CheckRequirement, ...]] = (
+    CheckRequirement(
+        "New Security Alerts", "blocking", frozenset({"SUCCESS"}), GITHUB_ACTIONS_PRODUCER
+    ),
+)
+
 # These jobs may skip only when their owning successful CI Gate accepted scope.
 # GitHub may display a skipped matrix parent before expanding its focus value.
 SCOPED_CI_CHECKS: Final[frozenset[str]] = frozenset(

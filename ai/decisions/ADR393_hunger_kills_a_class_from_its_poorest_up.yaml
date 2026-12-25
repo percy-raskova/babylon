@@ -159,11 +159,21 @@ ADR393_hunger_kills_a_class_from_its_poorest_up:
     only Africa south of the Sahara loses people to hunger, 3.38 million, 1.5
     million of them from period 71 on: it gets a fifth too little food in
     periods 64 to 72, long after it left (period 44).
+
+    With no raise at a loss (ADR474), the same start over 80 periods on the
+    main version that holds ADR471, farmland and prisons. Six regions leave
+    in periods 43 to 47. Nobody at home or in the dependencies starves, and
+    no region is short of food. 1.87 million die south of the Sahara, the
+    last of them in period 43. The shortage of periods 64 to 72 doesn't come,
+    and neither do its 1.5 million deaths. 161.9 million people are at work
+    at home on average in periods 1 to 51, and 152.4 million in period 80.
   abroad: |
     Africa south of the Sahara loses people to hunger even when it gets all
-    the food it needs. In play that is about 23,000 a period over its first
-    year, 44,000 over its second, 61,000 over its third and 14,000 a period
-    over ten years. Two published counts for the same region, a period:
+    the food it needs. In play, with ADR474, that is about 34,000 a period
+    over its first year (26 periods), 39,000 over its second and nobody in
+    the third. They come in bunches, 400,000 in period 36, because a whole
+    rank runs out of days at once. Reckoned over ten years it is 14,000 a
+    period. Two published counts for the same region, a period:
 
     | | Deaths a period | What it counts |
     |---|---|---|
@@ -183,9 +193,9 @@ ADR393_hunger_kills_a_class_from_its_poorest_up:
     spread of 0.24 in place of 0.265 gives 6,700.
 
     So the game's figure, 14,000 a period over ten years, lies between the two
-    published ones, and in its third year it is above both. That is no match
-    with either: they count different things, and small changes to the floor
-    or the spread move the first year from 7,000 to 23,000.
+    published ones. That is no match with either: they count different
+    things, and small changes to the floor or the spread move the count of
+    the first year by a factor of three.
 
     The rule also counts too many at first and too few later. Its ranks are
     persons who stay as poor as they began, where in the world people move in

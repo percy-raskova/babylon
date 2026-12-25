@@ -295,6 +295,7 @@ fn the_map_camera_is_off_in_each_workspace_that_has_its_own_scene() {
     for (workspace, expected) in [
         (Workspace::Map, true),
         (Workspace::Classes, false),
+        (Workspace::Circulation, false),
         (Workspace::Organizer, true),
         (Workspace::Production, false),
         (Workspace::Map, true),

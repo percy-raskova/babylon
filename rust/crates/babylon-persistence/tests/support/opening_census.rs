@@ -1096,7 +1096,7 @@ fn abroad(frame: &Frame<'_>, doc: &mut Doc) -> Result<()> {
     let regions = ForeignCounterpart::ALL
         .iter()
         .filter_map(|c| frame.policy.counterparts.get(c).map(|p| (c.as_str(), p)))
-        .chain([("dependency", &frame.policy.dependency.profile)]);
+        .chain([("dependency", &frame.policy.dependency)]);
     for (name, profile) in regions {
         for field in ["persons", "households", "labor_force", "employed"] {
             doc.ensure(&["abroad", name, field])?;

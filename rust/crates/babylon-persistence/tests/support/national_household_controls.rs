@@ -96,7 +96,8 @@ pub(super) fn assert_people(
     );
     assert_eq!(
         opening.households.len() - counted - aid.children.len() - 1,
-        18
+        17,
+        "twelve regions and the five dependencies with counted residents"
     );
     let represented: BTreeSet<_> = representation
         .source_incidence
@@ -105,7 +106,7 @@ pub(super) fn assert_people(
         .collect();
     assert_eq!(
         opening.sites.len(),
-        represented.len() + 180,
+        represented.len() + 170,
         "domestic representatives and unchanged external sites"
     );
     assert!(

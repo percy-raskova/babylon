@@ -439,6 +439,7 @@ pub(crate) fn configure_investment_supply(
             maximum_purchase_per_period: 1,
             expansion_earnings_fraction_bps: 10000,
             cash_floor: money(0),
+            others_only_while_shut: false,
         }];
     });
 }

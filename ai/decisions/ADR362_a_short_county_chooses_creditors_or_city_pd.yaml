@@ -122,6 +122,10 @@ ADR362_a_short_county_chooses_creditors_or_city_pd:
     repays principal with the excess, split in proportion to principal. It
     opens owing its real debt (R9, as the Director ruled on 2026-12-14).
 
+    Amended by ADR471 G4 on 2026-12-24: the bound is two periods of the
+    account's receipts at the average of its last 13 periods, not of the one
+    that closed.
+
     R4. SERVICE AND THE RATE. Each period the account is charged interest on
     each claim, on its principal and arrears alike: floor(owed x rate /
     (10,000 x 13)), the rate in basis points a year and a year 13 periods. The

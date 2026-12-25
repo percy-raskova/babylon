@@ -77,6 +77,9 @@ pub(crate) enum ServiceInputs {
     FromOwnProviders,
     /// From every provider of the product (PER-370).
     FromTheMarket,
+    /// From every provider too, and the bound on hiring reads what the business was refused
+    /// (D261225-workplace-refused-service-hires-less).
+    ReadingRefusals,
 }
 
 #[derive(Clone)]
@@ -452,7 +455,7 @@ impl ServiceFixture {
                 .map(|order| MarketClearingPolicy {
                     plans_from_spare_money: false,
                     service_inputs_from_the_market: self.service_inputs
-                        == ServiceInputs::FromTheMarket,
+                        != ServiceInputs::FromOwnProviders,
                     equipment_from_free_cash: false,
                     equipment_from_any_maker: false,
                     inputs_follow_labour: self.inputs_follow_labour,
@@ -467,6 +470,7 @@ impl ServiceFixture {
                     restock_soonest_maker_first: false,
                     public_budgets_spend_idle_cash: false,
                     restart_reads_every_supplier: false,
+                    restart_counts_orders_and_idle_machines: false,
                     restart_prices_unoffered_input_free: false,
                     owners_put_in_wages: false,
                     equipment_on_order_at_opening: false,
@@ -477,6 +481,8 @@ impl ServiceFixture {
                     mechanization: Vec::new(),
                     mechanization_industries: Vec::new(),
                     services_follow_hours_worked: false,
+                    hiring_reads_refused_services: self.service_inputs
+                        == ServiceInputs::ReadingRefusals,
                     services_serve_workplaces_first: self.workplaces_first,
                     bills_between_businesses: false,
                     limits_share_the_margin: false,
@@ -490,6 +496,7 @@ impl ServiceFixture {
                     households_budget_each_want: self.want_budget,
                     households_limit_each_unit: self.unit_limit,
                     hands_go_where_they_pay: self.hands_pay,
+                    equipment_soonest_maker_first: false,
                     public_debt: None,
                     household_shares: Vec::new(),
                     seller_reaches: Vec::new(),

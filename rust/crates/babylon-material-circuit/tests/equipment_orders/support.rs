@@ -90,8 +90,12 @@ pub struct Maker {
     reason = "one flag a rule, as the market policy has them"
 )]
 pub struct Rules {
+    /// The buyer keeps to its dealt maker while the way to it is open.
+    pub others_only_while_shut: bool,
     pub free_cash: bool,
     pub any_maker: bool,
+    /// A new order goes to the makers whose machines come soonest (ADR466).
+    pub soonest: bool,
     pub paid_at_delivery: bool,
     pub without_ceiling: bool,
     pub from_surplus: bool,
@@ -232,6 +236,7 @@ impl World {
                 maximum_purchase_per_period: self.maximum_purchase,
                 expansion_earnings_fraction_bps: 10_000,
                 cash_floor: money(self.equipment_floor),
+                others_only_while_shut: self.rules.others_only_while_shut,
             }],
         }
     }
@@ -240,7 +245,7 @@ impl World {
         RouteId::from_bytes([20 + u8::try_from(index).expect("few makers"); 32])
     }
 
-    fn corridor(index: usize) -> CorridorId {
+    pub fn corridor(index: usize) -> CorridorId {
         CorridorId::from_bytes([40 + u8::try_from(index).expect("few makers"); 32])
     }
 
@@ -269,6 +274,7 @@ impl World {
             restock_soonest_maker_first: false,
             public_budgets_spend_idle_cash: self.rules.covers,
             restart_reads_every_supplier: false,
+            restart_counts_orders_and_idle_machines: false,
             restart_prices_unoffered_input_free: false,
             owners_put_in_wages: false,
             equipment_on_order_at_opening: self.rules.on_order_at_opening,
@@ -291,6 +297,7 @@ impl World {
                 Vec::new()
             },
             services_follow_hours_worked: false,
+            hiring_reads_refused_services: false,
             services_serve_workplaces_first: false,
             bills_between_businesses: false,
             limits_share_the_margin: false,
@@ -304,6 +311,7 @@ impl World {
             households_budget_each_want: false,
             households_limit_each_unit: false,
             hands_go_where_they_pay: false,
+            equipment_soonest_maker_first: self.rules.soonest,
             public_debt: None,
             adjustments: Vec::new(),
             household_shares: Vec::new(),

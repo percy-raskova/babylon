@@ -4,10 +4,6 @@
 ; gave, on the clock and on agencies' paid visits, against the hours its wages brought back (ADR322 H1
 ; and H4). No rate between hours and money, and no constant.
 
-; What a fraction of a person or an hour is cut to. The rules on hunger and on the regions abroad use it, and every
-; roster that has them opens with this file; a roster declares it once.
-(intrinsic floor :params (real) :returns int :cost 5)
-
 ; The fundamental theorem (content/rules/fundamental-theorem.bsl, W_c > V_c) re-framed on the class: its
 ; value received is the hours its wages brought back, its value produced the hours it gave. What it
 ; received beyond what it gave is its imperial rent, the bribe; a class that received no more has none.

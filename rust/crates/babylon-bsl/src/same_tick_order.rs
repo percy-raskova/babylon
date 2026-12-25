@@ -1760,8 +1760,8 @@ mod tests {
     fn refusal_2_inventory_over_the_whole_landed_corpus() {
         assert_eq!(
             AUDITED_SOLO_PACKS.len(),
-            4,
-            "four landed rule-bearing packs are auditable as solo content sets"
+            3,
+            "three landed rule-bearing packs are auditable as solo content sets"
         );
 
         let mut got: Vec<(&str, String)> = Vec::new();

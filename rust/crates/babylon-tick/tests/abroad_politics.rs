@@ -26,8 +26,6 @@ use std::fmt::Write as _;
 
 const STRUCTURE: &str =
     include_str!("../../../../content/scenarios/national/structure-companies-class.bscn");
-/// It declares the `floor` that the regions' rules round with.
-const CLASS_THEORY: &str = include_str!("../../../../content/scenarios/national/class-theory.bsl");
 const RULES: &str = include_str!("../../../../content/scenarios/national/labour-access.bsl");
 
 /// A region of 1,000,000 people that gave 60,000,000 hours, of which wages brought `back` back.
@@ -58,7 +56,7 @@ impl World {
     }
 
     fn with_mod(name: &str, regions: &[Region], added: &str) -> Self {
-        let rules = format!("{CLASS_THEORY}\n{RULES}\n{added}");
+        let rules = format!("{RULES}\n{added}");
         let mut scenario = STRUCTURE
             .trim_end()
             .strip_suffix(')')

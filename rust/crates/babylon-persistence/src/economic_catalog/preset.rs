@@ -323,6 +323,7 @@ pub(super) const CLASS_BREAKUP: &[u8] =
 /// The rule that decides who starves (ADR393), in the roster with the theory rules on the class bodies.
 pub(super) const HUNGER: &[u8] =
     include_bytes!("../../../../../content/scenarios/national/hunger.bsl");
+
 /// The rule by which farming wears the soil (ADR440), in the roster where the defines give the places land.
 pub(super) const SOIL: &[u8] = include_bytes!("../../../../../content/scenarios/national/soil.bsl");
 
@@ -334,7 +335,7 @@ pub(super) const FOOD_STAMPS: &[u8] =
 pub(super) const PRISONS: &[u8] =
     include_bytes!("../../../../../content/scenarios/national/prisons.bsl");
 
-/// The one intrinsic that both the regions' and the prisons' rules declare. A roster declares it once.
+/// The one intrinsic that hunger's, the regions' and the prisons' rules each declare. A roster declares it once.
 const FLOOR: &str = "(intrinsic floor :params (real) :returns int :cost 5)\n";
 
 /// `rules` without the declaration of [`FLOOR`], for a roster that declares it already.
@@ -345,8 +346,8 @@ fn beside_floor(rules: &[u8]) -> Vec<u8> {
 }
 
 /// The material rules: the period, the companies' portfolio choice on the company graph, and the theory
-/// rules on the class bodies, hunger and food stamps when `classes` includes them (the class hypergraph of ADR342, declared only on the company
-/// graph).
+/// rules on the class bodies, hunger and food stamps when `classes` includes them (the class hypergraph of ADR342,
+/// declared only on the company graph).
 pub(super) fn national_material_rules(graph: NationalGraph, classes: ClassTheory) -> Vec<u8> {
     let mut rules =
         include_bytes!("../../../../../content/scenarios/national/material-cycle.bsl").to_vec();
@@ -362,17 +363,14 @@ pub(super) fn national_material_rules(graph: NationalGraph, classes: ClassTheory
             prisons,
         } = classes
         {
-            let prison_rules = if abroad {
-                beside_floor(PRISONS)
-            } else {
-                PRISONS.to_vec()
-            };
+            // Hunger's rule is in every such roster and comes first, so it is the one that declares it.
+            let (abroad_rules, prison_rules) = (beside_floor(LABOUR_ACCESS), beside_floor(PRISONS));
             let parts = [
                 (true, CLASS_THEORY),
                 (true, CLASS_BREAKUP),
                 (true, FOOD_STAMPS),
                 (true, HUNGER),
-                (abroad, LABOUR_ACCESS),
+                (abroad, &abroad_rules),
                 (land, SOIL),
                 (homes, HOMES_RULES),
                 (prisons, &prison_rules),

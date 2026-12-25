@@ -25,6 +25,7 @@
 ; back counts ten again: the living are ranked anew. The close of this period buries household/starved. A household
 ; that never went this hungry carries none of these.
 (intrinsic exp :params (real) :returns real :cost 40)
+(intrinsic floor :params (real) :returns int :cost 5)
 
 (rule vitality/hunger
   :role mechanic

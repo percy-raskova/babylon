@@ -23,8 +23,6 @@ use std::fmt::Write as _;
 
 const STRUCTURE: &str =
     include_str!("../../../../content/scenarios/national/structure-companies-class.bscn");
-/// It declares the `floor` that hunger rounds with.
-const CLASS_THEORY: &str = include_str!("../../../../content/scenarios/national/class-theory.bsl");
 const HUNGER: &str = include_str!("../../../../content/scenarios/national/hunger.bsl");
 const RANKS: usize = 16;
 const PERSONS: u64 = 1_000_000;
@@ -34,7 +32,6 @@ struct World(ReplayTickSession<HypergraphStore>, ReplaySessionId, u64);
 impl World {
     /// One household account a row, each with these fields beside its million persons.
     fn open(name: &str, households: &[&str]) -> Self {
-        let rules = format!("{CLASS_THEORY}\n{HUNGER}");
         let mut scenario = STRUCTURE
             .trim_end()
             .strip_suffix(')')
@@ -49,7 +46,7 @@ impl World {
         }
         scenario.push(')');
         let id = ReplaySessionId::try_from(name).expect("a stable name");
-        let forms = rule_pipeline::split_content(&rules)
+        let forms = rule_pipeline::split_content(HUNGER)
             .expect("the rules split")
             .1
             .into_iter()
@@ -60,7 +57,7 @@ impl World {
         let session = ReplayTickSession::new(
             &scenario,
             None,
-            &rules,
+            HUNGER,
             HypergraphStore::default(),
             id.clone(),
             ReplaySeed::new(319),

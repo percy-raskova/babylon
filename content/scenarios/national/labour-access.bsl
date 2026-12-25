@@ -15,7 +15,7 @@
 ; period, so the period's own dispatch already sends less. A mod can write the same fields after the period, for the
 ; next one: region/limited and region/limit-grams shut a region or open it again, and region/members, region/holder
 ; or the prices move its politics.
-; `floor` is declared in class-theory.bsl, which every roster with these rules opens with.
+(intrinsic floor :params (real) :returns int :cost 5)
 
 ; What each region lends to the sums over all regions that the next rule reads. It also carries the fields that a
 ; mod may write into the period as they stand: a field that two rules write needs one that always sets it first.

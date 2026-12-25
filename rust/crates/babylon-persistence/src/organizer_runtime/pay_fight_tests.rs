@@ -844,9 +844,9 @@ fn assert_the_members_dues_fill_the_fund(closes: &[StruckClose]) {
     }
 }
 
-/// PF7 on the workplace's own profit (the Director's ruling of 2026-12-10): each period out adds to the employer's
-/// count, a period at work adds nothing, and the count stays under a year of what is asked, so it does not give
-/// way.
+/// PF7 on the workplace's own profit (the Director's ruling of 2026-12-10): each period in which anybody there is out
+/// adds to the employer's count, the organization's household or another, a period all work adds nothing, and the count
+/// stays under a year of what is asked, so it does not give way.
 fn assert_the_stoppage_costs_the_workplace_its_profit(
     closes: &[StruckClose],
     year_of_ask: Currency,
@@ -855,8 +855,8 @@ fn assert_the_stoppage_costs_the_workplace_its_profit(
     for closed in closes {
         assert_eq!(
             closed.employer_count > count,
-            closed.member_withheld > 0,
-            "each period out costs the employer, and only a period out"
+            closed.member_withheld + closed.other_withheld > 0,
+            "each period that anybody is out costs the employer, and only such a period"
         );
         count = closed.employer_count;
     }

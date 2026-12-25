@@ -480,7 +480,9 @@ def test_rust_gate_is_single_pass_with_explicit_repo_sentinel_exception() -> Non
     lint = str(tasks["rust:lint"]["run"])
     tests = str(tasks["rust:check-tests"]["run"])
     lint_commands = [line for line in lint.splitlines() if line.startswith("cargo ")]
-    test_commands = [line for line in tests.splitlines() if line.startswith("cargo ")]
+    test_commands = [
+        line.strip() for line in tests.splitlines() if line.strip().startswith("cargo ")
+    ]
 
     assert lint_commands == [
         "cargo fmt --all -- --check || status=1",
@@ -500,15 +502,20 @@ def test_rust_gate_is_single_pass_with_explicit_repo_sentinel_exception() -> Non
     assert "cargo " not in gate
 
 
-def _run_task_with_stubs(tmp_path: Path, name: str, *, dev: bool, fail: str = "") -> list[str]:
+def _run_task_with_stubs(
+    tmp_path: Path, name: str, *, dev: bool, part: str = "", fail: str = ""
+) -> list[str]:
     """Run one task script with Cargo, Python and mise recorded instead of executed."""
     task = _tasks()[name]
     tmp_path.mkdir(parents=True, exist_ok=True)
     log = tmp_path / "commands"
     environment = os.environ.copy()
     environment.pop("usage_dev", None)
+    environment.pop("usage_part", None)
     if dev:
         environment["usage_dev"] = "true"
+    if part:
+        environment["usage_part"] = part
     environment["COMMAND_LOG"] = str(log)
     environment["FAIL_PATTERN"] = fail
     stubs = (
@@ -550,6 +557,20 @@ def test_rust_gate_modes_execute_one_reported_pass_and_preserve_other_legs(
     assert _run_task_with_stubs(tmp_path / "tests", "rust:check-tests", dev=dev) == [
         report_command + (" --dev" if dev else ""),
         "cargo test --workspace --doc --locked",
+        "exit 0",
+    ]
+    flags = " --dev" if dev else ""
+    assert _run_task_with_stubs(
+        tmp_path / "crates", "rust:check-tests", dev=dev, part="crates"
+    ) == [
+        f"{report_command}{flags} --part crates",
+        "cargo test --workspace --doc --locked",
+        "exit 0",
+    ]
+    assert _run_task_with_stubs(
+        tmp_path / "programs", "rust:check-tests", dev=dev, part="programs"
+    ) == [
+        f"{report_command}{flags} --part programs",
         "exit 0",
     ]
     assert _run_task_with_stubs(tmp_path / "lint", "rust:lint", dev=dev) == [
@@ -723,8 +744,8 @@ def test_rust_cache_is_source_keyed_bounded_and_published_only_by_dev() -> None:
     assert "cargo-cache within_publication_bound=" in measure["run"]
     assert save["uses"].startswith("actions/cache/save@")
     assert save["if"] == (
-        "github.event_name == 'push' && github.ref == 'refs/heads/dev' && "
-        "success() && steps.cargo-cache-size.outputs.within-bound == 'true' && "
+        "matrix.part == 'crates' && github.event_name == 'push' && "
+        "github.ref == 'refs/heads/dev' && success() && steps.cargo-cache-size.outputs.within-bound == 'true' && "
         "steps.cargo-cache.outputs.cache-hit != 'true'"
     )
     assert save["with"]["key"] == "${{ steps.cargo-cache.outputs.cache-primary-key }}"
@@ -738,8 +759,8 @@ def test_the_published_cargo_cache_holds_dependencies_alone() -> None:
     assert names.index("Rust validation") < trim < names.index("Measure cargo cache payload")
     # Only the run that publishes trims, and only once everything it checks has passed.
     assert steps[trim]["if"] == (
-        "github.event_name == 'push' && github.ref == 'refs/heads/dev' && "
-        "success() && steps.cargo-cache.outputs.cache-hit != 'true'"
+        "matrix.part == 'crates' && github.event_name == 'push' && "
+        "github.ref == 'refs/heads/dev' && success() && steps.cargo-cache.outputs.cache-hit != 'true'"
     )
     crates = [path.parent.name for path in (REPOSITORY_ROOT / "rust/crates").glob("*/Cargo.toml")]
     assert crates
@@ -748,7 +769,7 @@ def test_the_published_cargo_cache_holds_dependencies_alone() -> None:
         assert f"'{pattern}'" in steps[trim]["run"]
 
 
-def test_rustdoc_remains_hosted_and_blocking_after_single_pass_refactor() -> None:
+def test_rustdoc_remains_hosted_and_blocking_after_single_pass_refactor(tmp_path: Path) -> None:
     """The local no-doc gate stays separate from the hosted Rustdoc contract."""
     tasks = _tasks()
     ci_script = str(tasks["ci:rust"]["run"])
@@ -763,14 +784,34 @@ def test_rustdoc_remains_hosted_and_blocking_after_single_pass_refactor() -> Non
         "mise run rust:lint",
         "mise run ci:rust-tests",
     ]
-    assert [line for line in tests_script.splitlines() if line.strip()][1:] == [
+    rustdoc = "RUSTDOCFLAGS='-D warnings' cargo doc --workspace --no-deps --locked"
+    assert _run_task_with_stubs(tmp_path / "whole", "ci:rust-tests", dev=False) == [
         "mise run rust:check-tests",
-        "RUSTDOCFLAGS='-D warnings' cargo doc --workspace --no-deps --locked",
+        "cargo doc --workspace --no-deps --locked",
+        "exit 0",
     ]
-    assert hosted_step["env"]["FULL_QUALIFICATION"] == "${{ needs.scope.outputs.full }}"
-    assert 'if [ "$FULL_QUALIFICATION" = true ]; then' in hosted_step["run"]
-    assert "mise run ci:rust-tests" in hosted_step["run"]
-    assert "mise run rust:check-tests -- --dev" in hosted_step["run"]
+    assert _run_task_with_stubs(tmp_path / "crates", "ci:rust-tests", dev=False, part="crates") == [
+        "mise run rust:check-tests -- --part crates",
+        "cargo doc --workspace --no-deps --locked",
+        "exit 0",
+    ]
+    assert _run_task_with_stubs(
+        tmp_path / "programs", "ci:rust-tests", dev=False, part="programs"
+    ) == [
+        "mise run rust:check-tests -- --part programs",
+        "exit 0",
+    ]
+    assert rustdoc in tests_script
+    # The two halves run side by side, and a red one stops neither the other nor the verdict.
+    assert rust_job["strategy"] == {
+        "fail-fast": False,
+        "matrix": {"part": ["crates", "programs"]},
+    }
+    assert hosted_step["env"]["EVERY_RUST_TEST"] == ("${{ needs.scope.outputs.every-rust-test }}")
+    assert 'if [ "$EVERY_RUST_TEST" = true ]; then' in hosted_step["run"]
+    assert hosted_step["env"]["PART"] == "${{ matrix.part }}"
+    assert 'mise run ci:rust-tests -- --part "$PART"' in hosted_step["run"]
+    assert 'mise run rust:check-tests -- --dev --part "$PART"' in hosted_step["run"]
     # A PR runs Rustdoc too, so a broken doc link fails the PR, not the nightly.
     dev_branch = hosted_step["run"].split("else", 1)[1]
     assert "RUSTDOCFLAGS='-D warnings' cargo doc --workspace --no-deps --locked" in dev_branch

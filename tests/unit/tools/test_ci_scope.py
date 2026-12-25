@@ -65,6 +65,7 @@ def test_release_events_emit_the_complete_database_matrix(tmp_path: Path, event_
         "city_pd_atomic",
         "city_pd_history",
         "city_pd_nonwitness",
+        "money_journal",
     ]
 
 
@@ -111,6 +112,12 @@ def test_a_live_database_test_that_changes_runs_its_own_shard() -> None:
         "city_pd_atomic"
     ]
     assert ci_scope.live_shards([f"{persistence}/src/archive_revision/worker.rs"]) == []
+    assert ci_scope.live_shards(
+        [
+            f"{persistence}/src/money_journal/labor_flows/groups.sql",
+            f"{persistence}/tests/observer_material_live/recorded_labor.rs",
+        ]
+    ) == ["money_journal"]
     root = Path(__file__).resolve().parents[3]
     for source in ci_scope.LIVE_TEST_SHARDS:
         assert list(root.glob(f"{source.rstrip('/')}*")), source
@@ -340,3 +347,37 @@ def test_unrecognized_job_receipt_cannot_bypass_the_gate(outcome: str) -> None:
 def test_the_rust_test_selection_runs_the_rust_tests_it_selects(path: str) -> None:
     plan = scope([path], full=False)
     assert plan["rust"] and plan["python"]
+
+
+@pytest.mark.parametrize(
+    ("event_name", "event", "every"),
+    [
+        (
+            "pull_request",
+            {"pull_request": {"base": {"ref": "dev", "sha": "a"}, "head": {"sha": "b"}}},
+            False,
+        ),
+        ("push", {"before": "a", "after": "b"}, True),
+        ("schedule", {}, True),
+    ],
+)
+def test_a_merge_and_a_night_run_the_slow_rust_tests_too(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    event_name: str,
+    event: dict[str, object],
+    every: bool,
+) -> None:
+    (tmp_path / "event.json").write_text(json.dumps(event))
+    monkeypatch.setenv("GITHUB_EVENT_PATH", str(tmp_path / "event.json"))
+    monkeypatch.setenv("GITHUB_EVENT_NAME", event_name)
+    monkeypatch.setenv("GITHUB_OUTPUT", str(tmp_path / "output"))
+    monkeypatch.setattr("sys.argv", ["ci_scope.py"])
+    changed = subprocess.CompletedProcess([], 0, stdout=b"rust/crates/a/src/lib.rs\0")
+    monkeypatch.setattr(ci_scope.subprocess, "run", lambda *_, **__: changed)
+
+    ci_scope.main()
+
+    lines = (tmp_path / "output").read_text().splitlines()
+    assert f"every-rust-test={json.dumps(every)}" in lines
+    assert "rust=true" in lines

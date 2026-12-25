@@ -12,7 +12,7 @@ use crate::class_wage_hours::{self, HouseholdWageHours};
 use crate::farmland::{self, Farmland, FarmlandError, Harvest};
 use crate::food_stamps::{self, FoodStampsError};
 use crate::homes::{Homes, HomesError};
-use crate::labour_access::{self, Closed, Home, LabourAccessError, RegionLife};
+use crate::labour_access::{self, Closed, Home, LabourAccess, LabourAccessError, RegionLife};
 use crate::material_staffing::{
     MaterialStaffingError, StaffingComposition, StaffingEffectContext, StaffingEffects,
 };
@@ -689,17 +689,8 @@ impl MaterialBaseInputs<'_> {
         )?;
         world.read_landlords(Homes::disclosed(homes.as_ref(), self.opening));
         let company_writes = publish_companies(graph, context, self.catalog, &world)?;
-        let region_writes = labour_access::publish(
-            graph,
-            context,
-            &access,
-            &Closed {
-                shipped: &shipped,
-                lives: &lives,
-                home,
-            },
-            world.register().completed_tick(),
-        )?;
+        let region_writes =
+            publish_regions(graph, context, &access, (&shipped, &lives, home), &world)?;
         Ok(MaterialBaseClose {
             world: world
                 .with_pay_steps(pay_steps)
@@ -733,6 +724,26 @@ fn publish_companies(
         .transpose()
         .map_err(MaterialBaseError::Company)?
         .unwrap_or_default())
+}
+
+/// Writes what the closed period left on the regions' and the country's nodes: what each region sent, how its people
+/// lived, and life at home.
+fn publish_regions(
+    graph: &mut impl GraphSubstrate,
+    context: StaffingEffectContext<'_>,
+    access: &LabourAccess,
+    (shipped, lives, home): (&[u64], &[RegionLife], Home),
+    world: &PreparedMaterialWorld,
+) -> Result<Vec<AuditReceipt>, MaterialBaseError> {
+    let closed = Closed {
+        shipped,
+        lives,
+        home,
+    };
+    let period = world.register().completed_tick();
+    Ok(labour_access::publish(
+        graph, context, access, &closed, period,
+    )?)
 }
 
 /// The hours withheld by order in one closed period (ADR323), in member order.

@@ -30,6 +30,9 @@ pub(crate) fn canonical(orders: &PeriodOrders) -> Result<(), PeriodOrderError> {
         && increasing(&orders.withheld_hours, |r| r.member_id)
         && increasing(&orders.share_dues, |r| {
             (r.payer, r.organization, r.member_id)
+        })
+        && increasing(&orders.common_harvests, |r| {
+            (r.location, r.good_id, r.unit_id)
         });
     // A member withholds a share of its hours or exact hours, never both; a household pays an organization
     // dues on its whole pay or on a member share's, never both (ADR348).
@@ -94,7 +97,7 @@ fn check_rates(economy: &MonetaryCircuit, orders: &PeriodOrders) -> Result<(), P
 /// # Errors
 /// A `PeriodOrderError`, in the order of the plan's Task 1, Step 6.
 pub(crate) fn validate(
-    _catalog: &MaterialCatalog,
+    catalog: &MaterialCatalog,
     opening: &MaterialCircuitState,
     orders: &PeriodOrders,
 ) -> Result<(), PeriodOrderError> {
@@ -175,7 +178,8 @@ pub(crate) fn validate(
             });
         }
     }
-    validate_share_dues(economy, orders)
+    validate_share_dues(economy, orders)?;
+    validate_common_harvests(catalog, opening, orders)
 }
 
 /// The member a withheld order names: on the rolls, its terms a wage.
@@ -229,6 +233,32 @@ fn validate_share_dues(
             return Err(PeriodOrderError::NotThePayers {
                 member_id: share.member_id,
                 payer: share.payer,
+            });
+        }
+    }
+    Ok(())
+}
+
+/// Each harvest from common land (ADR441): at least one unit, of a good that a household of the place needs.
+///
+/// # Errors
+/// `NoHarvest`.
+fn validate_common_harvests(
+    catalog: &MaterialCatalog,
+    opening: &MaterialCircuitState,
+    orders: &PeriodOrders,
+) -> Result<(), PeriodOrderError> {
+    for harvest in &orders.common_harvests {
+        let needed = catalog.household_needs.iter().any(|need| {
+            (need.good_id, need.unit_id) == (harvest.good_id, harvest.unit_id)
+                && opening
+                    .final_demand_principals
+                    .iter()
+                    .any(|row| row.id == need.principal_id && row.location == harvest.location)
+        });
+        if harvest.quantity == 0 || !needed {
+            return Err(PeriodOrderError::NoHarvest {
+                good_id: harvest.good_id,
             });
         }
     }

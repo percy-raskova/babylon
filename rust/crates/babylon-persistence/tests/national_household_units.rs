@@ -4784,10 +4784,11 @@ fn a_table_that_does_not_fit_the_opening_is_refused() {
 /// The county's election terms in the rebuilt defines (ADR364, cf1092aa5), merged with those, then moved
 /// both. Each trade's class life (ADR371), merged with those, moved both again. The labels of the county's
 /// workplaces, written in words (PER-366), then moved both, and so did the name of its households' own business.
+/// The stored graph then wrote each name once (ADR467), which moved the foundation's alone.
 const DEALT_OPENING_CATALOG_DIGEST: &str =
     "41c7251289c54f4c86f538e0992e3928a56bf4499e19017caabd2a1e59ae7938";
 const DEALT_OPENING_FOUNDATION_DIGEST: &str =
-    "b3175fd45d562510d66ed90aba66c096adfb211fae2f0beb2181d197c4d5ebde";
+    "531556e4694f424318c7a5679f3bd0f4e9448b31c8b2cc458629bb449eeb0e24";
 
 /// Task 13, step 1: a side file with no demand row compiles every byte of Task 12's opening, catalog and state.
 #[test]
@@ -5036,6 +5037,8 @@ impl RecordedWorld {
                 TWELVE_TRADES_DEFINES,
                 side,
                 include_bytes!("../../../../content/scenarios/national-rebuilt/abroad.toml"),
+                include_bytes!("../../../../content/scenarios/national-rebuilt/land.toml"),
+                include_bytes!("../../../../content/scenarios/national-rebuilt/prisons.toml"),
                 include_bytes!("../../../../content/scenarios/national-rebuilt/game.toml"),
             ]
             .join(&b'\n'),

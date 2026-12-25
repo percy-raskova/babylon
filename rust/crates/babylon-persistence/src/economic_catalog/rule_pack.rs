@@ -4,10 +4,12 @@
 use babylon_bsl::causal_contract::{self, EffectSignature};
 use babylon_bsl::rule_pipeline;
 use babylon_kernel::economic_location::ForeignCounterpart;
+use babylon_tick::farmland::{ABROAD, CARIBBEAN};
 use babylon_tick::{ContentRuleSource, PrepareError};
 use std::borrow::Cow;
 use std::fmt::Formatter;
 use std::fmt::Result as FmtResult;
+use std::fmt::Write as _;
 
 /// Why a captured rule pack is refused.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -100,25 +102,47 @@ const fn is_native(effect: &EffectSignature) -> bool {
     )
 }
 
-/// The declarations with the regions abroad standing on them, where they declare regions. The check reads how many
-/// nodes a query can meet from the world's own nodes, and bare declarations have none; a world with regions has one
-/// for each (ADR392), and a rule may sum over them.
+/// The declarations with the regions abroad and the places' farmland standing on them, where they declare those. The
+/// check reads how many nodes a query can meet from the world's own nodes, and bare declarations have none; a world
+/// with regions has one for each (ADR392) and one for each place's land (ADR440), and a rule may sum over them.
 fn with_regions(declarations: &str) -> Cow<'_, str> {
+    let mut names = Vec::new();
+    if declarations.contains("(deffield region/code ") {
+        names.extend(ForeignCounterpart::ALL.map(|region| {
+            let name = region.as_str().replace('_', "-");
+            format!("\n  (node {name} NodeType/REGION)")
+        }));
+    }
+    if declarations.contains("(deffield land/code ") {
+        // The state codes, the Caribbean's among them, and the regions'.
+        let abroad = (1..=ForeignCounterpart::ALL.len() as u64).map(|region| ABROAD + region);
+        let codes = (1..=CARIBBEAN).chain(abroad);
+        names.extend(codes.map(|code| format!("\n  (node land-{code} NodeType/LAND)")));
+    }
+    let nodes = names.concat();
+    match declarations.trim_end().strip_suffix(')') {
+        Some(open) if !nodes.is_empty() => Cow::Owned(format!("{open}{nodes})")),
+        _ => Cow::Borrowed(declarations),
+    }
+}
+
+/// The jails and prisons of the game (`prisons.toml`): a mod's rules are checked against as many.
+pub(super) const PRISONS: usize = 27;
+
+/// The declarations with the prisons standing on them, where they declare any. The check reads how many nodes a query
+/// can meet from the world's own nodes, and bare declarations have none; the prisons' rules sum over them (ADR450).
+fn with_prisons(declarations: &str) -> Cow<'_, str> {
     let Some(open) = declarations
-        .contains("(deffield region/code ")
+        .contains("(deffield prison/code ")
         .then(|| declarations.trim_end().strip_suffix(')'))
         .flatten()
     else {
         return Cow::Borrowed(declarations);
     };
-    let nodes = ForeignCounterpart::ALL
-        .map(|region| {
-            format!(
-                "\n  (node {} NodeType/REGION)",
-                region.as_str().replace('_', "-")
-            )
-        })
-        .concat();
+    let mut nodes = String::new();
+    for code in 1..=PRISONS {
+        let _ = write!(nodes, "\n  (node prison-{code} NodeType/PRISON)");
+    }
     Cow::Owned(format!("{open}{nodes})"))
 }
 
@@ -196,7 +220,7 @@ pub(super) fn admit(
     babylon_tick::analyze_content_set_sources(
         ContentRuleSource {
             source_id: "declarations",
-            source: &with_regions(declarations),
+            source: &with_prisons(&with_regions(declarations)),
         },
         &preludes,
         &[ContentRuleSource {

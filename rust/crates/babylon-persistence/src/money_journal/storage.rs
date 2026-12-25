@@ -1,19 +1,19 @@
 //! Atomic owner publication and full-observer SQL access.
-use super::labor_source::LaborPublication;
+use super::handover::StoredCarry;
 use super::payment_storage::Admission;
-use super::statement_storage::{JournalPeriodSource, SiteBinding};
+use super::statement_storage::SiteBinding;
 use super::{
     labor_source, labor_storage, model, payment_storage, statement_storage, JournalError,
-    MoneyEndpoint, MoneyLocationKind, MoneyMovement, MoneyPurpose, MoneyReference,
-    MoneyReferenceKind, MoneyTotal, PublishReport,
+    JournalFounding, MoneyEndpoint, MoneyLocationKind, MoneyMovement, MoneyPurpose, MoneyReference,
+    MoneyReferenceKind, MoneyTotal, PeriodRecords, PublishReport, RecordedPeriod,
 };
 use crate::identity::CampaignId;
 use crate::observer_reader::{
-    CommittedMaterialReceipts, ObserverEconomyReader, ObserverMaterialCursor, ObserverVisibility,
-    ReceiptPurpose,
+    ObserverEconomyReader, ObserverMaterialCursor, ObserverVisibility, ReceiptPurpose,
 };
 use crate::production_projection::diagnostics::{Stage, Timing};
 use babylon_material_circuit::SiteId;
+use babylon_tick::material_replay::IdentifiedMaterialTick;
 use postgres::{Client, Config, GenericClient, IsolationLevel, NoTls, Row, Transaction};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
@@ -57,7 +57,7 @@ const COLUMNS: &str = "ordinal, purpose, reference_kind, reference_id, debit_kin
 const KEEP_PERIODS: i64 = 13;
 
 /// Remove expired labor and custody detail from an owner transaction, keeping
-/// permanent coverage, statement history and every thirteenth checkpoint.
+/// permanent coverage, statement history, every thirteenth checkpoint and the newest stored one.
 /// Publication derives the inclusive cutoff from the last committed period.
 /// # Errors
 /// Returns a database error if any scoped deletion or coverage update fails.
@@ -70,10 +70,18 @@ pub fn prune_money_journal_detail(
         return Ok(());
     }
     remove_detail(tx, campaign, 1..=cutoff)?;
-    for table in ["company_accounting_checkpoint_v1", "labor_checkpoint_v1"] {
+    // The newest stored period keeps its checkpoints however old it is: the next one goes on from them.
+    for (table, coverage) in [
+        (
+            "company_accounting_checkpoint_v1",
+            "company_accounting_period_v1",
+        ),
+        ("labor_checkpoint_v1", "labor_period_v1"),
+    ] {
         let sql = format!(
             "DELETE FROM babylon_state.{table}
-             WHERE campaign_id=$1 AND resolve_tick <= $2 AND resolve_tick % 13 <> 0"
+             WHERE campaign_id=$1 AND resolve_tick <= $2 AND resolve_tick % 13 <> 0
+               AND resolve_tick < (SELECT max(resolve_tick) FROM babylon_state.{coverage} WHERE campaign_id=$1)"
         );
         tx.execute(&sql, &[campaign.as_uuid(), &cutoff])
             .map_err(|_| JournalError::Database)?;
@@ -281,6 +289,18 @@ impl MoneyJournalWriter {
             cursor,
         )
     }
+    /// Store the rows that the turn which closed the period worked out, for the game that played it.
+    /// # Errors
+    /// Refuses a period that has changed since, non-owner authority or storage drift.
+    pub(super) fn publish_handed(
+        &self,
+        founding: &JournalFounding,
+        records: &PeriodRecords,
+    ) -> Result<PublishReport, JournalError> {
+        let period = records.period.identity.resolve_tick();
+        let _publication = Timing::start(Stage::JournalPublication, period);
+        self.store(founding, records, Publication::Publish)
+    }
     /// Replace derived facts from freshly authenticated source, including permanent historical totals.
     /// Old detail is reconstructed for the transaction and pruned again to the latest thirteen source periods.
     /// # Errors
@@ -322,18 +342,27 @@ impl MoneyJournalWriter {
             Publication::Publish | Publication::Rebuild => ReceiptPurpose::Publication,
             Publication::PublishAsRead => ReceiptPurpose::PublicationAsRead,
         };
-        let (period_source, labor) =
+        let (founding, records) =
             labor_source::period(observer, campaign, period, &mut candidate, purpose)?;
-        let economic = &period_source.payments;
-        let source = &economic.source;
-        let movements = model::derive_movements(source)?;
-        let payment_digest = payment_storage::fingerprint(&economic.settlements, &movements)?;
-        let payment_count =
-            i64::try_from(economic.settlements.len()).map_err(|_| JournalError::Range)?;
-        let tick = i64::try_from(period).map_err(|_| JournalError::Range)?;
-        let count = i64::try_from(movements.len()).map_err(|_| JournalError::Range)?;
-        let digest = digest(&movements);
         drop(source_timing);
+        let report = self.store(&founding, &records, operation)?;
+        *cursor = candidate;
+        Ok(report)
+    }
+
+    /// Store the rows of one period in one transaction. A period whose detail has expired already, as one that
+    /// waited more than a year of play, stores only what is kept for good.
+    fn store(
+        &self,
+        founding: &JournalFounding,
+        records: &PeriodRecords,
+        operation: Publication,
+    ) -> Result<PublishReport, JournalError> {
+        let source = &records.period;
+        let campaign = source.campaign_id;
+        let period = source.identity.resolve_tick();
+        let tick = i64::try_from(period).map_err(|_| JournalError::Range)?;
+        let evidence = PaymentEvidence::of(records)?;
         let mut client = crate::current_schema::bounded_config(&self.config)
             .connect(NoTls)
             .map_err(|_| JournalError::Database)?;
@@ -341,6 +370,12 @@ impl MoneyJournalWriter {
         let existing = tx.query_opt("SELECT movement_sha256,movement_count,payment_count,payment_sha256,detail_retained FROM babylon_state.money_journal_period_v1 WHERE campaign_id=$1 AND resolve_tick=$2", &[campaign.as_uuid(), &tick]).map_err(|_| JournalError::Database)?;
         let (mode, retained) = publication_admission(operation, existing.as_ref())?;
         let changed = mode != Admission::Verify;
+        // Verification reads what the period kept. New detail is stored only while its period keeps any.
+        let detail = if changed {
+            tick > retention_cutoff(&mut tx, campaign)?
+        } else {
+            retained
+        };
         // A withdrawn payment can leave its account in the period's reference roster.
         // Release the period's children before repairing the shared account directory.
         // The ordinary FK continues to protect references held by any other period.
@@ -349,50 +384,25 @@ impl MoneyJournalWriter {
         }
         let site_keys = {
             let _accounts = Timing::start(Stage::JournalAccounts, period);
-            let keys = super::site_storage_keys::admit(&mut tx, &period_source, mode)?;
-            super::company_dimensions::publish(&mut tx, &period_source, mode)?;
-            payment_storage::accounts(&mut tx, economic, mode)?;
+            let keys = super::site_storage_keys::admit(&mut tx, source, &founding.sites, mode)?;
+            super::company_dimensions::publish(&mut tx, source, founding.companies.as_ref(), mode)?;
+            payment_storage::accounts(&mut tx, records, mode)?;
             keys
         };
         let payments_timing = Timing::start(Stage::JournalPayments, period);
         if let Some(existing) = existing.filter(|_| operation != Publication::Rebuild) {
-            let retained: bool = existing
-                .try_get("detail_retained")
-                .map_err(|_| JournalError::Projection)?;
-            if bytes(&existing, "payment_sha256")? != payment_digest
-                || existing
-                    .try_get::<_, i64>("payment_count")
-                    .map_err(|_| JournalError::Projection)?
-                    != payment_count
-                || bytes(&existing, "movement_sha256")? != digest
-                || existing
-                    .try_get::<_, i64>("movement_count")
-                    .map_err(|_| JournalError::Projection)?
-                    != count
-                || (retained && rows(&mut tx, campaign, tick)? != movements)
-            {
-                return Err(JournalError::Projection);
-            }
-            if retained {
-                super::custody_storage::verify_payers(&mut tx, economic, tick)?;
-            }
-            verify_totals(&mut tx, campaign, tick, &movements)?;
+            evidence.verify(&mut tx, records, &existing)?;
         }
         if changed {
-            // Deferred FK permits staging all detail and SQL totals before the publication marker.
-            super::custody_storage::insert(&mut tx, economic, tick, &movements)?;
-            tx.execute("INSERT INTO babylon_state.money_movement_total_v1 SELECT campaign_id,resolve_tick,purpose,count(*),sum(amount_micros) \
-                FROM babylon_state.money_movement_v1 WHERE campaign_id=$1 AND resolve_tick=$2 GROUP BY campaign_id,resolve_tick,purpose", &[campaign.as_uuid(), &tick]).map_err(|_| JournalError::Database)?;
+            if detail {
+                // Deferred FK permits staging all detail and SQL totals before the publication marker.
+                super::custody_storage::insert(&mut tx, records, tick)?;
+            }
+            insert_totals(&mut tx, campaign, tick, &records.movements)?;
         }
         drop(payments_timing);
-        let site = publish_statements_and_labor(
-            &mut tx,
-            &period_source,
-            &site_keys,
-            &labor,
-            mode,
-            retained,
-        )?;
+        let site =
+            store_statements_and_labor(&mut tx, founding, records, &site_keys, mode, detail)?;
         let commit_timing = Timing::start(Stage::JournalCommit, period);
         let binding = pin_after_pruning(&mut tx, source, tick)?;
         if changed {
@@ -400,21 +410,139 @@ impl MoneyJournalWriter {
                 VALUES ($1,$2,1,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)", &[campaign.as_uuid(), &tick,
                     &source.identity.tick_content_hash().as_bytes().as_slice(), &binding.envelope.as_slice(), &crate::current_schema_sha256().as_slice(),
                     &source.identity.foundation_digest().as_slice(), &binding.content.as_slice(), &source.identity.canonical_bytes(),
-                    &source.identity.receipt_digest().as_slice(), &digest.as_slice(), &count, &binding.detail_retained,&payment_digest.as_slice(),&payment_count,
+                    &source.identity.receipt_digest().as_slice(), &evidence.movements.as_slice(), &evidence.movement_count, &(detail && binding.detail_retained),&evidence.payments.as_slice(),&evidence.payment_count,
                     &site.digest.as_slice(),&site.monetary,&site.sites,&site.stocks,&site.directory]).map_err(|_| JournalError::Database)?;
             super::publication_watch::notify(&mut tx)?;
         } else {
-            verify_period(&mut tx, source, &digest, count)?;
+            verify_period(
+                &mut tx,
+                source,
+                &evidence.movements,
+                evidence.movement_count,
+            )?;
         }
         tx.commit().map_err(|_| JournalError::Database)?;
         drop(commit_timing);
-        *cursor = candidate;
         Ok(PublishReport {
             period,
-            movement_count: u64::try_from(count).map_err(|_| JournalError::Range)?,
+            movement_count: u64::try_from(evidence.movement_count)
+                .map_err(|_| JournalError::Range)?,
             changed,
         })
     }
+}
+
+/// What a period's marker says of its payments.
+struct PaymentEvidence {
+    movements: [u8; 32],
+    movement_count: i64,
+    payments: [u8; 32],
+    payment_count: i64,
+}
+
+impl PaymentEvidence {
+    fn of(records: &PeriodRecords) -> Result<Self, JournalError> {
+        Ok(Self {
+            movements: digest(&records.movements),
+            movement_count: i64::try_from(records.movements.len())
+                .map_err(|_| JournalError::Range)?,
+            payments: payment_storage::fingerprint(&records.settlements, &records.movements)?,
+            payment_count: i64::try_from(records.settlements.len())
+                .map_err(|_| JournalError::Range)?,
+        })
+    }
+
+    /// Compare a stored period with the same period worked out again.
+    fn verify(
+        &self,
+        tx: &mut Transaction<'_>,
+        records: &PeriodRecords,
+        existing: &Row,
+    ) -> Result<(), JournalError> {
+        let campaign = records.period.campaign_id;
+        let tick = i64::try_from(records.period.identity.resolve_tick())
+            .map_err(|_| JournalError::Range)?;
+        let retained: bool = existing
+            .try_get("detail_retained")
+            .map_err(|_| JournalError::Projection)?;
+        if bytes(existing, "payment_sha256")? != self.payments
+            || existing
+                .try_get::<_, i64>("payment_count")
+                .map_err(|_| JournalError::Projection)?
+                != self.payment_count
+            || bytes(existing, "movement_sha256")? != self.movements
+            || existing
+                .try_get::<_, i64>("movement_count")
+                .map_err(|_| JournalError::Projection)?
+                != self.movement_count
+            || (retained && rows(tx, campaign, tick)? != records.movements)
+        {
+            return Err(JournalError::Projection);
+        }
+        if retained {
+            super::custody_storage::verify_payers(tx, records, tick)?;
+        }
+        verify_totals(tx, campaign, tick, &records.movements)
+    }
+}
+
+/// The sum of each purpose, which is kept when the movements behind it expire.
+fn insert_totals(
+    tx: &mut Transaction<'_>,
+    campaign: CampaignId,
+    tick: i64,
+    movements: &[MoneyMovement],
+) -> Result<(), JournalError> {
+    let purposes: Vec<_> = movements.iter().map(|row| row.purpose.as_str()).collect();
+    let amounts: Vec<_> = movements
+        .iter()
+        .map(|row| row.amount_micros.as_str())
+        .collect();
+    tx.execute(
+        "INSERT INTO babylon_state.money_movement_total_v1 (campaign_id,resolve_tick,purpose,movement_count,amount_micros)
+         SELECT $1,$2,purpose,count(*),sum(amount::numeric)
+         FROM unnest($3::text[],$4::text[]) AS movement(purpose,amount) GROUP BY purpose",
+        &[campaign.as_uuid(), &tick, &purposes, &amounts],
+    )
+    .map_err(|_| JournalError::Database)?;
+    Ok(())
+}
+
+/// What the stored records of `tail` leave the next period to go on from; none while they aren't stored.
+pub(super) fn stored_carry(
+    config: &Config,
+    campaign: CampaignId,
+    tail: &IdentifiedMaterialTick,
+) -> Result<Option<StoredCarry>, JournalError> {
+    let tick = i64::try_from(tail.resolve_tick()).map_err(|_| JournalError::Range)?;
+    let mut client = crate::current_schema::bounded_config(config)
+        .connect(NoTls)
+        .map_err(|_| JournalError::Database)?;
+    let row = client
+        .query_opt(
+            "SELECT l.sha256,l.checkpoint_bytes,c.checkpoint_sha256,b.checkpoint_bytes AS company_bytes
+             FROM babylon_state.money_journal_period_v1 p
+             JOIN babylon_state.labor_checkpoint_v1 l USING (campaign_id,resolve_tick)
+             LEFT JOIN babylon_state.company_accounting_period_v1 c USING (campaign_id,resolve_tick)
+             LEFT JOIN babylon_state.company_accounting_checkpoint_v1 b USING (campaign_id,resolve_tick)
+             WHERE p.campaign_id=$1 AND p.resolve_tick=$2 AND p.source_identity_bytes=$3",
+            &[campaign.as_uuid(), &tick, &tail.canonical_bytes()],
+        )
+        .map_err(|_| JournalError::Database)?;
+    let Some(row) = row else { return Ok(None) };
+    let company: Option<Vec<u8>> = row
+        .try_get("company_bytes")
+        .map_err(|_| JournalError::Projection)?;
+    Ok(Some(StoredCarry {
+        labor: (
+            row.try_get("checkpoint_bytes")
+                .map_err(|_| JournalError::Projection)?,
+            bytes(&row, "sha256")?,
+        ),
+        company: company
+            .map(|stored| Ok((stored, bytes(&row, "checkpoint_sha256")?)))
+            .transpose()?,
+    }))
 }
 
 fn remove_detail(
@@ -492,27 +620,27 @@ fn publication_admission(
     Ok((mode, retained))
 }
 
-fn publish_statements_and_labor(
+fn store_statements_and_labor(
     tx: &mut Transaction<'_>,
-    period_source: &JournalPeriodSource,
+    founding: &JournalFounding,
+    records: &PeriodRecords,
     site_keys: &BTreeMap<SiteId, i32>,
-    labor: &LaborPublication,
     mode: Admission,
-    retained: bool,
+    detail: bool,
 ) -> Result<SiteBinding, JournalError> {
-    let source = &period_source.payments.source;
+    let source = &records.period;
     let period = source.identity.resolve_tick();
     let site = {
         let _timing = Timing::start(Stage::JournalSiteStatements, period);
-        statement_storage::publish(tx, period_source, site_keys, mode)?
+        statement_storage::publish(tx, records, &founding.sites, site_keys, mode)?
     };
     {
         let _timing = Timing::start(Stage::JournalCompanyStatements, period);
-        super::company_books::publish(tx, source, labor.company.as_ref(), mode, retained)?;
+        super::company_books::publish(tx, source, records.company.as_ref(), mode, detail)?;
     }
     {
         let _timing = Timing::start(Stage::JournalLabor, period);
-        labor_storage::publish(tx, source, labor, mode, retained)?;
+        labor_storage::publish(tx, source, &records.labor, mode, detail)?;
     }
     Ok(site)
 }
@@ -547,7 +675,7 @@ struct JournalBinding {
 
 fn pin_after_pruning(
     tx: &mut Transaction<'_>,
-    source: &CommittedMaterialReceipts,
+    source: &RecordedPeriod,
     tick: i64,
 ) -> Result<JournalBinding, JournalError> {
     let campaign = source.campaign_id;
@@ -614,7 +742,7 @@ pub(super) fn open_observer(observer: &ObserverEconomyReader) -> Result<Client, 
 }
 fn verify_period(
     client: &mut impl GenericClient,
-    source: &CommittedMaterialReceipts,
+    source: &RecordedPeriod,
     movement_digest: &[u8; 32],
     movement_count: i64,
 ) -> Result<(), JournalError> {
@@ -701,6 +829,27 @@ impl ObserverEconomyReader {
         }
         tx.commit().map_err(|_| JournalError::Database)?;
         Ok(result)
+    }
+    /// The newest period before `before` whose records are written, and none where none are.
+    /// # Errors
+    /// Refuses preview authority and an unreadable journal.
+    pub fn newest_recorded_period(
+        &self,
+        campaign: CampaignId,
+        before: u64,
+    ) -> Result<Option<u64>, JournalError> {
+        let before = i64::try_from(before).map_err(|_| JournalError::Range)?;
+        let newest: Option<i64> = open_observer(self)?
+            .query_one(
+                "SELECT max(resolve_tick) FROM public.v_observer_money_journal_period_v1
+                 WHERE campaign_id=$1 AND resolve_tick < $2",
+                &[campaign.as_uuid(), &before],
+            )
+            .and_then(|row| row.try_get(0))
+            .map_err(|_| JournalError::Database)?;
+        newest
+            .map(|period| u64::try_from(period).map_err(|_| JournalError::Range))
+            .transpose()
     }
     /// Aggregate SQL facts across completely published periods without reopening packed receipts.
     /// Reservations and cancellations remain separate purposes and never become second sales.

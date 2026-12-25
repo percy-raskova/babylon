@@ -855,7 +855,7 @@ pub(crate) fn insert_typed_graph_rows(
         )?;
     }
     let keyframe = stored.keyframe;
-    if keyframe.decoded_sha256 != graph.digest().into_bytes() {
+    if keyframe.decoded_sha256 != content_digest::sha256_of(graph.stored_bytes()) {
         return Err(RustPersistenceRuntimeError::CampaignConflict);
     }
     require_single_insert(

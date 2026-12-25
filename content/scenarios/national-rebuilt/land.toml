@@ -1,0 +1,465 @@
+# The farmland of the country and of the regions abroad (ADR440). Written by tools/make_farmland_reference.py from
+# the 2022 National Resources Inventory (USDA NRCS, public domain), the arable land of each country in 2021 (FAO by
+# the World Bank, CC BY 4.0) and the erosion of Borrelli and others (2017, CC BY 4.0); see
+# tools/farmland_2022_sources.json. The game captures this file after `abroad.toml`.
+#
+# A place's `open_wear_ppm` is how fast its farming wears the soil against how fast soil forms, in millionths: the tons
+# that cropland there loses to water and wind over the tons that form. Above 1,000,000 the soil of the opening cannot
+# last at the opening's work. `formed_pounds` is the soil that forms on an acre in a year: Derived. 0.036 millimeters, the
+# mean of the studies that Montgomery gathered (2007, PNAS, doi 10.1073/pnas.0611508104, table 1), of a plough layer
+# of 6.7 inches that weighs 2,000,000 pounds an acre (Penn State Extension). The Department of Agriculture's tolerable
+# loss, 5 tons an acre a year, is a limit for planning and not soil that grows back.
+#
+# Abroad the erosion is by water alone, since the source has no wind: a continent's mean, brought to cropland by the
+# world's ratio of the two. So dry and windy land abroad wears faster than this table says.
+#
+# Alaska and the District of Columbia have no cropland in the survey, and the Pacific dependencies no row at all, so
+# no soil wears there.
+#
+# farm_share_bps: Derived. The part of a food batch's hours that is work on the land and not in a plant: 1,186,143
+#   of the 3,276,552 jobs of the game's food trade in the 2024 census of employment (NAICS 111, 112, 114, 1151 and
+#   1152 against 311 and 3121). The census counts hired hands and not the farmers themselves, so the true part is
+#   larger.
+# pace_ppb: Derived. The soil that forms in a period, in billionths of the plough layer: formed_pounds of 2,000,000,
+#   over thirteen periods. `land/soil` is the part of the opening's plough layer that is left, so it agrees with the
+#   tons the player reads. It is the one number that sets the speed of the soil, wearing and forming alike: a mod that
+#   sets 162720 plays the soil ten times faster.
+# yield_loss_bps: Derived. The part of the harvest lost with the whole plough layer: about 4% for each 10 centimeters,
+#   which the authors of a review of field trials call realistic (Bakker, Govers and Rounsevell 2004), over 17
+#   centimeters. The review finds that the loss steepens as soil goes on being lost where fertilizer covers the
+#   missing nutrients, and gives no curve in its summary, so this is a straight line: a little much for the first
+#   centimeters and too little for the last.
+# hand_grams_per_hour: Measured. The food an hour of work by hand grows: 1.29 kg in the mean of thirteen gardens in
+#   New South Wales weighed for a year (McDougall and others 2019, doi 10.1073/pnas.1809707115). What members of the
+#   player's organization grow on common land (ADR441); a farm with its machines and inputs makes ten times that.
+# hand_hours_per_household: Measured. The hours a period of four weeks that a household gives to its food garden: 4.9 a
+#   week in the mean of a survey of 2,559 households (Harris Interactive for the National Gardening Association, 2009).
+#   A member household gives this once the members are sent to common land, or the hours it has free where it has fewer.
+[land]
+farm_share_bps = 3620
+yield_loss_bps = 681
+pace_ppb = 16272
+hand_grams_per_hour = 1290
+hand_hours_per_household = 20
+
+# Alabama
+[[land.place]]
+place = "01"
+acres = 2290900
+open_wear_ppm = 15268928
+formed_pounds = 423
+
+# Arizona
+[[land.place]]
+place = "04"
+acres = 974100
+open_wear_ppm = 62021156
+formed_pounds = 423
+
+# Arkansas
+[[land.place]]
+place = "05"
+acres = 7083800
+open_wear_ppm = 14370756
+formed_pounds = 423
+
+# California
+[[land.place]]
+place = "06"
+acres = 9107400
+open_wear_ppm = 7610828
+formed_pounds = 423
+
+# Colorado
+[[land.place]]
+place = "08"
+acres = 8150800
+open_wear_ppm = 24865189
+formed_pounds = 423
+
+# Connecticut
+[[land.place]]
+place = "09"
+acres = 169100
+open_wear_ppm = 16308917
+formed_pounds = 423
+
+# Delaware
+[[land.place]]
+place = "10"
+acres = 379300
+open_wear_ppm = 7185378
+formed_pounds = 423
+
+# Florida
+[[land.place]]
+place = "12"
+acres = 2307700
+open_wear_ppm = 5152672
+formed_pounds = 423
+
+# Georgia
+[[land.place]]
+place = "13"
+acres = 4334300
+open_wear_ppm = 21367044
+formed_pounds = 423
+
+# Hawaii
+[[land.place]]
+place = "15"
+acres = 80500
+open_wear_ppm = 10116256
+formed_pounds = 423
+
+# Idaho
+[[land.place]]
+place = "16"
+acres = 5360300
+open_wear_ppm = 22643394
+formed_pounds = 423
+
+# Illinois
+[[land.place]]
+place = "17"
+acres = 23835800
+open_wear_ppm = 20043422
+formed_pounds = 423
+
+# Indiana
+[[land.place]]
+place = "18"
+acres = 13102500
+open_wear_ppm = 14370756
+formed_pounds = 423
+
+# Iowa
+[[land.place]]
+place = "19"
+acres = 25751000
+open_wear_ppm = 27417889
+formed_pounds = 423
+
+# Kansas
+[[land.place]]
+place = "20"
+acres = 26364300
+open_wear_ppm = 23777928
+formed_pounds = 423
+
+# Kentucky
+[[land.place]]
+place = "21"
+acres = 5588300
+open_wear_ppm = 16261644
+formed_pounds = 423
+
+# Louisiana
+[[land.place]]
+place = "22"
+acres = 4838600
+open_wear_ppm = 10305344
+formed_pounds = 423
+
+# Maine
+[[land.place]]
+place = "23"
+acres = 350500
+open_wear_ppm = 5719939
+formed_pounds = 423
+
+# Maryland
+[[land.place]]
+place = "24"
+acres = 1382400
+open_wear_ppm = 16639822
+formed_pounds = 423
+
+# Massachusetts
+[[land.place]]
+place = "25"
+acres = 205500
+open_wear_ppm = 2789061
+formed_pounds = 423
+
+# Michigan
+[[land.place]]
+place = "26"
+acres = 7897500
+open_wear_ppm = 12905317
+formed_pounds = 423
+
+# Minnesota
+[[land.place]]
+place = "27"
+acres = 21281700
+open_wear_ppm = 33232372
+formed_pounds = 423
+
+# Mississippi
+[[land.place]]
+place = "28"
+acres = 4788500
+open_wear_ppm = 20043422
+formed_pounds = 423
+
+# Missouri
+[[land.place]]
+place = "29"
+acres = 15166800
+open_wear_ppm = 23399750
+formed_pounds = 423
+
+# Montana
+[[land.place]]
+place = "30"
+acres = 15212300
+open_wear_ppm = 17065272
+formed_pounds = 423
+
+# Nebraska
+[[land.place]]
+place = "31"
+acres = 20174400
+open_wear_ppm = 18105261
+formed_pounds = 423
+
+# Nevada
+[[land.place]]
+place = "32"
+acres = 668500
+open_wear_ppm = 31294211
+formed_pounds = 423
+
+# New Hampshire
+[[land.place]]
+place = "33"
+acres = 103800
+open_wear_ppm = 2883606
+formed_pounds = 423
+
+# New Jersey
+[[land.place]]
+place = "34"
+acres = 449600
+open_wear_ppm = 11581694
+formed_pounds = 423
+
+# New Mexico
+[[land.place]]
+place = "35"
+acres = 1496700
+open_wear_ppm = 109009744
+formed_pounds = 423
+
+# New York
+[[land.place]]
+place = "36"
+acres = 5010800
+open_wear_ppm = 9690806
+formed_pounds = 423
+
+# North Carolina
+[[land.place]]
+place = "37"
+acres = 4998900
+open_wear_ppm = 15079839
+formed_pounds = 423
+
+# North Dakota
+[[land.place]]
+place = "38"
+acres = 25416700
+open_wear_ppm = 29072417
+formed_pounds = 423
+
+# Ohio
+[[land.place]]
+place = "39"
+acres = 10959200
+open_wear_ppm = 11061700
+formed_pounds = 423
+
+# Oklahoma
+[[land.place]]
+place = "40"
+acres = 8253900
+open_wear_ppm = 23116117
+formed_pounds = 423
+
+# Oregon
+[[land.place]]
+place = "41"
+acres = 3583300
+open_wear_ppm = 13094406
+formed_pounds = 423
+
+# Pennsylvania
+[[land.place]]
+place = "42"
+acres = 4814300
+open_wear_ppm = 15079839
+formed_pounds = 423
+
+# Rhode Island
+[[land.place]]
+place = "44"
+acres = 18700
+open_wear_ppm = 4538133
+formed_pounds = 423
+
+# South Carolina
+[[land.place]]
+place = "45"
+acres = 2007600
+open_wear_ppm = 10021711
+formed_pounds = 423
+
+# South Dakota
+[[land.place]]
+place = "46"
+acres = 17811100
+open_wear_ppm = 10825339
+formed_pounds = 423
+
+# Tennessee
+[[land.place]]
+place = "47"
+acres = 4944100
+open_wear_ppm = 18530711
+formed_pounds = 423
+
+# Texas
+[[land.place]]
+place = "48"
+acres = 23093500
+open_wear_ppm = 44199528
+formed_pounds = 423
+
+# Utah
+[[land.place]]
+place = "49"
+acres = 1458900
+open_wear_ppm = 20421600
+formed_pounds = 423
+
+# Vermont
+[[land.place]]
+place = "50"
+acres = 516300
+open_wear_ppm = 6949017
+formed_pounds = 423
+
+# Virginia
+[[land.place]]
+place = "51"
+acres = 2874200
+open_wear_ppm = 11250789
+formed_pounds = 423
+
+# Washington
+[[land.place]]
+place = "53"
+acres = 6511800
+open_wear_ppm = 41741372
+formed_pounds = 423
+
+# West Virginia
+[[land.place]]
+place = "54"
+acres = 745100
+open_wear_ppm = 4065411
+formed_pounds = 423
+
+# Wisconsin
+[[land.place]]
+place = "55"
+acres = 10348100
+open_wear_ppm = 22454306
+formed_pounds = 423
+
+# Wyoming
+[[land.place]]
+place = "56"
+acres = 1880800
+open_wear_ppm = 10730794
+formed_pounds = 423
+
+# Puerto Rico and the US Virgin Islands
+[[land.place]]
+place = "caribbean"
+acres = 150600
+open_wear_ppm = 150987478
+formed_pounds = 423
+
+[[land.place]]
+place = "canada"
+acres = 94540048
+open_wear_ppm = 21329400
+formed_pounds = 423
+
+[[land.place]]
+place = "mexico"
+acres = 53554451
+open_wear_ppm = 21329400
+formed_pounds = 423
+
+[[land.place]]
+place = "china"
+acres = 269282526
+open_wear_ppm = 33189694
+formed_pounds = 423
+
+[[land.place]]
+place = "russia"
+acres = 300601225
+open_wear_ppm = 8799573
+formed_pounds = 423
+
+[[land.place]]
+place = "india"
+acres = 381560682
+open_wear_ppm = 33189694
+formed_pounds = 423
+
+[[land.place]]
+place = "japan"
+acres = 10096726
+open_wear_ppm = 33189694
+formed_pounds = 423
+
+[[land.place]]
+place = "european_union"
+acres = 241187368
+open_wear_ppm = 8799573
+formed_pounds = 423
+
+[[land.place]]
+place = "remaining_europe"
+acres = 129511164
+open_wear_ppm = 8799573
+formed_pounds = 423
+
+[[land.place]]
+place = "latin_america_caribbean"
+acres = 339125612
+open_wear_ppm = 33763579
+formed_pounds = 423
+
+[[land.place]]
+place = "west_asia_north_africa"
+acres = 238319394
+open_wear_ppm = 33189694
+formed_pounds = 423
+
+[[land.place]]
+place = "sub_saharan_africa"
+acres = 541838851
+open_wear_ppm = 33572284
+formed_pounds = 423
+
+[[land.place]]
+place = "remaining_asia_pacific"
+acres = 464998909
+open_wear_ppm = 33189694
+formed_pounds = 423

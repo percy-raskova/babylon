@@ -10,6 +10,7 @@ pub mod economic_location;
 pub mod geography;
 pub mod grid;
 mod h3_cell_id;
+pub mod opposition;
 pub mod replay;
 pub mod rng;
 pub mod scalars;

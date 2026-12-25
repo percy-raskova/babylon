@@ -20,22 +20,24 @@ mod national_capture;
 // defines and added organizing at a county workplace (ADR348, ADR360), and #1231 (09215e26b) added
 // `[state_police]` and `[federal_force]` (ADR347, PER-411). The schema 6 cut removes the sections both
 // changed, so V11_FOUNDATION_DIGEST holds.
+// The four foundation digests then moved together: a saved foundation covers the stored bytes of its graph, and the
+// stored graph writes each name once (ADR467). The catalogs' and the configs' digests held.
 const CATALOG_DIGEST: &str = "7903821da19c517b4da5617697b8bf3a7091d599714684b4a43d82f662e447d9";
-const FOUNDATION_DIGEST: &str = "4c0634b477d59665ccb46ec82782072a5e8e22fcf75a2df42eac4b55f58bf7d9";
+const FOUNDATION_DIGEST: &str = "6e7e751c162c60b0a930059d57b74d1478b3f9cc2c500e56187824da1ecdaafa";
 const CAMPAIGN_CATALOG_DIGEST: &str =
     "9f3bd508bf39c652f989503b644e0b471343bac8b19387e49241978563b25865";
 // The campaign's City PD opens holding the State's tree (ADR344 R3) and the detention act's authored terms
 // (ADR344 R1, PER-385), so its register frame carries the tree and the detention record.
 const CAMPAIGN_FOUNDATION_DIGEST: &str =
-    "cf3065d0f43e74d7f0d514fd7d4c7ec8afdcf72f70215ca8f788ee4fb5e1044a";
+    "86dbacb6a69da53d9bcc3b442c6e8a7c77349ebbfa4029c52b0e58cb596bdaac";
 const COUNTY_REVIEW_CONFIG_DIGEST: &str =
     "3109d565cb75bf33e6028d5cdb2e3ca781558ae8f3ced6cfdf93e839d796415e";
 const CITY_PD_CONFIG_DIGEST: &str =
     "cbe94ec5b88ce895bb457669d32bfb4f8665866d739fecca61293d134d3018c2";
 const V11_FOUNDATION_DIGEST: &str =
-    "4046433a31ba861f5813e993b9a2c1731b11d553b63a7b8407bcfa38ca1b8008";
+    "305758d198332f55456229d57e5272caa06ee4db4f47eac18cf631e9c755fb48";
 const COMPANY_SCALE_FOUNDATION_DIGEST: &str =
-    "d705497de17e7bf390d17742fa3e83bbb881bd527afafe87a72d045b6efb2da8";
+    "f5dc47a86899f5f237faffac60c422313af117ff4afd0fecd52b8cfdfec69270";
 
 fn foundation_digest(catalog: CapturedEconomicCatalog) -> String {
     let foundation = catalog

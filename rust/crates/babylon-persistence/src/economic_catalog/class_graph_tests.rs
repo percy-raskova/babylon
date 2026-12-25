@@ -23,7 +23,7 @@ use babylon_graph::stable_state::{self, StableGraphState};
 use babylon_graph::substrate::{GraphSubstrate, HyperedgeId, NodeId};
 use babylon_kernel::content_digest;
 use babylon_kernel::economic_location::EconomicLocation;
-use babylon_tick::material_replay::PreparedMaterialTick;
+use babylon_tick::material_replay::{MaterialReplaySession, PreparedMaterialTick};
 use babylon_tick::material_world::MaterialWorldRegister;
 use babylon_tick::replay_session::ReplayCommitDisposition;
 use std::collections::{BTreeMap, BTreeSet};
@@ -68,7 +68,7 @@ fn digest(graph: &HypergraphStore, loaded: &LoadedScenario) -> String {
     let state = stable_state::encode_stable_graph_state(graph, &resolver)
         .expect("the hydrated graph encodes its stable state");
     let mut hex = String::new();
-    for byte in content_digest::sha256_of(state.canonical_bytes()) {
+    for byte in state.digest().into_bytes() {
         write!(hex, "{byte:02x}").expect("writing to a string cannot fail");
     }
     hex
@@ -120,13 +120,13 @@ fn the_class_declarations_are_the_company_declarations_and_the_class_block() {
     let widened = company
         .replace(
             "PARTICIPANT_BODY COMPANY))",
-            "PARTICIPANT_BODY COMPANY CLASS_BODY REGION COUNTRY LANDLORD HOUSING_COURT))",
+            "PARTICIPANT_BODY COMPANY CLASS_BODY REGION COUNTRY LANDLORD HOUSING_COURT LAND PRISON))",
         )
         .replace(
             "(defvocabulary HyperedgeType (ORGANIZATION_BODY))",
             concat!(
                 "(defvocabulary HyperedgeType (ORGANIZATION_BODY WORKFORCE OWNERS CLASS",
-                " TENANCY HOLDERS MORTGAGE))"
+                " TENANCY HOLDERS MORTGAGE HOLDING))"
             ),
         );
     let head = widened
@@ -424,7 +424,7 @@ fn game_graph_state(input: EconomicCatalogInput) -> Result<usize, StableIdentity
     )
     .expect("the hydrated graph seals");
     stable_state::encode_stable_graph_state(&graph, &resolver)
-        .map(|state| state.canonical_bytes().len())
+        .map(|state| state.stored_bytes().len())
 }
 
 /// The class game founded as a campaign founds it.
@@ -451,10 +451,10 @@ fn body_bytes(rows: &[CommittedTickRow]) -> usize {
         .sum()
 }
 
-/// The class game founds: its stable graph state, larger than the game's without the layer, fits a
-/// foundation's graph and complete bounds, raised to 128 MiB by the ceremony of 2026-12-11. A
-/// committed period no longer stores the graph's relational rows, which pass 128 MiB here: it
-/// stores nine component digests over them and a zstd keyframe of the canonical bytes
+/// The class game founds, and its opening has room to grow: the stored graph writes each name once
+/// (ADR467), so it takes under a sixth of the bytes its identity covers, which had come within 13%
+/// of the 128 MiB bound. A committed period stores nine component digests over the graph's
+/// relational rows, which pass 128 MiB here, and a zstd keyframe of the stored form
 /// (`committed_material_tick_v4`). The three-period reading of the game is
 /// `the_game_reads_its_relations_into_the_class_hypergraph`.
 #[test]
@@ -474,13 +474,26 @@ fn the_class_game_founds() {
          graph foundation {} bytes; complete foundation {complete} bytes",
         graph.canonical_bytes().len()
     );
-    // The game carries the class layer (the Director's card of 2026-12-12), which more than doubles its
-    // graph; it still fits its 128 MiB bounds.
-    assert!(game == classes && classes > 67_108_864);
-    assert!(classes <= limit);
-    assert!(graph.canonical_bytes().len() <= 134_217_728);
+    // The game carries the class layer (the Director's card of 2026-12-12). Its graph and the whole
+    // graph foundation, which adds the resolver's list of names, leave most of their bounds free.
+    assert_eq!(game, classes);
+    assert!(classes * 6 < limit);
+    assert!(graph.canonical_bytes().len() * 4 < 201_326_592);
+    let started = Instant::now();
     let state =
         StableGraphState::decode(graph.stable_graph_bytes()).expect("the stored graph decodes");
+    let decoded = started.elapsed();
+    let identity = state.identity_bytes().expect("the identity is written out");
+    println!(
+        "class game: the identity covers {} bytes, the stored form takes {classes}, read in {decoded:?}",
+        identity.len()
+    );
+    assert_eq!(
+        content_digest::sha256_of(&identity),
+        state.digest().into_bytes()
+    );
+    assert!(classes * 6 < identity.len());
+    drop(identity);
     let started = Instant::now();
     let digests = GraphComponentDigests::compose(state.rows()).expect("the graph digests");
     let digested = started.elapsed();
@@ -510,6 +523,7 @@ fn the_class_game_founds() {
 
 /// The bytes one period of the class game takes where a bound is checked before the database.
 struct StoredSizes {
+    graph_section: usize,
     largest_section: usize,
     graph_rows: usize,
     checkpoint_rows: usize,
@@ -551,7 +565,7 @@ fn prepare_for_storage(
     println!(
         "class game period {period}: keyframe {} bytes of {} in {:?}",
         keyframe.frame.len(),
-        graph.canonical_bytes().len(),
+        graph.stored_bytes().len(),
         started.elapsed()
     );
     let families = runtime::prepare_committed_tick(report)
@@ -576,6 +590,7 @@ fn prepare_for_storage(
     )
     .expect("the period's complete envelope is composed");
     let sizes = StoredSizes {
+        graph_section: graph.stored_bytes().len(),
         largest_section: sections.iter().copied().max().unwrap_or(0),
         graph_rows: bodies[0].1,
         checkpoint_rows: bodies[4].1,
@@ -632,9 +647,81 @@ fn stores_its_ledger_by_reference(
     );
 }
 
+/// Close the next period, in which the player orders nothing.
+fn close_period(
+    live: &mut MaterialReplaySession<HypergraphStore>,
+) -> PreparedMaterialTick<HypergraphStore> {
+    let actions = babylon_practice_contract::organizer_action_batch(
+        live.material()
+            .organizer_config()
+            .expect("the game's organizer"),
+        live.material()
+            .organizer_state()
+            .expect("the organizer's state"),
+        None,
+        live.graph_session().session_identity().clone(),
+    )
+    .expect("an ordinary organizer period");
+    live.prepare_advance(&actions).expect("a closed period")
+}
+
+/// A game opened from its stored bytes plays the turns the founded game plays: the same graph and
+/// the same register, so the same people at work and out of work, and the same identities.
+#[test]
+fn the_class_game_plays_the_same_periods_from_its_stored_bytes() {
+    let (_, foundation) = class_game_foundation();
+    let digest = foundation.digest();
+    let bytes = foundation
+        .export_canonical_bytes()
+        .expect("the foundation exports its canonical bytes");
+    let mut played = Vec::new();
+    let mut founded = foundation.into_session().expect("a typed replay session");
+    for _ in 1..=2 {
+        let candidate = close_period(&mut founded);
+        let graph = candidate.graph_report().result_stable_graph();
+        assert_eq!(
+            &StableGraphState::decode(graph.stored_bytes()).expect("the period's graph reads"),
+            graph
+        );
+        played.push((
+            *candidate.identity(),
+            graph.stored_bytes().to_vec(),
+            candidate.material().register().digest(),
+        ));
+        founded
+            .commit_prepared_and_publish(&mut CollectingSink::default(), candidate, |_, _| {
+                Ok::<_, &str>(ReplayCommitDisposition::Committed)
+            })
+            .expect("the period publishes");
+    }
+    drop(founded);
+    let mut stored = MaterialRuntimeFoundation::decode(&bytes, digest)
+        .expect("the stored bytes are admitted")
+        .into_session()
+        .expect("a typed replay session");
+    drop(bytes);
+    for (identity, graph, register) in played {
+        let candidate = close_period(&mut stored);
+        assert_eq!(*candidate.identity(), identity);
+        assert_eq!(
+            candidate
+                .graph_report()
+                .result_stable_graph()
+                .stored_bytes(),
+            graph
+        );
+        assert_eq!(candidate.material().register().digest(), register);
+        stored
+            .commit_prepared_and_publish(&mut CollectingSink::default(), candidate, |_, _| {
+                Ok::<_, &str>(ReplayCommitDisposition::Committed)
+            })
+            .expect("the period publishes");
+    }
+}
+
 /// The class game's first three periods are ready to be stored: each one's nine checkpoint
 /// sections, six row families and complete envelope pass every bound that is checked before the
-/// database. The ceremony of 2026-12-11 raised a checkpoint section to 128 MiB for it; the graph
+/// database. The graph
 /// family and the checkpoint family now name the graph by digest, within 64 MiB each. Each stored register also gives the
 /// organizer evidence a reopening reads, with the State's tree and the detention act in its City PD.
 #[test]
@@ -644,23 +731,12 @@ fn the_class_game_prepares_its_first_periods_for_storage() {
     let opening =
         OpeningRegister::from_opening(live.material()).expect("the game's opening is admitted");
     for period in 1..=3 {
-        let actions = babylon_practice_contract::organizer_action_batch(
-            live.material()
-                .organizer_config()
-                .expect("the game's organizer"),
-            live.material()
-                .organizer_state()
-                .expect("the organizer's state"),
-            None,
-            live.graph_session().session_identity().clone(),
-        )
-        .expect("an ordinary organizer period");
-        let candidate = live.prepare_advance(&actions).expect("a closed period");
+        let candidate = close_period(&mut live);
         let sizes = prepare_for_storage(campaign, period, &candidate);
         stores_its_ledger_by_reference(period, &opening, candidate.material().register());
-        // The graph section is past the bound it had before the ceremony; the rows name it.
-        assert!(sizes.largest_section > 67_108_864);
         assert!(sizes.largest_section <= MAX_CHECKPOINT_SECTION_BYTES);
+        // The graph's section, stored with each name once, is far inside the bound.
+        assert!(sizes.graph_section * 6 < MAX_CHECKPOINT_SECTION_BYTES);
         assert!(sizes.graph_rows <= MAX_COMMITTED_GRAPH_ROW_BATCH_BYTES);
         assert!(sizes.checkpoint_rows <= MAX_COMMITTED_CHECKPOINT_ROW_BATCH_BYTES);
         assert!(sizes.rows <= MAX_COMMITTED_TICK_ROWS);

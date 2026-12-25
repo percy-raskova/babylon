@@ -43,5 +43,6 @@ pub(crate) fn receipt_view<'a>(
         // purchase apart from the need's. A period with no wants reads as it did.
         household_wants: &receipts.household_wants,
         household_consumption: &receipts.household_consumption,
+        common_harvests: receipts.common_harvests.clone(),
     }
 }

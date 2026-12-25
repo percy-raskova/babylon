@@ -1,0 +1,157 @@
+ADR440_farming_wears_the_soil:
+  status: accepted
+  date: '2026-12-23'
+  title: Farms stand on land that somebody holds, working it harder than it can bear wears it out, part of that for good, and worn soil makes the same food take more hours
+  issue: PER-405
+  evidence_class: Designed
+  authority:
+    - >-
+      Director, 2026-12-23, on the three older rules that had no system to
+      stand on (evictions, soil, prison revolt): "Then we need to build out
+      those systems. I agree. We should start parallel agents for each of
+      those 3 systems to get working on them. And then we can integrate them."
+    - >-
+      Director, 2026-08-17 (ADR208 R18, R19): the metabolic rift reaches
+      cropland and its soil, with no fourth terrain type, and farming is a
+      share of the land's tenure.
+    - >-
+      Director, ADR190: restoring land is mutual aid first; its scale is what
+      the organization's members can do and no threshold is written down.
+    - >-
+      Director, 2026-12-17: everything built is wired into the live game.
+      Director, 2026-12-18: only BSL changes the state.
+  context: |
+    The old pack `metabolism.bsl` wore a "biocapacity" number on test
+    territories. It never ran in the game: the game had no land for it to
+    wear. Its shape was right (soil comes back at a pace, use takes it, a
+    part of what is taken is gone for good) and this record keeps it. The
+    pack leaves the game's content with this record; LEDGER.md section 4 says
+    where to read it.
+
+    The game's farms are workplaces of the food trade. They hold no land and
+    make the same food from the same hours for ever, so the country could
+    farm itself bare, or have other countries do it, and nobody would know.
+  decision: |
+    L1. LAND IS A THING THAT SOMEBODY HOLDS. Each place with farmland has a
+    `LAND` node: 49 states, Puerto Rico with the Virgin Islands, and the
+    twelve regions abroad. One `HOLDING` hyperedge joins it to every farm
+    that holds a part of it, each with its acres, and the parts add up to the
+    whole. A holding is one thing in one place and everyone who holds some of
+    it with how much. Homes can use the same form: the thing is a place's
+    homes, the holders are its landlords and owners, and the amount is homes.
+    What a holder takes for it (rent) is a field of the holder's membership.
+
+    L2. WEAR. The rule `metabolism/soil` runs in the metabolism slot, before
+    the material period, on what the last harvest was:
+      use    = batches the farms made / batches they were planned to make as
+               the game opened
+      wear   = pace x open wear x use x soil
+      formed = pace x the opening's soil
+      the soil goes to soil + formed - wear, never over the opening's.
+    `open wear` is measured: the tons that a place's cropland loses to water
+    and wind over the tons that form there. So there is a line that no number
+    of ours draws. Under one the soil holds; over it the soil falls, and
+    every place in the country and abroad is over it. What is lost never
+    comes back in anyone's lifetime, which carries the ruling that part of a
+    loss is for good, because soil forms that slowly and for no other reason: a
+    share set aside as lost for good was tried, changed nothing within a
+    game at the real rate, and was taken out.
+
+    L3. WHAT WORN SOIL COSTS. It does not refuse to grow food. It yields less
+    for the same work: hours a batch = (1 - farm share) + farm share / yield,
+    where yield = 1 - yield loss x the part of the soil that is gone,
+    against the opening's. The engine holds that one factor for each process
+    (`ProcessGround`) and every plan, hire, cost, price and labour value
+    already reads a batch's hours from the one place it enters. Nothing else
+    is written by hand. The factor of a period takes effect once its work is
+    done, so a plan and its work stand on the same ground.
+
+    L4. UNEQUAL EXCHANGE MOVES SOIL AS WELL AS HOURS. The land abroad is in
+    the first version. Each place's rule keeps the tons that left its fields
+    in the period and, of those, the ones lost for food that crossed the
+    country's border. A country that eats from abroad wears another people's
+    land, and can read how much. When a region breaks away (ADR392) the food
+    it sent has to come off the land at home, which is worked harder and
+    wears faster.
+
+    L5. THE NUMBERS, all sourced. Measured: acres and erosion by state in
+    2022 (USDA National Resources Inventory, tables 2, 15 and 16); arable
+    land by country in 2021 (FAO by the World Bank); erosion abroad by
+    continent (Borrelli and others, 2017), which is by water alone, so windy
+    land abroad wears faster than the game says.
+    `tools/farmland_2022_sources.json` names each with its license, and
+    `tools/make_farmland_reference.py` writes the table from them.
+    Derived: `farm_share_bps` 3,620, the farm part of the game's food jobs.
+    `formed_pounds` 423 an acre a year: soil forms at 0.036 millimeters a
+    year in the mean of the studies Montgomery gathered (2007, PNAS), of a
+    plough layer of 6.7 inches that weighs 1,000 tons an acre (Penn State
+    Extension). `pace_ppb` 16,272, the same soil as a part of the plough
+    layer in a period. It is the one number that sets the speed, wear and
+    forming alike, so a mod turns it up there. `yield_loss_bps` 681: about 4%
+    of the harvest for every 10 centimeters of soil, which a review of field
+    trials calls realistic (Bakker, Govers and Rounsevell, 2004). The review
+    finds that the loss steepens as more soil goes, and its summary gives no
+    curve, so ours is a straight line.
+
+    CORRECTED, 2026-12-24. Until this day the soil ran at ten times the
+    measured pace, so that worn soil would show within a year; what came back
+    was the Department of Agriculture's tolerable loss, 5 tons an acre a
+    year, which is a limit for planning and not soil that grows; a tenth of
+    each loss was set aside as lost for good; and farm work rose one for one
+    as the soil went. The board then said New Mexico had 53% of its soil left
+    after four years, beside tons that say otherwise: the survey's 23.1 tons
+    an acre a year (0.56 by water and 22.5, give or take 2.6, by wind, on
+    cropland alone) are 92 tons in four years, 9% of the plough layer. A
+    share on the map has to agree with the tons beside it, and the Director asked
+    the same day for a realistic simulation. No number of the soil's is now
+    set for play.
+
+    OVER A WHOLE GAME, by estimate at the opening's work: at period 260, twenty
+    years, New Mexico keeps 63% of its plough layer, Texas 83% and Michigan
+    95%; the country 91% and the regions abroad 90%. Farms worked a quarter
+    harder from period 45 keep 58%, 80% and 94%. Food takes about 0.2% more
+    work at home and 0.3% abroad. So the rift is read in soil and tons, and
+    hardly in what food costs: dry years are where land will bite, and water
+    and climate are their own record.
+
+    L6. THE PLAYER. Once a year, every thirteenth period, the news says what
+    the country's fields lost and what can form, how much more work the
+    same food takes, how much of other people's soil the food bought abroad
+    cost, and which place here is worn most. The board The land lists the
+    most worn places, Michigan, and the twelve regions abroad, each with the
+    soil it has left, what it lost and the years that takes to form. These
+    are published figures, so every view shows them. The act that heals land
+    is ADR441, in the form ADR190 ruled: mutual aid that happens to raise
+    soil, as large as the hours the members have to give, with no threshold. On the World map the key 9 colors every county by
+    the soil its state's farms have lost since the game opened.
+
+    L7. LEFT OUT, with where each goes. Rent on farmland: about two acres in
+    five are rented, and the form of L1 takes it as a field when homes bring
+    rent in. Water, fertilizer and climate: each is another thing that a
+    place's land needs, and none is needed for the rift to be true. Land by
+    county: the survey publishes states. Alaska, the District of Columbia and
+    the Pacific dependencies have no figures, so no soil wears there.
+  consequences: |
+    MEASURED ON THE FIRST NUMBERS, 2026-12-23 and 24 (see CORRECTED). Three
+    pairs of games, each with the soil wearing and without: every region
+    abroad held, for 12 periods; the price fix (#1354), for 52; the shipped
+    settings on dev e14ec4b42, for 52. The first harvest cost the country's
+    fields 133 million tons, which is the survey's 1.7 billion tons a year.
+    Even at ten times the measured pace the two games of a pair were never
+    more than 0.5% apart in people at work at home before a region broke
+    away, and both kept ADR343's limits.
+
+    MEASURED ON THE NUMBERS ABOVE, 2026-12-24, on dev c7795e929 with homes
+    and with orders that turn from a shut region (#1372). At period 24 the
+    two games have the same 163.8 million people at work at home, and food
+    takes 0.02% more work. The periods after the breaks are on the pull
+    request (#1361).
+
+    Saves from before this record do not open: the state holds one more table.
+  verification: |
+    `cargo test -p babylon-persistence --test national_farmland` plays the
+    game's own country; `--test national_world_reading -- --ignored` with
+    WORLD_DEFINES=game prints the land each period, and WORLD_LAND_PACE=0 is
+    the same game with soil that does not wear.
+    `tests/unit/tools/test_farmland_reference.py` checks the table against its
+    sources.

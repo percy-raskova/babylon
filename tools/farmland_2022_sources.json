@@ -1,0 +1,76 @@
+{
+  "contract": "Farmland2022SourcesV1",
+  "cropland_erosion": {
+    "agency": "USDA Natural Resources Conservation Service",
+    "title": "Summary Report: 2022 National Resources Inventory",
+    "published": "2026-02",
+    "url": "https://nrcs-prod.azureedge.us/sites/default/files/2026-02/2022%20NRI%20Summary%20Report.pdf",
+    "retrieved": "2026-12-23",
+    "license": "Public domain (a work of the United States government)",
+    "tables": "Table 2 (cropland acres by state), Table 15 (sheet and rill erosion on cropland), Table 16 (wind erosion on cropland), each in its 2022 column",
+    "retained": "Transcribed by hand from the published tables. The states and the Caribbean area add up to the published total of 364,294.8 thousand acres, and the acre-weighted rates to the published national rates of 2.67 and 2.08 tons.",
+    "not_published": "Alaska and the District of Columbia have no cropland row."
+  },
+  "soil_formed": {
+    "mm_per_year": "0.036",
+    "title": "Montgomery, Soil erosion and agricultural sustainability, PNAS 104 (2007), table 1: mean of the measured rates of soil production (the median is 0.017).",
+    "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC1948917",
+    "retrieved": "2026-12-24"
+  },
+  "yield_loss": {
+    "percent_per_10_cm": "4",
+    "title": "Bakker, Govers and Rounsevell, The crop productivity-erosion relationship: an analysis based on experimental work (2004), summary: about 4% for each 10 cm of soil lost should be considered realistic; 4.3% in comparative plots, 10.9% in transects and 26.6% where soil was cut away, which the authors hold to overstate it. The response is generally convex where fertilizer makes up the nutrients.",
+    "url": "https://research.dial.uclouvain.be/entities/publication/04aa65d0-882f-4cea-9961-4c31944a40dc",
+    "retrieved": "2026-12-24"
+  },
+  "plough_layer": {
+    "inches": "6.7",
+    "tons_per_acre": 1000,
+    "source": "Penn State Extension, What is an acre furrow slice of soil?: the top 6.7 inches of an acre, estimated at about 2,000,000 pounds.",
+    "url": "https://extension.psu.edu/what-is-an-acre-furrow-slice-of-soil",
+    "retrieved": "2026-12-24"
+  },
+  "arable_land": {
+    "agency": "FAO, by the World Bank's World Development Indicators",
+    "indicator": "AG.LND.ARBL.HA",
+    "year": 2021,
+    "url": "https://api.worldbank.org/v2/country/all/indicator/AG.LND.ARBL.HA?date=2021&format=json",
+    "retrieved": "2026-12-23",
+    "license": "CC BY 4.0",
+    "not_published": "Taiwan has no row."
+  },
+  "erosion_abroad": {
+    "title": "Borrelli et al., An assessment of the global impact of 21st century land use change on soil erosion, Nature Communications 8, 2013 (2017)",
+    "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC5722879/",
+    "retrieved": "2026-12-23",
+    "license": "CC BY 4.0",
+    "cropland_mg_per_hectare": "12.7",
+    "world_mg_per_hectare": "2.8",
+    "continents_mg_per_hectare": {
+      "africa": "3.51",
+      "asia": "3.47",
+      "europe": "0.92",
+      "north_america": "2.23",
+      "south_america": "3.53"
+    },
+    "reading": "The paper gives cropland's rate for the world and all land's rate for each continent. A continent's cropland is taken to erode as much faster than the world's cropland as its land does than the world's land.",
+    "not_published": "Wind erosion: the rates are for water alone."
+  },
+  "hand_yield": {
+    "title": "McDougall, Kristiansen and Rader, Small-scale urban agriculture results in high yields but requires judicious management of inputs to achieve sustainability, PNAS 116(1), 129-134 (2019)",
+    "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC6320530/",
+    "retrieved": "2026-12-23",
+    "license": "CC BY-NC-ND 4.0; one published figure is used and nothing of the text",
+    "kilograms_per_hour": "1.29",
+    "range_kilograms_per_hour": "0.21 to 2.28",
+    "reading": "The mean of thirteen community gardens in Sydney and Wollongong whose gardeners kept log books for a year. The game's farms, with their machines and inputs, make 14 kilograms in an hour of the whole trade's work."
+  },
+  "hand_hours": {
+    "title": "National Gardening Association, The Impact of Home and Community Gardening in America (2009)",
+    "url": "https://www.gardenresearch.com/files/2009-Impact-of-Gardening-in-America-White-Paper.pdf",
+    "retrieved": "2026-12-24",
+    "license": "All rights reserved; one published figure is used and nothing of the text",
+    "hours_per_week": "4.9",
+    "reading": "The mean hours a week that a food gardening household spends in its garden, of 2,559 households surveyed by Harris Interactive in January 2009. A period is four weeks: 19.6 hours, written as 20."
+  }
+}

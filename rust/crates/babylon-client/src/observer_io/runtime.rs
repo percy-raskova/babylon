@@ -1376,6 +1376,7 @@ fn plain_lens(command: ObserverCommand) -> MapLens {
     match command {
         ObserverCommand::Money => MapLens::Money,
         ObserverCommand::Readiness => MapLens::Readiness,
+        ObserverCommand::Soil => MapLens::Soil,
         _ => MapLens::Relationships,
     }
 }
@@ -1395,7 +1396,10 @@ pub(crate) fn apply_presentation_command(
         ..
     } = context;
     match command {
-        ObserverCommand::Money | ObserverCommand::Relationships | ObserverCommand::Readiness => {
+        ObserverCommand::Money
+        | ObserverCommand::Relationships
+        | ObserverCommand::Readiness
+        | ObserverCommand::Soil => {
             ui.lens = plain_lens(command);
             close_popover(navigate, position);
         }
@@ -1420,13 +1424,10 @@ pub(crate) fn apply_presentation_command(
         }
         ObserverCommand::MaterialLens(kind) => {
             ui.economic_details_open = true;
-            let good = match &ui.lens {
-                MapLens::Material { good, .. } => good.clone(),
-                MapLens::Money
-                | MapLens::Relationships
-                | MapLens::Readiness
-                | MapLens::Qcew(_)
-                | MapLens::Workforce(_) => None,
+            let good = if let MapLens::Material { good, .. } = &ui.lens {
+                good.clone()
+            } else {
+                None
             };
             ui.lens = MapLens::Material { kind, good };
             ui.lens
@@ -1498,13 +1499,19 @@ fn views_for(requested: &ObservationContext, qualified: bool) -> Option<SavedVie
         .flatten()
 }
 
+/// Whether the running game saves the full view of a period soon. It saves one for each period it closes, so a game that
+/// has just begun has none to wait for.
+const fn view_is_coming(period: u64, durable: u64) -> bool {
+    period > 0 && period == durable
+}
+
 /// The saved full view of the period. The newest period's is on its way while the game that is running saves one for
 /// each period it closes, and waiting for it spares this process the books of the whole country.
 async fn saved_view(
     reader: &ObserverEconomyReader,
     views: &SavedViews,
     requested: &ObservationContext,
-    newest: bool,
+    coming: bool,
 ) -> Option<SavedView> {
     let started = Instant::now();
     let mut asked = None;
@@ -1514,7 +1521,7 @@ async fn saved_view(
         if views.is_kept() {
             last_kept = Instant::now();
         }
-        let kept = newest
+        let kept = coming
             && last_kept.elapsed() < SAVED_VIEW_KEEPER_GAP
             && started.elapsed() < SAVED_VIEW_PATIENCE;
         match reader.saved_view(views, requested.campaign, requested.tick) {
@@ -1536,10 +1543,10 @@ async fn read_saved_frame(
     reader: &Result<ObserverEconomyReader, ObserverEconomyError>,
     views: Option<SavedViews>,
     requested: &ObservationContext,
-    newest: bool,
+    coming: bool,
 ) -> Option<ObservationRead> {
     let started = Instant::now();
-    let view = saved_view(reader.as_ref().ok()?, &views?, requested, newest).await?;
+    let view = saved_view(reader.as_ref().ok()?, &views?, requested, coming).await?;
     let presentation_read_elapsed_ns = qualification::elapsed(started).ok()?;
     bevy::log::info!(target: "babylon_client::timing",
         stage = "saved_full_view_read",
@@ -1765,9 +1772,9 @@ pub(crate) fn start_observation(
         ReadCursor::Returned(cache.cursor.take().map(Box::new))
     };
     let views = views_for(&requested, qualified);
-    let newest = requested.tick == state.durable_tick;
+    let coming = view_is_coming(requested.tick, state.durable_tick);
     let task = AsyncComputeTaskPool::get().spawn(async move {
-        match read_saved_frame(&reader, views, &requested, newest).await {
+        match read_saved_frame(&reader, views, &requested, coming).await {
             Some(read) => read,
             None => read_frame(reader, audit_work, requested, cursor),
         }
@@ -2174,6 +2181,19 @@ mod proof_tests {
             std::thread::yield_now();
         }
         task
+    }
+
+    #[test]
+    fn only_the_newest_closed_period_has_a_full_view_on_its_way() {
+        assert!(
+            !view_is_coming(0, 0),
+            "nobody saves a view of a game's opening"
+        );
+        assert!(view_is_coming(3, 3));
+        assert!(
+            !view_is_coming(2, 3),
+            "an older period's is there or never comes"
+        );
     }
 
     #[test]

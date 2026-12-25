@@ -1,4 +1,5 @@
 //! Distinguish reserve custody from actual payer/recipient settlement.
+use super::accounts::AccountGeography;
 use super::payments;
 use super::principals::{Parties, Principals};
 use super::EconomicFlowError;
@@ -294,7 +295,6 @@ fn cancelled_agency_shift_returns_only_its_organizations_reserve() {
 
 #[test]
 fn representative_payee_uses_its_live_hub_and_keeps_the_catchment_separate() {
-    use super::accounts;
     use crate::economic_catalog::{self, CapturedEconomicCatalog, EconomicSourceView};
     use babylon_kernel::economic_location::EconomicLocation;
     use std::collections::BTreeMap;
@@ -327,16 +327,12 @@ fn representative_payee_uses_its_live_hub_and_keeps_the_catchment_separate() {
         .iter()
         .find(|s| matches!(s.location, EconomicLocation::Foreign(_)))
         .expect("foreign site");
-    let book = MonetaryBook::open(
-        [site.site_id, foreign.site_id]
-            .map(|s| CashAccount {
-                id: AccountId::Site(s),
-                cash: money(0),
-            })
-            .to_vec(),
-    )
-    .expect("two captured sites");
-    let rows = accounts::project(&catalog, &book, None).expect("authenticated geography");
+    let geography = AccountGeography::of(&catalog).expect("captured geography");
+    let rows = [site.site_id, foreign.site_id].map(|id| {
+        geography
+            .account(AccountId::Site(id))
+            .expect("authenticated geography")
+    });
     let domestic = rows
         .iter()
         .find(|row| row.account == AccountId::Site(site.site_id).into())

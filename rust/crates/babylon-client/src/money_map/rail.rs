@@ -66,7 +66,7 @@ fn county_name(geoid: &str, atlas: &CountyAtlas) -> String {
     )
 }
 
-pub(super) fn location(key: Option<&str>, atlas: &CountyAtlas) -> String {
+pub(crate) fn location(key: Option<&str>, atlas: &CountyAtlas) -> String {
     let Some(key) = key else {
         return "Location unreported".into();
     };

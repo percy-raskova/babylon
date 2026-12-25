@@ -59,6 +59,7 @@ pub(super) fn spawn(commands: &mut Commands) {
             crate::organizer::doctrine_table::spawn(panel);
             ui::spawn_scrolling_reading(panel, ReadingRegion::OrganizerInspector, |body| {
                 board::all_practices(body);
+                crate::organizer::aid_cards::spawn(body);
                 body.spawn((ui::column(), DetailControls(OrganizerInspector::Review)))
                     .with_children(|review| {
                         ruling_sheet(review);
@@ -96,7 +97,7 @@ pub(super) fn spawn(commands: &mut Commands) {
                         ui::button(controls, "Report Archive", OrganizerAction::ArchiveReport);
                         ui::button(
                             controls,
-                            "Prepare aid from this report",
+                            "Plan help from this report",
                             OrganizerAction::DraftFromReport,
                         );
                         neighbor(controls, ReportDirection::Previous);
@@ -104,12 +105,12 @@ pub(super) fn spawn(commands: &mut Commands) {
                         controls.spawn(ui::row()).with_children(|buttons| {
                             ui::button(
                                 buttons,
-                                "Keep report in draft",
+                                "Keep it in my notes",
                                 OrganizerAction::KeepEvidence,
                             );
                             ui::button(
                                 buttons,
-                                "Remove saved reference",
+                                "Take it out of my notes",
                                 OrganizerAction::RemoveReference,
                             );
                         });
@@ -349,7 +350,7 @@ pub(super) fn paint_neighbors(scope: Scope, mut captions: Query<(&NeighborCaptio
             )
             .and_then(|id| scope.client.lawful_evidence(id, scope.session.viewed_tick));
         text.set_if_neq(Text::new(report.map_or_else(
-            || "No further report in this view".into(),
+            || "There's no other report this way.".into(),
             presentation::report_caption,
         )));
     }

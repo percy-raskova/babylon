@@ -210,13 +210,9 @@ fn setup_network(
     });
 }
 
+/// What a shown network holds. With no network to read, the county panel says how to get one and
+/// the map stays clear.
 fn heading(projection: &NetworkProjection, filter: NetworkSector) -> String {
-    if !projection.available {
-        return format!(
-            "ECONOMY NETWORK\n{}",
-            crate::observer_controls::FULL_VIEW_ROUTE
-        );
-    }
     let Some(county) = &projection.selected_county else {
         return "ECONOMY NETWORK\nSelect a county to inspect its direct suppliers and buyers."
             .into();
@@ -312,15 +308,15 @@ fn rebuild_network(
             }
         }
     }
-    commands
-        .spawn(heading_bundle(&projection, observation.ui.network_sector))
-        .remove::<RelationshipEntity>()
-        .insert((
-            EconomyEntity,
-            Pickable::IGNORE,
-            crate::observer_map3d::symbols::MapObstruction,
-        ));
     if projection.available {
+        commands
+            .spawn(heading_bundle(&projection, observation.ui.network_sector))
+            .remove::<RelationshipEntity>()
+            .insert((
+                EconomyEntity,
+                Pickable::IGNORE,
+                crate::observer_map3d::symbols::MapObstruction,
+            ));
         facilities::spawn(
             &mut commands,
             &projection,
@@ -669,6 +665,9 @@ pub(super) fn install(app: &mut App) {
         .add_systems(Update, peers::place_peers.after(super::super::sync_camera));
 }
 
+/// Where the legend begins under the strip that names the land.
+const UNDER_THE_TRAIL: f32 = 56.0;
+
 fn place_legend(
     ui: Res<ObserverUiState>,
     navigation: Navigation,
@@ -686,13 +685,13 @@ fn place_legend(
             Visibility::Hidden
         });
         if let Some(bounds) = bounds {
-            node.max_height = px((bounds.height() / scale.0 - 16.0).max(0.0));
+            node.max_height = px((bounds.height() / scale.0 - UNDER_THE_TRAIL - 8.0).max(0.0));
             let width = bounds.width() / scale.0;
             node.max_width = px((width * 0.32)
                 .clamp(190.0, 250.0)
                 .min((width - 16.0).max(0.0)));
             node.left = px((bounds.min.x + 8.0) / scale.0);
-            node.top = px((bounds.min.y + 8.0) / scale.0);
+            node.top = px(bounds.min.y / scale.0 + UNDER_THE_TRAIL);
         }
     }
 }
@@ -738,10 +737,18 @@ mod tests {
         app.world_mut().resource_mut::<HoveredNode>().0 = Some(key);
         app.update();
         let world = app.world_mut();
-        let legend = *world
-            .query_filtered::<&Visibility, With<NetworkLegend>>()
+        let (node, legend) = world
+            .query_filtered::<(&Node, &Visibility), With<NetworkLegend>>()
             .single(world)
             .expect("the network legend");
+        let legend = *legend;
+        if legend == Visibility::Visible {
+            assert_eq!(
+                node.top,
+                px(100.0 + UNDER_THE_TRAIL),
+                "the legend leaves the strip that names the land free"
+            );
+        }
         let shown = world
             .query_filtered::<&Visibility, With<EconomyLabel>>()
             .iter(world)

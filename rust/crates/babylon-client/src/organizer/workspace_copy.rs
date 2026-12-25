@@ -252,7 +252,7 @@ fn whom_it_reaches(view: &OrganizerView, choice: OrganizerChoice) -> Option<Stri
             super::strike_sites::workplace_name(view, workplace)
         ),
         workspace::AGITATE_IN_NEIGHBOURHOOD | OrganizerChoice::Canvass { .. } => {
-            "Everyone in our neighbourhood".into()
+            "Everyone in our neighborhood".into()
         }
         OrganizerChoice::Agitate { .. } | OrganizerChoice::Engage(_) => "Whoever is there".into(),
         OrganizerChoice::WithdrawStrike
@@ -289,7 +289,7 @@ pub(super) fn terms(view: &OrganizerView, choice: &PracticeChoice) -> String {
                 HourUse::Organizer => {
                     super::presentation::cost(choice.choice, hours, choice.available_hours)
                 }
-                HourUse::SharedMaterial => format!("{counted} shared material hours"),
+                HourUse::SharedMaterial => super::presentation::shared_hours(hours),
                 HourUse::LaterCoordination => format!("{counted} later coordination hours"),
             }
         },
@@ -326,10 +326,10 @@ fn benefit_text(view: &OrganizerView, choice: &PracticeChoice) -> String {
         }
         PossibleBenefit::NeighborhoodContact => "We stay in touch with them, if they take part.".into(),
         PossibleBenefit::Collection => choice.collection.map_or_else(
-            || "Collection terms unknown.".into(),
+            || "We don't know yet what they could give.".into(),
             |row| {
                 format!(
-                    "Voluntary gift up to {} after protected needs.",
+                    "Up to {}, once their own needs are met.",
                     crate::human_numbers::money(match choice.allocation {
                         OrganizerAllocation::Collection { target_cash_micros } =>
                             target_cash_micros,
@@ -408,7 +408,7 @@ fn readiness(view: &OrganizerView, choice: OrganizerChoice) -> String {
     let workplace = format!("workplace {} of {cap}", notice.workplace_readiness);
     if site == notice.neighbourhood_cell {
         format!(
-            "Readiness: neighbourhood {} of {cap} · {workplace}",
+            "Readiness: neighborhood {} of {cap} · {workplace}",
             notice.neighbourhood_readiness
         )
     } else {
@@ -559,24 +559,12 @@ impl Bulletin {
                 }
             }
             if let Some(row) = row.aid {
-                use babylon_persistence::runtime_session::OrganizerFoodDelivery;
-                let moved =
-                    crate::observer_ui::grouped(row.support.material_postings.dispatched_quantity);
-                let status = match row.support.status {
-                    OrganizerFoodDelivery::NotRequested => "no food selected".into(),
-                    OrganizerFoodDelivery::ReceivingRefused => "food receiving refused".into(),
-                    OrganizerFoodDelivery::AwaitingDelivery => "awaiting delivery".into(),
-                    OrganizerFoodDelivery::TerminalFailure => "food failed".into(),
-                    OrganizerFoodDelivery::Granted { granted_quantity } => {
-                        format!("{} granted", crate::observer_ui::grouped(granted_quantity))
-                    }
-                };
-                self.tell(&format!("{moved} units of food dispatched: {status}."));
+                self.tell(&presentation::food_stands(row.support.status));
             }
             self.link(
                 session,
                 period,
-                "Practice receipt".into(),
+                "What came of it".into(),
                 Destination::Detail(row.destination),
             );
         }
@@ -901,9 +889,9 @@ pub(super) fn unavailable_message(
             .collection_preview()
             .is_some_and(|terms| terms.cash_consent == OrganizerGiftConsent::Refuse)
         {
-            "The household independently refused cash consent. Other work does not grant that permission."
+            "They've said they won't give money. Other work we do with them doesn't change that."
         } else {
-            "Refresh the current attributed collection terms before reviewing this ruling."
+            "We don't know yet what they could give. Try again in a moment."
         }
     } else {
         "Wait for the committed situation or review the selected approach."

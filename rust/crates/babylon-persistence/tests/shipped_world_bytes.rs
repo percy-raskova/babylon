@@ -25,7 +25,9 @@ mod national_capture;
 // The Minor Outlying Islands, whose residents nobody has counted, open with nobody (ADR473). That moved every
 // digest of an opening and the counts below, V11_FOUNDATION_DIGEST's too: the setting left the schemas they share.
 const CATALOG_DIGEST: &str = "7c9d13dbedf03924d2e50daab84985bc85e80f9292fe5977b85c77776efaa78d";
-const FOUNDATION_DIGEST: &str = "95bc3fbca08ae89575c3b812a4a61faf2a1dfc15f5a195f9eb592eb86140f4a3";
+const FOUNDATION_DIGEST: &str = "2930db4a972643353d5de2c5bbf2bd6b012963e09013b005d9aeb4c92b998590";
+// What our members and the aid partners say of themselves in a campaign, written in plain words (PER-372),
+// moved the two campaign digests and nothing else: with the old words put back they hold.
 const CAMPAIGN_CATALOG_DIGEST: &str =
     "9996dd7102dfa18116c6e0c6b626561c78f80aaa9657e0801870ee1291f624b3";
 // The campaign's City PD opens holding the State's tree (ADR344 R3) and the detention act's authored terms
@@ -37,9 +39,9 @@ const COUNTY_REVIEW_CONFIG_DIGEST: &str =
 const CITY_PD_CONFIG_DIGEST: &str =
     "1c72f800b93cd8a3fa93bc15a4d21df79be827f4c6f246bb3f926a1f1f29623d";
 const V11_FOUNDATION_DIGEST: &str =
-    "e11393f6d4e28e5b2eeabd614f7d432f0cbf4fc0f0fc1a650a1bf1e1b0f55aec";
+    "2bd509a23e31ede07e91be660fea7b4d74454d34a1e218f7d10fe00eb89b9efb";
 const COMPANY_SCALE_FOUNDATION_DIGEST: &str =
-    "6d448a066b4752805e4b1297b93e132ebda29ceb2885deb99d3b8bfdae280646";
+    "6aeb98a89a4d5445644beabbba5d134e90b2745da548cf4d9908f2ebebfad372";
 
 fn foundation_digest(catalog: CapturedEconomicCatalog) -> String {
     let foundation = catalog

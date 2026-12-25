@@ -55,6 +55,8 @@ pub struct Group {
     pub out_of_work: (u64, u64),
     /// The wages it was paid in the period, in micro-units.
     pub wages: i128,
+    /// The money it had as its rent fell due, in micro-units.
+    pub money: i128,
 }
 
 /// One household group's homes with one landlord. `late`, `filed` and `ordered` are apart from each other: a
@@ -372,6 +374,7 @@ impl Book {
         for group in 0..self.groups.len() {
             let household = AccountId::Household(self.groups[group].principal);
             let purse = cash(household).ok_or(MaterialCircuitError::HousingInvariant)?;
+            self.groups[group].money = purse;
             self.collect(group, purse, &mut payments)?;
         }
         for landlord in &mut self.landlords {

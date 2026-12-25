@@ -176,12 +176,12 @@ fn moved(
                 ],
             )
         }
-        None => "Not known: the receipts of the period that closed.".into(),
+        None => "We don't know yet: it's counted when a period closes.".into(),
     };
     card(name.into(), vec![(glyph, last), (Glyph::Clock, ordered)])
 }
 
-const ORDERS_UNKNOWN: &str = "Not known: the orders on the fund for this period.";
+const ORDERS_UNKNOWN: &str = "We don't know yet who is due to pay or be paid this period.";
 
 /// The dues that came in, and who pays next.
 fn dues(

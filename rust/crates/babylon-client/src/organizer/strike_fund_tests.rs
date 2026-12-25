@@ -240,8 +240,8 @@ fn a_figure_the_view_does_not_carry_is_not_known_and_never_zero() {
         [
             "We can't tell how long our fund lasts. We don't know the fund's money or the pay our members would give up.",
             "What we have: Not known: the fund's money for this period. This campaign takes no dues from its members.",
-            "Dues in: Not known: the receipts of the period that closed. Not known: the orders on the fund for this period.",
-            "Strike pay out: Not known: the receipts of the period that closed. Not known: the orders on the fund for this period.",
+            "Dues in: We don't know yet: it's counted when a period closes. We don't know yet who is due to pay or be paid this period.",
+            "Strike pay out: We don't know yet: it's counted when a period closes. We don't know yet who is due to pay or be paid this period.",
             "What a strike costs us: Not known: our members' rate and hours at Fixture workplace.",
         ]
     );

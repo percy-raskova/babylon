@@ -234,8 +234,12 @@ work.
 Do not change an unrelated fault. Report it unless the task owner expands the
 scope.
 
-Add an ADR when the team makes an architecture decision. Keep old ADRs
-unchanged because they record the rationale for an earlier choice.
+Add an ADR when the team makes an architecture decision. Never rewrite an old
+ADR, because it records the rationale for an earlier choice.
+
+A finished plan, report or design can leave the tree. Search it first for the
+Director's own words and for theory that a feature still needs, and keep those.
+Then add its row to `docs/history.md`.
 
 Do not claim that planned behavior exists. Check the source and its executable
 test before you change a live status claim.

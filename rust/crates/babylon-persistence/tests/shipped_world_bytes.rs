@@ -29,11 +29,11 @@ const FOUNDATION_DIGEST: &str = "2930db4a972643353d5de2c5bbf2bd6b012963e09013b00
 // What our members and the aid partners say of themselves in a campaign, written in plain words (PER-372),
 // moved the two campaign digests and nothing else: with the old words put back they hold.
 const CAMPAIGN_CATALOG_DIGEST: &str =
-    "9996dd7102dfa18116c6e0c6b626561c78f80aaa9657e0801870ee1291f624b3";
+    "52181058af9c783f3a464af76ed353a008d84f1205abd8ce632f6185b19c239a";
 // The campaign's City PD opens holding the State's tree (ADR344 R3) and the detention act's authored terms
 // (ADR344 R1, PER-385), so its register frame carries the tree and the detention record.
 const CAMPAIGN_FOUNDATION_DIGEST: &str =
-    "d584149358ee102b54ccd03716571dcc4053952115fa12b75a8d615d8e968b93";
+    "35f461e6528bf615ad28a797528058ef31ff6fc2e77d9e7a2dea8523b8bbd3b9";
 const COUNTY_REVIEW_CONFIG_DIGEST: &str =
     "da9c51ebabbc463965cdd778584ad8ca74ee781bd316674ab524037648151a9a";
 const CITY_PD_CONFIG_DIGEST: &str =

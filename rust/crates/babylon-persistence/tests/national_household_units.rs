@@ -5307,6 +5307,39 @@ fn play_round(world: RecordedWorld, side: &[u8]) -> Round {
     }
 }
 
+/// How far the game's first period may be from the table it opens from, in parts of a million of each product's
+/// total and of the households' money, in the counties and abroad. The recorder rests when half of what a round
+/// moves is under `STILL_PPM`, so a table it has just written is within twice that.
+const COMMITTED_DEMAND_PPM: u128 = 2 * demand_record::STILL_PPM;
+
+/// The game's table of day-one demand is what its own first period buys. A change to the rules, the numbers or the
+/// programs that moves what people buy moves this too: then record the table again (`record_game_opening_demand`).
+#[test]
+fn the_committed_demand_is_what_the_game_s_first_period_buys() {
+    let played = play_round(RecordedWorld::Game, OPENING_GAME);
+    let text = std::str::from_utf8(OPENING_GAME).expect("the side file is text");
+    let (table, cash) = demand_record::read_side(text);
+    let bought = demand_record::table(&played.opening, &played.reading);
+    let paid = cash_rows_of(&played.opening, &played.paid);
+    let mut stale = Vec::new();
+    for (scope, places) in [
+        ("counties", Counties::domestic(&played.opening)),
+        ("abroad", Counties::abroad(&played.opening)),
+    ] {
+        for (figure, ppm) in places.drift((&table, &bought), (&cash, &paid)) {
+            println!("DEMAND {scope} {figure}: {ppm} ppm from the committed table");
+            if ppm > COMMITTED_DEMAND_PPM {
+                stale.push(format!("{scope} {figure} {ppm} ppm"));
+            }
+        }
+    }
+    assert!(
+        stale.is_empty(),
+        "the committed table is stale, record it again: {}",
+        stale.join(", ")
+    );
+}
+
 /// What one round brought to the rest: the table and the money it compiled, what it recorded, the next table and
 /// the next money, and whether the round is still.
 struct Rest<'a> {

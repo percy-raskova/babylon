@@ -405,6 +405,34 @@ pub fn side_text(note: &str, table: &Table, cash: &BTreeMap<String, u64>) -> Str
     text
 }
 
+/// The table and the households' money that a side file's text holds: what [`side_text`] wrote.
+pub fn read_side(text: &str) -> (Table, BTreeMap<String, u64>) {
+    let side: toml::Table = text.parse().expect("the side file is TOML");
+    let custom = side["opening_custom"].as_table().expect("the settings");
+    let whole = |value: &toml::Value| {
+        u64::try_from(value.as_integer().expect("a whole number")).expect("not under nothing")
+    };
+    let word = |value: &toml::Value| value.as_str().expect("a word").to_owned();
+    let demand = custom["demand"].as_array().expect("the demand rows");
+    let table = demand
+        .iter()
+        .map(|row| {
+            let product = word(&row["product"]);
+            let known = DEMAND_PRODUCTS.iter().find(|p| **p == product);
+            (
+                (word(&row["place"]), *known.expect("a product of the table")),
+                whole(&row["units"]),
+            )
+        })
+        .collect();
+    let cash = custom["cash"].as_array().expect("the cash rows");
+    let money = cash
+        .iter()
+        .map(|row| (word(&row["household"]), whole(&row["micros"])))
+        .collect();
+    (table, money)
+}
+
 /// The comment lines of the rebuilt country's side file.
 pub const REBUILT_NOTE: &str =
     "# Shared custom and own pace on the rebuilt country (Tasks 12, 13 and 21 of the shared custom plan).
@@ -584,6 +612,28 @@ impl Counties {
             .filter(|(name, _)| self.households.contains(*name))
             .map(|(_, micros)| u128::from(*micros))
             .sum()
+    }
+
+    /// How far each product's total and the households' money (`money`) are from a table and its cash rows, in parts
+    /// of a million of the first. A product sold in traces stands at nothing, as in [`Self::still`].
+    pub fn drift(
+        &self,
+        tables: (&Table, &Table),
+        cash: (&BTreeMap<String, u64>, &BTreeMap<String, u64>),
+    ) -> BTreeMap<&'static str, u128> {
+        let (was, now) = (self.totals(tables.0), self.totals(tables.1));
+        let trace = was.values().sum::<u128>() / 1_000;
+        let mut found: BTreeMap<_, _> = was
+            .iter()
+            .map(|(product, w)| {
+                let traces = (*w).max(now[product]) < trace;
+                let moved = w.abs_diff(now[product]) * 1_000_000;
+                (*product, if traces { 0 } else { moved / (*w).max(1) })
+            })
+            .collect();
+        let (held, paid) = (self.money(cash.0), self.money(cash.1));
+        found.insert("money", held.abs_diff(paid) * 1_000_000 / held.max(1));
+        found
     }
 
     /// A round is still when each product's total and the households' money stay put between the table and the

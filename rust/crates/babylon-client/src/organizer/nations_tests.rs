@@ -1,5 +1,7 @@
 use super::{self as nations};
-use babylon_persistence::runtime_session::{NationRow, NationsPage, SettlerProgramRow};
+use babylon_persistence::runtime_session::{
+    NationRow, NationWorkRow, NationsPage, SettlerProgramRow,
+};
 
 fn row(key: &str, (oppressed, settler): (bool, bool), persons: u64) -> NationRow {
     NationRow {
@@ -12,6 +14,12 @@ fn row(key: &str, (oppressed, settler): (bool, bool), persons: u64) -> NationRow
         liberation_hours: 0,
         taken_micros: 0,
         paid_micros: 0,
+        work: NationWorkRow {
+            called_bps: 10_000,
+            called_with_record_bps: 5_400,
+            let_go_bps: 10_000,
+            ..NationWorkRow::default()
+        },
     }
 }
 
@@ -56,6 +64,43 @@ fn the_record_says_whom_the_program_takes_from_and_whom_it_pays() {
     ] {
         assert!(text.contains(words), "{words}: {text}");
     }
+}
+
+/// ADR482: who is shut out of work, and whom employers turn away, with where the figures come from.
+#[test]
+fn the_page_says_who_is_shut_out_and_whom_employers_turn_away() {
+    let mut page = page(0, 0);
+    assert!(!nations::body(&page).contains("have looked for a year"));
+    page.nations[0].work = NationWorkRow {
+        at_work: 365_483,
+        looking: 14_463,
+        shut_out: 2_100,
+        shut_out_with_record: 300,
+        ..page.nations[0].work
+    };
+    page.nations[1].work = NationWorkRow {
+        shut_out: 9_000,
+        shut_out_with_record: 4_000,
+        called_bps: 7_400,
+        let_go_bps: 18_000,
+        ..page.nations[1].work
+    };
+    let text = nations::body(&page);
+    for words in [
+        "The Settler nation · 365,483 at work · 14,463 looking for work · 2,100 of them for a year\n",
+        "11,100 have looked for a year. 4,300 of them have a prison record.",
+        "The Black nation · 100 who apply are called back as often as 74 others\n",
+        "The Black nation · 100 at work are let go as often as 180 others\n",
+        "People with a prison record · 100 who apply are called back as often as 54 without one\n",
+        "28 hiring experiments",
+        "women and men",
+    ] {
+        assert!(text.contains(words), "{words}: {text}");
+    }
+    assert!(!text.contains("The Settler nation · 100"));
+    // A mod that changes the figure has its own sources to give.
+    page.nations[1].work.called_bps = 6_000;
+    assert!(!nations::body(&page).contains("hiring experiments"));
 }
 
 #[test]

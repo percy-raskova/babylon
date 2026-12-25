@@ -8,7 +8,7 @@ use crate::michigan_material::MichiganDeliveryPreset;
 pub use crate::organizer_runtime::{
     AbroadPage, AgentSheet, Barred, BreakCause, CityPdEncounter, ContradictionsPage, Hold,
     HoldingCount, HoldingPage, HoldingSide, HomeMeasures, LandPage, LandPlace, LocalAgainstPolice,
-    NationRow, NationsPage, OrganizationLocal, OrganizerAidCapacity, OrganizerAidFoodPreview,
+    NationRow, NationWorkRow, NationsPage, OrganizationLocal, OrganizerAidCapacity, OrganizerAidFoodPreview,
     OrganizerAidFunding, OrganizerAidOrdinaryOffer, OrganizerAidPending, OrganizerAidResolution,
     OrganizerAidRouteStage, OrganizerAidTime, OrganizerAidTransfer, OrganizerAidTransportPreview,
     OrganizerBodyDisclosure, OrganizerBodyPart, OrganizerBodyScope, OrganizerBodySource,

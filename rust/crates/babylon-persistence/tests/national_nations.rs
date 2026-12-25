@@ -203,12 +203,23 @@ fn step(live: &mut Session) {
     })
     .expect("the period commits");
     let moves = PlaceMoves::new(&receipts.adjustments).expect("the period's moves");
-    let at_work: u64 = receipts
-        .staffing_members
-        .iter()
-        .filter(|row| row.member.residence().to_string().starts_with("county:"))
-        .map(|row| moves.closing(row).expect("a member's close").0)
+    let at_work = |residence: &str| -> u64 {
+        receipts
+            .staffing_members
+            .iter()
+            .filter(|row| row.member.residence().to_string().starts_with(residence))
+            .map(|row| moves.closing(row).expect("a member's close").0)
+            .sum()
+    };
+    // Everyone at work in the county is counted once, over the nations (ADR482).
+    let graph = live.graph_session().graph();
+    let counted: i64 = graph
+        .nodes(NATION_BODY)
+        .into_iter()
+        .map(|body| count(graph, body, "nation-body/at-work"))
         .sum();
+    assert_eq!(u64::try_from(counted), Ok(at_work("county:26163")));
+    let at_work = at_work("county:");
     println!(
         "JOBS p{} {at_work} at work in the counties, in {:?}",
         live.completed_tick(),
@@ -250,6 +261,32 @@ fn waynes_people_have_their_nations_and_every_period_keeps_the_counts() {
         adds_up(&live, "household/living-persons");
         holds_together(&live);
     }
+}
+
+/// ADR482: as the game opens each nation has its Census share of people out of work, and employers turn the Black nation
+/// away more often, so its people stay out of work more often than the Settler nation's.
+#[test]
+fn employers_turn_some_nations_away_from_the_first_period() {
+    let mut live = session("adjusted/national-nations-work", &no_mods());
+    step(&mut live);
+    let graph = live.graph_session().graph();
+    let out_of_work = |nation: &str| {
+        let mut bodies = graph.nodes(NATION_BODY).into_iter();
+        let body = bodies
+            .find(|body| name(&live, *body) == nation)
+            .expect("the nation");
+        let read = |field| count(graph, body, field);
+        let (at_work, looking) = (read("nation-body/at-work"), read("nation-body/looking"));
+        assert_eq!(
+            read("nation-body/shut-out"),
+            0,
+            "nobody has looked for a year"
+        );
+        assert!(read("nation-body/with-record") > 0);
+        1_000 * looking / (at_work + looking)
+    };
+    let (black, settler) = (out_of_work("nation-black"), out_of_work("nation-settler"));
+    assert!(black > 2 * settler, "{black} and {settler} in a thousand");
 }
 
 /// Part of the relief of Wayne's oppressed people goes to its Settler people, and nobody else pays for it or gets it.

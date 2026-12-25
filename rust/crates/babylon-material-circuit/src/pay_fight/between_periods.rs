@@ -250,6 +250,37 @@ impl PayFightBook {
         }
     }
 
+    /// The hours a call put at `site` and `unit` in the period that opens will fix its ask on at that period's close,
+    /// with `on_the_rolls` hours on the rolls there (ADR349 R14): [`Self::hours_before`] once the period's own hours
+    /// have joined it and the oldest have left. A workplace that has just begun to hire counts more of its hours at
+    /// each close, so an ask read at the last close would come out below the one its employer weighs. The waged
+    /// people cannot work more hours than they have on the rolls, so the ask fixed is never above this one. Where a
+    /// call stands at the workplace its people may be out in the period, whose hours then do not join: the greater
+    /// of the two. None where [`Self::hours_before`] has none.
+    ///
+    /// # Errors
+    /// `Arithmetic` on overflow.
+    pub(super) fn hours_at_the_call(
+        &self,
+        site: SiteId,
+        unit: UnitId,
+        on_the_rolls: u64,
+    ) -> Result<Option<u64>, PayFightError> {
+        let Some(before) = self.hours_before(site, unit)? else {
+            return Ok(None);
+        };
+        let mut hours = self.worked.get(&(site, unit)).cloned().unwrap_or_default();
+        hours.push(on_the_rolls);
+        let year = usize::try_from(weighings::YEAR_PERIODS).map_err(overflow)?;
+        let extra = hours.len().saturating_sub(year);
+        hours.drain(..extra);
+        let joined = weighings::mean_hours(&hours)?.unwrap_or(0);
+        let stands = self.asks.keys().any(|(at, _)| *at == site);
+        // Nobody on the rolls through the whole year: there is nothing left to price an ask on.
+        let fixed = if stands { joined.max(before) } else { joined };
+        Ok(Some(fixed).filter(|hours| *hours > 0))
+    }
+
     /// What stoppages at `site` have cost its employer within the year counted to `period`: the workplace's own
     /// profit lost in each struck period (PF7).
     ///

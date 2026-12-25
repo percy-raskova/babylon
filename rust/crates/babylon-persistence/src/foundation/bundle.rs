@@ -194,6 +194,11 @@ pub struct CampaignFoundation {
 }
 
 impl CampaignFoundation {
+    /// What the campaign was founded from, once nothing else of its founding is needed.
+    pub(crate) fn into_content_bundle(self) -> FoundationContentBundle {
+        self.content_bundle
+    }
+
     /// Capture the exact sources of a prepared tick-zero session.
     /// # Errors
     /// Refuses a nonzero tick, mismatched content or invalid canonical sources.

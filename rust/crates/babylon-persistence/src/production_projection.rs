@@ -74,8 +74,9 @@ mod aid_projection_tests;
 #[path = "production_projection/projection.rs"]
 mod projection;
 
+pub(crate) use outbound::{complete, CompletedPeriod};
 #[cfg(test)]
 pub(crate) use projection::project_material_observation;
-pub(crate) use projection::{project_economic_current, ProductionProjectionError};
+pub(crate) use projection::{project_closing, project_economic_current, ProductionProjectionError};
 
 pub(crate) use labor::validate_completed_labor;

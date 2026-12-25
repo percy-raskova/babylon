@@ -390,20 +390,41 @@ fn assert_authority_and_cursor(
 }
 
 #[test]
-#[ignore = "requires the task-owned disposable PostgreSQL runtime and national sources"]
-fn national_money_journal_matches_nonzero_source_and_sql_aggregation() {
+#[ignore = "requires the task-owned disposable PostgreSQL runtime"]
+fn a_national_game_makes_the_view_of_each_period_it_closes() {
+    let mut target = DisposableTarget::create();
+    let campaign = CampaignId::from_uuid(Uuid::from_u128(0x7393));
+    let mut runtime = DurableMaterialRuntime::create(
+        &target.writer,
+        campaign,
+        national_foundation("national-own-views"),
+    )
+    .expect("national opening commits");
+    super::install_reader_role(&target.writer).expect("reader grants");
+    super::provision_observer_role(&target.writer).expect("observer grants");
+    let observer = target.login("babylon_observer", "nationalviews");
+    super::journal_queue::make_own_views(&mut runtime, &observer, campaign);
+}
+
+/// The national country that the observer's tests play.
+fn national_foundation(session: &str) -> MaterialRuntimeFoundation {
     use babylon_kernel::replay::{ReplaySeed, ReplaySessionId};
     use babylon_persistence::economic_catalog::{self, CapturedEconomicCatalog};
+    CapturedEconomicCatalog::capture(economic_catalog::national_catalog_input(), None)
+        .expect("national source capture")
+        .create_foundation(
+            ReplaySessionId::try_from(session).expect("session"),
+            ReplaySeed::new(319),
+        )
+        .expect("national observer foundation")
+}
+
+#[test]
+#[ignore = "requires the task-owned disposable PostgreSQL runtime and national sources"]
+fn national_money_journal_matches_nonzero_source_and_sql_aggregation() {
     let mut target = DisposableTarget::create();
     let campaign = CampaignId::from_uuid(Uuid::from_u128(0x7392));
-    let foundation =
-        CapturedEconomicCatalog::capture(economic_catalog::national_catalog_input(), None)
-            .expect("national source capture")
-            .create_foundation(
-                ReplaySessionId::try_from("national-money-journal").expect("session"),
-                ReplaySeed::new(319),
-            )
-            .expect("national observer foundation");
+    let foundation = national_foundation("national-money-journal");
     super::provision_observer_role(&target.writer).expect("observer grants");
     let observer_config = target.login("babylon_observer", "nationalmoney");
     let observer =

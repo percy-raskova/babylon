@@ -143,14 +143,22 @@ ADR393_hunger_kills_a_class_from_its_poorest_up:
     breaks away in that game, because the police abroad aren't set for ADR471
     yet, so it doesn't show what a break does.
 
-    BREAK_TEXT
-
     In that game 21 of 52 persons on the Minor Outlying Islands starved in
     periods 71 and 72. Nobody has counted residents there: the 50 the game
     opened with were made up, and their jobs had gone. ADR473 takes them out.
 
     Abroad only Africa south of the Sahara loses people to hunger, 1.87
     million over the 72 periods, none of them after period 43.
+
+    Past the breaks: the same game from the same start over 80 periods, with
+    #1391 whole, its police at 2.3 of 100 (ADR392 B10) and #1390 in. Six
+    regions leave in periods 36 to 44. Nobody in the 50 states or in the five
+    dependencies starves in any period, and at the worst 0.04% of the food the
+    states need goes unmet (period 70). 161.6 million people are at work at
+    home before the breaks, 157.6 in period 64 and 153.0 in period 80. Abroad
+    only Africa south of the Sahara loses people to hunger, 3.38 million, 1.5
+    million of them from period 71 on: it gets a fifth too little food in
+    periods 64 to 72, long after it left (period 44).
   abroad: |
     Africa south of the Sahara loses people to hunger even when it gets all
     the food it needs. In play that is about 23,000 a period over its first

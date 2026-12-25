@@ -544,6 +544,10 @@ const SHELVES: [Shelf; 4] = [
         &[
             (super::land::TITLE, OrganizerInspector::Land),
             (super::abroad::TITLE, OrganizerInspector::Abroad),
+            (
+                super::contradictions::TITLE,
+                OrganizerInspector::Contradictions,
+            ),
             ("County ledger", OrganizerInspector::CountyLedger),
             ("Household roster", OrganizerInspector::CountyRoster),
             ("County session", OrganizerInspector::CountySession),

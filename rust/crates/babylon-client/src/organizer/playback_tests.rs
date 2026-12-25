@@ -356,6 +356,7 @@ fn closed(
         prisons: None,
         land: None,
         holding: None,
+        contradictions: None,
         engagement: None,
         view: row.view,
         collection_resolutions: row.collection_resolutions,

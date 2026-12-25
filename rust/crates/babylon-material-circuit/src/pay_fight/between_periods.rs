@@ -153,6 +153,20 @@ pub struct Ask {
     pub since: u64,
 }
 
+impl Ask {
+    /// A year of what is asked: the rise on the hours the ask is priced on (PF7).
+    ///
+    /// # Errors
+    /// `Arithmetic` on overflow.
+    pub fn year(&self) -> Result<Currency, PayFightError> {
+        let rise = self
+            .asked_rate
+            .checked_sub(self.rate_before)
+            .map_err(overflow)?;
+        weighings::year_of_ask(rise, self.hours_before)
+    }
+}
+
 /// An amount of one period.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Dated {
@@ -1085,11 +1099,7 @@ fn answer_calls(
         }
         let employer = employers.at(site);
         let count = book.employer_count(site, period)?;
-        let rise = ask
-            .asked_rate
-            .checked_sub(ask.rate_before)
-            .map_err(overflow)?;
-        let year_of_ask = weighings::year_of_ask(rise, ask.hours_before)?;
+        let year_of_ask = ask.year()?;
         if !weighings::employer_gives_way(count, year_of_ask) {
             answers.refused.push(Refused {
                 period,

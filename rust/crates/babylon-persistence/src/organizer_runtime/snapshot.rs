@@ -6,7 +6,7 @@ use super::{
 use crate::national_economy::NationalGamePolicy;
 
 use super::{
-    collection_preview, material_preview, AbroadPage, HoldingPage, LandPage,
+    collection_preview, material_preview, AbroadPage, ContradictionsPage, HoldingPage, LandPage,
     OrganizerCollectionPreview, PrisonsPage,
 };
 
@@ -149,6 +149,10 @@ pub struct OrganizerSnapshot {
     /// own, and on a disclosure made from a register alone, which has no graph.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub holding: Option<HoldingPage>,
+    /// The organization's own contradictions as the game measured them at the last close (ADR422). Absent on a
+    /// disclosure made from a register alone, which has no graph.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub contradictions: Option<ContradictionsPage>,
     /// The engagement the next period would deal at the organization's workplace (Contact).
     /// Absent where the campaign has no agitation terms, and on a disclosure made from a register
     /// alone, which has no replay identity to key the dice with.
@@ -417,6 +421,7 @@ pub(crate) fn captured_organizer_snapshot(
         land: None,
         prisons: None,
         holding: None,
+        contradictions: None,
         engagement: None,
         view,
         pending,
@@ -903,6 +908,11 @@ impl DurableMaterialRuntime {
                 .and_then(|strike| strike.fund.as_ref()?.closed.as_ref())
                 .map_or(0, |fund| fund.dues_micros),
         )?;
+        snapshot.contradictions = Some(super::contradictions::read(
+            graph_session.graph(),
+            graph_session.stable_resolver(),
+            register,
+        )?);
         if let Some(terms) = register
             .organizer_config()
             .and_then(|config| config.agitation)

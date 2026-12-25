@@ -3,6 +3,7 @@
 
 mod support;
 
+use babylon_client::circulation::CirculationPlugin;
 use babylon_client::classes::ClassesPlugin;
 use babylon_client::decision_surface;
 use babylon_client::decision_surface::{
@@ -92,6 +93,7 @@ fn observer_app() -> App {
         .add_plugins(babylon_client::observer_map3d::ObserverMap3dPlugin)
         .add_plugins(babylon_client::production::ProductionPlugin)
         .add_plugins(ClassesPlugin)
+        .add_plugins(CirculationPlugin)
         .add_plugins(babylon_client::campaign_browser::CampaignBrowserPlugin)
         .add_plugins(babylon_client::observer_history::ObserverHistoryPlugin)
         .add_plugins(babylon_client::organizer::OrganizerPlugin)
@@ -482,6 +484,7 @@ fn every_shipped_visual_entity_declares_a_manifest_surface() {
         SurfaceId::OrganizerWorkspace,
         SurfaceId::ArchiveWiki,
         SurfaceId::ClassHypergraph,
+        SurfaceId::Circulation,
     ]);
     assert_eq!(observer_ids, observer_surfaces);
 

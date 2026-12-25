@@ -15,6 +15,7 @@
 //! `WORLD_POLITICS=police_bps:10000` holds every region. Under `game`, each close also prints the imperial rent of
 //! the class bodies, the persons who sell labour power by corner, what each region sent and its politics.
 //! `WORLD_LAND_PACE=<billionths>` sets the pace of the soil (ADR440) under `game`; 0 wears none.
+//! `WORLD_WELLS=<times>` pumps and refills the wells (ADR511) that many times as fast under `game`; 0 leaves them be.
 //! `WORLD_FACTOR_CAP=<bps>` bounds the periphery's factor (`factor_cap_bps`);
 //! `WORLD_TRIBUTE=on` turns on `tribute_follows_factor`. `WORLD_OWNERSHIP_SCALE`, `WORLD_OWNERSHIP_SCALE_OUT` and
 //! `WORLD_OWNERSHIP_SCALE_BY` scale the BEA table's shares (probes; see `ownership_scaled`).
@@ -210,6 +211,25 @@ fn with_land(defines: Vec<u8>) -> Vec<u8> {
         .into_bytes()
 }
 
+/// The defines with the wells of `[land]` (ADR511) pumped and refilled `WORLD_WELLS` times as fast; 0 leaves them be.
+fn with_wells(defines: Vec<u8>) -> Vec<u8> {
+    let Ok(times) = std::env::var("WORLD_WELLS") else {
+        return defines;
+    };
+    let times: u64 = times.parse().expect("a whole number of times");
+    let text = String::from_utf8(defines).expect("the defines are text");
+    let scaled = text.lines().map(|line| {
+        ["wells_pumped_ppb = ", "wells_refill_ppb = "]
+            .into_iter()
+            .find_map(|key| Some((key, line.strip_prefix(key)?.parse::<u64>().ok()?)))
+            .map_or_else(
+                || line.to_owned(),
+                |(key, rate)| format!("{key}{}", rate * times),
+            )
+    });
+    (scaled.collect::<Vec<_>>().join("\n") + "\n").into_bytes()
+}
+
 /// The adjusted country is captured as the campaign captures it.
 fn adjusted_capture(defines: &[u8]) -> CapturedEconomicCatalog {
     let input = economic_catalog::national_catalog_input_for(defines).expect("the defines parse");
@@ -297,6 +317,7 @@ fn print_land(live: &MaterialReplaySession<HypergraphStore>) {
                 farmland::TONS_LOST,
                 farmland::TONS_LOST_FOR_OTHERS,
                 farmland::OPEN_BATCHES,
+                farmland::WELLS,
             ]
             .map(read)
         })
@@ -327,6 +348,16 @@ fn print_land(live: &MaterialReplaySession<HypergraphStore>) {
         lands
             .iter()
             .map(|row| format!("{:.0} {:.4}", row[0], row[1] / 1e9))
+            .collect::<Vec<_>>()
+            .join(", ")
+    );
+    eprintln!(
+        "WELLS {}: {}",
+        live.completed_tick(),
+        lands
+            .iter()
+            .filter(|row| row[7] < 1e9)
+            .map(|row| format!("{:.0} {:.5}", row[0], row[7] / 1e9))
             .collect::<Vec<_>>()
             .join(", ")
     );
@@ -366,7 +397,7 @@ fn read_the_world_economy_by_economy_on_the_tick() {
     let which = std::env::var("WORLD_DEFINES").unwrap_or_else(|_| "shipped".into());
     let mut defines = match which.as_str() {
         "rebuilt" | "adjusted" => REBUILT.to_vec(),
-        "game" => with_land(with_politics(game_defines())),
+        "game" => with_wells(with_land(with_politics(game_defines()))),
         _ => SHIPPED.to_vec(),
     };
     if which == "adjusted" {

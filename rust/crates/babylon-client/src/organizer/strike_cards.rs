@@ -178,6 +178,19 @@ pub(super) fn verdict_at(
     Some((chance, verdict(chance, ask)))
 }
 
+/// Why no call wins at the workplace of `row` now, where that is so: nobody would walk out, or what a strike costs
+/// its employer against what they can take.
+pub(super) fn why_not(row: &OrganizerStrikeForecast) -> Option<String> {
+    let (ask, chance) = told_ask(row)?;
+    (chance == Chance::Loses).then(|| {
+        if ask.periods.iter().all(|period| period.withheld_hours == 0) {
+            "Nobody there would walk out, whatever we ask.".into()
+        } else {
+            employer(ask)
+        }
+    })
+}
+
 /// Who would walk out for the ask the card tells.
 fn walk_out(row: &OrganizerStrikeForecast, ask: &OrganizerStrikeAskForecast) -> String {
     let most = ask

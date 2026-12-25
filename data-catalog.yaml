@@ -390,6 +390,27 @@ categories:
         granularity: County aggregate
         cadence: Static
         class: Fixture
+      - id: USDA_NRI
+        agency: USDA NRCS
+        dataset: National Resources Inventory, cropland acres and erosion (public domain)
+        vintage: 2022 (published February 2026)
+        granularity: State
+        cadence: Five-year
+        class: Fixture
+      - id: WB_ARABLE
+        agency: FAO / World Bank
+        dataset: World Development Indicators, arable land in hectares, AG.LND.ARBL.HA (CC BY 4.0)
+        vintage: 2021
+        granularity: Country
+        cadence: Annual
+        class: Fixture
+      - id: BORRELLI_2017
+        agency: Borrelli et al., Nature Communications 8:2013
+        dataset: Soil erosion by continent and on cropland, 2001 baseline (CC BY 4.0)
+        vintage: '2001'
+        granularity: Continent
+        cadence: Static
+        class: Fixture
   - name: Legal / Judicial / Housing
     sources:
       - id: US_Courts
@@ -408,7 +429,7 @@ categories:
         class: Runtime
       # NEVER ACQUIRED — commercial, redistribution-prohibited, hard-blocked by
       # ADR098 (a non-redistributable set cannot be a committed build source).
-      # Killed by the data-gap audit (reports/data-gap-audit-2026-08-12.md §3.4,
+      # Killed by the data-gap audit (docs/gameplay/waiting/land-and-materials/data-gap-audit-2026-08-12.md §3.4,
       # §9); retained only as the record of the considered-and-rejected parcel
       # option. Do NOT plan against this row — the free replacements are HMDA
       # Modified LAR (flow) + AgCensus Table 45 (agricultural tenure).

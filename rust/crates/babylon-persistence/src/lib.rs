@@ -29,6 +29,7 @@ mod checkpoint;
 mod checkpoint_reference;
 mod class_hours_keyframe;
 pub mod committed_tick_envelope;
+pub mod county_industries;
 mod county_producer;
 mod current_schema;
 pub mod economic_catalog;
@@ -91,14 +92,12 @@ pub mod runtime_session;
 mod semantic_batches;
 mod semantic_codec;
 mod semantic_vectors;
-mod spatial_reference_installer;
 pub mod spatial_reference_products;
 mod state_storage;
 mod storage_compression;
 mod stored_tick;
 mod territory_county_map;
 pub mod territory_storage;
-pub mod tick_commit_claim;
 
 pub use archive::*;
 pub use archive_foundation_grants::{
@@ -194,12 +193,6 @@ pub use runtime::{
 };
 
 pub use semantic_batches::SuccessfulEventBatchEmptyProof;
-pub use spatial_reference_installer::{
-    install_michigan_spatial_reference_products, SpatialReferenceInstallDisposition,
-    SpatialReferenceInstallError, SpatialReferenceInstallOperation, SpatialReferenceInstallReport,
-    SpatialReferenceRelation,
-};
-
 pub use territory_county_map::{
     extract_declared_territory_county_map, TerritoryCountyMapError, TerritoryCountyMapRow,
     TERRITORY_COUNTY_MAP_FIELD,

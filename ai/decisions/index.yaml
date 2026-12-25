@@ -1,3 +1,5 @@
+# FROZEN on 2026-12-24. Add nothing here: an ADR needs its own file and no entry.
+# Ask `python3 tools/decisions.py about <topic>`.
 meta:
   version: 1.136.0
   updated: '2026-12-19'
@@ -78,14 +80,43 @@ meta:
   # ADR395 = the dependencies' ways out when a maker is short, ADR403 = their food aid and pensions, ADR404 = food
   # stamps, ADR405 = goods go the way that costs least,
   # ADR470 = fuel by pipeline and to every place, ADR471 = what governments abroad pay and borrow,
-  # ADR473 = nobody lives where nobody was counted (PER-405).
+  # ADR472 = when a public office cuts pay, ADR473 = nobody lives where nobody was counted (PER-405),
+  # ADR474 = no raise at a loss (PER-385).
   # ADR465 = the whole game on a computer with 16 GB of memory (mainline).
+  # ADR450-459 = jails and prisons, claimed 2026-12-23.
+  # ADR467 = the stored world writes each name once (mainline).
+  # ADR468 = whose number a rule reads, and whole people (mainline).
 decisions:
+  ADR474_no_raise_at_a_loss:
+    title: A business that is losing money holds its pay, even when it cannot fill its hours
+    status: accepted
+    date: '2026-12-25'
+    file: ADR474_no_raise_at_a_loss.yaml
   ADR430_wayne_has_landlords_tenants_and_evictions:
     title: Wayne County has landlords, tenants and rent on the game's graph, a home is lost by the law's own steps, and tenants can organize and strike
     status: accepted
     date: '2026-12-23'
     file: ADR430_wayne_has_landlords_tenants_and_evictions.yaml
+  ADR433_rent_is_on_its_way_when_the_game_opens:
+    title: The game opens with the rent of the period before in the owners' hands, and a landlord's reserve is its own money
+    status: accepted
+    date: '2026-12-24'
+    file: ADR433_rent_is_on_its_way_when_the_game_opens.yaml
+  ADR434_the_engine_counts_what_a_rent_strike_takes:
+    title: The engine counts how many homes a rent strike takes to win, by playing it out, and the home screen says whose tenants to meet from the first turns
+    status: accepted
+    date: '2026-12-24'
+    file: ADR434_the_engine_counts_what_a_rent_strike_takes.yaml
+  ADR467_a_saved_world_writes_each_name_once:
+    title: A saved world writes each name once, so the game's graph takes under a sixth of the room it did and class rules and nation have space to grow
+    status: accepted
+    date: '2026-12-24'
+    file: ADR467_a_saved_world_writes_each_name_once.yaml
+  ADR468_a_rule_reads_whose_number_it_says_and_counts_whole_people:
+    title: A rule says whose number it reads inside a loop, an int field takes whole numbers alone, and nobody offers a question that no one may answer
+    status: accepted
+    date: '2026-12-24'
+    file: ADR468_a_rule_reads_whose_number_it_says_and_counts_whole_people.yaml
   ADR465_the_game_plays_on_a_sixteen_gigabyte_computer:
     title: The whole game plays on a computer with 16 GB of memory, so each part holds what it needs only while it works, and only one part at a time reads the world again
     status: accepted
@@ -101,6 +132,21 @@ decisions:
     status: accepted
     date: '2026-12-23'
     file: ADR409_a_shop_short_of_hands_uses_them_where_they_pay.yaml
+  ADR450_people_held_are_counted_once:
+    title: Jails and prisons are workplaces that public agencies hold, and everyone held is counted once as they come and go
+    status: accepted
+    date: '2026-12-23'
+    file: ADR450_people_held_are_counted_once.yaml
+  ADR451_half_inside_holds_and_support_outside_wins:
+    title: The people held rise when rising carries more of them through than serving time, half of them organized holds the prison, and winning also takes support outside
+    status: accepted
+    date: '2026-12-23'
+    file: ADR451_half_inside_holds_and_support_outside_wins.yaml
+  ADR452_the_members_hours_reach_a_prison:
+    title: A standing order sends the members' contact hours to the people held in one jail or prison or to their families, and what a household loses to prison joins homes and rent by counts
+    status: accepted
+    date: '2026-12-23'
+    file: ADR452_the_members_hours_reach_a_prison.yaml
   ADR407_a_unit_costs_no_more_than_one_household_has_for_the_good:
     title: In the adjusted economy an account that stands for many households bids as they do, so a shop's last few units cost what one household has for the good and not what a whole region has
     status: accepted
@@ -121,6 +167,11 @@ decisions:
     status: accepted
     date: '2026-12-24'
     file: ADR471_a_government_abroad_pays_its_own_prices_and_borrows_at_home.yaml
+  ADR472_a_public_office_cuts_pay_when_its_public_body_left_it_short:
+    title: A public office has no loss of its own to cut pay for; it cuts only where its public body paid less than its grants asked for
+    status: accepted
+    date: '2026-12-24'
+    file: ADR472_a_public_office_cuts_pay_when_its_public_body_left_it_short.yaml
   ADR470_fuel_goes_by_pipe_and_reaches_every_place:
     title: Fuel and ore go by pipeline and tanker as well as by rail and barge, and into a place none of those reaches they go as ordinary freight
     status: accepted
@@ -201,11 +252,41 @@ decisions:
     status: accepted
     date: '2026-12-23'
     file: ADR391_the_first_launch_fetches_city_pds_model.yaml
+  ADR440_farming_wears_the_soil:
+    title: Farms stand on land that somebody holds, working it harder than it can bear wears it out, part of that for good, and worn soil makes the same food take more hours
+    status: accepted
+    date: '2026-12-23'
+    file: ADR440_farming_wears_the_soil.yaml
+  ADR441_members_tend_common_land:
+    title: Members can tend common land, where an hour of theirs undoes the wear of an hour of farm work and grows food for neighbors who go without
+    status: accepted
+    date: '2026-12-23'
+    file: ADR441_members_tend_common_land.yaml
+  ADR392_a_rule_cuts_a_region_off:
+    title: A region abroad breaks away once its people live better with their own movement than by going along, and imperial rent falls with its goods
+    status: accepted
+    date: '2026-12-23'
+    file: ADR392_a_rule_cuts_a_region_off.yaml
   ADR410_the_game_is_played_on_the_organizers_table:
     title: Every screen is one table under one lamp, and each kind of card is made of its own material
     status: accepted
     date: '2026-12-23'
     file: ADR410_the_game_is_played_on_the_organizers_table.yaml
+  ADR521_three_counts_say_who_holds_the_county:
+    title: Three counts say who holds the organization's county, shown on the World map and changing nothing
+    status: accepted
+    date: '2026-12-24'
+    file: ADR521_three_counts_say_who_holds_the_county.yaml
+  ADR520_the_map_opens_a_state_and_goes_back:
+    title: The World map shows the country by state, a press opens a state by county, and one step leads back
+    status: accepted
+    date: '2026-12-24'
+    file: ADR520_the_map_opens_a_state_and_goes_back.yaml
+  ADR522_a_county_has_gates_to_every_other:
+    title: The class plate has a third side, where a county's money and goods go out through gates to every other place and a press on a gate leads there
+    status: accepted
+    date: '2026-12-24'
+    file: ADR522_a_county_has_gates_to_every_other.yaml
   ADR412_a_member_goes_by_a_party_name:
     title: A member of the organization goes by a party name made from its own identity, and the money map says what an account is and where
     status: accepted
@@ -216,11 +297,11 @@ decisions:
     status: accepted
     date: '2026-12-24'
     file: ADR411_a_line_opens_only_when_it_has_work_to_do.yaml
-  ADR392_a_rule_cuts_a_region_off:
-    title: A region abroad breaks away once its people live better with their own movement than by going along, and imperial rent falls with its goods
+  ADR500_the_other_side_of_the_class_plate:
+    title: The other side of the class plate shows where a county's people stand, who pulls them and who they work beside, and computes nothing of its own
     status: accepted
-    date: '2026-12-23'
-    file: ADR392_a_rule_cuts_a_region_off.yaml
+    date: '2026-12-24'
+    file: ADR500_the_other_side_of_the_class_plate.yaml
   ADR389_a_want_pays_at_most_twice_its_posted_cost:
     title: In the adjusted economy what a household spends on a comfort or a luxury grows as it gets dear, to twice its posted cost at most, so a market a little short is a little dear and does not take its buyers' spare money
     status: accepted

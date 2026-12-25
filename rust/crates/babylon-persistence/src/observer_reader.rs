@@ -2,14 +2,19 @@
 
 mod bills;
 mod class_graph;
+mod closing_view;
 mod company_decision;
+mod county_books;
 mod government;
 mod household;
 mod saved_readings;
 mod saved_view;
 mod site_procurement;
 mod tiers;
+mod view_parts;
 pub use bills::{AllBillsReading, BillStanding, SiteBillsReading};
+pub(crate) use closing_view::{ClosedView, ClosingPeriod, GameViews, ViewFounding};
+pub use county_books::CountyBooks;
 pub use household::{AgeCounts, HouseholdPeriodReport, HouseholdPopulationReport};
 pub use saved_readings::{FrameEvidence, SavedReadings, SiteReadings};
 pub use saved_view::{Keeper, SavedView, SavedViews, Wanted};
@@ -21,9 +26,10 @@ mod counties;
 
 pub use class_graph::{
     ClassBreakup, ClassLink, ClassLinkTarget, ClassNode, ClassOrientation, ClassRelation,
-    ClassSurvival, CountyClassGraph, MovementStanding, OtherOwners, OwnerNode, OwnersAggregate,
-    PublicClassGraph, PublicClassLink, PublicLinkTarget, SurvivalWeighing, WorkforceGroup,
-    WorkforceGroupKey, WorkplacePlacement, NAMED_OWNERS, PUBLIC_UNITS,
+    ClassSurvival, CountyClassGraph, HouseholdGroup, HouseholdTie, MovementStanding, OtherOwners,
+    OwnerNode, OwnersAggregate, PublicClassGraph, PublicClassLink, PublicLinkTarget,
+    SurvivalWeighing, WorkforceGroup, WorkforceGroupKey, WorkplacePlacement, NAMED_OWNERS,
+    PUBLIC_UNITS,
 };
 
 pub use company_decision::CompanyDecisionReport;

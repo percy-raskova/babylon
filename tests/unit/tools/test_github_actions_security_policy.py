@@ -70,6 +70,38 @@ def test_every_external_action_uses_a_documented_immutable_commit() -> None:
     assert violations == []
 
 
+_DECLARATION = re.compile(
+    r"""(?P<attributes>(?:^[ \t]*(?:\#\[.*\]|//.*)\n)*)
+        ^[ \t]*(?:(?:pub(?:\([^)]*\))?[ ])?mod[ ](?P<module>\w+);
+                |include!\("(?P<included>[^"]+)"\);)""",
+    re.MULTILINE | re.VERBOSE,
+)
+
+
+def test_every_rust_test_file_that_codeql_skips_is_built_for_tests_alone() -> None:
+    """A shipped module with a test file's name would leave the scan without a word."""
+    skipped = {path for path in ROOT.glob("rust/crates/**/*_tests.rs") if "tests" not in path.parts}
+    declared: dict[tuple[str, str], list[bool]] = {}
+    for source in ROOT.glob("rust/crates/**/*.rs"):
+        crate = source.relative_to(ROOT / "rust/crates").parts[0]
+        in_a_test = source in skipped or source.name == "tests.rs" or "tests" in source.parts
+        for found in _DECLARATION.finditer(source.read_text(encoding="utf-8")):
+            attributes = found["attributes"] or ""
+            path = re.search(r'path\s*=\s*"([^"]+)"', attributes)
+            name = found["included"] or (path[1] if path else f"{found['module']}.rs")
+            for_tests = re.search(r"cfg\((?:all\()?test\b", attributes) is not None
+            declared.setdefault((crate, Path(name).name), []).append(in_a_test or for_tests)
+    shipped = [
+        str(path.relative_to(ROOT))
+        for path in sorted(skipped)
+        if not all(
+            declared.get((path.relative_to(ROOT / "rust/crates").parts[0], path.name), [False])
+        )
+    ]
+    assert skipped
+    assert shipped == []
+
+
 def test_codeql_gates_main_and_scans_protected_branches_with_least_privilege() -> None:
     workflow = _workflow("codeql.yml")
     triggers = _triggers(workflow)
@@ -99,10 +131,10 @@ def test_codeql_gates_main_and_scans_protected_branches_with_least_privilege() -
     assert init["with"]["queries"] == "security-extended"
     assert "security-and-quality" not in str(init["with"])
     assert ignored_paths == [
-        ".design-sync",
         "design",
         "rust/**/tests/**",
         "rust/**/tests.rs",
+        "rust/**/*_tests.rs",
     ]
     assert "src/frontend" not in ignored_paths
     assert all(any(ROOT.glob(path)) for path in ignored_paths)

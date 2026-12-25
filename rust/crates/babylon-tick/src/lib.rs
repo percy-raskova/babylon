@@ -49,6 +49,7 @@ pub mod h3_runtime;
 pub mod hunger;
 pub mod kernel_slot;
 
+pub mod farmland;
 pub mod labour_access;
 pub mod material_replay;
 
@@ -60,10 +61,12 @@ pub mod material_world;
 
 pub mod pay_step_events;
 
+pub mod prisons;
 pub mod profit_rate;
 
 mod phase_order;
 
+mod rent_strike_count;
 pub mod replay_identity;
 
 pub mod replay_session;

@@ -184,6 +184,7 @@ pub(crate) fn availability(
                 view
             }
         }
+        Perspective if can_change_view(state) => Enabled,
         PreviousPeriod | NextPeriod | Live | Perspective => {
             let view = inspection_availability(state);
             if view != Enabled {
@@ -226,7 +227,26 @@ pub(crate) fn availability(
     }
 }
 
+/// Whether the player may change the view of an organizer's game although something is under way. While a turn closes
+/// both views still show the last one, so the player may look into the full view. The full view may take minutes to
+/// read, and the game is played from the other one, so the player may always go back.
+fn can_change_view(state: &ObserverSession) -> bool {
+    let full = state.context().perspective == crate::observer::Perspective::FullObserver;
+    state.organizer_enabled
+        && !state.quit_requested
+        && !state.lifecycle_pending()
+        && match state.phase {
+            SessionPhase::Loading => full,
+            SessionPhase::Ready | SessionPhase::Advancing => true,
+            _ => false,
+        }
+}
+
 /// How an organizer sees the whole economy: the known-only view shows no network of trades.
+/// The key of the full view, where a reading is missing.
+pub(crate) const FULL_VIEW_KEY: &str =
+    "Press K for the full view of this game, and K again for what your organization knows.";
+
 pub(crate) const FULL_VIEW_ROUTE: &str = "Your organization does not know the whole economy. Press K for the full view of this game, with every workplace, trade and money flow, and K again for what your organization knows.";
 
 /// The availability of a command that god mode cannot change: every command but the switch of
@@ -831,6 +851,34 @@ mod tests {
         state.organizer_enabled = true;
         state.key_view(Perspective::PlayerKnowledge);
         state
+    }
+
+    #[test]
+    fn an_organizer_may_change_the_view_while_a_turn_closes_and_leave_a_full_view_that_is_still_read(
+    ) {
+        let switch = |state: &ObserverSession| {
+            availability(ObserverCommand::Perspective, state, GodMode::On)
+        };
+        let mut state = organizer(3);
+        state.begin_advance().expect("the turn begins");
+        assert_eq!(switch(&state), ControlAvailability::Enabled);
+        assert_eq!(
+            availability(ObserverCommand::PreviousPeriod, &state, GodMode::On),
+            PENDING
+        );
+        state.set_perspective(Perspective::FullObserver);
+        assert_eq!(state.phase, SessionPhase::Loading);
+        assert_eq!(switch(&state), ControlAvailability::Enabled);
+        state.set_perspective(Perspective::PlayerKnowledge);
+        assert_ne!(
+            switch(&state),
+            ControlAvailability::Enabled,
+            "what the organization knows is read in a moment"
+        );
+        assert!(state.installed(&state.context()));
+        assert_eq!(switch(&state), ControlAvailability::Enabled);
+        state.fail("Lost connection".into());
+        assert_ne!(switch(&state), ControlAvailability::Enabled);
     }
 
     const FULL_VIEW_COMMANDS: [ObserverCommand; 3] = [

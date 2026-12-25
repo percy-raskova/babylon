@@ -41,6 +41,26 @@ struct Balance<'a> {
     example: Option<(&'a ProductionHouseholdAccount, u64)>,
 }
 
+/// What the households' food is counted in: parcels, where it is the game's own parcel.
+fn unit_words(unit: &str) -> &str {
+    if unit == "person-period food parcel" {
+        "parcels of food"
+    } else {
+        unit
+    }
+}
+
+fn groups(count: usize) -> String {
+    if count == 1 {
+        "One group of households".into()
+    } else {
+        format!(
+            "{} groups of households",
+            human_numbers::grouped(count as u128)
+        )
+    }
+}
+
 enum Food<'a> {
     Opening,
     Unavailable,
@@ -89,22 +109,24 @@ impl<'a> Food<'a> {
     }
     fn caption(&self, period: u64) -> String {
         match self {
-            Self::Opening => "Opening · food consumption begins in P1".into(),
-            Self::Unavailable => format!("P{period} · no household food reading here"),
+            Self::Opening => "Nobody has eaten yet: the first period comes next".into(),
+            Self::Unavailable => format!("Period {period}: we don't know how households here ate"),
             Self::Closed(balance) if balance.starved > 0 => format!(
-                "P{period} · {} died of hunger · {} of {} {} unmet",
+                "Period {period}: {} here died of hunger, and people went short of {} of the {} {} they needed",
                 people(balance.starved),
                 human_numbers::grouped(balance.unmet),
                 human_numbers::grouped(balance.required),
-                balance.unit
+                unit_words(balance.unit)
             ),
             Self::Closed(balance) if balance.unmet > 0 => format!(
-                "P{period} food shortage · {} of {} unmet · {}",
+                "Period {period}: people here went short of {} of the {} {} they needed",
                 human_numbers::grouped(balance.unmet),
                 human_numbers::grouped(balance.required),
-                balance.unit
+                unit_words(balance.unit)
             ),
-            Self::Closed(_) => format!("P{period} · no unmet food need recorded"),
+            Self::Closed(_) => {
+                format!("Period {period}: nobody here is known to have gone without food")
+            }
         }
     }
 
@@ -113,9 +135,9 @@ impl<'a> Food<'a> {
             return None;
         };
         Some(format!(
-            "{} resident cohorts · {}\n{} required · {} consumed · {} unmet\nPantry · {} opening · {} purchased · {} closing\nMaterial support · {} received · {} sent\nRegional cohorts include residents of other counties, shown at their hub.",
-            human_numbers::grouped(balance.cohorts as u128), balance.unit,
-            human_numbers::grouped(balance.required), human_numbers::grouped(balance.consumed),
+            "{}\nThey needed {} {}, ate {} and went without {}.\nIn the pantry: {} at first, {} bought, {} left.\nGifts: {} came in, {} went out.\nSome of these households live in other counties.",
+            groups(balance.cohorts),
+            human_numbers::grouped(balance.required), unit_words(balance.unit), human_numbers::grouped(balance.consumed),
             human_numbers::grouped(balance.unmet), human_numbers::grouped(balance.opening),
             human_numbers::grouped(balance.purchases), human_numbers::grouped(balance.closing),
             human_numbers::grouped(balance.gifts_in), human_numbers::grouped(balance.gifts_out),
@@ -290,23 +312,25 @@ impl<'a> FoodPanel<'a> {
             ));
         }
         if let Some((account, unmet)) = self.food.example() {
-            let id = account
-                .demand_principal_id
-                .get(..8)
-                .unwrap_or(&account.demand_principal_id);
             let households = match account.kind {
                 ProductionHouseholdKind::Ordinary => format!(
                     "{} households",
                     human_numbers::grouped(u128::from(account.household_count))
                 ),
-                ProductionHouseholdKind::CollectiveResidence => "Collective residence".into(),
+                ProductionHouseholdKind::CollectiveResidence => "a shared home".into(),
             };
-            panel.spawn(super::caption(format!("Largest food gap · {households} · {} residents at close · cohort {id}\n{} unmet",
-                human_numbers::grouped(u128::from(account.person_count)), human_numbers::grouped(u128::from(unmet))), theme::YELLOW));
+            panel.spawn(super::caption(
+                format!(
+                    "The worst off: {households}, {} people, who went without {}.",
+                    human_numbers::grouped(u128::from(account.person_count)),
+                    human_numbers::grouped(u128::from(unmet))
+                ),
+                theme::YELLOW,
+            ));
             if let Some(done) = &account.completed {
                 panel.spawn(super::caption(
                     format!(
-                        "Food order · {} requested · {} within budget · {} bought · {} expired",
+                        "They asked for {}, could pay for {} and bought {}. {} never came.",
                         human_numbers::grouped(u128::from(done.requested)),
                         human_numbers::grouped(u128::from(done.admitted)),
                         human_numbers::grouped(u128::from(done.fulfilled)),

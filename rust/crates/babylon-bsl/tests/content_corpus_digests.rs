@@ -127,10 +127,6 @@ const PINNED_DIGESTS: &[(&str, &str)] = &[
         "ccc325e7e91b8bbe0a0b904025b214c6138c6b2954263669c51b8581c93650a9",
     ),
     (
-        "metabolism.bsl",
-        "02e0ba2e2e3212cfbe99031689aa483ebd39fee881027a5a7594f73a03c45409",
-    ),
-    (
         "doctrine_adventurism.bsl",
         "f1aa5ff4971b15c5aa1e96e2e85bc5675b4e725cf8004ff67d3f5b255e73230c",
     ),
@@ -241,38 +237,6 @@ const PINNED_DIGESTS: &[(&str, &str)] = &[
     (
         "edge-write-lane-e2e.bscn",
         "81fd0c95579c372ff02a32b4c8bc15e46579b488ee8093b6248e14d974ff36d8",
-    ),
-    (
-        "metabolism-ceiling-conformance.bscn",
-        "5d4f068d1f75bf06d0b2794293d5a8fb586a147cd0822cc8389a2b13ce32bdab",
-    ),
-    (
-        "metabolism-ceiling-suppression-conformance.bscn",
-        "39363c07fff39a4010fc9d40aa326912ffca23bd074d9939512f850c0c1c6da8",
-    ),
-    (
-        "metabolism-conformance.bscn",
-        "6050080ce553ae5916fcdc8ef23f83acaac3b1ec341cecae93e8f2a6702b5972",
-    ),
-    (
-        "metabolism-entropy-high-conformance.bscn",
-        "683280c52018219d24f8014adcb394578a90988d969fff02b4a94da93716fc7e",
-    ),
-    (
-        "metabolism-entropy-low-conformance.bscn",
-        "e6f50d41629eaf17f1faa5937d2ea98d92c618816fbddec08d7de99cff2467ac",
-    ),
-    (
-        "metabolism-extreme-damage-conformance.bscn",
-        "b8454de24505a94a2f02ad24f212853ccb9281464f5d0537ac51fa305357090b",
-    ),
-    (
-        "metabolism-ratcheted-ceiling-conformance.bscn",
-        "98ae782c1126c0a7c49e6a0c64a1b380449bf9e3950e2b972d3f4554f45bd9cd",
-    ),
-    (
-        "metabolism-rounding-divergence-conformance.bscn",
-        "8567b51aa32064783e07350c17da8debfe1216f0972167649c69c54701f124f6",
     ),
     (
         "organization-practice-contract.bscn",

@@ -2,9 +2,9 @@
 
 use super::{
     ClassLink, ClassLinkTarget, ClassNode, ClassOrientation, ClassRelation, ClassSurvival,
-    CountyClassGraph, MovementStanding, ObserverEconomyError, OtherOwners, OwnerNode,
-    OwnersAggregate, PublicClassGraph, PublicClassLink, PublicLinkTarget, StoredBody,
-    StoredClassGraph, StoredHyperedge, StoredMember, SurvivalWeighing, WorkforceGroup,
+    CountyClassGraph, HouseholdGroup, HouseholdTie, MovementStanding, ObserverEconomyError,
+    OtherOwners, OwnerNode, OwnersAggregate, PublicClassGraph, PublicClassLink, PublicLinkTarget,
+    StoredBody, StoredClassGraph, StoredHyperedge, StoredMember, SurvivalWeighing, WorkforceGroup,
     WorkforceGroupKey, WorkplacePlacement,
 };
 use babylon_kernel::economic_identity::EconomicFunction;
@@ -25,7 +25,12 @@ fn values(fields: &[(&str, f64)]) -> BTreeMap<String, u64> {
 }
 
 /// The membership fields that are money, which stand on the exact lane in micro-units.
-const MONEY: [&str; 3] = ["class/income", "workforce/wages", "owners/distributions"];
+const MONEY: [&str; 4] = [
+    "class/income",
+    "class/rent-share",
+    "workforce/wages",
+    "owners/distributions",
+];
 
 /// A stored membership: its money on the exact lane and its other amounts as binary64 bits.
 fn member(name: &str, fields: &[(&str, f64)]) -> StoredMember {
@@ -1067,4 +1072,132 @@ fn the_public_reading_withholds_what_the_households_weighed() {
     let public =
         super::aggregate_public(wayne(), &rows, &workplaces()).expect("the stored rows are whole");
     assert!(public.classes.iter().all(|class| class.survival.is_none()));
+}
+
+/// Every membership of `name` takes this rent share, as the orientation writes it.
+fn with_rent_shares(mut stored: StoredClassGraph, shares: &[(&str, i128)]) -> StoredClassGraph {
+    for edge in &mut stored.classes {
+        for member in &mut edge.members {
+            if let Some((_, share)) = shares.iter().find(|(name, _)| *name == member.name) {
+                member.money.insert("class/rent-share".to_owned(), *share);
+            }
+        }
+    }
+    stored
+}
+
+#[test]
+fn a_household_group_gathers_what_it_shows_in_every_class() {
+    let graph = read();
+    assert_eq!(
+        graph.groups,
+        vec![
+            HouseholdGroup {
+                name: "h1".to_owned(),
+                budget: None,
+                classes: vec![(ClassRelation::Proletariat, 10)],
+                orientation: ClassOrientation {
+                    unread: 10,
+                    ..ClassOrientation::default()
+                },
+                hours: 400,
+                wages_micros: 5_000_000,
+                hours_commanded_micros: 3_000_000,
+                rent_share_micros: None,
+                transfers_micros: 0,
+            },
+            HouseholdGroup {
+                name: "h2".to_owned(),
+                budget: None,
+                classes: vec![(ClassRelation::Proletariat, 4), (ClassRelation::Lumpen, 1)],
+                orientation: ClassOrientation {
+                    unread: 5,
+                    ..ClassOrientation::default()
+                },
+                hours: 100,
+                wages_micros: 2_000_000,
+                hours_commanded_micros: 0,
+                rent_share_micros: None,
+                transfers_micros: 0,
+            },
+            HouseholdGroup {
+                name: "h3".to_owned(),
+                budget: None,
+                classes: vec![(ClassRelation::LabourAristocracy, 2)],
+                orientation: ClassOrientation {
+                    unread: 2,
+                    ..ClassOrientation::default()
+                },
+                hours: 80,
+                wages_micros: 9_000_000,
+                hours_commanded_micros: 90_000_000,
+                rent_share_micros: None,
+                transfers_micros: 0,
+            },
+        ],
+        "in name order; what an owner is paid is no wage"
+    );
+}
+
+#[test]
+fn the_groups_persons_and_hours_add_up_to_the_classes() {
+    let graph = read();
+    let persons: u64 = graph
+        .groups
+        .iter()
+        .flat_map(|group| group.classes.iter().map(|(_, persons)| persons))
+        .sum();
+    let hours: u64 = graph.groups.iter().map(|group| group.hours).sum();
+    assert_eq!(
+        persons,
+        graph.classes.iter().map(|class| class.persons).sum::<u64>()
+    );
+    assert_eq!(
+        hours,
+        graph.classes.iter().map(|class| class.hours).sum::<u64>()
+    );
+}
+
+#[test]
+fn a_household_group_reads_its_one_rent_share_and_its_public_transfers() {
+    let mut stored = with_rent_shares(stored(), &[("h1", 7), ("h2", 8), ("h3", 9)]);
+    let revenue = stored
+        .classes
+        .iter_mut()
+        .find(|edge| edge.local_name.ends_with("public-revenue"))
+        .expect("six classes");
+    revenue.members[1]
+        .money
+        .insert("class/income".to_owned(), 11);
+    let graph =
+        super::aggregate(wayne(), &stored, &workplaces()).expect("the stored rows are whole");
+    let shares: Vec<_> = graph
+        .groups
+        .iter()
+        .map(|group| (group.rent_share_micros, group.transfers_micros))
+        .collect();
+    assert_eq!(shares, [(Some(7), 0), (Some(8), 11), (Some(9), 0)]);
+}
+
+#[test]
+fn a_household_group_with_two_rent_shares_refuses_the_reading() {
+    let mut stored = with_rent_shares(stored(), &[("h1", 7), ("h2", 8), ("h3", 9)]);
+    stored.classes[2].members[0]
+        .money
+        .insert("class/rent-share".to_owned(), 6);
+    assert!(super::aggregate(wayne(), &stored, &workplaces()).is_err());
+}
+
+#[test]
+fn two_groups_are_tied_by_the_workplaces_where_both_work() {
+    assert_eq!(
+        read().ties,
+        vec![HouseholdTie {
+            first: "h1".to_owned(),
+            second: "h2".to_owned(),
+            workplaces: 1,
+            workers: (8, 2),
+        }],
+        "h2 alone is at the ghost, and nobody at the idle place works"
+    );
 }

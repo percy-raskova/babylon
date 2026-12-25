@@ -11,7 +11,9 @@ pub use engagement::*;
 
 mod aid;
 mod campaign;
+mod prison_work;
 pub use campaign::*;
+pub use prison_work::*;
 mod doctrine;
 pub use doctrine::*;
 mod hearing;
@@ -57,9 +59,9 @@ mod types;
 
 pub use types::{
     OrganizerAgreement, OrganizerAllocation, OrganizerChoice, OrganizerCommand,
-    OrganizerCommitment, OrganizerConfig, OrganizerContactProduct, OrganizerContribution,
-    OrganizerCountyWorkplace, OrganizerDuesTerms, OrganizerEngagement, OrganizerError,
-    OrganizerHouseholdBinding, OrganizerInquiry, OrganizerInvestigatedWorkplace,
+    OrganizerCommitment, OrganizerCommonLand, OrganizerConfig, OrganizerContactProduct,
+    OrganizerContribution, OrganizerCountyWorkplace, OrganizerDuesTerms, OrganizerEngagement,
+    OrganizerError, OrganizerHouseholdBinding, OrganizerInquiry, OrganizerInvestigatedWorkplace,
     OrganizerLearnedAuthority, OrganizerMaterialSupport, OrganizerObservation, OrganizerOutcome,
     OrganizerParticipant, OrganizerPartner, OrganizerPartnerPolicy, OrganizerPartnerResponse,
     OrganizerPauseReason, OrganizerPayCut, OrganizerPayCuts, OrganizerPeriodJournal,

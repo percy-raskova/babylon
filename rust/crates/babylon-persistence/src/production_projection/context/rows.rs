@@ -4,7 +4,6 @@ use super::super::metadata::Metadata;
 use super::super::ProductionProjectionError;
 
 use crate::economic_catalog::{EconomicProjectionView, EconomicSiteSource, EconomicSourceView};
-use crate::economic_content::EconomicContentAdmission;
 use crate::michigan_material::MichiganOwnerSource;
 use crate::observer_reader::ObserverVisibility;
 use crate::production_observation::{
@@ -28,7 +27,7 @@ pub(in crate::production_projection) type ContextRows =
     (Vec<ObservedSectorContext>, Vec<DesignedProcessAttribution>);
 
 pub(crate) fn attach_observed_context(
-    admitted: &EconomicContentAdmission,
+    view: EconomicProjectionView<'_>,
     visibility: ObserverVisibility,
     snapshot: &mut ProductionSnapshot,
 ) -> Result<()> {
@@ -38,7 +37,6 @@ pub(crate) fn attach_observed_context(
         snapshot.process_attributions.clear();
         return Ok(());
     }
-    let view = admitted.view();
     let (contexts, links, national) = match view.sources {
         EconomicSourceView::MichiganControl { .. } => {
             let (c, l) = context_rows(view, snapshot)?;

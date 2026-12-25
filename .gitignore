@@ -189,36 +189,25 @@ node_modules
 # here so the repo-hygiene gate sees the same ignore set locally and in CI)
 .superpowers/
 # Understand-Anything plugin output (regenerate with /understand; a stale copy was
-# tracked through Git LFS until PER-339). Its .understandignore config stays tracked.
-/.understand-anything/*.json
+# tracked through Git LFS until PER-339).
+/.understand-anything/
 
 # One-off tool dumps (regenerable; were briefly tracked pre-Program-14)
 pytest_out.txt
 ast_usages.txt
 /kimi-debug-session_*.zip
 
-# Claude's scratch space (ai/ tree is Claude-owned; scratch contents are ephemeral)
-ai/scratch/*
-!ai/scratch/README.md
+# An agent's scratch space
+ai/scratch/
 # Local knowledge-tool state and Percy's private research inbox.
 /ai/.obsidian/
 /ai/_inbox/phil-neel/
 
-# ai/_inbox is the owner's drop-zone (parsed items → ai/_inbox/archive/). Keep the
-# text notes tracked, but babylon_books/ is 555 MB of reference PDFs — never commit it.
+# 555 MB of reference books. Never commit them.
 ai/_inbox/babylon_books/
 
 dev_harness.png
 test_hang.py
-
-# design-sync (claude.ai/design converter) — staged scripts, build output,
-# machine state. The durable set (.design-sync/{config.json,NOTES.md,
-# conventions.md,fonts.css,previews/,overrides/}) IS committed.
-.ds-sync/
-ds-bundle/
-.design-sync/.cache/
-.design-sync/learnings/
-.design-sync/node_modules
 
 # Deployment secrets (NEVER commit)
 # deploy/ was extracted to the infra/ subrepo (program-20, ADR071). These
@@ -257,3 +246,6 @@ snapshot_report.html
 /rust/target.nix-retired-20260904/
 # Dedicated reference-data interpreter and venv (ADR252).
 /.cache/babylon/
+
+# Built from ai/decisions by tools/decisions.py
+/.cache/

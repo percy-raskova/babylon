@@ -323,6 +323,54 @@ pub const GOVERNED_RULE_ATTRIBUTIONS: &[GovernedRuleAttribution] = &[
         date: "2026-12-23",
         adr: "ADR394",
     },
+    GovernedRuleAttribution {
+        rule_id: "control-ratio/measured",
+        role: RuleRole::Mechanic,
+        evidence: EvidenceClass::Derived,
+        owner: "Director",
+        date: "2026-12-23",
+        adr: "ADR450",
+    },
+    GovernedRuleAttribution {
+        rule_id: "control-ratio/prison-p1-doors",
+        role: RuleRole::Mechanic,
+        evidence: EvidenceClass::Designed,
+        owner: "Director",
+        date: "2026-12-23",
+        adr: "ADR450",
+    },
+    GovernedRuleAttribution {
+        rule_id: "control-ratio/prison-p2-custody",
+        role: RuleRole::Mechanic,
+        evidence: EvidenceClass::Designed,
+        owner: "Director",
+        date: "2026-12-23",
+        adr: "ADR450",
+    },
+    GovernedRuleAttribution {
+        rule_id: "control-ratio/prison-p3-organizing",
+        role: RuleRole::Mechanic,
+        evidence: EvidenceClass::Designed,
+        owner: "Director",
+        date: "2026-12-23",
+        adr: "ADR451",
+    },
+    GovernedRuleAttribution {
+        rule_id: "control-ratio/prison-p4-rising",
+        role: RuleRole::Mechanic,
+        evidence: EvidenceClass::Designed,
+        owner: "Director",
+        date: "2026-12-23",
+        adr: "ADR451",
+    },
+    GovernedRuleAttribution {
+        rule_id: "control-ratio/prison-p5-ending",
+        role: RuleRole::Mechanic,
+        evidence: EvidenceClass::Designed,
+        owner: "Director",
+        date: "2026-12-23",
+        adr: "ADR451",
+    },
     governed_attribution("decomposition/p01-la-census", RuleRole::Mechanic),
     governed_attribution("decomposition/p02-superwage-warning", RuleRole::Mechanic),
     governed_attribution("decomposition/p03-trigger", RuleRole::Mechanic),
@@ -426,7 +474,22 @@ pub const GOVERNED_RULE_ATTRIBUTIONS: &[GovernedRuleAttribution] = &[
         date: "2026-09-12",
         adr: "ADR261",
     },
-    governed_attribution("metabolism/biocapacity-update", RuleRole::Mechanic),
+    GovernedRuleAttribution {
+        rule_id: "metabolism/soil",
+        role: RuleRole::Mechanic,
+        evidence: EvidenceClass::Designed,
+        owner: "Director",
+        date: "2026-12-23",
+        adr: "ADR440",
+    },
+    GovernedRuleAttribution {
+        rule_id: "metabolism/worked",
+        role: RuleRole::Mechanic,
+        evidence: EvidenceClass::Derived,
+        owner: "Director",
+        date: "2026-12-23",
+        adr: "ADR440",
+    },
     GovernedRuleAttribution {
         rule_id: "organizer/organizer-practice",
         role: RuleRole::Intent,
@@ -1900,13 +1963,13 @@ mod tests {
 
     #[test]
     fn governed_attribution_rows_carry_the_required_provenance() {
-        assert_eq!(GOVERNED_RULE_ATTRIBUTIONS.len(), 38);
+        assert_eq!(GOVERNED_RULE_ATTRIBUTIONS.len(), 44);
         assert_eq!(
             GOVERNED_RULE_ATTRIBUTIONS
                 .iter()
                 .filter(|row| row.role == RuleRole::Mechanic)
                 .count(),
-            32
+            38
         );
         assert_eq!(
             GOVERNED_RULE_ATTRIBUTIONS
@@ -1944,6 +2007,15 @@ mod tests {
                 }
                 "company/portfolio-evidence" => (EvidenceClass::Derived, "2026-11-14", "ADR297"),
                 "company/portfolio-investment" => (EvidenceClass::Designed, "2026-11-14", "ADR297"),
+                "control-ratio/measured" => (EvidenceClass::Derived, "2026-12-23", "ADR450"),
+                "control-ratio/prison-p1-doors" | "control-ratio/prison-p2-custody" => {
+                    (EvidenceClass::Designed, "2026-12-23", "ADR450")
+                }
+                "control-ratio/prison-p3-organizing"
+                | "control-ratio/prison-p4-rising"
+                | "control-ratio/prison-p5-ending" => {
+                    (EvidenceClass::Designed, "2026-12-23", "ADR451")
+                }
                 "g4-workforce-staffing" => (EvidenceClass::Designed, "2026-09-05", "ADR255"),
                 "homes/period" => (EvidenceClass::Derived, "2026-12-23", "ADR430"),
                 "landlord/asking-rent"
@@ -1957,6 +2029,8 @@ mod tests {
                 }
                 "imperial-rent/shipped" => (EvidenceClass::Derived, "2026-12-17", "ADR392"),
                 "material/period" => (EvidenceClass::Designed, "2026-09-12", "ADR261"),
+                "metabolism/soil" => (EvidenceClass::Designed, "2026-12-23", "ADR440"),
+                "metabolism/worked" => (EvidenceClass::Derived, "2026-12-23", "ADR440"),
                 "organizer/organizer-practice" | "organizer/organizer-products" => {
                     (EvidenceClass::Designed, "2026-09-13", "ADR262")
                 }

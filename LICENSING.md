@@ -41,10 +41,6 @@ This section covers source, configuration, and docs-as-code:
 - `tests/`, `tools/`, `scripts/`, `docs/` (the reStructuredText/Markdown
   sources, not any rendered build output), `data-artifacts.yaml`,
   `data-catalog.yaml`, and project TOML/YAML configuration.
-- `.design-sync/**` (the project's own design-sync tooling and generated
-  previews) — **except** the one vendored binary described below.
-- `design/mockups/**` and `design/ui_kits/webapp_v2/` (JSX/HTML/CSS/MD/JSON
-  markup and code) — **except** the one binary image described below.
 <!-- vale on -->
 
 ## CC0-1.0 (shipped audio estates)
@@ -77,9 +73,6 @@ for these two themes; the separate CC0 audio estates above retain their licenses
 
 <!-- vale off -->
 <!-- Exact third-party path and license identifiers. -->
-- `.design-sync/fonts-nerd/iosevka-nerd-mono.woff` — Iosevka Nerd Font,
-  ships under its own upstream license (SIL OFL 1.1). This repository does
-  not hold copyright over this file and does not relicense it AGPL or CC0.
 - `rust/crates/babylon-client/wiki-content/counties-wikipedia/` — county
   background text adapted from the English Wikipedia, CC BY-SA 4.0. Its
   `LICENSE.md` states the source, the changes and the share-alike term;
@@ -94,22 +87,11 @@ disposition does not have a ruling. This explicit list prevents an "AGPL by defa
 <!-- vale off -->
 <!-- Exact unresolved paths and historical provenance notes. -->
 - **`assets/music/`** (legacy: `crisis/`, `fascist/`, `revolutionary/`
-  suites, with legacy
-  generators now in `tools/audio/music/legacy/`). Predates the CC0 estates by about seven
+  suites). Predates the CC0 estates by about seven
   months and was never folded into ADR152/ADR153's CC0 dedication.
   Believed to be original project composition (same generator-script
   authorship pattern as the later CC0 estates) but unconfirmed — pending
   Director sign-off.
-- **`assets/images/generated-image-cover-art-1769575216094.jpg`** —
-  filename pattern suggests AI-image-tool output of unstated provenance;
-  pending Director confirmation of tool/ToS before any license is applied.
-- **`design/ui_kits/webapp_v2/assets/cover-art.jpg`** — same open question
-  as the item above; unclear whether it is the same asset relocated or a
-  distinct file.
-- **`docs/examples/ck-intrigue-1.png`, `-2.png`, `-3.png`** — unreferenced
-  anywhere in `docs/`; filenames suggest third-party reference screenshots
-  (not Babylon's copyright to license either way). Pending a Director
-  decision to delete or keep with an explicit third-party/fair-use note.
 - **Reference/data estates** (`src/babylon/data/reference/*.csv`, the built
   `data/sqlite/marxist-data-3NF.sqlite`) derived from Census ACS, BEA, BLS
   QCEW, LODES, IRS SOI, and similar sources. Out of scope for this split —

@@ -91,14 +91,19 @@ WITH windows(first_tick,last_tick,comparison) AS (
     LEFT JOIN dimensions r ON (r.resolve_tick,r.node_ordinal)=(m.resolve_tick,m.destination_node)
     -- These releases occurred at the household, site, or consumer process in the
     -- physical receipt. Transport losses and untracked final-demand deliveries
-    -- do not identify the destination from the source principal.
+    -- do not identify the destination from the source principal. The lines are the
+    -- losses that LOSSES in babylon-recorded-labor puts at their source, and a test
+    -- holds the two lists to each other.
     CROSS JOIN LATERAL (SELECT r.kind='sink' AND (r.purpose,l.kind,m.receipt_family) IN (
         ('household_consumption','household_stock','household_consumption'),
+        ('household_consumption','site_stock','local_fulfillments'),
+        ('household_consumption','work','handling'),
         ('household_service_use','household_stock','household_services'),
         ('household_service_use','household_stock','service_performance'),
         ('unallocated_service_expiry','site_stock','service_outputs'),
         ('unused_service_expiry','household_stock','service_performance'),
         ('unused_service_expiry','site_stock','service_performance'),
+        ('unused_service_expiry','equipment','equipment_wear'),
         ('maintenance_expiry','maintenance','maintenance')
     ) AS at_source) local_use
     -- Place only the geographic endpoint. The sink still has its recorded node

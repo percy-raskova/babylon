@@ -83,6 +83,7 @@ use crate::PlaceStaffing;
 use crate::PlaceStaffingError;
 use crate::PoolMembers;
 use crate::PriceReceipt;
+use crate::ProcessGround;
 use crate::ProcurementReceipt;
 use crate::ProductionPlanReceipt;
 use crate::ProductionReceipt;
@@ -969,8 +970,11 @@ impl ClosedMaterialPeriod {
             let withheld = crate::orders::withheld_by_site(&self.transition.orders)?;
             staffed.pay_steps = crate::adjustment::employers_decide(
                 economy,
-                self.closing_period(),
-                &self.transition.income,
+                crate::adjustment::ClosedPeriod {
+                    period: self.closing_period(),
+                    income: &self.transition.income,
+                    public_budgets: &self.transition.public_budgets,
+                },
                 &withheld,
                 contracted,
                 &staffed,
@@ -1977,6 +1981,49 @@ struct SupportClose {
     due: DueFreightReceipts,
 }
 
+/// What each merchant's crews will be owed for the hours it asks of them in the next period, where the game hires
+/// them.
+fn handling_bills(
+    catalog: &MaterialCatalog,
+    state: &MaterialCircuitState,
+    wanted: Wanted<'_>,
+    dispatches: &[RoutedDispatchReceipt],
+    outbound: &OutboundReceipts,
+) -> Result<BTreeMap<SiteId, i128>, MaterialCircuitError> {
+    if !crate::recurring::crews::asked_for(catalog) {
+        return Ok(BTreeMap::new());
+    }
+    let hours = crate::recurring::firms::merchant_hours(
+        catalog,
+        state,
+        wanted,
+        dispatches,
+        (&outbound.local_transfers, &outbound.local_fulfillments),
+        &BTreeMap::new(),
+        state
+            .period
+            .checked_add(1)
+            .ok_or(MaterialCircuitError::Arithmetic)?,
+    )?;
+    crate::recurring::crews::wage_bills(state, &hours.asked)
+}
+
+/// The ground each process works next (ADR440), taken up once the period's work is done on the ground it was
+/// planned on; every plan from here on reads the next one's.
+fn take_up_grounds(
+    catalog: &MaterialCatalog,
+    state: &mut MaterialCircuitState,
+    grounds: Option<&[ProcessGround]>,
+) -> Result<(), MaterialCircuitError> {
+    if let Some(grounds) = grounds {
+        let equipment = &mut state.capacity_reservations.equipment;
+        equipment.grounds = grounds.to_vec();
+        crate::ground::canonicalize(equipment);
+        crate::ground::validate(catalog, equipment)?;
+    }
+    Ok(())
+}
+
 fn close_support_parts(
     catalog: &MaterialCatalog,
     opening: &MaterialCircuitState,
@@ -1984,7 +2031,7 @@ fn close_support_parts(
     portfolios: &mut CompanyInvestment,
     orders: Option<&PeriodOrders>,
 ) -> Result<SupportClose, MaterialCircuitError> {
-    let (aid_inputs, collection_inputs, agency_inputs, food_aid, homes, limits) = support;
+    let (aid_inputs, collection_inputs, agency_inputs, food_aid, homes, limits, grounds) = support;
     crate::agency_attendance::validate_input(catalog, opening, agency_inputs)?;
     let close = begin_close(catalog, opening)?;
     let (mut state, mut costs) = (close.state, close.costs);
@@ -2007,6 +2054,7 @@ fn close_support_parts(
         orders,
         homes,
     )?;
+    take_up_grounds(catalog, &mut state, grounds)?;
     let (mut outbound, procurement) = dispatch_and_replenish(
         MaterialContext {
             catalog,
@@ -2030,28 +2078,20 @@ fn close_support_parts(
         outbound.local_fulfillments = fulfillments;
         outbound.handling.extend(sale.handling);
     }
-    let handling = if crate::recurring::crews::asked_for(catalog) {
-        let hours = crate::recurring::firms::merchant_hours(
-            catalog,
-            &state,
-            Wanted {
-                demand: &funded.household_demand,
-                markets: &funded.markets,
-                services: &funded.services.markets,
-                procurement: &procurement,
-            },
-            &dispatches,
-            (&outbound.local_transfers, &outbound.local_fulfillments),
-            &BTreeMap::new(),
-            state
-                .period
-                .checked_add(1)
-                .ok_or(MaterialCircuitError::Arithmetic)?,
-        )?;
-        crate::recurring::crews::wage_bills(&state, &hours.asked)?
-    } else {
-        BTreeMap::new()
-    };
+    let handling = handling_bills(
+        catalog,
+        &state,
+        Wanted {
+            demand: &funded.household_demand,
+            markets: &funded.markets,
+            services: &funded.services.markets,
+            procurement: &procurement,
+        },
+        &dispatches,
+        &outbound,
+    )?;
+    let grown = crate::orders::share_harvests(catalog, &mut state, orders)?;
+    funded.orders.extend(grown);
     let (households, collections) = close_household_finance(
         MaterialContext {
             catalog,
@@ -2124,7 +2164,15 @@ pub fn close_material_period_with_portfolios(
     close_with_rules(
         catalog,
         opening,
-        (aid_inputs, collection_inputs, agency_inputs, &[], None, &[]),
+        (
+            aid_inputs,
+            collection_inputs,
+            agency_inputs,
+            &[],
+            None,
+            &[],
+            None,
+        ),
         (previous, selections),
         None,
         None,
@@ -2146,7 +2194,7 @@ pub fn close_material_period_with_standing(
     close_with_rules(
         catalog,
         opening,
-        (&[], &[], &[], &[], None, &[]),
+        (&[], &[], &[], &[], None, &[], None),
         (None, &[]),
         Some(standing),
         None,
@@ -2172,7 +2220,7 @@ pub fn close_material_period_with_orders(
     let mut closed = close_with_rules(
         catalog,
         opening,
-        (&[], &[], &[], &[], None, &[]),
+        (&[], &[], &[], &[], None, &[], None),
         (None, &[]),
         standing,
         Some(orders),
@@ -2206,6 +2254,8 @@ pub struct PeriodCloseInputs<'a> {
     pub food_aid: &'a [FoodAidClaim],
     /// The shared corridors that carry less than their installed supply this period, each with its grams.
     pub limits: &'a [SharedCapacitySupply],
+    /// The ground each process works from the next period on (ADR440); `None` leaves the opening's.
+    pub grounds: Option<&'a [ProcessGround]>,
 }
 
 impl PeriodCloseInputs<'_> {
@@ -2223,6 +2273,7 @@ impl PeriodCloseInputs<'_> {
             starved: &[],
             food_aid: &[],
             limits: &[],
+            grounds: None,
         }
     }
 }
@@ -2236,6 +2287,7 @@ impl<'a> PeriodCloseInputs<'a> {
             self.food_aid,
             self.homes,
             self.limits,
+            self.grounds,
         )
     }
 }
@@ -2298,8 +2350,8 @@ pub fn close_material_period_with_ordered_inputs(
     Ok(closed)
 }
 
-/// The inputs of the support closes (aid, collections, agency attendance, food aid and the homes), and the limits on shared
-/// corridors.
+/// The inputs of the support closes (aid, collections, agency attendance, food aid and the homes), the limits on
+/// shared corridors and the ground each process works next.
 type SupportInputs<'a> = (
     &'a [AidResolveInput],
     &'a [CollectionResolveInput],
@@ -2307,6 +2359,7 @@ type SupportInputs<'a> = (
     &'a [FoodAidClaim],
     Option<&'a HomesBook>,
     &'a [SharedCapacitySupply],
+    Option<&'a [ProcessGround]>,
 );
 
 /// The close, whatever the entry: the rules' memory, when the entry has one, rides on the closed period.

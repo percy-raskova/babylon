@@ -4,15 +4,20 @@ use super::national::NationalSources;
 use super::{EconomicCatalogError, EconomicHouseholdSeed, EconomicOpening};
 use crate::national_economy::companies::CompanyCapture;
 use crate::national_economy::homes::HomesOpening;
-use crate::national_economy::{GameAbroadPolitics, NationalAidCapture, NationalSupportClaimant};
+use crate::national_economy::{
+    self, GameAbroadPolitics, NationalAidCapture, NationalSupportClaimant,
+};
 use babylon_bsl::scenario_seed::{
     EdgeSeed, GraphSeed, HyperedgeSeed, MemberSeed, NodeSeed, SeedAttribute, SeedValue,
 };
 use babylon_graph::stable_element::StableElementKey;
 use babylon_kernel::economic_location::{EconomicLocation, ForeignCounterpart};
+use babylon_material_circuit::technique::FACTOR_ONE_PPB;
+use babylon_material_circuit::CommodityKind;
 use babylon_practice_contract::CityPdConfig;
 use babylon_practice_contract::OrganizerConfig;
 use babylon_tick::company_graph;
+use babylon_tick::farmland;
 use babylon_tick::hunger;
 use babylon_tick::labour_access::{self, Holder};
 use babylon_tick::material_staffing::STANDING_FIELDS;
@@ -20,7 +25,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::result::Result as StdResult;
 
 type Result<T> = StdResult<T, EconomicCatalogError>;
-fn attribute(field: &str, value: u64) -> Result<SeedAttribute> {
+pub(super) fn attribute(field: &str, value: u64) -> Result<SeedAttribute> {
     Ok(SeedAttribute {
         field: field.to_owned(),
         value: SeedValue::Integer(
@@ -39,7 +44,7 @@ pub(super) fn local<'a>(scope: &str, key: &'a StableElementKey) -> Result<&'a st
         _ => Err(EconomicCatalogError::Identity),
     }
 }
-fn node(
+pub(super) fn node(
     scope: &str,
     key: &StableElementKey,
     kind: &str,
@@ -168,6 +173,152 @@ fn region_nodes(
     Ok(nodes)
 }
 
+/// Each place's farmland (ADR440) with the farms that hold it: the workplaces there that make food. They hold its
+/// acres as they were planned to share its harvest, the odd acres going to the largest remainders.
+fn land_rows(
+    scope: &str,
+    opening: &EconomicOpening,
+    sources: &NationalSources,
+) -> Result<(Vec<NodeSeed>, Vec<HyperedgeSeed>)> {
+    let Some(land) = &sources.land else {
+        return Ok((Vec::new(), Vec::new()));
+    };
+    let food = national_economy::commodity_good_id("food");
+    let grown = opening
+        .recipes
+        .iter()
+        .filter(|recipe| recipe.output.good_id == food);
+    let recipes: BTreeMap<_, _> = grown
+        .map(|recipe| {
+            let hours = recipe
+                .labor
+                .as_ref()
+                .map_or(0, |labor| labor.hours_per_batch);
+            (recipe.id, hours)
+        })
+        .collect();
+    let hand_yield = opening
+        .commodities
+        .iter()
+        .find(|row| row.good_id == food)
+        .and_then(|row| match row.kind {
+            CommodityKind::Storable { grams_per_unit } => Some(grams_per_unit),
+            CommodityKind::PeriodService { .. } => None,
+        })
+        .and_then(|grams| (u64::from(land.hand_grams_per_hour) * 1_000_000).checked_div(grams))
+        .ok_or(EconomicCatalogError::Opening("the weight of food"))?;
+    let mut farms: BTreeMap<u64, Vec<(&StableElementKey, u64)>> = BTreeMap::new();
+    let mut work: BTreeMap<u64, u64> = BTreeMap::new();
+    for site in &opening.sites {
+        let mut batches = 0;
+        let mut hours = 0;
+        for process in &site.processes {
+            if let Some(per_batch) = recipes.get(&process.recipe) {
+                batches += process.planned_batches;
+                hours += process.planned_batches * per_batch;
+            }
+        }
+        let code = farmland::land_code(site.location).filter(|code| land.places.contains_key(code));
+        if let Some(code) = code.filter(|_| batches > 0) {
+            farms
+                .entry(code)
+                .or_default()
+                .push((&site.subject, batches));
+            *work.entry(code).or_default() += hours;
+        }
+    }
+    let mut nodes = Vec::new();
+    let mut hyperedges = Vec::new();
+    for (code, farms) in farms {
+        let place = land.places[&code];
+        let batches: Vec<_> = farms.iter().map(|(_, batches)| *batches).collect();
+        let key = farmland::land_key(scope, code);
+        let one = FACTOR_ONE_PPB;
+        nodes.push(node(
+            scope,
+            &key,
+            farmland::LAND,
+            vec![
+                attribute(farmland::CODE, code)?,
+                attribute(farmland::ACRES, place.acres)?,
+                attribute(farmland::OPEN_WEAR, place.open_wear_ppm)?,
+                attribute(farmland::FORMED_POUNDS, place.formed_pounds)?,
+                attribute(farmland::FARM_SHARE_BPS, land.farm_share_bps.into())?,
+                attribute(farmland::PACE, land.pace_ppb.into())?,
+                attribute(farmland::YIELD_LOSS_BPS, land.yield_loss_bps.into())?,
+                attribute(farmland::SOIL, one)?,
+                attribute(farmland::HOURS_FACTOR, one)?,
+                attribute(farmland::TONS_LOST, 0)?,
+                attribute(farmland::TONS_LOST_FOR_OTHERS, 0)?,
+                attribute(farmland::OPEN_BATCHES, batches.iter().sum())?,
+                attribute(farmland::BATCHES, 0)?,
+                attribute(farmland::MADE, 0)?,
+                attribute(farmland::SENT_ABROAD, 0)?,
+                attribute(farmland::OPEN_HOURS, work[&code])?,
+                attribute(farmland::HAND_YIELD, hand_yield)?,
+                attribute(farmland::COMMON_HOURS, 0)?,
+                attribute(farmland::COMMON_FOOD, 0)?,
+                attribute(farmland::TONS_KEPT, 0)?,
+                attribute(farmland::ACRES_KEPT, 0)?,
+            ],
+        )?);
+        let land_name = local(scope, &key)?;
+        let mut members = vec![MemberSeed::bare(land_name)];
+        for ((farm, _), acres) in farms.iter().zip(shares(place.acres, &batches)) {
+            members.push(MemberSeed {
+                local_name: local(scope, farm)?.to_owned(),
+                attributes: vec![attribute(farmland::ACRES_HELD, acres)?],
+            });
+        }
+        hyperedges.push(HyperedgeSeed {
+            local_name: format!("holding-{land_name}"),
+            hyperedge_type: farmland::HOLDING.to_owned(),
+            members,
+            attributes: vec![],
+        });
+    }
+    Ok((nodes, hyperedges))
+}
+
+/// `total` shared by `weights`, whole, with the units left over going to the largest remainders and, among equal
+/// ones, to the first. The weights sum to more than zero.
+fn shares(total: u64, weights: &[u64]) -> Vec<u64> {
+    let whole: u128 = weights.iter().map(|weight| u128::from(*weight)).sum();
+    let parts: Vec<_> = weights
+        .iter()
+        .map(|weight| u128::from(*weight) * u128::from(total))
+        .collect();
+    let mut shares: Vec<_> = parts
+        .iter()
+        .map(|part| u64::try_from(part / whole).unwrap_or(total))
+        .collect();
+    let left = total.saturating_sub(shares.iter().sum());
+    let mut order: Vec<_> = (0..weights.len()).collect();
+    order.sort_by_key(|index| std::cmp::Reverse(parts[*index] % whole));
+    for index in order.into_iter().take(usize::try_from(left).unwrap_or(0)) {
+        shares[index] += 1;
+    }
+    shares
+}
+
+/// One territory for each county of the campaign.
+fn county_nodes(sources: &NationalSources) -> Result<Vec<NodeSeed>> {
+    let mut nodes = Vec::new();
+    for county in sources.counties.counties() {
+        let geoid = county.geoid();
+        let code = geoid
+            .as_str()
+            .parse()
+            .map_err(|_| EconomicCatalogError::Identity)?;
+        nodes.push(NodeSeed {
+            local_name: format!("county-{geoid}"),
+            node_type: "TERRITORY".to_owned(),
+            attributes: vec![attribute("territory/county-fips", code)?],
+        });
+    }
+    Ok(nodes)
+}
+
 pub(super) fn national_seed(
     scope: &str,
     opening: &EconomicOpening,
@@ -176,20 +327,7 @@ pub(super) fn national_seed(
     city_pd: Option<&CityPdConfig>,
 ) -> Result<GraphSeed> {
     let mut nodes = company_nodes(scope, sources.companies.as_ref())?;
-    for county in sources.counties.counties() {
-        let geoid = county.geoid();
-        nodes.push(NodeSeed {
-            local_name: format!("county-{geoid}"),
-            node_type: "TERRITORY".to_owned(),
-            attributes: vec![attribute(
-                "territory/county-fips",
-                geoid
-                    .as_str()
-                    .parse()
-                    .map_err(|_| EconomicCatalogError::Identity)?,
-            )?],
-        });
-    }
+    nodes.extend(county_nodes(sources)?);
     let seeks_in_place = opening.seeks_in_place();
     let pools: BTreeMap<_, _> = opening.staffing.iter().map(|r| (&r.workplace, r)).collect();
     if pools.len() != opening.staffing.len() {
@@ -250,6 +388,10 @@ pub(super) fn national_seed(
         )?);
         nodes.extend(super::class_graph::class_bodies(scope, opening)?);
         nodes.extend(region_nodes(scope, opening, sources)?);
+        let (lands, holdings) = land_rows(scope, opening, sources)?;
+        nodes.extend(lands);
+        hyperedges.extend(holdings);
+        nodes.extend(super::prisons::nodes(scope, sources)?);
     }
     if let Some(homes) = &sources.homes {
         append_homes(scope, opening, homes, &mut nodes, &mut hyperedges)?;

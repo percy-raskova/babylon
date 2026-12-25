@@ -59,6 +59,7 @@ pub(super) fn spawn(commands: &mut Commands) {
             crate::organizer::doctrine_table::spawn(panel);
             ui::spawn_scrolling_reading(panel, ReadingRegion::OrganizerInspector, |body| {
                 board::all_practices(body);
+                crate::organizer::aid_cards::spawn(body);
                 body.spawn((ui::column(), DetailControls(OrganizerInspector::Review)))
                     .with_children(|review| {
                         ruling_sheet(review);
@@ -71,6 +72,9 @@ pub(super) fn spawn(commands: &mut Commands) {
                 crate::organizer::strike_cards::spawn(body);
                 crate::organizer::organize_cards::spawn(body);
                 crate::organizer::abroad_cards::spawn(body);
+                crate::organizer::prisons::spawn(body);
+                crate::organizer::tenant_cards::spawn(body);
+                crate::organizer::land_cards::spawn(body);
                 crate::organizer::meeting_cards::spawn(body);
                 crate::organizer::campaign_cards::spawn(body);
                 crate::organizer::fund_cards::spawn(body);
@@ -87,27 +91,28 @@ pub(super) fn spawn(commands: &mut Commands) {
                 ));
                 crate::organizer::hearing::spawn_choices(body);
                 crate::organizer::county::spawn_roster(body);
-                crate::organizer::tenants::spawn_rows(body);
                 crate::organizer::government::spawn_rows(body);
                 body.spawn((ui::column(), DetailControls(OrganizerInspector::Evidence)))
                     .with_children(|controls| {
-                        ui::button(controls, "Report Archive", OrganizerAction::ArchiveReport);
-                        ui::button(
-                            controls,
-                            "Prepare aid from this report",
-                            OrganizerAction::DraftFromReport,
-                        );
-                        neighbor(controls, ReportDirection::Previous);
-                        neighbor(controls, ReportDirection::Next);
+                        controls.spawn(ui::row()).with_children(|sides| {
+                            neighbor(sides, ReportDirection::Previous);
+                            neighbor(sides, ReportDirection::Next);
+                        });
                         controls.spawn(ui::row()).with_children(|buttons| {
                             ui::button(
                                 buttons,
-                                "Keep report in draft",
+                                "Plan help from this report",
+                                OrganizerAction::DraftFromReport,
+                            );
+                            ui::button(buttons, "Report Archive", OrganizerAction::ArchiveReport);
+                            ui::button(
+                                buttons,
+                                "Keep it in my notes",
                                 OrganizerAction::KeepEvidence,
                             );
                             ui::button(
                                 buttons,
-                                "Remove saved reference",
+                                "Take it out of my notes",
                                 OrganizerAction::RemoveReference,
                             );
                         });
@@ -314,9 +319,10 @@ fn neighbor(parent: &mut ChildSpawnerCommands, direction: ReportDirection) {
     let next = direction == ReportDirection::Next;
     parent
         .spawn(Node {
-            width: percent(100),
+            width: percent(48),
             flex_shrink: 0.0,
             row_gap: px(3),
+            align_items: AlignItems::Start,
             ..ui::column()
         })
         .with_children(|line| {
@@ -347,7 +353,7 @@ pub(super) fn paint_neighbors(scope: Scope, mut captions: Query<(&NeighborCaptio
             )
             .and_then(|id| scope.client.lawful_evidence(id, scope.session.viewed_tick));
         text.set_if_neq(Text::new(report.map_or_else(
-            || "No further report in this view".into(),
+            || "There's no other report this way.".into(),
             presentation::report_caption,
         )));
     }

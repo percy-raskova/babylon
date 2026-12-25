@@ -269,6 +269,7 @@ impl StateParser<'_> {
         if techniques {
             self.rows(layout::TECHNIQUES)?;
             self.rows(layout::FRONTIERS)?;
+            self.rows(layout::GROUNDS)?;
         }
         if books {
             let start = self.cursor.pos;
@@ -291,7 +292,7 @@ pub(super) struct Carried {
     pub extended: bool,
     /// The bills between businesses, after the public programs' tail.
     pub billed: bool,
-    /// The rows of the processes' techniques and of the industries' frontiers.
+    /// The rows of the processes' techniques, of the industries' frontiers and of the processes' grounds.
     pub techniques: bool,
     /// The public debt books (ADR362), the state's last tail.
     pub books: bool,

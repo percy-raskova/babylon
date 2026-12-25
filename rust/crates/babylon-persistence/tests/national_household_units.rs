@@ -3581,16 +3581,18 @@ fn the_setting_asks_what_the_mended_bench_asks() {
         .iter()
         .map(|site| (site.site_id, site.location))
         .collect();
+    let bench_ways: BTreeSet<_> = ways.logistics.supplier_routes.iter().collect();
     let mut own = adjusted.logistics.supplier_routes.clone();
     own.retain(|way| {
-        // The ways between two regions abroad are ADR378's, and the added ways into a dependency ADR395's.
+        // The ways between two regions abroad are ADR378's, the added ways into a dependency ADR395's and those
+        // between two counties ADR392 B13's.
         let (from, to) = (places[&way.supplier_site_id], places[&way.buyer_site_id]);
-        from == to
-            || match to {
-                EconomicLocation::County(_) => true,
-                EconomicLocation::Foreign(_) => !matches!(from, EconomicLocation::Foreign(_)),
-                EconomicLocation::Dependency(_) => ways.logistics.supplier_routes.contains(way),
-            }
+        match (from, to) {
+            (EconomicLocation::County(_), EconomicLocation::County(_))
+            | (_, EconomicLocation::Dependency(_)) => bench_ways.contains(way),
+            (EconomicLocation::Foreign(_), EconomicLocation::Foreign(_)) => from == to,
+            _ => true,
+        }
     });
     assert!(
         own == ways.logistics.supplier_routes,
@@ -3692,6 +3694,72 @@ fn a_buyer_abroad_can_order_from_every_region() {
         trading += usize::from(ways.own);
     }
     assert!(trading > 500, "{trading} buyers of a good abroad");
+}
+
+/// ADR392 B13: under the setting a buyer in a county of a stored good that it takes from makers at home, a shop as
+/// well as a plant, has a way to each of its eight nearest makers at home, those it was dealt among them. It keeps
+/// the rows it had, so it asks no more in all, and the ways abroad are as they were.
+#[test]
+fn a_buyer_at_home_has_ways_to_its_nearest_makers() {
+    let adjusted = captured_with_adjustment(Adjustment::On);
+    let opening = adjusted.opening();
+    let places: BTreeMap<SiteId, EconomicLocation> = opening
+        .sites
+        .iter()
+        .map(|site| (site.site_id, site.location))
+        .collect();
+    let at_home = |site: &SiteId| matches!(places[site], EconomicLocation::County(_));
+    let mut makers = BTreeMap::<_, (BTreeSet<SiteId>, BTreeSet<SiteId>)>::new();
+    for row in &opening.policies.replenishment {
+        if at_home(&row.buyer_site_id) && at_home(&row.supplier_site_id) {
+            makers
+                .entry((row.good_id, row.buyer_site_id, row.unit_id))
+                .or_default()
+                .0
+                .insert(row.supplier_site_id);
+        }
+    }
+    let mut beside = 0;
+    for way in &opening.logistics.supplier_routes {
+        let key = (way.good_id, way.buyer_site_id, way.unit_id);
+        if let Some(found) = makers.get_mut(&key) {
+            if at_home(&way.supplier_site_id) {
+                found.1.insert(way.supplier_site_id);
+                beside += usize::from(!found.0.contains(&way.supplier_site_id));
+            }
+        }
+    }
+    let shops: BTreeSet<SiteId> = opening
+        .sites
+        .iter()
+        .filter(|site| site.merchant.is_some())
+        .map(|site| site.site_id)
+        .collect();
+    let (mut buyers, mut of_shops, mut full) = (BTreeMap::<GoodId, u64>::new(), 0, 0);
+    for ((good, buyer, _), (rows, ways)) in &makers {
+        assert!(rows.is_subset(ways), "a row has a way");
+        assert!(!ways.contains(buyer), "nobody buys of itself");
+        assert!(ways.len() <= 8.max(rows.len()), "{} ways", ways.len());
+        *buyers.entry(*good).or_default() += 1;
+        of_shops += u64::from(shops.contains(buyer));
+        full += u64::from(ways.len() == 8);
+    }
+    let count = |rows: &BTreeMap<GoodId, u64>| rows.values().sum::<u64>();
+    println!(
+        "HOME-WAYS {} goods, {} buyers of a good, {of_shops} of them shops, {full} with eight makers, {beside} \
+         ways beside the rows, {} supply ways in all, {} memberships of routes in pools",
+        buyers.len(),
+        count(&buyers),
+        opening.logistics.supplier_routes.len(),
+        opening.logistics.memberships.len(),
+    );
+    assert_eq!(
+        buyers.len(),
+        4,
+        "materials, resources, food and consumer goods"
+    );
+    assert!(of_shops > 2_500, "{of_shops} goods of shops");
+    assert!(full * 100 > count(&buyers) * 95, "{full} have eight makers");
 }
 
 /// The most each workplace may take of each good and service, and what all of it costs at the prices its sellers post.
@@ -4969,12 +5037,15 @@ fn a_table_that_does_not_fit_the_opening_is_refused() {
 /// The county's election terms in the rebuilt defines (ADR364, cf1092aa5), merged with those, then moved
 /// both. Each trade's class life (ADR371), merged with those, moved both again. The labels of the county's
 /// workplaces, written in words (PER-366), then moved both, and so did the name of its households' own business.
+/// The stored graph then wrote each name once (ADR467), which moved the foundation's alone.
+/// What our members and the aid partners say of themselves, written in plain words (PER-372), then moved both. With the
+/// old words put back in `national_economy/organizer.rs`, both hold.
 /// Budgets of public workplaces abroad at their own region's prices (ADR471 G1) then moved the foundation's alone.
 /// The Minor Outlying Islands, whose residents nobody has counted, opening with nobody (ADR473) then moved both.
 const DEALT_OPENING_CATALOG_DIGEST: &str =
-    "a604b5b0131bc670143fd78cfea9718e48388d1f03dfbb4d90b1012c4b3105cc";
+    "0c50c99b3dba186bfc14a6c8f913b4eaf9ea36a26f54aacddde82ac333933616";
 const DEALT_OPENING_FOUNDATION_DIGEST: &str =
-    "dcc968ed5f68d11db2a2c65fed9796d5ca6e4eee8a5078fe21712c0adb4ff599";
+    "73ad945e4e6590f40a610721c9137bd2a7ce6bede4f99f740702a28d28c61dc1";
 
 /// Task 13, step 1: a side file with no demand row compiles every byte of Task 12's opening, catalog and state.
 #[test]
@@ -5162,7 +5233,7 @@ const DEMAND_TEXT_SHA256: &str = "20ba5e1e5222dcbae296ee6b85af719080833375e65ee2
 
 /// The sha256 of the game's own side file's text, pinned as the rebuilt country's is.
 const GAME_DEMAND_TEXT_SHA256: &str =
-    "a128ecd82583ecd10e4d73b78cd44d6a9500fec556446884a74aadcc14f730b2";
+    "490456360587a7063feb784ee46aa943b087d8b384cf06d5178a16b0b55488a2";
 
 /// The side file of the country a new national game plays (ADR373).
 const OPENING_GAME: &[u8] =
@@ -5223,6 +5294,8 @@ impl RecordedWorld {
                 TWELVE_TRADES_DEFINES,
                 side,
                 include_bytes!("../../../../content/scenarios/national-rebuilt/abroad.toml"),
+                include_bytes!("../../../../content/scenarios/national-rebuilt/land.toml"),
+                include_bytes!("../../../../content/scenarios/national-rebuilt/prisons.toml"),
                 include_bytes!("../../../../content/scenarios/national-rebuilt/game.toml"),
             ]
             .join(&b'\n'),
@@ -5306,6 +5379,39 @@ fn play_round(world: RecordedWorld, side: &[u8]) -> Round {
         paid,
         compile,
     }
+}
+
+/// How far the game's first period may be from the table it opens from, in parts of a million of each product's
+/// total and of the households' money, in the counties and abroad. The recorder rests when half of what a round
+/// moves is under `STILL_PPM`, so a table it has just written is within twice that.
+const COMMITTED_DEMAND_PPM: u128 = 2 * demand_record::STILL_PPM;
+
+/// The game's table of day-one demand is what its own first period buys. A change to the rules, the numbers or the
+/// programs that moves what people buy moves this too: then record the table again (`record_game_opening_demand`).
+#[test]
+fn the_committed_demand_is_what_the_game_s_first_period_buys() {
+    let played = play_round(RecordedWorld::Game, OPENING_GAME);
+    let text = std::str::from_utf8(OPENING_GAME).expect("the side file is text");
+    let (table, cash) = demand_record::read_side(text);
+    let bought = demand_record::table(&played.opening, &played.reading);
+    let paid = cash_rows_of(&played.opening, &played.paid);
+    let mut stale = Vec::new();
+    for (scope, places) in [
+        ("counties", Counties::domestic(&played.opening)),
+        ("abroad", Counties::abroad(&played.opening)),
+    ] {
+        for (figure, ppm) in places.drift((&table, &bought), (&cash, &paid)) {
+            println!("DEMAND {scope} {figure}: {ppm} ppm from the committed table");
+            if ppm > COMMITTED_DEMAND_PPM {
+                stale.push(format!("{scope} {figure} {ppm} ppm"));
+            }
+        }
+    }
+    assert!(
+        stale.is_empty(),
+        "the committed table is stale, record it again: {}",
+        stale.join(", ")
+    );
 }
 
 /// What one round brought to the rest: the table and the money it compiled, what it recorded, the next table and

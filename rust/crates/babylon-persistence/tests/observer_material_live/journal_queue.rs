@@ -1,7 +1,7 @@
 //! Bounded recovery, a live commit wakeup, and graceful shutdown on the actual worker binary.
 use babylon_persistence::identity::CampaignId;
 use babylon_persistence::material_runtime::DurableMaterialRuntime;
-use babylon_persistence::money_journal::MoneyJournalWriter;
+use babylon_persistence::money_journal::{JournalQueue, MoneyJournalWriter, PeriodWindow};
 use babylon_persistence::observer_reader::{ObserverEconomyReader, ObserverVisibility, SavedViews};
 use postgres::{Client, Config};
 use serde_json::Value;
@@ -147,6 +147,100 @@ pub(super) fn recover_and_follow(
         total, 15,
         "every committed period has identity-bound coverage"
     );
+    store_own_periods(runtime, database, writer, &reader, campaign);
+}
+
+/// A game that plays the campaign goes on from the stored records and stores those of its own periods, with no
+/// publisher beside it, however fast one turn follows another. The rows are the ones the save gives.
+fn store_own_periods(
+    runtime: &mut DurableMaterialRuntime,
+    database: &mut Client,
+    owner: &Config,
+    reader: &ObserverEconomyReader,
+    campaign: CampaignId,
+) {
+    runtime.store_own_records(owner);
+    for _ in 16..=18 {
+        super::advance_material_period(runtime);
+    }
+    let writer = MoneyJournalWriter::connect(owner).expect("journal writer");
+    let start = Instant::now();
+    while !reader
+        .watch_journal_periods(
+            campaign,
+            PeriodWindow {
+                first: 16,
+                last: 18,
+            },
+        )
+        .and_then(|mut watch| watch.wait(Duration::ZERO))
+        .expect("read the coverage")
+    {
+        assert!(
+            start.elapsed() < Duration::from_secs(120),
+            "the game stores the records of its periods"
+        );
+        thread::sleep(Duration::from_millis(100));
+    }
+    for period in 16..=18 {
+        let verified = writer
+            .publish(reader, campaign, period)
+            .expect("the save gives the same rows");
+        assert!(!verified.changed, "period {period}");
+    }
+    let publisher = JournalQueue::connect(reader, &writer, Some(campaign))
+        .expect("a publisher beside the game")
+        .publish_batch()
+        .expect("nothing is left to publish");
+    assert_eq!(publisher, 0);
+    let kept: Vec<i64> = database
+        .query(
+            "SELECT resolve_tick FROM babylon_state.labor_checkpoint_v1 WHERE campaign_id=$1 ORDER BY 1",
+            &[campaign.as_uuid()],
+        )
+        .expect("the checkpoints")
+        .iter()
+        .map(|row| row.get(0))
+        .collect();
+    assert_eq!(kept, (6..=18).collect::<Vec<_>>());
+}
+
+/// A game that plays the campaign makes the full view of each period it closes, and readers find it as soon as the
+/// period is committed. The view is the one the save gives, on every page.
+/// Only a national game makes its views, so `runtime` plays one, from its opening.
+pub(super) fn make_own_views(
+    runtime: &mut DurableMaterialRuntime,
+    observer: &Config,
+    campaign: CampaignId,
+) {
+    let cache = std::env::temp_dir().join(format!("babylon-own-view-{}", std::process::id()));
+    let views = SavedViews::at(cache.clone());
+    runtime.make_own_views(Some(views.clone()));
+    for _ in 1..=2 {
+        super::advance_material_period(runtime);
+    }
+    let started = Instant::now();
+    while views.is_made(campaign) {
+        assert!(
+            started.elapsed() < Duration::from_secs(30),
+            "a view stands soon after its period is committed"
+        );
+        thread::sleep(Duration::from_millis(20));
+    }
+    super::saved_view::reads_as_the_save_does(&views, observer, campaign, 2);
+    // Nothing is left for the publisher to save, and no other period's view stays.
+    let reader = ObserverEconomyReader::connect(observer, ObserverVisibility::FullObserver)
+        .expect("confined observer");
+    assert_eq!(
+        reader.newest_unsaved(&views, campaign).expect("the newest"),
+        None
+    );
+    assert!(reader
+        .saved_view(&views, campaign, 1)
+        .expect("no file is damaged")
+        .is_none());
+    runtime.make_own_views(None);
+    std::fs::remove_dir_all(&cache).expect("remove the test's own views");
 }
 
 fn check_publication_wakeup(
@@ -156,7 +250,6 @@ fn check_publication_wakeup(
     config: &Config,
     campaign: CampaignId,
 ) {
-    use babylon_persistence::money_journal::PeriodWindow;
     use babylon_persistence::observer_reader::{ObserverEconomyReader, ObserverVisibility};
     use postgres::fallible_iterator::FallibleIterator as _;
 

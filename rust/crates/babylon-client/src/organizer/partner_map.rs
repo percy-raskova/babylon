@@ -87,7 +87,7 @@ fn food_tag(reading: FoodReading<'_>) -> FoodTag {
         report_id: reading.row.observation_id,
         caption: format!("{topic} ›\n{amount}"),
         description: format!(
-            "{} · {} · observed P{period}, received P{}",
+            "{} · {} · seen in period {period}, heard in period {}",
             reading.commodity.label, reading.commodity.unit_label, reading.row.acquired_period
         ),
         short,
@@ -200,7 +200,7 @@ fn hearing_marker(scope: &Scope, anchors: &CountyAnchors) -> Option<PartnerMarke
             scope.session.viewed_tick,
             Destination::Detail(DispatchDestination::Inspector(OrganizerInspector::Hearing)),
         ),
-        name: format!("{kind} · P{period}"),
+        name: format!("{kind} · period {period}"),
         county_name: String::new(),
         symbol: MapSymbol::Hearing,
         anchor: anchors.county_position(county)?,
@@ -288,7 +288,7 @@ pub(super) fn paint(
                 .entity(entity)
                 .entry::<Node>()
                 .and_modify(|mut node| {
-                    node.width = px(142);
+                    node.width = px(166);
                     node.height = px(46);
                 });
             commands.entity(entity).with_children(|parent| {
@@ -296,7 +296,7 @@ pub(super) fn paint(
                     .spawn(super::text(&marker.name, 14.0, theme::PAPER))
                     .insert((
                         Node {
-                            width: px(92),
+                            width: px(116),
                             ..default()
                         },
                         Pickable::IGNORE,
@@ -372,7 +372,9 @@ mod tests {
         let met = latest(&end.view, 2).expect("later acquired report");
         assert_eq!(met.caption, "Food, period 1 ›\nnone short");
         assert!(!met.short);
-        assert!(met.description.contains("observed P1, received P2"));
+        assert!(met
+            .description
+            .contains("seen in period 1, heard in period 2"));
         assert!(partner_copy::latest_food_report(&end.view, 2, partner, |_| false).is_none());
         end.view.observations.retain(|r| r.subject_id != partner);
         assert!(latest(&end.view, 2).is_none());

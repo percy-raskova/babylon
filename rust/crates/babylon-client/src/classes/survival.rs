@@ -38,9 +38,9 @@ const PANEL_WIDTH: f32 = 440.0;
 const PANEL_STYLE: TypeStyle = TypeStyle::Caption;
 
 /// What the panel says in the known-only view, where the orientation is withheld.
-pub(crate) const WITHHELD: &str = "Who survives how is withheld here: where a class's persons \
-     survive is the engine's reading of each household, which no public statistic counts. The \
-     full view (god mode) shows it.";
+pub(crate) const WITHHELD: &str =
+    "No public count says whom people rely on to get by, so we don't \
+     know where they stand. Press K for the full view, which shows it.";
 
 /// What the panel says in the full view for a period kept before the orientation weighed on the
 /// class bodies.
@@ -277,7 +277,7 @@ fn sides(survival: &ClassSurvival) -> Vec<String> {
             )
         };
         lines.push(format!(
-            "With the movement: strike pay {}, {repression}, beside {} in comforts kept",
+            "With the movement: strike pay and shared food {}, {repression}, beside {} in comforts kept",
             dollars(now.strike_pay_micros),
             dollars(now.comforts_micros)
         ));
@@ -296,7 +296,7 @@ fn sides(survival: &ClassSurvival) -> Vec<String> {
                 "Only a household with a member on the roster can weigh the movement."
             }
             MovementStanding::Unproven => {
-                "Its strike pay counts for nothing yet: until the organization comes through a \
+                "Its strike pay and shared food count for nothing yet: until the organization comes through a \
                  fight with the State, no household can turn revolutionary."
             }
             MovementStanding::NoOrganization => {
@@ -363,7 +363,7 @@ fn moved(survival: &ClassSurvival) -> String {
         ("won raise", before.won_raise_micros, now.won_raise_micros),
         ("comforts", before.comforts_micros, now.comforts_micros),
         (
-            "strike pay",
+            "strike pay and shared food",
             before.strike_pay_micros,
             now.strike_pay_micros,
         ),
@@ -491,7 +491,7 @@ mod tests {
         // q = min(1, O ÷ R) = 30 ÷ 40 of the strike pay survives repression.
         assert_eq!(
             lines[2],
-            "With the movement: strike pay $400, $300 after repression (its members gave 30 h \
+            "With the movement: strike pay and shared food $400, $300 after repression (its members gave 30 h \
              against the 40 paid hours the forces spent against it), beside $3,000 in comforts \
              kept"
         );
@@ -529,7 +529,7 @@ mod tests {
         let text = panel_text(&weighed(MovementStanding::Proven, Some(before)), false);
         assert!(
             text.contains(
-                "Since the period before: rent share +$100 · social wage -$100 · strike pay \
+                "Since the period before: rent share +$100 · social wage -$100 · strike pay and shared food \
                  +$400 · hours its members gave +20 h"
             ),
             "{text}"
@@ -566,7 +566,7 @@ mod tests {
     fn an_unproven_or_absent_movement_says_no_household_can_turn() {
         let unproven = panel_text(&weighed(MovementStanding::Unproven, None), false);
         assert!(unproven.contains(
-            "Its strike pay counts for nothing yet: until the organization comes through a fight \
+            "Its strike pay and shared food count for nothing yet: until the organization comes through a fight \
              with the State, no household can turn revolutionary."
         ));
         let none = panel_text(&weighed(MovementStanding::NoOrganization, None), false);
@@ -589,7 +589,7 @@ mod tests {
         }));
         let text = panel_text(&class, false);
         assert!(text.contains(
-            "With the movement: strike pay $400, all of it after repression (no paid hour was \
+            "With the movement: strike pay and shared food $400, all of it after repression (no paid hour was \
              spent against it), beside $3,000 in comforts kept"
         ));
         assert!(text.contains("Going along keeps $3,000: rent share $1,000 + social wage $2,000"));

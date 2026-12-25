@@ -162,12 +162,16 @@ fn aid_cards_show_what_each_partner_shared_before_choosing_a_gift() {
     }
     app.update();
     assert!(panel_has_visible_text(&mut app, false,
-        "Who: With Cook Independent Solidarity Partners\nNo food report available.\nDone: when period 4 closes · by freight, which can be late or lost"));
+        "Who: With Cook Independent Solidarity Partners\nWe don't know how much food they have.\nDone: when period 4 closes · by freight, which can be late or lost"));
     app.world_mut()
         .resource_mut::<ObserverSession>()
         .viewed_tick = 1;
     app.update();
-    assert!(!panel_has_visible_text(&mut app, false, "Their food in period 2"));
+    assert!(!panel_has_visible_text(
+        &mut app,
+        false,
+        "Their food in period 2"
+    ));
 }
 
 fn install_dated_food_reports(app: &mut App) -> (u64, u64) {
@@ -343,11 +347,11 @@ fn assert_aid_review_attribution_and_acceptance(app: &mut App, label: &str) {
     app.update();
     let ambiguous = painted_text(app, false);
     assert!(
-        ambiguous.contains("Recipient attribution unavailable"),
+        ambiguous.contains("We don't know yet who this would go to"),
         "{ambiguous}"
     );
     assert!(!ambiguous.contains(label), "{ambiguous}");
-    assert!(ambiguous.contains("cannot be confirmed"), "{ambiguous}");
+    assert!(ambiguous.contains("can't confirm it"), "{ambiguous}");
     assert!(!confirmation_enabled(app));
     app.world_mut()
         .resource_mut::<OrganizerClient>()
@@ -368,15 +372,18 @@ fn assert_aid_review_attribution_and_acceptance(app: &mut App, label: &str) {
     }
     app.update();
     let accepted = painted_text(app, false);
+    assert!(accepted.contains("THE PLAN IS SET"), "{accepted}");
+    let gift = aid_cards::painted(app.world_mut());
     assert!(
-        accepted.contains(label) && accepted.contains("8 food units"),
-        "{accepted}"
+        gift.contains(label) && gift.contains("One gift is at most 8, of 1,000 grams each."),
+        "{gift}"
     );
     app.world_mut().resource_mut::<OrganizerClient>().aid[0].period = 2;
     app.update();
     let stale = painted_text(app, false);
     assert!(stale.contains("UNAVAILABLE"), "{stale}");
     assert!(!stale.contains(label), "{stale}");
+    assert_eq!(aid_cards::painted(app.world_mut()), "");
 }
 
 #[test]
@@ -411,37 +418,34 @@ fn aid_review_names_captured_terms_and_routine_after_selection_changes() {
                     OrganizerSubject::NeighborhoodGroup(93),
                 ));
             app.update();
-            let review = painted_text(&mut app, false);
+            let gift = aid_cards::painted(app.world_mut());
             for term in [
                 label,
-                "8 food units",
-                "Independent cash cap: $0.00001",
-                "0.00012",
-                "2 household hours",
-                "3 hours",
+                "One gift is at most 8, of 1,000 grams each.",
+                "We have $0.00012, and can give up to $0.00001 of it.",
+                "Sending takes them 2 hours for each",
+                "3 organizer-hours",
+                "They've said they'd take food",
+                "whether they'll work with us",
             ] {
-                assert!(review.contains(term), "missing {term:?}: {review}");
+                assert!(gift.contains(term), "missing {term:?}: {gift}");
             }
-            assert!(review.contains("consent: accepted"), "{review}");
+            let review = painted_text(&mut app, false);
             assert!(
                 review.contains("The goods are due to move in period 4"),
                 "{review}"
             );
             assert!(
-                review.contains("no cash, food, freight or time is reserved"),
+                review.contains("no money, no food, no room on the road and no hours"),
                 "{review}"
             );
             assert!(
-                review.contains(if active {
+                gift.contains(if active {
                     "Our neighborhood work waits this once"
                 } else {
                     "neighborhood routine stays paused"
                 }),
-                "{review}"
-            );
-            assert!(
-                review.contains("separate") && review.contains("independent"),
-                "{review}"
+                "{gift}"
             );
             assert!(!review.contains("card above"), "{review}");
             assert_eq!(
@@ -493,12 +497,12 @@ fn collection_review_names_captured_gift_and_paused_or_displaced_routine() {
         for term in [
             "Fixture contributor",
             "up to $280.00",
-            "2 shared material hours",
-            "consent: accepted",
-            "Protected consumption",
-            "If a fully funded essential need remains unmet, the household keeps its refund",
-            "An unmet service without full funding blocks the gift",
-            "No cash or time is reserved",
+            "2 shared hours",
+            "They've agreed to give",
+            "see to their own needs",
+            "they keep the money they get back",
+            "If they can't pay for something they need, they give nothing",
+            "nothing is set aside until the period closes",
             "period 4",
         ] {
             assert!(review.contains(term), "missing {term:?}: {review}");
@@ -595,23 +599,21 @@ fn native_collection_card_is_reachable_and_history_navigation_cannot_act() {
             matches!(part, TextPart::Approach(OrganizerChoice::Collect)).then(|| text.0.clone())
         })
         .expect("the fixture yields the searched value");
-    assert!(card.contains("up to $280.00; 2 shared material hours"));
-    assert!(card.contains(
-        "If a fully funded essential need remains unmet, the household keeps its refund"
-    ));
+    assert!(card.contains("up to $280.00. It takes 2 shared hours"));
+    assert!(
+        card.contains("If something they paid for doesn't come, they keep the money they get back")
+    );
     review_selected(&mut app);
     // Paint the reviewed model before inspecting the actual native text.
     app.update();
     assert!(confirmation_enabled(&app));
-    assert!(painted_text(&mut app, false)
-        .to_lowercase()
-        .contains("protected consumption"));
+    assert!(painted_text(&mut app, false).contains("they keep the money they get back"));
     inspect_period(&mut app, 2);
     app.update();
     assert!(!confirmation_enabled(&app));
     press_named(&mut app, "Confirm the plan");
     assert!(app.world().resource::<OrganizerClient>().outbox.is_none());
-    press_named(&mut app, "Practice history");
+    press_named(&mut app, "What we've done");
     assert_eq!(
         support::position(&app).inspector(),
         OrganizerInspector::Receipts

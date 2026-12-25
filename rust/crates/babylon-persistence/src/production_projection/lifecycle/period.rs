@@ -15,7 +15,7 @@ use babylon_material_circuit::{
 
 use babylon_tick::material_world::MaterialTickReceipts;
 
-use super::super::diagnostics;
+use super::super::diagnostics::{self, Stage};
 use babylon_material_circuit::GoodId;
 use babylon_material_circuit::SiteId;
 use babylon_material_circuit::UnitId;
@@ -121,7 +121,7 @@ pub(in crate::production_projection) fn join(
     }
     let mut admissions = BTreeMap::new();
     admit_households(catalog, prior, receipts, &mut orders, &mut admissions)?;
-    admit_firms(prior, receipts, &mut orders, &mut admissions)?;
+    admit_firms(catalog, prior, receipts, &mut orders, &mut admissions)?;
     investment::admit(catalog, prior, receipts, &mut orders, &mut admissions)?;
     services::admit(
         catalog,
@@ -328,7 +328,74 @@ pub(in crate::production_projection) fn offer_index(
     Ok(result)
 }
 
+/// Whether restocking may ask the maker of a receipt over a supply way that no row of the buyer stands for (ADR392
+/// B13): the policy asks what moved of the soonest makers, and the catalog gives the buyer the way.
+pub(super) fn has_way_beside(catalog: &MaterialCatalog, row: &ProcurementReceipt) -> bool {
+    let key = (
+        row.buyer_site_id,
+        row.supplier_site_id,
+        row.good_id,
+        row.unit_id,
+    );
+    let asked_for = catalog.market_clearing.as_ref().is_some_and(|policy| {
+        policy.restock_moves_to_other_makers && policy.restock_soonest_maker_first
+    });
+    asked_for
+        && catalog
+            .supplier_routes
+            .binary_search_by_key(&key, |way| {
+                (
+                    way.buyer_site_id,
+                    way.supplier_site_id,
+                    way.good_id,
+                    way.unit_id,
+                )
+            })
+            .is_ok()
+}
+
+/// Whether a procurement receipt of a way beside the buyer's rows holds what its decision used: its sizing row says
+/// that all it asked had moved, to the largest target of the buyer's own rows of the good.
+pub(super) fn asked_beside_the_rows(
+    row: &ProcurementReceipt,
+    own_target: Option<u64>,
+    sizing: Option<&RestockSizingReceipt>,
+) -> bool {
+    let held = row.on_hand.checked_add(row.outstanding_inbound);
+    let room = held.map(|held| row.target_stock.saturating_sub(held));
+    own_target == Some(row.target_stock)
+        && row.desired_quantity > 0
+        && room.is_some_and(|room| row.desired_quantity <= room)
+        && sizing.is_some_and(|sizing| {
+            (sizing.target_stock, sizing.maximum_purchase) == (row.target_stock, 0)
+                && sizing.moved_ask == row.desired_quantity
+        })
+}
+
+/// The largest target that each buyer's own rows of a good were read with, `own` telling a row's receipt by its buyer,
+/// maker, good and unit.
+fn own_targets(
+    receipts: &MaterialTickReceipts,
+    own: impl Fn(&(SiteId, SiteId, GoodId, UnitId)) -> bool,
+) -> BTreeMap<(SiteId, GoodId, UnitId), u64> {
+    let mut targets = BTreeMap::new();
+    for row in &receipts.procurement {
+        let key = (
+            row.buyer_site_id,
+            row.supplier_site_id,
+            row.good_id,
+            row.unit_id,
+        );
+        if own(&key) {
+            let target = targets.entry((key.0, key.2, key.3)).or_default();
+            *target = row.target_stock.max(*target);
+        }
+    }
+    targets
+}
+
 pub(in crate::production_projection) fn admit_firms(
+    catalog: &MaterialCatalog,
     prior: &MaterialCircuitState,
     receipts: &MaterialTickReceipts,
     orders: &mut PeriodOrders,
@@ -355,6 +422,7 @@ pub(in crate::production_projection) fn admit_firms(
     if expected.len() != policies.len() {
         return Err(ProductionProjectionError::State);
     }
+    let targets = own_targets(receipts, |key| expected.contains_key(key));
     let mut sizings = restock_sizings(receipts)?;
     let cleared = cleared_prices(receipts, MarketMoment::Restocking)?;
     for row in &receipts.procurement {
@@ -364,9 +432,13 @@ pub(in crate::production_projection) fn admit_firms(
             row.good_id,
             row.unit_id,
         );
-        let policy = expected
-            .remove(&key)
-            .ok_or(ProductionProjectionError::State)?;
+        let sizing = sizings.remove(&row.order_id);
+        let decided = if let Some(policy) = expected.remove(&key) {
+            sized_as_decided(row, policy, sizing)
+        } else {
+            let own = targets.get(&(key.0, key.2, key.3)).copied();
+            has_way_beside(catalog, row) && asked_beside_the_rows(row, own, sizing)
+        };
         if row.period != prior.period
             || row.order_id
                 != babylon_material_circuit::recurring_procurement_order_id(
@@ -377,7 +449,7 @@ pub(in crate::production_projection) fn admit_firms(
                     key.3,
                 )
             || Some(&row.unit_price) != restocked_at(row, &offers, &cleared)
-            || !sized_as_decided(row, policy, sizings.remove(&row.order_id))
+            || !decided
             || row.admitted_quantity > row.desired_quantity
             || orders.deliveries.contains_key(&row.order_id)
         {
@@ -1038,13 +1110,27 @@ pub(crate) fn validate_period(
     current: &MaterialCircuitState,
     receipt: &MaterialTickReceipts,
 ) -> Result<PeriodOrders> {
-    use super::super::diagnostics::Stage;
-    let tick = receipt.resolve_tick;
     let orders = diagnostics::projection(
         Stage::LifecycleOrders,
-        tick,
+        receipt.resolve_tick,
         join(catalog, prior, current, receipt),
     )?;
+    validate_joined(catalog, prior, current, receipt, &orders)?;
+    Ok(orders)
+}
+
+/// [`validate_period`] for a period whose orders are joined already.
+///
+/// # Errors
+/// As [`validate_period`].
+pub(crate) fn validate_joined(
+    catalog: &MaterialCatalog,
+    prior: &MaterialCircuitState,
+    current: &MaterialCircuitState,
+    receipt: &MaterialTickReceipts,
+    orders: &PeriodOrders,
+) -> Result<()> {
+    let tick = receipt.resolve_tick;
     diagnostics::projection(
         Stage::LifecycleServices,
         tick,
@@ -1058,7 +1144,7 @@ pub(crate) fn validate_period(
     diagnostics::projection(
         Stage::LifecyclePrices,
         tick,
-        super::super::prices::validate(catalog, prior, current, receipt, &orders),
+        super::super::prices::validate(catalog, prior, current, receipt, orders),
     )?;
     if recurring(prior).is_some() {
         diagnostics::projection(
@@ -1067,5 +1153,5 @@ pub(crate) fn validate_period(
             super::super::households::completed_balances(catalog, prior, current, receipt),
         )?;
     }
-    Ok(orders)
+    Ok(())
 }

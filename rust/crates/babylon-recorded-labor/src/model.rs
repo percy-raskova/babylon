@@ -105,6 +105,59 @@ pub enum LaborReceiptFamily {
     MemberLaborUse,
     AgencyPaid,
     Collections,
+    CommonHarvests,
+}
+
+impl LaborReceiptFamily {
+    pub const ALL: [Self; 20] = [
+        Self::Production,
+        Self::Maintenance,
+        Self::Installation,
+        Self::EquipmentWear,
+        Self::Handling,
+        Self::Aid,
+        Self::Dispatches,
+        Self::Arrivals,
+        Self::Losses,
+        Self::LocalFulfillments,
+        Self::LocalTransfers,
+        Self::ServiceOutputs,
+        Self::ServicePerformance,
+        Self::HouseholdConsumption,
+        Self::HouseholdServices,
+        Self::HouseholdTime,
+        Self::MemberLaborUse,
+        Self::AgencyPaid,
+        Self::Collections,
+        Self::CommonHarvests,
+    ];
+
+    /// The stored name, the same as the serialized one.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Production => "production",
+            Self::Maintenance => "maintenance",
+            Self::Installation => "installation",
+            Self::EquipmentWear => "equipment_wear",
+            Self::Handling => "handling",
+            Self::Aid => "aid",
+            Self::Dispatches => "dispatches",
+            Self::Arrivals => "arrivals",
+            Self::Losses => "losses",
+            Self::LocalFulfillments => "local_fulfillments",
+            Self::LocalTransfers => "local_transfers",
+            Self::ServiceOutputs => "service_outputs",
+            Self::ServicePerformance => "service_performance",
+            Self::HouseholdConsumption => "household_consumption",
+            Self::HouseholdServices => "household_services",
+            Self::HouseholdTime => "household_time",
+            Self::MemberLaborUse => "member_labor_use",
+            Self::AgencyPaid => "agency_paid",
+            Self::Collections => "collections",
+            Self::CommonHarvests => "common_harvests",
+        }
+    }
 }
 
 /// A recorded terminal use or loss of physical carrying hours.
@@ -157,6 +210,11 @@ pub enum LaborNode {
     },
     HouseholdWork {
         household: LaborId,
+        unit: LaborId,
+    },
+    /// The members' work on common land, by what it grew (ADR441).
+    CommonLand {
+        good: LaborId,
         unit: LaborId,
     },
     Sink {
@@ -225,8 +283,32 @@ impl LaborNode {
         }
     }
     #[must_use]
+    pub fn common_land(good: GoodId, unit: UnitId) -> Self {
+        Self::CommonLand {
+            good: LaborId(good.as_bytes()),
+            unit: LaborId(unit.as_bytes()),
+        }
+    }
+    #[must_use]
     pub fn sink(purpose: LaborDisposition) -> Self {
         Self::Sink { purpose }
+    }
+    /// The kind of node, as the stored records name it.
+    #[must_use]
+    pub const fn kind(self) -> &'static str {
+        match self {
+            Self::SiteStock { .. } => "site_stock",
+            Self::HouseholdStock { .. } => "household_stock",
+            Self::Freight { .. } => "freight",
+            Self::Equipment { .. } => "equipment",
+            Self::Installation { .. } => "installation",
+            Self::Process { .. } => "process",
+            Self::Work { .. } => "work",
+            Self::Maintenance { .. } => "maintenance",
+            Self::HouseholdWork { .. } => "household_work",
+            Self::CommonLand { .. } => "common_land",
+            Self::Sink { .. } => "sink",
+        }
     }
 }
 

@@ -10,7 +10,7 @@ use crate::national_counties::NationalCountyReference;
 use crate::national_economy::companies::{CompanyCapture, CompanyFinances};
 use crate::national_economy::grain::NationalGenerationWitness;
 use crate::national_economy::homes::HomesOpening;
-use crate::national_economy::{GameAbroadPolitics, NationalGamePolicy};
+use crate::national_economy::{GameAbroadPolitics, GameLand, GamePrisons, NationalGamePolicy};
 use crate::national_economy::{NationalAidCapture, NationalSupportClaimant};
 use crate::national_household_allocation::HouseholdBudgetKey;
 use crate::national_household_refinement::NationalDetailPartition;
@@ -48,6 +48,10 @@ pub(super) struct NationalSources {
     pub(super) abroad_politics: Option<GameAbroadPolitics>,
     /// How unevenly each region abroad shares its food (ADR393 H2), in basis points.
     pub(super) food_spread_bps: BTreeMap<ForeignCounterpart, u16>,
+    /// Each place's farmland (ADR440).
+    pub(super) land: Option<GameLand>,
+    /// The jails and prisons (ADR450).
+    pub(super) prisons: Option<GamePrisons>,
     /// Authored foreground identities and counted background cohorts fixed at opening.
     pub(super) detail: NationalDetailPartition,
     cohorts: NationalCohortReference,
@@ -61,12 +65,14 @@ pub(super) struct NationalSources {
 }
 
 impl NationalSources {
-    /// Whether the roster holds the theory rules on the class bodies (ADR365) and those on the regions abroad (ADR392).
+    /// Whether the roster holds the theory rules on the class bodies (ADR365), those on the regions abroad (ADR392) and the soil's (ADR440).
     pub(super) const fn class_theory(&self) -> ClassTheory {
         ClassTheory::of(
             self.class_hypergraph,
             self.abroad_politics.as_ref(),
+            self.land.is_some(),
             self.homes.is_some(),
+            self.prisons.as_ref(),
         )
     }
 }
@@ -161,6 +167,8 @@ impl NationalSources {
                 homes: opening.homes,
                 abroad_politics: policy.abroad_politics.clone(),
                 food_spread_bps: policy.abroad_food_spread_bps.clone(),
+                land: policy.land.clone(),
+                prisons: policy.prisons.clone(),
                 detail: opening.detail,
                 counties,
                 cohorts,

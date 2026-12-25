@@ -22,6 +22,8 @@ const COLUMN_FOOT: f32 = 0.82;
 const WIDEST_PITCH: f32 = 58.0;
 /// The least gap between two names of a column, in window pixels.
 const NAME_GAP: f32 = 4.0;
+/// How far a long name keeps in from the side of the scene, inside the plate's printed frame, in window pixels.
+const FRAME: f32 = 28.0;
 /// The thickness of a leader.
 const LEADER: f32 = 1.0;
 
@@ -50,21 +52,33 @@ pub(super) fn columns(names: &[Name], taken: &[Rect], bounds: Vec2) -> Vec<Rect>
     across.sort_by(|&a, &b| names[a].anchor.x.total_cmp(&names[b].anchor.x));
     let (left, right) = across.split_at(names.len() / 2);
     let mut placed = vec![Rect::default(); names.len()];
-    for (column, on_the_left) in [(left, true), (right, false)] {
-        for (index, rect) in stacked(column, names, taken, bounds, on_the_left) {
+    for (column, edge) in [
+        (left, Edge::Left(LEFT_COLUMN)),
+        (right, Edge::Right(RIGHT_COLUMN)),
+    ] {
+        for (index, rect) in stacked(column, names, taken, bounds, edge) {
             placed[index] = rect;
         }
     }
     placed
 }
 
-/// One column of [`columns`], from the top.
-fn stacked(
+/// Where a column of names stands, in parts of the scene's width.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum Edge {
+    /// The names end here, and their nodes lie to the right.
+    Left(f32),
+    /// The names begin here, and their nodes lie to the left.
+    Right(f32),
+}
+
+/// One column of names, from the top, in the order of their nodes.
+pub(super) fn stacked(
     column: &[usize],
     names: &[Name],
     taken: &[Rect],
     bounds: Vec2,
-    on_the_left: bool,
+    edge: Edge,
 ) -> Vec<(usize, Rect)> {
     let mut order = column.to_vec();
     order.sort_by(|&a, &b| names[a].anchor.y.total_cmp(&names[b].anchor.y));
@@ -81,10 +95,9 @@ fn stacked(
     let mut stood = Vec::with_capacity(order.len());
     for index in order {
         let size = names[index].size;
-        let x = if on_the_left {
-            (bounds.x * LEFT_COLUMN - size.x).max(0.0)
-        } else {
-            (bounds.x * RIGHT_COLUMN).min((bounds.x - size.x).max(0.0))
+        let x = match edge {
+            Edge::Left(end) => (bounds.x * end - size.x).max(FRAME),
+            Edge::Right(start) => (bounds.x * start).min((bounds.x - FRAME - size.x).max(0.0)),
         };
         let at = |top: f32| Rect::from_corners(Vec2::new(x, top), Vec2::new(x, top) + size);
         let mut rect = at(top);
@@ -118,16 +131,16 @@ pub(super) fn ends(rect: Rect, anchor: Vec2) -> (Vec2, Vec2) {
     (Vec2::new(side, rect.center().y), anchor)
 }
 
-/// The leader of the node `id`, unruled and hidden. It lies under every name.
-pub(super) fn leader(theme: Theme, id: &str) -> impl Bundle {
+/// The leader of the node `id` in `ink`, unruled and hidden. It lies under every name.
+pub(super) fn leader(theme: Theme, id: &str, ink: ColorToken) -> impl Bundle {
     (
         Leader {
             node: id.to_owned(),
         },
         card_table::headed(card_table::high(Node::default(), LEADER), 0.0),
         UiTransform::IDENTITY,
-        BackgroundColor(theme.color(ColorToken::Print)),
-        ThemedBackground(ColorToken::Print),
+        BackgroundColor(theme.color(ink)),
+        ThemedBackground(ink),
         ZIndex(-1),
         Visibility::Hidden,
         Pickable::IGNORE,
@@ -156,7 +169,7 @@ pub(super) fn rule(node: &mut Mut<Node>, turn: &mut Mut<UiTransform>, from: Vec2
 mod tests {
     use bevy::prelude::*;
 
-    use super::{columns, ends, Name, COLUMN_FOOT, COLUMN_TOP};
+    use super::{columns, ends, Name, COLUMN_FOOT, COLUMN_TOP, FRAME, RIGHT_COLUMN};
 
     const BOUNDS: Vec2 = Vec2::new(1300.0, 580.0);
 
@@ -191,6 +204,20 @@ mod tests {
                     );
                 }
             }
+        }
+    }
+
+    #[test]
+    fn a_name_as_wide_as_its_column_keeps_inside_the_printed_frame() {
+        let wide = |x: f32| Name {
+            anchor: Vec2::new(x, 300.0),
+            size: Vec2::new(BOUNDS.x * RIGHT_COLUMN.mul_add(-1.0, 1.0) + 20.0, 16.0),
+        };
+        for rect in columns(&[wide(500.0), wide(800.0)], &[], BOUNDS) {
+            assert!(
+                rect.min.x >= FRAME && rect.max.x <= BOUNDS.x - FRAME,
+                "{rect:?}"
+            );
         }
     }
 

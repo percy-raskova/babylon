@@ -95,7 +95,7 @@ engine internals that may not be printed as numbers.
 - **A single authorized pulse.** The weather grammar, adopted 2026-07-14 and binding,
   says: "One motion budget per tick. Only the principal contradiction pulses — the engine
   already names it (`principal_field`, max |df/dt|). Everything else is static between
-  ticks." (`project/research/16-living-map/DESIGN_BIBLE.md:400-402`). This is the
+  ticks." (`docs/gameplay/visions/living-map-design-bible.md:400-402`). This is the
   precise, lawful version of "the graph is alive": one organ beats per tick.
 - **Qualitative change is a hard cut.** "Quantities flow, qualities cut ... every enum
   flip — regime change, edge-mode transition, phase state — is a hard cut, one frame to
@@ -396,7 +396,7 @@ selective 3D); #194548 (old UI constitution); #195032 (five screens); #196061 (g
 plan); #S8976 (soundtrack estate).
 
 **Repository documents:**
-`project/research/16-living-map/DESIGN_BIBLE.md` (§1, §2.2, §6, §9b, §11);
+`docs/gameplay/visions/living-map-design-bible.md` (§1, §2.2, §6, §9b, §11);
 `project/research/16-living-map/audit/cockpit-audit.md:226-292`;
 `memory/program-16-living-map.md`;
 `memory/soundtrack-estate.md`;

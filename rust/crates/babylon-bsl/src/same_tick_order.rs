@@ -1619,12 +1619,10 @@ mod tests {
         include_str!("../../babylon-tick/content/rules/control-ratio.bsl");
     const DISPOSSESSION_BSL: &str =
         include_str!("../../babylon-tick/content/rules/dispossession.bsl");
-    const METABOLISM_BSL: &str = include_str!("../../babylon-tick/content/rules/metabolism.bsl");
     const AUDITED_SOLO_PACKS: &[(&str, &str)] = &[
         ("decomposition", DECOMPOSITION_BSL),
         ("control-ratio", CONTROL_RATIO_BSL),
         ("dispossession", DISPOSSESSION_BSL),
-        ("metabolism", METABOLISM_BSL),
     ];
     const GOVERNED_DISPOSITION_PACKS: &[&str] = &[DECOMPOSITION_BSL];
 

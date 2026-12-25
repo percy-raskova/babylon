@@ -61,11 +61,6 @@ const SOLO_PACKS: &[(&str, &str, &str)] = &[
         include_str!("../../content/scenarios/dispossession-conformance.bscn"),
         include_str!("../../content/rules/dispossession.bsl"),
     ),
-    (
-        "metabolism",
-        include_str!("../../content/scenarios/metabolism-conformance.bscn"),
-        include_str!("../../content/rules/metabolism.bsl"),
-    ),
 ];
 
 /// The one multi-file co-load that a committed test loads. Its `name` is a

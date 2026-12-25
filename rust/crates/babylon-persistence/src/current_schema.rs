@@ -1031,19 +1031,6 @@ mod live_tests {
         db.cleanup();
     }
 
-    #[test]
-    #[ignore = "requires the task-owned disposable PostgreSQL runtime"]
-    fn live_spatial_reference_commit_protocol_refuses_product_drift() {
-        let base = validated_base_config();
-        let db = TestDatabase::create(&base, "spatial");
-        let config = db.config(&base);
-        install_current_schema(&config).expect("the test database installs the current schema");
-        crate::spatial_reference_installer::live_postgres_tests::verify_commit_protocol(
-            &config, &base,
-        );
-        db.cleanup();
-    }
-
     fn validated_base_config() -> Config {
         assert_eq!(
             std::env::var("BABYLON_POSTGRES_DISPOSABLE_ACK").as_deref(),

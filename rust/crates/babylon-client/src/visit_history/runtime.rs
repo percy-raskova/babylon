@@ -8,7 +8,7 @@ use controls::{ButtonPressed, ModalAdmission};
 
 use crate::atlas::CountyAtlas;
 use crate::map::SelectedCounty;
-use crate::navigation::{Navigate, Navigation, Place, PopoverKind, Reach};
+use crate::navigation::{MapLevel, Navigate, Navigation, Place, PopoverKind, Reach};
 use crate::observer::{ObserverSession, SessionPhase};
 use crate::observer_focus::ObserverFocusSystems;
 use crate::observer_io::ObserverSet;
@@ -44,6 +44,7 @@ impl Capture<'_, '_> {
             route: Route {
                 period: ViewedPeriod::for_session(&self.session),
                 primary: self.at.workspace(),
+                map_level: self.at.map_level(),
                 county: self
                     .selected
                     .0
@@ -150,6 +151,17 @@ impl Tree<'_> {
         self.position.popover().and_then(PopoverKind::of)
     }
 
+    /// Asks the reducer for the level the map had. A visit that names none leaves it as it is.
+    fn restore_map_level(&mut self, target: Option<MapLevel>) {
+        let Some(level) = target.filter(|_| self.position.map_level() != target) else {
+            return;
+        };
+        self.navigate.write(match level {
+            MapLevel::State(state) => Navigate::OpenState(state),
+            MapLevel::Country => Navigate::CloseState,
+        });
+    }
+
     /// Asks the reducer for `target`. It applies the intent at its next point of this frame.
     fn restore_popover(&mut self, target: Option<PopoverKind>) {
         if self.popover() == target {
@@ -225,6 +237,7 @@ impl Owners<'_> {
             reach.open_dossier();
         }
         self.tree.restore_popover(visit.route.popover);
+        self.tree.restore_map_level(visit.route.map_level);
         if visit.route.history.is_open() {
             reach.open_history();
         }
@@ -361,6 +374,7 @@ fn actions(
                 visit.route = Route {
                     period: ViewedPeriod::Live,
                     primary: Some(Workspace::Organizer),
+                    map_level: None,
                     county: Some("26163".into()),
                     organizer: None,
                     production: None,

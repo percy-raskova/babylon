@@ -3,12 +3,16 @@
 //! At a close staffed in place, each workplace that pays a wage weighs its own accounts once:
 //!
 //! - It raises its rate one step when it could not fill the hours it asked for: after the people of its place
-//!   who look for work were taken on, it still lacks persons.
+//!   who look for work were taken on, it still lacks persons. A business that lost money in the closed period
+//!   holds its rate instead, short or not, and raises again once a period closes without a loss (ADR474).
 //! - Otherwise it cuts its rate one step when it lost money in the closed period (its net income is under
 //!   nothing, a sign and not a level) and the people of its place who look for work, and would take its pay
 //!   at the lower rate, are at least as many as the persons it keeps at work. A person on the benefit takes no
 //!   work that pays less for a period than the benefit does (A15: "Nobody takes work for less than their
 //!   benefit"): the benefit is the floor.
+//! - A public office has no loss of its own: it runs on its public body's money (ADR325 N3). It weighs what its
+//!   grants of the closed period asked for against what its public body paid, and cuts as above only where the body
+//!   left part of that unpaid (ADR472).
 //! - A workplace whose people withheld hours this period moves no pay: that fight is PF7's.
 //! - A workplace a contract covers does not cut until the contract's last period (PF11, ADR323 F6). It may still
 //!   raise: a contract holds pay up, not down. The organization's book keeps its contracts; the tick tells the
@@ -20,8 +24,9 @@
 
 use crate::{
     AccountId, EmploymentTerms, IncomeReceipt, LaborCompensation, MaterialCircuitError,
-    MonetaryCircuit, PlaceStaffing, PublicProgramTerms, SiteId, StaffingMemberId,
-    StaffingMemberState, StaffingPlace, StaffingPoolId, StaffingPoolState, UnitId,
+    MonetaryCircuit, PlaceStaffing, PublicAllocation, PublicBudgetReceipt, PublicProgramTerms,
+    PublicTransferTreatment, SiteId, StaffingMemberId, StaffingMemberState, StaffingPlace,
+    StaffingPoolId, StaffingPoolState, UnitId,
 };
 use babylon_kernel::currency::Currency;
 use std::collections::{BTreeMap, BTreeSet};
@@ -34,7 +39,8 @@ pub const PAY_STEP_BPS: i128 = 250;
 /// Why an employer moved its pay.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PayStepCause {
-    /// It lost money, and people looking for work in its place would take its people's places at the lower rate.
+    /// It lost money, or its public body left it short, and people looking for work in its place would take its
+    /// people's places at the lower rate.
     Cut,
     /// It could not fill the hours it asked for.
     Raise,
@@ -58,13 +64,24 @@ pub struct PayStepReceipt {
     pub cause: PayStepCause,
 }
 
+/// What the closed period left a workplace short of.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Shortfall {
+    /// Nothing: a business that lost no money, or a public office whose grants were paid in full.
+    Nothing,
+    /// A business lost money.
+    Loss,
+    /// A public office's public body did not pay all its grants asked for.
+    UnpaidGrant,
+}
+
 /// What one workplace's employer reads of its own accounts at a close.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Employer {
     /// Its rate of an hour: the highest wage of its rows.
     pub(crate) rate: Currency,
-    /// Its net income of the closed period; `None` where the close kept no income statement for it.
-    pub(crate) net_income: Option<Currency>,
+    /// Whether the closed period left it short of money, and how.
+    pub(crate) shortfall: Shortfall,
     /// The persons it keeps at work in the next period, after the moves of its place.
     pub(crate) employed: u64,
     /// The persons it still lacks for the hours it asked for, after the moves of its place.
@@ -112,6 +129,10 @@ pub(crate) fn decide(
         return Ok(None);
     }
     if employer.short > 0 {
+        // ADR474: a business that is losing money does not raise, so pay stops where it has eaten the profit.
+        if employer.shortfall == Shortfall::Loss {
+            return Ok(None);
+        }
         let raised = employer
             .rate
             .micro_units()
@@ -122,10 +143,7 @@ pub(crate) fn decide(
             Currency::from_micro_units(raised),
         )));
     }
-    let lost = employer
-        .net_income
-        .is_some_and(|income| income.micro_units() < 0);
-    if !lost || employer.employed == 0 || employer.contracted {
+    if employer.shortfall == Shortfall::Nothing || employer.employed == 0 || employer.contracted {
         return Ok(None);
     }
     let cut = employer
@@ -295,6 +313,51 @@ impl<'a> Reading<'a> {
     }
 }
 
+/// The workplaces the closed period left short of money, from every account's net income. A business is, where its
+/// net income is under nothing (none where the close kept no income statement for it). A public office, a workplace that some public body grants its
+/// operating money or its agency's payroll, is where a grant asked for more than the body paid (ADR472): what it
+/// spends above its grants is its body's money from an earlier period, and no loss.
+fn short_of_money(
+    allocations: &[PublicAllocation],
+    income: impl IntoIterator<Item = (AccountId, Currency)>,
+    grants: &[PublicBudgetReceipt],
+) -> BTreeMap<SiteId, Shortfall> {
+    let granted = |recipient, treatment| match (recipient, treatment) {
+        (
+            AccountId::Site(site),
+            PublicTransferTreatment::ProviderOperatingGrant
+            | PublicTransferTreatment::AgencyPayroll,
+        ) => Some(site),
+        _ => None,
+    };
+    let offices: BTreeSet<SiteId> = allocations
+        .iter()
+        .filter_map(|row| granted(row.recipient, row.treatment))
+        .collect();
+    let lost = income
+        .into_iter()
+        .filter_map(|(account, net_income)| match account {
+            AccountId::Site(site) if net_income.micro_units() < 0 => Some(site),
+            _ => None,
+        })
+        .filter(|site| !offices.contains(site))
+        .map(|site| (site, Shortfall::Loss));
+    let unpaid = grants
+        .iter()
+        .filter(|row| row.unfunded.micro_units() > 0)
+        .filter_map(|row| granted(row.recipient, row.treatment))
+        .map(|site| (site, Shortfall::UnpaidGrant));
+    lost.chain(unpaid).collect()
+}
+
+/// The receipts of the closed period the employers read.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct ClosedPeriod<'a> {
+    pub(crate) period: u64,
+    pub(crate) income: &'a [IncomeReceipt],
+    pub(crate) public_budgets: &'a [PublicBudgetReceipt],
+}
+
 /// What the employers of a close staffed in place decide of their pay (PF4), in site and unit order. Each
 /// workplace that pays a wage weighs its own accounts against the people of its own place; one in `contracted`
 /// does not cut (PF11).
@@ -304,8 +367,7 @@ impl<'a> Reading<'a> {
 /// for work, or a place's pool the staffing does not hold.
 pub(crate) fn employers_decide(
     economy: &MonetaryCircuit,
-    period: u64,
-    income: &[IncomeReceipt],
+    closed: ClosedPeriod<'_>,
     withheld: &BTreeMap<SiteId, u64>,
     contracted: &BTreeSet<(SiteId, UnitId)>,
     staffed: &PlaceStaffing,
@@ -313,10 +375,14 @@ pub(crate) fn employers_decide(
 ) -> Result<Vec<PayStepReceipt>, MaterialCircuitError> {
     let reading = Reading::new(economy, staffed);
     let rates = workplace_rates(economy);
-    let incomes: BTreeMap<AccountId, Currency> = income
-        .iter()
-        .map(|row| (row.account, row.net_income))
-        .collect();
+    let short_of_money = short_of_money(
+        &economy.financial.public_allocations,
+        closed
+            .income
+            .iter()
+            .map(|row| (row.account, row.net_income)),
+        closed.public_budgets,
+    );
     let mut steps = Vec::new();
     for place in places {
         let seekers = reading.seekers(place)?;
@@ -328,7 +394,10 @@ pub(crate) fn employers_decide(
             };
             let employer = Employer {
                 rate,
-                net_income: incomes.get(&AccountId::Site(site_id)).copied(),
+                shortfall: short_of_money
+                    .get(&site_id)
+                    .copied()
+                    .unwrap_or(Shortfall::Nothing),
                 employed: pool.employed(),
                 short: short_of(reading.staffed, *pool_id),
                 hours_per_person: pool.binding().policy().hours_per_person(),
@@ -337,7 +406,7 @@ pub(crate) fn employers_decide(
             };
             if let Some((cause, new_rate)) = decide(&employer, &seekers)? {
                 steps.push(PayStepReceipt {
-                    period,
+                    period: closed.period,
                     site_id,
                     unit_id,
                     old_rate: rate,
@@ -386,9 +455,13 @@ pub(crate) fn apply_steps(
 
 #[cfg(test)]
 mod tests {
-    use super::{decide, Employer, PayStepCause, Seekers};
-    use crate::MaterialCircuitError;
+    use super::{decide, short_of_money, Employer, PayStepCause, Seekers, Shortfall};
+    use crate::{
+        AccountId, MaterialCircuitError, PublicAccountId, PublicAllocation, PublicBudgetReceipt,
+        PublicTransferTreatment, SiteId,
+    };
     use babylon_kernel::currency::Currency;
+    use std::collections::BTreeMap;
 
     /// `$10` an hour at the national step is `$0.25`.
     const RATE: i128 = 10_000_000;
@@ -399,10 +472,10 @@ mod tests {
         Currency::from_micro_units(micro)
     }
 
-    fn employer(net_income: i128, employed: u64, short: u64) -> Employer {
+    fn employer(shortfall: Shortfall, employed: u64, short: u64) -> Employer {
         Employer {
             rate: money(RATE),
-            net_income: Some(money(net_income)),
+            shortfall,
             employed,
             short,
             hours_per_person: HOURS,
@@ -420,7 +493,10 @@ mod tests {
 
     #[test]
     fn a_losing_workplace_that_could_be_replaced_cuts_one_step() {
-        let decided = decide(&employer(-1, 3, 0), &[looking(2, 0), looking(1, 0)]);
+        let decided = decide(
+            &employer(Shortfall::Loss, 3, 0),
+            &[looking(2, 0), looking(1, 0)],
+        );
         assert_eq!(
             decided,
             Ok(Some((PayStepCause::Cut, money(RATE - STEP)))),
@@ -431,60 +507,153 @@ mod tests {
     #[test]
     fn a_losing_workplace_that_could_not_be_replaced_keeps_its_rate() {
         assert_eq!(
-            decide(&employer(-1, 3, 0), &[looking(2, 0)]),
+            decide(&employer(Shortfall::Loss, 3, 0), &[looking(2, 0)]),
             Ok(None),
             "two seekers cannot take three places"
         );
         assert_eq!(
-            decide(&employer(-1, 3, 0), &[]),
+            decide(&employer(Shortfall::Loss, 3, 0), &[]),
             Ok(None),
             "nobody looks for work"
         );
     }
 
     #[test]
-    fn a_workplace_that_makes_money_does_not_cut() {
-        assert_eq!(decide(&employer(0, 3, 0), &[looking(9, 0)]), Ok(None));
-        assert_eq!(decide(&employer(1, 3, 0), &[looking(9, 0)]), Ok(None));
-        let unknown = Employer {
-            net_income: None,
-            ..employer(-1, 3, 0)
-        };
+    fn a_workplace_that_is_not_short_of_money_does_not_cut() {
         assert_eq!(
-            decide(&unknown, &[looking(9, 0)]),
-            Ok(None),
-            "no income statement, no loss"
+            decide(&employer(Shortfall::Nothing, 3, 0), &[looking(9, 0)]),
+            Ok(None)
+        );
+    }
+
+    /// ADR325 N3 and ADR472: a public office that spends more than its grants has lost nothing of its own; it is short
+    /// only where its public body paid less than a grant or its agency's payroll asked for.
+    #[test]
+    fn a_public_office_is_short_of_money_only_where_its_public_body_was() {
+        let body = PublicAccountId::from_bytes([1; 32]);
+        let site = |tag: u8| SiteId::from_bytes([tag; 32]);
+        let [business, paid_in_full, underpaid, force] = [site(2), site(3), site(4), site(5)];
+        let rows = [
+            (
+                paid_in_full,
+                PublicTransferTreatment::ProviderOperatingGrant,
+            ),
+            (underpaid, PublicTransferTreatment::ProviderOperatingGrant),
+            (force, PublicTransferTreatment::AgencyPayroll),
+        ];
+        let allocations = rows.map(|(office, treatment)| PublicAllocation {
+            public_account: body,
+            recipient: AccountId::Site(office),
+            treatment,
+            priority: 0,
+            amount_per_period: money(10),
+        });
+        let receipt = |(office, treatment), paid: i128| PublicBudgetReceipt {
+            period: 1,
+            public_account: body,
+            recipient: AccountId::Site(office),
+            treatment,
+            priority: 0,
+            requested: money(10),
+            paid: money(paid),
+            unfunded: money(10 - paid),
+        };
+        let income = [business, paid_in_full, underpaid, force]
+            .map(|site| (AccountId::Site(site), money(-1)));
+        assert_eq!(
+            short_of_money(
+                &allocations,
+                income,
+                &[
+                    receipt(rows[0], 10),
+                    receipt(rows[1], 9),
+                    receipt(rows[2], 0)
+                ]
+            ),
+            BTreeMap::from([
+                (business, Shortfall::Loss),
+                (underpaid, Shortfall::UnpaidGrant),
+                (force, Shortfall::UnpaidGrant),
+            ])
+        );
+        assert_eq!(
+            short_of_money(&allocations, income, &[]),
+            BTreeMap::from([(business, Shortfall::Loss)]),
+            "a grant that asked for nothing leaves no receipt"
         );
     }
 
     #[test]
     fn a_workplace_that_cannot_fill_its_hours_raises_one_step() {
         assert_eq!(
-            decide(&employer(-1, 3, 2), &[]),
+            decide(&employer(Shortfall::Nothing, 3, 2), &[]),
             Ok(Some((PayStepCause::Raise, money(RATE + STEP)))),
-            "hands short is one step up, whatever its income"
+            "hands short is one step up"
         );
         assert_eq!(
-            decide(&employer(5, 0, 1), &[]),
+            decide(&employer(Shortfall::Nothing, 0, 1), &[]),
             Ok(Some((PayStepCause::Raise, money(RATE + STEP))))
         );
+    }
+
+    /// ADR474 (Director, 2026-12-25: "No raise at a loss").
+    #[test]
+    fn a_business_short_of_hands_holds_its_pay_while_it_loses_money() {
+        assert_eq!(
+            decide(&employer(Shortfall::Loss, 3, 2), &[]),
+            Ok(None),
+            "no raise at a loss"
+        );
+        assert_eq!(
+            decide(&employer(Shortfall::Loss, 3, 2), &[looking(9, 0)]),
+            Ok(None),
+            "it holds: a workplace that lacks hands does not cut either"
+        );
+        assert_eq!(
+            decide(&employer(Shortfall::UnpaidGrant, 3, 2), &[]),
+            Ok(Some((PayStepCause::Raise, money(RATE + STEP)))),
+            "a public office has no loss of its own"
+        );
+    }
+
+    /// ADR474: the loss of one period holds pay for that period alone, and takes nothing back.
+    #[test]
+    fn one_period_s_loss_holds_pay_for_one_period() {
+        let mut rate = money(RATE);
+        let mut paid = Vec::new();
+        for shortfall in [Shortfall::Nothing, Shortfall::Loss, Shortfall::Nothing] {
+            let employer = Employer {
+                rate,
+                ..employer(shortfall, 3, 2)
+            };
+            if let Some((_, next)) = decide(&employer, &[looking(9, 0)]).expect("small amounts") {
+                rate = next;
+            }
+            paid.push(rate);
+        }
+        let raised = money(RATE + STEP);
+        assert_eq!(paid[..2], [raised, raised], "the loss moves nothing");
+        assert!(paid[2] > raised, "the raise after it goes on from there");
     }
 
     #[test]
     fn the_benefit_is_the_floor() {
         let pay = (RATE - STEP) * i128::from(HOURS);
         assert_eq!(
-            decide(&employer(-1, 3, 0), &[looking(3, pay)]),
+            decide(&employer(Shortfall::Loss, 3, 0), &[looking(3, pay)]),
             Ok(Some((PayStepCause::Cut, money(RATE - STEP)))),
             "a benefit equal to the cut pay does not hold the seekers back"
         );
         assert_eq!(
-            decide(&employer(-1, 3, 0), &[looking(3, pay + 1)]),
+            decide(&employer(Shortfall::Loss, 3, 0), &[looking(3, pay + 1)]),
             Ok(None),
             "nobody takes work for less than their benefit, so nobody could replace them"
         );
         assert_eq!(
-            decide(&employer(-1, 3, 0), &[looking(2, 0), looking(5, pay + 1)]),
+            decide(
+                &employer(Shortfall::Loss, 3, 0),
+                &[looking(2, 0), looking(5, pay + 1)]
+            ),
             Ok(None),
             "only those for whom the pay beats the benefit count"
         );
@@ -494,7 +663,7 @@ mod tests {
     fn a_struck_or_empty_workplace_moves_nothing() {
         let struck = Employer {
             struck: true,
-            ..employer(-1, 3, 2)
+            ..employer(Shortfall::Nothing, 3, 2)
         };
         assert_eq!(
             decide(&struck, &[looking(9, 0)]),
@@ -502,7 +671,7 @@ mod tests {
             "PF7 decides a stoppage"
         );
         assert_eq!(
-            decide(&employer(-1, 0, 0), &[looking(9, 0)]),
+            decide(&employer(Shortfall::Loss, 0, 0), &[looking(9, 0)]),
             Ok(None),
             "a cut is of the pay of people already at work"
         );
@@ -513,7 +682,7 @@ mod tests {
     fn a_contracted_workplace_does_not_cut_but_may_raise() {
         let losing = Employer {
             contracted: true,
-            ..employer(-1, 3, 0)
+            ..employer(Shortfall::Loss, 3, 0)
         };
         assert_eq!(
             decide(&losing, &[looking(9, 0)]),
@@ -522,7 +691,7 @@ mod tests {
         );
         let short = Employer {
             contracted: true,
-            ..employer(-1, 3, 2)
+            ..employer(Shortfall::Nothing, 3, 2)
         };
         assert_eq!(
             decide(&short, &[]),
@@ -535,7 +704,7 @@ mod tests {
     fn a_rate_too_small_to_step_holds() {
         let tiny = Employer {
             rate: money(39),
-            ..employer(-1, 1, 1)
+            ..employer(Shortfall::Loss, 1, 1)
         };
         assert_eq!(decide(&tiny, &[looking(9, 0)]), Ok(None));
     }
@@ -544,13 +713,13 @@ mod tests {
     fn overflow_is_refused() {
         let huge = Employer {
             rate: money(i128::MAX),
-            ..employer(-1, 1, 1)
+            ..employer(Shortfall::Loss, 1, 1)
         };
         assert_eq!(decide(&huge, &[]), Err(MaterialCircuitError::Arithmetic));
         let long = Employer {
             hours_per_person: u64::MAX,
             rate: money(i128::MAX / 250),
-            ..employer(-1, 1, 0)
+            ..employer(Shortfall::Loss, 1, 0)
         };
         assert_eq!(
             decide(&long, &[looking(9, 0)]),
@@ -559,7 +728,7 @@ mod tests {
         );
         let many = [looking(u64::MAX, 0), looking(1, 0)];
         assert_eq!(
-            decide(&employer(-1, 1, 0), &many),
+            decide(&employer(Shortfall::Loss, 1, 0), &many),
             Err(MaterialCircuitError::Arithmetic)
         );
     }

@@ -14,16 +14,16 @@ use crate::atlas::CountyAtlas;
 use crate::campaign_browser::ComparisonPanel;
 use crate::decision_surface::{DeclaredSurface, SurfaceId};
 use crate::map::CountyMapScope;
-use crate::map::{HoveredCounty, SelectedCounty};
-use crate::map_economy_lens;
+use crate::map::{HoveredCounty, SelectedCounty, UsState};
 use crate::map_economy_lens::MapLensProjection;
 use crate::map_economy_lens::WorkforceMetric;
 use crate::map_economy_lens::{
     CountyLensReading, EconomyMetric, MapLens, MaterialLensKind, ScopeTransition,
 };
-use crate::navigation::Workspace;
+use crate::map_soil;
 use crate::navigation::{
-    Navigation, NavigationSnapshot, Overlay, Place, Popover, PopoverKind, Screen, TitleMenu,
+    MapLevel, Navigation, NavigationSnapshot, Overlay, Place, Popover, PopoverKind, Screen,
+    TitleMenu, Workspace,
 };
 use crate::observer::ObserverSession;
 use crate::observer::Perspective;
@@ -61,6 +61,11 @@ use bevy::input::mouse::MouseWheel;
 use bevy::picking::hover::HoverMap;
 use bevy::text::LineBreak;
 use bevy::ui::UiSystems;
+
+#[path = "holding.rs"]
+mod holding;
+#[path = "map_trail.rs"]
+mod trail;
 
 pub(crate) const OBSERVER_PANEL_BOTTOM: f32 = 56.0;
 
@@ -191,9 +196,19 @@ pub(crate) struct ObserverFeedback {
 }
 impl ObserverFeedback {
     pub(crate) fn reject(&mut self, reason: &'static str, now: f64) {
-        self.message = Some(reason);
+        self.show(reason, now, 4.0);
+    }
+
+    /// Say what happened without the player's doing. It stays longer than an answer to a press, because the player
+    /// may be looking elsewhere.
+    pub(crate) fn tell(&mut self, news: &'static str, now: f64) {
+        self.show(news, now, 20.0);
+    }
+
+    fn show(&mut self, message: &'static str, now: f64, seconds: f64) {
+        self.message = Some(message);
         self.revision = self.revision.wrapping_add(1);
-        self.expires_at = now + 4.0;
+        self.expires_at = now + seconds;
     }
 }
 
@@ -247,10 +262,20 @@ pub enum ObserverCommand {
     Relationships,
     /// Choose the agitation readiness lens of the World map.
     Readiness,
+    /// Color the World map by the soil its farms have lost (ADR440).
+    Soil,
     RoadLayer(RoadLayer),
     NetworkSector(NetworkSector),
     /// Open the class hypergraph's workspace; the Classes plugin admits it as the G key.
     Classes,
+    /// Open what ties the selected county to other places; the Classes plugin admits it.
+    CountyWeb,
+    /// Open this state on the World map.
+    OpenState(UsState),
+    /// Open the state of the selected county on the World map.
+    OpenSelectedState,
+    /// Close the state open on the World map and show the whole country.
+    WholeCountry,
 }
 
 #[derive(Component, Clone, Copy)]
@@ -621,12 +646,14 @@ fn spawn_inspector(commands: &mut Commands) {
                 ),
                 ObserverText::County,
             ));
+            holding::spawn(panel);
             panel.spawn((
                 context_column(),
                 crate::observer_map3d::money_map::MoneyRail,
             ));
             panel.spawn((
-                block_label("", 17.0, theme::PAPER),
+                // Smaller than the counts above it, which lead the panel.
+                block_label("", 15.0, theme::PAPER),
                 ObserverText::Production,
                 ObserverFocusTarget::reading(None),
             ));
@@ -860,6 +887,7 @@ fn spawn_lens_controls(panel: &mut ChildSpawnerCommands) {
             crate::observer_map3d::readiness::KEY_LABEL,
             ObserverCommand::Readiness,
         );
+        button(bar, map_soil::KEY_LABEL, ObserverCommand::Soil);
     });
     spawn_full_view_route(panel);
     panel.spawn(block_label(
@@ -1153,6 +1181,7 @@ fn spawn_shell(
     ));
     spawn_hud(&mut commands);
     spawn_inspector(&mut commands);
+    trail::spawn(&mut commands);
     spawn_footer(&mut commands);
     spawn_drawers(&mut commands);
     spawn_menu(&mut commands);
@@ -1161,7 +1190,7 @@ fn spawn_shell(
         Node {
             position_type: PositionType::Absolute,
             left: px(30),
-            top: px(120),
+            top: px(164),
             ..default()
         },
         ZIndex(5),
@@ -1335,6 +1364,7 @@ fn button_visible(
         ObserverCommand::Money
         | ObserverCommand::Relationships
         | ObserverCommand::Readiness
+        | ObserverCommand::Soil
         | ObserverCommand::RoadLayer(_)
         | ObserverCommand::NetworkSector(_)
         | ObserverCommand::Workforce(_)
@@ -1354,6 +1384,9 @@ fn button_visible(
             map && !at.shows_dossier() && !at.shows_history()
         }
         ObserverCommand::Disclosure(PopoverKind::LensPicker) => map_lenses,
+        ObserverCommand::WholeCountry => map && at.map_level().and_then(MapLevel::state).is_some(),
+        ObserverCommand::CountyWeb => map,
+        ObserverCommand::OpenSelectedState => map && at.map_level() == Some(MapLevel::Country),
         _ => true,
     }
 }
@@ -1652,6 +1685,7 @@ fn paint_buttons(
         let selected = match (button.command, &ui.lens) {
             (ObserverCommand::Money, MapLens::Money)
             | (ObserverCommand::Readiness, MapLens::Readiness)
+            | (ObserverCommand::Soil, MapLens::Soil)
             | (ObserverCommand::Relationships, MapLens::Relationships) => true,
             (ObserverCommand::RoadLayer(layer), _) => layer == ui.road_layer,
             (ObserverCommand::NetworkSector(sector), _) => sector == ui.network_sector,
@@ -1841,6 +1875,7 @@ fn world_shortcuts(
             ObserverCommand::MaterialLens(MaterialLensKind::InboundInTransit),
         ),
         (KeyCode::Digit8, ObserverCommand::Readiness),
+        (KeyCode::Digit9, ObserverCommand::Soil),
         (KeyCode::Comma, ObserverCommand::CycleGood(true)),
         (KeyCode::Period, ObserverCommand::CycleGood(false)),
         (
@@ -1872,6 +1907,7 @@ pub(crate) struct KeyboardContext<'w> {
     keys: Res<'w, ButtonInput<KeyCode>>,
     claimed: Res<'w, ObserverKeyboardClaim>,
     scope: Option<Res<'w, CountyMapScope>>,
+    atlas: Option<Res<'w, CountyAtlas>>,
     selected: ResMut<'w, SelectedCounty>,
 }
 
@@ -1885,6 +1921,7 @@ pub(crate) fn keyboard(
         keys,
         claimed,
         scope,
+        atlas,
         mut selected,
     } = context;
     if covered_by_splash(position.snapshot()) || position.comparing() || position.touring() {
@@ -1899,12 +1936,20 @@ pub(crate) fn keyboard(
         return;
     }
     if world_live && keys.just_pressed(KeyCode::Escape) && !claimed.claimed(KeyCode::Escape) {
-        commands.write(
-            position
+        commands.write(position
                 .popover()
                 .and_then(PopoverKind::of)
-                .map_or(ObserverCommand::Menu, ObserverCommand::Disclosure),
-        );
+                // On the map Escape first leaves the open state for the country.
+                .map_or(
+                    if position.workspace() == Some(Workspace::Map)
+                        && position.open_state().is_some()
+                    {
+                        ObserverCommand::WholeCountry
+                    } else {
+                        ObserverCommand::Menu
+                    },
+                    ObserverCommand::Disclosure,
+                ));
         return;
     }
     if !world_live {
@@ -1930,14 +1975,22 @@ pub(crate) fn keyboard(
     if claimed.blocks_world_shortcuts() {
         return;
     }
-    if position.workspace() == Some(Workspace::Map)
-        && !claimed.claimed(KeyCode::ArrowLeft)
+    if position.workspace() != Some(Workspace::Map) {
+        return;
+    }
+    if keys.just_pressed(KeyCode::KeyO)
+        && !claimed.claimed(KeyCode::KeyO)
+        && position.open_state().is_none()
+    {
+        commands.write(ObserverCommand::OpenSelectedState);
+    }
+    if !claimed.claimed(KeyCode::ArrowLeft)
         && (keys.just_pressed(KeyCode::ArrowLeft) || keys.just_pressed(KeyCode::ArrowRight))
     {
-        if let Some(next) = scope
-            .as_ref()
-            .and_then(|scope| scope.adjacent(selected.0, keys.just_pressed(KeyCode::ArrowRight)))
-        {
+        let forward = keys.just_pressed(KeyCode::ArrowRight);
+        if let Some(next) = scope.as_ref().zip(atlas).and_then(|(scope, atlas)| {
+            scope.adjacent(&atlas, position.open_state(), selected.0, forward)
+        }) {
             selected.0 = Some(next);
         }
     }
@@ -2124,6 +2177,7 @@ fn lens_source(selected: &MapLens, lens: &MapLensProjection) -> String {
                 MapLens::Workforce(_) => format!("{}\nPeople are counted once per owner workforce pool. Select a county, then a cohort to follow its circuit. Reference sectors have no modeled workforce account.", lens.evidence),
                 MapLens::Money => "Each ribbon joins the recorded origin and destination. A county anchor represents the account location or catchment hub.".into(),
                 MapLens::Readiness => crate::observer_map3d::readiness::help(),
+                MapLens::Soil => map_soil::help(),
                 MapLens::Relationships => "County geography anchors aggregate owners. Solid lines follow captured physical roads; dashed lines identify schematic supply relations. County terminals do not locate factories.".into(),
                 MapLens::Qcew(_) => "OBSERVED | BLS QCEW | 2024 annual\nJobs are annual averages; weekly wages are means. Monetary values are dollars, not physical output.".into(),
                 MapLens::Material {kind, ..} => format!("{}\n{}\nZero is a measured account; unavailable and unmodeled counties have no numeric reading.", lens.evidence, match kind {MaterialLensKind::ProducedThisPeriod => "Output in the selected period; foundation has no production receipt.",MaterialLensKind::OnHand => "Stock held at the end of the selected period. Commodities remain with the disclosed owner until transfer or final-demand fulfillment.",MaterialLensKind::InboundInTransit => "Actual lots destined for disclosed accounts at this hub, counted once. This is not traffic passing through the county."}),
@@ -2172,7 +2226,7 @@ fn repaint(
         Some(read) => crate::dossier::availability_label(read),
         None => &archive_status,
     };
-    let lens = map_economy_lens::project_map_lens(installed, &ui.lens);
+    let lens = map_soil::read(&ui.lens, installed, organizer.as_deref(), state.viewed_tick);
     let turn = observer_controls::turn_presentation(&state);
     for (kind, mut text) in &mut texts {
         if matches!(kind, ObserverText::EvidenceDetails) {
@@ -2192,7 +2246,7 @@ fn repaint(
             ObserverText::Status => status_with_organizer_message(&turn.status, organizer.as_deref(), &state),
             ObserverText::Legend => match &ui.lens {
                 MapLens::Money | MapLens::Relationships | MapLens::Readiness => String::new(),
-                MapLens::Workforce(_) | MapLens::Qcew(_) => format!("0..{} {}", lens.maximum().map_or_else(|| "-".into(), grouped), lens.unit),
+                MapLens::Workforce(_) | MapLens::Qcew(_) | MapLens::Soil => format!("0..{} {}", lens.maximum().map_or_else(|| "-".into(), grouped), lens.unit),
                 MapLens::Material {..} => lens.good_label.as_ref().map_or_else(|| "Material unavailable".into(), |good|format!("{good} ({})", lens.unit)),
             },
             ObserverText::County => county.as_ref().map_or_else(|| "Select a county".into(), |county| county.name.to_owned()),
@@ -2217,7 +2271,10 @@ fn repaint(
             ObserverText::Source => lens_source(&ui.lens, &lens),
             ObserverText::Developments => world_developments(installed, county.as_ref().map(|county| county.fips), organizer.as_deref(), &state),
             ObserverText::Production => installed.and_then(|snapshot| snapshot.production.as_ref())
-                .map_or_else(|| "We have no reading of what is made and traded here.".into(), |production|
+                .map_or_else(|| {
+                    let missing = "We have no reading of what is made and traded here.";
+                    if position.perspective() == Perspective::PlayerKnowledge { format!("{missing} {}", crate::observer_controls::FULL_VIEW_KEY) } else { missing.into() }
+                }, |production|
                     county_circuit_intro(production, county.as_ref().map(|county| county.fips))),
         };
         text.set_if_neq(Text::new(value));
@@ -2490,6 +2547,8 @@ impl Plugin for ObserverShellPlugin {
                     repaint,
                     paint_pending_status.after(repaint),
                     paint_menu_pages,
+                    trail::paint,
+                    holding::paint,
                     paint_buttons,
                     paint_view_controls,
                     show_observer_chrome,
@@ -3417,6 +3476,18 @@ pub(crate) mod tests {
                 .collect::<Vec<_>>(),
             [ObserverCommand::Readiness]
         );
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(KeyCode::Digit9);
+        app.update();
+        let pressed: Vec<_> = app
+            .world_mut()
+            .resource_mut::<Messages<ObserverCommand>>()
+            .drain()
+            .collect();
+        assert!(pressed.contains(&ObserverCommand::Soil));
+        assert_eq!(map_soil::KEY_LABEL, "Soil [9]");
+        assert!(map_soil::help().contains("key 9"));
         assert_eq!(crate::observer_map3d::readiness::KEY_LABEL, "Readiness [8]");
         assert!(crate::observer_map3d::readiness::help().contains("key 8"));
         app.world_mut()
@@ -3431,6 +3502,10 @@ pub(crate) mod tests {
             .query::<&ObserverButton>()
             .iter(world)
             .any(|button| button.command == ObserverCommand::Readiness));
+        assert!(world
+            .query::<&ObserverButton>()
+            .iter(world)
+            .any(|button| button.command == ObserverCommand::Soil));
     }
 
     #[test]
@@ -4608,7 +4683,14 @@ pub(crate) mod tests {
         .init_resource::<ObserverKeyboardClaim>()
         .add_message::<ObserverCommand>()
         .add_systems(Update, keyboard);
-        for at in crate::navigation::support::positions() {
+        let michigan = MapLevel::State(UsState::of_county("26163").expect("a state"));
+        let in_a_state = NavigationSnapshot::in_game().with_map_level(michigan);
+        for at in crate::navigation::support::positions().into_iter().chain([
+            in_a_state,
+            in_a_state.at(Place::CLASSES),
+            NavigationSnapshot::in_game_with_popover(PopoverKind::LensPicker)
+                .with_map_level(michigan),
+        ]) {
             crate::navigation::support::place_at(&mut app, at);
             app.world_mut()
                 .resource_mut::<ButtonInput<KeyCode>>()
@@ -4621,12 +4703,13 @@ pub(crate) mod tests {
                 .collect();
             // Only the live world answers Escape here: the pause menu is its own handler, and
             // every cover and menu is a position where this keyboard says nothing.
-            let expected = if at == NavigationSnapshot::in_game() {
+            let expected = if at == in_a_state {
+                // On the map the open state closes first.
+                vec![ObserverCommand::WholeCountry]
+            } else if let Some(kind) = at.popover().and_then(PopoverKind::of) {
+                vec![ObserverCommand::Disclosure(kind)]
+            } else if at.world_clear() {
                 vec![ObserverCommand::Menu]
-            } else if at == NavigationSnapshot::in_game_with_popover(PopoverKind::TimeControls) {
-                vec![ObserverCommand::Disclosure(PopoverKind::TimeControls)]
-            } else if at == NavigationSnapshot::in_game_with_popover(PopoverKind::LensPicker) {
-                vec![ObserverCommand::Disclosure(PopoverKind::LensPicker)]
             } else {
                 Vec::new()
             };

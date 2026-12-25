@@ -367,6 +367,7 @@ impl RecipeHours {
             LaborNode::Process { .. }
             | LaborNode::Work { .. }
             | LaborNode::HouseholdWork { .. }
+            | LaborNode::CommonLand { .. }
             | LaborNode::Sink { .. } => return Err(unknown),
         })
     }

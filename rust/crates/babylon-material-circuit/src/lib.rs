@@ -60,12 +60,14 @@ pub use pay_fight::{
     StockCover, Stoppage, StrikeCall, StrikeFund, Weighed, WorkplaceRow, MEMBER_DUES_BPS,
     NATIONAL_PAY_STEP_BPS, PAY_FIGHT_BOOK_DOMAIN, STOPPAGE_SHARE_BPS, YEAR_PERIODS,
 };
+pub mod ground;
 mod payments;
 mod production;
 mod recurring;
 mod services;
 mod staffing;
 pub mod technique;
+pub use ground::{ProcessGround, MAX_HOURS_FACTOR_PPB};
 mod tiers;
 mod transition;
 mod valuation;
@@ -112,12 +114,12 @@ pub use household_time::{
 };
 pub use model::*;
 pub use orders::{
-    period_orders_digest, wages_net_of_tax, AboveRollsCause, AboveRollsOrder, AboveRollsReceipt,
-    FloorHeld, FloorOrder, FloorReceipt, FundPaymentOrder, FundPaymentReceipt, OrderKind,
-    OrderReceipt, OrderedCloseError, OrganizationPaymentOrder, OrganizationPaymentReceipt,
-    PeriodOrderError, PeriodOrders, RateOrder, RateReceipt, ShareDuesOrder, StaffingOrder,
-    StaffingOrderKind, StaffingOrderReceipt, WageShareOrder, WageShareReceipt, WithheldHoursOrder,
-    WithheldOrder, WithheldReceipt,
+    common_harvests_of, period_orders_digest, wages_net_of_tax, AboveRollsCause, AboveRollsOrder,
+    AboveRollsReceipt, CommonHarvestOrder, CommonHarvestReceipt, FloorHeld, FloorOrder,
+    FloorReceipt, FundPaymentOrder, FundPaymentReceipt, OrderKind, OrderReceipt, OrderedCloseError,
+    OrganizationPaymentOrder, OrganizationPaymentReceipt, PeriodOrderError, PeriodOrders,
+    RateOrder, RateReceipt, ShareDuesOrder, StaffingOrder, StaffingOrderKind, StaffingOrderReceipt,
+    WageShareOrder, WageShareReceipt, WithheldHoursOrder, WithheldOrder, WithheldReceipt,
 };
 pub use payments::{
     admit_material_purchase, member_shift_id, CircuitAccounting, EmploymentTerms,

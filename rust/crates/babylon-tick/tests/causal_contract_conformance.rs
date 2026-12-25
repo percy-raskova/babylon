@@ -24,11 +24,13 @@ use babylon_graph::substrate::{GraphSubstrate, NodeId};
 use babylon_tick::class_orientation;
 use babylon_tick::class_reading;
 use babylon_tick::company_graph;
+use babylon_tick::farmland;
 use babylon_tick::food_stamps;
 use babylon_tick::homes;
 use babylon_tick::hunger;
 use babylon_tick::labour_access;
 use babylon_tick::material_staffing::STAFFING_COMPOSITION_ID;
+use babylon_tick::prisons;
 use babylon_tick::ContentRuleSource;
 use babylon_tick::TickReport;
 use std::collections::{BTreeMap, BTreeSet};
@@ -488,7 +490,7 @@ fn production_rule_pack_selection_filters_before_applying_the_bsl_bound() {
 }
 
 /// The native writers have no BSL rule, and none may take the identity of one.
-const NATIVE_WRITERS: [&str; 8] = [
+const NATIVE_WRITERS: [&str; 10] = [
     STAFFING_COMPOSITION_ID,
     company_graph::EVIDENCE_RULE,
     labour_access::EVIDENCE_RULE,
@@ -497,19 +499,25 @@ const NATIVE_WRITERS: [&str; 8] = [
     food_stamps::EVIDENCE_RULE,
     hunger::EVIDENCE_RULE,
     homes::HOMES_ID,
+    prisons::EVIDENCE_RULE,
+    farmland::EVIDENCE_RULE,
 ];
 
-#[test]
-fn every_production_rule_identity_is_governed_independently_of_its_content() {
+/// Where the rules of the scenario `name` stand.
+fn scenario_dir(name: &str) -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../../content/scenarios")
+        .join(name)
+}
+
+/// Every rule file that ships: the workspace's own packs and the scenarios'.
+fn shipped_rule_files() -> Vec<PathBuf> {
     let rules_dir = concat!(env!("CARGO_MANIFEST_DIR"), "/content/rules");
     let paths = std::fs::read_dir(rules_dir)
         .unwrap_or_else(|error| panic!("cannot read {rules_dir}: {error}"))
         .map(|entry| entry.expect("production rule directory entry").path());
-    let michigan =
-        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../content/scenarios/michigan");
-    let national =
-        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../content/scenarios/national");
-    let files = bounded_rule_pack_paths(paths.chain([
+    let (michigan, national) = (scenario_dir("michigan"), scenario_dir("national"));
+    bounded_rule_pack_paths(paths.chain([
         michigan.join("material-cycle.bsl"),
         michigan.join("organizer-cycle.bsl"),
         national.join("state-opponent-cycle.bsl"),
@@ -520,13 +528,18 @@ fn every_production_rule_identity_is_governed_independently_of_its_content() {
         national.join("labour-access.bsl"),
         national.join("class-breakup.bsl"),
         national.join("hunger.bsl"),
+        national.join("soil.bsl"),
         national.join("food-stamps.bsl"),
-    ]));
+        national.join("prisons.bsl"),
+    ]))
+}
 
+#[test]
+fn every_production_rule_identity_is_governed_independently_of_its_content() {
     let mut parsed_rule_count = 0_usize;
     let mut production_ids = BTreeSet::new();
     let mut production_restricted_effects = BTreeMap::new();
-    for path in files {
+    for path in shipped_rule_files() {
         let source = std::fs::read_to_string(&path)
             .unwrap_or_else(|error| panic!("cannot read {}: {error}", path.display()));
         let forms = reader::read_all(source.as_bytes())

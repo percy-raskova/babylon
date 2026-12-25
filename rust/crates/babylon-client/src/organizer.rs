@@ -9,9 +9,11 @@ use babylon_persistence::ArchiveEvidenceClass;
 mod abroad;
 mod abroad_cards;
 mod action_style;
+mod aid_cards;
 mod amount_editor;
 mod archive_nav;
 mod draft;
+mod prisons;
 
 mod county;
 mod developments;
@@ -22,6 +24,8 @@ pub(crate) mod event_page;
 mod events;
 mod evidence;
 mod hearing;
+pub(crate) mod land;
+mod land_cards;
 mod meeting;
 mod meeting_cards;
 mod membership;
@@ -35,6 +39,8 @@ mod scene;
 mod tooltip;
 
 mod board;
+#[cfg(test)]
+mod button_words;
 mod campaign;
 mod campaign_cards;
 mod closing_report;
@@ -68,6 +74,7 @@ mod strike_cards;
 mod strike_fund;
 mod strike_sites;
 mod table_room;
+mod tenant_cards;
 mod tenants;
 pub(crate) mod wiki_facts;
 mod withdraw;
@@ -89,7 +96,7 @@ pub(crate) use crate::navigation::OrganizerInspector;
 use client::transport;
 pub use client::OrganizerPlugin;
 use client::RequestKind;
-pub(crate) use client::{report_reading, OrganizerClient, StatusDisposition};
+pub(crate) use client::{holding_page, report_reading, OrganizerClient, StatusDisposition};
 
 #[cfg(test)]
 use crate::observer::{ObserverSession, SessionPhase};
@@ -181,6 +188,7 @@ pub(crate) mod tests {
             inquiry_hours: 12,
             contact_hours: 8,
             public_workplace_contact: false,
+            reports_maintenance: false,
             content_digest: [2; 32],
             resource_digest: [3; 32],
             standing: OrganizerStandingWork {
@@ -209,7 +217,9 @@ pub(crate) mod tests {
             organizing_demands: Vec::new(),
             county_forecast: Vec::new(),
             won_contracts: Vec::new(),
+            common_land: None,
             pay_cuts: None,
+            prison_work: None,
         };
         (
             OrganizerClient {
@@ -545,6 +555,9 @@ pub(crate) mod tests {
             county_review: None,
             government: None,
             abroad: None,
+            prisons: None,
+            land: None,
+            holding: None,
             engagement: None,
             body: OrganizerBodyDisclosure::Unavailable,
             body_scope: body_scope(),
@@ -698,6 +711,37 @@ pub(crate) mod tests {
             );
             assert_eq!(client.view, previous, "stale {field} preserves prior view");
         }
+    }
+
+    /// A turn that is closing answers no question, so the player who changes the view keeps what we know of ourselves.
+    #[test]
+    fn a_change_of_view_while_a_turn_closes_keeps_where_we_stand() {
+        let (mut client, mut session, request, snapshot) = status_fixture();
+        let RuntimeSessionRequest::OrganizerStatus { request_id, .. } = request else {
+            panic!("status request")
+        };
+        assert_eq!(
+            client.status(request_id, snapshot, &mut session),
+            Ok(StatusDisposition::Installed)
+        );
+        let read = client.body_for(&session).map(|(body, _)| body.clone());
+        assert!(read.is_some());
+        let turn = session.begin_advance().expect("the turn begins");
+        let other = match session.context().perspective {
+            Perspective::FullObserver => Perspective::PlayerKnowledge,
+            Perspective::PlayerKnowledge => Perspective::FullObserver,
+        };
+        session.set_perspective(other);
+        assert_eq!(
+            client.body_for(&session).map(|(body, _)| body.clone()),
+            read
+        );
+        let next = session.durable_tick + 1;
+        assert!(session.acknowledge(turn, next, None));
+        assert!(
+            client.body_for(&session).is_none(),
+            "it was the last period's"
+        );
     }
 
     fn populate_partial_body(snapshot: &mut OrganizerSnapshot) {
@@ -1070,6 +1114,9 @@ pub(crate) mod tests {
                     county_review: None,
                     government: None,
                     abroad: None,
+                    prisons: None,
+                    land: None,
+                    holding: None,
                     engagement: None,
                     body: OrganizerBodyDisclosure::Unavailable,
                     body_scope: body_scope(),
@@ -1169,14 +1216,12 @@ pub(crate) mod tests {
         assert!(!held.contains("999"));
         let (_, current) = presentation::inspector(&client, OrganizerInspector::Evidence, 3);
         assert!(current.contains("999 kg"));
-        assert!(current.contains("Received period 3"));
-        assert!(current.contains("HISTORICAL REPORT"));
+        assert!(current.contains("we heard in period 3"));
+        assert!(current.contains("This is an old report"));
         let (_, held_relationships) =
             presentation::inspector(&client, OrganizerInspector::Relationships, 2);
-        assert!(
-            held_relationships.contains("CURRENT COMMUNICATION AGREEMENTS · committed period 3")
-        );
-        assert!(held_relationships.contains("Held history is period 2"));
+        assert!(held_relationships.contains("WHO WE HAVE AN AGREEMENT WITH · period 3"));
+        assert!(held_relationships.contains("You're looking at period 2."));
         assert!(held_relationships.contains("periods 3"));
         assert!(
             presentation::inspector(&client, OrganizerInspector::Relationships, 3)
@@ -1205,6 +1250,9 @@ pub(crate) mod tests {
                         county_review: None,
                         government: None,
                         abroad: None,
+                        prisons: None,
+                        land: None,
+                        holding: None,
                         engagement: None,
                         body: OrganizerBodyDisclosure::Unavailable,
                         body_scope: body_scope(),

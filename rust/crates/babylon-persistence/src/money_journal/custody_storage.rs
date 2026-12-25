@@ -1,9 +1,9 @@
 //! Store each authenticated movement once using the opening cash book's canonical account order.
 use super::{
-    JournalError, MoneyEndpoint, MoneyLocationKind, MoneyMovement, MoneyReference,
-    MoneyReferenceKind,
+    JournalError, MoneyEndpoint, MoneyLocationKind, MoneyReference, MoneyReferenceKind,
+    PeriodRecords,
 };
-use crate::economic_flows::{EconomicPaymentPeriod, FlowAccount};
+use crate::economic_flows::FlowAccount;
 use postgres::Transaction;
 use std::collections::BTreeMap;
 
@@ -57,14 +57,13 @@ const INSERT: &str = include_str!("custody_insert.sql");
 
 pub(super) fn insert(
     tx: &mut Transaction<'_>,
-    economic: &EconomicPaymentPeriod,
+    records: &PeriodRecords,
     tick: i64,
-    movements: &[MoneyMovement],
 ) -> Result<(), JournalError> {
-    let keys = account_keys(&economic.accounts)?;
-    let mut settlements = economic.settlements.iter().peekable();
+    let keys = account_keys(&records.accounts)?;
+    let mut settlements = records.settlements.iter().peekable();
     let insert = tx.prepare(INSERT).map_err(|_| JournalError::Database)?;
-    for chunk in movements.chunks(1024) {
+    for chunk in records.movements.chunks(1024) {
         let mut ordinals = Vec::with_capacity(chunk.len());
         let mut purposes = Vec::with_capacity(chunk.len());
         let mut references = Vec::with_capacity(chunk.len());
@@ -91,7 +90,7 @@ pub(super) fn insert(
         tx.execute(
             &insert,
             &[
-                economic.source.campaign_id.as_uuid(),
+                records.period.campaign_id.as_uuid(),
                 &tick,
                 &ordinals,
                 &purposes,
@@ -107,7 +106,7 @@ pub(super) fn insert(
     if settlements.next().is_some() {
         return Err(JournalError::Projection);
     }
-    if !movements.is_empty() {
+    if !records.movements.is_empty() {
         analyze_missing_statistics(tx)?;
     }
     Ok(())
@@ -154,7 +153,7 @@ fn analyze_missing_statistics(tx: &mut Transaction<'_>) -> Result<(), JournalErr
 
 pub(super) fn verify_payers(
     tx: &mut Transaction<'_>,
-    period: &EconomicPaymentPeriod,
+    period: &PeriodRecords,
     tick: i64,
 ) -> Result<(), JournalError> {
     // The independently checked custody tape hides the true payer behind escrow.
@@ -164,7 +163,7 @@ pub(super) fn verify_payers(
         "SELECT ordinal,payer_key FROM babylon_state.money_movement_v1
          WHERE campaign_id=$1 AND resolve_tick=$2 AND payer_key IS NOT NULL AND recipient_key IS NOT NULL
          ORDER BY ordinal",
-        &[period.source.campaign_id.as_uuid(), &tick],
+        &[period.period.campaign_id.as_uuid(), &tick],
     ).map_err(|_|JournalError::Database)?;
     if stored.len() != period.settlements.len() {
         return Err(JournalError::Projection);

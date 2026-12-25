@@ -89,7 +89,7 @@ const RESIDUAL_MACRO_IMPORTS: &str = include_str!("../data/google_rust_style_mac
 
 /// Pinned data-line count of [`RESIDUAL_MACRO_IMPORTS`]; changing the register
 /// requires changing this number, which keeps every edit reviewed.
-const RESIDUAL_MACRO_IMPORT_LINES: usize = 135;
+const RESIDUAL_MACRO_IMPORT_LINES: usize = 128;
 
 /// A lowercase leaf imported from a module, pending confirmation that the file
 /// calls it as a free function.

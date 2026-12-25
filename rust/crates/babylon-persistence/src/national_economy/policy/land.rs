@@ -74,25 +74,30 @@ struct RawLandPlace {
 }
 
 impl RawLandPlace {
-    /// The place's wells: all three of its figures or none, each within a whole. `None` for a row that has some.
-    fn wells(&self) -> Option<Option<GameLandWells>> {
+    /// The place's wells: all three of its figures or none, each within a whole.
+    ///
+    /// # Errors
+    /// `Profile("land.<place>")` for a row that has some of them, or one past a whole.
+    fn wells(&self) -> Result<Option<GameLandWells>, Error> {
+        let bad = || Error::Profile(format!("land.{}", self.place));
         let figures = (
             self.wells_loss_bps,
             self.wells_pumped_ppb,
             self.wells_refill_ppb,
         );
         match figures {
-            (None, None, None) => Some(None),
+            (None, None, None) => Ok(None),
             (Some(loss_bps), Some(pumped_ppb), Some(refill_ppb)) => {
                 let stands =
                     loss_bps < 10_000 && pumped_ppb <= 1_000_000_000 && refill_ppb <= 1_000_000_000;
-                stands.then_some(Some(GameLandWells {
+                let wells = GameLandWells {
                     loss_bps,
                     pumped_ppb,
                     refill_ppb,
-                }))
+                };
+                stands.then_some(Some(wells)).ok_or_else(bad)
             }
-            _ => None,
+            _ => Err(bad()),
         }
     }
 }
@@ -135,7 +140,7 @@ impl RawLand {
                 acres: row.acres,
                 open_wear_ppm: row.open_wear_ppm,
                 formed_pounds: row.formed_pounds,
-                wells: row.wells().ok_or_else(bad)?,
+                wells: row.wells()?,
             };
             let code = code(&row.place).filter(|_| stands).ok_or_else(bad)?;
             if places.insert(code, land).is_some() {

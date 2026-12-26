@@ -282,8 +282,7 @@ fn a_partial_return_never_spends_the_same_amount_twice() {
     }
 }
 
-#[test]
-fn an_office_return_does_not_displace_principal_or_the_period_held_in_reserve() {
+fn indebted_fixture(principal: i128) -> (MaterialCatalog, MaterialCircuitState, GrantOpening) {
     use babylon_material_circuit::{DebtBook, PublicDebtBorrower, PublicDebtTerms};
     let (catalog, mut opening, roster) = fixture();
     let mut def = catalog.into_definition();
@@ -300,14 +299,25 @@ fn an_office_return_does_not_displace_principal_or_the_period_held_in_reserve() 
             passes_on: false,
         }],
     };
-    let book = DebtBook::seeded(account, &terms, cash(450), &[site(1)], &[1]).expect("principal");
+    let book =
+        DebtBook::seeded(account, &terms, cash(principal), &[site(1)], &[1]).expect("principal");
     books(&mut opening).financial.debt_books.push(book);
     let e = books(&mut opening);
     e.costs
         .open_public_debt(&e.financial.debt_books)
         .expect("matching claims");
     def.market_clearing.as_mut().expect("market").public_debt = Some(terms);
-    let catalog = MaterialCatalog::try_new(def).expect("holder");
+    (
+        MaterialCatalog::try_new(def).expect("holder"),
+        opening,
+        roster,
+    )
+}
+
+#[test]
+fn an_office_return_does_not_displace_principal_or_the_period_held_in_reserve() {
+    let (catalog, opening, roster) = indebted_fixture(450);
+    let account = public(1);
     let control = play(&catalog, &opening, None);
     let result = play(&catalog, &opening, Some(&roster));
     let debt = |t: &MaterialCircuitTransition| {
@@ -329,4 +339,100 @@ fn an_office_return_does_not_displace_principal_or_the_period_held_in_reserve() 
         money(&result.state).book.total_cash_and_reserves(),
         money(&opening).book.total_cash_and_reserves()
     );
+}
+
+#[test]
+fn interest_due_and_the_force_are_paid_in_order_before_an_unused_grant_returns() {
+    use babylon_material_circuit::{AdjustmentReceipt, DebtOrder, PublicDebtEvent};
+    use DebtOrder::{Creditors, Force};
+    let (catalog, mut opening, roster) = indebted_fixture(325);
+    let account = public(1);
+    // No idle money for principal in this close. The 325 at four percent
+    // yearly incurs one micro-unit of interest for the next opening.
+    let f = &mut books(&mut opening).financial;
+    f.public_allocations.push(PublicAllocation {
+        public_account: account,
+        recipient: AccountId::Site(site(2)),
+        treatment: Treatment::AgencyPayroll,
+        priority: 0,
+        amount_per_period: cash(60),
+    });
+    f.public_allocations.sort_by_key(|row| {
+        (
+            row.public_account,
+            row.priority,
+            row.recipient,
+            row.treatment,
+        )
+    });
+    f.public_budgets[1].cash_floor = cash(800);
+    let charged = advance_material_circuit(&catalog, &opening).expect("interest accrues");
+    assert!(charged.adjustments.iter().any(|row| matches!(
+        row, AdjustmentReceipt::PublicDebt(debt)
+            if debt.account == account && debt.event == PublicDebtEvent::Charged && debt.amount == cash(1)
+    )));
+    let mut due = charged.state;
+    let f = &mut books(&mut due).financial;
+    assert_eq!(f.debt_books[0].service_due().expect("interest"), cash(1));
+    // As in the fixture, model prior receipts without adding a cent.
+    f.public_budgets[0].period_cap = cash(200);
+    f.public_budgets[1].period_cap = cash(260);
+    for (order, free, payroll, service, repaid, returned, balance) in [
+        (Creditors, 60, 59, 1, 0, 0, 815),
+        (Force, 60, 60, 0, 0, 0, 815),
+        // 260 reserve + 100 support + 60 force + 1 interest + 325 principal
+        // leaves the first micro-unit of a federal return at 747 free.
+        (Creditors, 746, 60, 1, 325, 0, 389),
+        (Creditors, 747, 60, 1, 325, 1, 388),
+        (Creditors, 800, 60, 1, 325, 54, 335),
+    ] {
+        let f = &mut books(&mut due).financial;
+        f.public_budgets[1].cash_floor = cash(800 - free);
+        f.debt_books[0].protects = order;
+        let saved = encode_material_circuit_state(&catalog, &due).expect("save debt due");
+        let reopened = decode_material_circuit_state(&catalog, &saved).expect("reopen debt due");
+        let close = play(&catalog, &due, Some(&roster));
+        assert_eq!(close, play(&catalog, &reopened, Some(&roster)));
+        let after = money(&close.state);
+        let debt = &after.financial.debt_books[0];
+        assert_eq!(debt.last.sold, cash(0));
+        assert_eq!(debt.rate_bps, if service == 0 { 600 } else { 400 });
+        assert_eq!(debt.last.service_due, cash(1));
+        assert_eq!(debt.last.service_paid, cash(service));
+        assert_eq!(debt.last.repaid, cash(repaid));
+        assert_eq!(debt.force_share(), Some((payroll, 60)));
+        assert_eq!(paid(&close, Treatment::AgencyPayroll), payroll);
+        assert_eq!(
+            paid(&close, Treatment::HouseholdIncomeSupport),
+            if free == 60 { 100 } else { 200 }
+        );
+        assert_eq!(paid(&close, Treatment::FederalGrantReturn), returned);
+        assert_eq!(paid(&close, Treatment::StateGrantReturn), 75);
+        let event_total = |event| {
+            close
+                .adjustments
+                .iter()
+                .filter_map(|row| match row {
+                    AdjustmentReceipt::PublicDebt(r)
+                        if r.account == account && r.event == event =>
+                    {
+                        Some(r.amount.micro_units())
+                    }
+                    _ => None,
+                })
+                .sum::<i128>()
+        };
+        assert_eq!(event_total(PublicDebtEvent::Repaid), repaid);
+        assert_eq!(event_total(PublicDebtEvent::Paid), service);
+        assert_eq!(event_total(PublicDebtEvent::Overdue), 1 - service);
+        // The 75 from the neighboring county arrives after all these decisions.
+        assert_eq!(
+            after.book.cash(AccountId::Public(account)).expect("cash"),
+            cash(balance)
+        );
+        assert_eq!(
+            after.book.total_cash_and_reserves(),
+            money(&due).book.total_cash_and_reserves()
+        );
+    }
 }

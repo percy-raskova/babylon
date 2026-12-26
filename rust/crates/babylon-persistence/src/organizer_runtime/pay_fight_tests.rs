@@ -1147,3 +1147,80 @@ fn assert_the_largest_ask(live: &Session, key: (SiteId, UnitId), closes: &[Struc
     );
     assert_the_stoppage_costs_the_workplace_its_profit(closes, year_of_ask);
 }
+
+#[test]
+#[ignore = "the full twelve-trade opening at the strike graph storage ceiling"]
+fn every_declared_strike_fits_the_saved_national_graph() {
+    let base = foundation(game(PayFightWeighings::On));
+    let session = strike_graph(&base);
+    check_strike_room(session.graph(), session.stable_resolver());
+}
+
+/// Exercise the saved graph at the declared ceiling, independent of who
+/// would actually strike. The game-play test checks the hours and members.
+fn check_strike_room(
+    opening: &HypergraphStore,
+    names: &babylon_graph::stable_element::StableElementResolver,
+) {
+    use babylon_graph::stable_element::MintedStems;
+    use babylon_graph::stable_state::{StableGraphState, encode_stable_graph_state};
+
+    let original = encode_stable_graph_state(opening, names).expect("the opening fits");
+    let mut full = opening.clone();
+    let sites = full.nodes("BUSINESS");
+    let households = full.nodes("HOUSEHOLD");
+    assert!(sites.len() >= 260 && households.len() >= 63);
+    assert!(full.hyperedges("STRIKE").is_empty());
+    let mut stems = MintedStems::default();
+    for (index, &site) in sites.iter().take(260).enumerate() {
+        let mut members: Vec<_> = (0..63)
+            .map(|offset| households[(index * 63 + offset) % households.len()])
+            .collect();
+        members.push(site);
+        members.sort_unstable();
+        let id = full
+            .add_hyperedge("STRIKE", &members)
+            .expect("room for the strike");
+        stems.hyperedges.insert(id, "strike".to_owned());
+        for (field, value) in [
+            ("strike/began", 1.0),
+            ("strike/turns", 2.0),
+            ("strike/end", 0.0),
+        ] {
+            full.update_hyperedge_attribute(id, field, value)
+                .expect("strike field");
+        }
+        for member in members.into_iter().filter(|&member| member != site) {
+            for (field, value) in [("strike/hours", 320.0), ("strike/turns-out", 2.0)] {
+                full.update_membership_attribute(id, member, field, value)
+                    .expect("member field");
+            }
+        }
+    }
+    let advanced = names.advance(&full, &stems).expect("room in the resolver");
+    let saved = encode_stable_graph_state(&full, &advanced).expect("all row and byte limits");
+    assert_eq!(
+        saved.rows().hyperedges().len(),
+        original.rows().hyperedges().len() + 260
+    );
+    assert_eq!(
+        saved.rows().hyperedge_f64().len(),
+        original.rows().hyperedge_f64().len() + 780
+    );
+    assert_eq!(
+        saved.rows().membership_f64().len(),
+        original.rows().membership_f64().len() + 32760
+    );
+    let reopened = StableGraphState::decode(saved.stored_bytes()).expect("saved graph reopens");
+    assert_eq!(reopened.digest(), saved.digest());
+    assert_eq!(reopened.stored_bytes(), saved.stored_bytes());
+    println!(
+        "STRIKE CAPACITY opening={} full={} ties={} tie_fields={} member_fields={} resolver_bytes={}",
+        original.stored_bytes().len(),
+        saved.stored_bytes().len(),
+        saved.rows().hyperedges().len(),
+        saved.rows().hyperedge_f64().len(),
+        saved.rows().membership_f64().len(),
+        advanced.manifest().canonical_bytes().len(),
+    );
+}

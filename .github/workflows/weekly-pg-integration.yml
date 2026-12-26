@@ -17,6 +17,7 @@ on:
         options:
           - all
           - reader
+          - adjusted_country
           - statewide_qualified
           - organizer
           - session_progress
@@ -25,7 +26,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: nightly-pg-integration
+  group: trial-370-stock-reopen
   cancel-in-progress: false
 
 jobs:
@@ -39,6 +40,7 @@ jobs:
       matrix: >-
         ${{ fromJSON(inputs.focus == 'statewide_qualified' &&
           '{"focus":["statewide_qualified"]}' ||
+          inputs.focus == 'adjusted_country' && '{"focus":["adjusted_country"]}' ||
           inputs.focus == 'reader' && '{"focus":["reader"]}' ||
           inputs.focus == 'organizer' && '{"focus":["organizer"]}' ||
           inputs.focus == 'session_progress' && '{"focus":["session_progress"]}' ||

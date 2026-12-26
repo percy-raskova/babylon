@@ -5,16 +5,20 @@
 //! Each close is committed by `advance_and_commit`, so the register, the receipts of format 23 and
 //! the period's lookup are written as a campaign writes them; each reopening reads them back and
 //! must reach the same tick, world hash and register. The bills between businesses (ADR398) are then read
-//! back through the full observer, as the workplace and county pages read them. The run tak about a quarter of an hour, so
-//! the test is ignored and belongs to the `adjusted_country` live focus of
-//! `tools/run_rust_postgres.sh`, which is local only.
+//! back through the full observer. A Wayne workplace's stock card in the final saved full view must
+//! agree with the reopened inventory and committed plans. The `adjusted_country` focus of
+//! `tools/run_rust_postgres.sh` selects this test in its own disposable database.
+#[path = "stock_reading.rs"]
+mod stock_reading;
+
+use self::stock_reading::Reopened;
 use super::support::DisposableTarget;
 use babylon_bsl::structural_verbs::CollectingSink;
 use babylon_kernel::replay::{ReplaySeed, ReplaySessionId};
 use babylon_persistence::economic_catalog::{self, CapturedEconomicCatalog};
 use babylon_persistence::identity::CampaignId;
 use babylon_persistence::material_runtime::{DurableMaterialRuntime, MaterialRuntimeFoundation};
-use babylon_persistence::observer_reader::{ObserverEconomyReader, ObserverVisibility};
+use babylon_persistence::observer_reader::{ObserverEconomyReader, ObserverVisibility, SavedViews};
 use postgres::NoTls;
 use std::time::Instant;
 use uuid::Uuid;
@@ -69,7 +73,12 @@ fn stored_sizes(target: &DisposableTarget, tick: u64) -> (i32, i32, i32) {
 
 /// What the workplace and county pages show of the bills at a committed close: the country's sum is what
 /// the register holds, and the largest debtor's own page names makers that sold to it for the same sum.
-fn check_bills(target: &mut DisposableTarget, tick: u64) {
+fn check_bills_and_stock(
+    target: &mut DisposableTarget,
+    tick: u64,
+    views: &SavedViews,
+    stock: &Reopened,
+) {
     super::install_reader_role(&target.writer).expect("reader grants");
     super::provision_observer_role(&target.writer).expect("observer grants");
     let config = target.login("babylon_observer", "billsobserver");
@@ -106,6 +115,7 @@ fn check_bills(target: &mut DisposableTarget, tick: u64) {
         "ADJUSTED DB BILLS {tick}: {} businesses owe {} micro-dollars to {}, {} sold on bills in the period",
         all.debtors, all.owed_micros, all.creditors, all.sold_micros
     );
+    stock.check(&observer, views, &payments.source);
 }
 
 #[test]
@@ -120,7 +130,13 @@ fn the_adjusted_country_is_created_played_and_reopened() {
     let mut runtime = DurableMaterialRuntime::create(&target.writer, campaign(), foundation)
         .expect("the adjusted country is created in the owned database");
     println!("ADJUSTED DB OPEN: created in {:?}", started.elapsed());
+    let folder = std::env::temp_dir().join(format!("babylon-trade-stocks-{}", std::process::id()));
+    std::fs::create_dir(&folder).expect("a fresh folder for this test's view");
+    let views = SavedViews::at(folder.clone());
     for tick in 1..=PERIODS {
+        if tick == PERIODS {
+            runtime.make_own_views(Some(views.clone()));
+        }
         let actions = runtime
             .next_action_batch()
             .expect("an ordinary organizer period");
@@ -160,7 +176,9 @@ fn the_adjusted_country_is_created_played_and_reopened() {
             started.elapsed()
         );
     }
+    let stock = Reopened::from_game(&runtime);
     drop(runtime);
-    check_bills(&mut target, PERIODS);
+    check_bills_and_stock(&mut target, PERIODS, &views, &stock);
+    std::fs::remove_dir_all(folder).expect("remove this test's view");
     println!("ADJUSTED DB PASS: {PERIODS} periods created, committed and reopened");
 }
